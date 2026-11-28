@@ -15,7 +15,15 @@ class AuthKit {
   /// Scene sets are theme-bound: light scenes for the light theme, dark
   /// scenes for the dark theme, never mixed. One scene per set is picked per
   /// app launch (first ask in the process) and then stays for the session.
-  static const List<String> lightScenes = ['assets/auth/auth_background.webp'];
+  static const List<String> lightScenes = [
+    'assets/auth/auth_background.webp',
+    'assets/auth/light_nile.webp',
+    'assets/auth/light_dunes.webp',
+    'assets/auth/light_siwa.webp',
+    'assets/auth/light_rooftops.webp',
+    'assets/auth/light_lotus.webp',
+    'assets/auth/light_alex.webp',
+  ];
   static const List<String> darkScenes = [
     'assets/auth/scene_1.webp',
     'assets/auth/scene_2.webp',
@@ -145,7 +153,7 @@ class AuthBackdrop extends StatelessWidget {
                       : const [
                           Color(0x66FFFFFF),
                           Color(0xB3FFFFFF),
-                          Color(0x8CFFFFFF),
+                          Color(0xC7FFFFFF),
                         ],
                   stops: dark ? const [0.0, 0.45, 1.0] : null,
                 ),

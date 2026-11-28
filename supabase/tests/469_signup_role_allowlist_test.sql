@@ -14,7 +14,7 @@ BEGIN
     v_id := gen_random_uuid();
     INSERT INTO auth.users(id, email, raw_user_meta_data) VALUES (v_id, 'q.' || v_id || '@example.com', jsonb_build_object('user_type', t));
     SELECT role INTO v FROM public.users WHERE id = v_id;
-    ASSERT v = t, '469 b: legit type ' || t || ' became ' || coalesce(v, 'null');
+    ASSERT v = 'customer', '469 b (475): signup as ' || t || ' must become customer, got ' || coalesce(v, 'null');
   END LOOP;
 
 END $$;

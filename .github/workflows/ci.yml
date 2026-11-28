@@ -66,6 +66,9 @@ jobs:
 
       - name: Superseded migrations guard
         run: bash tool/superseded_migrations_guard.sh
+
+      - name: Migration transaction lint
+        run: bash tool/migration_txn_lint.sh
   test:
     name: Test
     runs-on: ubuntu-latest

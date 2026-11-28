@@ -13,7 +13,7 @@ DECLARE
   v_dev uuid := gen_random_uuid(); v_dev_b2 uuid := gen_random_uuid(); v_dev_off uuid := gen_random_uuid();
   v_salt bytea; v_secret text; v_secret_b2 text; v_secret_off text;
   a public.cashier_actor_t;
-  v_msg text; v_n int; v_sqlstate text;
+  v_msg text; v_n int; v_sqlstate text; v_allb uuid := gen_random_uuid(); v_pname text;
 BEGIN
   -- fixtures (as the migration role)
   INSERT INTO auth.users(id, email) VALUES
@@ -107,8 +107,9 @@ BEGIN
     (v_dev_off, v_m, 'Old PC', v_b1, v_salt, public._cashier_device_secret_hash(v_salt, v_secret_off), '{}');
   UPDATE public.cashier_devices SET status='disabled', disabled_at=now() WHERE id = v_dev_off;
 
-  -- 5) the actor helper
-  PERFORM set_config('role','authenticated',true);
+  -- 5) the actor helper. G5: clients cannot execute it, so these calls run as the
+  --    migration role (like a later definer RPC) with the caller's JWT claim set.
+  PERFORM set_config('role','postgres',true);
   -- owner
   PERFORM set_config('request.jwt.claim.sub', v_owner::text, true);
   a := public._cashier_actor(v_m, 'can_void', v_dev, v_secret);
@@ -170,13 +171,13 @@ BEGIN
   -- owner raises the cashier's discount, device narrows
   PERFORM set_config('role','postgres',true);
   UPDATE public.merchant_staff SET permissions = '{"can_discount_pct":8}' WHERE user_id = v_cashier;
-  PERFORM set_config('role','authenticated',true);
+  PERFORM set_config('role','postgres',true);
   PERFORM set_config('request.jwt.claim.sub', v_cashier::text, true);
   a := public._cashier_actor(v_m, 'can_discount_pct', v_dev, v_secret);
   ASSERT a.flag_value = 8, '471 p: discount ' || a.flag_value;
   PERFORM set_config('role','postgres',true);
   UPDATE public.cashier_devices SET permissions = '{"can_discount_pct":5,"can_sell":false}' WHERE id = v_dev;
-  PERFORM set_config('role','authenticated',true);
+  PERFORM set_config('role','postgres',true);
   a := public._cashier_actor(v_m, 'can_discount_pct', v_dev, v_secret);
   ASSERT a.flag_value = 5, '471 q: device did not narrow: ' || a.flag_value;
   BEGIN PERFORM public._cashier_actor(v_m, 'can_sell', v_dev, v_secret);
@@ -192,9 +193,117 @@ BEGIN
     RAISE EXCEPTION 'z471 sentinel: anon executed helper';
   EXCEPTION WHEN insufficient_privilege THEN NULL; END;
   PERFORM set_config('role','postgres',true);
+  ASSERT NOT has_function_privilege('anon','public._cashier_actor(uuid,text,uuid,text,boolean)','EXECUTE'), '471 w: anon can execute the helper';
+  ASSERT NOT has_function_privilege('authenticated','public._cashier_actor(uuid,text,uuid,text,boolean)','EXECUTE'), '471 x: authenticated can execute the helper';
+
+  -- 5b) G1: the device branch narrows an owner or an all-branch staff user
+  INSERT INTO auth.users(id,email) VALUES (v_allb,'z471.allb@example.invalid');
+  INSERT INTO public.merchant_staff(merchant_id,user_id,username,full_name,role,branch_id,must_change_password)
+    VALUES (v_m,v_allb,'z471allb','Z AllB','branch_manager',NULL,false);
+  PERFORM set_config('request.jwt.claim.sub', v_owner::text, true);
+  a := public._cashier_actor(v_m, 'can_sell', v_dev_b2, v_secret_b2);
+  ASSERT a.branch_id = v_b2, '471 s: owner not narrowed to the device branch';
+  a := public._cashier_actor(v_m, 'can_sell', NULL, NULL, false);
+  ASSERT a.branch_id IS NULL, '471 s2: owner without a device is all-branch';
+  PERFORM set_config('request.jwt.claim.sub', v_allb::text, true);
+  a := public._cashier_actor(v_m, 'can_sell', v_dev_b2, v_secret_b2);
+  ASSERT a.actor_kind = 'staff' AND a.branch_id = v_b2, '471 t: all-branch staff not narrowed to the device branch';
+  PERFORM set_config('request.jwt.claim.sub', v_cashier::text, true);
+  BEGIN PERFORM public._cashier_actor(v_m, 'can_sell', v_dev_b2, v_secret_b2);
+    RAISE EXCEPTION 'z471 sentinel: branch mismatch accepted';
+  EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+
+  -- 5c) G2: a suspended account or shop is refused, live on every call
+  PERFORM set_config('request.jwt.claim.sub', v_owner::text, true);
+  UPDATE public.users SET account_status = 'suspended' WHERE id = v_owner;
+  BEGIN PERFORM public._cashier_actor(v_m, 'can_sell', NULL, NULL, false);
+    RAISE EXCEPTION 'z471 sentinel: suspended owner accepted';
+  EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+  UPDATE public.users SET account_status = 'active' WHERE id = v_owner;
+  UPDATE public.users SET account_status = 'banned' WHERE id = v_cashier;
+  PERFORM set_config('request.jwt.claim.sub', v_cashier::text, true);
+  BEGIN PERFORM public._cashier_actor(v_m, 'can_sell', v_dev, v_secret);
+    RAISE EXCEPTION 'z471 sentinel: banned staff accepted';
+  EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+  UPDATE public.users SET account_status = 'active' WHERE id = v_cashier;
+  FOREACH v_msg IN ARRAY ARRAY['suspended','rejected'] LOOP
+    UPDATE public.merchants SET status = v_msg WHERE id = v_m;
+    PERFORM set_config('request.jwt.claim.sub', v_owner::text, true);
+    BEGIN PERFORM public._cashier_actor(v_m, 'can_sell', NULL, NULL, false);
+      RAISE EXCEPTION 'z471 sentinel: % shop accepted for the owner', v_msg;
+    EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+    PERFORM set_config('request.jwt.claim.sub', v_allb::text, true);
+    BEGIN PERFORM public._cashier_actor(v_m, 'can_sell', NULL, NULL, false);
+      RAISE EXCEPTION 'z471 sentinel: % shop accepted for staff', v_msg;
+    EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+  END LOOP;
+  UPDATE public.merchants SET status = 'active' WHERE id = v_m;
+  PERFORM set_config('request.jwt.claim.sub', v_owner::text, true);
+  a := public._cashier_actor(v_m, 'can_sell', NULL, NULL, false);
+  ASSERT a.actor_kind = 'owner', '471 y: owner refused after reactivation';
+
+  -- 5d) F2: the client-write trigger itself, not only the missing grants.
+  --     Grants and a permissive policy are added temporarily (this block rolls back),
+  --     so a client UPDATE/INSERT/DELETE reaches the BEFORE trigger. A write made
+  --     inside a definer function passes as the same client.
+  GRANT INSERT, UPDATE, DELETE ON public.merchant_staff TO authenticated;
+  GRANT INSERT, UPDATE, DELETE ON public.cashier_devices TO authenticated;
+  CREATE POLICY z471_tmp_staff ON public.merchant_staff FOR ALL TO authenticated USING (true) WITH CHECK (true);
+  CREATE POLICY z471_tmp_dev ON public.cashier_devices FOR ALL TO authenticated USING (true) WITH CHECK (true);
+  CREATE FUNCTION public.z471_definer_write(p_uid uuid) RETURNS void LANGUAGE sql SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $f$ UPDATE public.merchant_staff SET permissions = '{"can_discount_pct":3}' WHERE user_id = p_uid $f$;
+  GRANT EXECUTE ON FUNCTION public.z471_definer_write(uuid) TO authenticated;
+  PERFORM set_config('request.jwt.claim.sub', v_cashier::text, true);
+  PERFORM set_config('role','authenticated',true);
+  BEGIN UPDATE public.merchant_staff SET permissions = '{}' WHERE user_id = v_cashier;
+    RAISE EXCEPTION 'z471 sentinel: client UPDATE of merchant_staff.permissions reached the table';
+  EXCEPTION WHEN insufficient_privilege THEN GET STACKED DIAGNOSTICS v_msg = MESSAGE_TEXT;
+    ASSERT v_msg = 'merchant_staff is not writable by clients', '471 u: ' || v_msg; END;
+  BEGIN DELETE FROM public.merchant_staff WHERE user_id = v_cashier;
+    RAISE EXCEPTION 'z471 sentinel: client DELETE of merchant_staff reached the table';
+  EXCEPTION WHEN insufficient_privilege THEN GET STACKED DIAGNOSTICS v_msg = MESSAGE_TEXT;
+    ASSERT v_msg = 'merchant_staff is not writable by clients', '471 u2: ' || v_msg; END;
+  BEGIN INSERT INTO public.cashier_devices(merchant_id,name,secret_salt,secret_hash) VALUES (v_m,'z471 client','\x00','\x00');
+    RAISE EXCEPTION 'z471 sentinel: client INSERT of cashier_devices reached the table';
+  EXCEPTION WHEN insufficient_privilege THEN GET STACKED DIAGNOSTICS v_msg = MESSAGE_TEXT;
+    ASSERT v_msg = 'cashier_devices is not writable by clients', '471 u3: ' || v_msg; END;
+  BEGIN UPDATE public.cashier_devices SET name = 'z471 renamed' WHERE id = v_dev;
+    RAISE EXCEPTION 'z471 sentinel: client UPDATE of cashier_devices reached the table';
+  EXCEPTION WHEN insufficient_privilege THEN GET STACKED DIAGNOSTICS v_msg = MESSAGE_TEXT;
+    ASSERT v_msg = 'cashier_devices is not writable by clients', '471 u4: ' || v_msg; END;
+  PERFORM public.z471_definer_write(v_cashier);          -- definer path, same client role: allowed
+  PERFORM set_config('role','postgres',true);
+  ASSERT (SELECT permissions ->> 'can_discount_pct' FROM public.merchant_staff WHERE user_id = v_cashier) = '3',
+         '471 v: the definer-path write did not land';
+  DROP POLICY z471_tmp_staff ON public.merchant_staff;
+  DROP POLICY z471_tmp_dev ON public.cashier_devices;
+  REVOKE INSERT, UPDATE, DELETE ON public.merchant_staff FROM authenticated;
+  REVOKE INSERT, UPDATE, DELETE ON public.cashier_devices FROM authenticated;
+
+  -- 5e) #384: a disabled device frees its name, an active one does not
+  INSERT INTO public.cashier_devices(merchant_id,name,branch_id,secret_salt,secret_hash)
+    VALUES (v_m,'old pc',v_b1,v_salt,public._cashier_device_secret_hash(v_salt,'x'));
+  BEGIN
+    INSERT INTO public.cashier_devices(merchant_id,name,branch_id,secret_salt,secret_hash)
+      VALUES (v_m,' OLD PC ',v_b1,v_salt,public._cashier_device_secret_hash(v_salt,'y'));
+    RAISE EXCEPTION 'z471 sentinel: duplicate active device name accepted';
+  EXCEPTION WHEN unique_violation THEN NULL; END;
+  UPDATE public.cashier_devices SET status = 'disabled', disabled_at = now() WHERE merchant_id = v_m AND lower(name) = 'old pc' AND status = 'active';
+  INSERT INTO public.cashier_devices(merchant_id,name,branch_id,secret_salt,secret_hash)
+    VALUES (v_m,'old pc',v_b1,v_salt,public._cashier_device_secret_hash(v_salt,'z'));
 
   -- 6) policy pins: nothing drifted yet
   ASSERT NOT EXISTS (SELECT 1 FROM public.cashier_policy_pin_drift()), '471 r: policy pin drift at install';
+  -- G3: the pin sees grants and policy bodies, not only policy names
+  GRANT TRUNCATE ON public.pos_shifts TO authenticated;
+  ASSERT EXISTS (SELECT 1 FROM public.cashier_policy_pin_drift() d WHERE d = 'pos_shifts'), '471 z: a new grant was not detected';
+  REVOKE TRUNCATE ON public.pos_shifts FROM authenticated;
+  ASSERT NOT EXISTS (SELECT 1 FROM public.cashier_policy_pin_drift()), '471 z2: drift after revert';
+  SELECT policyname INTO v_pname FROM pg_policies WHERE schemaname='public' AND tablename='pos_sales' AND qual IS NOT NULL ORDER BY policyname LIMIT 1;
+  ASSERT v_pname IS NOT NULL, '471 z3: no pos_sales policy to probe';
+  EXECUTE format('ALTER POLICY %I ON public.pos_sales USING (true)', v_pname);
+  ASSERT EXISTS (SELECT 1 FROM public.cashier_policy_pin_drift() d WHERE d = 'pos_sales'), '471 z4: a changed policy body was not detected';
 END $$;
 
 ROLLBACK;

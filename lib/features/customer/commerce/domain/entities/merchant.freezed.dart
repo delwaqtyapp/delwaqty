@@ -16,7 +16,7 @@ T _$identity<T>(T value) => value;
 /// @nodoc
 mixin _$Merchant {
 
- String get id; String get name; MerchantType get type; double get latitude; double get longitude; String? get address; String? get city; double get rating; int get ratingCount; String? get imageUrl; String? get description; bool get isOpenNow; bool get isVerified; bool get isFeatured; bool get deliveryAvailable; bool get pickupAvailable; int? get estimatedDeliveryMinutes; double? get deliveryFee; double? get minimumOrder; List<String> get tags; DateTime get createdAt; DateTime? get updatedAt;
+ String get id; String get name;@JsonKey(unknownEnumValue: MerchantType.other) MerchantType get type; double get latitude; double get longitude; String? get address; String? get city; double get rating; int get ratingCount; String? get imageUrl; String? get description; bool get isOpenNow; bool get isVerified; bool get isFeatured; bool get deliveryAvailable; bool get pickupAvailable; int? get estimatedDeliveryMinutes; double? get deliveryFee; double? get minimumOrder; List<String> get tags; DateTime get createdAt; DateTime? get updatedAt;
 /// Create a copy of Merchant
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -54,7 +54,7 @@ abstract mixin class $MerchantCopyWith<$Res>  {
   factory $MerchantCopyWith(Merchant value, $Res Function(Merchant) _then) = _$MerchantCopyWithImpl;
 @useResult
 $Res call({
- String id, String name, MerchantType type, double latitude, double longitude, String? address, String? city, double rating, int ratingCount, String? imageUrl, String? description, bool isOpenNow, bool isVerified, bool isFeatured, bool deliveryAvailable, bool pickupAvailable, int? estimatedDeliveryMinutes, double? deliveryFee, double? minimumOrder, List<String> tags, DateTime createdAt, DateTime? updatedAt
+ String id, String name,@JsonKey(unknownEnumValue: MerchantType.other) MerchantType type, double latitude, double longitude, String? address, String? city, double rating, int ratingCount, String? imageUrl, String? description, bool isOpenNow, bool isVerified, bool isFeatured, bool deliveryAvailable, bool pickupAvailable, int? estimatedDeliveryMinutes, double? deliveryFee, double? minimumOrder, List<String> tags, DateTime createdAt, DateTime? updatedAt
 });
 
 
@@ -180,7 +180,7 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String id,  String name,  MerchantType type,  double latitude,  double longitude,  String? address,  String? city,  double rating,  int ratingCount,  String? imageUrl,  String? description,  bool isOpenNow,  bool isVerified,  bool isFeatured,  bool deliveryAvailable,  bool pickupAvailable,  int? estimatedDeliveryMinutes,  double? deliveryFee,  double? minimumOrder,  List<String> tags,  DateTime createdAt,  DateTime? updatedAt)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String id,  String name, @JsonKey(unknownEnumValue: MerchantType.other)  MerchantType type,  double latitude,  double longitude,  String? address,  String? city,  double rating,  int ratingCount,  String? imageUrl,  String? description,  bool isOpenNow,  bool isVerified,  bool isFeatured,  bool deliveryAvailable,  bool pickupAvailable,  int? estimatedDeliveryMinutes,  double? deliveryFee,  double? minimumOrder,  List<String> tags,  DateTime createdAt,  DateTime? updatedAt)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _Merchant() when $default != null:
 return $default(_that.id,_that.name,_that.type,_that.latitude,_that.longitude,_that.address,_that.city,_that.rating,_that.ratingCount,_that.imageUrl,_that.description,_that.isOpenNow,_that.isVerified,_that.isFeatured,_that.deliveryAvailable,_that.pickupAvailable,_that.estimatedDeliveryMinutes,_that.deliveryFee,_that.minimumOrder,_that.tags,_that.createdAt,_that.updatedAt);case _:
@@ -201,7 +201,7 @@ return $default(_that.id,_that.name,_that.type,_that.latitude,_that.longitude,_t
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String id,  String name,  MerchantType type,  double latitude,  double longitude,  String? address,  String? city,  double rating,  int ratingCount,  String? imageUrl,  String? description,  bool isOpenNow,  bool isVerified,  bool isFeatured,  bool deliveryAvailable,  bool pickupAvailable,  int? estimatedDeliveryMinutes,  double? deliveryFee,  double? minimumOrder,  List<String> tags,  DateTime createdAt,  DateTime? updatedAt)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String id,  String name, @JsonKey(unknownEnumValue: MerchantType.other)  MerchantType type,  double latitude,  double longitude,  String? address,  String? city,  double rating,  int ratingCount,  String? imageUrl,  String? description,  bool isOpenNow,  bool isVerified,  bool isFeatured,  bool deliveryAvailable,  bool pickupAvailable,  int? estimatedDeliveryMinutes,  double? deliveryFee,  double? minimumOrder,  List<String> tags,  DateTime createdAt,  DateTime? updatedAt)  $default,) {final _that = this;
 switch (_that) {
 case _Merchant():
 return $default(_that.id,_that.name,_that.type,_that.latitude,_that.longitude,_that.address,_that.city,_that.rating,_that.ratingCount,_that.imageUrl,_that.description,_that.isOpenNow,_that.isVerified,_that.isFeatured,_that.deliveryAvailable,_that.pickupAvailable,_that.estimatedDeliveryMinutes,_that.deliveryFee,_that.minimumOrder,_that.tags,_that.createdAt,_that.updatedAt);case _:
@@ -221,7 +221,7 @@ return $default(_that.id,_that.name,_that.type,_that.latitude,_that.longitude,_t
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String id,  String name,  MerchantType type,  double latitude,  double longitude,  String? address,  String? city,  double rating,  int ratingCount,  String? imageUrl,  String? description,  bool isOpenNow,  bool isVerified,  bool isFeatured,  bool deliveryAvailable,  bool pickupAvailable,  int? estimatedDeliveryMinutes,  double? deliveryFee,  double? minimumOrder,  List<String> tags,  DateTime createdAt,  DateTime? updatedAt)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String id,  String name, @JsonKey(unknownEnumValue: MerchantType.other)  MerchantType type,  double latitude,  double longitude,  String? address,  String? city,  double rating,  int ratingCount,  String? imageUrl,  String? description,  bool isOpenNow,  bool isVerified,  bool isFeatured,  bool deliveryAvailable,  bool pickupAvailable,  int? estimatedDeliveryMinutes,  double? deliveryFee,  double? minimumOrder,  List<String> tags,  DateTime createdAt,  DateTime? updatedAt)?  $default,) {final _that = this;
 switch (_that) {
 case _Merchant() when $default != null:
 return $default(_that.id,_that.name,_that.type,_that.latitude,_that.longitude,_that.address,_that.city,_that.rating,_that.ratingCount,_that.imageUrl,_that.description,_that.isOpenNow,_that.isVerified,_that.isFeatured,_that.deliveryAvailable,_that.pickupAvailable,_that.estimatedDeliveryMinutes,_that.deliveryFee,_that.minimumOrder,_that.tags,_that.createdAt,_that.updatedAt);case _:
@@ -236,12 +236,12 @@ return $default(_that.id,_that.name,_that.type,_that.latitude,_that.longitude,_t
 @JsonSerializable()
 
 class _Merchant implements Merchant {
-  const _Merchant({required this.id, required this.name, required this.type, required this.latitude, required this.longitude, this.address, this.city, this.rating = 0.0, this.ratingCount = 0, this.imageUrl, this.description, this.isOpenNow = false, this.isVerified = false, this.isFeatured = false, this.deliveryAvailable = false, this.pickupAvailable = false, this.estimatedDeliveryMinutes, this.deliveryFee, this.minimumOrder,  List<String> tags = const [], required this.createdAt, this.updatedAt}): _tags = tags;
+  const _Merchant({required this.id, required this.name, @JsonKey(unknownEnumValue: MerchantType.other) required this.type, required this.latitude, required this.longitude, this.address, this.city, this.rating = 0.0, this.ratingCount = 0, this.imageUrl, this.description, this.isOpenNow = false, this.isVerified = false, this.isFeatured = false, this.deliveryAvailable = false, this.pickupAvailable = false, this.estimatedDeliveryMinutes, this.deliveryFee, this.minimumOrder,  List<String> tags = const [], required this.createdAt, this.updatedAt}): _tags = tags;
   factory _Merchant.fromJson(Map<String, dynamic> json) => _$MerchantFromJson(json);
 
 @override final  String id;
 @override final  String name;
-@override final  MerchantType type;
+@override@JsonKey(unknownEnumValue: MerchantType.other) final  MerchantType type;
 @override final  double latitude;
 @override final  double longitude;
 @override final  String? address;
@@ -303,7 +303,7 @@ abstract mixin class _$MerchantCopyWith<$Res> implements $MerchantCopyWith<$Res>
   factory _$MerchantCopyWith(_Merchant value, $Res Function(_Merchant) _then) = __$MerchantCopyWithImpl;
 @override @useResult
 $Res call({
- String id, String name, MerchantType type, double latitude, double longitude, String? address, String? city, double rating, int ratingCount, String? imageUrl, String? description, bool isOpenNow, bool isVerified, bool isFeatured, bool deliveryAvailable, bool pickupAvailable, int? estimatedDeliveryMinutes, double? deliveryFee, double? minimumOrder, List<String> tags, DateTime createdAt, DateTime? updatedAt
+ String id, String name,@JsonKey(unknownEnumValue: MerchantType.other) MerchantType type, double latitude, double longitude, String? address, String? city, double rating, int ratingCount, String? imageUrl, String? description, bool isOpenNow, bool isVerified, bool isFeatured, bool deliveryAvailable, bool pickupAvailable, int? estimatedDeliveryMinutes, double? deliveryFee, double? minimumOrder, List<String> tags, DateTime createdAt, DateTime? updatedAt
 });
 
 

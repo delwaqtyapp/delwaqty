@@ -80,24 +80,27 @@ void main() {
     );
   });
 
-  testWidgets('hides the biometric button when no credentials are stored', (
-    tester,
-  ) async {
-    await store.saveCredentials(
-      userId: 'user-1',
-      identifier: '01001112233',
-      password: 'secret',
-    );
-    await store.clearForUser('user-1');
+  testWidgets(
+    'fingerprint button tells the user to sign in once when nothing is saved',
+    (tester) async {
+      await store.saveCredentials(
+        userId: 'user-1',
+        identifier: '01001112233',
+        password: 'secret',
+      );
+      await store.clearForUser('user-1');
 
-    await tester.pumpWidget(
-      _buildTestApp(store: store, prefsService: prefsService),
-    );
-    await tester.pumpAndSettle();
+      await tester.pumpWidget(
+        _buildTestApp(store: store, prefsService: prefsService),
+      );
+      await tester.pumpAndSettle();
 
-    expect(find.byIcon(Icons.fingerprint_rounded), findsNothing);
-    expect(find.text('Login with Fingerprint'), findsNothing);
-  });
+      expect(find.byIcon(Icons.fingerprint_rounded), findsOneWidget);
+      await tester.tap(find.byIcon(Icons.fingerprint_rounded));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Sign in once first'), findsOneWidget);
+    },
+  );
 
   testWidgets(
     'offers a resend-activation dialog when sign-in says the email is not confirmed',
@@ -112,7 +115,7 @@ void main() {
       await tester.pumpAndSettle();
 
       await tester.enterText(
-        find.widgetWithText(TextFormField, 'Phone Number or Username'),
+        find.widgetWithText(TextFormField, 'Mobile, username or email'),
         'a@b.com',
       );
       await tester.enterText(
@@ -231,7 +234,12 @@ void main() {
     await tester.pumpAndSettle();
 
     // The only stored credential is email-keyed: discarded on read,
-    // so no fingerprint sign-in is offered.
-    expect(find.byIcon(Icons.fingerprint_rounded), findsNothing);
+    // so no fingerprint sign-in happens.
+    await tester.tap(find.byIcon(Icons.fingerprint_rounded));
+    await tester.pumpAndSettle();
+    final notifier = ProviderScope.containerOf(
+      tester.element(find.byType(LoginPage)),
+    ).read(authStateProvider.notifier) as _RecordingAuthNotifier;
+    expect(notifier.lastEmail, isNull);
   });
 }

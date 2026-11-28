@@ -3249,5 +3249,22 @@
   "workRequestDrivingLicense": "Driving licence",
   "workRequestTradeLicense": "Trade licence",
   "workRequestCommercialRegister": "Commercial register",
-  "workRequestConfirmApprove": "Approve this request? The member becomes this account type and is invited to download the matching app."
+  "workRequestConfirmApprove": "Approve this request? The member becomes this account type and is invited to download the matching app.",
+  "authOr": "or",
+  "authContinueWithGoogle": "Continue with Google",
+  "authContinueWithFacebook": "Continue with Facebook",
+  "authLoginIdentifierHint": "Mobile, username or email",
+  "forgotPasswordIntro": "No worries! Enter your email and we will send you a reset link.",
+  "forgotPasswordSendLink": "Send link",
+  "forgotPasswordSent": "If this email is registered with us, a reset link will reach you in a few minutes. Check your spam folder too.",
+  "forgotPasswordEmailInvalid": "Enter the email address of your account.",
+  "biometricSignInFirst": "Sign in once first with your password. After that, fingerprint login works.",
+  "forgotPasswordResendIn": "Resend in {seconds}s",
+  "@forgotPasswordResendIn": {
+    "placeholders": {
+      "seconds": {
+        "type": "int"
+      }
+    }
+  }
 }

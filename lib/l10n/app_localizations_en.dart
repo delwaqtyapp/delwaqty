@@ -9030,4 +9030,40 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get workRequestConfirmApprove =>
       'Approve this request? The member becomes this account type and is invited to download the matching app.';
+
+  @override
+  String get authOr => 'or';
+
+  @override
+  String get authContinueWithGoogle => 'Continue with Google';
+
+  @override
+  String get authContinueWithFacebook => 'Continue with Facebook';
+
+  @override
+  String get authLoginIdentifierHint => 'Mobile, username or email';
+
+  @override
+  String get forgotPasswordIntro =>
+      'No worries! Enter your email and we will send you a reset link.';
+
+  @override
+  String get forgotPasswordSendLink => 'Send link';
+
+  @override
+  String get forgotPasswordSent =>
+      'If this email is registered with us, a reset link will reach you in a few minutes. Check your spam folder too.';
+
+  @override
+  String get forgotPasswordEmailInvalid =>
+      'Enter the email address of your account.';
+
+  @override
+  String get biometricSignInFirst =>
+      'Sign in once first with your password. After that, fingerprint login works.';
+
+  @override
+  String forgotPasswordResendIn(int seconds) {
+    return 'Resend in ${seconds}s';
+  }
 }

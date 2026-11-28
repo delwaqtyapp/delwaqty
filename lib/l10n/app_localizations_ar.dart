@@ -8943,4 +8943,40 @@ class AppLocalizationsAr extends AppLocalizations {
   @override
   String get workRequestConfirmApprove =>
       'تقبل الطلب ده؟ العضو هيتحول للنوع المطلوب وهيوصله دعوة لتحميل التطبيق المناسب.';
+
+  @override
+  String get authOr => 'أو';
+
+  @override
+  String get authContinueWithGoogle => 'المتابعة بحساب Google';
+
+  @override
+  String get authContinueWithFacebook => 'المتابعة بحساب Facebook';
+
+  @override
+  String get authLoginIdentifierHint =>
+      'رقم الموبايل أو اسم المستخدم أو الإيميل';
+
+  @override
+  String get forgotPasswordIntro =>
+      'لا تقلق! أدخل إيميلك وسنرسل لك رابط إعادة التعيين';
+
+  @override
+  String get forgotPasswordSendLink => 'إرسال الرابط';
+
+  @override
+  String get forgotPasswordSent =>
+      'إذا كان هذا الإيميل مسجلاً لدينا، سيصلك رابط إعادة التعيين خلال دقائق. راجع مجلد الرسائل غير المرغوبة أيضاً.';
+
+  @override
+  String get forgotPasswordEmailInvalid => 'اكتب الإيميل المسجل به حسابك.';
+
+  @override
+  String get biometricSignInFirst =>
+      'سجّل دخولك مرة واحدة أولاً بكلمة المرور، وبعدها يشتغل الدخول بالبصمة.';
+
+  @override
+  String forgotPasswordResendIn(int seconds) {
+    return 'إعادة الإرسال بعد $seconds ث';
+  }
 }

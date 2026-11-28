@@ -1,0 +1,136 @@
+-- Run after 474. Synthetic fixtures, rolled back. DISPOSABLE-DATABASE-ONLY.
+BEGIN;
+DO $$
+DECLARE
+  c uuid := gen_random_uuid(); c2 uuid := gen_random_uuid(); c3 uuid := gen_random_uuid();
+  c4 uuid := gen_random_uuid(); o uuid := gen_random_uuid();
+  r1 uuid; r2 uuid; r3 uuid; r4 uuid;
+  v_msg text; v_n int;
+  card_c text; card_c2 text;
+BEGIN
+  INSERT INTO auth.users(id, email) VALUES
+    (c,  'z474.c@example.invalid'),  (c2, 'z474.c2@example.invalid'),
+    (c3, 'z474.c3@example.invalid'), (c4, 'z474.c4@example.invalid'),
+    (o,  'z474.o@example.invalid');
+  UPDATE public.users SET role = 'owner', user_type = 'customer' WHERE id = o;
+  card_c  := c::text  || '/id-card.jpg';
+  card_c2 := c2::text || '/id-card.jpg';
+
+  -- everyone starts as a customer
+  ASSERT (SELECT bool_and(role = 'customer' AND user_type = 'customer') FROM public.users WHERE id IN (c, c2, c3, c4)), '474 a: new accounts are customers';
+
+  -- anon cannot call anything
+  PERFORM set_config('role', 'anon', true);
+  BEGIN PERFORM public.submit_work_request('driver', 'motorcycle', 'Test', card_c); v_msg := NULL;
+  EXCEPTION WHEN OTHERS THEN v_msg := SQLERRM; END;
+  ASSERT v_msg LIKE '%permission denied%', '474 b: anon submit: ' || coalesce(v_msg, 'ok');
+  PERFORM set_config('role', 'postgres', true);
+
+  -- customer c: driver request
+  PERFORM set_config('request.jwt.claim.sub', c::text, true);
+  PERFORM set_config('role', 'authenticated', true);
+  -- ID card is mandatory for driver
+  BEGIN PERFORM public.submit_work_request('driver', 'motorcycle', 'Captain Test'); v_msg := NULL;
+  EXCEPTION WHEN OTHERS THEN v_msg := SQLERRM; END;
+  ASSERT v_msg LIKE 'ID_CARD_REQUIRED%', '474 c: driver without ID card: ' || coalesce(v_msg, 'ok');
+  -- ID card from someone else's folder is refused
+  BEGIN PERFORM public.submit_work_request('driver', 'motorcycle', 'Captain Test', card_c2); v_msg := NULL;
+  EXCEPTION WHEN OTHERS THEN v_msg := SQLERRM; END;
+  ASSERT v_msg LIKE 'ID_CARD_REQUIRED%', '474 d: foreign path: ' || coalesce(v_msg, 'ok');
+  -- bad vehicle
+  BEGIN PERFORM public.submit_work_request('driver', 'bicycle', 'Captain Test', card_c); v_msg := NULL;
+  EXCEPTION WHEN OTHERS THEN v_msg := SQLERRM; END;
+  ASSERT v_msg LIKE 'INVALID_SERVICE%', '474 e: invalid vehicle: ' || coalesce(v_msg, 'ok');
+  -- licence is optional: none given, still accepted
+  r1 := public.submit_work_request('driver', 'motorcycle', 'Captain Test', card_c);
+  ASSERT r1 IS NOT NULL, '474 f: driver request without licence accepted';
+  BEGIN PERFORM public.submit_work_request('provider', 'plumbing', 'Again'); v_msg := NULL;
+  EXCEPTION WHEN OTHERS THEN v_msg := SQLERRM; END;
+  ASSERT v_msg LIKE 'REQUEST_ALREADY_PENDING%', '474 g: second pending: ' || coalesce(v_msg, 'ok');
+  -- no direct writes
+  BEGIN UPDATE public.work_requests SET status = 'approved' WHERE id = r1; v_msg := NULL;
+  EXCEPTION WHEN OTHERS THEN v_msg := SQLERRM; END;
+  ASSERT v_msg LIKE '%permission denied%', '474 h: direct update: ' || coalesce(v_msg, 'ok');
+  BEGIN INSERT INTO public.work_requests(user_id, account_type, service, display_name, id_card_path)
+        VALUES (c, 'driver', 'car', 'Direct', card_c); v_msg := NULL;
+  EXCEPTION WHEN OTHERS THEN v_msg := SQLERRM; END;
+  ASSERT v_msg LIKE '%permission denied%', '474 i: direct insert: ' || coalesce(v_msg, 'ok');
+  ASSERT (SELECT count(*) FROM public.work_requests) = 1, '474 j: owner sees own request';
+  -- a customer cannot decide or list
+  BEGIN PERFORM public.decide_work_request(r1, 'approve'); v_msg := NULL;
+  EXCEPTION WHEN OTHERS THEN v_msg := SQLERRM; END;
+  ASSERT v_msg LIKE '%Not authorized%', '474 k: customer decide: ' || coalesce(v_msg, 'ok');
+  ASSERT (SELECT count(*) FROM public.list_work_requests('all')) = 0, '474 l: customer list is empty';
+  PERFORM set_config('role', 'postgres', true);
+  PERFORM set_config('request.jwt.claim.sub', '', true);
+
+  -- other users: merchant needs ID card, provider does not
+  PERFORM set_config('request.jwt.claim.sub', c2::text, true);
+  PERFORM set_config('role', 'authenticated', true);
+  ASSERT (SELECT count(*) FROM public.work_requests) = 0, '474 m: other user cannot see c request';
+  BEGIN PERFORM public.submit_work_request('merchant', 'restaurant', 'Shop'); v_msg := NULL;
+  EXCEPTION WHEN OTHERS THEN v_msg := SQLERRM; END;
+  ASSERT v_msg LIKE 'ID_CARD_REQUIRED%', '474 n: merchant without ID card: ' || coalesce(v_msg, 'ok');
+  BEGIN PERFORM public.submit_work_request('merchant', 'pharmacy', 'Shop', card_c2); v_msg := NULL;
+  EXCEPTION WHEN OTHERS THEN v_msg := SQLERRM; END;
+  ASSERT v_msg LIKE 'INVALID_SERVICE%', '474 o: invalid merchant type: ' || coalesce(v_msg, 'ok');
+  r2 := public.submit_work_request('merchant', 'restaurant', 'Shop 474', card_c2);
+  PERFORM set_config('role', 'postgres', true);
+  PERFORM set_config('request.jwt.claim.sub', '', true);
+
+  PERFORM set_config('request.jwt.claim.sub', c3::text, true);
+  PERFORM set_config('role', 'authenticated', true);
+  r3 := public.submit_work_request('provider', 'plumbing', 'Plumber 474');
+  PERFORM set_config('role', 'postgres', true);
+  PERFORM set_config('request.jwt.claim.sub', '', true);
+
+  -- owner (admin scope): lists, decides
+  PERFORM set_config('request.jwt.claim.sub', o::text, true);
+  PERFORM set_config('role', 'authenticated', true);
+  ASSERT (SELECT count(*) FROM public.list_work_requests('pending') WHERE id IN (r1, r2, r3)) = 3, '474 p: admin lists pending';
+  BEGIN PERFORM public.decide_work_request(r3, 'reject'); v_msg := NULL;
+  EXCEPTION WHEN OTHERS THEN v_msg := SQLERRM; END;
+  ASSERT v_msg LIKE '%Rejection requires a reason%', '474 q: reject without reason: ' || coalesce(v_msg, 'ok');
+  PERFORM public.decide_work_request(r1, 'approve');
+  PERFORM public.decide_work_request(r2, 'approve');
+  PERFORM public.decide_work_request(r3, 'reject', 'صورة غير واضحة');
+  BEGIN PERFORM public.decide_work_request(r1, 'approve'); v_msg := NULL;
+  EXCEPTION WHEN OTHERS THEN v_msg := SQLERRM; END;
+  ASSERT v_msg LIKE '%already decided%', '474 r: second decision: ' || coalesce(v_msg, 'ok');
+  PERFORM set_config('role', 'postgres', true);
+  PERFORM set_config('request.jwt.claim.sub', '', true);
+
+  -- provisioning
+  ASSERT (SELECT role = 'driver' AND user_type = 'driver' AND id_card_url = card_c FROM public.users WHERE id = c), '474 s: driver provisioned on users';
+  ASSERT EXISTS (SELECT 1 FROM public.drivers WHERE user_id = c AND is_verified AND verification_status = 'verified' AND is_active AND vehicle_type = 'motorcycle'), '474 t: drivers row';
+  ASSERT (SELECT role = 'merchant' FROM public.users WHERE id = c2), '474 u: merchant role';
+  ASSERT EXISTS (SELECT 1 FROM public.merchants WHERE owner_user_id = c2 AND name = 'Shop 474' AND status = 'active' AND type = 'restaurant'), '474 v: merchants row';
+  ASSERT (SELECT role = 'customer' FROM public.users WHERE id = c3), '474 w: rejected user stays customer';
+  ASSERT NOT EXISTS (SELECT 1 FROM public.service_providers WHERE user_id = c3), '474 x: no provider row on reject';
+  ASSERT (SELECT status FROM public.work_requests WHERE id = r3) = 'rejected', '474 y: rejected status';
+  -- notifications: decision + existing app invitation fired by the existing triggers
+  ASSERT EXISTS (SELECT 1 FROM public.notifications WHERE user_id = c AND idempotency_key = 'work-request-decided-' || r1), '474 z: approval notification';
+  ASSERT EXISTS (SELECT 1 FROM public.app_invitation_deliveries WHERE user_id = c AND channel = 'driver'), '474 z1: driver invitation delivered';
+  ASSERT EXISTS (SELECT 1 FROM public.app_invitation_deliveries WHERE user_id = c2 AND channel = 'provider'), '474 z2: merchant invitation delivered';
+  ASSERT EXISTS (SELECT 1 FROM public.notifications WHERE user_id = c3 AND idempotency_key = 'work-request-decided-' || r3), '474 z3: rejection notification';
+  -- a provisioned member can no longer file a customer work request
+  PERFORM set_config('request.jwt.claim.sub', c::text, true);
+  PERFORM set_config('role', 'authenticated', true);
+  BEGIN PERFORM public.submit_work_request('merchant', 'general', 'Second', card_c); v_msg := NULL;
+  EXCEPTION WHEN OTHERS THEN v_msg := SQLERRM; END;
+  ASSERT v_msg LIKE 'NOT_ELIGIBLE%', '474 z4: non-customer submit: ' || coalesce(v_msg, 'ok');
+  PERFORM set_config('role', 'postgres', true);
+  PERFORM set_config('request.jwt.claim.sub', '', true);
+
+  -- rejected member can try again, and cancel
+  PERFORM set_config('request.jwt.claim.sub', c3::text, true);
+  PERFORM set_config('role', 'authenticated', true);
+  r4 := public.submit_work_request('provider', 'electrical', 'Electrician 474');
+  PERFORM public.cancel_work_request(r4);
+  BEGIN PERFORM public.cancel_work_request(r4); v_msg := NULL;
+  EXCEPTION WHEN OTHERS THEN v_msg := SQLERRM; END;
+  ASSERT v_msg LIKE 'REQUEST_NOT_PENDING%', '474 z5: double cancel: ' || coalesce(v_msg, 'ok');
+  PERFORM set_config('role', 'postgres', true);
+  PERFORM set_config('request.jwt.claim.sub', '', true);
+END $$;
+ROLLBACK;

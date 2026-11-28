@@ -3,15 +3,15 @@ BEGIN;
 DO $$
 DECLARE
   c uuid := gen_random_uuid(); c2 uuid := gen_random_uuid(); c3 uuid := gen_random_uuid();
-  c4 uuid := gen_random_uuid(); ad uuid := gen_random_uuid(); c5 uuid := gen_random_uuid(); o uuid := gen_random_uuid();
-  r1 uuid; r2 uuid; r3 uuid; r4 uuid; r5 uuid; r6 uuid;
-  v_msg text; v_n int;
+  c4 uuid := gen_random_uuid(); ad uuid := gen_random_uuid(); c5 uuid := gen_random_uuid(); c6 uuid := gen_random_uuid(); o uuid := gen_random_uuid();
+  r1 uuid; r2 uuid; r3 uuid; r4 uuid; r5 uuid; r6 uuid; r7 uuid;
+  v_msg text; v_n int; svc text; pu uuid; pr uuid;
   card_c text; card_c2 text;
 BEGIN
   INSERT INTO auth.users(id, email) VALUES
     (c,  'z474.c@example.invalid'),  (c2, 'z474.c2@example.invalid'),
     (c3, 'z474.c3@example.invalid'), (c4, 'z474.c4@example.invalid'),
-    (o,  'z474.o@example.invalid'), (ad, 'z474.ad@example.invalid'), (c5, 'z474.c5@example.invalid');
+    (o,  'z474.o@example.invalid'), (ad, 'z474.ad@example.invalid'), (c5, 'z474.c5@example.invalid'), (c6, 'z474.c6@example.invalid');
   UPDATE public.users SET role = 'owner', user_type = 'customer' WHERE id = o;
   UPDATE public.users SET role = 'admin', user_type = 'admin' WHERE id = ad;
   INSERT INTO public.admin_management(admin_id, supervisor_id) VALUES (ad, o);
@@ -20,7 +20,8 @@ BEGIN
   -- storage fixtures: only card_c2 and the c5 card exist; card_c is created later
   INSERT INTO storage.buckets(id, name) VALUES ('identity-documents', 'identity-documents') ON CONFLICT DO NOTHING;
   INSERT INTO storage.objects(bucket_id, name) VALUES
-    ('identity-documents', card_c2), ('identity-documents', c5::text || '/id-card.jpg');
+    ('identity-documents', card_c2), ('identity-documents', c5::text || '/id-card.jpg'),
+    ('identity-documents', c6::text || '/id-card.jpg');
 
   -- everyone starts as a customer
   ASSERT (SELECT bool_and(role = 'customer' AND user_type = 'customer') FROM public.users WHERE id IN (c, c2, c3, c4)), '474 a: new accounts are customers';
@@ -111,6 +112,22 @@ BEGIN
   PERFORM set_config('role', 'postgres', true);
   PERFORM set_config('request.jwt.claim.sub', '', true);
 
+  PERFORM set_config('request.jwt.claim.sub', c6::text, true);
+  PERFORM set_config('role', 'authenticated', true);
+  BEGIN PERFORM public.submit_work_request('merchant', 'other', 'Other Shop 474', c6::text || '/id-card.jpg'); v_msg := NULL;
+  EXCEPTION WHEN OTHERS THEN v_msg := SQLERRM; END;
+  ASSERT v_msg LIKE 'INVALID_SERVICE%', '474 h0: merchant other is not offered: ' || coalesce(v_msg, 'ok');
+  r7 := public.submit_work_request('merchant', 'general', 'General Shop 474', c6::text || '/id-card.jpg');
+  -- helpers are not callable by clients
+  BEGIN PERFORM public._work_request_file_exists(c6::text || '/id-card.jpg'); v_msg := NULL;
+  EXCEPTION WHEN OTHERS THEN v_msg := SQLERRM; END;
+  ASSERT v_msg LIKE '%permission denied%', '474 h1: file_exists helper callable by client: ' || coalesce(v_msg, 'ok');
+  BEGIN PERFORM public._work_request_path_ok('x', c6); v_msg := NULL;
+  EXCEPTION WHEN OTHERS THEN v_msg := SQLERRM; END;
+  ASSERT v_msg LIKE '%permission denied%', '474 h2: path_ok helper callable by client: ' || coalesce(v_msg, 'ok');
+  PERFORM set_config('role', 'postgres', true);
+  PERFORM set_config('request.jwt.claim.sub', '', true);
+
   -- an active NON-owner admin with no region permission: sees nothing, cannot decide
   PERFORM set_config('request.jwt.claim.sub', ad::text, true);
   PERFORM set_config('role', 'authenticated', true);
@@ -138,6 +155,7 @@ BEGIN
   PERFORM public.decide_work_request(r2, 'approve');
   PERFORM public.decide_work_request(r5, 'approve');
   PERFORM public.decide_work_request(r6, 'approve');
+  PERFORM public.decide_work_request(r7, 'approve');
   PERFORM public.decide_work_request(r3, 'reject', 'صورة غير واضحة');
   BEGIN PERFORM public.decide_work_request(r1, 'approve'); v_msg := NULL;
   EXCEPTION WHEN OTHERS THEN v_msg := SQLERRM; END;
@@ -161,6 +179,26 @@ BEGIN
   -- merchant type other than restaurant
   ASSERT EXISTS (SELECT 1 FROM public.merchants WHERE owner_user_id = c5 AND type = 'cafe' AND status = 'active' AND rating = 5.0), '474 s5: cafe merchant';
   ASSERT EXISTS (SELECT 1 FROM public.app_invitation_deliveries WHERE user_id = c5 AND channel = 'provider'), '474 s6: merchant invitation';
+  -- a merchant always gets a merchants row, never a service provider
+  ASSERT EXISTS (SELECT 1 FROM public.merchants WHERE owner_user_id = c6 AND type = 'general' AND name = 'General Shop 474'), '474 s7: merchant general row';
+  ASSERT NOT EXISTS (SELECT 1 FROM public.service_providers WHERE user_id = c6), '474 s8: no provider row for a merchant';
+  -- every offered provider service yields a service_providers row and no merchants row
+  FOR svc IN SELECT unnest(ARRAY['plumbing','electrical','cleaning','handyman','carpentry','ac_maintenance','painting',
+      'pest_control','appliance_repair','doctor','clinic','home_services','other']) LOOP
+    pu := gen_random_uuid();
+    INSERT INTO auth.users(id, email) VALUES (pu, 'z474.p.' || svc || '@example.invalid');
+    PERFORM set_config('request.jwt.claim.sub', pu::text, true);
+    PERFORM set_config('role', 'authenticated', true);
+    pr := public.submit_work_request('provider', svc, 'Prov ' || svc);
+    PERFORM set_config('request.jwt.claim.sub', o::text, true);
+    PERFORM public.decide_work_request(pr, 'approve');
+    PERFORM set_config('role', 'postgres', true);
+    PERFORM set_config('request.jwt.claim.sub', '', true);
+    ASSERT EXISTS (SELECT 1 FROM public.service_providers WHERE user_id = pu AND is_verified AND is_available AND rating = 5.0), '474 s9: provider row for ' || svc;
+    ASSERT NOT EXISTS (SELECT 1 FROM public.merchants WHERE owner_user_id = pu), '474 s10: no merchant row for provider ' || svc;
+    ASSERT (SELECT role FROM public.users WHERE id = pu) = 'provider', '474 s11: provider role for ' || svc;
+    ASSERT EXISTS (SELECT 1 FROM public.app_invitation_deliveries WHERE user_id = pu AND channel = 'provider'), '474 s12: invitation for ' || svc;
+  END LOOP;
   -- notifications: decision + existing app invitation fired by the existing triggers
   ASSERT EXISTS (SELECT 1 FROM public.notifications WHERE user_id = c AND idempotency_key = 'work-request-decided-' || r1), '474 z: approval notification';
   ASSERT EXISTS (SELECT 1 FROM public.app_invitation_deliveries WHERE user_id = c AND channel = 'driver'), '474 z1: driver invitation delivered';

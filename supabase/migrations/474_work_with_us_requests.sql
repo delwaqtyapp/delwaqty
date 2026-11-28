@@ -6,7 +6,7 @@
 --   * public.work_requests            one row per request, no direct client writes
 --   * submit_work_request(...)        customer only, validated, rate limited
 --   * cancel_work_request(uuid)       owner cancels a pending request
---   * list_work_requests(text)        admin scope (owner, or MEMBER_MODERATE in the member's region)
+--   * list_work_requests(text)        OWNER-only for now (same as decide)
 --   * decide_work_request(uuid,text,text)   OWNER-only approve/reject, provisions on approve
 -- Documents: the national ID photo is REQUIRED for driver and merchant requests
 -- (the platform must know who handles money and orders). Driving licence, trade
@@ -18,8 +18,14 @@
 -- merchants / drivers / service_providers row, which only approval creates.
 -- NO top-level BEGIN/COMMIT: the applier owns the transaction.
 
+-- Pre-image pin (prod, 2026-11-28): _provision_business_target (438 version) md5
+--    dca21b5c4058f0922a35b426308b2312. Providers are provisioned through it.
 DO $a0$
 BEGIN
+  IF md5(pg_get_functiondef('public._provision_business_target(uuid,text,text)'::regprocedure))
+       <> 'dca21b5c4058f0922a35b426308b2312' THEN
+    RAISE EXCEPTION '474 precondition failed: _provision_business_target changed since review';
+  END IF;
   IF to_regclass('public.work_requests') IS NOT NULL THEN
     RAISE EXCEPTION '474 precondition failed: work_requests already exists';
   END IF;
@@ -67,33 +73,11 @@ REVOKE ALL ON TABLE public.work_requests FROM PUBLIC, anon, authenticated;
 GRANT SELECT ON TABLE public.work_requests TO authenticated;
 GRANT ALL ON TABLE public.work_requests TO service_role;
 
--- Admin scope for one member: the owner, or MEMBER_MODERATE in the member's
--- region (same rule decide_user_verification uses).
-CREATE OR REPLACE FUNCTION public._work_request_admin_scope(p_user uuid)
- RETURNS boolean
- LANGUAGE sql
- STABLE SECURITY DEFINER
- SET search_path TO 'public', 'pg_temp'
-AS $f$
-  SELECT auth.uid() IS NOT NULL AND public.is_admin() AND (
-    public._is_owner_uid(auth.uid())
-    OR EXISTS (
-      SELECT 1 FROM (
-        SELECT region_id FROM public.user_region_preferences
-         WHERE user_id = p_user ORDER BY updated_at DESC LIMIT 1
-      ) r
-       WHERE r.region_id IS NOT NULL
-         AND public.has_permission('MEMBER_MODERATE', public._ops_scope_region(r.region_id))
-    )
-  );
-$f$;
-REVOKE ALL ON FUNCTION public._work_request_admin_scope(uuid) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public._work_request_admin_scope(uuid) TO authenticated, service_role;
-
 CREATE POLICY work_requests_select_own ON public.work_requests
   FOR SELECT TO authenticated USING (user_id = auth.uid());
-CREATE POLICY work_requests_select_admin ON public.work_requests
-  FOR SELECT TO authenticated USING (public._work_request_admin_scope(user_id));
+-- Owner-only for now, matching decide_work_request (widen both together later).
+CREATE POLICY work_requests_select_owner ON public.work_requests
+  FOR SELECT TO authenticated USING (auth.uid() IS NOT NULL AND public._is_owner_uid(auth.uid()));
 
 -- Storage paths must sit in the caller's own folder of identity-documents.
 CREATE OR REPLACE FUNCTION public._work_request_path_ok(p_path text, p_uid uuid)
@@ -108,8 +92,8 @@ AS $f$
      AND position('..' IN p_path) = 0
      AND p_path !~ '[[:cntrl:]\\]';
 $f$;
-REVOKE ALL ON FUNCTION public._work_request_path_ok(text, uuid) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public._work_request_path_ok(text, uuid) TO authenticated, service_role;
+REVOKE ALL ON FUNCTION public._work_request_path_ok(text, uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public._work_request_path_ok(text, uuid) TO service_role;
 
 -- The file must really exist in the private identity-documents bucket.
 CREATE OR REPLACE FUNCTION public._work_request_file_exists(p_path text)
@@ -120,8 +104,8 @@ CREATE OR REPLACE FUNCTION public._work_request_file_exists(p_path text)
 AS $f$
   SELECT EXISTS (SELECT 1 FROM storage.objects WHERE bucket_id = 'identity-documents' AND name = p_path);
 $f$;
-REVOKE ALL ON FUNCTION public._work_request_file_exists(text) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public._work_request_file_exists(text) TO authenticated, service_role;
+REVOKE ALL ON FUNCTION public._work_request_file_exists(text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public._work_request_file_exists(text) TO service_role;
 
 CREATE OR REPLACE FUNCTION public.submit_work_request(
   p_account_type text,
@@ -160,7 +144,7 @@ BEGIN
     RAISE EXCEPTION 'INVALID_NAME';
   END IF;
   IF p_account_type = 'merchant' AND v_service NOT IN
-     ('restaurant','cafe','bakery','sweets','grocery','supermarket','fashion','electronics','general','other') THEN
+     ('restaurant','cafe','bakery','sweets','grocery','supermarket','fashion','electronics','general') THEN
     RAISE EXCEPTION 'INVALID_SERVICE';
   ELSIF p_account_type = 'provider' AND v_service NOT IN
      ('plumbing','electrical','cleaning','handyman','carpentry','ac_maintenance','painting',
@@ -241,7 +225,7 @@ AS $f$
     FROM public.work_requests r
     JOIN public.users u ON u.id = r.user_id
    WHERE (p_status IS NULL OR p_status = 'all' OR r.status = p_status)
-     AND public._work_request_admin_scope(r.user_id)
+     AND auth.uid() IS NOT NULL AND public._is_owner_uid(auth.uid())
    ORDER BY r.created_at DESC
    LIMIT 200;
 $f$;
@@ -306,17 +290,24 @@ BEGIN
       VALUES (r.user_id, r.display_name, coalesce(r.contact_phone, u.phone), r.service, true,
               'verified', true, 'offline');
     END IF;
-  ELSE
-    -- merchants and providers go through the same provisioning the admin
-    -- approval path uses: canonical category spelling (service_categories.type),
-    -- rating 5.0, available, merchants.type validated by its CHECK.
-    v_prov := public._provision_business_target(r.user_id, r.service, r.display_name);
-    IF v_prov->>'merchant_id' IS NULL AND v_prov->>'service_provider_id' IS NULL THEN
+  ELSIF v_role = 'merchant' THEN
+    -- Direct insert on purpose: merchants must never go through the category
+    -- router of _provision_business_target (names like 'other' route to providers).
+    IF NOT EXISTS (SELECT 1 FROM public.merchants WHERE owner_user_id = r.user_id) THEN
+      INSERT INTO public.merchants(owner_user_id, name, email, phone, type, status, is_open,
+                                   delivery_fee, min_order, delivery_time_min, rating)
+      VALUES (r.user_id, r.display_name, coalesce(u.email, ''), coalesce(r.contact_phone, u.phone),
+              r.service, 'active', true, 15, 0, 30, 5.0);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM public.merchants WHERE owner_user_id = r.user_id) THEN
       RAISE EXCEPTION 'Provisioning failed';
     END IF;
-    IF v_prov->>'merchant_id' IS NOT NULL AND r.contact_phone IS NOT NULL THEN
-      UPDATE public.merchants SET phone = coalesce(phone, r.contact_phone)
-       WHERE id = (v_prov->>'merchant_id')::uuid;
+  ELSE
+    -- providers use the same provisioning as the admin approval path: canonical
+    -- category spelling (service_categories.type), rating 5.0, available.
+    v_prov := public._provision_business_target(r.user_id, r.service, r.display_name);
+    IF v_prov->>'service_provider_id' IS NULL THEN
+      RAISE EXCEPTION 'Provisioning failed';
     END IF;
   END IF;
 

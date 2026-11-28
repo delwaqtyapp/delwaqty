@@ -51,62 +51,69 @@ Future<void> showWorkApprovedDialog(BuildContext context, WorkRequest req) {
     builder: (ctx) => Dialog(
       backgroundColor: Colors.transparent,
       insetPadding: const EdgeInsets.symmetric(horizontal: 24),
-      child: Container(
-        padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(32),
-          gradient: const LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [Color(0xFFFFFFFF), Color(0xFFF1EBFF)],
+      // The card is always light: force the light tone (dark logo, dark ink).
+      child: AuthTone(
+        dark: false,
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(32),
+            gradient: const LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [Color(0xFFFFFFFF), Color(0xFFF1EBFF)],
+            ),
+            border: Border.all(color: Colors.white, width: 1.5),
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x665B3DF0),
+                blurRadius: 40,
+                offset: Offset(0, 16),
+              ),
+            ],
           ),
-          border: Border.all(color: Colors.white, width: 1.5),
-          boxShadow: const [
-            BoxShadow(
-              color: Color(0x665B3DF0),
-              blurRadius: 40,
-              offset: Offset(0, 16),
-            ),
-          ],
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const AuthLogo(height: 120),
-            Text(
-              l.workApprovedTitle,
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                color: AuthKit.ink,
-                fontSize: 22,
-                fontWeight: FontWeight.w900,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const AuthLogo(height: 120),
+              Text(
+                l.workApprovedTitle,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  color: AuthKit.ink,
+                  fontSize: 22,
+                  fontWeight: FontWeight.w900,
+                ),
               ),
-            ),
-            const SizedBox(height: 10),
-            Text(
-              l.workApprovedBody,
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                color: AuthKit.hint,
-                fontSize: 15,
-                fontWeight: FontWeight.w600,
+              const SizedBox(height: 10),
+              Text(
+                l.workApprovedBody,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  color: AuthKit.hint,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
-            ),
-            const SizedBox(height: 20),
-            KeyedSubtree(
-              key: const ValueKey('work_approved_download'),
-              child: AuthGradientButton(
-                label: l.workApprovedDownload,
-                icon: Icons.download_rounded,
-                onPressed: () {
-                  Navigator.of(ctx).pop();
-                  router?.push('/profile/app-invitations');
-                },
+              const SizedBox(height: 20),
+              KeyedSubtree(
+                key: const ValueKey('work_approved_download'),
+                child: AuthGradientButton(
+                  label: l.workApprovedDownload,
+                  icon: Icons.download_rounded,
+                  onPressed: () {
+                    Navigator.of(ctx).pop();
+                    router?.push('/profile/app-invitations');
+                  },
+                ),
               ),
-            ),
-            const SizedBox(height: 10),
-            AuthLink(l.workApprovedLater, onTap: () => Navigator.of(ctx).pop()),
-          ],
+              const SizedBox(height: 10),
+              AuthLink(
+                l.workApprovedLater,
+                onTap: () => Navigator.of(ctx).pop(),
+              ),
+            ],
+          ),
         ),
       ),
     ),

@@ -65,9 +65,10 @@ class _FakeRepo implements WorkRequestRepository {
   dynamic noSuchMethod(Invocation i) => super.noSuchMethod(i);
 }
 
-Widget _app(_FakeRepo repo) => ProviderScope(
+Widget _app(_FakeRepo repo, {Brightness b = Brightness.light}) => ProviderScope(
   overrides: [workRequestRepositoryProvider.overrideWithValue(repo)],
   child: MaterialApp(
+    theme: ThemeData(brightness: b),
     localizationsDelegates: AppLocalizations.localizationsDelegates,
     supportedLocales: AppLocalizations.supportedLocales,
     locale: const Locale('ar'),
@@ -166,6 +167,31 @@ void main() {
     expect(repo.cancelled, 'r9');
     expect(find.text('إرسال الطلب'), findsOneWidget);
   });
+
+  for (final b in Brightness.values) {
+    testWidgets('rejection reason is legible in ${b.name} theme', (t) async {
+      final repo = _FakeRepo(
+        const WorkRequest(
+          id: 'r8',
+          accountType: 'driver',
+          service: 'car',
+          displayName: 'X',
+          status: 'rejected',
+          rejectionReason: 'سبب',
+        ),
+      );
+      await t.pumpWidget(_app(repo, b: b));
+      await t.pumpAndSettle();
+      final w = t.widget<Text>(find.textContaining('سبب'));
+      final c = w.style!.color!;
+      expect(
+        c,
+        b == Brightness.dark
+            ? const Color(0xFFFFDAD6)
+            : const Color(0xFF7A1812),
+      );
+    });
+  }
 
   testWidgets('approval popup offers the app download', (t) async {
     await t.pumpWidget(

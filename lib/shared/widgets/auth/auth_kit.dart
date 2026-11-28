@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:flutter/material.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/shared/widgets/pressable_scale.dart';
@@ -10,17 +12,74 @@ import 'package:delwaqty/shared/widgets/pressable_scale.dart';
 class AuthKit {
   AuthKit._();
 
-  static const String backgroundAsset = 'assets/auth/auth_background.webp';
-  static const String logoAsset = 'assets/auth/logo_genie_wordmark.webp';
+  /// Scene sets are theme-bound: light scenes for the light theme, dark
+  /// scenes for the dark theme, never mixed. One scene per set is picked per
+  /// app launch (first ask in the process) and then stays for the session.
+  static const List<String> lightScenes = ['assets/auth/auth_background.webp'];
+  static const List<String> darkScenes = [
+    'assets/auth/scene_1.webp',
+    'assets/auth/scene_2.webp',
+    'assets/auth/scene_3.webp',
+  ];
+  static int _lightPick = -1;
+  static int _darkPick = -1;
+
+  static String sceneFor(Brightness b) {
+    if (b == Brightness.dark) {
+      _darkPick = _darkPick >= 0
+          ? _darkPick
+          : Random().nextInt(darkScenes.length);
+      return darkScenes[_darkPick];
+    }
+    _lightPick = _lightPick >= 0
+        ? _lightPick
+        : Random().nextInt(lightScenes.length);
+    return lightScenes[_lightPick];
+  }
+
+  /// Test hook: pin the scene of one theme.
+  static void debugPickScene(Brightness b, int i) =>
+      b == Brightness.dark ? _darkPick = i : _lightPick = i;
+
+  static const String logoAssetLight = 'assets/auth/logo_genie_wordmark.webp';
+  static const String logoAssetDark =
+      'assets/auth/logo_genie_wordmark_white.webp';
   static const String fallbackLogoAsset =
       'assets/egypt/delwaqty_logo_mark.webp';
 
   static const Color teal = Color(0xFF0F8F8A);
+
   static const Color ink = Color(0xFF2A1B63);
   static const Color hint = Color(0xFF4B3F7A);
   static const Color gradientEnd = Color(0xFF14B8A6);
   static const double fieldRadius = 22;
   static const double buttonHeight = 58;
+}
+
+/// Text tones for whatever sits directly on the scene (not inside cards or
+/// white fields). Follows the active theme's scene set.
+class AuthTone extends InheritedWidget {
+  const AuthTone({super.key, required this.dark, required super.child});
+
+  final bool dark;
+
+  Color get title => dark ? Colors.white : AuthKit.ink;
+  Color get soft => dark ? const Color(0xE0FFFFFF) : AuthKit.hint;
+  Color get link => dark ? const Color(0xFF5EEAD4) : AuthKit.teal;
+  String get logo => dark ? AuthKit.logoAssetDark : AuthKit.logoAssetLight;
+
+  static AuthTone of(BuildContext context) {
+    final t = context.dependOnInheritedWidgetOfExactType<AuthTone>();
+    // Called from a page's own build (above the backdrop): follow the theme.
+    return t ??
+        AuthTone(
+          dark: Theme.of(context).brightness == Brightness.dark,
+          child: const SizedBox.shrink(),
+        );
+  }
+
+  @override
+  bool updateShouldNotify(AuthTone old) => old.dark != dark;
 }
 
 class AuthBackdrop extends StatelessWidget {
@@ -30,44 +89,71 @@ class AuthBackdrop extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      resizeToAvoidBottomInset: true,
-      backgroundColor: const Color(0xFFF1EBFF),
-      body: Stack(
-        fit: StackFit.expand,
-        children: [
-          Image.asset(
-            AuthKit.backgroundAsset,
-            fit: BoxFit.cover,
-            errorBuilder: (_, _, _) => const DecoratedBox(
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final scene = AuthKit.sceneFor(dark ? Brightness.dark : Brightness.light);
+    return AuthTone(
+      dark: dark,
+      child: Scaffold(
+        resizeToAvoidBottomInset: true,
+        backgroundColor: dark
+            ? const Color(0xFF1A0B3D)
+            : const Color(0xFFF1EBFF),
+        body: Stack(
+          fit: StackFit.expand,
+          children: [
+            Image.asset(
+              scene,
+              cacheWidth:
+                  (MediaQuery.sizeOf(context).width *
+                          MediaQuery.devicePixelRatioOf(context))
+                      .round()
+                      .clamp(480, 900),
+              fit: BoxFit.cover,
+              alignment: Alignment.topCenter,
+              gaplessPlayback: true,
+              errorBuilder: (_, _, _) => DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: dark
+                        ? const [
+                            Color(0xFF5B2BC0),
+                            Color(0xFF2A1060),
+                            Color(0xFF1A0B3D),
+                          ]
+                        : const [
+                            Color(0xFFFCE9D6),
+                            Color(0xFFE9E1FF),
+                            Color(0xFFCDEFEA),
+                          ],
+                  ),
+                ),
+              ),
+            ),
+            DecoratedBox(
               decoration: BoxDecoration(
                 gradient: LinearGradient(
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
-                  colors: [
-                    Color(0xFFFCE9D6),
-                    Color(0xFFE9E1FF),
-                    Color(0xFFCDEFEA),
-                  ],
+                  colors: dark
+                      ? const [
+                          Color(0x1A12062E),
+                          Color(0x4D12062E),
+                          Color(0xB312062E),
+                        ]
+                      : const [
+                          Color(0x66FFFFFF),
+                          Color(0xB3FFFFFF),
+                          Color(0x8CFFFFFF),
+                        ],
+                  stops: dark ? const [0.0, 0.45, 1.0] : null,
                 ),
               ),
             ),
-          ),
-          const DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [
-                  Color(0x66FFFFFF),
-                  Color(0xB3FFFFFF),
-                  Color(0x8CFFFFFF),
-                ],
-              ),
-            ),
-          ),
-          SafeArea(child: child),
-        ],
+            SafeArea(child: child),
+          ],
+        ),
       ),
     );
   }
@@ -151,7 +237,7 @@ class AuthLogo extends StatelessWidget {
       child: SizedBox(
         height: height,
         child: Image.asset(
-          AuthKit.logoAsset,
+          AuthTone.of(context).logo,
           fit: BoxFit.contain,
           errorBuilder: (_, _, _) =>
               Image.asset(AuthKit.fallbackLogoAsset, fit: BoxFit.contain),
@@ -173,10 +259,10 @@ class AuthTitle extends StatelessWidget {
         Text(
           text,
           textAlign: TextAlign.center,
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 30,
             fontWeight: FontWeight.w900,
-            color: AuthKit.ink,
+            color: AuthTone.of(context).title,
           ),
         ),
         const SizedBox(height: 4),
@@ -409,9 +495,9 @@ class AuthLink extends StatelessWidget {
           style: TextStyle(
             fontSize: size,
             fontWeight: FontWeight.w800,
-            color: AuthKit.teal,
+            color: AuthTone.of(context).link,
             decoration: TextDecoration.underline,
-            decorationColor: AuthKit.teal,
+            decorationColor: AuthTone.of(context).link,
           ),
         ),
       ),

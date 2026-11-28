@@ -205,10 +205,10 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
             children: [
               Text(
                 l10n.authHaveAccount,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 16,
                   fontWeight: FontWeight.w700,
-                  color: AuthKit.ink,
+                  color: AuthTone.of(context).title,
                 ),
               ),
               AuthLink(l10n.signIn, onTap: () => context.go('/login')),
@@ -251,16 +251,18 @@ class _TermsRow extends StatelessWidget {
               side: BorderSide(
                 color: showError
                     ? Theme.of(context).colorScheme.error
-                    : AppColors.brandPurpleDeep,
+                    : (Theme.of(context).brightness == Brightness.dark
+                          ? Colors.white
+                          : AppColors.brandPurpleDeep),
                 width: 2,
               ),
             ),
             Text(
               l10n.authAgreeTo,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 16,
                 fontWeight: FontWeight.w700,
-                color: AuthKit.ink,
+                color: AuthTone.of(context).title,
               ),
             ),
             AuthLink(l10n.authTermsLink, onTap: onOpenTerms),

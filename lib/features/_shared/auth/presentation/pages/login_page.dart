@@ -422,10 +422,10 @@ class _LoginPageState extends ConsumerState<LoginPage>
                   Text(
                     l10n.authApplicantHint,
                     textAlign: TextAlign.center,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 13,
                       fontWeight: FontWeight.w600,
-                      color: AuthKit.ink,
+                      color: AuthTone.of(context).title,
                     ),
                   ),
                 ],
@@ -446,19 +446,19 @@ class _LoginPageState extends ConsumerState<LoginPage>
       children: [
         Row(
           children: [
-            const Expanded(child: Divider(color: AuthKit.ink)),
+            Expanded(child: Divider(color: AuthTone.of(context).soft)),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: Text(
                 l10n.authOr,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 17,
                   fontWeight: FontWeight.w800,
-                  color: AuthKit.ink,
+                  color: AuthTone.of(context).title,
                 ),
               ),
             ),
-            const Expanded(child: Divider(color: AuthKit.ink)),
+            Expanded(child: Divider(color: AuthTone.of(context).soft)),
           ],
         ),
         const SizedBox(height: 16),
@@ -501,16 +501,16 @@ class _LoginPageState extends ConsumerState<LoginPage>
         children: [
           Text(
             l10n.savedAccounts,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 15,
               fontWeight: FontWeight.w600,
-              color: AuthKit.ink,
+              color: AuthTone.of(context).title,
             ),
           ),
           const SizedBox(height: 4),
           Text(
             l10n.savedAccountsHint,
-            style: TextStyle(fontSize: 12, color: AuthKit.hint),
+            style: TextStyle(fontSize: 12, color: AuthTone.of(context).soft),
           ),
           const SizedBox(height: 12),
           SizedBox(
@@ -611,10 +611,10 @@ class _LoginPageState extends ConsumerState<LoginPage>
       children: [
         Text(
           l10n.dontHaveAccount,
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 16,
             fontWeight: FontWeight.w700,
-            color: AuthKit.ink,
+            color: AuthTone.of(context).title,
           ),
         ),
         AuthLink(l10n.register, onTap: () => context.push('/register')),

@@ -58,10 +58,7 @@ class _AdminWorkRequestsPageState extends ConsumerState<AdminWorkRequestsPage> {
           controller: controller,
           autofocus: true,
           maxLines: 3,
-          decoration: InputDecoration(
-            labelText: l10n.rejectionReason,
-            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-          ),
+          decoration: InputDecoration(labelText: l10n.rejectionReason),
         ),
         actions: [
           TextButton(

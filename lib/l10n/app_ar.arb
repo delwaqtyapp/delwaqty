@@ -3162,7 +3162,7 @@
   "workRequestNoIdCard": "مفيش صورة بطاقة (مش مطلوبة لمقدم الخدمة)",
   "workRequestOptionalDocs": "مستندات اختيارية مرفقة",
   "workRequestDrivingLicense": "رخصة القيادة",
-  "workRequestTradeLicense": "السجل التجاري والضريبي",
+  "workRequestTradeLicense": "الرخصة التجارية",
   "workRequestCommercialRegister": "السجل التجاري",
   "workRequestConfirmApprove": "تقبل الطلب ده؟ العضو هيتحول للنوع المطلوب وهيوصله دعوة لتحميل التطبيق المناسب."
 }

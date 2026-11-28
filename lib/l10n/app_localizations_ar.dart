@@ -8935,7 +8935,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get workRequestDrivingLicense => 'رخصة القيادة';
 
   @override
-  String get workRequestTradeLicense => 'السجل التجاري والضريبي';
+  String get workRequestTradeLicense => 'الرخصة التجارية';
 
   @override
   String get workRequestCommercialRegister => 'السجل التجاري';

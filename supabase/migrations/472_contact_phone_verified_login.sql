@@ -10,11 +10,15 @@
 --     sign-up. Contact only: never used for reset, OTP login or recovery.
 --     Readers of users.phone that may ALSO read contact_phone later (support
 --     tools, admin member screens) must treat it as unverified.
---  2) users.phone_verified_at (timestamptz): set only by server code, never by
---     a client. A BEFORE INSERT/UPDATE trigger stamps it when users.phone is
---     set by a non-client role (claim_phone_change, verify_whatsapp_otp and
---     the phone-mode sign-up all run as definer) and clears it when phone is
---     cleared. Client roles can never write it (guard + trigger).
+--  2) users.phone_verified_at (timestamptz): set ONLY by the three verified
+--     paths themselves, in the same statement that sets users.phone:
+--     verify_whatsapp_otp, claim_phone_change and handle_new_user's
+--     proven-phone path. The BEFORE INSERT/UPDATE trigger never stamps. It is
+--     fail-closed: when users.phone changes (or is cleared) and the writer did
+--     not stamp phone_verified_at in that same statement, the stamp is
+--     cleared. So any other definer write to users.phone (for example
+--     admin_update_member_profile) leaves the number UNVERIFIED. Client roles
+--     can never write the stamp (guard + trigger).
 --  3) users_guard_account_fields also refuses client changes to contact_phone
 --     and phone_verified_at. Members change contact_phone only through
 --     set_contact_phone(text), which normalizes and validates it and never
@@ -36,18 +40,29 @@
 --     verified WhatsApp record for that exact normalized number, or
 --     auth.users.phone_confirmed_at. Everyone else stays unverified and must
 --     verify the number through the existing WhatsApp flow to log in by phone.
+--     Prod dry-run 2026-11-28: 12 users have a phone; 8 get verified (all 8
+--     synthetic phone_<digits>@delwaqty.app accounts, webhook-verified);
+--     4 stay unverified: the owner's own number and 3 bughunt test accounts.
+--  8) contact_phone is CONTACT ONLY. No security-relevant path (login,
+--     reset, OTP, recovery, role or privilege decisions) may read it. It
+--     inherits the users row policies (own row + admin member scope), same as
+--     users.phone, and appears in no view. merchants.phone falling back to
+--     contact_phone at merchant sign-up is intentional (storefront contact).
 --
 -- Pre-image pins (prod, 2026-11-28): auth_login_resolve_email md5
 --    5bfc09ecef5ca40fe28647fc8f695664; handle_new_user
 --    f38bdad4895add1978dd4b32a7cad303; users_guard_account_fields
 --    585c812a19c15858662740530c4f22cb; before_user_created_phone_guard
---    f0f5f2e9c155e76bdf41394ea9da7437; users has 12 indexes incl.
+--    f0f5f2e9c155e76bdf41394ea9da7437; verify_whatsapp_otp d56e5ed25bd9b216e1161bfcf03d5388; claim_phone_change
+--    5570fa62bd38ded71e89d473dcaba8ee; users has 12 indexes incl.
 --    users_normalized_phone_unique (unchanged by this file).
--- NO top-level BEGIN/COMMIT: the applier owns the transaction.
+-- NO top-level BEGIN/COMMIT: the applier owns the transaction. Apply with a
+-- lock_timeout (the applier sets it).
 
 DO $$
 DECLARE
   r record;
+  v_idx int;
 BEGIN
   -- Pre-image pins: each function must still be the prod version, or already
   -- carry this migration's change (re-run). Anything else means drift.
@@ -56,7 +71,9 @@ BEGIN
       ('public.auth_login_resolve_email(text)',          '5bfc09ecef5ca40fe28647fc8f695664', 'phone_verified_at'),
       ('public.handle_new_user()',                       'f38bdad4895add1978dd4b32a7cad303', 'contact_phone'),
       ('public.users_guard_account_fields()',            '585c812a19c15858662740530c4f22cb', 'phone_verified_at'),
-      ('public.before_user_created_phone_guard(jsonb)',  'f0f5f2e9c155e76bdf41394ea9da7437', 'contact_phone')
+      ('public.before_user_created_phone_guard(jsonb)',  'f0f5f2e9c155e76bdf41394ea9da7437', 'contact_phone'),
+      ('public.verify_whatsapp_otp(text,text)',          'd56e5ed25bd9b216e1161bfcf03d5388', 'phone_verified_at'),
+      ('public.claim_phone_change(text,uuid)',           '5570fa62bd38ded71e89d473dcaba8ee', 'phone_verified_at')
     ) AS t(sig, pin, marker)
   LOOP
     IF to_regprocedure(r.sig) IS NULL THEN
@@ -69,6 +86,10 @@ BEGIN
   END LOOP;
   IF to_regclass('public.users') IS NULL OR to_regclass('public.whatsapp_otp_verifications') IS NULL THEN
     RAISE EXCEPTION '472 pre: users or whatsapp_otp_verifications missing';
+  END IF;
+  SELECT count(*) INTO v_idx FROM pg_indexes WHERE schemaname = 'public' AND tablename = 'users';
+  IF v_idx <> 12 THEN
+    RAISE EXCEPTION '472 pre: users has % indexes, pinned 12', v_idx;
   END IF;
 END $$;
 
@@ -94,10 +115,13 @@ UPDATE public.users u
               WHERE w.phone = public._normalize_egypt_phone(u.phone)
                 AND w.verified = true AND w.verified_via = 'webhook')
      OR EXISTS (SELECT 1 FROM auth.users a
-                 WHERE a.id = u.id AND a.phone_confirmed_at IS NOT NULL)
+                 WHERE a.id = u.id AND a.phone_confirmed_at IS NOT NULL
+                   AND public._normalize_egypt_phone(a.phone) = public._normalize_egypt_phone(u.phone))
    );
 
--- Stamp / protect phone_verified_at.
+-- Protect phone_verified_at. The trigger NEVER stamps; verified paths stamp
+-- themselves in the same statement that sets users.phone. Fail closed: a
+-- phone change (or clear) by anyone who did not stamp clears the stamp.
 CREATE OR REPLACE FUNCTION public.users_stamp_phone_verified()
  RETURNS trigger
  LANGUAGE plpgsql
@@ -115,7 +139,12 @@ BEGIN
   END IF;
   IF NEW.phone IS NULL OR btrim(NEW.phone) = '' THEN
     NEW.phone_verified_at := NULL;
-  ELSIF TG_OP = 'INSERT' OR OLD.phone IS DISTINCT FROM NEW.phone THEN
+  ELSIF TG_OP = 'UPDATE'
+        AND OLD.phone IS DISTINCT FROM NEW.phone
+        AND NEW.phone_verified_at IS NOT DISTINCT FROM OLD.phone_verified_at THEN
+    -- phone changed and the writer did not stamp: unverified.
+    NEW.phone_verified_at := NULL;
+  ELSIF TG_OP = 'INSERT' AND NEW.phone_verified_at IS NOT NULL THEN
     NEW.phone_verified_at := now();
   END IF;
   RETURN NEW;
@@ -269,7 +298,7 @@ BEGIN
   END;
 
   INSERT INTO public.users (
-    id, email, full_name, phone, contact_phone, language, is_onboarded,
+    id, email, full_name, phone, phone_verified_at, contact_phone, language, is_onboarded,
     role, user_type, verification_status, created_at, updated_at
   )
   VALUES (
@@ -277,6 +306,7 @@ BEGIN
     COALESCE(NEW.email, ''),
     v_full_name,
     v_phone,
+    CASE WHEN v_phone IS NOT NULL THEN now() END,
     v_contact,
     v_language,
     true,
@@ -288,6 +318,9 @@ BEGIN
   )
   ON CONFLICT (id) DO UPDATE
     SET phone = COALESCE(EXCLUDED.phone, public.users.phone),
+        phone_verified_at = CASE WHEN EXCLUDED.phone IS NOT NULL
+                                  AND EXCLUDED.phone IS DISTINCT FROM public.users.phone
+                                 THEN now() ELSE public.users.phone_verified_at END,
         full_name = CASE
           WHEN public.users.full_name IS NULL OR public.users.full_name = '' OR public.users.full_name = 'User'
           THEN EXCLUDED.full_name
@@ -450,3 +483,163 @@ END;
 $function$;
 REVOKE ALL ON FUNCTION public.auth_login_resolve_email(text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.auth_login_resolve_email(text) TO service_role;
+
+-- The WhatsApp verification paths stamp phone_verified_at themselves, in the
+-- same statement that sets users.phone.
+CREATE OR REPLACE FUNCTION public.claim_phone_change(p_phone text, p_challenge uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+declare
+  v_uid uuid := auth.uid();
+  v_norm text := public._normalize_egypt_phone(p_phone);
+  v_row_id uuid;
+begin
+  if v_uid is null then
+    return jsonb_build_object('ok', false, 'code', 'NOT_AUTHENTICATED');
+  end if;
+  if v_norm !~ '^\+201[0-9]{9}$' then
+    return jsonb_build_object('ok', false, 'code', 'INVALID_PHONE');
+  end if;
+  if p_challenge is null then
+    return jsonb_build_object('ok', false, 'code', 'CHALLENGE_REQUIRED');
+  end if;
+
+  -- Atomic one-time consume of a webhook-verified phone_change proof.
+  update public.whatsapp_otp_verifications
+     set consumed_at = now()
+   where challenge = p_challenge
+     and phone = v_norm
+     and purpose = 'phone_change'
+     and verified = true
+     and verified_via = 'webhook'
+     and consumed_at is null
+     and created_at > now() - interval '1 hour'
+  returning id into v_row_id;
+
+  if v_row_id is null then
+    return jsonb_build_object('ok', false, 'code', 'PHONE_NOT_VERIFIED');
+  end if;
+
+  -- One account per normalized phone (first verified wins).
+  if exists (
+    select 1 from public.users
+     where public._normalize_egypt_phone(phone) = v_norm
+       and id <> v_uid
+  ) then
+    return jsonb_build_object('ok', false, 'code', 'PHONE_ALREADY_REGISTERED');
+  end if;
+
+  update public.users
+     set phone = v_norm,
+         phone_verified_at = now(),
+         updated_at = now()
+   where id = v_uid;
+
+  return jsonb_build_object('ok', true, 'phone', v_norm);
+end;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.verify_whatsapp_otp(p_phone text, p_otp_code text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare
+  v_norm text := public._normalize_egypt_phone(p_phone);
+  v_code text := btrim(coalesce(p_otp_code, ''));
+  v_row public.whatsapp_otp_verifications%rowtype;
+  v_client_role text := coalesce(auth.role(), '');
+begin
+  if length(v_norm) < 10 or length(v_code) < 4 then
+    return jsonb_build_object('ok', false, 'code', 'INVALID_INPUT');
+  end if;
+
+  select * into v_row
+    from public.whatsapp_otp_verifications
+   where phone = v_norm
+     and expires_at > now()
+     and verified = false
+   order by created_at desc
+   limit 1
+   for update;
+
+  -- Client callers never flip a row to verified. If the latest code is
+  -- still unverified, the user must send it from their own WhatsApp.
+  if v_client_role in ('anon', 'authenticated') then
+    if v_row.id is not null and v_row.locked_until is not null and v_row.locked_until > now() then
+      return jsonb_build_object('ok', false, 'code', 'LOCKED');
+    end if;
+
+    -- Already webhook-verified (or service-verified) latest code matching?
+    if exists (
+      select 1 from public.whatsapp_otp_verifications
+       where phone = v_norm
+         and otp_code = v_code
+         and verified = true
+         and created_at > now() - interval '24 hours'
+    ) then
+      if auth.uid() is not null
+         and not exists (
+           select 1 from public.users
+            where public._normalize_egypt_phone(phone) = v_norm
+              and id <> auth.uid()
+         ) then
+        update public.users
+           set phone = v_norm,
+               phone_verified_at = now(),
+               updated_at = now()
+         where id = auth.uid();
+      end if;
+      return jsonb_build_object('ok', true, 'verified', true, 'phone', v_norm);
+    end if;
+
+    -- Count the failed guess against the pending row, keep the lockout.
+    if v_row.id is not null then
+      update public.whatsapp_otp_verifications
+         set attempts = attempts + 1,
+             locked_until = case when attempts + 1 >= 5 then now() + interval '15 minutes' else locked_until end
+       where id = v_row.id;
+    end if;
+    return jsonb_build_object('ok', false, 'code', 'SEND_CODE_VIA_WHATSAPP');
+  end if;
+
+  -- service_role / postgres: legacy behavior for owner/admin test tooling.
+  if v_row.id is not null and v_row.locked_until is not null and v_row.locked_until > now() then
+    return jsonb_build_object('ok', false, 'code', 'LOCKED');
+  end if;
+
+  if v_row.id is null or v_row.otp_code <> v_code then
+    if v_row.id is not null then
+      update public.whatsapp_otp_verifications
+         set attempts = attempts + 1,
+             locked_until = case when attempts + 1 >= 5 then now() + interval '15 minutes' else locked_until end
+       where id = v_row.id;
+    end if;
+    return jsonb_build_object('ok', false, 'code', 'INVALID_OR_EXPIRED_OTP');
+  end if;
+
+  update public.whatsapp_otp_verifications
+     set verified = true,
+         verified_via = coalesce(verified_via, 'service')
+   where id = v_row.id;
+
+  if auth.uid() is not null
+     and not exists (
+       select 1 from public.users
+        where public._normalize_egypt_phone(phone) = v_norm
+          and id <> auth.uid()
+     ) then
+    update public.users
+       set phone = v_norm,
+           phone_verified_at = now(),
+           updated_at = now()
+     where id = auth.uid();
+  end if;
+
+  return jsonb_build_object('ok', true, 'verified', true, 'phone', v_norm);
+end;
+$function$;

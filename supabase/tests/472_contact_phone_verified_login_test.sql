@@ -4,6 +4,7 @@ DO $$
 DECLARE
   a uuid := gen_random_uuid(); b uuid := gen_random_uuid(); c uuid := gen_random_uuid();
   g uuid := gen_random_uuid(); p1 uuid := gen_random_uuid();
+  d uuid := gen_random_uuid(); e uuid := gen_random_uuid(); ch uuid := gen_random_uuid();
   v_msg text; v_r jsonb; v_x text; v_n int;
 BEGIN
   -- email sign-up with contact_phone: stored as CONTACT, users.phone stays null
@@ -62,6 +63,40 @@ BEGIN
   ASSERT NOT has_function_privilege('anon', 'public.auth_login_resolve_email(text)', 'EXECUTE'), '472 q2: resolver anon-callable';
   ASSERT has_function_privilege('service_role', 'public.auth_login_resolve_email(text)', 'EXECUTE'), '472 q3: resolver not service-callable';
   ASSERT NOT has_function_privilege('anon', 'public.set_contact_phone(text)', 'EXECUTE'), '472 r: set_contact_phone anon-callable';
+
+  -- R1: a non-stamping definer write to users.phone (what admin_update_member_profile does)
+  -- leaves the number UNVERIFIED and unresolvable
+  INSERT INTO auth.users(id, email) VALUES (d, 'z472.d@example.invalid');
+  UPDATE public.users SET phone = '+201077770001' WHERE id = d;
+  ASSERT (SELECT phone_verified_at IS NULL FROM public.users WHERE id = d), '472 t: admin-style phone write stamped verification';
+  ASSERT public.auth_login_resolve_email('01077770001') IS NULL, '472 u: admin-set phone resolved';
+  -- even when the writer tries to stamp together with a client-style move, clearing the phone clears the stamp
+  UPDATE public.users SET phone = NULL WHERE id = p1;
+  ASSERT (SELECT phone_verified_at IS NULL FROM public.users WHERE id = p1), '472 v: cleared phone keeps stamp';
+  UPDATE public.users SET phone = '+201055550999' WHERE id = p1;
+  ASSERT (SELECT phone_verified_at IS NULL FROM public.users WHERE id = p1), '472 w: re-set phone without stamp became verified';
+  -- claim_phone_change (verified path) stamps in the same statement
+  INSERT INTO auth.users(id, email) VALUES (e, 'z472.e@example.invalid');
+  INSERT INTO public.whatsapp_otp_verifications(phone, otp_code, purpose, verified, verified_via, expires_at, challenge)
+    VALUES ('+201077770002', '654321', 'phone_change', true, 'webhook', now() + interval '10 minutes', ch);
+  PERFORM set_config('request.jwt.claim.sub', e::text, true);
+  PERFORM set_config('role', 'authenticated', true);
+  v_r := public.claim_phone_change('01077770002', ch);
+  PERFORM set_config('role', 'postgres', true);
+  PERFORM set_config('request.jwt.claim.sub', '', true);
+  ASSERT (v_r->>'ok')::boolean, '472 x: claim_phone_change: ' || v_r::text;
+  ASSERT (SELECT phone_verified_at IS NOT NULL FROM public.users WHERE id = e), '472 y: claim did not stamp';
+  ASSERT public.auth_login_resolve_email('01077770002') = 'z472.e@example.invalid', '472 z: claimed phone does not resolve';
+  -- a client cannot clear or move the stamp either
+  PERFORM set_config('request.jwt.claim.sub', e::text, true);
+  PERFORM set_config('role', 'authenticated', true);
+  BEGIN UPDATE public.users SET phone_verified_at = NULL WHERE id = e; v_msg := NULL;
+  EXCEPTION WHEN OTHERS THEN v_msg := SQLERRM; END;
+  PERFORM set_config('role', 'postgres', true);
+  PERFORM set_config('request.jwt.claim.sub', '', true);
+  ASSERT v_msg LIKE '%Phone verification is managed%', '472 aa: client cleared stamp: ' || coalesce(v_msg,'ok');
+  -- backfill rule: auth-confirmed phone counts only when it equals users.phone
+  -- (covered by the prod dry-run: 12 with phone, 8 verified, the 8 synthetic phone accounts)
   -- hook: email path with a bad contact_phone is refused, a good one passes
   v_r := public.before_user_created_phone_guard('{"user":{"email":"zz@example.com","user_metadata":{"contact_phone":"123"},"app_metadata":{"provider":"email"}}}'::jsonb);
   IF public.auth_methods()->>'email' = 'true' THEN

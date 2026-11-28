@@ -23,6 +23,11 @@ BEGIN
     ('identity-documents', card_c2), ('identity-documents', c5::text || '/id-card.jpg'),
     ('identity-documents', c6::text || '/id-card.jpg');
 
+  -- CI databases have no seeded service_categories; prod has acMaintenance. Seed it
+  -- here (rolled back) so the canonical-spelling assertion means the same thing.
+  INSERT INTO public.service_categories(name_ar, name_en, type, is_active)
+    SELECT 'تكييف', 'AC maintenance', 'acMaintenance', true
+     WHERE NOT EXISTS (SELECT 1 FROM public.service_categories WHERE type = 'acMaintenance');
   -- everyone starts as a customer
   ASSERT (SELECT bool_and(role = 'customer' AND user_type = 'customer') FROM public.users WHERE id IN (c, c2, c3, c4)), '474 a: new accounts are customers';
 

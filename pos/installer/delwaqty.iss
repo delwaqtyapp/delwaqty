@@ -1,4 +1,4 @@
-; Delwaqty POS installer (manual reinstall; in-app auto-update is not in this release)
+﻿; Delwaqty Cashier installer (manual reinstall; in-app auto-update is not in this release)
 ; Single shop build (DelwaqtyShopPos). Two payloads, same script:
 ;   net8.0-windows self-contained (Windows 10+)
 ;   net48 + .NET Framework 4.8 web bootstrapper (Windows 7 SP1 fallback)
@@ -26,11 +26,13 @@
 [Setup]
 ; Fixed once: never change, or upgrades stop detecting the installed app.
 AppId={{2AB17727-0344-429A-A483-09C214E72080}
-AppName=Delwaqty POS
+AppName=دلوقتي كاشير (Delwaqty Cashier)
+SetupIconFile=..\Delwaqty.Pos.Wpf\Assets\delwaqty.ico
+UninstallDisplayIcon={app}\DelwaqtyShopPos.exe
 AppVersion={#AppVersion}
 AppPublisher=Delwaqty
 DefaultDirName={autopf}\DelwaqtyPos
-DefaultGroupName=Delwaqty POS
+DefaultGroupName=دلوقتي كاشير
 OutputDir={#OutputDir}
 OutputBaseFilename={#OutputBase}
 ; Per-machine install (NOT per-user): every Windows user on the shop PC runs
@@ -63,15 +65,15 @@ Source: "{#Net48Bootstrapper}"; DestDir: "{tmp}"; Flags: deleteafterinstall
 #endif
 
 [Icons]
-Name: "{group}\Delwaqty POS"; Filename: "{app}\DelwaqtyShopPos.exe"
-Name: "{commondesktop}\Delwaqty POS"; Filename: "{app}\DelwaqtyShopPos.exe"; Tasks: desktopicon
+Name: "{group}\دلوقتي كاشير"; Filename: "{app}\DelwaqtyShopPos.exe"; IconFilename: "{app}\DelwaqtyShopPos.exe"
+Name: "{commondesktop}\دلوقتي كاشير"; Filename: "{app}\DelwaqtyShopPos.exe"; IconFilename: "{app}\DelwaqtyShopPos.exe"; Tasks: desktopicon
 
 [Run]
 #ifdef Net48Bootstrapper
 ; Install .NET Framework 4.8 only when the machine lacks it (Release >= 528040).
 Filename: "{tmp}\ndp48-web.exe"; Parameters: "/q /norestart"; Check: Not Net48Installed; StatusMsg: "Installing .NET Framework 4.8..."
 #endif
-Filename: "{app}\DelwaqtyShopPos.exe"; Description: "Run Delwaqty POS"; Flags: nowait postinstall skipifsilent runasoriginaluser
+Filename: "{app}\DelwaqtyShopPos.exe"; Description: "Run Delwaqty Cashier"; Flags: nowait postinstall skipifsilent runasoriginaluser
 
 [Code]
 function Net48Installed: Boolean;

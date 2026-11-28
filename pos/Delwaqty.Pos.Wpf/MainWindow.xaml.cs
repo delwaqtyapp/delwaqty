@@ -367,8 +367,13 @@ namespace Delwaqty.Pos.Wpf
         private void AddProduct_Click(object sender, RoutedEventArgs e)
         {
             var creator = new ProductCreator(_sync, _state.MerchantId);
-            var dlg = new AddProductDialog(creator, _products) { Owner = this };
-            dlg.ShowDialog();
+            var dlg = new AddProductDialog(creator, _products, EnsureSession) { Owner = this };
+            if (dlg.ShowDialog() == true)
+            {
+                StatusText.Text = "تمت إضافة الصنف إلى متجرك على المنصة";
+                SearchResults.ItemsSource = DoSearch(SearchBox.Text);
+                StockResults.ItemsSource = DoSearch(StockSearchBox.Text);
+            }
         }
 
         private void PriceChange_Click(object sender, RoutedEventArgs e)

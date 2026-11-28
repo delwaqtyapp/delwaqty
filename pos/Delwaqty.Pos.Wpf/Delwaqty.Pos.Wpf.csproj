@@ -8,7 +8,7 @@
     <Nullable>disable</Nullable>
     <RootNamespace>Delwaqty.Pos.Wpf</RootNamespace>
     <AssemblyName>DelwaqtyShopPos</AssemblyName>
-    <ApplicationIcon></ApplicationIcon>
+    <ApplicationIcon>Assets\delwaqty.ico</ApplicationIcon>
     <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
   </PropertyGroup>
   <ItemGroup>
@@ -16,6 +16,10 @@
   </ItemGroup>
   <ItemGroup Condition="'$(TargetFramework)' == 'net48'">
     <Reference Include="System.Net.Http" />
+  </ItemGroup>
+  <ItemGroup>
+    <Resource Include="Assets\delwaqty-logo.png" />
+    <Resource Include="Assets\delwaqty.ico" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Delwaqty.Pos.Core\Delwaqty.Pos.Core.csproj" />

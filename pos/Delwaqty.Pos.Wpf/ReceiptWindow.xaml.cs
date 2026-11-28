@@ -32,7 +32,7 @@ namespace Delwaqty.Pos.Wpf
                 };
                 visual.Measure(new System.Windows.Size(dlg.PrintableAreaWidth, double.PositiveInfinity));
                 visual.Arrange(new Rect(visual.DesiredSize));
-                dlg.PrintVisual(visual, "Delwaqty POS receipt");
+                dlg.PrintVisual(visual, "Delwaqty Cashier receipt");
             }
             catch (Exception ex)
             {

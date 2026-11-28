@@ -20,7 +20,8 @@
 -- Pre-image pins (prod, 2026-11-28): merchants_guard_sensitive_fields md5
 --    3556653a225599e861e35d3577a79a9c; spatial_ref_sys 8500 rows, content md5
 --    86bda0c499a8f5eabedd1c50c3641749 (srid||auth_name||srtext ordered by srid).
--- Re-runnable: already-patched is accepted.
+-- Re-runnable: already-patched is accepted. The 8500 row count is the hard pin;
+-- the content md5 is informational.
 
 -- B) merchants guard
 DO $$
@@ -111,12 +112,16 @@ BEGIN
     RAISE NOTICE '470: public.spatial_ref_sys not present, skipping the write block';
     RETURN;
   END IF;
-  DROP TRIGGER IF EXISTS spatial_ref_sys_block_row ON public.spatial_ref_sys;
-  CREATE TRIGGER spatial_ref_sys_block_row
-    BEFORE INSERT OR UPDATE OR DELETE ON public.spatial_ref_sys
-    FOR EACH ROW EXECUTE FUNCTION public.spatial_ref_sys_block_writes();
-  DROP TRIGGER IF EXISTS spatial_ref_sys_block_trunc ON public.spatial_ref_sys;
-  CREATE TRIGGER spatial_ref_sys_block_trunc
-    BEFORE TRUNCATE ON public.spatial_ref_sys
-    FOR EACH STATEMENT EXECUTE FUNCTION public.spatial_ref_sys_block_writes();
+  -- No DROP TRIGGER: dropping needs table ownership (supabase_admin), CREATE
+  -- only needs the TRIGGER privilege postgres holds. Create only when absent.
+  IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = 'public.spatial_ref_sys'::regclass AND tgname = 'spatial_ref_sys_block_row') THEN
+    CREATE TRIGGER spatial_ref_sys_block_row
+      BEFORE INSERT OR UPDATE OR DELETE ON public.spatial_ref_sys
+      FOR EACH ROW EXECUTE FUNCTION public.spatial_ref_sys_block_writes();
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = 'public.spatial_ref_sys'::regclass AND tgname = 'spatial_ref_sys_block_trunc') THEN
+    CREATE TRIGGER spatial_ref_sys_block_trunc
+      BEFORE TRUNCATE ON public.spatial_ref_sys
+      FOR EACH STATEMENT EXECUTE FUNCTION public.spatial_ref_sys_block_writes();
+  END IF;
 END $$;

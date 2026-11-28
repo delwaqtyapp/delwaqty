@@ -38,6 +38,17 @@ BEGIN
   v := public.request_whatsapp_otp('01094730022', 'register');
   ASSERT v->>'code' = 'RATE_LIMITED', '473 e3: 11th in a day must be limited: ' || v::text;
 
+  -- reserved budget: at 700 codes in 24h anonymous purposes are refused
+  DELETE FROM public.whatsapp_otp_verifications WHERE created_at > now() - interval '24 hours' AND phone LIKE '+20109473%';
+  FOR i IN 1..700 LOOP
+    INSERT INTO public.whatsapp_otp_verifications(phone, otp_code, purpose, verified, expires_at, created_at)
+    VALUES ('+2010947' || lpad((3000 + i)::text, 4, '0'), '123456', 'register', false, now() - interval '1 hour', now() - interval '30 minutes');
+  END LOOP;
+  SELECT count(*) INTO i FROM public.whatsapp_otp_verifications WHERE created_at > now() - interval '24 hours';
+  IF i >= 700 THEN
+    v := public.request_whatsapp_otp('01094739999', 'register');
+    ASSERT v->>'code' = 'RATE_LIMITED', '473 f: anonymous purpose must be refused at the reserve line: ' || v::text;
+  END IF;
   UPDATE public.platform_settings SET whatsapp_otp_number = v_saved WHERE id = 'default';
 END $$;
 ROLLBACK;

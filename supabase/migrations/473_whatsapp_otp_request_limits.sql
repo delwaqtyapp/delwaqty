@@ -15,9 +15,14 @@
 --     the member has no session yet.
 --   * Per destination: at most 3 codes per hour and 10 per day, across all
 --     purposes (the old 3 per 10 minutes is implied by the hourly cap).
---   * Per caller IP: 30 per hour (unchanged, same primitive).
+--   * Per caller IP: 10 per hour for anonymous callers (register,
+--     password_reset), 30 per hour for signed-in members (separate buckets).
 --   * Platform cost cap: at most 1000 codes per rolling 24 hours in total,
---     so a distributed spray cannot run up the WhatsApp bill.
+--     so a distributed spray cannot run up the WhatsApp bill. Anonymous
+--     purposes may use at most 700 of those 1000; the last 300 are reserved
+--     for signed-in purposes (phone_change, verify_contact), so an anonymous
+--     spray cannot lock members out of verifying. Crossing 700 in 24 hours
+--     writes a LOG line ('otp budget 70%') as the operator alert signal.
 -- Attempt cap per code is already enforced by verify_whatsapp_otp (5 wrong
 -- tries lock the destination for 15 minutes) and is unchanged.
 -- Pre-image pin (prod, 2026-11-28): request_whatsapp_otp md5
@@ -91,17 +96,29 @@ begin
     return jsonb_build_object('ok', false, 'code', 'RATE_LIMITED');
   end if;
 
-  -- Platform cost cap: 1000 codes per rolling 24 hours in total.
+  -- Platform cost cap: 1000 codes per rolling 24 hours in total, with the
+  -- last 300 reserved for signed-in purposes.
   select count(*) into v_global
     from public.whatsapp_otp_verifications
    where created_at > now() - interval '24 hours';
-  if v_global >= 1000 then
+  if v_global >= 1000
+     or (v_global >= 700 and v_purpose in ('register', 'password_reset')) then
     return jsonb_build_object('ok', false, 'code', 'RATE_LIMITED');
   end if;
+  if v_global = 700 then
+    raise log 'otp budget 70%% reached: % codes in the last 24 hours', v_global;
+  end if;
 
-  -- 414: per-IP hourly bucket, in its own 'otp-ip:' namespace.
-  if not public._lookup_rate_allow('otp-ip:' || public._lookup_caller_ip(), 30) then
-    return jsonb_build_object('ok', false, 'code', 'RATE_LIMITED');
+  -- 414: per-IP hourly bucket in its own namespace: 10/h anonymous,
+  -- 30/h signed in.
+  if v_purpose in ('register', 'password_reset') then
+    if not public._lookup_rate_allow('otp-ip-anon:' || public._lookup_caller_ip(), 10) then
+      return jsonb_build_object('ok', false, 'code', 'RATE_LIMITED');
+    end if;
+  else
+    if not public._lookup_rate_allow('otp-ip:' || public._lookup_caller_ip(), 30) then
+      return jsonb_build_object('ok', false, 'code', 'RATE_LIMITED');
+    end if;
   end if;
 
   update public.whatsapp_otp_verifications

@@ -1,10 +1,11 @@
-// auth-login-identifier: session-only login for phone or username.
-// Email is NOT a login identifier (441): email-shaped input resolves
-// to NULL server-side and is answered exactly like an unknown
-// identifier. Email remains for password reset and account contact
-// only; the username/phone rule is scoped to THIS function - the
-// direct GoTrue endpoint (old builds, admin web gate) still accepts
-// email until the legacy path is retired.
+// auth-login-identifier: session-only login for email, phone or username.
+// Owner decision 2026-11-28: the one login field accepts the sign-up email,
+// a VERIFIED phone number or the username. The server-side resolver
+// (auth_login_resolve_email) maps an email-shaped identifier to the account
+// email, a verified phone by exact normalized match (472), or a username.
+// Unverified phones, unknown identifiers and wrong passwords are all answered
+// with the same generic 401. Phone-only technical emails (phone_<digits>@
+// delwaqty.app) are never accepted as an email identifier.
 //
 // Replaces the client-side resolve-then-sign-in flow: the app used to
 // call the anon-granted lookup_email_by_phone / lookup_email_by_username

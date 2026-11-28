@@ -84,6 +84,12 @@ class _AdminQuickActionsPageState extends ConsumerState<AdminQuickActionsPage> {
             '/admin/verifications',
           ),
           _ActionData(
+            l10n.adminWorkRequests,
+            Icons.work_outline_rounded,
+            const Color(0xFF14B8A6),
+            '/admin/work-requests',
+          ),
+          _ActionData(
             l10n.adminApprovals,
             Icons.fact_check_rounded,
             const Color(0xFF8B5CF6),

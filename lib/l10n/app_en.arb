@@ -3235,5 +3235,19 @@
   "newEmailLabel": "New email",
   "emailChangeSent": "Check your new email and open the link to confirm the change.",
   "@adminPricingConfirmTitle": {"placeholders": {"service": {"type": "String"}}},
-  "@adminPricingConfirmSample": {"placeholders": {"fare": {"type": "String"}}}
+  "@adminPricingConfirmSample": {"placeholders": {"fare": {"type": "String"}}},
+  "adminWorkRequests": "Work requests",
+  "workRequestsEmpty": "No pending work requests",
+  "workRequestsOwnerOnly": "Only the owner can review work requests",
+  "workRequestTypeMerchant": "Merchant",
+  "workRequestTypeProvider": "Service provider",
+  "workRequestTypeDriver": "Delivery captain",
+  "workRequestIdCard": "National ID photo",
+  "workRequestViewIdCard": "View national ID photo",
+  "workRequestNoIdCard": "No ID photo (not required for service providers)",
+  "workRequestOptionalDocs": "Optional documents sent",
+  "workRequestDrivingLicense": "Driving licence",
+  "workRequestTradeLicense": "Trade licence",
+  "workRequestCommercialRegister": "Commercial register",
+  "workRequestConfirmApprove": "Approve this request? The member becomes this account type and is invited to download the matching app."
 }

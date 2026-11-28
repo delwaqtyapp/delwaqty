@@ -8900,4 +8900,47 @@ class AppLocalizationsAr extends AppLocalizations {
   @override
   String get emailChangeSent =>
       'افتح بريدك الجديد واضغط على الرابط لتأكيد التغيير.';
+
+  @override
+  String get adminWorkRequests => 'طلبات اعمل معنا';
+
+  @override
+  String get workRequestsEmpty => 'مفيش طلبات معلقة';
+
+  @override
+  String get workRequestsOwnerOnly => 'مراجعة الطلبات للمالك فقط';
+
+  @override
+  String get workRequestTypeMerchant => 'تاجر';
+
+  @override
+  String get workRequestTypeProvider => 'مقدم خدمة';
+
+  @override
+  String get workRequestTypeDriver => 'كابتن توصيل';
+
+  @override
+  String get workRequestIdCard => 'صورة البطاقة';
+
+  @override
+  String get workRequestViewIdCard => 'عرض صورة البطاقة';
+
+  @override
+  String get workRequestNoIdCard => 'مفيش صورة بطاقة (مش مطلوبة لمقدم الخدمة)';
+
+  @override
+  String get workRequestOptionalDocs => 'مستندات اختيارية مرفقة';
+
+  @override
+  String get workRequestDrivingLicense => 'رخصة القيادة';
+
+  @override
+  String get workRequestTradeLicense => 'السجل التجاري والضريبي';
+
+  @override
+  String get workRequestCommercialRegister => 'السجل التجاري';
+
+  @override
+  String get workRequestConfirmApprove =>
+      'تقبل الطلب ده؟ العضو هيتحول للنوع المطلوب وهيوصله دعوة لتحميل التطبيق المناسب.';
 }

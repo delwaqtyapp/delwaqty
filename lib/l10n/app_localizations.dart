@@ -16939,6 +16939,90 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Check your new email and open the link to confirm the change.'**
   String get emailChangeSent;
+
+  /// No description provided for @adminWorkRequests.
+  ///
+  /// In en, this message translates to:
+  /// **'Work requests'**
+  String get adminWorkRequests;
+
+  /// No description provided for @workRequestsEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No pending work requests'**
+  String get workRequestsEmpty;
+
+  /// No description provided for @workRequestsOwnerOnly.
+  ///
+  /// In en, this message translates to:
+  /// **'Only the owner can review work requests'**
+  String get workRequestsOwnerOnly;
+
+  /// No description provided for @workRequestTypeMerchant.
+  ///
+  /// In en, this message translates to:
+  /// **'Merchant'**
+  String get workRequestTypeMerchant;
+
+  /// No description provided for @workRequestTypeProvider.
+  ///
+  /// In en, this message translates to:
+  /// **'Service provider'**
+  String get workRequestTypeProvider;
+
+  /// No description provided for @workRequestTypeDriver.
+  ///
+  /// In en, this message translates to:
+  /// **'Delivery captain'**
+  String get workRequestTypeDriver;
+
+  /// No description provided for @workRequestIdCard.
+  ///
+  /// In en, this message translates to:
+  /// **'National ID photo'**
+  String get workRequestIdCard;
+
+  /// No description provided for @workRequestViewIdCard.
+  ///
+  /// In en, this message translates to:
+  /// **'View national ID photo'**
+  String get workRequestViewIdCard;
+
+  /// No description provided for @workRequestNoIdCard.
+  ///
+  /// In en, this message translates to:
+  /// **'No ID photo (not required for service providers)'**
+  String get workRequestNoIdCard;
+
+  /// No description provided for @workRequestOptionalDocs.
+  ///
+  /// In en, this message translates to:
+  /// **'Optional documents sent'**
+  String get workRequestOptionalDocs;
+
+  /// No description provided for @workRequestDrivingLicense.
+  ///
+  /// In en, this message translates to:
+  /// **'Driving licence'**
+  String get workRequestDrivingLicense;
+
+  /// No description provided for @workRequestTradeLicense.
+  ///
+  /// In en, this message translates to:
+  /// **'Trade licence'**
+  String get workRequestTradeLicense;
+
+  /// No description provided for @workRequestCommercialRegister.
+  ///
+  /// In en, this message translates to:
+  /// **'Commercial register'**
+  String get workRequestCommercialRegister;
+
+  /// No description provided for @workRequestConfirmApprove.
+  ///
+  /// In en, this message translates to:
+  /// **'Approve this request? The member becomes this account type and is invited to download the matching app.'**
+  String get workRequestConfirmApprove;
 }
 
 class _AppLocalizationsDelegate

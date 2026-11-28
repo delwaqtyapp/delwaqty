@@ -45,6 +45,10 @@ abstract final class AppTheme {
       seedColor: AppColors.brandViolet,
       brightness: Brightness.dark,
       primary: AppColors.brandViolet,
+      // White labels on the violet primary (measured 4.23:1, the best either
+      // white or near-black gives on 8B5CF6). The seed-derived dark grey
+      // rendered button text dark grey on purple.
+      onPrimary: Colors.white,
       secondary: AppColors.brandGradientEndSoft,
       tertiary: AppColors.tertiaryDark,
       error: AppColors.errorDark,

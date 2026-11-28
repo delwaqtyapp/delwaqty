@@ -9092,4 +9092,21 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get authApplicantHint =>
       'New here? Create a customer account first, then tap \"Work with us\" in your profile to apply.';
+
+  @override
+  String get resetPasswordTitle => 'Set a new password';
+
+  @override
+  String get resetPasswordIntro => 'Choose a new password for your account.';
+
+  @override
+  String get resetPasswordSave => 'Save password';
+
+  @override
+  String get resetPasswordDone =>
+      'Password changed. Sign in with your new password.';
+
+  @override
+  String get resetPasswordFailed =>
+      'Could not change the password. The link may have expired. Request a new one.';
 }

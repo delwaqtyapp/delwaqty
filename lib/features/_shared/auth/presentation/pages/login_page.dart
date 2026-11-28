@@ -16,6 +16,7 @@ import 'package:delwaqty/domain/entities/user.dart';
 import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
 import 'package:delwaqty/features/_shared/auth/domain/saved_account.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
+import 'package:delwaqty/features/_shared/auth/presentation/recovery_state.dart';
 import 'package:delwaqty/features/_shared/device_lock/device_lock_provider.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/shared/widgets/auth/auth_kit.dart';
@@ -49,6 +50,7 @@ class _LoginPageState extends ConsumerState<LoginPage>
   @override
   void initState() {
     super.initState();
+    _showPasswordChangedNotice();
     _checkBiometric();
     _loadSavedAccounts();
     _shakeController = AnimationController(
@@ -328,6 +330,17 @@ class _LoginPageState extends ConsumerState<LoginPage>
       setState(() => _savedAccounts = accounts);
       context.showAppSnackBar(l10n.accountRemoved);
     }
+  }
+
+  /// After a successful password reset the app restarts its scope on the
+  /// login screen; say so once.
+  void _showPasswordChangedNotice() {
+    if (!RecoveryGate.changedNotice.value) return;
+    RecoveryGate.changedNotice.value = false;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      context.showAppSnackBar(AppLocalizations.of(context).resetPasswordDone);
+    });
   }
 
   @override

@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:delwaqty/core/bootstrap/backend_bootstrap.dart';
+import 'package:delwaqty/features/_shared/auth/presentation/recovery_state.dart';
 
 /// Resets the ENTIRE provider container whenever the authenticated Supabase
 /// user id changes (logout, login, or switching accounts on the same
@@ -49,9 +50,19 @@ class _AuthScopeGateState extends State<AuthScopeGate> {
       if (!mounted) return;
       // A session may have been restored while the backend was booting.
       final restored = _readUserId();
+      unawaited(
+        RecoveryGate.finishLaunch(restored)
+            .then((_) => RecoveryGate.restore(restored)),
+      );
       if (restored != _userId) setState(() => _userId = restored);
       _sub ??= Supabase.instance.client.auth.onAuthStateChange.listen((event) {
         final id = event.session?.user.id;
+        // A recovery link: remember it OUTSIDE the keyed scope (the user id
+        // change below rebuilds every provider) so the set-new-password
+        // screen survives the rebuild and an app restart.
+        if (event.event == AuthChangeEvent.passwordRecovery && id != null) {
+          unawaited(RecoveryGate.mark(id));
+        }
         // Token refreshes keep the same id and must NOT rebuild the app;
         // only an actual user change (incl. null on logout) resets state.
         if (id != _userId && mounted) {

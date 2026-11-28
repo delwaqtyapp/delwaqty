@@ -228,7 +228,7 @@ class SupabaseAuthDataSource {
 
   Future<void> resetPassword(String email) async {
     try {
-      await _auth.resetPasswordForEmail(email);
+      await _auth.resetPasswordForEmail(email, redirectTo: _oauthRedirectTo);
       _logger.i('Password reset email requested');
     } catch (e, stack) {
       _logger.e('Password reset failed', e, stack);

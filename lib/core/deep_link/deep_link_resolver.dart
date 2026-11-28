@@ -19,6 +19,12 @@ enum DeepLinkRoute {
   /// activation email. The app signs the temporary session out and shows the
   /// login page with an "account active" message.
   emailActivated,
+
+  /// `io.delwaqty://login-callback` carrying `type=recovery`: the password
+  /// reset email. The auth SDK signs the temporary session in and raises its
+  /// recovery event; the app must show the set-new-password screen, never the
+  /// "email verified" dialog.
+  passwordRecovery,
 }
 
 class DeepLinkResolver {
@@ -47,6 +53,7 @@ class DeepLinkResolver {
     }
     if (!uri.hasAuthority) return null;
     return switch (uri.host) {
+      _callbackHost when _isRecovery(uri) => DeepLinkRoute.passwordRecovery,
       // Only a link that carries a fresh session (implicit fragment tokens or
       // a PKCE code) counts as an activation; a bare /activated link from
       // anywhere else must not sign the user out.
@@ -56,6 +63,13 @@ class DeepLinkResolver {
       _ => null,
     };
   }
+
+  static bool _isRecovery(Uri uri) =>
+      uri.queryParameters['type'] == 'recovery' ||
+      Uri.splitQueryString(
+            uri.fragment.contains('=') ? uri.fragment : '',
+          )['type'] ==
+          'recovery';
 
   static bool _carriesSession(Uri uri) =>
       uri.fragment.contains('access_token=') ||

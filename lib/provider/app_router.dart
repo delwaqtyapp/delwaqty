@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:delwaqty/features/_shared/auth/presentation/recovery_state.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -16,6 +17,10 @@ final GlobalKey<NavigatorState> providerRootNavigatorKey =
 final providerGoRouterProvider = Provider<GoRouter>((ref) {
   final registry = FeatureRegistry.instance;
   final refreshNotifier = ValueNotifier<int>(0);
+
+  ref.listen<bool>(passwordRecoveryPendingProvider, (previous, next) {
+    refreshNotifier.value++;
+  });
 
   ref.listen<AuthState>(authStateProvider, (previous, next) {
     refreshNotifier.value++;
@@ -53,11 +58,22 @@ final providerGoRouterProvider = Provider<GoRouter>((ref) {
           state.matchedLocation == '/login' ||
           state.matchedLocation == '/register' ||
           state.matchedLocation == '/forgot-password' ||
-          state.matchedLocation == '/terms';
+          state.matchedLocation == '/terms' ||
+          state.matchedLocation == resetPasswordRoute;
       final isVerificationPendingRoute =
           state.matchedLocation == '/pending-verification';
 
       if (isSplash || isOnboarding) return null;
+
+      // A recovery link signed a temporary session in: stay on the
+      // set-new-password screen until it is finished or cancelled.
+      final recoveryPending = ref.read(passwordRecoveryPendingProvider);
+      if (recoveryPending || state.matchedLocation == resetPasswordRoute) {
+        return recoveryRedirect(
+          pending: recoveryPending,
+          location: state.matchedLocation,
+        );
+      }
 
       final lock = ref.read(deviceLockProvider);
       // App Lock is a device-credential gate; it does not apply to web

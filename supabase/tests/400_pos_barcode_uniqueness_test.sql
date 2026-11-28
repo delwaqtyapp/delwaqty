@@ -6,6 +6,14 @@ insert into auth.users(id,email,raw_user_meta_data)
 select o1,'zz-test-400-owner1@example.invalid','{"full_name":"zz-test-400-o1","user_type":"merchant"}'::jsonb from _t400;
 insert into auth.users(id,email,raw_user_meta_data)
 select o2,'zz-test-400-owner2@example.invalid','{"full_name":"zz-test-400-o2","user_type":"merchant"}'::jsonb from _t400;
+-- 475: signup metadata no longer picks a role. Promote fixtures as the
+-- admin-approved flow would (role update, plus the storefront for merchants).
+update public.users u set role=a.raw_user_meta_data->>'user_type', user_type=a.raw_user_meta_data->>'user_type', verification_status='approved'
+  from auth.users a where a.id=u.id and a.email like 'zz%@example.invalid' and a.raw_user_meta_data->>'user_type' in ('merchant','provider','driver');
+insert into public.merchants(owner_user_id,name,email,phone,type,status,is_open,delivery_fee,min_order,delivery_time_min,rating)
+  select a.id,coalesce(nullif(a.raw_user_meta_data->>'full_name',''),'User'),coalesce(a.email,''),null,'restaurant','active',true,15,0,30,5.0
+  from auth.users a where a.email like 'zz%@example.invalid' and a.raw_user_meta_data->>'user_type'='merchant'
+  and not exists (select 1 from public.merchants m where m.owner_user_id=a.id);
 update _t400 set m1=(select id from merchants where owner_user_id=o1),m2=(select id from merchants where owner_user_id=o2);
 do $test$
 declare m1 uuid:=(select m1 from _t400);m2 uuid:=(select m2 from _t400);o1 uuid:=(select o1 from _t400);o2 uuid:=(select o2 from _t400);

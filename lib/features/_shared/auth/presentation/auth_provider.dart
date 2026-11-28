@@ -7,6 +7,7 @@ import 'package:delwaqty/data/datasources/local/biometric_auth_store.dart';
 import 'package:delwaqty/domain/enums/user_type.dart';
 import 'package:delwaqty/domain/entities/user.dart';
 import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
+import 'package:delwaqty/features/_shared/auth/presentation/recovery_state.dart';
 import 'package:delwaqty/domain/repositories/auth_repository.dart';
 import 'package:delwaqty/domain/usecases/auth/auth_usecases.dart';
 import 'package:delwaqty/domain/usecases/user/get_user.dart';
@@ -113,6 +114,7 @@ class AuthStateNotifier extends Notifier<AuthState> {
             _logger.i('Token refreshed');
           case AuthEventType.passwordRecovery:
             _logger.i('Password recovery');
+            ref.read(passwordRecoveryPendingProvider.notifier).state = true;
           case AuthEventType.mfaChallenge:
             _logger.i('MFA challenge');
         }

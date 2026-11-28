@@ -17131,6 +17131,36 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'New here? Create a customer account first, then tap \"Work with us\" in your profile to apply.'**
   String get authApplicantHint;
+
+  /// No description provided for @resetPasswordTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Set a new password'**
+  String get resetPasswordTitle;
+
+  /// No description provided for @resetPasswordIntro.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a new password for your account.'**
+  String get resetPasswordIntro;
+
+  /// No description provided for @resetPasswordSave.
+  ///
+  /// In en, this message translates to:
+  /// **'Save password'**
+  String get resetPasswordSave;
+
+  /// No description provided for @resetPasswordDone.
+  ///
+  /// In en, this message translates to:
+  /// **'Password changed. Sign in with your new password.'**
+  String get resetPasswordDone;
+
+  /// No description provided for @resetPasswordFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not change the password. The link may have expired. Request a new one.'**
+  String get resetPasswordFailed;
 }
 
 class _AppLocalizationsDelegate

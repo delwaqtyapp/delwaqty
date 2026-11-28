@@ -2,6 +2,32 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:delwaqty/core/deep_link/deep_link_resolver.dart';
 
 void main() {
+  group('DeepLinkResolver recovery', () {
+    test('a recovery link (fragment or query) is a passwordRecovery route', () {
+      expect(
+        DeepLinkResolver.resolve(
+          'io.delwaqty://login-callback#access_token=a&type=recovery',
+        ),
+        DeepLinkRoute.passwordRecovery,
+      );
+      expect(
+        DeepLinkResolver.resolve(
+          'io.delwaqty.admin://login-callback?code=a&type=recovery',
+        ),
+        DeepLinkRoute.passwordRecovery,
+      );
+    });
+
+    test('a signup link is not a recovery link', () {
+      expect(
+        DeepLinkResolver.resolve(
+          'io.delwaqty://login-callback#access_token=a&type=signup',
+        ),
+        DeepLinkRoute.loginCallback,
+      );
+    });
+  });
+
   group('DeepLinkResolver.resolve', () {
     test('resolves login-callback host on the io.delwaqty scheme', () {
       expect(

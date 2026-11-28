@@ -3274,5 +3274,10 @@
   "authTermsRequired": "You need to accept the terms to continue.",
   "authHaveAccount": "Already have an account?",
   "authSignupFailed": "We could not create your account right now. Please try again later.",
-  "authApplicantHint": "New here? Create a customer account first, then tap \"Work with us\" in your profile to apply."
+  "authApplicantHint": "New here? Create a customer account first, then tap \"Work with us\" in your profile to apply.",
+  "resetPasswordTitle": "Set a new password",
+  "resetPasswordIntro": "Choose a new password for your account.",
+  "resetPasswordSave": "Save password",
+  "resetPasswordDone": "Password changed. Sign in with your new password.",
+  "resetPasswordFailed": "Could not change the password. The link may have expired. Request a new one."
 }

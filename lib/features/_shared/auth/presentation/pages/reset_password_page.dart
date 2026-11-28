@@ -1,0 +1,144 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:delwaqty/core/extensions/context_extensions.dart';
+import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
+import 'package:delwaqty/features/_shared/auth/presentation/recovery_state.dart';
+import 'package:delwaqty/l10n/app_localizations.dart';
+import 'package:delwaqty/services/supabase/supabase_service.dart';
+import 'package:delwaqty/shared/widgets/auth/auth_kit.dart';
+
+/// Landing screen of the password-recovery email. The recovery link has
+/// already signed a temporary session in; this page sets the new password,
+/// then ends that session and sends the member to the login screen.
+class ResetPasswordPage extends ConsumerStatefulWidget {
+  const ResetPasswordPage({super.key});
+
+  @override
+  ConsumerState<ResetPasswordPage> createState() => _ResetPasswordPageState();
+}
+
+class _ResetPasswordPageState extends ConsumerState<ResetPasswordPage> {
+  final _formKey = GlobalKey<FormState>();
+  final _passwordController = TextEditingController();
+  final _confirmController = TextEditingController();
+  bool _hide = true;
+  bool _isLoading = false;
+
+  @override
+  void dispose() {
+    _passwordController.dispose();
+    _confirmController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _finish({required bool changed}) async {
+    final l10n = AppLocalizations.of(context);
+    final messenger = context;
+    await ref.read(authStateProvider.notifier).signOut();
+    ref.read(passwordRecoveryPendingProvider.notifier).state = false;
+    if (!mounted) return;
+    messenger.go('/login');
+    if (changed) {
+      messenger.showAppSnackBar(l10n.resetPasswordDone);
+    }
+  }
+
+  Future<void> _save() async {
+    if (_isLoading) return;
+    if (!_formKey.currentState!.validate()) return;
+    setState(() => _isLoading = true);
+    try {
+      await ref
+          .read(supabaseClientProvider)
+          .auth
+          .updateUser(UserAttributes(password: _passwordController.text));
+      await _finish(changed: true);
+    } catch (_) {
+      if (!mounted) return;
+      context.showAppSnackBar(
+        AppLocalizations.of(context).resetPasswordFailed,
+        isError: true,
+      );
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    return AuthBackdrop(
+      child: AuthColumn(
+        onBack: () => _finish(changed: false),
+        children: [
+          const SizedBox(height: 4),
+          const AuthLogo(height: 170),
+          const SizedBox(height: 14),
+          AuthTitle(l10n.resetPasswordTitle),
+          const SizedBox(height: 10),
+          Text(
+            l10n.resetPasswordIntro,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              fontSize: 15,
+              height: 1.5,
+              fontWeight: FontWeight.w700,
+              color: AuthKit.ink,
+            ),
+          ),
+          const SizedBox(height: 22),
+          Form(
+            key: _formKey,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                AuthField(
+                  controller: _passwordController,
+                  hint: l10n.newPassword,
+                  icon: Icons.lock_outline_rounded,
+                  obscure: _hide,
+                  onToggleObscure: () => setState(() => _hide = !_hide),
+                  textInputAction: TextInputAction.next,
+                  autofillHints: const [AutofillHints.newPassword],
+                  validator: (v) =>
+                      (v ?? '').length < 8 ? l10n.passwordTooShort : null,
+                ),
+                const SizedBox(height: 14),
+                AuthField(
+                  controller: _confirmController,
+                  hint: l10n.confirmPassword,
+                  icon: Icons.lock_outline_rounded,
+                  obscure: _hide,
+                  onToggleObscure: () => setState(() => _hide = !_hide),
+                  textInputAction: TextInputAction.done,
+                  autofillHints: const [AutofillHints.newPassword],
+                  onSubmitted: (_) => _save(),
+                  validator: (v) => v != _passwordController.text
+                      ? l10n.passwordsDoNotMatch
+                      : null,
+                ),
+                const SizedBox(height: 20),
+                AuthGradientButton(
+                  label: l10n.resetPasswordSave,
+                  icon: Icons.check_rounded,
+                  isLoading: _isLoading,
+                  onPressed: _isLoading ? null : _save,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 18),
+          Center(
+            child: AuthLink(
+              l10n.backToLogin,
+              onTap: () => _finish(changed: false),
+            ),
+          ),
+          const SizedBox(height: 24),
+        ],
+      ),
+    );
+  }
+}

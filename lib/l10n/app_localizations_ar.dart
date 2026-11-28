@@ -9004,4 +9004,21 @@ class AppLocalizationsAr extends AppLocalizations {
   @override
   String get authApplicantHint =>
       'جديد معنا؟ أنشئ حساب عميل أولًا ثم اضغط \"اعمل معنا\" من ملفك الشخصي لتقديم طلبك.';
+
+  @override
+  String get resetPasswordTitle => 'تعيين كلمة مرور جديدة';
+
+  @override
+  String get resetPasswordIntro => 'اختر كلمة مرور جديدة لحسابك.';
+
+  @override
+  String get resetPasswordSave => 'حفظ كلمة المرور';
+
+  @override
+  String get resetPasswordDone =>
+      'تم تغيير كلمة المرور. سجّل الدخول بكلمة المرور الجديدة.';
+
+  @override
+  String get resetPasswordFailed =>
+      'تعذر تغيير كلمة المرور. ربما انتهت صلاحية الرابط. اطلب رابطًا جديدًا.';
 }

@@ -8974,4 +8974,9 @@ class AppLocalizationsAr extends AppLocalizations {
   @override
   String get biometricSignInFirst =>
       'سجّل دخولك مرة واحدة أولاً بكلمة المرور، وبعدها يشتغل الدخول بالبصمة.';
+
+  @override
+  String forgotPasswordResendIn(int seconds) {
+    return 'إعادة الإرسال بعد $seconds ث';
+  }
 }

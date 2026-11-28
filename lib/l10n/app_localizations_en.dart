@@ -9061,4 +9061,9 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get biometricSignInFirst =>
       'Sign in once first with your password. After that, fingerprint login works.';
+
+  @override
+  String forgotPasswordResendIn(int seconds) {
+    return 'Resend in ${seconds}s';
+  }
 }

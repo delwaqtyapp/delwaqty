@@ -17077,6 +17077,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Sign in once first with your password. After that, fingerprint login works.'**
   String get biometricSignInFirst;
+
+  /// No description provided for @forgotPasswordResendIn.
+  ///
+  /// In en, this message translates to:
+  /// **'Resend in {seconds}s'**
+  String forgotPasswordResendIn(int seconds);
 }
 
 class _AppLocalizationsDelegate

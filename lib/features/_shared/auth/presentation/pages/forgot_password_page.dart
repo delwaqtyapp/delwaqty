@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -22,13 +24,38 @@ class _ForgotPasswordPageState extends ConsumerState<ForgotPasswordPage> {
   final _emailController = TextEditingController();
   bool _isLoading = false;
   bool _sent = false;
+  int _cooldown = 0;
+  Timer? _timer;
+
+  static const int cooldownSeconds = 60;
 
   static final _emailPattern = RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$');
 
   @override
   void dispose() {
+    _timer?.cancel();
     _emailController.dispose();
     super.dispose();
+  }
+
+  void _startCooldown() {
+    _timer?.cancel();
+    setState(() => _cooldown = cooldownSeconds);
+    _timer = Timer.periodic(const Duration(seconds: 1), (t) {
+      if (!mounted) return;
+      setState(() => _cooldown--);
+      if (_cooldown <= 0) t.cancel();
+    });
+  }
+
+  /// A rate-limit answer is only ever returned for an address that exists,
+  /// so showing an error for it would reveal registered emails. It is
+  /// treated exactly like a normal send.
+  static bool _isRateLimit(Object e) {
+    final text = e.toString().toLowerCase();
+    return text.contains('429') ||
+        text.contains('rate_limit') ||
+        text.contains('rate limit');
   }
 
   void _back() {
@@ -40,16 +67,23 @@ class _ForgotPasswordPageState extends ConsumerState<ForgotPasswordPage> {
   }
 
   Future<void> _send() async {
-    if (_isLoading) return;
+    if (_isLoading || _cooldown > 0) return;
     if (!_formKey.currentState!.validate()) return;
     setState(() => _isLoading = true);
     try {
       await ref
           .read(authStateProvider.notifier)
           .resetPassword(email: _emailController.text.trim());
-      if (mounted) setState(() => _sent = true);
-    } catch (_) {
       if (mounted) {
+        setState(() => _sent = true);
+        _startCooldown();
+      }
+    } catch (e) {
+      if (!mounted) return;
+      if (_isRateLimit(e)) {
+        setState(() => _sent = true);
+        _startCooldown();
+      } else {
         context.showAppSnackBar(
           AppLocalizations.of(context).somethingWentWrong,
           isError: true,
@@ -76,34 +110,35 @@ class _ForgotPasswordPageState extends ConsumerState<ForgotPasswordPage> {
             text: _sent ? l10n.forgotPasswordSent : l10n.forgotPasswordIntro,
           ),
           const SizedBox(height: 18),
-          if (!_sent)
-            Form(
-              key: _formKey,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  AuthField(
-                    controller: _emailController,
-                    hint: l10n.email,
-                    icon: Icons.mail_outline_rounded,
-                    keyboardType: TextInputType.emailAddress,
-                    textInputAction: TextInputAction.done,
-                    autofillHints: const [AutofillHints.email],
-                    onSubmitted: (_) => _send(),
-                    validator: (v) => _emailPattern.hasMatch((v ?? '').trim())
-                        ? null
-                        : l10n.forgotPasswordEmailInvalid,
-                  ),
-                  const SizedBox(height: 20),
-                  AuthGradientButton(
-                    label: l10n.forgotPasswordSendLink,
-                    icon: Icons.send_rounded,
-                    isLoading: _isLoading,
-                    onPressed: _isLoading ? null : _send,
-                  ),
-                ],
-              ),
+          Form(
+            key: _formKey,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                AuthField(
+                  controller: _emailController,
+                  hint: l10n.email,
+                  icon: Icons.mail_outline_rounded,
+                  keyboardType: TextInputType.emailAddress,
+                  textInputAction: TextInputAction.done,
+                  autofillHints: const [AutofillHints.email],
+                  onSubmitted: (_) => _send(),
+                  validator: (v) => _emailPattern.hasMatch((v ?? '').trim())
+                      ? null
+                      : l10n.forgotPasswordEmailInvalid,
+                ),
+                const SizedBox(height: 20),
+                AuthGradientButton(
+                  label: _cooldown > 0
+                      ? l10n.forgotPasswordResendIn(_cooldown)
+                      : l10n.forgotPasswordSendLink,
+                  icon: Icons.send_rounded,
+                  isLoading: _isLoading,
+                  onPressed: _isLoading || _cooldown > 0 ? null : _send,
+                ),
+              ],
             ),
+          ),
           const SizedBox(height: 18),
           Center(
             child: AuthLink(

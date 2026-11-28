@@ -45,8 +45,11 @@ void main() {
 
     expect(sent, ['user@example.com']);
     expect(find.textContaining('If this email is registered'), findsOneWidget);
-    expect(find.byType(TextFormField), findsNothing);
+    expect(find.text('Resend in 60s'), findsOneWidget);
     expect(find.textContaining('WhatsApp'), findsNothing);
+    await tester.pump(const Duration(seconds: 61));
+    expect(find.text('Send link'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
   });
 
   testWidgets('rejects a value that is not an email without calling out', (
@@ -87,7 +90,8 @@ void main() {
     expect(calls, 1);
 
     reply.complete();
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pumpWidget(const SizedBox());
   });
 
   testWidgets('a failed send shows an error and keeps the form', (
@@ -103,5 +107,48 @@ void main() {
 
     expect(find.byType(TextFormField), findsOneWidget);
     expect(find.textContaining('If this email is registered'), findsNothing);
+  });
+
+  testWidgets('a rate-limit error looks exactly like a normal send', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _app(
+        (email) async => throw StateError(
+          'AuthApiException(message: email rate limit exceeded, '
+          'statusCode: 429, code: over_email_send_rate_limit)',
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(TextFormField), 'user@example.com');
+    await tester.ensureVisible(find.text('Send link'));
+    await tester.tap(find.text('Send link'));
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.textContaining('If this email is registered'), findsOneWidget);
+    expect(find.text('Resend in 60s'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('the send button stays blocked during the cooldown', (
+    tester,
+  ) async {
+    var calls = 0;
+    await tester.pumpWidget(_app((email) async => calls++));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(TextFormField), 'user@example.com');
+    await tester.ensureVisible(find.text('Send link'));
+    await tester.tap(find.text('Send link'));
+    await tester.pump();
+    await tester.pump();
+    await tester.tap(find.text('Resend in 60s'));
+    await tester.pump(const Duration(seconds: 10));
+    expect(calls, 1);
+    expect(find.text('Resend in 50s'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
   });
 }

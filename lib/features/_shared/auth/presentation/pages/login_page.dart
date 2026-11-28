@@ -567,12 +567,10 @@ class _LoginPageState extends ConsumerState<LoginPage>
                   icon: Icons.login_rounded,
                 ),
               ),
-              ...[
-                const SizedBox(width: 12),
-                _BiometricIconButton(
-                  onPressed: isLoading ? null : _authenticateWithBiometric,
-                ),
-              ],
+              const SizedBox(width: 12),
+              _BiometricIconButton(
+                onPressed: isLoading ? null : _authenticateWithBiometric,
+              ),
             ],
           ),
         ],

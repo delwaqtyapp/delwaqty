@@ -104,7 +104,7 @@ void main() {
     expect(find.text('اعمل معنا'), findsOneWidget);
     await t.tap(find.text('كابتن توصيل'));
     await t.pumpAndSettle();
-    await t.tap(find.byType(DropdownButtonFormField<String>));
+    await t.tap(find.byType(DropdownButton<String>));
     await t.pumpAndSettle();
     await t.tap(find.text('موتوسيكل').last);
     await t.pumpAndSettle();
@@ -136,7 +136,7 @@ void main() {
     await t.tap(find.text('مقدم خدمة'));
     await t.pumpAndSettle();
     expect(find.byKey(const ValueKey('doc_id_card')), findsNothing);
-    await t.tap(find.byType(DropdownButtonFormField<String>));
+    await t.tap(find.byType(DropdownButton<String>));
     await t.pumpAndSettle();
     await t.tap(find.text('سباكة').last);
     await t.pumpAndSettle();

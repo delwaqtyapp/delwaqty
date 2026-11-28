@@ -2,10 +2,13 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/features/customer/work_with_us/data/work_request_repository.dart';
 import 'package:delwaqty/features/customer/work_with_us/presentation/work_with_us_options.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
+import 'package:delwaqty/shared/widgets/auth/auth_kit.dart';
 
 class _Doc {
   const _Doc(this.bytes, this.name);
@@ -138,97 +141,160 @@ class _WorkWithUsPageState extends ConsumerState<WorkWithUsPage> {
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
-    final cs = Theme.of(context).colorScheme;
     final latest = ref.watch(latestWorkRequestProvider);
-    return Scaffold(
-      appBar: AppBar(title: Text(l.workWithUsTitle)),
-      body: SafeArea(
-        child: latest.when(
-          loading: () => const Center(child: CircularProgressIndicator()),
-          error: (_, _) => Center(child: Text(l.workWithUsErrUpload)),
-          data: (req) => req != null && req.isPending
-              ? _pending(l, cs, req)
-              : _form(l, cs, req),
-        ),
+    return AuthBackdrop(
+      child: AuthColumn(
+        onBack: () {
+          if (context.canPop()) context.pop();
+        },
+        children: [
+          const SizedBox(height: 2),
+          const AuthLogo(height: 130),
+          const SizedBox(height: 6),
+          AuthTitle(l.workWithUsTitle),
+          const SizedBox(height: 10),
+          Text(
+            l.workWithUsSubtitle,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              color: AuthKit.hint,
+              fontSize: 16,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: 18),
+          latest.when(
+            loading: () => const Padding(
+              padding: EdgeInsets.all(32),
+              child: Center(child: CircularProgressIndicator()),
+            ),
+            error: (_, _) =>
+                Text(l.workWithUsErrUpload, textAlign: TextAlign.center),
+            data: (req) =>
+                req != null && req.isPending ? _pending(l, req) : _form(l, req),
+          ),
+          const SizedBox(height: 28),
+        ],
       ),
     );
   }
 
-  Widget _pending(AppLocalizations l, ColorScheme cs, WorkRequest req) {
-    return Padding(
-      padding: const EdgeInsets.all(24),
+  BoxDecoration _glass({bool selected = false}) => BoxDecoration(
+    borderRadius: BorderRadius.circular(22),
+    color: Colors.white.withValues(alpha: selected ? 0.92 : 0.72),
+    border: Border.all(
+      color: selected
+          ? AppColors.brandPurple
+          : Colors.white.withValues(alpha: 0.9),
+      width: selected ? 2 : 1,
+    ),
+    boxShadow: const [
+      BoxShadow(color: Color(0x1F5B3DF0), blurRadius: 18, offset: Offset(0, 6)),
+    ],
+  );
+
+  Widget _pending(AppLocalizations l, WorkRequest req) {
+    final type = WorkAccountType.values.firstWhere(
+      (t) => t.code == req.accountType,
+    );
+    return Container(
+      padding: const EdgeInsets.all(22),
+      decoration: _glass(),
       child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Icon(Icons.hourglass_top_rounded, size: 56, color: cs.primary),
-          const SizedBox(height: 16),
+          const Icon(
+            Icons.hourglass_top_rounded,
+            size: 52,
+            color: AppColors.brandPurple,
+          ),
+          const SizedBox(height: 12),
           Text(
             l.workWithUsPendingTitle,
-            style: Theme.of(context).textTheme.titleLarge,
             textAlign: TextAlign.center,
+            style: const TextStyle(
+              color: AuthKit.ink,
+              fontSize: 20,
+              fontWeight: FontWeight.w800,
+            ),
           ),
           const SizedBox(height: 8),
           Text(
-            '${WorkAccountType.values.firstWhere((t) => t.code == req.accountType).label(l)} - ${workServiceLabel(l, req.service)}',
-            textAlign: TextAlign.center,
+            '${type.label(l)} - ${workServiceLabel(l, req.service)}',
+            style: const TextStyle(
+              color: AuthKit.ink,
+              fontWeight: FontWeight.w700,
+            ),
           ),
-          const SizedBox(height: 8),
-          Text(l.workWithUsPendingBody, textAlign: TextAlign.center),
-          const SizedBox(height: 24),
-          OutlinedButton(
+          const SizedBox(height: 6),
+          Text(
+            l.workWithUsPendingBody,
+            style: const TextStyle(color: AuthKit.hint),
+          ),
+          const SizedBox(height: 18),
+          AuthWhiteButton(
+            label: l.workWithUsCancel,
             onPressed: _busy ? null : () => _cancel(l, req.id),
-            child: Text(l.workWithUsCancel),
           ),
           if (_error != null) ...[
-            const SizedBox(height: 12),
-            Text(_error!, style: TextStyle(color: cs.error)),
+            const SizedBox(height: 10),
+            Text(_error!, style: const TextStyle(color: Color(0xFFB3261E))),
           ],
         ],
       ),
     );
   }
 
-  Widget _typeCard(
-    AppLocalizations l,
-    ColorScheme cs,
-    WorkAccountType t,
-    IconData icon,
-  ) {
+  Widget _typeCard(AppLocalizations l, WorkAccountType t, IconData icon) {
     final selected = _type == t;
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: InkWell(
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(22),
         onTap: () => setState(() {
           _type = t;
           _service = null;
           _error = null;
         }),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(
-              color: selected ? cs.primary : cs.outlineVariant,
-              width: selected ? 2 : 1,
-            ),
-            color: selected ? cs.primary.withValues(alpha: 0.08) : null,
-          ),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 220),
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+          decoration: _glass(selected: selected),
           child: Row(
             children: [
-              Icon(icon, color: selected ? cs.primary : cs.onSurfaceVariant),
-              const SizedBox(width: 12),
+              Container(
+                width: 42,
+                height: 42,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: selected
+                      ? const LinearGradient(
+                          colors: [AppColors.brandPurple, AuthKit.gradientEnd],
+                        )
+                      : null,
+                  color: selected ? null : const Color(0x1A5B3DF0),
+                ),
+                child: Icon(
+                  icon,
+                  size: 22,
+                  color: selected ? Colors.white : AuthKit.ink,
+                ),
+              ),
+              const SizedBox(width: 14),
               Expanded(
                 child: Text(
                   t.label(l),
-                  style: Theme.of(context).textTheme.titleMedium,
+                  style: const TextStyle(
+                    color: AuthKit.ink,
+                    fontSize: 18,
+                    fontWeight: FontWeight.w800,
+                  ),
                 ),
               ),
               Icon(
                 selected
-                    ? Icons.radio_button_checked
+                    ? Icons.check_circle_rounded
                     : Icons.radio_button_unchecked,
-                color: selected ? cs.primary : cs.outline,
+                color: selected ? AppColors.brandPurple : AuthKit.hint,
               ),
             ],
           ),
@@ -239,7 +305,6 @@ class _WorkWithUsPageState extends ConsumerState<WorkWithUsPage> {
 
   Widget _docTile(
     AppLocalizations l,
-    ColorScheme cs,
     String kind,
     String label, {
     required bool required,
@@ -249,48 +314,60 @@ class _WorkWithUsPageState extends ConsumerState<WorkWithUsPage> {
       padding: const EdgeInsets.only(bottom: 10),
       child: InkWell(
         key: ValueKey('doc_$kind'),
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(22),
         onTap: _busy ? null : () => _pick(kind),
         child: Container(
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: cs.outlineVariant),
-          ),
+          padding: const EdgeInsets.all(14),
+          decoration: _glass(selected: doc != null),
           child: Row(
             children: [
               Icon(
                 doc == null
                     ? Icons.add_photo_alternate_outlined
                     : Icons.check_circle_rounded,
-                color: doc == null ? cs.onSurfaceVariant : Colors.green,
+                color: doc == null ? AuthKit.hint : const Color(0xFF1B9E5A),
+                size: 26,
               ),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(label),
+                    Text(
+                      label,
+                      style: const TextStyle(
+                        color: AuthKit.ink,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
                     if (doc != null)
                       Text(
                         l.workWithUsAttached,
-                        style: Theme.of(context).textTheme.bodySmall,
+                        style: const TextStyle(
+                          color: AuthKit.hint,
+                          fontSize: 12,
+                        ),
                       ),
                   ],
                 ),
               ),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 3,
+                ),
                 decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: BorderRadius.circular(12),
                   color: required
-                      ? cs.error.withValues(alpha: 0.12)
-                      : cs.surfaceContainerHighest,
+                      ? const Color(0x1FB3261E)
+                      : const Color(0x1A5B3DF0),
                 ),
                 child: Text(
                   required ? l.workWithUsRequired : l.workWithUsOptional,
-                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                    color: required ? cs.error : cs.onSurfaceVariant,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: required ? const Color(0xFFB3261E) : AuthKit.ink,
                   ),
                 ),
               ),
@@ -301,66 +378,82 @@ class _WorkWithUsPageState extends ConsumerState<WorkWithUsPage> {
     );
   }
 
-  Widget _form(AppLocalizations l, ColorScheme cs, WorkRequest? prev) {
+  Widget _form(AppLocalizations l, WorkRequest? prev) {
     final type = _type;
-    return ListView(
-      padding: const EdgeInsets.all(20),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(
-          l.workWithUsSubtitle,
-          style: Theme.of(context).textTheme.bodyLarge,
-        ),
         if (prev != null && prev.isRejected) ...[
-          const SizedBox(height: 12),
           Container(
-            padding: const EdgeInsets.all(12),
+            padding: const EdgeInsets.all(14),
+            margin: const EdgeInsets.only(bottom: 12),
             decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(12),
-              color: cs.error.withValues(alpha: 0.1),
+              borderRadius: BorderRadius.circular(18),
+              color: const Color(0x26B3261E),
             ),
             child: Text(
               prev.rejectionReason == null
                   ? l.workWithUsRejectedTitle
                   : '${l.workWithUsRejectedTitle}\n${l.workWithUsRejectedReason(prev.rejectionReason!)}',
+              style: const TextStyle(
+                color: Color(0xFF7A1812),
+                fontWeight: FontWeight.w700,
+              ),
             ),
           ),
         ],
-        const SizedBox(height: 16),
-        _typeCard(l, cs, WorkAccountType.driver, Icons.two_wheeler_rounded),
-        _typeCard(l, cs, WorkAccountType.merchant, Icons.storefront_rounded),
-        _typeCard(l, cs, WorkAccountType.provider, Icons.handyman_rounded),
+        _typeCard(l, WorkAccountType.driver, Icons.two_wheeler_rounded),
+        _typeCard(l, WorkAccountType.merchant, Icons.storefront_rounded),
+        _typeCard(l, WorkAccountType.provider, Icons.handyman_rounded),
         if (type != null) ...[
-          const SizedBox(height: 6),
-          DropdownButtonFormField<String>(
-            key: ValueKey('svc_${type.code}'),
-            initialValue: _service,
-            decoration: InputDecoration(
-              labelText: type == WorkAccountType.driver
-                  ? l.workWithUsChooseVehicle
-                  : l.workWithUsChooseService,
-              border: const OutlineInputBorder(),
+          const SizedBox(height: 4),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 18),
+            decoration: _glass(),
+            child: DropdownButtonHideUnderline(
+              child: DropdownButton<String>(
+                key: ValueKey('svc_${type.code}'),
+                isExpanded: true,
+                value: _service,
+                hint: Text(
+                  type == WorkAccountType.driver
+                      ? l.workWithUsChooseVehicle
+                      : l.workWithUsChooseService,
+                  style: const TextStyle(
+                    color: AuthKit.hint,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                style: const TextStyle(
+                  color: AuthKit.ink,
+                  fontWeight: FontWeight.w700,
+                  fontSize: 16,
+                ),
+                dropdownColor: Colors.white,
+                borderRadius: BorderRadius.circular(18),
+                items: [
+                  for (final s in workServicesFor(type))
+                    DropdownMenuItem(
+                      value: s,
+                      child: Text(workServiceLabel(l, s)),
+                    ),
+                ],
+                onChanged: (v) => setState(() => _service = v),
+              ),
             ),
-            items: [
-              for (final s in workServicesFor(type))
-                DropdownMenuItem(value: s, child: Text(workServiceLabel(l, s))),
-            ],
-            onChanged: (v) => setState(() => _service = v),
           ),
           const SizedBox(height: 12),
-          TextField(
+          AuthField(
             controller: _name,
-            maxLength: 80,
-            decoration: InputDecoration(
-              labelText: l.workWithUsBusinessName,
-              border: const OutlineInputBorder(),
-            ),
+            hint: l.workWithUsBusinessName,
+            icon: Icons.badge_outlined,
           ),
+          const SizedBox(height: 12),
           if (type.needsIdCard)
-            _docTile(l, cs, 'id_card', l.workWithUsIdPhoto, required: true),
+            _docTile(l, 'id_card', l.workWithUsIdPhoto, required: true),
           if (type == WorkAccountType.driver)
             _docTile(
               l,
-              cs,
               'driving_license',
               l.workWithUsDrivingLicense,
               required: false,
@@ -368,14 +461,12 @@ class _WorkWithUsPageState extends ConsumerState<WorkWithUsPage> {
           if (type == WorkAccountType.merchant) ...[
             _docTile(
               l,
-              cs,
               'trade_license',
               l.workWithUsTradeLicense,
               required: false,
             ),
             _docTile(
               l,
-              cs,
               'commercial_register',
               l.workWithUsCommercialRegister,
               required: false,
@@ -383,34 +474,39 @@ class _WorkWithUsPageState extends ConsumerState<WorkWithUsPage> {
           ],
           if (type != WorkAccountType.provider)
             Padding(
-              padding: const EdgeInsets.only(bottom: 8),
+              padding: const EdgeInsets.only(bottom: 6, top: 2),
               child: Text(
                 l.workWithUsOptionalNote,
-                style: Theme.of(context).textTheme.bodySmall,
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: AuthKit.hint, fontSize: 13),
               ),
             ),
         ],
         if (_error != null) ...[
-          const SizedBox(height: 8),
-          Text(_error!, style: TextStyle(color: cs.error)),
+          const SizedBox(height: 6),
+          Text(
+            _error!,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              color: Color(0xFFB3261E),
+              fontWeight: FontWeight.w700,
+            ),
+          ),
         ],
-        const SizedBox(height: 12),
-        FilledButton(
+        const SizedBox(height: 14),
+        KeyedSubtree(
           key: const ValueKey('work_submit'),
-          onPressed: type == null || _busy ? null : () => _submit(l),
-          child: _busy
-              ? const SizedBox(
-                  height: 18,
-                  width: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : Text(l.workWithUsSubmit),
+          child: AuthGradientButton(
+            label: l.workWithUsSubmit,
+            isLoading: _busy,
+            onPressed: type == null || _busy ? null : () => _submit(l),
+          ),
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 12),
         Text(
           l.workWithUsReviewNote,
-          style: Theme.of(context).textTheme.bodySmall,
           textAlign: TextAlign.center,
+          style: const TextStyle(color: AuthKit.hint, fontSize: 13),
         ),
       ],
     );

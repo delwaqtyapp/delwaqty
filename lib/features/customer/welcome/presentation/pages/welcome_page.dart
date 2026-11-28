@@ -85,7 +85,7 @@ class WelcomePage extends ConsumerWidget {
                         l10n.welcomeTitle,
                         style: context.textTheme.headlineSmall?.copyWith(
                           fontWeight: FontWeight.bold,
-                          color: context.colorScheme.onPrimary,
+                          color: Colors.white,
                         ),
                         textAlign: TextAlign.center,
                       ),
@@ -96,9 +96,7 @@ class WelcomePage extends ConsumerWidget {
                       child: Text(
                         l10n.welcomeSubtitle,
                         style: context.textTheme.bodyLarge?.copyWith(
-                          color: context.colorScheme.onPrimary.withValues(
-                            alpha: 0.85,
-                          ),
+                          color: Colors.white70,
                         ),
                         textAlign: TextAlign.center,
                       ),

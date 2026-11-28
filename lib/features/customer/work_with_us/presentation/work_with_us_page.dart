@@ -395,8 +395,10 @@ class _WorkWithUsPageState extends ConsumerState<WorkWithUsPage> {
               prev.rejectionReason == null
                   ? l.workWithUsRejectedTitle
                   : '${l.workWithUsRejectedTitle}\n${l.workWithUsRejectedReason(prev.rejectionReason!)}',
-              style: const TextStyle(
-                color: Color(0xFFFFDAD6),
+              style: TextStyle(
+                color: AuthTone.of(context).dark
+                    ? const Color(0xFFFFDAD6)
+                    : const Color(0xFF7A1812),
                 fontWeight: FontWeight.w700,
               ),
             ),
@@ -490,8 +492,10 @@ class _WorkWithUsPageState extends ConsumerState<WorkWithUsPage> {
           Text(
             _error!,
             textAlign: TextAlign.center,
-            style: const TextStyle(
-              color: Color(0xFFFFB4AB),
+            style: TextStyle(
+              color: AuthTone.of(context).dark
+                  ? const Color(0xFFFFB4AB)
+                  : const Color(0xFFB3261E),
               fontWeight: FontWeight.w700,
             ),
           ),

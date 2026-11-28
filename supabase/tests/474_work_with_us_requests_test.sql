@@ -3,18 +3,24 @@ BEGIN;
 DO $$
 DECLARE
   c uuid := gen_random_uuid(); c2 uuid := gen_random_uuid(); c3 uuid := gen_random_uuid();
-  c4 uuid := gen_random_uuid(); o uuid := gen_random_uuid();
-  r1 uuid; r2 uuid; r3 uuid; r4 uuid;
+  c4 uuid := gen_random_uuid(); ad uuid := gen_random_uuid(); c5 uuid := gen_random_uuid(); o uuid := gen_random_uuid();
+  r1 uuid; r2 uuid; r3 uuid; r4 uuid; r5 uuid; r6 uuid;
   v_msg text; v_n int;
   card_c text; card_c2 text;
 BEGIN
   INSERT INTO auth.users(id, email) VALUES
     (c,  'z474.c@example.invalid'),  (c2, 'z474.c2@example.invalid'),
     (c3, 'z474.c3@example.invalid'), (c4, 'z474.c4@example.invalid'),
-    (o,  'z474.o@example.invalid');
+    (o,  'z474.o@example.invalid'), (ad, 'z474.ad@example.invalid'), (c5, 'z474.c5@example.invalid');
   UPDATE public.users SET role = 'owner', user_type = 'customer' WHERE id = o;
+  UPDATE public.users SET role = 'admin', user_type = 'admin' WHERE id = ad;
+  INSERT INTO public.admin_management(admin_id, supervisor_id) VALUES (ad, o);
   card_c  := c::text  || '/id-card.jpg';
   card_c2 := c2::text || '/id-card.jpg';
+  -- storage fixtures: only card_c2 and the c5 card exist; card_c is created later
+  INSERT INTO storage.buckets(id, name) VALUES ('identity-documents', 'identity-documents') ON CONFLICT DO NOTHING;
+  INSERT INTO storage.objects(bucket_id, name) VALUES
+    ('identity-documents', card_c2), ('identity-documents', c5::text || '/id-card.jpg');
 
   -- everyone starts as a customer
   ASSERT (SELECT bool_and(role = 'customer' AND user_type = 'customer') FROM public.users WHERE id IN (c, c2, c3, c4)), '474 a: new accounts are customers';
@@ -41,6 +47,17 @@ BEGIN
   BEGIN PERFORM public.submit_work_request('driver', 'bicycle', 'Captain Test', card_c); v_msg := NULL;
   EXCEPTION WHEN OTHERS THEN v_msg := SQLERRM; END;
   ASSERT v_msg LIKE 'INVALID_SERVICE%', '474 e: invalid vehicle: ' || coalesce(v_msg, 'ok');
+  -- path in the right folder but no such file in storage
+  BEGIN PERFORM public.submit_work_request('driver', 'motorcycle', 'Captain Test', card_c); v_msg := NULL;
+  EXCEPTION WHEN OTHERS THEN v_msg := SQLERRM; END;
+  ASSERT v_msg LIKE 'ID_CARD_REQUIRED%', '474 e2: ID card not in storage: ' || coalesce(v_msg, 'ok');
+  PERFORM set_config('role', 'postgres', true);
+  INSERT INTO storage.objects(bucket_id, name) VALUES ('identity-documents', card_c);
+  PERFORM set_config('role', 'authenticated', true);
+  -- optional licence that does not exist is refused, one that exists is accepted below
+  BEGIN PERFORM public.submit_work_request('driver', 'motorcycle', 'Captain Test', card_c, c::text || '/licence.jpg'); v_msg := NULL;
+  EXCEPTION WHEN OTHERS THEN v_msg := SQLERRM; END;
+  ASSERT v_msg LIKE 'INVALID_DOCUMENT_PATH%', '474 e3: missing optional licence file: ' || coalesce(v_msg, 'ok');
   -- licence is optional: none given, still accepted
   r1 := public.submit_work_request('driver', 'motorcycle', 'Captain Test', card_c);
   ASSERT r1 IS NOT NULL, '474 f: driver request without licence accepted';
@@ -84,7 +101,33 @@ BEGIN
   PERFORM set_config('role', 'postgres', true);
   PERFORM set_config('request.jwt.claim.sub', '', true);
 
-  -- owner (admin scope): lists, decides
+  PERFORM set_config('request.jwt.claim.sub', c4::text, true);
+  PERFORM set_config('role', 'authenticated', true);
+  r5 := public.submit_work_request('provider', 'ac_maintenance', 'AC Tech 474');
+  PERFORM set_config('role', 'postgres', true);
+  PERFORM set_config('request.jwt.claim.sub', c5::text, true);
+  PERFORM set_config('role', 'authenticated', true);
+  r6 := public.submit_work_request('merchant', 'cafe', 'Cafe 474', c5::text || '/id-card.jpg');
+  PERFORM set_config('role', 'postgres', true);
+  PERFORM set_config('request.jwt.claim.sub', '', true);
+
+  -- an active NON-owner admin with no region permission: sees nothing, cannot decide
+  PERFORM set_config('request.jwt.claim.sub', ad::text, true);
+  PERFORM set_config('role', 'authenticated', true);
+  ASSERT public.is_admin(), '474 p0: fixture admin is active';
+  ASSERT (SELECT count(*) FROM public.list_work_requests('all')) = 0, '474 p1: non-owner admin without scope lists nothing';
+  ASSERT (SELECT count(*) FROM public.work_requests) = 0, '474 p2: non-owner admin cannot read rows directly';
+  BEGIN PERFORM public.decide_work_request(r1, 'approve'); v_msg := NULL;
+  EXCEPTION WHEN OTHERS THEN v_msg := SQLERRM; END;
+  ASSERT v_msg LIKE '%Not authorized%', '474 p3: non-owner admin decide: ' || coalesce(v_msg, 'ok');
+  BEGIN PERFORM public.decide_work_request(r1, 'reject', 'x'); v_msg := NULL;
+  EXCEPTION WHEN OTHERS THEN v_msg := SQLERRM; END;
+  ASSERT v_msg LIKE '%Not authorized%', '474 p4: non-owner admin reject: ' || coalesce(v_msg, 'ok');
+  PERFORM set_config('role', 'postgres', true);
+  PERFORM set_config('request.jwt.claim.sub', '', true);
+  ASSERT (SELECT status FROM public.work_requests WHERE id = r1) = 'pending', '474 p5: request untouched';
+
+  -- owner: lists, decides (members here have no region: only the owner decides)
   PERFORM set_config('request.jwt.claim.sub', o::text, true);
   PERFORM set_config('role', 'authenticated', true);
   ASSERT (SELECT count(*) FROM public.list_work_requests('pending') WHERE id IN (r1, r2, r3)) = 3, '474 p: admin lists pending';
@@ -93,6 +136,8 @@ BEGIN
   ASSERT v_msg LIKE '%Rejection requires a reason%', '474 q: reject without reason: ' || coalesce(v_msg, 'ok');
   PERFORM public.decide_work_request(r1, 'approve');
   PERFORM public.decide_work_request(r2, 'approve');
+  PERFORM public.decide_work_request(r5, 'approve');
+  PERFORM public.decide_work_request(r6, 'approve');
   PERFORM public.decide_work_request(r3, 'reject', 'صورة غير واضحة');
   BEGIN PERFORM public.decide_work_request(r1, 'approve'); v_msg := NULL;
   EXCEPTION WHEN OTHERS THEN v_msg := SQLERRM; END;
@@ -108,6 +153,14 @@ BEGIN
   ASSERT (SELECT role = 'customer' FROM public.users WHERE id = c3), '474 w: rejected user stays customer';
   ASSERT NOT EXISTS (SELECT 1 FROM public.service_providers WHERE user_id = c3), '474 x: no provider row on reject';
   ASSERT (SELECT status FROM public.work_requests WHERE id = r3) = 'rejected', '474 y: rejected status';
+  -- provider with a multi-word category: canonical spelling, rating 5.0, available, invitation fires
+  ASSERT (SELECT role = 'provider' FROM public.users WHERE id = c4), '474 s2: provider role';
+  ASSERT EXISTS (SELECT 1 FROM public.service_providers WHERE user_id = c4 AND category_type = 'acMaintenance'
+                   AND rating = 5.0 AND is_available AND is_verified AND name = 'AC Tech 474'), '474 s3: canonical provider row';
+  ASSERT EXISTS (SELECT 1 FROM public.app_invitation_deliveries WHERE user_id = c4 AND channel = 'provider'), '474 s4: provider invitation';
+  -- merchant type other than restaurant
+  ASSERT EXISTS (SELECT 1 FROM public.merchants WHERE owner_user_id = c5 AND type = 'cafe' AND status = 'active' AND rating = 5.0), '474 s5: cafe merchant';
+  ASSERT EXISTS (SELECT 1 FROM public.app_invitation_deliveries WHERE user_id = c5 AND channel = 'provider'), '474 s6: merchant invitation';
   -- notifications: decision + existing app invitation fired by the existing triggers
   ASSERT EXISTS (SELECT 1 FROM public.notifications WHERE user_id = c AND idempotency_key = 'work-request-decided-' || r1), '474 z: approval notification';
   ASSERT EXISTS (SELECT 1 FROM public.app_invitation_deliveries WHERE user_id = c AND channel = 'driver'), '474 z1: driver invitation delivered';

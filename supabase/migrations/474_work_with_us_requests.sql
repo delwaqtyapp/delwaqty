@@ -7,7 +7,7 @@
 --   * submit_work_request(...)        customer only, validated, rate limited
 --   * cancel_work_request(uuid)       owner cancels a pending request
 --   * list_work_requests(text)        admin scope (owner, or MEMBER_MODERATE in the member's region)
---   * decide_work_request(uuid,text,text)   admin approve/reject, provisions on approve
+--   * decide_work_request(uuid,text,text)   OWNER-only approve/reject, provisions on approve
 -- Documents: the national ID photo is REQUIRED for driver and merchant requests
 -- (the platform must know who handles money and orders). Driving licence, trade
 -- licence and commercial register are OPTIONAL. All files live in the existing
@@ -28,7 +28,8 @@ BEGIN
      OR to_regprocedure('public.write_audit(text,text,text,jsonb)') IS NULL
      OR to_regprocedure('public._is_owner_uid(uuid)') IS NULL
      OR to_regprocedure('public.has_permission(text,uuid,uuid)') IS NULL
-     OR to_regprocedure('public._ops_scope_region(uuid)') IS NULL THEN
+     OR to_regprocedure('public._ops_scope_region(uuid)') IS NULL
+     OR to_regprocedure('public._provision_business_target(uuid,text,text)') IS NULL THEN
     RAISE EXCEPTION '474 precondition failed: required objects missing';
   END IF;
 END
@@ -110,6 +111,18 @@ $f$;
 REVOKE ALL ON FUNCTION public._work_request_path_ok(text, uuid) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public._work_request_path_ok(text, uuid) TO authenticated, service_role;
 
+-- The file must really exist in the private identity-documents bucket.
+CREATE OR REPLACE FUNCTION public._work_request_file_exists(p_path text)
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'storage', 'pg_temp'
+AS $f$
+  SELECT EXISTS (SELECT 1 FROM storage.objects WHERE bucket_id = 'identity-documents' AND name = p_path);
+$f$;
+REVOKE ALL ON FUNCTION public._work_request_file_exists(text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public._work_request_file_exists(text) TO authenticated, service_role;
+
 CREATE OR REPLACE FUNCTION public.submit_work_request(
   p_account_type text,
   p_service text,
@@ -156,17 +169,20 @@ BEGIN
   ELSIF p_account_type = 'driver' AND v_service NOT IN ('motorcycle','tuk_tuk','tricycle','car') THEN
     RAISE EXCEPTION 'INVALID_SERVICE';
   END IF;
-  -- national ID photo: mandatory for driver and merchant
-  IF p_account_type IN ('driver', 'merchant') AND NOT public._work_request_path_ok(p_id_card_path, v_uid) THEN
+  -- national ID photo: mandatory for driver and merchant, and it must exist in storage
+  IF p_account_type IN ('driver', 'merchant')
+     AND (NOT public._work_request_path_ok(p_id_card_path, v_uid)
+          OR NOT public._work_request_file_exists(p_id_card_path)) THEN
     RAISE EXCEPTION 'ID_CARD_REQUIRED';
   END IF;
-  IF p_id_card_path IS NOT NULL AND NOT public._work_request_path_ok(p_id_card_path, v_uid) THEN
+  IF p_id_card_path IS NOT NULL AND (NOT public._work_request_path_ok(p_id_card_path, v_uid)
+                                     OR NOT public._work_request_file_exists(p_id_card_path)) THEN
     RAISE EXCEPTION 'INVALID_DOCUMENT_PATH';
   END IF;
-  -- optional documents: when present they must be in the caller's folder
-  IF (p_driving_license_path IS NOT NULL AND NOT public._work_request_path_ok(p_driving_license_path, v_uid))
-     OR (p_trade_license_path IS NOT NULL AND NOT public._work_request_path_ok(p_trade_license_path, v_uid))
-     OR (p_commercial_register_path IS NOT NULL AND NOT public._work_request_path_ok(p_commercial_register_path, v_uid)) THEN
+  -- optional documents: when present they must be in the caller's folder and exist
+  IF (p_driving_license_path IS NOT NULL AND NOT (public._work_request_path_ok(p_driving_license_path, v_uid) AND public._work_request_file_exists(p_driving_license_path)))
+     OR (p_trade_license_path IS NOT NULL AND NOT (public._work_request_path_ok(p_trade_license_path, v_uid) AND public._work_request_file_exists(p_trade_license_path)))
+     OR (p_commercial_register_path IS NOT NULL AND NOT (public._work_request_path_ok(p_commercial_register_path, v_uid) AND public._work_request_file_exists(p_commercial_register_path))) THEN
     RAISE EXCEPTION 'INVALID_DOCUMENT_PATH';
   END IF;
   v_phone := NULLIF(public._normalize_egypt_phone(coalesce(p_contact_phone, v_u.contact_phone, v_u.phone, '')), '');
@@ -240,6 +256,7 @@ DECLARE
   r public.work_requests%ROWTYPE;
   u public.users%ROWTYPE;
   v_role text;
+  v_prov jsonb;
 BEGIN
   IF auth.uid() IS NULL OR NOT public.is_admin() THEN RAISE EXCEPTION 'Not authorized'; END IF;
   IF p_decision NOT IN ('approve', 'reject') THEN RAISE EXCEPTION 'Invalid decision'; END IF;
@@ -248,7 +265,9 @@ BEGIN
   END IF;
   SELECT * INTO r FROM public.work_requests WHERE id = p_id FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'Request not found'; END IF;
-  IF NOT public._work_request_admin_scope(r.user_id) THEN RAISE EXCEPTION 'Not authorized'; END IF;
+  -- Decisions are owner-only for now (no regional MEMBER_MODERATE promotion).
+  -- Widening later is one line here; list_work_requests keeps the wider scope.
+  IF NOT public._is_owner_uid(auth.uid()) THEN RAISE EXCEPTION 'Not authorized'; END IF;
   IF r.status <> 'pending' THEN RAISE EXCEPTION 'Request already decided'; END IF;
 
   IF p_decision = 'reject' THEN
@@ -280,19 +299,25 @@ BEGIN
          updated_at = now()
    WHERE id = r.user_id;
 
-  IF v_role = 'merchant' AND NOT EXISTS (SELECT 1 FROM public.merchants WHERE owner_user_id = r.user_id) THEN
-    INSERT INTO public.merchants(owner_user_id, name, email, phone, type, status, is_open,
-                                 delivery_fee, min_order, delivery_time_min, rating)
-    VALUES (r.user_id, r.display_name, coalesce(u.email, ''), coalesce(r.contact_phone, u.phone),
-            r.service, 'active', true, 15, 0, 30, 5.0);
-  ELSIF v_role = 'driver' AND NOT EXISTS (SELECT 1 FROM public.drivers WHERE user_id = r.user_id) THEN
-    INSERT INTO public.drivers(user_id, full_name, phone, vehicle_type, is_verified,
-                               verification_status, is_active, status, national_id_number)
-    VALUES (r.user_id, r.display_name, coalesce(r.contact_phone, u.phone), r.service, true,
-            'verified', true, 'offline', NULL);
-  ELSIF v_role = 'provider' AND NOT EXISTS (SELECT 1 FROM public.service_providers WHERE user_id = r.user_id) THEN
-    INSERT INTO public.service_providers(user_id, name, category_type, is_verified)
-    VALUES (r.user_id, r.display_name, r.service, true);
+  IF v_role = 'driver' THEN
+    IF NOT EXISTS (SELECT 1 FROM public.drivers WHERE user_id = r.user_id) THEN
+      INSERT INTO public.drivers(user_id, full_name, phone, vehicle_type, is_verified,
+                                 verification_status, is_active, status)
+      VALUES (r.user_id, r.display_name, coalesce(r.contact_phone, u.phone), r.service, true,
+              'verified', true, 'offline');
+    END IF;
+  ELSE
+    -- merchants and providers go through the same provisioning the admin
+    -- approval path uses: canonical category spelling (service_categories.type),
+    -- rating 5.0, available, merchants.type validated by its CHECK.
+    v_prov := public._provision_business_target(r.user_id, r.service, r.display_name);
+    IF v_prov->>'merchant_id' IS NULL AND v_prov->>'service_provider_id' IS NULL THEN
+      RAISE EXCEPTION 'Provisioning failed';
+    END IF;
+    IF v_prov->>'merchant_id' IS NOT NULL AND r.contact_phone IS NOT NULL THEN
+      UPDATE public.merchants SET phone = coalesce(phone, r.contact_phone)
+       WHERE id = (v_prov->>'merchant_id')::uuid;
+    END IF;
   END IF;
 
   UPDATE public.work_requests

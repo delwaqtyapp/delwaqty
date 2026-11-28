@@ -9021,4 +9021,186 @@ class AppLocalizationsAr extends AppLocalizations {
   @override
   String get resetPasswordFailed =>
       'تعذر تغيير كلمة المرور. ربما انتهت صلاحية الرابط. اطلب رابطًا جديدًا.';
+
+  @override
+  String get workSvcMotorcycle => 'موتوسيكل';
+
+  @override
+  String get workSvcTukTuk => 'توك توك';
+
+  @override
+  String get workSvcTricycle => 'تروسيكل';
+
+  @override
+  String get workSvcCar => 'سيارة';
+
+  @override
+  String get workSvcRestaurant => 'مطعم';
+
+  @override
+  String get workSvcCafe => 'كافيه';
+
+  @override
+  String get workSvcBakery => 'مخبز';
+
+  @override
+  String get workSvcSweets => 'حلويات';
+
+  @override
+  String get workSvcGrocery => 'بقالة';
+
+  @override
+  String get workSvcSupermarket => 'سوبر ماركت';
+
+  @override
+  String get workSvcFashion => 'ملابس';
+
+  @override
+  String get workSvcElectronics => 'إلكترونيات';
+
+  @override
+  String get workSvcGeneral => 'متنوع';
+
+  @override
+  String get workSvcPlumbing => 'سباكة';
+
+  @override
+  String get workSvcElectrical => 'كهرباء';
+
+  @override
+  String get workSvcCleaning => 'تنظيف';
+
+  @override
+  String get workSvcHandyman => 'صيانة عامة';
+
+  @override
+  String get workSvcCarpentry => 'نجارة';
+
+  @override
+  String get workSvcAcMaintenance => 'صيانة تكييف';
+
+  @override
+  String get workSvcPainting => 'دهانات';
+
+  @override
+  String get workSvcPestControl => 'مكافحة حشرات';
+
+  @override
+  String get workSvcApplianceRepair => 'صيانة أجهزة';
+
+  @override
+  String get workSvcDoctor => 'طبيب';
+
+  @override
+  String get workSvcClinic => 'عيادة';
+
+  @override
+  String get workSvcHomeServices => 'خدمات منزلية';
+
+  @override
+  String get workSvcOther => 'أخرى';
+
+  @override
+  String get workWithUsTitle => 'اعمل معنا';
+
+  @override
+  String get workWithUsSubtitle => 'اختر نوع الحساب وقدّم طلبك';
+
+  @override
+  String get workWithUsChooseService => 'اختر الخدمة';
+
+  @override
+  String get workWithUsChooseVehicle => 'اختر المركبة';
+
+  @override
+  String get workWithUsBusinessName => 'اسم المحل أو النشاط';
+
+  @override
+  String get workWithUsIdPhoto => 'صورة البطاقة الشخصية';
+
+  @override
+  String get workWithUsRequired => 'مطلوب';
+
+  @override
+  String get workWithUsOptional => 'اختياري';
+
+  @override
+  String get workWithUsDrivingLicense => 'رخصة المركبة';
+
+  @override
+  String get workWithUsTradeLicense => 'الرخصة التجارية / البطاقة الضريبية';
+
+  @override
+  String get workWithUsCommercialRegister => 'السجل التجاري';
+
+  @override
+  String get workWithUsOptionalNote =>
+      'المستندات الاختيارية غير مطلوبة الآن ويمكن إضافتها لاحقًا';
+
+  @override
+  String get workWithUsSubmit => 'إرسال الطلب';
+
+  @override
+  String get workWithUsReviewNote => 'سيتم مراجعة طلبك من الإدارة قبل التفعيل';
+
+  @override
+  String get workWithUsAttached => 'تم الإرفاق';
+
+  @override
+  String get workWithUsPendingTitle => 'طلبك قيد المراجعة';
+
+  @override
+  String get workWithUsPendingBody => 'سنخبرك فور قرار الإدارة.';
+
+  @override
+  String get workWithUsCancel => 'إلغاء الطلب';
+
+  @override
+  String get workWithUsCancelled => 'تم إلغاء الطلب.';
+
+  @override
+  String get workWithUsRejectedTitle => 'لم تتم الموافقة على طلبك السابق';
+
+  @override
+  String get workWithUsSent => 'تم إرسال طلبك. سنخبرك بعد المراجعة.';
+
+  @override
+  String get workWithUsIdRequired => 'صورة البطاقة مطلوبة.';
+
+  @override
+  String get workWithUsNameRequired => 'اكتب اسم المحل أو النشاط.';
+
+  @override
+  String get workWithUsServiceRequired => 'اختر من القائمة أولًا.';
+
+  @override
+  String get workWithUsErrPending => 'لديك طلب قيد المراجعة بالفعل.';
+
+  @override
+  String get workWithUsErrRate => 'طلبات كثيرة اليوم. حاول مرة أخرى غدًا.';
+
+  @override
+  String get workWithUsErrUpload => 'تعذر رفع الملف. حاول مرة أخرى.';
+
+  @override
+  String get workWithUsErrNotEligible =>
+      'هذا الطلب متاح لحسابات العملاء النشطة فقط.';
+
+  @override
+  String workWithUsRejectedReason(String reason) {
+    return 'السبب: $reason';
+  }
+
+  @override
+  String get workApprovedTitle => 'مبروك! تمت الموافقة على طلبك';
+
+  @override
+  String get workApprovedBody =>
+      'تم تفعيل حسابك. حمّل التطبيق المناسب لك وسجّل الدخول بنفس بياناتك.';
+
+  @override
+  String get workApprovedDownload => 'تحميل التطبيق';
+
+  @override
+  String get workApprovedLater => 'لاحقًا';
 }

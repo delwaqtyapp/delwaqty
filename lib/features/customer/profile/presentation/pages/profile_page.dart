@@ -434,6 +434,11 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
               label: l10n.support,
               onTap: () => context.push('/support'),
             ),
+            _BentoActionItem(
+              icon: Icons.work_outline_rounded,
+              label: l10n.workWithUsTitle,
+              onTap: () => context.push('/profile/work-with-us'),
+            ),
           ];
 
     // AdaptiveTileWrap: column count adapts to width AND text scale, and a

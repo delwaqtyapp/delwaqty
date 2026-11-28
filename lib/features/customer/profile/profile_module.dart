@@ -4,6 +4,7 @@ import 'package:delwaqty/core/module/feature_module.dart';
 import 'package:delwaqty/features/customer/profile/presentation/pages/app_invitations_page.dart';
 import 'package:delwaqty/features/customer/profile/presentation/pages/my_addresses_page.dart';
 import 'package:delwaqty/features/customer/profile/presentation/pages/profile_page.dart';
+import 'package:delwaqty/features/customer/work_with_us/presentation/work_with_us_page.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 
 class ProfileModule extends FeatureModule {
@@ -34,6 +35,10 @@ class ProfileModule extends FeatureModule {
             GoRoute(
               path: 'addresses',
               builder: (context, state) => const MyAddressesPage(),
+            ),
+            GoRoute(
+              path: 'work-with-us',
+              builder: (context, state) => const WorkWithUsPage(),
             ),
             GoRoute(
               path: 'app-invitations',

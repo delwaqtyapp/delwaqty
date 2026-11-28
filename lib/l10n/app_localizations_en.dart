@@ -9109,4 +9109,191 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get resetPasswordFailed =>
       'Could not change the password. The link may have expired. Request a new one.';
+
+  @override
+  String get workSvcMotorcycle => 'Motorcycle';
+
+  @override
+  String get workSvcTukTuk => 'Tuk-tuk';
+
+  @override
+  String get workSvcTricycle => 'Tricycle';
+
+  @override
+  String get workSvcCar => 'Car';
+
+  @override
+  String get workSvcRestaurant => 'Restaurant';
+
+  @override
+  String get workSvcCafe => 'Cafe';
+
+  @override
+  String get workSvcBakery => 'Bakery';
+
+  @override
+  String get workSvcSweets => 'Sweets';
+
+  @override
+  String get workSvcGrocery => 'Grocery';
+
+  @override
+  String get workSvcSupermarket => 'Supermarket';
+
+  @override
+  String get workSvcFashion => 'Fashion';
+
+  @override
+  String get workSvcElectronics => 'Electronics';
+
+  @override
+  String get workSvcGeneral => 'General store';
+
+  @override
+  String get workSvcPlumbing => 'Plumbing';
+
+  @override
+  String get workSvcElectrical => 'Electrical';
+
+  @override
+  String get workSvcCleaning => 'Cleaning';
+
+  @override
+  String get workSvcHandyman => 'Handyman';
+
+  @override
+  String get workSvcCarpentry => 'Carpentry';
+
+  @override
+  String get workSvcAcMaintenance => 'AC maintenance';
+
+  @override
+  String get workSvcPainting => 'Painting';
+
+  @override
+  String get workSvcPestControl => 'Pest control';
+
+  @override
+  String get workSvcApplianceRepair => 'Appliance repair';
+
+  @override
+  String get workSvcDoctor => 'Doctor';
+
+  @override
+  String get workSvcClinic => 'Clinic';
+
+  @override
+  String get workSvcHomeServices => 'Home services';
+
+  @override
+  String get workSvcOther => 'Other';
+
+  @override
+  String get workWithUsTitle => 'Work with us';
+
+  @override
+  String get workWithUsSubtitle =>
+      'Choose the account type and send your request';
+
+  @override
+  String get workWithUsChooseService => 'Choose the service';
+
+  @override
+  String get workWithUsChooseVehicle => 'Choose the vehicle';
+
+  @override
+  String get workWithUsBusinessName => 'Business name';
+
+  @override
+  String get workWithUsIdPhoto => 'ID photo';
+
+  @override
+  String get workWithUsRequired => 'Required';
+
+  @override
+  String get workWithUsOptional => 'Optional';
+
+  @override
+  String get workWithUsDrivingLicense => 'Vehicle licence';
+
+  @override
+  String get workWithUsTradeLicense => 'Trade licence / tax card';
+
+  @override
+  String get workWithUsCommercialRegister => 'Commercial register';
+
+  @override
+  String get workWithUsOptionalNote =>
+      'Optional documents are not required now and can be added later.';
+
+  @override
+  String get workWithUsSubmit => 'Send request';
+
+  @override
+  String get workWithUsReviewNote =>
+      'Your request will be reviewed by the administration before activation.';
+
+  @override
+  String get workWithUsAttached => 'Attached';
+
+  @override
+  String get workWithUsPendingTitle => 'Your request is under review';
+
+  @override
+  String get workWithUsPendingBody =>
+      'We will notify you as soon as the administration decides.';
+
+  @override
+  String get workWithUsCancel => 'Cancel request';
+
+  @override
+  String get workWithUsCancelled => 'Request cancelled.';
+
+  @override
+  String get workWithUsRejectedTitle => 'Your last request was not approved';
+
+  @override
+  String get workWithUsSent =>
+      'Request sent. We will notify you after the review.';
+
+  @override
+  String get workWithUsIdRequired => 'The ID photo is required.';
+
+  @override
+  String get workWithUsNameRequired => 'Enter the business name.';
+
+  @override
+  String get workWithUsServiceRequired => 'Choose an option first.';
+
+  @override
+  String get workWithUsErrPending => 'You already have a request under review.';
+
+  @override
+  String get workWithUsErrRate =>
+      'Too many requests today. Try again tomorrow.';
+
+  @override
+  String get workWithUsErrUpload => 'Could not upload the file. Try again.';
+
+  @override
+  String get workWithUsErrNotEligible =>
+      'Only active customer accounts can send this request.';
+
+  @override
+  String workWithUsRejectedReason(String reason) {
+    return 'Reason: $reason';
+  }
+
+  @override
+  String get workApprovedTitle => 'Congratulations! Your request was approved';
+
+  @override
+  String get workApprovedBody =>
+      'Your account is active. Download the matching app and sign in with the same details.';
+
+  @override
+  String get workApprovedDownload => 'Download the app';
+
+  @override
+  String get workApprovedLater => 'Later';
 }

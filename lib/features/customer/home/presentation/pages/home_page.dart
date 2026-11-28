@@ -36,6 +36,7 @@ import 'package:delwaqty/core/theme/app_text_styles.dart';
 import 'package:delwaqty/core/theme/app_elevation.dart';
 import 'package:delwaqty/shared/widgets/floating_glass_buttons.dart';
 import 'package:delwaqty/shared/widgets/home_hero.dart';
+import 'package:delwaqty/features/customer/work_with_us/presentation/work_approval_popup.dart';
 
 final _homeServiceCategoriesProvider = FutureProvider<List<ServiceCategory>>((
   ref,
@@ -96,6 +97,7 @@ class HomePage extends ConsumerWidget {
       ),
       child: Stack(
         children: [
+          if (!isGuest) const WorkApprovalPopupGate(),
           _precacheSection(context, ref),
           Scaffold(
             body: RefreshIndicator(

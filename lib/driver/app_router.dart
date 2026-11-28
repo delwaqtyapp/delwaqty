@@ -61,8 +61,12 @@ final driverGoRouterProvider = Provider<GoRouter>((ref) {
 
       // A recovery link signed a temporary session in: stay on the
       // set-new-password screen until it is finished or cancelled.
-      if (ref.read(passwordRecoveryPendingProvider)) {
-        return recoveryRedirect(pending: true, location: state.matchedLocation);
+      final recoveryPending = ref.read(passwordRecoveryPendingProvider);
+      if (recoveryPending || state.matchedLocation == resetPasswordRoute) {
+        return recoveryRedirect(
+          pending: recoveryPending,
+          location: state.matchedLocation,
+        );
       }
 
       final lock = ref.read(deviceLockProvider);

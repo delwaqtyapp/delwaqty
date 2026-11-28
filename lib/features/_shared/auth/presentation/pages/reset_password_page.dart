@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
+import 'package:delwaqty/data/datasources/local/biometric_auth_store.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/recovery_state.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/services/supabase/supabase_service.dart';
@@ -33,37 +33,49 @@ class _ResetPasswordPageState extends ConsumerState<ResetPasswordPage> {
     super.dispose();
   }
 
+  /// Ends the recovery session. Everything needed after the sign-out is read
+  /// BEFORE it: the user id change rebuilds the whole provider scope and
+  /// disposes this page, so no ref or context is touched afterwards.
   Future<void> _finish({required bool changed}) async {
-    final l10n = AppLocalizations.of(context);
-    final messenger = context;
-    await ref.read(authStateProvider.notifier).signOut();
-    ref.read(passwordRecoveryPendingProvider.notifier).state = false;
-    if (!mounted) return;
-    messenger.go('/login');
-    if (changed) {
-      messenger.showAppSnackBar(l10n.resetPasswordDone);
+    final auth = ref.read(authStateProvider.notifier);
+    final client = ref.read(supabaseClientProvider);
+    final biometrics = ref.read(biometricAuthStoreProvider);
+    final userId = client.auth.currentUser?.id;
+    try {
+      if (changed && userId != null) {
+        // The saved fingerprint credential holds the OLD password.
+        await biometrics.clearForUser(userId);
+      }
+    } catch (_) {}
+    RecoveryGate.changedNotice.value = changed;
+    try {
+      await client.auth.signOut(scope: SignOutScope.global);
+    } catch (_) {
+      await auth.signOut();
     }
+    await RecoveryGate.clear();
   }
 
   Future<void> _save() async {
     if (_isLoading) return;
     if (!_formKey.currentState!.validate()) return;
+    final client = ref.read(supabaseClientProvider);
+    final failed = AppLocalizations.of(context).resetPasswordFailed;
+    final messenger = context;
     setState(() => _isLoading = true);
     try {
-      await ref
-          .read(supabaseClientProvider)
-          .auth
-          .updateUser(UserAttributes(password: _passwordController.text));
-      await _finish(changed: true);
-    } catch (_) {
-      if (!mounted) return;
-      context.showAppSnackBar(
-        AppLocalizations.of(context).resetPasswordFailed,
-        isError: true,
+      await client.auth.updateUser(
+        UserAttributes(password: _passwordController.text),
       );
-    } finally {
-      if (mounted) setState(() => _isLoading = false);
+    } catch (_) {
+      if (mounted) {
+        setState(() => _isLoading = false);
+        messenger.showAppSnackBar(failed, isError: true);
+      }
+      return;
     }
+    // The password is saved: from here nothing may report a failure.
+    await _finish(changed: true);
   }
 
   @override

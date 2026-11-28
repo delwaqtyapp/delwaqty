@@ -58,8 +58,12 @@ final adminGoRouterProvider = Provider<GoRouter>((ref) {
           state.matchedLocation == '/terms' ||
           state.matchedLocation == resetPasswordRoute;
 
-      if (ref.read(passwordRecoveryPendingProvider)) {
-        return recoveryRedirect(pending: true, location: state.matchedLocation);
+      final recoveryPending = ref.read(passwordRecoveryPendingProvider);
+      if (recoveryPending || state.matchedLocation == resetPasswordRoute) {
+        return recoveryRedirect(
+          pending: recoveryPending,
+          location: state.matchedLocation,
+        );
       }
 
       // App Lock gate: re-verify on every cold start when a device account

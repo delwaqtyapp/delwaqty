@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
+import 'package:delwaqty/features/_shared/auth/presentation/recovery_state.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 
 void showEmailVerifiedDialog(BuildContext context) {
@@ -35,7 +36,15 @@ Future<void> handleEmailConfirmedDeepLink(
   WidgetRef ref, {
   required GlobalKey<NavigatorState> navigatorKey,
 }) async {
+  // A PKCE recovery link (?code=...) looks like any login callback; the SDK
+  // only raises its recovery event after the code exchange finishes. Give it
+  // a moment, and never show "email verified" over the set-new-password page.
+  for (var i = 0; i < 8 && !RecoveryGate.pending.value; i++) {
+    await Future<void>.delayed(const Duration(milliseconds: 250));
+  }
+  if (RecoveryGate.pending.value) return;
   await ref.read(authStateProvider.notifier).checkAuthStatus();
+  if (RecoveryGate.pending.value) return;
   final state = ref.read(authStateProvider);
   final context = navigatorKey.currentContext;
   if (state is AuthAuthenticated && context != null && context.mounted) {

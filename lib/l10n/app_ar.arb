@@ -3164,5 +3164,13 @@
   "workRequestDrivingLicense": "رخصة القيادة",
   "workRequestTradeLicense": "الرخصة التجارية",
   "workRequestCommercialRegister": "السجل التجاري",
-  "workRequestConfirmApprove": "تقبل الطلب ده؟ العضو هيتحول للنوع المطلوب وهيوصله دعوة لتحميل التطبيق المناسب."
+  "workRequestConfirmApprove": "تقبل الطلب ده؟ العضو هيتحول للنوع المطلوب وهيوصله دعوة لتحميل التطبيق المناسب.",
+  "authOr": "أو",
+  "authContinueWithGoogle": "المتابعة بحساب Google",
+  "authContinueWithFacebook": "المتابعة بحساب Facebook",
+  "authLoginIdentifierHint": "رقم الموبايل أو اسم المستخدم أو الإيميل",
+  "forgotPasswordIntro": "لا تقلق! أدخل إيميلك وسنرسل لك رابط إعادة التعيين",
+  "forgotPasswordSendLink": "إرسال الرابط",
+  "forgotPasswordSent": "إذا كان هذا الإيميل مسجلاً لدينا، سيصلك رابط إعادة التعيين خلال دقائق. راجع مجلد الرسائل غير المرغوبة أيضاً.",
+  "forgotPasswordEmailInvalid": "اكتب الإيميل المسجل به حسابك."
 }

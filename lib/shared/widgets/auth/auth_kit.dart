@@ -1,0 +1,465 @@
+import 'package:flutter/material.dart';
+import 'package:delwaqty/core/theme/app_colors.dart';
+import 'package:delwaqty/shared/widgets/pressable_scale.dart';
+
+/// Shared pieces of the approved Delwaqty auth look: pastel Nile scene,
+/// genie logo, white pill fields, purple-to-teal action button.
+///
+/// The scene and logo files live in assets/auth/. Each one falls back to a
+/// plain gradient or the old mark when the file is not bundled yet.
+class AuthKit {
+  AuthKit._();
+
+  static const String backgroundAsset = 'assets/auth/auth_background.webp';
+  static const String logoAsset = 'assets/auth/logo_genie_wordmark.webp';
+  static const String fallbackLogoAsset =
+      'assets/egypt/delwaqty_logo_mark.webp';
+
+  static const Color teal = Color(0xFF0F8F8A);
+  static const Color ink = Color(0xFF2A1B63);
+  static const Color hint = Color(0xFF4B3F7A);
+  static const Color gradientEnd = Color(0xFF14B8A6);
+  static const double fieldRadius = 22;
+  static const double buttonHeight = 58;
+}
+
+class AuthBackdrop extends StatelessWidget {
+  const AuthBackdrop({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      resizeToAvoidBottomInset: true,
+      backgroundColor: const Color(0xFFF1EBFF),
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          Image.asset(
+            AuthKit.backgroundAsset,
+            fit: BoxFit.cover,
+            errorBuilder: (_, _, _) => const DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    Color(0xFFFCE9D6),
+                    Color(0xFFE9E1FF),
+                    Color(0xFFCDEFEA),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          const DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  Color(0x66FFFFFF),
+                  Color(0xB3FFFFFF),
+                  Color(0x8CFFFFFF),
+                ],
+              ),
+            ),
+          ),
+          SafeArea(child: child),
+        ],
+      ),
+    );
+  }
+}
+
+/// Scroll body that keeps the auth column centred, 440 wide at most.
+class AuthColumn extends StatelessWidget {
+  const AuthColumn({super.key, required this.children, this.onBack});
+
+  final List<Widget> children;
+  final VoidCallback? onBack;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, box) => SingleChildScrollView(
+        padding: const EdgeInsets.symmetric(horizontal: 24),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(minHeight: box.maxHeight),
+          child: Align(
+            alignment: Alignment.topCenter,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 440),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (onBack != null)
+                    Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: AuthBackButton(onTap: onBack!),
+                      ),
+                    ),
+                  ...children,
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class AuthBackButton extends StatelessWidget {
+  const AuthBackButton({super.key, required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return PressableScale(
+      scale: 0.92,
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.all(9),
+        decoration: BoxDecoration(
+          color: Colors.white.withValues(alpha: 0.8),
+          borderRadius: BorderRadius.circular(14),
+        ),
+        child: const Icon(
+          Icons.arrow_back_rounded,
+          color: AuthKit.ink,
+          size: 18,
+        ),
+      ),
+    );
+  }
+}
+
+class AuthLogo extends StatelessWidget {
+  const AuthLogo({super.key, this.height = 150});
+
+  final double height;
+
+  @override
+  Widget build(BuildContext context) {
+    return Hero(
+      tag: 'app_logo',
+      child: SizedBox(
+        height: height,
+        child: Image.asset(
+          AuthKit.logoAsset,
+          fit: BoxFit.contain,
+          errorBuilder: (_, _, _) =>
+              Image.asset(AuthKit.fallbackLogoAsset, fit: BoxFit.contain),
+        ),
+      ),
+    );
+  }
+}
+
+class AuthTitle extends StatelessWidget {
+  const AuthTitle(this.text, {super.key});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        Text(
+          text,
+          textAlign: TextAlign.center,
+          style: const TextStyle(
+            fontSize: 30,
+            fontWeight: FontWeight.w900,
+            color: AuthKit.ink,
+          ),
+        ),
+        const SizedBox(height: 4),
+        Container(
+          width: 150,
+          height: 5,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(5),
+            gradient: const LinearGradient(
+              colors: [AuthKit.gradientEnd, AppColors.brandPurple],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class AuthField extends StatelessWidget {
+  const AuthField({
+    super.key,
+    required this.controller,
+    required this.hint,
+    required this.icon,
+    this.obscure = false,
+    this.onToggleObscure,
+    this.keyboardType,
+    this.validator,
+    this.focusNode,
+    this.textInputAction,
+    this.onSubmitted,
+    this.autofillHints,
+    this.ltr = false,
+  });
+
+  final TextEditingController controller;
+  final String hint;
+  final IconData icon;
+  final bool obscure;
+  final VoidCallback? onToggleObscure;
+  final TextInputType? keyboardType;
+  final String? Function(String?)? validator;
+  final FocusNode? focusNode;
+  final TextInputAction? textInputAction;
+  final ValueChanged<String>? onSubmitted;
+  final Iterable<String>? autofillHints;
+
+  /// Latin input (email, phone, password) is typed left to right.
+  final bool ltr;
+
+  @override
+  Widget build(BuildContext context) {
+    final border = OutlineInputBorder(
+      borderRadius: BorderRadius.circular(AuthKit.fieldRadius),
+      borderSide: BorderSide.none,
+    );
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(AuthKit.fieldRadius),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x1F5B3DF0),
+            blurRadius: 18,
+            offset: Offset(0, 6),
+          ),
+        ],
+      ),
+      child: TextFormField(
+        controller: controller,
+        obscureText: obscure,
+        keyboardType: keyboardType,
+        validator: validator,
+        focusNode: focusNode,
+        textInputAction: textInputAction,
+        onFieldSubmitted: onSubmitted,
+        autofillHints: autofillHints,
+        textDirection: ltr ? TextDirection.ltr : null,
+        style: const TextStyle(
+          color: AuthKit.ink,
+          fontSize: 16,
+          fontWeight: FontWeight.w600,
+        ),
+        decoration: InputDecoration(
+          hintText: hint,
+          hintMaxLines: 1,
+          hintStyle: const TextStyle(
+            color: AuthKit.hint,
+            fontSize: 14,
+            fontWeight: FontWeight.w700,
+          ),
+          prefixIcon: Icon(icon, color: AppColors.brandPurpleDeep, size: 24),
+          suffixIcon: onToggleObscure == null
+              ? null
+              : IconButton(
+                  onPressed: onToggleObscure,
+                  icon: Icon(
+                    obscure
+                        ? Icons.visibility_outlined
+                        : Icons.visibility_off_outlined,
+                    color: AppColors.brandPurpleDeep,
+                    size: 24,
+                  ),
+                ),
+          filled: true,
+          fillColor: Colors.white.withValues(alpha: 0.93),
+          border: border,
+          enabledBorder: border,
+          focusedBorder: border.copyWith(
+            borderSide: const BorderSide(
+              color: AppColors.brandPurple,
+              width: 1.6,
+            ),
+          ),
+          errorBorder: border.copyWith(
+            borderSide: BorderSide(color: Theme.of(context).colorScheme.error),
+          ),
+          focusedErrorBorder: border.copyWith(
+            borderSide: BorderSide(
+              color: Theme.of(context).colorScheme.error,
+              width: 1.6,
+            ),
+          ),
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 18,
+            vertical: 20,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class AuthGradientButton extends StatelessWidget {
+  const AuthGradientButton({
+    super.key,
+    required this.label,
+    required this.onPressed,
+    this.icon,
+    this.isLoading = false,
+  });
+
+  final String label;
+  final VoidCallback? onPressed;
+  final IconData? icon;
+  final bool isLoading;
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = onPressed != null;
+    return Opacity(
+      opacity: enabled || isLoading ? 1 : 0.55,
+      child: Container(
+        height: AuthKit.buttonHeight,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(30),
+          gradient: const LinearGradient(
+            colors: [AppColors.brandPurple, AuthKit.gradientEnd],
+          ),
+          boxShadow: const [
+            BoxShadow(
+              color: Color(0x405B3DF0),
+              blurRadius: 18,
+              offset: Offset(0, 8),
+            ),
+          ],
+        ),
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: onPressed,
+            borderRadius: BorderRadius.circular(30),
+            child: Center(
+              child: isLoading
+                  ? const SizedBox(
+                      width: 24,
+                      height: 24,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2.4,
+                        color: Colors.white,
+                      ),
+                    )
+                  : Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          label,
+                          style: const TextStyle(
+                            fontSize: 19,
+                            fontWeight: FontWeight.w800,
+                            color: Colors.white,
+                          ),
+                        ),
+                        if (icon != null) ...[
+                          const SizedBox(width: 14),
+                          Container(
+                            width: 1,
+                            height: 26,
+                            color: Colors.white.withValues(alpha: 0.4),
+                          ),
+                          const SizedBox(width: 14),
+                          Icon(icon, color: Colors.white, size: 26),
+                        ],
+                      ],
+                    ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Teal underlined link text used for "forgot password", "create account".
+class AuthLink extends StatelessWidget {
+  const AuthLink(this.text, {super.key, required this.onTap, this.size = 16});
+
+  final String text;
+  final VoidCallback onTap;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      behavior: HitTestBehavior.opaque,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
+        child: Text(
+          text,
+          style: TextStyle(
+            fontSize: size,
+            fontWeight: FontWeight.w800,
+            color: AuthKit.teal,
+            decoration: TextDecoration.underline,
+            decorationColor: AuthKit.teal,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// White rounded secondary button (Google, "later", ...).
+class AuthWhiteButton extends StatelessWidget {
+  const AuthWhiteButton({
+    super.key,
+    required this.label,
+    required this.onPressed,
+    this.leading,
+  });
+
+  final String label;
+  final VoidCallback? onPressed;
+  final Widget? leading;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.white.withValues(alpha: 0.93),
+      borderRadius: BorderRadius.circular(AuthKit.fieldRadius),
+      elevation: 0,
+      child: InkWell(
+        onTap: onPressed,
+        borderRadius: BorderRadius.circular(AuthKit.fieldRadius),
+        child: Container(
+          height: 54,
+          alignment: Alignment.center,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (leading != null) ...[leading!, const SizedBox(width: 12)],
+              Text(
+                label,
+                style: const TextStyle(
+                  fontSize: 17,
+                  fontWeight: FontWeight.w800,
+                  color: AuthKit.ink,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

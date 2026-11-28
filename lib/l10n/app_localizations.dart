@@ -17023,6 +17023,54 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Approve this request? The member becomes this account type and is invited to download the matching app.'**
   String get workRequestConfirmApprove;
+
+  /// No description provided for @authOr.
+  ///
+  /// In en, this message translates to:
+  /// **'or'**
+  String get authOr;
+
+  /// No description provided for @authContinueWithGoogle.
+  ///
+  /// In en, this message translates to:
+  /// **'Continue with Google'**
+  String get authContinueWithGoogle;
+
+  /// No description provided for @authContinueWithFacebook.
+  ///
+  /// In en, this message translates to:
+  /// **'Continue with Facebook'**
+  String get authContinueWithFacebook;
+
+  /// No description provided for @authLoginIdentifierHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Mobile, username or email'**
+  String get authLoginIdentifierHint;
+
+  /// No description provided for @forgotPasswordIntro.
+  ///
+  /// In en, this message translates to:
+  /// **'No worries! Enter your email and we will send you a reset link.'**
+  String get forgotPasswordIntro;
+
+  /// No description provided for @forgotPasswordSendLink.
+  ///
+  /// In en, this message translates to:
+  /// **'Send link'**
+  String get forgotPasswordSendLink;
+
+  /// No description provided for @forgotPasswordSent.
+  ///
+  /// In en, this message translates to:
+  /// **'If this email is registered with us, a reset link will reach you in a few minutes. Check your spam folder too.'**
+  String get forgotPasswordSent;
+
+  /// No description provided for @forgotPasswordEmailInvalid.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter the email address of your account.'**
+  String get forgotPasswordEmailInvalid;
 }
 
 class _AppLocalizationsDelegate

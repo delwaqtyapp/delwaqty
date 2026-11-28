@@ -17161,6 +17161,360 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Could not change the password. The link may have expired. Request a new one.'**
   String get resetPasswordFailed;
+
+  /// No description provided for @workSvcMotorcycle.
+  ///
+  /// In en, this message translates to:
+  /// **'Motorcycle'**
+  String get workSvcMotorcycle;
+
+  /// No description provided for @workSvcTukTuk.
+  ///
+  /// In en, this message translates to:
+  /// **'Tuk-tuk'**
+  String get workSvcTukTuk;
+
+  /// No description provided for @workSvcTricycle.
+  ///
+  /// In en, this message translates to:
+  /// **'Tricycle'**
+  String get workSvcTricycle;
+
+  /// No description provided for @workSvcCar.
+  ///
+  /// In en, this message translates to:
+  /// **'Car'**
+  String get workSvcCar;
+
+  /// No description provided for @workSvcRestaurant.
+  ///
+  /// In en, this message translates to:
+  /// **'Restaurant'**
+  String get workSvcRestaurant;
+
+  /// No description provided for @workSvcCafe.
+  ///
+  /// In en, this message translates to:
+  /// **'Cafe'**
+  String get workSvcCafe;
+
+  /// No description provided for @workSvcBakery.
+  ///
+  /// In en, this message translates to:
+  /// **'Bakery'**
+  String get workSvcBakery;
+
+  /// No description provided for @workSvcSweets.
+  ///
+  /// In en, this message translates to:
+  /// **'Sweets'**
+  String get workSvcSweets;
+
+  /// No description provided for @workSvcGrocery.
+  ///
+  /// In en, this message translates to:
+  /// **'Grocery'**
+  String get workSvcGrocery;
+
+  /// No description provided for @workSvcSupermarket.
+  ///
+  /// In en, this message translates to:
+  /// **'Supermarket'**
+  String get workSvcSupermarket;
+
+  /// No description provided for @workSvcFashion.
+  ///
+  /// In en, this message translates to:
+  /// **'Fashion'**
+  String get workSvcFashion;
+
+  /// No description provided for @workSvcElectronics.
+  ///
+  /// In en, this message translates to:
+  /// **'Electronics'**
+  String get workSvcElectronics;
+
+  /// No description provided for @workSvcGeneral.
+  ///
+  /// In en, this message translates to:
+  /// **'General store'**
+  String get workSvcGeneral;
+
+  /// No description provided for @workSvcPlumbing.
+  ///
+  /// In en, this message translates to:
+  /// **'Plumbing'**
+  String get workSvcPlumbing;
+
+  /// No description provided for @workSvcElectrical.
+  ///
+  /// In en, this message translates to:
+  /// **'Electrical'**
+  String get workSvcElectrical;
+
+  /// No description provided for @workSvcCleaning.
+  ///
+  /// In en, this message translates to:
+  /// **'Cleaning'**
+  String get workSvcCleaning;
+
+  /// No description provided for @workSvcHandyman.
+  ///
+  /// In en, this message translates to:
+  /// **'Handyman'**
+  String get workSvcHandyman;
+
+  /// No description provided for @workSvcCarpentry.
+  ///
+  /// In en, this message translates to:
+  /// **'Carpentry'**
+  String get workSvcCarpentry;
+
+  /// No description provided for @workSvcAcMaintenance.
+  ///
+  /// In en, this message translates to:
+  /// **'AC maintenance'**
+  String get workSvcAcMaintenance;
+
+  /// No description provided for @workSvcPainting.
+  ///
+  /// In en, this message translates to:
+  /// **'Painting'**
+  String get workSvcPainting;
+
+  /// No description provided for @workSvcPestControl.
+  ///
+  /// In en, this message translates to:
+  /// **'Pest control'**
+  String get workSvcPestControl;
+
+  /// No description provided for @workSvcApplianceRepair.
+  ///
+  /// In en, this message translates to:
+  /// **'Appliance repair'**
+  String get workSvcApplianceRepair;
+
+  /// No description provided for @workSvcDoctor.
+  ///
+  /// In en, this message translates to:
+  /// **'Doctor'**
+  String get workSvcDoctor;
+
+  /// No description provided for @workSvcClinic.
+  ///
+  /// In en, this message translates to:
+  /// **'Clinic'**
+  String get workSvcClinic;
+
+  /// No description provided for @workSvcHomeServices.
+  ///
+  /// In en, this message translates to:
+  /// **'Home services'**
+  String get workSvcHomeServices;
+
+  /// No description provided for @workSvcOther.
+  ///
+  /// In en, this message translates to:
+  /// **'Other'**
+  String get workSvcOther;
+
+  /// No description provided for @workWithUsTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Work with us'**
+  String get workWithUsTitle;
+
+  /// No description provided for @workWithUsSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose the account type and send your request'**
+  String get workWithUsSubtitle;
+
+  /// No description provided for @workWithUsChooseService.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose the service'**
+  String get workWithUsChooseService;
+
+  /// No description provided for @workWithUsChooseVehicle.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose the vehicle'**
+  String get workWithUsChooseVehicle;
+
+  /// No description provided for @workWithUsBusinessName.
+  ///
+  /// In en, this message translates to:
+  /// **'Business name'**
+  String get workWithUsBusinessName;
+
+  /// No description provided for @workWithUsIdPhoto.
+  ///
+  /// In en, this message translates to:
+  /// **'ID photo'**
+  String get workWithUsIdPhoto;
+
+  /// No description provided for @workWithUsRequired.
+  ///
+  /// In en, this message translates to:
+  /// **'Required'**
+  String get workWithUsRequired;
+
+  /// No description provided for @workWithUsOptional.
+  ///
+  /// In en, this message translates to:
+  /// **'Optional'**
+  String get workWithUsOptional;
+
+  /// No description provided for @workWithUsDrivingLicense.
+  ///
+  /// In en, this message translates to:
+  /// **'Vehicle licence'**
+  String get workWithUsDrivingLicense;
+
+  /// No description provided for @workWithUsTradeLicense.
+  ///
+  /// In en, this message translates to:
+  /// **'Trade licence / tax card'**
+  String get workWithUsTradeLicense;
+
+  /// No description provided for @workWithUsCommercialRegister.
+  ///
+  /// In en, this message translates to:
+  /// **'Commercial register'**
+  String get workWithUsCommercialRegister;
+
+  /// No description provided for @workWithUsOptionalNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Optional documents are not required now and can be added later.'**
+  String get workWithUsOptionalNote;
+
+  /// No description provided for @workWithUsSubmit.
+  ///
+  /// In en, this message translates to:
+  /// **'Send request'**
+  String get workWithUsSubmit;
+
+  /// No description provided for @workWithUsReviewNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Your request will be reviewed by the administration before activation.'**
+  String get workWithUsReviewNote;
+
+  /// No description provided for @workWithUsAttached.
+  ///
+  /// In en, this message translates to:
+  /// **'Attached'**
+  String get workWithUsAttached;
+
+  /// No description provided for @workWithUsPendingTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Your request is under review'**
+  String get workWithUsPendingTitle;
+
+  /// No description provided for @workWithUsPendingBody.
+  ///
+  /// In en, this message translates to:
+  /// **'We will notify you as soon as the administration decides.'**
+  String get workWithUsPendingBody;
+
+  /// No description provided for @workWithUsCancel.
+  ///
+  /// In en, this message translates to:
+  /// **'Cancel request'**
+  String get workWithUsCancel;
+
+  /// No description provided for @workWithUsCancelled.
+  ///
+  /// In en, this message translates to:
+  /// **'Request cancelled.'**
+  String get workWithUsCancelled;
+
+  /// No description provided for @workWithUsRejectedTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Your last request was not approved'**
+  String get workWithUsRejectedTitle;
+
+  /// No description provided for @workWithUsSent.
+  ///
+  /// In en, this message translates to:
+  /// **'Request sent. We will notify you after the review.'**
+  String get workWithUsSent;
+
+  /// No description provided for @workWithUsIdRequired.
+  ///
+  /// In en, this message translates to:
+  /// **'The ID photo is required.'**
+  String get workWithUsIdRequired;
+
+  /// No description provided for @workWithUsNameRequired.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter the business name.'**
+  String get workWithUsNameRequired;
+
+  /// No description provided for @workWithUsServiceRequired.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose an option first.'**
+  String get workWithUsServiceRequired;
+
+  /// No description provided for @workWithUsErrPending.
+  ///
+  /// In en, this message translates to:
+  /// **'You already have a request under review.'**
+  String get workWithUsErrPending;
+
+  /// No description provided for @workWithUsErrRate.
+  ///
+  /// In en, this message translates to:
+  /// **'Too many requests today. Try again tomorrow.'**
+  String get workWithUsErrRate;
+
+  /// No description provided for @workWithUsErrUpload.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not upload the file. Try again.'**
+  String get workWithUsErrUpload;
+
+  /// No description provided for @workWithUsErrNotEligible.
+  ///
+  /// In en, this message translates to:
+  /// **'Only active customer accounts can send this request.'**
+  String get workWithUsErrNotEligible;
+
+  /// No description provided for @workWithUsRejectedReason.
+  ///
+  /// In en, this message translates to:
+  /// **'Reason: {reason}'**
+  String workWithUsRejectedReason(String reason);
+
+  /// No description provided for @workApprovedTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Congratulations! Your request was approved'**
+  String get workApprovedTitle;
+
+  /// No description provided for @workApprovedBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Your account is active. Download the matching app and sign in with the same details.'**
+  String get workApprovedBody;
+
+  /// No description provided for @workApprovedDownload.
+  ///
+  /// In en, this message translates to:
+  /// **'Download the app'**
+  String get workApprovedDownload;
+
+  /// No description provided for @workApprovedLater.
+  ///
+  /// In en, this message translates to:
+  /// **'Later'**
+  String get workApprovedLater;
 }
 
 class _AppLocalizationsDelegate

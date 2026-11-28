@@ -17,6 +17,7 @@
 
 -- ─── 0. preconditions (A0) ──────────────────────────────────────────────
 DO $a0$
+DECLARE v_oid oid; v_def text;
 BEGIN
   IF to_regclass('public.merchant_staff') IS NULL
      OR to_regclass('public.merchants') IS NULL
@@ -27,10 +28,12 @@ BEGIN
   END IF;
   -- 471 was applied once by mistake (2026-11-28, before registry insert). If the
   -- actor already exists it must be the pinned live version or this file's own.
-  IF to_regprocedure('public._cashier_actor(uuid,text,uuid,text,boolean)') IS NOT NULL
-     AND position('471/g1-g2' in pg_get_functiondef('public._cashier_actor(uuid,text,uuid,text,boolean)'::regprocedure)) = 0
-     AND md5(pg_get_functiondef('public._cashier_actor(uuid,text,uuid,text,boolean)'::regprocedure)) <> '477a79a128274b54a29c0ff3304441f5' THEN
-    RAISE EXCEPTION '471 precondition failed: _cashier_actor drifted from the pinned live version';
+  v_oid := to_regprocedure('public._cashier_actor(uuid,text,uuid,text,boolean)');
+  IF v_oid IS NOT NULL THEN
+    v_def := pg_get_functiondef(v_oid);   -- only read when the function exists (fresh DBs have none)
+    IF position('471/g1-g2' in v_def) = 0 AND md5(v_def) <> '477a79a128274b54a29c0ff3304441f5' THEN
+      RAISE EXCEPTION '471 precondition failed: _cashier_actor drifted from the pinned live version';
+    END IF;
   END IF;
   IF to_regprocedure('extensions.digest(bytea,text)') IS NULL
      OR to_regprocedure('extensions.gen_random_bytes(integer)') IS NULL THEN

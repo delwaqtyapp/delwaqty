@@ -113,6 +113,7 @@ class SupabaseAuthDataSource {
     String? fullName,
     String? phone,
     String? phoneVerificationChallenge,
+    String? contactPhone,
     String? userType = 'customer',
     String? language = 'en',
   }) async {
@@ -126,6 +127,8 @@ class SupabaseAuthDataSource {
         data: {
           'full_name': fullName,
           'phone': phone,
+          if (contactPhone != null && contactPhone.isNotEmpty)
+            'contact_phone': contactPhone,
           if (phoneVerificationChallenge != null)
             'phone_verification_challenge': phoneVerificationChallenge,
           'user_type': userType,

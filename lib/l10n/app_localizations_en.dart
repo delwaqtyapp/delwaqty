@@ -9066,4 +9066,30 @@ class AppLocalizationsEn extends AppLocalizations {
   String forgotPasswordResendIn(int seconds) {
     return 'Resend in ${seconds}s';
   }
+
+  @override
+  String get authFullNameHint => 'Full name';
+
+  @override
+  String get authMobileHint => 'Mobile number';
+
+  @override
+  String get authAgreeTo => 'I agree to the';
+
+  @override
+  String get authTermsLink => 'Terms and Conditions';
+
+  @override
+  String get authTermsRequired => 'You need to accept the terms to continue.';
+
+  @override
+  String get authHaveAccount => 'Already have an account?';
+
+  @override
+  String get authSignupFailed =>
+      'We could not create your account right now. Please try again later.';
+
+  @override
+  String get authApplicantHint =>
+      'New here? Create a customer account first, then tap \"Work with us\" in your profile to apply.';
 }

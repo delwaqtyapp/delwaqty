@@ -3174,5 +3174,11 @@
   "forgotPasswordSent": "إذا كان هذا الإيميل مسجلاً لدينا، سيصلك رابط إعادة التعيين خلال دقائق. راجع مجلد الرسائل غير المرغوبة أيضاً.",
   "forgotPasswordEmailInvalid": "اكتب الإيميل المسجل به حسابك.",
   "biometricSignInFirst": "سجّل دخولك مرة واحدة أولاً بكلمة المرور، وبعدها يشتغل الدخول بالبصمة.",
-  "forgotPasswordResendIn": "إعادة الإرسال بعد {seconds} ث"
+  "forgotPasswordResendIn": "إعادة الإرسال بعد {seconds} ث",
+  "authFullNameHint": "الاسم بالكامل",
+  "authMobileHint": "رقم الموبايل",
+  "authAgreeTo": "أوافق على",
+  "authTermsLink": "الشروط والأحكام",
+  "authTermsRequired": "لازم توافق على الشروط والأحكام للمتابعة.",
+  "authHaveAccount": "لديك حساب بالفعل؟"
 }

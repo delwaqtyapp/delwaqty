@@ -5,6 +5,7 @@ import 'package:delwaqty/features/_shared/auth/presentation/pages/login_page.dar
 import 'package:delwaqty/features/_shared/auth/presentation/pages/register_page.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/pages/forgot_password_page.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/pages/pending_verification_page.dart';
+import 'package:delwaqty/features/customer/settings/presentation/pages/terms_of_service_page.dart';
 
 class AuthModule extends FeatureModule {
   @override
@@ -38,6 +39,11 @@ class AuthModule extends FeatureModule {
       path: '/forgot-password',
       name: 'forgot-password',
       builder: (context, state) => const ForgotPasswordPage(),
+    ),
+    GoRoute(
+      path: '/terms',
+      name: 'auth-terms',
+      builder: (context, state) => const TermsOfServicePage(),
     ),
     GoRoute(
       path: '/pending-verification',

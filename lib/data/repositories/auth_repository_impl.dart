@@ -73,6 +73,7 @@ class AuthRepositoryImpl implements AuthRepository {
     String? fullName,
     String? phone,
     String? phoneVerificationChallenge,
+    String? contactPhone,
     UserType userType = UserType.customer,
     String language = 'en',
     Uint8List? idCardBytes,
@@ -91,6 +92,7 @@ class AuthRepositoryImpl implements AuthRepository {
         fullName: fullName,
         phone: phone,
         phoneVerificationChallenge: phoneVerificationChallenge,
+        contactPhone: contactPhone,
         userType: userType.code,
         language: language,
       );

@@ -3266,5 +3266,11 @@
         "type": "int"
       }
     }
-  }
+  },
+  "authFullNameHint": "Full name",
+  "authMobileHint": "Mobile number",
+  "authAgreeTo": "I agree to the",
+  "authTermsLink": "Terms and Conditions",
+  "authTermsRequired": "You need to accept the terms to continue.",
+  "authHaveAccount": "Already have an account?"
 }

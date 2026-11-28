@@ -9066,4 +9066,22 @@ class AppLocalizationsEn extends AppLocalizations {
   String forgotPasswordResendIn(int seconds) {
     return 'Resend in ${seconds}s';
   }
+
+  @override
+  String get authFullNameHint => 'Full name';
+
+  @override
+  String get authMobileHint => 'Mobile number';
+
+  @override
+  String get authAgreeTo => 'I agree to the';
+
+  @override
+  String get authTermsLink => 'Terms and Conditions';
+
+  @override
+  String get authTermsRequired => 'You need to accept the terms to continue.';
+
+  @override
+  String get authHaveAccount => 'Already have an account?';
 }

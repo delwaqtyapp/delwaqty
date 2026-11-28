@@ -8979,4 +8979,22 @@ class AppLocalizationsAr extends AppLocalizations {
   String forgotPasswordResendIn(int seconds) {
     return 'إعادة الإرسال بعد $seconds ث';
   }
+
+  @override
+  String get authFullNameHint => 'الاسم بالكامل';
+
+  @override
+  String get authMobileHint => 'رقم الموبايل';
+
+  @override
+  String get authAgreeTo => 'أوافق على';
+
+  @override
+  String get authTermsLink => 'الشروط والأحكام';
+
+  @override
+  String get authTermsRequired => 'لازم توافق على الشروط والأحكام للمتابعة.';
+
+  @override
+  String get authHaveAccount => 'لديك حساب بالفعل؟';
 }

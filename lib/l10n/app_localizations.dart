@@ -17083,6 +17083,42 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Resend in {seconds}s'**
   String forgotPasswordResendIn(int seconds);
+
+  /// No description provided for @authFullNameHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Full name'**
+  String get authFullNameHint;
+
+  /// No description provided for @authMobileHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Mobile number'**
+  String get authMobileHint;
+
+  /// No description provided for @authAgreeTo.
+  ///
+  /// In en, this message translates to:
+  /// **'I agree to the'**
+  String get authAgreeTo;
+
+  /// No description provided for @authTermsLink.
+  ///
+  /// In en, this message translates to:
+  /// **'Terms and Conditions'**
+  String get authTermsLink;
+
+  /// No description provided for @authTermsRequired.
+  ///
+  /// In en, this message translates to:
+  /// **'You need to accept the terms to continue.'**
+  String get authTermsRequired;
+
+  /// No description provided for @authHaveAccount.
+  ///
+  /// In en, this message translates to:
+  /// **'Already have an account?'**
+  String get authHaveAccount;
 }
 
 class _AppLocalizationsDelegate

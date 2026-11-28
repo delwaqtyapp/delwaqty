@@ -21,7 +21,7 @@
 --     so a distributed spray cannot run up the WhatsApp bill. Anonymous
 --     purposes may use at most 700 of those 1000; the last 300 are reserved
 --     for signed-in purposes (phone_change, verify_contact), so an anonymous
---     spray cannot lock members out of verifying. Crossing 700 in 24 hours
+--     spray cannot lock members out of verifying. At 700 or more in 24 hours every request
 --     writes a LOG line ('otp budget 70%') as the operator alert signal.
 -- Attempt cap per code is already enforced by verify_whatsapp_otp (5 wrong
 -- tries lock the destination for 15 minutes) and is unchanged.
@@ -101,12 +101,15 @@ begin
   select count(*) into v_global
     from public.whatsapp_otp_verifications
    where created_at > now() - interval '24 hours';
+  -- Operator alert signal. It sits BEFORE the anon refusal on purpose: anon
+  -- requests are refused from 700 up, so a log placed after the refusal
+  -- would never be reached by them. Fires on every request at or above 700.
+  if v_global >= 700 then
+    raise log 'otp budget 70%% reached: % codes in the last 24 hours', v_global;
+  end if;
   if v_global >= 1000
      or (v_global >= 700 and v_purpose in ('register', 'password_reset')) then
     return jsonb_build_object('ok', false, 'code', 'RATE_LIMITED');
-  end if;
-  if v_global = 700 then
-    raise log 'otp budget 70%% reached: % codes in the last 24 hours', v_global;
   end if;
 
   -- 414: per-IP hourly bucket in its own namespace: 10/h anonymous,

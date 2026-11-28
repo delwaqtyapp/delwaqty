@@ -15962,6 +15962,12 @@ abstract class AppLocalizations {
   /// **'WhatsApp could not open. Copy the code and send it manually.'**
   String get whatsappLaunchUnavailable;
 
+  /// No description provided for @whatsappOtpRateLimited.
+  ///
+  /// In en, this message translates to:
+  /// **'Too many requests. Please try again later.'**
+  String get whatsappOtpRateLimited;
+
   /// No description provided for @whatsappNotConfigured.
   ///
   /// In en, this message translates to:

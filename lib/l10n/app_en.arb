@@ -3062,6 +3062,7 @@
   "otaInstall": "Install",
   "otaRetry": "Try again",
   "whatsappLaunchUnavailable": "WhatsApp could not open. Copy the code and send it manually.",
+  "whatsappOtpRateLimited": "Too many requests. Please try again later.",
   "whatsappNotConfigured": "WhatsApp verification is not available yet. You can still sign in with Google.",
   "approved": "Approved",
   "settled": "Settled",

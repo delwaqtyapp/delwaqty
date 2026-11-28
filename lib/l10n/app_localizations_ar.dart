@@ -8370,6 +8370,9 @@ class AppLocalizationsAr extends AppLocalizations {
       'تعذر فتح واتساب. انسخ الرمز وأرسله يدويا.';
 
   @override
+  String get whatsappOtpRateLimited => 'طلبات كثيرة. حاول مرة أخرى لاحقا.';
+
+  @override
   String get whatsappNotConfigured =>
       'تفعيل واتساب غير متاح حاليا. يمكنك تسجيل الدخول بحساب جوجل.';
 

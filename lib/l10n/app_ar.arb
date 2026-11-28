@@ -2978,6 +2978,7 @@
   "otaInstall": "تثبيت",
   "otaRetry": "حاول مرة أخرى",
   "whatsappLaunchUnavailable": "تعذر فتح واتساب. انسخ الرمز وأرسله يدويا.",
+  "whatsappOtpRateLimited": "طلبات كثيرة. حاول مرة أخرى لاحقا.",
   "whatsappNotConfigured": "تفعيل واتساب غير متاح حاليا. يمكنك تسجيل الدخول بحساب جوجل.",
   "approved": "معتمدة",
   "settled": "مسددة",

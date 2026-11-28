@@ -128,6 +128,13 @@ class _WhatsAppOtpSheetState extends State<WhatsAppOtpSheet>
         });
         return;
       }
+      if (map['code'] == 'RATE_LIMITED') {
+        setState(() {
+          _phase = _OtpPhase.requestFailed;
+          _errorText = AppLocalizations.of(context).whatsappOtpRateLimited;
+        });
+        return;
+      }
       final ok = map['ok'] == true;
       final otp = (map['otp_code'] as String?)?.trim();
       final challenge = (map['challenge'] as String?)?.trim();

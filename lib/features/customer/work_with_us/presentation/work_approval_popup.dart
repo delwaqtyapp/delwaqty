@@ -2,9 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/features/customer/work_with_us/data/work_request_repository.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
+import 'package:delwaqty/shared/widgets/auth/auth_kit.dart';
 
 String _shownKey(String id) => 'work_approval_shown_$id';
 
@@ -48,30 +48,67 @@ Future<void> showWorkApprovedDialog(BuildContext context, WorkRequest req) {
   final router = GoRouter.maybeOf(context);
   return showDialog<void>(
     context: context,
-    builder: (ctx) => AlertDialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-      icon: const Icon(
-        Icons.celebration_rounded,
-        color: AppColors.brandPurple,
-        size: 56,
+    builder: (ctx) => Dialog(
+      backgroundColor: Colors.transparent,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 24),
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(32),
+          gradient: const LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [Color(0xFFFFFFFF), Color(0xFFF1EBFF)],
+          ),
+          border: Border.all(color: Colors.white, width: 1.5),
+          boxShadow: const [
+            BoxShadow(
+              color: Color(0x665B3DF0),
+              blurRadius: 40,
+              offset: Offset(0, 16),
+            ),
+          ],
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const AuthLogo(height: 120),
+            Text(
+              l.workApprovedTitle,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                color: AuthKit.ink,
+                fontSize: 22,
+                fontWeight: FontWeight.w900,
+              ),
+            ),
+            const SizedBox(height: 10),
+            Text(
+              l.workApprovedBody,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                color: AuthKit.hint,
+                fontSize: 15,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 20),
+            KeyedSubtree(
+              key: const ValueKey('work_approved_download'),
+              child: AuthGradientButton(
+                label: l.workApprovedDownload,
+                icon: Icons.download_rounded,
+                onPressed: () {
+                  Navigator.of(ctx).pop();
+                  router?.push('/profile/app-invitations');
+                },
+              ),
+            ),
+            const SizedBox(height: 10),
+            AuthLink(l.workApprovedLater, onTap: () => Navigator.of(ctx).pop()),
+          ],
+        ),
       ),
-      title: Center(child: Text(l.workApprovedTitle)),
-      content: Text(l.workApprovedBody, textAlign: TextAlign.center),
-      actionsAlignment: MainAxisAlignment.center,
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(ctx).pop(),
-          child: Text(l.workApprovedLater),
-        ),
-        FilledButton(
-          key: const ValueKey('work_approved_download'),
-          onPressed: () {
-            Navigator.of(ctx).pop();
-            router?.push('/profile/app-invitations');
-          },
-          child: Text(l.workApprovedDownload),
-        ),
-      ],
     ),
   );
 }

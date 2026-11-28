@@ -33,43 +33,38 @@ class WelcomePage extends ConsumerWidget {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const SizedBox(height: 32),
+                    const SizedBox(height: 8),
                     AnimatedFadeIn(
                       duration: const Duration(milliseconds: 1000),
                       child: Hero(
                         tag: 'app_logo',
-                        child: Container(
-                          width: 120,
-                          height: 120,
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(30),
-                            boxShadow: const [
-                              BoxShadow(
-                                color: Color(0x4D5B3DF0),
-                                blurRadius: 40,
-                                offset: Offset(0, 12),
+                        child: SizedBox(
+                          width: 260,
+                          height: 260,
+                          child: DecoratedBox(
+                            decoration: const BoxDecoration(
+                              shape: BoxShape.circle,
+                              gradient: RadialGradient(
+                                colors: [
+                                  Color(0x663D6BFF),
+                                  Color(0x225B3DF0),
+                                  Color(0x00000000),
+                                ],
+                                stops: [0.0, 0.55, 1.0],
                               ),
-                              BoxShadow(
-                                color: Color(0x26D8A84E),
-                                blurRadius: 24,
-                                offset: Offset(0, 4),
-                              ),
-                            ],
-                          ),
-                          child: ClipRRect(
-                            borderRadius: BorderRadius.circular(30),
-                            child: Image.asset(
-                              'assets/logo app/logo.webp',
-                              width: 84,
-                              height: 84,
-                              fit: BoxFit.contain,
-                              errorBuilder: (_, _, _) => Center(
-                                child: Text(
-                                  l10n.appNameAr,
-                                  style: AppTextStyles.headlineLarge.copyWith(
-                                    fontWeight: FontWeight.bold,
-                                    color: context.colorScheme.primary,
+                            ),
+                            child: Padding(
+                              padding: const EdgeInsets.all(18),
+                              child: Image.asset(
+                                'assets/logo app/logo.webp',
+                                fit: BoxFit.contain,
+                                errorBuilder: (_, _, _) => Center(
+                                  child: Text(
+                                    l10n.appNameAr,
+                                    style: AppTextStyles.headlineLarge.copyWith(
+                                      fontWeight: FontWeight.bold,
+                                      color: Colors.white,
+                                    ),
                                   ),
                                 ),
                               ),
@@ -78,7 +73,7 @@ class WelcomePage extends ConsumerWidget {
                         ),
                       ),
                     ),
-                    const SizedBox(height: 32),
+                    const SizedBox(height: 8),
                     AnimatedSlideIn(
                       delay: const Duration(milliseconds: 200),
                       child: Text(

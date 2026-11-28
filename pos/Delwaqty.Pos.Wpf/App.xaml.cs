@@ -65,7 +65,7 @@ namespace Delwaqty.Pos.Wpf
             if (aclError != null)
                 MessageBox.Show(
                     "تعذر تأمين مجلد بيانات الكاشير. البيانات تعمل لكن المجلد غير محمي بالكامل. " +
-                    "اتصل بالدعم.\n" + aclError, "Delwaqty POS", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    "اتصل بالدعم.\n" + aclError, "دلوقتي كاشير", MessageBoxButton.OK, MessageBoxImage.Warning);
             var activation = new ActivationService(rootDir, PosConfig.BuildFlavor);
             var state = activation.Restore();
 

@@ -14,7 +14,7 @@ namespace Delwaqty.Pos.Wpf
         public const string AppVersion = "1.0.0";
 
         public const string BuildFlavor = "Retail";
-        public const string DefaultTitle = "دلوقتي - كاشير المحلات";
+        public const string DefaultTitle = "دلوقتي كاشير";
         public const string ExeName = "DelwaqtyShopPos";
 
         /// <summary>How often the background sync flushes the outbox and pulls.</summary>

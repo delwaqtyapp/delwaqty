@@ -9084,4 +9084,12 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get authHaveAccount => 'Already have an account?';
+
+  @override
+  String get authSignupFailed =>
+      'We could not create your account right now. Please try again later.';
+
+  @override
+  String get authApplicantHint =>
+      'New here? Create a customer account first, then tap \"Work with us\" in your profile to apply.';
 }

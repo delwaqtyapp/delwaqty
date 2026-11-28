@@ -8997,4 +8997,11 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get authHaveAccount => 'لديك حساب بالفعل؟';
+
+  @override
+  String get authSignupFailed => 'تعذر إنشاء حسابك الآن. حاول مرة أخرى لاحقًا.';
+
+  @override
+  String get authApplicantHint =>
+      'جديد معنا؟ أنشئ حساب عميل أولًا ثم اضغط \"اعمل معنا\" من ملفك الشخصي لتقديم طلبك.';
 }

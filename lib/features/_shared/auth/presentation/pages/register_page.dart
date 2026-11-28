@@ -100,7 +100,7 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
             ),
           );
         },
-        error: (msg) => context.showAppSnackBar(msg),
+        error: (_) => context.showAppSnackBar(l10n.authSignupFailed),
       );
     });
 

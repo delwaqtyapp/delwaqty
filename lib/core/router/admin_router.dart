@@ -49,7 +49,8 @@ final adminGoRouterProvider = Provider<GoRouter>((ref) {
       final isAuthRoute =
           state.matchedLocation == '/login' ||
           state.matchedLocation == '/register' ||
-          state.matchedLocation == '/forgot-password';
+          state.matchedLocation == '/forgot-password' ||
+          state.matchedLocation == '/terms';
 
       // App Lock gate: re-verify on every cold start when a device account
       // (locally stored credentials) exists.

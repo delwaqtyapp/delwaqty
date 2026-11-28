@@ -404,6 +404,18 @@ class _LoginPageState extends ConsumerState<LoginPage>
                 _buildSocial(l10n, isLoading),
                 const SizedBox(height: 18),
                 _buildRegisterLink(l10n),
+                if (ref.watch(appFlavorProvider) != AppFlavor.customer) ...[
+                  const SizedBox(height: 10),
+                  Text(
+                    l10n.authApplicantHint,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: AuthKit.ink,
+                    ),
+                  ),
+                ],
               ],
               const SizedBox(height: 24),
             ],

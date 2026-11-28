@@ -17119,6 +17119,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Already have an account?'**
   String get authHaveAccount;
+
+  /// No description provided for @authSignupFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'We could not create your account right now. Please try again later.'**
+  String get authSignupFailed;
+
+  /// No description provided for @authApplicantHint.
+  ///
+  /// In en, this message translates to:
+  /// **'New here? Create a customer account first, then tap \"Work with us\" in your profile to apply.'**
+  String get authApplicantHint;
 }
 
 class _AppLocalizationsDelegate

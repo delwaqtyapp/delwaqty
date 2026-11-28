@@ -78,6 +78,11 @@ final List<_AdminNavGroup> _adminGroups = [
         label: (l) => l.adminVerifications,
       ),
       _AdminNavItem(
+        path: '/admin/work-requests',
+        icon: Icons.work_outline_rounded,
+        label: (l) => l.adminWorkRequests,
+      ),
+      _AdminNavItem(
         path: '/admin/approvals',
         icon: Icons.fact_check_rounded,
         label: (l) => l.adminApprovals,

@@ -3150,5 +3150,19 @@
   "newEmailLabel": "البريد الجديد",
   "emailChangeSent": "افتح بريدك الجديد واضغط على الرابط لتأكيد التغيير.",
   "@adminPricingConfirmTitle": {"placeholders": {"service": {"type": "String"}}},
-  "@adminPricingConfirmSample": {"placeholders": {"fare": {"type": "String"}}}
+  "@adminPricingConfirmSample": {"placeholders": {"fare": {"type": "String"}}},
+  "adminWorkRequests": "طلبات اعمل معنا",
+  "workRequestsEmpty": "مفيش طلبات معلقة",
+  "workRequestsOwnerOnly": "مراجعة الطلبات للمالك فقط",
+  "workRequestTypeMerchant": "تاجر",
+  "workRequestTypeProvider": "مقدم خدمة",
+  "workRequestTypeDriver": "كابتن توصيل",
+  "workRequestIdCard": "صورة البطاقة",
+  "workRequestViewIdCard": "عرض صورة البطاقة",
+  "workRequestNoIdCard": "مفيش صورة بطاقة (مش مطلوبة لمقدم الخدمة)",
+  "workRequestOptionalDocs": "مستندات اختيارية مرفقة",
+  "workRequestDrivingLicense": "رخصة القيادة",
+  "workRequestTradeLicense": "الرخصة التجارية",
+  "workRequestCommercialRegister": "السجل التجاري",
+  "workRequestConfirmApprove": "تقبل الطلب ده؟ العضو هيتحول للنوع المطلوب وهيوصله دعوة لتحميل التطبيق المناسب."
 }

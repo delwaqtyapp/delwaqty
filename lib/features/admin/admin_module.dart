@@ -23,6 +23,7 @@ import 'package:delwaqty/features/admin/presentation/pages/service_performance_p
 import 'package:delwaqty/features/admin/presentation/pages/admin_deliveries_page.dart';
 import 'package:delwaqty/features/admin/presentation/pages/admin_push_notifications_page.dart';
 import 'package:delwaqty/features/admin/presentation/pages/admin_verifications_page.dart';
+import 'package:delwaqty/features/admin/presentation/pages/admin_work_requests_page.dart';
 import 'package:delwaqty/features/admin/presentation/pages/admin_financial_center.dart';
 import 'package:delwaqty/features/admin/presentation/pages/admin_delivery_intelligence_page.dart';
 import 'package:delwaqty/features/admin/presentation/pages/admin_merchant_intelligence_page.dart';
@@ -218,6 +219,11 @@ class AdminModule extends FeatureModule {
           path: 'verifications',
           pageBuilder: (context, state) =>
               _adminPage(const AdminVerificationsPage()),
+        ),
+        GoRoute(
+          path: 'work-requests',
+          pageBuilder: (context, state) =>
+              _adminPage(const AdminWorkRequestsPage()),
         ),
         GoRoute(
           path: 'commissions',

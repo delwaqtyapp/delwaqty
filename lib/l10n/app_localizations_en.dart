@@ -8986,4 +8986,48 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get emailChangeSent =>
       'Check your new email and open the link to confirm the change.';
+
+  @override
+  String get adminWorkRequests => 'Work requests';
+
+  @override
+  String get workRequestsEmpty => 'No pending work requests';
+
+  @override
+  String get workRequestsOwnerOnly => 'Only the owner can review work requests';
+
+  @override
+  String get workRequestTypeMerchant => 'Merchant';
+
+  @override
+  String get workRequestTypeProvider => 'Service provider';
+
+  @override
+  String get workRequestTypeDriver => 'Delivery captain';
+
+  @override
+  String get workRequestIdCard => 'National ID photo';
+
+  @override
+  String get workRequestViewIdCard => 'View national ID photo';
+
+  @override
+  String get workRequestNoIdCard =>
+      'No ID photo (not required for service providers)';
+
+  @override
+  String get workRequestOptionalDocs => 'Optional documents sent';
+
+  @override
+  String get workRequestDrivingLicense => 'Driving licence';
+
+  @override
+  String get workRequestTradeLicense => 'Trade licence';
+
+  @override
+  String get workRequestCommercialRegister => 'Commercial register';
+
+  @override
+  String get workRequestConfirmApprove =>
+      'Approve this request? The member becomes this account type and is invited to download the matching app.';
 }

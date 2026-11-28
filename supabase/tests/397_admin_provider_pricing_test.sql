@@ -42,6 +42,14 @@ union all select provider_b_user,'zz-test-397-provb@example.invalid','{"full_nam
 union all select provider_c_user,'zz-test-397-provc@example.invalid','{"full_name":"zz-test-397-provc","user_type":"provider"}'::jsonb from _t397
 union all select provider_e_user,'zz-test-397-prove@example.invalid','{"full_name":"zz-test-397-prove","user_type":"provider"}'::jsonb from _t397
 union all select provider_f_user,'zz-test-397-provf@example.invalid','{"full_name":"zz-test-397-provf","user_type":"provider"}'::jsonb from _t397;
+-- 475: signup metadata no longer picks a role. Promote fixtures as the
+-- admin-approved flow would (role update, plus the storefront for merchants).
+update public.users u set role=a.raw_user_meta_data->>'user_type', user_type=a.raw_user_meta_data->>'user_type', verification_status='approved'
+  from auth.users a where a.id=u.id and a.email like 'zz%@example.invalid' and a.raw_user_meta_data->>'user_type' in ('merchant','provider','driver');
+insert into public.merchants(owner_user_id,name,email,phone,type,status,is_open,delivery_fee,min_order,delivery_time_min,rating)
+  select a.id,coalesce(nullif(a.raw_user_meta_data->>'full_name',''),'User'),coalesce(a.email,''),null,'restaurant','active',true,15,0,30,5.0
+  from auth.users a where a.email like 'zz%@example.invalid' and a.raw_user_meta_data->>'user_type'='merchant'
+  and not exists (select 1 from public.merchants m where m.owner_user_id=a.id);
 
 update public.users set role='owner', user_type='owner', verification_status='approved'
  where id=(select owner_id from _t397);

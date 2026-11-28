@@ -4,6 +4,14 @@ INSERT INTO auth.users(id,email,raw_user_meta_data) VALUES
 ('fb070000-0000-4000-8000-000000000001','zz407-owner@example.invalid','{"user_type":"customer"}'),
 ('fb070000-0000-4000-8000-000000000002','zz407-customer@example.invalid','{"user_type":"customer"}'),
 ('fb070000-0000-4000-8000-000000000003','zz407-provider@example.invalid','{"user_type":"provider"}');
+-- 475: signup metadata no longer picks a role. Promote fixtures as the
+-- admin-approved flow would (role update, plus the storefront for merchants).
+update public.users u set role=a.raw_user_meta_data->>'user_type', user_type=a.raw_user_meta_data->>'user_type', verification_status='approved'
+  from auth.users a where a.id=u.id and a.email like 'zz%@example.invalid' and a.raw_user_meta_data->>'user_type' in ('merchant','provider','driver');
+insert into public.merchants(owner_user_id,name,email,phone,type,status,is_open,delivery_fee,min_order,delivery_time_min,rating)
+  select a.id,coalesce(nullif(a.raw_user_meta_data->>'full_name',''),'User'),coalesce(a.email,''),null,'restaurant','active',true,15,0,30,5.0
+  from auth.users a where a.email like 'zz%@example.invalid' and a.raw_user_meta_data->>'user_type'='merchant'
+  and not exists (select 1 from public.merchants m where m.owner_user_id=a.id);
 UPDATE public.users SET role='owner',user_type='owner',verification_status='approved'
 WHERE id='fb070000-0000-4000-8000-000000000001';
 INSERT INTO public.provider_business_profiles(id,user_id,category_type,display_name,status)

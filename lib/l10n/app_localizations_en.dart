@@ -9057,4 +9057,8 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get forgotPasswordEmailInvalid =>
       'Enter the email address of your account.';
+
+  @override
+  String get biometricSignInFirst =>
+      'Sign in once first with your password. After that, fingerprint login works.';
 }

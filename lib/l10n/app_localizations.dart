@@ -17071,6 +17071,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Enter the email address of your account.'**
   String get forgotPasswordEmailInvalid;
+
+  /// No description provided for @biometricSignInFirst.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign in once first with your password. After that, fingerprint login works.'**
+  String get biometricSignInFirst;
 }
 
 class _AppLocalizationsDelegate

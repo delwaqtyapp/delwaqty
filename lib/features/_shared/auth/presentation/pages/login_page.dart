@@ -250,7 +250,7 @@ class _LoginPageState extends ConsumerState<LoginPage>
     credentials ??= await _pickCredentialsFromAll();
 
     if (credentials == null) {
-      if (mounted) context.showAppSnackBar(l10n.noBiometricAccountSaved);
+      if (mounted) context.showAppSnackBar(l10n.biometricSignInFirst);
       return;
     }
     try {
@@ -567,7 +567,7 @@ class _LoginPageState extends ConsumerState<LoginPage>
                   icon: Icons.login_rounded,
                 ),
               ),
-              if (_biometricAvailable) ...[
+              ...[
                 const SizedBox(width: 12),
                 _BiometricIconButton(
                   onPressed: isLoading ? null : _authenticateWithBiometric,

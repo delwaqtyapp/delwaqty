@@ -8970,4 +8970,8 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get forgotPasswordEmailInvalid => 'اكتب الإيميل المسجل به حسابك.';
+
+  @override
+  String get biometricSignInFirst =>
+      'سجّل دخولك مرة واحدة أولاً بكلمة المرور، وبعدها يشتغل الدخول بالبصمة.';
 }

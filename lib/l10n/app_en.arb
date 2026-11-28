@@ -3257,5 +3257,6 @@
   "forgotPasswordIntro": "No worries! Enter your email and we will send you a reset link.",
   "forgotPasswordSendLink": "Send link",
   "forgotPasswordSent": "If this email is registered with us, a reset link will reach you in a few minutes. Check your spam folder too.",
-  "forgotPasswordEmailInvalid": "Enter the email address of your account."
+  "forgotPasswordEmailInvalid": "Enter the email address of your account.",
+  "biometricSignInFirst": "Sign in once first with your password. After that, fingerprint login works."
 }

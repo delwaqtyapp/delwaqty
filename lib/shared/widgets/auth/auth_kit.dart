@@ -139,7 +139,11 @@ class AuthBackdrop extends StatelessWidget {
                   colors: dark
                       ? const [
                           Color(0x1A12062E),
-                          Color(0x4D12062E),
+                          Color(
+                            scene.endsWith('scene_2.webp')
+                                ? 0x4D12062E
+                                : 0x8C12062E,
+                          ),
                           Color(0xB312062E),
                         ]
                       : const [

@@ -137,14 +137,14 @@ class AuthBackdrop extends StatelessWidget {
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
                   colors: dark
-                      ? const [
-                          Color(0x1A12062E),
+                      ? [
+                          const Color(0x1A12062E),
                           Color(
                             scene.endsWith('scene_2.webp')
                                 ? 0x4D12062E
                                 : 0x8C12062E,
                           ),
-                          Color(0xB312062E),
+                          const Color(0xB312062E),
                         ]
                       : const [
                           Color(0x66FFFFFF),

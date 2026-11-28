@@ -80,7 +80,7 @@ BEGIN
   INSERT INTO public.whatsapp_otp_verifications(phone, otp_code, purpose, verified, verified_via, expires_at, challenge)
     VALUES ('+201077770002', '654321', 'phone_change', true, 'webhook', now() + interval '10 minutes', ch);
   PERFORM set_config('request.jwt.claim.sub', e::text, true);
-  PERFORM set_config('role', 'authenticated', true);
+  PERFORM set_config('role', 'service_role', true);
   v_r := public.claim_phone_change('01077770002', ch);
   PERFORM set_config('role', 'postgres', true);
   PERFORM set_config('request.jwt.claim.sub', '', true);

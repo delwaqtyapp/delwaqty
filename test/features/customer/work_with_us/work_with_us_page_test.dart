@@ -1,0 +1,204 @@
+import 'dart:typed_data';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:delwaqty/features/customer/work_with_us/data/work_request_repository.dart';
+import 'package:delwaqty/features/customer/work_with_us/presentation/work_approval_popup.dart';
+import 'package:delwaqty/features/customer/work_with_us/presentation/work_with_us_options.dart';
+import 'package:delwaqty/features/customer/work_with_us/presentation/work_with_us_page.dart';
+import 'package:delwaqty/l10n/app_localizations.dart';
+
+class _FakeRepo implements WorkRequestRepository {
+  _FakeRepo(this.latestRequest);
+  WorkRequest? latestRequest;
+  final uploads = <String>[];
+  Map<String, Object?>? submitted;
+  String? cancelled;
+
+  @override
+  Future<WorkRequest?> latest() async => latestRequest;
+
+  @override
+  Future<String> uploadDocument({
+    required String kind,
+    required Uint8List bytes,
+    required String fileName,
+  }) async {
+    uploads.add(kind);
+    return 'uid/work_request/1_$kind.jpg';
+  }
+
+  @override
+  Future<void> submit({
+    required String accountType,
+    required String service,
+    required String displayName,
+    String? idCardPath,
+    String? drivingLicensePath,
+    String? tradeLicensePath,
+    String? commercialRegisterPath,
+  }) async {
+    submitted = {
+      'type': accountType,
+      'service': service,
+      'name': displayName,
+      'id': idCardPath,
+      'dl': drivingLicensePath,
+    };
+    latestRequest = WorkRequest(
+      id: 'r1',
+      accountType: accountType,
+      service: service,
+      displayName: displayName,
+      status: 'pending',
+    );
+  }
+
+  @override
+  Future<void> cancel(String id) async {
+    cancelled = id;
+    latestRequest = null;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation i) => super.noSuchMethod(i);
+}
+
+Widget _app(_FakeRepo repo) => ProviderScope(
+  overrides: [workRequestRepositoryProvider.overrideWithValue(repo)],
+  child: MaterialApp(
+    localizationsDelegates: AppLocalizations.localizationsDelegates,
+    supportedLocales: AppLocalizations.supportedLocales,
+    locale: const Locale('ar'),
+    home: WorkWithUsPage(
+      pickImage: () async =>
+          (bytes: Uint8List.fromList([1, 2, 3]), name: 'a.jpg'),
+    ),
+  ),
+);
+
+void main() {
+  test('option tables match migration 474', () {
+    expect(workServicesFor(WorkAccountType.driver), [
+      'motorcycle',
+      'tuk_tuk',
+      'tricycle',
+      'car',
+    ]);
+    expect(WorkAccountType.provider.needsIdCard, isFalse);
+    expect(WorkAccountType.driver.needsIdCard, isTrue);
+    expect(WorkAccountType.merchant.needsIdCard, isTrue);
+    expect(workServicesFor(WorkAccountType.merchant), contains('restaurant'));
+    expect(workServicesFor(WorkAccountType.provider), contains('plumbing'));
+  });
+
+  testWidgets('captain: ID photo is mandatory, then the request is sent', (
+    t,
+  ) async {
+    t.view.physicalSize = const Size(900, 3000);
+    addTearDown(t.view.resetPhysicalSize);
+    final repo = _FakeRepo(null);
+    await t.pumpWidget(_app(repo));
+    await t.pumpAndSettle();
+    expect(find.text('اعمل معنا'), findsOneWidget);
+    await t.tap(find.text('كابتن توصيل'));
+    await t.pumpAndSettle();
+    await t.tap(find.byType(DropdownButtonFormField<String>));
+    await t.pumpAndSettle();
+    await t.tap(find.text('موتوسيكل').last);
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField), 'Ahmed');
+    await t.ensureVisible(find.byKey(const ValueKey('work_submit')));
+    await t.tap(find.byKey(const ValueKey('work_submit')));
+    await t.pumpAndSettle();
+    expect(find.text('صورة البطاقة مطلوبة.'), findsOneWidget);
+    expect(repo.submitted, isNull);
+
+    await t.tap(find.byKey(const ValueKey('doc_id_card')));
+    await t.pumpAndSettle();
+    await t.ensureVisible(find.byKey(const ValueKey('work_submit')));
+    await t.tap(find.byKey(const ValueKey('work_submit')));
+    await t.pumpAndSettle();
+    expect(repo.uploads, ['id_card']);
+    expect(repo.submitted!['type'], 'driver');
+    expect(repo.submitted!['service'], 'motorcycle');
+    expect(repo.submitted!['id'], isNotNull);
+    expect(find.text('طلبك قيد المراجعة'), findsOneWidget);
+  });
+
+  testWidgets('provider needs no documents and sees no ID tile', (t) async {
+    t.view.physicalSize = const Size(900, 3000);
+    addTearDown(t.view.resetPhysicalSize);
+    final repo = _FakeRepo(null);
+    await t.pumpWidget(_app(repo));
+    await t.pumpAndSettle();
+    await t.tap(find.text('مقدم خدمة'));
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('doc_id_card')), findsNothing);
+    await t.tap(find.byType(DropdownButtonFormField<String>));
+    await t.pumpAndSettle();
+    await t.tap(find.text('سباكة').last);
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField), 'Sabaka');
+    await t.ensureVisible(find.byKey(const ValueKey('work_submit')));
+    await t.tap(find.byKey(const ValueKey('work_submit')));
+    await t.pumpAndSettle();
+    expect(repo.submitted!['type'], 'provider');
+    expect(repo.submitted!['id'], isNull);
+  });
+
+  testWidgets('pending request shows status and can be cancelled', (t) async {
+    final repo = _FakeRepo(
+      const WorkRequest(
+        id: 'r9',
+        accountType: 'merchant',
+        service: 'cafe',
+        displayName: 'X',
+        status: 'pending',
+      ),
+    );
+    await t.pumpWidget(_app(repo));
+    await t.pumpAndSettle();
+    expect(find.text('طلبك قيد المراجعة'), findsOneWidget);
+    await t.tap(find.text('إلغاء الطلب'));
+    await t.pumpAndSettle();
+    expect(repo.cancelled, 'r9');
+    expect(find.text('إرسال الطلب'), findsOneWidget);
+  });
+
+  testWidgets('approval popup offers the app download', (t) async {
+    await t.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        locale: const Locale('ar'),
+        home: Builder(
+          builder: (c) => TextButton(
+            onPressed: () => showWorkApprovedDialog(
+              c,
+              const WorkRequest(
+                id: 'a',
+                accountType: 'driver',
+                service: 'car',
+                displayName: 'x',
+                status: 'approved',
+              ),
+            ),
+            child: const Text('go'),
+          ),
+        ),
+      ),
+    );
+    await t.tap(find.text('go'));
+    await t.pumpAndSettle();
+    expect(find.text('مبروك! تمت الموافقة على طلبك'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('work_approved_download')),
+      findsOneWidget,
+    );
+    await t.tap(find.text('لاحقًا'));
+    await t.pumpAndSettle();
+    expect(find.text('مبروك! تمت الموافقة على طلبك'), findsNothing);
+  });
+}

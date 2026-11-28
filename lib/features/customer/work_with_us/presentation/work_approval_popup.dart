@@ -45,7 +45,7 @@ class _WorkApprovalPopupGateState extends ConsumerState<WorkApprovalPopupGate> {
 
 Future<void> showWorkApprovedDialog(BuildContext context, WorkRequest req) {
   final l = AppLocalizations.of(context);
-  final router = GoRouter.of(context);
+  final router = GoRouter.maybeOf(context);
   return showDialog<void>(
     context: context,
     builder: (ctx) => AlertDialog(
@@ -67,7 +67,7 @@ Future<void> showWorkApprovedDialog(BuildContext context, WorkRequest req) {
           key: const ValueKey('work_approved_download'),
           onPressed: () {
             Navigator.of(ctx).pop();
-            router.push('/profile/app-invitations');
+            router?.push('/profile/app-invitations');
           },
           child: Text(l.workApprovedDownload),
         ),

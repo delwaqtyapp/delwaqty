@@ -1,5 +1,6 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:delwaqty/config/supabase_config.dart';
+import 'package:delwaqty/features/_shared/auth/presentation/recovery_state.dart';
 
 /// Initializes and configures the Supabase client.
 ///
@@ -15,6 +16,8 @@ abstract final class SupabaseInitializer {
   static Future<void> initialize() async {
     if (_initialized) return;
 
+    // A cold start from a password-recovery link is consumed inside initialize.
+    await RecoveryGate.armFromLaunchLink();
     await Supabase.initialize(
       url: SupabaseConfig.url,
       publishableKey: SupabaseConfig.anonKey,

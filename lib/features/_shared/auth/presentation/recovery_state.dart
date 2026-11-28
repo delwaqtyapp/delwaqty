@@ -1,3 +1,4 @@
+import 'package:app_links/app_links.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -40,6 +41,51 @@ class RecoveryGate {
     } catch (_) {}
   }
 
+  static bool _armed = false;
+
+  /// Call BEFORE Supabase initializes. When the app was cold-started from a
+  /// recovery link, the SDK consumes that link inside its own initialize and
+  /// raises the recovery event before anything can subscribe, so remember now
+  /// that the launching link is a recovery link: either it says so
+  /// (`type=recovery`) or it is a PKCE `?code=` link and the stored code
+  /// verifier is the one the reset request tagged as a password recovery.
+  static Future<void> armFromLaunchLink({
+    Future<Uri?> Function()? initialLink,
+  }) async {
+    _armed = false;
+    try {
+      final uri = await (initialLink ?? AppLinks().getInitialLink)();
+      if (uri == null || uri.host != 'login-callback') {
+        return;
+      }
+      if (uri.queryParameters['type'] == 'recovery' ||
+          uri.fragment.contains('type=recovery')) {
+        _armed = true;
+        return;
+      }
+      if (!uri.queryParameters.containsKey('code')) {
+        return;
+      }
+      final p = await SharedPreferences.getInstance();
+      final verifier = (p.getString('supabase.auth.token-code-verifier') ?? '')
+          .toLowerCase()
+          .replaceAll('_', '');
+      _armed = verifier.endsWith('/passwordrecovery');
+    } catch (_) {
+      _armed = false;
+    }
+  }
+
+  /// Call right after Supabase initialized: if the launching link was a
+  /// recovery link and it produced a session, mark the member as pending.
+  static Future<void> finishLaunch(String? userId) async {
+    final armed = _armed;
+    _armed = false;
+    if (armed && userId != null) {
+      await mark(userId);
+    }
+  }
+
   /// Startup: keep the flag only when the persisted session is still the
   /// member the recovery link signed in.
   static Future<void> restore(String? currentUserId) async {
@@ -58,6 +104,7 @@ class RecoveryGate {
 
   @visibleForTesting
   static void resetForTest() {
+    _armed = false;
     pending.value = false;
     changedNotice.value = false;
   }

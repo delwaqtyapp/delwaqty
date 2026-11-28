@@ -37,6 +37,9 @@ class _ResetPasswordPageState extends ConsumerState<ResetPasswordPage> {
   /// BEFORE it: the user id change rebuilds the whole provider scope and
   /// disposes this page, so no ref or context is touched afterwards.
   Future<void> _finish({required bool changed}) async {
+    final failed = AppLocalizations.of(context).somethingWentWrong;
+    final ctx = context;
+    void notify(String m) => ctx.showAppSnackBar(m, isError: true);
     final auth = ref.read(authStateProvider.notifier);
     final client = ref.read(supabaseClientProvider);
     final biometrics = ref.read(biometricAuthStoreProvider);
@@ -48,10 +51,23 @@ class _ResetPasswordPageState extends ConsumerState<ResetPasswordPage> {
       }
     } catch (_) {}
     RecoveryGate.changedNotice.value = changed;
+    // Cancelling signs out locally; the global sign-out is only for a
+    // successful change (it also ends the member's other sessions).
     try {
-      await client.auth.signOut(scope: SignOutScope.global);
+      await client.auth.signOut(
+        scope: changed ? SignOutScope.global : SignOutScope.local,
+      );
     } catch (_) {
       await auth.signOut();
+    }
+    if (client.auth.currentSession != null) {
+      // Still signed in: keep the flag so the member stays on this page.
+      RecoveryGate.changedNotice.value = false;
+      if (mounted) {
+        setState(() => _isLoading = false);
+        notify(failed);
+      }
+      return;
     }
     await RecoveryGate.clear();
   }

@@ -50,7 +50,10 @@ class _AuthScopeGateState extends State<AuthScopeGate> {
       if (!mounted) return;
       // A session may have been restored while the backend was booting.
       final restored = _readUserId();
-      unawaited(RecoveryGate.restore(restored));
+      unawaited(
+        RecoveryGate.finishLaunch(restored)
+            .then((_) => RecoveryGate.restore(restored)),
+      );
       if (restored != _userId) setState(() => _userId = restored);
       _sub ??= Supabase.instance.client.auth.onAuthStateChange.listen((event) {
         final id = event.session?.user.id;

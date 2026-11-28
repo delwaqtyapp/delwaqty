@@ -7,6 +7,7 @@ import 'package:delwaqty/features/_shared/auth/presentation/recovery_state.dart'
 import 'package:delwaqty/l10n/app_localizations.dart';
 
 void main() {
+  coldStartTests();
   setUp(() {
     SharedPreferences.setMockInitialValues(<String, Object>{});
     RecoveryGate.resetForTest();
@@ -94,4 +95,69 @@ void main() {
     await t.pump(const Duration(milliseconds: 600));
     expect(find.text('Your email is confirmed'), findsNothing);
   });
+}
+
+void coldStartTests() {
+  group(
+    'cold start from a recovery link (event fires before any listener)',
+    () {
+      setUp(() {
+        SharedPreferences.setMockInitialValues(<String, Object>{});
+        RecoveryGate.resetForTest();
+      });
+
+      test(
+        'PKCE ?code= link + recovery-tagged verifier marks the user',
+        () async {
+          SharedPreferences.setMockInitialValues(<String, Object>{
+            'supabase.auth.token-code-verifier': 'abc123/PASSWORD_RECOVERY',
+          });
+          await RecoveryGate.armFromLaunchLink(
+            initialLink: () async =>
+                Uri.parse('io.delwaqty://login-callback?code=x'),
+          );
+          await RecoveryGate.finishLaunch('user-1');
+          expect(RecoveryGate.pending.value, isTrue);
+          // and it persisted for the next restart
+          RecoveryGate.pending.value = false;
+          await RecoveryGate.restore('user-1');
+          expect(RecoveryGate.pending.value, isTrue);
+        },
+      );
+
+      test('type=recovery link marks the user', () async {
+        await RecoveryGate.armFromLaunchLink(
+          initialLink: () async => Uri.parse(
+            'io.delwaqty.admin://login-callback#access_token=a&type=recovery',
+          ),
+        );
+        await RecoveryGate.finishLaunch('user-1');
+        expect(RecoveryGate.pending.value, isTrue);
+      });
+
+      test(
+        'a signup/OAuth ?code= link (no recovery verifier) does not',
+        () async {
+          SharedPreferences.setMockInitialValues(<String, Object>{
+            'supabase.auth.token-code-verifier': 'abc123',
+          });
+          await RecoveryGate.armFromLaunchLink(
+            initialLink: () async =>
+                Uri.parse('io.delwaqty://login-callback?code=x'),
+          );
+          await RecoveryGate.finishLaunch('user-1');
+          expect(RecoveryGate.pending.value, isFalse);
+        },
+      );
+
+      test('no session after the link (expired) marks nobody', () async {
+        await RecoveryGate.armFromLaunchLink(
+          initialLink: () async =>
+              Uri.parse('io.delwaqty://login-callback#type=recovery'),
+        );
+        await RecoveryGate.finishLaunch(null);
+        expect(RecoveryGate.pending.value, isFalse);
+      });
+    },
+  );
 }

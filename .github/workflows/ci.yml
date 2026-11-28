@@ -137,6 +137,7 @@ jobs:
           -f supabase/tests/467_email_facebook_signup_test.sql
           -f supabase/tests/468_auth_email_change_sync_test.sql
           -f supabase/tests/469_signup_role_allowlist_test.sql
+          -f supabase/tests/471_cashier_actor_foundation_test.sql
   build:
     name: Build APK (${{ matrix.flavor }})
     needs: changes

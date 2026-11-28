@@ -33,10 +33,10 @@ class WelcomePage extends ConsumerWidget {
             child: Text(
               l10n.welcomeTitle,
               textAlign: TextAlign.center,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 28,
                 fontWeight: FontWeight.w900,
-                color: AuthKit.ink,
+                color: AuthTone.of(context).title,
               ),
             ),
           ),
@@ -46,10 +46,10 @@ class WelcomePage extends ConsumerWidget {
             child: Text(
               l10n.welcomeSubtitle,
               textAlign: TextAlign.center,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 17,
                 fontWeight: FontWeight.w700,
-                color: AuthKit.hint,
+                color: AuthTone.of(context).soft,
               ),
             ),
           ),
@@ -81,7 +81,7 @@ class WelcomePage extends ConsumerWidget {
                         .read(authStateProvider.notifier)
                         .signInWithFacebook()
                   : null,
-              dividerColor: AuthKit.hint,
+              dividerColor: AuthTone.of(context).soft,
             ),
           ),
           const SizedBox(height: 8),

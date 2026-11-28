@@ -109,11 +109,11 @@ class _ResetPasswordPageState extends ConsumerState<ResetPasswordPage> {
           Text(
             l10n.resetPasswordIntro,
             textAlign: TextAlign.center,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 15,
               height: 1.5,
               fontWeight: FontWeight.w700,
-              color: AuthKit.ink,
+              color: AuthTone.of(context).title,
             ),
           ),
           const SizedBox(height: 22),

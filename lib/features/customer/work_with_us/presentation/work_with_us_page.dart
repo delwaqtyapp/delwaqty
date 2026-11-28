@@ -156,8 +156,8 @@ class _WorkWithUsPageState extends ConsumerState<WorkWithUsPage> {
           Text(
             l.workWithUsSubtitle,
             textAlign: TextAlign.center,
-            style: const TextStyle(
-              color: AuthKit.hint,
+            style: TextStyle(
+              color: AuthTone.of(context).soft,
               fontSize: 16,
               fontWeight: FontWeight.w600,
             ),
@@ -396,7 +396,7 @@ class _WorkWithUsPageState extends ConsumerState<WorkWithUsPage> {
                   ? l.workWithUsRejectedTitle
                   : '${l.workWithUsRejectedTitle}\n${l.workWithUsRejectedReason(prev.rejectionReason!)}',
               style: const TextStyle(
-                color: Color(0xFF7A1812),
+                color: Color(0xFFFFDAD6),
                 fontWeight: FontWeight.w700,
               ),
             ),
@@ -478,7 +478,10 @@ class _WorkWithUsPageState extends ConsumerState<WorkWithUsPage> {
               child: Text(
                 l.workWithUsOptionalNote,
                 textAlign: TextAlign.center,
-                style: const TextStyle(color: AuthKit.hint, fontSize: 13),
+                style: TextStyle(
+                  color: AuthTone.of(context).soft,
+                  fontSize: 13,
+                ),
               ),
             ),
         ],
@@ -488,7 +491,7 @@ class _WorkWithUsPageState extends ConsumerState<WorkWithUsPage> {
             _error!,
             textAlign: TextAlign.center,
             style: const TextStyle(
-              color: Color(0xFFB3261E),
+              color: Color(0xFFFFB4AB),
               fontWeight: FontWeight.w700,
             ),
           ),
@@ -506,7 +509,7 @@ class _WorkWithUsPageState extends ConsumerState<WorkWithUsPage> {
         Text(
           l.workWithUsReviewNote,
           textAlign: TextAlign.center,
-          style: const TextStyle(color: AuthKit.hint, fontSize: 13),
+          style: TextStyle(color: AuthTone.of(context).soft, fontSize: 13),
         ),
       ],
     );

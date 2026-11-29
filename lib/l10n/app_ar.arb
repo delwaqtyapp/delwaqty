@@ -3368,5 +3368,11 @@
   "removeFromThisPhone": "إزالة هذا الحساب من هذا الهاتف",
   "turnOnFingerprintTitle": "تفعيل الدخول بالبصمة؟",
   "turnOnFingerprintYes": "نعم، فعّل",
-  "turnOnFingerprintNotNow": "ليس الآن"
+  "turnOnFingerprintNotNow": "ليس الآن",
+  "removeSessionConfirm": "إزالة {name} من هذا الهاتف؟ سيتم تسجيل خروجه من هذا الهاتف ومن كل أجهزتك الأخرى، وسيتم إيقاف الدخول بالبصمة له.",
+  "@removeSessionConfirm": {"placeholders": {"name": {"type": "String"}}},
+  "accountRemovedNotRevoked": "تمت الإزالة من هذا الهاتف، لكن تعذر تسجيل خروجه من الخادم. لإنهاء جلساته على الأجهزة الأخرى سجّل الدخول واستخدم تسجيل الخروج من كل الأجهزة.",
+  "fingerprintLoginToggleTitle": "الدخول بالبصمة",
+  "fingerprintLoginToggleSubtitle": "سجّل الدخول لهذا الحساب على هذا الهاتف ببصمة إصبعك.",
+  "fingerprintLoginTurnedOff": "تم إيقاف الدخول بالبصمة. يبقى هذا الهاتف مسجّلًا حتى تسجّل الخروج."
 }

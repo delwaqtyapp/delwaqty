@@ -120,6 +120,17 @@ class SavedSessionStore {
     });
   }
 
+  /// One lock for the shared chip index: every read-modify-write of the index
+  /// (any account) runs one after the other, so two accounts cannot overwrite
+  /// each other's change. Never held while waiting for a per-account lock.
+  Future<T> _mutateIndex<T>(T Function(List<SavedLoginAccount> list) change) =>
+      _locked('__index__', () async {
+        final list = [...await accounts()];
+        final out = change(list);
+        await _writeIndex(list);
+        return out;
+      });
+
   Future<List<SavedLoginAccount>> accounts() async {
     try {
       final raw = await _storage.read(key: _indexKey);
@@ -229,17 +240,18 @@ class SavedSessionStore {
     final key = await _publicKey(create: true, promptMessage: promptMessage);
     if (key == null) return false;
     await _writeToken(userId, key, refreshToken);
-    final list = [...await accounts()]
-      ..removeWhere((a) => a.userId == userId)
-      ..add(
-        SavedLoginAccount(
-          userId: userId,
-          label: label,
-          name: name,
-          google: google,
+    await _mutateIndex(
+      (list) => list
+        ..removeWhere((a) => a.userId == userId)
+        ..add(
+          SavedLoginAccount(
+            userId: userId,
+            label: label,
+            name: name,
+            google: google,
+          ),
         ),
-      );
-    await _writeIndex(list);
+    );
     return true;
   });
 
@@ -251,22 +263,20 @@ class SavedSessionStore {
           final key = await _publicKey(create: false);
           if (key == null) return;
           await _writeToken(userId, key, refreshToken);
-          final list = [...await accounts()];
-          final i = list.indexWhere((a) => a.userId == userId);
-          if (i >= 0 && list[i].needsSignIn) {
-            list[i] = list[i].copyWith(needsSignIn: false);
-            await _writeIndex(list);
-          }
+          await _mutateIndex((list) {
+            final i = list.indexWhere((a) => a.userId == userId);
+            if (i >= 0 && list[i].needsSignIn) {
+              list[i] = list[i].copyWith(needsSignIn: false);
+            }
+          });
         } catch (_) {}
       });
 
   Future<void> _markNeedsSignIn(String userId) async {
-    final list = [...await accounts()];
-    final i = list.indexWhere((a) => a.userId == userId);
-    if (i >= 0) {
-      list[i] = list[i].copyWith(needsSignIn: true);
-      await _writeIndex(list);
-    }
+    await _mutateIndex((list) {
+      final i = list.indexWhere((a) => a.userId == userId);
+      if (i >= 0) list[i] = list[i].copyWith(needsSignIn: true);
+    });
     await _storage.delete(key: '$_tokPrefix$userId');
   }
 
@@ -320,9 +330,11 @@ class SavedSessionStore {
   /// Deletes the local entry. The caller revokes on the server first.
   Future<void> remove(String userId) => _locked(userId, () async {
     await _storage.delete(key: '$_tokPrefix$userId');
-    final list = [...await accounts()]..removeWhere((a) => a.userId == userId);
-    await _writeIndex(list);
-    if (list.isEmpty) {
+    final empty = await _mutateIndex((list) {
+      list.removeWhere((a) => a.userId == userId);
+      return list.isEmpty;
+    });
+    if (empty) {
       await _storage.delete(key: _pubKey);
       try {
         await _bio.deleteKeys(keyAlias: _keyAlias);
@@ -330,8 +342,10 @@ class SavedSessionStore {
     }
   });
 
-  // Pending server revokes (removed while offline). Kept in normal secure
-  // storage only for removed accounts and deleted once the revoke succeeds.
+  // Pending server revokes (removed while offline). The token sits in the
+  // same Keystore-backed secure storage as the index (not biometric-bound,
+  // because a revoke has to run without a prompt). It exists only for an
+  // account the user already removed, and is deleted once the revoke succeeds.
   Future<void> addPendingRevoke(String userId, String refreshToken) =>
       _storage.write(key: '$_pendingPrefix$userId', value: refreshToken);
 

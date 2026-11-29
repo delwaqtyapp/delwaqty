@@ -9589,4 +9589,24 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get turnOnFingerprintNotNow => 'ليس الآن';
+
+  @override
+  String removeSessionConfirm(String name) {
+    return 'إزالة $name من هذا الهاتف؟ سيتم تسجيل خروجه من هذا الهاتف ومن كل أجهزتك الأخرى، وسيتم إيقاف الدخول بالبصمة له.';
+  }
+
+  @override
+  String get accountRemovedNotRevoked =>
+      'تمت الإزالة من هذا الهاتف، لكن تعذر تسجيل خروجه من الخادم. لإنهاء جلساته على الأجهزة الأخرى سجّل الدخول واستخدم تسجيل الخروج من كل الأجهزة.';
+
+  @override
+  String get fingerprintLoginToggleTitle => 'الدخول بالبصمة';
+
+  @override
+  String get fingerprintLoginToggleSubtitle =>
+      'سجّل الدخول لهذا الحساب على هذا الهاتف ببصمة إصبعك.';
+
+  @override
+  String get fingerprintLoginTurnedOff =>
+      'تم إيقاف الدخول بالبصمة. يبقى هذا الهاتف مسجّلًا حتى تسجّل الخروج.';
 }

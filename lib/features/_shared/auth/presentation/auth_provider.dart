@@ -2,7 +2,8 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:supabase_flutter/supabase_flutter.dart' show Supabase;
+import 'package:supabase_flutter/supabase_flutter.dart'
+    show AuthException, AuthRetryableFetchException, SignOutScope, Supabase;
 import 'package:delwaqty/core/config/app_mode_provider.dart';
 import 'package:delwaqty/features/_shared/auth/data/saved_session_service.dart';
 import 'package:delwaqty/features/_shared/auth/data/saved_session_store.dart';
@@ -62,6 +63,9 @@ final authMethodsProvider = FutureProvider<AuthMethods>((ref) async {
 final authStateProvider = NotifierProvider<AuthStateNotifier, AuthState>(
   AuthStateNotifier.new,
 );
+
+/// Result of signing in with a saved account's token.
+enum SavedSignIn { ok, rejected, network }
 
 class AuthStateNotifier extends Notifier<AuthState> {
   StreamSubscription? _authSubscription;
@@ -145,26 +149,54 @@ class AuthStateNotifier extends Notifier<AuthState> {
 
   /// Signs in with a saved account's token (after the fingerprint). On a
   /// rejected token the account is marked "needs sign-in" and nothing retries.
-  Future<bool> signInWithSavedSession({
+  Future<SavedSignIn> signInWithSavedSession({
     required String userId,
     required String refreshToken,
   }) async {
     _isSignInInProgress = true;
     state = const AuthState.loading();
+    var adopted = false;
     try {
       await ref.read(savedSessionServiceProvider).adopt(refreshToken);
+      adopted = true;
+      // Re-save the rotated token first, before any other work, so a crash
+      // right after adopt cannot leave the saved copy behind the server.
+      final svc = ref.read(savedSessionServiceProvider);
+      final rotated = svc.currentRefreshToken;
+      if (rotated != null) {
+        await ref.read(savedSessionStoreProvider).rotate(userId, rotated);
+      }
       await _refreshRequireProviderDocuments();
       final user = await ref
           .read(getCurrentUserUseCaseProvider)
           .call()
           .timeout(const Duration(seconds: 12));
       state = _resolveAuthenticated(user);
-      return true;
+      return SavedSignIn.ok;
     } catch (e) {
       _logger.e('Saved session sign in failed ${e.runtimeType}');
-      await ref.read(savedSessionStoreProvider).markRejected(userId);
+      // Only the server refusing the token marks it rejected. A timeout,
+      // offline state or 5xx keeps the saved token so the user can retry.
+      final rejected =
+          !adopted && e is AuthException && e is! AuthRetryableFetchException;
+      if (rejected) {
+        await ref.read(savedSessionStoreProvider).markRejected(userId);
+      }
+      if (adopted) {
+        // The client holds a live session but the profile did not load: end
+        // it on this phone only (the saved token and the server session stay).
+        LogoutGuardClient.keepServerSession = true;
+        try {
+          await Supabase.instance.client.auth.signOut(
+            scope: SignOutScope.local,
+          );
+        } catch (_) {
+        } finally {
+          LogoutGuardClient.keepServerSession = false;
+        }
+      }
       state = const AuthState.unauthenticated();
-      return false;
+      return rejected ? SavedSignIn.rejected : SavedSignIn.network;
     } finally {
       _isSignInInProgress = false;
     }

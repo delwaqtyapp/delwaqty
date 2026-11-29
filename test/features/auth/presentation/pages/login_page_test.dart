@@ -175,12 +175,12 @@ class _SessionAuthNotifier extends _OkAuthNotifier {
   String? adopted;
 
   @override
-  Future<bool> signInWithSavedSession({
+  Future<SavedSignIn> signInWithSavedSession({
     required String userId,
     required String refreshToken,
   }) async {
     adopted = '$userId|$refreshToken';
-    return true;
+    return SavedSignIn.ok;
   }
 }
 

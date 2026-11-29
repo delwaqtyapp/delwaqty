@@ -18229,6 +18229,36 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Not now'**
   String get turnOnFingerprintNotNow;
+
+  /// No description provided for @removeSessionConfirm.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove {name} from this phone? It will be signed out on this phone and on all your other devices, and fingerprint login for it will be turned off.'**
+  String removeSessionConfirm(String name);
+
+  /// No description provided for @accountRemovedNotRevoked.
+  ///
+  /// In en, this message translates to:
+  /// **'Removed from this phone, but it could not be signed out on the server. To end its sessions on other devices, sign in and use Sign out of all devices.'**
+  String get accountRemovedNotRevoked;
+
+  /// No description provided for @fingerprintLoginToggleTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Fingerprint login'**
+  String get fingerprintLoginToggleTitle;
+
+  /// No description provided for @fingerprintLoginToggleSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign in to this account on this phone with your fingerprint.'**
+  String get fingerprintLoginToggleSubtitle;
+
+  /// No description provided for @fingerprintLoginTurnedOff.
+  ///
+  /// In en, this message translates to:
+  /// **'Fingerprint login is off. This phone stays signed in until you log out.'**
+  String get fingerprintLoginTurnedOff;
 }
 
 class _AppLocalizationsDelegate

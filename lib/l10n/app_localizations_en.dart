@@ -9685,4 +9685,24 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get turnOnFingerprintNotNow => 'Not now';
+
+  @override
+  String removeSessionConfirm(String name) {
+    return 'Remove $name from this phone? It will be signed out on this phone and on all your other devices, and fingerprint login for it will be turned off.';
+  }
+
+  @override
+  String get accountRemovedNotRevoked =>
+      'Removed from this phone, but it could not be signed out on the server. To end its sessions on other devices, sign in and use Sign out of all devices.';
+
+  @override
+  String get fingerprintLoginToggleTitle => 'Fingerprint login';
+
+  @override
+  String get fingerprintLoginToggleSubtitle =>
+      'Sign in to this account on this phone with your fingerprint.';
+
+  @override
+  String get fingerprintLoginTurnedOff =>
+      'Fingerprint login is off. This phone stays signed in until you log out.';
 }

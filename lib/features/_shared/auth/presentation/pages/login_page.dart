@@ -423,10 +423,14 @@ class _LoginPageState extends ConsumerState<LoginPage>
               userId: account.userId,
               refreshToken: res.refreshToken!,
             );
-        if (!ok && mounted) {
+        if (!mounted) break;
+        if (ok == SavedSignIn.rejected) {
           await _loadSavedAccounts();
           fillOnly();
           context.showAppSnackBar(l10n.savedAccountNeedsPassword);
+        } else if (ok == SavedSignIn.network) {
+          // The saved token is kept: offline or a server error is retryable.
+          context.showAppSnackBar(l10n.networkError, isError: true);
         }
       case UnlockStatus.canceled:
         failed();
@@ -493,7 +497,7 @@ class _LoginPageState extends ConsumerState<LoginPage>
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(l10n.removeAccount),
-        content: Text(l10n.removeSavedAccountConfirm(account.label)),
+        content: Text(l10n.removeSessionConfirm(account.displayName)),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
@@ -509,16 +513,14 @@ class _LoginPageState extends ConsumerState<LoginPage>
     if (confirmed != true || !mounted) return;
     final store = ref.read(savedSessionStoreProvider);
     var pending = false;
+    var notRevoked = account.needsSignIn;
     if (!account.needsSignIn) {
       final res = await store.unlock(
         account.userId,
         promptMessage: l10n.biometricReason,
       );
       if (!mounted) return;
-      if (res.status == UnlockStatus.canceled ||
-          res.status == UnlockStatus.unavailable) {
-        return;
-      }
+      if (res.status == UnlockStatus.canceled) return;
       final token = res.refreshToken;
       if (res.status == UnlockStatus.ok && token != null) {
         final revoked = await ref
@@ -528,6 +530,9 @@ class _LoginPageState extends ConsumerState<LoginPage>
           await store.addPendingRevoke(account.userId, token);
           pending = true;
         }
+      } else {
+        // Key invalid or token gone: nothing to revoke with.
+        notRevoked = true;
       }
     }
     await store.remove(account.userId);
@@ -535,7 +540,11 @@ class _LoginPageState extends ConsumerState<LoginPage>
     await _checkBiometric();
     if (mounted) {
       context.showAppSnackBar(
-        pending ? l10n.accountRemovedPendingRevoke : l10n.accountRemoved,
+        notRevoked
+            ? l10n.accountRemovedNotRevoked
+            : pending
+            ? l10n.accountRemovedPendingRevoke
+            : l10n.accountRemoved,
       );
     }
   }

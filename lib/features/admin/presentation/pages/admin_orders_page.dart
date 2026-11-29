@@ -44,12 +44,28 @@ class _AdminOrdersPageState extends ConsumerState<AdminOrdersPage> {
           IconButton(
             tooltip: l10n.refresh,
             icon: const Icon(Icons.refresh),
-            onPressed: () => ref.invalidate(adminOrdersProvider(query)),
+            onPressed: () {
+              ref.invalidate(adminOrdersProvider(query));
+              ref.invalidate(adminOrderCountsProvider);
+            },
           ),
         ],
       ),
       body: Column(
         children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.lg,
+              AppSpacing.sm,
+              AppSpacing.lg,
+              0,
+            ),
+            child: _OrderCountCards(
+              counts: ref.watch(adminOrderCountsProvider),
+              l10n: l10n,
+              onRetry: () => ref.invalidate(adminOrderCountsProvider),
+            ),
+          ),
           SizedBox(
             height: 112 + 32 * (_textScale(context) - 1),
             child: ListView(
@@ -826,6 +842,92 @@ class _OrderStatusChip extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Total / in progress / cancelled from the real per-status counts (502).
+/// While loading or on error the cards show a dash, never a made-up zero.
+class _OrderCountCards extends StatelessWidget {
+  const _OrderCountCards({
+    required this.counts,
+    required this.l10n,
+    required this.onRetry,
+  });
+
+  final AsyncValue<AdminOrderCounts> counts;
+  final AppLocalizations l10n;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = counts.value;
+    String v(int? n) => n == null ? '\u2014' : '$n';
+    Widget card(String value, String label, Color color) => Expanded(
+      child: Container(
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.md,
+          vertical: AppSpacing.md,
+        ),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(AppSpacing.radiusXl),
+          border: Border.all(color: AppColors.brandLavender),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: AlignmentDirectional.centerStart,
+              child: Text(
+                value,
+                style: Theme.of(context).textTheme.headlineSmall
+                    ?.copyWith(color: color, fontWeight: FontWeight.w800),
+              ),
+            ),
+            Text(
+              label,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.labelMedium
+                  ?.copyWith(color: AppColors.textMuted),
+            ),
+          ],
+        ),
+      ),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (c != null)
+          Padding(
+            padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+            child: Text(
+              l10n.adminOrdersToday(c.today),
+              style: Theme.of(context).textTheme.labelMedium
+                  ?.copyWith(color: AppColors.textMuted),
+            ),
+          ),
+        IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              card(v(c?.total), l10n.totalOrders, AppColors.textPrimary),
+              const SizedBox(width: AppSpacing.sm),
+              card(v(c?.active), l10n.inProgress, AppColors.warningLight),
+              const SizedBox(width: AppSpacing.sm),
+              card(v(c?.cancelled), l10n.cancelled, AppColors.errorLight),
+            ],
+          ),
+        ),
+        if (counts.hasError)
+          TextButton.icon(
+            onPressed: onRetry,
+            icon: const Icon(Icons.refresh_rounded),
+            label: Text('${l10n.errorLoading} \u00B7 ${l10n.retry}'),
+          ),
+      ],
     );
   }
 }

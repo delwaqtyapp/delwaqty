@@ -3377,5 +3377,6 @@
   "fingerprintLoginTurnedOff": "تم إيقاف الدخول بالبصمة. يبقى هذا الهاتف مسجّلًا حتى تسجّل الخروج.",
   "adminFinanceTools": "الأدوات المالية",
   "financeMerchantCommission": "عمولة التجار",
-  "commissionSpecificAccount": "حساب محدد"
+  "commissionSpecificAccount": "حساب محدد",
+  "adminOrdersToday": "طلبات اليوم: {count}"
 }

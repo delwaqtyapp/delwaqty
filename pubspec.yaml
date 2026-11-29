@@ -57,6 +57,7 @@ dependencies:
   package_info_plus: ^10.2.1
   crypto: ^3.0.7
   pdfrx: 2.4.1
+  biometric_signature: ^13.3.0
 dev_dependencies:
   flutter_test:
     sdk: flutter

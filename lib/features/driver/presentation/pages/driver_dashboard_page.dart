@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:geolocator/geolocator.dart' as geolocator;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -287,12 +288,7 @@ class _RegistrationPromptState extends ConsumerState<_RegistrationPrompt> {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(
-              Icons.delivery_dining_rounded,
-              size: 80,
-              color: Theme.of(context).colorScheme.primary
-                  .withValues(alpha: 0.5),
-            ),
+            const GenieArt(kind: GenieKind.scooter, size: 80),
             const SizedBox(height: 16),
             Text(
               l10n.becomeADriver,

@@ -18025,6 +18025,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Only the merchant owner can manage payments.'**
   String get opOwnerOnly;
+
+  /// No description provided for @adminNotifUnreadTab.
+  ///
+  /// In en, this message translates to:
+  /// **'Unread'**
+  String get adminNotifUnreadTab;
+
+  /// No description provided for @adminNotifUnreadCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} unread'**
+  String adminNotifUnreadCount(int count);
+
+  /// No description provided for @adminNotifAllRead.
+  ///
+  /// In en, this message translates to:
+  /// **'All caught up'**
+  String get adminNotifAllRead;
 }
 
 class _AppLocalizationsDelegate

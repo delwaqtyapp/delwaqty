@@ -9574,4 +9574,15 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get opOwnerOnly => 'Only the merchant owner can manage payments.';
+
+  @override
+  String get adminNotifUnreadTab => 'Unread';
+
+  @override
+  String adminNotifUnreadCount(int count) {
+    return '$count unread';
+  }
+
+  @override
+  String get adminNotifAllRead => 'All caught up';
 }

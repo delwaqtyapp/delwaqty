@@ -74,7 +74,7 @@ void main() {
       expect(find.text('Command Center'), findsWidgets);
       expect(find.byIcon(Icons.people_rounded), findsWidgets);
       expect(find.byIcon(Icons.receipt_long_rounded), findsWidgets);
-      expect(find.byIcon(Icons.bolt_rounded), findsWidgets);
+      expect(find.byIcon(Icons.apps_rounded), findsWidgets);
     },
   );
 

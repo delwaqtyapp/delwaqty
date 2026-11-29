@@ -9478,4 +9478,15 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get opOwnerOnly => 'إدارة المدفوعات متاحة لمالك المتجر فقط.';
+
+  @override
+  String get adminNotifUnreadTab => 'غير المقروءة';
+
+  @override
+  String adminNotifUnreadCount(int count) {
+    return '$count غير مقروء';
+  }
+
+  @override
+  String get adminNotifAllRead => 'لا يوجد غير مقروء';
 }

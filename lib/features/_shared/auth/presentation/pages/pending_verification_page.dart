@@ -229,11 +229,7 @@ class _PendingVerificationPageState
             ),
             child: Column(
               children: [
-                const Icon(
-                  Icons.error_outline_rounded,
-                  size: 40,
-                  color: Color(0xFFE57373),
-                ),
+                GenieArt(kind: GenieKind.error, size: 40, artSize: 56),
                 const SizedBox(height: 12),
                 Text(
                   l10n.verificationRejectedTitle,

@@ -59,7 +59,6 @@ class _OrderTrackingPageState extends ConsumerState<OrderTrackingPage>
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final colorScheme = Theme.of(context).colorScheme;
     final orderAsync = ref.watch(_orderFutureProvider(widget.orderId));
 
     return Scaffold(
@@ -116,7 +115,7 @@ class _OrderTrackingPageState extends ConsumerState<OrderTrackingPage>
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(Icons.error_outline, size: 48, color: colorScheme.error),
+              GenieArt(kind: GenieKind.error, size: 48, artSize: 67),
               const SizedBox(height: 16),
               Text(l10n.error),
               const SizedBox(height: 16),

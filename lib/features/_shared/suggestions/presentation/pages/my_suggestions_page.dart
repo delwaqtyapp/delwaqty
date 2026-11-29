@@ -45,7 +45,7 @@ class _MySuggestionsPageState extends ConsumerState<MySuggestionsPage> {
         data: (suggestions) {
           if (suggestions.isEmpty) {
             return PremiumEmptyState(
-              art: GenieKind.adminReports,
+              art: GenieKind.suggestions,
               icon: Icons.lightbulb_outline_rounded,
               title: l10n.noSuggestions,
               message: l10n.noSuggestionsDescription,

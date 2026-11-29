@@ -53,7 +53,7 @@ class _AdminComplaintsPageState extends ConsumerState<AdminComplaintsPage> {
                 final filtered = _applyFilters(complaints);
                 if (filtered.isEmpty) {
                   return PremiumEmptyState(
-                    art: GenieKind.adminReports,
+                    art: GenieKind.complaints,
                     icon: Icons.shield_outlined,
                     title: l10n.noComplaints,
                     message: l10n.noComplaintsDescription,

@@ -38,7 +38,7 @@ class _AdminEscalationsPageState extends ConsumerState<AdminEscalationsPage> {
         data: (events) {
           if (events.isEmpty) {
             return PremiumEmptyState(
-              art: GenieKind.verifyPending,
+              art: GenieKind.escalations,
               icon: Icons.trending_up_rounded,
               title: l10n.escalationPending,
               message: l10n.noEscalationsDescription,

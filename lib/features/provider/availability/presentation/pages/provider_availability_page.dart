@@ -182,7 +182,7 @@ class _ProviderAvailabilityPageState
                   if (schedule.isEmpty)
                     PremiumCard(
                       child: PremiumEmptyState(
-                        art: GenieKind.verifyPending,
+                        art: GenieKind.bookings,
                         icon: Icons.schedule_rounded,
                         title: l10n.noScheduleSet,
                         message: l10n.configureWorkingHours,

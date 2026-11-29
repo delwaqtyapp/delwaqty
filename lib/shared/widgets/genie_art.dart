@@ -35,6 +35,17 @@ enum GenieKind {
   trackFound('assets/egypt/genie/track_found.webp'),
   trackOnway('assets/egypt/genie/track_onway.webp'),
   trackSearching('assets/egypt/genie/track_searching.webp'),
+  support('assets/egypt/genie/support.webp'),
+  rewards('assets/egypt/genie/rewards.webp'),
+  suggestions('assets/egypt/genie/suggestions.webp'),
+  offers('assets/egypt/genie/offers.webp'),
+  bookings('assets/egypt/genie/bookings.webp'),
+  gallery('assets/egypt/genie/gallery.webp'),
+  complaints('assets/egypt/genie/complaints.webp'),
+  banners('assets/egypt/genie/banners.webp'),
+  loginRequired('assets/egypt/genie/login_required.webp'),
+  auditLog('assets/egypt/genie/audit_log.webp'),
+  escalations('assets/egypt/genie/escalations.webp'),
   verifyApproved('assets/egypt/genie/verify_approved.webp'),
   verifyPending('assets/egypt/genie/verify_pending.webp');
 

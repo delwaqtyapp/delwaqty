@@ -115,7 +115,7 @@ class _MerchantOffersPageState extends ConsumerState<MerchantOffersPage> {
                 if (filtered.isEmpty) {
                   return Center(
                     child: PremiumEmptyState(
-                      art: GenieKind.adminReports,
+                      art: GenieKind.offers,
                       icon: Icons.local_offer_outlined,
                       title: l10n.noOffersYet,
                       message: _searchQuery.isNotEmpty

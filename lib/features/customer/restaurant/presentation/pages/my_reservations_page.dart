@@ -108,7 +108,7 @@ class MyReservationsPage extends ConsumerWidget {
         data: (reservations) {
           if (reservations.isEmpty) {
             return PremiumEmptyState(
-              art: GenieKind.verifyPending,
+              art: GenieKind.bookings,
               icon: Icons.event_busy_outlined,
               title: l10n.noReservations,
               message: l10n.noReservationsMessage,

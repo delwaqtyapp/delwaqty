@@ -58,7 +58,7 @@ class _AdminSupportChatPageState extends ConsumerState<AdminSupportChatPage> {
         data: (rooms) {
           if (rooms.isEmpty) {
             return PremiumEmptyState(
-              art: GenieKind.adminUsers,
+              art: GenieKind.support,
               icon: Icons.chat_outlined,
               title: l10n.noChatRooms,
               message: l10n.noChatRoomsDescription,

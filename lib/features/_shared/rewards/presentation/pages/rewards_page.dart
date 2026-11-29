@@ -45,7 +45,7 @@ class RewardsPage extends ConsumerWidget {
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   const GenieArt(
-                    kind: GenieKind.emptyWallet,
+                    kind: GenieKind.rewards,
                     size: 64,
                     artSize: 88,
                   ),

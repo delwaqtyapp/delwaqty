@@ -88,7 +88,7 @@ class MyServiceBookingsPage extends ConsumerWidget {
         data: (bookings) {
           if (bookings.isEmpty) {
             return PremiumEmptyState(
-              art: GenieKind.verifyPending,
+              art: GenieKind.bookings,
               icon: Icons.event_busy_outlined,
               title: l10n.noBookingsYet,
               message: '',

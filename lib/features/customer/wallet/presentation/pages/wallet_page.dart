@@ -28,7 +28,7 @@ class WalletPage extends ConsumerWidget {
         appBar: AppBar(title: Text(l10n.wallet)),
         body: Center(
           child: PremiumEmptyState(
-            art: GenieKind.emptyWallet,
+            art: GenieKind.loginRequired,
             icon: Icons.account_balance_wallet_outlined,
             title: l10n.login,
             message: l10n.loginToViewWallet,

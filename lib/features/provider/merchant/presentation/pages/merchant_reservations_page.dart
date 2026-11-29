@@ -134,7 +134,7 @@ class _MerchantReservationsPageState
                       if (reservations.isEmpty) {
                         return Center(
                           child: PremiumEmptyState(
-                            art: GenieKind.verifyPending,
+                            art: GenieKind.bookings,
                             icon: Icons.calendar_today_outlined,
                             title: l10n.noReservations,
                             message: l10n.noReservations,
@@ -204,7 +204,7 @@ class _MerchantReservationsPageState
                 if (bookings.isEmpty) {
                   return Center(
                     child: PremiumEmptyState(
-                      art: GenieKind.verifyPending,
+                      art: GenieKind.bookings,
                       icon: Icons.handyman_outlined,
                       title: l10n.serviceBookingsTitle,
                       message: l10n.noReservations,

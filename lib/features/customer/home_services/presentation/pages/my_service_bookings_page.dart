@@ -1,3 +1,5 @@
+import 'package:delwaqty/core/extensions/context_extensions.dart'
+    show TrackedSnackBar;
 import 'package:flutter/material.dart';
 import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -55,13 +57,15 @@ class MyServiceBookingsPage extends ConsumerWidget {
           .cancelBooking(booking.id);
       ref.invalidate(myServiceBookingsProvider);
       if (context.mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(l10n.reservationCancelled)));
+        ScaffoldMessenger.of(context).showTrackedSnackBar(
+          SnackBar(content: Text(l10n.reservationCancelled)),
+        );
       }
     } catch (e) {
       if (context.mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(appErrorText(context, e))));
+        ScaffoldMessenger.of(context).showTrackedSnackBar(
+          SnackBar(content: Text(appErrorText(context, e))),
+        );
       }
     }
   }

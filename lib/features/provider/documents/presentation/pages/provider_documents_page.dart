@@ -1,3 +1,5 @@
+import 'package:delwaqty/core/extensions/context_extensions.dart'
+    show TrackedSnackBar;
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:delwaqty/shared/widgets/genie_art.dart';
@@ -43,9 +45,9 @@ class _ProviderDocumentsPageState extends ConsumerState<ProviderDocumentsPage> {
           .upsertDocument(docType, path);
       if (mounted) {
         ref.invalidate(providerDocumentsProvider);
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(l10n.uploadedForReview(label))));
+        ScaffoldMessenger.of(context).showTrackedSnackBar(
+          SnackBar(content: Text(l10n.uploadedForReview(label))),
+        );
       }
     } catch (e) {
       if (mounted) setState(() => _error = appErrorText(context, e));
@@ -89,8 +91,9 @@ class _ProviderDocumentsPageState extends ConsumerState<ProviderDocumentsPage> {
           .deleteDocument(docType);
       if (mounted) {
         ref.invalidate(providerDocumentsProvider);
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(l10n.docRemoved(label))));
+        ScaffoldMessenger.of(
+          context,
+        ).showTrackedSnackBar(SnackBar(content: Text(l10n.docRemoved(label))));
       }
     } catch (e) {
       if (mounted) setState(() => _error = appErrorText(context, e));

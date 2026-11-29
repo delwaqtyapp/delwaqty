@@ -1,3 +1,5 @@
+import 'package:delwaqty/core/extensions/context_extensions.dart'
+    show TrackedSnackBar;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
@@ -94,19 +96,21 @@ class _AdminTopupRequestsPageState
       if (code == 'OK') {
         if (mounted) {
           ScaffoldMessenger.of(context)
-              .showSnackBar(SnackBar(content: Text(l10n.topupApproved)));
+              .showTrackedSnackBar(SnackBar(content: Text(l10n.topupApproved)));
         }
         ref.invalidate(adminTopupRequestsProvider);
       } else {
         if (mounted) {
-          ScaffoldMessenger.of(context)
-              .showSnackBar(SnackBar(content: Text(l10n.operationFailed)));
+          ScaffoldMessenger.of(
+            context,
+          ).showTrackedSnackBar(SnackBar(content: Text(l10n.operationFailed)));
         }
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(appErrorText(context, e))));
+        ScaffoldMessenger.of(context).showTrackedSnackBar(
+          SnackBar(content: Text(appErrorText(context, e))),
+        );
       }
     } finally {
       if (mounted) setState(() => _busyId = null);
@@ -150,19 +154,21 @@ class _AdminTopupRequestsPageState
       if (code == 'OK') {
         if (mounted) {
           ScaffoldMessenger.of(context)
-              .showSnackBar(SnackBar(content: Text(l10n.topupRejected)));
+              .showTrackedSnackBar(SnackBar(content: Text(l10n.topupRejected)));
         }
         ref.invalidate(adminTopupRequestsProvider);
       } else {
         if (mounted) {
-          ScaffoldMessenger.of(context)
-              .showSnackBar(SnackBar(content: Text(l10n.operationFailed)));
+          ScaffoldMessenger.of(
+            context,
+          ).showTrackedSnackBar(SnackBar(content: Text(l10n.operationFailed)));
         }
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(appErrorText(context, e))));
+        ScaffoldMessenger.of(context).showTrackedSnackBar(
+          SnackBar(content: Text(appErrorText(context, e))),
+        );
       }
     } finally {
       if (mounted) setState(() => _busyId = null);

@@ -1,3 +1,5 @@
+import 'package:delwaqty/core/extensions/context_extensions.dart'
+    show TrackedSnackBar;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -91,15 +93,17 @@ class _MerchantReviewSectionState extends ConsumerState<MerchantReviewSection> {
                 : _commentController.text.trim(),
           );
       if (mounted) setState(() => _submitted = true);
-      messenger.showSnackBar(SnackBar(content: Text(l10n.reviewSubmitted)));
+      messenger.showTrackedSnackBar(
+        SnackBar(content: Text(l10n.reviewSubmitted)),
+      );
     } catch (e) {
       if (isDuplicateReviewError(e)) {
         if (mounted) setState(() => _submitted = true);
-        messenger.showSnackBar(
+        messenger.showTrackedSnackBar(
           SnackBar(content: Text(l10n.reviewAlreadySubmitted)),
         );
       } else {
-        messenger.showSnackBar(
+        messenger.showTrackedSnackBar(
           SnackBar(content: Text(appErrorText(context, e))),
         );
       }

@@ -1,3 +1,5 @@
+import 'package:delwaqty/core/extensions/context_extensions.dart'
+    show TrackedSnackBar;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -155,7 +157,7 @@ class _ChatPermissionsPageState extends ConsumerState<ChatPermissionsPage> {
         setState(() => _receiveCalls = toggleReceiveCalls);
         if (mounted) {
           ScaffoldMessenger.of(context)
-              .showSnackBar(SnackBar(content: Text(l10n.chatSaved)));
+              .showTrackedSnackBar(SnackBar(content: Text(l10n.chatSaved)));
         }
       }
       if (calls != null || voice != null || media != null) {
@@ -172,13 +174,14 @@ class _ChatPermissionsPageState extends ConsumerState<ChatPermissionsPage> {
         ref.invalidate(chatPermissionsProvider);
         if (mounted) {
           ScaffoldMessenger.of(context)
-              .showSnackBar(SnackBar(content: Text(l10n.chatSaved)));
+              .showTrackedSnackBar(SnackBar(content: Text(l10n.chatSaved)));
         }
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(appErrorText(context, e))));
+        ScaffoldMessenger.of(context).showTrackedSnackBar(
+          SnackBar(content: Text(appErrorText(context, e))),
+        );
       }
     } finally {
       _saving = false;

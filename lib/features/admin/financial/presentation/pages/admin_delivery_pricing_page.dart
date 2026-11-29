@@ -1,3 +1,5 @@
+import 'package:delwaqty/core/extensions/context_extensions.dart'
+    show TrackedSnackBar;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -284,7 +286,9 @@ class _PricingCardState extends ConsumerState<_PricingCard> {
       isActive: _active,
     );
     if (data == null) {
-      messenger.showSnackBar(SnackBar(content: Text(l10n.adminPricingInvalid)));
+      messenger.showTrackedSnackBar(
+        SnackBar(content: Text(l10n.adminPricingInvalid)),
+      );
       return;
     }
     final service = widget.row['service_type'] as String;
@@ -329,14 +333,16 @@ class _PricingCardState extends ConsumerState<_PricingCard> {
         setState(() => _active = saved['is_active'] as bool? ?? _active);
       }
       ref.invalidate(adminDeliveryPricingRowsProvider);
-      messenger.showSnackBar(SnackBar(content: Text(l10n.adminPricingSaved)));
+      messenger.showTrackedSnackBar(
+        SnackBar(content: Text(l10n.adminPricingSaved)),
+      );
     } on DeliveryPricingNotSavedException {
-      messenger.showSnackBar(
+      messenger.showTrackedSnackBar(
         SnackBar(content: Text(l10n.adminPricingNotSaved)),
       );
     } catch (e) {
       if (mounted) {
-        messenger.showSnackBar(
+        messenger.showTrackedSnackBar(
           SnackBar(content: Text(appErrorText(context, e))),
         );
       }

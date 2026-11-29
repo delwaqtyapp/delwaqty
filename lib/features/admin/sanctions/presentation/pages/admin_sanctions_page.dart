@@ -1,3 +1,5 @@
+import 'package:delwaqty/core/extensions/context_extensions.dart'
+    show TrackedSnackBar;
 import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -275,13 +277,15 @@ class _SanctionDetailSheetState extends ConsumerState<_SanctionDetailSheet> {
         if (mounted) {
           widget.onRevoked();
           Navigator.of(context).pop();
-          ScaffoldMessenger.of(context)
-              .showSnackBar(SnackBar(content: Text(l10n.sanctionRevoked)));
+          ScaffoldMessenger.of(
+            context,
+          ).showTrackedSnackBar(SnackBar(content: Text(l10n.sanctionRevoked)));
         }
       } catch (e) {
         if (mounted) {
-          ScaffoldMessenger.of(context)
-              .showSnackBar(SnackBar(content: Text(l10n.failedToRevoke(e))));
+          ScaffoldMessenger.of(context).showTrackedSnackBar(
+            SnackBar(content: Text(l10n.failedToRevoke(e))),
+          );
         }
       } finally {
         if (mounted) setState(() => _isRevoking = false);

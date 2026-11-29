@@ -1,3 +1,5 @@
+import 'package:delwaqty/core/extensions/context_extensions.dart'
+    show TrackedSnackBar;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -139,10 +141,12 @@ class VerifiedBadgeSection extends ConsumerWidget {
         params: {'p_user_id': memberId, 'p_grant': grant},
       );
       ref.invalidate(verifiedBadgeStatusProvider(memberId));
-      messenger.showSnackBar(SnackBar(content: Text(l10n.verifiedBadgeDone)));
+      messenger.showTrackedSnackBar(
+        SnackBar(content: Text(l10n.verifiedBadgeDone)),
+      );
     } catch (e) {
       if (!context.mounted) return;
-      messenger.showSnackBar(
+      messenger.showTrackedSnackBar(
         SnackBar(content: Text(verifiedBadgeErrorText(l10n, context, e))),
       );
     }

@@ -1,3 +1,5 @@
+import 'package:delwaqty/core/extensions/context_extensions.dart'
+    show TrackedSnackBar;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -36,12 +38,13 @@ class _AdminProfilePageState extends ConsumerState<AdminManagementProfilePage> {
       if (mounted) {
         ref.invalidate(adminDetailProvider(widget.adminId));
         ref.invalidate(adminsListProvider);
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(ok)));
+        ScaffoldMessenger.of(context)
+            .showTrackedSnackBar(SnackBar(content: Text(ok)));
       }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(loc.adminMgmtFailed)));
+            .showTrackedSnackBar(SnackBar(content: Text(loc.adminMgmtFailed)));
       }
     }
   }
@@ -645,7 +648,7 @@ class _AdminProfilePageState extends ConsumerState<AdminManagementProfilePage> {
   ) async {
     if (granted.isEmpty) {
       ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(loc.adminMgmtNoGrants)));
+          .showTrackedSnackBar(SnackBar(content: Text(loc.adminMgmtNoGrants)));
       return;
     }
     final picked = await showDialog<String>(

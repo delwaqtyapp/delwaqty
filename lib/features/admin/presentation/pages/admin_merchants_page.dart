@@ -1,3 +1,5 @@
+import 'package:delwaqty/core/extensions/context_extensions.dart'
+    show TrackedSnackBar;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -311,7 +313,7 @@ class _AdminMerchantsPageState extends ConsumerState<AdminMerchantsPage> {
                               final done = await adminService.deleteProduct(
                                 p['id'] as String,
                               );
-                              messenger.showSnackBar(
+                              messenger.showTrackedSnackBar(
                                 SnackBar(
                                   content: Text(
                                     done ? l10n.deleted : l10n.deleteSoftFailed,
@@ -375,7 +377,7 @@ class _AdminMerchantsPageState extends ConsumerState<AdminMerchantsPage> {
     final done = await adminService.upsertProduct(result);
     if (context.mounted) {
       final messenger = ScaffoldMessenger.of(context);
-      messenger.showSnackBar(
+      messenger.showTrackedSnackBar(
         SnackBar(
           content: Text(done ? l10n.productSaved : l10n.productSaveFailed),
           behavior: SnackBarBehavior.floating,
@@ -424,7 +426,7 @@ class _AdminMerchantsPageState extends ConsumerState<AdminMerchantsPage> {
         .read(adminServiceProvider)
         .deleteMerchant(merchant['id'] as String);
     ref.invalidate(adminMerchantsProvider);
-    messenger.showSnackBar(
+    messenger.showTrackedSnackBar(
       SnackBar(
         content: Text(done ? l10n.deleted : l10n.deleteFailed),
         behavior: SnackBarBehavior.floating,

@@ -186,7 +186,7 @@ class _DataPrivacyPageState extends ConsumerState<DataPrivacyPage> {
     final client = ref.read(supabaseClientProvider);
     final uid = client.auth.currentUser?.id;
     if (uid == null) {
-      messenger.showSnackBar(
+      messenger.showTrackedSnackBar(
         SnackBar(
           content: Text(l10n.loginRequired),
           behavior: SnackBarBehavior.floating,
@@ -213,7 +213,7 @@ class _DataPrivacyPageState extends ConsumerState<DataPrivacyPage> {
       });
       await Clipboard.setData(ClipboardData(text: export));
       if (!mounted) return;
-      messenger.showSnackBar(
+      messenger.showTrackedSnackBar(
         SnackBar(
           content: Text(l10n.dataExported),
           behavior: SnackBarBehavior.floating,
@@ -221,7 +221,7 @@ class _DataPrivacyPageState extends ConsumerState<DataPrivacyPage> {
       );
     } catch (_) {
       if (!mounted) return;
-      messenger.showSnackBar(
+      messenger.showTrackedSnackBar(
         SnackBar(
           content: Text(l10n.somethingWentWrong),
           behavior: SnackBarBehavior.floating,
@@ -244,9 +244,13 @@ class _DataPrivacyPageState extends ConsumerState<DataPrivacyPage> {
     if (!mounted) return;
     final authState = ref.read(authStateProvider);
     if (authState is AuthUnauthenticated) {
-      messenger.showSnackBar(SnackBar(content: Text(l10n.accountDeleted)));
+      messenger.showTrackedSnackBar(
+        SnackBar(content: Text(l10n.accountDeleted)),
+      );
     } else if (authState is AuthError) {
-      messenger.showSnackBar(SnackBar(content: Text(l10n.accountDeletionInfo)));
+      messenger.showTrackedSnackBar(
+        SnackBar(content: Text(l10n.accountDeletionInfo)),
+      );
     }
   }
 }

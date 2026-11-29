@@ -1,3 +1,5 @@
+import 'package:delwaqty/core/extensions/context_extensions.dart'
+    show TrackedSnackBar;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -455,11 +457,12 @@ class _OrderTile extends StatelessWidget {
                               tooltip: l10n.copyCode,
                               onPressed: () {
                                 Clipboard.setData(ClipboardData(text: orderId));
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(
-                                    content: Text(l10n.copiedToClipboard),
-                                  ),
-                                );
+                                ScaffoldMessenger.of(context)
+                                    .showTrackedSnackBar(
+                                      SnackBar(
+                                        content: Text(l10n.copiedToClipboard),
+                                      ),
+                                    );
                               },
                             ),
                           ],

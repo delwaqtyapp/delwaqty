@@ -1,3 +1,5 @@
+import 'package:delwaqty/core/extensions/context_extensions.dart'
+    show TrackedSnackBar;
 import 'package:delwaqty/core/utils/rpc_result.dart';
 import 'package:delwaqty/features/driver/data/datasources/remote/supabase_driver_platform_data_source.dart';
 
@@ -72,7 +74,7 @@ class _DriverOnboardingPageState extends ConsumerState<DriverOnboardingPage> {
       if (driverId == null) {
         if (mounted) {
           ScaffoldMessenger.of(context)
-              .showSnackBar(SnackBar(content: Text(l10n.failedToLoad)));
+              .showTrackedSnackBar(SnackBar(content: Text(l10n.failedToLoad)));
         }
         return;
       }
@@ -114,13 +116,14 @@ class _DriverOnboardingPageState extends ConsumerState<DriverOnboardingPage> {
         setState(() {
           _licenseError = null;
         });
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(l10n.documentUploaded)));
+        ScaffoldMessenger.of(
+          context,
+        ).showTrackedSnackBar(SnackBar(content: Text(l10n.documentUploaded)));
       }
     } catch (e) {
       if (mounted) {
         setState(() => _licenseError = appErrorText(context, e));
-        ScaffoldMessenger.of(context).showSnackBar(
+        ScaffoldMessenger.of(context).showTrackedSnackBar(
           SnackBar(
             content: Text(
               e is DriverPlatformException &&
@@ -154,7 +157,7 @@ class _DriverOnboardingPageState extends ConsumerState<DriverOnboardingPage> {
       if (driverId == null) {
         if (mounted) {
           ScaffoldMessenger.of(context)
-              .showSnackBar(SnackBar(content: Text(l10n.failedToLoad)));
+              .showTrackedSnackBar(SnackBar(content: Text(l10n.failedToLoad)));
         }
         return;
       }
@@ -198,13 +201,14 @@ class _DriverOnboardingPageState extends ConsumerState<DriverOnboardingPage> {
         setState(() {
           _vehicleError = null;
         });
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(l10n.documentUploaded)));
+        ScaffoldMessenger.of(
+          context,
+        ).showTrackedSnackBar(SnackBar(content: Text(l10n.documentUploaded)));
       }
     } catch (e) {
       if (mounted) {
         setState(() => _vehicleError = appErrorText(context, e));
-        ScaffoldMessenger.of(context).showSnackBar(
+        ScaffoldMessenger.of(context).showTrackedSnackBar(
           SnackBar(
             content: Text(
               e is DriverPlatformException &&
@@ -242,8 +246,9 @@ class _DriverOnboardingPageState extends ConsumerState<DriverOnboardingPage> {
       await ref.read(driverRepositoryProvider).completeOnboarding(driverId);
       ref.invalidate(driverProfileProvider(authId));
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(l10n.onboardingCompleted)));
+      ScaffoldMessenger.of(
+        context,
+      ).showTrackedSnackBar(SnackBar(content: Text(l10n.onboardingCompleted)));
       if (context.canPop()) {
         context.pop();
       } else {
@@ -252,7 +257,7 @@ class _DriverOnboardingPageState extends ConsumerState<DriverOnboardingPage> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _isUploading = false);
-      ScaffoldMessenger.of(context).showSnackBar(
+      ScaffoldMessenger.of(context).showTrackedSnackBar(
         SnackBar(
           content: Text(
             e is DriverPlatformException &&

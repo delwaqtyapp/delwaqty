@@ -1,3 +1,5 @@
+import 'package:delwaqty/core/extensions/context_extensions.dart'
+    show TrackedSnackBar;
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/features/admin/presentation/widgets/driver_document_review_dialog.dart';
@@ -78,7 +80,7 @@ class _AdminDriversPageState extends ConsumerState<AdminDriversPage> {
           .read(adminServiceProvider)
           .verifyDriver(driverId: driverId, isVerified: true);
       ref.invalidate(_adminDriversProvider);
-      messenger.showSnackBar(
+      messenger.showTrackedSnackBar(
         SnackBar(
           content: Text(
             ok ? l10n.updatedSuccessfully : l10n.verificationDecisionFailed,
@@ -87,7 +89,7 @@ class _AdminDriversPageState extends ConsumerState<AdminDriversPage> {
       );
     } catch (error) {
       if (mounted) {
-        messenger.showSnackBar(
+        messenger.showTrackedSnackBar(
           SnackBar(content: Text(appErrorText(context, error))),
         );
       }
@@ -282,7 +284,7 @@ class _AdminDriversPageState extends ConsumerState<AdminDriversPage> {
                                   isActive: false,
                                 );
                             ref.invalidate(_adminDriversProvider);
-                            messenger.showSnackBar(
+                            messenger.showTrackedSnackBar(
                               SnackBar(
                                 content: Text(
                                   ok

@@ -1,3 +1,5 @@
+import 'package:delwaqty/core/extensions/context_extensions.dart'
+    show TrackedSnackBar;
 import 'package:delwaqty/core/utils/avatar_initial.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -573,8 +575,9 @@ class _VerificationSection extends ConsumerWidget {
 
     final reason = reasonController.text.trim();
     if (!approve && reason.isEmpty) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(l10n.rejectionReasonRequired)));
+      ScaffoldMessenger.of(context).showTrackedSnackBar(
+        SnackBar(content: Text(l10n.rejectionReasonRequired)),
+      );
       return;
     }
 
@@ -599,9 +602,9 @@ class _VerificationSection extends ConsumerWidget {
       );
     } catch (e) {
       if (!context.mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(l10n.verificationDecisionFailed)));
+      ScaffoldMessenger.of(context).showTrackedSnackBar(
+        SnackBar(content: Text(l10n.verificationDecisionFailed)),
+      );
     }
   }
 }
@@ -1797,8 +1800,9 @@ class _SanctionsSectionState extends ConsumerState<_SanctionsSection> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(appErrorText(context, e))));
+        ScaffoldMessenger.of(context).showTrackedSnackBar(
+          SnackBar(content: Text(appErrorText(context, e))),
+        );
       }
     } finally {
       if (mounted) setState(() => _isProcessing = false);
@@ -1955,8 +1959,9 @@ class _SanctionTileState extends ConsumerState<_SanctionTile> {
         }
       } catch (e) {
         if (mounted) {
-          ScaffoldMessenger.of(context)
-              .showSnackBar(SnackBar(content: Text(appErrorText(context, e))));
+          ScaffoldMessenger.of(context).showTrackedSnackBar(
+            SnackBar(content: Text(appErrorText(context, e))),
+          );
         }
       } finally {
         if (mounted) setState(() => _isRevoking = false);
@@ -2324,8 +2329,9 @@ class _AdminActionsSectionState extends ConsumerState<_AdminActionsSection> {
     try {
       final client = ref.read(supabaseClientProvider);
       if (actionKey == 'restore_account') {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(l10n.restorationUnsupported)));
+        ScaffoldMessenger.of(context).showTrackedSnackBar(
+          SnackBar(content: Text(l10n.restorationUnsupported)),
+        );
         return;
       }
       final sanctionType = actionKey == 'suspend_account'
@@ -2348,8 +2354,9 @@ class _AdminActionsSectionState extends ConsumerState<_AdminActionsSection> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(appErrorText(context, e))));
+        ScaffoldMessenger.of(context).showTrackedSnackBar(
+          SnackBar(content: Text(appErrorText(context, e))),
+        );
       }
     }
   }
@@ -2430,8 +2437,9 @@ class _AdminActionsSectionState extends ConsumerState<_AdminActionsSection> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(appErrorText(context, e))));
+        ScaffoldMessenger.of(context).showTrackedSnackBar(
+          SnackBar(content: Text(appErrorText(context, e))),
+        );
       }
     }
   }
@@ -2509,8 +2517,9 @@ class _AdminActionsSectionState extends ConsumerState<_AdminActionsSection> {
 
     if (result == null || !mounted) return;
     if (result.decision == 'reject' && result.reason.isEmpty) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(l10n.rejectionReasonRequired)));
+      ScaffoldMessenger.of(context).showTrackedSnackBar(
+        SnackBar(content: Text(l10n.rejectionReasonRequired)),
+      );
       return;
     }
 
@@ -2533,7 +2542,7 @@ class _AdminActionsSectionState extends ConsumerState<_AdminActionsSection> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
+        ScaffoldMessenger.of(context).showTrackedSnackBar(
           SnackBar(content: Text(l10n.verificationDecisionFailed)),
         );
       }
@@ -2630,7 +2639,7 @@ class _AdminActionsSectionState extends ConsumerState<_AdminActionsSection> {
     final reason = reasonController.text.trim();
     if (reason.isEmpty) {
       ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(l10n.reasonRequired)));
+          .showTrackedSnackBar(SnackBar(content: Text(l10n.reasonRequired)));
       return;
     }
 
@@ -2651,8 +2660,9 @@ class _AdminActionsSectionState extends ConsumerState<_AdminActionsSection> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(appErrorText(context, e))));
+        ScaffoldMessenger.of(context).showTrackedSnackBar(
+          SnackBar(content: Text(appErrorText(context, e))),
+        );
       }
     }
   }
@@ -2669,7 +2679,7 @@ class _AdminActionsSectionState extends ConsumerState<_AdminActionsSection> {
 
     if (activeSanctions.isEmpty) {
       ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(l10n.noActiveSanctions)));
+          .showTrackedSnackBar(SnackBar(content: Text(l10n.noActiveSanctions)));
       return;
     }
 
@@ -2731,8 +2741,9 @@ class _AdminActionsSectionState extends ConsumerState<_AdminActionsSection> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(appErrorText(context, e))));
+        ScaffoldMessenger.of(context).showTrackedSnackBar(
+          SnackBar(content: Text(appErrorText(context, e))),
+        );
       }
     }
   }
@@ -2781,7 +2792,7 @@ class _AdminActionsSectionState extends ConsumerState<_AdminActionsSection> {
         widget.onDismiss?.call();
       } catch (e) {
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
+          ScaffoldMessenger.of(context).showTrackedSnackBar(
             SnackBar(
               content: Text(appErrorText(context, e)),
               duration: const Duration(seconds: 5),
@@ -2866,7 +2877,7 @@ class _AdminActionsSectionState extends ConsumerState<_AdminActionsSection> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
+        ScaffoldMessenger.of(context).showTrackedSnackBar(
           SnackBar(
             content: Text(appErrorText(context, e)),
             duration: const Duration(seconds: 5),
@@ -3060,8 +3071,9 @@ class _MemberAdminRoleAndPermissionsSectionState
       );
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(appErrorText(context, e))));
+      ScaffoldMessenger.of(
+        context,
+      ).showTrackedSnackBar(SnackBar(content: Text(appErrorText(context, e))));
     } finally {
       if (mounted) {
         setState(() => _isUpdatingRole = false);
@@ -3118,8 +3130,9 @@ class _MemberAdminRoleAndPermissionsSectionState
       );
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(appErrorText(context, e))));
+      ScaffoldMessenger.of(
+        context,
+      ).showTrackedSnackBar(SnackBar(content: Text(appErrorText(context, e))));
     } finally {
       if (mounted) {
         setState(() => _isUpdatingRegion = false);
@@ -3178,8 +3191,9 @@ class _MemberAdminRoleAndPermissionsSectionState
       );
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(appErrorText(context, e))));
+      ScaffoldMessenger.of(
+        context,
+      ).showTrackedSnackBar(SnackBar(content: Text(appErrorText(context, e))));
     } finally {
       if (mounted) {
         setState(() => _togglingPermission = null);

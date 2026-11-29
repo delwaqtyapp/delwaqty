@@ -1,3 +1,5 @@
+import 'package:delwaqty/core/extensions/context_extensions.dart'
+    show TrackedSnackBar;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -118,7 +120,7 @@ class _ClientSupportPageState extends ConsumerState<ClientSupportPage> {
     final authState = ref.read(authStateProvider);
     final user = authState is AuthAuthenticated ? authState.user : null;
     if (user == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
+      ScaffoldMessenger.of(context).showTrackedSnackBar(
         SnackBar(content: Text(AppLocalizations.of(context).loginRequired)),
       );
       return;
@@ -148,8 +150,9 @@ class _ClientSupportPageState extends ConsumerState<ClientSupportPage> {
       unawaited(context.push('/support/room/${created.id}'));
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(appErrorText(context, e))));
+      ScaffoldMessenger.of(
+        context,
+      ).showTrackedSnackBar(SnackBar(content: Text(appErrorText(context, e))));
     }
   }
 }

@@ -1,3 +1,5 @@
+import 'package:delwaqty/core/extensions/context_extensions.dart'
+    show TrackedSnackBar;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -303,8 +305,9 @@ class _MerchantStorefrontPageState
       });
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(appErrorText(context, e))));
+      ScaffoldMessenger.of(
+        context,
+      ).showTrackedSnackBar(SnackBar(content: Text(appErrorText(context, e))));
     } finally {
       if (mounted) {
         setState(() {
@@ -325,8 +328,9 @@ class _MerchantStorefrontPageState
           .refreshDeepLocked();
       if (!mounted) return;
       if (loc == null) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(l10n.locationUnavailable)));
+        ScaffoldMessenger.of(context).showTrackedSnackBar(
+          SnackBar(content: Text(l10n.locationUnavailable)),
+        );
         return;
       }
       setState(() {
@@ -340,12 +344,14 @@ class _MerchantStorefrontPageState
         CameraUpdate.newLatLngZoom(LatLng(loc.latitude, loc.longitude), 17),
       );
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(l10n.storeCoordinatesSaved)));
+      ScaffoldMessenger.of(context).showTrackedSnackBar(
+        SnackBar(content: Text(l10n.storeCoordinatesSaved)),
+      );
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(appErrorText(context, e))));
+      ScaffoldMessenger.of(
+        context,
+      ).showTrackedSnackBar(SnackBar(content: Text(appErrorText(context, e))));
     } finally {
       if (mounted) setState(() => _gettingGps = false);
     }
@@ -370,8 +376,9 @@ class _MerchantStorefrontPageState
       CameraUpdate.newLatLngZoom(LatLng(picked.latitude, picked.longitude), 17),
     );
     if (!mounted) return;
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(l10n.storeCoordinatesSaved)));
+    ScaffoldMessenger.of(
+      context,
+    ).showTrackedSnackBar(SnackBar(content: Text(l10n.storeCoordinatesSaved)));
   }
 
   void _copyDayZeroHoursToAll() {
@@ -425,12 +432,13 @@ class _MerchantStorefrontPageState
         if (mounted) setState(() => _hoursDirty = false);
       }
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(l10n.updatedSuccessfully)));
+      ScaffoldMessenger.of(
+        context,
+      ).showTrackedSnackBar(SnackBar(content: Text(l10n.updatedSuccessfully)));
     } catch (e) {
       if (!mounted) return;
       final locked = e is PostgrestException && e.code == '42501';
-      ScaffoldMessenger.of(context).showSnackBar(
+      ScaffoldMessenger.of(context).showTrackedSnackBar(
         SnackBar(
           content: Text(
             locked ? l10n.storefrontAdminManaged : appErrorText(context, e),

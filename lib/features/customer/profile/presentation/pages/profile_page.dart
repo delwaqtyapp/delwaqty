@@ -35,11 +35,6 @@ class ProfilePage extends ConsumerStatefulWidget {
 class _ProfilePageState extends ConsumerState<ProfilePage> {
   bool _isUploadingAvatar = false;
 
-  // Timing log for the "blank profile tab" report: how long after the tab is
-  // created the first real content (header with user) paints.
-  final Stopwatch _life = Stopwatch()..start();
-  bool _loggedFirstUser = false;
-
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
@@ -59,13 +54,6 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
         ? ref.watch(watchProfileUseCaseProvider(authUser.id))
         : null;
     final user = profileAsync?.value ?? authUser;
-    if (!_loggedFirstUser) {
-      debugPrint(
-        '[profile] build user=${user != null} guest=$isGuest '
-        'at=${_life.elapsedMilliseconds}ms',
-      );
-      if (user != null) _loggedFirstUser = true;
-    }
 
     final page = Scaffold(
       body: ColoredBox(
@@ -80,8 +68,7 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
               // so the tab never shows a blank page while the profile loads.
               SliverToBoxAdapter(
                 child: SizedBox(
-                  height:
-                      MediaQuery.paddingOf(context).top + 340 - _heroOverlap,
+                  height: MediaQuery.paddingOf(context).top + 340,
                   child: Stack(children: const [CairoHeroBackdrop()]),
                 ),
               ),
@@ -97,14 +84,9 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
                   // content paints over the faded lower edge of the hero.
                   if (user != null) _buildHeader(context, user, l10n),
                   Transform.translate(
-                    offset: Offset(0, user == null ? 0 : -_heroOverlap),
+                    offset: const Offset(0, -_heroOverlap),
                     child: Padding(
-                      padding: EdgeInsets.fromLTRB(
-                        16,
-                        user == null ? 8 : 0,
-                        16,
-                        0,
-                      ),
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [

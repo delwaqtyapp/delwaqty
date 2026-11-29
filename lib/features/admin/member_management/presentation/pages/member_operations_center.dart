@@ -1,3 +1,6 @@
+import 'package:delwaqty/core/extensions/context_extensions.dart'
+    show TrackedSnackBar;
+
 import 'dart:async';
 
 import 'package:delwaqty/core/utils/avatar_initial.dart';
@@ -1120,8 +1123,9 @@ class _AssignAdminFromMembersSheetState
       Navigator.of(context).pop();
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(appErrorText(context, e))));
+      ScaffoldMessenger.of(
+        context,
+      ).showTrackedSnackBar(SnackBar(content: Text(appErrorText(context, e))));
     } finally {
       if (mounted) {
         setState(() => _isSaving = false);

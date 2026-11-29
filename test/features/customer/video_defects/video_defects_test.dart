@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:delwaqty/domain/entities/user.dart';
 import 'package:delwaqty/domain/enums/verification_status.dart';
@@ -36,6 +38,18 @@ Widget _app(Widget home, Locale locale) => ProviderScope(
 );
 
 void main() {
+  test('no raw ScaffoldMessenger.showSnackBar calls outside the tracker', () {
+    final offenders = <String>[];
+    for (final f in Directory('lib').listSync(recursive: true)) {
+      if (f is! File || !f.path.endsWith('.dart')) continue;
+      if (f.path.endsWith('core/extensions/context_extensions.dart')) continue;
+      if (f.readAsStringSync().contains('.showSnackBar(')) {
+        offenders.add(f.path);
+      }
+    }
+    expect(offenders, isEmpty);
+  });
+
   for (final locale in const [Locale('en'), Locale('ar')]) {
     testWidgets('data privacy title appears once (${locale.languageCode})', (
       t,
@@ -76,7 +90,8 @@ void main() {
         ),
       ),
     );
-    ctx.showAppSnackBar('fresh');
+    ScaffoldMessenger.of(ctx)
+        .showTrackedSnackBar(const SnackBar(content: Text('fresh')));
     await t.pump();
     SnackBarRouteGuard.onRouteChanged();
     await t.pump(const Duration(milliseconds: 400));

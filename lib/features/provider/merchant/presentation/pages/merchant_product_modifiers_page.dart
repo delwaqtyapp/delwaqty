@@ -1,3 +1,5 @@
+import 'package:delwaqty/core/extensions/context_extensions.dart'
+    show TrackedSnackBar;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -245,7 +247,7 @@ class _MerchantProductModifiersPageState
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(l10n.deleteFailed)));
+            .showTrackedSnackBar(SnackBar(content: Text(l10n.deleteFailed)));
       }
       return;
     }
@@ -382,7 +384,7 @@ class _MerchantProductModifiersPageState
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(l10n.deleteFailed)));
+            .showTrackedSnackBar(SnackBar(content: Text(l10n.deleteFailed)));
       }
       return;
     }

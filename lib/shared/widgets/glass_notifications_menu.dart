@@ -1,3 +1,6 @@
+import 'package:delwaqty/core/extensions/context_extensions.dart'
+    show TrackedSnackBar;
+
 import 'dart:async';
 import 'dart:ui';
 
@@ -219,7 +222,7 @@ class _GlassNotificationsPanel extends ConsumerWidget {
 
   void _showActionError() {
     if (!hostContext.mounted) return;
-    ScaffoldMessenger.of(hostContext).showSnackBar(
+    ScaffoldMessenger.of(hostContext).showTrackedSnackBar(
       SnackBar(
         content: Text(AppLocalizations.of(hostContext).somethingWentWrong),
       ),

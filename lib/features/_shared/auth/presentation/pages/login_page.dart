@@ -353,7 +353,7 @@ class _LoginPageState extends ConsumerState<LoginPage>
           .catchError((_) {}),
     );
     if (mounted) {
-      messenger.showSnackBar(
+      messenger.showTrackedSnackBar(
         SnackBar(
           content: Text(l10n.fingerprintEnabled),
           behavior: SnackBarBehavior.floating,

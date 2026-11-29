@@ -1,3 +1,5 @@
+import 'package:delwaqty/core/extensions/context_extensions.dart'
+    show TrackedSnackBar;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -524,13 +526,14 @@ class _AdminHierarchyPageState extends ConsumerState<AdminHierarchyPage> {
 
         if (mounted) {
           ScaffoldMessenger.of(context)
-              .showSnackBar(SnackBar(content: Text(l10n.adminAssigned)));
+              .showTrackedSnackBar(SnackBar(content: Text(l10n.adminAssigned)));
           unawaited(_loadData());
         }
       } catch (e) {
         if (mounted) {
-          ScaffoldMessenger.of(context)
-              .showSnackBar(SnackBar(content: Text(appErrorText(context, e))));
+          ScaffoldMessenger.of(context).showTrackedSnackBar(
+            SnackBar(content: Text(appErrorText(context, e))),
+          );
         }
       }
     });
@@ -594,13 +597,14 @@ class _AdminHierarchyPageState extends ConsumerState<AdminHierarchyPage> {
         );
         if (mounted) {
           ScaffoldMessenger.of(context)
-              .showSnackBar(SnackBar(content: Text(l10n.roleUpdated)));
+              .showTrackedSnackBar(SnackBar(content: Text(l10n.roleUpdated)));
           unawaited(_loadData());
         }
       } catch (e) {
         if (mounted) {
-          ScaffoldMessenger.of(context)
-              .showSnackBar(SnackBar(content: Text(appErrorText(context, e))));
+          ScaffoldMessenger.of(context).showTrackedSnackBar(
+            SnackBar(content: Text(appErrorText(context, e))),
+          );
         }
       }
     });
@@ -633,13 +637,14 @@ class _AdminHierarchyPageState extends ConsumerState<AdminHierarchyPage> {
       }
       if (mounted) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(l10n.regionSaved)));
+            .showTrackedSnackBar(SnackBar(content: Text(l10n.regionSaved)));
         unawaited(_loadData());
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(appErrorText(context, e))));
+        ScaffoldMessenger.of(context).showTrackedSnackBar(
+          SnackBar(content: Text(appErrorText(context, e))),
+        );
       }
     }
   }

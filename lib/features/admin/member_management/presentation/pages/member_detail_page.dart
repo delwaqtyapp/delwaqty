@@ -1,3 +1,5 @@
+import 'package:delwaqty/core/extensions/context_extensions.dart'
+    show TrackedSnackBar;
 import 'package:delwaqty/core/utils/avatar_initial.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:flutter/material.dart';
@@ -116,12 +118,13 @@ class _IssueSanctionSheetState extends ConsumerState<_IssueSanctionSheet> {
         widget.onIssued();
         Navigator.of(context).pop();
         ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(l10n.sanctionIssued)));
+            .showTrackedSnackBar(SnackBar(content: Text(l10n.sanctionIssued)));
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(appErrorText(context, e))));
+        ScaffoldMessenger.of(context).showTrackedSnackBar(
+          SnackBar(content: Text(appErrorText(context, e))),
+        );
       }
     } finally {
       if (mounted) setState(() => _isSubmitting = false);
@@ -483,13 +486,15 @@ class _SanctionsSectionState extends ConsumerState<_SanctionsSection> {
         if (mounted) {
           ref.invalidate(memberStatusProvider(widget.memberId));
           ref.invalidate(memberTimelineProvider(widget.memberId));
-          ScaffoldMessenger.of(context)
-              .showSnackBar(SnackBar(content: Text(l10n.sanctionRevoked)));
+          ScaffoldMessenger.of(
+            context,
+          ).showTrackedSnackBar(SnackBar(content: Text(l10n.sanctionRevoked)));
         }
       } catch (e) {
         if (mounted) {
-          ScaffoldMessenger.of(context)
-              .showSnackBar(SnackBar(content: Text(appErrorText(context, e))));
+          ScaffoldMessenger.of(context).showTrackedSnackBar(
+            SnackBar(content: Text(appErrorText(context, e))),
+          );
         }
       } finally {
         if (mounted) setState(() => _isRevoking = false);

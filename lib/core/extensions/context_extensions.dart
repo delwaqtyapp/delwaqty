@@ -21,46 +21,53 @@ extension ContextExtensions on BuildContext {
   Locale get currentLocale => Localizations.localeOf(this);
 
   void showAppSnackBar(String message, {bool isError = false}) {
-    SnackBarRouteGuard.track(
-      ScaffoldMessenger.of(this).showSnackBar(
-        SnackBar(
-          content: Text(message),
-          backgroundColor: isError ? colorScheme.error : null,
-          behavior: SnackBarBehavior.floating,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-        ),
+    ScaffoldMessenger.of(this).showTrackedSnackBar(
+      SnackBar(
+        content: Text(message),
+        backgroundColor: isError ? colorScheme.error : null,
+        behavior: SnackBarBehavior.floating,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
       ),
     );
   }
 }
 
+/// Every snackbar in the app goes through [showTrackedSnackBar] so the route
+/// guard knows when the latest one was shown.
+extension TrackedSnackBar on ScaffoldMessengerState {
+  ScaffoldFeatureController<SnackBar, SnackBarClosedReason> showTrackedSnackBar(
+    SnackBar snackBar,
+  ) {
+    SnackBarRouteGuard.markShown(this);
+    return showSnackBar(snackBar);
+  }
+}
+
 /// The app-wide messenger keeps a snackbar alive across routes, so a message
-/// from one screen used to hang over the next. This closes the last
-/// [showAppSnackBar] message when the route changes, unless it was shown just
-/// before the navigation (a "saved" message followed by a pop must stay).
+/// from one screen used to hang over the next. On a route change this clears
+/// all snackbars, unless the latest one was shown less than [grace] before
+/// the navigation (a "saved" message followed by a pop must stay).
 class SnackBarRouteGuard {
   SnackBarRouteGuard._();
 
   static const Duration grace = Duration(milliseconds: 1500);
-  static ScaffoldFeatureController<SnackBar, SnackBarClosedReason>? _last;
+  static ScaffoldMessengerState? _messenger;
   static DateTime? _shownAt;
 
-  static void track(
-    ScaffoldFeatureController<SnackBar, SnackBarClosedReason> controller,
-  ) {
-    _last = controller;
+  static void markShown(ScaffoldMessengerState messenger) {
+    _messenger = messenger;
     _shownAt = DateTime.now();
   }
 
   static void onRouteChanged() {
-    final last = _last;
+    final messenger = _messenger;
     final at = _shownAt;
-    if (last == null || at == null) return;
+    if (messenger == null || at == null) return;
     if (DateTime.now().difference(at) < grace) return;
-    _last = null;
+    _messenger = null;
     _shownAt = null;
     try {
-      last.close();
+      if (messenger.mounted) messenger.clearSnackBars();
     } catch (_) {}
   }
 }

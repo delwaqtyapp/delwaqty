@@ -1,3 +1,5 @@
+import 'package:delwaqty/core/extensions/context_extensions.dart'
+    show TrackedSnackBar;
 import 'package:delwaqty/shared/widgets/readable_fit_text.dart';
 
 import 'dart:async';
@@ -164,7 +166,7 @@ class _MerchantOrdersPageState extends ConsumerState<MerchantOrdersPage> {
                                   dispatch is Map &&
                                   dispatch['reason'] == 'no_drivers_available';
                               ref.invalidate(_ordersProvider);
-                              messenger.showSnackBar(
+                              messenger.showTrackedSnackBar(
                                 SnackBar(
                                   content: Text(
                                     noDrivers
@@ -175,7 +177,7 @@ class _MerchantOrdersPageState extends ConsumerState<MerchantOrdersPage> {
                               );
                             } catch (e) {
                               if (context.mounted) {
-                                messenger.showSnackBar(
+                                messenger.showTrackedSnackBar(
                                   SnackBar(
                                     content: Text(appErrorText(context, e)),
                                   ),
@@ -198,14 +200,14 @@ class _MerchantOrdersPageState extends ConsumerState<MerchantOrdersPage> {
                             try {
                               await repo.updateOrderStatus(order.id, status);
                               ref.invalidate(_ordersProvider);
-                              messenger.showSnackBar(
+                              messenger.showTrackedSnackBar(
                                 SnackBar(
                                   content: Text(l10n.updatedSuccessfully),
                                 ),
                               );
                             } catch (e) {
                               if (context.mounted) {
-                                messenger.showSnackBar(
+                                messenger.showTrackedSnackBar(
                                   SnackBar(
                                     content: Text(appErrorText(context, e)),
                                   ),

@@ -572,7 +572,7 @@ class _ProductDetailBottomSheetState
                       );
                   if (mounted) {
                     Navigator.of(context).pop();
-                    messenger.showSnackBar(
+                    messenger.showTrackedSnackBar(
                       SnackBar(
                         content: Text(l10n.addedToCart),
                         action: SnackBarAction(
@@ -587,7 +587,7 @@ class _ProductDetailBottomSheetState
                   }
                 } catch (e) {
                   if (mounted) {
-                    messenger.showSnackBar(
+                    messenger.showTrackedSnackBar(
                       SnackBar(content: Text(appErrorText(context, e))),
                     );
                   }

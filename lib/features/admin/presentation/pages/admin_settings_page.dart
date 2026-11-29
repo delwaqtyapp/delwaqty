@@ -1,3 +1,5 @@
+import 'package:delwaqty/core/extensions/context_extensions.dart'
+    show TrackedSnackBar;
 import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -74,7 +76,7 @@ class _AdminSettingsPageState extends ConsumerState<AdminSettingsPage> {
       ref.invalidate(requireProviderDocumentsProvider);
       ref.invalidate(platformSettingsProvider);
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
+        ScaffoldMessenger.of(context).showTrackedSnackBar(
           SnackBar(
             content: Text(l10n.settingsSaved),
             backgroundColor: AppColors.successLight,
@@ -84,7 +86,7 @@ class _AdminSettingsPageState extends ConsumerState<AdminSettingsPage> {
     } catch (e) {
       if (mounted) {
         setState(() => _requireProviderDocuments = previous);
-        ScaffoldMessenger.of(context).showSnackBar(
+        ScaffoldMessenger.of(context).showTrackedSnackBar(
           SnackBar(
             content: Text(appErrorText(context, e)),
             backgroundColor: AppColors.errorLight,
@@ -396,7 +398,7 @@ class _AdminSettingsPageState extends ConsumerState<AdminSettingsPage> {
     final l10n = AppLocalizations.of(context);
     if (!_hydrated) {
       ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(l10n.failedToLoad)));
+          .showTrackedSnackBar(SnackBar(content: Text(l10n.failedToLoad)));
       return;
     }
     setState(() => _isLoading = true);
@@ -418,7 +420,7 @@ class _AdminSettingsPageState extends ConsumerState<AdminSettingsPage> {
     setState(() => _isLoading = false);
 
     if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
+      ScaffoldMessenger.of(context).showTrackedSnackBar(
         SnackBar(
           content: Text(success ? l10n.settingsSaved : l10n.settingsFailed),
           backgroundColor: success

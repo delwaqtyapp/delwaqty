@@ -82,7 +82,7 @@ class _FingerprintLoginPageState extends ConsumerState<FingerprintLoginPage> {
     if (userId == null || userId.isEmpty) return;
     if (value) {
       if (!_biometricAvailable) {
-        messenger.showSnackBar(
+        messenger.showTrackedSnackBar(
           SnackBar(
             content: Text(l10n.biometricNotAvailable),
             behavior: SnackBarBehavior.floating,
@@ -94,7 +94,7 @@ class _FingerprintLoginPageState extends ConsumerState<FingerprintLoginPage> {
       if (identifier == null || identifier.isEmpty) {
         // No phone or username on the account: there is no login
         // identifier to replay, so biometric login cannot work.
-        messenger.showSnackBar(
+        messenger.showTrackedSnackBar(
           SnackBar(
             content: Text(l10n.tryAgain),
             behavior: SnackBarBehavior.floating,
@@ -118,7 +118,7 @@ class _FingerprintLoginPageState extends ConsumerState<FingerprintLoginPage> {
           .updateBiometricEnabled(enabled: true);
       if (mounted) {
         setState(() => _enabled = true);
-        messenger.showSnackBar(
+        messenger.showTrackedSnackBar(
           SnackBar(
             content: Text(l10n.fingerprintEnabled),
             behavior: SnackBarBehavior.floating,
@@ -134,7 +134,7 @@ class _FingerprintLoginPageState extends ConsumerState<FingerprintLoginPage> {
           .updateBiometricEnabled(enabled: false);
       if (mounted) {
         setState(() => _enabled = false);
-        messenger.showSnackBar(
+        messenger.showTrackedSnackBar(
           SnackBar(
             content: Text(l10n.fingerprintDisabled),
             behavior: SnackBarBehavior.floating,
@@ -226,7 +226,7 @@ class _FingerprintLoginPageState extends ConsumerState<FingerprintLoginPage> {
     }
     await _loadAllCredentials();
     if (mounted) {
-      messenger.showSnackBar(
+      messenger.showTrackedSnackBar(
         SnackBar(
           content: Text(l10n.fingerprintDisabled),
           behavior: SnackBarBehavior.floating,

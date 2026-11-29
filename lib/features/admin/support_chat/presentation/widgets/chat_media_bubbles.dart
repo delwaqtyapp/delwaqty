@@ -1,3 +1,6 @@
+import 'package:delwaqty/core/extensions/context_extensions.dart'
+    show TrackedSnackBar;
+
 import 'dart:async';
 import 'dart:io';
 
@@ -64,11 +67,13 @@ class _ChatAttachmentImageState extends ConsumerState<ChatAttachmentImage> {
       final name = widget.path.split('/').last;
       final file = File('${dir.path}/$name');
       await file.writeAsBytes(response.bodyBytes);
-      messenger.showSnackBar(
+      messenger.showTrackedSnackBar(
         SnackBar(content: Text('${l10n.imageDownloaded}: ${file.path}')),
       );
     } catch (e) {
-      messenger.showSnackBar(SnackBar(content: Text(appErrorMessage(l10n, e))));
+      messenger.showTrackedSnackBar(
+        SnackBar(content: Text(appErrorMessage(l10n, e))),
+      );
     }
   }
 

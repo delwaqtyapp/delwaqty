@@ -1,3 +1,5 @@
+import 'package:delwaqty/core/extensions/context_extensions.dart'
+    show TrackedSnackBar;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -265,14 +267,15 @@ class _AdminPendingDeletionsPageState
         params: {'p_deletion_id': deletionId},
       );
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(l10n.deletionApproved)));
+        ScaffoldMessenger.of(
+          context,
+        ).showTrackedSnackBar(SnackBar(content: Text(l10n.deletionApproved)));
         unawaited(_loadPendingDeletions());
       }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(l10n.operationFailed)));
+            .showTrackedSnackBar(SnackBar(content: Text(l10n.operationFailed)));
       }
     }
   }
@@ -300,14 +303,15 @@ class _AdminPendingDeletionsPageState
         params: {'p_deletion_id': deletionId},
       );
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(l10n.deletionRejected)));
+        ScaffoldMessenger.of(
+          context,
+        ).showTrackedSnackBar(SnackBar(content: Text(l10n.deletionRejected)));
         unawaited(_loadPendingDeletions());
       }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(l10n.operationFailed)));
+            .showTrackedSnackBar(SnackBar(content: Text(l10n.operationFailed)));
       }
     }
   }

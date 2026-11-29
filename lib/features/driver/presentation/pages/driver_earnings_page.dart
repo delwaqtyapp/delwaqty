@@ -1,3 +1,5 @@
+import 'package:delwaqty/core/extensions/context_extensions.dart'
+    show TrackedSnackBar;
 import 'package:flutter/material.dart';
 import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:go_router/go_router.dart';
@@ -542,11 +544,13 @@ class _BalanceCard extends ConsumerWidget {
     if (!context.mounted) return;
     final messenger = ScaffoldMessenger.of(context);
     if (amount <= 0) {
-      messenger.showSnackBar(SnackBar(content: Text(l10n.minimumFareNotMet)));
+      messenger.showTrackedSnackBar(
+        SnackBar(content: Text(l10n.minimumFareNotMet)),
+      );
       return;
     }
     if (amount > stats.balance) {
-      messenger.showSnackBar(
+      messenger.showTrackedSnackBar(
         SnackBar(content: Text(l10n.amountExceedsBalance)),
       );
       return;
@@ -557,10 +561,12 @@ class _BalanceCard extends ConsumerWidget {
           .requestWithdrawal(driverId, amount);
       ref.invalidate(driverStatsProvider(driverId));
       ref.invalidate(driverEarningsProvider(driverId));
-      messenger.showSnackBar(SnackBar(content: Text(l10n.withdrawalRequested)));
+      messenger.showTrackedSnackBar(
+        SnackBar(content: Text(l10n.withdrawalRequested)),
+      );
     } catch (e) {
       if (context.mounted) {
-        messenger.showSnackBar(
+        messenger.showTrackedSnackBar(
           SnackBar(content: Text(appErrorText(context, e))),
         );
       }

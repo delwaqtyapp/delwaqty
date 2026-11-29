@@ -1,3 +1,6 @@
+import 'package:delwaqty/core/extensions/context_extensions.dart'
+    show TrackedSnackBar;
+
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -116,7 +119,7 @@ class _WorkWithUsPageState extends ConsumerState<WorkWithUsPage> {
       if (!mounted) return;
       ref.invalidate(latestWorkRequestProvider);
       ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(l.workWithUsSent)));
+          .showTrackedSnackBar(SnackBar(content: Text(l.workWithUsSent)));
     } on WorkRequestException catch (e) {
       if (mounted) setState(() => _error = _failureText(l, e.failure));
     } catch (_) {
@@ -134,8 +137,9 @@ class _WorkWithUsPageState extends ConsumerState<WorkWithUsPage> {
       await ref.read(workRequestRepositoryProvider).cancel(id);
       ref.invalidate(latestWorkRequestProvider);
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(l.workWithUsCancelled)));
+        ScaffoldMessenger.of(
+          context,
+        ).showTrackedSnackBar(SnackBar(content: Text(l.workWithUsCancelled)));
       }
     } catch (_) {
       if (mounted) setState(() => _error = l.workWithUsErrUpload);

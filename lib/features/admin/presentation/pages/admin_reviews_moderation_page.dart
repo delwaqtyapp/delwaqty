@@ -1,3 +1,5 @@
+import 'package:delwaqty/core/extensions/context_extensions.dart'
+    show TrackedSnackBar;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:delwaqty/services/admin/admin_providers.dart';
@@ -210,7 +212,7 @@ class _ReviewsList extends ConsumerWidget {
     final messenger = ScaffoldMessenger.of(context);
     final deleted = await onDelete(id);
     ref.invalidate(provider);
-    messenger.showSnackBar(
+    messenger.showTrackedSnackBar(
       SnackBar(
         content: Text(deleted ? l10n.deleted : l10n.deleteFailed),
         behavior: SnackBarBehavior.floating,

@@ -1,3 +1,5 @@
+import 'package:delwaqty/core/extensions/context_extensions.dart'
+    show TrackedSnackBar;
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:delwaqty/shared/widgets/genie_art.dart';
@@ -272,8 +274,9 @@ class _RegistrationPromptState extends ConsumerState<_RegistrationPrompt> {
       ref.invalidate(driverProfileProvider(widget.userId));
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(appErrorText(context, e))));
+        ScaffoldMessenger.of(context).showTrackedSnackBar(
+          SnackBar(content: Text(appErrorText(context, e))),
+        );
       }
     } finally {
       if (mounted) setState(() => _registering = false);
@@ -344,7 +347,7 @@ class _OnlineHeader extends ConsumerWidget {
         // anyway, so the nag adds nothing (UI batch 15).
         if (kIsWeb) return;
         final error = next.error!;
-        ScaffoldMessenger.of(context).showSnackBar(
+        ScaffoldMessenger.of(context).showTrackedSnackBar(
           SnackBar(
             content: Text(appErrorText(context, error)),
             // Location denials get a way out: open the system app settings.

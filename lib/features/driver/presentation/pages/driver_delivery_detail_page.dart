@@ -1,3 +1,5 @@
+import 'package:delwaqty/core/extensions/context_extensions.dart'
+    show TrackedSnackBar;
 import 'package:delwaqty/shared/widgets/error_state.dart';
 import 'package:delwaqty/shared/widgets/delivery_handoff_button.dart';
 import 'package:delwaqty/shared/widgets/delivery_incident_dialog.dart';
@@ -50,8 +52,9 @@ class _DriverDeliveryDetailPageState
       return true;
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(appErrorText(context, e))));
+        ScaffoldMessenger.of(context).showTrackedSnackBar(
+          SnackBar(content: Text(appErrorText(context, e))),
+        );
       }
       return false;
     } finally {
@@ -84,8 +87,9 @@ class _DriverDeliveryDetailPageState
             .read(deliveryRepositoryProvider)
             .reportIncident(order.id, report.kind, note: report.note);
         if (mounted) {
-          ScaffoldMessenger.of(context)
-              .showSnackBar(SnackBar(content: Text(l10n.incidentReported)));
+          ScaffoldMessenger.of(
+            context,
+          ).showTrackedSnackBar(SnackBar(content: Text(l10n.incidentReported)));
         }
       });
       return;
@@ -171,7 +175,7 @@ class _DriverDeliveryDetailPageState
     ref.invalidate(activeDeliveryProvider(driverId));
     ref.invalidate(driverEarningsProvider(driverId));
     context.pop();
-    messenger.showSnackBar(SnackBar(content: Text(message)));
+    messenger.showTrackedSnackBar(SnackBar(content: Text(message)));
   }
 
   Future<void> _confirmCollection(DeliveryOrder order, String driverId) async {
@@ -183,7 +187,7 @@ class _DriverDeliveryDetailPageState
     if (!ok || !mounted) return;
     ref.invalidate(cashCollectionStateProvider(order.id));
     ref.invalidate(driverStatsProvider(driverId));
-    ScaffoldMessenger.of(context).showSnackBar(
+    ScaffoldMessenger.of(context).showTrackedSnackBar(
       SnackBar(content: Text(AppLocalizations.of(context).cashCollectedTitle)),
     );
   }
@@ -254,7 +258,7 @@ class _DriverDeliveryDetailPageState
     try {
       if (!await canLaunchUrl(uri)) {
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
+          ScaffoldMessenger.of(context).showTrackedSnackBar(
             SnackBar(
               content: Text(AppLocalizations.of(context).somethingWentWrong),
             ),
@@ -265,8 +269,9 @@ class _DriverDeliveryDetailPageState
       await launchUrl(uri, mode: LaunchMode.externalApplication);
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(appErrorText(context, e))));
+        ScaffoldMessenger.of(context).showTrackedSnackBar(
+          SnackBar(content: Text(appErrorText(context, e))),
+        );
       }
     }
   }
@@ -282,7 +287,7 @@ class _DriverDeliveryDetailPageState
     try {
       if (!await canLaunchUrl(uri)) {
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
+          ScaffoldMessenger.of(context).showTrackedSnackBar(
             SnackBar(
               content: Text(AppLocalizations.of(context).somethingWentWrong),
             ),
@@ -293,8 +298,9 @@ class _DriverDeliveryDetailPageState
       await launchUrl(uri, mode: LaunchMode.externalApplication);
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(appErrorText(context, e))));
+        ScaffoldMessenger.of(context).showTrackedSnackBar(
+          SnackBar(content: Text(appErrorText(context, e))),
+        );
       }
     }
   }

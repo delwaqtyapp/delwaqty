@@ -1,3 +1,5 @@
+import 'package:delwaqty/core/extensions/context_extensions.dart'
+    show TrackedSnackBar;
 import 'package:delwaqty/core/utils/avatar_initial.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -231,7 +233,7 @@ class _AdminSupportChatPageState extends ConsumerState<AdminSupportChatPage> {
     if (selected == null || !mounted) return;
     if (selected.id == me.id) {
       ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(l10n.error)));
+          .showTrackedSnackBar(SnackBar(content: Text(l10n.error)));
       return;
     }
 
@@ -249,8 +251,9 @@ class _AdminSupportChatPageState extends ConsumerState<AdminSupportChatPage> {
       unawaited(context.push('/admin/support-chat/room/${created.id}'));
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(appErrorText(context, e))));
+      ScaffoldMessenger.of(
+        context,
+      ).showTrackedSnackBar(SnackBar(content: Text(appErrorText(context, e))));
     }
   }
 
@@ -429,8 +432,9 @@ class _AdminSupportChatPageState extends ConsumerState<AdminSupportChatPage> {
       ref.invalidate(adminAllRoomsProvider);
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(appErrorText(context, e))));
+      ScaffoldMessenger.of(
+        context,
+      ).showTrackedSnackBar(SnackBar(content: Text(appErrorText(context, e))));
     }
   }
 }

@@ -2458,7 +2458,7 @@ class _PromoCarouselState extends ConsumerState<_PromoCarousel> {
           if (code == null) return;
           await Clipboard.setData(ClipboardData(text: code));
           if (!context.mounted) return;
-          ScaffoldMessenger.of(context).showSnackBar(
+          ScaffoldMessenger.of(context).showTrackedSnackBar(
             SnackBar(
               content: Text(l10n.codeCopied),
               duration: const Duration(milliseconds: 1500),

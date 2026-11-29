@@ -1,3 +1,5 @@
+import 'package:delwaqty/core/extensions/context_extensions.dart'
+    show TrackedSnackBar;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -527,15 +529,15 @@ Future<void> _openCreateDialog(BuildContext context, WidgetRef ref) async {
                 if (ctx.mounted) Navigator.of(ctx).pop();
                 ref.invalidate(adminsListProvider);
                 if (ctx.mounted) {
-                  ScaffoldMessenger.of(ctx).showSnackBar(
+                  ScaffoldMessenger.of(ctx).showTrackedSnackBar(
                     SnackBar(content: Text(loc.adminMgmtCreateSuccess)),
                   );
                 }
               } catch (e) {
                 if (ctx.mounted) {
-                  ScaffoldMessenger.of(
-                    ctx,
-                  ).showSnackBar(SnackBar(content: Text(loc.adminMgmtFailed)));
+                  ScaffoldMessenger.of(ctx).showTrackedSnackBar(
+                    SnackBar(content: Text(loc.adminMgmtFailed)),
+                  );
                 }
               }
             },

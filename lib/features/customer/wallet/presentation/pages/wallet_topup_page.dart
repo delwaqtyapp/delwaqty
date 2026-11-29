@@ -1,3 +1,6 @@
+import 'package:delwaqty/core/extensions/context_extensions.dart'
+    show TrackedSnackBar;
+
 import 'dart:async';
 import 'dart:typed_data';
 
@@ -349,7 +352,7 @@ class _ReceiverCard extends StatelessWidget {
                   icon: const Icon(Icons.copy_rounded, size: 20),
                   onPressed: () {
                     Clipboard.setData(ClipboardData(text: number));
-                    ScaffoldMessenger.of(context).showSnackBar(
+                    ScaffoldMessenger.of(context).showTrackedSnackBar(
                       SnackBar(content: Text(l10n.copyAccountNumber)),
                     );
                   },

@@ -47,7 +47,7 @@ DECLARE
     'restaurant','cafe','juice_shop','bakery','sweets','grocery','supermarket',
     'fruits','vegetables','butcher','meat','seafood','dairy','spices','general',
     'electronics','mobile','fashion','clothing','shoes','accessories','perfumes',
-    'flowers','petShop','furniture','home'];
+    'flowers','petShop','furniture','home','advertising'];
   v_simple text[] := ARRAY[
     'food','service','home_services','plumbing','electrical','cleaning','handyman',
     'carpentry','ac_maintenance','painting','pest_control','appliance_repair',

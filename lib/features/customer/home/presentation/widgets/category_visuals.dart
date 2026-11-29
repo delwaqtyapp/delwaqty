@@ -30,6 +30,7 @@ String merchantTypeLabel(MerchantType type, AppLocalizations l10n) =>
       MerchantType.carwash => l10n.typeCarwash,
       MerchantType.perfumes => l10n.typePerfumes,
       MerchantType.spices => l10n.typeSpices,
+      MerchantType.advertising => l10n.typeAdvertising,
       MerchantType.dairy => l10n.typeDairy,
       MerchantType.accessories => l10n.typeAccessories,
       MerchantType.butcher => l10n.typeButcher,
@@ -62,6 +63,7 @@ Color merchantTypeColor(MerchantType type) => switch (type) {
   MerchantType.carwash => AppColors.serviceCarwash,
   MerchantType.perfumes => AppColors.serviceFlowers,
   MerchantType.spices => AppColors.serviceSupermarket,
+  MerchantType.advertising => AppColors.brandViolet,
   MerchantType.dairy => AppColors.serviceGrocery,
   MerchantType.accessories => AppColors.serviceFashion,
   MerchantType.butcher => AppColors.serviceMeat,
@@ -94,6 +96,7 @@ String merchantEmoji(MerchantType type) => switch (type) {
   MerchantType.carwash => '🚿',
   MerchantType.perfumes => '🌸',
   MerchantType.spices => '🧂',
+  MerchantType.advertising => '📣',
   MerchantType.dairy => '🥛',
   MerchantType.accessories => '👜',
   MerchantType.butcher => '🍖',
@@ -156,6 +159,12 @@ MerchantType? categoryNameToMerchantType(String name) {
       lower.contains('عطر') ||
       lower.contains('perfume'))
     return MerchantType.perfumes;
+  if (lower.contains('إعلان') ||
+      lower.contains('اعلان') ||
+      lower.contains('دعاية') ||
+      lower.contains('advertis') ||
+      lower.contains('promotion'))
+    return MerchantType.advertising;
   if (lower.contains('عطار') ||
       lower.contains('بهار') ||
       lower.contains('spice'))
@@ -322,6 +331,7 @@ IconData merchantCategoryIcon(String type) {
     MerchantType.carwash => Icons.local_car_wash_rounded,
     MerchantType.perfumes => Icons.spa_rounded,
     MerchantType.spices => Icons.rice_bowl_rounded,
+    MerchantType.advertising => Icons.campaign_rounded,
     MerchantType.dairy => Icons.local_drink_rounded,
     MerchantType.accessories => Icons.watch_rounded,
     MerchantType.butcher => Icons.kebab_dining_rounded,
@@ -515,6 +525,7 @@ String defaultCategoryImageUrl(String typeOrName) {
     MerchantType.carwash => 'https://images.unsplash.com/photo-1520340356584-f9917d1eea6f?auto=format&fit=crop&w=240&q=80',
     MerchantType.perfumes => 'https://images.unsplash.com/photo-1541643600914-78b084683601?auto=format&fit=crop&w=240&q=80',
     MerchantType.spices => 'https://images.unsplash.com/photo-1596040033229-a9821ebd058d?auto=format&fit=crop&w=240&q=80',
+    MerchantType.advertising => 'https://images.unsplash.com/photo-1557804506-669a67965ba0?auto=format&fit=crop&w=240&q=80',
     MerchantType.dairy => 'https://images.unsplash.com/photo-1550583724-b2692b85b150?auto=format&fit=crop&w=240&q=80',
     MerchantType.accessories => 'https://images.unsplash.com/photo-1523275335684-37898b6baf30?auto=format&fit=crop&w=240&q=80',
     MerchantType.other => 'https://images.unsplash.com/photo-1472851294608-062f824d29cc?auto=format&fit=crop&w=240&q=80',

@@ -3298,6 +3298,9 @@ class AppLocalizationsAr extends AppLocalizations {
   String get typePerfumes => 'عطور';
 
   @override
+  String get typeAdvertising => 'إعلان وترويج';
+
+  @override
   String get typeSpices => 'عطارة';
 
   @override
@@ -9104,6 +9107,9 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get workSvcHomeServices => 'خدمات منزلية';
+
+  @override
+  String get workSvcAdvertising => 'إعلان وترويج';
 
   @override
   String get workSvcOther => 'أخرى';

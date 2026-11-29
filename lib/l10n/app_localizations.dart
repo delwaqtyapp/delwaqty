@@ -6422,6 +6422,12 @@ abstract class AppLocalizations {
   /// **'Perfumes'**
   String get typePerfumes;
 
+  /// No description provided for @typeAdvertising.
+  ///
+  /// In en, this message translates to:
+  /// **'Advertising & Promotion'**
+  String get typeAdvertising;
+
   /// No description provided for @typeSpices.
   ///
   /// In en, this message translates to:
@@ -17323,6 +17329,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Home services'**
   String get workSvcHomeServices;
+
+  /// No description provided for @workSvcAdvertising.
+  ///
+  /// In en, this message translates to:
+  /// **'Advertising & Promotion'**
+  String get workSvcAdvertising;
 
   /// No description provided for @workSvcOther.
   ///

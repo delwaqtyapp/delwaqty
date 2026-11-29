@@ -188,12 +188,13 @@ class MyAddressesPage extends ConsumerWidget {
       ),
       body: SafeArea(
         child: async.when(
-          loading: () => const Center(child: CircularProgressIndicator()),
+          loading: () =>
+              const Center(child: GenieLoader(kind: GenieKind.loaderLamp)),
           error: (e, _) => Center(child: Text(appErrorText(context, e))),
           data: (rows) {
             if (rows.isEmpty) {
               return AppEmptyState(
-                art: GenieKind.box,
+                art: GenieKind.emptyAddresses,
                 icon: Icons.location_on_outlined,
                 title: l10n.noSavedAddresses,
                 message: l10n.noSavedAddressesMessage,

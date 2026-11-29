@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:go_router/go_router.dart';
 import 'package:delwaqty/shared/widgets/error_state.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
@@ -46,8 +47,10 @@ class DriverEarningsPage extends ConsumerWidget {
         label: Text(l10n.financialCenter),
       ),
       body: profileAsync.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
+        loading: () =>
+            const Center(child: GenieLoader(kind: GenieKind.loaderBox)),
         error: (e, _) => ErrorState(
+          art: GenieKind.error,
           message: appErrorText(context, e),
           retryLabel: AppLocalizations.of(context).errorRetryCta,
           onRetry: () => ref.invalidate(driverProfileProvider(userId)),
@@ -89,8 +92,10 @@ class _EarningsBody extends ConsumerWidget {
             const _EarningsZeroState()
           else ...[
             statsAsync.when(
-              loading: () => const Center(child: CircularProgressIndicator()),
+              loading: () =>
+                  const Center(child: GenieLoader(kind: GenieKind.loaderBox)),
               error: (e, _) => ErrorState(
+                art: GenieKind.error,
                 message: appErrorText(context, e),
                 retryLabel: AppLocalizations.of(context).errorRetryCta,
                 onRetry: () => ref.invalidate(driverStatsProvider(driverId)),
@@ -101,6 +106,7 @@ class _EarningsBody extends ConsumerWidget {
             walletAsync.when(
               loading: () => const SizedBox.shrink(),
               error: (e, _) => ErrorState(
+                art: GenieKind.error,
                 message: appErrorText(context, e),
                 retryLabel: AppLocalizations.of(context).errorRetryCta,
                 onRetry: () => ref.invalidate(_walletDetailProvider(driverId)),
@@ -116,8 +122,10 @@ class _EarningsBody extends ConsumerWidget {
             const SizedBox(height: 8),
           ],
           earningsAsync.when(
-            loading: () => const Center(child: CircularProgressIndicator()),
+            loading: () =>
+                const Center(child: GenieLoader(kind: GenieKind.loaderBox)),
             error: (e, _) => ErrorState(
+              art: GenieKind.error,
               message: appErrorText(context, e),
               retryLabel: AppLocalizations.of(context).errorRetryCta,
               onRetry: () => ref.invalidate(driverEarningsProvider(driverId)),
@@ -255,10 +263,10 @@ class _EarningsZeroState extends StatelessWidget {
       ),
       child: Column(
         children: [
-          Icon(
-            Icons.payments_outlined,
+          const GenieArt(
+            kind: GenieKind.captainEarnings,
             size: 56,
-            color: theme.colorScheme.primary,
+            artSize: 88,
           ),
           const SizedBox(height: 16),
           Text(

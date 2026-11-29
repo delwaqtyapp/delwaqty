@@ -205,7 +205,7 @@ class _NotificationCenterPageState
             )
           : _items.isEmpty
           ? PremiumEmptyState(
-              art: GenieKind.box,
+              art: GenieKind.emptyNotifications,
               icon: Icons.notifications_none_rounded,
               title: l10n.noNotifications,
               message: l10n.noNotificationsMessage,

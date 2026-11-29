@@ -79,7 +79,8 @@ class _ProviderBannersPageState extends ConsumerState<ProviderBannersPage> {
         label: Text(l10n.createBanner),
       ),
       body: campaignsAsync.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
+        loading: () =>
+            const Center(child: GenieLoader(kind: GenieKind.loaderLamp)),
         error: (e, _) => Center(
           child: Padding(
             padding: const EdgeInsets.all(24),

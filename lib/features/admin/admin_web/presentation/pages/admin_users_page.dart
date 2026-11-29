@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
@@ -94,6 +95,7 @@ class _AdminUsersWebPageState extends State<AdminUsersWebPage> {
           AdminPageHeader(
             title: l10n.adminUsersPage,
             subtitle: l10n.adminUsersPageSubtitle,
+            art: GenieKind.adminUsers,
           ),
           const SizedBox(height: 20),
           Row(

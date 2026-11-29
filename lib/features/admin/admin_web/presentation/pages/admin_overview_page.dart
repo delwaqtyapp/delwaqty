@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/features/admin/domain/entities/admin_overview.dart';
@@ -26,6 +27,7 @@ class AdminOverviewPage extends ConsumerWidget {
           AdminPageHeader(
             title: l10n.adminDashboardOverview,
             subtitle: l10n.adminDashboardOverviewSubtitle,
+            art: GenieKind.adminDashboard,
           ),
           const SizedBox(height: 32),
           Expanded(

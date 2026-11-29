@@ -1,6 +1,7 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:flutter/material.dart';
+import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:delwaqty/shared/widgets/error_state.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -76,8 +77,10 @@ class DocumentManagementPage extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(title: Text(l10n.documentManagement)),
       body: profileAsync.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
+        loading: () =>
+            const Center(child: GenieLoader(kind: GenieKind.loaderBox)),
         error: (e, _) => ErrorState(
+          art: GenieKind.error,
           message: appErrorText(context, e),
           retryLabel: AppLocalizations.of(context).errorRetryCta,
           onRetry: () => ref.invalidate(driverProfileProvider(userId)),
@@ -168,8 +171,10 @@ class _DocumentListBodyState extends ConsumerState<_DocumentListBody> {
     return RefreshIndicator(
       onRefresh: () async => ref.invalidate(_documentsProvider(driverId)),
       child: documentsAsync.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
+        loading: () =>
+            const Center(child: GenieLoader(kind: GenieKind.loaderBox)),
         error: (e, _) => ErrorState(
+          art: GenieKind.error,
           message: appErrorText(context, e),
           retryLabel: AppLocalizations.of(context).errorRetryCta,
           onRetry: () => ref.invalidate(_documentsProvider(driverId)),

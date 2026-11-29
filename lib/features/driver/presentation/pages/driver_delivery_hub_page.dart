@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -59,6 +60,7 @@ class DriverDeliveryHubPage extends ConsumerWidget {
           ],
         ),
         error: (e, _) => ErrorState(
+          art: GenieKind.error,
           message: appErrorText(context, e),
           retryLabel: AppLocalizations.of(context).errorRetryCta,
           onRetry: () => ref.invalidate(driverProfileProvider(userId)),
@@ -87,12 +89,7 @@ class _RegisterPrompt extends StatelessWidget {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(
-              Icons.delivery_dining_rounded,
-              size: 80,
-              color: Theme.of(context).colorScheme.primary
-                  .withValues(alpha: 0.5),
-            ),
+            const GenieArt(kind: GenieKind.captainHub, size: 80, artSize: 104),
             const SizedBox(height: 16),
             Text(
               l10n.becomeADriver,
@@ -446,7 +443,7 @@ class _OnlineCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
-    return Container(
+    final card = Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
         gradient: LinearGradient(
@@ -481,6 +478,23 @@ class _OnlineCard extends StatelessWidget {
             Switch(value: online, onChanged: (_) => onToggle()),
         ],
       ),
+    );
+    // Overlay between the label and the switch: the card keeps its size.
+    return Stack(
+      children: [
+        card,
+        PositionedDirectional(
+          top: 8,
+          bottom: 8,
+          end: 84,
+          child: IgnorePointer(
+            child: GenieArt(
+              kind: online ? GenieKind.captainOnline : GenieKind.captainOffline,
+              size: 56,
+            ),
+          ),
+        ),
+      ],
     );
   }
 }
@@ -1055,12 +1069,7 @@ class _OfflineHubHint extends StatelessWidget {
       ),
       child: Column(
         children: [
-          Icon(
-            Icons.wifi_off_rounded,
-            size: 40,
-            color: Theme.of(context).colorScheme.onSurface
-                .withValues(alpha: 0.45),
-          ),
+          const GenieArt(kind: GenieKind.captainOffline, size: 40, artSize: 64),
           const SizedBox(height: 12),
           Text(
             l10n.offlineTapToGoOnline,

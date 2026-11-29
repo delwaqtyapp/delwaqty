@@ -1,5 +1,6 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 
@@ -143,7 +144,8 @@ class _ProviderDocumentsPageState extends ConsumerState<ProviderDocumentsPage> {
     return Scaffold(
       appBar: AppBar(title: Text(l10n.documents)),
       body: state.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
+        loading: () =>
+            const Center(child: GenieLoader(kind: GenieKind.loaderSpin)),
         error: (e, _) => Center(
           child: Padding(
             padding: const EdgeInsets.all(24),

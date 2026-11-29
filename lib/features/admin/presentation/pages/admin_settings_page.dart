@@ -1,3 +1,4 @@
+import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -140,243 +141,252 @@ class _AdminSettingsPageState extends ConsumerState<AdminSettingsPage> {
             onAction: () => ref.invalidate(platformSettingsProvider),
           ),
         ),
-        data: (_) => SingleChildScrollView(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              AnimatedFadeIn(
-                child: Text(
-                  l10n.adminPersonalSettings,
-                  style: Theme.of(context).textTheme.titleMedium
-                      ?.copyWith(fontWeight: FontWeight.bold),
-                ),
-              ),
-              const SizedBox(height: 4),
-              AnimatedFadeIn(
-                delay: const Duration(milliseconds: 60),
-                child: Text(
-                  l10n.adminPersonalSettingsDesc,
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              ),
-              const SizedBox(height: 12),
-              AnimatedFadeIn(
-                delay: const Duration(milliseconds: 120),
-                child: Card(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 8),
-                    child: Column(
-                      children: [
-                        ListTile(
-                          title: Text(l10n.adminLanguage),
-                          subtitle: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(l10n.adminLanguageDesc),
-                              const SizedBox(height: 8),
-                              SegmentedButton<String>(
-                                segments: [
-                                  ButtonSegment(
-                                    value: 'ar',
-                                    label: Text(l10n.arabicAbbreviation),
-                                  ),
-                                  ButtonSegment(
-                                    value: 'en',
-                                    label: Text(l10n.englishAbbreviation),
-                                  ),
-                                ],
-                                selected: {adminLocale.languageCode},
-                                onSelectionChanged: (selected) {
-                                  ref
-                                      .read(adminLocaleProvider.notifier)
-                                      .setAdminLocale(Locale(selected.first));
-                                },
-                                style: const ButtonStyle(
-                                  visualDensity: VisualDensity.compact,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const Divider(),
-                        SwitchListTile(
-                          title: Text(l10n.darkMode),
-                          secondary: Icon(
-                            themeMode == ThemeMode.dark
-                                ? Icons.dark_mode_rounded
-                                : Icons.light_mode_rounded,
-                          ),
-                          value: themeMode == ThemeMode.dark,
-                          onChanged: (_) {
-                            ref.read(themeModeProvider.notifier).toggleTheme();
-                          },
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-              if (isOwner) ...[
-                const SizedBox(height: 24),
+        data: (_) => GenieCorner(
+          kind: GenieKind.adminSettings,
+          size: 56,
+          top: 8,
+          end: 16,
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
                 AnimatedFadeIn(
-                  delay: const Duration(milliseconds: 150),
-                  child: Card(
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(16),
-                      side: BorderSide(
-                        color: const Color(0xFFD4AF37).withValues(alpha: 0.55),
-                        width: 1.4,
-                      ),
+                  child: Text(
+                    l10n.adminPersonalSettings,
+                    style: Theme.of(context).textTheme.titleMedium
+                        ?.copyWith(fontWeight: FontWeight.bold),
+                  ),
+                ),
+                const SizedBox(height: 4),
+                AnimatedFadeIn(
+                  delay: const Duration(milliseconds: 60),
+                  child: Text(
+                    l10n.adminPersonalSettingsDesc,
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
                     ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                AnimatedFadeIn(
+                  delay: const Duration(milliseconds: 120),
+                  child: Card(
                     child: Padding(
-                      padding: const EdgeInsets.all(16),
+                      padding: const EdgeInsets.symmetric(vertical: 8),
                       child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 4,
-                            ),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFD4AF37)
-                                  .withValues(alpha: 0.16),
-                              borderRadius: BorderRadius.circular(999),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
+                          ListTile(
+                            title: Text(l10n.adminLanguage),
+                            subtitle: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                const Icon(
-                                  Icons.verified_user_rounded,
-                                  size: 15,
-                                  color: Color(0xFFD4AF37),
-                                ),
-                                const SizedBox(width: 6),
-                                Flexible(
-                                  child: Text(
-                                    l10n.ownerExclusiveControlBadge,
-                                    style: const TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w700,
-                                      color: Color(0xFFD4AF37),
+                                Text(l10n.adminLanguageDesc),
+                                const SizedBox(height: 8),
+                                SegmentedButton<String>(
+                                  segments: [
+                                    ButtonSegment(
+                                      value: 'ar',
+                                      label: Text(l10n.arabicAbbreviation),
                                     ),
+                                    ButtonSegment(
+                                      value: 'en',
+                                      label: Text(l10n.englishAbbreviation),
+                                    ),
+                                  ],
+                                  selected: {adminLocale.languageCode},
+                                  onSelectionChanged: (selected) {
+                                    ref
+                                        .read(adminLocaleProvider.notifier)
+                                        .setAdminLocale(Locale(selected.first));
+                                  },
+                                  style: const ButtonStyle(
+                                    visualDensity: VisualDensity.compact,
                                   ),
                                 ),
                               ],
                             ),
                           ),
-                          const SizedBox(height: 8),
+                          const Divider(),
                           SwitchListTile(
-                            contentPadding: EdgeInsets.zero,
-                            title: Text(
-                              l10n.requireProviderDocumentsTitle,
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w700,
-                              ),
+                            title: Text(l10n.darkMode),
+                            secondary: Icon(
+                              themeMode == ThemeMode.dark
+                                  ? Icons.dark_mode_rounded
+                                  : Icons.light_mode_rounded,
                             ),
-                            subtitle: Padding(
-                              padding: const EdgeInsets.only(top: 4),
-                              child: Text(
-                                l10n.requireProviderDocumentsSubtitle,
-                              ),
-                            ),
-                            value: _requireProviderDocuments,
-                            onChanged: _isTogglingProviderDocs
-                                ? null
-                                : _onToggleRequireProviderDocuments,
+                            value: themeMode == ThemeMode.dark,
+                            onChanged: (_) {
+                              ref
+                                  .read(themeModeProvider.notifier)
+                                  .toggleTheme();
+                            },
                           ),
                         ],
                       ),
                     ),
                   ),
                 ),
-              ],
-              const SizedBox(height: 24),
-              AnimatedFadeIn(
-                delay: const Duration(milliseconds: 180),
-                child: Text(
-                  l10n.adminGlobalSettings,
-                  style: Theme.of(context).textTheme.titleMedium
-                      ?.copyWith(fontWeight: FontWeight.bold),
-                ),
-              ),
-              const SizedBox(height: 4),
-              AnimatedFadeIn(
-                delay: const Duration(milliseconds: 240),
-                child: Text(
-                  l10n.adminGlobalSettingsDesc,
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                if (isOwner) ...[
+                  const SizedBox(height: 24),
+                  AnimatedFadeIn(
+                    delay: const Duration(milliseconds: 150),
+                    child: Card(
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(16),
+                        side: BorderSide(
+                          color: const Color(0xFFD4AF37)
+                              .withValues(alpha: 0.55),
+                          width: 1.4,
+                        ),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFD4AF37)
+                                    .withValues(alpha: 0.16),
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(
+                                    Icons.verified_user_rounded,
+                                    size: 15,
+                                    color: Color(0xFFD4AF37),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Flexible(
+                                    child: Text(
+                                      l10n.ownerExclusiveControlBadge,
+                                      style: const TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w700,
+                                        color: Color(0xFFD4AF37),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            SwitchListTile(
+                              contentPadding: EdgeInsets.zero,
+                              title: Text(
+                                l10n.requireProviderDocumentsTitle,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              subtitle: Padding(
+                                padding: const EdgeInsets.only(top: 4),
+                                child: Text(
+                                  l10n.requireProviderDocumentsSubtitle,
+                                ),
+                              ),
+                              value: _requireProviderDocuments,
+                              onChanged: _isTogglingProviderDocs
+                                  ? null
+                                  : _onToggleRequireProviderDocuments,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 24),
+                AnimatedFadeIn(
+                  delay: const Duration(milliseconds: 180),
+                  child: Text(
+                    l10n.adminGlobalSettings,
+                    style: Theme.of(context).textTheme.titleMedium
+                        ?.copyWith(fontWeight: FontWeight.bold),
                   ),
                 ),
-              ),
-              const SizedBox(height: 12),
-              AnimatedFadeIn(
-                delay: const Duration(milliseconds: 300),
-                child: Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Column(
-                      children: [
-                        TextField(
-                          controller: _appNameController,
-                          decoration: InputDecoration(
-                            labelText: l10n.appName,
-                            border: const OutlineInputBorder(),
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        TextField(
-                          controller: _supportEmailController,
-                          decoration: InputDecoration(
-                            labelText: l10n.supportEmail,
-                            border: const OutlineInputBorder(),
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        TextField(
-                          controller: _maxDriversPerZoneController,
-                          decoration: InputDecoration(
-                            labelText: l10n.maxDriversPerZone,
-                            border: const OutlineInputBorder(),
-                          ),
-                          keyboardType: TextInputType.number,
-                        ),
-                        const SizedBox(height: 12),
-                        SwitchListTile(
-                          title: Text(l10n.maintenanceMode),
-                          subtitle: Text(l10n.maintenanceModeDesc),
-                          value: _maintenanceMode,
-                          onChanged: (value) {
-                            setState(() => _maintenanceMode = value);
-                          },
-                        ),
-                      ],
+                const SizedBox(height: 4),
+                AnimatedFadeIn(
+                  delay: const Duration(milliseconds: 240),
+                  child: Text(
+                    l10n.adminGlobalSettingsDesc,
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
                     ),
                   ),
                 ),
-              ),
-              const SizedBox(height: 24),
-              AnimatedFadeIn(
-                delay: const Duration(milliseconds: 360),
-                child: SizedBox(
-                  width: double.infinity,
-                  child: FilledButton(
-                    onPressed: _isLoading ? null : _saveSettings,
-                    child: _isLoading
-                        ? const SizedBox(
-                            height: 20,
-                            width: 20,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : Text(l10n.saveSettings),
+                const SizedBox(height: 12),
+                AnimatedFadeIn(
+                  delay: const Duration(milliseconds: 300),
+                  child: Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Column(
+                        children: [
+                          TextField(
+                            controller: _appNameController,
+                            decoration: InputDecoration(
+                              labelText: l10n.appName,
+                              border: const OutlineInputBorder(),
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          TextField(
+                            controller: _supportEmailController,
+                            decoration: InputDecoration(
+                              labelText: l10n.supportEmail,
+                              border: const OutlineInputBorder(),
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          TextField(
+                            controller: _maxDriversPerZoneController,
+                            decoration: InputDecoration(
+                              labelText: l10n.maxDriversPerZone,
+                              border: const OutlineInputBorder(),
+                            ),
+                            keyboardType: TextInputType.number,
+                          ),
+                          const SizedBox(height: 12),
+                          SwitchListTile(
+                            title: Text(l10n.maintenanceMode),
+                            subtitle: Text(l10n.maintenanceModeDesc),
+                            value: _maintenanceMode,
+                            onChanged: (value) {
+                              setState(() => _maintenanceMode = value);
+                            },
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
                 ),
-              ),
-            ],
+                const SizedBox(height: 24),
+                AnimatedFadeIn(
+                  delay: const Duration(milliseconds: 360),
+                  child: SizedBox(
+                    width: double.infinity,
+                    child: FilledButton(
+                      onPressed: _isLoading ? null : _saveSettings,
+                      child: _isLoading
+                          ? const SizedBox(
+                              height: 20,
+                              width: 20,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : Text(l10n.saveSettings),
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),

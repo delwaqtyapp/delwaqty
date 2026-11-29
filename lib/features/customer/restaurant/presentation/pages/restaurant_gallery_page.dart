@@ -100,6 +100,7 @@ class RestaurantGalleryPage extends ConsumerWidget {
         loading: () => const Center(child: AppLoaderCircular()),
         error: (e, _) => Center(
           child: ErrorState(
+            art: GenieKind.error,
             message: l10n.errorLoading,
             onRetry: () => ref.invalidate(_merchantProvider(merchantId)),
             retryLabel: l10n.retry,

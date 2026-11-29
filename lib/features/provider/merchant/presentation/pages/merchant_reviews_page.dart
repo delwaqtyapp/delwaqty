@@ -110,7 +110,7 @@ class _MerchantReviewsPageState extends ConsumerState<MerchantReviewsPage> {
                 if (reviews.isEmpty) {
                   return Center(
                     child: PremiumEmptyState(
-                      art: GenieKind.box,
+                      art: GenieKind.merchantReviews,
                       icon: Icons.rate_review_outlined,
                       title: l10n.noReviewsYet,
                       message: l10n.beTheFirst,

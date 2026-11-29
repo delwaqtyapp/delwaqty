@@ -1,6 +1,7 @@
 import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/features/driver/driver_module.dart';
 import 'package:flutter/material.dart';
+import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
@@ -120,7 +121,8 @@ class DriverFinancialCenterPage extends ConsumerWidget {
                   ),
                 ],
               ),
-              loading: () => const Center(child: CircularProgressIndicator()),
+              loading: () =>
+                  const Center(child: GenieLoader(kind: GenieKind.loaderBox)),
               error: (e, _) => Padding(
                 padding: const EdgeInsets.symmetric(vertical: 8),
                 child: Text(appErrorText(context, e)),
@@ -301,7 +303,8 @@ class DriverFinancialCenterPage extends ConsumerWidget {
                           )
                           .toList(),
                     ),
-              loading: () => const Center(child: CircularProgressIndicator()),
+              loading: () =>
+                  const Center(child: GenieLoader(kind: GenieKind.loaderBox)),
               error: (e, _) => Text(appErrorText(context, e)),
             ),
           ],

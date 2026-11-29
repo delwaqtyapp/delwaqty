@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:delwaqty/services/admin/admin_providers.dart';
 import 'package:delwaqty/shared/widgets/animated_fade_in.dart';
@@ -68,82 +69,88 @@ class _RevenueOverviewSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        AnimatedFadeIn(
-          child: Text(
-            l10n.revenueOverview,
-            style: Theme.of(context).textTheme.titleMedium
-                ?.copyWith(fontWeight: FontWeight.bold),
+    return GenieCorner(
+      kind: GenieKind.adminReports,
+      size: 40,
+      top: -4,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          AnimatedFadeIn(
+            child: Text(
+              l10n.revenueOverview,
+              style: Theme.of(context).textTheme.titleMedium
+                  ?.copyWith(fontWeight: FontWeight.bold),
+            ),
           ),
-        ),
-        const SizedBox(height: 12),
-        AnimatedFadeIn(
-          delay: const Duration(milliseconds: 80),
-          child: GlassCard(
-            borderRadius: 20,
-            child: Container(
-              // Content-driven height: a fixed height clips the revenue
-              // figure at large text scales.
-              padding: const EdgeInsets.symmetric(vertical: 20),
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(20),
-                gradient: const LinearGradient(
-                  colors: [Color(0xFF4A90D9), Color(0xFFAF52DE)],
-                  begin: AlignmentDirectional.topStart,
-                  end: AlignmentDirectional.bottomEnd,
+          const SizedBox(height: 12),
+          AnimatedFadeIn(
+            delay: const Duration(milliseconds: 80),
+            child: GlassCard(
+              borderRadius: 20,
+              child: Container(
+                // Content-driven height: a fixed height clips the revenue
+                // figure at large text scales.
+                padding: const EdgeInsets.symmetric(vertical: 20),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(20),
+                  gradient: const LinearGradient(
+                    colors: [Color(0xFF4A90D9), Color(0xFFAF52DE)],
+                    begin: AlignmentDirectional.topStart,
+                    end: AlignmentDirectional.bottomEnd,
+                  ),
                 ),
-              ),
-              child: metricsAsync.when(
-                loading: () => const Center(child: CircularProgressIndicator()),
-                error: (_, _) => Center(child: Text(l10n.noDataYet)),
-                data: (metrics) => Center(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(
-                        Icons.account_balance_wallet_rounded,
-                        color: Theme.of(context).colorScheme.onPrimary,
-                        size: 40,
-                      ),
-                      const SizedBox(height: 8),
-                      // Never clip the amount at the card edge: scale
-                      // down to a readable minimum, then wrap.
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 16),
-                        child: ReadableFitText(
-                          '${l10n.currencySymbol} ${metrics.totalRevenue.toStringAsFixed(2)}',
-                          textAlign: TextAlign.center,
-                          style: AppTextStyles.titleMedium.copyWith(
-                            fontSize: 28,
-                            fontWeight: FontWeight.bold,
-                            color: Theme.of(context).colorScheme.onPrimary,
+                child: metricsAsync.when(
+                  loading: () =>
+                      const Center(child: CircularProgressIndicator()),
+                  error: (_, _) => Center(child: Text(l10n.noDataYet)),
+                  data: (metrics) => Center(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(
+                          Icons.account_balance_wallet_rounded,
+                          color: Theme.of(context).colorScheme.onPrimary,
+                          size: 40,
+                        ),
+                        const SizedBox(height: 8),
+                        // Never clip the amount at the card edge: scale
+                        // down to a readable minimum, then wrap.
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 16),
+                          child: ReadableFitText(
+                            '${l10n.currencySymbol} ${metrics.totalRevenue.toStringAsFixed(2)}',
+                            textAlign: TextAlign.center,
+                            style: AppTextStyles.titleMedium.copyWith(
+                              fontSize: 28,
+                              fontWeight: FontWeight.bold,
+                              color: Theme.of(context).colorScheme.onPrimary,
+                            ),
                           ),
                         ),
-                      ),
-                      const SizedBox(height: 4),
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 16),
-                        child: Text(
-                          '${l10n.revenueChart} • ${metrics.totalDeliveries} ${l10n.orders}',
-                          textAlign: TextAlign.center,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: AppTextStyles.bodySmall.copyWith(
-                            color: Theme.of(context).colorScheme.onPrimary
-                                .withValues(alpha: 0.7),
+                        const SizedBox(height: 4),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 16),
+                          child: Text(
+                            '${l10n.revenueChart} • ${metrics.totalDeliveries} ${l10n.orders}',
+                            textAlign: TextAlign.center,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTextStyles.bodySmall.copyWith(
+                              color: Theme.of(context).colorScheme.onPrimary
+                                  .withValues(alpha: 0.7),
+                            ),
                           ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),
             ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }

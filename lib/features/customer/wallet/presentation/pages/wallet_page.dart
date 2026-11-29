@@ -153,7 +153,7 @@ class WalletPage extends ConsumerWidget {
                     return Padding(
                       padding: const EdgeInsets.symmetric(vertical: 40),
                       child: PremiumEmptyState(
-                        art: GenieKind.box,
+                        art: GenieKind.emptyWallet,
                         icon: Icons.receipt_long_outlined,
                         title: l10n.noTransactions,
                         message: l10n.topUpToGetStarted,

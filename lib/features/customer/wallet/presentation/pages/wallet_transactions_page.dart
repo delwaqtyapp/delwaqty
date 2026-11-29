@@ -53,7 +53,7 @@ class WalletTransactionsPage extends ConsumerWidget {
                 children: [
                   const SizedBox(height: 80),
                   PremiumEmptyState(
-                    art: GenieKind.box,
+                    art: GenieKind.emptyWallet,
                     icon: Icons.receipt_long_outlined,
                     title: l10n.noTransactions,
                     message: l10n.topUpToGetStarted,

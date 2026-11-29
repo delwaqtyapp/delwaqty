@@ -364,6 +364,7 @@ class _RestaurantMenuPageState extends ConsumerState<RestaurantMenuPage> {
               loading: () => const RestaurantMenuSkeleton(),
               error: (_, _) => Center(
                 child: ErrorState(
+                  art: GenieKind.error,
                   message: AppLocalizations.of(context).errorLoading,
                 ),
               ),

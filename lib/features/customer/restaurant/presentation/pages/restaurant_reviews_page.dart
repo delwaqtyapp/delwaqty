@@ -206,8 +206,12 @@ class _RestaurantReviewsPageState extends ConsumerState<RestaurantReviewsPage> {
                 );
               },
               loading: () => const RestaurantReviewsSkeleton(),
-              error: (_, _) =>
-                  Center(child: ErrorState(message: l10n.errorLoading)),
+              error: (_, _) => Center(
+                child: ErrorState(
+                  art: GenieKind.error,
+                  message: l10n.errorLoading,
+                ),
+              ),
             ),
           ),
         ],

@@ -10,6 +10,7 @@ import 'package:delwaqty/core/localization/admin_locale_provider.dart';
 import 'package:delwaqty/core/module/feature_module.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/core/theme/app_icons.dart';
+import 'package:delwaqty/core/theme/app_spacing.dart';
 import 'package:delwaqty/features/admin/floating_sidebar/sidebar_theme.dart';
 import 'package:delwaqty/gen/assets.gen.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
@@ -430,7 +431,7 @@ class _AdminShellState extends ConsumerState<AdminShell> {
           builder: (ctx) => AlertDialog(
             // Brand mark, same asset as the customer app's exit dialog.
             icon: ClipRRect(
-              borderRadius: BorderRadius.circular(14),
+              borderRadius: BorderRadius.circular(AppSpacing.radiusXl),
               child: Image(
                 image: Assets.egypt.delwaqtyLogoMark.provider(),
                 width: 52,

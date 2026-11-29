@@ -36,9 +36,8 @@ Future<bool> showSetPasswordSheet(BuildContext context, WidgetRef ref) async {
             children: [
               Text(
                 l10n.setPasswordPromptTitle,
-                style: Theme.of(
-                  ctx,
-                ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
+                style: Theme.of(ctx).textTheme.titleLarge
+                    ?.copyWith(fontWeight: FontWeight.w800),
               ),
               const SizedBox(height: 8),
               Text(l10n.setPasswordPromptMessage),

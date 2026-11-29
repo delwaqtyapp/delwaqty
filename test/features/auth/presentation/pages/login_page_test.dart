@@ -4,6 +4,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:delwaqty/core/config/app_mode_provider.dart';
+import 'package:delwaqty/features/_shared/auth/data/saved_session_service.dart';
+import 'package:delwaqty/features/_shared/auth/data/saved_session_store.dart';
 import 'package:delwaqty/data/datasources/local/biometric_auth_store.dart';
 import 'package:delwaqty/data/datasources/local/shared_preferences_service.dart';
 import 'package:delwaqty/domain/entities/user.dart';
@@ -70,13 +73,20 @@ class _ConfirmResendAuthNotifier extends AuthStateNotifier {
   }
 }
 
+/// The password-based saved accounts below are the flow of the non-customer
+/// apps; the customer app uses fingerprint-locked session tokens (see the
+/// "customer saved sessions" group).
 Widget _buildTestApp({
   required BiometricAuthStore store,
   required SharedPreferencesService prefsService,
   AuthStateNotifier Function()? notifier,
+  AppFlavor flavor = AppFlavor.provider,
+  List<dynamic> extra = const [],
 }) {
   return ProviderScope(
     overrides: [
+      appFlavorProvider.overrideWithValue(flavor),
+      ...extra.cast(),
       authStateProvider.overrideWith(notifier ?? _FakeAuthNotifier.new),
       biometricAuthStoreProvider.overrideWithValue(store),
       sharedPreferencesProvider.overrideWithValue(prefsService),
@@ -88,6 +98,84 @@ Widget _buildTestApp({
       home: LoginPage(),
     ),
   );
+}
+
+class _FakeSessionStore extends SavedSessionStore {
+  _FakeSessionStore(this.list, {this.token = 'rt-1'});
+  List<SavedLoginAccount> list;
+  String token;
+  final saved = <String>[];
+  final removed = <String>[];
+  var unlocks = 0;
+
+  @override
+  Future<List<SavedLoginAccount>> accounts() async => list;
+  @override
+  Future<bool> isSaved(String userId) async =>
+      list.any((a) => a.userId == userId);
+  @override
+  Future<bool> available() async => true;
+  @override
+  Future<bool> save({
+    required String userId,
+    required String label,
+    required String refreshToken,
+    String? promptMessage,
+  }) async {
+    saved.add('$userId|$label');
+    list = [...list, SavedLoginAccount(userId: userId, label: label)];
+    return true;
+  }
+
+  @override
+  Future<UnlockResult> unlock(
+    String userId, {
+    required String promptMessage,
+    String? cancelText,
+  }) async {
+    unlocks++;
+    return UnlockResult(UnlockStatus.ok, token);
+  }
+
+  @override
+  Future<void> remove(String userId) async {
+    removed.add(userId);
+    list = list.where((a) => a.userId != userId).toList();
+  }
+
+  @override
+  Future<Map<String, String>> pendingRevokes() async => {};
+}
+
+class _FakeSessionService extends SavedSessionService {
+  _FakeSessionService({this.needsPw = false});
+  final bool needsPw;
+  final revoked = <String>[];
+
+  @override
+  bool get needsPassword => needsPw;
+  @override
+  String? get currentRefreshToken => 'rt-now';
+  @override
+  String? get currentUserId => 'u1';
+  @override
+  Future<bool> revokeRemote(String refreshToken) async {
+    revoked.add(refreshToken);
+    return true;
+  }
+}
+
+class _SessionAuthNotifier extends _OkAuthNotifier {
+  String? adopted;
+
+  @override
+  Future<bool> signInWithSavedSession({
+    required String userId,
+    required String refreshToken,
+  }) async {
+    adopted = '$userId|$refreshToken';
+    return true;
+  }
 }
 
 void main() {
@@ -484,6 +572,116 @@ void main() {
       tester.element(find.byType(LoginPage)),
     ).read(authStateProvider.notifier) as _RecordingAuthNotifier;
     expect(notifier.lastEmail, isNull);
+  });
+
+  group('customer saved sessions', () {
+    setUp(() {
+      TestWidgetsFlutterBinding.ensureInitialized();
+    });
+    void tall(WidgetTester tester) {
+      tester.view.physicalSize = const Size(800, 2600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+    }
+
+    testWidgets('chips list saved accounts; fingerprint signs in at once', (
+      tester,
+    ) async {
+      tall(tester);
+      final sessions = _FakeSessionStore([
+        const SavedLoginAccount(userId: 'u1', label: 'elmasry'),
+      ]);
+      final notifier = _SessionAuthNotifier();
+      await tester.pumpWidget(
+        _buildTestApp(
+          store: store,
+          prefsService: prefsService,
+          flavor: AppFlavor.customer,
+          notifier: () => notifier,
+          extra: [
+            savedSessionStoreProvider.overrideWithValue(sessions),
+            savedSessionServiceProvider.overrideWithValue(
+              _FakeSessionService(),
+            ),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Saved accounts'), findsOneWidget);
+      expect(find.text('elmasry'), findsOneWidget);
+      await tester.tap(find.byIcon(Icons.fingerprint_rounded).last);
+      await tester.pumpAndSettle();
+      expect(sessions.unlocks, 1);
+      expect(notifier.adopted, 'u1|rt-1');
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 10));
+    });
+
+    testWidgets('a Google account without a password is offered one', (
+      tester,
+    ) async {
+      tall(tester);
+      final sessions = _FakeSessionStore(const []);
+      final notifier = _OkAuthNotifier();
+      await tester.pumpWidget(
+        _buildTestApp(
+          store: store,
+          prefsService: prefsService,
+          flavor: AppFlavor.customer,
+          notifier: () => notifier,
+          extra: [
+            savedSessionStoreProvider.overrideWithValue(sessions),
+            savedSessionServiceProvider.overrideWithValue(
+              _FakeSessionService(needsPw: true),
+            ),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+      notifier.forceAuthenticated();
+      await tester.pumpAndSettle();
+      expect(find.text('Set a password'), findsOneWidget);
+      await tester.tap(find.text('Later'));
+      await tester.pumpAndSettle();
+      // Then the one-time save question, with the stays-signed-in wording.
+      expect(find.textContaining('stays signed in'), findsOneWidget);
+      await tester.tap(find.text('Save account'));
+      await tester.pumpAndSettle();
+      expect(sessions.saved.single, 'u1|a@b.com');
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 10));
+    });
+
+    testWidgets('removing a chip revokes on the server then deletes it', (
+      tester,
+    ) async {
+      tall(tester);
+      final sessions = _FakeSessionStore([
+        const SavedLoginAccount(userId: 'u1', label: 'elmasry'),
+      ]);
+      final svc = _FakeSessionService();
+      await tester.pumpWidget(
+        _buildTestApp(
+          store: store,
+          prefsService: prefsService,
+          flavor: AppFlavor.customer,
+          extra: [
+            savedSessionStoreProvider.overrideWithValue(sessions),
+            savedSessionServiceProvider.overrideWithValue(svc),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.close_rounded));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Delete'));
+      await tester.pumpAndSettle();
+      expect(svc.revoked, ['rt-1']);
+      expect(sessions.removed, ['u1']);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 10));
+    });
   });
 }
 

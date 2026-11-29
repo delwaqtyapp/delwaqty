@@ -9,8 +9,9 @@ import 'package:delwaqty/config/supabase_config.dart';
 /// Session calls used by saved accounts and "Set a password". Tokens never go
 /// to a log or an exception message.
 class SavedSessionService {
-  SavedSessionService(this._client);
-  final SupabaseClient _client;
+  SavedSessionService([this._injected]);
+  final SupabaseClient? _injected;
+  SupabaseClient get _client => _injected ?? Supabase.instance.client;
 
   String? get currentUserId => _client.auth.currentUser?.id;
   String? get currentRefreshToken => _client.auth.currentSession?.refreshToken;
@@ -86,5 +87,5 @@ class SavedSessionService {
 }
 
 final savedSessionServiceProvider = Provider<SavedSessionService>(
-  (ref) => SavedSessionService(Supabase.instance.client),
+  (ref) => SavedSessionService(),
 );

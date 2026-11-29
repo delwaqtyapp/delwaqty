@@ -68,6 +68,7 @@ Widget _buildTestApp({
 }
 
 void main() {
+  wipeTests();
   late BiometricAuthStore store;
   late SharedPreferencesService prefsService;
 
@@ -268,5 +269,25 @@ void main() {
       tester.element(find.byType(LoginPage)),
     ).read(authStateProvider.notifier) as _RecordingAuthNotifier;
     expect(notifier.lastEmail, isNull);
+  });
+}
+
+void wipeTests() {
+  test('legacy saved credentials are wiped once, then left alone', () async {
+    FlutterSecureStorage.setMockInitialValues(<String, String>{});
+    SharedPreferences.setMockInitialValues(<String, Object>{
+      'saved_accounts': '[]',
+    });
+    final prefs = await SharedPreferences.getInstance();
+    final store = BiometricAuthStore(const FlutterSecureStorage());
+    await store.saveCredentials(userId: 'u', identifier: 'a', password: 'p');
+
+    await wipeLegacySavedCredentialsOnce(prefs);
+    expect(await store.hasAnyCredentials(), isFalse);
+    expect(prefs.getString('saved_accounts'), isNull);
+
+    await store.saveCredentials(userId: 'u', identifier: 'a', password: 'p');
+    await wipeLegacySavedCredentialsOnce(prefs);
+    expect(await store.hasAnyCredentials(), isTrue);
   });
 }

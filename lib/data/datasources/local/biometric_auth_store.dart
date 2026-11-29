@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class BiometricCredentials {
   const BiometricCredentials({
@@ -187,4 +188,19 @@ class BiometricAuthStore {
   }
 
   String _credentialKey(String userId) => '$_credentialKeyPrefix$userId';
+}
+
+const String _legacyWipeFlag = 'saved_credentials_wipe_v1';
+
+/// One-time wipe (build 20) of passwords that older builds saved after every
+/// login without asking. Runs once per install (flag in SharedPreferences),
+/// then users opt in again through the save-account dialog. Never throws and
+/// never logs. The flag is only set after the wipe succeeded.
+Future<void> wipeLegacySavedCredentialsOnce(SharedPreferences prefs) async {
+  try {
+    if (prefs.getBool(_legacyWipeFlag) ?? false) return;
+    await BiometricAuthStore(const FlutterSecureStorage()).clearAll();
+    await prefs.remove('saved_accounts');
+    await prefs.setBool(_legacyWipeFlag, true);
+  } catch (_) {}
 }

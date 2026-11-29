@@ -97,6 +97,17 @@ class WorkRequestRepository {
     return path;
   }
 
+  /// Best-effort cleanup of files uploaded for a request that was not saved
+  /// (#408). Storage allows this only for files no pending or approved
+  /// request points to (478). Failures are ignored on purpose: a leftover
+  /// file in the member's own private folder is harmless.
+  Future<void> removeDocuments(List<String> paths) async {
+    if (paths.isEmpty) return;
+    try {
+      await _client.storage.from(_bucket).remove(paths);
+    } catch (_) {}
+  }
+
   Future<void> submit({
     required String accountType,
     required String service,

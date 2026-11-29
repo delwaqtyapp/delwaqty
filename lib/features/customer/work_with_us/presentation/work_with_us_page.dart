@@ -91,8 +91,9 @@ class _WorkWithUsPageState extends ConsumerState<WorkWithUsPage> {
       _error = null;
     });
     final repo = ref.read(workRequestRepositoryProvider);
+    final paths = <String, String>{};
+    var saved = false;
     try {
-      final paths = <String, String>{};
       for (final e in _docs.entries) {
         paths[e.key] = await repo.uploadDocument(
           kind: e.key,
@@ -109,6 +110,7 @@ class _WorkWithUsPageState extends ConsumerState<WorkWithUsPage> {
         tradeLicensePath: paths['trade_license'],
         commercialRegisterPath: paths['commercial_register'],
       );
+      saved = true;
       if (!mounted) return;
       ref.invalidate(latestWorkRequestProvider);
       ScaffoldMessenger.of(context)
@@ -118,6 +120,8 @@ class _WorkWithUsPageState extends ConsumerState<WorkWithUsPage> {
     } catch (_) {
       if (mounted) setState(() => _error = l.workWithUsErrUpload);
     } finally {
+      // A request that was not saved must not leave its uploaded files behind.
+      if (!saved) await repo.removeDocuments(paths.values.toList());
       if (mounted) setState(() => _busy = false);
     }
   }

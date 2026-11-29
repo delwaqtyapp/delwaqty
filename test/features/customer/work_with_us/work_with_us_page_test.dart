@@ -15,6 +15,8 @@ class _FakeRepo implements WorkRequestRepository {
   final uploads = <String>[];
   Map<String, Object?>? submitted;
   String? cancelled;
+  bool failSubmit = false;
+  final removed = <String>[];
 
   @override
   Future<WorkRequest?> latest() async => latestRequest;
@@ -30,6 +32,11 @@ class _FakeRepo implements WorkRequestRepository {
   }
 
   @override
+  Future<void> removeDocuments(List<String> paths) async {
+    removed.addAll(paths);
+  }
+
+  @override
   Future<void> submit({
     required String accountType,
     required String service,
@@ -39,6 +46,9 @@ class _FakeRepo implements WorkRequestRepository {
     String? tradeLicensePath,
     String? commercialRegisterPath,
   }) async {
+    if (failSubmit) {
+      throw const WorkRequestException(WorkRequestFailure.rateLimited);
+    }
     submitted = {
       'type': accountType,
       'service': service,
@@ -226,5 +236,30 @@ void main() {
     await t.tap(find.text('لاحقًا'));
     await t.pumpAndSettle();
     expect(find.text('مبروك! تمت الموافقة على طلبك'), findsNothing);
+  });
+
+  testWidgets('files of a request that failed to save are removed (#408)', (
+    t,
+  ) async {
+    t.view.physicalSize = const Size(900, 3000);
+    addTearDown(t.view.resetPhysicalSize);
+    final repo = _FakeRepo(null)..failSubmit = true;
+    await t.pumpWidget(_app(repo));
+    await t.pumpAndSettle();
+    await t.tap(find.text('كابتن توصيل'));
+    await t.pumpAndSettle();
+    await t.tap(find.byType(DropdownButton<String>));
+    await t.pumpAndSettle();
+    await t.tap(find.text('موتوسيكل').last);
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField), 'Ahmed');
+    await t.tap(find.byKey(const ValueKey('doc_id_card')));
+    await t.pumpAndSettle();
+    await t.ensureVisible(find.byKey(const ValueKey('work_submit')));
+    await t.tap(find.byKey(const ValueKey('work_submit')));
+    await t.pumpAndSettle();
+    expect(repo.uploads, ['id_card']);
+    expect(repo.submitted, isNull);
+    expect(repo.removed, ['uid/work_request/1_id_card.jpg']);
   });
 }

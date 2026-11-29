@@ -5,8 +5,10 @@
 --  B) orders_guard_sensitive: an admin (who is not this order's actual merchant owner) may bare-UPDATE only notes, special_instructions
 --     and updated_at (allow-list by jsonb diff; new columns are blocked by default). Previously every active admin bypassed the
 --     guard for all columns. The early return for non-authenticated/anon roles (postgres, service role, DEFINER RPCs) is kept.
---  C) cancel_order notifications to the driver and merchant: wording says who cancelled (customer or platform), AR/EN by the
---     recipient's language via _notify_user, idempotency keys, no cancel reason in any body.
+--  C) Cancel notifications: notify_order_events (trigger on status -> cancelled, already notifies customer, merchant and driver) now
+--     says who cancelled (customer or platform, from orders.cancelled_by), AR/EN by recipient language via _notify_user, no cancel
+--     reason in the merchant/driver bodies; for admin cancels the customer gets the generic text, not the English system reason.
+--     cancel_order no longer sends its own driver/merchant notices (they duplicated the trigger: two pushes per cancel).
 --  Function bodies are the live prod definitions with only these changes. Signatures, SECURITY DEFINER, search_path and existing
 --  grants are unchanged (CREATE OR REPLACE keeps the ACL).
 CREATE OR REPLACE FUNCTION public.update_order_status(p_order_id uuid, p_status text)
@@ -102,9 +104,6 @@ declare
   v_suspend_after boolean := false;
   v_refunded boolean := false;
   v_actor uuid;
-  v_driver_uid uuid;
-  v_merchant_uid uuid;
-  v_short text;
   v_suspension_days integer;
 begin
   if v_uid is null then
@@ -150,45 +149,8 @@ begin
     true, true, true,
     case when v_uid is distinct from v_order.user_id then 'system' else 'rider' end);
 
-  -- Notify the assigned driver: stop heading to pickup. Wording depends on who
-  -- cancelled; AR/EN by the recipient's language; no cancel reason in the body.
-  if v_order.driver_id is not null then
-    select user_id into v_driver_uid from public.drivers where id = v_order.driver_id;
-    if v_driver_uid is not null then
-      perform public._notify_user(
-        v_driver_uid,
-        U&'\062A\0645 \0625\0644\063A\0627\0621 \0627\0644\0637\0644\0628',
-        case when v_uid = v_order.user_id
-             then U&'\0623\0644\063A\0649 \0627\0644\0639\0645\064A\0644 \0627\0644\0637\0644\0628. \0644\0627 \062A\062A\0648\062C\0647 \0644\0644\0627\0633\062A\0644\0627\0645.'
-             else U&'\0623\0644\063A\062A \0627\0644\0625\062F\0627\0631\0629 \0627\0644\0637\0644\0628. \0644\0627 \062A\062A\0648\062C\0647 \0644\0644\0627\0633\062A\0644\0627\0645.' end,
-        'Order cancelled',
-        case when v_uid = v_order.user_id
-             then 'The customer cancelled the order. Do not head to pickup.'
-             else 'The order was cancelled by the platform. Do not head to pickup.' end,
-        'order', 'order', v_order.id, 'cancelled', null,
-        'order-cancel-driver:' || v_order.id::text);
-    end if;
-  end if;
-
-  -- Notify the merchant owner.
-  if v_order.merchant_id is not null then
-    select owner_user_id into v_merchant_uid from public.merchants where id = v_order.merchant_id;
-    if v_merchant_uid is not null then
-      v_short := right(v_order.id::text, 6);
-      perform public._notify_user(
-        v_merchant_uid,
-        U&'\062A\0645 \0625\0644\063A\0627\0621 \0637\0644\0628',
-        case when v_uid = v_order.user_id
-             then U&'\0623\0644\063A\0649 \0627\0644\0639\0645\064A\0644 \0627\0644\0637\0644\0628 \0631\0642\0645 ' || v_short || '.'
-             else U&'\0623\0644\063A\062A \0627\0644\0625\062F\0627\0631\0629 \0627\0644\0637\0644\0628 \0631\0642\0645 ' || v_short || '.' end,
-        'Order cancelled',
-        case when v_uid = v_order.user_id
-             then 'The customer cancelled order ' || v_short || '.'
-             else 'The platform cancelled order ' || v_short || '.' end,
-        'order', 'order', v_order.id, 'cancelled', null,
-        'order-cancel-merchant:' || v_order.id::text);
-    end if;
-  end if;
+  -- Driver and merchant cancel notices come from the notify_order_events trigger (status -> cancelled), not from here:
+  -- sending them here as well produced two pushes per cancel.
 
   -- 188/393: suspension after the 3rd monthly cancel. The duration comes
   -- from platform_settings.cancel_suspension_days (owner-only, default 5);
@@ -286,4 +248,112 @@ begin
 
   return new;
 end;
-$function$;
+$function$;;
+
+CREATE OR REPLACE FUNCTION public.notify_order_events()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_owner uuid;
+  v_driver_uid uuid;
+  v_lang text;
+  v_ta text; v_ba text; v_te text; v_be text;
+  v_cancel_ar text; v_cancel_en text;
+BEGIN
+  BEGIN
+    IF TG_OP = 'INSERT' THEN
+      SELECT m.owner_user_id INTO v_owner FROM public.merchants m WHERE m.id = NEW.merchant_id;
+      IF v_owner IS NOT NULL THEN
+        SELECT COALESCE(language, 'ar') INTO v_lang FROM public.users WHERE id = v_owner;
+        INSERT INTO public.notifications
+          (user_id, title, body, type, data, deep_link, idempotency_key, sender_id, priority, send_push)
+        VALUES
+          (v_owner,
+           CASE WHEN v_lang = 'en' THEN U&'New order \+01F6CE\FE0F' ELSE U&'\0637\0644\0628 \062C\062F\064A\062F \+01F6CE\FE0F' END,
+           CASE WHEN v_lang = 'en' THEN U&'You have a new order worth ' || COALESCE(NEW.total_amount::text, '?') || U&' EGP'
+                ELSE U&'\0639\0646\062F\0643 \0637\0644\0628 \062C\062F\064A\062F \0628\0642\064A\0645\0629 ' || COALESCE(NEW.total_amount::text, '?') || U&' \062C\0646\064A\0647' END,
+           'order',
+           jsonb_build_object('entity_type', 'order', 'entity_id', NEW.id::text, 'action', 'new'),
+           '/merchant-dashboard/orders', 'order-new-' || NEW.id::text, NEW.user_id, 'high', true)
+        ON CONFLICT (idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING;
+      END IF;
+      RETURN NULL;
+    END IF;
+
+    IF TG_OP = 'UPDATE' AND NEW.status IS DISTINCT FROM OLD.status THEN
+      IF NEW.status = 'cancelled' THEN
+        v_ta := U&'\062A\0645 \0625\0644\063A\0627\0621 \0627\0644\0637\0644\0628 \274C';
+        v_te := U&'Your order was cancelled \274C';
+        -- 503: an admin cancel stores a system reason string; show the generic text instead of it.
+        v_ba := CASE WHEN NEW.cancelled_by = 'admin' THEN U&'\0627\062A\0623\0633\0641\0646\0627\060C \0627\0644\0637\0644\0628 \0627\062A\0644\063A\0649'
+                     ELSE COALESCE(NULLIF(NEW.cancelled_reason, ''), U&'\0627\062A\0623\0633\0641\0646\0627\060C \0627\0644\0637\0644\0628 \0627\062A\0644\063A\0649') END;
+        v_be := CASE WHEN NEW.cancelled_by = 'admin' THEN U&'Sorry, the order was cancelled'
+                     ELSE COALESCE(NULLIF(NEW.cancelled_reason, ''), U&'Sorry, the order was cancelled') END;
+      ELSE
+        v_ta := CASE NEW.status
+      WHEN 'confirmed' THEN U&'\062A\0645 \062A\0623\0643\064A\062F \0637\0644\0628\0643 \2705'
+      WHEN 'preparing' THEN U&'\0637\0644\0628\0643 \0628\064A\062A\062D\0636\0631 \+01F468\200D\+01F373'
+      WHEN 'ready' THEN U&'\0637\0644\0628\0643 \062C\0627\0647\0632 \+01F4E6'
+      WHEN 'delivering' THEN U&'\0637\0644\0628\0643 \0641\064A \0627\0644\0637\0631\064A\0642 \+01F6F5'
+      WHEN 'delivered' THEN U&'\062A\0645 \062A\0648\0635\064A\0644 \0637\0644\0628\0643 \+01F389'
+      ELSE NULL
+    END;
+        v_ba := CASE NEW.status
+      WHEN 'confirmed' THEN U&'\0627\0644\0645\062A\062C\0631 \0623\0643\062F \0637\0644\0628\0643 \0648\0647\064A\0628\062F\0623 \064A\062C\0647\0632\0647'
+      WHEN 'preparing' THEN U&'\0627\0644\0645\062A\062C\0631 \0628\064A\062D\0636\0631 \0637\0644\0628\0643 \062F\0644\0648\0642\062A\064A'
+      WHEN 'ready' THEN U&'\0637\0644\0628\0643 \062C\0627\0647\0632 \0648\0645\0633\062A\0646\064A \0627\0644\062A\0648\0635\064A\0644'
+      WHEN 'delivering' THEN U&'\0627\0644\0637\064A\0627\0631 \0641\064A \0627\0644\0637\0631\064A\0642 \0625\0644\064A\0643 \0628\0637\0644\0628\0643'
+      WHEN 'delivered' THEN U&'\0637\0644\0628\0643 \0648\0635\0644\060C \0628\0627\0644\0647\0646\0627 \0648\0627\0644\0634\0641\0627 \+01F339'
+      ELSE NULL
+    END;
+        v_te := CASE NEW.status
+      WHEN 'confirmed' THEN U&'Your order is confirmed \2705'
+      WHEN 'preparing' THEN U&'Your order is being prepared \+01F468\200D\+01F373'
+      WHEN 'ready' THEN U&'Your order is ready \+01F4E6'
+      WHEN 'delivering' THEN U&'Your order is on the way \+01F6F5'
+      WHEN 'delivered' THEN U&'Your order was delivered \+01F389'
+      ELSE NULL
+    END;
+        v_be := CASE NEW.status
+      WHEN 'confirmed' THEN U&'The store confirmed your order and will start preparing it'
+      WHEN 'preparing' THEN U&'The store is preparing your order now'
+      WHEN 'ready' THEN U&'Your order is ready and waiting for delivery'
+      WHEN 'delivering' THEN U&'The courier is on the way to you with your order'
+      WHEN 'delivered' THEN U&'Your order has arrived. Enjoy!'
+      ELSE NULL
+    END;
+      END IF;
+
+      IF v_ta IS NOT NULL THEN
+        PERFORM public._notify_user(NEW.user_id, v_ta, v_ba, v_te, v_be,
+          'order', 'order', NEW.id, NEW.status, '/orders/' || NEW.id::text || '/tracking',
+          'order-' || NEW.id::text || '-' || NEW.status);
+      END IF;
+
+      IF NEW.status = 'cancelled' THEN
+        -- The merchant, unless the merchant cancelled it. No reason text (it can hold customer details).
+        IF NEW.cancelled_by IS DISTINCT FROM 'merchant' THEN
+          SELECT m.owner_user_id INTO v_owner FROM public.merchants m WHERE m.id = NEW.merchant_id;
+          PERFORM public._notify_user(v_owner, U&'\062A\0645 \0625\0644\063A\0627\0621 \0637\0644\0628', CASE NEW.cancelled_by WHEN 'customer' THEN U&'\0623\0644\063A\0649 \0627\0644\0639\0645\064A\0644 \0627\0644\0637\0644\0628 \0631\0642\0645 ' || right(NEW.id::text, 6) || '.' WHEN 'admin' THEN U&'\0623\0644\063A\062A \0627\0644\0625\062F\0627\0631\0629 \0627\0644\0637\0644\0628 \0631\0642\0645 ' || right(NEW.id::text, 6) || '.' ELSE U&'\062A\0645 \0625\0644\063A\0627\0621 \0623\062D\062F \0637\0644\0628\0627\062A\0643. \0631\0627\062C\0639 \0642\0627\0626\0645\0629 \0627\0644\0637\0644\0628\0627\062A.' END,
+            'An order was cancelled', CASE NEW.cancelled_by WHEN 'customer' THEN 'The customer cancelled order ' || right(NEW.id::text, 6) || '.' WHEN 'admin' THEN 'The platform cancelled order ' || right(NEW.id::text, 6) || '.' ELSE 'One of your orders was cancelled. Check your orders list.' END,
+            'order', 'order', NEW.id, 'cancelled', '/merchant-dashboard/orders',
+            'order-' || NEW.id::text || '-cancelled-m');
+        END IF;
+        -- The assigned driver, if any.
+        IF OLD.driver_id IS NOT NULL AND NEW.cancelled_by IS DISTINCT FROM 'driver' THEN
+          SELECT d.user_id INTO v_driver_uid FROM public.drivers d WHERE d.id = OLD.driver_id;
+          PERFORM public._notify_user(v_driver_uid, U&'\062A\0645 \0625\0644\063A\0627\0621 \0627\0644\0637\0644\0628', CASE NEW.cancelled_by WHEN 'customer' THEN U&'\0623\0644\063A\0649 \0627\0644\0639\0645\064A\0644 \0627\0644\0637\0644\0628. \0644\0627 \062A\062A\0648\062C\0647 \0644\0644\0627\0633\062A\0644\0627\0645.' WHEN 'admin' THEN U&'\0623\0644\063A\062A \0627\0644\0625\062F\0627\0631\0629 \0627\0644\0637\0644\0628. \0644\0627 \062A\062A\0648\062C\0647 \0644\0644\0627\0633\062A\0644\0627\0645.' ELSE U&'\0627\0644\0637\0644\0628 \0627\0644\0644\064A \0643\0627\0646 \0645\0639\0627\0643 \0627\062A\0644\063A\0649. \0645\0641\064A\0634 \062D\0627\062C\0629 \0645\0637\0644\0648\0628\0629 \0645\0646\0643.' END,
+            'Order cancelled', CASE NEW.cancelled_by WHEN 'customer' THEN 'The customer cancelled the order. Do not head to pickup.' WHEN 'admin' THEN 'The platform cancelled the order. Do not head to pickup.' ELSE 'The order assigned to you was cancelled. Nothing is needed from you.' END,
+            'delivery', 'order', NEW.id, 'cancelled', '/driver/hub',
+            'order-' || NEW.id::text || '-cancelled-d');
+        END IF;
+      END IF;
+    END IF;
+  EXCEPTION WHEN OTHERS THEN
+    NULL; -- a notification failure must never block an order update
+  END;
+  RETURN NULL;
+END $function$;

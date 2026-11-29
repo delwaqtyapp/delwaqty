@@ -230,9 +230,21 @@ namespace Delwaqty.Pos.Core.Tests
             {
                 Assert.True(result.Installer.Reverify());
 
-                // Bytes rewritten under the path are caught at launch time.
-                File.WriteAllBytes(result.Installer.File, Encoding.UTF8.GetBytes("swapped installer"));
-                Assert.False(result.Installer.Reverify());
+                var swapped = Encoding.UTF8.GetBytes("swapped installer");
+                if (OperatingSystem.IsWindows())
+                {
+                    // Windows enforces FileShare.Read: the held handle blocks any
+                    // writer, so the swap itself is refused and the digest still holds.
+                    Assert.ThrowsAny<IOException>(() => File.WriteAllBytes(result.Installer.File, swapped));
+                    Assert.True(result.Installer.Reverify());
+                }
+                else
+                {
+                    // Elsewhere sharing is advisory: bytes rewritten under the path
+                    // are caught at launch time by the re-hash.
+                    File.WriteAllBytes(result.Installer.File, swapped);
+                    Assert.False(result.Installer.Reverify());
+                }
             }
             Assert.False(result.Installer.Reverify()); // disposed handle never verifies
         }

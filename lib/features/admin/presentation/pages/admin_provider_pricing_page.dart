@@ -1,5 +1,6 @@
 import 'package:delwaqty/core/extensions/context_extensions.dart'
     show TrackedSnackBar;
+import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -416,6 +417,7 @@ class _AdminProviderPricingPageState
               : _pager.error != null
               ? Center(
                   child: PremiumEmptyState(
+                    art: GenieKind.error,
                     icon: Icons.error_outline_rounded,
                     title: l10n.error,
                     message: l10n.errorLoading,
@@ -426,6 +428,7 @@ class _AdminProviderPricingPageState
               : _pager.items.isEmpty
               ? Center(
                   child: PremiumEmptyState(
+                    art: GenieKind.adminSettings,
                     icon: Icons.handyman_outlined,
                     title: l10n.adminProviderPricing,
                     message: l10n.providerPricingEmpty,
@@ -577,6 +580,7 @@ class _AdminProviderPricingPageState
       loading: () => const Center(child: AppLoaderCircular()),
       error: (e, _) => Center(
         child: PremiumEmptyState(
+          art: GenieKind.error,
           icon: Icons.error_outline_rounded,
           title: l10n.error,
           message: l10n.errorLoading,

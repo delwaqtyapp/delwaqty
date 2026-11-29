@@ -394,7 +394,7 @@ class _CommerceDiscoveryPageState extends ConsumerState<CommerceDiscoveryPage> {
                     return Padding(
                       padding: const EdgeInsets.symmetric(vertical: 40),
                       child: PremiumEmptyState(
-                        art: GenieKind.box,
+                        art: GenieKind.merchantStore,
                         icon: Icons.store_outlined,
                         title: l10n.noMerchantsFound,
                         message: l10n.nearbyEmptyHint,
@@ -439,6 +439,7 @@ class _CommerceDiscoveryPageState extends ConsumerState<CommerceDiscoveryPage> {
                   ],
                 ),
                 error: (e, _) => PremiumEmptyState(
+                  art: GenieKind.error,
                   icon: Icons.error_outline_rounded,
                   title: l10n.error,
                   message: l10n.errorLoading,

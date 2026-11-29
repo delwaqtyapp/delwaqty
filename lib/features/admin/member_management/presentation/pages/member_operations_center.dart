@@ -1,6 +1,8 @@
 import 'package:delwaqty/core/extensions/context_extensions.dart'
     show TrackedSnackBar;
 
+import 'package:delwaqty/shared/widgets/genie_art.dart';
+
 import 'dart:async';
 
 import 'package:delwaqty/core/utils/avatar_initial.dart';
@@ -510,6 +512,7 @@ class _MemberListPanelState extends ConsumerState<_MemberListPanel> {
               if (members.isEmpty) {
                 if (notifier.lastError != null) {
                   return PremiumEmptyState(
+                    art: GenieKind.error,
                     icon: Icons.error_outline_rounded,
                     title: l10n.failedToLoadMembers,
                     message: appErrorText(context, notifier.lastError),
@@ -518,6 +521,7 @@ class _MemberListPanelState extends ConsumerState<_MemberListPanel> {
                   );
                 }
                 return PremiumEmptyState(
+                  art: GenieKind.adminUsers,
                   icon: Icons.people_outline_rounded,
                   title: l10n.noMembersFound,
                   message: l10n.tryAdjustingSearch,

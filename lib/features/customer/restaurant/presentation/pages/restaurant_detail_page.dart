@@ -105,6 +105,7 @@ class _RestaurantDetailPageState extends ConsumerState<RestaurantDetailPage> {
           if (merchant == null) {
             return Center(
               child: PremiumEmptyState(
+                art: GenieKind.error,
                 icon: Icons.restaurant_outlined,
                 title: l10n.error,
                 message: l10n.noData,

@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:delwaqty/core/theme/app_colors.dart';
+import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 
 /// Unified loading / error / empty states for admin data surfaces.
@@ -31,11 +31,11 @@ class AdminEmptyState extends StatelessWidget {
   const AdminEmptyState({
     super.key,
     required this.message,
-    this.icon = Icons.inbox_rounded,
+    this.art = GenieKind.adminReports,
   });
 
   final String message;
-  final IconData icon;
+  final GenieKind art;
 
   @override
   Widget build(BuildContext context) {
@@ -43,7 +43,7 @@ class AdminEmptyState extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 42, color: const Color(0xFFB0B7C3)),
+          GenieArt(kind: art, size: 42, artSize: 64),
           const SizedBox(height: 12),
           Text(
             message,
@@ -68,11 +68,7 @@ class AdminErrorState extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(
-            Icons.error_outline_rounded,
-            size: 42,
-            color: AppColors.errorLight.withValues(alpha: 0.8),
-          ),
+          const GenieArt(kind: GenieKind.error, size: 42, artSize: 64),
           const SizedBox(height: 12),
           Text(
             message,

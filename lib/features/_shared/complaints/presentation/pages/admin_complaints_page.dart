@@ -1,5 +1,6 @@
 import 'package:delwaqty/core/extensions/context_extensions.dart'
     show TrackedSnackBar;
+import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
@@ -41,6 +42,7 @@ class _AdminComplaintsPageState extends ConsumerState<AdminComplaintsPage> {
             child: complaintsAsync.when(
               loading: () => const Center(child: AppLoaderCircular()),
               error: (e, _) => PremiumEmptyState(
+                art: GenieKind.error,
                 icon: Icons.error_outline,
                 title: l10n.error,
                 message: appErrorText(context, e),
@@ -51,6 +53,7 @@ class _AdminComplaintsPageState extends ConsumerState<AdminComplaintsPage> {
                 final filtered = _applyFilters(complaints);
                 if (filtered.isEmpty) {
                   return PremiumEmptyState(
+                    art: GenieKind.adminReports,
                     icon: Icons.shield_outlined,
                     title: l10n.noComplaints,
                     message: l10n.noComplaintsDescription,

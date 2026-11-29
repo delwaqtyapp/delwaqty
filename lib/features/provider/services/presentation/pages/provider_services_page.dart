@@ -42,6 +42,7 @@ class ProviderServicesPage extends ConsumerWidget {
         ),
         error: (e, _) => Center(
           child: PremiumEmptyState(
+            art: GenieKind.error,
             icon: Icons.error_outline_rounded,
             title: l10n.error,
             message: l10n.errorLoading,
@@ -53,7 +54,7 @@ class ProviderServicesPage extends ConsumerWidget {
           if (items.isEmpty) {
             return Center(
               child: PremiumEmptyState(
-                art: GenieKind.box,
+                art: GenieKind.adminSettings,
                 icon: Icons.handyman_outlined,
                 title: t(ProviderLabel.myServicesTitle),
                 message: t(ProviderLabel.emptyServices),

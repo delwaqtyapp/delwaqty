@@ -324,7 +324,7 @@ class _RestaurantMenuPageState extends ConsumerState<RestaurantMenuPage> {
                 final products = menuState.products;
                 if (products.isEmpty) {
                   return PremiumEmptyState(
-                    art: GenieKind.box,
+                    art: GenieKind.merchantInventory,
                     icon: Icons.restaurant_menu_rounded,
                     title: l10n.noProductsInCategory,
                     message: l10n.searchNoResultsMessage,

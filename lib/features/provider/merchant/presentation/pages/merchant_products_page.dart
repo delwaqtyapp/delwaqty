@@ -136,6 +136,7 @@ class _MerchantProductsPageState extends ConsumerState<MerchantProductsPage> {
               ),
               error: (e, _) => Center(
                 child: PremiumEmptyState(
+                  art: GenieKind.error,
                   icon: Icons.error_outline_rounded,
                   title: l10n.error,
                   message: l10n.errorLoading,
@@ -154,7 +155,7 @@ class _MerchantProductsPageState extends ConsumerState<MerchantProductsPage> {
                 if (filtered.isEmpty) {
                   return Center(
                     child: PremiumEmptyState(
-                      art: GenieKind.box,
+                      art: GenieKind.merchantInventory,
                       icon: Icons.inventory_2_outlined,
                       title: l10n.noProductsFound,
                       message: _searchQuery.isNotEmpty

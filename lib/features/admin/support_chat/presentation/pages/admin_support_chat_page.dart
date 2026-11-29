@@ -1,5 +1,6 @@
 import 'package:delwaqty/core/extensions/context_extensions.dart'
     show TrackedSnackBar;
+import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:delwaqty/core/utils/avatar_initial.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -49,6 +50,7 @@ class _AdminSupportChatPageState extends ConsumerState<AdminSupportChatPage> {
       body: roomsAsync.when(
         loading: () => const Center(child: AppLoaderCircular()),
         error: (e, _) => PremiumEmptyState(
+          art: GenieKind.error,
           icon: Icons.error_outline,
           title: l10n.error,
           message: appErrorText(context, e),
@@ -56,6 +58,7 @@ class _AdminSupportChatPageState extends ConsumerState<AdminSupportChatPage> {
         data: (rooms) {
           if (rooms.isEmpty) {
             return PremiumEmptyState(
+              art: GenieKind.adminUsers,
               icon: Icons.chat_outlined,
               title: l10n.noChatRooms,
               message: l10n.noChatRoomsDescription,

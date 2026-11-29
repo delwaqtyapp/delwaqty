@@ -1,3 +1,4 @@
+import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
 
 import 'dart:async';
@@ -455,11 +456,7 @@ class _WhatsAppOtpSheetState extends State<WhatsAppOtpSheet>
                 ),
               ] else if (_phase == _OtpPhase.expired) ...[
                 const SizedBox(height: 6),
-                Icon(
-                  Icons.timer_off_rounded,
-                  color: Colors.white.withValues(alpha: 0.6),
-                  size: 40,
-                ),
+                const GenieArt(kind: GenieKind.error, size: 40, artSize: 60),
                 const SizedBox(height: 10),
                 Text(
                   l10n.otpExpiredTitle,

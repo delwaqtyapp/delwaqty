@@ -1,3 +1,4 @@
+import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
@@ -218,6 +219,7 @@ class _AdminRegionsManagementPageState
         child: Padding(
           padding: const EdgeInsets.all(24),
           child: PremiumEmptyState(
+            art: GenieKind.error,
             icon: Icons.error_outline_rounded,
             title: l10n.error,
             message: appErrorText(context, e),
@@ -238,6 +240,7 @@ class _AdminRegionsManagementPageState
             child: Padding(
               padding: const EdgeInsets.all(24),
               child: PremiumEmptyState(
+                art: GenieKind.emptyAddresses,
                 icon: Icons.location_off_outlined,
                 title: parent?.displayName(lang) ?? l10n.manageRegions,
                 message: l10n.noResults,

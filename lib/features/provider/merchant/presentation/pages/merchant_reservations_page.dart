@@ -122,6 +122,7 @@ class _MerchantReservationsPageState
                     ),
                     error: (e, _) => Center(
                       child: PremiumEmptyState(
+                        art: GenieKind.error,
                         icon: Icons.error_outline_rounded,
                         title: l10n.error,
                         message: l10n.errorLoading,
@@ -133,7 +134,7 @@ class _MerchantReservationsPageState
                       if (reservations.isEmpty) {
                         return Center(
                           child: PremiumEmptyState(
-                            art: GenieKind.box,
+                            art: GenieKind.verifyPending,
                             icon: Icons.calendar_today_outlined,
                             title: l10n.noReservations,
                             message: l10n.noReservations,
@@ -191,6 +192,7 @@ class _MerchantReservationsPageState
               ),
               error: (e, _) => Center(
                 child: PremiumEmptyState(
+                  art: GenieKind.error,
                   icon: Icons.error_outline_rounded,
                   title: l10n.error,
                   message: l10n.errorLoading,
@@ -202,7 +204,7 @@ class _MerchantReservationsPageState
                 if (bookings.isEmpty) {
                   return Center(
                     child: PremiumEmptyState(
-                      art: GenieKind.box,
+                      art: GenieKind.verifyPending,
                       icon: Icons.handyman_outlined,
                       title: l10n.serviceBookingsTitle,
                       message: l10n.noReservations,

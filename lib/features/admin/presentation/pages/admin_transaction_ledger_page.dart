@@ -1,3 +1,4 @@
+import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:delwaqty/features/admin/presentation/providers/platform_intelligence_providers.dart';
@@ -103,6 +104,7 @@ class _AdminTransactionLedgerPageState
               error: (e, _) => Center(
                 child: PremiumCard(
                   child: PremiumEmptyState(
+                    art: GenieKind.error,
                     icon: Icons.error_outline_rounded,
                     title: l10n.error,
                     message: l10n.errorLoading,
@@ -114,6 +116,7 @@ class _AdminTransactionLedgerPageState
               data: (ledger) {
                 if (ledger.items.isEmpty) {
                   return PremiumEmptyState(
+                    art: GenieKind.emptyWallet,
                     icon: Icons.receipt_long_rounded,
                     title: l10n.noTransactions,
                     message: l10n.noTransactions,

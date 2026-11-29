@@ -1,3 +1,4 @@
+import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:delwaqty/features/admin/presentation/providers/platform_intelligence_providers.dart';
@@ -36,6 +37,7 @@ class AdminMerchantIntelligencePage extends ConsumerWidget {
         error: (e, _) => Center(
           child: PremiumCard(
             child: PremiumEmptyState(
+              art: GenieKind.error,
               icon: Icons.error_outline_rounded,
               title: l10n.error,
               message: l10n.errorLoading,
@@ -165,6 +167,7 @@ class AdminMerchantIntelligencePage extends ConsumerWidget {
       return AnimatedFadeIn(
         child: PremiumCard(
           child: PremiumEmptyState(
+            art: GenieKind.merchantStore,
             icon: Icons.store_outlined,
             title: l10n.noDataAvailable,
             message: l10n.noDataAvailable,

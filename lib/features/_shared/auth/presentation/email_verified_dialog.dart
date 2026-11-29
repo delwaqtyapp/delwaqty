@@ -1,3 +1,5 @@
+import 'package:delwaqty/shared/widgets/genie_art.dart';
+
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -6,7 +8,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:delwaqty/core/config/app_mode_provider.dart';
 import 'package:delwaqty/core/router/post_auth_route.dart';
-import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/features/customer/work_with_us/presentation/work_approval_popup.dart';
 import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
@@ -21,10 +22,10 @@ void showEmailVerifiedDialog(BuildContext context) {
     barrierDismissible: false,
     builder: (context) => AlertDialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-      icon: const Icon(
-        Icons.mark_email_read_rounded,
-        color: AppColors.brandPurple,
+      icon: const GenieArt(
+        kind: GenieKind.verifyApproved,
         size: 56,
+        artSize: 80,
       ),
       title: Center(child: Text(l10n.emailVerifiedTitle)),
       content: Text(l10n.emailVerifiedBody, textAlign: TextAlign.center),
@@ -173,11 +174,7 @@ void showLinkExpiredDialog(BuildContext context) {
     context: context,
     builder: (context) => AlertDialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-      icon: const Icon(
-        Icons.link_off_rounded,
-        color: AppColors.brandPurple,
-        size: 56,
-      ),
+      icon: const GenieArt(kind: GenieKind.error, size: 56, artSize: 80),
       title: Center(child: Text(l10n.linkExpiredTitle)),
       content: Text(l10n.linkExpiredBody, textAlign: TextAlign.center),
       actionsAlignment: MainAxisAlignment.center,

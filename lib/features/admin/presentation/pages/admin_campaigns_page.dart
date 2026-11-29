@@ -1,3 +1,4 @@
+import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
@@ -188,6 +189,7 @@ class _AdminCampaignsPageState extends ConsumerState<AdminCampaignsPage> {
           child: Padding(
             padding: const EdgeInsets.all(24),
             child: PremiumEmptyState(
+              art: GenieKind.error,
               icon: Icons.error_outline_rounded,
               title: l10n.error,
               message: appErrorText(context, e),
@@ -202,6 +204,7 @@ class _AdminCampaignsPageState extends ConsumerState<AdminCampaignsPage> {
               child: Padding(
                 padding: const EdgeInsets.all(24),
                 child: PremiumEmptyState(
+                  art: GenieKind.adminReports,
                   icon: Icons.view_carousel_outlined,
                   title: l10n.adminBannersTitle,
                   message: l10n.noResultsFound,

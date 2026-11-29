@@ -1,5 +1,6 @@
 import 'package:delwaqty/core/extensions/context_extensions.dart'
     show TrackedSnackBar;
+import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -87,6 +88,7 @@ class _AdminPendingDeletionsPageState
             )
           : _pendingDeletions.isEmpty
           ? PremiumEmptyState(
+              art: GenieKind.verifyPending,
               icon: Icons.check_circle_outline_rounded,
               title: l10n.noPendingDeletions,
               message: l10n.allCaughtUp,

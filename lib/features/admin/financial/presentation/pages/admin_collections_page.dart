@@ -1,3 +1,4 @@
+import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
@@ -49,6 +50,7 @@ class AdminCollectionsPage extends ConsumerWidget {
                 ),
               ),
               error: (e, _) => PremiumEmptyState(
+                art: GenieKind.error,
                 icon: Icons.error_outline_rounded,
                 title: l10n.error,
                 message: appErrorText(context, e),
@@ -110,6 +112,7 @@ class AdminCollectionsPage extends ConsumerWidget {
                 ),
               ),
               error: (e, _) => PremiumEmptyState(
+                art: GenieKind.error,
                 icon: Icons.error_outline_rounded,
                 title: l10n.error,
                 message: appErrorText(context, e),
@@ -119,6 +122,7 @@ class AdminCollectionsPage extends ConsumerWidget {
               data: (items) {
                 if (items.isEmpty) {
                   return PremiumEmptyState(
+                    art: GenieKind.emptyWallet,
                     icon: Icons.receipt_long_rounded,
                     title: l10n.noCollections,
                     message: l10n.noCollectionsYet,

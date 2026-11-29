@@ -1,5 +1,6 @@
 import 'package:delwaqty/core/extensions/context_extensions.dart'
     show TrackedSnackBar;
+import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -158,6 +159,7 @@ class AdminFinancialCenter extends ConsumerWidget {
                   ),
                   error: (e, _) => PremiumCard(
                     child: PremiumEmptyState(
+                      art: GenieKind.error,
                       icon: Icons.error_outline_rounded,
                       title: l10n.error,
                       message: l10n.errorLoadingMetrics,
@@ -208,6 +210,7 @@ class AdminFinancialCenter extends ConsumerWidget {
                 ),
                 error: (e, _) => PremiumCard(
                   child: PremiumEmptyState(
+                    art: GenieKind.error,
                     icon: Icons.error_outline_rounded,
                     title: l10n.error,
                     message: l10n.errorLoadingMetrics,

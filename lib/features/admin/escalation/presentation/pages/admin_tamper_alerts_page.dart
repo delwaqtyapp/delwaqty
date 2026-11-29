@@ -1,3 +1,4 @@
+import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:delwaqty/features/admin/escalation/presentation/escalation_providers.dart';
@@ -29,12 +30,14 @@ class AdminTamperAlertsPage extends ConsumerWidget {
           clientPricedAsync.when(
             loading: () => const Center(child: AppLoaderCircular()),
             error: (e, _) => PremiumEmptyState(
+              art: GenieKind.error,
               icon: Icons.error_outline,
               title: l10n.error,
               message: appErrorText(context, e),
             ),
             data: (alerts) => alerts.isEmpty
                 ? PremiumEmptyState(
+                    art: GenieKind.verifyApproved,
                     icon: Icons.verified_outlined,
                     title: l10n.noTamperSignals,
                     message: '',

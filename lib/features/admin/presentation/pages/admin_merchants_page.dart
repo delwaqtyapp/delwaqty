@@ -1,5 +1,6 @@
 import 'package:delwaqty/core/extensions/context_extensions.dart'
     show TrackedSnackBar;
+import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -130,6 +131,7 @@ class _AdminMerchantsPageState extends ConsumerState<AdminMerchantsPage> {
               loading: () => const Center(child: AppLoaderCircular()),
               error: (e, _) => Center(
                 child: PremiumEmptyState(
+                  art: GenieKind.error,
                   icon: Icons.error_outline_rounded,
                   title: l10n.error,
                   message: l10n.errorLoading,
@@ -140,6 +142,7 @@ class _AdminMerchantsPageState extends ConsumerState<AdminMerchantsPage> {
               data: (merchants) {
                 if (merchants.isEmpty) {
                   return PremiumEmptyState(
+                    art: GenieKind.merchantStore,
                     icon: Icons.store_outlined,
                     title: l10n.noMerchantsAdmin,
                     message: l10n.noMerchantsAdmin,
@@ -236,6 +239,7 @@ class _AdminMerchantsPageState extends ConsumerState<AdminMerchantsPage> {
                   }
                   if (snap.hasError) {
                     return PremiumEmptyState(
+                      art: GenieKind.error,
                       icon: Icons.error_outline,
                       title: AppLocalizations.of(ctx).error,
                       message: AppLocalizations.of(ctx).failedToLoad,
@@ -245,6 +249,7 @@ class _AdminMerchantsPageState extends ConsumerState<AdminMerchantsPage> {
                   if (products.isEmpty) {
                     return Center(
                       child: PremiumEmptyState(
+                        art: GenieKind.merchantInventory,
                         icon: Icons.inventory_2_outlined,
                         title: l10n.noData,
                         message: l10n.noData,

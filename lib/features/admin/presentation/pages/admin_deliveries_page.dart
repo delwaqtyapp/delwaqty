@@ -1,3 +1,4 @@
+import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:delwaqty/services/admin/admin_providers.dart';
@@ -112,6 +113,7 @@ class _AdminDeliveriesPageState extends ConsumerState<AdminDeliveriesPage> {
               loading: () => const Center(child: AppLoaderCircular()),
               error: (e, _) => Center(
                 child: PremiumEmptyState(
+                  art: GenieKind.error,
                   icon: Icons.error_outline_rounded,
                   title: l10n.error,
                   message: l10n.errorLoading,
@@ -128,6 +130,7 @@ class _AdminDeliveriesPageState extends ConsumerState<AdminDeliveriesPage> {
 
                 if (filtered.isEmpty) {
                   return PremiumEmptyState(
+                    art: GenieKind.scooter,
                     icon: Icons.inventory_2_outlined,
                     title: l10n.noDeliveriesFound,
                     message: _serviceFilter.isEmpty

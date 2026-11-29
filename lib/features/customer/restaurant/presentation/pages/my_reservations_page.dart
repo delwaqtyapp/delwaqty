@@ -100,6 +100,7 @@ class MyReservationsPage extends ConsumerWidget {
       body: reservationsAsync.when(
         loading: () => const Center(child: AppLoaderCircular()),
         error: (e, _) => PremiumEmptyState(
+          art: GenieKind.error,
           icon: Icons.error_outline,
           title: l10n.error,
           message: appErrorText(context, e),
@@ -107,7 +108,7 @@ class MyReservationsPage extends ConsumerWidget {
         data: (reservations) {
           if (reservations.isEmpty) {
             return PremiumEmptyState(
-              art: GenieKind.box,
+              art: GenieKind.verifyPending,
               icon: Icons.event_busy_outlined,
               title: l10n.noReservations,
               message: l10n.noReservationsMessage,

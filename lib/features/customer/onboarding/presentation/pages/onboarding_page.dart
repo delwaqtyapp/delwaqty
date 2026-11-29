@@ -1,3 +1,4 @@
+import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -227,12 +228,14 @@ class _OnboardingSlideData {
     required this.description,
     required this.icon,
     required this.illustration,
+    this.genie,
   });
 
   final String title;
   final String description;
   final IconData icon;
   final String illustration;
+  final GenieKind? genie;
 }
 
 class _OnboardingSlides {
@@ -242,36 +245,42 @@ class _OnboardingSlides {
       description: l10n.onboardingDesc1,
       icon: Icons.auto_awesome_rounded,
       illustration: '✨',
+      genie: GenieKind.orderPlaced,
     ),
     _OnboardingSlideData(
       title: l10n.onboardingTitle2,
       description: l10n.onboardingDesc2,
       icon: Icons.restaurant_rounded,
       illustration: '🍕',
+      genie: GenieKind.merchantStore,
     ),
     _OnboardingSlideData(
       title: l10n.onboardingTitle6,
       description: l10n.onboardingDesc6,
       icon: Icons.shopping_bag_rounded,
       illustration: '🛍️',
+      genie: GenieKind.merchantInventory,
     ),
     _OnboardingSlideData(
       title: l10n.onboardingTitle3,
       description: l10n.onboardingDesc3,
       icon: Icons.home_repair_service_rounded,
       illustration: '🔧',
+      genie: GenieKind.adminSettings,
     ),
     _OnboardingSlideData(
       title: l10n.onboardingTitle4,
       description: l10n.onboardingDesc4,
       icon: Icons.delivery_dining_rounded,
       illustration: '📍',
+      genie: GenieKind.scooter,
     ),
     _OnboardingSlideData(
       title: l10n.onboardingTitle5,
       description: l10n.onboardingDesc5,
       icon: Icons.rocket_launch_rounded,
       illustration: '🚀',
+      genie: GenieKind.trackOnway,
     ),
   ];
 }
@@ -301,10 +310,12 @@ class _OnboardingSlideWidget extends StatelessWidget {
             builder: (context, child) {
               return Transform.scale(scale: enterScale.value, child: child);
             },
-            child: Text(
-              slide.illustration,
-              style: AppTextStyles.displayLarge.copyWith(fontSize: 80),
-            ),
+            child: slide.genie != null
+                ? GenieArt(kind: slide.genie!, size: 96)
+                : Text(
+                    slide.illustration,
+                    style: AppTextStyles.displayLarge.copyWith(fontSize: 80),
+                  ),
           ),
           const SizedBox(height: 24),
           AnimatedBuilder(

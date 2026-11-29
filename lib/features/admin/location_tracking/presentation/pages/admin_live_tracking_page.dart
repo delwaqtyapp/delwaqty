@@ -1,3 +1,4 @@
+import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:delwaqty/features/admin/location_tracking/presentation/location_providers.dart';
@@ -37,6 +38,7 @@ class _AdminLiveTrackingPageState extends ConsumerState<AdminLiveTrackingPage> {
       body: driversAsync.when(
         loading: () => const Center(child: AppLoaderCircular()),
         error: (e, _) => PremiumEmptyState(
+          art: GenieKind.error,
           icon: Icons.error_outline,
           title: l10n.error,
           message: appErrorText(context, e),
@@ -44,6 +46,7 @@ class _AdminLiveTrackingPageState extends ConsumerState<AdminLiveTrackingPage> {
         data: (drivers) {
           if (drivers.isEmpty) {
             return PremiumEmptyState(
+              art: GenieKind.emptyAddresses,
               icon: Icons.map_outlined,
               title: l10n.noActiveDrivers,
               message: l10n.noActiveDriversDescription,

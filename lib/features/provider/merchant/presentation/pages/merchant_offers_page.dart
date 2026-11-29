@@ -96,6 +96,7 @@ class _MerchantOffersPageState extends ConsumerState<MerchantOffersPage> {
               ),
               error: (e, _) => Center(
                 child: PremiumEmptyState(
+                  art: GenieKind.error,
                   icon: Icons.error_outline_rounded,
                   title: l10n.error,
                   message: l10n.errorLoading,
@@ -114,7 +115,7 @@ class _MerchantOffersPageState extends ConsumerState<MerchantOffersPage> {
                 if (filtered.isEmpty) {
                   return Center(
                     child: PremiumEmptyState(
-                      art: GenieKind.box,
+                      art: GenieKind.adminReports,
                       icon: Icons.local_offer_outlined,
                       title: l10n.noOffersYet,
                       message: _searchQuery.isNotEmpty

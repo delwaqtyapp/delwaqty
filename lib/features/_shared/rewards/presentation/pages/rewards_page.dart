@@ -44,10 +44,10 @@ class RewardsPage extends ConsumerWidget {
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Icon(
-                    Icons.card_giftcard_rounded,
+                  const GenieArt(
+                    kind: GenieKind.emptyWallet,
                     size: 64,
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    artSize: 88,
                   ),
                   const SizedBox(height: 16),
                   Text(

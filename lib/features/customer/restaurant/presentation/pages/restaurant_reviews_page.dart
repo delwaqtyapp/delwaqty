@@ -170,7 +170,7 @@ class _RestaurantReviewsPageState extends ConsumerState<RestaurantReviewsPage> {
                 if (reviews.isEmpty) {
                   return Center(
                     child: PremiumEmptyState(
-                      art: GenieKind.box,
+                      art: GenieKind.merchantReviews,
                       icon: Icons.reviews_outlined,
                       title: l10n.noReviewsYet,
                       message: l10n.beTheFirst,

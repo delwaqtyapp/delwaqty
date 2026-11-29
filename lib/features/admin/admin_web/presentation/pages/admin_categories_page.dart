@@ -1,6 +1,8 @@
 import 'package:delwaqty/core/extensions/context_extensions.dart'
     show TrackedSnackBar;
 
+import 'package:delwaqty/shared/widgets/genie_art.dart';
+
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
@@ -326,7 +328,7 @@ class _AdminCategoriesPageState extends ConsumerState<AdminCategoriesPage> {
                   return AdminEmptyState(
                     message:
                         '${l10n.adminCategoriesEmpty}\n${l10n.adminCategoriesEmptyHint}',
-                    icon: Icons.category_rounded,
+                    art: GenieKind.adminSettings,
                   );
                 }
 

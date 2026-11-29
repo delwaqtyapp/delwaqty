@@ -99,6 +99,7 @@ class _MerchantReviewsPageState extends ConsumerState<MerchantReviewsPage> {
               ),
               error: (e, _) => Center(
                 child: PremiumEmptyState(
+                  art: GenieKind.error,
                   icon: Icons.error_outline_rounded,
                   title: l10n.error,
                   message: l10n.errorLoading,

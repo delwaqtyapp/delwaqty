@@ -1,5 +1,6 @@
 import 'package:delwaqty/core/extensions/context_extensions.dart'
     show TrackedSnackBar;
+import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:delwaqty/core/utils/avatar_initial.dart';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -204,7 +205,7 @@ class _AdminVerificationsWebPageState extends State<AdminVerificationsWebPage> {
                 : _requests.isEmpty
                 ? AdminEmptyState(
                     message: l10n.adminVerificationsEmpty,
-                    icon: Icons.verified_rounded,
+                    art: GenieKind.verifyPending,
                   )
                 : _buildList(l10n),
           ),

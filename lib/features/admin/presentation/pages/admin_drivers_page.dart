@@ -1,5 +1,6 @@
 import 'package:delwaqty/core/extensions/context_extensions.dart'
     show TrackedSnackBar;
+import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/features/admin/presentation/widgets/driver_document_review_dialog.dart';
@@ -208,6 +209,7 @@ class _AdminDriversPageState extends ConsumerState<AdminDriversPage> {
               loading: () => const Center(child: AppLoaderCircular()),
               error: (e, _) => Center(
                 child: PremiumEmptyState(
+                  art: GenieKind.error,
                   icon: Icons.error_outline_rounded,
                   title: l10n.error,
                   message: l10n.errorLoading,
@@ -226,6 +228,7 @@ class _AdminDriversPageState extends ConsumerState<AdminDriversPage> {
 
                 if (filtered.isEmpty) {
                   return PremiumEmptyState(
+                    art: GenieKind.captainHub,
                     icon: Icons.person_off_outlined,
                     title: l10n.noAdminDriversFound,
                     message: l10n.noDriversMatch,

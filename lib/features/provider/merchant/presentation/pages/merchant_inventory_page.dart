@@ -46,6 +46,7 @@ class MerchantInventoryPage extends ConsumerWidget {
       body: merchantIdAsync.when(
         loading: () => const Center(child: AppLoaderCircular()),
         error: (e, _) => PremiumEmptyState(
+          art: GenieKind.error,
           icon: Icons.error_outline,
           title: l10n.error,
           message: l10n.failedToLoad,
@@ -81,6 +82,7 @@ class _InventoryBody extends ConsumerWidget {
     return stockAsync.when(
       loading: () => const Center(child: AppLoaderCircular()),
       error: (e, _) => PremiumEmptyState(
+        art: GenieKind.error,
         icon: Icons.error_outline,
         title: l10n.error,
         message: l10n.failedToLoad,

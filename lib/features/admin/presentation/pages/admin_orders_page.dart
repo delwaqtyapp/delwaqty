@@ -1,5 +1,6 @@
 import 'package:delwaqty/core/extensions/context_extensions.dart'
     show TrackedSnackBar;
+import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -178,6 +179,7 @@ class _AdminOrdersPageState extends ConsumerState<AdminOrdersPage> {
               loading: () => const Center(child: AppLoaderCircular()),
               error: (e, _) => Center(
                 child: PremiumEmptyState(
+                  art: GenieKind.error,
                   icon: Icons.error_outline_rounded,
                   title: l10n.error,
                   message: l10n.errorLoading,
@@ -188,6 +190,7 @@ class _AdminOrdersPageState extends ConsumerState<AdminOrdersPage> {
               data: (orders) {
                 if (orders.isEmpty) {
                   return PremiumEmptyState(
+                    art: GenieKind.scooter,
                     icon: Icons.receipt_long_rounded,
                     title: l10n.noOrdersFound,
                     message: l10n.noOrdersFound,

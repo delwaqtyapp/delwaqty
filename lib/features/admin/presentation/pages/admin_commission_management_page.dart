@@ -1,5 +1,6 @@
 import 'package:delwaqty/core/extensions/context_extensions.dart'
     show TrackedSnackBar;
+import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -196,6 +197,7 @@ class _AdminCommissionManagementPageState
         loading: () => const Center(child: AppLoaderCircular()),
         error: (e, _) => Center(
           child: PremiumEmptyState(
+            art: GenieKind.error,
             icon: Icons.error_outline_rounded,
             title: l10n.error,
             message: l10n.errorLoading,
@@ -210,6 +212,7 @@ class _AdminCommissionManagementPageState
           if (rules.isEmpty) {
             return Center(
               child: PremiumEmptyState(
+                art: GenieKind.emptyWallet,
                 icon: Icons.percent_rounded,
                 title: l10n.adminCommissions,
                 message: l10n.noResults,

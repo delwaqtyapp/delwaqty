@@ -35,6 +35,7 @@ class _MySuggestionsPageState extends ConsumerState<MySuggestionsPage> {
       body: suggestionsAsync.when(
         loading: () => const Center(child: AppLoaderCircular()),
         error: (e, _) => PremiumEmptyState(
+          art: GenieKind.error,
           icon: Icons.error_outline,
           title: l10n.error,
           message: appErrorText(context, e),
@@ -44,7 +45,7 @@ class _MySuggestionsPageState extends ConsumerState<MySuggestionsPage> {
         data: (suggestions) {
           if (suggestions.isEmpty) {
             return PremiumEmptyState(
-              art: GenieKind.box,
+              art: GenieKind.adminReports,
               icon: Icons.lightbulb_outline_rounded,
               title: l10n.noSuggestions,
               message: l10n.noSuggestionsDescription,

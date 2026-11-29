@@ -1,3 +1,4 @@
+import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
@@ -35,6 +36,7 @@ class ServicePerformancePage extends ConsumerWidget {
       body: dataAsync.when(
         loading: () => const Center(child: AppLoaderCircular()),
         error: (e, _) => PremiumEmptyState(
+          art: GenieKind.error,
           icon: Icons.error_outline,
           title: l10n.error,
           message: l10n.failedToLoad,
@@ -49,6 +51,7 @@ class ServicePerformancePage extends ConsumerWidget {
 
           if (!hasAny) {
             return PremiumEmptyState(
+              art: GenieKind.adminReports,
               icon: Icons.auto_graph,
               title: l10n.noDataYet,
               message: l10n.adminServicePerformancePending,

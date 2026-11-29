@@ -1,5 +1,6 @@
 import 'package:delwaqty/core/extensions/context_extensions.dart'
     show TrackedSnackBar;
+import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -101,6 +102,7 @@ class _AdminSanctionsPageState extends ConsumerState<AdminSanctionsPage> {
       body: sanctionsAsync.when(
         loading: () => const Center(child: AppLoaderCircular()),
         error: (e, _) => PremiumEmptyState(
+          art: GenieKind.error,
           icon: Icons.error_outline,
           title: l10n.error,
           message: appErrorText(context, e),
@@ -108,6 +110,7 @@ class _AdminSanctionsPageState extends ConsumerState<AdminSanctionsPage> {
         data: (sanctions) {
           if (sanctions.isEmpty) {
             return PremiumEmptyState(
+              art: GenieKind.adminReports,
               icon: Icons.gavel_outlined,
               title: l10n.noSanctions,
               message: l10n.noSanctionsDescription,

@@ -1,3 +1,4 @@
+import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -190,6 +191,7 @@ class _AdminSuggestionsPageState extends ConsumerState<AdminSuggestionsPage> {
                 ? const Center(child: AppLoaderCircular())
                 : _error != null
                 ? PremiumEmptyState(
+                    art: GenieKind.error,
                     icon: Icons.error_outline,
                     title: l10n.error,
                     message: appErrorText(context, _error!),
@@ -198,6 +200,7 @@ class _AdminSuggestionsPageState extends ConsumerState<AdminSuggestionsPage> {
                   )
                 : _items.isEmpty
                 ? PremiumEmptyState(
+                    art: GenieKind.adminReports,
                     icon: Icons.lightbulb_outline_rounded,
                     title: l10n.noSuggestions,
                     message: l10n.noSuggestionsDescription,

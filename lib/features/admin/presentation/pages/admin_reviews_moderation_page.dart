@@ -1,5 +1,6 @@
 import 'package:delwaqty/core/extensions/context_extensions.dart'
     show TrackedSnackBar;
+import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:delwaqty/services/admin/admin_providers.dart';
@@ -101,6 +102,7 @@ class _ReviewsList extends ConsumerWidget {
         loading: () => const Center(child: AppLoaderCircular()),
         error: (e, _) => Center(
           child: PremiumEmptyState(
+            art: GenieKind.error,
             icon: Icons.error_outline_rounded,
             title: l10n.error,
             message: l10n.errorLoading,
@@ -116,6 +118,7 @@ class _ReviewsList extends ConsumerWidget {
                 SizedBox(
                   height: 300,
                   child: PremiumEmptyState(
+                    art: GenieKind.merchantReviews,
                     icon: emptyIcon,
                     title: l10n.noReviewsYet,
                     message: l10n.noReviewsYet,

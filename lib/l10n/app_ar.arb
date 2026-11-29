@@ -3333,6 +3333,11 @@
   "activatedCelebrationContinue": "متابعة",
   "biometricNeedsPassword": "تسجيل الدخول بالبصمة يحتاج كلمة مرور. حسابك مسجّل عبر جوجل أو فيسبوك ولا توجد له كلمة مرور بعد: استخدم «نسيت كلمة المرور» في شاشة الدخول لتعيين واحدة ثم ارجع هنا.",
   "biometricNeedsIdentifier": "أضف اسم مستخدم أو رقم هاتف لملفك الشخصي أولاً ثم فعّل الدخول بالبصمة.",
+  "adminHeroGmv": "إجمالي المبيعات (GMV)",
+  "adminHeroAccrued": "مستحقة (غير محققة)",
+  "adminAllActions": "كل الإجراءات",
+  "adminHeroDelivered": "الطلبات المُسلَّمة",
+  "adminHeroAllTime": "منذ البداية",
   "opProofVisible": "سيرى التاجر صورة الإيصال التي ترفقها.",
   "opOwnerOnly": "إدارة المدفوعات متاحة لمالك المتجر فقط."
 }

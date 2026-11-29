@@ -115,6 +115,9 @@ class PlatformIntelligenceDataSource {
       },
     );
     final data = _unwrapResponse(response, 'platform_commission_summary');
+    if (data.isEmpty || data['error'] != null) {
+      throw StateError('platform_commission_summary: ${data['error']}');
+    }
     return CommissionSummary.fromJson(data);
   }
 

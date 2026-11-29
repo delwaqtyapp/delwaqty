@@ -9474,6 +9474,21 @@ class AppLocalizationsAr extends AppLocalizations {
       'أضف اسم مستخدم أو رقم هاتف لملفك الشخصي أولاً ثم فعّل الدخول بالبصمة.';
 
   @override
+  String get adminHeroGmv => 'إجمالي المبيعات (GMV)';
+
+  @override
+  String get adminHeroAccrued => 'مستحقة (غير محققة)';
+
+  @override
+  String get adminAllActions => 'كل الإجراءات';
+
+  @override
+  String get adminHeroDelivered => 'الطلبات المُسلَّمة';
+
+  @override
+  String get adminHeroAllTime => 'منذ البداية';
+
+  @override
   String get opProofVisible => 'سيرى التاجر صورة الإيصال التي ترفقها.';
 
   @override

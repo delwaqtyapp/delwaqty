@@ -9569,6 +9569,21 @@ class AppLocalizationsEn extends AppLocalizations {
       'Add a username or phone number to your profile first, then turn on fingerprint login.';
 
   @override
+  String get adminHeroGmv => 'Total sales (GMV)';
+
+  @override
+  String get adminHeroAccrued => 'Accrued (not earned)';
+
+  @override
+  String get adminAllActions => 'All actions';
+
+  @override
+  String get adminHeroDelivered => 'delivered orders';
+
+  @override
+  String get adminHeroAllTime => 'All time';
+
+  @override
   String get opProofVisible =>
       'The merchant will see the proof image you attach.';
 

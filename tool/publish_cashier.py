@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Attach the cashier zip and installers to the development release. Fail-closed.
 
-Cashier assets are immutable, build-numbered files. This publisher NEVER
-reads or writes versions.json (the Flutter update manifest): the cashier has
-no in-app update in this release, the family reinstalls by hand. Existing
+Cashier assets are immutable, build-numbered files. After uploading them this
+publisher merges ONLY the cashier-net8/cashier-net48 channels into versions.json
+(shared with the Flutter apps; fail-closed, other channels preserved). Existing
 assets are never clobbered; a retry re-proves them by hash. Runs ONLY inside
 the serialized pos-windows.yml workflow on master, from the master commit
 that started the run (never from the built ref).
@@ -19,6 +19,8 @@ import tempfile
 
 REPO = 'delwaqtyapp/delwaqty'
 TAG = 'development'
+CHANNELS = ('cashier-net8', 'cashier-net48')
+NOTES = 'تحديث الكاشير'
 # The workflow must run from the default branch; the publisher code is the
 # master commit that started the run, never the built ref.
 WORKFLOW = f'{REPO}/.github/workflows/pos-windows.yml@refs/heads/master'
@@ -41,6 +43,69 @@ def digest(path):
         for chunk in iter(lambda: stream.read(1024 * 1024), b''):
             value.update(chunk)
     return value.hexdigest()
+
+
+def validate_manifest(doc):
+    """Schema check on the downloaded manifest. Any doubt means abort."""
+    if not isinstance(doc, dict) or not isinstance(doc.get('channels'), dict):
+        raise SystemExit('Downloaded manifest failed the schema check')
+    if not doc['channels']:
+        # An empty manifest means the Flutter channels are already gone;
+        # publishing into it would bless the erasure. Abort.
+        raise SystemExit('Downloaded manifest has no channels; refusing to publish')
+    for name, channel in doc['channels'].items():
+        if not isinstance(name, str) or not isinstance(channel, dict):
+            raise SystemExit('Downloaded manifest failed the schema check')
+        version = channel.get('version')
+        if not isinstance(version, int) or isinstance(version, bool) or version <= 0:
+            raise SystemExit(f'Channel {name} has no valid monotonic version')
+        for key in ('versionName', 'apk', 'notes'):
+            if key in channel and not isinstance(channel[key], str):
+                raise SystemExit(f'Channel {name} field {key} is not a string')
+        if 'sha256' in channel and not (
+                isinstance(channel['sha256'], str)
+                and re.fullmatch(r'[0-9a-f]{64}', channel['sha256'])):
+            raise SystemExit(f'Channel {name} has a malformed sha256')
+    return doc
+
+
+def fetch_manifest(directory):
+    """Fail-closed read of the live manifest. NO empty-manifest fallback."""
+    try:
+        gh('release', 'download', TAG, '-R', REPO, '-p', 'versions.json',
+           '--clobber', '-D', str(directory))
+    except subprocess.CalledProcessError as exc:
+        raise SystemExit(f'Refusing to publish: manifest download failed ({exc.returncode}). '
+                         'Never overwrite the shared manifest on a read failure.')
+    try:
+        doc = json.loads((Path(directory) / 'versions.json').read_text())
+    except (OSError, json.JSONDecodeError) as exc:
+        raise SystemExit(f'Refusing to publish: manifest unreadable ({exc})')
+    return validate_manifest(doc)
+
+
+def check_monotonic(manifest, build):
+    """A publish may only move its own channels forward."""
+    for name in CHANNELS:
+        current = manifest['channels'].get(name)
+        if current and current['version'] >= build:
+            raise SystemExit(
+                f'{name} is already at {current["version"]}; refusing non-forward publish {build}')
+
+
+def merge(manifest, build, assets):
+    """assets: {channel: (versioned_asset_name, sha256)}. Preserves everything else."""
+    merged = copy.deepcopy(manifest)
+    for name in CHANNELS:
+        asset_name, sha = assets[name]
+        merged['channels'][name] = {
+            'version': build,
+            'versionName': f'1.0.0-b{build}',
+            'apk': asset_name,
+            'notes': NOTES,
+            'sha256': sha,
+        }
+    return validate_manifest(merged)
 
 
 def check_provenance(directory, build):
@@ -122,7 +187,21 @@ def main():
                '--clobber', '-D', str(check))
             if digest(check / name) != local:
                 raise SystemExit(f'Post-upload hash proof failed: {name}')
-        print(json.dumps({'build': build, 'assets': {k: str(v) for k, v in names.items()}}, indent=2))
+            if key in installers:
+                installers[key] = (name, local)
+        # Merge the cashier channels into the shared manifest, then prove the
+        # round trip. Every failure above left the manifest alone.
+        manifest = fetch_manifest(root)
+        check_monotonic(manifest, build)
+        merged = merge(manifest, build, installers)
+        merged_path = root / 'versions.json'
+        merged_path.write_text(json.dumps(merged, ensure_ascii=False, indent=2) + '\n')
+        gh('release', 'upload', TAG, '-R', REPO, str(merged_path), '--clobber')
+        check2 = root / 'verify2'
+        check2.mkdir()
+        if fetch_manifest(check2) != merged:
+            raise SystemExit('Round-trip manifest mismatch')
+        print(json.dumps({'build': build, 'channels': {c: installers[c][1] for c in CHANNELS}}, indent=2))
 
 
 if __name__ == '__main__':

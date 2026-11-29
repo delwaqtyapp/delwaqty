@@ -8,9 +8,10 @@ name: POS Windows cashier (shops and restaurants)
 #    Publishing is OPT-IN (publish=true): only then are the zip and the two
 #    installers attached to the rolling 'development' release. Validation
 #    runs leave the release untouched.
-# Cashier assets are immutable, build-numbered files. This workflow never
-# touches versions.json (the Flutter update manifest) and the cashier has no
-# in-app update: a new build is installed by hand over the old one.
+# Cashier assets are immutable, build-numbered files. The publisher adds only
+# the cashier-net8/cashier-net48 channels to versions.json (shared with the
+# Flutter apps, other channels preserved). The app checks that manifest from
+# its Settings screen (in-app OTA) and verifies the installer SHA-256.
 # Not usable end to end until the Windows proof checklist
 # (pos/docs/windows-proof-checklist.md) has been run once by a person on a
 # real PC with TEST data.
@@ -96,6 +97,21 @@ jobs:
 
       - name: Unit tests (Pos.Core)
         run: dotnet test pos/Delwaqty.Pos.Core.Tests/Delwaqty.Pos.Core.Tests.csproj -c Release --nologo
+
+      - name: Stamp the OTA build number (working tree only, never committed)
+        # The cashier's OTA channel compares a monotonic build number, like
+        # the Flutter buildNumber. The workflow run number is that counter;
+        # only this runner's checkout is stamped, the ref stays untouched.
+        shell: pwsh
+        run: |
+          $p = "pos/Delwaqty.Pos.Wpf/PosConfig.cs"
+          $t = [IO.File]::ReadAllText($p)
+          $new = $t -replace 'OtaBuildNumber = \d+', "OtaBuildNumber = ${{ github.run_number }}"
+          # Never ship an unstamped build: OtaBuildNumber 0 would consume
+          # every published update as "newer".
+          if ($new -eq $t) { throw "OTA build stamp did not match OtaBuildNumber in $p" }
+          if ($new -notmatch "OtaBuildNumber = ${{ github.run_number }};") { throw "OTA build stamp verification failed" }
+          [IO.File]::WriteAllText($p, $new)
 
       - name: Publish shop cashier (net8.0-windows, win-x64, self-contained)
         run: >-
@@ -257,7 +273,7 @@ jobs:
 
           Start: DelwaqtyShopPos.exe
           Data dir: C:\ProgramData\DelwaqtyPos
-          No auto-update: to move to a newer build, run its installer over this one
+          Update: Settings > "Check for app update" (or run a newer installer over this one)
           (the data folder is kept).
 
           ----------------------------------------------------------
@@ -271,7 +287,7 @@ jobs:
           - استخدم بيانات تجريبية فقط. ماتشغّلهاش في يوم شغل حقيقي.
           - بعد التثبيت، اتبع الملف pos/docs/windows-proof-checklist.md
             وقول لنا على أي حاجة غريبة.
-          - مفيش تحديث تلقائي: النسخة الجديدة بتتثبّت فوق القديمة
+          - التحديث: من الإعدادات زر "التحقق من تحديث التطبيق" (أو ثبّت النسخة الجديدة فوق القديمة)
             ومجلد البيانات بيفضل زي ما هو.
           - مفيش مرتجعات في النسخة دي (إلغاء فاتورة كاملة بس).
 
@@ -371,8 +387,8 @@ jobs:
       - name: Publish the zip and installers (fail-closed)
         # tool/publish_cashier.py: validates build provenance (this run id +
         # the build job commit), uploads the immutable build-numbered zip and
-        # installers (never clobbering), and hash-proves each upload. It does
-        # not read or write versions.json.
+        # installers (never clobbering), hash-proves each upload, then merges
+        # only the cashier-net8/cashier-net48 channels into versions.json.
         env:
           GH_TOKEN: ${{ github.token }}
           BUILD_SHA: ${{ needs.build-cashier.outputs.build_sha }}

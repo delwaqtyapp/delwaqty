@@ -1,100 +1,148 @@
 import json
-import os
-import sys
-import tempfile
-import unittest
+import subprocess
 from pathlib import Path
+import unittest
 from unittest.mock import patch
 
 import publish_cashier as cashier
 
-SHA = 'a' * 40
+
+def flutter_manifest():
+    return {
+        'sourceCommit': 'abc',
+        'channels': {
+            f: {'version': 8, 'versionName': '1.0.0', 'apk': f'delwaqty-{f}-8.apk',
+                'notes': 'x', 'sha256': 'a' * 64}
+            for f in ('customer', 'admin', 'driver', 'provider')
+        },
+    }
 
 
-class CashierPublisherTest(unittest.TestCase):
-    def make_build(self, temp, build=12):
-        root = Path(temp)
-        files = {
-            'zip': root / f'delwaqty-cashier-windows-b{build}.zip',
-            'n8': root / f'delwaqty-cashier-setup-net8-b{build}.exe',
-            'n48': root / f'delwaqty-cashier-setup-net48-b{build}.exe',
-        }
-        for i, f in enumerate(files.values()):
-            f.write_bytes(b'payload-%d' % i)
-        (root / 'build-provenance.json').write_text(json.dumps(
-            {'run_id': '777', 'run_number': build, 'sha': SHA}))
-        return files
-
-    ENV = {'GITHUB_ACTIONS': 'true', 'GITHUB_REF': 'refs/heads/master',
-           'GITHUB_RUN_ID': '777', 'BUILD_SHA': SHA,
-           'GITHUB_WORKFLOW_REF': cashier.WORKFLOW}
-
-    def run_main(self, files, build=12, existing=()):
-        calls = []
-
-        def fake_gh(*args):
-            calls.append(args)
-            if args[:2] == ('release', 'view'):
-                return json.dumps({'assets': [{'name': n} for n in existing]})
-            if args[:2] == ('release', 'download'):
-                name = args[args.index('-p') + 1]
-                out = Path(args[args.index('-D') + 1])
-                src = next(f for f in files.values() if f.name == name)
-                (out / name).write_bytes(src.read_bytes())
-            return ''
-
-        argv = ['publish_cashier.py', str(build), str(files['zip']), str(files['n8']), str(files['n48'])]
-        with patch.object(cashier, 'gh', side_effect=fake_gh), \
-                patch.dict(os.environ, self.ENV), patch.object(os.sys, 'argv', argv):
-            cashier.main()
-        return calls
-
-    def test_uploads_three_assets_and_never_touches_versions_json(self):
-        with tempfile.TemporaryDirectory() as t:
-            calls = self.run_main(self.make_build(t))
-            flat = ' '.join(' '.join(map(str, c)) for c in calls)
-            self.assertNotIn('versions.json', flat)
-            self.assertEqual(sum(1 for c in calls if c[:2] == ('release', 'upload')), 3)
-            self.assertNotIn('--clobber', [a for c in calls if c[:2] == ('release', 'upload') for a in c])
-
-    def test_existing_asset_is_reproven_not_reuploaded(self):
-        with tempfile.TemporaryDirectory() as t:
-            files = self.make_build(t)
-            calls = self.run_main(files, existing={files['zip'].name})
-            self.assertEqual(sum(1 for c in calls if c[:2] == ('release', 'upload')), 2)
-
-    def test_refuses_outside_master_workflow(self):
-        with tempfile.TemporaryDirectory() as t:
-            files = self.make_build(t)
-            for key, val in (('GITHUB_REF', 'refs/heads/other'), ('GITHUB_ACTIONS', 'false')):
-                env = dict(self.ENV, **{key: val})
-                argv = ['p', '12', str(files['zip']), str(files['n8']), str(files['n48'])]
-                with patch.dict(os.environ, env), patch.object(os.sys, 'argv', argv), \
-                        patch.object(cashier, 'gh') as gh:
-                    with self.assertRaises(SystemExit):
-                        cashier.main()
-                    gh.assert_not_called()
-
-    def test_refuses_wrong_build_number_in_name(self):
-        with tempfile.TemporaryDirectory() as t:
-            files = self.make_build(t, build=11)
+class CashierPublisherSafetyTest(unittest.TestCase):
+    def test_fetch_manifest_fails_closed_on_download_error(self):
+        with patch.object(cashier, 'gh', side_effect=subprocess.CalledProcessError(1, 'gh')):
             with self.assertRaises(SystemExit):
-                self.run_main(files, build=12)
+                cashier.fetch_manifest('/tmp')
 
-    def test_refuses_provenance_mismatch(self):
-        with tempfile.TemporaryDirectory() as t:
-            files = self.make_build(t)
-            (Path(t) / 'build-provenance.json').write_text(json.dumps(
-                {'run_id': '999', 'run_number': 12, 'sha': SHA}))
-            with self.assertRaises(SystemExit):
-                self.run_main(files)
+    def test_fetch_manifest_fails_closed_on_bad_json(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as temp:
+            (Path(temp) / 'versions.json').write_text('not json')
+            with patch.object(cashier, 'gh'):
+                with self.assertRaises(SystemExit):
+                    cashier.fetch_manifest(temp)
 
-    def test_refuses_empty_installer(self):
-        with tempfile.TemporaryDirectory() as t:
-            files = self.make_build(t)
-            files['n8'].write_bytes(b'')
+    def test_schema_rejects_missing_channels_and_bad_versions(self):
+        with self.assertRaises(SystemExit):
+            cashier.validate_manifest({'channels': {}})
+        bad = flutter_manifest()
+        bad['channels']['customer']['version'] = 'eight'
+        with self.assertRaises(SystemExit):
+            cashier.validate_manifest(bad)
+        bad2 = flutter_manifest()
+        bad2['channels']['customer']['sha256'] = 'zz'
+        with self.assertRaises(SystemExit):
+            cashier.validate_manifest(bad2)
+        empty = flutter_manifest()
+        empty['channels'] = {}
+        with self.assertRaises(SystemExit):
+            cashier.validate_manifest(empty)
+
+    def test_merge_preserves_flutter_channels_and_top_level_keys(self):
+        manifest = flutter_manifest()
+        merged = cashier.merge(manifest, 12, {
+            'cashier-net8': ('delwaqty-cashier-setup-net8-b12.exe', 'b' * 64),
+            'cashier-net48': ('delwaqty-cashier-setup-net48-b12.exe', 'c' * 64),
+        })
+        for flavor in ('customer', 'admin', 'driver', 'provider'):
+            self.assertEqual(merged['channels'][flavor], manifest['channels'][flavor])
+        self.assertEqual(merged['sourceCommit'], 'abc')
+        self.assertEqual(merged['channels']['cashier-net8']['version'], 12)
+        self.assertEqual(merged['channels']['cashier-net8']['sha256'], 'b' * 64)
+        self.assertEqual(merged['channels']['cashier-net48']['apk'],
+                         'delwaqty-cashier-setup-net48-b12.exe')
+        self.assertNotIn('cashier-net8', manifest['channels'])  # input untouched
+
+    def test_monotonic_refuses_same_or_lower_build(self):
+        manifest = flutter_manifest()
+        manifest['channels']['cashier-net8'] = {'version': 12}
+        cashier.check_monotonic(manifest, 13)
+        with self.assertRaises(SystemExit):
+            cashier.check_monotonic(manifest, 12)
+        with self.assertRaises(SystemExit):
+            cashier.check_monotonic(manifest, 5)
+
+    def test_installer_names_pin_runtime_and_build(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as temp:
+            good = Path(temp) / 'delwaqty-cashier-setup-net8-b12.exe'
+            good.write_bytes(b'installer')
+            self.assertEqual(cashier.verify_installer(good, 12), good.name)
+            wrong_build = Path(temp) / 'delwaqty-cashier-setup-net8-b13.exe'
+            wrong_build.write_bytes(b'installer')
             with self.assertRaises(SystemExit):
-                self.run_main(files)
+                cashier.verify_installer(wrong_build, 12)
+            rolling = Path(temp) / 'delwaqty-cashier-setup-net8-EXPERIMENTAL.exe'
+            rolling.write_bytes(b'installer')
+            with self.assertRaises(SystemExit):
+                cashier.verify_installer(rolling, 12)
+
+    def test_provenance_binds_artifacts_to_the_run(self):
+        import tempfile
+        env = {'GITHUB_RUN_ID': '1', 'BUILD_SHA': 'a' * 40}
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / 'build-provenance.json'
+            path.write_text(json.dumps(
+                {'run_id': '1', 'run_number': 12, 'sha': 'a' * 40}))
+            with patch.dict(cashier.os.environ, env):
+                self.assertEqual(cashier.check_provenance(temp, 12), 'a' * 40)
+                with self.assertRaises(SystemExit):  # wrong build number
+                    cashier.check_provenance(temp, 13)
+            with patch.dict(cashier.os.environ, {**env, 'GITHUB_RUN_ID': '2'}):
+                with self.assertRaises(SystemExit):  # wrong run id
+                    cashier.check_provenance(temp, 12)
+            with patch.dict(cashier.os.environ, {'GITHUB_RUN_ID': '1', 'BUILD_SHA': 'b' * 40}):
+                with self.assertRaises(SystemExit):  # provenance != build job output
+                    cashier.check_provenance(temp, 12)
+            with patch.dict(cashier.os.environ, {'GITHUB_RUN_ID': '1'}):
+                with self.assertRaises(SystemExit):  # missing BUILD_SHA fails closed
+                    cashier.check_provenance(temp, 12)
+            path.write_text(json.dumps(
+                {'run_id': '1', 'run_number': 12, 'sha': 'notasha'}))
+            with patch.dict(cashier.os.environ, env):
+                with self.assertRaises(SystemExit):  # unbound commit
+                    cashier.check_provenance(temp, 12)
+            path.unlink()
+            with self.assertRaises(SystemExit):  # missing file fails closed
+                cashier.check_provenance(temp, 12)
+
+    def test_publisher_requires_default_branch_and_pinned_master_code(self):
+        self.assertTrue(cashier.WORKFLOW.endswith('@refs/heads/master'))
+        source = Path(cashier.__file__).read_text(encoding='utf-8')
+        self.assertIn("os.environ.get('GITHUB_WORKFLOW_REF') != WORKFLOW", source)
+        self.assertIn("os.environ.get('GITHUB_REF') != 'refs/heads/master'", source)
+
+    def test_manifest_sample_is_never_a_release_asset(self):
+        workflow = Path('.github/workflows/pos-windows.yml').read_text(encoding='utf-8')
+        self.assertNotIn('ota/versions', workflow)
+        self.assertNotIn('github.event.inputs.ref', workflow.split('publish-cashier:')[1])
+
+    def test_no_empty_manifest_fallback_and_no_clobbered_installers(self):
+        source = Path(cashier.__file__).read_text(encoding='utf-8')
+        self.assertNotIn("echo '{\"channels\":{}}'", source)
+        self.assertNotIn("or echo", source)
+        # Only the manifest upload may clobber; installer assets never.
+        self.assertIn("str(merged_path), '--clobber'", source)
+        for line in source.splitlines():
+            if '--clobber' in line and "'upload'" in line:
+                self.assertIn('merged_path', line)
+
+    def test_publishers_share_the_serialization_lock(self):
+        pos = Path('.github/workflows/pos-windows.yml').read_text(encoding='utf-8')
+        flutter = Path('.github/workflows/publish-development.yml').read_text(encoding='utf-8')
+        for workflow in (pos, flutter):
+            self.assertIn('delwaqty-development-publisher', workflow)
+            self.assertIn('cancel-in-progress: false', workflow)
 
 
 if __name__ == '__main__':

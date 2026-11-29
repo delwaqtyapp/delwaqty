@@ -13,6 +13,15 @@ namespace Delwaqty.Pos.Wpf
 
         public const string AppVersion = "1.0.0";
 
+        /// <summary>
+        /// Monotonic OTA build number, compared against this runtime's
+        /// cashier channel ("cashier-net8" or "cashier-net48") of the release
+        /// manifest (versions.json). The workflow stamps it from the run
+        /// number; local builds keep 0 and always look out of date when a
+        /// channel is published.
+        /// </summary>
+        public const int OtaBuildNumber = 0;
+
         public const string BuildFlavor = "Retail";
         public const string DefaultTitle = "دلوقتي كاشير";
         public const string ExeName = "DelwaqtyShopPos";

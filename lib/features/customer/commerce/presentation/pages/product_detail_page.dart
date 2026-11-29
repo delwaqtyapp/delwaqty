@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:delwaqty/features/customer/commerce/commerce_module.dart';
@@ -178,6 +179,7 @@ class _ProductDetailPageState extends ConsumerState<ProductDetailPage> {
           return Scaffold(
             appBar: AppBar(title: Text(l10n.loading)),
             body: ErrorState(
+              art: GenieKind.error,
               message: l10n.somethingWentWrong,
               onRetry: _retryLoadProduct,
             ),
@@ -188,7 +190,11 @@ class _ProductDetailPageState extends ConsumerState<ProductDetailPage> {
         if (product == null) {
           return Scaffold(
             appBar: AppBar(title: Text(l10n.error)),
-            body: ErrorState(message: l10n.noData, onRetry: _retryLoadProduct),
+            body: ErrorState(
+              art: GenieKind.error,
+              message: l10n.noData,
+              onRetry: _retryLoadProduct,
+            ),
           );
         }
 

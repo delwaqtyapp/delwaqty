@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
@@ -72,6 +73,7 @@ class ServiceReviewsPage extends ConsumerWidget {
               child: Center(child: AppLoader.circular()),
             ),
             error: (e, _) => ErrorState(
+              art: GenieKind.error,
               message: l10n.error,
               onRetry: () =>
                   ref.invalidate(serviceReviewSummaryProvider(scope)),
@@ -86,6 +88,7 @@ class ServiceReviewsPage extends ConsumerWidget {
             ),
             loading: () => const SizedBox.shrink(),
             error: (_, _) => ErrorState(
+              art: GenieKind.error,
               message: l10n.errorLoading,
               onRetry: () => ref.invalidate(myServiceReviewProvider(scope)),
             ),
@@ -117,6 +120,7 @@ class ServiceReviewsPage extends ConsumerWidget {
               child: Center(child: AppLoader.circular()),
             ),
             error: (e, _) => ErrorState(
+              art: GenieKind.error,
               message: l10n.error,
               onRetry: () => ref.invalidate(serviceReviewsProvider(scope)),
             ),

@@ -112,7 +112,7 @@ class _MerchantFavoritesTab extends ConsumerWidget {
               SizedBox(
                 height: MediaQuery.sizeOf(context).height * 0.7,
                 child: EmptyState(
-                  art: GenieKind.box,
+                  art: GenieKind.emptyFavorites,
                   icon: Icons.favorite_border_rounded,
                   title: l10n.noFavorites,
                   message: l10n.noFavoritesMessage,
@@ -145,6 +145,7 @@ class _MerchantFavoritesTab extends ConsumerWidget {
         ],
       ),
       error: (e, _) => ErrorState(
+        art: GenieKind.error,
         title: l10n.error,
         message: appErrorText(context, e),
         onRetry: () => ref.invalidate(_favoriteMerchantsProvider),
@@ -170,7 +171,7 @@ class _ProductFavoritesTab extends ConsumerWidget {
               SizedBox(
                 height: MediaQuery.sizeOf(context).height * 0.7,
                 child: EmptyState(
-                  art: GenieKind.box,
+                  art: GenieKind.emptyFavorites,
                   icon: Icons.favorite_border_rounded,
                   title: l10n.noFavorites,
                   message: l10n.noFavoritesMessage,
@@ -204,6 +205,7 @@ class _ProductFavoritesTab extends ConsumerWidget {
       },
       loading: () => const Center(child: AppLoaderCircular()),
       error: (e, _) => ErrorState(
+        art: GenieKind.error,
         title: l10n.error,
         message: appErrorText(context, e),
         onRetry: () => ref.invalidate(_favoriteProductsProvider),

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -436,15 +437,19 @@ class _MerchantPosPageState extends ConsumerState<MerchantPosPage> {
         ],
       ),
       body: merchantIdAsync.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
+        loading: () =>
+            const Center(child: GenieLoader(kind: GenieKind.loaderBox)),
         error: (e, _) => ErrorState(
+          art: GenieKind.error,
           message: appErrorText(context, e),
           retryLabel: AppLocalizations.of(context).errorRetryCta,
           onRetry: () => ref.invalidate(providerMerchantIdProvider),
         ),
         data: (merchantId) => productsAsync.when(
-          loading: () => const Center(child: CircularProgressIndicator()),
+          loading: () =>
+              const Center(child: GenieLoader(kind: GenieKind.loaderBox)),
           error: (e, _) => ErrorState(
+            art: GenieKind.error,
             message: appErrorText(context, e),
             retryLabel: AppLocalizations.of(context).errorRetryCta,
             onRetry: () => ref.invalidate(merchantProductsProvider),

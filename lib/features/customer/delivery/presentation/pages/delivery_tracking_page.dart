@@ -527,9 +527,14 @@ class _StatusTimeline extends StatelessWidget {
           end: 12,
           child: IgnorePointer(
             child: GenieArt(
-              kind: status == RideStatus.completed
-                  ? GenieKind.box
-                  : GenieKind.scooter,
+              kind: switch (status) {
+                RideStatus.searching => GenieKind.trackSearching,
+                RideStatus.matched => GenieKind.trackFound,
+                RideStatus.arrived => GenieKind.trackArrived,
+                RideStatus.inTrip => GenieKind.trackOnway,
+                RideStatus.completed => GenieKind.trackDelivered,
+                RideStatus.cancelled => GenieKind.scooter,
+              },
               size: 44,
             ),
           ),

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
+import 'package:delwaqty/shared/widgets/genie_art.dart';
 
 class ErrorState extends StatelessWidget {
   const ErrorState({
@@ -8,12 +9,16 @@ class ErrorState extends StatelessWidget {
     required this.message,
     this.onRetry,
     this.retryLabel,
+    this.art,
   });
 
   final String? title;
   final String message;
   final VoidCallback? onRetry;
   final String? retryLabel;
+
+  /// Opt-in: a genie drawn in the same 100dp slot instead of the icon disc.
+  final GenieKind? art;
 
   @override
   Widget build(BuildContext context) {
@@ -26,19 +31,22 @@ class ErrorState extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Container(
-              width: 100,
-              height: 100,
-              decoration: BoxDecoration(
-                color: colorScheme.errorContainer,
-                shape: BoxShape.circle,
+            if (art != null)
+              GenieArt(kind: art!, size: 100)
+            else
+              Container(
+                width: 100,
+                height: 100,
+                decoration: BoxDecoration(
+                  color: colorScheme.errorContainer,
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(
+                  Icons.error_outline_rounded,
+                  size: 48,
+                  color: colorScheme.onErrorContainer,
+                ),
               ),
-              child: Icon(
-                Icons.error_outline_rounded,
-                size: 48,
-                color: colorScheme.onErrorContainer,
-              ),
-            ),
             const SizedBox(height: 24),
             if (title != null) ...[
               Text(

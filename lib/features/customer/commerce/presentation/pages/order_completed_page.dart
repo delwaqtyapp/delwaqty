@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/shared/widgets/animated_fade_in.dart';
-import 'package:lottie/lottie.dart';
+import 'package:delwaqty/shared/widgets/genie_art.dart';
 
 class OrderCompletedPage extends StatefulWidget {
   const OrderCompletedPage({super.key, required this.orderId});
@@ -76,24 +76,9 @@ class _OrderCompletedPageState extends State<OrderCompletedPage>
                 AnimatedFadeIn(
                   child: ScaleTransition(
                     scale: _scaleAnimation,
-                    child: Lottie.asset(
-                      'assets/lottie/order_success.json',
-                      width: 150,
-                      height: 150,
-                      repeat: false,
-                      errorBuilder: (_, _, _) => Container(
-                        width: 100,
-                        height: 100,
-                        decoration: BoxDecoration(
-                          color: colorScheme.primary,
-                          shape: BoxShape.circle,
-                        ),
-                        child: Icon(
-                          Icons.check,
-                          color: colorScheme.onPrimary,
-                          size: 56,
-                        ),
-                      ),
+                    child: const GenieArt(
+                      kind: GenieKind.orderPlaced,
+                      size: 150,
                     ),
                   ),
                 ),

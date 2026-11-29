@@ -57,13 +57,6 @@ class _AppEmptyStateState extends State<AppEmptyState>
     super.dispose();
   }
 
-  // Errors keep their icon: a smiling genie does not belong on a failure.
-  bool get _isError =>
-      widget.icon == Icons.error_outline ||
-      widget.icon == Icons.error_outline_rounded ||
-      widget.icon == Icons.cloud_off_rounded ||
-      widget.icon == Icons.wifi_off_rounded;
-
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
@@ -87,7 +80,7 @@ class _AppEmptyStateState extends State<AppEmptyState>
                     child: child,
                   );
                 },
-                child: (_isError || widget.art == null)
+                child: widget.art == null
                     ? Container(
                         width: 120,
                         height: 120,

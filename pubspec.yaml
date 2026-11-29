@@ -79,6 +79,7 @@ flutter:
     - assets/logo app/logo.webp
     - assets/branding/
     - assets/egypt/
+    - assets/egypt/genie/
     - assets/profile/
     - assets/categories/
     - assets/auth/

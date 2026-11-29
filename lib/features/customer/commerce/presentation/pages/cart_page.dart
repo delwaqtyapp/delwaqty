@@ -83,7 +83,7 @@ class CartPage extends ConsumerWidget {
         data: (cart) {
           if (cart == null || cart.items.isEmpty) {
             return EmptyState(
-              art: GenieKind.box,
+              art: GenieKind.emptyCart,
               icon: Icons.shopping_cart_outlined,
               title: l10n.emptyCart,
               message: l10n.emptyCartMessage,
@@ -320,6 +320,7 @@ class CartPage extends ConsumerWidget {
         },
         loading: () => Center(child: AppLoader.circular()),
         error: (e, _) => ErrorState(
+          art: GenieKind.error,
           title: l10n.error,
           message: appErrorText(context, e),
           onRetry: () => ref.invalidate(cartProvider),

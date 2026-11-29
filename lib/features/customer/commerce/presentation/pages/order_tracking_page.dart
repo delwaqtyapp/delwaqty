@@ -1,6 +1,7 @@
 import 'package:delwaqty/shared/widgets/readable_fit_text.dart';
 import 'package:delwaqty/shared/widgets/delivery_handoff_button.dart';
 import 'package:flutter/material.dart';
+import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/features/customer/commerce/commerce_module.dart';
@@ -601,47 +602,70 @@ class _EstimatedArrivalSection extends StatelessWidget {
         statusColor = colorScheme.onSurfaceVariant;
     }
 
+    final GenieKind? genie = switch (order.status) {
+      OrderStatus.delivered => GenieKind.orderDelivered,
+      OrderStatus.pending || OrderStatus.confirmed => GenieKind.orderPlaced,
+      OrderStatus.pickedUp || OrderStatus.inTransit => GenieKind.trackOnway,
+      _ => null,
+    };
+
     return AnimatedFadeIn(
       delay: const Duration(milliseconds: 200),
-      child: Card(
-        child: Padding(
-          padding: const EdgeInsets.all(20),
-          child: Row(
-            children: [
-              Container(
-                width: 48,
-                height: 48,
-                decoration: BoxDecoration(
-                  color: colorScheme.primaryContainer,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Icon(statusIcon, color: statusColor),
+      child: Stack(
+        children: [
+          Card(
+            child: Padding(
+              padding: EdgeInsetsDirectional.fromSTEB(
+                20,
+                20,
+                genie != null ? 96 : 20,
+                20,
               ),
-              const SizedBox(width: 16),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      l10n.orderStatus,
-                      style: textTheme.bodySmall?.copyWith(
-                        color: colorScheme.onSurface.withValues(alpha: 0.6),
-                      ),
+              child: Row(
+                children: [
+                  Container(
+                    width: 48,
+                    height: 48,
+                    decoration: BoxDecoration(
+                      color: colorScheme.primaryContainer,
+                      borderRadius: BorderRadius.circular(12),
                     ),
-                    const SizedBox(height: 2),
-                    Text(
-                      statusLabel,
-                      style: textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.bold,
-                        color: statusColor,
-                      ),
+                    child: Icon(statusIcon, color: statusColor),
+                  ),
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          l10n.orderStatus,
+                          style: textTheme.bodySmall?.copyWith(
+                            color: colorScheme.onSurface.withValues(alpha: 0.6),
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          statusLabel,
+                          style: textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.bold,
+                            color: statusColor,
+                          ),
+                        ),
+                      ],
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
-            ],
+            ),
           ),
-        ),
+          if (genie != null)
+            PositionedDirectional(
+              top: 12,
+              bottom: 12,
+              end: 12,
+              child: IgnorePointer(child: GenieArt(kind: genie, size: 64)),
+            ),
+        ],
       ),
     );
   }

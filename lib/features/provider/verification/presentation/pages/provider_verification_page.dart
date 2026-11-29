@@ -1,5 +1,6 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:delwaqty/shared/widgets/error_state.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
@@ -87,8 +88,10 @@ class _ProviderVerificationPageState
     return Scaffold(
       appBar: AppBar(title: Text(l10n.verification)),
       body: state.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
+        loading: () =>
+            const Center(child: GenieLoader(kind: GenieKind.loaderSpin)),
         error: (e, _) => ErrorState(
+          art: GenieKind.error,
           message: l10n.failedToLoad,
           retryLabel: l10n.errorRetryCta,
           onRetry: () => ref.invalidate(providerVerificationProvider),
@@ -114,6 +117,11 @@ class _ProviderVerificationPageState
                       l10n.verified,
                       style: const TextStyle(color: Colors.white),
                     ),
+                    trailing: const GenieArt(
+                      kind: GenieKind.verifyApproved,
+                      size: 40,
+                      artSize: 56,
+                    ),
                   ),
                 )
               else if (submitted)
@@ -127,6 +135,11 @@ class _ProviderVerificationPageState
                     title: Text(
                       l10n.pendingReview,
                       style: const TextStyle(color: Colors.white),
+                    ),
+                    trailing: const GenieArt(
+                      kind: GenieKind.verifyPending,
+                      size: 40,
+                      artSize: 56,
                     ),
                   ),
                 )

@@ -53,7 +53,7 @@ class MerchantInventoryPage extends ConsumerWidget {
         data: (merchantId) {
           if (merchantId.isEmpty) {
             return PremiumEmptyState(
-              art: GenieKind.box,
+              art: GenieKind.merchantStore,
               icon: Icons.storefront_outlined,
               title: l10n.noMerchantAccount,
               message: l10n.noMerchantAccountDescription,
@@ -88,7 +88,7 @@ class _InventoryBody extends ConsumerWidget {
       data: (items) {
         if (items.isEmpty) {
           return PremiumEmptyState(
-            art: GenieKind.box,
+            art: GenieKind.merchantInventory,
             icon: Icons.inventory_2_outlined,
             title: l10n.noInventoryItems,
             message: l10n.noInventoryItemsDescription,

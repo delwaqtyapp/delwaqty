@@ -113,6 +113,7 @@ class DriverDashboardPage extends ConsumerWidget {
             ],
           ),
           error: (e, _) => ErrorState(
+            art: GenieKind.error,
             message: appErrorText(context, e),
             retryLabel: AppLocalizations.of(context).errorRetryCta,
             onRetry: () => ref.invalidate(driverProfileProvider(userId)),

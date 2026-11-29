@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:delwaqty/shared/widgets/error_state.dart';
@@ -77,6 +78,7 @@ class VehicleManagementPage extends ConsumerWidget {
           children: const [ShimmerCard(), SizedBox(height: 12), ShimmerCard()],
         ),
         error: (e, _) => ErrorState(
+          art: GenieKind.error,
           message: appErrorText(context, e),
           retryLabel: AppLocalizations.of(context).errorRetryCta,
           onRetry: () => ref.invalidate(driverProfileProvider(userId)),
@@ -89,11 +91,10 @@ class VehicleManagementPage extends ConsumerWidget {
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Icon(
-                      Icons.delivery_dining_rounded,
+                    const GenieArt(
+                      kind: GenieKind.captainVehicles,
                       size: 80,
-                      color: Theme.of(context).colorScheme.primary
-                          .withValues(alpha: 0.5),
+                      artSize: 104,
                     ),
                     const SizedBox(height: 16),
                     Text(
@@ -160,6 +161,7 @@ class _VehicleListBody extends ConsumerWidget {
           children: const [ShimmerCard(), SizedBox(height: 12), ShimmerCard()],
         ),
         error: (e, _) => ErrorState(
+          art: GenieKind.error,
           message: appErrorText(context, e),
           retryLabel: AppLocalizations.of(context).errorRetryCta,
           onRetry: () => ref.invalidate(_vehiclesProvider(driverId)),
@@ -172,11 +174,10 @@ class _VehicleListBody extends ConsumerWidget {
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Icon(
-                      Icons.directions_car_rounded,
+                    const GenieArt(
+                      kind: GenieKind.captainVehicles,
                       size: 64,
-                      color: Theme.of(context).colorScheme.primary
-                          .withValues(alpha: 0.4),
+                      artSize: 96,
                     ),
                     const SizedBox(height: 16),
                     Text(

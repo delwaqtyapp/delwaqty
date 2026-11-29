@@ -64,7 +64,9 @@ class RestaurantOffersPage extends ConsumerWidget {
             child: ShimmerCard(),
           ),
         ),
-        error: (_, _) => Center(child: ErrorState(message: l10n.errorLoading)),
+        error: (_, _) => Center(
+          child: ErrorState(art: GenieKind.error, message: l10n.errorLoading),
+        ),
       ),
     );
   }

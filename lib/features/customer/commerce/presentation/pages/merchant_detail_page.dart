@@ -118,6 +118,7 @@ class _MerchantDetailPageState extends ConsumerState<MerchantDetailPage> {
           return Scaffold(
             appBar: AppBar(title: Text(l10n.error)),
             body: ErrorState(
+              art: GenieKind.error,
               message: appErrorMessage(l10n, merchantSnap.error),
               onRetry: _onRefresh,
             ),
@@ -128,7 +129,11 @@ class _MerchantDetailPageState extends ConsumerState<MerchantDetailPage> {
         if (merchant == null) {
           return Scaffold(
             appBar: AppBar(title: Text(l10n.error)),
-            body: ErrorState(message: l10n.noData, onRetry: _onRefresh),
+            body: ErrorState(
+              art: GenieKind.error,
+              message: l10n.noData,
+              onRetry: _onRefresh,
+            ),
           );
         }
 
@@ -581,6 +586,7 @@ class _MerchantDetailPageState extends ConsumerState<MerchantDetailPage> {
           return Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
             child: ErrorState(
+              art: GenieKind.error,
               message: appErrorMessage(l10n, snap.error),
               onRetry: () => setState(() {
                 _allProductsFuture = ref
@@ -691,6 +697,7 @@ class _MerchantDetailPageState extends ConsumerState<MerchantDetailPage> {
               return Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 child: ErrorState(
+                  art: GenieKind.error,
                   message: appErrorMessage(l10n, catSnap.error),
                   onRetry: () => setState(() {
                     _categoriesFuture = ref
@@ -780,6 +787,7 @@ class _MerchantDetailPageState extends ConsumerState<MerchantDetailPage> {
             return Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
               child: ErrorState(
+                art: GenieKind.error,
                 message: appErrorMessage(l10n, prodSnap.error),
                 onRetry: () => setState(() {
                   _filteredProductsFuture = ref
@@ -881,6 +889,7 @@ class _MerchantDetailPageState extends ConsumerState<MerchantDetailPage> {
           return Padding(
             padding: const EdgeInsets.fromLTRB(16, 24, 16, 0),
             child: ErrorState(
+              art: GenieKind.error,
               message: appErrorMessage(l10n, snap.error),
               onRetry: () => setState(() {
                 _reviewsFuture = ref
@@ -1191,6 +1200,7 @@ class _MerchantDetailPageState extends ConsumerState<MerchantDetailPage> {
           return Padding(
             padding: const EdgeInsets.fromLTRB(16, 24, 16, 0),
             child: ErrorState(
+              art: GenieKind.error,
               message: appErrorMessage(l10n, snap.error),
               onRetry: () => setState(() {
                 _similarMerchantsFuture = ref

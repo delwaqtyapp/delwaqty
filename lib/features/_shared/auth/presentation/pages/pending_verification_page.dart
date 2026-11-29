@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
@@ -313,11 +314,7 @@ class _PendingVerificationPageState
       child: Column(
         children: [
           const Spacer(),
-          const Icon(
-            Icons.cloud_off_rounded,
-            size: 56,
-            color: AppColors.textPrimary,
-          ),
+          const GenieArt(kind: GenieKind.noInternet, size: 56, artSize: 88),
           const SizedBox(height: 20),
           Text(
             l10n.errorLoading,
@@ -477,30 +474,7 @@ class _PendingVerificationPageState
   Widget _buildHeader(AppLocalizations l10n) {
     return Column(
       children: [
-        Container(
-          width: 104,
-          height: 104,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            gradient: const LinearGradient(
-              begin: AlignmentDirectional.topStart,
-              end: AlignmentDirectional.bottomEnd,
-              colors: [AppColors.brandPurpleDeep, AppColors.brandCyan],
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: AppColors.brandPurple.withValues(alpha: 0.3),
-                blurRadius: 32,
-                spreadRadius: 4,
-              ),
-            ],
-          ),
-          child: const Icon(
-            Icons.hourglass_top_rounded,
-            color: Colors.white,
-            size: 48,
-          ),
-        ),
+        const GenieArt(kind: GenieKind.verifyPending, size: 104),
         const SizedBox(height: 28),
         Text(
           l10n.verificationPendingTitle,

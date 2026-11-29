@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:delwaqty/features/_shared/campaigns/domain/entities/campaign.dart';
 import 'package:delwaqty/features/_shared/campaigns/presentation/campaign_providers.dart';
@@ -17,7 +18,8 @@ class CampaignDetailPage extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(title: Text(l10n.campaignTitle)),
       body: campaignAsync.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
+        loading: () =>
+            const Center(child: GenieLoader(kind: GenieKind.loaderLamp)),
         error: (error, _) => _MessageView(
           icon: Icons.error_outline_rounded,
           text: l10n.campaignNotFound,

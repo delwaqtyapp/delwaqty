@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:delwaqty/shared/widgets/genie_art.dart';
 
 /// Consistent page title block for admin surfaces (title / subtitle / actions).
 class AdminPageHeader extends StatelessWidget {
@@ -7,11 +8,16 @@ class AdminPageHeader extends StatelessWidget {
     required this.title,
     this.subtitle,
     this.actions,
+    this.art,
   });
 
   final String title;
   final String? subtitle;
   final List<Widget>? actions;
+
+  /// Opt-in: a genie laid over the header's empty end corner (wide screens
+  /// only; the header layout does not change).
+  final GenieKind? art;
 
   @override
   Widget build(BuildContext context) {
@@ -52,7 +58,7 @@ class AdminPageHeader extends StatelessWidget {
     final hasActions = actions != null && actions!.isNotEmpty;
     // Narrow screens: actions drop to their own wrapped row below the
     // title so they never squeeze it into a character column.
-    return LayoutBuilder(
+    final header = LayoutBuilder(
       builder: (context, constraints) {
         if (hasActions && constraints.maxWidth < 480) {
           return Column(
@@ -73,5 +79,7 @@ class AdminPageHeader extends StatelessWidget {
         );
       },
     );
+    if (art == null || hasActions) return header;
+    return GenieCorner(kind: art!, size: 64, child: header);
   }
 }

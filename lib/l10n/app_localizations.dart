@@ -8510,6 +8510,192 @@ abstract class AppLocalizations {
   /// **'Messages'**
   String get messagesTooltip;
 
+  /// No description provided for @opTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Payments'**
+  String get opTitle;
+
+  /// No description provided for @opOrderTotal.
+  ///
+  /// In en, this message translates to:
+  /// **'Order total'**
+  String get opOrderTotal;
+
+  /// No description provided for @opDeposit.
+  ///
+  /// In en, this message translates to:
+  /// **'Deposit requested'**
+  String get opDeposit;
+
+  /// No description provided for @opDepositNone.
+  ///
+  /// In en, this message translates to:
+  /// **'No deposit requested'**
+  String get opDepositNone;
+
+  /// No description provided for @opPaid.
+  ///
+  /// In en, this message translates to:
+  /// **'Paid'**
+  String get opPaid;
+
+  /// No description provided for @opPendingConfirm.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for confirmation'**
+  String get opPendingConfirm;
+
+  /// No description provided for @opRemaining.
+  ///
+  /// In en, this message translates to:
+  /// **'Remaining'**
+  String get opRemaining;
+
+  /// No description provided for @opPayDeposit.
+  ///
+  /// In en, this message translates to:
+  /// **'Pay deposit'**
+  String get opPayDeposit;
+
+  /// No description provided for @opPayRemaining.
+  ///
+  /// In en, this message translates to:
+  /// **'Pay remaining'**
+  String get opPayRemaining;
+
+  /// No description provided for @opAmountSent.
+  ///
+  /// In en, this message translates to:
+  /// **'Amount you sent'**
+  String get opAmountSent;
+
+  /// No description provided for @opSendTo.
+  ///
+  /// In en, this message translates to:
+  /// **'Send the money to'**
+  String get opSendTo;
+
+  /// No description provided for @opNoMerchantAccount.
+  ///
+  /// In en, this message translates to:
+  /// **'The merchant has not added payment details yet. Message them from Support or the order chat.'**
+  String get opNoMerchantAccount;
+
+  /// No description provided for @opSubmit.
+  ///
+  /// In en, this message translates to:
+  /// **'I sent it'**
+  String get opSubmit;
+
+  /// No description provided for @opSubmitted.
+  ///
+  /// In en, this message translates to:
+  /// **'Sent. The merchant will confirm it.'**
+  String get opSubmitted;
+
+  /// No description provided for @opStatusPending.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for the merchant'**
+  String get opStatusPending;
+
+  /// No description provided for @opStatusConfirmed.
+  ///
+  /// In en, this message translates to:
+  /// **'Confirmed'**
+  String get opStatusConfirmed;
+
+  /// No description provided for @opStatusRejected.
+  ///
+  /// In en, this message translates to:
+  /// **'Rejected'**
+  String get opStatusRejected;
+
+  /// No description provided for @opSetDeposit.
+  ///
+  /// In en, this message translates to:
+  /// **'Request a deposit'**
+  String get opSetDeposit;
+
+  /// No description provided for @opPercent.
+  ///
+  /// In en, this message translates to:
+  /// **'Percent'**
+  String get opPercent;
+
+  /// No description provided for @opFixedAmount.
+  ///
+  /// In en, this message translates to:
+  /// **'Fixed amount'**
+  String get opFixedAmount;
+
+  /// No description provided for @opDepositSaved.
+  ///
+  /// In en, this message translates to:
+  /// **'Deposit saved'**
+  String get opDepositSaved;
+
+  /// No description provided for @opConfirmReceived.
+  ///
+  /// In en, this message translates to:
+  /// **'Confirm received'**
+  String get opConfirmReceived;
+
+  /// No description provided for @opReject.
+  ///
+  /// In en, this message translates to:
+  /// **'Reject'**
+  String get opReject;
+
+  /// No description provided for @opRejectReason.
+  ///
+  /// In en, this message translates to:
+  /// **'Reason (optional)'**
+  String get opRejectReason;
+
+  /// No description provided for @opViewProof.
+  ///
+  /// In en, this message translates to:
+  /// **'View proof'**
+  String get opViewProof;
+
+  /// No description provided for @opMyAccounts.
+  ///
+  /// In en, this message translates to:
+  /// **'Where customers pay you'**
+  String get opMyAccounts;
+
+  /// No description provided for @opAddAccount.
+  ///
+  /// In en, this message translates to:
+  /// **'Add payment details'**
+  String get opAddAccount;
+
+  /// No description provided for @opNoAccounts.
+  ///
+  /// In en, this message translates to:
+  /// **'No payment details yet. Add your InstaPay or Vodafone Cash number so customers know where to send the deposit.'**
+  String get opNoAccounts;
+
+  /// No description provided for @opPaymentsButton.
+  ///
+  /// In en, this message translates to:
+  /// **'Payments'**
+  String get opPaymentsButton;
+
+  /// No description provided for @opAccountSaved.
+  ///
+  /// In en, this message translates to:
+  /// **'Saved'**
+  String get opAccountSaved;
+
+  /// No description provided for @opNoPayments.
+  ///
+  /// In en, this message translates to:
+  /// **'No payments yet'**
+  String get opNoPayments;
+
   /// No description provided for @topupNoReceiver.
   ///
   /// In en, this message translates to:
@@ -17827,6 +18013,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Add a username or phone number to your profile first, then turn on fingerprint login.'**
   String get biometricNeedsIdentifier;
+
+  /// No description provided for @opProofVisible.
+  ///
+  /// In en, this message translates to:
+  /// **'The merchant will see the proof image you attach.'**
+  String get opProofVisible;
+
+  /// No description provided for @opOwnerOnly.
+  ///
+  /// In en, this message translates to:
+  /// **'Only the merchant owner can manage payments.'**
+  String get opOwnerOnly;
 }
 
 class _AppLocalizationsDelegate

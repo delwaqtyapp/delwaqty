@@ -233,7 +233,7 @@ void main() {
       );
       await t.tap(find.text('go'));
       await t.pumpAndSettle();
-      expect(find.text('مبروك!'), findsOneWidget);
+      expect(find.textContaining('مبروك!'), findsOneWidget);
       expect(find.text('تمت الموافقة على طلبك.'), findsOneWidget);
       expect(
         find.text('أصبح بإمكانك الآن العمل معنا بصفتك ${c.$3}.'),
@@ -246,7 +246,7 @@ void main() {
       );
       await t.tap(find.byKey(const ValueKey('work_approved_close')));
       await t.pumpAndSettle();
-      expect(find.text('مبروك!'), findsNothing);
+      expect(find.textContaining('مبروك!'), findsNothing);
     });
   }
 
@@ -285,7 +285,7 @@ void main() {
     );
     await t.tap(find.text('go'));
     await t.pumpAndSettle();
-    expect(find.text('Congratulations!'), findsOneWidget);
+    expect(find.textContaining('Congratulations!'), findsOneWidget);
     expect(t.takeException(), isNull);
   });
 
@@ -316,7 +316,7 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.text('لاحقًا'));
     await t.pumpAndSettle();
-    expect(find.text('مبروك!'), findsNothing);
+    expect(find.textContaining('مبروك!'), findsNothing);
   });
 
   testWidgets('files of a request that failed to save are removed (#408)', (

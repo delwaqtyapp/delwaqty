@@ -10,6 +10,7 @@ class PremiumEmptyState extends AppEmptyState {
     required super.message,
     super.actionLabel,
     super.onAction,
+    super.art,
     super.illustrationColor,
   });
 }

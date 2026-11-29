@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:delwaqty/features/customer/commerce/commerce_module.dart';
@@ -111,6 +112,7 @@ class _MerchantFavoritesTab extends ConsumerWidget {
               SizedBox(
                 height: MediaQuery.sizeOf(context).height * 0.7,
                 child: EmptyState(
+                  art: GenieKind.box,
                   icon: Icons.favorite_border_rounded,
                   title: l10n.noFavorites,
                   message: l10n.noFavoritesMessage,
@@ -168,6 +170,7 @@ class _ProductFavoritesTab extends ConsumerWidget {
               SizedBox(
                 height: MediaQuery.sizeOf(context).height * 0.7,
                 child: EmptyState(
+                  art: GenieKind.box,
                   icon: Icons.favorite_border_rounded,
                   title: l10n.noFavorites,
                   message: l10n.noFavoritesMessage,

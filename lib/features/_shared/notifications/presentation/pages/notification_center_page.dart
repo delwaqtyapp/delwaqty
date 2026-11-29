@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:delwaqty/domain/entities/app_notification.dart';
@@ -204,6 +205,7 @@ class _NotificationCenterPageState
             )
           : _items.isEmpty
           ? PremiumEmptyState(
+              art: GenieKind.box,
               icon: Icons.notifications_none_rounded,
               title: l10n.noNotifications,
               message: l10n.noNotificationsMessage,

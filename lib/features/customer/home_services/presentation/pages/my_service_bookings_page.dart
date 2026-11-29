@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
@@ -82,6 +83,7 @@ class MyServiceBookingsPage extends ConsumerWidget {
         data: (bookings) {
           if (bookings.isEmpty) {
             return PremiumEmptyState(
+              art: GenieKind.box,
               icon: Icons.event_busy_outlined,
               title: l10n.noBookingsYet,
               message: '',

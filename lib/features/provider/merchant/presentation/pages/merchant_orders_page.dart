@@ -5,6 +5,7 @@ import 'dart:async';
 import 'package:delwaqty/shared/widgets/delivery_handoff_button.dart';
 import 'package:delwaqty/core/utils/rpc_result.dart';
 import 'package:flutter/material.dart';
+import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 import 'package:intl/intl.dart';
@@ -126,6 +127,7 @@ class _MerchantOrdersPageState extends ConsumerState<MerchantOrdersPage> {
                 if (orders.isEmpty) {
                   return Center(
                     child: PremiumEmptyState(
+                      art: GenieKind.scooter,
                       icon: Icons.receipt_long_rounded,
                       title: l10n.noOrdersFound,
                       message: l10n.noOrdersFoundHint,

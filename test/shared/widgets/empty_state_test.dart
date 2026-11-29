@@ -1,9 +1,29 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:delwaqty/shared/widgets/empty_state.dart';
+import 'package:delwaqty/shared/widgets/genie_art.dart';
 
 void main() {
   group('EmptyState', () {
+    testWidgets('art is opt-in and replaces the icon in the same slot', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: EmptyState(
+              title: 'a',
+              message: 'b',
+              icon: Icons.receipt_long,
+              art: GenieKind.scooter,
+            ),
+          ),
+        ),
+      );
+      expect(find.byType(GenieArt), findsOneWidget);
+      expect(find.byIcon(Icons.receipt_long), findsNothing);
+    });
+
     testWidgets('displays title and message', (tester) async {
       await tester.pumpWidget(
         const MaterialApp(
@@ -20,6 +40,7 @@ void main() {
       expect(find.text('No expenses'), findsOneWidget);
       expect(find.text('Start tracking your spending'), findsOneWidget);
       expect(find.byIcon(Icons.receipt_long), findsOneWidget);
+      expect(find.byType(GenieArt), findsNothing);
     });
 
     testWidgets('displays action button', (tester) async {

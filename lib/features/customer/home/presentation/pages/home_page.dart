@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
+import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -2299,6 +2300,7 @@ class _DiscoveryContent extends ConsumerWidget {
           key: const ValueKey('error'),
           padding: const EdgeInsets.all(20),
           child: PremiumEmptyState(
+            art: GenieKind.box,
             icon: Icons.store_outlined,
             title: AppLocalizations.of(context).noResults,
             message: AppLocalizations.of(context).errorLoading,
@@ -2311,11 +2313,13 @@ class _DiscoveryContent extends ConsumerWidget {
               padding: const EdgeInsets.all(20),
               child: mode == DiscoveryMode.favorites
                   ? PremiumEmptyState(
+                      art: GenieKind.box,
                       icon: Icons.favorite_border_rounded,
                       title: AppLocalizations.of(context).noFavorites,
                       message: AppLocalizations.of(context).noFavoritesMessage,
                     )
                   : PremiumEmptyState(
+                      art: GenieKind.box,
                       icon: Icons.store_outlined,
                       title: AppLocalizations.of(context).noResults,
                       message: AppLocalizations.of(context).nearbyEmptyHint,

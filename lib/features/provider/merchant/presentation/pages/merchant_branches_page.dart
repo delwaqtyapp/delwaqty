@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/features/customer/location/presentation/providers/location_provider.dart';
@@ -75,6 +76,7 @@ class _MerchantBranchesPageState extends ConsumerState<MerchantBranchesPage> {
           if (branches.isEmpty) {
             return Center(
               child: PremiumEmptyState(
+                art: GenieKind.box,
                 icon: Icons.store_outlined,
                 title: l10n.noBranches,
                 message: l10n.noBranches,

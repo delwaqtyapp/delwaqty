@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:delwaqty/features/customer/commerce/commerce_module.dart';
@@ -56,6 +57,7 @@ class OrdersPage extends ConsumerWidget {
                     SizedBox(
                       height: MediaQuery.sizeOf(context).height * 0.7,
                       child: PremiumEmptyState(
+                        art: GenieKind.scooter,
                         icon: Icons.receipt_long_outlined,
                         title: l10n.noOrders,
                         message: l10n.noOrdersMessage,

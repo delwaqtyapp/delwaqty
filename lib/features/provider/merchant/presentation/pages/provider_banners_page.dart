@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/features/_shared/campaigns/domain/entities/managed_campaign.dart';
@@ -97,6 +98,7 @@ class _ProviderBannersPageState extends ConsumerState<ProviderBannersPage> {
               child: Padding(
                 padding: const EdgeInsets.all(24),
                 child: PremiumEmptyState(
+                  art: GenieKind.box,
                   icon: Icons.view_carousel_outlined,
                   title: l10n.adminBannersTitle,
                   message: l10n.noResultsFound,

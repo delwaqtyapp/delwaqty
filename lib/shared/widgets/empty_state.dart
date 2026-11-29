@@ -11,5 +11,6 @@ class EmptyState extends AppEmptyState {
     required super.message,
     super.actionLabel,
     super.onAction,
+    super.art,
   });
 }

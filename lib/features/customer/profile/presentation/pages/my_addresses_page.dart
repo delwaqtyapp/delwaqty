@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
@@ -192,6 +193,7 @@ class MyAddressesPage extends ConsumerWidget {
           data: (rows) {
             if (rows.isEmpty) {
               return AppEmptyState(
+                art: GenieKind.box,
                 icon: Icons.location_on_outlined,
                 title: l10n.noSavedAddresses,
                 message: l10n.noSavedAddressesMessage,

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/providers/merchant_providers.dart';
@@ -109,6 +110,7 @@ class _MerchantReviewsPageState extends ConsumerState<MerchantReviewsPage> {
                 if (reviews.isEmpty) {
                   return Center(
                     child: PremiumEmptyState(
+                      art: GenieKind.box,
                       icon: Icons.rate_review_outlined,
                       title: l10n.noReviewsYet,
                       message: l10n.beTheFirst,

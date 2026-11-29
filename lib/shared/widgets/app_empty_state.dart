@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
+import 'package:delwaqty/shared/widgets/genie_art.dart';
 
 /// Canonical empty-state widget for the whole platform.
 ///
@@ -15,6 +16,7 @@ class AppEmptyState extends StatefulWidget {
     this.actionLabel,
     this.onAction,
     this.illustrationColor,
+    this.art,
   });
 
   final IconData icon;
@@ -23,6 +25,10 @@ class AppEmptyState extends StatefulWidget {
   final String? actionLabel;
   final VoidCallback? onAction;
   final Color? illustrationColor;
+
+  /// Opt-in: the delivery genie drawn in the 120dp slot (transparent, no
+  /// disc). Null keeps the icon disc.
+  final GenieKind? art;
 
   @override
   State<AppEmptyState> createState() => _AppEmptyStateState();
@@ -51,6 +57,13 @@ class _AppEmptyStateState extends State<AppEmptyState>
     super.dispose();
   }
 
+  // Errors keep their icon: a smiling genie does not belong on a failure.
+  bool get _isError =>
+      widget.icon == Icons.error_outline ||
+      widget.icon == Icons.error_outline_rounded ||
+      widget.icon == Icons.cloud_off_rounded ||
+      widget.icon == Icons.wifi_off_rounded;
+
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
@@ -74,26 +87,28 @@ class _AppEmptyStateState extends State<AppEmptyState>
                     child: child,
                   );
                 },
-                child: Container(
-                  width: 120,
-                  height: 120,
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: AlignmentDirectional.topStart,
-                      end: AlignmentDirectional.bottomEnd,
-                      colors: [
-                        color.withValues(alpha: 0.15),
-                        color.withValues(alpha: 0.05),
-                      ],
-                    ),
-                    shape: BoxShape.circle,
-                    border: Border.all(
-                      color: color.withValues(alpha: 0.2),
-                      width: 2,
-                    ),
-                  ),
-                  child: Icon(widget.icon, size: 56, color: color),
-                ),
+                child: (_isError || widget.art == null)
+                    ? Container(
+                        width: 120,
+                        height: 120,
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: AlignmentDirectional.topStart,
+                            end: AlignmentDirectional.bottomEnd,
+                            colors: [
+                              color.withValues(alpha: 0.15),
+                              color.withValues(alpha: 0.05),
+                            ],
+                          ),
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: color.withValues(alpha: 0.2),
+                            width: 2,
+                          ),
+                        ),
+                        child: Icon(widget.icon, size: 56, color: color),
+                      )
+                    : GenieArt(kind: widget.art!, size: 120),
               ),
               const SizedBox(height: AppSpacing.xl),
               Text(

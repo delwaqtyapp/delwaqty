@@ -19,6 +19,12 @@ BEGIN
          id_card_url = d::text || '/id.jpg' WHERE id = d;
   INSERT INTO public.drivers(user_id, full_name, is_verified, verification_status, is_active, status)
     VALUES (d, 'Captain 477', true, 'verified', true, 'offline') RETURNING id INTO v_drv;
+  INSERT INTO storage.buckets(id, name) VALUES ('identity-documents', 'identity-documents') ON CONFLICT DO NOTHING;
+  INSERT INTO storage.objects(bucket_id, name) VALUES
+    ('identity-documents', d::text || '/id.jpg'), ('identity-documents', d::text || '/lic.jpg'),
+    ('identity-documents', p::text || '/id.jpg');
+  INSERT INTO public.work_requests(user_id, account_type, service, display_name, id_card_path, status, decided_by, decided_at)
+    VALUES (d, 'driver', 'motorcycle', 'Captain 477', d::text || '/id.jpg', 'approved', o, now());
   UPDATE public.users SET role = 'provider', user_type = 'provider', verification_status = 'approved' WHERE id = p;
   INSERT INTO public.service_providers(user_id, name, category_type, is_verified, is_available)
     VALUES (p, 'Provider 477', 'other', true, true);
@@ -65,7 +71,21 @@ BEGIN
   v_st := public.get_verified_badge_status(d);
   ASSERT (v_st->>'eligible')::boolean = false AND v_st->'missing_documents' ? 'driving_license', '477 d2: status lists missing doc';
   PERFORM set_config('role', 'postgres', true);
+  -- a member-written URL does not count as a document
   UPDATE public.users SET driving_license_url = d::text || '/lic.jpg' WHERE id = d;
+  PERFORM set_config('role', 'authenticated', true);
+  BEGIN PERFORM public.set_verified_badge(d, true); v_msg := NULL;
+  EXCEPTION WHEN OTHERS THEN v_msg := SQLERRM; END;
+  ASSERT v_msg LIKE 'DOCUMENTS_INCOMPLETE%', '477 d2b: junk users url must not count: ' || coalesce(v_msg, 'ok');
+  PERFORM set_config('role', 'postgres', true);
+  -- a path in the request but no file in storage does not count either
+  UPDATE public.work_requests SET driving_license_path = d::text || '/ghost.jpg' WHERE user_id = d;
+  PERFORM set_config('role', 'authenticated', true);
+  BEGIN PERFORM public.set_verified_badge(d, true); v_msg := NULL;
+  EXCEPTION WHEN OTHERS THEN v_msg := SQLERRM; END;
+  ASSERT v_msg LIKE 'DOCUMENTS_INCOMPLETE%', '477 d2c: missing file must not count: ' || coalesce(v_msg, 'ok');
+  PERFORM set_config('role', 'postgres', true);
+  UPDATE public.work_requests SET driving_license_path = d::text || '/lic.jpg' WHERE user_id = d;
   PERFORM set_config('role', 'authenticated', true);
   PERFORM public.set_verified_badge(d, true, 'docs checked');
   PERFORM set_config('role', 'postgres', true);
@@ -90,7 +110,8 @@ BEGIN
   PERFORM set_config('role', 'postgres', true);
 
   -- g: provider badge shows in the listing view only after the grant
-  UPDATE public.users SET id_card_url = p::text || '/id.jpg' WHERE id = p;
+  INSERT INTO public.work_requests(user_id, account_type, service, display_name, id_card_path, status, decided_by, decided_at)
+    VALUES (p, 'provider', 'other', 'Provider 477', p::text || '/id.jpg', 'approved', o, now());
   PERFORM set_config('request.jwt.claim.sub', o::text, true);
   PERFORM set_config('role', 'authenticated', true);
   PERFORM public.set_verified_badge(p, true);

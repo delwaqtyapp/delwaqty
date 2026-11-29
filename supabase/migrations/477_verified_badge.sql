@@ -279,25 +279,34 @@ GRANT EXECUTE ON FUNCTION public.submit_work_request(text,text,text,text,text,te
 ALTER TABLE public.work_requests DROP CONSTRAINT work_requests_id_card_required;
 
 -- 5. badge eligibility and the grant RPC
--- Documents on file: the users columns first, else the latest approved work request.
+-- Documents on file: ONLY the paths of the latest approved work request (checked at submit,
+-- inside the member's own folder), and the file must still exist in storage. The users.*_url
+-- columns are member-writable, so they are never trusted here. Accounts approved before work
+-- requests existed show their documents as missing (they start without the badge anyway).
 CREATE OR REPLACE FUNCTION public._badge_missing_docs(p_user_id uuid)
  RETURNS text[]
  LANGUAGE sql
  STABLE SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
 AS $f$
-  WITH u AS (SELECT id, role, id_card_url, driving_license_url, trade_license_url FROM public.users WHERE id = p_user_id),
+  WITH u AS (SELECT id, role FROM public.users WHERE id = p_user_id),
        w AS (SELECT * FROM public.work_requests WHERE user_id = p_user_id AND status = 'approved'
               ORDER BY decided_at DESC NULLS LAST LIMIT 1)
   SELECT coalesce(array_agg(r.doc_key ORDER BY r.doc_key), '{}'::text[])
     FROM u
     JOIN public.document_requirements r ON r.account_type = u.role AND r.required_for_badge
-   WHERE NOT (CASE r.doc_key
-          WHEN 'id_card' THEN u.id_card_url IS NOT NULL OR EXISTS (SELECT 1 FROM w WHERE w.id_card_path IS NOT NULL)
-          WHEN 'driving_license' THEN u.driving_license_url IS NOT NULL OR EXISTS (SELECT 1 FROM w WHERE w.driving_license_path IS NOT NULL)
-          WHEN 'trade_license' THEN u.trade_license_url IS NOT NULL OR EXISTS (SELECT 1 FROM w WHERE w.trade_license_path IS NOT NULL)
-          WHEN 'commercial_register' THEN EXISTS (SELECT 1 FROM w WHERE w.commercial_register_path IS NOT NULL)
-          ELSE false END);
+   WHERE NOT EXISTS (
+     SELECT 1 FROM w
+      WHERE public._work_request_path_ok(CASE r.doc_key
+              WHEN 'id_card' THEN w.id_card_path
+              WHEN 'driving_license' THEN w.driving_license_path
+              WHEN 'trade_license' THEN w.trade_license_path
+              WHEN 'commercial_register' THEN w.commercial_register_path END, u.id)
+        AND public._work_request_file_exists(CASE r.doc_key
+              WHEN 'id_card' THEN w.id_card_path
+              WHEN 'driving_license' THEN w.driving_license_path
+              WHEN 'trade_license' THEN w.trade_license_path
+              WHEN 'commercial_register' THEN w.commercial_register_path END));
 $f$;
 REVOKE ALL ON FUNCTION public._badge_missing_docs(uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public._badge_missing_docs(uuid) TO service_role;

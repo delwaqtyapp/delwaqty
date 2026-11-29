@@ -67,7 +67,6 @@ class CustomerOrderPaymentsCard extends ConsumerWidget {
       error: (_, _) => const SizedBox.shrink(),
       data: (s) {
         final dep = (s['deposit_required'] as num?)?.toDouble();
-        final depPaid = (s['deposit_paid'] as num?)?.toDouble() ?? 0;
         final pending = (s['pending'] as num?)?.toDouble() ?? 0;
         final outstanding = (s['outstanding'] as num?)?.toDouble() ?? 0;
         final rows = payments.value ?? const <Map<String, dynamic>>[];

@@ -1,6 +1,5 @@
 import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter/material.dart';
-import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:delwaqty/features/admin/location_tracking/presentation/location_providers.dart';
 import 'package:delwaqty/shared/widgets/glass_card.dart';
@@ -65,7 +64,7 @@ class _AdminLiveTrackingPageState extends ConsumerState<AdminLiveTrackingPage> {
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          GenieArt(
+                          const GenieArt(
                             kind: GenieKind.trackSearching,
                             size: 64,
                             artSize: 89,

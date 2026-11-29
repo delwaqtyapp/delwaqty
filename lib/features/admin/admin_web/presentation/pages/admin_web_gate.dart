@@ -282,7 +282,7 @@ class AdminWebDeniedPage extends StatelessWidget {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                GenieArt(kind: GenieKind.error, size: 64, artSize: 89),
+                const GenieArt(kind: GenieKind.error, size: 64, artSize: 89),
                 const SizedBox(height: 16),
                 Text(
                   l10n.errorForbidden,

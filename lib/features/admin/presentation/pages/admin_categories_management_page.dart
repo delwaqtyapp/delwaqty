@@ -252,7 +252,7 @@ class _AdminCategoriesManagementPageState
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              GenieArt(kind: GenieKind.error, size: 48, artSize: 67),
+              const GenieArt(kind: GenieKind.error, size: 48, artSize: 67),
               const SizedBox(height: 12),
               Text(l10n.operationFailed),
               const SizedBox(height: 12),
@@ -266,7 +266,7 @@ class _AdminCategoriesManagementPageState
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  GenieArt(
+                  const GenieArt(
                     kind: GenieKind.adminSettings,
                     size: 64,
                     artSize: 89,

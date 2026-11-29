@@ -133,7 +133,7 @@ class DriverDashboardPage extends ConsumerWidget {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            GenieArt(kind: GenieKind.captainHub, size: 80, artSize: 112),
+            const GenieArt(kind: GenieKind.captainHub, size: 80, artSize: 112),
             const SizedBox(height: 16),
             Text(
               l10n.onboardingTitle,

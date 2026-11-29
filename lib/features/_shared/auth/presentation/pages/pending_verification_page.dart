@@ -229,7 +229,7 @@ class _PendingVerificationPageState
             ),
             child: Column(
               children: [
-                GenieArt(kind: GenieKind.error, size: 40, artSize: 56),
+                const GenieArt(kind: GenieKind.error, size: 40, artSize: 56),
                 const SizedBox(height: 12),
                 Text(
                   l10n.verificationRejectedTitle,

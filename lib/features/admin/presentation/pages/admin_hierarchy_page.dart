@@ -94,7 +94,11 @@ class _AdminHierarchyPageState extends ConsumerState<AdminHierarchyPage> {
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  GenieArt(kind: GenieKind.adminUsers, size: 64, artSize: 89),
+                  const GenieArt(
+                    kind: GenieKind.adminUsers,
+                    size: 64,
+                    artSize: 89,
+                  ),
                   const SizedBox(height: 16),
                   Text(l10n.noAdmins),
                 ],

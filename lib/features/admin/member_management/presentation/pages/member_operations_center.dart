@@ -5,8 +5,6 @@ import 'package:delwaqty/shared/widgets/genie_art.dart';
 
 import 'dart:async';
 
-import 'package:delwaqty/shared/widgets/genie_art.dart';
-
 import 'package:delwaqty/core/utils/avatar_initial.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -215,7 +213,7 @@ class _DesktopLayout extends ConsumerWidget {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      GenieArt(
+                      const GenieArt(
                         kind: GenieKind.adminUsers,
                         size: 64,
                         artSize: 89,

@@ -32,7 +32,11 @@ class StartupErrorPage extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    GenieArt(kind: GenieKind.error, size: 56, artSize: 78),
+                    const GenieArt(
+                      kind: GenieKind.error,
+                      size: 56,
+                      artSize: 78,
+                    ),
                     const SizedBox(height: 16),
                     const Text(
                       'خطأ في الإعدادات',

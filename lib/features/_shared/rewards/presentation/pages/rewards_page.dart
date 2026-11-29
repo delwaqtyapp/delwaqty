@@ -23,7 +23,7 @@ class RewardsPage extends ConsumerWidget {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              GenieArt(kind: GenieKind.error, size: 48, artSize: 67),
+              const GenieArt(kind: GenieKind.error, size: 48, artSize: 67),
               const SizedBox(height: 16),
               Text(l10n.error),
               const SizedBox(height: 16),

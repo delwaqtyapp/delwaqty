@@ -5,8 +5,6 @@ import 'package:delwaqty/shared/widgets/genie_art.dart';
 
 import 'dart:async';
 
-import 'package:delwaqty/shared/widgets/genie_art.dart';
-
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -497,7 +495,7 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                GenieArt(kind: GenieKind.support, size: 48, artSize: 67),
+                const GenieArt(kind: GenieKind.support, size: 48, artSize: 67),
                 const SizedBox(height: 12),
                 Text(
                   l10n.noMessages,

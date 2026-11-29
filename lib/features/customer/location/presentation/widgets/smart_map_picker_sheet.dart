@@ -927,7 +927,11 @@ class _WebMapFallback extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              GenieArt(kind: GenieKind.trackSearching, size: 48, artSize: 67),
+              const GenieArt(
+                kind: GenieKind.trackSearching,
+                size: 48,
+                artSize: 67,
+              ),
               const SizedBox(height: 12),
               Text(
                 l10n.mapUnavailableOnWeb,

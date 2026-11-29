@@ -12,8 +12,11 @@ def q(s): return "'" + s.replace("'", "''") + "'"
 vals = ',\n'.join(f"  ({q(r['id'])}, {q(r['old_name'])}, {q(r['new_name'])}, {q(r['extra_aliases'])})" for r in rows)
 sql = f"""-- 515: regions names, step 2 (evidence-backed respacing and merged units; {len(rows)} rows).
 -- Evidence: tool/data/regions_names_515_evidence.csv (GeoNames Egypt dump, Arabic name within 10 km
--- of the COD-AB point; merged units where both parts are found are ONE unit: first name as the
--- main name, the other parts and the full phrase as aliases).
+-- of the COD-AB point). Merged 'X وY' units stay ONE unit (single COD pcode) named with the full
+-- spaced phrase; X, Y and the old compact name are aliases. 13 rows whose best GeoNames match is
+-- more than 5 km away are held back (tool/data/regions_names_515_second_source_needed.csv).
+-- Source credit: GeoNames (https://www.geonames.org), CC BY 4.0; alias source = 'geonames_515'.
+-- Plan: one in-app credits line for GeoNames + OpenStreetMap (ODbL) + OCHA COD-AB (CC BY-IGO).
 -- Guarded by the old name, so re-runs and later manual edits are never overwritten. The old
 -- compact name stays searchable as an alias. Rows with weaker evidence are NOT touched.
 -- Backup table and arabic sort key come from 504. No BEGIN/COMMIT: the runner wraps the file.
@@ -31,7 +34,7 @@ UPDATE public.regions r SET name_ar = f.new_name
   FROM _fix515 f WHERE f.id = r.id AND r.name_ar = f.old_name;
 
 INSERT INTO public.geo_aliases (entity_type, entity_id, alias, lang, is_primary, source)
-SELECT 'region', f.id, a.alias, 'ar', false, 'name_fix_515'
+SELECT 'region', f.id, a.alias, 'ar', false, 'geonames_515'
   FROM _fix515 f
   JOIN public.regions r ON r.id = f.id AND r.name_ar = f.new_name
   CROSS JOIN LATERAL (

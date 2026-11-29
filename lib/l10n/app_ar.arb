@@ -3386,5 +3386,17 @@
         "type": "int"
       }
     }
-  }
+  },
+  "adminOrderStatusUpdated": "تم تحديث حالة الطلب",
+  "adminOrderMsgUnauthenticated": "يرجى تسجيل الدخول مرة أخرى.",
+  "adminOrderMsgNotFound": "الطلب غير موجود.",
+  "adminOrderMsgForbidden": "ليست لديك صلاحية تعديل هذا الطلب.",
+  "adminOrderMsgInvalidStatus": "هذه الحالة غير صالحة.",
+  "adminOrderMsgTerminal": "هذا الطلب مغلق بالفعل.",
+  "adminOrderMsgCompletionFlow": "يتم إتمام التسليم بواسطة التاجر أو السائق وليس من هنا.",
+  "adminOrderMsgInvalidTransition": "لا يمكن نقل الطلب إلى هذه الحالة الآن.",
+  "adminOrderMsgDriverRequired": "عيّن سائقًا أولًا.",
+  "adminOrderMsgAssignedFlow": "هذا الطلب يُدار من خلال التوصيل المرتبط به.",
+  "adminOrderMsgNotCancellable": "لا يمكن إلغاء هذا الطلب بعد الآن.",
+  "adminOrderMsgOutForDelivery": "الطلب في الطريق ولا يمكن إلغاؤه."
 }

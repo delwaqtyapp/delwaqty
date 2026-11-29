@@ -3480,5 +3480,17 @@
         "type": "int"
       }
     }
-  }
+  },
+  "adminOrderStatusUpdated": "Order status updated",
+  "adminOrderMsgUnauthenticated": "Please sign in again.",
+  "adminOrderMsgNotFound": "Order not found.",
+  "adminOrderMsgForbidden": "You do not have permission to change this order.",
+  "adminOrderMsgInvalidStatus": "This status is not valid.",
+  "adminOrderMsgTerminal": "This order is already closed.",
+  "adminOrderMsgCompletionFlow": "Delivery is completed by the merchant or the driver, not from here.",
+  "adminOrderMsgInvalidTransition": "This order cannot move to that status yet.",
+  "adminOrderMsgDriverRequired": "Assign a driver first.",
+  "adminOrderMsgAssignedFlow": "This order is managed through its linked delivery.",
+  "adminOrderMsgNotCancellable": "This order can no longer be cancelled.",
+  "adminOrderMsgOutForDelivery": "The order is out for delivery and cannot be cancelled."
 }

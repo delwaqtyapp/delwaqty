@@ -1,6 +1,7 @@
 import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/features/admin/presentation/pages/admin_orders_page.dart';
 import 'package:delwaqty/l10n/app_localizations_ar.dart';
+import 'package:delwaqty/services/admin/admin_service.dart';
 import 'package:delwaqty/l10n/app_localizations_en.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -44,22 +45,59 @@ void main() {
     }
   });
 
-  test('delivering only from ready with a driver', () {
-    expect(adminOrderActions('ready', hasDriver: false), [
-      'delivered',
-      'cancelled',
-    ]);
+  test('admin offers cancel, and delivering only from ready with a driver', () {
+    expect(adminOrderActions('ready', hasDriver: false), ['cancelled']);
     expect(adminOrderActions('ready', hasDriver: true), [
       'delivering',
-      'delivered',
       'cancelled',
     ]);
     for (final st in ['pending', 'confirmed', 'preparing', 'delivering']) {
-      expect(adminOrderActions(st, hasDriver: true), [
-        'delivered',
-        'cancelled',
-      ], reason: st);
+      expect(adminOrderActions(st, hasDriver: true), ['cancelled'], reason: st);
     }
+  });
+
+  test('admin can never mark an order delivered from the menu', () {
+    for (final st in _allowed) {
+      expect(
+        adminOrderActions(st, hasDriver: true),
+        isNot(contains('delivered')),
+      );
+    }
+  });
+
+  test('every RPC code maps to a localized message, never the raw code', () {
+    const codes = [
+      'UNAUTHENTICATED',
+      'NOT_FOUND',
+      'FORBIDDEN',
+      'INVALID_STATUS',
+      'TERMINAL_STATE',
+      'USE_COMPLETION_FLOW',
+      'INVALID_TRANSITION',
+      'DRIVER_REQUIRED',
+      'USE_ASSIGNED_DELIVERY_FLOW',
+      'NOT_CANCELLABLE',
+      'OUT_FOR_DELIVERY',
+    ];
+    final en = AppLocalizationsEn();
+    final ar = AppLocalizationsAr();
+    final seen = <String>{};
+    for (final c in codes) {
+      final e = adminOrderStatusMessage(c, en);
+      expect(e, isNot(en.somethingWentWrong), reason: c);
+      expect(e, isNot(c));
+      expect(adminOrderStatusMessage(c, ar), isNot(ar.somethingWentWrong));
+      expect(seen.add(e), isTrue, reason: 'distinct message for $c');
+    }
+    expect(adminOrderStatusMessage('WHATEVER', en), en.somethingWentWrong);
+  });
+
+  test('OrderStatusResult: ok only when the RPC says ok', () {
+    expect(OrderStatusResult.fromRpc({'ok': true, 'code': 'OK'}).ok, isTrue);
+    final f = OrderStatusResult.fromRpc({'ok': false, 'code': 'FORBIDDEN'});
+    expect([f.ok, f.code], [false, 'FORBIDDEN']);
+    expect(OrderStatusResult.fromRpc({'ok': 'yes'}).ok, isFalse);
+    expect(OrderStatusResult.fromRpc(const {}).code, 'ERROR');
   });
 
   test('mark-delivering text matches the Delivering label', () {

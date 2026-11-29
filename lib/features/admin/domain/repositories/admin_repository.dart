@@ -42,7 +42,7 @@ abstract class AdminRepository {
     int limit = 50,
     int offset = 0,
   });
-  Future<void> updateOrderStatus(String orderId, String status);
+  Future<Map<String, dynamic>> updateOrderStatus(String orderId, String status);
   Future<Map<String, dynamic>> getSettings();
   Future<void> updateSettings(Map<String, dynamic> settings);
   Future<List<Map<String, dynamic>>> getRides({

@@ -710,8 +710,10 @@ class _FakeMerchantDashboardRepository implements MerchantDashboardRepository {
       throw UnimplementedError();
 
   @override
-  Future<void> updateOrderStatus(String orderId, String status) =>
-      throw UnimplementedError();
+  Future<Map<String, dynamic>> updateOrderStatus(
+    String orderId,
+    String status,
+  ) => throw UnimplementedError();
 
   @override
   Future<List<Map<String, dynamic>>> getMerchantProducts(String merchantId) =>

@@ -54,7 +54,10 @@ class _FakeDashboardRepo implements MerchantDashboardRepository {
   }) async => const [];
 
   @override
-  Future<void> updateOrderStatus(String orderId, String status) async {}
+  Future<Map<String, dynamic>> updateOrderStatus(
+    String orderId,
+    String status,
+  ) async => {'ok': true};
 
   @override
   Future<List<Map<String, dynamic>>> getMerchantProducts(

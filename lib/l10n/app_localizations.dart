@@ -18289,6 +18289,78 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Orders today: {count}'**
   String adminOrdersToday(int count);
+
+  /// No description provided for @adminOrderStatusUpdated.
+  ///
+  /// In en, this message translates to:
+  /// **'Order status updated'**
+  String get adminOrderStatusUpdated;
+
+  /// No description provided for @adminOrderMsgUnauthenticated.
+  ///
+  /// In en, this message translates to:
+  /// **'Please sign in again.'**
+  String get adminOrderMsgUnauthenticated;
+
+  /// No description provided for @adminOrderMsgNotFound.
+  ///
+  /// In en, this message translates to:
+  /// **'Order not found.'**
+  String get adminOrderMsgNotFound;
+
+  /// No description provided for @adminOrderMsgForbidden.
+  ///
+  /// In en, this message translates to:
+  /// **'You do not have permission to change this order.'**
+  String get adminOrderMsgForbidden;
+
+  /// No description provided for @adminOrderMsgInvalidStatus.
+  ///
+  /// In en, this message translates to:
+  /// **'This status is not valid.'**
+  String get adminOrderMsgInvalidStatus;
+
+  /// No description provided for @adminOrderMsgTerminal.
+  ///
+  /// In en, this message translates to:
+  /// **'This order is already closed.'**
+  String get adminOrderMsgTerminal;
+
+  /// No description provided for @adminOrderMsgCompletionFlow.
+  ///
+  /// In en, this message translates to:
+  /// **'Delivery is completed by the merchant or the driver, not from here.'**
+  String get adminOrderMsgCompletionFlow;
+
+  /// No description provided for @adminOrderMsgInvalidTransition.
+  ///
+  /// In en, this message translates to:
+  /// **'This order cannot move to that status yet.'**
+  String get adminOrderMsgInvalidTransition;
+
+  /// No description provided for @adminOrderMsgDriverRequired.
+  ///
+  /// In en, this message translates to:
+  /// **'Assign a driver first.'**
+  String get adminOrderMsgDriverRequired;
+
+  /// No description provided for @adminOrderMsgAssignedFlow.
+  ///
+  /// In en, this message translates to:
+  /// **'This order is managed through its linked delivery.'**
+  String get adminOrderMsgAssignedFlow;
+
+  /// No description provided for @adminOrderMsgNotCancellable.
+  ///
+  /// In en, this message translates to:
+  /// **'This order can no longer be cancelled.'**
+  String get adminOrderMsgNotCancellable;
+
+  /// No description provided for @adminOrderMsgOutForDelivery.
+  ///
+  /// In en, this message translates to:
+  /// **'The order is out for delivery and cannot be cancelled.'**
+  String get adminOrderMsgOutForDelivery;
 }
 
 class _AppLocalizationsDelegate

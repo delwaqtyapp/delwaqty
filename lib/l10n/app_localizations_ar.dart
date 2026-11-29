@@ -9622,7 +9622,47 @@ class AppLocalizationsAr extends AppLocalizations {
   @override
   String get markDelivering => 'تعيين كجاري التوصيل';
 
+  @override
   String adminOrdersToday(int count) {
     return 'طلبات اليوم: $count';
   }
+
+  @override
+  String get adminOrderStatusUpdated => 'تم تحديث حالة الطلب';
+
+  @override
+  String get adminOrderMsgUnauthenticated => 'يرجى تسجيل الدخول مرة أخرى.';
+
+  @override
+  String get adminOrderMsgNotFound => 'الطلب غير موجود.';
+
+  @override
+  String get adminOrderMsgForbidden => 'ليست لديك صلاحية تعديل هذا الطلب.';
+
+  @override
+  String get adminOrderMsgInvalidStatus => 'هذه الحالة غير صالحة.';
+
+  @override
+  String get adminOrderMsgTerminal => 'هذا الطلب مغلق بالفعل.';
+
+  @override
+  String get adminOrderMsgCompletionFlow =>
+      'يتم إتمام التسليم بواسطة التاجر أو السائق وليس من هنا.';
+
+  @override
+  String get adminOrderMsgInvalidTransition =>
+      'لا يمكن نقل الطلب إلى هذه الحالة الآن.';
+
+  @override
+  String get adminOrderMsgDriverRequired => 'عيّن سائقًا أولًا.';
+
+  @override
+  String get adminOrderMsgAssignedFlow =>
+      'هذا الطلب يُدار من خلال التوصيل المرتبط به.';
+
+  @override
+  String get adminOrderMsgNotCancellable => 'لا يمكن إلغاء هذا الطلب بعد الآن.';
+
+  @override
+  String get adminOrderMsgOutForDelivery => 'الطلب في الطريق ولا يمكن إلغاؤه.';
 }

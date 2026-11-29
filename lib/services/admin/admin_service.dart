@@ -196,13 +196,18 @@ class AdminService {
     }
   }
 
-  Future<bool> updateOrderStatus(String orderId, String status) async {
+  /// Never throws. ok is true only when the RPC says so; otherwise [code]
+  /// is the RPC code (or ERROR when the call itself failed).
+  Future<OrderStatusResult> updateOrderStatus(
+    String orderId,
+    String status,
+  ) async {
     try {
-      await _repository.updateOrderStatus(orderId, status);
-      return true;
+      final res = await _repository.updateOrderStatus(orderId, status);
+      return OrderStatusResult.fromRpc(res);
     } catch (e) {
       debugPrint('AdminService.updateOrderStatus error: $e');
-      return false;
+      return const OrderStatusResult(ok: false, code: 'ERROR');
     }
   }
 
@@ -397,4 +402,21 @@ class AdminService {
       return false;
     }
   }
+}
+
+/// Outcome of the update_order_status RPC.
+class OrderStatusResult {
+  const OrderStatusResult({required this.ok, required this.code});
+
+  factory OrderStatusResult.fromRpc(Map<String, dynamic> res) {
+    final ok = res['ok'] == true;
+    final raw = res['code'] ?? res['reason'];
+    return OrderStatusResult(
+      ok: ok,
+      code: raw is String ? raw : (ok ? 'OK' : 'ERROR'),
+    );
+  }
+
+  final bool ok;
+  final String code;
 }

@@ -18259,6 +18259,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Fingerprint login is off. This phone stays signed in until you log out.'**
   String get fingerprintLoginTurnedOff;
+
+  /// No description provided for @adminFinanceTools.
+  ///
+  /// In en, this message translates to:
+  /// **'Financial tools'**
+  String get adminFinanceTools;
+
+  /// No description provided for @financeMerchantCommission.
+  ///
+  /// In en, this message translates to:
+  /// **'Merchant commission'**
+  String get financeMerchantCommission;
+
+  /// No description provided for @commissionSpecificAccount.
+  ///
+  /// In en, this message translates to:
+  /// **'Specific account'**
+  String get commissionSpecificAccount;
 }
 
 class _AppLocalizationsDelegate

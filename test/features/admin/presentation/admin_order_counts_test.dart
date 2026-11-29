@@ -2,7 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:delwaqty/services/admin/admin_providers.dart';
 
 void main() {
-  test('counts: active is every status except delivered and cancelled, totals and today sum', () {
+  test('counts: active excludes delivered and cancelled', () {
     final c = AdminOrderCounts.fromRows([
       {'status': 'cancelled', 'total': 2, 'today': 1},
       {'status': 'delivering', 'total': 1, 'today': 0},

@@ -28,6 +28,9 @@ class AuthKit {
     'assets/auth/scene_1.webp',
     'assets/auth/scene_2.webp',
     'assets/auth/scene_3.webp',
+    'assets/auth/scene_4.webp',
+    'assets/auth/scene_5.webp',
+    'assets/auth/scene_6.webp',
   ];
   static int _lightPick = -1;
   static int _darkPick = -1;

@@ -6,10 +6,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/domain/entities/app_notification.dart';
+import 'package:delwaqty/domain/repositories/notification_repository.dart';
 import 'package:delwaqty/features/_shared/notifications/notifications_module.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/shared/notifications/notification_localizer.dart';
 import 'package:delwaqty/shared/notifications/notification_route_resolver.dart';
+import 'package:delwaqty/shared/widgets/animated_feedback.dart';
+import 'package:delwaqty/core/extensions/context_extensions.dart';
 
 /// Admin notifications as a floating rounded card anchored under the bell,
 /// with All / Unread / Orders tabs. Same data and actions as the glass bubble
@@ -110,41 +113,47 @@ class _PanelOverlayState extends State<_PanelOverlay>
       280.0,
       560.0,
     );
-    return Material(
-      color: Colors.transparent,
-      child: Stack(
-        children: [
-          Positioned.fill(
-            child: GestureDetector(
-              onTap: _close,
-              behavior: HitTestBehavior.translucent,
-              child: const SizedBox.expand(),
-            ),
-          ),
-          Positioned(
-            top: top,
-            left: left,
-            width: width,
-            child: ConstrainedBox(
-              constraints: BoxConstraints(maxHeight: maxH),
-              child: AnimatedBuilder(
-                animation: _pop,
-                builder: (context, child) {
-                  final t = _pop.value;
-                  return Opacity(
-                    opacity: t.clamp(0.0, 1.0),
-                    child: Transform.scale(
-                      scale: 0.35 + 0.65 * t,
-                      alignment: align,
-                      child: child,
-                    ),
-                  );
-                },
-                child: AdminNotificationsPanelBody(onClose: _close),
+    return BackButtonListener(
+      onBackButtonPressed: () async {
+        unawaited(_close());
+        return true;
+      },
+      child: Material(
+        color: Colors.transparent,
+        child: Stack(
+          children: [
+            Positioned.fill(
+              child: GestureDetector(
+                onTap: _close,
+                behavior: HitTestBehavior.translucent,
+                child: const SizedBox.expand(),
               ),
             ),
-          ),
-        ],
+            Positioned(
+              top: top,
+              left: left,
+              width: width,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(maxHeight: maxH),
+                child: AnimatedBuilder(
+                  animation: _pop,
+                  builder: (context, child) {
+                    final t = _pop.value;
+                    return Opacity(
+                      opacity: t.clamp(0.0, 1.0),
+                      child: Transform.scale(
+                        scale: 0.35 + 0.65 * t,
+                        alignment: align,
+                        child: child,
+                      ),
+                    );
+                  },
+                  child: AdminNotificationsPanelBody(onClose: _close),
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -165,6 +174,22 @@ class _PanelBodyState extends ConsumerState<AdminNotificationsPanelBody> {
     ref.invalidate(unreadCountProvider);
     ref.invalidate(unreadCountStreamProvider);
     ref.invalidate(notificationsProvider);
+  }
+
+  Future<void> _bulk(Future<BulkNotificationResult> Function() run) async {
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    final msg = AppLocalizations.of(context).somethingWentWrong;
+    var failed = false;
+    try {
+      final result = await run();
+      failed = !result.completed;
+    } catch (_) {
+      failed = true;
+    }
+    _refresh();
+    if (failed) {
+      messenger?.showTrackedSnackBar(SnackBar(content: Text(msg)));
+    }
   }
 
   Future<void> _open(AppNotification n) async {
@@ -296,30 +321,42 @@ class _PanelBodyState extends ConsumerState<AdminNotificationsPanelBody> {
                         tooltip: l10n.markAllRead,
                         visualDensity: VisualDensity.compact,
                         icon: const Icon(Icons.done_all_rounded, size: 19),
+                        constraints: const BoxConstraints(
+                          minWidth: 48,
+                          minHeight: 48,
+                        ),
                         onPressed: unread.isEmpty
                             ? null
-                            : () async {
-                                try {
-                                  await ref
-                                      .read(notificationRepositoryProvider)
-                                      .markAllAsRead();
-                                } catch (_) {}
-                                _refresh();
-                              },
+                            : () => _bulk(
+                                () => ref
+                                    .read(notificationRepositoryProvider)
+                                    .markAllAsRead(),
+                              ),
                       ),
                       IconButton(
                         tooltip: l10n.deleteAllNotifications,
                         visualDensity: VisualDensity.compact,
                         icon: const Icon(Icons.delete_sweep_rounded, size: 19),
+                        constraints: const BoxConstraints(
+                          minWidth: 48,
+                          minHeight: 48,
+                        ),
                         onPressed: all.isEmpty
                             ? null
                             : () async {
-                                try {
-                                  await ref
+                                final ok = await showAnimatedConfirmDialog(
+                                  context,
+                                  title: l10n.deleteAllNotifications,
+                                  message: l10n.deleteAllNotificationsConfirm,
+                                  confirmLabel: l10n.deleteAllNotifications,
+                                  cancelLabel: l10n.cancel,
+                                );
+                                if (!ok || !mounted) return;
+                                await _bulk(
+                                  () => ref
                                       .read(notificationRepositoryProvider)
-                                      .clearAll();
-                                } catch (_) {}
-                                _refresh();
+                                      .clearAll(),
+                                );
                               },
                       ),
                     ],

@@ -72,7 +72,6 @@ class _RevenueOverviewSection extends StatelessWidget {
     return GenieCorner(
       kind: GenieKind.adminReports,
       size: 40,
-      top: -4,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

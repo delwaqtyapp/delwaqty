@@ -459,13 +459,19 @@ class _OnlineCard extends StatelessWidget {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(
-            online ? l10n.online : l10n.offline,
-            style: theme.textTheme.titleMedium?.copyWith(
-              fontWeight: FontWeight.bold,
-              color: online
-                  ? theme.colorScheme.onPrimary
-                  : theme.colorScheme.onSurface,
+          Expanded(
+            child: Padding(
+              // Keep the label clear of the genie overlay.
+              padding: const EdgeInsetsDirectional.only(end: 64),
+              child: Text(
+                online ? l10n.online : l10n.offline,
+                style: theme.textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.bold,
+                  color: online
+                      ? theme.colorScheme.onPrimary
+                      : theme.colorScheme.onSurface,
+                ),
+              ),
             ),
           ),
           if (loading)

@@ -141,13 +141,12 @@ class _AdminSettingsPageState extends ConsumerState<AdminSettingsPage> {
             onAction: () => ref.invalidate(platformSettingsProvider),
           ),
         ),
-        data: (_) => GenieCorner(
-          kind: GenieKind.adminSettings,
-          size: 56,
-          top: 8,
-          end: 16,
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(16),
+        data: (_) => SingleChildScrollView(
+          padding: const EdgeInsets.all(16),
+          child: GenieCorner(
+            kind: GenieKind.adminSettings,
+            size: 56,
+            end: 0,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [

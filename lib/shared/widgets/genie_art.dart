@@ -1,3 +1,4 @@
+import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:flutter/material.dart';
 
 /// Every transparent genie illustration. Two are the original delivery
@@ -107,7 +108,22 @@ class _GenieLoaderState extends State<GenieLoader>
   late final AnimationController _c = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 1400),
-  )..repeat(reverse: true);
+  );
+  bool _started = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final still = MediaQuery.disableAnimationsOf(context);
+    if (still) {
+      _c.stop();
+      _c.value = 0;
+      _started = false;
+    } else if (!_started) {
+      _started = true;
+      _c.repeat(reverse: true);
+    }
+  }
 
   @override
   void dispose() {
@@ -117,13 +133,19 @@ class _GenieLoaderState extends State<GenieLoader>
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: _c,
-      builder: (context, child) => Transform.translate(
-        offset: Offset(0, -8 * Curves.easeInOut.transform(_c.value)),
-        child: child,
+    // The layout slot is the old spinner's 36dp; the art paints larger
+    // around it, so swapping it in never makes a Column taller.
+    return Semantics(
+      container: true,
+      label: AppLocalizations.of(context).loading,
+      child: AnimatedBuilder(
+        animation: _c,
+        builder: (context, child) => Transform.translate(
+          offset: Offset(0, -8 * Curves.easeInOut.transform(_c.value)),
+          child: child,
+        ),
+        child: GenieArt(kind: widget.kind, size: 36, artSize: widget.size),
       ),
-      child: GenieArt(kind: widget.kind, size: widget.size),
     );
   }
 }
@@ -151,23 +173,20 @@ class GenieCorner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final width = MediaQuery.sizeOf(context).width;
-        if (width < minWidth) return child;
-        return Stack(
-          children: [
-            child,
-            PositionedDirectional(
-              top: top,
-              end: end,
-              child: IgnorePointer(
-                child: GenieArt(kind: kind, size: size),
-              ),
-            ),
-          ],
-        );
-      },
+    final width = MediaQuery.sizeOf(context).width;
+    if (width < minWidth) return child;
+    return Stack(
+      fit: StackFit.passthrough,
+      children: [
+        child,
+        PositionedDirectional(
+          top: top,
+          end: end,
+          child: IgnorePointer(
+            child: GenieArt(kind: kind, size: size),
+          ),
+        ),
+      ],
     );
   }
 }

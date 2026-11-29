@@ -615,7 +615,12 @@ class _EstimatedArrivalSection extends StatelessWidget {
         children: [
           Card(
             child: Padding(
-              padding: const EdgeInsets.all(20),
+              padding: EdgeInsetsDirectional.fromSTEB(
+                20,
+                20,
+                genie != null ? 96 : 20,
+                20,
+              ),
               child: Row(
                 children: [
                   Container(

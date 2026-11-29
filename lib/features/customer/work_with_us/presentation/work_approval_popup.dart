@@ -70,6 +70,59 @@ Future<void> showWorkApprovedDialog(BuildContext context, WorkRequest req) {
   final l = AppLocalizations.of(context);
   final router = GoRouter.maybeOf(context);
   final rt = _roleText(l, req.accountType);
+  return _showCelebration(
+    context,
+    ribbon: l.workApprovedRibbon,
+    line: l.workApprovedLine,
+    body: rt.role.isEmpty ? l.workApprovedBody : l.workApprovedAs(rt.role),
+    buttonLabel: rt.button,
+    buttonIcon: Icons.download_rounded,
+    primaryKey: const ValueKey('work_approved_download'),
+    onPrimary: () => router?.push('/profile/app-invitations'),
+    laterLabel: l.workApprovedLater,
+  );
+}
+
+/// Same celebration for a verified account: no download button, one "Great".
+Future<void> showVerifiedCelebration(BuildContext context, String role) {
+  final l = AppLocalizations.of(context);
+  final rt = _roleText(l, role);
+  return _showCelebration(
+    context,
+    ribbon: l.workApprovedRibbon,
+    line: l.verifiedCelebrationLine,
+    body: rt.role.isEmpty
+        ? l.verifiedCelebrationBodyGeneric
+        : l.verifiedCelebrationAs(rt.role),
+    buttonLabel: l.verifiedCelebrationGreat,
+    primaryKey: const ValueKey('verified_celebration_great'),
+  );
+}
+
+/// Same celebration for a freshly activated (email confirmed) account.
+Future<void> showActivatedCelebration(BuildContext context) {
+  final l = AppLocalizations.of(context);
+  return _showCelebration(
+    context,
+    ribbon: l.workApprovedRibbon,
+    line: l.activatedCelebrationLine,
+    body: l.activatedCelebrationBody,
+    buttonLabel: l.activatedCelebrationContinue,
+    primaryKey: const ValueKey('activated_celebration_continue'),
+  );
+}
+
+Future<void> _showCelebration(
+  BuildContext context, {
+  required String ribbon,
+  required String line,
+  required String body,
+  required String buttonLabel,
+  required Key primaryKey,
+  IconData? buttonIcon,
+  VoidCallback? onPrimary,
+  String? laterLabel,
+}) {
   return showDialog<void>(
     context: context,
     builder: (ctx) => Dialog(
@@ -110,10 +163,10 @@ Future<void> showWorkApprovedDialog(BuildContext context, WorkRequest req) {
                     children: [
                       // Room under the genie and the check badge.
                       const SizedBox(height: 120),
-                      _Ribbon(text: l.workApprovedRibbon),
+                      _Ribbon(text: ribbon),
                       const SizedBox(height: 16),
                       Text(
-                        l.workApprovedLine,
+                        line,
                         textAlign: TextAlign.center,
                         style: const TextStyle(
                           color: AuthKit.ink,
@@ -123,9 +176,7 @@ Future<void> showWorkApprovedDialog(BuildContext context, WorkRequest req) {
                       ),
                       const SizedBox(height: 6),
                       Text(
-                        rt.role.isEmpty
-                            ? l.workApprovedBody
-                            : l.workApprovedAs(rt.role),
+                        body,
                         textAlign: TextAlign.center,
                         style: const TextStyle(
                           color: AuthKit.hint,
@@ -135,21 +186,23 @@ Future<void> showWorkApprovedDialog(BuildContext context, WorkRequest req) {
                       ),
                       const SizedBox(height: 18),
                       KeyedSubtree(
-                        key: const ValueKey('work_approved_download'),
+                        key: primaryKey,
                         child: AuthGradientButton(
-                          label: rt.button,
-                          icon: Icons.download_rounded,
+                          label: buttonLabel,
+                          icon: buttonIcon,
                           onPressed: () {
                             Navigator.of(ctx).pop();
-                            router?.push('/profile/app-invitations');
+                            onPrimary?.call();
                           },
                         ),
                       ),
-                      const SizedBox(height: 10),
-                      AuthLink(
-                        l.workApprovedLater,
-                        onTap: () => Navigator.of(ctx).pop(),
-                      ),
+                      if (laterLabel != null) ...[
+                        const SizedBox(height: 10),
+                        AuthLink(
+                          laterLabel,
+                          onTap: () => Navigator.of(ctx).pop(),
+                        ),
+                      ],
                     ],
                   ),
                 ),

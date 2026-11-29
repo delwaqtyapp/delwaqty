@@ -1,7 +1,9 @@
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart';
 import 'package:go_router/go_router.dart';
 import 'package:delwaqty/core/module/feature_module.dart';
+import 'package:delwaqty/features/customer/work_with_us/presentation/verified_celebration_gate.dart';
 import 'package:delwaqty/shared/widgets/app_shell.dart';
 
 class FeatureRegistry {
@@ -60,8 +62,13 @@ class FeatureRegistry {
 
   StatefulShellRoute buildShellRoute() {
     return StatefulShellRoute.indexedStack(
-      builder: (context, state, navigationShell) =>
+      builder: (context, state, navigationShell) => Stack(
+        fit: StackFit.expand,
+        children: [
           AppShell(navigationShell: navigationShell),
+          const VerifiedCelebrationGate(),
+        ],
+      ),
       branches: navModules.map((m) => m.buildBranch()!).toList(),
     );
   }

@@ -17737,6 +17737,48 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'No thanks'**
   String get saveAccountNoThanks;
+
+  /// No description provided for @verifiedCelebrationLine.
+  ///
+  /// In en, this message translates to:
+  /// **'Your account is verified.'**
+  String get verifiedCelebrationLine;
+
+  /// No description provided for @verifiedCelebrationAs.
+  ///
+  /// In en, this message translates to:
+  /// **'Your account is now verified as {role}.'**
+  String verifiedCelebrationAs(String role);
+
+  /// No description provided for @verifiedCelebrationBodyGeneric.
+  ///
+  /// In en, this message translates to:
+  /// **'Your account is now verified.'**
+  String get verifiedCelebrationBodyGeneric;
+
+  /// No description provided for @verifiedCelebrationGreat.
+  ///
+  /// In en, this message translates to:
+  /// **'Great'**
+  String get verifiedCelebrationGreat;
+
+  /// No description provided for @activatedCelebrationLine.
+  ///
+  /// In en, this message translates to:
+  /// **'Your account is active.'**
+  String get activatedCelebrationLine;
+
+  /// No description provided for @activatedCelebrationBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Your email is confirmed. Welcome to Delwaqty!'**
+  String get activatedCelebrationBody;
+
+  /// No description provided for @activatedCelebrationContinue.
+  ///
+  /// In en, this message translates to:
+  /// **'Continue'**
+  String get activatedCelebrationContinue;
 }
 
 class _AppLocalizationsDelegate

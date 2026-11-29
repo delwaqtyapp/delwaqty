@@ -213,9 +213,9 @@ final List<_AdminNavGroup> _adminGroups = [
 
 const _bottomNavPaths = [
   '/admin',
-  '/admin/members',
   '/admin/orders',
   '/admin/financial-center',
+  '/admin/members',
   '/admin/actions',
 ];
 
@@ -486,11 +486,14 @@ class _AdminBottomNavBar extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
 
     final items = [
-      _BottomNavEntry(Icons.speed_rounded, l10n.adminCommandCenter),
-      _BottomNavEntry(Icons.people_rounded, l10n.adminMembers),
-      _BottomNavEntry(Icons.receipt_long_rounded, l10n.adminOrdersPage),
-      _BottomNavEntry(Icons.account_balance_rounded, l10n.adminFinancialCenter),
-      _BottomNavEntry(Icons.bolt_rounded, l10n.adminMore),
+      _BottomNavEntry(Icons.home_rounded, l10n.home),
+      _BottomNavEntry(Icons.receipt_long_rounded, l10n.orders),
+      _BottomNavEntry(
+        Icons.account_balance_wallet_rounded,
+        l10n.adminNavFinance,
+      ),
+      _BottomNavEntry(Icons.people_rounded, l10n.adminNavMembers),
+      _BottomNavEntry(Icons.apps_rounded, l10n.adminNavMore),
     ];
 
     return SafeArea(
@@ -498,60 +501,34 @@ class _AdminBottomNavBar extends StatelessWidget {
       child: Container(
         margin: const EdgeInsets.fromLTRB(14, 6, 14, 10),
         decoration: BoxDecoration(
-          // Frosted glass matching the customer search bar: clearly
-          // translucent instead of the near-opaque 0.92 gradient.
-          gradient: LinearGradient(
-            begin: AlignmentDirectional.topCenter,
-            end: AlignmentDirectional.bottomCenter,
-            colors: isDark
-                ? [
-                    const Color(0xFF2B2940).withValues(alpha: 0.55),
-                    const Color(0xFF1E1D2B).withValues(alpha: 0.55),
-                  ]
-                : [
-                    const Color(0xFFFFFFFF).withValues(alpha: 0.72),
-                    const Color(0xFFF4F3FB).withValues(alpha: 0.72),
-                  ],
-          ),
+          color: isDark ? const Color(0xFF1E1D2B) : Colors.white,
           borderRadius: BorderRadius.circular(26),
           border: Border.all(
-            color: isDark
-                ? Colors.white.withValues(alpha: 0.28)
-                : scheme.outlineVariant.withValues(alpha: 0.5),
-            width: isDark ? 0.7 : 1,
+            color: scheme.outlineVariant.withValues(alpha: 0.5),
           ),
           boxShadow: [
             BoxShadow(
               color: isDark
                   ? AppColors.shadowFloat.withValues(alpha: 0.45)
-                  : AppColors.shadowBrand.withValues(alpha: 0.4),
-              blurRadius: 26,
-              offset: const Offset(0, 12),
+                  : AppColors.shadowBrand.withValues(alpha: 0.3),
+              blurRadius: 22,
+              offset: const Offset(0, 8),
             ),
           ],
         ),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(26),
-          child: BackdropFilter(
-            // Light sigma-8 blur: frosted look without low-end jank; the
-            // translucent surface alone keeps labels readable.
-            filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceAround,
-                children: List.generate(items.length, (i) {
-                  return Expanded(
-                    child: _BottomNavTile(
-                      entry: items[i],
-                      isActive: currentIndex == i,
-                      onTap: () => onTap(i),
-                      isDark: isDark,
-                    ),
-                  );
-                }),
-              ),
-            ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+          child: Row(
+            children: List.generate(items.length, (i) {
+              return Expanded(
+                child: _BottomNavTile(
+                  entry: items[i],
+                  isActive: currentIndex == i,
+                  onTap: () => onTap(i),
+                  isDark: isDark,
+                ),
+              );
+            }),
           ),
         ),
       ),
@@ -583,85 +560,44 @@ class _BottomNavTile extends StatelessWidget {
         child: GestureDetector(
           onTap: onTap,
           behavior: HitTestBehavior.opaque,
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              // Narrow phones and large text scales: drop the label before
-              // it can overflow; Semantics and Tooltip still carry it.
-              final showLabel = isActive && constraints.maxWidth >= 72;
-              final labelMax = (constraints.maxWidth - 20 - 7 - 16).clamp(
-                0.0,
-                64.0,
-              );
-              return AnimatedContainer(
-                duration: const Duration(milliseconds: 240),
-                curve: Curves.easeOutCubic,
-                padding: const EdgeInsets.symmetric(vertical: 5),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(18),
-                  gradient: isActive
-                      ? const LinearGradient(
-                          begin: AlignmentDirectional.topStart,
-                          end: AlignmentDirectional.bottomEnd,
-                          colors: [
-                            AppColors.brandPurple,
-                            AppColors.brandViolet,
-                          ],
-                        )
-                      : null,
-                  boxShadow: isActive
-                      ? [
-                          BoxShadow(
-                            color: AppColors.brandPurple.withValues(
-                              alpha: 0.35,
-                            ),
-                            blurRadius: 14,
-                            spreadRadius: -2,
-                            offset: const Offset(0, 5),
-                          ),
-                        ]
-                      : null,
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(
-                      entry.icon,
-                      size: 20,
-                      color: isActive
-                          ? Colors.white
-                          : isDark
-                          ? Colors.white.withValues(alpha: 0.55)
-                          : Theme.of(context).colorScheme.onSurface
-                                .withValues(alpha: 0.5),
+          child: Builder(
+            builder: (context) {
+              final inactive = isDark
+                  ? Colors.white.withValues(alpha: 0.55)
+                  : Theme.of(context).colorScheme.onSurface
+                        .withValues(alpha: 0.5);
+              final color = isActive ? AppColors.brandPurple : inactive;
+              return Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  AnimatedContainer(
+                    duration: const Duration(milliseconds: 200),
+                    height: 3,
+                    width: isActive ? 26 : 0,
+                    decoration: BoxDecoration(
+                      color: AppColors.brandPurple,
+                      borderRadius: BorderRadius.circular(3),
                     ),
-                    AnimatedSize(
-                      duration: const Duration(milliseconds: 240),
-                      curve: Curves.easeOutCubic,
-                      alignment: AlignmentDirectional.centerStart,
-                      child: showLabel
-                          ? Padding(
-                              padding: const EdgeInsetsDirectional.only(
-                                start: 7,
-                              ),
-                              child: ConstrainedBox(
-                                constraints: BoxConstraints(maxWidth: labelMax),
-                                child: Text(
-                                  entry.label,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                              ),
-                            )
-                          : const SizedBox.shrink(),
+                  ),
+                  const SizedBox(height: 5),
+                  Icon(entry.icon, size: 24, color: color),
+                  const SizedBox(height: 2),
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      entry.label,
+                      maxLines: 1,
+                      style: TextStyle(
+                        color: color,
+                        fontSize: 11,
+                        fontWeight: isActive
+                            ? FontWeight.w800
+                            : FontWeight.w600,
+                      ),
                     ),
-                  ],
-                ),
+                  ),
+                  const SizedBox(height: 3),
+                ],
               );
             },
           ),

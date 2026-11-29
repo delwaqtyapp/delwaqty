@@ -80,6 +80,9 @@ class SupabaseNotificationDataSource {
     'admin_topup': NotificationType.adminTopup,
     'provider_profile': NotificationType.providerProfile,
     'ota_update': NotificationType.otaUpdate,
+    'wallet': NotificationType.payment,
+    'settlement': NotificationType.payment,
+    'payout': NotificationType.payment,
   };
 
   NotificationType _parseNotificationType(String raw) {

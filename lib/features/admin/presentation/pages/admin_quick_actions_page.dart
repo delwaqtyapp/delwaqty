@@ -299,98 +299,44 @@ class _AdminQuickActionsPageState extends ConsumerState<AdminQuickActionsPage> {
                     children: [
                       for (int g = 0; g < filtered.length; g++) ...[
                         Padding(
-                          padding: const EdgeInsets.only(top: 20),
-                          child: Row(
-                            children: [
-                              Container(
-                                padding: const EdgeInsets.all(5),
-                                decoration: BoxDecoration(
-                                  color: filtered[g].$2.withValues(alpha: 0.12),
-                                  borderRadius: BorderRadius.circular(8),
+                          padding: const EdgeInsetsDirectional.only(
+                            top: 18,
+                            start: 4,
+                            bottom: 10,
+                          ),
+                          child: Text(
+                            filtered[g].$1,
+                            style: Theme.of(context).textTheme.titleSmall
+                                ?.copyWith(
+                                  fontWeight: FontWeight.w800,
+                                  color: Theme.of(context)
+                                      .colorScheme
+                                      .onSurfaceVariant,
                                 ),
-                                child: Icon(
-                                  filtered[g].$3,
-                                  size: 14,
-                                  color: filtered[g].$2,
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              Text(
-                                filtered[g].$1,
-                                style: Theme.of(context).textTheme.titleSmall
-                                    ?.copyWith(fontWeight: FontWeight.bold),
-                              ),
-                            ],
                           ),
                         ),
-                        const SizedBox(height: 10),
                         PremiumCard(
-                          padding: EdgeInsets.zero,
-                          child: Column(
-                            children: [
-                              for (
-                                var index = 0;
-                                index < filtered[g].$4.length;
-                                index++
-                              ) ...[
-                                if (index > 0)
-                                  Divider(
-                                    height: 1,
-                                    indent: 60,
-                                    endIndent: 12,
-                                    color: Theme.of(context)
-                                        .colorScheme
-                                        .outlineVariant
-                                        .withValues(alpha: 0.5),
-                                  ),
-                                // Wrapped in a transparent Material so the
-                                // tile's background/ink splash paint above
-                                // PremiumCard's DecoratedBox (framework
-                                // assertion otherwise).
-                                Material(
-                                  type: MaterialType.transparency,
-                                  child: ListTile(
-                                    onTap: () => context.push(
-                                      filtered[g].$4[index].route,
-                                    ),
-                                    dense: true,
-                                    visualDensity: VisualDensity.compact,
-                                    contentPadding: const EdgeInsets.symmetric(
-                                      horizontal: 12,
-                                      vertical: 2,
-                                    ),
-                                    leading: Container(
-                                      padding: const EdgeInsets.all(8),
-                                      decoration: BoxDecoration(
-                                        color: filtered[g].$4[index].color
-                                            .withValues(alpha: 0.12),
-                                        borderRadius: BorderRadius.circular(10),
-                                      ),
-                                      child: Icon(
-                                        filtered[g].$4[index].icon,
-                                        color: filtered[g].$4[index].color,
-                                        size: 20,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 14,
+                          ),
+                          child: LayoutBuilder(
+                            builder: (context, c) {
+                              final cols = c.maxWidth >= 520 ? 6 : 4;
+                              final w = c.maxWidth / cols;
+                              return Wrap(
+                                children: [
+                                  for (final a in filtered[g].$4)
+                                    SizedBox(
+                                      width: w,
+                                      child: _ActionTile(
+                                        data: a,
+                                        onTap: () => context.push(a.route),
                                       ),
                                     ),
-                                    title: Text(
-                                      filtered[g].$4[index].label,
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .bodyMedium
-                                          ?.copyWith(
-                                            fontWeight: FontWeight.w600,
-                                          ),
-                                    ),
-                                    trailing: Icon(
-                                      Icons.chevron_right_rounded,
-                                      color: Theme.of(context)
-                                          .colorScheme
-                                          .onSurfaceVariant,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ],
+                                ],
+                              );
+                            },
                           ),
                         ),
                       ],
@@ -409,4 +355,48 @@ class _ActionData {
   final IconData icon;
   final Color color;
   final String route;
+}
+
+class _ActionTile extends StatelessWidget {
+  const _ActionTile({required this.data, required this.onTap});
+  final _ActionData data;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      label: data.label,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(14),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 6),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 48,
+                height: 48,
+                decoration: BoxDecoration(
+                  color: data.color.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Icon(data.icon, color: data.color, size: 24),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                data.label,
+                maxLines: 2,
+                textAlign: TextAlign.center,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.labelSmall
+                    ?.copyWith(fontWeight: FontWeight.w600, height: 1.2),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }

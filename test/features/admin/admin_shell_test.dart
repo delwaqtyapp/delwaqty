@@ -71,10 +71,10 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(AdminShell), findsOneWidget);
-      expect(find.text('Command Center'), findsWidgets);
+      expect(find.text('Home'), findsWidgets);
       expect(find.byIcon(Icons.people_rounded), findsWidgets);
       expect(find.byIcon(Icons.receipt_long_rounded), findsWidgets);
-      expect(find.byIcon(Icons.bolt_rounded), findsWidgets);
+      expect(find.byIcon(Icons.apps_rounded), findsWidgets);
     },
   );
 

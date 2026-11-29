@@ -3432,5 +3432,12 @@
   "adminHeroDelivered": "delivered orders",
   "adminHeroAllTime": "All time",
   "opProofVisible": "The merchant will see the proof image you attach.",
-  "opOwnerOnly": "Only the merchant owner can manage payments."
+  "opOwnerOnly": "Only the merchant owner can manage payments.",
+  "adminNotifUnreadTab": "Unread",
+  "adminNotifUnreadCount": "{count} unread",
+  "@adminNotifUnreadCount": {"placeholders": {"count": {"type": "int"}}},
+  "adminNotifAllRead": "All caught up",
+  "adminNavFinance": "Finance",
+  "adminNavMembers": "Members",
+  "adminNavMore": "More"
 }

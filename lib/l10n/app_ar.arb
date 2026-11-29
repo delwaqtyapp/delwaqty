@@ -3339,5 +3339,11 @@
   "adminHeroDelivered": "الطلبات المُسلَّمة",
   "adminHeroAllTime": "منذ البداية",
   "opProofVisible": "سيرى التاجر صورة الإيصال التي ترفقها.",
-  "opOwnerOnly": "إدارة المدفوعات متاحة لمالك المتجر فقط."
+  "opOwnerOnly": "إدارة المدفوعات متاحة لمالك المتجر فقط.",
+  "adminNotifUnreadTab": "غير المقروءة",
+  "adminNotifUnreadCount": "{count} غير مقروء",
+  "adminNotifAllRead": "لا يوجد غير مقروء",
+  "adminNavFinance": "المالية",
+  "adminNavMembers": "الأعضاء",
+  "adminNavMore": "المزيد"
 }

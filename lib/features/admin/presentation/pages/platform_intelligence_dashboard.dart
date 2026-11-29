@@ -108,7 +108,7 @@ class _PlatformIntelligenceDashboardState
                     ],
                   ),
                 ),
-                orElse: () => const SizedBox.shrink(),
+                orElse: () => const AdminHomeSkeleton(),
               ),
               const SizedBox(height: 20),
               kpiAsync.when(

@@ -3304,5 +3304,7 @@
   "biometricNeedsIdentifier": "أضف اسم مستخدم أو رقم هاتف لملفك الشخصي أولاً ثم فعّل الدخول بالبصمة.",
   "adminHeroGmv": "إجمالي المبيعات (GMV)",
   "adminHeroAccrued": "مستحقة (غير محققة)",
-  "adminAllActions": "كل الإجراءات"
+  "adminAllActions": "كل الإجراءات",
+  "adminHeroDelivered": "الطلبات المُسلَّمة",
+  "adminHeroAllTime": "منذ البداية"
 }

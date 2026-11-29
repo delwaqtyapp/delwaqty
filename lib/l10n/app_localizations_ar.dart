@@ -9386,4 +9386,10 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get adminAllActions => 'كل الإجراءات';
+
+  @override
+  String get adminHeroDelivered => 'الطلبات المُسلَّمة';
+
+  @override
+  String get adminHeroAllTime => 'منذ البداية';
 }

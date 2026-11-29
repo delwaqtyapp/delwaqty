@@ -3,8 +3,48 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:delwaqty/features/admin/domain/entities/platform_intelligence.dart';
 import 'package:delwaqty/features/admin/financial/presentation/providers/admin_financial_providers.dart';
+import 'package:delwaqty/features/admin/financial/domain/entities/admin_financial_entities.dart';
 import 'package:delwaqty/features/admin/presentation/providers/platform_intelligence_providers.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
+
+/// Pending top-ups for the badge: its own query, independent of the status
+/// filter on the top-up page.
+final adminPendingTopupCountProvider = FutureProvider.autoDispose<int>((
+  ref,
+) async {
+  final list = await ref
+      .watch(adminFinancialRepositoryProvider)
+      .listTopupRequests('pending');
+  return list.length;
+});
+
+String _badge(int n) => n > 99 ? '99+' : '$n';
+
+String _periodLabel(AppLocalizations l10n, AdminTimePeriod p) => switch (p) {
+  AdminTimePeriod.today => l10n.periodToday,
+  AdminTimePeriod.week => l10n.periodWeek,
+  AdminTimePeriod.month => l10n.periodMonth,
+  AdminTimePeriod.quarter => l10n.periodQuarter,
+  AdminTimePeriod.all => l10n.periodAll,
+};
+
+/// Placeholder with the same footprint while the KPI loads.
+class AdminHomeSkeleton extends StatelessWidget {
+  const AdminHomeSkeleton({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final c = Theme.of(context).colorScheme.surfaceContainerHighest;
+    Widget box(double h) => Container(
+      height: h,
+      decoration: BoxDecoration(
+        color: c.withValues(alpha: 0.7),
+        borderRadius: BorderRadius.circular(24),
+      ),
+    );
+    return Column(children: [box(190), const SizedBox(height: 20), box(250)]);
+  }
+}
 
 String _money(AppLocalizations l10n, double v) {
   final s = v == v.roundToDouble()
@@ -23,9 +63,13 @@ class AdminHomeHero extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
-    final commission = ref.watch(commissionSummaryProvider).value;
-    final earned = commission?.fulfilledCommission ?? 0;
-    final accrued = commission?.pendingCommission ?? 0;
+    final commissionAsync = ref.watch(commissionSummaryProvider);
+    final commission = commissionAsync.value;
+    final period = ref.watch(adminTimeFilterProvider).period;
+    // No figure (loading, failed, or no revenue permission): show a dash,
+    // never a misleading 0.
+    final hasFigures = commission != null;
+    String fig(double v) => hasFigures ? _money(l10n, v) : '\u2014';
     const deep = Color(0xFF4C2FD9);
     const light = Color(0xFF6C4CF5);
     return Container(
@@ -49,15 +93,19 @@ class AdminHomeHero extends ConsumerWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            l10n.adminHeroGmv,
-            style: const TextStyle(color: Colors.white70, fontSize: 13),
+            '${l10n.adminHeroGmv} \u00B7 ${l10n.adminHeroDelivered}',
+            style: const TextStyle(color: Colors.white, fontSize: 13),
+          ),
+          Text(
+            _periodLabel(l10n, period),
+            style: const TextStyle(color: Colors.white, fontSize: 12),
           ),
           const SizedBox(height: 4),
           FittedBox(
             fit: BoxFit.scaleDown,
             alignment: AlignmentDirectional.centerStart,
             child: Text(
-              _money(l10n, kpi.totalGmv),
+              fig(kpi.totalGmv),
               style: const TextStyle(
                 color: Colors.white,
                 fontSize: 36,
@@ -71,10 +119,10 @@ class AdminHomeHero extends ConsumerWidget {
               Expanded(
                 flex: 5,
                 child: _Tile(
-                  value: _money(l10n, earned),
+                  value: fig(commission?.fulfilledCommission ?? 0),
                   label: l10n.kpiPlatformCommission,
                   sub: l10n.adminHeroAccrued,
-                  sub2: _money(l10n, accrued),
+                  sub2: fig(commission?.pendingCommission ?? 0),
                 ),
               ),
               const SizedBox(width: 8),
@@ -83,6 +131,7 @@ class AdminHomeHero extends ConsumerWidget {
                 child: _Tile(
                   value: '${kpi.totalOrders}',
                   label: l10n.kpiTotalOrders,
+                  sub: l10n.adminHeroAllTime,
                 ),
               ),
               const SizedBox(width: 8),
@@ -91,6 +140,7 @@ class AdminHomeHero extends ConsumerWidget {
                 child: _Tile(
                   value: '${kpi.cancelledOrders}',
                   label: l10n.kpiCancelledOrders,
+                  sub: l10n.adminHeroAllTime,
                 ),
               ),
             ],
@@ -144,14 +194,14 @@ class _Tile extends StatelessWidget {
               sub!,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: Colors.white70, fontSize: 10),
+              style: const TextStyle(color: Colors.white, fontSize: 12),
             ),
           if (sub2 != null)
             Text(
               sub2!,
               style: const TextStyle(
-                color: Colors.white70,
-                fontSize: 11,
+                color: Colors.white,
+                fontSize: 12,
                 fontWeight: FontWeight.w700,
               ),
             ),
@@ -180,9 +230,7 @@ class AdminHomeQuickActions extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
-    final topups = ref.watch(adminTopupRequestsProvider).value;
-    final pendingTopups =
-        topups?.where((t) => t.status == 'pending').length ?? 0;
+    final pendingTopups = ref.watch(adminPendingTopupCountProvider).value ?? 0;
     final actions = [
       _Action(
         l10n.adminOrdersPage,
@@ -320,7 +368,7 @@ class AdminHomeQuickActions extends ConsumerWidget {
                                         borderRadius: BorderRadius.circular(10),
                                       ),
                                       child: Text(
-                                        '${a.badge}',
+                                        _badge(a.badge),
                                         style: TextStyle(
                                           color: theme.colorScheme.onError,
                                           fontSize: 11,

@@ -17845,6 +17845,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'All actions'**
   String get adminAllActions;
+
+  /// No description provided for @adminHeroDelivered.
+  ///
+  /// In en, this message translates to:
+  /// **'delivered orders'**
+  String get adminHeroDelivered;
+
+  /// No description provided for @adminHeroAllTime.
+  ///
+  /// In en, this message translates to:
+  /// **'All time'**
+  String get adminHeroAllTime;
 }
 
 class _AppLocalizationsDelegate

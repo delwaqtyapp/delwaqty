@@ -3397,5 +3397,7 @@
   "biometricNeedsIdentifier": "Add a username or phone number to your profile first, then turn on fingerprint login.",
   "adminHeroGmv": "Total sales (GMV)",
   "adminHeroAccrued": "Accrued (not earned)",
-  "adminAllActions": "All actions"
+  "adminAllActions": "All actions",
+  "adminHeroDelivered": "delivered orders",
+  "adminHeroAllTime": "All time"
 }

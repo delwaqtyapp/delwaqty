@@ -9481,4 +9481,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get adminAllActions => 'All actions';
+
+  @override
+  String get adminHeroDelivered => 'delivered orders';
+
+  @override
+  String get adminHeroAllTime => 'All time';
 }

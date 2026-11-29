@@ -290,21 +290,12 @@ class _OrderTile extends StatelessWidget {
     final customerName = users?['full_name'] as String? ?? '';
     final merchantName = merchants?['name'] as String? ?? '';
 
-    final statusColor = switch (status) {
-      'delivered' => AppColors.successLight,
-      'in_transit' => AppColors.infoLight,
-      'pending' => AppColors.warningLight,
-      'cancelled' => AppColors.errorLight,
-      _ => Theme.of(context).colorScheme.onSurfaceVariant,
-    };
+    final statusColor = adminOrderStatusColor(
+      status,
+      Theme.of(context).colorScheme,
+    );
 
-    final statusLabel = switch (status) {
-      'delivered' => l10n.delivered,
-      'in_transit' => l10n.inTransit,
-      'pending' => l10n.pending,
-      'cancelled' => l10n.cancelled,
-      _ => status,
-    };
+    final statusLabel = adminOrderStatusLabel(status, l10n);
 
     // Stacked card: id + amount share the header (amount scales down),
     // customer/merchant get the full width, status on its own chip.
@@ -364,9 +355,9 @@ class _OrderTile extends StatelessWidget {
                   PopupMenuButton<String>(
                     onSelected: (value) => onStatusChanged(value),
                     itemBuilder: (context) => [
-                      if (status != 'in_transit')
+                      if (status != 'delivering')
                         PopupMenuItem(
-                          value: 'in_transit',
+                          value: 'delivering',
                           child: Text(l10n.markInTransit),
                         ),
                       if (status != 'delivered')
@@ -443,21 +434,12 @@ class _OrderTile extends StatelessWidget {
     final customerEmail = users?['email'] as String? ?? '';
     final merchantName = merchants?['name'] as String? ?? '';
 
-    final statusColor = switch (status) {
-      'delivered' => AppColors.successLight,
-      'in_transit' => AppColors.infoLight,
-      'pending' => AppColors.warningLight,
-      'cancelled' => AppColors.errorLight,
-      _ => cs.onSurfaceVariant,
-    };
+    final statusColor = adminOrderStatusColor(
+      status,
+      Theme.of(context).colorScheme,
+    );
 
-    final statusLabel = switch (status) {
-      'delivered' => l10n.delivered,
-      'in_transit' => l10n.inTransit,
-      'pending' => l10n.pending,
-      'cancelled' => l10n.cancelled,
-      _ => status,
-    };
+    final statusLabel = adminOrderStatusLabel(status, l10n);
 
     showModalBottomSheet(
       context: context,
@@ -648,7 +630,7 @@ class _OrderTile extends StatelessWidget {
               const SizedBox(height: 10),
               Row(
                 children: [
-                  if (status != 'in_transit')
+                  if (status != 'delivering')
                     Expanded(
                       child: OutlinedButton.icon(
                         icon: const Icon(
@@ -658,11 +640,11 @@ class _OrderTile extends StatelessWidget {
                         label: Text(l10n.markInTransit),
                         onPressed: () {
                           Navigator.pop(ctx);
-                          onStatusChanged('in_transit');
+                          onStatusChanged('delivering');
                         },
                       ),
                     ),
-                  if (status != 'in_transit' && status != 'delivered')
+                  if (status != 'delivering' && status != 'delivered')
                     const SizedBox(width: 8),
                   if (status != 'delivered')
                     Expanded(
@@ -829,3 +811,28 @@ class _OrderStatusChip extends StatelessWidget {
     );
   }
 }
+
+/// Color for an order status. Covers every value orders_status_check allows.
+@visibleForTesting
+Color adminOrderStatusColor(String status, ColorScheme cs) => switch (status) {
+  'delivered' => AppColors.successLight,
+  'confirmed' || 'preparing' || 'ready' || 'delivering' => AppColors.infoLight,
+  'pending' => AppColors.warningLight,
+  'cancelled' => AppColors.errorLight,
+  _ => cs.onSurfaceVariant,
+};
+
+/// Localized label for an order status (never the raw DB value for the
+/// seven allowed statuses).
+@visibleForTesting
+String adminOrderStatusLabel(String status, AppLocalizations l10n) =>
+    switch (status) {
+      'pending' => l10n.pending,
+      'confirmed' => l10n.confirmed,
+      'preparing' => l10n.preparing,
+      'ready' => l10n.ready,
+      'delivering' => l10n.delivering,
+      'delivered' => l10n.delivered,
+      'cancelled' => l10n.cancelled,
+      _ => status,
+    };

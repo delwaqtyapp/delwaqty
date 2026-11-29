@@ -54,7 +54,7 @@ class _AdminAuditLogPageState extends ConsumerState<AdminAuditLogPage> {
         data: (logs) {
           if (logs.isEmpty) {
             return PremiumEmptyState(
-              art: GenieKind.adminReports,
+              art: GenieKind.auditLog,
               icon: Icons.history_rounded,
               title: l10n.noAuditEntries,
               message: l10n.noAuditEntriesDescription,

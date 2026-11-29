@@ -57,7 +57,7 @@ class _ClientSupportPageState extends ConsumerState<ClientSupportPage> {
             // The floating "start chat" button is the one entry point.
             return Center(
               child: PremiumEmptyState(
-                art: GenieKind.adminUsers,
+                art: GenieKind.support,
                 icon: Icons.support_agent_outlined,
                 title: l10n.noSupportRooms,
                 message: l10n.startSupportChatDescription,

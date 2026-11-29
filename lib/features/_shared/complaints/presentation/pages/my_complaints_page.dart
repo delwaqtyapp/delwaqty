@@ -43,7 +43,7 @@ class _MyComplaintsPageState extends ConsumerState<MyComplaintsPage> {
         data: (complaints) {
           if (complaints.isEmpty) {
             return PremiumEmptyState(
-              art: GenieKind.adminReports,
+              art: GenieKind.complaints,
               icon: Icons.shield_outlined,
               title: l10n.noComplaints,
               message: l10n.noComplaintsDescription,

@@ -204,7 +204,7 @@ class _AdminCampaignsPageState extends ConsumerState<AdminCampaignsPage> {
               child: Padding(
                 padding: const EdgeInsets.all(24),
                 child: PremiumEmptyState(
-                  art: GenieKind.adminReports,
+                  art: GenieKind.banners,
                   icon: Icons.view_carousel_outlined,
                   title: l10n.adminBannersTitle,
                   message: l10n.noResultsFound,

@@ -27,7 +27,7 @@ class WalletTransactionsPage extends ConsumerWidget {
         appBar: AppBar(title: Text(l10n.transactions)),
         body: Center(
           child: PremiumEmptyState(
-            art: GenieKind.emptyWallet,
+            art: GenieKind.loginRequired,
             icon: Icons.lock_outline_rounded,
             title: l10n.loginRequired,
             message: l10n.loginRequired,

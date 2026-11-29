@@ -1,3 +1,5 @@
+import 'package:delwaqty/shared/widgets/auth/auth_kit.dart';
+
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
@@ -89,6 +91,7 @@ void main() async {
   try {
     final sharedPreferences = await SharedPreferences.getInstance();
     sharedPrefsService = SharedPreferencesService(sharedPreferences);
+    AuthKit.init(sharedPreferences);
 
     await Hive.initFlutter();
     final hiveCacheService = HiveCacheService(AppLogger());

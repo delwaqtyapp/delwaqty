@@ -1,6 +1,7 @@
 import 'dart:math';
 
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/shared/widgets/pressable_scale.dart';
 
@@ -34,6 +35,38 @@ class AuthKit {
   ];
   static int _lightPick = -1;
   static int _darkPick = -1;
+  static SharedPreferences? _prefs;
+  static _SceneRotator? _rotator;
+  static const String _lightKey = 'auth_scene_last_light';
+  static const String _darkKey = 'auth_scene_last_dark';
+
+  /// Call once from main() after SharedPreferences is ready. Picks the scene
+  /// for this launch at random, never the one shown last time (stored), and
+  /// picks a new one when the app comes back after being away, because the
+  /// Android process often survives a "close" and would keep the old scene.
+  static void init(SharedPreferences prefs, {Random? random}) {
+    _prefs = prefs;
+    _rotate(random);
+    _rotator ??= _SceneRotator()..attach();
+  }
+
+  static int _next(int count, int last, Random r) {
+    if (count <= 1) return 0;
+    final n = r.nextInt(count - 1);
+    return n >= last && last >= 0 ? n + 1 : n;
+  }
+
+  static void _rotate([Random? random]) {
+    final r = random ?? Random();
+    final p = _prefs;
+    _lightPick = _next(lightScenes.length, p?.getInt(_lightKey) ?? -1, r);
+    _darkPick = _next(darkScenes.length, p?.getInt(_darkKey) ?? -1, r);
+    p?.setInt(_lightKey, _lightPick);
+    p?.setInt(_darkKey, _darkPick);
+  }
+
+  /// Test hook: run one rotation now.
+  static void debugRotate(Random random) => _rotate(random);
 
   static String sceneFor(Brightness b) {
     if (b == Brightness.dark) {
@@ -565,5 +598,24 @@ class AuthWhiteButton extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+class _SceneRotator with WidgetsBindingObserver {
+  DateTime? _away;
+
+  void attach() => WidgetsBinding.instance.addObserver(this);
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused) {
+      _away = DateTime.now();
+    } else if (state == AppLifecycleState.resumed) {
+      final t = _away;
+      _away = null;
+      if (t != null && DateTime.now().difference(t).inSeconds >= 15) {
+        AuthKit._rotate();
+      }
+    }
   }
 }

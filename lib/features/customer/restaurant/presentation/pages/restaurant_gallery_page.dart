@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/features/customer/commerce/commerce_module.dart';
@@ -35,6 +36,7 @@ class RestaurantGalleryPage extends ConsumerWidget {
           if (merchant == null) {
             return Center(
               child: PremiumEmptyState(
+                art: GenieKind.box,
                 icon: Icons.photo_library_outlined,
                 title: l10n.noData,
                 message: l10n.errorLoading,
@@ -48,6 +50,7 @@ class RestaurantGalleryPage extends ConsumerWidget {
           if (images.isEmpty) {
             return Center(
               child: PremiumEmptyState(
+                art: GenieKind.box,
                 icon: Icons.photo_library_outlined,
                 title: l10n.gallery,
                 message: l10n.noGalleryImages,

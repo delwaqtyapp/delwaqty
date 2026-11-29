@@ -16,7 +16,7 @@ class AppEmptyState extends StatefulWidget {
     this.actionLabel,
     this.onAction,
     this.illustrationColor,
-    this.art = GenieKind.box,
+    this.art,
   });
 
   final IconData icon;
@@ -26,8 +26,9 @@ class AppEmptyState extends StatefulWidget {
   final VoidCallback? onAction;
   final Color? illustrationColor;
 
-  /// The delivery genie drawn in the 120dp slot (transparent, no disc).
-  final GenieKind art;
+  /// Opt-in: the delivery genie drawn in the 120dp slot (transparent, no
+  /// disc). Null keeps the icon disc.
+  final GenieKind? art;
 
   @override
   State<AppEmptyState> createState() => _AppEmptyStateState();
@@ -86,7 +87,7 @@ class _AppEmptyStateState extends State<AppEmptyState>
                     child: child,
                   );
                 },
-                child: _isError
+                child: (_isError || widget.art == null)
                     ? Container(
                         width: 120,
                         height: 120,
@@ -107,7 +108,7 @@ class _AppEmptyStateState extends State<AppEmptyState>
                         ),
                         child: Icon(widget.icon, size: 56, color: color),
                       )
-                    : GenieArt(kind: widget.art, size: 120),
+                    : GenieArt(kind: widget.art!, size: 120),
               ),
               const SizedBox(height: AppSpacing.xl),
               Text(

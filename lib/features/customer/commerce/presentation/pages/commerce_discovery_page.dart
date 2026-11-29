@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 import 'package:go_router/go_router.dart';
@@ -393,6 +394,7 @@ class _CommerceDiscoveryPageState extends ConsumerState<CommerceDiscoveryPage> {
                     return Padding(
                       padding: const EdgeInsets.symmetric(vertical: 40),
                       child: PremiumEmptyState(
+                        art: GenieKind.box,
                         icon: Icons.store_outlined,
                         title: l10n.noMerchantsFound,
                         message: l10n.nearbyEmptyHint,

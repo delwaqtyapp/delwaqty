@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:delwaqty/features/provider/availability/presentation/providers/provider_availability_providers.dart';
@@ -179,6 +180,7 @@ class _ProviderAvailabilityPageState
                   if (schedule.isEmpty)
                     PremiumCard(
                       child: PremiumEmptyState(
+                        art: GenieKind.box,
                         icon: Icons.schedule_rounded,
                         title: l10n.noScheduleSet,
                         message: l10n.configureWorkingHours,

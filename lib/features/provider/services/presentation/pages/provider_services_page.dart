@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
@@ -52,6 +53,7 @@ class ProviderServicesPage extends ConsumerWidget {
           if (items.isEmpty) {
             return Center(
               child: PremiumEmptyState(
+                art: GenieKind.box,
                 icon: Icons.handyman_outlined,
                 title: t(ProviderLabel.myServicesTitle),
                 message: t(ProviderLabel.emptyServices),

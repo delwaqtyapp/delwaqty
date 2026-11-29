@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -813,6 +814,7 @@ class _MerchantDetailPageState extends ConsumerState<MerchantDetailPage> {
             return Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: PremiumEmptyState(
+                art: GenieKind.box,
                 icon: Icons.search_off_rounded,
                 title: l10n.noResultsInMerchant,
                 message: '',
@@ -823,6 +825,7 @@ class _MerchantDetailPageState extends ConsumerState<MerchantDetailPage> {
             return Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: PremiumEmptyState(
+                art: GenieKind.box,
                 icon: Icons.shopping_bag_outlined,
                 title: l10n.menu,
                 message: l10n.noData,

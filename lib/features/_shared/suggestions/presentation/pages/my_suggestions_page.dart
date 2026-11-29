@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:delwaqty/features/_shared/suggestions/domain/entities/suggestion.dart';
@@ -43,6 +44,7 @@ class _MySuggestionsPageState extends ConsumerState<MySuggestionsPage> {
         data: (suggestions) {
           if (suggestions.isEmpty) {
             return PremiumEmptyState(
+              art: GenieKind.box,
               icon: Icons.lightbulb_outline_rounded,
               title: l10n.noSuggestions,
               message: l10n.noSuggestionsDescription,

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -132,6 +133,7 @@ class _MerchantReservationsPageState
                       if (reservations.isEmpty) {
                         return Center(
                           child: PremiumEmptyState(
+                            art: GenieKind.box,
                             icon: Icons.calendar_today_outlined,
                             title: l10n.noReservations,
                             message: l10n.noReservations,
@@ -200,6 +202,7 @@ class _MerchantReservationsPageState
                 if (bookings.isEmpty) {
                   return Center(
                     child: PremiumEmptyState(
+                      art: GenieKind.box,
                       icon: Icons.handyman_outlined,
                       title: l10n.serviceBookingsTitle,
                       message: l10n.noReservations,

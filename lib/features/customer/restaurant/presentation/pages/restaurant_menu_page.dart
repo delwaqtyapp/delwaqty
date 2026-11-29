@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
@@ -323,6 +324,7 @@ class _RestaurantMenuPageState extends ConsumerState<RestaurantMenuPage> {
                 final products = menuState.products;
                 if (products.isEmpty) {
                   return PremiumEmptyState(
+                    art: GenieKind.box,
                     icon: Icons.restaurant_menu_rounded,
                     title: l10n.noProductsInCategory,
                     message: l10n.searchNoResultsMessage,

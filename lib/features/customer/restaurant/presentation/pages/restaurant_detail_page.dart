@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
@@ -104,6 +105,7 @@ class _RestaurantDetailPageState extends ConsumerState<RestaurantDetailPage> {
           if (merchant == null) {
             return Center(
               child: PremiumEmptyState(
+                art: GenieKind.box,
                 icon: Icons.restaurant_outlined,
                 title: l10n.error,
                 message: l10n.noData,

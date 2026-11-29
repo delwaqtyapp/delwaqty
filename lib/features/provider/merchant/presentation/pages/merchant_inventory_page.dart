@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
@@ -52,6 +53,7 @@ class MerchantInventoryPage extends ConsumerWidget {
         data: (merchantId) {
           if (merchantId.isEmpty) {
             return PremiumEmptyState(
+              art: GenieKind.box,
               icon: Icons.storefront_outlined,
               title: l10n.noMerchantAccount,
               message: l10n.noMerchantAccountDescription,
@@ -86,6 +88,7 @@ class _InventoryBody extends ConsumerWidget {
       data: (items) {
         if (items.isEmpty) {
           return PremiumEmptyState(
+            art: GenieKind.box,
             icon: Icons.inventory_2_outlined,
             title: l10n.noInventoryItems,
             message: l10n.noInventoryItemsDescription,

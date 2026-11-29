@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
@@ -102,6 +103,7 @@ class MyReservationsPage extends ConsumerWidget {
         data: (reservations) {
           if (reservations.isEmpty) {
             return PremiumEmptyState(
+              art: GenieKind.box,
               icon: Icons.event_busy_outlined,
               title: l10n.noReservations,
               message: l10n.noReservationsMessage,

@@ -1,6 +1,7 @@
 import 'package:delwaqty/features/customer/commerce/presentation/providers/cart_providers.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
 import 'package:flutter/material.dart';
+import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:delwaqty/features/customer/commerce/domain/entities/cart.dart';
@@ -82,6 +83,7 @@ class CartPage extends ConsumerWidget {
         data: (cart) {
           if (cart == null || cart.items.isEmpty) {
             return EmptyState(
+              art: GenieKind.box,
               icon: Icons.shopping_cart_outlined,
               title: l10n.emptyCart,
               message: l10n.emptyCartMessage,

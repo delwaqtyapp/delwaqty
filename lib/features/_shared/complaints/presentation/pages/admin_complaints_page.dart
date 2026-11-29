@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
 import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
@@ -49,6 +50,7 @@ class _AdminComplaintsPageState extends ConsumerState<AdminComplaintsPage> {
                 final filtered = _applyFilters(complaints);
                 if (filtered.isEmpty) {
                   return PremiumEmptyState(
+                    art: GenieKind.box,
                     icon: Icons.shield_outlined,
                     title: l10n.noComplaints,
                     message: l10n.noComplaintsDescription,

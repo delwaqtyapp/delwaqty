@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
@@ -135,6 +136,7 @@ class _ServiceProvidersPageState extends ConsumerState<ServiceProvidersPage> {
                     : [...withCoords, ...withoutCoords];
                 if (visible.isEmpty) {
                   return PremiumEmptyState(
+                    art: GenieKind.box,
                     icon: Icons.person_search_rounded,
                     title: l10n.noProvidersFound,
                     message: l10n.noProvidersNearby,

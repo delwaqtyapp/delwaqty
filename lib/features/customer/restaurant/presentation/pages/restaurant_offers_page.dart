@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/features/customer/restaurant/restaurant_module.dart';
@@ -33,6 +34,7 @@ class RestaurantOffersPage extends ConsumerWidget {
           if (offers.isEmpty) {
             return Center(
               child: PremiumEmptyState(
+                art: GenieKind.box,
                 icon: Icons.local_offer_outlined,
                 title: l10n.noOffersAvailable,
                 message: l10n.nearbyEmptyHint,

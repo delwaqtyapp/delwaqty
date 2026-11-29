@@ -13796,6 +13796,12 @@ abstract class AppLocalizations {
   /// **'Your phone number is linked to WhatsApp verification and cannot be changed here.'**
   String get phoneChangeUnavailable;
 
+  /// No description provided for @phoneNotVerifiedHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Saved as a contact number (not used to sign in)'**
+  String get phoneNotVerifiedHint;
+
   /// No description provided for @phoneAlreadyRegistered.
   ///
   /// In en, this message translates to:
@@ -17779,6 +17785,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Continue'**
   String get activatedCelebrationContinue;
+
+  /// No description provided for @biometricNeedsPassword.
+  ///
+  /// In en, this message translates to:
+  /// **'Fingerprint login needs a password. Your account signed in with Google or Facebook and has none yet: use Forgot password on the login screen to set one, then come back.'**
+  String get biometricNeedsPassword;
+
+  /// No description provided for @biometricNeedsIdentifier.
+  ///
+  /// In en, this message translates to:
+  /// **'Add a username or phone number to your profile first, then turn on fingerprint login.'**
+  String get biometricNeedsIdentifier;
 }
 
 class _AppLocalizationsDelegate

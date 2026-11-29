@@ -12,7 +12,7 @@ import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/shared/widgets/gradient_background.dart';
 
 /// Full-screen edit profile (replaces the old bottom sheet): avatar with a
-/// camera button, name, username, read-only phone, date of birth and save.
+/// camera button, name, username, phone, date of birth and save.
 class EditProfilePage extends ConsumerStatefulWidget {
   const EditProfilePage({super.key, required this.user});
 
@@ -21,6 +21,9 @@ class EditProfilePage extends ConsumerStatefulWidget {
   @override
   ConsumerState<EditProfilePage> createState() => _EditProfilePageState();
 }
+
+String _initialPhone(User u) =>
+    (u.contactPhone?.isNotEmpty ?? false) ? u.contactPhone! : (u.phone ?? '');
 
 class _EditProfilePageState extends ConsumerState<EditProfilePage> {
   late final TextEditingController _nameController;
@@ -39,7 +42,7 @@ class _EditProfilePageState extends ConsumerState<EditProfilePage> {
     _usernameController = TextEditingController(
       text: widget.user.username ?? '',
     );
-    _phoneController = TextEditingController(text: widget.user.phone ?? '');
+    _phoneController = TextEditingController(text: _initialPhone(widget.user));
     _selectedDate = widget.user.dateOfBirth;
   }
 
@@ -88,6 +91,12 @@ class _EditProfilePageState extends ConsumerState<EditProfilePage> {
             .read(updateProfileUseCaseProvider)
             .call(userId: widget.user.id, data: data);
       }
+      final phone = _phoneController.text.trim();
+      if (phone.isNotEmpty && phone != _initialPhone(widget.user).trim()) {
+        await ref
+            .read(setContactPhoneUseCaseProvider)
+            .call(userId: widget.user.id, phone: phone);
+      }
       final dobChanged = _selectedDate != widget.user.dateOfBirth;
       if (dobChanged) {
         await ref
@@ -101,8 +110,13 @@ class _EditProfilePageState extends ConsumerState<EditProfilePage> {
       if (mounted) {
         setState(() {
           _saving = false;
-          _errorMessage = e.toString().contains('users_username_unique_idx')
+          final text = e.toString();
+          _errorMessage = text.contains('users_username_unique_idx')
               ? l10n.usernameTaken
+              : text.contains('PHONE_ALREADY_REGISTERED')
+              ? l10n.phoneAlreadyRegistered
+              : text.contains('INVALID_PHONE')
+              ? l10n.phoneInvalid
               : appErrorText(context, e);
         });
       }
@@ -287,12 +301,12 @@ class _EditProfilePageState extends ConsumerState<EditProfilePage> {
                         icon: Icons.phone_outlined,
                         child: TextField(
                           controller: _phoneController,
-                          readOnly: true,
                           enabled: !_saving,
                           keyboardType: TextInputType.phone,
-                          decoration: _deco(
-                            l10n.phone,
-                            helper: l10n.phoneChangeUnavailable,
+                          decoration: _deco(l10n.phone).copyWith(
+                            helperText: (widget.user.phone ?? '').isEmpty
+                                ? l10n.phoneNotVerifiedHint
+                                : null,
                           ),
                         ),
                       ),

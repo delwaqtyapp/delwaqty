@@ -7161,6 +7161,10 @@ class AppLocalizationsAr extends AppLocalizations {
       'رقم هاتفك مرتبط بتأكيد واتساب ولا يمكن تغييره من هنا.';
 
   @override
+  String get phoneNotVerifiedHint =>
+      'محفوظ كرقم تواصل (لا يُستخدم لتسجيل الدخول)';
+
+  @override
   String get phoneAlreadyRegistered =>
       'هذا الرقم مسجل بالفعل. سجّل الدخول أو استعد كلمة المرور.';
 
@@ -9349,4 +9353,12 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get activatedCelebrationContinue => 'متابعة';
+
+  @override
+  String get biometricNeedsPassword =>
+      'تسجيل الدخول بالبصمة يحتاج كلمة مرور. حسابك مسجّل عبر جوجل أو فيسبوك ولا توجد له كلمة مرور بعد: استخدم «نسيت كلمة المرور» في شاشة الدخول لتعيين واحدة ثم ارجع هنا.';
+
+  @override
+  String get biometricNeedsIdentifier =>
+      'أضف اسم مستخدم أو رقم هاتف لملفك الشخصي أولاً ثم فعّل الدخول بالبصمة.';
 }

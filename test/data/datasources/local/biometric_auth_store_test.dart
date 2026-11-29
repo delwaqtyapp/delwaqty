@@ -209,10 +209,10 @@ void main() {
       expect(credentials!.identifier, '01001112233');
     });
 
-    test('biometricLoginIdentifier prefers phone, falls back to username, never email', () {
+    test('biometricLoginIdentifier: username, then real email, then phone', () {
       expect(
         biometricLoginIdentifier(phone: '+201001112233', username: 'someone'),
-        '+201001112233',
+        'someone',
       );
       expect(biometricLoginIdentifier(username: 'someone'), 'someone');
       expect(
@@ -220,6 +220,21 @@ void main() {
         'someone',
       );
       expect(biometricLoginIdentifier(phone: '+201001112233'), '+201001112233');
+      expect(
+        biometricLoginIdentifier(phone: '', username: '', email: 'a@b.co'),
+        'a@b.co',
+      );
+      expect(
+        biometricLoginIdentifier(phone: '+201001112233', email: 'a@b.co'),
+        'a@b.co',
+      );
+      expect(
+        biometricLoginIdentifier(
+          phone: '+201001112233',
+          email: 'phone_201001112233@delwaqty.app',
+        ),
+        '+201001112233',
+      );
       expect(biometricLoginIdentifier(), isNull);
       expect(biometricLoginIdentifier(phone: '', username: ''), isNull);
     });

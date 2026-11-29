@@ -22,11 +22,7 @@ void showEmailVerifiedDialog(BuildContext context) {
     barrierDismissible: false,
     builder: (context) => AlertDialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-      icon: const GenieArt(
-        kind: GenieKind.verifyApproved,
-        size: 56,
-        artSize: 80,
-      ),
+      icon: const GenieArt(kind: GenieKind.orderPlaced, size: 56, artSize: 80),
       title: Center(child: Text(l10n.emailVerifiedTitle)),
       content: Text(l10n.emailVerifiedBody, textAlign: TextAlign.center),
       actionsAlignment: MainAxisAlignment.center,

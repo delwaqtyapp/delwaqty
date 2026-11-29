@@ -83,6 +83,25 @@ class SupabaseProfileDataSource {
     }
   }
 
+  Future<UserModel> setContactPhone({
+    required String userId,
+    required String phone,
+  }) async {
+    try {
+      final res = await _client.rpc(
+        'set_contact_phone',
+        params: {'p_phone': phone},
+      );
+      if (res is Map && res['ok'] != true) {
+        throw Exception('set_contact_phone:${res['code']}');
+      }
+      return await getProfile(userId);
+    } catch (e, stack) {
+      _logger.e('Failed to set phone for $userId', e, stack);
+      rethrow;
+    }
+  }
+
   Future<void> reapplyVerification({
     required String userId,
     required String idCardUrl,

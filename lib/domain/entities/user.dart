@@ -13,6 +13,7 @@ abstract class User with _$User {
     String? fullName,
     String? username,
     String? phone,
+    String? contactPhone,
     String? avatarUrl,
     @Default('en') String language,
     @Default(false) bool isOnboarded,

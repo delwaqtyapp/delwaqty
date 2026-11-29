@@ -7218,6 +7218,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'Your phone number is linked to WhatsApp verification and cannot be changed here.';
 
   @override
+  String get phoneNotVerifiedHint =>
+      'Saved as a contact number (not used to sign in)';
+
+  @override
   String get phoneAlreadyRegistered =>
       'This phone number is already registered. Sign in or reset your password.';
 
@@ -9444,4 +9448,12 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get activatedCelebrationContinue => 'Continue';
+
+  @override
+  String get biometricNeedsPassword =>
+      'Fingerprint login needs a password. Your account signed in with Google or Facebook and has none yet: use Forgot password on the login screen to set one, then come back.';
+
+  @override
+  String get biometricNeedsIdentifier =>
+      'Add a username or phone number to your profile first, then turn on fingerprint login.';
 }

@@ -63,6 +63,23 @@ class ProfileRepositoryImpl implements ProfileRepository {
   }
 
   @override
+  Future<User> setContactPhone({
+    required String userId,
+    required String phone,
+  }) async {
+    try {
+      final model = await _dataSource.setContactPhone(
+        userId: userId,
+        phone: phone,
+      );
+      return model.toEntity();
+    } catch (e) {
+      _logger.e('Failed to set phone: $userId', e);
+      throw ServerException(message: e.toString());
+    }
+  }
+
+  @override
   Future<String> uploadAvatar({
     required String userId,
     required List<int> bytes,

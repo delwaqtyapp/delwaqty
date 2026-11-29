@@ -2332,6 +2332,7 @@
   "registerWithPhoneFast": "تسجيل سريع برقم الهاتف وتفعيل واتساب",
   "verifyViaWhatsApp": "تفعيل عبر واتساب",
   "phoneChangeUnavailable": "رقم هاتفك مرتبط بتأكيد واتساب ولا يمكن تغييره من هنا.",
+  "phoneNotVerifiedHint": "محفوظ كرقم تواصل (لا يُستخدم لتسجيل الدخول)",
   "phoneAlreadyRegistered": "هذا الرقم مسجل بالفعل. سجّل الدخول أو استعد كلمة المرور.",
   "phoneIdentityMismatch": "الرقم الذي تم تأكيده لا يطابق بيانات التسجيل. راجع رقمك وأكّد تفعيله مرة أخرى.",
   "phoneSignupRequired": "استخدم رقم هاتفك وتأكيد واتساب، أو تابع باستخدام جوجل.",
@@ -3293,5 +3294,7 @@
   "verifiedCelebrationGreat": "رائع",
   "activatedCelebrationLine": "حسابك أصبح مفعّلًا.",
   "activatedCelebrationBody": "تم تأكيد بريدك الإلكتروني. أهلًا بك في دلوقتي!",
-  "activatedCelebrationContinue": "متابعة"
+  "activatedCelebrationContinue": "متابعة",
+  "biometricNeedsPassword": "تسجيل الدخول بالبصمة يحتاج كلمة مرور. حسابك مسجّل عبر جوجل أو فيسبوك ولا توجد له كلمة مرور بعد: استخدم «نسيت كلمة المرور» في شاشة الدخول لتعيين واحدة ثم ارجع هنا.",
+  "biometricNeedsIdentifier": "أضف اسم مستخدم أو رقم هاتف لملفك الشخصي أولاً ثم فعّل الدخول بالبصمة."
 }

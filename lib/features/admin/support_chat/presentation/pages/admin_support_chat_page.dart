@@ -41,7 +41,7 @@ class _AdminSupportChatPageState extends ConsumerState<AdminSupportChatPage> {
         title: Text(l10n.supportChat),
         actions: [
           IconButton(
-            icon: const Icon(Icons.verified_user_rounded),
+            icon: const Icon(Icons.tune_rounded),
             tooltip: l10n.chatPermissions,
             onPressed: () => context.push('/admin/chat-permissions'),
           ),

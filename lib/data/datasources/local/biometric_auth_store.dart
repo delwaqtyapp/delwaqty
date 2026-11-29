@@ -21,13 +21,23 @@ class BiometricCredentials {
   final String password;
 }
 
-/// The login identifier to store for biometric replay: the account's
-/// phone when present, otherwise its username. NEVER an email - email
-/// is not a login identifier (441). Returns null when the account has
-/// no usable identifier; biometric enroll must not proceed then.
-String? biometricLoginIdentifier({String? phone, String? username}) {
-  if (phone != null && phone.isNotEmpty) return phone;
+/// The login identifier to store for biometric replay: username, then a real
+/// account email (never the technical phone_<digits>@delwaqty.app one), then
+/// the account's phone. users.phone only ever holds a verified number, so it
+/// is a safe last resort; a typed contact number never is. Returns null when
+/// the account has no usable identifier; biometric enroll must not proceed.
+String? biometricLoginIdentifier({
+  String? phone,
+  String? username,
+  String? email,
+}) {
   if (username != null && username.isNotEmpty) return username;
+  if (email != null &&
+      email.isNotEmpty &&
+      !email.toLowerCase().endsWith('@delwaqty.app')) {
+    return email;
+  }
+  if (phone != null && phone.isNotEmpty) return phone;
   return null;
 }
 
@@ -90,7 +100,7 @@ class BiometricAuthStore {
         return null;
       }
       // Only the technical phone identifier is dead; a real email is a login
-      // identifier again (467, owner decision 2026-11-28).
+      // identifier.
       if (identifier.toLowerCase().endsWith('@delwaqty.app')) {
         // Legacy credential stored when email was a login identifier
         // (registration / settings enroll saved user.email). Email

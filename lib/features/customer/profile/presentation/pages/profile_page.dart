@@ -149,6 +149,8 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
     final roleLabel = _roleLabel(user.role, l10n);
     final contact = (user.phone?.isNotEmpty ?? false)
         ? user.phone!
+        : (user.contactPhone?.isNotEmpty ?? false)
+        ? user.contactPhone!
         : (user.email.isNotEmpty ? user.email : null);
 
     final brightness = Theme.of(context).brightness;
@@ -287,7 +289,7 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
                           ),
                         ),
                       ),
-                      if (user.verificationStatus.isApproved) ...[
+                      if (user.verifiedBadge) ...[
                         const SizedBox(width: 6),
                         Icon(Icons.verified_rounded, size: 20, color: ink),
                       ],

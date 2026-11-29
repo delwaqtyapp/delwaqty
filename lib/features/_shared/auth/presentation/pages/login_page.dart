@@ -43,6 +43,10 @@ class _LoginPageState extends ConsumerState<LoginPage>
   List<SavedAccount> _savedAccounts = const [];
   bool _postLoginHandled = false;
   bool _askedSaveThisLogin = false;
+
+  /// True only while a password sign-in started on this page is in flight.
+  /// Google and other sign-ins never set it, so they never reach the save.
+  bool _passwordSignInPending = false;
   String? _pendingBiometricUserId;
   final LocalAuthentication _localAuth = LocalAuthentication();
   late final AnimationController _shakeController;
@@ -113,6 +117,7 @@ class _LoginPageState extends ConsumerState<LoginPage>
     }
     _postLoginHandled = false;
     _askedSaveThisLogin = false;
+    _passwordSignInPending = true;
     unawaited(
       ref
           .read(authStateProvider.notifier)
@@ -166,6 +171,9 @@ class _LoginPageState extends ConsumerState<LoginPage>
   /// Saving is opt-in. A account already in secure storage keeps its entry
   /// (the password is refreshed in place); otherwise the user is asked once.
   Future<void> _handlePostLoginSave() async {
+    final viaPassword = _passwordSignInPending;
+    _passwordSignInPending = false;
+    if (!viaPassword) return;
     final identifier = _emailController.text.trim();
     final biometricStore = ref.read(biometricAuthStoreProvider);
     try {
@@ -236,7 +244,7 @@ class _LoginPageState extends ConsumerState<LoginPage>
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: Text(l10n.enableBiometricLater),
+            child: Text(l10n.saveAccountNoThanks),
           ),
           TextButton(
             onPressed: () => Navigator.pop(ctx, true),
@@ -294,6 +302,7 @@ class _LoginPageState extends ConsumerState<LoginPage>
       _passwordController.text = creds.password;
       _postLoginHandled = false;
       _pendingBiometricUserId = creds.userId;
+      _passwordSignInPending = true;
       unawaited(
         ref
             .read(authStateProvider.notifier)
@@ -386,6 +395,7 @@ class _LoginPageState extends ConsumerState<LoginPage>
       _passwordController.text = credentials.password;
       _postLoginHandled = false;
       _pendingBiometricUserId = credentials.userId;
+      _passwordSignInPending = true;
       unawaited(
         ref
             .read(authStateProvider.notifier)
@@ -478,6 +488,7 @@ class _LoginPageState extends ConsumerState<LoginPage>
         guest: () => context.go(postAuthRoute(ref.read(appFlavorProvider))),
         error: (msg) {
           _postLoginHandled = false;
+          _passwordSignInPending = false;
           final pendingBiometricUserId = _pendingBiometricUserId;
           _pendingBiometricUserId = null;
           if (pendingBiometricUserId != null) {
@@ -556,8 +567,8 @@ class _LoginPageState extends ConsumerState<LoginPage>
           // layout space and moves nothing in the login form.
           if (_savedAccounts.isNotEmpty)
             PositionedDirectional(
-              top: 8,
-              end: 24,
+              top: 4,
+              end: 20,
               child: Builder(
                 builder: (btnContext) => _SavedAccountsButton(
                   onPressed: isLoading
@@ -761,16 +772,21 @@ class _SavedAccountsButton extends StatelessWidget {
       message: AppLocalizations.of(context).savedAccounts,
       child: GestureDetector(
         onTap: onPressed,
-        child: Container(
-          padding: const EdgeInsets.all(9),
-          decoration: BoxDecoration(
-            color: Colors.white.withValues(alpha: 0.8),
-            borderRadius: BorderRadius.circular(14),
-          ),
-          child: const Icon(
-            Icons.people_alt_rounded,
-            color: AuthKit.ink,
-            size: 18,
+        behavior: HitTestBehavior.opaque,
+        // 4dp transparent ring: 44dp tap target, same 36dp look.
+        child: Padding(
+          padding: const EdgeInsets.all(4),
+          child: Container(
+            padding: const EdgeInsets.all(9),
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.8),
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: const Icon(
+              Icons.people_alt_rounded,
+              color: AuthKit.ink,
+              size: 18,
+            ),
           ),
         ),
       ),

@@ -17729,8 +17729,14 @@ abstract class AppLocalizations {
   /// No description provided for @saveAccountPromptMessage.
   ///
   /// In en, this message translates to:
-  /// **'Next time you can sign in from the saved accounts button with your fingerprint or device lock. Your password stays encrypted on this device only.'**
+  /// **'Saving also asks for your fingerprint or device lock each time you open the app. Next time you can sign in from the saved accounts button. Your password stays encrypted on this device only.'**
   String get saveAccountPromptMessage;
+
+  /// No description provided for @saveAccountNoThanks.
+  ///
+  /// In en, this message translates to:
+  /// **'No thanks'**
+  String get saveAccountNoThanks;
 }
 
 class _AppLocalizationsDelegate

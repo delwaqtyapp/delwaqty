@@ -193,7 +193,7 @@ void main() {
     await signInWith(tester, 'a@b.com', 'pw-12345');
     await tester.tap(find.text('Sign In'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Not now'));
+    await tester.tap(find.text('No thanks'));
     await tester.pumpAndSettle();
     expect(await store.hasAnyCredentials(), isFalse);
     expect(await store.savedIdentifiers(), isEmpty);
@@ -221,6 +221,27 @@ void main() {
     expect(find.text('Save this account on this device?'), findsNothing);
     expect((await store.credentialsFor('u1'))?.password, 'new-pass-2');
   });
+
+  testWidgets(
+    'a non-password sign-in never asks to save, even with text in the field',
+    (tester) async {
+      await tester.pumpWidget(
+        _buildTestApp(
+          store: store,
+          prefsService: prefsService,
+          notifier: _OkAuthNotifier.new,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await signInWith(tester, 'a@b.com', 'typed-but-unused');
+      (ProviderScope.containerOf(tester.element(find.byType(LoginPage))).read(
+        authStateProvider.notifier,
+      ) as _OkAuthNotifier).forceAuthenticated();
+      await tester.pumpAndSettle();
+      expect(find.text('Save this account on this device?'), findsNothing);
+      expect(await store.hasAnyCredentials(), isFalse);
+    },
+  );
 
   testWidgets('a sign-in without a password leaves saved entries untouched', (
     tester,

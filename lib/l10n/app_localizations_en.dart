@@ -9416,5 +9416,8 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get saveAccountPromptMessage =>
-      'Next time you can sign in from the saved accounts button with your fingerprint or device lock. Your password stays encrypted on this device only.';
+      'Saving also asks for your fingerprint or device lock each time you open the app. Next time you can sign in from the saved accounts button. Your password stays encrypted on this device only.';
+
+  @override
+  String get saveAccountNoThanks => 'No thanks';
 }

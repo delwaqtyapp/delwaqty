@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' show PostgrestException;
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
@@ -427,8 +428,14 @@ class _MerchantStorefrontPageState
           .showSnackBar(SnackBar(content: Text(l10n.updatedSuccessfully)));
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(appErrorText(context, e))));
+      final locked = e is PostgrestException && e.code == '42501';
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            locked ? l10n.storefrontAdminManaged : appErrorText(context, e),
+          ),
+        ),
+      );
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -782,7 +789,6 @@ class _MerchantStorefrontPageState
         maxLines: maxLines,
         keyboardType: keyboard,
         readOnly: readOnly,
-        enabled: !readOnly,
         decoration: InputDecoration(
           labelText: label,
           border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),

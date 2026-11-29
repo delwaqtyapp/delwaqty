@@ -6813,6 +6813,10 @@ class AppLocalizationsAr extends AppLocalizations {
   String get deliveryPolicy => 'سياسة التوصيل';
 
   @override
+  String get storefrontAdminManaged =>
+      'سعر التوصيل والحد الأدنى ووقت التوصيل وتصنيف المتجر تضبطها الإدارة.';
+
+  @override
   String get deliveryTimeMinutes => 'مدة التوصيل (دقائق)';
 
   @override

@@ -2220,6 +2220,7 @@
   "storeName": "اسم المتجر",
   "logoUrl": "رابط الشعار",
   "deliveryPolicy": "سياسة التوصيل",
+  "storefrontAdminManaged": "سعر التوصيل والحد الأدنى ووقت التوصيل وتصنيف المتجر تضبطها الإدارة.",
   "deliveryTimeMinutes": "مدة التوصيل (دقائق)",
   "openAlerts": "مفتوحة",
   "markResolved": "تم الحل",

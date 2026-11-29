@@ -2220,6 +2220,7 @@
   "storeName": "Store name",
   "logoUrl": "Logo URL",
   "deliveryPolicy": "Delivery policy",
+  "storefrontAdminManaged": "Delivery fee, minimum order, delivery time and store category are set by the admin.",
   "deliveryTimeMinutes": "Delivery time (minutes)",
   "openAlerts": "Open",
   "markResolved": "Resolve",

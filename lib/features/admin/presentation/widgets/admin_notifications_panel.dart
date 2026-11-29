@@ -10,28 +10,154 @@ import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/shared/notifications/notification_localizer.dart';
 import 'package:delwaqty/shared/notifications/notification_route_resolver.dart';
 
-/// Admin notifications as a bottom sheet with All / Unread / Orders tabs.
-/// Same data and actions as the glass bubble used by the other apps.
-class AdminNotificationsSheet extends ConsumerStatefulWidget {
-  const AdminNotificationsSheet({super.key});
+/// Admin notifications as a floating rounded card anchored under the bell,
+/// with All / Unread / Orders tabs. Same data and actions as the glass bubble
+/// used by the other apps, and the same pop-in style.
+class AdminNotificationsPanel {
+  AdminNotificationsPanel._();
 
-  static Future<void> show(BuildContext context) {
-    return showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      backgroundColor: Colors.transparent,
-      builder: (_) => const AdminNotificationsSheet(),
+  static OverlayEntry? _entry;
+
+  static void open(BuildContext context, {Rect? anchor}) {
+    if (_entry != null) return;
+    final overlay = Overlay.of(context, rootOverlay: true);
+    late final OverlayEntry entry;
+    entry = OverlayEntry(
+      builder: (_) => _PanelOverlay(
+        anchor: anchor,
+        onDismiss: () {
+          entry.remove();
+          _entry = null;
+        },
+      ),
     );
+    _entry = entry;
+    overlay.insert(entry);
+  }
+
+  @visibleForTesting
+  static void resetForTesting() {
+    _entry?.remove();
+    _entry = null;
+  }
+}
+
+class _PanelOverlay extends StatefulWidget {
+  const _PanelOverlay({required this.anchor, required this.onDismiss});
+  final Rect? anchor;
+  final VoidCallback onDismiss;
+
+  @override
+  State<_PanelOverlay> createState() => _PanelOverlayState();
+}
+
+class _PanelOverlayState extends State<_PanelOverlay>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 380),
+    reverseDuration: const Duration(milliseconds: 200),
+  )..forward();
+  late final CurvedAnimation _pop = CurvedAnimation(
+    parent: _c,
+    curve: Curves.easeOutBack,
+    reverseCurve: Curves.easeInCubic,
+  );
+  bool _closing = false;
+
+  @override
+  void dispose() {
+    _pop.dispose();
+    _c.dispose();
+    super.dispose();
+  }
+
+  Future<void> _close([VoidCallback? after]) async {
+    if (_closing) return;
+    _closing = true;
+    await _c.reverse();
+    if (!mounted) return;
+    widget.onDismiss();
+    after?.call();
   }
 
   @override
-  ConsumerState<AdminNotificationsSheet> createState() =>
-      _AdminNotificationsSheetState();
+  Widget build(BuildContext context) {
+    final mq = MediaQuery.of(context);
+    final size = mq.size;
+    const margin = 12.0;
+    final width = (size.width - margin * 2).clamp(260.0, 400.0);
+    final anchor = widget.anchor;
+    final isRtl = Directionality.of(context) == TextDirection.rtl;
+    double top = mq.padding.top + 60;
+    double left = isRtl ? margin : size.width - width - margin;
+    var align = isRtl ? Alignment.topLeft : Alignment.topRight;
+    if (anchor != null) {
+      top = (anchor.bottom + 8).clamp(mq.padding.top + 8, size.height * 0.5);
+      if (anchor.center.dx >= size.width / 2) {
+        left = (anchor.right - width).clamp(
+          margin,
+          size.width - width - margin,
+        );
+        align = Alignment.topRight;
+      } else {
+        left = anchor.left.clamp(margin, size.width - width - margin);
+        align = Alignment.topLeft;
+      }
+    }
+    final maxH = (size.height - top - mq.padding.bottom - 90).clamp(
+      280.0,
+      560.0,
+    );
+    return Material(
+      color: Colors.transparent,
+      child: Stack(
+        children: [
+          Positioned.fill(
+            child: GestureDetector(
+              onTap: _close,
+              behavior: HitTestBehavior.translucent,
+              child: const SizedBox.expand(),
+            ),
+          ),
+          Positioned(
+            top: top,
+            left: left,
+            width: width,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: maxH),
+              child: AnimatedBuilder(
+                animation: _pop,
+                builder: (context, child) {
+                  final t = _pop.value;
+                  return Opacity(
+                    opacity: t.clamp(0.0, 1.0),
+                    child: Transform.scale(
+                      scale: 0.35 + 0.65 * t,
+                      alignment: align,
+                      child: child,
+                    ),
+                  );
+                },
+                child: AdminNotificationsPanelBody(onClose: _close),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
-class _AdminNotificationsSheetState
-    extends ConsumerState<AdminNotificationsSheet> {
+class AdminNotificationsPanelBody extends ConsumerStatefulWidget {
+  const AdminNotificationsPanelBody({super.key, required this.onClose});
+  final Future<void> Function([VoidCallback? after]) onClose;
+
+  @override
+  ConsumerState<AdminNotificationsPanelBody> createState() => _PanelBodyState();
+}
+
+class _PanelBodyState extends ConsumerState<AdminNotificationsPanelBody> {
   int _tab = 0;
 
   void _refresh() {
@@ -42,7 +168,6 @@ class _AdminNotificationsSheetState
 
   Future<void> _open(AppNotification n) async {
     final router = GoRouter.of(context);
-    final nav = Navigator.of(context);
     try {
       await ref.read(notificationRepositoryProvider).markAsRead(n.id);
       _refresh();
@@ -51,8 +176,9 @@ class _AdminNotificationsSheetState
       deepLink: n.deepLink,
       context: AppContext.admin,
     );
-    nav.pop();
-    if (route != '/notifications') unawaited(router.push(route));
+    await widget.onClose(() {
+      if (route != '/notifications') unawaited(router.push(route));
+    });
   }
 
   @override
@@ -83,12 +209,22 @@ class _AdminNotificationsSheetState
     ];
 
     return Container(
-      constraints: BoxConstraints(
-        maxHeight: MediaQuery.sizeOf(context).height * 0.82,
-      ),
+      clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
         color: cs.surface,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+        borderRadius: BorderRadius.circular(26),
+        border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.5)),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(
+              alpha: Theme.of(context).brightness == Brightness.dark
+                  ? 0.42
+                  : 0.16,
+            ),
+            blurRadius: 40,
+            offset: const Offset(0, 14),
+          ),
+        ],
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -146,7 +282,7 @@ class _AdminNotificationsSheetState
                 const SizedBox(width: 4),
                 IconButton.outlined(
                   tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
-                  onPressed: () => Navigator.of(context).pop(),
+                  onPressed: () => widget.onClose(),
                   icon: const Icon(Icons.close_rounded),
                 ),
               ],
@@ -301,8 +437,9 @@ class _AdminNotificationsSheetState
               child: FilledButton.tonal(
                 onPressed: () {
                   final router = GoRouter.of(context);
-                  Navigator.of(context).pop();
-                  unawaited(router.push('/notifications'));
+                  widget.onClose(
+                    () => unawaited(router.push('/notifications')),
+                  );
                 },
                 child: Text(l10n.viewAll),
               ),

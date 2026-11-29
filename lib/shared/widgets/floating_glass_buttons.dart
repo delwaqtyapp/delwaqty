@@ -185,12 +185,17 @@ class FloatingNotificationCircleButton extends ConsumerStatefulWidget {
     this.size = 42,
     this.iconSize = 20,
     this.onTap,
+    this.onOpenAnchored,
   });
 
   final bool overDarkHero;
   final double size;
   final double iconSize;
   final VoidCallback? onTap;
+
+  /// Replaces the default glass bubble: receives the bell's on-screen rect so
+  /// a caller can open its own floating panel under the bell.
+  final ValueChanged<Rect?>? onOpenAnchored;
 
   @override
   ConsumerState<FloatingNotificationCircleButton> createState() =>
@@ -206,6 +211,11 @@ class _FloatingNotificationCircleButtonState
     final anchor = box == null
         ? null
         : box.localToGlobal(Offset.zero) & box.size;
+    final custom = widget.onOpenAnchored;
+    if (custom != null) {
+      custom(anchor);
+      return;
+    }
     GlassNotificationsMenuController.open(context, ref, anchor: anchor);
   }
 

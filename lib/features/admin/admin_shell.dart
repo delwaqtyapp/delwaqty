@@ -409,6 +409,10 @@ class _AdminShellState extends ConsumerState<AdminShell> {
   /// Open drawers, sheets, dialogs and the notifications panel handle back
   /// themselves before this runs.
   void _handleBack(BuildContext context) {
+    if (_scaffoldKey.currentState?.isDrawerOpen ?? false) {
+      _scaffoldKey.currentState?.closeDrawer();
+      return;
+    }
     final router = GoRouter.of(context);
     switch (adminBackAction(
       canPop: router.canPop(),

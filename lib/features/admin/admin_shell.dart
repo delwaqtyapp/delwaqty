@@ -486,14 +486,14 @@ class _AdminBottomNavBar extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
 
     final items = [
-      _BottomNavEntry(Icons.home_rounded, l10n.adminCommandCenter),
-      _BottomNavEntry(Icons.receipt_long_rounded, l10n.adminOrdersPage),
+      _BottomNavEntry(Icons.home_rounded, l10n.home),
+      _BottomNavEntry(Icons.receipt_long_rounded, l10n.orders),
       _BottomNavEntry(
         Icons.account_balance_wallet_rounded,
-        l10n.adminFinancialCenter,
+        l10n.adminNavFinance,
       ),
-      _BottomNavEntry(Icons.people_rounded, l10n.adminMembers),
-      _BottomNavEntry(Icons.apps_rounded, l10n.adminMore),
+      _BottomNavEntry(Icons.people_rounded, l10n.adminNavMembers),
+      _BottomNavEntry(Icons.apps_rounded, l10n.adminNavMore),
     ];
 
     return SafeArea(
@@ -582,14 +582,18 @@ class _BottomNavTile extends StatelessWidget {
                   const SizedBox(height: 5),
                   Icon(entry.icon, size: 24, color: color),
                   const SizedBox(height: 2),
-                  Text(
-                    entry.label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: color,
-                      fontSize: 11,
-                      fontWeight: isActive ? FontWeight.w800 : FontWeight.w600,
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      entry.label,
+                      maxLines: 1,
+                      style: TextStyle(
+                        color: color,
+                        fontSize: 11,
+                        fontWeight: isActive
+                            ? FontWeight.w800
+                            : FontWeight.w600,
+                      ),
                     ),
                   ),
                   const SizedBox(height: 3),

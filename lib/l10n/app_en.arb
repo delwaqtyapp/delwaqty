@@ -3431,5 +3431,8 @@
   "adminNotifUnreadTab": "Unread",
   "adminNotifUnreadCount": "{count} unread",
   "@adminNotifUnreadCount": {"placeholders": {"count": {"type": "int"}}},
-  "adminNotifAllRead": "All caught up"
+  "adminNotifAllRead": "All caught up",
+  "adminNavFinance": "Finance",
+  "adminNavMembers": "Members",
+  "adminNavMore": "More"
 }

@@ -9489,4 +9489,13 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get adminNotifAllRead => 'لا يوجد غير مقروء';
+
+  @override
+  String get adminNavFinance => 'المالية';
+
+  @override
+  String get adminNavMembers => 'الأعضاء';
+
+  @override
+  String get adminNavMore => 'المزيد';
 }

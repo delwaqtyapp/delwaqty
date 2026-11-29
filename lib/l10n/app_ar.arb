@@ -3337,5 +3337,8 @@
   "opOwnerOnly": "إدارة المدفوعات متاحة لمالك المتجر فقط.",
   "adminNotifUnreadTab": "غير المقروءة",
   "adminNotifUnreadCount": "{count} غير مقروء",
-  "adminNotifAllRead": "لا يوجد غير مقروء"
+  "adminNotifAllRead": "لا يوجد غير مقروء",
+  "adminNavFinance": "المالية",
+  "adminNavMembers": "الأعضاء",
+  "adminNavMore": "المزيد"
 }

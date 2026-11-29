@@ -18043,6 +18043,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'All caught up'**
   String get adminNotifAllRead;
+
+  /// No description provided for @adminNavFinance.
+  ///
+  /// In en, this message translates to:
+  /// **'Finance'**
+  String get adminNavFinance;
+
+  /// No description provided for @adminNavMembers.
+  ///
+  /// In en, this message translates to:
+  /// **'Members'**
+  String get adminNavMembers;
+
+  /// No description provided for @adminNavMore.
+  ///
+  /// In en, this message translates to:
+  /// **'More'**
+  String get adminNavMore;
 }
 
 class _AppLocalizationsDelegate

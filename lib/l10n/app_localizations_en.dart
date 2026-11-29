@@ -9585,4 +9585,13 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get adminNotifAllRead => 'All caught up';
+
+  @override
+  String get adminNavFinance => 'Finance';
+
+  @override
+  String get adminNavMembers => 'Members';
+
+  @override
+  String get adminNavMore => 'More';
 }

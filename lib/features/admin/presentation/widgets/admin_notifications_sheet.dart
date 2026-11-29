@@ -64,7 +64,16 @@ class _AdminNotificationsSheetState
     final unread = all.where((n) => !n.isRead).toList();
     final shown = switch (_tab) {
       1 => unread,
-      2 => all.where((n) => n.type == NotificationType.order).toList(),
+      2 =>
+        all
+            .where(
+              (n) =>
+                  n.type == NotificationType.order ||
+                  n.type == NotificationType.payment ||
+                  n.type == NotificationType.topupApproved ||
+                  n.type == NotificationType.adminTopup,
+            )
+            .toList(),
       _ => all,
     };
     final tabs = [

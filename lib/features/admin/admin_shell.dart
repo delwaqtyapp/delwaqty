@@ -11,6 +11,7 @@ import 'package:delwaqty/core/module/feature_module.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/core/theme/app_icons.dart';
 import 'package:delwaqty/features/admin/floating_sidebar/sidebar_theme.dart';
+import 'package:delwaqty/gen/assets.gen.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/shared/widgets/floating_glass_buttons.dart';
 import 'package:delwaqty/shared/widgets/glass_side_menu.dart';
@@ -427,8 +428,18 @@ class _AdminShellState extends ConsumerState<AdminShell> {
         showDialog<void>(
           context: context,
           builder: (ctx) => AlertDialog(
-            title: Text(l10n.exitAppTitle),
-            content: Text(l10n.exitAppConfirm),
+            // Brand mark, same asset as the customer app's exit dialog.
+            icon: ClipRRect(
+              borderRadius: BorderRadius.circular(14),
+              child: Image(
+                image: Assets.egypt.delwaqtyLogoMark.provider(),
+                width: 52,
+                height: 52,
+                fit: BoxFit.contain,
+              ),
+            ),
+            title: Text(l10n.exitAppTitle, textAlign: TextAlign.center),
+            content: Text(l10n.exitAppConfirm, textAlign: TextAlign.center),
             actions: [
               TextButton(
                 onPressed: () => Navigator.of(ctx).pop(),

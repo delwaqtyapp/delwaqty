@@ -4435,6 +4435,101 @@ class AppLocalizationsEn extends AppLocalizations {
   String get messagesTooltip => 'Messages';
 
   @override
+  String get opTitle => 'Payments';
+
+  @override
+  String get opOrderTotal => 'Order total';
+
+  @override
+  String get opDeposit => 'Deposit requested';
+
+  @override
+  String get opDepositNone => 'No deposit requested';
+
+  @override
+  String get opPaid => 'Paid';
+
+  @override
+  String get opPendingConfirm => 'Waiting for confirmation';
+
+  @override
+  String get opRemaining => 'Remaining';
+
+  @override
+  String get opPayDeposit => 'Pay deposit';
+
+  @override
+  String get opPayRemaining => 'Pay remaining';
+
+  @override
+  String get opAmountSent => 'Amount you sent';
+
+  @override
+  String get opSendTo => 'Send the money to';
+
+  @override
+  String get opNoMerchantAccount =>
+      'The merchant has not added payment details yet. Message them from Support or the order chat.';
+
+  @override
+  String get opSubmit => 'I sent it';
+
+  @override
+  String get opSubmitted => 'Sent. The merchant will confirm it.';
+
+  @override
+  String get opStatusPending => 'Waiting for the merchant';
+
+  @override
+  String get opStatusConfirmed => 'Confirmed';
+
+  @override
+  String get opStatusRejected => 'Rejected';
+
+  @override
+  String get opSetDeposit => 'Request a deposit';
+
+  @override
+  String get opPercent => 'Percent';
+
+  @override
+  String get opFixedAmount => 'Fixed amount';
+
+  @override
+  String get opDepositSaved => 'Deposit saved';
+
+  @override
+  String get opConfirmReceived => 'Confirm received';
+
+  @override
+  String get opReject => 'Reject';
+
+  @override
+  String get opRejectReason => 'Reason (optional)';
+
+  @override
+  String get opViewProof => 'View proof';
+
+  @override
+  String get opMyAccounts => 'Where customers pay you';
+
+  @override
+  String get opAddAccount => 'Add payment details';
+
+  @override
+  String get opNoAccounts =>
+      'No payment details yet. Add your InstaPay or Vodafone Cash number so customers know where to send the deposit.';
+
+  @override
+  String get opPaymentsButton => 'Payments';
+
+  @override
+  String get opAccountSaved => 'Saved';
+
+  @override
+  String get opNoPayments => 'No payments yet';
+
+  @override
   String get topupNoReceiver =>
       'Payment details for this method have not been added yet. Please choose another method or try again later.';
 
@@ -9487,4 +9582,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get adminHeroAllTime => 'All time';
+
+  @override
+  String get opProofVisible =>
+      'The merchant will see the proof image you attach.';
+
+  @override
+  String get opOwnerOnly => 'Only the merchant owner can manage payments.';
 }

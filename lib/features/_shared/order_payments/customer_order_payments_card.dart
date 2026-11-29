@@ -20,12 +20,16 @@ String _money(AppLocalizations l10n, Object? v) {
 
 /// Parses Arabic-Indic digits and a comma decimal separator.
 double? parseOrderAmount(String raw) {
-  const ar = '٠١٢٣٤٥٦٧٨٩';
-  final t = raw.trim().replaceAll('٫', '.').replaceAll(',', '.');
+  final t = raw.trim().replaceAll('\u066B', '.').replaceAll(',', '.');
   final b = StringBuffer();
-  for (final c in t.split('')) {
-    final i = ar.indexOf(c);
-    b.write(i >= 0 ? '$i' : c);
+  for (final c in t.runes) {
+    if (c >= 0x0660 && c <= 0x0669) {
+      b.write(c - 0x0660);
+    } else if (c >= 0x06F0 && c <= 0x06F9) {
+      b.write(c - 0x06F0);
+    } else {
+      b.writeCharCode(c);
+    }
   }
   return double.tryParse(b.toString());
 }
@@ -261,7 +265,7 @@ class _PaySheetState extends ConsumerState<_PaySheet> {
     });
   }
 
-  Future<void> _submit(String method) async {
+  Future<void> _submit(String method, Map<String, dynamic> sel) async {
     final l10n = AppLocalizations.of(context);
     final amount = parseOrderAmount(_amount.text);
     if (amount == null || amount <= 0) {
@@ -281,6 +285,7 @@ class _PaySheetState extends ConsumerState<_PaySheet> {
             reference: _reference.text,
             proofBytes: _proofBytes,
             proofName: _proof?.name,
+            accountId: sel['id'] as String?,
             idempotencyKey: _key,
           );
       if (!mounted) return;
@@ -516,7 +521,7 @@ class _PaySheetState extends ConsumerState<_PaySheet> {
                 SizedBox(
                   width: double.infinity,
                   child: FilledButton(
-                    onPressed: _busy ? null : () => _submit(method),
+                    onPressed: _busy ? null : () => _submit(method, sel),
                     child: _busy
                         ? const SizedBox(
                             height: 18,

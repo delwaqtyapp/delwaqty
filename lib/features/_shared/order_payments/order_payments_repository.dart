@@ -66,6 +66,7 @@ class OrderPaymentsRepository {
     String? reference,
     Uint8List? proofBytes,
     String? proofName,
+    String? accountId,
     required String idempotencyKey,
   }) async {
     String? proofPath;
@@ -94,6 +95,7 @@ class OrderPaymentsRepository {
         'p_transfer_reference': reference,
         'p_proof_path': proofPath,
         'p_idempotency_key': idempotencyKey,
+        if (accountId != null) 'p_account_id': accountId,
       },
     );
   }

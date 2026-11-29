@@ -3,7 +3,9 @@
 --  * #585 the start date is shown as DD/MM/YYYY (Arabic-Indic digits for Arabic users);
 --  * the account_type 'driver' rate also applies to role 'delivery' couriers (get_commission_rate is called with
 --    'driver' for every delivery driver), so they get the notice too;
---  * #572 per-sender cap in chat: more than 60 messages in the last hour by a non-admin sender stop notifying.
+--  * #572 per-sender cap in chat: more than 120 messages in the last hour by a non-admin sender stop notifying.
+--  * #590 index chat_messages(sender_id, created_at DESC) for that count (plain CREATE INDEX: the migration runs in a
+--    transaction, so no CONCURRENTLY; the table is tiny).
 -- Function bodies are the live ones with only those changes; ACL and config stay (CREATE OR REPLACE).
 CREATE OR REPLACE FUNCTION public.notify_commission_rule()
  RETURNS trigger
@@ -67,10 +69,10 @@ DECLARE
 BEGIN
   BEGIN
     IF NEW.sender_id IS NULL THEN RETURN NEW; END IF;
-    -- Per-sender cap: a non-admin who already sent 60 messages in the last hour no longer triggers notices.
+    -- Per-sender cap: a non-admin who already sent 120 messages in the last hour no longer triggers notices.
     IF NOT public._is_active_admin_uid(NEW.sender_id)
        AND (SELECT count(*) FROM public.chat_messages m
-             WHERE m.sender_id = NEW.sender_id AND m.created_at > now() - interval '1 hour') > 60 THEN
+             WHERE m.sender_id = NEW.sender_id AND m.created_at > now() - interval '1 hour') > 120 THEN
       RETURN NEW;
     END IF;
     SELECT * INTO v_room FROM public.chat_rooms WHERE id = NEW.room_id;
@@ -161,3 +163,5 @@ BEGIN
   END;
   RETURN NEW;
 END $function$;
+
+CREATE INDEX IF NOT EXISTS idx_chat_messages_sender_created ON public.chat_messages USING btree (sender_id, created_at DESC);

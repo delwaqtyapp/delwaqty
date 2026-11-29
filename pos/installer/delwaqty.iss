@@ -64,6 +64,14 @@ Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdi
 Source: "{#Net48Bootstrapper}"; DestDir: "{tmp}"; Flags: deleteafterinstall
 #endif
 
+[InstallDelete]
+; #378: remove existing shortcuts before the new ones are written, so an upgrade
+; never leaves duplicates. If a shortcut is ever RENAMED, keep the old name here (old English names: Delwaqty POS).
+Type: filesandordirs; Name: "{commonprograms}\Delwaqty POS"
+Type: files; Name: "{commondesktop}\Delwaqty POS.lnk"
+Type: files; Name: "{group}\دلوقتي كاشير.lnk"
+Type: files; Name: "{commondesktop}\دلوقتي كاشير.lnk"
+
 [Icons]
 Name: "{group}\دلوقتي كاشير"; Filename: "{app}\DelwaqtyShopPos.exe"; IconFilename: "{app}\DelwaqtyShopPos.exe"
 Name: "{commondesktop}\دلوقتي كاشير"; Filename: "{app}\DelwaqtyShopPos.exe"; IconFilename: "{app}\DelwaqtyShopPos.exe"; Tasks: desktopicon

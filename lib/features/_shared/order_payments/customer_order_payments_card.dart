@@ -21,7 +21,7 @@ String _money(AppLocalizations l10n, Object? v) {
 /// Parses Arabic-Indic digits and a comma decimal separator.
 double? parseOrderAmount(String raw) {
   const ar = '٠١٢٣٤٥٦٧٨٩';
-  var t = raw.trim().replaceAll('٫', '.').replaceAll(',', '.');
+  final t = raw.trim().replaceAll('٫', '.').replaceAll(',', '.');
   final b = StringBuffer();
   for (final c in t.split('')) {
     final i = ar.indexOf(c);
@@ -306,8 +306,10 @@ class _PaySheetState extends ConsumerState<_PaySheet> {
     final base = _methodName(l10n, a['method'] as String);
     final dup = all.where((x) => x['method'] == a['method']).length > 1;
     if (!dup) return base;
-    final num = ((a['account_number'] ?? '') as String).trim();
-    final tail = num.length > 4 ? num.substring(num.length - 4) : num;
+    final digits = ((a['account_number'] ?? '') as String).trim();
+    final tail = digits.length > 4
+        ? digits.substring(digits.length - 4)
+        : digits;
     return tail.isEmpty ? base : '$base ...$tail';
   }
 

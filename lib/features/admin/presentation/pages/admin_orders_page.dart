@@ -307,21 +307,16 @@ class _OrderTile extends StatelessWidget {
     final customerName = users?['full_name'] as String? ?? '';
     final merchantName = merchants?['name'] as String? ?? '';
 
-    final statusColor = switch (status) {
-      'delivered' => AppColors.successLight,
-      'in_transit' => AppColors.infoLight,
-      'pending' => AppColors.warningLight,
-      'cancelled' => AppColors.errorLight,
-      _ => Theme.of(context).colorScheme.onSurfaceVariant,
-    };
+    final statusColor = adminOrderStatusColor(
+      status,
+      Theme.of(context).colorScheme,
+    );
 
-    final statusLabel = switch (status) {
-      'delivered' => l10n.delivered,
-      'in_transit' => l10n.inTransit,
-      'pending' => l10n.pending,
-      'cancelled' => l10n.cancelled,
-      _ => status,
-    };
+    final statusLabel = adminOrderStatusLabel(status, l10n);
+    final actions = adminOrderActions(
+      status,
+      hasDriver: order['driver_id'] != null,
+    );
 
     // Stacked card: id + amount share the header (amount scales down),
     // customer/merchant get the full width, status on its own chip.
@@ -378,31 +373,32 @@ class _OrderTile extends StatelessWidget {
                       ),
                     ),
                   ),
-                  PopupMenuButton<String>(
-                    onSelected: (value) => onStatusChanged(value),
-                    itemBuilder: (context) => [
-                      if (status != 'in_transit')
-                        PopupMenuItem(
-                          value: 'in_transit',
-                          child: Text(l10n.markInTransit),
-                        ),
-                      if (status != 'delivered')
-                        PopupMenuItem(
-                          value: 'delivered',
-                          child: Text(l10n.markDelivered),
-                        ),
-                      if (status != 'cancelled')
-                        PopupMenuItem(
-                          value: 'cancelled',
-                          child: Text(
-                            l10n.cancelOrder,
-                            style: TextStyle(
-                              color: Theme.of(context).colorScheme.error,
+                  if (actions.isNotEmpty)
+                    PopupMenuButton<String>(
+                      onSelected: (value) => onStatusChanged(value),
+                      itemBuilder: (context) => [
+                        if (actions.contains('delivering'))
+                          PopupMenuItem(
+                            value: 'delivering',
+                            child: Text(l10n.markDelivering),
+                          ),
+                        if (actions.contains('delivered'))
+                          PopupMenuItem(
+                            value: 'delivered',
+                            child: Text(l10n.markDelivered),
+                          ),
+                        if (actions.contains('cancelled'))
+                          PopupMenuItem(
+                            value: 'cancelled',
+                            child: Text(
+                              l10n.cancelOrder,
+                              style: TextStyle(
+                                color: Theme.of(context).colorScheme.error,
+                              ),
                             ),
                           ),
-                        ),
-                    ],
-                  ),
+                      ],
+                    ),
                 ],
               ),
               const SizedBox(height: 6),
@@ -460,21 +456,16 @@ class _OrderTile extends StatelessWidget {
     final customerEmail = users?['email'] as String? ?? '';
     final merchantName = merchants?['name'] as String? ?? '';
 
-    final statusColor = switch (status) {
-      'delivered' => AppColors.successLight,
-      'in_transit' => AppColors.infoLight,
-      'pending' => AppColors.warningLight,
-      'cancelled' => AppColors.errorLight,
-      _ => cs.onSurfaceVariant,
-    };
+    final statusColor = adminOrderStatusColor(
+      status,
+      Theme.of(context).colorScheme,
+    );
 
-    final statusLabel = switch (status) {
-      'delivered' => l10n.delivered,
-      'in_transit' => l10n.inTransit,
-      'pending' => l10n.pending,
-      'cancelled' => l10n.cancelled,
-      _ => status,
-    };
+    final statusLabel = adminOrderStatusLabel(status, l10n);
+    final actions = adminOrderActions(
+      status,
+      hasDriver: order['driver_id'] != null,
+    );
 
     showModalBottomSheet(
       context: context,
@@ -655,65 +646,71 @@ class _OrderTile extends StatelessWidget {
                   ),
                 ),
               ),
-              const SizedBox(height: 20),
-              Text(
-                l10n.status,
-                style: theme.textTheme.titleSmall?.copyWith(
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  if (status != 'in_transit')
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        icon: const Icon(
-                          Icons.local_shipping_outlined,
-                          size: 18,
-                        ),
-                        label: Text(l10n.markInTransit),
-                        onPressed: () {
-                          Navigator.pop(ctx);
-                          onStatusChanged('in_transit');
-                        },
-                      ),
-                    ),
-                  if (status != 'in_transit' && status != 'delivered')
-                    const SizedBox(width: 8),
-                  if (status != 'delivered')
-                    Expanded(
-                      child: FilledButton.icon(
-                        icon: const Icon(Icons.check_circle_outline, size: 18),
-                        label: Text(l10n.markDelivered),
-                        onPressed: () {
-                          Navigator.pop(ctx);
-                          onStatusChanged('delivered');
-                        },
-                      ),
-                    ),
-                ],
-              ),
-              if (status != 'cancelled') ...[
-                const SizedBox(height: 8),
-                SizedBox(
-                  width: double.infinity,
-                  child: TextButton.icon(
-                    icon: Icon(
-                      Icons.cancel_outlined,
-                      size: 18,
-                      color: cs.error,
-                    ),
-                    label: Text(
-                      l10n.cancelOrder,
-                      style: TextStyle(color: cs.error),
-                    ),
-                    onPressed: () {
-                      Navigator.pop(ctx);
-                      onStatusChanged('cancelled');
-                    },
+              if (actions.isNotEmpty) ...[
+                const SizedBox(height: 20),
+                Text(
+                  l10n.status,
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.bold,
                   ),
                 ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    if (actions.contains('delivering'))
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          icon: const Icon(
+                            Icons.local_shipping_outlined,
+                            size: 18,
+                          ),
+                          label: Text(l10n.markDelivering),
+                          onPressed: () {
+                            Navigator.pop(ctx);
+                            onStatusChanged('delivering');
+                          },
+                        ),
+                      ),
+                    if (actions.contains('delivering') &&
+                        actions.contains('delivered'))
+                      const SizedBox(width: 8),
+                    if (actions.contains('delivered'))
+                      Expanded(
+                        child: FilledButton.icon(
+                          icon: const Icon(
+                            Icons.check_circle_outline,
+                            size: 18,
+                          ),
+                          label: Text(l10n.markDelivered),
+                          onPressed: () {
+                            Navigator.pop(ctx);
+                            onStatusChanged('delivered');
+                          },
+                        ),
+                      ),
+                  ],
+                ),
+                if (actions.contains('cancelled')) ...[
+                  const SizedBox(height: 8),
+                  SizedBox(
+                    width: double.infinity,
+                    child: TextButton.icon(
+                      icon: Icon(
+                        Icons.cancel_outlined,
+                        size: 18,
+                        color: cs.error,
+                      ),
+                      label: Text(
+                        l10n.cancelOrder,
+                        style: TextStyle(color: cs.error),
+                      ),
+                      onPressed: () {
+                        Navigator.pop(ctx);
+                        onStatusChanged('cancelled');
+                      },
+                    ),
+                  ),
+                ],
               ],
             ],
           ),
@@ -845,6 +842,44 @@ class _OrderStatusChip extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Color for an order status. Covers every value orders_status_check allows.
+@visibleForTesting
+Color adminOrderStatusColor(String status, ColorScheme cs) => switch (status) {
+  'delivered' => AppColors.successLight,
+  'confirmed' || 'preparing' || 'ready' || 'delivering' => AppColors.infoLight,
+  'pending' => AppColors.warningLight,
+  'cancelled' => AppColors.errorLight,
+  _ => cs.onSurfaceVariant,
+};
+
+/// Localized label for an order status (never the raw DB value for the
+/// seven allowed statuses).
+@visibleForTesting
+String adminOrderStatusLabel(String status, AppLocalizations l10n) =>
+    switch (status) {
+      'pending' => l10n.pending,
+      'confirmed' => l10n.confirmed,
+      'preparing' => l10n.preparing,
+      'ready' => l10n.ready,
+      'delivering' => l10n.delivering,
+      'delivered' => l10n.delivered,
+      'cancelled' => l10n.cancelled,
+      _ => status,
+    };
+
+/// Status changes an admin may make from the order menu. Terminal orders
+/// (delivered, cancelled) offer none; "delivering" only from ready with an
+/// assigned driver.
+@visibleForTesting
+List<String> adminOrderActions(String status, {required bool hasDriver}) {
+  if (status == 'delivered' || status == 'cancelled') return const [];
+  return [
+    if (status == 'ready' && hasDriver) 'delivering',
+    'delivered',
+    'cancelled',
+  ];
 }
 
 /// Total / in progress / cancelled from the real per-status counts (502).

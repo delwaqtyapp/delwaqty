@@ -1,6 +1,6 @@
 // auth-login-identifier: session-only login for email, phone or username.
-// Owner decision 2026-11-28: the one login field accepts the sign-up email,
-// a VERIFIED phone number or the username. The server-side resolver
+// The one login field accepts the sign-up email, a VERIFIED phone number or
+// the username. The server-side resolver
 // (auth_login_resolve_email) maps an email-shaped identifier to the account
 // email, a verified phone by exact normalized match (472), or a username.
 // Unverified phones, unknown identifiers and wrong passwords are all answered

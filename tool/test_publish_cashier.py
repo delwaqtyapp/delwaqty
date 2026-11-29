@@ -118,17 +118,17 @@ class CashierPublisherSafetyTest(unittest.TestCase):
 
     def test_publisher_requires_default_branch_and_pinned_master_code(self):
         self.assertTrue(cashier.WORKFLOW.endswith('@refs/heads/master'))
-        source = Path(cashier.__file__).read_text()
+        source = Path(cashier.__file__).read_text(encoding='utf-8')
         self.assertIn("os.environ.get('GITHUB_WORKFLOW_REF') != WORKFLOW", source)
         self.assertIn("os.environ.get('GITHUB_REF') != 'refs/heads/master'", source)
 
     def test_manifest_sample_is_never_a_release_asset(self):
-        workflow = Path('.github/workflows/pos-windows.yml').read_text()
+        workflow = Path('.github/workflows/pos-windows.yml').read_text(encoding='utf-8')
         self.assertNotIn('ota/versions', workflow)
         self.assertNotIn('github.event.inputs.ref', workflow.split('publish-cashier:')[1])
 
     def test_no_empty_manifest_fallback_and_no_clobbered_installers(self):
-        source = Path(cashier.__file__).read_text()
+        source = Path(cashier.__file__).read_text(encoding='utf-8')
         self.assertNotIn("echo '{\"channels\":{}}'", source)
         self.assertNotIn("or echo", source)
         # Only the manifest upload may clobber; installer assets never.
@@ -138,8 +138,8 @@ class CashierPublisherSafetyTest(unittest.TestCase):
                 self.assertIn('merged_path', line)
 
     def test_publishers_share_the_serialization_lock(self):
-        pos = Path('.github/workflows/pos-windows.yml').read_text()
-        flutter = Path('.github/workflows/publish-development.yml').read_text()
+        pos = Path('.github/workflows/pos-windows.yml').read_text(encoding='utf-8')
+        flutter = Path('.github/workflows/publish-development.yml').read_text(encoding='utf-8')
         for workflow in (pos, flutter):
             self.assertIn('delwaqty-development-publisher', workflow)
             self.assertIn('cancel-in-progress: false', workflow)

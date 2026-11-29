@@ -9203,4 +9203,15 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get workApprovedLater => 'لاحقًا';
+
+  @override
+  String get authSignupClosedTitle => 'التسجيل الجديد يفتح قريبًا';
+
+  @override
+  String get authSignupClosedBody =>
+      'نجهّز لاستقبال أعضاء جدد. لو عندك حساب بالفعل، سجّل دخولك من الأسفل.';
+
+  @override
+  String get authSignupClosedGoogle =>
+      'ويمكنك أيضًا المتابعة بحساب Google من شاشة تسجيل الدخول.';
 }

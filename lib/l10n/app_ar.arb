@@ -3246,5 +3246,8 @@
   "workApprovedTitle": "مبروك! تمت الموافقة على طلبك",
   "workApprovedBody": "تم تفعيل حسابك. حمّل التطبيق المناسب لك وسجّل الدخول بنفس بياناتك.",
   "workApprovedDownload": "تحميل التطبيق",
-  "workApprovedLater": "لاحقًا"
+  "workApprovedLater": "لاحقًا",
+  "authSignupClosedTitle": "التسجيل الجديد يفتح قريبًا",
+  "authSignupClosedBody": "نجهّز لاستقبال أعضاء جدد. لو عندك حساب بالفعل، سجّل دخولك من الأسفل.",
+  "authSignupClosedGoogle": "ويمكنك أيضًا المتابعة بحساب Google من شاشة تسجيل الدخول."
 }

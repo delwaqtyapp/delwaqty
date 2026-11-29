@@ -3339,5 +3339,8 @@
   "workApprovedTitle": "Congratulations! Your request was approved",
   "workApprovedBody": "Your account is active. Download the matching app and sign in with the same details.",
   "workApprovedDownload": "Download the app",
-  "workApprovedLater": "Later"
+  "workApprovedLater": "Later",
+  "authSignupClosedTitle": "New sign-ups open soon",
+  "authSignupClosedBody": "We are getting ready to welcome new members. If you already have an account, sign in below.",
+  "authSignupClosedGoogle": "You can also continue with Google from the sign-in screen."
 }

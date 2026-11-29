@@ -295,3 +295,55 @@ final verificationDocumentsProvider =
       final adminService = ref.watch(adminServiceProvider);
       return adminService.getVerificationDocuments(userId);
     });
+
+// ─── Order status counts (502) ─────────────────────────────
+
+/// Counts for the orders stat cards. "active" = every status except delivered and cancelled
+/// (pending, confirmed, preparing, ready, delivering).
+class AdminOrderCounts {
+  const AdminOrderCounts({
+    this.total = 0,
+    this.active = 0,
+    this.cancelled = 0,
+    this.today = 0,
+  });
+
+  final int total;
+  final int active;
+  final int cancelled;
+  final int today;
+
+  /// Parses the rows of admin_order_status_counts() (status, total, today).
+  factory AdminOrderCounts.fromRows(List<dynamic> rows) {
+    var total = 0, active = 0, cancelled = 0, today = 0;
+    for (final r in rows) {
+      final m = Map<String, dynamic>.from(r as Map);
+      final t = (m['total'] as num?)?.toInt() ?? 0;
+      total += t;
+      today += (m['today'] as num?)?.toInt() ?? 0;
+      switch (m['status']) {
+        case 'cancelled':
+          cancelled += t;
+        case 'delivered':
+          break;
+        default:
+          active += t;
+      }
+    }
+    return AdminOrderCounts(
+      total: total,
+      active: active,
+      cancelled: cancelled,
+      today: today,
+    );
+  }
+}
+
+/// One RPC per load (and per explicit refresh).
+final adminOrderCountsProvider = FutureProvider.autoDispose<AdminOrderCounts>((
+  ref,
+) async {
+  final client = ref.watch(supabaseClientProvider);
+  final response = await client.rpc('admin_order_status_counts');
+  return AdminOrderCounts.fromRows((response as List?) ?? const []);
+});

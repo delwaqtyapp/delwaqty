@@ -18277,6 +18277,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Specific account'**
   String get commissionSpecificAccount;
+
+  /// No description provided for @adminOrdersToday.
+  ///
+  /// In en, this message translates to:
+  /// **'Orders today: {count}'**
+  String adminOrdersToday(int count);
 }
 
 class _AppLocalizationsDelegate

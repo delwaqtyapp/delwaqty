@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:delwaqty/features/_shared/regions/domain/entities/region.dart';
 import 'package:delwaqty/features/_shared/regions/presentation/providers/region_providers.dart';
+import 'package:delwaqty/features/_shared/regions/presentation/widgets/region_states.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 
 /// Browsable, cascading region picker (governorate -> markaz/district ->
@@ -67,26 +68,8 @@ class _RegionBrowserState extends ConsumerState<RegionBrowser> {
     }
   }
 
-  String _typeLabel(Region region, AppLocalizations l10n) {
-    switch (region.type) {
-      case RegionType.country:
-        return l10n.regionCountry;
-      case RegionType.governorate:
-        return l10n.regionGovernorate;
-      case RegionType.markaz:
-        return l10n.regionCenter;
-      case RegionType.district:
-        return l10n.regionDistrict;
-      case RegionType.city:
-        return l10n.regionCity;
-      case RegionType.newCity:
-        return l10n.regionNewCity;
-      case RegionType.village:
-        return l10n.regionVillage;
-      case RegionType.area:
-        return l10n.regionArea;
-    }
-  }
+  String _typeLabel(Region region, AppLocalizations l10n) =>
+      regionTypeLabel(region.type, l10n);
 
   bool _isAllowed(Region region) =>
       widget.allowedIds == null || widget.allowedIds!.contains(region.id);
@@ -241,31 +224,24 @@ class _RegionBrowserState extends ConsumerState<RegionBrowser> {
         const Divider(height: 1),
         Expanded(
           child: childrenAsync.when(
-            loading: () => const Center(child: CircularProgressIndicator()),
-            error: (_, _) => Center(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(l10n.regionSelectionFailed),
-                  const SizedBox(height: 12),
-                  FilledButton.tonal(
-                    onPressed: () {
-                      if (_crumbs.isEmpty && widget.roots == null) {
-                        ref.invalidate(governoratesProvider);
-                      } else if (_crumbs.isEmpty) {
-                        setState(() {});
-                      } else {
-                        ref.invalidate(regionChildrenProvider(_crumbs.last.id));
-                      }
-                    },
-                    child: Text(l10n.retry),
-                  ),
-                ],
-              ),
+            loading: () => const RegionLoadingView(),
+            error: (_, _) => RegionErrorView(
+              onRetry: () {
+                if (_crumbs.isEmpty && widget.roots == null) {
+                  ref.invalidate(governoratesProvider);
+                } else if (_crumbs.isEmpty) {
+                  setState(() {});
+                } else {
+                  ref.invalidate(regionChildrenProvider(_crumbs.last.id));
+                }
+              },
             ),
             data: (regions) {
               if (regions.isEmpty) {
-                return Center(child: Text(l10n.subRegionsEmpty));
+                return RegionEmptyView(
+                  title: l10n.subRegionsEmpty,
+                  message: l10n.selectPlace,
+                );
               }
               return ListView.separated(
                 itemCount: regions.length,

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:delwaqty/features/_shared/regions/domain/entities/region.dart';
 import 'package:delwaqty/features/_shared/regions/presentation/providers/region_providers.dart';
 import 'package:delwaqty/features/_shared/regions/presentation/widgets/region_browser.dart';
+import 'package:delwaqty/features/_shared/regions/presentation/widgets/region_states.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 
 class RegionPickerSheet extends ConsumerStatefulWidget {
@@ -137,13 +138,9 @@ class _RegionPickerSheetState extends ConsumerState<RegionPickerSheet> {
   Widget _buildSearchResults(String lang, AppLocalizations l10n) {
     final searchAsync = ref.watch(regionSearchProvider(_query));
     return searchAsync.when(
-      loading: () => const Center(child: CircularProgressIndicator()),
-      error: (_, _) => Center(
-        child: FilledButton.tonalIcon(
-          onPressed: () => ref.invalidate(regionSearchProvider(_query)),
-          icon: const Icon(Icons.refresh_rounded),
-          label: Text(l10n.retry),
-        ),
+      loading: () => const RegionLoadingView(),
+      error: (_, _) => RegionErrorView(
+        onRetry: () => ref.invalidate(regionSearchProvider(_query)),
       ),
       data: (allRegions) {
         final regions = widget.allowedIds == null
@@ -152,7 +149,10 @@ class _RegionPickerSheetState extends ConsumerState<RegionPickerSheet> {
                   .where((r) => widget.allowedIds!.contains(r.id))
                   .toList();
         if (regions.isEmpty) {
-          return Center(child: Text(l10n.noResults));
+          return RegionEmptyView(
+            title: l10n.noResults,
+            message: l10n.regionSearchHint,
+          );
         }
         return ListView.separated(
           itemCount: regions.length,
@@ -162,7 +162,7 @@ class _RegionPickerSheetState extends ConsumerState<RegionPickerSheet> {
             return ListTile(
               leading: const Icon(Icons.place_rounded),
               title: Text(region.displayName(lang)),
-              subtitle: Text(region.type.code),
+              subtitle: Text(regionTypeLabel(region.type, l10n)),
               onTap: () => Navigator.of(context).pop(region),
             );
           },

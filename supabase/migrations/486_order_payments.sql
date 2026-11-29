@@ -103,6 +103,27 @@ USING (
   )
 );
 
+-- Notification helper (Egyptian Arabic, same style as notify_order_events).
+-- Internal: not granted to any API role.
+CREATE OR REPLACE FUNCTION public._order_payment_notify(
+  p_user uuid, p_title text, p_body text, p_order uuid, p_action text,
+  p_key text, p_customer boolean)
+ RETURNS void
+ LANGUAGE sql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+  INSERT INTO public.notifications
+    (user_id, title, body, type, data, deep_link, idempotency_key, priority, send_push)
+  SELECT p_user, p_title, p_body, 'order',
+         jsonb_build_object('entity_type', 'order', 'entity_id', p_order::text, 'action', p_action),
+         CASE WHEN p_customer THEN '/orders/' || p_order::text || '/tracking' ELSE '/merchant-dashboard/orders' END,
+         p_key, 'normal', true
+   WHERE p_user IS NOT NULL
+  ON CONFLICT (idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING;
+$function$;
+REVOKE ALL ON FUNCTION public._order_payment_notify(uuid, text, text, uuid, text, text, boolean) FROM PUBLIC, anon, authenticated;
+
 -- Merchant sets the deposit for an order, by amount or by percent of the total.
 CREATE OR REPLACE FUNCTION public.merchant_set_order_deposit(
   p_order_id uuid, p_amount numeric DEFAULT NULL, p_percent numeric DEFAULT NULL)
@@ -132,6 +153,11 @@ BEGIN
   INSERT INTO public.order_deposit_terms(order_id, amount, set_by, set_at)
   VALUES (p_order_id, v_amount, v_uid, now())
   ON CONFLICT (order_id) DO UPDATE SET amount = EXCLUDED.amount, set_by = EXCLUDED.set_by, set_at = now();
+  IF v_amount > 0 THEN
+    PERFORM public._order_payment_notify(v_order.user_id, 'المتجر طلب عربون 💳',
+      'المتجر طلب عربون ' || v_amount::text || ' جنيه على طلبك. ادفعه من صفحة الطلب.',
+      p_order_id, 'deposit_set', 'order-deposit-' || p_order_id::text || '-' || v_amount::text, true);
+  END IF;
   RETURN jsonb_build_object('ok', true, 'order_id', p_order_id, 'deposit_amount', v_amount);
 END;
 $function$;
@@ -187,6 +213,10 @@ BEGIN
   INSERT INTO public.order_payments(order_id, kind, amount, method, transfer_reference, proof_path, created_by, idempotency_key)
   VALUES (p_order_id, p_kind, p_amount, p_method, nullif(btrim(p_transfer_reference), ''), nullif(p_proof_path, ''), v_uid, nullif(p_idempotency_key, ''))
   RETURNING id INTO v_id;
+  PERFORM public._order_payment_notify((SELECT m.owner_user_id FROM public.merchants m WHERE m.id = v_order.merchant_id),
+    'دفعة جديدة محتاجة تأكيد 💰',
+    'العميل بلّغ عن تحويل ' || p_amount::text || ' جنيه. راجعه وأكد الاستلام.',
+    p_order_id, 'payment_reported', 'order-pay-new-' || v_id::text, false);
   RETURN jsonb_build_object('ok', true, 'id', v_id, 'status', 'pending');
 END;
 $function$;
@@ -222,6 +252,12 @@ BEGIN
          rejection_reason = CASE WHEN p_confirm THEN NULL ELSE left(nullif(btrim(p_reason), ''), 300) END,
          decided_by = v_uid, decided_at = now()
    WHERE id = p_payment_id;
+  PERFORM public._order_payment_notify(v_order.user_id,
+    CASE WHEN p_confirm THEN 'تم تأكيد دفعتك ✅' ELSE 'الدفعة اترفضت ❌' END,
+    CASE WHEN p_confirm THEN 'المتجر أكد استلام ' || v_pay.amount::text || ' جنيه'
+         ELSE COALESCE(NULLIF(btrim(p_reason), ''), 'المتجر ما استلمش التحويل. راجع التفاصيل وابعته تاني.') END,
+    v_pay.order_id, CASE WHEN p_confirm THEN 'payment_confirmed' ELSE 'payment_rejected' END,
+    'order-pay-dec-' || p_payment_id::text, true);
   RETURN jsonb_build_object('ok', true, 'id', p_payment_id, 'status', CASE WHEN p_confirm THEN 'confirmed' ELSE 'rejected' END);
 END;
 $function$;

@@ -41,10 +41,9 @@ BEGIN
 
   -- breaker
   UPDATE public.platform_settings SET feature_flags = '{"auth_methods":{"email":true},"email_signup_per_hour":1}'::jsonb WHERE id = 'default';
-  INSERT INTO auth.users(id, email, email_confirmed_at, created_at) VALUES (gen_random_uuid(), 'confirmed.467@example.com', now(), now());
   INSERT INTO auth.users(id, email, raw_app_meta_data, created_at) VALUES (gen_random_uuid(), 'g.467@example.com', '{"provider":"google"}'::jsonb, now());
   r := public.before_user_created_phone_guard(ev);
-  ASSERT r = '{}'::jsonb, '467 4b: confirmed/google users used up the email budget: ' || r::text;
+  ASSERT r = '{}'::jsonb, '467 4b: google users used up the email budget (476: confirmed email users DO count): ' || r::text;
   INSERT INTO auth.users(id, email, created_at) VALUES (u, 'a.b@example.com', now());
   r := public.before_user_created_phone_guard(ev);
   ASSERT r #>> '{error,message}' LIKE 'SIGNUP_BUSY%', '467 4a: breaker did not trip: ' || r::text;

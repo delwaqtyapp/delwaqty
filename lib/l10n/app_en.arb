@@ -3496,7 +3496,7 @@
   "adminOrderCancelConfirmTitle": "Cancel this order?",
   "adminOrderCancelConfirmBody": "The customer is refunded if they already paid, and the stock is released. This cannot be undone.",
   "adminOrderKeepOrder": "Keep order",
-  "adminActiveOrdersBadge": "{count} active orders",
+  "adminActiveOrdersBadge": "{count, plural, =0{No active orders} one{1 active order} other{{count} active orders}}",
   "@adminActiveOrdersBadge": {
     "placeholders": {
       "count": {
@@ -3504,7 +3504,7 @@
       }
     }
   },
-  "adminPendingMerchantsBadge": "{count} pending merchants",
+  "adminPendingMerchantsBadge": "{count, plural, =0{No pending merchants} one{1 pending merchant} other{{count} pending merchants}}",
   "@adminPendingMerchantsBadge": {
     "placeholders": {
       "count": {

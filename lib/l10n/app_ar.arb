@@ -3402,7 +3402,7 @@
   "adminOrderCancelConfirmTitle": "إلغاء هذا الطلب؟",
   "adminOrderCancelConfirmBody": "سيتم رد المبلغ للعميل إذا كان قد دفع، وسيعود المخزون. لا يمكن التراجع عن هذا الإجراء.",
   "adminOrderKeepOrder": "الإبقاء على الطلب",
-  "adminActiveOrdersBadge": "{count} طلبات نشطة",
+  "adminActiveOrdersBadge": "{count, plural, =0{لا طلبات نشطة} one{طلب نشط واحد} two{طلبان نشطان} few{{count} طلبات نشطة} many{{count} طلبًا نشطًا} other{{count} طلب نشط}}",
   "@adminActiveOrdersBadge": {
     "placeholders": {
       "count": {
@@ -3410,7 +3410,7 @@
       }
     }
   },
-  "adminPendingMerchantsBadge": "{count} تجار قيد المراجعة",
+  "adminPendingMerchantsBadge": "{count, plural, =0{لا تجار قيد المراجعة} one{تاجر واحد قيد المراجعة} two{تاجران قيد المراجعة} few{{count} تجار قيد المراجعة} many{{count} تاجرًا قيد المراجعة} other{{count} تاجر قيد المراجعة}}",
   "@adminPendingMerchantsBadge": {
     "placeholders": {
       "count": {

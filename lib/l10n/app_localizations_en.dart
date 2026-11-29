@@ -9777,11 +9777,25 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String adminActiveOrdersBadge(int count) {
-    return '$count active orders';
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count active orders',
+      one: '1 active order',
+      zero: 'No active orders',
+    );
+    return '$_temp0';
   }
 
   @override
   String adminPendingMerchantsBadge(int count) {
-    return '$count pending merchants';
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count pending merchants',
+      one: '1 pending merchant',
+      zero: 'No pending merchants',
+    );
+    return '$_temp0';
   }
 }

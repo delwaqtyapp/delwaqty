@@ -358,16 +358,7 @@ class _AdminSettingsMenuPageState extends ConsumerState<AdminSettingsMenuPage> {
   }
 
   Widget _merchantsPendingBadge(AppLocalizations l10n) {
-    final pending =
-        ref
-            .watch(
-              adminMerchantsProvider(
-                const AdminMerchantsQuery(status: 'pending'),
-              ),
-            )
-            .value
-            ?.length ??
-        0;
+    final pending = ref.watch(adminPendingMerchantsCountProvider).value ?? 0;
     return CountBadge(
       count: pending,
       semanticsLabel: l10n.adminPendingMerchantsBadge(pending),

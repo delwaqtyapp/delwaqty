@@ -18383,13 +18383,13 @@ abstract class AppLocalizations {
   /// No description provided for @adminActiveOrdersBadge.
   ///
   /// In en, this message translates to:
-  /// **'{count} active orders'**
+  /// **'{count, plural, =0{No active orders} one{1 active order} other{{count} active orders}}'**
   String adminActiveOrdersBadge(int count);
 
   /// No description provided for @adminPendingMerchantsBadge.
   ///
   /// In en, this message translates to:
-  /// **'{count} pending merchants'**
+  /// **'{count, plural, =0{No pending merchants} one{1 pending merchant} other{{count} pending merchants}}'**
   String adminPendingMerchantsBadge(int count);
 }
 

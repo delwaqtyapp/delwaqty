@@ -156,7 +156,7 @@ Future<void> _activate(
   }
   // Sign out only when a link exchange made a session we are not keeping.
   // With no exchange, any session predates the link: leave it alone.
-  if (exchange != null) {
+  if (exchange != null && exchange.path == '/activated') {
     await ref.read(authStateProvider.notifier).signOut();
   }
   router.go('/login');

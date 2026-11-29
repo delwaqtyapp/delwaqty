@@ -112,3 +112,4 @@ dwq_ui.xml
 tools/db_functions.json
 **/bin/
 **/obj/
+test/**/failures/

@@ -49,10 +49,6 @@ class _AdminReceivingWalletsPageState
                       value: 'vodafone_cash',
                       child: Text(l10n.paymentVodafoneCash),
                     ),
-                    DropdownMenuItem(
-                      value: 'bank_transfer',
-                      child: Text(l10n.paymentBankTransfer),
-                    ),
                   ],
                   onChanged: (v) =>
                       setM(() => methodController.text = v ?? 'instapay'),

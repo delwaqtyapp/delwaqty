@@ -349,6 +349,9 @@ class _ReceiverCard extends StatelessWidget {
                   icon: const Icon(Icons.copy_rounded, size: 20),
                   onPressed: () {
                     Clipboard.setData(ClipboardData(text: number));
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text(l10n.copyAccountNumber)),
+                    );
                   },
                 ),
               ],

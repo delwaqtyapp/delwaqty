@@ -138,6 +138,31 @@ void main() {
     expect(find.text('طلبك قيد المراجعة'), findsOneWidget);
   });
 
+  testWidgets('merchant list offers advertising and it is submitted', (
+    t,
+  ) async {
+    t.view.physicalSize = const Size(900, 3000);
+    addTearDown(t.view.resetPhysicalSize);
+    final repo = _FakeRepo(null);
+    await t.pumpWidget(_app(repo));
+    await t.pumpAndSettle();
+    await t.tap(find.text('تاجر'));
+    await t.pumpAndSettle();
+    await t.tap(find.byType(DropdownButton<String>));
+    await t.pumpAndSettle();
+    expect(find.text('إعلان وترويج'), findsWidgets);
+    await t.tap(find.text('إعلان وترويج').last);
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField), 'Ads Co');
+    await t.tap(find.byKey(const ValueKey('doc_id_card')));
+    await t.pumpAndSettle();
+    await t.ensureVisible(find.byKey(const ValueKey('work_submit')));
+    await t.tap(find.byKey(const ValueKey('work_submit')));
+    await t.pumpAndSettle();
+    expect(repo.submitted!['type'], 'merchant');
+    expect(repo.submitted!['service'], 'advertising');
+  });
+
   testWidgets('provider needs no documents and sees no ID tile', (t) async {
     t.view.physicalSize = const Size(900, 3000);
     addTearDown(t.view.resetPhysicalSize);

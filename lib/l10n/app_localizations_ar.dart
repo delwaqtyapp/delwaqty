@@ -4397,6 +4397,9 @@ class AppLocalizationsAr extends AppLocalizations {
   String get chat => 'محادثة';
 
   @override
+  String get messagesTooltip => 'الرسائل';
+
+  @override
   String get shareMerchant => 'مشاركة';
 
   @override

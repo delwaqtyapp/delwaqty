@@ -85,6 +85,7 @@ class ProfileSectionTile extends StatelessWidget {
     required this.title,
     this.subtitle,
     this.onTap,
+    this.badge,
   });
 
   final IconData icon;
@@ -92,6 +93,7 @@ class ProfileSectionTile extends StatelessWidget {
   final String title;
   final String? subtitle;
   final VoidCallback? onTap;
+  final Widget? badge;
 
   @override
   Widget build(BuildContext context) {
@@ -115,10 +117,16 @@ class ProfileSectionTile extends StatelessWidget {
                 color: cs.onSurfaceVariant,
               ),
             ),
-      trailing: Icon(
-        Icons.chevron_right_rounded,
-        size: 20,
-        color: cs.onSurfaceVariant.withValues(alpha: 0.7),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ?badge,
+          Icon(
+            Icons.chevron_right_rounded,
+            size: 20,
+            color: cs.onSurfaceVariant.withValues(alpha: 0.7),
+          ),
+        ],
       ),
       onTap: onTap,
     );

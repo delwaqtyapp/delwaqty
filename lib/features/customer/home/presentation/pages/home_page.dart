@@ -345,12 +345,21 @@ class _EgyptHeroState extends State<_EgyptHero>
                               iconSize: topIconSize,
                               overDarkHero: overDark,
                             ),
+                            const SizedBox(width: 8),
+                            FloatingMessagesCircleButton(
+                              size: topButtonSize,
+                              iconSize: topIconSize,
+                              overDarkHero: overDark,
+                            ),
                             const Spacer(),
                             _buildMiniLockup(
                               logoSize: logoSize,
                               arabicSize: arabicSize,
                             ),
                             const Spacer(),
+                            // Same width as the messages button + gap so the
+                            // lockup stays centered.
+                            SizedBox(width: topButtonSize + 8),
                             FloatingMenuCircleButton(
                               size: topButtonSize,
                               iconSize: topIconSize,

@@ -276,3 +276,69 @@ class _FloatingNotificationCircleButtonState
     );
   }
 }
+
+/// Always-visible messages button (support chat). Shows the unread count.
+class FloatingMessagesCircleButton extends ConsumerWidget {
+  const FloatingMessagesCircleButton({
+    super.key,
+    this.overDarkHero = false,
+    this.size = 42,
+    this.iconSize = 20,
+    this.route = '/support',
+  });
+
+  final bool overDarkHero;
+  final double size;
+  final double iconSize;
+  final String route;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context);
+    final isGuest = ref.watch(authStateProvider) is AuthGuest;
+    final count = isGuest
+        ? 0
+        : ref.watch(unreadSupportCountProvider).value ?? 0;
+    return FloatingGlassCircleButton(
+      overDarkHero: overDarkHero,
+      size: size,
+      iconSize: iconSize,
+      tooltip: count > 0
+          ? '${l10n.messagesTooltip} ($count)'
+          : l10n.messagesTooltip,
+      onTap: () => context.push(isGuest ? '/login' : route),
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Center(
+            child: Icon(Icons.chat_bubble_outline_rounded, size: iconSize),
+          ),
+          if (count > 0)
+            PositionedDirectional(
+              top: 4,
+              end: 4,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                decoration: BoxDecoration(
+                  color: context.colorScheme.error,
+                  borderRadius: BorderRadius.circular(AppSpacing.radiusFull),
+                  border: Border.all(
+                    color: context.colorScheme.surfaceContainerLowest,
+                    width: 1.5,
+                  ),
+                ),
+                child: Text(
+                  count > 99 ? '99+' : '$count',
+                  style: AppTextStyles.labelSmall.copyWith(
+                    fontSize: 10,
+                    color: Colors.white,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}

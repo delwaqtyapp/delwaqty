@@ -27,6 +27,9 @@ _UserModel _$UserModelFromJson(Map<String, dynamic> json) => _UserModel(
       ) ??
       VerificationStatus.pending,
   verifiedBadge: json['verifiedBadge'] as bool? ?? false,
+  verifiedBadgeAt: json['verifiedBadgeAt'] == null
+      ? null
+      : DateTime.parse(json['verifiedBadgeAt'] as String),
   idCardUrl: json['idCardUrl'] as String?,
   profilePhotoUrl: json['profilePhotoUrl'] as String?,
   tradeLicenseUrl: json['tradeLicenseUrl'] as String?,
@@ -57,6 +60,7 @@ Map<String, dynamic> _$UserModelToJson(_UserModel instance) =>
       'verificationStatus':
           _$VerificationStatusEnumMap[instance.verificationStatus]!,
       'verifiedBadge': instance.verifiedBadge,
+      'verifiedBadgeAt': instance.verifiedBadgeAt?.toIso8601String(),
       'idCardUrl': instance.idCardUrl,
       'profilePhotoUrl': instance.profilePhotoUrl,
       'tradeLicenseUrl': instance.tradeLicenseUrl,

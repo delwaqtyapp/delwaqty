@@ -9325,4 +9325,28 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get saveAccountNoThanks => 'لا، شكرًا';
+
+  @override
+  String get verifiedCelebrationLine => 'تم توثيق حسابك.';
+
+  @override
+  String verifiedCelebrationAs(String role) {
+    return 'تم توثيق حسابك بصفتك $role.';
+  }
+
+  @override
+  String get verifiedCelebrationBodyGeneric => 'تم توثيق حسابك الآن.';
+
+  @override
+  String get verifiedCelebrationGreat => 'رائع';
+
+  @override
+  String get activatedCelebrationLine => 'حسابك أصبح مفعّلًا.';
+
+  @override
+  String get activatedCelebrationBody =>
+      'تم تأكيد بريدك الإلكتروني. أهلًا بك في دلوقتي!';
+
+  @override
+  String get activatedCelebrationContinue => 'متابعة';
 }

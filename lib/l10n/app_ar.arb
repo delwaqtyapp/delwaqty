@@ -3285,5 +3285,13 @@
   "workApprovedDownloadProvider": "تحميل تطبيق مقدّم الخدمة",
   "saveAccountPromptTitle": "حفظ هذا الحساب على هذا الجهاز؟",
   "saveAccountPromptMessage": "الحفظ يفعّل أيضًا طلب البصمة أو قفل الجهاز في كل مرة تفتح فيها التطبيق. وفي المرة القادمة يمكنك الدخول من زر الحسابات المحفوظة. كلمة المرور تبقى مشفّرة على هذا الجهاز فقط.",
-  "saveAccountNoThanks": "لا، شكرًا"
+  "saveAccountNoThanks": "لا، شكرًا",
+  "verifiedCelebrationLine": "تم توثيق حسابك.",
+  "verifiedCelebrationAs": "تم توثيق حسابك بصفتك {role}.",
+  "@verifiedCelebrationAs": {"placeholders": {"role": {"type": "String"}}},
+  "verifiedCelebrationBodyGeneric": "تم توثيق حسابك الآن.",
+  "verifiedCelebrationGreat": "رائع",
+  "activatedCelebrationLine": "حسابك أصبح مفعّلًا.",
+  "activatedCelebrationBody": "تم تأكيد بريدك الإلكتروني. أهلًا بك في دلوقتي!",
+  "activatedCelebrationContinue": "متابعة"
 }

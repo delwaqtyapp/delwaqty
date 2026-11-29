@@ -9420,4 +9420,28 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get saveAccountNoThanks => 'No thanks';
+
+  @override
+  String get verifiedCelebrationLine => 'Your account is verified.';
+
+  @override
+  String verifiedCelebrationAs(String role) {
+    return 'Your account is now verified as $role.';
+  }
+
+  @override
+  String get verifiedCelebrationBodyGeneric => 'Your account is now verified.';
+
+  @override
+  String get verifiedCelebrationGreat => 'Great';
+
+  @override
+  String get activatedCelebrationLine => 'Your account is active.';
+
+  @override
+  String get activatedCelebrationBody =>
+      'Your email is confirmed. Welcome to Delwaqty!';
+
+  @override
+  String get activatedCelebrationContinue => 'Continue';
 }

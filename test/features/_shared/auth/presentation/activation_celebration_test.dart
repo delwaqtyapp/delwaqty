@@ -240,8 +240,28 @@ void main() {
       expect(ok('io.delwaqty://login-callback/activated?code=abc'), isTrue);
       expect(
         ok('io.delwaqty://login-callback#error=x&error_code=otp_expired'),
-        isTrue,
+        isFalse,
       );
+      // Mixed links: a code next to tokens is rejected outright.
+      expect(
+        ok(
+          'io.delwaqty://login-callback?code=x#access_token=A&refresh_token=B',
+        ),
+        isFalse,
+      );
+      expect(
+        ok(
+          'io.delwaqty://login-callback?code=x&access_token=A&refresh_token=B',
+        ),
+        isFalse,
+      );
+      expect(
+        ok('io.delwaqty://login-callback?error=e&code=x#access_token=A'),
+        isFalse,
+      );
+      expect(ok('https://login-callback/?code=x'), isFalse);
+      expect(ok('io.delwaqty://evil?code=x'), isFalse);
+      expect(ok('io.delwaqty.admin://login-callback?code=x'), isTrue);
       // Crafted links carrying someone else's tokens never become a session.
       expect(
         ok(
@@ -292,6 +312,23 @@ void main() {
       );
       expect(called, 1); // the code link does reach the exchange (and fails)
       expect(AuthLinkGuard.hasRecentExchange(), isFalse);
+    });
+  });
+
+  group('AuthLinkGuard sanitizing', () {
+    test('the SDK only ever sees the code', () {
+      final u = AuthLinkGuard.sanitized(
+        Uri.parse('io.delwaqty://login-callback/activated?code=abc&x=1#frag=1'),
+      );
+      expect(u.toString(), 'io.delwaqty://login-callback/activated?code=abc');
+    });
+
+    test('a non-activation exchange is recorded with its own path', () async {
+      AuthLinkGuard.record('u1', path: '/');
+      final r = await AuthLinkGuard.waitForExchange(
+        timeout: const Duration(milliseconds: 10),
+      );
+      expect(r?.path, '/');
     });
   });
 

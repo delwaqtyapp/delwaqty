@@ -19,36 +19,65 @@ class AuthLinkGuard {
 
   static const Duration _recent = Duration(seconds: 20);
 
-  static final StreamController<String> _exchanged =
-      StreamController<String>.broadcast();
+  static final StreamController<({String userId, String path})> _exchanged =
+      StreamController<({String userId, String path})>.broadcast();
   static String? _lastUserId;
+  static String? _lastPath;
   static DateTime? _lastAt;
   static StreamSubscription<Uri?>? _sub;
 
-  /// True for a PKCE `code` link or an error link; false for everything else
-  /// (fragment/query access tokens, token_hash, bare links).
-  static bool isExchangeable(Uri uri) {
-    final q = uri.queryParameters;
-    if (q.containsKey('code')) return true;
-    Map<String, String> frag = const {};
+  static const Set<String> _tokenParams = {
+    'access_token',
+    'refresh_token',
+    'provider_token',
+    'provider_refresh_token',
+    'token_hash',
+  };
+
+  static Map<String, String> _fragmentParams(Uri uri) {
     try {
-      if (uri.fragment.contains('=')) frag = Uri.splitQueryString(uri.fragment);
+      if (uri.fragment.contains('=')) return Uri.splitQueryString(uri.fragment);
     } catch (_) {}
-    bool err(Map<String, String> m) =>
-        m.containsKey('error') ||
-        m.containsKey('error_code') ||
-        m.containsKey('error_description');
-    return err(q) || err(frag);
+    return const {};
   }
+
+  /// True only for our own callback scheme/host with a PKCE `code` and NO
+  /// token-like parameter anywhere (query or fragment). Error links return
+  /// false: they never create a session, the resolver shows their dialog.
+  static bool isExchangeable(Uri uri) {
+    if (uri.scheme != 'io.delwaqty' && uri.scheme != 'io.delwaqty.admin') {
+      return false;
+    }
+    if (uri.host != 'login-callback') return false;
+    final q = uri.queryParameters;
+    final f = _fragmentParams(uri);
+    final code = q['code'];
+    if (code == null || code.isEmpty) return false;
+    for (final k in _tokenParams) {
+      if (q.containsKey(k) || f.containsKey(k)) return false;
+    }
+    return true;
+  }
+
+  /// The URL actually handed to the SDK: only the `code`, nothing else (no
+  /// fragment, no other parameters).
+  static Uri sanitized(Uri uri) => Uri(
+    scheme: uri.scheme,
+    host: uri.host,
+    path: uri.path,
+    queryParameters: {'code': uri.queryParameters['code']!},
+  );
 
   /// Completes with the user id of a PKCE exchange that just succeeded, or
   /// null on timeout. Returns immediately when one finished moments ago.
-  static Future<String?> waitForExchange({
+  static Future<({String userId, String path})?> waitForExchange({
     Duration timeout = const Duration(seconds: 7),
     DateTime Function() now = DateTime.now,
   }) async {
     final at = _lastAt;
-    if (at != null && now().difference(at) < _recent) return _lastUserId;
+    if (at != null && now().difference(at) < _recent) {
+      return (userId: _lastUserId!, path: _lastPath ?? '');
+    }
     try {
       return await _exchanged.stream.first.timeout(timeout);
     } on TimeoutException {
@@ -61,14 +90,20 @@ class AuthLinkGuard {
     return at != null && now().difference(at) < _recent;
   }
 
-  static void record(String userId, {DateTime? at}) {
+  static void record(
+    String userId, {
+    String path = '/activated',
+    DateTime? at,
+  }) {
     _lastUserId = userId;
+    _lastPath = path;
     _lastAt = at ?? DateTime.now();
-    if (!_exchanged.isClosed) _exchanged.add(userId);
+    if (!_exchanged.isClosed) _exchanged.add((userId: userId, path: path));
   }
 
   static void resetForTest() {
     _lastUserId = null;
+    _lastPath = null;
     _lastAt = null;
   }
 
@@ -80,8 +115,9 @@ class AuthLinkGuard {
   }) async {
     if (!isExchangeable(uri)) return;
     try {
-      final res = await (exchange ?? auth.getSessionFromUrl)(uri);
-      record(res.session.user.id);
+      final clean = sanitized(uri);
+      final res = await (exchange ?? auth.getSessionFromUrl)(clean);
+      record(res.session.user.id, path: clean.path);
     } catch (_) {
       // Expired, foreign or error links: no session, the resolver shows the
       // matching dialog.

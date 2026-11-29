@@ -122,7 +122,11 @@ Future<void> _activate(
       unawaited(nav.push(spinner));
     }
   }
-  final exchangedUserId = await AuthLinkGuard.waitForExchange(timeout: wait);
+  final exchange = await AuthLinkGuard.waitForExchange(timeout: wait);
+  // Only an exchange of the activation link itself counts.
+  final exchangedUserId = exchange != null && exchange.path == '/activated'
+      ? exchange.userId
+      : null;
   if (spinner != null && spinner.isActive) {
     spinner.navigator?.removeRoute(spinner);
   }
@@ -150,8 +154,11 @@ Future<void> _activate(
       return;
     }
   }
-  // No exchange of our own: same as before this feature.
-  await ref.read(authStateProvider.notifier).signOut();
+  // Sign out only when a link exchange made a session we are not keeping.
+  // With no exchange, any session predates the link: leave it alone.
+  if (exchange != null) {
+    await ref.read(authStateProvider.notifier).signOut();
+  }
   router.go('/login');
   await Future<void>.delayed(const Duration(milliseconds: 400));
   final context = navigatorKey.currentContext;

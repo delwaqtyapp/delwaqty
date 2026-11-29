@@ -1,3 +1,4 @@
+import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -66,15 +67,26 @@ void main() {
     );
   }
 
+  /// The loader genie bobs forever, so pumpAndSettle would never return:
+  /// pump in small steps until no loader is left (5s cap).
+  Future<void> settle(WidgetTester tester) async {
+    for (var i = 0; i < 50; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+      if (find.byType(GenieLoader).evaluate().isEmpty) break;
+    }
+    // Let snack bars / page transitions finish too.
+    await tester.pump(const Duration(milliseconds: 500));
+  }
+
   testWidgets('shows governorates with a loading indicator first', (
     tester,
   ) async {
     await tester.pumpWidget(
       buildTestApp(MockRegionRepository(governorates: [cairo, giza])),
     );
-    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(find.byType(GenieLoader), findsWidgets);
 
-    await tester.pumpAndSettle();
+    await settle(tester);
     expect(find.text('Cairo'), findsOneWidget);
     expect(find.text('Giza'), findsOneWidget);
   });
@@ -91,7 +103,7 @@ void main() {
     );
 
     await tester.pumpWidget(buildTestApp(repository));
-    await tester.pumpAndSettle();
+    await settle(tester);
 
     expect(find.byIcon(Icons.check_circle_rounded), findsOneWidget);
     final checkTile = find.ancestor(
@@ -108,10 +120,10 @@ void main() {
     final repository = MockRegionRepository(governorates: [cairo, giza]);
 
     await tester.pumpWidget(buildTestApp(repository));
-    await tester.pumpAndSettle();
+    await settle(tester);
 
     await tester.enterText(find.byType(TextField), 'giz');
-    await tester.pumpAndSettle();
+    await settle(tester);
 
     expect(find.text('Giza'), findsOneWidget);
     expect(find.text('Cairo'), findsNothing);
@@ -154,10 +166,10 @@ void main() {
     );
 
     await tester.tap(find.text('open'));
-    await tester.pumpAndSettle();
+    await settle(tester);
 
     await tester.tap(find.text('Giza'));
-    await tester.pumpAndSettle();
+    await settle(tester);
 
     expect(repository.preference?.regionId, 'r-giza');
     expect(repository.preference?.source, RegionPreferenceSource.manual);
@@ -169,11 +181,11 @@ void main() {
     final repository = MockRegionRepository(governorates: [cairo]);
 
     await tester.pumpWidget(buildTestApp(repository));
-    await tester.pumpAndSettle();
+    await settle(tester);
 
     repository.throwOnNextCall(Exception('db down'));
     await tester.tap(find.byIcon(Icons.check_circle_outline).first);
-    await tester.pumpAndSettle();
+    await settle(tester);
 
     expect(find.byType(SnackBar), findsOneWidget);
   });
@@ -182,10 +194,10 @@ void main() {
     final repository = MockRegionRepository(governorates: [cairo, giza]);
 
     await tester.pumpWidget(buildTestApp(repository));
-    await tester.pumpAndSettle();
+    await settle(tester);
 
     await tester.enterText(find.byType(TextField), 'zzz');
-    await tester.pumpAndSettle();
+    await settle(tester);
 
     expect(find.text('No results found'), findsOneWidget);
   });
@@ -232,17 +244,17 @@ void main() {
     );
 
     await tester.tap(find.text('open'));
-    await tester.pumpAndSettle();
+    await settle(tester);
 
     await tester.tap(find.text('Cairo'));
-    await tester.pumpAndSettle();
+    await settle(tester);
 
     expect(find.text('Dokki'), findsOneWidget);
     expect(find.text('All Egypt'), findsOneWidget);
     expect(find.byIcon(Icons.chevron_right_rounded), findsNWidgets(2));
 
     await tester.tap(find.text('Dokki'));
-    await tester.pumpAndSettle();
+    await settle(tester);
 
     expect(repository.preference?.regionId, 'r-dokki');
     expect(popped, markazDokki);
@@ -260,15 +272,15 @@ void main() {
     );
 
     await tester.pumpWidget(buildTestApp(repository));
-    await tester.pumpAndSettle();
+    await settle(tester);
 
     await tester.tap(find.text('Cairo'));
-    await tester.pumpAndSettle();
+    await settle(tester);
 
     expect(find.text('Dokki'), findsOneWidget);
 
     await tester.tap(find.text('All Egypt'));
-    await tester.pumpAndSettle();
+    await settle(tester);
 
     expect(find.text('Giza'), findsNothing);
     expect(

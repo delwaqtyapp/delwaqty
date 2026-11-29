@@ -3472,5 +3472,12 @@
   "adminFinanceTools": "Financial tools",
   "financeMerchantCommission": "Merchant commission",
   "commissionSpecificAccount": "Specific account",
-  "adminOrdersToday": "Orders today: {count}"
+  "adminOrdersToday": "Orders today: {count}",
+  "@adminOrdersToday": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  }
 }

@@ -9620,7 +9620,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get commissionSpecificAccount => 'حساب محدد';
 
   @override
-  String adminOrdersToday(Object count) {
+  String adminOrdersToday(int count) {
     return 'طلبات اليوم: $count';
   }
 }

@@ -18282,7 +18282,7 @@ abstract class AppLocalizations {
   ///
   /// In en, this message translates to:
   /// **'Orders today: {count}'**
-  String adminOrdersToday(Object count);
+  String adminOrdersToday(int count);
 }
 
 class _AppLocalizationsDelegate

@@ -270,6 +270,7 @@ class _AdminOrdersPageState extends ConsumerState<AdminOrdersPage> {
                             status,
                           );
                           ref.invalidate(adminOrdersProvider(query));
+                          ref.invalidate(adminOrderCountsProvider);
                         },
                       ),
                     );

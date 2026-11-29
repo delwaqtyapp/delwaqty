@@ -3378,5 +3378,12 @@
   "adminFinanceTools": "الأدوات المالية",
   "financeMerchantCommission": "عمولة التجار",
   "commissionSpecificAccount": "حساب محدد",
-  "adminOrdersToday": "طلبات اليوم: {count}"
+  "adminOrdersToday": "طلبات اليوم: {count}",
+  "@adminOrdersToday": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  }
 }

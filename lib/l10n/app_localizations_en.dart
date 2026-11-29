@@ -9716,7 +9716,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get commissionSpecificAccount => 'Specific account';
 
   @override
-  String adminOrdersToday(Object count) {
+  String adminOrdersToday(int count) {
     return 'Orders today: $count';
   }
 }

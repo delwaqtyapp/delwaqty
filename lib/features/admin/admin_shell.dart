@@ -1,6 +1,7 @@
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -356,37 +357,44 @@ class _AdminShellState extends ConsumerState<AdminShell> {
             builder: (context) {
               final showBottomBar =
                   widget.showFab && MediaQuery.sizeOf(context).width < 1100;
-              return Scaffold(
-                key: _scaffoldKey,
-                drawer: _AdminDrawer(
-                  isRtl: isRtl,
-                  onNavigate: (path) => _navigateTo(context, path),
-                ),
-                bottomNavigationBar: showBottomBar
-                    ? _AdminBottomNavBar(
-                        currentIndex: _currentBottomIndex(context),
-                        onTap: _onBottomNavTap,
-                        isRtl: isRtl,
-                      )
-                    : null,
-                body: LayoutBuilder(
-                  builder: (context, constraints) {
-                    final wide = constraints.maxWidth >= 1100;
-                    final content = _AdminCanvas(child: widget.child);
-                    if (!wide) {
-                      return content;
-                    }
-                    return Row(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        _AdminSidebar(
+              return PopScope(
+                canPop: false,
+                onPopInvokedWithResult: (didPop, _) {
+                  if (didPop) return;
+                  _handleBack(context);
+                },
+                child: Scaffold(
+                  key: _scaffoldKey,
+                  drawer: _AdminDrawer(
+                    isRtl: isRtl,
+                    onNavigate: (path) => _navigateTo(context, path),
+                  ),
+                  bottomNavigationBar: showBottomBar
+                      ? _AdminBottomNavBar(
+                          currentIndex: _currentBottomIndex(context),
+                          onTap: _onBottomNavTap,
                           isRtl: isRtl,
-                          onNavigate: (path) => _navigateTo(context, path),
-                        ),
-                        Expanded(child: content),
-                      ],
-                    );
-                  },
+                        )
+                      : null,
+                  body: LayoutBuilder(
+                    builder: (context, constraints) {
+                      final wide = constraints.maxWidth >= 1100;
+                      final content = _AdminCanvas(child: widget.child);
+                      if (!wide) {
+                        return content;
+                      }
+                      return Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          _AdminSidebar(
+                            isRtl: isRtl,
+                            onNavigate: (path) => _navigateTo(context, path),
+                          ),
+                          Expanded(child: content),
+                        ],
+                      );
+                    },
+                  ),
                 ),
               );
             },
@@ -395,6 +403,55 @@ class _AdminShellState extends ConsumerState<AdminShell> {
       ),
     );
   }
+
+  /// System back on any admin page: pop a pushed page, otherwise go to the
+  /// dashboard, and only on the dashboard ask before leaving the app.
+  /// Open drawers, sheets, dialogs and the notifications panel handle back
+  /// themselves before this runs.
+  void _handleBack(BuildContext context) {
+    final router = GoRouter.of(context);
+    switch (adminBackAction(
+      canPop: router.canPop(),
+      path: GoRouterState.of(context).matchedLocation,
+    )) {
+      case AdminBackAction.pop:
+        router.pop();
+      case AdminBackAction.goDashboard:
+        router.go('/admin');
+      case AdminBackAction.confirmExit:
+        final l10n = AppLocalizations.of(context);
+        showDialog<void>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: Text(l10n.exitAppTitle),
+            content: Text(l10n.exitAppConfirm),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: Text(l10n.cancel),
+              ),
+              TextButton(
+                onPressed: () {
+                  Navigator.of(ctx).pop();
+                  SystemNavigator.pop();
+                },
+                child: Text(l10n.exitApp),
+              ),
+            ],
+          ),
+        );
+    }
+  }
+}
+
+enum AdminBackAction { pop, goDashboard, confirmExit }
+
+/// Decides what system back does on an admin page. Pure, so it is tested.
+@visibleForTesting
+AdminBackAction adminBackAction({required bool canPop, required String path}) {
+  if (canPop) return AdminBackAction.pop;
+  if (path != '/admin') return AdminBackAction.goDashboard;
+  return AdminBackAction.confirmExit;
 }
 
 /// Soft layered canvas behind every admin page — a gentle brand-tinted glow

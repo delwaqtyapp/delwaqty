@@ -7,8 +7,8 @@ RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp
 DECLARE v_lang text;
 BEGIN
   IF p_user IS NULL OR p_key IS NULL THEN RETURN; END IF;
-  SELECT language INTO v_lang FROM public.users WHERE id = p_user;
-  IF v_lang IS NULL THEN RETURN; END IF;
+  SELECT COALESCE(language, 'ar') INTO v_lang FROM public.users WHERE id = p_user;
+  IF NOT FOUND THEN RETURN; END IF;
   INSERT INTO public.notifications(user_id, title, body, type, data, deep_link, idempotency_key, priority, send_push, audience)
   VALUES (p_user,
     CASE WHEN v_lang = 'en' THEN p_title_en ELSE p_title_ar END,
@@ -16,7 +16,9 @@ BEGIN
     p_type,
     jsonb_build_object('entity_type', p_entity_type, 'entity_id', p_entity_id, 'action', p_action),
     p_deep_link, p_key, 'normal', true, p_audience)
-  ON CONFLICT (idempotency_key) DO NOTHING;
+  ON CONFLICT (idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING;
+EXCEPTION WHEN OTHERS THEN
+  RETURN; -- a notification failure must never block a money action
 END $$;
 REVOKE ALL ON FUNCTION public._notify_user(uuid,text,text,text,text,text,text,uuid,text,text,text,text) FROM PUBLIC, anon, authenticated;
 
@@ -24,11 +26,12 @@ REVOKE ALL ON FUNCTION public._notify_user(uuid,text,text,text,text,text,text,uu
 CREATE OR REPLACE FUNCTION public._trg_notify_wallet_funding() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
 BEGIN
+  BEGIN
   IF NEW.status IS NOT DISTINCT FROM OLD.status THEN RETURN NEW; END IF;
   IF NEW.status = 'approved' THEN
     PERFORM public._notify_user(NEW.user_id, U&'\062A\0645 \0634\062D\0646 \0645\062D\0641\0638\062A\0643',
-      U&'\062A\0645\062A \0627\0644\0645\0648\0627\0641\0642\0629 \0639\0644\0649 \0637\0644\0628 \0634\062D\0646 \0627\0644\0645\062D\0641\0638\0629 \0628\0645\0628\0644\063A ' || NEW.amount::text,
-      'Wallet top-up approved', 'Your wallet top-up of ' || NEW.amount::text || ' was approved.',
+      U&'\062A\0645\062A \0627\0644\0645\0648\0627\0641\0642\0629 \0639\0644\0649 \0637\0644\0628 \0634\062D\0646 \0627\0644\0645\062D\0641\0638\0629 \0628\0645\0628\0644\063A ' || to_char(NEW.amount, 'FM999999990.00'),
+      'Wallet top-up approved', 'Your wallet top-up of ' || to_char(NEW.amount, 'FM999999990.00') || ' was approved.',
       'wallet', 'wallet_funding', NEW.id, 'approved', '/wallet/transactions', 'wfr:' || NEW.id || ':approved');
   ELSIF NEW.status = 'rejected' THEN
     PERFORM public._notify_user(NEW.user_id, U&'\062A\0645 \0631\0641\0636 \0637\0644\0628 \0634\062D\0646 \0627\0644\0645\062D\0641\0638\0629',
@@ -36,6 +39,8 @@ BEGIN
       'Wallet top-up rejected', 'Your wallet top-up request was rejected.' || COALESCE(' Reason: ' || NEW.rejection_reason, ''),
       'wallet', 'wallet_funding', NEW.id, 'rejected', '/wallet/topup', 'wfr:' || NEW.id || ':rejected');
   END IF;
+  EXCEPTION WHEN OTHERS THEN NULL; -- never block the money update
+  END;
   RETURN NEW;
 END $$;
 REVOKE ALL ON FUNCTION public._trg_notify_wallet_funding() FROM PUBLIC, anon, authenticated;
@@ -47,11 +52,12 @@ CREATE TRIGGER trg_notify_wallet_funding AFTER UPDATE OF status ON public.wallet
 CREATE OR REPLACE FUNCTION public._trg_notify_settlement() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
 BEGIN
+  BEGIN
   IF NEW.status IS NOT DISTINCT FROM OLD.status THEN RETURN NEW; END IF;
   IF NEW.status = 'approved' THEN
     PERFORM public._notify_user(NEW.admin_id, U&'\062A\0645\062A \0627\0644\0645\0648\0627\0641\0642\0629 \0639\0644\0649 \0627\0644\062A\0633\0648\064A\0629',
-      U&'\062A\0645 \0642\0628\0648\0644 \062A\0633\0648\064A\062A\0643 \0628\0645\0628\0644\063A ' || NEW.amount::text,
-      'Settlement approved', 'Your settlement of ' || NEW.amount::text || ' was approved.',
+      U&'\062A\0645 \0642\0628\0648\0644 \062A\0633\0648\064A\062A\0643 \0628\0645\0628\0644\063A ' || to_char(NEW.amount, 'FM999999990.00'),
+      'Settlement approved', 'Your settlement of ' || to_char(NEW.amount, 'FM999999990.00') || ' was approved.',
       'settlement', 'platform_settlement', NEW.id, 'approved', '/admin/settlements', 'pset:' || NEW.id || ':approved', 'admin');
   ELSIF NEW.status = 'rejected' THEN
     PERFORM public._notify_user(NEW.admin_id, U&'\062A\0645 \0631\0641\0636 \0627\0644\062A\0633\0648\064A\0629',
@@ -59,6 +65,8 @@ BEGIN
       'Settlement rejected', 'Your settlement was rejected.' || COALESCE(' Reason: ' || NEW.rejection_reason, ''),
       'settlement', 'platform_settlement', NEW.id, 'rejected', '/admin/settlements', 'pset:' || NEW.id || ':rejected', 'admin');
   END IF;
+  EXCEPTION WHEN OTHERS THEN NULL; -- never block the money update
+  END;
   RETURN NEW;
 END $$;
 REVOKE ALL ON FUNCTION public._trg_notify_settlement() FROM PUBLIC, anon, authenticated;
@@ -70,11 +78,12 @@ CREATE TRIGGER trg_notify_settlement AFTER UPDATE OF status ON public.platform_s
 CREATE OR REPLACE FUNCTION public._trg_notify_merchant_payout() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
 BEGIN
+  BEGIN
   IF NEW.status IS NOT DISTINCT FROM OLD.status THEN RETURN NEW; END IF;
   IF NEW.status = 'approved' THEN
     PERFORM public._notify_user(NEW.requested_by, U&'\062A\0645\062A \0627\0644\0645\0648\0627\0641\0642\0629 \0639\0644\0649 \0637\0644\0628 \0627\0644\0633\062D\0628',
-      U&'\062A\0645\062A \0627\0644\0645\0648\0627\0641\0642\0629 \0639\0644\0649 \0637\0644\0628 \0627\0644\0633\062D\0628 \0628\0645\0628\0644\063A ' || NEW.amount::text,
-      'Payout approved', 'Your payout request of ' || NEW.amount::text || ' was approved.',
+      U&'\062A\0645\062A \0627\0644\0645\0648\0627\0641\0642\0629 \0639\0644\0649 \0637\0644\0628 \0627\0644\0633\062D\0628 \0628\0645\0628\0644\063A ' || to_char(NEW.amount, 'FM999999990.00'),
+      'Payout approved', 'Your payout request of ' || to_char(NEW.amount, 'FM999999990.00') || ' was approved.',
       'payout', 'merchant_payout', NEW.id, 'approved', '/provider-financial-center', 'mpr:' || NEW.id || ':approved', 'provider');
   ELSIF NEW.status = 'rejected' THEN
     PERFORM public._notify_user(NEW.requested_by, U&'\062A\0645 \0631\0641\0636 \0637\0644\0628 \0627\0644\0633\062D\0628',
@@ -82,6 +91,8 @@ BEGIN
       'Payout rejected', 'Your payout request was rejected.' || COALESCE(' Reason: ' || NEW.rejection_reason, ''),
       'payout', 'merchant_payout', NEW.id, 'rejected', '/provider-financial-center', 'mpr:' || NEW.id || ':rejected', 'provider');
   END IF;
+  EXCEPTION WHEN OTHERS THEN NULL; -- never block the money update
+  END;
   RETURN NEW;
 END $$;
 REVOKE ALL ON FUNCTION public._trg_notify_merchant_payout() FROM PUBLIC, anon, authenticated;
@@ -94,45 +105,30 @@ CREATE OR REPLACE FUNCTION public._trg_notify_withdrawal() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
 DECLARE v_user uuid;
 BEGIN
+  BEGIN
   IF NEW.status IS NOT DISTINCT FROM OLD.status THEN RETURN NEW; END IF;
   SELECT user_id INTO v_user FROM public.drivers WHERE id = NEW.driver_id;
-  IF NEW.status IN ('approved','paid') THEN
+  IF NEW.status = 'paid' THEN
+    PERFORM public._notify_user(v_user, U&'\062A\0645 \062A\062D\0648\064A\0644 \0623\0631\0628\0627\062D\0643',
+      U&'\062A\0645 \062A\062D\0648\064A\0644 \0645\0628\0644\063A \0627\0644\0633\062D\0628 ' || to_char(NEW.amount, 'FM999999990.00'),
+      'Withdrawal paid', 'Your withdrawal of ' || to_char(NEW.amount, 'FM999999990.00') || ' was paid out.',
+      'payout', 'withdrawal', NEW.id, 'paid', '/driver/financial-center', 'wd:' || NEW.id || ':paid', 'driver');
+  ELSIF NEW.status = 'approved' THEN
     PERFORM public._notify_user(v_user, U&'\062A\0645\062A \0627\0644\0645\0648\0627\0641\0642\0629 \0639\0644\0649 \0637\0644\0628 \0627\0644\0633\062D\0628',
-      U&'\062A\0645\062A \0627\0644\0645\0648\0627\0641\0642\0629 \0639\0644\0649 \0637\0644\0628 \0633\062D\0628 \0623\0631\0628\0627\062D\0643 \0628\0645\0628\0644\063A ' || NEW.amount::text,
-      'Withdrawal approved', 'Your withdrawal of ' || NEW.amount::text || ' was approved.',
-      'payout', 'withdrawal', NEW.id, NEW.status, '/earnings', 'wd:' || NEW.id || ':' || NEW.status, 'driver');
+      U&'\062A\0645\062A \0627\0644\0645\0648\0627\0641\0642\0629 \0639\0644\0649 \0637\0644\0628 \0633\062D\0628 \0623\0631\0628\0627\062D\0643 \0628\0645\0628\0644\063A ' || to_char(NEW.amount, 'FM999999990.00'),
+      'Withdrawal approved', 'Your withdrawal of ' || to_char(NEW.amount, 'FM999999990.00') || ' was approved.',
+      'payout', 'withdrawal', NEW.id, 'approved', '/driver/financial-center', 'wd:' || NEW.id || ':approved', 'driver');
   ELSIF NEW.status = 'rejected' THEN
     PERFORM public._notify_user(v_user, U&'\062A\0645 \0631\0641\0636 \0637\0644\0628 \0627\0644\0633\062D\0628',
       U&'\062A\0645 \0631\0641\0636 \0637\0644\0628 \0633\062D\0628 \0623\0631\0628\0627\062D\0643',
       'Withdrawal rejected', 'Your withdrawal request was rejected.',
-      'payout', 'withdrawal', NEW.id, 'rejected', '/earnings', 'wd:' || NEW.id || ':rejected', 'driver');
+      'payout', 'withdrawal', NEW.id, 'rejected', '/driver/financial-center', 'wd:' || NEW.id || ':rejected', 'driver');
   END IF;
+  EXCEPTION WHEN OTHERS THEN NULL; -- never block the money update
+  END;
   RETURN NEW;
 END $$;
 REVOKE ALL ON FUNCTION public._trg_notify_withdrawal() FROM PUBLIC, anon, authenticated;
 DROP TRIGGER IF EXISTS trg_notify_withdrawal ON public.withdrawal_requests;
 CREATE TRIGGER trg_notify_withdrawal AFTER UPDATE OF status ON public.withdrawal_requests
   FOR EACH ROW EXECUTE FUNCTION public._trg_notify_withdrawal();
-
--- refund requests (requester side)
-CREATE OR REPLACE FUNCTION public._trg_notify_refund() RETURNS trigger
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
-BEGIN
-  IF NEW.status IS NOT DISTINCT FROM OLD.status THEN RETURN NEW; END IF;
-  IF NEW.status = 'approved' THEN
-    PERFORM public._notify_user(NEW.user_id, U&'\062A\0645\062A \0627\0644\0645\0648\0627\0641\0642\0629 \0639\0644\0649 \0637\0644\0628 \0627\0644\0627\0633\062A\0631\062F\0627\062F',
-      U&'\062A\0645\062A \0627\0644\0645\0648\0627\0641\0642\0629 \0639\0644\0649 \0637\0644\0628 \0627\0633\062A\0631\062F\0627\062F \0627\0644\0645\0628\0644\063A',
-      'Refund approved', 'Your refund request was approved.',
-      'refund', 'refund_request', NEW.id, 'approved', '/orders/' || NEW.order_id || '/tracking', 'refund:' || NEW.id || ':approved', 'customer');
-  ELSIF NEW.status = 'rejected' THEN
-    PERFORM public._notify_user(NEW.user_id, U&'\062A\0645 \0631\0641\0636 \0637\0644\0628 \0627\0644\0627\0633\062A\0631\062F\0627\062F',
-      U&'\062A\0645 \0631\0641\0636 \0637\0644\0628 \0627\0644\0627\0633\062A\0631\062F\0627\062F',
-      'Refund rejected', 'Your refund request was rejected.',
-      'refund', 'refund_request', NEW.id, 'rejected', '/orders/' || NEW.order_id || '/tracking', 'refund:' || NEW.id || ':rejected', 'customer');
-  END IF;
-  RETURN NEW;
-END $$;
-REVOKE ALL ON FUNCTION public._trg_notify_refund() FROM PUBLIC, anon, authenticated;
-DROP TRIGGER IF EXISTS trg_notify_refund ON public.refund_requests;
-CREATE TRIGGER trg_notify_refund AFTER UPDATE OF status ON public.refund_requests
-  FOR EACH ROW EXECUTE FUNCTION public._trg_notify_refund();

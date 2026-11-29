@@ -177,8 +177,14 @@ class AuthStateNotifier extends Notifier<AuthState> {
       _logger.e('Saved session sign in failed ${e.runtimeType}');
       // Only the server refusing the token marks it rejected. A timeout,
       // offline state or 5xx keeps the saved token so the user can retry.
+      // Rejected means a 400/401 from the auth server (or adopt() finding no
+      // session); any other status is treated as a network problem.
       final rejected =
-          !adopted && e is AuthException && e is! AuthRetryableFetchException;
+          !adopted &&
+          e is AuthException &&
+          e is! AuthRetryableFetchException &&
+          (e.message == 'session_rejected' ||
+              const {400, 401}.contains(int.tryParse(e.statusCode ?? '')));
       if (rejected) {
         await ref.read(savedSessionStoreProvider).markRejected(userId);
       }

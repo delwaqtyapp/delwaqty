@@ -25,7 +25,7 @@ void main() {
         'rides_count': 2,
         'bookings_count': 1,
         'wallet_balance': 1250.5,
-        'wallet_currency': 'SAR',
+        'wallet_currency': 'EGP',
         'active_sanctions_count': 0,
         'created_at': '2026-08-17T12:00:00.000Z',
       };
@@ -52,7 +52,7 @@ void main() {
       expect(member.ridesCount, 2);
       expect(member.bookingsCount, 1);
       expect(member.walletBalance, 1250.5);
-      expect(member.walletCurrency, 'SAR');
+      expect(member.walletCurrency, 'EGP');
       expect(member.activeSanctionsCount, 0);
       expect(member.createdAt, DateTime.utc(2026, 8, 17, 12));
     });

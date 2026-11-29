@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:ui' show PlatformDispatcher;
 
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
@@ -34,9 +35,16 @@ final pushNotificationServiceProvider = Provider<PushNotificationService>((
 });
 
 const _notificationChannelId = 'delwaqty_notifications';
-const _notificationChannelName = 'Delwaqty Notifications';
-const _notificationChannelDescription =
-    'Order updates, delivery tracking and service alerts';
+// Device language decides (Arabic unless the device is English), the same
+// default the app locale uses. Works in the background isolate too.
+bool get _deviceIsEnglish =>
+    PlatformDispatcher.instance.locale.languageCode.toLowerCase() == 'en';
+String get _notificationChannelName => _deviceIsEnglish
+    ? 'Delwaqty Notifications'
+    : '\u0625\u0634\u0639\u0627\u0631\u0627\u062A \u062F\u0644\u0648\u0642\u062A\u064A';
+String get _notificationChannelDescription => _deviceIsEnglish
+    ? 'Order updates, delivery tracking and service alerts'
+    : '\u062A\u062D\u062F\u064A\u062B\u0627\u062A \u0627\u0644\u0637\u0644\u0628\u0627\u062A \u0648\u062A\u062A\u0628\u0639 \u0627\u0644\u062A\u0648\u0635\u064A\u0644 \u0648\u062A\u0646\u0628\u064A\u0647\u0627\u062A \u0627\u0644\u062E\u062F\u0645\u0627\u062A';
 
 final FlutterLocalNotificationsPlugin _localNotifications =
     FlutterLocalNotificationsPlugin();
@@ -68,7 +76,7 @@ Future<void> _initLocalNotifications() async {
         AndroidFlutterLocalNotificationsPlugin
       >()
       ?.createNotificationChannel(
-        const AndroidNotificationChannel(
+        AndroidNotificationChannel(
           _notificationChannelId,
           _notificationChannelName,
           description: _notificationChannelDescription,
@@ -97,7 +105,7 @@ Future<void> _showLocalNotification({
     id: (title ?? body).hashCode,
     title: title,
     body: body,
-    notificationDetails: const NotificationDetails(
+    notificationDetails: NotificationDetails(
       android: AndroidNotificationDetails(
         _notificationChannelId,
         _notificationChannelName,
@@ -124,11 +132,15 @@ Future<void> showChatCallNotification({
     await _initLocalNotifications();
     await _localNotifications.show(
       id: DateTime.now().millisecondsSinceEpoch.remainder(1 << 31),
-      title: title ?? 'Incoming voice call',
+      title:
+          title ??
+          (_deviceIsEnglish
+              ? 'Incoming voice call'
+              : '\u0645\u0643\u0627\u0644\u0645\u0629 \u0635\u0648\u062A\u064A\u0629 \u0648\u0627\u0631\u062F\u0629'),
       body:
           body ??
-          '$callerLabel — ${message.isEmpty ? 'Tap to answer' : message}',
-      notificationDetails: const NotificationDetails(
+          '$callerLabel — ${message.isEmpty ? (_deviceIsEnglish ? 'Tap to answer' : '\u0627\u0636\u063A\u0637 \u0644\u0644\u0631\u062F') : message}',
+      notificationDetails: NotificationDetails(
         android: AndroidNotificationDetails(
           _notificationChannelId,
           _notificationChannelName,

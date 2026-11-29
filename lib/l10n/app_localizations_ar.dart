@@ -9562,4 +9562,31 @@ class AppLocalizationsAr extends AppLocalizations {
   @override
   String get passwordSetOthersSignedOut =>
       'اتضبطت كلمة المرور. الأجهزة التانية اتسجّل منها خروج.';
+
+  @override
+  String get welcomeBackLabel => 'أهلاً بك مجددًا،';
+
+  @override
+  String get signInWithFingerprint => 'الدخول ببصمة الإصبع';
+
+  @override
+  String get usePasswordInstead => 'استخدام كلمة المرور بدلاً من ذلك';
+
+  @override
+  String get switchAccount => 'تبديل الحساب';
+
+  @override
+  String get addAnotherAccount => 'إضافة حساب آخر';
+
+  @override
+  String get removeFromThisPhone => 'إزالة هذا الحساب من هذا الهاتف';
+
+  @override
+  String get turnOnFingerprintTitle => 'تفعيل الدخول بالبصمة؟';
+
+  @override
+  String get turnOnFingerprintYes => 'نعم، فعّل';
+
+  @override
+  String get turnOnFingerprintNotNow => 'ليس الآن';
 }

@@ -3359,5 +3359,14 @@
   "setPasswordNow": "عيّن كلمة المرور",
   "signOutAllDevices": "تسجيل الخروج من كل الأجهزة",
   "signOutAllDevicesConfirm": "هيتسجّل خروج حسابك من كل مكان حتى التليفون ده. تكمل؟",
-  "passwordSetOthersSignedOut": "اتضبطت كلمة المرور. الأجهزة التانية اتسجّل منها خروج."
+  "passwordSetOthersSignedOut": "اتضبطت كلمة المرور. الأجهزة التانية اتسجّل منها خروج.",
+  "welcomeBackLabel": "أهلاً بك مجددًا،",
+  "signInWithFingerprint": "الدخول ببصمة الإصبع",
+  "usePasswordInstead": "استخدام كلمة المرور بدلاً من ذلك",
+  "switchAccount": "تبديل الحساب",
+  "addAnotherAccount": "إضافة حساب آخر",
+  "removeFromThisPhone": "إزالة هذا الحساب من هذا الهاتف",
+  "turnOnFingerprintTitle": "تفعيل الدخول بالبصمة؟",
+  "turnOnFingerprintYes": "نعم، فعّل",
+  "turnOnFingerprintNotNow": "ليس الآن"
 }

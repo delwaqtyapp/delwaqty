@@ -17,7 +17,7 @@ import 'package:delwaqty/core/platform/secure_screen.dart';
 import 'package:delwaqty/domain/entities/user.dart';
 import 'package:delwaqty/features/_shared/auth/data/saved_session_service.dart';
 import 'package:delwaqty/features/_shared/auth/data/saved_session_store.dart';
-import 'package:delwaqty/features/_shared/auth/presentation/widgets/saved_session_chips.dart';
+import 'package:delwaqty/features/_shared/auth/presentation/widgets/saved_account_card.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/widgets/set_password_sheet.dart';
 import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
 import 'package:delwaqty/features/_shared/auth/domain/saved_account.dart';
@@ -51,15 +51,23 @@ class _LoginPageState extends ConsumerState<LoginPage>
   List<SavedLoginAccount> _sessions = const [];
   bool get _isCustomer => ref.read(appFlavorProvider) == AppFlavor.customer;
 
-  static const _legacyPrefix = 'legacy:';
+  /// Returning-user card state (customer app). "Use password instead", "Add
+  /// another account" or three failed fingerprint tries show the form.
+  bool _forceForm = false;
+  String? _activeId;
+  int _failures = 0;
+  bool _autoTried = false;
 
-  /// One saved-accounts feature in the customer app: token chips, plus any
-  /// old password-based entry as a chip until its next login upgrades it.
-  List<SavedLoginAccount> get _chipAccounts => [
-    ..._sessions,
-    for (final a in _savedAccounts)
-      SavedLoginAccount(userId: '$_legacyPrefix${a.email}', label: a.email),
-  ];
+  SavedLoginAccount? get _active {
+    if (_sessions.isEmpty) return null;
+    return _sessions.firstWhere(
+      (a) => a.userId == _activeId,
+      orElse: () => _sessions.last,
+    );
+  }
+
+  bool get _showCard => _isCustomer && _active != null && !_forceForm;
+
   bool _postLoginHandled = false;
   bool _askedSaveThisLogin = false;
 
@@ -110,6 +118,7 @@ class _LoginPageState extends ConsumerState<LoginPage>
         final store = ref.read(savedSessionStoreProvider);
         final sessions = await store.accounts();
         if (mounted) setState(() => _sessions = sessions);
+        _maybeAutoPrompt();
         unawaited(SecureScreen.set(sessions.isNotEmpty || ids.isNotEmpty));
         unawaited(_retryPendingRevokes());
         // Old password-based entries stay usable until the next login
@@ -124,6 +133,24 @@ class _LoginPageState extends ConsumerState<LoginPage>
         );
       }
     } catch (_) {}
+  }
+
+  /// The fingerprint sheet opens once on launch for the card's account.
+  void _maybeAutoPrompt() {
+    if (_autoTried || !mounted || !_showCard) return;
+    final a = _active;
+    if (a == null || a.needsSignIn) return;
+    _autoTried = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _showCard) unawaited(_signInWithSession(a));
+    });
+  }
+
+  void _showForm({String? prefill}) {
+    setState(() {
+      _forceForm = true;
+      if (prefill != null) _emailController.text = prefill;
+    });
   }
 
   Future<void> _checkBiometric() async {
@@ -289,6 +316,8 @@ class _LoginPageState extends ConsumerState<LoginPage>
         label: label,
         refreshToken: svc.currentRefreshToken ?? token,
         promptMessage: l10n.biometricReason,
+        name: svc.currentName,
+        google: svc.currentIsGoogle,
       );
       if (!mounted) return;
       if (ok) {
@@ -322,14 +351,57 @@ class _LoginPageState extends ConsumerState<LoginPage>
     } catch (_) {}
   }
 
+  /// The card's big button: fingerprint, or Google / password when the saved
+  /// token is no longer usable.
+  void _onCardPrimary(SavedLoginAccount a) {
+    if (!a.needsSignIn) {
+      unawaited(_signInWithSession(a));
+    } else if (a.google) {
+      _postLoginHandled = false;
+      unawaited(ref.read(authStateProvider.notifier).signInWithGoogle());
+    } else {
+      _showForm(prefill: a.label);
+      _passwordFocusNode.requestFocus();
+    }
+  }
+
+  void _openSwitchSheet() {
+    final active = _active;
+    if (active == null) return;
+    unawaited(
+      showSwitchAccountSheet(
+        context,
+        accounts: _sessions,
+        activeId: active.userId,
+        onSelect: (a) {
+          setState(() {
+            _activeId = a.userId;
+            _failures = 0;
+          });
+          if (!a.needsSignIn) unawaited(_signInWithSession(a));
+        },
+        onRemove: _removeSession,
+        onAdd: () {
+          _emailController.clear();
+          _showForm();
+        },
+      ),
+    );
+  }
+
   /// Fingerprint, then sign in with the saved token. A rejected or missing
   /// token leaves the account on "needs sign-in" with the identifier filled.
   Future<void> _signInWithSession(SavedLoginAccount account) async {
     final l10n = AppLocalizations.of(context);
     void fillOnly() {
       if (!mounted) return;
-      setState(() => _emailController.text = account.label);
+      _showForm(prefill: account.label);
       _passwordFocusNode.requestFocus();
+    }
+
+    void failed() {
+      _failures++;
+      if (_failures >= 3) fillOnly();
     }
 
     if (account.needsSignIn) {
@@ -357,13 +429,14 @@ class _LoginPageState extends ConsumerState<LoginPage>
           context.showAppSnackBar(l10n.savedAccountNeedsPassword);
         }
       case UnlockStatus.canceled:
-        break;
+        failed();
       case UnlockStatus.needsSignIn:
         await _loadSavedAccounts();
         fillOnly();
         context.showAppSnackBar(l10n.savedAccountNeedsPassword);
       case UnlockStatus.unavailable:
         context.showAppSnackBar(l10n.biometricFailed);
+        failed();
     }
   }
 
@@ -494,15 +567,62 @@ class _LoginPageState extends ConsumerState<LoginPage>
 
   Future<bool?> _askSaveAccount() {
     final l10n = AppLocalizations.of(context);
-    final message = _isCustomer
-        ? l10n.saveAccountPromptMessageV2
-        : l10n.saveAccountPromptMessage;
+    if (_isCustomer) {
+      return showModalBottomSheet<bool>(
+        context: context,
+        showDragHandle: true,
+        builder: (ctx) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Icon(
+                  Icons.fingerprint_rounded,
+                  size: 52,
+                  color: AppColors.brandPurple,
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  l10n.turnOnFingerprintTitle,
+                  textAlign: TextAlign.center,
+                  style: Theme.of(ctx).textTheme.titleLarge
+                      ?.copyWith(fontWeight: FontWeight.w800),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  l10n.saveAccountPromptMessageV2,
+                  textAlign: TextAlign.center,
+                  style: Theme.of(ctx).textTheme.bodyMedium,
+                ),
+                const SizedBox(height: 20),
+                FilledButton(
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size.fromHeight(52),
+                  ),
+                  onPressed: () => Navigator.pop(ctx, true),
+                  child: Text(l10n.turnOnFingerprintYes),
+                ),
+                TextButton(
+                  style: TextButton.styleFrom(
+                    minimumSize: const Size.fromHeight(48),
+                  ),
+                  onPressed: () => Navigator.pop(ctx, false),
+                  child: Text(l10n.turnOnFingerprintNotNow),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
     return showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         title: Text(l10n.saveAccountPromptTitle),
-        content: Text(message),
+        content: Text(l10n.saveAccountPromptMessage),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
@@ -802,41 +922,42 @@ class _LoginPageState extends ConsumerState<LoginPage>
                   const SizedBox(height: 4),
                   const AuthLogo(height: 210),
                   const SizedBox(height: 20),
-                  if (_isCustomer && _chipAccounts.isNotEmpty) ...[
-                    SavedSessionChips(
-                      accounts: _chipAccounts,
+                  if (_showCard) ...[
+                    SavedAccountCard(
+                      account: _active!,
+                      hasOthers: _sessions.length > 1,
                       enabled: !isLoading,
-                      onTap: (a) => a.userId.startsWith(_legacyPrefix)
-                          ? _signInWithSavedAccount(
-                              SavedAccount(email: a.label),
-                            )
-                          : _signInWithSession(a),
-                      onRemove: (a) => a.userId.startsWith(_legacyPrefix)
-                          ? _confirmRemoveAccount(SavedAccount(email: a.label))
-                          : _removeSession(a),
+                      onPrimary: () => _onCardPrimary(_active!),
+                      onUsePassword: () => _showForm(prefill: _active!.label),
+                      onSwitch: _openSwitchSheet,
+                      onRemove: () => _removeSession(_active!),
                     ),
-                    const SizedBox(height: 16),
-                  ],
-                  _buildForm(l10n, authState),
-                  if (!isAdminApp) ...[
                     const SizedBox(height: 22),
-                    _buildSocial(l10n, isLoading),
-                    const SizedBox(height: 18),
                     _buildRegisterLink(l10n),
-                    if (ref.watch(appFlavorProvider) != AppFlavor.customer) ...[
-                      const SizedBox(height: 10),
-                      Text(
-                        l10n.authApplicantHint,
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          color: AuthTone.of(context).title,
+                    const SizedBox(height: 24),
+                  ] else ...[
+                    _buildForm(l10n, authState),
+                    if (!isAdminApp) ...[
+                      const SizedBox(height: 22),
+                      _buildSocial(l10n, isLoading),
+                      const SizedBox(height: 18),
+                      _buildRegisterLink(l10n),
+                      if (ref.watch(appFlavorProvider) !=
+                          AppFlavor.customer) ...[
+                        const SizedBox(height: 10),
+                        Text(
+                          l10n.authApplicantHint,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: AuthTone.of(context).title,
+                          ),
                         ),
-                      ),
+                      ],
                     ],
+                    const SizedBox(height: 24),
                   ],
-                  const SizedBox(height: 24),
                 ],
               ),
             ),

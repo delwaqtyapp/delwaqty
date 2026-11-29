@@ -15,6 +15,8 @@ class SavedLoginAccount {
     required this.userId,
     required this.label,
     this.needsSignIn = false,
+    this.name,
+    this.google = false,
   });
 
   final String userId;
@@ -25,12 +27,35 @@ class SavedLoginAccount {
   /// The stored token is gone or was rejected; the user types the password.
   final bool needsSignIn;
 
-  String get initial => label.isEmpty ? '?' : label.characters.first;
+  /// Profile name for the "Welcome back" card (not a secret).
+  final String? name;
+
+  /// Created with Google: the card offers "Continue with Google" when the
+  /// saved token is no longer usable.
+  final bool google;
+
+  String get displayName =>
+      (name != null && name!.trim().isNotEmpty) ? name!.trim() : label;
+
+  SavedLoginAccount copyWith({bool? needsSignIn}) => SavedLoginAccount(
+    userId: userId,
+    label: label,
+    needsSignIn: needsSignIn ?? this.needsSignIn,
+    name: name,
+    google: google,
+  );
+
+  String get initial {
+    final n = displayName;
+    return n.isEmpty ? '?' : n.characters.first;
+  }
 
   Map<String, dynamic> toJson() => {
     'id': userId,
     'label': label,
     'needsSignIn': needsSignIn,
+    if (name != null) 'name': name,
+    if (google) 'google': true,
   };
 
   static SavedLoginAccount? fromJson(Object? j) {
@@ -42,6 +67,8 @@ class SavedLoginAccount {
       userId: id,
       label: label,
       needsSignIn: j['needsSignIn'] == true,
+      name: j['name'] is String ? j['name'] as String : null,
+      google: j['google'] == true,
     );
   }
 }
@@ -196,13 +223,22 @@ class SavedSessionStore {
     required String label,
     required String refreshToken,
     String? promptMessage,
+    String? name,
+    bool google = false,
   }) => _locked(userId, () async {
     final key = await _publicKey(create: true, promptMessage: promptMessage);
     if (key == null) return false;
     await _writeToken(userId, key, refreshToken);
     final list = [...await accounts()]
       ..removeWhere((a) => a.userId == userId)
-      ..add(SavedLoginAccount(userId: userId, label: label));
+      ..add(
+        SavedLoginAccount(
+          userId: userId,
+          label: label,
+          name: name,
+          google: google,
+        ),
+      );
     await _writeIndex(list);
     return true;
   });
@@ -218,7 +254,7 @@ class SavedSessionStore {
           final list = [...await accounts()];
           final i = list.indexWhere((a) => a.userId == userId);
           if (i >= 0 && list[i].needsSignIn) {
-            list[i] = SavedLoginAccount(userId: userId, label: list[i].label);
+            list[i] = list[i].copyWith(needsSignIn: false);
             await _writeIndex(list);
           }
         } catch (_) {}
@@ -228,11 +264,7 @@ class SavedSessionStore {
     final list = [...await accounts()];
     final i = list.indexWhere((a) => a.userId == userId);
     if (i >= 0) {
-      list[i] = SavedLoginAccount(
-        userId: userId,
-        label: list[i].label,
-        needsSignIn: true,
-      );
+      list[i] = list[i].copyWith(needsSignIn: true);
       await _writeIndex(list);
     }
     await _storage.delete(key: '$_tokPrefix$userId');

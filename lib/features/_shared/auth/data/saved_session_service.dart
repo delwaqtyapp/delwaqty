@@ -13,6 +13,19 @@ class SavedSessionService {
   final SupabaseClient? _injected;
   SupabaseClient get _client => _injected ?? Supabase.instance.client;
 
+  /// Profile name from the auth metadata (not a secret).
+  String? get currentName {
+    final m = _client.auth.currentUser?.userMetadata;
+    for (final k in ['full_name', 'name', 'display_name']) {
+      final v = m?[k];
+      if (v is String && v.trim().isNotEmpty) return v.trim();
+    }
+    return null;
+  }
+
+  bool get currentIsGoogle => (_client.auth.currentUser?.identities ?? const [])
+      .any((i) => i.provider == 'google');
+
   String? get currentUserId => _client.auth.currentUser?.id;
   String? get currentRefreshToken => _client.auth.currentSession?.refreshToken;
 

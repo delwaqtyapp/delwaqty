@@ -9658,4 +9658,31 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get passwordSetOthersSignedOut =>
       'Password set. Other devices were signed out.';
+
+  @override
+  String get welcomeBackLabel => 'Welcome back,';
+
+  @override
+  String get signInWithFingerprint => 'Sign in with fingerprint';
+
+  @override
+  String get usePasswordInstead => 'Use password instead';
+
+  @override
+  String get switchAccount => 'Switch account';
+
+  @override
+  String get addAnotherAccount => 'Add another account';
+
+  @override
+  String get removeFromThisPhone => 'Remove this account from this phone';
+
+  @override
+  String get turnOnFingerprintTitle => 'Turn on fingerprint login?';
+
+  @override
+  String get turnOnFingerprintYes => 'Yes, turn on';
+
+  @override
+  String get turnOnFingerprintNotNow => 'Not now';
 }

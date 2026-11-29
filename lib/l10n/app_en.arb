@@ -3453,5 +3453,14 @@
   "setPasswordNow": "Set password",
   "signOutAllDevices": "Sign out of all devices",
   "signOutAllDevicesConfirm": "This signs your account out everywhere, including this phone. Continue?",
-  "passwordSetOthersSignedOut": "Password set. Other devices were signed out."
+  "passwordSetOthersSignedOut": "Password set. Other devices were signed out.",
+  "welcomeBackLabel": "Welcome back,",
+  "signInWithFingerprint": "Sign in with fingerprint",
+  "usePasswordInstead": "Use password instead",
+  "switchAccount": "Switch account",
+  "addAnotherAccount": "Add another account",
+  "removeFromThisPhone": "Remove this account from this phone",
+  "turnOnFingerprintTitle": "Turn on fingerprint login?",
+  "turnOnFingerprintYes": "Yes, turn on",
+  "turnOnFingerprintNotNow": "Not now"
 }

@@ -18175,6 +18175,60 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Password set. Other devices were signed out.'**
   String get passwordSetOthersSignedOut;
+
+  /// No description provided for @welcomeBackLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Welcome back,'**
+  String get welcomeBackLabel;
+
+  /// No description provided for @signInWithFingerprint.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign in with fingerprint'**
+  String get signInWithFingerprint;
+
+  /// No description provided for @usePasswordInstead.
+  ///
+  /// In en, this message translates to:
+  /// **'Use password instead'**
+  String get usePasswordInstead;
+
+  /// No description provided for @switchAccount.
+  ///
+  /// In en, this message translates to:
+  /// **'Switch account'**
+  String get switchAccount;
+
+  /// No description provided for @addAnotherAccount.
+  ///
+  /// In en, this message translates to:
+  /// **'Add another account'**
+  String get addAnotherAccount;
+
+  /// No description provided for @removeFromThisPhone.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove this account from this phone'**
+  String get removeFromThisPhone;
+
+  /// No description provided for @turnOnFingerprintTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Turn on fingerprint login?'**
+  String get turnOnFingerprintTitle;
+
+  /// No description provided for @turnOnFingerprintYes.
+  ///
+  /// In en, this message translates to:
+  /// **'Yes, turn on'**
+  String get turnOnFingerprintYes;
+
+  /// No description provided for @turnOnFingerprintNotNow.
+  ///
+  /// In en, this message translates to:
+  /// **'Not now'**
+  String get turnOnFingerprintNotNow;
 }
 
 class _AppLocalizationsDelegate

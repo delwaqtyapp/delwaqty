@@ -9381,4 +9381,33 @@ class AppLocalizationsEn extends AppLocalizations {
   String verifiedBadgeMissingDocs(String docs) {
     return 'Missing documents: $docs';
   }
+
+  @override
+  String get workApprovedRibbon => 'Congratulations!';
+
+  @override
+  String get workApprovedLine => 'Your request was approved.';
+
+  @override
+  String workApprovedAs(String role) {
+    return 'You can now work with us as $role.';
+  }
+
+  @override
+  String get workRoleDriver => 'a delivery captain';
+
+  @override
+  String get workRoleMerchant => 'a merchant';
+
+  @override
+  String get workRoleProvider => 'a service provider';
+
+  @override
+  String get workApprovedDownloadDriver => 'Download the captain app';
+
+  @override
+  String get workApprovedDownloadMerchant => 'Download the merchant app';
+
+  @override
+  String get workApprovedDownloadProvider => 'Download the provider app';
 }

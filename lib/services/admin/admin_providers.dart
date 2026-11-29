@@ -298,7 +298,8 @@ final verificationDocumentsProvider =
 
 // ─── Order status counts (502) ─────────────────────────────
 
-/// Counts for the orders stat cards. "active" = pending + delivering.
+/// Counts for the orders stat cards. "active" = every status except delivered and cancelled
+/// (pending, confirmed, preparing, ready, delivering).
 class AdminOrderCounts {
   const AdminOrderCounts({
     this.total = 0,
@@ -321,10 +322,12 @@ class AdminOrderCounts {
       total += t;
       today += (m['today'] as num?)?.toInt() ?? 0;
       switch (m['status']) {
-        case 'pending' || 'delivering':
-          active += t;
         case 'cancelled':
           cancelled += t;
+        case 'delivered':
+          break;
+        default:
+          active += t;
       }
     }
     return AdminOrderCounts(

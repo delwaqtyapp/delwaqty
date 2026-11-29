@@ -8510,6 +8510,18 @@ abstract class AppLocalizations {
   /// **'Messages'**
   String get messagesTooltip;
 
+  /// No description provided for @topupNoReceiver.
+  ///
+  /// In en, this message translates to:
+  /// **'Payment details for this method have not been added yet. Please choose another method or try again later.'**
+  String get topupNoReceiver;
+
+  /// No description provided for @topupSendToTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Send the money to'**
+  String get topupSendToTitle;
+
   /// No description provided for @shareMerchant.
   ///
   /// In en, this message translates to:

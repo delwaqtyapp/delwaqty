@@ -22,7 +22,7 @@ class _AdminReceivingWalletsPageState
     extends ConsumerState<AdminReceivingWalletsPage> {
   Future<void> _addPlatform() async {
     final l10n = AppLocalizations.of(context);
-    final methodController = TextEditingController(text: 'bank_transfer');
+    final methodController = TextEditingController(text: 'instapay');
     final nameController = TextEditingController();
     final accountController = TextEditingController();
     final numberController = TextEditingController();
@@ -36,9 +36,27 @@ class _AdminReceivingWalletsPageState
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              TextField(
-                controller: methodController,
-                decoration: InputDecoration(labelText: l10n.methodType),
+              StatefulBuilder(
+                builder: (ctx2, setM) => DropdownButtonFormField<String>(
+                  initialValue: methodController.text,
+                  decoration: InputDecoration(labelText: l10n.methodType),
+                  items: [
+                    DropdownMenuItem(
+                      value: 'instapay',
+                      child: Text(l10n.paymentInstapay),
+                    ),
+                    DropdownMenuItem(
+                      value: 'vodafone_cash',
+                      child: Text(l10n.paymentVodafoneCash),
+                    ),
+                    DropdownMenuItem(
+                      value: 'bank_transfer',
+                      child: Text(l10n.paymentBankTransfer),
+                    ),
+                  ],
+                  onChanged: (v) =>
+                      setM(() => methodController.text = v ?? 'instapay'),
+                ),
               ),
               TextField(
                 controller: nameController,

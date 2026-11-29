@@ -1440,6 +1440,8 @@
   "deleteNotification": "Delete notification",
   "chat": "Chat",
   "messagesTooltip": "Messages",
+  "topupNoReceiver": "Payment details for this method have not been added yet. Please choose another method or try again later.",
+  "topupSendToTitle": "Send the money to",
   "shareMerchant": "Share",
   "deliveryFeeLabel": "Delivery fee",
   "minimumOrderLabel": "Minimum order",

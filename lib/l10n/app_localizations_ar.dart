@@ -9621,4 +9621,8 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get markDelivering => 'تعيين كجاري التوصيل';
+
+  String adminOrdersToday(int count) {
+    return 'طلبات اليوم: $count';
+  }
 }

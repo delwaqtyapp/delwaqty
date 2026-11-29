@@ -18283,6 +18283,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Mark Delivering'**
   String get markDelivering;
+
+  /// No description provided for @adminOrdersToday.
+  ///
+  /// In en, this message translates to:
+  /// **'Orders today: {count}'**
+  String adminOrdersToday(int count);
 }
 
 class _AppLocalizationsDelegate

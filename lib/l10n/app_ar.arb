@@ -3378,5 +3378,13 @@
   "adminFinanceTools": "الأدوات المالية",
   "financeMerchantCommission": "عمولة التجار",
   "commissionSpecificAccount": "حساب محدد",
-  "markDelivering": "تعيين كجاري التوصيل"
+  "markDelivering": "تعيين كجاري التوصيل",
+  "adminOrdersToday": "طلبات اليوم: {count}",
+  "@adminOrdersToday": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  }
 }

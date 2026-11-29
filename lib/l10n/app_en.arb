@@ -3472,5 +3472,13 @@
   "adminFinanceTools": "Financial tools",
   "financeMerchantCommission": "Merchant commission",
   "commissionSpecificAccount": "Specific account",
-  "markDelivering": "Mark Delivering"
+  "markDelivering": "Mark Delivering",
+  "adminOrdersToday": "Orders today: {count}",
+  "@adminOrdersToday": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  }
 }

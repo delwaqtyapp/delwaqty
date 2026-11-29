@@ -9717,4 +9717,8 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get markDelivering => 'Mark Delivering';
+
+  String adminOrdersToday(int count) {
+    return 'Orders today: $count';
+  }
 }

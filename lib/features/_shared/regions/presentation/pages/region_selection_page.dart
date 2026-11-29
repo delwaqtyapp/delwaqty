@@ -2,9 +2,11 @@ import 'package:delwaqty/core/extensions/context_extensions.dart'
     show TrackedSnackBar;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:delwaqty/core/theme/app_spacing.dart';
 import 'package:delwaqty/features/_shared/regions/domain/entities/region.dart';
 import 'package:delwaqty/features/_shared/regions/presentation/providers/region_providers.dart';
 import 'package:delwaqty/features/_shared/regions/presentation/widgets/region_browser.dart';
+import 'package:delwaqty/features/_shared/regions/presentation/widgets/region_states.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 
 /// Customer region picker backed by the cascading [RegionBrowser].
@@ -68,23 +70,16 @@ class _RegionSelectionPageState extends ConsumerState<RegionSelectionPage> {
     final resultsAsync = ref.watch(regionSearchProvider(_query));
     final current = ref.watch(currentUserRegionProvider);
     return resultsAsync.when(
-      loading: () => const Center(child: CircularProgressIndicator()),
-      error: (_, _) => Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(l10n.somethingWentWrong),
-            const SizedBox(height: 12),
-            FilledButton.tonal(
-              onPressed: () => ref.invalidate(regionSearchProvider(_query)),
-              child: Text(l10n.retry),
-            ),
-          ],
-        ),
+      loading: () => const RegionLoadingView(),
+      error: (_, _) => RegionErrorView(
+        onRetry: () => ref.invalidate(regionSearchProvider(_query)),
       ),
       data: (regions) {
         if (regions.isEmpty) {
-          return Center(child: Text(l10n.noResults));
+          return RegionEmptyView(
+            title: l10n.noResults,
+            message: l10n.regionSearchHint,
+          );
         }
         final currentRegionId = current.value?.regionId;
         return ListView.separated(
@@ -97,7 +92,10 @@ class _RegionSelectionPageState extends ConsumerState<RegionSelectionPage> {
               leading: const Icon(Icons.location_on_outlined),
               title: Text(_displayName(region)),
               trailing: isCurrent
-                  ? const Icon(Icons.check_circle_rounded)
+                  ? Icon(
+                      Icons.check_circle_rounded,
+                      color: Theme.of(context).colorScheme.primary,
+                    )
                   : null,
               onTap: () => _select(region),
             );
@@ -135,7 +133,7 @@ class _RegionSelectionPageState extends ConsumerState<RegionSelectionPage> {
                         },
                       ),
                 border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
                 ),
               ),
             ),

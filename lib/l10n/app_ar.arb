@@ -3400,7 +3400,7 @@
   "adminOrderMsgNotCancellable": "لا يمكن إلغاء هذا الطلب بعد الآن.",
   "adminOrderMsgOutForDelivery": "الطلب في الطريق ولا يمكن إلغاؤه.",
   "adminOrderCancelConfirmTitle": "إلغاء هذا الطلب؟",
-  "adminOrderCancelConfirmBody": "سيتم رد المبلغ للعميل إذا كان قد دفع، وسيعود المخزون. لا يمكن التراجع عن هذا الإجراء.",
+  "adminOrderCancelConfirmBody": "إذا كان العميل قد دفع، يعود المبلغ إلى محفظته. وسيعود المخزون. لا يمكن التراجع عن هذا الإجراء.",
   "adminOrderKeepOrder": "الإبقاء على الطلب",
   "adminActiveOrdersBadge": "{count, plural, =0{لا طلبات نشطة} one{طلب نشط واحد} two{طلبان نشطان} few{{count} طلبات نشطة} many{{count} طلبًا نشطًا} other{{count} طلب نشط}}",
   "@adminActiveOrdersBadge": {

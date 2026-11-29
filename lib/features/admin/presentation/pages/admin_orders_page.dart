@@ -33,6 +33,10 @@ class _AdminOrdersPageState extends ConsumerState<AdminOrdersPage> {
       status: _status,
     );
     final ordersAsync = ref.watch(adminOrdersProvider(query));
+    final canManage =
+        ref.watch(adminCanProvider('ORDER_MANAGE')).value ?? false;
+    final canCancel =
+        ref.watch(adminCanProvider('ORDER_CANCEL')).value ?? false;
 
     return Scaffold(
       appBar: AppBar(
@@ -263,6 +267,8 @@ class _AdminOrdersPageState extends ConsumerState<AdminOrdersPage> {
                       child: _OrderTile(
                         order: order,
                         l10n: l10n,
+                        canManage: canManage,
+                        canCancel: canCancel,
                         onStatusChanged: (status) async {
                           // Cancelling refunds and releases stock: confirm first.
                           if (status == 'cancelled' &&
@@ -308,11 +314,15 @@ class _OrderTile extends StatelessWidget {
     required this.order,
     required this.l10n,
     required this.onStatusChanged,
+    required this.canManage,
+    required this.canCancel,
   });
 
   final Map<String, dynamic> order;
   final AppLocalizations l10n;
   final Function(String) onStatusChanged;
+  final bool canManage;
+  final bool canCancel;
 
   @override
   Widget build(BuildContext context) {
@@ -334,6 +344,8 @@ class _OrderTile extends StatelessWidget {
     final actions = adminOrderActions(
       status,
       hasDriver: order['driver_id'] != null,
+      canManage: canManage,
+      canCancel: canCancel,
     );
 
     // Stacked card: id + amount share the header (amount scales down),
@@ -349,8 +361,14 @@ class _OrderTile extends StatelessWidget {
         side: const BorderSide(color: AppColors.brandLavender),
       ),
       child: InkWell(
-        onTap: () =>
-            _showOrderDetailsSheet(context, order, l10n, onStatusChanged),
+        onTap: () => _showOrderDetailsSheet(
+          context,
+          order,
+          l10n,
+          onStatusChanged,
+          canManage: canManage,
+          canCancel: canCancel,
+        ),
         child: Padding(
           padding: const EdgeInsets.all(12),
           child: Column(
@@ -455,8 +473,10 @@ class _OrderTile extends StatelessWidget {
     BuildContext context,
     Map<String, dynamic> order,
     AppLocalizations l10n,
-    Function(String) onStatusChanged,
-  ) {
+    Function(String) onStatusChanged, {
+    required bool canManage,
+    required bool canCancel,
+  }) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
     final orderId = order['id'] as String? ?? '';
@@ -478,6 +498,8 @@ class _OrderTile extends StatelessWidget {
     final actions = adminOrderActions(
       status,
       hasDriver: order['driver_id'] != null,
+      canManage: canManage,
+      canCancel: canCancel,
     );
 
     showModalBottomSheet(
@@ -867,11 +889,20 @@ String adminOrderStatusLabel(String status, AppLocalizations l10n) =>
 
 /// Status changes an admin may make from the order menu. Terminal orders
 /// (delivered, cancelled) offer none; "delivering" only from ready with an
-/// assigned driver.
+/// assigned driver and ORDER_MANAGE; "cancelled" needs ORDER_CANCEL (the RPCs
+/// enforce both, this only hides what would be refused).
 @visibleForTesting
-List<String> adminOrderActions(String status, {required bool hasDriver}) {
+List<String> adminOrderActions(
+  String status, {
+  required bool hasDriver,
+  required bool canManage,
+  required bool canCancel,
+}) {
   if (status == 'delivered' || status == 'cancelled') return const [];
-  return [if (status == 'ready' && hasDriver) 'delivering', 'cancelled'];
+  return [
+    if (status == 'ready' && hasDriver && canManage) 'delivering',
+    if (canCancel) 'cancelled',
+  ];
 }
 
 /// Total / in progress / cancelled from the real per-status counts (502).

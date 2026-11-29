@@ -18371,7 +18371,7 @@ abstract class AppLocalizations {
   /// No description provided for @adminOrderCancelConfirmBody.
   ///
   /// In en, this message translates to:
-  /// **'The customer is refunded if they already paid, and the stock is released. This cannot be undone.'**
+  /// **'If the customer already paid, the amount is returned to their wallet. Stock is released. This cannot be undone.'**
   String get adminOrderCancelConfirmBody;
 
   /// No description provided for @adminOrderKeepOrder.

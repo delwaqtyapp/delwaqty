@@ -9671,7 +9671,7 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get adminOrderCancelConfirmBody =>
-      'سيتم رد المبلغ للعميل إذا كان قد دفع، وسيعود المخزون. لا يمكن التراجع عن هذا الإجراء.';
+      'إذا كان العميل قد دفع، يعود المبلغ إلى محفظته. وسيعود المخزون. لا يمكن التراجع عن هذا الإجراء.';
 
   @override
   String get adminOrderKeepOrder => 'الإبقاء على الطلب';

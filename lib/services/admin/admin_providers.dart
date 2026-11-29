@@ -360,3 +360,23 @@ final adminOrderCountsProvider = FutureProvider.autoDispose<AdminOrderCounts>((
   final response = await client.rpc('admin_order_status_counts');
   return AdminOrderCounts.fromRows((response as List?) ?? const []);
 });
+
+/// Whether the signed-in admin holds [permission] (server truth through
+/// admin_has_permission: owner always, scoped admins by grant). Used only to
+/// hide actions the server would refuse; the RPCs stay the authority. While
+/// loading or on error the answer is false, so a control never flashes in.
+final adminCanProvider = FutureProvider.autoDispose.family<bool, String>((
+  ref,
+  permission,
+) async {
+  final client = ref.watch(supabaseClientProvider);
+  try {
+    final r = await client.rpc(
+      'admin_has_permission',
+      params: {'p_permission': permission},
+    );
+    return r == true;
+  } catch (_) {
+    return false;
+  }
+});

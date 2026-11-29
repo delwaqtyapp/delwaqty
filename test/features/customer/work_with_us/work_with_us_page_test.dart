@@ -203,20 +203,67 @@ void main() {
     });
   }
 
-  testWidgets('approval popup offers the app download', (t) async {
+  for (final c in const [
+    ('driver', 'تحميل تطبيق الكابتن', 'كابتن توصيل'),
+    ('merchant', 'تحميل تطبيق التاجر', 'تاجر'),
+    ('provider', 'تحميل تطبيق مقدّم الخدمة', 'مقدّم خدمة'),
+  ]) {
+    testWidgets('approval celebration for ${c.$1}', (t) async {
+      await t.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          locale: const Locale('ar'),
+          home: Builder(
+            builder: (ctx) => TextButton(
+              onPressed: () => showWorkApprovedDialog(
+                ctx,
+                WorkRequest(
+                  id: 'a',
+                  accountType: c.$1,
+                  service: 'x',
+                  displayName: 'x',
+                  status: 'approved',
+                ),
+              ),
+              child: const Text('go'),
+            ),
+          ),
+        ),
+      );
+      await t.tap(find.text('go'));
+      await t.pumpAndSettle();
+      expect(find.text('مبروك!'), findsOneWidget);
+      expect(find.text('تمت الموافقة على طلبك.'), findsOneWidget);
+      expect(
+        find.text('أصبح بإمكانك الآن العمل معنا ${c.$3}.'),
+        findsOneWidget,
+      );
+      expect(find.text(c.$2), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('work_approved_download')),
+        findsOneWidget,
+      );
+      await t.tap(find.byKey(const ValueKey('work_approved_close')));
+      await t.pumpAndSettle();
+      expect(find.text('مبروك!'), findsNothing);
+    });
+  }
+
+  testWidgets('approval celebration later link closes it', (t) async {
     await t.pumpWidget(
       MaterialApp(
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
         locale: const Locale('ar'),
         home: Builder(
-          builder: (c) => TextButton(
+          builder: (ctx) => TextButton(
             onPressed: () => showWorkApprovedDialog(
-              c,
+              ctx,
               const WorkRequest(
                 id: 'a',
                 accountType: 'driver',
-                service: 'car',
+                service: 'x',
                 displayName: 'x',
                 status: 'approved',
               ),
@@ -228,14 +275,9 @@ void main() {
     );
     await t.tap(find.text('go'));
     await t.pumpAndSettle();
-    expect(find.text('مبروك! تمت الموافقة على طلبك'), findsOneWidget);
-    expect(
-      find.byKey(const ValueKey('work_approved_download')),
-      findsOneWidget,
-    );
     await t.tap(find.text('لاحقًا'));
     await t.pumpAndSettle();
-    expect(find.text('مبروك! تمت الموافقة على طلبك'), findsNothing);
+    expect(find.text('مبروك!'), findsNothing);
   });
 
   testWidgets('files of a request that failed to save are removed (#408)', (

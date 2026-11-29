@@ -3272,5 +3272,15 @@
   "verifiedBadgeDocTradeLicense": "الرخصة التجارية",
   "verifiedBadgeDocCommercialRegister": "السجل التجاري",
   "verifiedBadgeMissingDocs": "المستندات الناقصة: {docs}",
-  "@verifiedBadgeMissingDocs": {"placeholders": {"docs": {"type": "String"}}}
+  "@verifiedBadgeMissingDocs": {"placeholders": {"docs": {"type": "String"}}},
+  "workApprovedRibbon": "مبروك!",
+  "workApprovedLine": "تمت الموافقة على طلبك.",
+  "workApprovedAs": "أصبح بإمكانك الآن العمل معنا {role}.",
+  "@workApprovedAs": {"placeholders": {"role": {"type": "String"}}},
+  "workRoleDriver": "كابتن توصيل",
+  "workRoleMerchant": "تاجر",
+  "workRoleProvider": "مقدّم خدمة",
+  "workApprovedDownloadDriver": "تحميل تطبيق الكابتن",
+  "workApprovedDownloadMerchant": "تحميل تطبيق التاجر",
+  "workApprovedDownloadProvider": "تحميل تطبيق مقدّم الخدمة"
 }

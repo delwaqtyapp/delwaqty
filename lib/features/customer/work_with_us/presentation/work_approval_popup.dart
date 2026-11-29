@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -43,19 +45,41 @@ class _WorkApprovalPopupGateState extends ConsumerState<WorkApprovalPopupGate> {
   }
 }
 
+/// Genie asset for the celebration card. Transparent, no background.
+const String kCelebrationGenieAsset = 'assets/egypt/delwaqty_logo_mark.webp';
+
+class _RoleText {
+  const _RoleText(this.role, this.button);
+  final String role;
+  final String button;
+}
+
+_RoleText _roleText(AppLocalizations l, String accountType) {
+  switch (accountType) {
+    case 'driver':
+      return _RoleText(l.workRoleDriver, l.workApprovedDownloadDriver);
+    case 'merchant':
+      return _RoleText(l.workRoleMerchant, l.workApprovedDownloadMerchant);
+    case 'provider':
+      return _RoleText(l.workRoleProvider, l.workApprovedDownloadProvider);
+  }
+  return _RoleText('', l.workApprovedDownload);
+}
+
 Future<void> showWorkApprovedDialog(BuildContext context, WorkRequest req) {
   final l = AppLocalizations.of(context);
   final router = GoRouter.maybeOf(context);
+  final rt = _roleText(l, req.accountType);
   return showDialog<void>(
     context: context,
     builder: (ctx) => Dialog(
       backgroundColor: Colors.transparent,
       insetPadding: const EdgeInsets.symmetric(horizontal: 24),
-      // The card is always light: force the light tone (dark logo, dark ink).
+      // The card is always light: force the light tone (dark ink).
       child: AuthTone(
         dark: false,
         child: Container(
-          padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(32),
             gradient: const LinearGradient(
@@ -72,45 +96,68 @@ Future<void> showWorkApprovedDialog(BuildContext context, WorkRequest req) {
               ),
             ],
           ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
+          child: Stack(
             children: [
-              const AuthLogo(height: 120),
-              Text(
-                l.workApprovedTitle,
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  color: AuthKit.ink,
-                  fontSize: 22,
-                  fontWeight: FontWeight.w900,
-                ),
+              Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const SizedBox(height: 8),
+                  const _CelebrationHero(),
+                  const SizedBox(height: 6),
+                  _Ribbon(text: l.workApprovedRibbon),
+                  const SizedBox(height: 14),
+                  Text(
+                    l.workApprovedLine,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      color: AuthKit.ink,
+                      fontSize: 19,
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    rt.role.isEmpty
+                        ? l.workApprovedBody
+                        : l.workApprovedAs(rt.role),
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      color: AuthKit.hint,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                  KeyedSubtree(
+                    key: const ValueKey('work_approved_download'),
+                    child: AuthGradientButton(
+                      label: rt.button,
+                      icon: Icons.download_rounded,
+                      onPressed: () {
+                        Navigator.of(ctx).pop();
+                        router?.push('/profile/app-invitations');
+                      },
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  AuthLink(
+                    l.workApprovedLater,
+                    onTap: () => Navigator.of(ctx).pop(),
+                  ),
+                ],
               ),
-              const SizedBox(height: 10),
-              Text(
-                l.workApprovedBody,
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  color: AuthKit.hint,
-                  fontSize: 15,
-                  fontWeight: FontWeight.w600,
+              PositionedDirectional(
+                top: 0,
+                start: 0,
+                child: IconButton(
+                  key: const ValueKey('work_approved_close'),
+                  tooltip: MaterialLocalizations.of(ctx).closeButtonTooltip,
+                  style: IconButton.styleFrom(
+                    backgroundColor: const Color(0xFFE9E1FF),
+                  ),
+                  icon: const Icon(Icons.close_rounded, color: AuthKit.ink),
+                  onPressed: () => Navigator.of(ctx).pop(),
                 ),
-              ),
-              const SizedBox(height: 20),
-              KeyedSubtree(
-                key: const ValueKey('work_approved_download'),
-                child: AuthGradientButton(
-                  label: l.workApprovedDownload,
-                  icon: Icons.download_rounded,
-                  onPressed: () {
-                    Navigator.of(ctx).pop();
-                    router?.push('/profile/app-invitations');
-                  },
-                ),
-              ),
-              const SizedBox(height: 10),
-              AuthLink(
-                l.workApprovedLater,
-                onTap: () => Navigator.of(ctx).pop(),
               ),
             ],
           ),
@@ -118,4 +165,131 @@ Future<void> showWorkApprovedDialog(BuildContext context, WorkRequest req) {
       ),
     ),
   );
+}
+
+class _CelebrationHero extends StatefulWidget {
+  const _CelebrationHero();
+
+  @override
+  State<_CelebrationHero> createState() => _CelebrationHeroState();
+}
+
+class _CelebrationHeroState extends State<_CelebrationHero>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 2800),
+  )..forward();
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: 190,
+      width: double.infinity,
+      child: ExcludeSemantics(
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            Positioned.fill(
+              child: AnimatedBuilder(
+                animation: _c,
+                builder: (_, _) =>
+                    CustomPaint(painter: _ConfettiPainter(_c.value)),
+              ),
+            ),
+            Image.asset(
+              kCelebrationGenieAsset,
+              height: 150,
+              fit: BoxFit.contain,
+              errorBuilder: (_, _, _) => const SizedBox(height: 150),
+            ),
+            const PositionedDirectional(
+              bottom: 0,
+              child: CircleAvatar(
+                radius: 18,
+                backgroundColor: Color(0xFF1B9E5A),
+                child: Icon(Icons.check_rounded, color: Colors.white, size: 24),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _Ribbon extends StatelessWidget {
+  const _Ribbon({required this.text});
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 36, vertical: 8),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(14),
+        gradient: const LinearGradient(
+          colors: [Color(0xFF5B2BC0), Color(0xFF8B3DF0)],
+        ),
+        border: Border.all(color: const Color(0xFFE8B84A), width: 2),
+      ),
+      child: Text(
+        text,
+        style: const TextStyle(
+          color: Colors.white,
+          fontSize: 26,
+          fontWeight: FontWeight.w900,
+        ),
+      ),
+    );
+  }
+}
+
+class _ConfettiPainter extends CustomPainter {
+  _ConfettiPainter(this.t);
+  final double t;
+
+  static const _colors = [
+    Color(0xFFE8B84A),
+    Color(0xFF14B8A6),
+    Color(0xFF8B3DF0),
+    Color(0xFFEC4899),
+    Color(0xFF3B82F6),
+  ];
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final r = math.Random(11);
+    final fade = t < 0.8 ? 1.0 : (1 - t) / 0.2;
+    for (var i = 0; i < 38; i++) {
+      final x0 = r.nextDouble() * size.width;
+      final delay = r.nextDouble() * 0.3;
+      final speed = 0.5 + r.nextDouble() * 0.5;
+      final local = ((t - delay) / (1 - delay)).clamp(0.0, 1.0);
+      final y = -10 + local * speed * (size.height + 20);
+      final sway = math.sin((local * 6) + i) * 10;
+      final paint = Paint()
+        ..color = _colors[i % _colors.length].withValues(alpha: fade);
+      canvas.save();
+      canvas.translate(x0 + sway, y);
+      canvas.rotate(local * 8 + i);
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          const Rect.fromLTWH(-4, -2, 8, 4),
+          const Radius.circular(1),
+        ),
+        paint,
+      );
+      canvas.restore();
+    }
+  }
+
+  @override
+  bool shouldRepaint(_ConfettiPainter old) => old.t != t;
 }

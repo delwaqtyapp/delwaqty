@@ -17665,6 +17665,60 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Missing documents: {docs}'**
   String verifiedBadgeMissingDocs(String docs);
+
+  /// No description provided for @workApprovedRibbon.
+  ///
+  /// In en, this message translates to:
+  /// **'Congratulations!'**
+  String get workApprovedRibbon;
+
+  /// No description provided for @workApprovedLine.
+  ///
+  /// In en, this message translates to:
+  /// **'Your request was approved.'**
+  String get workApprovedLine;
+
+  /// No description provided for @workApprovedAs.
+  ///
+  /// In en, this message translates to:
+  /// **'You can now work with us as {role}.'**
+  String workApprovedAs(String role);
+
+  /// No description provided for @workRoleDriver.
+  ///
+  /// In en, this message translates to:
+  /// **'a delivery captain'**
+  String get workRoleDriver;
+
+  /// No description provided for @workRoleMerchant.
+  ///
+  /// In en, this message translates to:
+  /// **'a merchant'**
+  String get workRoleMerchant;
+
+  /// No description provided for @workRoleProvider.
+  ///
+  /// In en, this message translates to:
+  /// **'a service provider'**
+  String get workRoleProvider;
+
+  /// No description provided for @workApprovedDownloadDriver.
+  ///
+  /// In en, this message translates to:
+  /// **'Download the captain app'**
+  String get workApprovedDownloadDriver;
+
+  /// No description provided for @workApprovedDownloadMerchant.
+  ///
+  /// In en, this message translates to:
+  /// **'Download the merchant app'**
+  String get workApprovedDownloadMerchant;
+
+  /// No description provided for @workApprovedDownloadProvider.
+  ///
+  /// In en, this message translates to:
+  /// **'Download the provider app'**
+  String get workApprovedDownloadProvider;
 }
 
 class _AppLocalizationsDelegate

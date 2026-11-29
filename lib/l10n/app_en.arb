@@ -3365,5 +3365,15 @@
   "verifiedBadgeDocTradeLicense": "Trade licence",
   "verifiedBadgeDocCommercialRegister": "Commercial register",
   "verifiedBadgeMissingDocs": "Missing documents: {docs}",
-  "@verifiedBadgeMissingDocs": {"placeholders": {"docs": {"type": "String"}}}
+  "@verifiedBadgeMissingDocs": {"placeholders": {"docs": {"type": "String"}}},
+  "workApprovedRibbon": "Congratulations!",
+  "workApprovedLine": "Your request was approved.",
+  "workApprovedAs": "You can now work with us as {role}.",
+  "@workApprovedAs": {"placeholders": {"role": {"type": "String"}}},
+  "workRoleDriver": "a delivery captain",
+  "workRoleMerchant": "a merchant",
+  "workRoleProvider": "a service provider",
+  "workApprovedDownloadDriver": "Download the captain app",
+  "workApprovedDownloadMerchant": "Download the merchant app",
+  "workApprovedDownloadProvider": "Download the provider app"
 }

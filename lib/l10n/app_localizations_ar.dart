@@ -9286,4 +9286,33 @@ class AppLocalizationsAr extends AppLocalizations {
   String verifiedBadgeMissingDocs(String docs) {
     return 'المستندات الناقصة: $docs';
   }
+
+  @override
+  String get workApprovedRibbon => 'مبروك!';
+
+  @override
+  String get workApprovedLine => 'تمت الموافقة على طلبك.';
+
+  @override
+  String workApprovedAs(String role) {
+    return 'أصبح بإمكانك الآن العمل معنا $role.';
+  }
+
+  @override
+  String get workRoleDriver => 'كابتن توصيل';
+
+  @override
+  String get workRoleMerchant => 'تاجر';
+
+  @override
+  String get workRoleProvider => 'مقدّم خدمة';
+
+  @override
+  String get workApprovedDownloadDriver => 'تحميل تطبيق الكابتن';
+
+  @override
+  String get workApprovedDownloadMerchant => 'تحميل تطبيق التاجر';
+
+  @override
+  String get workApprovedDownloadProvider => 'تحميل تطبيق مقدّم الخدمة';
 }

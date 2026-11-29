@@ -9214,4 +9214,18 @@ class AppLocalizationsAr extends AppLocalizations {
   @override
   String get authSignupClosedGoogle =>
       'ويمكنك أيضًا المتابعة بحساب Google من شاشة تسجيل الدخول.';
+
+  @override
+  String get authSignupBusy =>
+      'عدد كبير من الناس بيسجلوا دلوقتي. حاول تاني بعد دقايق.';
+
+  @override
+  String get authSignupWait => 'استنى دقيقة وبعدين حاول تاني.';
+
+  @override
+  String get linkExpiredTitle => 'الرابط ده مش شغال تاني';
+
+  @override
+  String get linkExpiredBody =>
+      'الرابط انتهت صلاحيته أو اتستخدم قبل كده. لو حسابك لسه مش مفعّل، سجّل دخولك وهنعرض عليك نبعتلك رسالة تفعيل جديدة. ولو بتغيّر كلمة المرور، اطلب رابط جديد.';
 }

@@ -9307,4 +9307,18 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get authSignupClosedGoogle =>
       'You can also continue with Google from the sign-in screen.';
+
+  @override
+  String get authSignupBusy =>
+      'Many people are signing up right now. Please try again in a few minutes.';
+
+  @override
+  String get authSignupWait => 'Please wait a minute, then try again.';
+
+  @override
+  String get linkExpiredTitle => 'This link can no longer be used';
+
+  @override
+  String get linkExpiredBody =>
+      'The link expired or was already used. If your account is not active yet, sign in and we will offer to send a new activation email. For a password reset, request a new reset link.';
 }

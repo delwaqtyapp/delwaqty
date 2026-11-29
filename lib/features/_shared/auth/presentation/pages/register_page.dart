@@ -10,6 +10,7 @@ import 'package:delwaqty/core/utils/validators.dart';
 import 'package:delwaqty/domain/enums/user_type.dart';
 import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
+import 'package:delwaqty/features/_shared/auth/presentation/signup_error_text.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/shared/widgets/auth/auth_kit.dart';
 
@@ -103,7 +104,8 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
             ),
           );
         },
-        error: (_) => context.showAppSnackBar(l10n.authSignupFailed),
+        error: (message) =>
+            context.showAppSnackBar(signupErrorText(l10n, message)),
       );
     });
 

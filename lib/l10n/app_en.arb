@@ -3342,5 +3342,9 @@
   "workApprovedLater": "Later",
   "authSignupClosedTitle": "New sign-ups open soon",
   "authSignupClosedBody": "We are getting ready to welcome new members. If you already have an account, sign in below.",
-  "authSignupClosedGoogle": "You can also continue with Google from the sign-in screen."
+  "authSignupClosedGoogle": "You can also continue with Google from the sign-in screen.",
+  "authSignupBusy": "Many people are signing up right now. Please try again in a few minutes.",
+  "authSignupWait": "Please wait a minute, then try again.",
+  "linkExpiredTitle": "This link can no longer be used",
+  "linkExpiredBody": "The link expired or was already used. If your account is not active yet, sign in and we will offer to send a new activation email. For a password reset, request a new reset link."
 }

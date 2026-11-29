@@ -9,15 +9,22 @@ import 'package:delwaqty/features/_shared/regions/domain/entities/spatial_resolu
 /// fallback and must be re-checked on the next fix. A cached answer is reused
 /// only for the same depth and tolerance and within [reuseRadiusM] of the
 /// point it was resolved for, and only for [ttl].
+///
+/// The reuse radius depends on depth: a village polygon can be smaller than
+/// 200 m, so a depth-3 (village) answer is reused only within
+/// [villageReuseRadiusM]; coarser depths use [reuseRadiusM]. A lookup returns
+/// the NEAREST stored answer in range, not the newest.
 class SpatialPointCache {
   SpatialPointCache({
     this.reuseRadiusM = 200,
+    this.villageReuseRadiusM = 40,
     this.ttl = const Duration(minutes: 10),
     this.maxEntries = 8,
     DateTime Function()? now,
   }) : _now = now ?? DateTime.now;
 
   final double reuseRadiusM;
+  final double villageReuseRadiusM;
   final Duration ttl;
   final int maxEntries;
   final DateTime Function() _now;
@@ -36,12 +43,18 @@ class SpatialPointCache {
   }) {
     final now = _now();
     _entries.removeWhere((e) => now.difference(e.at) > ttl);
-    for (final e in _entries.reversed) {
+    final limit = maxDepth >= 3 ? villageReuseRadiusM : reuseRadiusM;
+    _Entry? best;
+    var bestDistance = double.infinity;
+    for (final e in _entries) {
       if (e.maxDepth != maxDepth || e.toleranceM != toleranceM) continue;
-      if (distanceM(lat, lon, e.lat, e.lon) <= reuseRadiusM) {
-        return e.value;
+      final d = distanceM(lat, lon, e.lat, e.lon);
+      if (d <= limit && d < bestDistance) {
+        best = e;
+        bestDistance = d;
       }
     }
+    if (best != null) return best.value;
     return null;
   }
 

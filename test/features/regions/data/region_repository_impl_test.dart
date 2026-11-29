@@ -280,9 +280,9 @@ void main() {
           lon: 31.30606,
           maxDepth: 3,
         );
-        // about 55 m away: served from the cache
+        // about 22 m away: served from the cache
         final second = await repository.resolveRegionForPoint(
-          lat: 30.7366,
+          lat: 30.7363,
           lon: 31.3061,
           maxDepth: 3,
         );

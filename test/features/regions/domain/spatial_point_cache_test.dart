@@ -25,7 +25,7 @@ void main() {
     expect(d, closeTo(111195, 300));
   });
 
-  test('reuses an answer within 200 m, not beyond', () {
+  test('village depth reuses only within 40 m', () {
     cache.store(
       lat: 30.7361,
       lon: 31.3060,
@@ -33,16 +33,58 @@ void main() {
       toleranceM: 25000,
       value: _res(GeoConfidence.high),
     );
-    // about 110 m north
+    // about 22 m north
     expect(
-      cache.lookup(lat: 30.7371, lon: 31.3060, maxDepth: 3, toleranceM: 25000),
+      cache.lookup(lat: 30.7363, lon: 31.3060, maxDepth: 3, toleranceM: 25000),
       isNotNull,
     );
-    // about 330 m north
+    // about 110 m north: a different village could be there
     expect(
-      cache.lookup(lat: 30.7391, lon: 31.3060, maxDepth: 3, toleranceM: 25000),
+      cache.lookup(lat: 30.7371, lon: 31.3060, maxDepth: 3, toleranceM: 25000),
       isNull,
     );
+  });
+
+  test('coarser depth reuses within 200 m, not beyond', () {
+    cache.store(
+      lat: 30.7361,
+      lon: 31.3060,
+      maxDepth: 2,
+      toleranceM: 25000,
+      value: _res(GeoConfidence.high),
+    );
+    expect(
+      cache.lookup(lat: 30.7371, lon: 31.3060, maxDepth: 2, toleranceM: 25000),
+      isNotNull,
+    );
+    expect(
+      cache.lookup(lat: 30.7391, lon: 31.3060, maxDepth: 2, toleranceM: 25000),
+      isNull,
+    );
+  });
+
+  test('returns the nearest stored answer, not the newest', () {
+    cache.store(
+      lat: 30.7361,
+      lon: 31.3060,
+      maxDepth: 3,
+      toleranceM: 25000,
+      value: _res(GeoConfidence.high, id: 'near'),
+    );
+    cache.store(
+      lat: 30.73640,
+      lon: 31.3060,
+      maxDepth: 3,
+      toleranceM: 25000,
+      value: _res(GeoConfidence.high, id: 'newer-farther'),
+    );
+    final hit = cache.lookup(
+      lat: 30.73615,
+      lon: 31.3060,
+      maxDepth: 3,
+      toleranceM: 25000,
+    );
+    expect(hit!.regionId, 'near');
   });
 
   test('does not reuse across a different depth or tolerance', () {
@@ -103,5 +145,23 @@ void main() {
       small.lookup(lat: 12, lon: 10, maxDepth: 3, toleranceM: 1)?.regionId,
       'r2',
     );
+  });
+
+  test('approx survives toJson/fromJson and the RPC mapping', () {
+    final r = SpatialResolution(
+      regionId: 'v1',
+      confidence: GeoConfidence.approx,
+      distanceM: 3200,
+    );
+    expect(
+      SpatialResolution.fromJson(r.toJson()).confidence,
+      GeoConfidence.approx,
+    );
+    expect(
+      SpatialResolution.fromRpc({'region_id': 'v1', 'confidence': 'APPROX'})
+          .confidence,
+      GeoConfidence.approx,
+    );
+    expect(GeoConfidence.approx.mayAutoPersist, isFalse);
   });
 }

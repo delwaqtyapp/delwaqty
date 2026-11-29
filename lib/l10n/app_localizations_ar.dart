@@ -4400,6 +4400,101 @@ class AppLocalizationsAr extends AppLocalizations {
   String get messagesTooltip => 'الرسائل';
 
   @override
+  String get opTitle => 'المدفوعات';
+
+  @override
+  String get opOrderTotal => 'إجمالي الطلب';
+
+  @override
+  String get opDeposit => 'العربون المطلوب';
+
+  @override
+  String get opDepositNone => 'مفيش عربون مطلوب';
+
+  @override
+  String get opPaid => 'المدفوع';
+
+  @override
+  String get opPendingConfirm => 'مستني التأكيد';
+
+  @override
+  String get opRemaining => 'المتبقي';
+
+  @override
+  String get opPayDeposit => 'ادفع العربون';
+
+  @override
+  String get opPayRemaining => 'ادفع المتبقي';
+
+  @override
+  String get opAmountSent => 'المبلغ اللي حولته';
+
+  @override
+  String get opSendTo => 'حوّل الفلوس على';
+
+  @override
+  String get opNoMerchantAccount =>
+      'التاجر لسه ما أضافش بيانات الدفع. كلمه من الدعم أو من شات الطلب.';
+
+  @override
+  String get opSubmit => 'حولت الفلوس';
+
+  @override
+  String get opSubmitted => 'اتبعت. التاجر هيأكد الاستلام.';
+
+  @override
+  String get opStatusPending => 'مستني التاجر';
+
+  @override
+  String get opStatusConfirmed => 'اتأكدت';
+
+  @override
+  String get opStatusRejected => 'اترفضت';
+
+  @override
+  String get opSetDeposit => 'اطلب عربون';
+
+  @override
+  String get opPercent => 'نسبة';
+
+  @override
+  String get opFixedAmount => 'مبلغ ثابت';
+
+  @override
+  String get opDepositSaved => 'اتحفظ العربون';
+
+  @override
+  String get opConfirmReceived => 'أكد الاستلام';
+
+  @override
+  String get opReject => 'ارفض';
+
+  @override
+  String get opRejectReason => 'السبب (اختياري)';
+
+  @override
+  String get opViewProof => 'شوف الإيصال';
+
+  @override
+  String get opMyAccounts => 'العملاء بيدفعوا فين';
+
+  @override
+  String get opAddAccount => 'ضيف بيانات الدفع';
+
+  @override
+  String get opNoAccounts =>
+      'لسه مفيش بيانات دفع. ضيف رقم إنستاباي أو فودافون كاش عشان العميل يعرف يحوّل العربون فين.';
+
+  @override
+  String get opPaymentsButton => 'المدفوعات';
+
+  @override
+  String get opAccountSaved => 'اتحفظ';
+
+  @override
+  String get opNoPayments => 'مفيش مدفوعات لسه';
+
+  @override
   String get shareMerchant => 'مشاركة';
 
   @override

@@ -1,3 +1,4 @@
+import 'package:delwaqty/features/_shared/order_payments/merchant_order_payments_sheet.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart'
     show TrackedSnackBar;
 import 'package:delwaqty/shared/widgets/readable_fit_text.dart';
@@ -653,6 +654,16 @@ class _OrderCard extends StatelessWidget {
                       onPressed: () => onStatusChanged('delivered'),
                     ),
                   ],
+                  if (order.status != 'cancelled')
+                    _ActionButton(
+                      label: l10n.opPaymentsButton,
+                      color: theme.colorScheme.primary,
+                      outlined: true,
+                      onPressed: () => showMerchantOrderPaymentsSheet(
+                        context,
+                        orderId: order.id,
+                      ),
+                    ),
                 ],
               ),
             ],

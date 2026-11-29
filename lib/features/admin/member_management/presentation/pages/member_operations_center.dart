@@ -1,3 +1,5 @@
+import 'package:delwaqty/core/theme/app_colors.dart';
+import 'package:delwaqty/core/theme/app_spacing.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart'
     show TrackedSnackBar;
 
@@ -100,7 +102,12 @@ class _MemberOperationsCenterState
       body: Column(
         children: [
           SizedBox(
-            height: 72,
+            height:
+                112 +
+                32 *
+                    (MediaQuery.textScalerOf(context).scale(14) / 14 < 1
+                        ? 0
+                        : MediaQuery.textScalerOf(context).scale(14) / 14 - 1),
             child: ListView(
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
@@ -108,49 +115,49 @@ class _MemberOperationsCenterState
                 _MemberQuickAction(
                   icon: Icons.admin_panel_settings_rounded,
                   label: l10n.assignSubAdmin,
-                  color: const Color(0xFF5B3DF0),
+                  color: AppColors.brandPurple,
                   onTap: () => _showAssignAdminFromMembersSheet(context),
                 ),
                 _MemberQuickAction(
                   icon: Icons.verified_user_rounded,
                   label: l10n.adminVerifications,
-                  color: const Color(0xFF34C759),
+                  color: AppColors.successLight,
                   onTap: () => context.push('/admin/verifications'),
                 ),
                 _MemberQuickAction(
                   icon: Icons.fact_check_rounded,
                   label: l10n.adminApprovals,
-                  color: const Color(0xFF007AFF),
+                  color: AppColors.brandBlue,
                   onTap: () => context.push('/admin/approvals'),
                 ),
                 _MemberQuickAction(
                   icon: Icons.person_remove_rounded,
                   label: l10n.pendingDeletions,
-                  color: const Color(0xFFDC2626),
+                  color: AppColors.errorLight,
                   onTap: () => context.push('/admin/pending-deletions'),
                 ),
                 _MemberQuickAction(
                   icon: Icons.gavel_rounded,
                   label: l10n.sanctions,
-                  color: const Color(0xFFFF9500),
+                  color: AppColors.warningLight,
                   onTap: () => context.push('/admin/sanctions'),
                 ),
                 _MemberQuickAction(
                   icon: Icons.warning_amber_rounded,
                   label: l10n.complaints,
-                  color: const Color(0xFFFF3B30),
+                  color: AppColors.errorLight,
                   onTap: () => context.push('/admin/complaints'),
                 ),
                 _MemberQuickAction(
                   icon: Icons.map_rounded,
                   label: l10n.liveTracking,
-                  color: const Color(0xFF00C7BE),
+                  color: AppColors.brandTeal,
                   onTap: () => context.push('/admin/live-tracking'),
                 ),
                 _MemberQuickAction(
                   icon: Icons.priority_high_rounded,
                   label: l10n.adminEscalations,
-                  color: const Color(0xFFFF6482),
+                  color: AppColors.brandViolet,
                   onTap: () => context.push('/admin/escalations'),
                 ),
                 _MemberQuickAction(
@@ -348,10 +355,20 @@ class _MemberListPanelState extends ConsumerState<_MemberListPanel> {
                       },
                     )
                   : null,
+              filled: true,
+              fillColor: Colors.white,
               border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(14),
+                borderRadius: BorderRadius.circular(AppSpacing.radiusFull),
+                borderSide: const BorderSide(color: AppColors.brandLavender),
               ),
-              contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(AppSpacing.radiusFull),
+                borderSide: const BorderSide(color: AppColors.brandLavender),
+              ),
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.lg,
+                vertical: AppSpacing.md,
+              ),
               isDense: true,
             ),
             onChanged: (v) {
@@ -564,31 +581,31 @@ class _FilterChipWidget extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return GestureDetector(
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-        margin: const EdgeInsetsDirectional.only(end: 6),
-        decoration: BoxDecoration(
-          color: selected
-              ? cs.primary.withValues(alpha: 0.15)
-              : cs.surfaceContainerHighest,
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(
-            color: selected
-                ? cs.primary
-                : cs.outlineVariant.withValues(alpha: 0.25),
-            width: selected ? 1.5 : 1,
+    return Semantics(
+      button: true,
+      selected: selected,
+      child: GestureDetector(
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 200),
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.lg,
+            vertical: AppSpacing.sm,
           ),
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            fontSize: 12,
-            color: selected ? cs.primary : cs.onSurface,
-            fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+          margin: const EdgeInsetsDirectional.only(end: AppSpacing.sm),
+          decoration: BoxDecoration(
+            color: selected ? AppColors.brandPurple : Colors.white,
+            borderRadius: BorderRadius.circular(AppSpacing.radiusFull),
+            border: Border.all(
+              color: selected ? AppColors.brandPurple : AppColors.brandLavender,
+            ),
+          ),
+          child: Text(
+            label,
+            style: Theme.of(context).textTheme.labelMedium?.copyWith(
+              color: selected ? Colors.white : AppColors.textPrimary,
+              fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+            ),
           ),
         ),
       ),
@@ -640,19 +657,19 @@ class _MemberTileWidget extends StatelessWidget {
       decoration: BoxDecoration(
         color: isSelected
             ? cs.primaryContainer.withValues(alpha: 0.25)
-            : cs.surfaceContainerLowest,
-        borderRadius: BorderRadius.circular(16),
+            : Colors.white,
+        borderRadius: BorderRadius.circular(AppSpacing.radiusXl),
         border: Border.all(
           color: isSelected
               ? cs.primary
               : cs.outlineVariant.withValues(alpha: 0.22),
           width: isSelected ? 1.6 : 1,
         ),
-        boxShadow: [
+        boxShadow: const [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.03),
-            blurRadius: 6,
-            offset: const Offset(0, 2),
+            color: AppColors.shadowBrand,
+            blurRadius: 12,
+            offset: Offset(0, 4),
           ),
         ],
       ),
@@ -668,7 +685,7 @@ class _MemberTileWidget extends StatelessWidget {
                 Stack(
                   children: [
                     CircleAvatar(
-                      radius: 22,
+                      radius: 24,
                       backgroundColor: roleColor.withValues(alpha: 0.15),
                       child: Text(
                         safeInitialFrom([
@@ -738,7 +755,7 @@ class _MemberTileWidget extends StatelessWidget {
                       const SizedBox(height: 3),
                       Text(
                         member.email?.isNotEmpty == true
-                            ? '${member.email!} • ${_roleLabel(l10n, member.role ?? '')}'
+                            ? member.email!
                             : (member.phone ?? ''),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
@@ -831,29 +848,63 @@ class _MemberQuickAction extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
+    final t = Theme.of(context).textTheme;
+    final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+    return Semantics(
+      container: true,
+      button: true,
+      label: label,
       onTap: onTap,
-      child: Container(
-        margin: const EdgeInsetsDirectional.only(end: 8),
-        padding: const EdgeInsets.symmetric(horizontal: 14),
-        decoration: BoxDecoration(
-          color: color.withValues(alpha: 0.12),
-          borderRadius: BorderRadius.circular(14),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 18, color: color),
-            const SizedBox(width: 6),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: color,
+      excludeSemantics: true,
+      child: GestureDetector(
+        onTap: onTap,
+        child: Container(
+          width: 88,
+          margin: const EdgeInsetsDirectional.only(end: AppSpacing.sm),
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.xs,
+            vertical: AppSpacing.sm,
+          ),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(AppSpacing.radiusXl),
+            border: Border.all(color: AppColors.brandLavender),
+          ),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: [
+                      Color.lerp(color, Colors.black, 0.25)!,
+                      Color.lerp(color, Colors.black, 0.1)!,
+                    ],
+                    begin: AlignmentDirectional.topStart,
+                    end: AlignmentDirectional.bottomEnd,
+                  ),
+                  borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
+                ),
+                child: Icon(icon, size: 20, color: Colors.white),
               ),
-            ),
-          ],
+              const SizedBox(height: AppSpacing.xs),
+              SizedBox(
+                height: 32 * (scale < 1 ? 1 : scale),
+                child: Text(
+                  label,
+                  maxLines: 2,
+                  textAlign: TextAlign.center,
+                  overflow: TextOverflow.ellipsis,
+                  style: t.labelSmall?.copyWith(
+                    color: AppColors.textPrimary,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

@@ -83,6 +83,9 @@ class SavedSessionService {
       UserAttributes(password: password, data: {'password_set': true}),
     );
     await _client.auth.signOut(scope: SignOutScope.others);
+    try {
+      await _client.rpc('notify_password_added');
+    } catch (_) {}
   }
 }
 

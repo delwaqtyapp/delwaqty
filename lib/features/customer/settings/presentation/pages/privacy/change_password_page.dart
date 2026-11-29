@@ -38,6 +38,16 @@ class _ChangePasswordPageState extends ConsumerState<ChangePasswordPage> {
           .read(supabaseClientProvider)
           .auth
           .updateUser(UserAttributes(password: _newPasswordController.text));
+      // A password change ends the account's other sessions (other devices).
+      try {
+        await ref
+            .read(supabaseClientProvider)
+            .auth
+            .signOut(scope: SignOutScope.others);
+      } catch (_) {}
+      try {
+        await ref.read(supabaseClientProvider).rpc('notify_password_added');
+      } catch (_) {}
       await _invalidateBiometricLogin();
       if (!mounted) return;
       final l10n = AppLocalizations.of(context);

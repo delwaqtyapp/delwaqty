@@ -7,6 +7,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'package:delwaqty/core/utils/validators.dart';
 import 'package:delwaqty/data/datasources/local/biometric_auth_store.dart';
+import 'package:delwaqty/features/_shared/auth/data/saved_session_service.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 
 /// Edit Profile > Login and security.
@@ -103,9 +104,7 @@ class _LoginSecuritySectionState extends ConsumerState<LoginSecuritySection> {
       if (!mounted) return;
       final password = await _askNewPassword(l10n);
       if (password == null) return;
-      await Supabase.instance.client.auth.updateUser(
-        UserAttributes(password: password),
-      );
+      await ref.read(savedSessionServiceProvider).setPassword(password);
       final store = ref.read(biometricAuthStoreProvider);
       final existing = await store.credentialsFor(widget.userId);
       if (existing != null) {

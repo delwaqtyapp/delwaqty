@@ -76,6 +76,9 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
     final l10n = AppLocalizations.of(context);
     final authState = ref.watch(authStateProvider);
     final isLoading = authState is AuthLoading;
+    final methods = ref.watch(authMethodsProvider);
+    final signupOpen = methods.asData?.value.email == true;
+    final methodsLoading = methods.isLoading;
 
     ref.listen<AuthState>(authStateProvider, (prev, next) {
       next.whenOrNull(
@@ -113,90 +116,99 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
           const SizedBox(height: 6),
           AuthTitle(l10n.register),
           const SizedBox(height: 20),
-          Form(
-            key: _formKey,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                AuthField(
-                  controller: _nameController,
-                  hint: l10n.authFullNameHint,
-                  icon: Icons.person_outline_rounded,
-                  textInputAction: TextInputAction.next,
-                  autofillHints: const [AutofillHints.name],
-                  validator: (v) =>
-                      (v ?? '').trim().length < 2 ? l10n.fieldRequired : null,
-                ),
-                const SizedBox(height: 12),
-                AuthField(
-                  controller: _phoneController,
-                  hint: l10n.authMobileHint,
-                  icon: Icons.smartphone_rounded,
-                  keyboardType: TextInputType.phone,
-                  textInputAction: TextInputAction.next,
-                  autofillHints: const [AutofillHints.telephoneNumber],
-                  ltr: true,
-                  validator: (v) =>
-                      isEgyptMobilePhone(v ?? '') ? null : l10n.phoneInvalid,
-                ),
-                const SizedBox(height: 12),
-                AuthField(
-                  controller: _emailController,
-                  hint: l10n.email,
-                  icon: Icons.mail_outline_rounded,
-                  keyboardType: TextInputType.emailAddress,
-                  textInputAction: TextInputAction.next,
-                  autofillHints: const [AutofillHints.email],
-                  ltr: true,
-                  validator: (v) =>
-                      AppValidators.email(v) == null ? null : l10n.emailInvalid,
-                ),
-                const SizedBox(height: 12),
-                AuthField(
-                  controller: _passwordController,
-                  hint: l10n.password,
-                  icon: Icons.lock_outline_rounded,
-                  obscure: _obscure,
-                  onToggleObscure: () => setState(() => _obscure = !_obscure),
-                  textInputAction: TextInputAction.next,
-                  autofillHints: const [AutofillHints.newPassword],
-                  validator: (v) =>
-                      (v ?? '').length < 8 ? l10n.passwordTooShort : null,
-                ),
-                const SizedBox(height: 12),
-                AuthField(
-                  controller: _confirmController,
-                  hint: l10n.confirmPassword,
-                  icon: Icons.lock_outline_rounded,
-                  obscure: _obscureConfirm,
-                  onToggleObscure: () =>
-                      setState(() => _obscureConfirm = !_obscureConfirm),
-                  textInputAction: TextInputAction.done,
-                  onSubmitted: (_) => isLoading ? null : _onRegister(),
-                  validator: (v) => v != _passwordController.text
-                      ? l10n.passwordsDoNotMatch
-                      : null,
-                ),
-                const SizedBox(height: 12),
-                _TermsRow(
-                  accepted: _acceptedTerms,
-                  showError: _termsError,
-                  onChanged: (v) => setState(() {
-                    _acceptedTerms = v;
-                    _termsError = false;
-                  }),
-                  onOpenTerms: () => context.push('/terms'),
-                ),
-                const SizedBox(height: 14),
-                AuthGradientButton(
-                  label: l10n.register,
-                  icon: Icons.person_add_alt_1_rounded,
-                  isLoading: isLoading,
-                  onPressed: isLoading ? null : _onRegister,
-                ),
-              ],
+          if (methodsLoading)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 32),
+              child: Center(child: CircularProgressIndicator()),
+            )
+          else if (!signupOpen)
+            _SignupClosedCard(google: methods.asData?.value.google ?? true)
+          else
+            Form(
+              key: _formKey,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  AuthField(
+                    controller: _nameController,
+                    hint: l10n.authFullNameHint,
+                    icon: Icons.person_outline_rounded,
+                    textInputAction: TextInputAction.next,
+                    autofillHints: const [AutofillHints.name],
+                    validator: (v) =>
+                        (v ?? '').trim().length < 2 ? l10n.fieldRequired : null,
+                  ),
+                  const SizedBox(height: 12),
+                  AuthField(
+                    controller: _phoneController,
+                    hint: l10n.authMobileHint,
+                    icon: Icons.smartphone_rounded,
+                    keyboardType: TextInputType.phone,
+                    textInputAction: TextInputAction.next,
+                    autofillHints: const [AutofillHints.telephoneNumber],
+                    ltr: true,
+                    validator: (v) =>
+                        isEgyptMobilePhone(v ?? '') ? null : l10n.phoneInvalid,
+                  ),
+                  const SizedBox(height: 12),
+                  AuthField(
+                    controller: _emailController,
+                    hint: l10n.email,
+                    icon: Icons.mail_outline_rounded,
+                    keyboardType: TextInputType.emailAddress,
+                    textInputAction: TextInputAction.next,
+                    autofillHints: const [AutofillHints.email],
+                    ltr: true,
+                    validator: (v) => AppValidators.email(v) == null
+                        ? null
+                        : l10n.emailInvalid,
+                  ),
+                  const SizedBox(height: 12),
+                  AuthField(
+                    controller: _passwordController,
+                    hint: l10n.password,
+                    icon: Icons.lock_outline_rounded,
+                    obscure: _obscure,
+                    onToggleObscure: () => setState(() => _obscure = !_obscure),
+                    textInputAction: TextInputAction.next,
+                    autofillHints: const [AutofillHints.newPassword],
+                    validator: (v) =>
+                        (v ?? '').length < 8 ? l10n.passwordTooShort : null,
+                  ),
+                  const SizedBox(height: 12),
+                  AuthField(
+                    controller: _confirmController,
+                    hint: l10n.confirmPassword,
+                    icon: Icons.lock_outline_rounded,
+                    obscure: _obscureConfirm,
+                    onToggleObscure: () =>
+                        setState(() => _obscureConfirm = !_obscureConfirm),
+                    textInputAction: TextInputAction.done,
+                    onSubmitted: (_) => isLoading ? null : _onRegister(),
+                    validator: (v) => v != _passwordController.text
+                        ? l10n.passwordsDoNotMatch
+                        : null,
+                  ),
+                  const SizedBox(height: 12),
+                  _TermsRow(
+                    accepted: _acceptedTerms,
+                    showError: _termsError,
+                    onChanged: (v) => setState(() {
+                      _acceptedTerms = v;
+                      _termsError = false;
+                    }),
+                    onOpenTerms: () => context.push('/terms'),
+                  ),
+                  const SizedBox(height: 14),
+                  AuthGradientButton(
+                    label: l10n.register,
+                    icon: Icons.person_add_alt_1_rounded,
+                    isLoading: isLoading,
+                    onPressed: isLoading ? null : _onRegister,
+                  ),
+                ],
+              ),
             ),
-          ),
           const SizedBox(height: 16),
           Wrap(
             alignment: WrapAlignment.center,
@@ -215,6 +227,59 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
             ],
           ),
           const SizedBox(height: 24),
+        ],
+      ),
+    );
+  }
+}
+
+/// Shown instead of the form while the server keeps email sign-up closed
+/// (auth_methods.email false, or the lookup failed).
+class _SignupClosedCard extends StatelessWidget {
+  const _SignupClosedCard({required this.google});
+
+  final bool google;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final tone = AuthTone.of(context);
+    return Container(
+      key: const Key('signup_closed_card'),
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: tone.dark
+            ? Colors.black.withValues(alpha: 0.35)
+            : Colors.white.withValues(alpha: 0.82),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Column(
+        children: [
+          Icon(Icons.auto_awesome_rounded, size: 36, color: tone.title),
+          const SizedBox(height: 12),
+          Text(
+            l10n.authSignupClosedTitle,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 20,
+              fontWeight: FontWeight.w800,
+              color: tone.title,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            l10n.authSignupClosedBody,
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 16, color: tone.title),
+          ),
+          if (google) ...[
+            const SizedBox(height: 8),
+            Text(
+              l10n.authSignupClosedGoogle,
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 16, color: tone.title),
+            ),
+          ],
         ],
       ),
     );

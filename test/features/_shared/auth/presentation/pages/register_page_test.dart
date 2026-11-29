@@ -73,7 +73,12 @@ class _RecordingNotifier extends AuthStateNotifier {
 }
 
 Widget _app(List<_Call> calls, {String locale = 'en'}) => ProviderScope(
-  overrides: [authStateProvider.overrideWith(() => _RecordingNotifier(calls))],
+  overrides: [
+    authStateProvider.overrideWith(() => _RecordingNotifier(calls)),
+    authMethodsProvider.overrideWith(
+      (ref) async => const AuthMethods(email: true),
+    ),
+  ],
   child: MaterialApp(
     localizationsDelegates: AppLocalizations.localizationsDelegates,
     supportedLocales: AppLocalizations.supportedLocales,

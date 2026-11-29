@@ -9296,4 +9296,15 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get workApprovedLater => 'Later';
+
+  @override
+  String get authSignupClosedTitle => 'New sign-ups open soon';
+
+  @override
+  String get authSignupClosedBody =>
+      'We are getting ready to welcome new members. If you already have an account, sign in below.';
+
+  @override
+  String get authSignupClosedGoogle =>
+      'You can also continue with Google from the sign-in screen.';
 }

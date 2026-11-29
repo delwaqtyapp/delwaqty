@@ -17515,6 +17515,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Later'**
   String get workApprovedLater;
+
+  /// No description provided for @authSignupClosedTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'New sign-ups open soon'**
+  String get authSignupClosedTitle;
+
+  /// No description provided for @authSignupClosedBody.
+  ///
+  /// In en, this message translates to:
+  /// **'We are getting ready to welcome new members. If you already have an account, sign in below.'**
+  String get authSignupClosedBody;
+
+  /// No description provided for @authSignupClosedGoogle.
+  ///
+  /// In en, this message translates to:
+  /// **'You can also continue with Google from the sign-in screen.'**
+  String get authSignupClosedGoogle;
 }
 
 class _AppLocalizationsDelegate

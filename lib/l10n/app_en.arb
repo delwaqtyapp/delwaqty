@@ -3346,5 +3346,21 @@
   "authSignupBusy": "Many people are signing up right now. Please try again in a few minutes.",
   "authSignupWait": "Please wait a minute, then try again.",
   "linkExpiredTitle": "This link can no longer be used",
-  "linkExpiredBody": "The link expired or was already used. If your account is not active yet, sign in and we will offer to send a new activation email. For a password reset, request a new reset link."
+  "linkExpiredBody": "The link expired or was already used. If your account is not active yet, sign in and we will offer to send a new activation email. For a password reset, request a new reset link.",
+  "verifiedBadgeTitle": "Verified badge",
+  "verifiedBadgeGranted": "Account is verified",
+  "verifiedBadgeNotGranted": "Account is not verified",
+  "verifiedBadgeGrant": "Grant verified badge",
+  "verifiedBadgeRevoke": "Remove verified badge",
+  "verifiedBadgeDone": "Verified badge updated",
+  "verifiedBadgeDocsMissing": "Required documents are not complete",
+  "verifiedBadgeReviewIncomplete": "The account review is not complete yet",
+  "verifiedBadgeNoPermission": "You do not have permission to grant verification",
+  "verifiedBadgeOwnerOnly": "Only the owner, or an admin the owner allowed, can grant verification",
+  "verifiedBadgeDocIdCard": "National ID card",
+  "verifiedBadgeDocDrivingLicense": "Driving licence",
+  "verifiedBadgeDocTradeLicense": "Trade licence",
+  "verifiedBadgeDocCommercialRegister": "Commercial register",
+  "verifiedBadgeMissingDocs": "Missing documents: {docs}",
+  "@verifiedBadgeMissingDocs": {"placeholders": {"docs": {"type": "String"}}}
 }

@@ -9228,4 +9228,52 @@ class AppLocalizationsAr extends AppLocalizations {
   @override
   String get linkExpiredBody =>
       'الرابط انتهت صلاحيته أو اتستخدم قبل كده. لو حسابك لسه مش مفعّل، سجّل دخولك وهنعرض عليك نبعتلك رسالة تفعيل جديدة. ولو بتغيّر كلمة المرور، اطلب رابط جديد.';
+
+  @override
+  String get verifiedBadgeTitle => 'الشارة الموثقة';
+
+  @override
+  String get verifiedBadgeGranted => 'الحساب موثق';
+
+  @override
+  String get verifiedBadgeNotGranted => 'الحساب غير موثق';
+
+  @override
+  String get verifiedBadgeGrant => 'منح شارة التوثيق';
+
+  @override
+  String get verifiedBadgeRevoke => 'سحب شارة التوثيق';
+
+  @override
+  String get verifiedBadgeDone => 'تم تحديث شارة التوثيق';
+
+  @override
+  String get verifiedBadgeDocsMissing => 'المستندات المطلوبة غير مكتملة';
+
+  @override
+  String get verifiedBadgeReviewIncomplete => 'مراجعة الحساب لم تكتمل بعد';
+
+  @override
+  String get verifiedBadgeNoPermission => 'ليس لديك صلاحية منح التوثيق';
+
+  @override
+  String get verifiedBadgeOwnerOnly =>
+      'منح التوثيق للمالك أو لمن أعطاه المالك الصلاحية فقط';
+
+  @override
+  String get verifiedBadgeDocIdCard => 'البطاقة الشخصية';
+
+  @override
+  String get verifiedBadgeDocDrivingLicense => 'رخصة القيادة';
+
+  @override
+  String get verifiedBadgeDocTradeLicense => 'الرخصة التجارية';
+
+  @override
+  String get verifiedBadgeDocCommercialRegister => 'السجل التجاري';
+
+  @override
+  String verifiedBadgeMissingDocs(String docs) {
+    return 'المستندات الناقصة: $docs';
+  }
 }

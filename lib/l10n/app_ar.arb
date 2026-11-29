@@ -3253,5 +3253,21 @@
   "authSignupBusy": "عدد كبير من الناس بيسجلوا دلوقتي. حاول تاني بعد دقايق.",
   "authSignupWait": "استنى دقيقة وبعدين حاول تاني.",
   "linkExpiredTitle": "الرابط ده مش شغال تاني",
-  "linkExpiredBody": "الرابط انتهت صلاحيته أو اتستخدم قبل كده. لو حسابك لسه مش مفعّل، سجّل دخولك وهنعرض عليك نبعتلك رسالة تفعيل جديدة. ولو بتغيّر كلمة المرور، اطلب رابط جديد."
+  "linkExpiredBody": "الرابط انتهت صلاحيته أو اتستخدم قبل كده. لو حسابك لسه مش مفعّل، سجّل دخولك وهنعرض عليك نبعتلك رسالة تفعيل جديدة. ولو بتغيّر كلمة المرور، اطلب رابط جديد.",
+  "verifiedBadgeTitle": "الشارة الموثقة",
+  "verifiedBadgeGranted": "الحساب موثق",
+  "verifiedBadgeNotGranted": "الحساب غير موثق",
+  "verifiedBadgeGrant": "منح شارة التوثيق",
+  "verifiedBadgeRevoke": "سحب شارة التوثيق",
+  "verifiedBadgeDone": "تم تحديث شارة التوثيق",
+  "verifiedBadgeDocsMissing": "المستندات المطلوبة غير مكتملة",
+  "verifiedBadgeReviewIncomplete": "مراجعة الحساب لم تكتمل بعد",
+  "verifiedBadgeNoPermission": "ليس لديك صلاحية منح التوثيق",
+  "verifiedBadgeOwnerOnly": "منح التوثيق للمالك أو لمن أعطاه المالك الصلاحية فقط",
+  "verifiedBadgeDocIdCard": "البطاقة الشخصية",
+  "verifiedBadgeDocDrivingLicense": "رخصة القيادة",
+  "verifiedBadgeDocTradeLicense": "الرخصة التجارية",
+  "verifiedBadgeDocCommercialRegister": "السجل التجاري",
+  "verifiedBadgeMissingDocs": "المستندات الناقصة: {docs}",
+  "@verifiedBadgeMissingDocs": {"placeholders": {"docs": {"type": "String"}}}
 }

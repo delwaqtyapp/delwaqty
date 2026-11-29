@@ -20,6 +20,7 @@ abstract class User with _$User {
     @Default('customer') String role,
     @Default(UserType.customer) UserType userType,
     @Default(VerificationStatus.pending) VerificationStatus verificationStatus,
+    @Default(false) bool verifiedBadge,
     String? idCardUrl,
     String? profilePhotoUrl,
     String? tradeLicenseUrl,

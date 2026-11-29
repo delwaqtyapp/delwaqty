@@ -61,6 +61,7 @@ User _userFixture({
   String role = 'customer',
   UserType userType = UserType.customer,
   VerificationStatus verificationStatus = VerificationStatus.pending,
+  bool verifiedBadge = false,
 }) {
   return User(
     id: 'u1',
@@ -71,6 +72,7 @@ User _userFixture({
     role: role,
     userType: userType,
     verificationStatus: verificationStatus,
+    verifiedBadge: verifiedBadge,
     createdAt: DateTime(2024),
   );
 }
@@ -182,6 +184,7 @@ void main() {
         role: 'provider',
         userType: UserType.provider,
         verificationStatus: VerificationStatus.approved,
+        verifiedBadge: true,
       ),
     );
     await tester.pumpWidget(
@@ -208,6 +211,44 @@ void main() {
     expect(find.text('Provider'), findsOneWidget);
     expect(find.text('Verified'), findsOneWidget);
   });
+
+  testWidgets(
+    'bubble menu approved provider without the badge is not shown as verified',
+    (tester) async {
+      final notifier = _AuthenticatedAuthNotifier(
+        _userFixture(
+          fullName: 'Ali',
+          username: 'ali',
+          role: 'provider',
+          userType: UserType.provider,
+          verificationStatus: VerificationStatus.approved,
+        ),
+      );
+      await tester.pumpWidget(
+        _wrap(
+          tester,
+          prefsService: prefsService,
+          notifier: notifier,
+          builder: (context, ref, child) {
+            final l10n = AppLocalizations.of(context);
+            return Center(
+              child: GlassMenuPanel(
+                authState: ref.read(authStateProvider),
+                l10n: l10n,
+                ref: ref,
+                drawerEntries: const [],
+                width: 240,
+              ),
+            );
+          },
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Provider'), findsOneWidget);
+      expect(find.text('Verified'), findsNothing);
+    },
+  );
 
   testWidgets('controller opens bubble overlay and dismisses on outside tap', (
     tester,

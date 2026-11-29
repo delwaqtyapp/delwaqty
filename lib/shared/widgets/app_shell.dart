@@ -520,7 +520,7 @@ class GlassMenuPanel extends StatelessWidget {
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),
-                        if (user?.verificationStatus.isApproved == true) ...[
+                        if (user?.verifiedBadge == true) ...[
                           const SizedBox(width: 4),
                           const Icon(
                             Icons.verified_rounded,
@@ -730,7 +730,11 @@ class GlassMenuPanel extends StatelessWidget {
   ) {
     final status = user.verificationStatus;
     if (status.isApproved) {
-      return (l10n.verified, Icons.verified_rounded, const Color(0xFF16A34A));
+      // Approved to operate is not the same as verified: the badge needs the
+      // owner's grant (documents complete and review complete).
+      return user.verifiedBadge
+          ? (l10n.verified, Icons.verified_rounded, const Color(0xFF16A34A))
+          : null;
     }
     if (status.isRejected) {
       return (

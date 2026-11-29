@@ -10,7 +10,11 @@ BEGIN
     IF NEW.anonymized_at IS NOT NULL OR NEW.account_status IS DISTINCT FROM 'active' THEN
       RETURN NEW;
     END IF;
-    IF NEW.role IS DISTINCT FROM OLD.role AND NEW.role IS NOT NULL THEN
+    IF NEW.role IS DISTINCT FROM OLD.role AND NEW.role IS NOT NULL
+       AND NOT (OLD.role = 'customer' AND EXISTS (
+             SELECT 1 FROM public.work_requests w
+              WHERE w.user_id = NEW.id AND w.status = 'pending' AND w.account_type = NEW.role)) THEN
+      -- (an approved work request already sends its own notice)
       PERFORM public._notify_user(NEW.id,
         U&'\062A\0645 \062A\063A\064A\064A\0631 \0646\0648\0639 \062D\0633\0627\0628\0643',
         U&'\0646\0648\0639 \062D\0633\0627\0628\0643 \0627\0644\0622\0646: ' || CASE NEW.role
@@ -21,7 +25,7 @@ BEGIN
       WHEN 'delivery' THEN U&'\0645\0646\062F\0648\0628 \062A\0648\0635\064A\0644'
       WHEN 'admin' THEN U&'\0645\0634\0631\0641'
       WHEN 'owner' THEN U&'\0645\0627\0644\0643'
-      ELSE U&'\062C\062F\064A\062F' END || U&'. \0644\0648 \0645\0634 \0645\062A\0648\0642\0639\060C \062A\0648\0627\0635\0644 \0645\0639 \0627\0644\062F\0639\0645.',
+      ELSE U&'\062C\062F\064A\062F' END || U&'.',
         U&'Your account type changed',
         'Your account type is now: ' || CASE NEW.role
       WHEN 'customer' THEN U&'customer'
@@ -31,7 +35,7 @@ BEGIN
       WHEN 'delivery' THEN U&'delivery courier'
       WHEN 'admin' THEN U&'admin'
       WHEN 'owner' THEN U&'owner'
-      ELSE 'new' END || '. If this is unexpected, contact support.',
+      ELSE 'new' END || '.',
         'account', 'user', NEW.id, 'role_changed', NULL, 'acct-role-' || NEW.id::text || '-' || v_stamp);
     END IF;
     IF NEW.verified_badge IS DISTINCT FROM OLD.verified_badge THEN

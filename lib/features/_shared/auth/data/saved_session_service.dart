@@ -6,6 +6,16 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'package:delwaqty/config/supabase_config.dart';
 
+/// True when [e] means the auth server refused the saved refresh token: a 400
+/// or 401 response, or adopt() finding no session. Network errors, timeouts
+/// and 5xx answers are not rejections, so the saved token is kept.
+bool isSavedTokenRejection(Object e) {
+  if (e is! AuthException || e is AuthRetryableFetchException) return false;
+  if (e.message == 'session_rejected') return true;
+  const rejected = {400, 401};
+  return rejected.contains(int.tryParse(e.statusCode ?? ''));
+}
+
 /// Session calls used by saved accounts and "Set a password". Tokens never go
 /// to a log or an exception message.
 class SavedSessionService {

@@ -6,6 +6,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:delwaqty/data/datasources/local/biometric_auth_store.dart';
 import 'package:delwaqty/data/datasources/local/shared_preferences_service.dart';
+import 'package:delwaqty/domain/entities/user.dart';
+import 'package:delwaqty/domain/enums/user_type.dart';
 import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/pages/login_page.dart';
@@ -28,6 +30,27 @@ class _RecordingAuthNotifier extends AuthStateNotifier {
     lastEmail = email;
     lastPassword = password;
   }
+}
+
+class _OkAuthNotifier extends AuthStateNotifier {
+  static final _user = User(
+    id: 'u1',
+    email: 'a@b.com',
+    fullName: 'A',
+    userType: UserType.customer,
+    createdAt: DateTime(2024),
+  );
+
+  @override
+  AuthState build() => const AuthState.unauthenticated();
+
+  @override
+  Future<void> signIn({required String email, required String password}) async {
+    state = AuthState.authenticated(user: _user);
+  }
+
+  /// Non-password sign-in (Google and similar).
+  void forceAuthenticated() => state = AuthState.authenticated(user: _user);
 }
 
 class _ConfirmResendAuthNotifier extends AuthStateNotifier {
@@ -68,6 +91,7 @@ Widget _buildTestApp({
 }
 
 void main() {
+  wipeTests();
   late BiometricAuthStore store;
   late SharedPreferencesService prefsService;
 
@@ -101,6 +125,225 @@ void main() {
       expect(find.textContaining('Sign in once first'), findsOneWidget);
     },
   );
+
+  Future<void> signInWith(WidgetTester tester, String id, String pw) async {
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Mobile, username or email'),
+      id,
+    );
+    if (pw.isNotEmpty) {
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Password'),
+        pw,
+      );
+    }
+  }
+
+  void mockLocalAuth({required bool supported}) {
+    const channel = MethodChannel('plugins.flutter.io/local_auth');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+          switch (call.method) {
+            case 'isDeviceSupported':
+              return supported;
+            case 'canCheckBiometrics':
+              return false;
+            case 'getAvailableBiometrics':
+              return <String>[];
+            case 'authenticate':
+              return true;
+            default:
+              return null;
+          }
+        });
+    addTearDown(
+      () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, null),
+    );
+  }
+
+  testWidgets('accepting the save dialog stores the account', (tester) async {
+    await tester.pumpWidget(
+      _buildTestApp(
+        store: store,
+        prefsService: prefsService,
+        notifier: _OkAuthNotifier.new,
+      ),
+    );
+    await tester.pumpAndSettle();
+    await signInWith(tester, 'a@b.com', 'pw-12345');
+    await tester.tap(find.text('Sign In'));
+    await tester.pumpAndSettle();
+    expect(find.text('Save this account on this device?'), findsOneWidget);
+    await tester.tap(find.text('Save account'));
+    await tester.pumpAndSettle();
+    final creds = await store.credentialsForIdentifier('a@b.com');
+    expect(creds?.password, 'pw-12345');
+  });
+
+  testWidgets('declining the save dialog stores nothing', (tester) async {
+    await tester.pumpWidget(
+      _buildTestApp(
+        store: store,
+        prefsService: prefsService,
+        notifier: _OkAuthNotifier.new,
+      ),
+    );
+    await tester.pumpAndSettle();
+    await signInWith(tester, 'a@b.com', 'pw-12345');
+    await tester.tap(find.text('Sign In'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('No thanks'));
+    await tester.pumpAndSettle();
+    expect(await store.hasAnyCredentials(), isFalse);
+    expect(await store.savedIdentifiers(), isEmpty);
+  });
+
+  testWidgets('a saved account is refreshed in place without a dialog', (
+    tester,
+  ) async {
+    await store.saveCredentials(
+      userId: 'u1',
+      identifier: 'a@b.com',
+      password: 'old-pass-1',
+    );
+    await tester.pumpWidget(
+      _buildTestApp(
+        store: store,
+        prefsService: prefsService,
+        notifier: _OkAuthNotifier.new,
+      ),
+    );
+    await tester.pumpAndSettle();
+    await signInWith(tester, 'a@b.com', 'new-pass-2');
+    await tester.tap(find.text('Sign In'));
+    await tester.pumpAndSettle();
+    expect(find.text('Save this account on this device?'), findsNothing);
+    expect((await store.credentialsFor('u1'))?.password, 'new-pass-2');
+  });
+
+  testWidgets(
+    'a non-password sign-in never asks to save, even with text in the field',
+    (tester) async {
+      await tester.pumpWidget(
+        _buildTestApp(
+          store: store,
+          prefsService: prefsService,
+          notifier: _OkAuthNotifier.new,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await signInWith(tester, 'a@b.com', 'typed-but-unused');
+      (ProviderScope.containerOf(tester.element(find.byType(LoginPage))).read(
+        authStateProvider.notifier,
+      ) as _OkAuthNotifier).forceAuthenticated();
+      await tester.pumpAndSettle();
+      expect(find.text('Save this account on this device?'), findsNothing);
+      expect(await store.hasAnyCredentials(), isFalse);
+    },
+  );
+
+  testWidgets('a sign-in without a password leaves saved entries untouched', (
+    tester,
+  ) async {
+    await store.saveCredentials(
+      userId: 'u1',
+      identifier: 'a@b.com',
+      password: 'keep-me-1',
+    );
+    await tester.pumpWidget(
+      _buildTestApp(
+        store: store,
+        prefsService: prefsService,
+        notifier: _OkAuthNotifier.new,
+      ),
+    );
+    await tester.pumpAndSettle();
+    await signInWith(tester, 'a@b.com', '');
+    (ProviderScope.containerOf(
+      tester.element(find.byType(LoginPage)),
+    ).read(authStateProvider.notifier) as _OkAuthNotifier).forceAuthenticated();
+    await tester.pumpAndSettle();
+    expect(find.text('Save this account on this device?'), findsNothing);
+    expect((await store.credentialsFor('u1'))?.password, 'keep-me-1');
+  });
+
+  testWidgets('without a device lock a tap only fills the identifier', (
+    tester,
+  ) async {
+    mockLocalAuth(supported: false);
+    await store.saveCredentials(
+      userId: 'u1',
+      identifier: 'sayed.m',
+      password: 'pw-12345',
+    );
+    await tester.pumpWidget(
+      _buildTestApp(
+        store: store,
+        prefsService: prefsService,
+        notifier: _RecordingAuthNotifier.new,
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.people_alt_rounded));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('sayed.m').last);
+    await tester.pumpAndSettle();
+    final notifier = ProviderScope.containerOf(
+      tester.element(find.byType(LoginPage)),
+    ).read(authStateProvider.notifier) as _RecordingAuthNotifier;
+    expect(notifier.lastEmail, isNull);
+    expect(find.text('sayed.m'), findsOneWidget);
+  });
+
+  testWidgets('removing a saved account deletes its secure entry', (
+    tester,
+  ) async {
+    await store.saveCredentials(
+      userId: 'u1',
+      identifier: 'sayed.m',
+      password: 'pw-12345',
+    );
+    await tester.pumpWidget(
+      _buildTestApp(store: store, prefsService: prefsService),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.people_alt_rounded));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.close_rounded));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Delete'));
+    await tester.pumpAndSettle();
+    expect(await store.hasAnyCredentials(), isFalse);
+    expect(find.byIcon(Icons.people_alt_rounded), findsNothing);
+  });
+
+  testWidgets('no saved-accounts button when nothing is saved', (tester) async {
+    await tester.pumpWidget(
+      _buildTestApp(store: store, prefsService: prefsService),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.people_alt_rounded), findsNothing);
+  });
+
+  testWidgets('saved accounts button opens a popup listing identifiers only', (
+    tester,
+  ) async {
+    await store.saveCredentials(
+      userId: 'user-1',
+      identifier: '01001112233',
+      password: 'secret-pass',
+    );
+    await tester.pumpWidget(
+      _buildTestApp(store: store, prefsService: prefsService),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byIcon(Icons.people_alt_rounded));
+    await tester.pumpAndSettle();
+    expect(find.text('01001112233'), findsOneWidget);
+    expect(find.textContaining('secret-pass'), findsNothing);
+  });
 
   testWidgets(
     'offers a resend-activation dialog when sign-in says the email is not confirmed',
@@ -241,5 +484,25 @@ void main() {
       tester.element(find.byType(LoginPage)),
     ).read(authStateProvider.notifier) as _RecordingAuthNotifier;
     expect(notifier.lastEmail, isNull);
+  });
+}
+
+void wipeTests() {
+  test('legacy saved credentials are wiped once, then left alone', () async {
+    FlutterSecureStorage.setMockInitialValues(<String, String>{});
+    SharedPreferences.setMockInitialValues(<String, Object>{
+      'saved_accounts': '[]',
+    });
+    final prefs = await SharedPreferences.getInstance();
+    final store = BiometricAuthStore(const FlutterSecureStorage());
+    await store.saveCredentials(userId: 'u', identifier: 'a', password: 'p');
+
+    await wipeLegacySavedCredentialsOnce(prefs);
+    expect(await store.hasAnyCredentials(), isFalse);
+    expect(prefs.getString('saved_accounts'), isNull);
+
+    await store.saveCredentials(userId: 'u', identifier: 'a', password: 'p');
+    await wipeLegacySavedCredentialsOnce(prefs);
+    expect(await store.hasAnyCredentials(), isTrue);
   });
 }

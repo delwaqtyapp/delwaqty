@@ -3375,5 +3375,8 @@
   "workRoleProvider": "a service provider",
   "workApprovedDownloadDriver": "Download the captain app",
   "workApprovedDownloadMerchant": "Download the merchant app",
-  "workApprovedDownloadProvider": "Download the provider app"
+  "workApprovedDownloadProvider": "Download the provider app",
+  "saveAccountPromptTitle": "Save this account on this device?",
+  "saveAccountPromptMessage": "Saving also asks for your fingerprint or device lock each time you open the app. Next time you can sign in from the saved accounts button. Your password stays encrypted on this device only.",
+  "saveAccountNoThanks": "No thanks"
 }

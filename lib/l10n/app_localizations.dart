@@ -17719,6 +17719,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Download the provider app'**
   String get workApprovedDownloadProvider;
+
+  /// No description provided for @saveAccountPromptTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Save this account on this device?'**
+  String get saveAccountPromptTitle;
+
+  /// No description provided for @saveAccountPromptMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'Saving also asks for your fingerprint or device lock each time you open the app. Next time you can sign in from the saved accounts button. Your password stays encrypted on this device only.'**
+  String get saveAccountPromptMessage;
+
+  /// No description provided for @saveAccountNoThanks.
+  ///
+  /// In en, this message translates to:
+  /// **'No thanks'**
+  String get saveAccountNoThanks;
 }
 
 class _AppLocalizationsDelegate

@@ -3282,5 +3282,8 @@
   "workRoleProvider": "مقدّم خدمة",
   "workApprovedDownloadDriver": "تحميل تطبيق الكابتن",
   "workApprovedDownloadMerchant": "تحميل تطبيق التاجر",
-  "workApprovedDownloadProvider": "تحميل تطبيق مقدّم الخدمة"
+  "workApprovedDownloadProvider": "تحميل تطبيق مقدّم الخدمة",
+  "saveAccountPromptTitle": "حفظ هذا الحساب على هذا الجهاز؟",
+  "saveAccountPromptMessage": "الحفظ يفعّل أيضًا طلب البصمة أو قفل الجهاز في كل مرة تفتح فيها التطبيق. وفي المرة القادمة يمكنك الدخول من زر الحسابات المحفوظة. كلمة المرور تبقى مشفّرة على هذا الجهاز فقط.",
+  "saveAccountNoThanks": "لا، شكرًا"
 }

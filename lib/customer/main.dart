@@ -19,6 +19,7 @@ import 'package:delwaqty/core/config/app_mode_provider.dart';
 import 'package:delwaqty/core/bootstrap/backend_bootstrap.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/widgets/auth_scope_gate.dart';
 import 'package:delwaqty/core/bootstrap/startup_error_page.dart';
+import 'package:delwaqty/data/datasources/local/biometric_auth_store.dart';
 import 'package:delwaqty/data/datasources/local/shared_preferences_service.dart';
 import 'package:delwaqty/data/datasources/local/hive_cache_service.dart';
 import 'package:delwaqty/data/repositories/auth_repository_impl.dart';
@@ -89,6 +90,7 @@ void main() async {
   try {
     final sharedPreferences = await SharedPreferences.getInstance();
     sharedPrefsService = SharedPreferencesService(sharedPreferences);
+    await wipeLegacySavedCredentialsOnce(sharedPreferences);
     AuthKit.init(sharedPreferences);
 
     await Hive.initFlutter();

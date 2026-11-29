@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class BiometricCredentials {
   const BiometricCredentials({
@@ -42,6 +43,7 @@ class BiometricAuthStore {
   static const String _credentialKeyPrefix = 'auth_biometric_';
   static const String _activeUserKey = 'auth_biometric_active_user';
   static const String _indexKey = 'auth_biometric_index';
+  static const String _labelKeyPrefix = 'auth_biometric_label_';
 
   Future<void> saveCredentials({
     required String userId,
@@ -54,8 +56,21 @@ class BiometricAuthStore {
       'userId': userId,
     });
     await _secureStorage.write(key: _credentialKey(userId), value: payload);
+    await _secureStorage.write(key: _labelKey(userId), value: identifier);
     await _secureStorage.write(key: _activeUserKey, value: userId);
     await _addToIndex(userId);
+  }
+
+  /// Login identifiers of the saved accounts (label entries only). Never
+  /// reads a password entry, so the page can list accounts without
+  /// touching any secret.
+  Future<List<String>> savedIdentifiers() async {
+    final out = <String>[];
+    for (final uid in await allUserIds()) {
+      final label = await _secureStorage.read(key: _labelKey(uid));
+      if (label != null && label.isNotEmpty) out.add(label);
+    }
+    return out;
   }
 
   Future<BiometricCredentials?> credentialsFor(String userId) async {
@@ -146,6 +161,7 @@ class BiometricAuthStore {
     await _secureStorage.delete(key: _activeUserKey);
     if (userId != null && userId.isNotEmpty) {
       await _secureStorage.delete(key: _credentialKey(userId));
+      await _secureStorage.delete(key: _labelKey(userId));
       await _removeFromIndex(userId);
     }
   }
@@ -153,6 +169,7 @@ class BiometricAuthStore {
   Future<void> clearForUser(String userId) async {
     final activeId = await _secureStorage.read(key: _activeUserKey);
     await _secureStorage.delete(key: _credentialKey(userId));
+    await _secureStorage.delete(key: _labelKey(userId));
     await _removeFromIndex(userId);
     if (activeId == userId) {
       await _secureStorage.delete(key: _activeUserKey);
@@ -163,6 +180,7 @@ class BiometricAuthStore {
     final userIds = await allUserIds();
     for (final uid in userIds) {
       await _secureStorage.delete(key: _credentialKey(uid));
+      await _secureStorage.delete(key: _labelKey(uid));
     }
     await _secureStorage.delete(key: _activeUserKey);
     await _secureStorage.delete(key: _indexKey);
@@ -187,4 +205,20 @@ class BiometricAuthStore {
   }
 
   String _credentialKey(String userId) => '$_credentialKeyPrefix$userId';
+  String _labelKey(String userId) => '$_labelKeyPrefix$userId';
+}
+
+const String _legacyWipeFlag = 'saved_credentials_wipe_v1';
+
+/// One-time wipe (build 20) of passwords that older builds saved after every
+/// login without asking. Runs once per install (flag in SharedPreferences),
+/// then users opt in again through the save-account dialog. Never throws and
+/// never logs. The flag is only set after the wipe succeeded.
+Future<void> wipeLegacySavedCredentialsOnce(SharedPreferences prefs) async {
+  try {
+    if (prefs.getBool(_legacyWipeFlag) ?? false) return;
+    await BiometricAuthStore(const FlutterSecureStorage()).clearAll();
+    await prefs.remove('saved_accounts');
+    await prefs.setBool(_legacyWipeFlag, true);
+  } catch (_) {}
 }

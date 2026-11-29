@@ -6,7 +6,7 @@ import 'package:delwaqty/features/admin/admin_shell.dart';
 import 'package:delwaqty/features/admin/presentation/widgets/admin_home_hero.dart';
 import 'package:delwaqty/features/admin/presentation/providers/platform_intelligence_providers.dart';
 import 'package:delwaqty/features/admin/domain/entities/platform_intelligence.dart';
-import 'package:delwaqty/features/admin/presentation/widgets/admin_notifications_sheet.dart';
+import 'package:delwaqty/features/admin/presentation/widgets/admin_notifications_panel.dart';
 import 'package:delwaqty/features/_shared/regions/domain/entities/region.dart';
 import 'package:delwaqty/features/_shared/regions/presentation/providers/region_providers.dart';
 import 'package:delwaqty/features/_shared/regions/presentation/widgets/region_picker_sheet.dart';
@@ -51,7 +51,8 @@ class _PlatformIntelligenceDashboardState
               padding: const EdgeInsetsDirectional.only(end: 6),
               child: FloatingNotificationCircleButton(
                 size: 40,
-                onTap: () => AdminNotificationsSheet.show(context),
+                onOpenAnchored: (anchor) =>
+                    AdminNotificationsPanel.open(context, anchor: anchor),
               ),
             ),
           ),

@@ -117,13 +117,15 @@ class _DeliveryTrackingPageState extends ConsumerState<DeliveryTrackingPage> {
           .read(deliveryRepositoryProvider)
           .reportIncident(ride.id, report.kind, note: report.note);
       if (context.mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(l10n.incidentReported)));
+        ScaffoldMessenger.of(
+          context,
+        ).showTrackedSnackBar(SnackBar(content: Text(l10n.incidentReported)));
       }
     } catch (e) {
       if (context.mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(appErrorText(context, e))));
+        ScaffoldMessenger.of(context).showTrackedSnackBar(
+          SnackBar(content: Text(appErrorText(context, e))),
+        );
       }
     }
   }
@@ -156,7 +158,7 @@ class _DeliveryTrackingPageState extends ConsumerState<DeliveryTrackingPage> {
                 if (context.mounted) context.pop();
               } catch (e) {
                 if (context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
+                  ScaffoldMessenger.of(context).showTrackedSnackBar(
                     SnackBar(content: Text(appErrorText(context, e))),
                   );
                 }
@@ -188,9 +190,11 @@ class _DeliveryTrackingPageState extends ConsumerState<DeliveryTrackingPage> {
                 ? null
                 : _commentController.text,
           );
-      messenger.showSnackBar(SnackBar(content: Text(l10n.success)));
+      messenger.showTrackedSnackBar(SnackBar(content: Text(l10n.success)));
     } catch (e) {
-      messenger.showSnackBar(SnackBar(content: Text(appErrorMessage(l10n, e))));
+      messenger.showTrackedSnackBar(
+        SnackBar(content: Text(appErrorMessage(l10n, e))),
+      );
     }
   }
 }
@@ -342,8 +346,9 @@ class _DriverInfoCard extends StatelessWidget {
       }
     } catch (e) {
       if (context.mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(appErrorText(context, e))));
+        ScaffoldMessenger.of(context).showTrackedSnackBar(
+          SnackBar(content: Text(appErrorText(context, e))),
+        );
       }
     }
   }

@@ -1,3 +1,5 @@
+import 'package:delwaqty/core/extensions/context_extensions.dart'
+    show TrackedSnackBar;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:delwaqty/features/_shared/complaints/domain/entities/complaint.dart';
@@ -153,7 +155,7 @@ class _NewComplaintPageState extends ConsumerState<NewComplaintPage> {
       ref.invalidate(myComplaintsProvider);
 
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
+        ScaffoldMessenger.of(context).showTrackedSnackBar(
           SnackBar(
             content: Text(AppLocalizations.of(context).complaintSubmitted),
           ),
@@ -162,7 +164,7 @@ class _NewComplaintPageState extends ConsumerState<NewComplaintPage> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
+        ScaffoldMessenger.of(context).showTrackedSnackBar(
           SnackBar(content: Text(AppLocalizations.of(context).error)),
         );
       }

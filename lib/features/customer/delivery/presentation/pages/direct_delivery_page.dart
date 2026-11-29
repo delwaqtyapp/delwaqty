@@ -259,7 +259,7 @@ class _DirectDeliveryPageState extends ConsumerState<DirectDeliveryPage> {
           context.showAppSnackBar(l10n.accuracyApproximate);
         }
       } else if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
+        ScaffoldMessenger.of(context).showTrackedSnackBar(
           SnackBar(
             content: Text(l10n.locationError),
             backgroundColor: Theme.of(context).colorScheme.error,
@@ -933,7 +933,7 @@ class _DirectDeliveryPageState extends ConsumerState<DirectDeliveryPage> {
                 tooltip: l10n.saveNumber,
                 onPressed: () {
                   if (_saveNumber) {
-                    ScaffoldMessenger.of(context).showSnackBar(
+                    ScaffoldMessenger.of(context).showTrackedSnackBar(
                       SnackBar(
                         content: Text(l10n.numberSaved),
                         backgroundColor: AppColors.successLight,

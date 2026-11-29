@@ -1,3 +1,5 @@
+import 'package:delwaqty/core/extensions/context_extensions.dart'
+    show TrackedSnackBar;
 import 'package:delwaqty/core/utils/avatar_initial.dart';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -70,7 +72,7 @@ class _AdminVerificationsWebPageState extends State<AdminVerificationsWebPage> {
       );
       if (!mounted) return;
       setState(() => _requests.removeWhere((r) => r['id'] == userId));
-      ScaffoldMessenger.of(context).showSnackBar(
+      ScaffoldMessenger.of(context).showTrackedSnackBar(
         SnackBar(
           content: Text(l10n.userApproved),
           backgroundColor: AppColors.successLight,
@@ -78,7 +80,7 @@ class _AdminVerificationsWebPageState extends State<AdminVerificationsWebPage> {
       );
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
+        ScaffoldMessenger.of(context).showTrackedSnackBar(
           SnackBar(
             content: Text(appErrorText(context, e)),
             backgroundColor: Theme.of(context).colorScheme.error,
@@ -141,7 +143,7 @@ class _AdminVerificationsWebPageState extends State<AdminVerificationsWebPage> {
       );
       if (!mounted) return;
       setState(() => _requests.removeWhere((r) => r['id'] == userId));
-      ScaffoldMessenger.of(context).showSnackBar(
+      ScaffoldMessenger.of(context).showTrackedSnackBar(
         SnackBar(
           content: Text(l10n.userRejected),
           backgroundColor: AppColors.warningLight,
@@ -149,7 +151,7 @@ class _AdminVerificationsWebPageState extends State<AdminVerificationsWebPage> {
       );
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
+        ScaffoldMessenger.of(context).showTrackedSnackBar(
           SnackBar(
             content: Text(appErrorText(context, e)),
             backgroundColor: Theme.of(context).colorScheme.error,

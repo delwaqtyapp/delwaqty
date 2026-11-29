@@ -1,3 +1,5 @@
+import 'package:delwaqty/core/extensions/context_extensions.dart'
+    show TrackedSnackBar;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -73,7 +75,7 @@ class _TopupRequestPageState extends ConsumerState<TopupRequestPage> {
     final amount = double.tryParse(_amountController.text);
     if (amount == null || amount <= 0) {
       ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(l10n.enterValidAmount)));
+          .showTrackedSnackBar(SnackBar(content: Text(l10n.enterValidAmount)));
       return;
     }
     setState(() => _submitting = true);
@@ -102,15 +104,15 @@ class _TopupRequestPageState extends ConsumerState<TopupRequestPage> {
       final ok = result['ok'] == true;
       final code = (result['code'] ?? (ok ? 'OK' : 'ERROR')).toString();
       if (ok) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(l10n.topUpRequestCreated(code))));
+        ScaffoldMessenger.of(context).showTrackedSnackBar(
+          SnackBar(content: Text(l10n.topUpRequestCreated(code))),
+        );
         ref.invalidate(topupRequestsProvider);
         ref.invalidate(financialSummaryProvider);
         if (mounted) context.pop();
       } else {
         final errorDetail = result['message']?.toString().trim();
-        ScaffoldMessenger.of(context).showSnackBar(
+        ScaffoldMessenger.of(context).showTrackedSnackBar(
           SnackBar(
             content: Text(
               l10n.topUpFailed(
@@ -125,8 +127,9 @@ class _TopupRequestPageState extends ConsumerState<TopupRequestPage> {
       }
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(appErrorText(context, e))));
+      ScaffoldMessenger.of(
+        context,
+      ).showTrackedSnackBar(SnackBar(content: Text(appErrorText(context, e))));
     } finally {
       if (mounted) setState(() => _submitting = false);
     }
@@ -193,7 +196,7 @@ class _TopupRequestPageState extends ConsumerState<TopupRequestPage> {
                         icon: const Icon(Icons.copy_rounded, size: 20),
                         onPressed: () {
                           Clipboard.setData(ClipboardData(text: accountNumber));
-                          ScaffoldMessenger.of(context).showSnackBar(
+                          ScaffoldMessenger.of(context).showTrackedSnackBar(
                             SnackBar(content: Text(l10n.copyAccountNumber)),
                           );
                         },

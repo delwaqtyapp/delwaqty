@@ -1,3 +1,5 @@
+import 'package:delwaqty/core/extensions/context_extensions.dart'
+    show TrackedSnackBar;
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:delwaqty/shared/widgets/genie_art.dart';
@@ -70,7 +72,7 @@ class _ProviderVerificationPageState
       if (mounted) {
         setState(() => _submitted = true);
         ref.invalidate(providerVerificationProvider);
-        ScaffoldMessenger.of(context).showSnackBar(
+        ScaffoldMessenger.of(context).showTrackedSnackBar(
           SnackBar(content: Text(l10n.documentsSubmittedForReview)),
         );
       }

@@ -21,7 +21,7 @@ extension ContextExtensions on BuildContext {
   Locale get currentLocale => Localizations.localeOf(this);
 
   void showAppSnackBar(String message, {bool isError = false}) {
-    ScaffoldMessenger.of(this).showSnackBar(
+    ScaffoldMessenger.of(this).showTrackedSnackBar(
       SnackBar(
         content: Text(message),
         backgroundColor: isError ? colorScheme.error : null,
@@ -29,5 +29,45 @@ extension ContextExtensions on BuildContext {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
       ),
     );
+  }
+}
+
+/// Every snackbar in the app goes through [showTrackedSnackBar] so the route
+/// guard knows when the latest one was shown.
+extension TrackedSnackBar on ScaffoldMessengerState {
+  ScaffoldFeatureController<SnackBar, SnackBarClosedReason> showTrackedSnackBar(
+    SnackBar snackBar,
+  ) {
+    SnackBarRouteGuard.markShown(this);
+    return showSnackBar(snackBar);
+  }
+}
+
+/// The app-wide messenger keeps a snackbar alive across routes, so a message
+/// from one screen used to hang over the next. On a route change this clears
+/// all snackbars, unless the latest one was shown less than [grace] before
+/// the navigation (a "saved" message followed by a pop must stay).
+class SnackBarRouteGuard {
+  SnackBarRouteGuard._();
+
+  static const Duration grace = Duration(milliseconds: 1500);
+  static ScaffoldMessengerState? _messenger;
+  static DateTime? _shownAt;
+
+  static void markShown(ScaffoldMessengerState messenger) {
+    _messenger = messenger;
+    _shownAt = DateTime.now();
+  }
+
+  static void onRouteChanged() {
+    final messenger = _messenger;
+    final at = _shownAt;
+    if (messenger == null || at == null) return;
+    if (DateTime.now().difference(at) < grace) return;
+    _messenger = null;
+    _shownAt = null;
+    try {
+      if (messenger.mounted) messenger.clearSnackBars();
+    } catch (_) {}
   }
 }

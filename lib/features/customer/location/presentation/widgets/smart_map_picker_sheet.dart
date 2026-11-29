@@ -1,3 +1,6 @@
+import 'package:delwaqty/core/extensions/context_extensions.dart'
+    show TrackedSnackBar;
+
 import 'dart:async';
 import 'dart:convert';
 
@@ -313,8 +316,9 @@ class _SmartMapPickerSheetState extends ConsumerState<SmartMapPickerSheet> {
         }
       } else {
         final l10n = AppLocalizations.of(context);
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(l10n.locationUnavailable)));
+        ScaffoldMessenger.of(context).showTrackedSnackBar(
+          SnackBar(content: Text(l10n.locationUnavailable)),
+        );
       }
     } finally {
       if (mounted) {
@@ -342,8 +346,9 @@ class _SmartMapPickerSheetState extends ConsumerState<SmartMapPickerSheet> {
     } catch (_) {
       if (mounted) {
         final l10n = AppLocalizations.of(context);
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(l10n.locationConfirmFailed)));
+        ScaffoldMessenger.of(context).showTrackedSnackBar(
+          SnackBar(content: Text(l10n.locationConfirmFailed)),
+        );
       }
     } finally {
       if (mounted) {

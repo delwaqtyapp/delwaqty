@@ -1,3 +1,5 @@
+import 'package:delwaqty/core/extensions/context_extensions.dart'
+    show TrackedSnackBar;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:delwaqty/core/config/app_mode_provider.dart';
@@ -120,12 +122,14 @@ class _NewSuggestionPageState extends ConsumerState<NewSuggestionPage> {
       ref.invalidate(mySuggestionsProvider);
 
       if (mounted) {
-        messenger.showSnackBar(SnackBar(content: Text(l10n.suggestionSent)));
+        messenger.showTrackedSnackBar(
+          SnackBar(content: Text(l10n.suggestionSent)),
+        );
         navigator.pop();
       }
     } catch (e) {
       if (mounted) {
-        messenger.showSnackBar(SnackBar(content: Text(l10n.error)));
+        messenger.showTrackedSnackBar(SnackBar(content: Text(l10n.error)));
       }
     } finally {
       if (mounted) setState(() => _submitting = false);

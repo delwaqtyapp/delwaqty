@@ -172,11 +172,12 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
         _addressPrefilled = true;
       });
       ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(l10n.addressSaved)));
+          .showTrackedSnackBar(SnackBar(content: Text(l10n.addressSaved)));
     } catch (_) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(l10n.locationConfirmFailed)));
+        ScaffoldMessenger.of(context).showTrackedSnackBar(
+          SnackBar(content: Text(l10n.locationConfirmFailed)),
+        );
       }
     } finally {
       labelController.dispose();
@@ -440,7 +441,9 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
                                   .read(cartProvider.notifier)
                                   .applyCoupon(coupon.code, discount: discount);
                               if (context.mounted) {
-                                ScaffoldMessenger.of(context).showSnackBar(
+                                ScaffoldMessenger.of(
+                                  context,
+                                ).showTrackedSnackBar(
                                   SnackBar(
                                     content: Text(
                                       '${l10n.couponApplied} -${discount.toStringAsFixed(0)} ${l10n.egp}',
@@ -451,17 +454,18 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
                               }
                             } else {
                               if (context.mounted) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(
-                                    content: Text(l10n.couponInvalid),
-                                    backgroundColor: colorScheme.error,
-                                  ),
-                                );
+                                ScaffoldMessenger.of(context)
+                                    .showTrackedSnackBar(
+                                      SnackBar(
+                                        content: Text(l10n.couponInvalid),
+                                        backgroundColor: colorScheme.error,
+                                      ),
+                                    );
                               }
                             }
                           } catch (e) {
                             if (context.mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(
+                              ScaffoldMessenger.of(context).showTrackedSnackBar(
                                 SnackBar(
                                   content: Text(appErrorText(context, e)),
                                   backgroundColor: colorScheme.error,
@@ -611,7 +615,7 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
     final cs = context.colorScheme;
     final address = _addressController.text.trim();
     if (address.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
+      ScaffoldMessenger.of(context).showTrackedSnackBar(
         SnackBar(
           content: Text(l10n.addressRequired),
           backgroundColor: cs.error,
@@ -621,7 +625,7 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
     }
     if (_deliveryLocation == null) {
       ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(l10n.pickLocationOnMap)));
+          .showTrackedSnackBar(SnackBar(content: Text(l10n.pickLocationOnMap)));
       return;
     }
     setState(() => _isPlacing = true);
@@ -653,7 +657,7 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
       context.go('/market/order-completed/${order.id}');
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
+      ScaffoldMessenger.of(context).showTrackedSnackBar(
         SnackBar(
           content: Text(checkoutErrorText(context, e)),
           backgroundColor: cs.error,

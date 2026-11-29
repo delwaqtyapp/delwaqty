@@ -783,8 +783,9 @@ class _OfferFormSheetState extends ConsumerState<_OfferFormSheet> {
       // so the Save button stayed permanently disabled with no message.
       if (!mounted) return;
       setState(() => _saving = false);
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(appErrorText(context, e))));
+      ScaffoldMessenger.of(
+        context,
+      ).showTrackedSnackBar(SnackBar(content: Text(appErrorText(context, e))));
       return;
     }
     if (mounted) setState(() => _saving = false);

@@ -1,3 +1,5 @@
+import 'package:delwaqty/core/extensions/context_extensions.dart'
+    show TrackedSnackBar;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:delwaqty/features/_shared/regions/domain/entities/region.dart';
@@ -46,14 +48,14 @@ class _RegionSelectionPageState extends ConsumerState<RegionSelectionPage> {
         source: widget.source,
       );
       if (mounted) {
-        messenger.showSnackBar(
+        messenger.showTrackedSnackBar(
           SnackBar(content: Text(AppLocalizations.of(context).regionSaved)),
         );
         Navigator.of(context).pop(region);
       }
     } catch (e) {
       if (mounted) {
-        messenger.showSnackBar(
+        messenger.showTrackedSnackBar(
           SnackBar(
             content: Text(AppLocalizations.of(context).regionSelectionFailed),
           ),

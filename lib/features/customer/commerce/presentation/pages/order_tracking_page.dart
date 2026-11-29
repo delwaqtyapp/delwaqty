@@ -1,3 +1,5 @@
+import 'package:delwaqty/core/extensions/context_extensions.dart'
+    show TrackedSnackBar;
 import 'package:delwaqty/shared/widgets/readable_fit_text.dart';
 import 'package:delwaqty/shared/widgets/delivery_handoff_button.dart';
 import 'package:flutter/material.dart';
@@ -789,9 +791,11 @@ class _DriverRatingSectionState extends ConsumerState<DriverRatingSection> {
                 : _commentController.text,
           );
       if (mounted) setState(() => _submitted = true);
-      messenger.showSnackBar(SnackBar(content: Text(l10n.success)));
+      messenger.showTrackedSnackBar(SnackBar(content: Text(l10n.success)));
     } catch (e) {
-      messenger.showSnackBar(SnackBar(content: Text(appErrorText(context, e))));
+      messenger.showTrackedSnackBar(
+        SnackBar(content: Text(appErrorText(context, e))),
+      );
     } finally {
       if (mounted) setState(() => _submitting = false);
     }

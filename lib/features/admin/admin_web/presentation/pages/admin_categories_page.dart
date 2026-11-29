@@ -1,3 +1,6 @@
+import 'package:delwaqty/core/extensions/context_extensions.dart'
+    show TrackedSnackBar;
+
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
@@ -67,7 +70,7 @@ class _AdminCategoriesPageState extends ConsumerState<AdminCategoriesPage> {
       await _refresh();
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
+        ScaffoldMessenger.of(context).showTrackedSnackBar(
           SnackBar(
             content: Text(AppLocalizations.of(context).operationFailed),
             backgroundColor: Theme.of(context).colorScheme.error,
@@ -86,7 +89,7 @@ class _AdminCategoriesPageState extends ConsumerState<AdminCategoriesPage> {
       await _refresh();
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
+        ScaffoldMessenger.of(context).showTrackedSnackBar(
           SnackBar(
             content: Text(AppLocalizations.of(context).operationFailed),
             backgroundColor: Theme.of(context).colorScheme.error,
@@ -119,7 +122,7 @@ class _AdminCategoriesPageState extends ConsumerState<AdminCategoriesPage> {
       await _refresh();
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
+        ScaffoldMessenger.of(context).showTrackedSnackBar(
           SnackBar(
             content: Text(AppLocalizations.of(context).operationFailed),
             backgroundColor: Theme.of(context).colorScheme.error,
@@ -140,7 +143,7 @@ class _AdminCategoriesPageState extends ConsumerState<AdminCategoriesPage> {
       await _refresh();
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
+        ScaffoldMessenger.of(context).showTrackedSnackBar(
           SnackBar(
             content: Text(AppLocalizations.of(context).operationFailed),
             backgroundColor: Theme.of(context).colorScheme.error,
@@ -183,7 +186,7 @@ class _AdminCategoriesPageState extends ConsumerState<AdminCategoriesPage> {
       await _refresh();
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
+        ScaffoldMessenger.of(context).showTrackedSnackBar(
           SnackBar(
             content: Text(AppLocalizations.of(context).operationFailed),
             backgroundColor: Theme.of(context).colorScheme.error,
@@ -223,7 +226,7 @@ class _AdminCategoriesPageState extends ConsumerState<AdminCategoriesPage> {
       await _refresh();
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
+        ScaffoldMessenger.of(context).showTrackedSnackBar(
           SnackBar(
             content: Text(AppLocalizations.of(context).operationFailed),
             backgroundColor: Theme.of(context).colorScheme.error,
@@ -262,7 +265,7 @@ class _AdminCategoriesPageState extends ConsumerState<AdminCategoriesPage> {
       await _refresh();
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
+        ScaffoldMessenger.of(context).showTrackedSnackBar(
           SnackBar(
             content: Text(AppLocalizations.of(context).operationFailed),
             backgroundColor: Theme.of(context).colorScheme.error,

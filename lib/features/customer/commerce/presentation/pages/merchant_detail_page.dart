@@ -472,7 +472,7 @@ class _MerchantDetailPageState extends ConsumerState<MerchantDetailPage> {
               onTap: () {
                 Clipboard.setData(ClipboardData(text: merchant.name));
                 if (context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
+                  ScaffoldMessenger.of(context).showTrackedSnackBar(
                     SnackBar(
                       content: Text(merchant.name),
                       duration: const Duration(seconds: 1),
@@ -498,7 +498,7 @@ class _MerchantDetailPageState extends ConsumerState<MerchantDetailPage> {
                 if (await canLaunchUrl(uri)) {
                   await launchUrl(uri, mode: LaunchMode.externalApplication);
                 } else if (mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
+                  ScaffoldMessenger.of(context).showTrackedSnackBar(
                     SnackBar(content: Text(l10n.somethingWentWrong)),
                   );
                 }

@@ -1,3 +1,5 @@
+import 'package:delwaqty/core/extensions/context_extensions.dart'
+    show TrackedSnackBar;
 import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/core/utils/rpc_result.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
@@ -47,9 +49,9 @@ class _DeliveryHandoffButtonState extends State<DeliveryHandoffButton> {
       );
     } catch (error) {
       if (mounted)
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(appErrorText(context, error))));
+        ScaffoldMessenger.of(context).showTrackedSnackBar(
+          SnackBar(content: Text(appErrorText(context, error))),
+        );
     } finally {
       if (mounted) setState(() => _loading = false);
     }

@@ -1,3 +1,5 @@
+import 'package:delwaqty/core/extensions/context_extensions.dart'
+    show TrackedSnackBar;
 import 'package:delwaqty/core/theme/app_spacing.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -62,7 +64,7 @@ class _AdminProviderPricingPageState
     await _pager.loadMore();
     if (mounted && _pager.loadMoreFailed) {
       _pager.loadMoreFailed = false;
-      ScaffoldMessenger.of(context).showSnackBar(
+      ScaffoldMessenger.of(context).showTrackedSnackBar(
         SnackBar(content: Text(AppLocalizations.of(context).errorLoading)),
       );
     }
@@ -99,13 +101,15 @@ class _AdminProviderPricingPageState
       if (mounted) {
         ref.invalidate(categoryPricingProvider);
         _reload();
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(l10n.providerPricingSaved)));
+        ScaffoldMessenger.of(context).showTrackedSnackBar(
+          SnackBar(content: Text(l10n.providerPricingSaved)),
+        );
       }
     } catch (_) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(l10n.providerPricingFailed)));
+        ScaffoldMessenger.of(context).showTrackedSnackBar(
+          SnackBar(content: Text(l10n.providerPricingFailed)),
+        );
       }
     } finally {
       if (mounted) setState(() => _saving = false);
@@ -242,9 +246,9 @@ class _AdminProviderPricingPageState
       result['fixed_max'],
     ].any((v) => v != null && v.isNotEmpty && double.tryParse(v) == null);
     if (invalid || !_validRates(hourly, min, max)) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(l10n.providerPricingInvalidInput)));
+      ScaffoldMessenger.of(context).showTrackedSnackBar(
+        SnackBar(content: Text(l10n.providerPricingInvalidInput)),
+      );
       return;
     }
     // Explicit intended triple: blank fields are cleared via p_clear_fields
@@ -284,8 +288,9 @@ class _AdminProviderPricingPageState
     final min = _parseRate(result['fixed_min']);
     final max = _parseRate(result['fixed_max']);
     if (!_validRates(hourly, min, max)) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(l10n.providerPricingFailed)));
+      ScaffoldMessenger.of(context).showTrackedSnackBar(
+        SnackBar(content: Text(l10n.providerPricingFailed)),
+      );
       return;
     }
     await _save(() async {

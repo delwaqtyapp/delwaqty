@@ -50,11 +50,15 @@ class _AboutPageState extends ConsumerState<AboutPage> {
           result: result,
         );
       } else {
-        messenger.showSnackBar(SnackBar(content: Text(l10n.youAreUpToDate)));
+        messenger.showTrackedSnackBar(
+          SnackBar(content: Text(l10n.youAreUpToDate)),
+        );
       }
     } catch (_) {
       if (!mounted) return;
-      messenger.showSnackBar(SnackBar(content: Text(l10n.somethingWentWrong)));
+      messenger.showTrackedSnackBar(
+        SnackBar(content: Text(l10n.somethingWentWrong)),
+      );
     } finally {
       if (mounted) setState(() => _checking = false);
     }

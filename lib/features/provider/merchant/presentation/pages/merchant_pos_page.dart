@@ -1,3 +1,6 @@
+import 'package:delwaqty/core/extensions/context_extensions.dart'
+    show TrackedSnackBar;
+
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -163,7 +166,7 @@ class _MerchantPosPageState extends ConsumerState<MerchantPosPage> {
       );
       if (!mounted) return;
       final total = (res as Map)['total'];
-      ScaffoldMessenger.of(context).showSnackBar(
+      ScaffoldMessenger.of(context).showTrackedSnackBar(
         SnackBar(
           content: Text(
             '${l10n.posSaleComplete} — ${l10n.posSaleTotal}: '
@@ -185,7 +188,7 @@ class _MerchantPosPageState extends ConsumerState<MerchantPosPage> {
       ref.invalidate(merchantProductsProvider);
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
+      ScaffoldMessenger.of(context).showTrackedSnackBar(
         SnackBar(
           content: Text(
             '${l10n.posSaleFailed}: ${posSaleErrorText(context, e)}',
@@ -199,7 +202,7 @@ class _MerchantPosPageState extends ConsumerState<MerchantPosPage> {
   }
 
   void _showSnack(String message, {required bool isError}) {
-    ScaffoldMessenger.of(context).showSnackBar(
+    ScaffoldMessenger.of(context).showTrackedSnackBar(
       SnackBar(
         content: Text(message),
         backgroundColor: isError

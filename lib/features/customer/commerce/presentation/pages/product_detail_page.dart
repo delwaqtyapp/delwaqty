@@ -509,7 +509,7 @@ class _ProductDetailPageState extends ConsumerState<ProductDetailPage> {
                 onPressed: product.isAvailable && merchantOpen
                     ? () async {
                         if (_missingRequiredModifier) {
-                          ScaffoldMessenger.of(context).showSnackBar(
+                          ScaffoldMessenger.of(context).showTrackedSnackBar(
                             SnackBar(
                               content: Text(l10n.productModifierRequiredError),
                             ),
@@ -556,7 +556,7 @@ class _ProductDetailPageState extends ConsumerState<ProductDetailPage> {
                             ),
                           );
                           if (context.mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
+                            ScaffoldMessenger.of(context).showTrackedSnackBar(
                               SnackBar(
                                 content: Text(
                                   '${l10n.addedToCart} - ${totalPrice.toStringAsFixed(0)} ${l10n.currencySymbol}',
@@ -576,7 +576,7 @@ class _ProductDetailPageState extends ConsumerState<ProductDetailPage> {
                           }
                         } catch (e) {
                           if (context.mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
+                            ScaffoldMessenger.of(context).showTrackedSnackBar(
                               SnackBar(content: Text(appErrorText(context, e))),
                             );
                           }

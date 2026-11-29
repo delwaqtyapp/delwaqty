@@ -1,3 +1,6 @@
+import 'package:delwaqty/core/extensions/context_extensions.dart'
+    show TrackedSnackBar;
+
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -155,8 +158,9 @@ class _DeliveryHubBodyState extends ConsumerState<_DeliveryHubBody> {
     ref.listen<AsyncValue<bool>>(driverOnlineProvider(_driverId), (prev, next) {
       final wasOnline = prev?.value ?? false;
       if (wasOnline && next.hasError) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(l10n.wentOfflineLocation)));
+        ScaffoldMessenger.of(context).showTrackedSnackBar(
+          SnackBar(content: Text(l10n.wentOfflineLocation)),
+        );
       }
     });
 
@@ -291,7 +295,7 @@ class _DeliveryHubBodyState extends ConsumerState<_DeliveryHubBody> {
           unawaited(context.push('/driver/delivery/${offer.rideId}'));
         }
       } catch (e) {
-        messenger.showSnackBar(
+        messenger.showTrackedSnackBar(
           SnackBar(content: Text(l10n.somethingWentWrong)),
         );
       }
@@ -306,7 +310,9 @@ class _DeliveryHubBodyState extends ConsumerState<_DeliveryHubBody> {
     } else {
       // Batch 17 #2: the countdown expired (non-dismissible sheet pops null).
       // Tell the driver instead of silently returning to the radar.
-      messenger.showSnackBar(SnackBar(content: Text(l10n.offerTimedOut)));
+      messenger.showTrackedSnackBar(
+        SnackBar(content: Text(l10n.offerTimedOut)),
+      );
     }
   }
 
@@ -1020,7 +1026,7 @@ class _CapabilitiesBottomSheetState
       navigator.pop();
     } catch (e) {
       if (mounted) {
-        messenger.showSnackBar(
+        messenger.showTrackedSnackBar(
           SnackBar(content: Text(appErrorText(context, e))),
         );
       }

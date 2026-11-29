@@ -381,8 +381,9 @@ class _BranchFormSheetState extends ConsumerState<_BranchFormSheet> {
           .refreshDeepLocked();
       if (!mounted) return;
       if (loc == null) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(l10n.locationUnavailable)));
+        ScaffoldMessenger.of(context).showTrackedSnackBar(
+          SnackBar(content: Text(l10n.locationUnavailable)),
+        );
         return;
       }
       setState(() {
@@ -394,8 +395,9 @@ class _BranchFormSheetState extends ConsumerState<_BranchFormSheet> {
       });
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(appErrorText(context, e))));
+      ScaffoldMessenger.of(
+        context,
+      ).showTrackedSnackBar(SnackBar(content: Text(appErrorText(context, e))));
     } finally {
       if (mounted) setState(() => _gettingGps = false);
     }
@@ -647,8 +649,9 @@ class _BranchFormSheetState extends ConsumerState<_BranchFormSheet> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _saving = false);
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(appErrorText(context, e))));
+      ScaffoldMessenger.of(
+        context,
+      ).showTrackedSnackBar(SnackBar(content: Text(appErrorText(context, e))));
       return;
     }
     widget.onSaved();

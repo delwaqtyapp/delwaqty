@@ -1,3 +1,5 @@
+import 'package:delwaqty/core/extensions/context_extensions.dart'
+    show TrackedSnackBar;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -315,7 +317,7 @@ class AdminFinancialCenter extends ConsumerWidget {
                           final balance = '${res['balance_after'] ?? ''}';
                           if (ctx.mounted) Navigator.of(ctx).pop();
                           if (context.mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
+                            ScaffoldMessenger.of(context).showTrackedSnackBar(
                               SnackBar(
                                 content: Text(
                                   l10n.adjustWalletSuccess(balance),
@@ -455,7 +457,7 @@ class AdminFinancialCenter extends ConsumerWidget {
                         if ((res['ok'] as bool? ?? false) == true) {
                           if (ctx.mounted) Navigator.of(ctx).pop();
                           if (context.mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
+                            ScaffoldMessenger.of(context).showTrackedSnackBar(
                               SnackBar(content: Text(l10n.directTopupSuccess)),
                             );
                           }

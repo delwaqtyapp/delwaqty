@@ -1,3 +1,5 @@
+import 'package:delwaqty/core/extensions/context_extensions.dart'
+    show TrackedSnackBar;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
@@ -79,7 +81,7 @@ class _AdminSettlementsPageState extends ConsumerState<AdminSettlementsPage> {
       final code = res['code'] as String?;
       if (code == 'OK') {
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
+          ScaffoldMessenger.of(context).showTrackedSnackBar(
             SnackBar(
               content: Text(
                 approve ? l10n.settlementApproved : l10n.settlementRejected,
@@ -90,14 +92,16 @@ class _AdminSettlementsPageState extends ConsumerState<AdminSettlementsPage> {
         ref.invalidate(adminSettlementsProvider);
       } else {
         if (mounted) {
-          ScaffoldMessenger.of(context)
-              .showSnackBar(SnackBar(content: Text(l10n.operationFailed)));
+          ScaffoldMessenger.of(
+            context,
+          ).showTrackedSnackBar(SnackBar(content: Text(l10n.operationFailed)));
         }
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(appErrorText(context, e))));
+        ScaffoldMessenger.of(context).showTrackedSnackBar(
+          SnackBar(content: Text(appErrorText(context, e))),
+        );
       }
     } finally {
       if (mounted) setState(() => _busyId = null);
@@ -188,20 +192,23 @@ class _AdminSettlementsPageState extends ConsumerState<AdminSettlementsPage> {
       final code = res['code'] as String?;
       if (code == 'OK') {
         if (mounted) {
-          ScaffoldMessenger.of(context)
-              .showSnackBar(SnackBar(content: Text(l10n.settlementSubmitted)));
+          ScaffoldMessenger.of(context).showTrackedSnackBar(
+            SnackBar(content: Text(l10n.settlementSubmitted)),
+          );
         }
         ref.invalidate(adminSettlementsProvider);
       } else {
         if (mounted) {
-          ScaffoldMessenger.of(context)
-              .showSnackBar(SnackBar(content: Text(l10n.operationFailed)));
+          ScaffoldMessenger.of(
+            context,
+          ).showTrackedSnackBar(SnackBar(content: Text(l10n.operationFailed)));
         }
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(appErrorText(context, e))));
+        ScaffoldMessenger.of(context).showTrackedSnackBar(
+          SnackBar(content: Text(appErrorText(context, e))),
+        );
       }
     }
   }

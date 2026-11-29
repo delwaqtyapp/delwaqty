@@ -132,7 +132,7 @@ class _ServiceBookingPageState extends ConsumerState<ServiceBookingPage> {
         ? _addressController.text.trim()
         : (ref.read(userLocationProvider).value?.detailedAddress ?? '').trim();
     if (resolvedAddress.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
+      ScaffoldMessenger.of(context).showTrackedSnackBar(
         SnackBar(
           content: Text(l10n.addressRequired),
           backgroundColor: Theme.of(context).colorScheme.error,
@@ -180,7 +180,7 @@ class _ServiceBookingPageState extends ConsumerState<ServiceBookingPage> {
       );
 
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
+        ScaffoldMessenger.of(context).showTrackedSnackBar(
           SnackBar(
             content: Text(l10n.bookingSubmitted),
             backgroundColor: AppColors.successLight,
@@ -190,7 +190,7 @@ class _ServiceBookingPageState extends ConsumerState<ServiceBookingPage> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
+        ScaffoldMessenger.of(context).showTrackedSnackBar(
           SnackBar(
             content: Text(l10n.bookingErrorRetry),
             backgroundColor: Theme.of(context).colorScheme.error,

@@ -1,3 +1,6 @@
+import 'package:delwaqty/core/extensions/context_extensions.dart'
+    show TrackedSnackBar;
+
 import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
@@ -73,7 +76,7 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
           .replaceAll(RegExp(r'[^\d+]'), '');
       if (phone.isEmpty) {
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
+          ScaffoldMessenger.of(context).showTrackedSnackBar(
             SnackBar(content: Text(AppLocalizations.of(context).errorNotFound)),
           );
         }
@@ -85,8 +88,9 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
       );
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(appErrorText(context, e))));
+        ScaffoldMessenger.of(context).showTrackedSnackBar(
+          SnackBar(content: Text(appErrorText(context, e))),
+        );
       }
     }
   }
@@ -911,8 +915,9 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
       _scrollToBottom();
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(appErrorText(context, e))));
+        ScaffoldMessenger.of(context).showTrackedSnackBar(
+          SnackBar(content: Text(appErrorText(context, e))),
+        );
       }
     }
   }
@@ -931,8 +936,9 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
       _scrollToBottom();
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(appErrorText(context, e))));
+        ScaffoldMessenger.of(context).showTrackedSnackBar(
+          SnackBar(content: Text(appErrorText(context, e))),
+        );
       }
     }
   }
@@ -951,8 +957,9 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
       );
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(appErrorText(context, e))));
+        ScaffoldMessenger.of(context).showTrackedSnackBar(
+          SnackBar(content: Text(appErrorText(context, e))),
+        );
       }
     }
   }
@@ -1323,7 +1330,7 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
     if (!_isRoomActive() && mounted) {
       final l10n = AppLocalizations.of(context);
       ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(l10n.chatClosed)));
+          .showTrackedSnackBar(SnackBar(content: Text(l10n.chatClosed)));
       return;
     }
     setState(() => _isSendingMedia = true);
@@ -1360,8 +1367,9 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
       _scrollToBottom();
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(appErrorText(context, e))));
+        ScaffoldMessenger.of(context).showTrackedSnackBar(
+          SnackBar(content: Text(appErrorText(context, e))),
+        );
       }
     } finally {
       if (mounted) setState(() => _isSendingMedia = false);
@@ -1375,7 +1383,7 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
     if (!_isRoomActive() && mounted) {
       final l10n = AppLocalizations.of(context);
       ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(l10n.chatClosed)));
+          .showTrackedSnackBar(SnackBar(content: Text(l10n.chatClosed)));
       return;
     }
     final l10n = AppLocalizations.of(context);
@@ -1406,8 +1414,9 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
       await _openOutgoingCallSheet(sent.id);
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(appErrorText(context, e))));
+        ScaffoldMessenger.of(context).showTrackedSnackBar(
+          SnackBar(content: Text(appErrorText(context, e))),
+        );
       }
     }
   }
@@ -1517,7 +1526,7 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
       if (mounted) {
         final l10n = AppLocalizations.of(context);
         ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(l10n.chatClosed)));
+            .showTrackedSnackBar(SnackBar(content: Text(l10n.chatClosed)));
       }
       return;
     }
@@ -1547,8 +1556,9 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
       _scrollToBottom();
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(appErrorText(context, e))));
+      ScaffoldMessenger.of(
+        context,
+      ).showTrackedSnackBar(SnackBar(content: Text(appErrorText(context, e))));
     }
   }
 
@@ -1581,8 +1591,9 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
       if (mounted) Navigator.of(context).pop();
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(appErrorText(context, e))));
+        ScaffoldMessenger.of(context).showTrackedSnackBar(
+          SnackBar(content: Text(appErrorText(context, e))),
+        );
       }
     }
   }
@@ -1616,8 +1627,9 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
       if (mounted) Navigator.of(context).pop();
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(appErrorText(context, e))));
+        ScaffoldMessenger.of(context).showTrackedSnackBar(
+          SnackBar(content: Text(appErrorText(context, e))),
+        );
       }
     }
   }

@@ -36,68 +36,6 @@ class _DataPrivacyPageState extends ConsumerState<DataPrivacyPage> {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          Container(
-            padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-              gradient: const LinearGradient(
-                colors: [
-                  AppColors.brandPurpleDeep,
-                  AppColors.brandPurple,
-                  AppColors.brandViolet,
-                ],
-                begin: AlignmentDirectional.topStart,
-                end: AlignmentDirectional.bottomEnd,
-              ),
-              borderRadius: BorderRadius.circular(20),
-              boxShadow: [
-                BoxShadow(
-                  color: AppColors.brandPurple.withValues(alpha: 0.25),
-                  blurRadius: 16,
-                  offset: const Offset(0, 6),
-                ),
-              ],
-            ),
-            child: Row(
-              children: [
-                Container(
-                  width: 48,
-                  height: 48,
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.16),
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  child: const Icon(
-                    Icons.storage_rounded,
-                    color: Colors.white,
-                    size: 26,
-                  ),
-                ),
-                const SizedBox(width: 16),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        l10n.dataPrivacy,
-                        style: context.textTheme.titleMedium?.copyWith(
-                          color: Colors.white,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        l10n.privacy,
-                        style: context.textTheme.bodySmall?.copyWith(
-                          color: Colors.white.withValues(alpha: 0.85),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 20),
           Material(
             color: cs.surfaceContainerLowest,
             clipBehavior: Clip.antiAlias,
@@ -248,7 +186,7 @@ class _DataPrivacyPageState extends ConsumerState<DataPrivacyPage> {
     final client = ref.read(supabaseClientProvider);
     final uid = client.auth.currentUser?.id;
     if (uid == null) {
-      messenger.showSnackBar(
+      messenger.showTrackedSnackBar(
         SnackBar(
           content: Text(l10n.loginRequired),
           behavior: SnackBarBehavior.floating,
@@ -275,7 +213,7 @@ class _DataPrivacyPageState extends ConsumerState<DataPrivacyPage> {
       });
       await Clipboard.setData(ClipboardData(text: export));
       if (!mounted) return;
-      messenger.showSnackBar(
+      messenger.showTrackedSnackBar(
         SnackBar(
           content: Text(l10n.dataExported),
           behavior: SnackBarBehavior.floating,
@@ -283,7 +221,7 @@ class _DataPrivacyPageState extends ConsumerState<DataPrivacyPage> {
       );
     } catch (_) {
       if (!mounted) return;
-      messenger.showSnackBar(
+      messenger.showTrackedSnackBar(
         SnackBar(
           content: Text(l10n.somethingWentWrong),
           behavior: SnackBarBehavior.floating,
@@ -306,9 +244,13 @@ class _DataPrivacyPageState extends ConsumerState<DataPrivacyPage> {
     if (!mounted) return;
     final authState = ref.read(authStateProvider);
     if (authState is AuthUnauthenticated) {
-      messenger.showSnackBar(SnackBar(content: Text(l10n.accountDeleted)));
+      messenger.showTrackedSnackBar(
+        SnackBar(content: Text(l10n.accountDeleted)),
+      );
     } else if (authState is AuthError) {
-      messenger.showSnackBar(SnackBar(content: Text(l10n.accountDeletionInfo)));
+      messenger.showTrackedSnackBar(
+        SnackBar(content: Text(l10n.accountDeletionInfo)),
+      );
     }
   }
 }

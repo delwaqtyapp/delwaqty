@@ -1,3 +1,5 @@
+import 'package:delwaqty/core/extensions/context_extensions.dart'
+    show TrackedSnackBar;
 import 'package:flutter/material.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
@@ -146,6 +148,6 @@ class AppSnackbar {
           : null,
     );
 
-    return ScaffoldMessenger.of(context).showSnackBar(snackBar);
+    return ScaffoldMessenger.of(context).showTrackedSnackBar(snackBar);
   }
 }

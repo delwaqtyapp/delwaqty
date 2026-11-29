@@ -1,3 +1,6 @@
+import 'package:delwaqty/core/extensions/context_extensions.dart'
+    show TrackedSnackBar;
+
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -211,7 +214,7 @@ class _AdminCategoriesManagementPageState
   void _showError(Object e) {
     if (!mounted) return;
     final l10n = AppLocalizations.of(context);
-    ScaffoldMessenger.of(context).showSnackBar(
+    ScaffoldMessenger.of(context).showTrackedSnackBar(
       SnackBar(
         content: Text(l10n.operationFailed),
         backgroundColor: Theme.of(context).colorScheme.error,

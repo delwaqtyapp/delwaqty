@@ -1,3 +1,5 @@
+import 'package:delwaqty/core/extensions/context_extensions.dart'
+    show TrackedSnackBar;
 import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -173,7 +175,7 @@ class AdminPenaltiesPolicyPage extends ConsumerWidget {
     if (saved == true && context.mounted) {
       onSaved();
       ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(l10n.penaltyUpdated)));
+          .showTrackedSnackBar(SnackBar(content: Text(l10n.penaltyUpdated)));
     }
   }
 }
@@ -227,8 +229,9 @@ class _PenaltyEditDialogState extends State<_PenaltyEditDialog> {
     } catch (e) {
       if (mounted) {
         setState(() => _saving = false);
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(appErrorText(context, e))));
+        ScaffoldMessenger.of(context).showTrackedSnackBar(
+          SnackBar(content: Text(appErrorText(context, e))),
+        );
       }
     }
   }

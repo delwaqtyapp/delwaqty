@@ -1,3 +1,5 @@
+import 'package:delwaqty/core/extensions/context_extensions.dart'
+    show TrackedSnackBar;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
@@ -342,7 +344,7 @@ class _ComplaintDetailSheetState extends ConsumerState<_ComplaintDetailSheet> {
     final auth = ref.read(authStateProvider);
     final adminId = auth is AuthAuthenticated ? auth.user.id : null;
     if (adminId == null) {
-      messenger.showSnackBar(SnackBar(content: Text(l10n.pleaseLogIn)));
+      messenger.showTrackedSnackBar(SnackBar(content: Text(l10n.pleaseLogIn)));
       return;
     }
 
@@ -353,11 +355,13 @@ class _ComplaintDetailSheetState extends ConsumerState<_ComplaintDetailSheet> {
       );
       ref.invalidate(escalationEventsProvider);
       widget.onStatusChanged();
-      messenger.showSnackBar(
+      messenger.showTrackedSnackBar(
         SnackBar(content: Text(l10n.complaintAssignedToYou)),
       );
     } catch (e) {
-      messenger.showSnackBar(SnackBar(content: Text(l10n.somethingWentWrong)));
+      messenger.showTrackedSnackBar(
+        SnackBar(content: Text(l10n.somethingWentWrong)),
+      );
     }
   }
 
@@ -385,7 +389,7 @@ class _ComplaintDetailSheetState extends ConsumerState<_ComplaintDetailSheet> {
           FilledButton(
             onPressed: () {
               if (reasonController.text.trim().isEmpty) {
-                ScaffoldMessenger.of(context).showSnackBar(
+                ScaffoldMessenger.of(context).showTrackedSnackBar(
                   SnackBar(content: Text(l10n.escalationRequired)),
                 );
                 return;
@@ -408,14 +412,15 @@ class _ComplaintDetailSheetState extends ConsumerState<_ComplaintDetailSheet> {
       widget.onStatusChanged();
       if (ctx.mounted) {
         Navigator.of(ctx).pop();
-        ScaffoldMessenger.of(ctx).showSnackBar(
+        ScaffoldMessenger.of(ctx).showTrackedSnackBar(
           SnackBar(content: Text(l10n.escalationEscalatedSuccess)),
         );
       }
     } catch (_) {
       if (ctx.mounted) {
-        ScaffoldMessenger.of(ctx)
-            .showSnackBar(SnackBar(content: Text(l10n.escalationFailed)));
+        ScaffoldMessenger.of(
+          ctx,
+        ).showTrackedSnackBar(SnackBar(content: Text(l10n.escalationFailed)));
       }
     }
   }
@@ -573,7 +578,9 @@ class _ComplaintDetailSheetState extends ConsumerState<_ComplaintDetailSheet> {
                     _noteController.clear();
                     widget.onStatusChanged();
                   } catch (e) {
-                    messenger.showSnackBar(SnackBar(content: Text(errorText)));
+                    messenger.showTrackedSnackBar(
+                      SnackBar(content: Text(errorText)),
+                    );
                   }
                 },
                 child: Text(AppLocalizations.of(context).addNote),

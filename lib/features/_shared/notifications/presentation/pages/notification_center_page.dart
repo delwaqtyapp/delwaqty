@@ -1,3 +1,5 @@
+import 'package:delwaqty/core/extensions/context_extensions.dart'
+    show TrackedSnackBar;
 import 'package:flutter/material.dart';
 import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -120,7 +122,7 @@ class _NotificationCenterPageState
 
   void _showActionError() {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
+    ScaffoldMessenger.of(context).showTrackedSnackBar(
       SnackBar(content: Text(AppLocalizations.of(context).somethingWentWrong)),
     );
   }

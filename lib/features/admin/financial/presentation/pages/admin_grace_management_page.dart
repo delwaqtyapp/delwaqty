@@ -1,3 +1,5 @@
+import 'package:delwaqty/core/extensions/context_extensions.dart'
+    show TrackedSnackBar;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
@@ -39,21 +41,23 @@ class _AdminGraceManagementPageState
       final code = res['code'] as String?;
       if (code == 'OK') {
         if (mounted) {
-          ScaffoldMessenger.of(context)
-              .showSnackBar(SnackBar(content: Text(l10n.graceLimitUpdated)));
+          ScaffoldMessenger.of(context).showTrackedSnackBar(
+            SnackBar(content: Text(l10n.graceLimitUpdated)),
+          );
         }
         ref.invalidate(graceAccountProvider);
       } else {
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
+          ScaffoldMessenger.of(context).showTrackedSnackBar(
             SnackBar(content: Text(l10n.failedWithError(code ?? 'unknown'))),
           );
         }
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(appErrorText(context, e))));
+        ScaffoldMessenger.of(context).showTrackedSnackBar(
+          SnackBar(content: Text(appErrorText(context, e))),
+        );
       }
     } finally {
       if (mounted) setState(() => _busy = false);

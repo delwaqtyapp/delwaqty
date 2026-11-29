@@ -1,3 +1,6 @@
+import 'package:delwaqty/core/extensions/context_extensions.dart'
+    show TrackedSnackBar;
+
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -76,7 +79,7 @@ class _DriverTopupRequestPageState
     final amount = double.tryParse(_amountController.text);
     if (amount == null || amount <= 0) {
       ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(l10n.enterValidAmount)));
+          .showTrackedSnackBar(SnackBar(content: Text(l10n.enterValidAmount)));
       return;
     }
     final confirmed = await showDialog<bool>(
@@ -125,17 +128,18 @@ class _DriverTopupRequestPageState
       if (!mounted) return;
       final ok = result['ok'] == true;
       final code = result['code'] ?? (ok ? 'OK' : 'ERROR');
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(l10n.topUpRequestCreated(code))));
+      ScaffoldMessenger.of(context).showTrackedSnackBar(
+        SnackBar(content: Text(l10n.topUpRequestCreated(code))),
+      );
       if (ok) {
         ref.invalidate(topupRequestsProvider);
         if (mounted) context.pop();
       }
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(appErrorText(context, e))));
+      ScaffoldMessenger.of(
+        context,
+      ).showTrackedSnackBar(SnackBar(content: Text(appErrorText(context, e))));
     } finally {
       if (mounted) setState(() => _submitting = false);
     }

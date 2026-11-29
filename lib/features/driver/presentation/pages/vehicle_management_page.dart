@@ -1,3 +1,5 @@
+import 'package:delwaqty/core/extensions/context_extensions.dart'
+    show TrackedSnackBar;
 import 'package:flutter/material.dart';
 import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -207,7 +209,7 @@ class _VehicleListBody extends ConsumerWidget {
                       ref.invalidate(_vehiclesProvider(driverId));
                     } catch (e) {
                       if (context.mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
+                        ScaffoldMessenger.of(context).showTrackedSnackBar(
                           SnackBar(content: Text(appErrorText(context, e))),
                         );
                       }
@@ -592,7 +594,7 @@ class _VehicleFormSheetState extends ConsumerState<_VehicleFormSheet> {
       if (mounted) Navigator.of(context).pop();
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
+        ScaffoldMessenger.of(context).showTrackedSnackBar(
           SnackBar(
             content: Text(AppLocalizations.of(context).somethingWentWrong),
           ),

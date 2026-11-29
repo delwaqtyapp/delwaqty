@@ -18,7 +18,6 @@ import 'package:delwaqty/shared/widgets/cairo_hero.dart';
 import 'package:delwaqty/features/customer/profile/presentation/widgets/profile_sections.dart';
 import 'package:delwaqty/gen/assets.gen.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
-import 'package:delwaqty/shared/widgets/animated_fade_in.dart';
 import 'package:delwaqty/shared/widgets/app_shell.dart';
 import 'package:delwaqty/shared/widgets/design/premium_card.dart';
 import 'package:delwaqty/shared/widgets/floating_glass_buttons.dart';
@@ -65,8 +64,13 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
           ),
           slivers: [
             if (user == null)
+              // Header skeleton: the same hero backdrop at the header height,
+              // so the tab never shows a blank page while the profile loads.
               SliverToBoxAdapter(
-                child: SizedBox(height: MediaQuery.paddingOf(context).top + 64),
+                child: SizedBox(
+                  height: MediaQuery.paddingOf(context).top + 340,
+                  child: Stack(children: const [CairoHeroBackdrop()]),
+                ),
               ),
             SliverPadding(
               padding: EdgeInsets.only(
@@ -80,40 +84,27 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
                   // content paints over the faded lower edge of the hero.
                   if (user != null) _buildHeader(context, user, l10n),
                   Transform.translate(
-                    offset: Offset(0, user == null ? 0 : -_heroOverlap),
+                    offset: const Offset(0, -_heroOverlap),
                     child: Padding(
-                      padding: EdgeInsets.fromLTRB(
-                        16,
-                        user == null ? 8 : 0,
-                        16,
-                        0,
-                      ),
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          AnimatedFadeIn(
-                            child: _buildQuickActions(
-                              context,
-                              isProvider,
-                              isDriver,
-                              l10n,
-                            ),
+                          _buildQuickActions(
+                            context,
+                            isProvider,
+                            isDriver,
+                            l10n,
                           ),
                           const SizedBox(height: 18),
-                          AnimatedFadeIn(
-                            delay: const Duration(milliseconds: 70),
-                            child: _buildAccountSection(
-                              context,
-                              isProvider,
-                              isDriver,
-                              l10n,
-                            ),
+                          _buildAccountSection(
+                            context,
+                            isProvider,
+                            isDriver,
+                            l10n,
                           ),
                           const SizedBox(height: 22),
-                          AnimatedFadeIn(
-                            delay: const Duration(milliseconds: 120),
-                            child: _buildLogoutButton(context, l10n),
-                          ),
+                          _buildLogoutButton(context, l10n),
                         ],
                       ),
                     ),

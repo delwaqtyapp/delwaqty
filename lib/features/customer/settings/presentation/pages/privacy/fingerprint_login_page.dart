@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:local_auth/local_auth.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' as supabase;
 import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/core/utils/validators.dart';
@@ -24,6 +25,7 @@ class _FingerprintLoginPageState extends ConsumerState<FingerprintLoginPage> {
   bool _enabled = false;
   String? _loginIdentifier;
   String? _userId;
+  bool _hasPassword = true;
   List<BiometricCredentials> _allCredentials = [];
 
   @override
@@ -38,12 +40,12 @@ class _FingerprintLoginPageState extends ConsumerState<FingerprintLoginPage> {
     if (user != null && mounted) {
       setState(() {
         _userId = user.id;
-        // The LOGIN identifier (phone or username), never the account
-        // email: email is not a login identifier (441).
         _loginIdentifier = biometricLoginIdentifier(
           phone: user.phone,
           username: user.username,
+          email: user.email,
         );
+        _hasPassword = _accountHasPassword();
       });
     }
     await _loadStatus();
@@ -52,6 +54,20 @@ class _FingerprintLoginPageState extends ConsumerState<FingerprintLoginPage> {
       final canCheck = await _localAuth.canCheckBiometrics;
       if (mounted) setState(() => _biometricAvailable = canCheck);
     } catch (_) {}
+  }
+
+  /// Google/Facebook-only accounts have no password, so there is nothing for
+  /// fingerprint login to replay. Unknown provider data counts as "has one".
+  bool _accountHasPassword() {
+    try {
+      final meta =
+          supabase.Supabase.instance.client.auth.currentUser?.appMetadata;
+      final providers = meta?['providers'];
+      if (providers is List && providers.isNotEmpty) {
+        return providers.contains('email');
+      }
+    } catch (_) {}
+    return true;
   }
 
   Future<void> _loadStatus() async {
@@ -90,13 +106,21 @@ class _FingerprintLoginPageState extends ConsumerState<FingerprintLoginPage> {
         );
         return;
       }
-      final identifier = _loginIdentifier;
-      if (identifier == null || identifier.isEmpty) {
-        // No phone or username on the account: there is no login
-        // identifier to replay, so biometric login cannot work.
+      if (!_hasPassword) {
         messenger.showTrackedSnackBar(
           SnackBar(
-            content: Text(l10n.tryAgain),
+            content: Text(l10n.biometricNeedsPassword),
+            behavior: SnackBarBehavior.floating,
+            duration: const Duration(seconds: 6),
+          ),
+        );
+        return;
+      }
+      final identifier = _loginIdentifier;
+      if (identifier == null || identifier.isEmpty) {
+        messenger.showTrackedSnackBar(
+          SnackBar(
+            content: Text(l10n.biometricNeedsIdentifier),
             behavior: SnackBarBehavior.floating,
           ),
         );

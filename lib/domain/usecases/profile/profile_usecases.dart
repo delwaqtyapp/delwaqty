@@ -56,6 +56,20 @@ class UpdateDateOfBirthUseCase {
   }
 }
 
+final setMyPhoneUseCaseProvider = Provider<SetMyPhoneUseCase>((ref) {
+  return SetMyPhoneUseCase(ref.watch(profileRepositoryProvider));
+});
+
+class SetMyPhoneUseCase {
+  SetMyPhoneUseCase(this._repository);
+
+  final ProfileRepository _repository;
+
+  Future<User> call({required String userId, required String phone}) {
+    return _repository.setMyPhone(userId: userId, phone: phone);
+  }
+}
+
 final uploadAvatarUseCaseProvider = Provider<UploadAvatarUseCase>((ref) {
   return UploadAvatarUseCase(ref.watch(profileRepositoryProvider));
 });

@@ -145,7 +145,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('clearing username leaves verified phone untouched', (
+  testWidgets('clearing username leaves the unchanged phone untouched', (
     tester,
   ) async {
     final oldHandler = FlutterError.onError;
@@ -169,7 +169,7 @@ void main() {
     await tester.enterText(find.byType(TextField).at(0), 'Only Name');
     await tester.enterText(find.byType(TextField).at(1), '');
     final phone = tester.widget<TextField>(find.byType(TextField).at(2));
-    expect(phone.readOnly, isTrue);
+    expect(phone.readOnly, isFalse);
     expect(phone.controller!.text, '01000000000');
     await tester.pump();
 
@@ -184,6 +184,46 @@ void main() {
         data: {'full_name': 'Only Name', 'username': null},
       ),
     ).called(1);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('changing the phone saves it through set_my_phone', (
+    tester,
+  ) async {
+    final oldHandler = FlutterError.onError;
+    FlutterError.onError = ignoreVisualAssertions(oldHandler);
+    addTearDown(() => FlutterError.onError = oldHandler);
+
+    when(
+      () => mockRepo.updateProfile(
+        userId: any(named: 'userId'),
+        data: any(named: 'data'),
+      ),
+    ).thenAnswer((_) async => _user);
+    when(
+      () => mockRepo.setMyPhone(
+        userId: any(named: 'userId'),
+        phone: any(named: 'phone'),
+      ),
+    ).thenAnswer((_) async => _user);
+
+    await tester.pumpWidget(_buildTestApp(mockRepo, prefs));
+    await tester.pump(const Duration(milliseconds: 800));
+
+    await tester.tap(find.text('Test Customer'));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump(const Duration(milliseconds: 400));
+
+    await tester.enterText(find.byType(TextField).at(2), '01011112222');
+    await tester.pump();
+
+    await tester.ensureVisible(find.text('Save Changes'));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.text('Save Changes'));
+    await tester.pump(const Duration(milliseconds: 400));
+
+    verify(() => mockRepo.setMyPhone(userId: 'u1', phone: '01011112222'))
+        .called(1);
     expect(tester.takeException(), isNull);
   });
 

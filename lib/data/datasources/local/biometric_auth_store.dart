@@ -25,9 +25,16 @@ class BiometricCredentials {
 /// phone when present, otherwise its username. NEVER an email - email
 /// is not a login identifier (441). Returns null when the account has
 /// no usable identifier; biometric enroll must not proceed then.
-String? biometricLoginIdentifier({String? phone, String? username}) {
-  if (phone != null && phone.isNotEmpty) return phone;
+String? biometricLoginIdentifier({
+  String? phone,
+  String? username,
+  String? email,
+}) {
+  // Username always logs in. A phone only logs in once verified, so it comes
+  // second; the account email is the last resort (email login is accepted).
   if (username != null && username.isNotEmpty) return username;
+  if (phone != null && phone.isNotEmpty) return phone;
+  if (email != null && email.isNotEmpty) return email;
   return null;
 }
 

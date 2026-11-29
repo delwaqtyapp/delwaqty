@@ -17779,6 +17779,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Continue'**
   String get activatedCelebrationContinue;
+
+  /// No description provided for @biometricNeedsPassword.
+  ///
+  /// In en, this message translates to:
+  /// **'Fingerprint login needs a password. Your account signed in with Google or Facebook and has none yet: use Forgot password on the login screen to set one, then come back.'**
+  String get biometricNeedsPassword;
+
+  /// No description provided for @biometricNeedsIdentifier.
+  ///
+  /// In en, this message translates to:
+  /// **'Add a username or phone number to your profile first, then turn on fingerprint login.'**
+  String get biometricNeedsIdentifier;
 }
 
 class _AppLocalizationsDelegate

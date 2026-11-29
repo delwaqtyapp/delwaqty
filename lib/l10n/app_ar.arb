@@ -3293,5 +3293,7 @@
   "verifiedCelebrationGreat": "رائع",
   "activatedCelebrationLine": "حسابك أصبح مفعّلًا.",
   "activatedCelebrationBody": "تم تأكيد بريدك الإلكتروني. أهلًا بك في دلوقتي!",
-  "activatedCelebrationContinue": "متابعة"
+  "activatedCelebrationContinue": "متابعة",
+  "biometricNeedsPassword": "تسجيل الدخول بالبصمة يحتاج كلمة مرور. حسابك مسجّل عبر جوجل أو فيسبوك ولا توجد له كلمة مرور بعد: استخدم «نسيت كلمة المرور» في شاشة الدخول لتعيين واحدة ثم ارجع هنا.",
+  "biometricNeedsIdentifier": "أضف اسم مستخدم أو رقم هاتف لملفك الشخصي أولاً ثم فعّل الدخول بالبصمة."
 }

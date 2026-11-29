@@ -156,6 +156,12 @@ class _FakeProfileRepository implements ProfileRepository {
   }) async => _fakeUser;
 
   @override
+  Future<User> setMyPhone({
+    required String userId,
+    required String phone,
+  }) async => _fakeUser;
+
+  @override
   Future<String> uploadAvatar({
     required String userId,
     required List<int> bytes,

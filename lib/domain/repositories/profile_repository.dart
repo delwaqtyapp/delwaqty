@@ -12,6 +12,10 @@ abstract class ProfileRepository {
     required String userId,
     required DateTime? dateOfBirth,
   });
+
+  /// Adds or changes the member's own phone number (unverified, not a
+  /// login identifier). Throws when the number is invalid or taken.
+  Future<User> setMyPhone({required String userId, required String phone});
   Future<String> uploadAvatar({
     required String userId,
     required List<int> bytes,

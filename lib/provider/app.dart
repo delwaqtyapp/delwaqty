@@ -94,6 +94,8 @@ class _ProviderAppState extends ConsumerState<ProviderApp>
         _handleLoginCallback();
       } else if (route == DeepLinkRoute.emailActivated) {
         unawaited(_handleEmailActivated());
+      } else if (route == DeepLinkRoute.linkExpired) {
+        unawaited(_handleLinkExpired());
       }
     });
     Future<void>.delayed(const Duration(milliseconds: 800), () async {
@@ -102,8 +104,18 @@ class _ProviderAppState extends ConsumerState<ProviderApp>
         unawaited(_handleLoginCallback());
       } else if (route == DeepLinkRoute.emailActivated && mounted) {
         unawaited(_handleEmailActivated());
+      } else if (route == DeepLinkRoute.linkExpired && mounted) {
+        unawaited(_handleLinkExpired());
       }
     });
+  }
+
+  Future<void> _handleLinkExpired() async {
+    await handleLinkExpiredDeepLink(
+      ref,
+      navigatorKey: providerRootNavigatorKey,
+      router: ref.read(providerGoRouterProvider),
+    );
   }
 
   Future<void> _handleEmailActivated() async {

@@ -94,4 +94,45 @@ void main() {
       );
     });
   });
+
+  group('DeepLinkResolver expired link', () {
+    test(
+      'an otp_expired error (fragment or query) is the linkExpired route',
+      () {
+        expect(
+          DeepLinkResolver.resolve(
+            'io.delwaqty://login-callback/activated#error=access_denied&error_code=otp_expired&error_description=Email+link+is+invalid+or+has+expired',
+          ),
+          DeepLinkRoute.linkExpired,
+        );
+        expect(
+          DeepLinkResolver.resolve(
+            'io.delwaqty://login-callback?error=access_denied&error_code=otp_expired',
+          ),
+          DeepLinkRoute.linkExpired,
+        );
+      },
+    );
+
+    test('other callback errors and good links keep their routes', () {
+      expect(
+        DeepLinkResolver.resolve(
+          'io.delwaqty://login-callback#error=access_denied&error_code=bad_oauth_callback',
+        ),
+        DeepLinkRoute.loginCallback,
+      );
+      expect(
+        DeepLinkResolver.resolve(
+          'io.delwaqty://login-callback/activated#access_token=a&type=signup',
+        ),
+        DeepLinkRoute.emailActivated,
+      );
+      expect(
+        DeepLinkResolver.resolve(
+          'io.delwaqty://login-callback#access_token=a&type=recovery',
+        ),
+        DeepLinkRoute.passwordRecovery,
+      );
+    });
+  });
 }

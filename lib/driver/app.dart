@@ -97,6 +97,8 @@ class _DriverAppState extends ConsumerState<DriverApp>
         _handleLoginCallback();
       } else if (route == DeepLinkRoute.emailActivated) {
         unawaited(_handleEmailActivated());
+      } else if (route == DeepLinkRoute.linkExpired) {
+        unawaited(_handleLinkExpired());
       }
     });
     Future<void>.delayed(const Duration(milliseconds: 800), () async {
@@ -105,8 +107,18 @@ class _DriverAppState extends ConsumerState<DriverApp>
         unawaited(_handleLoginCallback());
       } else if (route == DeepLinkRoute.emailActivated && mounted) {
         unawaited(_handleEmailActivated());
+      } else if (route == DeepLinkRoute.linkExpired && mounted) {
+        unawaited(_handleLinkExpired());
       }
     });
+  }
+
+  Future<void> _handleLinkExpired() async {
+    await handleLinkExpiredDeepLink(
+      ref,
+      navigatorKey: driverRootNavigatorKey,
+      router: ref.read(driverGoRouterProvider),
+    );
   }
 
   Future<void> _handleEmailActivated() async {

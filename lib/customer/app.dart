@@ -98,6 +98,8 @@ class _AppState extends ConsumerState<App> with WidgetsBindingObserver {
         _handleLoginCallback();
       } else if (route == DeepLinkRoute.emailActivated) {
         unawaited(_handleEmailActivated());
+      } else if (route == DeepLinkRoute.linkExpired) {
+        unawaited(_handleLinkExpired());
       }
     });
     // Cold start: the platform delivers the launching URI through the stream
@@ -108,8 +110,18 @@ class _AppState extends ConsumerState<App> with WidgetsBindingObserver {
         unawaited(_handleLoginCallback());
       } else if (route == DeepLinkRoute.emailActivated && mounted) {
         unawaited(_handleEmailActivated());
+      } else if (route == DeepLinkRoute.linkExpired && mounted) {
+        unawaited(_handleLinkExpired());
       }
     });
+  }
+
+  Future<void> _handleLinkExpired() async {
+    await handleLinkExpiredDeepLink(
+      ref,
+      navigatorKey: rootNavigatorKey,
+      router: ref.read(goRouterProvider),
+    );
   }
 
   Future<void> _handleEmailActivated() async {

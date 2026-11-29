@@ -25,6 +25,11 @@ enum DeepLinkRoute {
   /// recovery event; the app must show the set-new-password screen, never the
   /// "email verified" dialog.
   passwordRecovery,
+
+  /// `io.delwaqty://login-callback...` carrying `error_code=otp_expired`: an
+  /// activation or reset link that was already used or has expired. The app
+  /// tells the user to request a new one.
+  linkExpired,
 }
 
 class DeepLinkResolver {
@@ -53,6 +58,7 @@ class DeepLinkResolver {
     }
     if (!uri.hasAuthority) return null;
     return switch (uri.host) {
+      _callbackHost when _isExpired(uri) => DeepLinkRoute.linkExpired,
       _callbackHost when _isRecovery(uri) => DeepLinkRoute.passwordRecovery,
       // Only a link that carries a fresh session (implicit fragment tokens or
       // a PKCE code) counts as an activation; a bare /activated link from
@@ -63,6 +69,16 @@ class DeepLinkResolver {
       _ => null,
     };
   }
+
+  static Map<String, String> _params(Uri uri) => {
+    ...uri.queryParameters,
+    if (uri.fragment.contains('=')) ...Uri.splitQueryString(uri.fragment),
+  };
+
+  /// Only the "link used or expired" error: other callback errors (for
+  /// example a cancelled Google sign-in) keep the plain login-callback route.
+  static bool _isExpired(Uri uri) =>
+      _params(uri)['error_code'] == 'otp_expired';
 
   static bool _isRecovery(Uri uri) =>
       uri.queryParameters['type'] == 'recovery' ||

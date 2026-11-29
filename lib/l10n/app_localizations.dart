@@ -17533,6 +17533,30 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'You can also continue with Google from the sign-in screen.'**
   String get authSignupClosedGoogle;
+
+  /// No description provided for @authSignupBusy.
+  ///
+  /// In en, this message translates to:
+  /// **'Many people are signing up right now. Please try again in a few minutes.'**
+  String get authSignupBusy;
+
+  /// No description provided for @authSignupWait.
+  ///
+  /// In en, this message translates to:
+  /// **'Please wait a minute, then try again.'**
+  String get authSignupWait;
+
+  /// No description provided for @linkExpiredTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'This link can no longer be used'**
+  String get linkExpiredTitle;
+
+  /// No description provided for @linkExpiredBody.
+  ///
+  /// In en, this message translates to:
+  /// **'The link expired or was already used. If your account is not active yet, sign in and we will offer to send a new activation email. For a password reset, request a new reset link.'**
+  String get linkExpiredBody;
 }
 
 class _AppLocalizationsDelegate

@@ -9295,7 +9295,7 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String workApprovedAs(String role) {
-    return 'أصبح بإمكانك الآن العمل معنا $role.';
+    return 'أصبح بإمكانك الآن العمل معنا بصفتك $role.';
   }
 
   @override

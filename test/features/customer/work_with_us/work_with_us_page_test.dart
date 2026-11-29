@@ -236,7 +236,7 @@ void main() {
       expect(find.text('مبروك!'), findsOneWidget);
       expect(find.text('تمت الموافقة على طلبك.'), findsOneWidget);
       expect(
-        find.text('أصبح بإمكانك الآن العمل معنا ${c.$3}.'),
+        find.text('أصبح بإمكانك الآن العمل معنا بصفتك ${c.$3}.'),
         findsOneWidget,
       );
       expect(find.text(c.$2), findsOneWidget);
@@ -249,6 +249,45 @@ void main() {
       expect(find.text('مبروك!'), findsNothing);
     });
   }
+
+  testWidgets('approval celebration fits a small phone with large text (EN)', (
+    t,
+  ) async {
+    t.view.physicalSize = const Size(640, 900);
+    t.view.devicePixelRatio = 2;
+    addTearDown(t.view.reset);
+    await t.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        locale: const Locale('en'),
+        builder: (c, w) => MediaQuery(
+          data: MediaQuery.of(c)
+              .copyWith(textScaler: const TextScaler.linear(1.6)),
+          child: w!,
+        ),
+        home: Builder(
+          builder: (ctx) => TextButton(
+            onPressed: () => showWorkApprovedDialog(
+              ctx,
+              const WorkRequest(
+                id: 'a',
+                accountType: 'driver',
+                service: 'x',
+                displayName: 'x',
+                status: 'approved',
+              ),
+            ),
+            child: const Text('go'),
+          ),
+        ),
+      ),
+    );
+    await t.tap(find.text('go'));
+    await t.pumpAndSettle();
+    expect(find.text('Congratulations!'), findsOneWidget);
+    expect(t.takeException(), isNull);
+  });
 
   testWidgets('approval celebration later link closes it', (t) async {
     await t.pumpWidget(

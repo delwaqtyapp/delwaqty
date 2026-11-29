@@ -495,28 +495,31 @@ class AuthGradientButton extends StatelessWidget {
                         color: Colors.white,
                       ),
                     )
-                  : Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          label,
-                          style: const TextStyle(
-                            fontSize: 19,
-                            fontWeight: FontWeight.w800,
-                            color: Colors.white,
+                  : FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            label,
+                            style: const TextStyle(
+                              fontSize: 19,
+                              fontWeight: FontWeight.w800,
+                              color: Colors.white,
+                            ),
                           ),
-                        ),
-                        if (icon != null) ...[
-                          const SizedBox(width: 14),
-                          Container(
-                            width: 1,
-                            height: 26,
-                            color: Colors.white.withValues(alpha: 0.4),
-                          ),
-                          const SizedBox(width: 14),
-                          Icon(icon, color: Colors.white, size: 26),
+                          if (icon != null) ...[
+                            const SizedBox(width: 14),
+                            Container(
+                              width: 1,
+                              height: 26,
+                              color: Colors.white.withValues(alpha: 0.4),
+                            ),
+                            const SizedBox(width: 14),
+                            Icon(icon, color: Colors.white, size: 26),
+                          ],
                         ],
-                      ],
+                      ),
                     ),
             ),
           ),

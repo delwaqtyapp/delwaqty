@@ -3275,7 +3275,7 @@
   "@verifiedBadgeMissingDocs": {"placeholders": {"docs": {"type": "String"}}},
   "workApprovedRibbon": "مبروك!",
   "workApprovedLine": "تمت الموافقة على طلبك.",
-  "workApprovedAs": "أصبح بإمكانك الآن العمل معنا {role}.",
+  "workApprovedAs": "أصبح بإمكانك الآن العمل معنا بصفتك {role}.",
   "@workApprovedAs": {"placeholders": {"role": {"type": "String"}}},
   "workRoleDriver": "كابتن توصيل",
   "workRoleMerchant": "تاجر",

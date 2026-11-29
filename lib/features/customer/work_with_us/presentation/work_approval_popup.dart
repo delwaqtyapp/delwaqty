@@ -46,7 +46,7 @@ class _WorkApprovalPopupGateState extends ConsumerState<WorkApprovalPopupGate> {
 }
 
 /// Genie asset for the celebration card. Transparent, no background.
-const String kCelebrationGenieAsset = 'assets/egypt/delwaqty_logo_mark.webp';
+const String kCelebrationGenieAsset = 'assets/egypt/delwaqty_genie_flex.webp';
 
 class _RoleText {
   const _RoleText(this.role, this.button);
@@ -98,53 +98,55 @@ Future<void> showWorkApprovedDialog(BuildContext context, WorkRequest req) {
           ),
           child: Stack(
             children: [
-              Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const SizedBox(height: 8),
-                  const _CelebrationHero(),
-                  const SizedBox(height: 6),
-                  _Ribbon(text: l.workApprovedRibbon),
-                  const SizedBox(height: 14),
-                  Text(
-                    l.workApprovedLine,
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      color: AuthKit.ink,
-                      fontSize: 19,
-                      fontWeight: FontWeight.w900,
+              SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const SizedBox(height: 8),
+                    const _CelebrationHero(),
+                    const SizedBox(height: 6),
+                    _Ribbon(text: l.workApprovedRibbon),
+                    const SizedBox(height: 14),
+                    Text(
+                      l.workApprovedLine,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        color: AuthKit.ink,
+                        fontSize: 19,
+                        fontWeight: FontWeight.w900,
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    rt.role.isEmpty
-                        ? l.workApprovedBody
-                        : l.workApprovedAs(rt.role),
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      color: AuthKit.hint,
-                      fontSize: 15,
-                      fontWeight: FontWeight.w700,
+                    const SizedBox(height: 6),
+                    Text(
+                      rt.role.isEmpty
+                          ? l.workApprovedBody
+                          : l.workApprovedAs(rt.role),
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        color: AuthKit.hint,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 18),
-                  KeyedSubtree(
-                    key: const ValueKey('work_approved_download'),
-                    child: AuthGradientButton(
-                      label: rt.button,
-                      icon: Icons.download_rounded,
-                      onPressed: () {
-                        Navigator.of(ctx).pop();
-                        router?.push('/profile/app-invitations');
-                      },
+                    const SizedBox(height: 18),
+                    KeyedSubtree(
+                      key: const ValueKey('work_approved_download'),
+                      child: AuthGradientButton(
+                        label: rt.button,
+                        icon: Icons.download_rounded,
+                        onPressed: () {
+                          Navigator.of(ctx).pop();
+                          router?.push('/profile/app-invitations');
+                        },
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 10),
-                  AuthLink(
-                    l.workApprovedLater,
-                    onTap: () => Navigator.of(ctx).pop(),
-                  ),
-                ],
+                    const SizedBox(height: 10),
+                    AuthLink(
+                      l.workApprovedLater,
+                      onTap: () => Navigator.of(ctx).pop(),
+                    ),
+                  ],
+                ),
               ),
               PositionedDirectional(
                 top: 0,
@@ -179,7 +181,21 @@ class _CelebrationHeroState extends State<_CelebrationHero>
   late final AnimationController _c = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 2800),
-  )..forward();
+  );
+  bool _started = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_started) return;
+    _started = true;
+    // #431: no confetti when the system asks for reduced motion.
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _c.value = 1;
+    } else {
+      _c.forward();
+    }
+  }
 
   @override
   void dispose() {
@@ -231,7 +247,7 @@ class _Ribbon extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 36, vertical: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(14),
         gradient: const LinearGradient(
@@ -239,12 +255,16 @@ class _Ribbon extends StatelessWidget {
         ),
         border: Border.all(color: const Color(0xFFE8B84A), width: 2),
       ),
-      child: Text(
-        text,
-        style: const TextStyle(
-          color: Colors.white,
-          fontSize: 26,
-          fontWeight: FontWeight.w900,
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Text(
+          text,
+          maxLines: 1,
+          style: const TextStyle(
+            color: Colors.white,
+            fontSize: 26,
+            fontWeight: FontWeight.w900,
+          ),
         ),
       ),
     );

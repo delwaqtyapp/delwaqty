@@ -1471,6 +1471,8 @@
   "opPaymentsButton": "Payments",
   "opAccountSaved": "Saved",
   "opNoPayments": "No payments yet",
+  "topupNoReceiver": "Payment details for this method have not been added yet. Please choose another method or try again later.",
+  "topupSendToTitle": "Send the money to",
   "shareMerchant": "Share",
   "deliveryFeeLabel": "Delivery fee",
   "minimumOrderLabel": "Minimum order",

@@ -4530,6 +4530,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get opNoPayments => 'No payments yet';
 
   @override
+  String get topupNoReceiver =>
+      'Payment details for this method have not been added yet. Please choose another method or try again later.';
+
+  @override
+  String get topupSendToTitle => 'Send the money to';
+
+  @override
   String get shareMerchant => 'Share';
 
   @override

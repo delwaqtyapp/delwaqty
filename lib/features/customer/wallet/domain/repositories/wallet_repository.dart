@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:delwaqty/features/customer/wallet/domain/entities/wallet_balance.dart';
 import 'package:delwaqty/features/customer/wallet/domain/entities/wallet_transaction.dart';
 
@@ -13,6 +15,9 @@ abstract interface class WalletRepository {
     double amount,
     String method, {
     String? idempotencyKey,
+    String? transferReference,
+    Uint8List? proofBytes,
+    String? proofFileName,
   });
   Future<WalletTransaction> pay(
     String userId,

@@ -1469,6 +1469,8 @@
   "opPaymentsButton": "المدفوعات",
   "opAccountSaved": "اتحفظ",
   "opNoPayments": "مفيش مدفوعات لسه",
+  "topupNoReceiver": "بيانات الدفع لهذه الطريقة لسه ما اتضافتش. اختار طريقة تانية أو جرّب بعدين.",
+  "topupSendToTitle": "حوّل الفلوس على",
   "shareMerchant": "مشاركة",
   "deliveryFeeLabel": "رسوم التوصيل",
   "minimumOrderLabel": "الحد الأدنى للطلب",

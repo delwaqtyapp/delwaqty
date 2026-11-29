@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:delwaqty/features/customer/wallet/domain/entities/wallet_balance.dart';
 import 'package:delwaqty/features/customer/wallet/domain/entities/wallet_transaction.dart';
 import 'package:delwaqty/features/customer/wallet/domain/repositories/wallet_repository.dart';
@@ -25,8 +27,18 @@ class WalletRepositoryImpl implements WalletRepository {
     double amount,
     String method, {
     String? idempotencyKey,
-  }) =>
-      _dataSource.topUp(userId, amount, method, idempotencyKey: idempotencyKey);
+    String? transferReference,
+    Uint8List? proofBytes,
+    String? proofFileName,
+  }) => _dataSource.topUp(
+    userId,
+    amount,
+    method,
+    idempotencyKey: idempotencyKey,
+    transferReference: transferReference,
+    proofBytes: proofBytes,
+    proofFileName: proofFileName,
+  );
 
   @override
   Future<WalletTransaction> pay(

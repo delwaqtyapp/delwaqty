@@ -4495,6 +4495,13 @@ class AppLocalizationsAr extends AppLocalizations {
   String get opNoPayments => 'مفيش مدفوعات لسه';
 
   @override
+  String get topupNoReceiver =>
+      'بيانات الدفع لهذه الطريقة لسه ما اتضافتش. اختار طريقة تانية أو جرّب بعدين.';
+
+  @override
+  String get topupSendToTitle => 'حوّل الفلوس على';
+
+  @override
   String get shareMerchant => 'مشاركة';
 
   @override

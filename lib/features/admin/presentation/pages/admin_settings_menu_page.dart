@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:delwaqty/shared/widgets/support_unread_badge.dart';
 import 'package:delwaqty/core/config/app_mode_provider.dart';
 import 'package:delwaqty/core/constants/app_constants.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart';
@@ -388,6 +389,7 @@ class _AdminSettingsMenuPageState extends ConsumerState<AdminSettingsMenuPage> {
           icon: Icons.support_agent_rounded,
           color: AppColors.successLight,
           title: l10n.support,
+          badge: const SupportUnreadBadge(),
           onTap: () => context.go('/admin/support-chat'),
         ),
         _SectionTile(
@@ -636,6 +638,7 @@ class _SectionTile extends StatelessWidget {
     required this.color,
     required this.title,
     this.subtitle,
+    this.badge,
     required this.onTap,
   });
 
@@ -643,6 +646,7 @@ class _SectionTile extends StatelessWidget {
   final Color color;
   final String title;
   final String? subtitle;
+  final Widget? badge;
   final VoidCallback onTap;
 
   @override
@@ -652,7 +656,10 @@ class _SectionTile extends StatelessWidget {
       leading: _IconTile(icon: icon, color: color),
       title: Text(title),
       subtitle: subtitle == null ? null : Text(subtitle!),
-      trailing: const Icon(Icons.chevron_right_rounded, size: 22),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [?badge, const Icon(Icons.chevron_right_rounded, size: 22)],
+      ),
       onTap: onTap,
     );
   }

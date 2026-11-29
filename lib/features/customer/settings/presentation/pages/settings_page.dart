@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:package_info_plus/package_info_plus.dart';
+import 'package:delwaqty/shared/widgets/support_unread_badge.dart';
 import 'package:delwaqty/core/config/app_mode_provider.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:delwaqty/core/localization/locale_provider.dart';
@@ -199,6 +200,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                   icon: Icons.chat_bubble_outline_rounded,
                   color: primary,
                   title: l10n.contactUs,
+                  badge: const SupportUnreadBadge(),
                   onTap: () => context.push('/support'),
                 ),
                 ProfileSectionTile(

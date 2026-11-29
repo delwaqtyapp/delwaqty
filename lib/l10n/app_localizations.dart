@@ -8504,6 +8504,12 @@ abstract class AppLocalizations {
   /// **'Chat'**
   String get chat;
 
+  /// No description provided for @messagesTooltip.
+  ///
+  /// In en, this message translates to:
+  /// **'Messages'**
+  String get messagesTooltip;
+
   /// No description provided for @shareMerchant.
   ///
   /// In en, this message translates to:

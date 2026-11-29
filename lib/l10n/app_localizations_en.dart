@@ -4432,6 +4432,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get chat => 'Chat';
 
   @override
+  String get messagesTooltip => 'Messages';
+
+  @override
   String get shareMerchant => 'Share';
 
   @override

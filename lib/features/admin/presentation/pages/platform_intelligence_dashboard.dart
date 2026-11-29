@@ -50,6 +50,15 @@ class _PlatformIntelligenceDashboardState
               child: FloatingNotificationCircleButton(size: 40),
             ),
           ),
+          const Center(
+            child: Padding(
+              padding: EdgeInsetsDirectional.only(end: 6),
+              child: FloatingMessagesCircleButton(
+                size: 40,
+                route: '/admin/support-chat',
+              ),
+            ),
+          ),
           IconButton(
             tooltip: l10n.adminQuickActions,
             icon: const Icon(Icons.grid_view_rounded),

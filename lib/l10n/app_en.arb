@@ -1439,6 +1439,7 @@
   "deleteAllNotificationsConfirm": "Delete all notifications?",
   "deleteNotification": "Delete notification",
   "chat": "Chat",
+  "messagesTooltip": "Messages",
   "shareMerchant": "Share",
   "deliveryFeeLabel": "Delivery fee",
   "minimumOrderLabel": "Minimum order",

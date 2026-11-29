@@ -77,6 +77,47 @@ final unreadCountStreamProvider = StreamProvider<int>((ref) {
   return controller.stream;
 });
 
+/// Unread support-chat messages for the signed-in user (customer or admin).
+/// Refreshes on every chat_messages change; 0 for guests or on any error.
+final unreadSupportCountProvider = StreamProvider<int>((ref) {
+  ref.watch(authStateProvider);
+  final client = ref.watch(supabaseClientProvider);
+  final uid = client.auth.currentUser?.id;
+  if (uid == null) {
+    return Stream.value(0);
+  }
+
+  final controller = StreamController<int>.broadcast();
+
+  Future<void> check() async {
+    try {
+      final res = await client.rpc('my_unread_support_count');
+      if (!controller.isClosed) controller.add((res as num?)?.toInt() ?? 0);
+    } catch (_) {
+      if (!controller.isClosed) controller.add(0);
+    }
+  }
+
+  check();
+
+  final channel = client
+      .channel('unread-support-$uid')
+      .onPostgresChanges(
+        event: PostgresChangeEvent.all,
+        schema: 'public',
+        table: 'chat_messages',
+        callback: (_) => check(),
+      )
+      .subscribe();
+
+  ref.onDispose(() {
+    channel.unsubscribe();
+    controller.close();
+  });
+
+  return controller.stream;
+});
+
 class NotificationsModule extends FeatureModule {
   @override
   String get id => 'notifications';

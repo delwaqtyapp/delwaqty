@@ -1437,6 +1437,7 @@
   "deleteAllNotificationsConfirm": "حذف جميع الإشعارات؟",
   "deleteNotification": "حذف الإشعار",
   "chat": "محادثة",
+  "messagesTooltip": "الرسائل",
   "shareMerchant": "مشاركة",
   "deliveryFeeLabel": "رسوم التوصيل",
   "minimumOrderLabel": "الحد الأدنى للطلب",

@@ -82,6 +82,7 @@ flutter:
     - assets/profile/
     - assets/categories/
     - assets/auth/
+    - assets/celebration/
   fonts:
     - family: Cairo
       fonts:

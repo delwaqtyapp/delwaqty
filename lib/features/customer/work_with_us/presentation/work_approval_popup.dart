@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -234,32 +235,59 @@ class _CelebrationHeroState extends State<_CelebrationHero>
             ),
             Positioned(
               top: 0,
-              child: Image.asset(
-                kCelebrationGenieAsset,
-                height: 190,
-                fit: BoxFit.contain,
-                errorBuilder: (_, _, _) => const SizedBox(height: 190),
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  Transform.translate(
+                    offset: const Offset(0, 8),
+                    child: ImageFiltered(
+                      imageFilter: ui.ImageFilter.blur(sigmaX: 7, sigmaY: 7),
+                      child: Image.asset(
+                        kCelebrationGenieAsset,
+                        height: 196,
+                        fit: BoxFit.contain,
+                        color: const Color(0x4D2A1060),
+                        colorBlendMode: BlendMode.srcIn,
+                        errorBuilder: (_, _, _) => const SizedBox(height: 196),
+                      ),
+                    ),
+                  ),
+                  Image.asset(
+                    kCelebrationGenieAsset,
+                    height: 196,
+                    fit: BoxFit.contain,
+                    errorBuilder: (_, _, _) => const SizedBox(height: 196),
+                  ),
+                ],
               ),
             ),
             const Positioned(
-              top: 168,
+              top: 198,
               child: DecoratedBox(
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  color: Colors.white,
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [Color(0xFFFFE08A), Color(0xFFC98A1B)],
+                  ),
                   boxShadow: [
-                    BoxShadow(color: Color(0x55000000), blurRadius: 10),
+                    BoxShadow(
+                      color: Color(0x66000000),
+                      blurRadius: 10,
+                      offset: Offset(0, 3),
+                    ),
                   ],
                 ),
                 child: Padding(
-                  padding: EdgeInsets.all(3),
+                  padding: EdgeInsets.all(3.5),
                   child: CircleAvatar(
-                    radius: 27,
+                    radius: 24,
                     backgroundColor: Color(0xFF1B9E5A),
                     child: Icon(
                       Icons.check_rounded,
                       color: Colors.white,
-                      size: 38,
+                      size: 34,
                     ),
                   ),
                 ),
@@ -282,11 +310,11 @@ class _Ribbon extends StatelessWidget {
     return CustomPaint(
       painter: _BannerPainter(),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 44, vertical: 10),
+        padding: const EdgeInsets.fromLTRB(44, 26, 44, 10),
         child: FittedBox(
           fit: BoxFit.scaleDown,
           child: Text(
-            text,
+            '\u{1F389} $text',
             maxLines: 1,
             style: const TextStyle(
               color: Colors.white,
@@ -341,7 +369,7 @@ class _BannerPainter extends CustomPainter {
         ..shader = const LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: [Color(0xFF8B3DF0), Color(0xFF5B2BC0)],
+          colors: [Color(0xFF5A27C2), Color(0xFF34148A)],
         ).createShader(band.outerRect),
     );
     canvas.drawRRect(
@@ -349,7 +377,7 @@ class _BannerPainter extends CustomPainter {
       Paint()
         ..color = gold
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.5,
+        ..strokeWidth = 2,
     );
   }
 
@@ -364,26 +392,38 @@ class _RaysPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final c = Offset(size.width / 2, center);
-    final glow = Paint()
-      ..shader = const RadialGradient(
-        colors: [Color(0xCCFFE9A8), Color(0x00FFE9A8)],
-      ).createShader(Rect.fromCircle(center: c, radius: 130));
-    canvas.drawCircle(c, 130, glow);
-    final ray = Paint()..color = const Color(0x55FFD36B);
-    for (var i = 0; i < 12; i++) {
-      final a = i * math.pi / 6;
+    // Soft white-to-gold radial light.
+    canvas.drawCircle(
+      c,
+      150,
+      Paint()
+        ..shader = const RadialGradient(
+          colors: [Color(0xE6FFFFFF), Color(0x66FFE9A8), Color(0x00FFE9A8)],
+          stops: [0.0, 0.45, 1.0],
+        ).createShader(Rect.fromCircle(center: c, radius: 150)),
+    );
+    // Very faint thin rays that fade out with distance.
+    for (var i = 0; i < 36; i++) {
+      final a = i * math.pi / 18;
+      final tip = Offset(c.dx + 175 * math.cos(a), c.dy + 175 * math.sin(a));
       final path = Path()
         ..moveTo(c.dx, c.dy)
         ..lineTo(
-          c.dx + 150 * math.cos(a - 0.07),
-          c.dy + 150 * math.sin(a - 0.07),
+          c.dx + 175 * math.cos(a - 0.018),
+          c.dy + 175 * math.sin(a - 0.018),
         )
         ..lineTo(
-          c.dx + 150 * math.cos(a + 0.07),
-          c.dy + 150 * math.sin(a + 0.07),
+          c.dx + 175 * math.cos(a + 0.018),
+          c.dy + 175 * math.sin(a + 0.018),
         )
         ..close();
-      canvas.drawPath(path, ray);
+      canvas.drawPath(
+        path,
+        Paint()
+          ..shader = LinearGradient(
+            colors: const [Color(0x30FFD36B), Color(0x00FFD36B)],
+          ).createShader(Rect.fromPoints(c, tip)),
+      );
     }
   }
 
@@ -402,8 +442,6 @@ class _ConfettiPainter extends CustomPainter {
     Color(0xFFE8B84A),
     Color(0xFF14B8A6),
     Color(0xFF8B3DF0),
-    Color(0xFFEC4899),
-    Color(0xFF3B82F6),
     Color(0xFFFFD36B),
   ];
 
@@ -412,21 +450,21 @@ class _ConfettiPainter extends CustomPainter {
     final r = math.Random(11);
     final fade = t < 0.75 ? 1.0 : (1 - t) / 0.25;
     final ox = size.width / 2;
-    for (var i = 0; i < 70; i++) {
+    for (var i = 0; i < 38; i++) {
       final angle = -math.pi * (0.05 + 0.9 * r.nextDouble());
-      final power = 90 + r.nextDouble() * 150;
+      final power = 70 + r.nextDouble() * 120;
       final delay = r.nextDouble() * 0.15;
       final local = ((t - delay) / (1 - delay)).clamp(0.0, 1.0);
       final burst = Curves.easeOut.transform((local * 2.2).clamp(0.0, 1.0));
       final dx = math.cos(angle) * power * burst * 1.4;
-      final dy = math.sin(angle) * power * burst + 260 * local * local;
+      final dy = math.sin(angle) * power * burst + 200 * local * local;
       final pos = Offset(ox + dx, originY + dy);
       final paint = Paint()
         ..color = _colors[i % _colors.length].withValues(alpha: fade);
       canvas.save();
       canvas.translate(pos.dx, pos.dy);
       canvas.rotate(local * 10 + i);
-      if (i % 5 == 0) {
+      if (i % 9 == 0) {
         final p = Path()
           ..moveTo(-8, 0)
           ..quadraticBezierTo(-4, -6, 0, 0)
@@ -440,7 +478,7 @@ class _ConfettiPainter extends CustomPainter {
       } else {
         canvas.drawRRect(
           RRect.fromRectAndRadius(
-            const Rect.fromLTWH(-4.5, -2.5, 9, 5),
+            const Rect.fromLTWH(-3.5, -2, 7, 4),
             const Radius.circular(1),
           ),
           paint,

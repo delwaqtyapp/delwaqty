@@ -1,6 +1,8 @@
 import 'package:delwaqty/core/extensions/context_extensions.dart'
     show TrackedSnackBar;
 
+import 'package:delwaqty/shared/widgets/genie_art.dart';
+
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -212,11 +214,7 @@ class _WorkWithUsPageState extends ConsumerState<WorkWithUsPage> {
       decoration: _glass(),
       child: Column(
         children: [
-          const Icon(
-            Icons.hourglass_top_rounded,
-            size: 52,
-            color: AppColors.brandPurple,
-          ),
+          const GenieArt(kind: GenieKind.verifyPending, size: 52, artSize: 76),
           const SizedBox(height: 12),
           Text(
             l.workWithUsPendingTitle,

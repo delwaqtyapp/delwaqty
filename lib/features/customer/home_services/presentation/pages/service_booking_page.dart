@@ -1,3 +1,4 @@
+import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:delwaqty/core/utils/avatar_initial.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -234,6 +235,7 @@ class _ServiceBookingPageState extends ConsumerState<ServiceBookingPage> {
             providersAsync.when(
               loading: () => const ShimmerCard(height: 100),
               error: (_, _) => PremiumEmptyState(
+                art: GenieKind.error,
                 icon: Icons.error_outline,
                 title: l10n.error,
                 message: l10n.failedToLoadProviders,
@@ -244,6 +246,7 @@ class _ServiceBookingPageState extends ConsumerState<ServiceBookingPage> {
               data: (providers) {
                 if (providers.isEmpty) {
                   return PremiumEmptyState(
+                    art: GenieKind.trackSearching,
                     icon: Icons.person_off_outlined,
                     title: l10n.noProvidersAvailable,
                     message: l10n.noProvidersDescription,

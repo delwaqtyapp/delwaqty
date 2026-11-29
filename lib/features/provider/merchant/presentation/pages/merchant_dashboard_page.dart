@@ -1,3 +1,4 @@
+import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:delwaqty/shared/widgets/readable_fit_text.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -352,6 +353,7 @@ class _MerchantDashboardPageState extends ConsumerState<MerchantDashboardPage> {
         body: profileGate.hasFailed
             ? Center(
                 child: PremiumEmptyState(
+                  art: GenieKind.error,
                   icon: Icons.error_outline_rounded,
                   title: l10n.error,
                   message: l10n.errorLoading,
@@ -458,6 +460,7 @@ class _MerchantDashboardPageState extends ConsumerState<MerchantDashboardPage> {
                     child: Padding(
                       padding: const EdgeInsets.all(24),
                       child: PremiumEmptyState(
+                        art: GenieKind.error,
                         icon: Icons.error_outline_rounded,
                         title: l10n.error,
                         message: l10n.errorLoading,

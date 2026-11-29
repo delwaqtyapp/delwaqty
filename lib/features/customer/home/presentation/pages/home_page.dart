@@ -2300,7 +2300,7 @@ class _DiscoveryContent extends ConsumerWidget {
           key: const ValueKey('error'),
           padding: const EdgeInsets.all(20),
           child: PremiumEmptyState(
-            art: GenieKind.box,
+            art: GenieKind.trackSearching,
             icon: Icons.store_outlined,
             title: AppLocalizations.of(context).noResults,
             message: AppLocalizations.of(context).errorLoading,
@@ -2313,13 +2313,13 @@ class _DiscoveryContent extends ConsumerWidget {
               padding: const EdgeInsets.all(20),
               child: mode == DiscoveryMode.favorites
                   ? PremiumEmptyState(
-                      art: GenieKind.box,
+                      art: GenieKind.emptyFavorites,
                       icon: Icons.favorite_border_rounded,
                       title: AppLocalizations.of(context).noFavorites,
                       message: AppLocalizations.of(context).noFavoritesMessage,
                     )
                   : PremiumEmptyState(
-                      art: GenieKind.box,
+                      art: GenieKind.trackSearching,
                       icon: Icons.store_outlined,
                       title: AppLocalizations.of(context).noResults,
                       message: AppLocalizations.of(context).nearbyEmptyHint,

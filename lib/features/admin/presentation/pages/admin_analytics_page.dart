@@ -375,6 +375,7 @@ class _TopMerchantsSection extends StatelessWidget {
                 child: Center(child: CircularProgressIndicator()),
               ),
               error: (_, _) => PremiumEmptyState(
+                art: GenieKind.merchantStore,
                 icon: Icons.store_outlined,
                 title: l10n.noDataYet,
                 message: l10n.merchantPerformancePlaceholder,
@@ -382,6 +383,7 @@ class _TopMerchantsSection extends StatelessWidget {
               data: (merchants) {
                 if (merchants.isEmpty) {
                   return PremiumEmptyState(
+                    art: GenieKind.merchantStore,
                     icon: Icons.store_outlined,
                     title: l10n.noDataYet,
                     message: l10n.merchantPerformancePlaceholder,
@@ -504,6 +506,7 @@ class _DriverPerformanceSection extends StatelessWidget {
                 child: Center(child: CircularProgressIndicator()),
               ),
               error: (_, _) => PremiumEmptyState(
+                art: GenieKind.adminReports,
                 icon: Icons.speed_rounded,
                 title: l10n.noDataYet,
                 message: l10n.driverPerformancePlaceholder,
@@ -511,6 +514,7 @@ class _DriverPerformanceSection extends StatelessWidget {
               data: (drivers) {
                 if (drivers.isEmpty) {
                   return PremiumEmptyState(
+                    art: GenieKind.adminReports,
                     icon: Icons.speed_rounded,
                     title: l10n.noDataYet,
                     message: l10n.driverPerformancePlaceholder,

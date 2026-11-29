@@ -1,3 +1,4 @@
+import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter/material.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart';
@@ -159,6 +160,7 @@ class _AdminPayoutRequestsPageState extends State<AdminPayoutRequestsPage> {
             )
           : _rows.isEmpty
           ? PremiumEmptyState(
+              art: GenieKind.emptyWallet,
               icon: Icons.check_circle_outline_rounded,
               title: l10n.adminPayoutNone,
               message: l10n.allCaughtUp,

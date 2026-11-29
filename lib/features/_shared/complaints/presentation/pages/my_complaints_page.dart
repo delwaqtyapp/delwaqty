@@ -33,6 +33,7 @@ class _MyComplaintsPageState extends ConsumerState<MyComplaintsPage> {
       body: complaintsAsync.when(
         loading: () => const Center(child: AppLoaderCircular()),
         error: (e, _) => PremiumEmptyState(
+          art: GenieKind.error,
           icon: Icons.error_outline,
           title: l10n.error,
           message: appErrorText(context, e),
@@ -42,7 +43,7 @@ class _MyComplaintsPageState extends ConsumerState<MyComplaintsPage> {
         data: (complaints) {
           if (complaints.isEmpty) {
             return PremiumEmptyState(
-              art: GenieKind.box,
+              art: GenieKind.verifyApproved,
               icon: Icons.shield_outlined,
               title: l10n.noComplaints,
               message: l10n.noComplaintsDescription,

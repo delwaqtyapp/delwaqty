@@ -77,6 +77,7 @@ class AllServicesPage extends ConsumerWidget {
           itemBuilder: (_, _) => const ShimmerCard(height: 100),
         ),
         error: (_, _) => PremiumEmptyState(
+          art: GenieKind.error,
           icon: Icons.error_outline_rounded,
           title: l10n.error,
           message: l10n.errorLoading,
@@ -88,7 +89,7 @@ class AllServicesPage extends ConsumerWidget {
           final bookingItems = items.whereType<_BookingGridItem>().toList();
           if (platformItems.isEmpty && bookingItems.isEmpty) {
             return PremiumEmptyState(
-              art: GenieKind.box,
+              art: GenieKind.trackSearching,
               icon: Icons.apps_outlined,
               title: l10n.noResults,
               message: l10n.nearbyEmptyHint,

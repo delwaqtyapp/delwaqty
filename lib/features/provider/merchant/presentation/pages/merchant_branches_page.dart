@@ -65,6 +65,7 @@ class _MerchantBranchesPageState extends ConsumerState<MerchantBranchesPage> {
         ),
         error: (e, _) => Center(
           child: PremiumEmptyState(
+            art: GenieKind.error,
             icon: Icons.error_outline_rounded,
             title: l10n.error,
             message: l10n.errorLoading,
@@ -76,7 +77,7 @@ class _MerchantBranchesPageState extends ConsumerState<MerchantBranchesPage> {
           if (branches.isEmpty) {
             return Center(
               child: PremiumEmptyState(
-                art: GenieKind.box,
+                art: GenieKind.merchantStore,
                 icon: Icons.store_outlined,
                 title: l10n.noBranches,
                 message: l10n.noBranches,

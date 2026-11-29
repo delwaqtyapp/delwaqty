@@ -261,10 +261,12 @@ class _MessageView extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(
-            icon,
+          GenieArt(
+            kind: icon == Icons.error_outline_rounded
+                ? GenieKind.error
+                : GenieKind.trackSearching,
             size: 48,
-            color: Theme.of(context).colorScheme.onSurfaceVariant,
+            artSize: 72,
           ),
           const SizedBox(height: 12),
           Text(text, style: Theme.of(context).textTheme.bodyLarge),

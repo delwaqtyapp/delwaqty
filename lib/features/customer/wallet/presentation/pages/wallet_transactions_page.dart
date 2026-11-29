@@ -27,6 +27,7 @@ class WalletTransactionsPage extends ConsumerWidget {
         appBar: AppBar(title: Text(l10n.transactions)),
         body: Center(
           child: PremiumEmptyState(
+            art: GenieKind.emptyWallet,
             icon: Icons.lock_outline_rounded,
             title: l10n.loginRequired,
             message: l10n.loginRequired,
@@ -86,6 +87,7 @@ class WalletTransactionsPage extends ConsumerWidget {
             children: [
               const SizedBox(height: 80),
               PremiumEmptyState(
+                art: GenieKind.error,
                 icon: Icons.error_outline,
                 title: l10n.error,
                 message: appErrorText(context, e),

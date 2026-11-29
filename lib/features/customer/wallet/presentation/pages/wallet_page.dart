@@ -28,7 +28,7 @@ class WalletPage extends ConsumerWidget {
         appBar: AppBar(title: Text(l10n.wallet)),
         body: Center(
           child: PremiumEmptyState(
-            art: GenieKind.box,
+            art: GenieKind.emptyWallet,
             icon: Icons.account_balance_wallet_outlined,
             title: l10n.login,
             message: l10n.loginToViewWallet,
@@ -102,6 +102,7 @@ class WalletPage extends ConsumerWidget {
                 ),
                 loading: () => const ShimmerCard(height: 140),
                 error: (e, _) => PremiumEmptyState(
+                  art: GenieKind.error,
                   icon: Icons.error_outline,
                   title: l10n.error,
                   message: appErrorText(context, e),
@@ -178,6 +179,7 @@ class WalletPage extends ConsumerWidget {
                 error: (e, _) => Padding(
                   padding: const EdgeInsets.symmetric(vertical: 24),
                   child: PremiumEmptyState(
+                    art: GenieKind.error,
                     icon: Icons.error_outline,
                     title: l10n.error,
                     message: appErrorText(context, e),

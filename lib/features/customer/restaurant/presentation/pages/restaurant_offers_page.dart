@@ -34,7 +34,7 @@ class RestaurantOffersPage extends ConsumerWidget {
           if (offers.isEmpty) {
             return Center(
               child: PremiumEmptyState(
-                art: GenieKind.box,
+                art: GenieKind.adminReports,
                 icon: Icons.local_offer_outlined,
                 title: l10n.noOffersAvailable,
                 message: l10n.nearbyEmptyHint,

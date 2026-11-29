@@ -1,3 +1,4 @@
+import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter/material.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/shared/widgets/premium_empty_state.dart';
@@ -70,6 +71,7 @@ class _AccessBodyState extends State<_AccessBody> {
         if (snap.hasError) {
           return Center(
             child: PremiumEmptyState(
+              art: GenieKind.error,
               icon: Icons.error_outline,
               title: l10n.error,
               message: appErrorText(context, snap.error!),

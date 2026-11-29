@@ -85,6 +85,7 @@ class _ProviderBannersPageState extends ConsumerState<ProviderBannersPage> {
           child: Padding(
             padding: const EdgeInsets.all(24),
             child: PremiumEmptyState(
+              art: GenieKind.error,
               icon: Icons.error_outline_rounded,
               title: l10n.error,
               message: appErrorText(context, e),
@@ -99,7 +100,7 @@ class _ProviderBannersPageState extends ConsumerState<ProviderBannersPage> {
               child: Padding(
                 padding: const EdgeInsets.all(24),
                 child: PremiumEmptyState(
-                  art: GenieKind.box,
+                  art: GenieKind.adminReports,
                   icon: Icons.view_carousel_outlined,
                   title: l10n.adminBannersTitle,
                   message: l10n.noResultsFound,

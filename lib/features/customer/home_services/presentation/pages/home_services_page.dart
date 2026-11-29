@@ -45,6 +45,7 @@ class HomeServicesPage extends ConsumerWidget {
             children: [
               const SizedBox(height: 80),
               PremiumEmptyState(
+                art: GenieKind.error,
                 icon: Icons.error_outline,
                 title: l10n.error,
                 message: l10n.errorLoading,
@@ -60,7 +61,7 @@ class HomeServicesPage extends ConsumerWidget {
                 children: [
                   const SizedBox(height: 80),
                   PremiumEmptyState(
-                    art: GenieKind.box,
+                    art: GenieKind.trackSearching,
                     icon: Icons.home_repair_service_outlined,
                     title: l10n.noResults,
                     message: l10n.nearbyEmptyHint,

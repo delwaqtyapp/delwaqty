@@ -121,7 +121,7 @@ class _RestaurantReservationPageState
                 data: (slots) {
                   if (slots.isEmpty) {
                     return PremiumEmptyState(
-                      art: GenieKind.box,
+                      art: GenieKind.verifyPending,
                       icon: Icons.event_busy_outlined,
                       title: l10n.noSlotsAvailable,
                       message: l10n.tryDifferentDate,

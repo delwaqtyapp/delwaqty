@@ -95,6 +95,7 @@ class _ServiceProvidersPageState extends ConsumerState<ServiceProvidersPage> {
                 itemBuilder: (_, _) => const ShimmerCard(),
               ),
               error: (_, _) => PremiumEmptyState(
+                art: GenieKind.error,
                 icon: Icons.error_outline,
                 title: l10n.error,
                 message: l10n.errorLoading,
@@ -136,7 +137,7 @@ class _ServiceProvidersPageState extends ConsumerState<ServiceProvidersPage> {
                     : [...withCoords, ...withoutCoords];
                 if (visible.isEmpty) {
                   return PremiumEmptyState(
-                    art: GenieKind.box,
+                    art: GenieKind.trackSearching,
                     icon: Icons.person_search_rounded,
                     title: l10n.noProvidersFound,
                     message: l10n.noProvidersNearby,

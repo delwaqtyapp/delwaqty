@@ -602,10 +602,10 @@ class _EmptyReviews extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: 24),
       child: Column(
         children: [
-          Icon(
-            Icons.rate_review_outlined,
+          const GenieArt(
+            kind: GenieKind.merchantReviews,
             size: 48,
-            color: theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.4),
+            artSize: 64,
           ),
           const SizedBox(height: 8),
           Text(l10n.noReviewsYet, style: theme.textTheme.titleSmall),

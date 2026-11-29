@@ -1,3 +1,4 @@
+import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:delwaqty/features/admin/financial/presentation/providers/admin_financial_providers.dart';
@@ -54,6 +55,7 @@ class AdminOwnerDashboardPage extends ConsumerWidget {
                 ),
                 error: (e, _) => PremiumCard(
                   child: PremiumEmptyState(
+                    art: GenieKind.error,
                     icon: Icons.error_outline_rounded,
                     title: l10n.error,
                     message: appErrorText(context, e),
@@ -74,6 +76,7 @@ class AdminOwnerDashboardPage extends ConsumerWidget {
                 ),
                 error: (e, _) => PremiumCard(
                   child: PremiumEmptyState(
+                    art: GenieKind.error,
                     icon: Icons.error_outline_rounded,
                     title: l10n.error,
                     message: appErrorText(context, e),

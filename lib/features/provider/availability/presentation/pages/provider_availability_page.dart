@@ -73,6 +73,7 @@ class _ProviderAvailabilityPageState
             ),
             error: (e, _) => PremiumCard(
               child: PremiumEmptyState(
+                art: GenieKind.error,
                 icon: Icons.error_outline_rounded,
                 title: l10n.error,
                 message: appErrorText(context, e),
@@ -150,6 +151,7 @@ class _ProviderAvailabilityPageState
                       padding: const EdgeInsets.only(top: 12),
                       child: PremiumCard(
                         child: PremiumEmptyState(
+                          art: GenieKind.error,
                           icon: Icons.error_outline_rounded,
                           title: l10n.error,
                           message: _error!,
@@ -180,7 +182,7 @@ class _ProviderAvailabilityPageState
                   if (schedule.isEmpty)
                     PremiumCard(
                       child: PremiumEmptyState(
-                        art: GenieKind.box,
+                        art: GenieKind.verifyPending,
                         icon: Icons.schedule_rounded,
                         title: l10n.noScheduleSet,
                         message: l10n.configureWorkingHours,

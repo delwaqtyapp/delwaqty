@@ -1,3 +1,4 @@
+import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:delwaqty/services/admin/admin_providers.dart';
@@ -144,6 +145,7 @@ class _AdminApprovalsCenterPageState
         loading: () => const Center(child: AppLoaderCircular()),
         error: (e, _) => Center(
           child: PremiumEmptyState(
+            art: GenieKind.error,
             icon: Icons.error_outline_rounded,
             title: l10n.error,
             message: l10n.errorLoading,
@@ -155,6 +157,7 @@ class _AdminApprovalsCenterPageState
           if (requests.isEmpty) {
             return Center(
               child: PremiumEmptyState(
+                art: GenieKind.verifyPending,
                 icon: Icons.fact_check_outlined,
                 title: l10n.adminApprovals,
                 message: l10n.noPendingApprovals,

@@ -1,6 +1,8 @@
 import 'package:delwaqty/core/extensions/context_extensions.dart'
     show TrackedSnackBar;
 
+import 'package:delwaqty/shared/widgets/genie_art.dart';
+
 import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
@@ -406,6 +408,7 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
               },
               loading: () => const Center(child: AppLoaderCircular()),
               error: (e, _) => ErrorState(
+                art: GenieKind.error,
                 message: appErrorText(context, e),
                 retryLabel: AppLocalizations.of(context).errorRetryCta,
                 onRetry: () => ref.invalidate(chatRoomProvider(widget.roomId)),
@@ -518,6 +521,7 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
       },
       loading: () => const Center(child: AppLoaderCircular()),
       error: (e, _) => ErrorState(
+        art: GenieKind.error,
         message: appErrorText(context, e),
         retryLabel: AppLocalizations.of(context).errorRetryCta,
         onRetry: () => ref.invalidate(chatMessagesProvider(widget.roomId)),

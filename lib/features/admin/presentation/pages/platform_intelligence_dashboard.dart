@@ -1,3 +1,4 @@
+import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -98,6 +99,7 @@ class _PlatformIntelligenceDashboardState
                 error: (e, _) => AnimatedFadeIn(
                   child: PremiumCard(
                     child: PremiumEmptyState(
+                      art: GenieKind.error,
                       icon: Icons.error_outline_rounded,
                       title: l10n.error,
                       message: l10n.errorLoadingMetrics,
@@ -129,6 +131,7 @@ class _PlatformIntelligenceDashboardState
                   delay: const Duration(milliseconds: 180),
                   child: PremiumCard(
                     child: PremiumEmptyState(
+                      art: GenieKind.error,
                       icon: Icons.account_balance_wallet_rounded,
                       title: l10n.error,
                       message: l10n.errorLoadingMetrics,
@@ -163,6 +166,7 @@ class _PlatformIntelligenceDashboardState
                   delay: const Duration(milliseconds: 280),
                   child: PremiumCard(
                     child: PremiumEmptyState(
+                      art: GenieKind.error,
                       icon: Icons.warning_amber_rounded,
                       title: l10n.error,
                       message: l10n.errorLoadingMetrics,
@@ -177,6 +181,7 @@ class _PlatformIntelligenceDashboardState
                       delay: const Duration(milliseconds: 280),
                       child: PremiumCard(
                         child: PremiumEmptyState(
+                          art: GenieKind.verifyApproved,
                           icon: Icons.check_circle_outline_rounded,
                           title: l10n.noOperationalAlerts,
                           message: l10n.platformHealthy,

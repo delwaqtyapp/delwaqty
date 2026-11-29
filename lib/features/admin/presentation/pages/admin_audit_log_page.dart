@@ -1,3 +1,4 @@
+import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart' as intl;
@@ -43,6 +44,7 @@ class _AdminAuditLogPageState extends ConsumerState<AdminAuditLogPage> {
       body: logsAsync.when(
         loading: () => const Center(child: AppLoaderCircular()),
         error: (e, _) => PremiumEmptyState(
+          art: GenieKind.error,
           icon: Icons.error_outline,
           title: l10n.error,
           message: l10n.failedToLoad,
@@ -52,6 +54,7 @@ class _AdminAuditLogPageState extends ConsumerState<AdminAuditLogPage> {
         data: (logs) {
           if (logs.isEmpty) {
             return PremiumEmptyState(
+              art: GenieKind.adminReports,
               icon: Icons.history_rounded,
               title: l10n.noAuditEntries,
               message: l10n.noAuditEntriesDescription,

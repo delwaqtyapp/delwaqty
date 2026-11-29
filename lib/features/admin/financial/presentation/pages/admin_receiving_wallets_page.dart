@@ -1,5 +1,6 @@
 import 'package:delwaqty/core/extensions/context_extensions.dart'
     show TrackedSnackBar;
+import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
@@ -249,6 +250,7 @@ class _AdminReceivingWalletsPageState
           accountsAsync.when(
             loading: () => const Center(child: AppLoaderCircular()),
             error: (e, _) => PremiumEmptyState(
+              art: GenieKind.error,
               icon: Icons.error_outline_rounded,
               title: l10n.error,
               message: appErrorText(context, e),
@@ -256,6 +258,7 @@ class _AdminReceivingWalletsPageState
             data: (accounts) {
               if (accounts.isEmpty) {
                 return PremiumEmptyState(
+                  art: GenieKind.emptyWallet,
                   icon: Icons.account_balance_rounded,
                   title: l10n.addPlatformReceivingAccount,
                   message: l10n.receivingAccountAdded,
@@ -307,6 +310,7 @@ class _AdminReceivingWalletsPageState
           walletsAsync.when(
             loading: () => const Center(child: AppLoaderCircular()),
             error: (e, _) => PremiumEmptyState(
+              art: GenieKind.error,
               icon: Icons.error_outline_rounded,
               title: l10n.error,
               message: appErrorText(context, e),
@@ -314,6 +318,7 @@ class _AdminReceivingWalletsPageState
             data: (wallets) {
               if (wallets.isEmpty) {
                 return PremiumEmptyState(
+                  art: GenieKind.emptyWallet,
                   icon: Icons.wallet_rounded,
                   title: l10n.addReceivingWallet,
                   message: l10n.receivingWalletAdded,

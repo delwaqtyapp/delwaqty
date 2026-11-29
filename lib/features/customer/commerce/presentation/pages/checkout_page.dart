@@ -1,3 +1,4 @@
+import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:delwaqty/features/customer/commerce/presentation/providers/cart_providers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -233,10 +234,10 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Icon(
-                    Icons.shopping_cart_outlined,
+                  const GenieArt(
+                    kind: GenieKind.emptyCart,
                     size: 64,
-                    color: colorScheme.onSurfaceVariant,
+                    artSize: 88,
                   ),
                   const SizedBox(height: 16),
                   Text(l10n.emptyCart, style: textTheme.titleMedium),
@@ -595,7 +596,7 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(Icons.error_outline, size: 48, color: colorScheme.error),
+              const GenieArt(kind: GenieKind.error, size: 48, artSize: 72),
               const SizedBox(height: 16),
               Text(l10n.error, style: textTheme.titleMedium),
               const SizedBox(height: 8),

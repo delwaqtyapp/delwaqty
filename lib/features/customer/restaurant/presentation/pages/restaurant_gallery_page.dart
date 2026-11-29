@@ -36,7 +36,7 @@ class RestaurantGalleryPage extends ConsumerWidget {
           if (merchant == null) {
             return Center(
               child: PremiumEmptyState(
-                art: GenieKind.box,
+                art: GenieKind.trackSearching,
                 icon: Icons.photo_library_outlined,
                 title: l10n.noData,
                 message: l10n.errorLoading,
@@ -50,7 +50,7 @@ class RestaurantGalleryPage extends ConsumerWidget {
           if (images.isEmpty) {
             return Center(
               child: PremiumEmptyState(
-                art: GenieKind.box,
+                art: GenieKind.trackSearching,
                 icon: Icons.photo_library_outlined,
                 title: l10n.gallery,
                 message: l10n.noGalleryImages,

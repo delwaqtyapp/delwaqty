@@ -822,7 +822,7 @@ class _MerchantDetailPageState extends ConsumerState<MerchantDetailPage> {
             return Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: PremiumEmptyState(
-                art: GenieKind.box,
+                art: GenieKind.trackSearching,
                 icon: Icons.search_off_rounded,
                 title: l10n.noResultsInMerchant,
                 message: '',
@@ -833,7 +833,7 @@ class _MerchantDetailPageState extends ConsumerState<MerchantDetailPage> {
             return Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: PremiumEmptyState(
-                art: GenieKind.box,
+                art: GenieKind.merchantInventory,
                 icon: Icons.shopping_bag_outlined,
                 title: l10n.menu,
                 message: l10n.noData,

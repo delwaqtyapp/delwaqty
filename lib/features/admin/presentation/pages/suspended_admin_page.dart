@@ -1,3 +1,4 @@
+import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
@@ -19,6 +20,7 @@ class SuspendedAdminPage extends ConsumerWidget {
           child: Padding(
             padding: const EdgeInsets.all(24),
             child: PremiumEmptyState(
+              art: GenieKind.verifyApproved,
               icon: Icons.block_rounded,
               title: l10n.suspended,
               message: l10n.accountSuspendedBody,

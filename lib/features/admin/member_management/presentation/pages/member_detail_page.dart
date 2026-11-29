@@ -1,5 +1,6 @@
 import 'package:delwaqty/core/extensions/context_extensions.dart'
     show TrackedSnackBar;
+import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:delwaqty/core/utils/avatar_initial.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:flutter/material.dart';
@@ -26,6 +27,7 @@ class MemberDetailPage extends ConsumerWidget {
       body: profileAsync.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (e, _) => PremiumEmptyState(
+          art: GenieKind.error,
           icon: Icons.error_outline,
           title: l10n.error,
           message: appErrorText(context, e),
@@ -33,6 +35,7 @@ class MemberDetailPage extends ConsumerWidget {
         data: (profile) {
           if (profile == null) {
             return PremiumEmptyState(
+              art: GenieKind.adminUsers,
               icon: Icons.person_off_rounded,
               title: l10n.memberNotFound,
               message: l10n.memberNotFoundMessage,

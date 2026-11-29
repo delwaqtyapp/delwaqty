@@ -104,6 +104,7 @@ class OrdersPage extends ConsumerWidget {
                 SizedBox(
                   height: MediaQuery.sizeOf(context).height * 0.7,
                   child: PremiumEmptyState(
+                    art: GenieKind.error,
                     icon: Icons.error_outline_rounded,
                     title: l10n.error,
                     message: appErrorText(context, e),

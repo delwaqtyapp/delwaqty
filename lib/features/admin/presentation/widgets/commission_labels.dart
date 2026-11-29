@@ -39,6 +39,8 @@ String commissionEntityLabel(
         'ride' => l10n.commissionServiceTypeRide,
         _ => key,
       };
+    case 'account':
+      return l10n.commissionSpecificAccount;
     default:
       return key.replaceAll('_', ' ');
   }

@@ -17348,6 +17348,12 @@ abstract class AppLocalizations {
   /// **'Business name'**
   String get workWithUsBusinessName;
 
+  /// No description provided for @workWithUsFullName.
+  ///
+  /// In en, this message translates to:
+  /// **'Full name'**
+  String get workWithUsFullName;
+
   /// No description provided for @workWithUsIdPhoto.
   ///
   /// In en, this message translates to:
@@ -17455,6 +17461,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Enter the business name.'**
   String get workWithUsNameRequired;
+
+  /// No description provided for @workWithUsFullNameRequired.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter your full name.'**
+  String get workWithUsFullNameRequired;
 
   /// No description provided for @workWithUsServiceRequired.
   ///

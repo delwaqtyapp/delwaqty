@@ -9116,6 +9116,9 @@ class AppLocalizationsAr extends AppLocalizations {
   String get workWithUsBusinessName => 'اسم المحل أو النشاط';
 
   @override
+  String get workWithUsFullName => 'الاسم الكامل';
+
+  @override
   String get workWithUsIdPhoto => 'صورة البطاقة الشخصية';
 
   @override
@@ -9169,6 +9172,9 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get workWithUsNameRequired => 'اكتب اسم المحل أو النشاط.';
+
+  @override
+  String get workWithUsFullNameRequired => 'اكتب اسمك الكامل.';
 
   @override
   String get workWithUsServiceRequired => 'اختر من القائمة أولًا.';

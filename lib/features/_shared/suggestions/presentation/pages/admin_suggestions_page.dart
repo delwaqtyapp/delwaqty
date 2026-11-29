@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
@@ -199,7 +198,6 @@ class _AdminSuggestionsPageState extends ConsumerState<AdminSuggestionsPage> {
                   )
                 : _items.isEmpty
                 ? PremiumEmptyState(
-                    art: GenieKind.box,
                     icon: Icons.lightbulb_outline_rounded,
                     title: l10n.noSuggestions,
                     message: l10n.noSuggestionsDescription,

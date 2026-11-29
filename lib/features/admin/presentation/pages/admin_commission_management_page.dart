@@ -1,3 +1,4 @@
+import 'package:delwaqty/features/admin/presentation/widgets/commission_labels.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart'
     show TrackedSnackBar;
 import 'package:delwaqty/shared/widgets/genie_art.dart';
@@ -22,46 +23,6 @@ class AdminCommissionManagementPage extends ConsumerStatefulWidget {
 class _AdminCommissionManagementPageState
     extends ConsumerState<AdminCommissionManagementPage> {
   String? _savingKey;
-
-  String _entityLabel(AppLocalizations l10n, String entityType, String key) {
-    switch (entityType) {
-      case 'account_type':
-        return switch (key) {
-          'customer' => l10n.commissionAccountCustomer,
-          'admin' => l10n.commissionAccountAdmin,
-          'driver' => l10n.commissionAccountDriver,
-          'provider' => l10n.commissionAccountProvider,
-          'merchant' => l10n.commissionAccountMerchant,
-          _ => key,
-        };
-      case 'service_category':
-        return switch (key) {
-          'restaurant' => l10n.commissionCategoryRestaurant,
-          'grocery' => l10n.commissionCategoryGrocery,
-          'marketplace' => l10n.commissionCategoryMarketplace,
-          'plumbing' => l10n.commissionCategoryPlumbing,
-          'electrical' => l10n.commissionCategoryElectrical,
-          'cleaning' => l10n.commissionCategoryCleaning,
-          _ => key,
-        };
-      case 'service_type':
-        return switch (key) {
-          'courier' => l10n.commissionServiceTypeCourier,
-          'document_delivery' => l10n.commissionServiceTypeDocumentDelivery,
-          'flower_delivery' => l10n.commissionServiceTypeFlowerDelivery,
-          'food_delivery' => l10n.commissionServiceTypeFoodDelivery,
-          'grocery_delivery' => l10n.commissionServiceTypeGroceryDelivery,
-          'marketplace_delivery' =>
-            l10n.commissionServiceTypeMarketplaceDelivery,
-          'package_delivery' => l10n.commissionServiceTypePackageDelivery,
-          'retail_delivery' => l10n.commissionServiceTypeRetailDelivery,
-          'ride' => l10n.commissionServiceTypeRide,
-          _ => key,
-        };
-      default:
-        return key.replaceAll('_', ' ');
-    }
-  }
 
   Future<void> _editRate({
     required String entityType,
@@ -289,7 +250,7 @@ class _AdminCommissionManagementPageState
                     children: [
                       Expanded(
                         child: Text(
-                          _entityLabel(l10n, entityType, entry.key),
+                          commissionEntityLabel(l10n, entityType, entry.key),
                           style: Theme.of(context).textTheme.titleSmall
                               ?.copyWith(fontWeight: FontWeight.w600),
                         ),
@@ -340,7 +301,7 @@ class _AdminCommissionManagementPageState
                               _editRate(
                                 entityType: entityType,
                                 entityKey: entry.key,
-                                currentLabel: _entityLabel(
+                                currentLabel: commissionEntityLabel(
                                   l10n,
                                   entityType,
                                   entry.key,

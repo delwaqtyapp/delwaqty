@@ -9710,62 +9710,8 @@ class AppLocalizationsEn extends AppLocalizations {
   String get adminFinanceTools => 'Financial tools';
 
   @override
-  String get commissionAtAdmin => 'Admin';
+  String get financeMerchantCommission => 'Merchant commission';
 
   @override
-  String get commissionAtCustomer => 'Customer';
-
-  @override
-  String get commissionAtDriver => 'Driver';
-
-  @override
-  String get commissionAtMerchant => 'Merchant';
-
-  @override
-  String get commissionAtProvider => 'Service provider';
-
-  @override
-  String get commissionScCleaning => 'Cleaning';
-
-  @override
-  String get commissionScElectrical => 'Electrical';
-
-  @override
-  String get commissionScGrocery => 'Grocery';
-
-  @override
-  String get commissionScMarketplace => 'Marketplace';
-
-  @override
-  String get commissionScPlumbing => 'Plumbing';
-
-  @override
-  String get commissionScRestaurant => 'Restaurants';
-
-  @override
-  String get commissionStCourier => 'Courier';
-
-  @override
-  String get commissionStDocumentDelivery => 'Document delivery';
-
-  @override
-  String get commissionStFlowerDelivery => 'Flower delivery';
-
-  @override
-  String get commissionStFoodDelivery => 'Food delivery';
-
-  @override
-  String get commissionStGroceryDelivery => 'Grocery delivery';
-
-  @override
-  String get commissionStMarketplaceDelivery => 'Marketplace delivery';
-
-  @override
-  String get commissionStPackageDelivery => 'Package delivery';
-
-  @override
-  String get commissionStRetailDelivery => 'Retail delivery';
-
-  @override
-  String get commissionStRide => 'Ride';
+  String get commissionSpecificAccount => 'Specific account';
 }

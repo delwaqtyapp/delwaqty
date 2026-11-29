@@ -1,51 +1,24 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+import 'package:delwaqty/features/admin/presentation/widgets/commission_labels.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
 import 'package:delwaqty/features/admin/domain/entities/platform_intelligence.dart';
 import 'package:delwaqty/features/admin/presentation/widgets/admin_card.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 
-String financeMoney(AppLocalizations l10n, double v) {
-  final s = v == v.roundToDouble()
-      ? v.toStringAsFixed(0)
-      : v.toStringAsFixed(2);
-  return '${l10n.currencySymbol} $s';
-}
+String financeMoney(AppLocalizations l10n, double v) => l10n.amountWithCurrency(
+  NumberFormat('#,##0.00', 'en').format(v),
+  l10n.currencySymbol,
+);
 
-/// Readable rule name in the current language; unknown keys show as-is.
-String financeRuleName(AppLocalizations l10n, CommissionRule rule) =>
-    switch (rule.entityType) {
-      'account_type' => switch (rule.entityKey) {
-        'admin' => l10n.commissionAtAdmin,
-        'customer' => l10n.commissionAtCustomer,
-        'driver' => l10n.commissionAtDriver,
-        'merchant' => l10n.commissionAtMerchant,
-        'provider' => l10n.commissionAtProvider,
-        _ => rule.entityKey,
-      },
-      'service_category' => switch (rule.entityKey) {
-        'cleaning' => l10n.commissionScCleaning,
-        'electrical' => l10n.commissionScElectrical,
-        'grocery' => l10n.commissionScGrocery,
-        'marketplace' => l10n.commissionScMarketplace,
-        'plumbing' => l10n.commissionScPlumbing,
-        'restaurant' => l10n.commissionScRestaurant,
-        _ => rule.entityKey,
-      },
-      'service_type' => switch (rule.entityKey) {
-        'courier' => l10n.commissionStCourier,
-        'document_delivery' => l10n.commissionStDocumentDelivery,
-        'flower_delivery' => l10n.commissionStFlowerDelivery,
-        'food_delivery' => l10n.commissionStFoodDelivery,
-        'grocery_delivery' => l10n.commissionStGroceryDelivery,
-        'marketplace_delivery' => l10n.commissionStMarketplaceDelivery,
-        'package_delivery' => l10n.commissionStPackageDelivery,
-        'retail_delivery' => l10n.commissionStRetailDelivery,
-        'ride' => l10n.commissionStRide,
-        _ => rule.entityKey,
-      },
-      _ => rule.entityKey,
-    };
+/// Rate with up to 2 decimals, trailing zeros dropped (4.5 -> 4.5, 3 -> 3).
+String financeRate(double r) =>
+    r.toStringAsFixed(2).replaceFirst(RegExp(r'\.?0+$'), '');
+
+double _scale(BuildContext c) => MediaQuery.textScalerOf(c).scale(14) / 14 < 1
+    ? 1
+    : MediaQuery.textScalerOf(c).scale(14) / 14;
 
 /// Purple GMV hero with three real sub-figures. White icon and text.
 class FinanceHero extends StatelessWidget {
@@ -106,32 +79,48 @@ class FinanceHero extends StatelessWidget {
             ),
           ),
           const SizedBox(height: AppSpacing.md),
-          IntrinsicHeight(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Expanded(
-                  child: _HeroTile(
-                    value: financeMoney(l10n, revenue.totalCommission),
-                    label: l10n.kpiPlatformCommission,
-                  ),
+          Builder(
+            builder: (context) {
+              final tiles = [
+                _HeroTile(
+                  value: financeMoney(l10n, revenue.totalCommission),
+                  label: l10n.kpiPlatformCommission,
                 ),
-                const SizedBox(width: AppSpacing.sm),
-                Expanded(
-                  child: _HeroTile(
-                    value: financeMoney(l10n, revenue.commission3pct),
-                    label: l10n.commissionRate3,
-                  ),
+                _HeroTile(
+                  value: financeMoney(l10n, revenue.commission3pct),
+                  label: l10n.financeMerchantCommission,
                 ),
-                const SizedBox(width: AppSpacing.sm),
-                Expanded(
-                  child: _HeroTile(
-                    value: '${revenue.refundCount}',
-                    label: l10n.returnsLabel,
-                  ),
+                _HeroTile(
+                  value: '${revenue.refundCount}',
+                  label: l10n.returnsLabel,
                 ),
-              ],
-            ),
+              ];
+              final stacked =
+                  _scale(context) > 1.2 ||
+                  MediaQuery.sizeOf(context).width < 340;
+              if (stacked) {
+                return Column(
+                  children: [
+                    for (final t in tiles) ...[
+                      SizedBox(width: double.infinity, child: t),
+                      if (t != tiles.last)
+                        const SizedBox(height: AppSpacing.sm),
+                    ],
+                  ],
+                );
+              }
+              return IntrinsicHeight(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (final t in tiles) ...[
+                      Expanded(child: t),
+                      if (t != tiles.last) const SizedBox(width: AppSpacing.sm),
+                    ],
+                  ],
+                ),
+              );
+            },
           ),
         ],
       ),
@@ -204,13 +193,15 @@ class FinanceKpiGrid extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, c) {
         final cols = c.maxWidth > 600 ? 4 : 2;
-        return GridView.count(
-          crossAxisCount: cols,
+        return GridView(
           shrinkWrap: true,
           physics: const NeverScrollableScrollPhysics(),
-          mainAxisSpacing: AppSpacing.md,
-          crossAxisSpacing: AppSpacing.md,
-          childAspectRatio: 1.55,
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: cols,
+            mainAxisSpacing: AppSpacing.md,
+            crossAxisSpacing: AppSpacing.md,
+            mainAxisExtent: 76 + 50 * _scale(context),
+          ),
           children: [
             for (final k in items)
               AdminCard(
@@ -268,7 +259,10 @@ class _IconChip extends StatelessWidget {
       height: size,
       decoration: BoxDecoration(
         gradient: LinearGradient(
-          colors: [color, color.withValues(alpha: 0.72)],
+          colors: [
+            Color.lerp(color, Colors.black, 0.25)!,
+            Color.lerp(color, Colors.black, 0.1)!,
+          ],
           begin: AlignmentDirectional.topStart,
           end: AlignmentDirectional.bottomEnd,
         ),
@@ -305,19 +299,26 @@ class FinanceToolsGrid extends StatelessWidget {
     final t = Theme.of(context).textTheme;
     return LayoutBuilder(
       builder: (context, c) {
-        final cols = c.maxWidth > 600 ? 6 : 3;
-        return GridView.count(
-          crossAxisCount: cols,
+        final cols = c.maxWidth > 600
+            ? 6
+            : (c.maxWidth < 340 || _scale(context) > 1.2 ? 2 : 3);
+        return GridView(
           shrinkWrap: true,
           physics: const NeverScrollableScrollPhysics(),
-          mainAxisSpacing: AppSpacing.md,
-          crossAxisSpacing: AppSpacing.md,
-          childAspectRatio: 0.95,
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: cols,
+            mainAxisSpacing: AppSpacing.md,
+            crossAxisSpacing: AppSpacing.md,
+            mainAxisExtent: 88 + 40 * _scale(context),
+          ),
           children: [
             for (final tool in tools)
               Semantics(
+                container: true,
                 button: true,
                 label: tool.label,
+                onTap: tool.onTap,
+                excludeSemantics: true,
                 child: AdminCard(
                   padding: const EdgeInsets.symmetric(
                     horizontal: AppSpacing.sm,
@@ -411,25 +412,28 @@ class FinanceRulesCard extends StatelessWidget {
     final l10n = AppLocalizations.of(context);
     final t = Theme.of(context).textTheme;
     Widget stat(String label, double v, Color color) => Expanded(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: AlignmentDirectional.centerStart,
-            child: Text(
-              financeMoney(l10n, v),
-              style: t.titleMedium?.copyWith(
-                fontWeight: FontWeight.w800,
-                color: color,
+      child: Padding(
+        padding: const EdgeInsetsDirectional.only(end: AppSpacing.sm),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: AlignmentDirectional.centerStart,
+              child: Text(
+                financeMoney(l10n, v),
+                style: t.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w800,
+                  color: color,
+                ),
               ),
             ),
-          ),
-          Text(
-            label,
-            style: t.labelSmall?.copyWith(color: AppColors.textMuted),
-          ),
-        ],
+            Text(
+              label,
+              style: t.labelSmall?.copyWith(color: AppColors.textMuted),
+            ),
+          ],
+        ),
       ),
     );
     return AdminCard(
@@ -478,7 +482,7 @@ class FinanceRulesCard extends StatelessWidget {
                         ),
                       ),
                       child: Text(
-                        '${rule.rate.toStringAsFixed(0)}%',
+                        '${financeRate(rule.rate)}%',
                         style: t.labelMedium?.copyWith(
                           color: rule.rate > 0
                               ? AppColors.brandPurple
@@ -490,7 +494,11 @@ class FinanceRulesCard extends StatelessWidget {
                     const SizedBox(width: AppSpacing.sm),
                     Expanded(
                       child: Text(
-                        financeRuleName(l10n, rule),
+                        commissionEntityLabel(
+                          l10n,
+                          rule.entityType,
+                          rule.entityKey,
+                        ),
                         style: t.bodySmall,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,

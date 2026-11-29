@@ -18266,125 +18266,17 @@ abstract class AppLocalizations {
   /// **'Financial tools'**
   String get adminFinanceTools;
 
-  /// No description provided for @commissionAtAdmin.
+  /// No description provided for @financeMerchantCommission.
   ///
   /// In en, this message translates to:
-  /// **'Admin'**
-  String get commissionAtAdmin;
+  /// **'Merchant commission'**
+  String get financeMerchantCommission;
 
-  /// No description provided for @commissionAtCustomer.
+  /// No description provided for @commissionSpecificAccount.
   ///
   /// In en, this message translates to:
-  /// **'Customer'**
-  String get commissionAtCustomer;
-
-  /// No description provided for @commissionAtDriver.
-  ///
-  /// In en, this message translates to:
-  /// **'Driver'**
-  String get commissionAtDriver;
-
-  /// No description provided for @commissionAtMerchant.
-  ///
-  /// In en, this message translates to:
-  /// **'Merchant'**
-  String get commissionAtMerchant;
-
-  /// No description provided for @commissionAtProvider.
-  ///
-  /// In en, this message translates to:
-  /// **'Service provider'**
-  String get commissionAtProvider;
-
-  /// No description provided for @commissionScCleaning.
-  ///
-  /// In en, this message translates to:
-  /// **'Cleaning'**
-  String get commissionScCleaning;
-
-  /// No description provided for @commissionScElectrical.
-  ///
-  /// In en, this message translates to:
-  /// **'Electrical'**
-  String get commissionScElectrical;
-
-  /// No description provided for @commissionScGrocery.
-  ///
-  /// In en, this message translates to:
-  /// **'Grocery'**
-  String get commissionScGrocery;
-
-  /// No description provided for @commissionScMarketplace.
-  ///
-  /// In en, this message translates to:
-  /// **'Marketplace'**
-  String get commissionScMarketplace;
-
-  /// No description provided for @commissionScPlumbing.
-  ///
-  /// In en, this message translates to:
-  /// **'Plumbing'**
-  String get commissionScPlumbing;
-
-  /// No description provided for @commissionScRestaurant.
-  ///
-  /// In en, this message translates to:
-  /// **'Restaurants'**
-  String get commissionScRestaurant;
-
-  /// No description provided for @commissionStCourier.
-  ///
-  /// In en, this message translates to:
-  /// **'Courier'**
-  String get commissionStCourier;
-
-  /// No description provided for @commissionStDocumentDelivery.
-  ///
-  /// In en, this message translates to:
-  /// **'Document delivery'**
-  String get commissionStDocumentDelivery;
-
-  /// No description provided for @commissionStFlowerDelivery.
-  ///
-  /// In en, this message translates to:
-  /// **'Flower delivery'**
-  String get commissionStFlowerDelivery;
-
-  /// No description provided for @commissionStFoodDelivery.
-  ///
-  /// In en, this message translates to:
-  /// **'Food delivery'**
-  String get commissionStFoodDelivery;
-
-  /// No description provided for @commissionStGroceryDelivery.
-  ///
-  /// In en, this message translates to:
-  /// **'Grocery delivery'**
-  String get commissionStGroceryDelivery;
-
-  /// No description provided for @commissionStMarketplaceDelivery.
-  ///
-  /// In en, this message translates to:
-  /// **'Marketplace delivery'**
-  String get commissionStMarketplaceDelivery;
-
-  /// No description provided for @commissionStPackageDelivery.
-  ///
-  /// In en, this message translates to:
-  /// **'Package delivery'**
-  String get commissionStPackageDelivery;
-
-  /// No description provided for @commissionStRetailDelivery.
-  ///
-  /// In en, this message translates to:
-  /// **'Retail delivery'**
-  String get commissionStRetailDelivery;
-
-  /// No description provided for @commissionStRide.
-  ///
-  /// In en, this message translates to:
-  /// **'Ride'**
-  String get commissionStRide;
+  /// **'Specific account'**
+  String get commissionSpecificAccount;
 }
 
 class _AppLocalizationsDelegate

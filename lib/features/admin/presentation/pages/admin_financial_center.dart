@@ -92,41 +92,65 @@ class AdminFinancialCenter extends ConsumerWidget {
                     child: AppLoaderCircular(),
                   ),
                 ),
-                error: (_, _) => const SizedBox.shrink(),
-                data: (overview) => FinanceKpiGrid(
-                  items: [
-                    FinanceKpi(
-                      l10n.kpiPlatformCommission,
-                      financeMoney(l10n, overview.totalCommission),
-                      Icons.percent_rounded,
-                      AppColors.successLight,
-                    ),
-                    FinanceKpi(
-                      l10n.commissionRate3,
-                      financeMoney(l10n, overview.commission3pct),
-                      Icons.savings_rounded,
-                      AppColors.warningLight,
-                    ),
-                    FinanceKpi(
-                      l10n.pending,
-                      commissionAsync.value == null
-                          ? '\u2014'
-                          : financeMoney(
-                              l10n,
-                              commissionAsync.value!.pendingCommission,
-                            ),
-                      Icons.hourglass_bottom_rounded,
-                      AppColors.brandBlue,
-                    ),
-                    FinanceKpi(
-                      l10n.returnsLabel,
-                      '${overview.refundCount}',
-                      Icons.currency_exchange_rounded,
-                      AppColors.errorLight,
-                    ),
-                  ],
+                error: (_, _) => PremiumCard(
+                  child: PremiumEmptyState(
+                    art: GenieKind.error,
+                    icon: Icons.error_outline_rounded,
+                    title: l10n.error,
+                    message: l10n.errorLoadingMetrics,
+                    actionLabel: l10n.retry,
+                    onAction: () => ref.invalidate(revenueOverviewProvider),
+                  ),
                 ),
+                data: (overview) {
+                  final cs = commissionAsync.value;
+                  String fromCommission(double? v) =>
+                      v == null ? '\u2014' : financeMoney(l10n, v);
+                  return FinanceKpiGrid(
+                    items: [
+                      FinanceKpi(
+                        l10n.realizedStat,
+                        fromCommission(cs?.fulfilledCommission),
+                        Icons.verified_rounded,
+                        AppColors.successLight,
+                      ),
+                      FinanceKpi(
+                        l10n.pending,
+                        fromCommission(cs?.pendingCommission),
+                        Icons.hourglass_bottom_rounded,
+                        AppColors.brandBlue,
+                      ),
+                      FinanceKpi(
+                        l10n.financeMerchantCommission,
+                        financeMoney(l10n, overview.commission3pct),
+                        Icons.storefront_rounded,
+                        AppColors.warningLight,
+                      ),
+                      FinanceKpi(
+                        l10n.returnsLabel,
+                        '${overview.refundCount}',
+                        Icons.currency_exchange_rounded,
+                        AppColors.errorLight,
+                      ),
+                    ],
+                  );
+                },
               ),
+              if (commissionAsync.hasError)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: TextButton.icon(
+                      onPressed: () =>
+                          ref.invalidate(commissionSummaryProvider),
+                      icon: const Icon(Icons.refresh_rounded),
+                      label: Text(
+                        '${l10n.errorLoadingMetrics} \u00B7 ${l10n.retry}',
+                      ),
+                    ),
+                  ),
+                ),
               const SizedBox(height: 24),
               FinanceSectionTitle(l10n.adminFinanceTools),
               FinanceToolsGrid(

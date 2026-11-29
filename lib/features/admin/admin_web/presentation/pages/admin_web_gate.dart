@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:delwaqty/shared/widgets/genie_art.dart';
+
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:delwaqty/core/auth/admin_access.dart';
@@ -280,11 +282,7 @@ class AdminWebDeniedPage extends StatelessWidget {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Icon(
-                  Icons.gpp_bad_rounded,
-                  size: 64,
-                  color: AppColors.errorLight,
-                ),
+                const GenieArt(kind: GenieKind.error, size: 64, artSize: 89),
                 const SizedBox(height: 16),
                 Text(
                   l10n.errorForbidden,

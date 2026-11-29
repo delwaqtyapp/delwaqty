@@ -1,6 +1,7 @@
 import 'package:delwaqty/core/extensions/context_extensions.dart'
     show TrackedSnackBar;
 import 'package:flutter/material.dart';
+import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
@@ -93,10 +94,10 @@ class _AdminHierarchyPageState extends ConsumerState<AdminHierarchyPage> {
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Icon(
-                    Icons.group_outlined,
+                  const GenieArt(
+                    kind: GenieKind.adminUsers,
                     size: 64,
-                    color: cs.onSurfaceVariant,
+                    artSize: 89,
                   ),
                   const SizedBox(height: 16),
                   Text(l10n.noAdmins),

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:delwaqty/config/config_validator.dart';
 
 /// Full-screen page shown when the app cannot start because the
@@ -31,10 +32,10 @@ class StartupErrorPage extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    const Icon(
-                      Icons.error_outline_rounded,
-                      color: Color(0xFF7A5CFF),
+                    const GenieArt(
+                      kind: GenieKind.error,
                       size: 56,
+                      artSize: 78,
                     ),
                     const SizedBox(height: 16),
                     const Text(

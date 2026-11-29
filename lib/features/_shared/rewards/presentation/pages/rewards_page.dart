@@ -23,11 +23,7 @@ class RewardsPage extends ConsumerWidget {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(
-                Icons.error_outline_rounded,
-                size: 48,
-                color: Theme.of(context).colorScheme.error,
-              ),
+              const GenieArt(kind: GenieKind.error, size: 48, artSize: 67),
               const SizedBox(height: 16),
               Text(l10n.error),
               const SizedBox(height: 16),

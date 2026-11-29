@@ -213,10 +213,10 @@ class _DesktopLayout extends ConsumerWidget {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(
-                        Icons.person_search_rounded,
+                      const GenieArt(
+                        kind: GenieKind.adminUsers,
                         size: 64,
-                        color: cs.onSurfaceVariant.withValues(alpha: 0.4),
+                        artSize: 89,
                       ),
                       const SizedBox(height: 16),
                       Text(

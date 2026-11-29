@@ -2,6 +2,9 @@ import 'package:delwaqty/core/extensions/context_extensions.dart'
     show TrackedSnackBar;
 
 import 'dart:async';
+
+import 'package:delwaqty/shared/widgets/genie_art.dart';
+
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
@@ -924,7 +927,11 @@ class _WebMapFallback extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.map_outlined, size: 48, color: cs.onSurfaceVariant),
+              const GenieArt(
+                kind: GenieKind.trackSearching,
+                size: 48,
+                artSize: 67,
+              ),
               const SizedBox(height: 12),
               Text(
                 l10n.mapUnavailableOnWeb,

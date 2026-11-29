@@ -3,6 +3,8 @@ import 'package:delwaqty/core/extensions/context_extensions.dart'
 
 import 'dart:typed_data';
 
+import 'package:delwaqty/shared/widgets/genie_art.dart';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
@@ -250,11 +252,7 @@ class _AdminCategoriesManagementPageState
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(
-                Icons.error_outline_rounded,
-                size: 48,
-                color: AppColors.errorLight.withValues(alpha: 0.8),
-              ),
+              const GenieArt(kind: GenieKind.error, size: 48, artSize: 67),
               const SizedBox(height: 12),
               Text(l10n.operationFailed),
               const SizedBox(height: 12),
@@ -268,10 +266,10 @@ class _AdminCategoriesManagementPageState
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Icon(
-                    Icons.category_rounded,
+                  const GenieArt(
+                    kind: GenieKind.adminSettings,
                     size: 64,
-                    color: AppColors.textMuted.withValues(alpha: 0.25),
+                    artSize: 89,
                   ),
                   const SizedBox(height: 16),
                   Text(

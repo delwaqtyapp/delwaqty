@@ -64,10 +64,10 @@ class _AdminLiveTrackingPageState extends ConsumerState<AdminLiveTrackingPage> {
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          Icon(
-                            Icons.map_rounded,
+                          const GenieArt(
+                            kind: GenieKind.trackSearching,
                             size: 64,
-                            color: cs.primary.withValues(alpha: 0.4),
+                            artSize: 89,
                           ),
                           const SizedBox(height: 12),
                           Text(

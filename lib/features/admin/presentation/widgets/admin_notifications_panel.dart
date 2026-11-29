@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -86,7 +87,7 @@ class _PanelOverlayState extends State<_PanelOverlay>
     final mq = MediaQuery.of(context);
     final size = mq.size;
     const margin = 12.0;
-    final width = (size.width - margin * 2).clamp(260.0, 400.0);
+    final width = (size.width * 0.84).clamp(270.0, 340.0);
     final anchor = widget.anchor;
     final isRtl = Directionality.of(context) == TextDirection.rtl;
     double top = mq.padding.top + 60;
@@ -202,250 +203,327 @@ class _PanelBodyState extends ConsumerState<AdminNotificationsPanelBody> {
             .toList(),
       _ => all,
     };
-    final tabs = [
-      l10n.all,
-      '${l10n.adminNotifUnreadTab}${unread.isEmpty ? '' : ' (${unread.length})'}',
-      l10n.orders,
-    ];
+    final tabs = [l10n.all, l10n.adminNotifUnreadTab, l10n.orders];
 
-    return Container(
-      clipBehavior: Clip.antiAlias,
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return DecoratedBox(
       decoration: BoxDecoration(
-        color: cs.surface,
         borderRadius: BorderRadius.circular(26),
-        border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.5)),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(
-              alpha: Theme.of(context).brightness == Brightness.dark
-                  ? 0.42
-                  : 0.16,
-            ),
-            blurRadius: 40,
+            color: Colors.black.withValues(alpha: isDark ? 0.42 : 0.14),
+            blurRadius: 44,
             offset: const Offset(0, 14),
           ),
         ],
       ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 18, 16, 12),
-            child: Row(
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(26),
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 40, sigmaY: 40),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: isDark
+                  ? Colors.white.withValues(alpha: 0.34)
+                  : Colors.white.withValues(alpha: 0.62),
+              borderRadius: BorderRadius.circular(26),
+              border: Border.all(
+                color: isDark
+                    ? Colors.white.withValues(alpha: 0.14)
+                    : Colors.black.withValues(alpha: 0.06),
+                width: 0.5,
+              ),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
               children: [
-                Container(
-                  width: 44,
-                  height: 44,
-                  decoration: BoxDecoration(
-                    color: AppColors.brandPurple.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  child: const Icon(
-                    Icons.notifications_none_rounded,
-                    color: AppColors.brandPurple,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                Padding(
+                  padding: const EdgeInsetsDirectional.fromSTEB(14, 12, 10, 10),
+                  child: Row(
                     children: [
-                      Text(
-                        l10n.notifications,
-                        style: Theme.of(context).textTheme.titleLarge
-                            ?.copyWith(fontWeight: FontWeight.w800),
+                      Container(
+                        width: 34,
+                        height: 34,
+                        decoration: BoxDecoration(
+                          color: cs.primary.withValues(alpha: 0.14),
+                          shape: BoxShape.circle,
+                        ),
+                        child: Icon(
+                          Icons.notifications_rounded,
+                          size: 18,
+                          color: cs.primary,
+                        ),
                       ),
-                      Text(
-                        unread.isEmpty
-                            ? l10n.adminNotifAllRead
-                            : l10n.adminNotifUnreadCount(unread.length),
-                        style: Theme.of(context).textTheme.bodySmall
-                            ?.copyWith(color: cs.onSurfaceVariant),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                l10n.notifications,
+                                overflow: TextOverflow.ellipsis,
+                                style: Theme.of(context).textTheme.titleMedium
+                                    ?.copyWith(fontWeight: FontWeight.w800),
+                              ),
+                            ),
+                            if (unread.isNotEmpty) ...[
+                              const SizedBox(width: 6),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 7,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: cs.error,
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                child: Text(
+                                  unread.length > 99
+                                      ? '99+'
+                                      : '${unread.length}',
+                                  style: Theme.of(context).textTheme.labelSmall
+                                      ?.copyWith(
+                                        color: Colors.white,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: l10n.markAllRead,
+                        visualDensity: VisualDensity.compact,
+                        icon: const Icon(Icons.done_all_rounded, size: 19),
+                        onPressed: unread.isEmpty
+                            ? null
+                            : () async {
+                                try {
+                                  await ref
+                                      .read(notificationRepositoryProvider)
+                                      .markAllAsRead();
+                                } catch (_) {}
+                                _refresh();
+                              },
+                      ),
+                      IconButton(
+                        tooltip: l10n.deleteAllNotifications,
+                        visualDensity: VisualDensity.compact,
+                        icon: const Icon(Icons.delete_sweep_rounded, size: 19),
+                        onPressed: all.isEmpty
+                            ? null
+                            : () async {
+                                try {
+                                  await ref
+                                      .read(notificationRepositoryProvider)
+                                      .clearAll();
+                                } catch (_) {}
+                                _refresh();
+                              },
                       ),
                     ],
                   ),
                 ),
-                IconButton.outlined(
-                  tooltip: l10n.markAllRead,
-                  onPressed: unread.isEmpty
-                      ? null
-                      : () async {
-                          try {
-                            await ref
-                                .read(notificationRepositoryProvider)
-                                .markAllAsRead();
-                          } catch (_) {}
-                          _refresh();
-                        },
-                  icon: const Icon(Icons.done_all_rounded),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: Container(
+                    padding: const EdgeInsets.all(4),
+                    decoration: BoxDecoration(
+                      color: AppColors.brandPurple.withValues(alpha: 0.08),
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    child: Row(
+                      children: [
+                        for (var i = 0; i < tabs.length; i++)
+                          Expanded(
+                            child: GestureDetector(
+                              onTap: () => setState(() => _tab = i),
+                              behavior: HitTestBehavior.opaque,
+                              child: AnimatedContainer(
+                                duration: const Duration(milliseconds: 180),
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 10,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: _tab == i
+                                      ? cs.surface
+                                      : Colors.transparent,
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                alignment: Alignment.center,
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Text(
+                                    tabs[i],
+                                    maxLines: 1,
+                                    style: TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w700,
+                                      color: _tab == i
+                                          ? AppColors.brandPurple
+                                          : cs.onSurfaceVariant,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
                 ),
-                const SizedBox(width: 4),
-                IconButton.outlined(
-                  tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
-                  onPressed: () => widget.onClose(),
-                  icon: const Icon(Icons.close_rounded),
+                Flexible(
+                  child: async.isLoading && all.isEmpty
+                      ? const Padding(
+                          padding: EdgeInsets.all(32),
+                          child: CircularProgressIndicator(),
+                        )
+                      : shown.isEmpty
+                      ? Padding(
+                          padding: const EdgeInsets.all(32),
+                          child: Text(
+                            l10n.noNotifications,
+                            style: TextStyle(color: cs.onSurfaceVariant),
+                          ),
+                        )
+                      : ListView.separated(
+                          shrinkWrap: true,
+                          padding: const EdgeInsets.symmetric(horizontal: 16),
+                          itemCount: shown.length,
+                          separatorBuilder: (_, _) => Divider(
+                            height: 1,
+                            color: cs.outlineVariant.withValues(alpha: 0.5),
+                          ),
+                          itemBuilder: (context, i) {
+                            final n = shown[i];
+                            final color = NotificationLocalizer.typeColor(
+                              n.type,
+                              cs,
+                            );
+                            return InkWell(
+                              onTap: () => _open(n),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 14,
+                                ),
+                                child: Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Container(
+                                      width: 44,
+                                      height: 44,
+                                      decoration: BoxDecoration(
+                                        color: color.withValues(alpha: 0.14),
+                                        borderRadius: BorderRadius.circular(14),
+                                      ),
+                                      child: Icon(
+                                        NotificationLocalizer.typeIcon(n.type),
+                                        color: color,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            NotificationLocalizer.title(
+                                              context,
+                                              n,
+                                            ),
+                                            style: TextStyle(
+                                              fontWeight: n.isRead
+                                                  ? FontWeight.w600
+                                                  : FontWeight.w800,
+                                              fontSize: 15,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 2),
+                                          Text(
+                                            NotificationLocalizer.body(
+                                              context,
+                                              n,
+                                            ),
+                                            maxLines: 3,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              color: cs.onSurfaceVariant,
+                                              fontSize: 13,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 4),
+                                          Text(
+                                            NotificationLocalizer.formatRelativeTime(
+                                              n.createdAt,
+                                              l10n,
+                                            ),
+                                            style: TextStyle(
+                                              color: cs.onSurfaceVariant
+                                                  .withValues(alpha: 0.7),
+                                              fontSize: 12,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    if (!n.isRead)
+                                      Container(
+                                        margin: const EdgeInsets.only(top: 6),
+                                        width: 10,
+                                        height: 10,
+                                        decoration: const BoxDecoration(
+                                          color: AppColors.brandPurple,
+                                          shape: BoxShape.circle,
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                ),
+                Divider(
+                  height: 0.5,
+                  thickness: 0.5,
+                  color: cs.onSurface.withValues(alpha: 0.08),
+                ),
+                InkWell(
+                  onTap: () {
+                    final router = GoRouter.of(context);
+                    widget.onClose(
+                      () => unawaited(router.push('/notifications')),
+                    );
+                  },
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Text(
+                          l10n.viewAll,
+                          style: Theme.of(context).textTheme.labelLarge
+                              ?.copyWith(
+                                color: cs.primary,
+                                fontWeight: FontWeight.w800,
+                              ),
+                        ),
+                        const SizedBox(width: 6),
+                        Icon(
+                          Icons.open_in_new_rounded,
+                          size: 16,
+                          color: cs.primary,
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
               ],
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Container(
-              padding: const EdgeInsets.all(4),
-              decoration: BoxDecoration(
-                color: AppColors.brandPurple.withValues(alpha: 0.08),
-                borderRadius: BorderRadius.circular(16),
-              ),
-              child: Row(
-                children: [
-                  for (var i = 0; i < tabs.length; i++)
-                    Expanded(
-                      child: GestureDetector(
-                        onTap: () => setState(() => _tab = i),
-                        behavior: HitTestBehavior.opaque,
-                        child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 180),
-                          padding: const EdgeInsets.symmetric(vertical: 10),
-                          decoration: BoxDecoration(
-                            color: _tab == i ? cs.surface : Colors.transparent,
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          alignment: Alignment.center,
-                          child: Text(
-                            tabs[i],
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontWeight: FontWeight.w700,
-                              color: _tab == i
-                                  ? AppColors.brandPurple
-                                  : cs.onSurfaceVariant,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ),
-          Flexible(
-            child: async.isLoading && all.isEmpty
-                ? const Padding(
-                    padding: EdgeInsets.all(32),
-                    child: CircularProgressIndicator(),
-                  )
-                : shown.isEmpty
-                ? Padding(
-                    padding: const EdgeInsets.all(32),
-                    child: Text(
-                      l10n.noNotifications,
-                      style: TextStyle(color: cs.onSurfaceVariant),
-                    ),
-                  )
-                : ListView.separated(
-                    shrinkWrap: true,
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    itemCount: shown.length,
-                    separatorBuilder: (_, _) => Divider(
-                      height: 1,
-                      color: cs.outlineVariant.withValues(alpha: 0.5),
-                    ),
-                    itemBuilder: (context, i) {
-                      final n = shown[i];
-                      final color = NotificationLocalizer.typeColor(n.type, cs);
-                      return InkWell(
-                        onTap: () => _open(n),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 14),
-                          child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Container(
-                                width: 44,
-                                height: 44,
-                                decoration: BoxDecoration(
-                                  color: color.withValues(alpha: 0.14),
-                                  borderRadius: BorderRadius.circular(14),
-                                ),
-                                child: Icon(
-                                  NotificationLocalizer.typeIcon(n.type),
-                                  color: color,
-                                ),
-                              ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      NotificationLocalizer.title(context, n),
-                                      style: TextStyle(
-                                        fontWeight: n.isRead
-                                            ? FontWeight.w600
-                                            : FontWeight.w800,
-                                        fontSize: 15,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      NotificationLocalizer.body(context, n),
-                                      maxLines: 3,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        color: cs.onSurfaceVariant,
-                                        fontSize: 13,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 4),
-                                    Text(
-                                      NotificationLocalizer.formatRelativeTime(
-                                        n.createdAt,
-                                        l10n,
-                                      ),
-                                      style: TextStyle(
-                                        color: cs.onSurfaceVariant.withValues(
-                                          alpha: 0.7,
-                                        ),
-                                        fontSize: 12,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              if (!n.isRead)
-                                Container(
-                                  margin: const EdgeInsets.only(top: 6),
-                                  width: 10,
-                                  height: 10,
-                                  decoration: const BoxDecoration(
-                                    color: AppColors.brandPurple,
-                                    shape: BoxShape.circle,
-                                  ),
-                                ),
-                            ],
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-            child: SizedBox(
-              width: double.infinity,
-              child: FilledButton.tonal(
-                onPressed: () {
-                  final router = GoRouter.of(context);
-                  widget.onClose(
-                    () => unawaited(router.push('/notifications')),
-                  );
-                },
-                child: Text(l10n.viewAll),
-              ),
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }

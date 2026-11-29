@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:delwaqty/shared/widgets/empty_state.dart';
+import 'package:delwaqty/shared/widgets/genie_art.dart';
 
 void main() {
   group('EmptyState', () {
@@ -19,7 +20,8 @@ void main() {
 
       expect(find.text('No expenses'), findsOneWidget);
       expect(find.text('Start tracking your spending'), findsOneWidget);
-      expect(find.byIcon(Icons.receipt_long), findsOneWidget);
+      // The genie replaces the icon in the same slot.
+      expect(find.byType(GenieArt), findsOneWidget);
     });
 
     testWidgets('displays action button', (tester) async {

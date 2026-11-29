@@ -38,30 +38,45 @@ void main() {
     expect(adminOrderStatusColor('ready', cs), AppColors.infoLight);
   });
 
+  List<String> acts(
+    String st, {
+    bool driver = true,
+    bool manage = true,
+    bool cancel = true,
+  }) => adminOrderActions(
+    st,
+    hasDriver: driver,
+    canManage: manage,
+    canCancel: cancel,
+  );
+
   test('terminal orders offer no status actions', () {
     for (final st in ['delivered', 'cancelled']) {
-      expect(adminOrderActions(st, hasDriver: true), isEmpty, reason: st);
-      expect(adminOrderActions(st, hasDriver: false), isEmpty, reason: st);
+      expect(acts(st), isEmpty, reason: st);
+      expect(acts(st, driver: false), isEmpty, reason: st);
     }
   });
 
   test('admin offers cancel, and delivering only from ready with a driver', () {
-    expect(adminOrderActions('ready', hasDriver: false), ['cancelled']);
-    expect(adminOrderActions('ready', hasDriver: true), [
-      'delivering',
-      'cancelled',
-    ]);
+    expect(acts('ready', driver: false), ['cancelled']);
+    expect(acts('ready'), ['delivering', 'cancelled']);
     for (final st in ['pending', 'confirmed', 'preparing', 'delivering']) {
-      expect(adminOrderActions(st, hasDriver: true), ['cancelled'], reason: st);
+      expect(acts(st), ['cancelled'], reason: st);
     }
+  });
+
+  test('actions are hidden without the permission the RPC would demand', () {
+    // ORDER_CANCEL gates cancel; ORDER_MANAGE gates the forward step.
+    expect(acts('ready', cancel: false), ['delivering']);
+    expect(acts('ready', manage: false), ['cancelled']);
+    expect(acts('ready', manage: false, cancel: false), isEmpty);
+    expect(acts('pending', cancel: false), isEmpty);
+    expect(acts('pending', manage: false), ['cancelled']);
   });
 
   test('admin can never mark an order delivered from the menu', () {
     for (final st in _allowed) {
-      expect(
-        adminOrderActions(st, hasDriver: true),
-        isNot(contains('delivered')),
-      );
+      expect(acts(st), isNot(contains('delivered')));
     }
   });
 

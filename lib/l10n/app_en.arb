@@ -3494,6 +3494,6 @@
   "adminOrderMsgNotCancellable": "This order can no longer be cancelled.",
   "adminOrderMsgOutForDelivery": "The order is out for delivery and cannot be cancelled.",
   "adminOrderCancelConfirmTitle": "Cancel this order?",
-  "adminOrderCancelConfirmBody": "The customer is refunded if they already paid, and the stock is released. This cannot be undone.",
+  "adminOrderCancelConfirmBody": "If the customer already paid, the amount is returned to their wallet. Stock is released. This cannot be undone.",
   "adminOrderKeepOrder": "Keep order"
 }

@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:delwaqty/features/_shared/auth/data/saved_session_service.dart';
+import 'package:delwaqty/features/_shared/auth/data/saved_session_store.dart';
 import 'package:delwaqty/core/config/app_mode_provider.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
@@ -607,7 +609,26 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
                 borderRadius: BorderRadius.circular(AppSpacing.radiusDialog),
               ),
               title: Text(l10n.logout),
-              content: Text(l10n.areYouSureYouWantToLogout),
+              content: FutureBuilder<bool>(
+                future: () async {
+                  final id = ref
+                      .read(savedSessionServiceProvider)
+                      .currentUserId;
+                  if (id == null) return false;
+                  try {
+                    return await ref
+                        .read(savedSessionStoreProvider)
+                        .isSaved(id);
+                  } catch (_) {
+                    return false;
+                  }
+                }(),
+                builder: (_, snap) => Text(
+                  snap.data == true
+                      ? '${l10n.areYouSureYouWantToLogout}\n\n${l10n.savedAccountStaysSignedIn}'
+                      : l10n.areYouSureYouWantToLogout,
+                ),
+              ),
               actions: [
                 TextButton(
                   onPressed: () => Navigator.of(dialogContext).pop(),

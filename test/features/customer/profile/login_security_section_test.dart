@@ -4,30 +4,48 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:delwaqty/data/datasources/local/biometric_auth_store.dart';
+import 'package:delwaqty/features/_shared/auth/data/saved_session_store.dart';
 import 'package:delwaqty/features/customer/profile/presentation/widgets/login_security_section.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 
-Widget _host(bool owner, List<String> reasons) => ProviderScope(
-  overrides: [
-    biometricAuthStoreProvider.overrideWithValue(
-      BiometricAuthStore(const FlutterSecureStorage()),
-    ),
-  ],
-  child: MaterialApp(
-    locale: const Locale('en'),
-    supportedLocales: AppLocalizations.supportedLocales,
-    localizationsDelegates: AppLocalizations.localizationsDelegates,
-    home: Scaffold(
-      body: LoginSecuritySection(
-        userId: 'user-1',
-        confirmOwner: (reason) async {
-          reasons.add(reason);
-          return owner;
-        },
+Widget _host(bool owner, List<String> reasons, {SavedSessionStore? sessions}) =>
+    ProviderScope(
+      overrides: [
+        if (sessions != null)
+          savedSessionStoreProvider.overrideWithValue(sessions),
+        biometricAuthStoreProvider.overrideWithValue(
+          BiometricAuthStore(const FlutterSecureStorage()),
+        ),
+      ],
+      child: MaterialApp(
+        locale: const Locale('en'),
+        supportedLocales: AppLocalizations.supportedLocales,
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        home: Scaffold(
+          body: LoginSecuritySection(
+            userId: 'user-1',
+            confirmOwner: (reason) async {
+              reasons.add(reason);
+              return owner;
+            },
+          ),
+        ),
       ),
-    ),
-  ),
-);
+    );
+
+class _Sessions extends SavedSessionStore {
+  bool saved = true;
+  final removed = <String>[];
+  @override
+  Future<bool> available() async => true;
+  @override
+  Future<bool> isSaved(String userId) async => saved;
+  @override
+  Future<void> remove(String userId) async {
+    removed.add(userId);
+    saved = false;
+  }
+}
 
 void main() {
   setUp(() => FlutterSecureStorage.setMockInitialValues(<String, String>{}));
@@ -90,5 +108,34 @@ void main() {
     await tester.pumpAndSettle();
     expect(reasons, hasLength(1));
     expect(find.text('New email'), findsNothing);
+  });
+
+  testWidgets('fingerprint login switch shows its state and turns off after '
+      'the device lock', (tester) async {
+    final sessions = _Sessions();
+    final reasons = <String>[];
+    await tester.pumpWidget(_host(true, reasons, sessions: sessions));
+    await tester.pumpAndSettle();
+    expect(find.text('Fingerprint login'), findsOneWidget);
+    expect(
+      tester.widget<SwitchListTile>(find.byType(SwitchListTile)).value,
+      isTrue,
+    );
+    await tester.tap(find.byType(Switch));
+    await tester.pumpAndSettle();
+    expect(reasons, hasLength(1));
+    expect(sessions.removed, ['user-1']);
+    expect(
+      tester.widget<SwitchListTile>(find.byType(SwitchListTile)).value,
+      isFalse,
+    );
+  });
+
+  testWidgets('no fingerprint switch when the phone cannot use it', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_host(true, <String>[]));
+    await tester.pumpAndSettle();
+    expect(find.byType(SwitchListTile), findsNothing);
   });
 }

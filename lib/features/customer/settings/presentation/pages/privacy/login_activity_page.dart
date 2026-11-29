@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
+import 'package:delwaqty/features/_shared/auth/data/saved_session_service.dart';
+import 'package:delwaqty/features/_shared/auth/data/saved_session_store.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/services/supabase/supabase_service.dart';
@@ -30,6 +32,35 @@ class LoginActivityPage extends ConsumerWidget {
     final hh = parsed.hour.toString().padLeft(2, '0');
     final mm = parsed.minute.toString().padLeft(2, '0');
     return '$y-$m-$d $hh:$mm';
+  }
+
+  /// Ends every session of the account on every device, including this one,
+  /// and forgets the saved account here.
+  Future<void> _confirmSignOutEverywhere(
+    BuildContext context,
+    WidgetRef ref,
+  ) async {
+    final l10n = AppLocalizations.of(context);
+    final confirmed = await ConfirmDialog.show(
+      context,
+      title: l10n.signOutAllDevices,
+      message: l10n.signOutAllDevicesConfirm,
+      confirmLabel: l10n.signOutAllDevices,
+      isDestructive: true,
+    );
+    if (!confirmed) return;
+    final svc = ref.read(savedSessionServiceProvider);
+    final id = svc.currentUserId;
+    try {
+      if (id != null) await ref.read(savedSessionStoreProvider).remove(id);
+    } catch (_) {}
+    try {
+      await svc.signOutEverywhere();
+    } catch (_) {
+      if (context.mounted) {
+        context.showAppSnackBar(l10n.somethingWentWrong, isError: true);
+      }
+    }
   }
 
   Future<void> _confirmSignOut(BuildContext context, WidgetRef ref) async {
@@ -307,6 +338,33 @@ class LoginActivityPage extends ConsumerWidget {
                   color: AppColors.errorLight,
                 ),
                 onTap: () => _confirmSignOut(context, ref),
+              ),
+            ),
+            const SizedBox(height: 12),
+            Material(
+              color: cs.surfaceContainerLowest,
+              clipBehavior: Clip.antiAlias,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
+                side: BorderSide(
+                  color: AppColors.errorLight.withValues(alpha: 0.25),
+                ),
+              ),
+              child: ListTile(
+                minTileHeight: 56,
+                contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+                leading: const Icon(
+                  Icons.devices_other_rounded,
+                  color: AppColors.errorLight,
+                ),
+                title: Text(
+                  l10n.signOutAllDevices,
+                  style: context.textTheme.bodyMedium?.copyWith(
+                    color: AppColors.errorLight,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                onTap: () => _confirmSignOutEverywhere(context, ref),
               ),
             ),
           ],

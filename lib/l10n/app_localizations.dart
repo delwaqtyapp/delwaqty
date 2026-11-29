@@ -18091,6 +18091,174 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'More'**
   String get adminNavMore;
+
+  /// No description provided for @savedAccountsTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Saved accounts'**
+  String get savedAccountsTitle;
+
+  /// No description provided for @savedAccountNeedsPassword.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign in with your password'**
+  String get savedAccountNeedsPassword;
+
+  /// No description provided for @chooseSavedAccount.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose an account'**
+  String get chooseSavedAccount;
+
+  /// No description provided for @saveAccountPromptMessageV2.
+  ///
+  /// In en, this message translates to:
+  /// **'Your login is kept encrypted on this phone and opened with your fingerprint. When you log out, this account stays signed in on this phone until you remove it.'**
+  String get saveAccountPromptMessageV2;
+
+  /// No description provided for @savedAccountStaysSignedIn.
+  ///
+  /// In en, this message translates to:
+  /// **'This account stays signed in on this phone. Remove it from the saved accounts to sign it out.'**
+  String get savedAccountStaysSignedIn;
+
+  /// No description provided for @accountRemovedPendingRevoke.
+  ///
+  /// In en, this message translates to:
+  /// **'Removed from this phone. It will be signed out on the server when you are back online.'**
+  String get accountRemovedPendingRevoke;
+
+  /// No description provided for @fingerprintSavedAccountsOff.
+  ///
+  /// In en, this message translates to:
+  /// **'Saved accounts need a fingerprint set up on this phone.'**
+  String get fingerprintSavedAccountsOff;
+
+  /// No description provided for @setPasswordPromptTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Set a password'**
+  String get setPasswordPromptTitle;
+
+  /// No description provided for @setPasswordPromptMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'You signed in with Google. Add a password so you can also sign in with your username or phone number.'**
+  String get setPasswordPromptMessage;
+
+  /// No description provided for @setPasswordLater.
+  ///
+  /// In en, this message translates to:
+  /// **'Later'**
+  String get setPasswordLater;
+
+  /// No description provided for @setPasswordNow.
+  ///
+  /// In en, this message translates to:
+  /// **'Set password'**
+  String get setPasswordNow;
+
+  /// No description provided for @signOutAllDevices.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign out of all devices'**
+  String get signOutAllDevices;
+
+  /// No description provided for @signOutAllDevicesConfirm.
+  ///
+  /// In en, this message translates to:
+  /// **'This signs your account out everywhere, including this phone. Continue?'**
+  String get signOutAllDevicesConfirm;
+
+  /// No description provided for @passwordSetOthersSignedOut.
+  ///
+  /// In en, this message translates to:
+  /// **'Password set. Other devices were signed out.'**
+  String get passwordSetOthersSignedOut;
+
+  /// No description provided for @welcomeBackLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Welcome back,'**
+  String get welcomeBackLabel;
+
+  /// No description provided for @signInWithFingerprint.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign in with fingerprint'**
+  String get signInWithFingerprint;
+
+  /// No description provided for @usePasswordInstead.
+  ///
+  /// In en, this message translates to:
+  /// **'Use password instead'**
+  String get usePasswordInstead;
+
+  /// No description provided for @switchAccount.
+  ///
+  /// In en, this message translates to:
+  /// **'Switch account'**
+  String get switchAccount;
+
+  /// No description provided for @addAnotherAccount.
+  ///
+  /// In en, this message translates to:
+  /// **'Add another account'**
+  String get addAnotherAccount;
+
+  /// No description provided for @removeFromThisPhone.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove this account from this phone'**
+  String get removeFromThisPhone;
+
+  /// No description provided for @turnOnFingerprintTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Turn on fingerprint login?'**
+  String get turnOnFingerprintTitle;
+
+  /// No description provided for @turnOnFingerprintYes.
+  ///
+  /// In en, this message translates to:
+  /// **'Yes, turn on'**
+  String get turnOnFingerprintYes;
+
+  /// No description provided for @turnOnFingerprintNotNow.
+  ///
+  /// In en, this message translates to:
+  /// **'Not now'**
+  String get turnOnFingerprintNotNow;
+
+  /// No description provided for @removeSessionConfirm.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove {name} from this phone? It will be signed out on this phone and on all your other devices, and fingerprint login for it will be turned off.'**
+  String removeSessionConfirm(String name);
+
+  /// No description provided for @accountRemovedNotRevoked.
+  ///
+  /// In en, this message translates to:
+  /// **'Removed from this phone, but it could not be signed out on the server. To end its sessions on other devices, sign in and use Sign out of all devices.'**
+  String get accountRemovedNotRevoked;
+
+  /// No description provided for @fingerprintLoginToggleTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Fingerprint login'**
+  String get fingerprintLoginToggleTitle;
+
+  /// No description provided for @fingerprintLoginToggleSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign in to this account on this phone with your fingerprint.'**
+  String get fingerprintLoginToggleSubtitle;
+
+  /// No description provided for @fingerprintLoginTurnedOff.
+  ///
+  /// In en, this message translates to:
+  /// **'Fingerprint login is off. This phone stays signed in until you log out.'**
+  String get fingerprintLoginTurnedOff;
 }
 
 class _AppLocalizationsDelegate

@@ -13,7 +13,12 @@ import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/core/utils/validators.dart';
 import 'package:delwaqty/data/datasources/local/biometric_auth_store.dart';
 import 'package:delwaqty/data/datasources/local/shared_preferences_service.dart';
+import 'package:delwaqty/core/platform/secure_screen.dart';
 import 'package:delwaqty/domain/entities/user.dart';
+import 'package:delwaqty/features/_shared/auth/data/saved_session_service.dart';
+import 'package:delwaqty/features/_shared/auth/data/saved_session_store.dart';
+import 'package:delwaqty/features/_shared/auth/presentation/widgets/saved_account_card.dart';
+import 'package:delwaqty/features/_shared/auth/presentation/widgets/set_password_sheet.dart';
 import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
 import 'package:delwaqty/features/_shared/auth/domain/saved_account.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
@@ -41,6 +46,28 @@ class _LoginPageState extends ConsumerState<LoginPage>
   bool _obscurePassword = true;
   bool _biometricAvailable = false;
   List<SavedAccount> _savedAccounts = const [];
+
+  /// Customer app only: accounts saved with a fingerprint-locked token.
+  List<SavedLoginAccount> _sessions = const [];
+  bool get _isCustomer => ref.read(appFlavorProvider) == AppFlavor.customer;
+
+  /// Returning-user card state (customer app). "Use password instead", "Add
+  /// another account" or three failed fingerprint tries show the form.
+  bool _forceForm = false;
+  String? _activeId;
+  int _failures = 0;
+  bool _autoTried = false;
+
+  SavedLoginAccount? get _active {
+    if (_sessions.isEmpty) return null;
+    return _sessions.firstWhere(
+      (a) => a.userId == _activeId,
+      orElse: () => _sessions.last,
+    );
+  }
+
+  bool get _showCard => _isCustomer && _active != null && !_forceForm;
+
   bool _postLoginHandled = false;
   bool _askedSaveThisLogin = false;
 
@@ -57,8 +84,7 @@ class _LoginPageState extends ConsumerState<LoginPage>
   void initState() {
     super.initState();
     _showPasswordChangedNotice();
-    _checkBiometric();
-    _loadSavedAccounts();
+    _loadSavedAccounts().then((_) => _checkBiometric());
     _shakeController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 500),
@@ -74,6 +100,7 @@ class _LoginPageState extends ConsumerState<LoginPage>
 
   @override
   void dispose() {
+    unawaited(SecureScreen.set(false));
     _emailController.dispose();
     _passwordController.dispose();
     _passwordFocusNode.dispose();
@@ -87,6 +114,18 @@ class _LoginPageState extends ConsumerState<LoginPage>
   Future<void> _loadSavedAccounts() async {
     try {
       final ids = await ref.read(biometricAuthStoreProvider).savedIdentifiers();
+      if (_isCustomer) {
+        final store = ref.read(savedSessionStoreProvider);
+        final sessions = await store.accounts();
+        if (mounted) setState(() => _sessions = sessions);
+        _maybeAutoPrompt();
+        unawaited(SecureScreen.set(sessions.isNotEmpty || ids.isNotEmpty));
+        unawaited(_retryPendingRevokes());
+        // Old password-based entries stay usable until the next login
+        // upgrades them to a token entry.
+        final known = sessions.map((a) => a.label.toLowerCase()).toSet();
+        ids.removeWhere((id) => known.contains(id.toLowerCase()));
+      }
       if (mounted) {
         setState(
           () =>
@@ -96,12 +135,30 @@ class _LoginPageState extends ConsumerState<LoginPage>
     } catch (_) {}
   }
 
+  /// The fingerprint sheet opens once on launch for the card's account.
+  void _maybeAutoPrompt() {
+    if (_autoTried || !mounted || !_showCard) return;
+    final a = _active;
+    if (a == null || a.needsSignIn) return;
+    _autoTried = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _showCard) unawaited(_signInWithSession(a));
+    });
+  }
+
+  void _showForm({String? prefill}) {
+    setState(() {
+      _forceForm = true;
+      if (prefill != null) _emailController.text = prefill;
+    });
+  }
+
   Future<void> _checkBiometric() async {
     try {
       final canCheck = await _localAuth.canCheckBiometrics;
-      final hasCreds = await ref
-          .read(biometricAuthStoreProvider)
-          .hasAnyCredentials();
+      final hasCreds =
+          _sessions.isNotEmpty ||
+          await ref.read(biometricAuthStoreProvider).hasAnyCredentials();
       if (mounted) {
         setState(() {
           _biometricAvailable = canCheck && hasCreds;
@@ -171,6 +228,7 @@ class _LoginPageState extends ConsumerState<LoginPage>
   /// Saving is opt-in. A account already in secure storage keeps its entry
   /// (the password is refreshed in place); otherwise the user is asked once.
   Future<void> _handlePostLoginSave() async {
+    if (_isCustomer) return _handleSessionSave();
     final viaPassword = _passwordSignInPending;
     _passwordSignInPending = false;
     if (!viaPassword) return;
@@ -208,6 +266,289 @@ class _LoginPageState extends ConsumerState<LoginPage>
     } catch (_) {}
   }
 
+  /// Customer app: after ANY successful login (password, Google or a saved
+  /// account) offer "Set a password" to password-less accounts, then ask once
+  /// to save the account. The saved entry holds a refresh token, never a
+  /// password.
+  Future<void> _handleSessionSave() async {
+    final typed = _emailController.text.trim();
+    _passwordSignInPending = false;
+    try {
+      final user = ref
+          .read(authStateProvider)
+          .whenOrNull(authenticated: (u) => u);
+      if (user == null) return;
+      final store = ref.read(savedSessionStoreProvider);
+      // Old password-based entries are deleted on the next successful login.
+      await _dropLegacyEntry(user.id);
+      if (await store.isSaved(user.id)) return;
+      final svc = ref.read(savedSessionServiceProvider);
+      if (svc.needsPassword && mounted) {
+        _askedSaveThisLogin = true;
+        final set = await showSetPasswordSheet(context, ref);
+        if (set && mounted) {
+          context.showAppSnackBar(
+            AppLocalizations.of(context).passwordSetOthersSignedOut,
+          );
+        }
+      }
+      final label =
+          biometricLoginIdentifier(
+            phone: user.phone,
+            username: user.username,
+            email: user.email,
+          ) ??
+          typed;
+      final token = svc.currentRefreshToken;
+      if (label.isEmpty || token == null || !mounted) return;
+      if (_wasDeclined(label)) return;
+      if (!await store.available()) return;
+      _askedSaveThisLogin = true;
+      final save = await _askSaveAccount() ?? false;
+      if (!save) {
+        await _rememberDecline(label);
+        return;
+      }
+      if (!mounted) return;
+      final l10n = AppLocalizations.of(context);
+      final ok = await store.save(
+        userId: user.id,
+        label: label,
+        refreshToken: svc.currentRefreshToken ?? token,
+        promptMessage: l10n.biometricReason,
+        name: svc.currentName,
+        google: svc.currentIsGoogle,
+      );
+      if (!mounted) return;
+      if (ok) {
+        context.showAppSnackBar(l10n.accountSaved);
+        context.showAppSnackBar(l10n.savedAccountStaysSignedIn);
+      } else {
+        context.showAppSnackBar(l10n.fingerprintSavedAccountsOff);
+      }
+      await _loadSavedAccounts();
+      await _checkBiometric();
+    } catch (_) {}
+  }
+
+  Future<void> _dropLegacyEntry(String userId) async {
+    try {
+      await ref.read(biometricAuthStoreProvider).clearForUser(userId);
+    } catch (_) {}
+  }
+
+  /// Sign-ins that were revoked while offline are retried when the login
+  /// screen opens; the stored copy is removed once the server confirms.
+  Future<void> _retryPendingRevokes() async {
+    try {
+      final store = ref.read(savedSessionStoreProvider);
+      final svc = ref.read(savedSessionServiceProvider);
+      for (final e in (await store.pendingRevokes()).entries) {
+        if (await svc.revokeRemote(e.value)) {
+          await store.clearPendingRevoke(e.key);
+        }
+      }
+    } catch (_) {}
+  }
+
+  /// The card's big button: fingerprint, or Google / password when the saved
+  /// token is no longer usable.
+  void _onCardPrimary(SavedLoginAccount a) {
+    if (!a.needsSignIn) {
+      unawaited(_signInWithSession(a));
+    } else if (a.google) {
+      _postLoginHandled = false;
+      unawaited(ref.read(authStateProvider.notifier).signInWithGoogle());
+    } else {
+      _showForm(prefill: a.label);
+      _passwordFocusNode.requestFocus();
+    }
+  }
+
+  void _openSwitchSheet() {
+    final active = _active;
+    if (active == null) return;
+    unawaited(
+      showSwitchAccountSheet(
+        context,
+        accounts: _sessions,
+        activeId: active.userId,
+        onSelect: (a) {
+          setState(() {
+            _activeId = a.userId;
+            _failures = 0;
+          });
+          if (!a.needsSignIn) unawaited(_signInWithSession(a));
+        },
+        onRemove: _removeSession,
+        onAdd: () {
+          _emailController.clear();
+          _showForm();
+        },
+      ),
+    );
+  }
+
+  /// Fingerprint, then sign in with the saved token. A rejected or missing
+  /// token leaves the account on "needs sign-in" with the identifier filled.
+  Future<void> _signInWithSession(SavedLoginAccount account) async {
+    final l10n = AppLocalizations.of(context);
+    void fillOnly() {
+      if (!mounted) return;
+      _showForm(prefill: account.label);
+      _passwordFocusNode.requestFocus();
+    }
+
+    void failed() {
+      _failures++;
+      if (_failures >= 3) fillOnly();
+    }
+
+    if (account.needsSignIn) {
+      fillOnly();
+      return;
+    }
+    final store = ref.read(savedSessionStoreProvider);
+    final res = await store.unlock(
+      account.userId,
+      promptMessage: l10n.biometricReason,
+    );
+    if (!mounted) return;
+    switch (res.status) {
+      case UnlockStatus.ok:
+        _postLoginHandled = false;
+        final ok = await ref
+            .read(authStateProvider.notifier)
+            .signInWithSavedSession(
+              userId: account.userId,
+              refreshToken: res.refreshToken!,
+            );
+        if (!mounted) break;
+        if (ok == SavedSignIn.rejected) {
+          await _loadSavedAccounts();
+          fillOnly();
+          context.showAppSnackBar(l10n.savedAccountNeedsPassword);
+        } else if (ok == SavedSignIn.network) {
+          // The saved token is kept: offline or a server error is retryable.
+          context.showAppSnackBar(l10n.networkError, isError: true);
+        }
+      case UnlockStatus.canceled:
+        failed();
+      case UnlockStatus.needsSignIn:
+        await _loadSavedAccounts();
+        fillOnly();
+        context.showAppSnackBar(l10n.savedAccountNeedsPassword);
+      case UnlockStatus.unavailable:
+        context.showAppSnackBar(l10n.biometricFailed);
+        failed();
+    }
+  }
+
+  /// Fingerprint button: one saved account signs in at once; with several,
+  /// the picker comes first (each account is its own fingerprint check).
+  Future<void> _fingerprintSessions() async {
+    final usable = _sessions.where((a) => !a.needsSignIn).toList();
+    if (usable.isEmpty) {
+      if (_sessions.isNotEmpty) {
+        setState(() => _emailController.text = _sessions.first.label);
+        _passwordFocusNode.requestFocus();
+      } else if (mounted) {
+        context.showAppSnackBar(
+          AppLocalizations.of(context).biometricSignInFirst,
+        );
+      }
+      return;
+    }
+    if (usable.length == 1) return _signInWithSession(usable.first);
+    final l10n = AppLocalizations.of(context);
+    final pick = await showModalBottomSheet<SavedLoginAccount>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsets.all(8),
+              child: Text(
+                l10n.chooseSavedAccount,
+                style: Theme.of(ctx).textTheme.titleMedium,
+              ),
+            ),
+            for (final a in usable)
+              ListTile(
+                minTileHeight: 56,
+                leading: CircleAvatar(child: Text(a.initial.toUpperCase())),
+                title: Text(a.label, textDirection: TextDirection.ltr),
+                onTap: () => Navigator.pop(ctx, a),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (pick != null && mounted) await _signInWithSession(pick);
+  }
+
+  /// Removing a saved account revokes it on the server first (needs the
+  /// fingerprint to read the token); offline it is queued and retried.
+  Future<void> _removeSession(SavedLoginAccount account) async {
+    final l10n = AppLocalizations.of(context);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(l10n.removeAccount),
+        content: Text(l10n.removeSessionConfirm(account.displayName)),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(l10n.cancel),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(l10n.delete),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final store = ref.read(savedSessionStoreProvider);
+    var pending = false;
+    var notRevoked = account.needsSignIn;
+    if (!account.needsSignIn) {
+      final res = await store.unlock(
+        account.userId,
+        promptMessage: l10n.biometricReason,
+      );
+      if (!mounted) return;
+      if (res.status == UnlockStatus.canceled) return;
+      final token = res.refreshToken;
+      if (res.status == UnlockStatus.ok && token != null) {
+        final revoked = await ref
+            .read(savedSessionServiceProvider)
+            .revokeRemote(token);
+        if (!revoked) {
+          await store.addPendingRevoke(account.userId, token);
+          pending = true;
+        }
+      } else {
+        // Key invalid or token gone: nothing to revoke with.
+        notRevoked = true;
+      }
+    }
+    await store.remove(account.userId);
+    await _loadSavedAccounts();
+    await _checkBiometric();
+    if (mounted) {
+      context.showAppSnackBar(
+        notRevoked
+            ? l10n.accountRemovedNotRevoked
+            : pending
+            ? l10n.accountRemovedPendingRevoke
+            : l10n.accountRemoved,
+      );
+    }
+  }
+
   static const _declinedKey = 'save_account_declined_v1';
 
   bool _wasDeclined(String identifier) {
@@ -235,6 +576,56 @@ class _LoginPageState extends ConsumerState<LoginPage>
 
   Future<bool?> _askSaveAccount() {
     final l10n = AppLocalizations.of(context);
+    if (_isCustomer) {
+      return showModalBottomSheet<bool>(
+        context: context,
+        showDragHandle: true,
+        builder: (ctx) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Icon(
+                  Icons.fingerprint_rounded,
+                  size: 52,
+                  color: AppColors.brandPurple,
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  l10n.turnOnFingerprintTitle,
+                  textAlign: TextAlign.center,
+                  style: Theme.of(ctx).textTheme.titleLarge
+                      ?.copyWith(fontWeight: FontWeight.w800),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  l10n.saveAccountPromptMessageV2,
+                  textAlign: TextAlign.center,
+                  style: Theme.of(ctx).textTheme.bodyMedium,
+                ),
+                const SizedBox(height: 20),
+                FilledButton(
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size.fromHeight(52),
+                  ),
+                  onPressed: () => Navigator.pop(ctx, true),
+                  child: Text(l10n.turnOnFingerprintYes),
+                ),
+                TextButton(
+                  style: TextButton.styleFrom(
+                    minimumSize: const Size.fromHeight(48),
+                  ),
+                  onPressed: () => Navigator.pop(ctx, false),
+                  child: Text(l10n.turnOnFingerprintNotNow),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
     return showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -363,6 +754,7 @@ class _LoginPageState extends ConsumerState<LoginPage>
   }
 
   Future<void> _authenticateWithBiometric() async {
+    if (_isCustomer && _sessions.isNotEmpty) return _fingerprintSessions();
     final l10n = AppLocalizations.of(context);
     final store = ref.read(biometricAuthStoreProvider);
 
@@ -539,33 +931,49 @@ class _LoginPageState extends ConsumerState<LoginPage>
                   const SizedBox(height: 4),
                   const AuthLogo(height: 210),
                   const SizedBox(height: 20),
-                  _buildForm(l10n, authState),
-                  if (!isAdminApp) ...[
+                  if (_showCard) ...[
+                    SavedAccountCard(
+                      account: _active!,
+                      hasOthers: _sessions.length > 1,
+                      enabled: !isLoading,
+                      onPrimary: () => _onCardPrimary(_active!),
+                      onUsePassword: () => _showForm(prefill: _active!.label),
+                      onSwitch: _openSwitchSheet,
+                      onRemove: () => _removeSession(_active!),
+                    ),
                     const SizedBox(height: 22),
-                    _buildSocial(l10n, isLoading),
-                    const SizedBox(height: 18),
                     _buildRegisterLink(l10n),
-                    if (ref.watch(appFlavorProvider) != AppFlavor.customer) ...[
-                      const SizedBox(height: 10),
-                      Text(
-                        l10n.authApplicantHint,
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          color: AuthTone.of(context).title,
+                    const SizedBox(height: 24),
+                  ] else ...[
+                    _buildForm(l10n, authState),
+                    if (!isAdminApp) ...[
+                      const SizedBox(height: 22),
+                      _buildSocial(l10n, isLoading),
+                      const SizedBox(height: 18),
+                      _buildRegisterLink(l10n),
+                      if (ref.watch(appFlavorProvider) !=
+                          AppFlavor.customer) ...[
+                        const SizedBox(height: 10),
+                        Text(
+                          l10n.authApplicantHint,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: AuthTone.of(context).title,
+                          ),
                         ),
-                      ),
+                      ],
                     ],
+                    const SizedBox(height: 24),
                   ],
-                  const SizedBox(height: 24),
                 ],
               ),
             ),
           ),
           // Overlay in the empty corner opposite the back button: takes no
           // layout space and moves nothing in the login form.
-          if (_savedAccounts.isNotEmpty)
+          if (_savedAccounts.isNotEmpty && !_isCustomer)
             PositionedDirectional(
               top: 4,
               end: 20,

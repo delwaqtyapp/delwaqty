@@ -1,4 +1,5 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:delwaqty/services/supabase/logout_guard_client.dart';
 import 'package:delwaqty/services/supabase/auth_link_guard.dart';
 import 'package:delwaqty/config/supabase_config.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/recovery_state.dart';
@@ -22,6 +23,7 @@ abstract final class SupabaseInitializer {
     await Supabase.initialize(
       url: SupabaseConfig.url,
       publishableKey: SupabaseConfig.anonKey,
+      httpClient: LogoutGuardClient(),
       // The session persists across restarts (SharedPreferences) and the
       // token auto-refreshes. PKCE is pinned explicitly, and the SDK's own
       // deep-link observer is off: AuthLinkGuard exchanges only links that

@@ -9609,4 +9609,100 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get adminNavMore => 'More';
+
+  @override
+  String get savedAccountsTitle => 'Saved accounts';
+
+  @override
+  String get savedAccountNeedsPassword => 'Sign in with your password';
+
+  @override
+  String get chooseSavedAccount => 'Choose an account';
+
+  @override
+  String get saveAccountPromptMessageV2 =>
+      'Your login is kept encrypted on this phone and opened with your fingerprint. When you log out, this account stays signed in on this phone until you remove it.';
+
+  @override
+  String get savedAccountStaysSignedIn =>
+      'This account stays signed in on this phone. Remove it from the saved accounts to sign it out.';
+
+  @override
+  String get accountRemovedPendingRevoke =>
+      'Removed from this phone. It will be signed out on the server when you are back online.';
+
+  @override
+  String get fingerprintSavedAccountsOff =>
+      'Saved accounts need a fingerprint set up on this phone.';
+
+  @override
+  String get setPasswordPromptTitle => 'Set a password';
+
+  @override
+  String get setPasswordPromptMessage =>
+      'You signed in with Google. Add a password so you can also sign in with your username or phone number.';
+
+  @override
+  String get setPasswordLater => 'Later';
+
+  @override
+  String get setPasswordNow => 'Set password';
+
+  @override
+  String get signOutAllDevices => 'Sign out of all devices';
+
+  @override
+  String get signOutAllDevicesConfirm =>
+      'This signs your account out everywhere, including this phone. Continue?';
+
+  @override
+  String get passwordSetOthersSignedOut =>
+      'Password set. Other devices were signed out.';
+
+  @override
+  String get welcomeBackLabel => 'Welcome back,';
+
+  @override
+  String get signInWithFingerprint => 'Sign in with fingerprint';
+
+  @override
+  String get usePasswordInstead => 'Use password instead';
+
+  @override
+  String get switchAccount => 'Switch account';
+
+  @override
+  String get addAnotherAccount => 'Add another account';
+
+  @override
+  String get removeFromThisPhone => 'Remove this account from this phone';
+
+  @override
+  String get turnOnFingerprintTitle => 'Turn on fingerprint login?';
+
+  @override
+  String get turnOnFingerprintYes => 'Yes, turn on';
+
+  @override
+  String get turnOnFingerprintNotNow => 'Not now';
+
+  @override
+  String removeSessionConfirm(String name) {
+    return 'Remove $name from this phone? It will be signed out on this phone and on all your other devices, and fingerprint login for it will be turned off.';
+  }
+
+  @override
+  String get accountRemovedNotRevoked =>
+      'Removed from this phone, but it could not be signed out on the server. To end its sessions on other devices, sign in and use Sign out of all devices.';
+
+  @override
+  String get fingerprintLoginToggleTitle => 'Fingerprint login';
+
+  @override
+  String get fingerprintLoginToggleSubtitle =>
+      'Sign in to this account on this phone with your fingerprint.';
+
+  @override
+  String get fingerprintLoginTurnedOff =>
+      'Fingerprint login is off. This phone stays signed in until you log out.';
 }

@@ -7,6 +7,10 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'package:delwaqty/core/utils/validators.dart';
 import 'package:delwaqty/data/datasources/local/biometric_auth_store.dart';
+import 'package:delwaqty/features/_shared/auth/data/saved_session_service.dart';
+import 'package:delwaqty/features/_shared/auth/data/saved_session_store.dart';
+import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
+import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 
 /// Edit Profile > Login and security.
@@ -37,6 +41,79 @@ class LoginSecuritySection extends ConsumerStatefulWidget {
 
 class _LoginSecuritySectionState extends ConsumerState<LoginSecuritySection> {
   bool _busy = false;
+  bool _fpAvailable = false;
+  bool _fpOn = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadFingerprint();
+  }
+
+  Future<void> _loadFingerprint() async {
+    try {
+      final store = ref.read(savedSessionStoreProvider);
+      final available = await store.available();
+      final on = await store.isSaved(widget.userId);
+      if (mounted) {
+        setState(() {
+          _fpAvailable = available;
+          _fpOn = on;
+        });
+      }
+    } catch (_) {}
+  }
+
+  /// On: fingerprint check, then the current session's token is saved. Off:
+  /// the saved copy is deleted on this phone only (this phone stays signed in).
+  Future<void> _toggleFingerprint(bool value) async {
+    if (_busy) return;
+    final l10n = AppLocalizations.of(context);
+    setState(() => _busy = true);
+    try {
+      final store = ref.read(savedSessionStoreProvider);
+      final svc = ref.read(savedSessionServiceProvider);
+      if (value) {
+        final token = svc.currentRefreshToken;
+        final user = ref
+            .read(authStateProvider)
+            .whenOrNull(authenticated: (u) => u);
+        final label = user == null
+            ? null
+            : biometricLoginIdentifier(
+                phone: user.phone,
+                username: user.username,
+                email: user.email,
+              );
+        if (token == null || label == null) {
+          _toast(l10n.somethingWentWrong);
+          return;
+        }
+        final ok = await store.save(
+          userId: widget.userId,
+          label: label,
+          refreshToken: token,
+          promptMessage: l10n.biometricReason,
+          name: svc.currentName,
+          google: svc.currentIsGoogle,
+        );
+        if (!ok) _toast(l10n.fingerprintSavedAccountsOff);
+        if (ok) _toast(l10n.savedAccountStaysSignedIn);
+      } else {
+        if (!await _confirm(l10n.deviceLockReason)) {
+          _toast(l10n.deviceLockFailed);
+          return;
+        }
+        await store.remove(widget.userId);
+        _toast(l10n.fingerprintLoginTurnedOff);
+      }
+      await _loadFingerprint();
+    } catch (_) {
+      _toast(l10n.somethingWentWrong);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
 
   Future<bool> _confirm(String reason) async {
     final override = widget.confirmOwner;
@@ -103,9 +180,7 @@ class _LoginSecuritySectionState extends ConsumerState<LoginSecuritySection> {
       if (!mounted) return;
       final password = await _askNewPassword(l10n);
       if (password == null) return;
-      await Supabase.instance.client.auth.updateUser(
-        UserAttributes(password: password),
-      );
+      await ref.read(savedSessionServiceProvider).setPassword(password);
       final store = ref.read(biometricAuthStoreProvider);
       final existing = await store.credentialsFor(widget.userId);
       if (existing != null) {
@@ -247,6 +322,14 @@ class _LoginSecuritySectionState extends ConsumerState<LoginSecuritySection> {
           l10n.loginSecurityTitle,
           style: Theme.of(context).textTheme.titleSmall,
         ),
+        if (_fpAvailable)
+          SwitchListTile(
+            secondary: const Icon(Icons.fingerprint_rounded),
+            title: Text(l10n.fingerprintLoginToggleTitle),
+            subtitle: Text(l10n.fingerprintLoginToggleSubtitle),
+            value: _fpOn,
+            onChanged: _busy ? null : _toggleFingerprint,
+          ),
         ListTile(
           leading: const Icon(Icons.visibility_outlined),
           title: Text(l10n.showSavedPassword),

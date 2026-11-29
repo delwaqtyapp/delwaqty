@@ -1,4 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:supabase_flutter/supabase_flutter.dart'
+    show AuthException, AuthRetryableFetchException;
+import 'package:delwaqty/features/_shared/auth/data/saved_session_service.dart';
+import 'package:delwaqty/features/_shared/auth/data/saved_session_store.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
@@ -23,6 +29,25 @@ class MockAppLogger extends Mock implements AppLogger {}
 
 class MockSharedPreferencesService extends Mock
     implements SharedPreferencesService {}
+
+class _AdoptService extends SavedSessionService {
+  _AdoptService(this.onAdopt);
+  final Future<void> Function() onAdopt;
+  @override
+  Future<void> adopt(String refreshToken) => onAdopt();
+  @override
+  String? get currentRefreshToken => 'rt-new';
+}
+
+class _CountingStore extends SavedSessionStore {
+  final rejected = <String>[];
+  final rotated = <String>[];
+  @override
+  Future<void> markRejected(String userId) async => rejected.add(userId);
+  @override
+  Future<void> rotate(String userId, String refreshToken) async =>
+      rotated.add('$userId|$refreshToken');
+}
 
 void main() {
   late MockAuthRepository mockAuthRepo;
@@ -69,6 +94,64 @@ void main() {
 
       final state = container.read(authStateProvider);
       expect(state, isA<AuthInitial>());
+    });
+
+    group('signInWithSavedSession', () {
+      Future<(SavedSignIn, _CountingStore)> run(
+        Future<void> Function() onAdopt,
+      ) async {
+        final store = _CountingStore();
+        final c = ProviderContainer(
+          overrides: [
+            authRepositoryProvider.overrideWithValue(mockAuthRepo),
+            userRepositoryProvider.overrideWithValue(mockUserRepo),
+            loggerProvider.overrideWithValue(mockLogger),
+            sharedPreferencesProvider.overrideWithValue(mockPrefs),
+            biometricAuthStoreProvider.overrideWithValue(biometricStore),
+            savedSessionServiceProvider.overrideWithValue(
+              _AdoptService(onAdopt),
+            ),
+            savedSessionStoreProvider.overrideWithValue(store),
+          ],
+        );
+        addTearDown(c.dispose);
+        final r = await c
+            .read(authStateProvider.notifier)
+            .signInWithSavedSession(userId: 'u1', refreshToken: 'rt-old');
+        return (r, store);
+      }
+
+      test('a timeout keeps the saved token and is retryable', () async {
+        final (r, store) = await run(() async => throw TimeoutException('x'));
+        expect(r, SavedSignIn.network);
+        expect(store.rejected, isEmpty);
+      });
+
+      test('a network or 5xx error keeps the saved token', () async {
+        final (r, store) = await run(
+          () async => throw AuthRetryableFetchException(message: 'down'),
+        );
+        expect(r, SavedSignIn.network);
+        expect(store.rejected, isEmpty);
+      });
+
+      test('only the server refusing the token marks it rejected', () async {
+        final (r, store) = await run(
+          () async => throw const AuthException('session_rejected'),
+        );
+        expect(r, SavedSignIn.rejected);
+        expect(store.rejected, ['u1']);
+      });
+
+      test('after adopt the rotated token is re-saved first, and a failed '
+          'profile load keeps it', () async {
+        when(() => mockUserRepo.getCurrentUser())
+            .thenThrow(TimeoutException('profile'));
+        final (r, store) = await run(() async {});
+        expect(store.rotated, ['u1|rt-new']);
+        expect(r, SavedSignIn.network);
+        expect(store.rejected, isEmpty);
+      });
     });
 
     group('checkAuthStatus', () {

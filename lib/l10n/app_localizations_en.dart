@@ -9714,4 +9714,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get commissionSpecificAccount => 'Specific account';
+
+  @override
+  String get markDelivering => 'Mark Delivering';
 }

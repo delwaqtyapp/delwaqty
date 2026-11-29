@@ -18277,6 +18277,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Specific account'**
   String get commissionSpecificAccount;
+
+  /// No description provided for @markDelivering.
+  ///
+  /// In en, this message translates to:
+  /// **'Mark Delivering'**
+  String get markDelivering;
 }
 
 class _AppLocalizationsDelegate

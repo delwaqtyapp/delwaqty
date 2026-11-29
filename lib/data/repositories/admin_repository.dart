@@ -646,7 +646,7 @@ class AdminRepository implements admin.AdminRepository {
   }) async {
     try {
       var query = _supabase.from('orders').select('''
-        id, merchant_id, total_amount, status, created_at,
+        id, merchant_id, driver_id, total_amount, status, created_at,
         users!inner(id, full_name, email)
       ''');
 

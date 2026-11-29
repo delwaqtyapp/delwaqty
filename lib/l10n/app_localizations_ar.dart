@@ -9618,4 +9618,7 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get commissionSpecificAccount => 'حساب محدد';
+
+  @override
+  String get markDelivering => 'تعيين كجاري التوصيل';
 }

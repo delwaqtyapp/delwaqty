@@ -36,4 +36,34 @@ void main() {
     expect(adminOrderStatusColor('pending', cs), AppColors.warningLight);
     expect(adminOrderStatusColor('ready', cs), AppColors.infoLight);
   });
+
+  test('terminal orders offer no status actions', () {
+    for (final st in ['delivered', 'cancelled']) {
+      expect(adminOrderActions(st, hasDriver: true), isEmpty, reason: st);
+      expect(adminOrderActions(st, hasDriver: false), isEmpty, reason: st);
+    }
+  });
+
+  test('delivering only from ready with a driver', () {
+    expect(adminOrderActions('ready', hasDriver: false), [
+      'delivered',
+      'cancelled',
+    ]);
+    expect(adminOrderActions('ready', hasDriver: true), [
+      'delivering',
+      'delivered',
+      'cancelled',
+    ]);
+    for (final st in ['pending', 'confirmed', 'preparing', 'delivering']) {
+      expect(adminOrderActions(st, hasDriver: true), [
+        'delivered',
+        'cancelled',
+      ], reason: st);
+    }
+  });
+
+  test('mark-delivering text matches the Delivering label', () {
+    expect(AppLocalizationsEn().markDelivering, 'Mark Delivering');
+    expect(AppLocalizationsAr().markDelivering, 'تعيين كجاري التوصيل');
+  });
 }

@@ -259,7 +259,7 @@ class _OnboardingSlides {
       description: l10n.onboardingDesc6,
       icon: Icons.shopping_bag_rounded,
       illustration: '🛍️',
-      genie: GenieKind.emptyCart,
+      genie: GenieKind.merchantInventory,
     ),
     _OnboardingSlideData(
       title: l10n.onboardingTitle3,

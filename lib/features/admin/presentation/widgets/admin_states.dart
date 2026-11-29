@@ -31,12 +31,10 @@ class AdminEmptyState extends StatelessWidget {
   const AdminEmptyState({
     super.key,
     required this.message,
-    this.icon = Icons.inbox_rounded,
     this.art = GenieKind.adminReports,
   });
 
   final String message;
-  final IconData icon;
   final GenieKind art;
 
   @override

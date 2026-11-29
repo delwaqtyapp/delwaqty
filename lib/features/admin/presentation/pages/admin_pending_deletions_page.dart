@@ -88,7 +88,7 @@ class _AdminPendingDeletionsPageState
             )
           : _pendingDeletions.isEmpty
           ? PremiumEmptyState(
-              art: GenieKind.verifyApproved,
+              art: GenieKind.verifyPending,
               icon: Icons.check_circle_outline_rounded,
               title: l10n.noPendingDeletions,
               message: l10n.allCaughtUp,

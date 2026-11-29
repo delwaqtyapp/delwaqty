@@ -205,7 +205,6 @@ class _AdminVerificationsWebPageState extends State<AdminVerificationsWebPage> {
                 : _requests.isEmpty
                 ? AdminEmptyState(
                     message: l10n.adminVerificationsEmpty,
-                    icon: Icons.verified_rounded,
                     art: GenieKind.verifyPending,
                   )
                 : _buildList(l10n),

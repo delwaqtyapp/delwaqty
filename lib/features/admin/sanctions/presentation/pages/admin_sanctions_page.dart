@@ -110,7 +110,7 @@ class _AdminSanctionsPageState extends ConsumerState<AdminSanctionsPage> {
         data: (sanctions) {
           if (sanctions.isEmpty) {
             return PremiumEmptyState(
-              art: GenieKind.verifyApproved,
+              art: GenieKind.adminReports,
               icon: Icons.gavel_outlined,
               title: l10n.noSanctions,
               message: l10n.noSanctionsDescription,

@@ -328,7 +328,6 @@ class _AdminCategoriesPageState extends ConsumerState<AdminCategoriesPage> {
                   return AdminEmptyState(
                     message:
                         '${l10n.adminCategoriesEmpty}\n${l10n.adminCategoriesEmptyHint}',
-                    icon: Icons.category_rounded,
                     art: GenieKind.adminSettings,
                   );
                 }

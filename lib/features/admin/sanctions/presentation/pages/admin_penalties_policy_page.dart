@@ -43,7 +43,7 @@ class AdminPenaltiesPolicyPage extends ConsumerWidget {
       ),
       body: !isOwner
           ? PremiumEmptyState(
-              art: GenieKind.verifyApproved,
+              art: GenieKind.adminSettings,
               icon: Icons.lock_outline_rounded,
               title: l10n.generalPenalties,
               message: l10n.ownerOnlyPenalties,

@@ -20,7 +20,7 @@ class SuspendedAdminPage extends ConsumerWidget {
           child: Padding(
             padding: const EdgeInsets.all(24),
             child: PremiumEmptyState(
-              art: GenieKind.verifyApproved,
+              art: GenieKind.error,
               icon: Icons.block_rounded,
               title: l10n.suspended,
               message: l10n.accountSuspendedBody,

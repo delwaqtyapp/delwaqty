@@ -3400,6 +3400,6 @@
   "adminOrderMsgNotCancellable": "لا يمكن إلغاء هذا الطلب بعد الآن.",
   "adminOrderMsgOutForDelivery": "الطلب في الطريق ولا يمكن إلغاؤه.",
   "adminOrderCancelConfirmTitle": "إلغاء هذا الطلب؟",
-  "adminOrderCancelConfirmBody": "سيتم رد المبلغ للعميل إذا كان قد دفع، وسيعود المخزون. لا يمكن التراجع عن هذا الإجراء.",
+  "adminOrderCancelConfirmBody": "إذا كان العميل قد دفع، يعود المبلغ إلى محفظته. وسيعود المخزون. لا يمكن التراجع عن هذا الإجراء.",
   "adminOrderKeepOrder": "الإبقاء على الطلب"
 }

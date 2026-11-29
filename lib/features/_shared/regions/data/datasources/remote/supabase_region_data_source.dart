@@ -61,6 +61,7 @@ class SupabaseRegionDataSource implements RegionDataSource {
           .from('regions')
           .select()
           .eq('parent_region_id', parentRegionId)
+          .order('sort_key')
           .order('name_ar');
       return rows.map(_fromRow).toList();
     } catch (e) {

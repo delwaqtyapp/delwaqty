@@ -526,9 +526,21 @@ void main() {
       );
     });
 
+    test('APPROX is never persisted, even with no existing preference', () {
+      expect(
+        RegionPreferencePolicy.shouldPersistDetected(
+          confidence: GeoConfidence.approx,
+          existing: null,
+        ),
+        isFalse,
+      );
+      expect(GeoConfidence.fromCode('APPROX'), GeoConfidence.approx);
+    });
+
     test('mayAutoPersist flag reflects the gate', () {
       expect(GeoConfidence.high.mayAutoPersist, isTrue);
       expect(GeoConfidence.medium.mayAutoPersist, isTrue);
+      expect(GeoConfidence.approx.mayAutoPersist, isFalse);
       expect(GeoConfidence.low.mayAutoPersist, isFalse);
       expect(GeoConfidence.unverified.mayAutoPersist, isFalse);
       expect(GeoConfidence.invalid.mayAutoPersist, isFalse);

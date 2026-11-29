@@ -9675,4 +9675,14 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get adminOrderKeepOrder => 'الإبقاء على الطلب';
+
+  @override
+  String adminActiveOrdersBadge(int count) {
+    return '$count طلبات نشطة';
+  }
+
+  @override
+  String adminPendingMerchantsBadge(int count) {
+    return '$count تجار قيد المراجعة';
+  }
 }

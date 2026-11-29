@@ -9774,4 +9774,14 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get adminOrderKeepOrder => 'Keep order';
+
+  @override
+  String adminActiveOrdersBadge(int count) {
+    return '$count active orders';
+  }
+
+  @override
+  String adminPendingMerchantsBadge(int count) {
+    return '$count pending merchants';
+  }
 }

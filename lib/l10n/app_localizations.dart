@@ -18379,6 +18379,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Keep order'**
   String get adminOrderKeepOrder;
+
+  /// No description provided for @adminActiveOrdersBadge.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} active orders'**
+  String adminActiveOrdersBadge(int count);
+
+  /// No description provided for @adminPendingMerchantsBadge.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} pending merchants'**
+  String adminPendingMerchantsBadge(int count);
 }
 
 class _AppLocalizationsDelegate

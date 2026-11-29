@@ -3495,5 +3495,21 @@
   "adminOrderMsgOutForDelivery": "The order is out for delivery and cannot be cancelled.",
   "adminOrderCancelConfirmTitle": "Cancel this order?",
   "adminOrderCancelConfirmBody": "The customer is refunded if they already paid, and the stock is released. This cannot be undone.",
-  "adminOrderKeepOrder": "Keep order"
+  "adminOrderKeepOrder": "Keep order",
+  "adminActiveOrdersBadge": "{count} active orders",
+  "@adminActiveOrdersBadge": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "adminPendingMerchantsBadge": "{count} pending merchants",
+  "@adminPendingMerchantsBadge": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  }
 }

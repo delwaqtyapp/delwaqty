@@ -3401,5 +3401,21 @@
   "adminOrderMsgOutForDelivery": "الطلب في الطريق ولا يمكن إلغاؤه.",
   "adminOrderCancelConfirmTitle": "إلغاء هذا الطلب؟",
   "adminOrderCancelConfirmBody": "سيتم رد المبلغ للعميل إذا كان قد دفع، وسيعود المخزون. لا يمكن التراجع عن هذا الإجراء.",
-  "adminOrderKeepOrder": "الإبقاء على الطلب"
+  "adminOrderKeepOrder": "الإبقاء على الطلب",
+  "adminActiveOrdersBadge": "{count} طلبات نشطة",
+  "@adminActiveOrdersBadge": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "adminPendingMerchantsBadge": "{count} تجار قيد المراجعة",
+  "@adminPendingMerchantsBadge": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  }
 }

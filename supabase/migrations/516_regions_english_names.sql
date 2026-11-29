@@ -1,14 +1,14 @@
--- 517: English names for villages/areas (1993 rows, high confidence only).
--- Evidence: tool/data/regions_names_517_english_evidence.csv. A GeoNames or OpenStreetMap place whose
+-- 516: English names for villages/areas (1993 rows, high confidence only).
+-- Evidence: tool/data/regions_names_516_english_evidence.csv. A GeoNames or OpenStreetMap place whose
 -- Arabic name equals the unit name and lies within 3 km of the COD-AB point (nearest match, a single
 -- English variant, or two sources agree). Display name = ASCII form without ayn/hamza marks; the
 -- diacritic form is kept as an alias. Rows without a source stay NULL (the app shows the Arabic name).
 -- Credits: GeoNames (CC BY 4.0) and OpenStreetMap contributors (ODbL), shown in the app credits line.
--- Guarded: only rows whose name_en is still NULL are written. Backup batch '517' (regions_name_fix_backup,
+-- Guarded: only rows whose name_en is still NULL are written. Backup batch '516' (regions_name_fix_backup,
 -- from 504). No BEGIN/COMMIT: the runner wraps the file.
 
-CREATE TEMP TABLE _fix517 (id uuid PRIMARY KEY, new_en text NOT NULL, alt_en text NOT NULL, src text NOT NULL) ON COMMIT DROP;
-INSERT INTO _fix517 (id, new_en, alt_en, src) VALUES
+CREATE TEMP TABLE _fix516 (id uuid PRIMARY KEY, new_en text NOT NULL, alt_en text NOT NULL, src text NOT NULL) ON COMMIT DROP;
+INSERT INTO _fix516 (id, new_en, alt_en, src) VALUES
   ('0010efed-9c80-5bb4-b7fa-461f21566790', 'Abu Kharash', 'Abū Kharāsh', 'geonames'),
   ('00123c27-d748-5a97-b660-956dae854198', 'Nashart', 'Nashart', 'geonames'),
   ('001740a3-c383-5666-a82c-0c311b5d0703', 'Kafr Shubra Zinji', 'Kafr Shubrā Zinjī', 'geonames'),
@@ -2004,16 +2004,16 @@ INSERT INTO _fix517 (id, new_en, alt_en, src) VALUES
   ('fff2e642-324e-5128-ac65-b65e0f90dc5a', 'Ad Dawakhiliyah', 'Ad Dawākhilīyah', 'geonames');
 
 INSERT INTO public.regions_name_fix_backup (id, batch, old_name_ar, old_code, old_parent_region_id, old_type, old_metadata)
-SELECT r.id, '517', r.name_ar, r.code, r.parent_region_id, r.type, r.metadata
-  FROM public.regions r JOIN _fix517 f ON f.id = r.id AND r.name_en IS NULL
+SELECT r.id, '516', r.name_ar, r.code, r.parent_region_id, r.type, r.metadata
+  FROM public.regions r JOIN _fix516 f ON f.id = r.id AND r.name_en IS NULL
 ON CONFLICT DO NOTHING;
 
 UPDATE public.regions r SET name_en = f.new_en
-  FROM _fix517 f WHERE f.id = r.id AND r.name_en IS NULL;
+  FROM _fix516 f WHERE f.id = r.id AND r.name_en IS NULL;
 
 INSERT INTO public.geo_aliases (entity_type, entity_id, alias, lang, is_primary, source)
-SELECT 'region', f.id, a.alias, 'en', false, f.src || '_517'
-  FROM _fix517 f
+SELECT 'region', f.id, a.alias, 'en', false, f.src || '_516'
+  FROM _fix516 f
   JOIN public.regions r ON r.id = f.id AND r.name_en = f.new_en
   CROSS JOIN LATERAL (VALUES (f.new_en), (f.alt_en)) AS a(alias)
 ON CONFLICT (entity_type, entity_id, alias, lang) DO NOTHING;

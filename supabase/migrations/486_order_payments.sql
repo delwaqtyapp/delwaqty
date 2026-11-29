@@ -54,7 +54,7 @@ ALTER TABLE public.merchant_payment_accounts ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.order_payments ENABLE ROW LEVEL SECURITY;
 
 REVOKE ALL ON public.order_deposit_terms, public.merchant_payment_accounts, public.order_payments FROM PUBLIC, anon;
-REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON public.order_deposit_terms, public.merchant_payment_accounts, public.order_payments FROM authenticated;
+REVOKE ALL ON public.order_deposit_terms, public.merchant_payment_accounts, public.order_payments FROM authenticated;
 GRANT SELECT ON public.order_deposit_terms, public.merchant_payment_accounts, public.order_payments TO authenticated;
 
 DROP POLICY IF EXISTS order_deposit_terms_select ON public.order_deposit_terms;
@@ -136,6 +136,8 @@ DECLARE
   v_uid uuid := auth.uid();
   v_order public.orders%rowtype;
   v_amount numeric(12,2);
+  v_prev_amount numeric;
+  v_prev_at timestamptz;
 BEGIN
   IF v_uid IS NULL THEN RAISE EXCEPTION 'UNAUTHENTICATED' USING ERRCODE = '28000'; END IF;
   IF (p_amount IS NULL) = (p_percent IS NULL) THEN RAISE EXCEPTION 'AMOUNT_OR_PERCENT'; END IF;
@@ -150,10 +152,12 @@ BEGIN
     v_amount := round(p_amount, 2);
   END IF;
   IF v_amount < 0 OR v_amount > v_order.total_amount THEN RAISE EXCEPTION 'BAD_AMOUNT'; END IF;
+  SELECT amount, set_at INTO v_prev_amount, v_prev_at FROM public.order_deposit_terms WHERE order_id = p_order_id;
   INSERT INTO public.order_deposit_terms(order_id, amount, set_by, set_at)
   VALUES (p_order_id, v_amount, v_uid, now())
   ON CONFLICT (order_id) DO UPDATE SET amount = EXCLUDED.amount, set_by = EXCLUDED.set_by, set_at = now();
-  IF v_amount > 0 THEN
+  -- Notify on the first request, or on a later change only if the last one is over an hour old (no push spam).
+  IF v_amount > 0 AND (v_prev_at IS NULL OR (v_prev_amount IS DISTINCT FROM v_amount AND v_prev_at < now() - interval '1 hour')) THEN
     PERFORM public._order_payment_notify(v_order.user_id, 'المتجر طلب عربون 💳',
       'المتجر طلب عربون ' || v_amount::text || ' جنيه على طلبك. ادفعه من صفحة الطلب.',
       p_order_id, 'deposit_set', 'order-deposit-' || p_order_id::text || '-' || v_amount::text, true);
@@ -255,7 +259,7 @@ BEGIN
   PERFORM public._order_payment_notify(v_order.user_id,
     CASE WHEN p_confirm THEN 'تم تأكيد دفعتك ✅' ELSE 'الدفعة اترفضت ❌' END,
     CASE WHEN p_confirm THEN 'المتجر أكد استلام ' || v_pay.amount::text || ' جنيه'
-         ELSE COALESCE(NULLIF(btrim(p_reason), ''), 'المتجر ما استلمش التحويل. راجع التفاصيل وابعته تاني.') END,
+         ELSE COALESCE(NULLIF(left(btrim(p_reason), 300), ''), 'المتجر ما استلمش التحويل. راجع التفاصيل وابعته تاني.') END,
     v_pay.order_id, CASE WHEN p_confirm THEN 'payment_confirmed' ELSE 'payment_rejected' END,
     'order-pay-dec-' || p_payment_id::text, true);
   RETURN jsonb_build_object('ok', true, 'id', p_payment_id, 'status', CASE WHEN p_confirm THEN 'confirmed' ELSE 'rejected' END);

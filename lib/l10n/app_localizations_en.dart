@@ -4435,6 +4435,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get messagesTooltip => 'Messages';
 
   @override
+  String get topupNoReceiver =>
+      'Payment details for this method have not been added yet. Please choose another method or try again later.';
+
+  @override
+  String get topupSendToTitle => 'Send the money to';
+
+  @override
   String get shareMerchant => 'Share';
 
   @override

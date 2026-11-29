@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:delwaqty/services/supabase/supabase_service.dart';
@@ -19,6 +21,19 @@ class SupabaseWalletDataSource {
 
   final SupabaseClient _client;
   final AppLogger _logger;
+
+  /// Active platform receiving accounts (where to send the money). Empty
+  /// until the owner adds them in Admin > Receiving accounts.
+  Future<List<Map<String, dynamic>>> getTopupReceivers() async {
+    final res = await _client.rpc('resolve_topup_receivers');
+    if (res is! Map) return const [];
+    final list = res['receivers'];
+    if (list is! List) return const [];
+    return [
+      for (final e in list)
+        if (e is Map) Map<String, dynamic>.from(e),
+    ];
+  }
 
   static const String _walletsTable = 'wallets';
   static const String _transactionsTable = 'wallet_transactions';
@@ -123,13 +138,37 @@ class SupabaseWalletDataSource {
     double amount,
     String method, {
     String? idempotencyKey,
+    String? transferReference,
+    Uint8List? proofBytes,
+    String? proofFileName,
   }) async {
     try {
+      String? proofPath;
+      if (proofBytes != null && proofBytes.isNotEmpty) {
+        // The bucket policy and create_topup_request both require the proof
+        // to sit in the caller's own folder (first segment = auth uid).
+        final uid = _client.auth.currentUser?.id ?? userId;
+        final safeName = (proofFileName ?? 'proof.jpg').replaceAll(
+          RegExp(r'[^A-Za-z0-9._-]'),
+          '_',
+        );
+        proofPath = '$uid/${DateTime.now().microsecondsSinceEpoch}_$safeName';
+        await _client.storage
+            .from('topup-proofs')
+            .uploadBinary(
+              proofPath,
+              proofBytes,
+              fileOptions: const FileOptions(contentType: 'image/jpeg'),
+            );
+      }
+      final ref = transferReference?.trim();
       final res = await _client.rpc(
         'create_topup_request',
         params: {
           'p_amount': amount,
           'p_payment_method': method,
+          if (ref != null && ref.isNotEmpty) 'p_transfer_reference': ref,
+          if (proofPath != null) 'p_proof_path': proofPath,
           'p_idempotency_key':
               idempotencyKey ??
               'topup_${DateTime.now().microsecondsSinceEpoch}',

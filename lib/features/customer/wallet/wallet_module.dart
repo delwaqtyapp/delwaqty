@@ -18,6 +18,11 @@ final supabaseWalletRepositoryImplProvider = Provider<WalletRepositoryImpl>((
   return WalletRepositoryImpl(ref.watch(supabaseWalletDataSourceProvider));
 });
 
+final topupReceiversProvider =
+    FutureProvider.autoDispose<List<Map<String, dynamic>>>(
+      (ref) => ref.watch(supabaseWalletDataSourceProvider).getTopupReceivers(),
+    );
+
 final walletRepositoryProvider = Provider<WalletRepository>(
   (ref) => ref.watch(supabaseWalletRepositoryImplProvider),
 );

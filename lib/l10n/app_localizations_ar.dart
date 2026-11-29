@@ -4400,6 +4400,13 @@ class AppLocalizationsAr extends AppLocalizations {
   String get messagesTooltip => 'الرسائل';
 
   @override
+  String get topupNoReceiver =>
+      'بيانات الدفع لهذه الطريقة لسه ما اتضافتش. اختار طريقة تانية أو جرّب بعدين.';
+
+  @override
+  String get topupSendToTitle => 'حوّل الفلوس على';
+
+  @override
   String get shareMerchant => 'مشاركة';
 
   @override

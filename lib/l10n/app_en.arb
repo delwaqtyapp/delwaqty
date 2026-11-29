@@ -3471,5 +3471,13 @@
   "fingerprintLoginTurnedOff": "Fingerprint login is off. This phone stays signed in until you log out.",
   "adminFinanceTools": "Financial tools",
   "financeMerchantCommission": "Merchant commission",
-  "commissionSpecificAccount": "Specific account"
+  "commissionSpecificAccount": "Specific account",
+  "adminOrdersToday": "Orders today: {count}",
+  "@adminOrdersToday": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  }
 }

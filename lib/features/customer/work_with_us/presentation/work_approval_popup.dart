@@ -339,24 +339,29 @@ class _Ribbon extends StatelessWidget {
                     fit: BoxFit.fill,
                     errorBuilder: (_, _, _) => const SizedBox.shrink(),
                   ),
+                  // Band interior measured on the art: x 132-708 (centre 420),
+                  // y 44-183 (centre 113.5) of 840x250. The emoji is mirrored
+                  // by an invisible twin so the visible word is centred.
                   Positioned(
-                    left: w * 130 / 840 + 6,
-                    width: w * 580 / 840 - 12,
-                    top: h * 0.44,
-                    height: h * 0.34,
+                    left: w * 132 / 840 + 6,
+                    width: w * 576 / 840 - 12,
+                    top: h * (113.5 / 250) - h * 0.2,
+                    height: h * 0.4,
                     child: FittedBox(
                       fit: BoxFit.scaleDown,
-                      child: Text(
-                        '\u{1F389} $text',
-                        maxLines: 1,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 28,
-                          fontWeight: FontWeight.w900,
-                          shadows: [
-                            Shadow(color: Color(0x66000000), blurRadius: 4),
-                          ],
-                        ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          const Text('\u{1F389}', style: _ribbonStyle),
+                          const SizedBox(width: 6),
+                          Text(text, maxLines: 1, style: _ribbonStyle),
+                          const SizedBox(width: 6),
+                          const Opacity(
+                            opacity: 0,
+                            child: Text('\u{1F389}', style: _ribbonStyle),
+                          ),
+                        ],
                       ),
                     ),
                   ),
@@ -369,3 +374,11 @@ class _Ribbon extends StatelessWidget {
     );
   }
 }
+
+const TextStyle _ribbonStyle = TextStyle(
+  color: Colors.white,
+  fontSize: 30,
+  height: 1.1,
+  fontWeight: FontWeight.w900,
+  shadows: [Shadow(color: Color(0x66000000), blurRadius: 4)],
+);

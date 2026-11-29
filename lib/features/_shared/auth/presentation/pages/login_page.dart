@@ -11,12 +11,12 @@ import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/core/utils/validators.dart';
 import 'package:delwaqty/data/datasources/local/biometric_auth_store.dart';
-import 'package:delwaqty/data/datasources/local/saved_accounts_store.dart';
 import 'package:delwaqty/domain/entities/user.dart';
 import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
 import 'package:delwaqty/features/_shared/auth/domain/saved_account.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/recovery_state.dart';
+import 'package:delwaqty/features/_shared/auth/presentation/widgets/saved_accounts_popup.dart';
 import 'package:delwaqty/features/_shared/device_lock/device_lock_provider.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/shared/widgets/auth/auth_kit.dart';
@@ -39,7 +39,6 @@ class _LoginPageState extends ConsumerState<LoginPage>
   bool _obscurePassword = true;
   bool _biometricAvailable = false;
   List<SavedAccount> _savedAccounts = const [];
-  bool _pendingSaveAccount = false;
   bool _postLoginHandled = false;
   String? _pendingBiometricUserId;
   final LocalAuthentication _localAuth = LocalAuthentication();
@@ -76,11 +75,18 @@ class _LoginPageState extends ConsumerState<LoginPage>
     super.dispose();
   }
 
+  /// Saved accounts are the identifiers that have a secure-storage entry.
+  /// Passwords are never read here; only [_signInWithSavedAccount] reads one.
   Future<void> _loadSavedAccounts() async {
     try {
-      final accounts = await ref
-          .read(savedAccountsStoreProvider)
-          .loadAccounts();
+      final store = ref.read(biometricAuthStoreProvider);
+      final accounts = <SavedAccount>[];
+      for (final uid in await store.allUserIds()) {
+        final creds = await store.credentialsFor(uid);
+        if (creds != null) {
+          accounts.add(SavedAccount(email: creds.identifier));
+        }
+      }
       if (mounted) setState(() => _savedAccounts = accounts);
     } catch (_) {}
   }
@@ -105,7 +111,6 @@ class _LoginPageState extends ConsumerState<LoginPage>
       return;
     }
     _postLoginHandled = false;
-    _pendingSaveAccount = false;
     unawaited(
       ref
           .read(authStateProvider.notifier)
@@ -156,42 +161,108 @@ class _LoginPageState extends ConsumerState<LoginPage>
     }
   }
 
+  /// Saving is opt-in. A account already in secure storage keeps its entry
+  /// (the password is refreshed in place); otherwise the user is asked once.
   Future<void> _handlePostLoginSave() async {
-    final l10n = AppLocalizations.of(context);
-    final messenger = ScaffoldMessenger.of(context);
-    final email = _emailController.text.trim();
-    final store = ref.read(savedAccountsStoreProvider);
+    final identifier = _emailController.text.trim();
     final biometricStore = ref.read(biometricAuthStoreProvider);
-
     try {
-      final accounts = await store.saveAccount(email: email);
-      if (mounted) {
-        setState(() => _savedAccounts = accounts);
-        if (_pendingSaveAccount) {
-          messenger.showSnackBar(
-            SnackBar(
-              content: Text(l10n.accountSaved),
-              behavior: SnackBarBehavior.floating,
-            ),
-          );
-        }
+      final user = ref
+          .read(authStateProvider)
+          .whenOrNull(authenticated: (u) => u);
+      if (user == null || identifier.isEmpty) return;
+      final alreadySaved = await biometricStore.credentialsFor(user.id) != null;
+      var save = alreadySaved;
+      if (!alreadySaved && mounted) save = await _askSaveAccount() ?? false;
+      if (!save) return;
+      await biometricStore.saveCredentials(
+        userId: user.id,
+        identifier: identifier,
+        password: _passwordController.text,
+      );
+      if (!alreadySaved && mounted) {
+        context.showAppSnackBar(AppLocalizations.of(context).accountSaved);
       }
+      if (mounted) setState(() => _biometricAvailable = true);
+      await _loadSavedAccounts();
     } catch (_) {}
+  }
 
-    _pendingSaveAccount = false;
+  Future<bool?> _askSaveAccount() {
+    final l10n = AppLocalizations.of(context);
+    return showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: Text(l10n.saveAccountPromptTitle),
+        content: Text(l10n.saveAccountPromptMessage),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(l10n.enableBiometricLater),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(l10n.saveAccount),
+          ),
+        ],
+      ),
+    );
+  }
 
+  Future<void> _openSavedAccounts(BuildContext buttonContext) async {
+    final box = buttonContext.findRenderObject() as RenderBox;
+    final origin = box.localToGlobal(Offset.zero);
+    final choice = await showSavedAccountsPopup(
+      context: context,
+      anchor: origin & box.size,
+      accounts: _savedAccounts,
+    );
+    if (choice == null || !mounted) return;
+    if (choice.remove) {
+      await _confirmRemoveAccount(choice.account);
+    } else {
+      await _signInWithSavedAccount(choice.account);
+    }
+  }
+
+  /// Tap on a saved account: device unlock first, then sign in with the
+  /// password held in secure storage. Without a device lock, only the
+  /// identifier is filled.
+  Future<void> _signInWithSavedAccount(SavedAccount account) async {
+    final l10n = AppLocalizations.of(context);
+    final store = ref.read(biometricAuthStoreProvider);
+    final creds = await store.credentialsForIdentifier(account.email);
+    void fillOnly() {
+      setState(() => _emailController.text = account.email);
+      _passwordFocusNode.requestFocus();
+    }
+
+    if (creds == null) {
+      fillOnly();
+      return;
+    }
     try {
-      final authState = ref.read(authStateProvider);
-      final user = authState.whenOrNull(authenticated: (u) => u);
-      if (user != null) {
-        await biometricStore.saveCredentials(
-          userId: user.id,
-          identifier: email,
-          password: _passwordController.text,
-        );
-        if (mounted) setState(() => _biometricAvailable = true);
+      if (!await _localAuth.isDeviceSupported()) {
+        fillOnly();
+        return;
       }
-    } catch (_) {}
+      final ok = await _localAuth.authenticate(
+        localizedReason: l10n.biometricReason,
+      );
+      if (!ok || !mounted) return;
+      _emailController.text = creds.identifier;
+      _passwordController.text = creds.password;
+      _postLoginHandled = false;
+      _pendingBiometricUserId = creds.userId;
+      unawaited(
+        ref
+            .read(authStateProvider.notifier)
+            .signIn(email: creds.identifier, password: creds.password),
+      );
+    } on Exception {
+      if (mounted) context.showAppSnackBar(l10n.biometricFailed);
+    }
   }
 
   Future<void> _handlePostLoginNavigation(User user) async {
@@ -323,13 +394,12 @@ class _LoginPageState extends ConsumerState<LoginPage>
       ),
     );
     if (confirmed != true || !mounted) return;
-    final accounts = await ref
-        .read(savedAccountsStoreProvider)
-        .removeAccount(account.email);
-    if (mounted) {
-      setState(() => _savedAccounts = accounts);
-      context.showAppSnackBar(l10n.accountRemoved);
-    }
+    final store = ref.read(biometricAuthStoreProvider);
+    final creds = await store.credentialsForIdentifier(account.email);
+    if (creds != null) await store.clearForUser(creds.userId);
+    await _loadSavedAccounts();
+    await _checkBiometric();
+    if (mounted) context.showAppSnackBar(l10n.accountRemoved);
   }
 
   /// After a successful password reset the app restarts its scope on the
@@ -365,7 +435,6 @@ class _LoginPageState extends ConsumerState<LoginPage>
         guest: () => context.go(postAuthRoute(ref.read(appFlavorProvider))),
         error: (msg) {
           _postLoginHandled = false;
-          _pendingSaveAccount = false;
           final pendingBiometricUserId = _pendingBiometricUserId;
           _pendingBiometricUserId = null;
           if (pendingBiometricUserId != null) {
@@ -410,7 +479,6 @@ class _LoginPageState extends ConsumerState<LoginPage>
               const SizedBox(height: 4),
               const AuthLogo(height: 210),
               const SizedBox(height: 20),
-              _buildSavedAccountsSection(l10n),
               _buildForm(l10n, authState),
               if (!isAdminApp) ...[
                 const SizedBox(height: 22),
@@ -492,57 +560,6 @@ class _LoginPageState extends ConsumerState<LoginPage>
     );
   }
 
-  Widget _buildSavedAccountsSection(AppLocalizations l10n) {
-    if (_savedAccounts.isEmpty) return const SizedBox.shrink();
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            l10n.savedAccounts,
-            style: TextStyle(
-              fontSize: 15,
-              fontWeight: FontWeight.w600,
-              color: AuthTone.of(context).title,
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            l10n.savedAccountsHint,
-            style: TextStyle(fontSize: 12, color: AuthTone.of(context).soft),
-          ),
-          const SizedBox(height: 12),
-          SizedBox(
-            height: 108,
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              itemCount: _savedAccounts.length,
-              separatorBuilder: (_, _) => const SizedBox(width: 10),
-              itemBuilder: (context, index) {
-                final account = _savedAccounts[index];
-                return _SavedAccountChip(
-                  account: account,
-                  selected:
-                      account.key == _emailController.text.trim().toLowerCase(),
-                  onTap: () {
-                    setState(() => _emailController.text = account.email);
-                    _emailController.selection = TextSelection(
-                      baseOffset: 0,
-                      extentOffset: account.email.length,
-                    );
-                    _passwordFocusNode.requestFocus();
-                  },
-                  onRemove: () => _confirmRemoveAccount(account),
-                );
-              },
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
   Widget _buildForm(AppLocalizations l10n, AuthState authState) {
     final isLoading = authState is AuthLoading;
     return Form(
@@ -592,6 +609,16 @@ class _LoginPageState extends ConsumerState<LoginPage>
                   icon: Icons.login_rounded,
                 ),
               ),
+              if (_savedAccounts.isNotEmpty) ...[
+                const SizedBox(width: 10),
+                Builder(
+                  builder: (btnContext) => _SavedAccountsButton(
+                    onPressed: isLoading
+                        ? null
+                        : () => _openSavedAccounts(btnContext),
+                  ),
+                ),
+              ],
               const SizedBox(width: 12),
               _BiometricIconButton(
                 onPressed: isLoading ? null : _authenticateWithBiometric,
@@ -619,99 +646,6 @@ class _LoginPageState extends ConsumerState<LoginPage>
         ),
         AuthLink(l10n.register, onTap: () => context.push('/register')),
       ],
-    );
-  }
-}
-
-class _SavedAccountChip extends StatelessWidget {
-  const _SavedAccountChip({
-    required this.account,
-    required this.selected,
-    required this.onTap,
-    required this.onRemove,
-  });
-
-  final SavedAccount account;
-  final bool selected;
-  final VoidCallback onTap;
-  final VoidCallback onRemove;
-
-  @override
-  Widget build(BuildContext context) {
-    final email = account.email.trim();
-    final initial = email.isEmpty ? '?' : email.substring(0, 1).toUpperCase();
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        width: 138,
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          color: selected
-              ? AppColors.brandPurple.withValues(alpha: 0.15)
-              : Colors.white.withValues(alpha: 0.85),
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(
-            color: selected
-                ? AppColors.brandPurple
-                : AppColors.brandPurple.withValues(alpha: 0.15),
-            width: selected ? 1.5 : 1,
-          ),
-        ),
-        child: Stack(
-          children: [
-            Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Stack(
-                  clipBehavior: Clip.none,
-                  children: [
-                    CircleAvatar(
-                      radius: 18,
-                      backgroundColor: AppColors.brandPurple.withValues(
-                        alpha: 0.2,
-                      ),
-                      child: Text(
-                        initial,
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w600,
-                          fontSize: 16,
-                          color: AuthKit.ink,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  account.email,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  softWrap: false,
-                  textDirection: TextDirection.ltr,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 11, color: AuthKit.hint),
-                ),
-              ],
-            ),
-            Positioned(
-              top: 2,
-              right: 2,
-              child: GestureDetector(
-                onTap: onRemove,
-                behavior: HitTestBehavior.opaque,
-                child: Padding(
-                  padding: const EdgeInsets.all(2),
-                  child: Icon(
-                    Icons.close_rounded,
-                    size: 14,
-                    color: AuthKit.hint,
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
     );
   }
 }
@@ -753,6 +687,39 @@ class _BiometricIconButton extends StatelessWidget {
             Icons.fingerprint_rounded,
             color: Colors.white,
             size: 34,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Small round button beside sign-in that opens the saved accounts popup.
+class _SavedAccountsButton extends StatelessWidget {
+  const _SavedAccountsButton({required this.onPressed});
+
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: AppLocalizations.of(context).savedAccounts,
+      child: GestureDetector(
+        onTap: onPressed,
+        child: Container(
+          width: AuthKit.buttonHeight + 6,
+          height: AuthKit.buttonHeight + 6,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: Colors.white.withValues(alpha: 0.9),
+            border: Border.all(
+              color: AppColors.brandPurple.withValues(alpha: 0.35),
+            ),
+          ),
+          child: const Icon(
+            Icons.people_alt_rounded,
+            color: AppColors.brandPurple,
+            size: 28,
           ),
         ),
       ),

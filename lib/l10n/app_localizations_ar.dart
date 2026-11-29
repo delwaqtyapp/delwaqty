@@ -9315,4 +9315,11 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get workApprovedDownloadProvider => 'تحميل تطبيق مقدّم الخدمة';
+
+  @override
+  String get saveAccountPromptTitle => 'حفظ هذا الحساب على هذا الجهاز؟';
+
+  @override
+  String get saveAccountPromptMessage =>
+      'في المرة القادمة يمكنك الدخول من زر الحسابات المحفوظة بالبصمة أو قفل الجهاز. كلمة المرور تبقى مشفّرة على هذا الجهاز فقط.';
 }

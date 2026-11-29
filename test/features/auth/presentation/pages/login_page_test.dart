@@ -102,6 +102,33 @@ void main() {
     },
   );
 
+  testWidgets('no saved-accounts button when nothing is saved', (tester) async {
+    await tester.pumpWidget(
+      _buildTestApp(store: store, prefsService: prefsService),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.people_alt_rounded), findsNothing);
+  });
+
+  testWidgets('saved accounts button opens a popup listing identifiers only', (
+    tester,
+  ) async {
+    await store.saveCredentials(
+      userId: 'user-1',
+      identifier: '01001112233',
+      password: 'secret-pass',
+    );
+    await tester.pumpWidget(
+      _buildTestApp(store: store, prefsService: prefsService),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byIcon(Icons.people_alt_rounded));
+    await tester.pumpAndSettle();
+    expect(find.text('01001112233'), findsOneWidget);
+    expect(find.textContaining('secret-pass'), findsNothing);
+  });
+
   testWidgets(
     'offers a resend-activation dialog when sign-in says the email is not confirmed',
     (tester) async {

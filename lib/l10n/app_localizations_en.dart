@@ -9410,4 +9410,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get workApprovedDownloadProvider => 'Download the provider app';
+
+  @override
+  String get saveAccountPromptTitle => 'Save this account on this device?';
+
+  @override
+  String get saveAccountPromptMessage =>
+      'Next time you can sign in from the saved accounts button with your fingerprint or device lock. Your password stays encrypted on this device only.';
 }

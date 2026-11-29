@@ -13,7 +13,7 @@ BEGIN
           PERFORM public._notify_user(v_owner, U&'\062A\0642\064A\064A\0645 \062C\062F\064A\062F \0639\0644\0649 \0645\062A\062C\0631\0643 \2B50',
             U&'\0648\0635\0644\0643 \062A\0642\064A\064A\0645 \062C\062F\064A\062F: ' || NEW.rating::text || '/5',
             U&'New review on your store \2B50', 'You received a new review: ' || NEW.rating::text || '/5',
-            'system', 'review', NEW.id, 'created', NULL, 'review-new-' || NEW.id::text);
+            'system', 'review', NEW.id, 'created', NULL, 'review-new-' || COALESCE(NEW.order_id, NEW.merchant_id)::text || '-' || NEW.user_id::text);
         END IF;
       ELSIF TG_OP = 'UPDATE' AND NEW.merchant_reply IS NOT NULL AND btrim(NEW.merchant_reply) <> ''
             AND (OLD.merchant_reply IS NULL OR btrim(OLD.merchant_reply) = '') THEN
@@ -28,7 +28,7 @@ BEGIN
         PERFORM public._notify_user(v_puid, U&'\062A\0642\064A\064A\0645 \062C\062F\064A\062F \0644\062E\062F\0645\062A\0643 \2B50',
           U&'\0648\0635\0644\0643 \062A\0642\064A\064A\0645 \062C\062F\064A\062F: ' || NEW.rating::text || '/5',
           U&'New review for your service \2B50', 'You received a new review: ' || NEW.rating::text || '/5',
-          'system', 'service_review', NEW.id, 'created', NULL, 'svc-review-new-' || NEW.id::text);
+          'system', 'service_review', NEW.id, 'created', NULL, 'svc-review-' || NEW.provider_id::text || '-' || NEW.user_id::text);
       END IF;
     ELSIF TG_TABLE_NAME = 'ride_ratings' THEN
       IF NEW.ratee_role = 'driver' THEN
@@ -37,7 +37,7 @@ BEGIN
           PERFORM public._notify_user(v_driver, U&'\062A\0642\064A\064A\0645 \062C\062F\064A\062F \0645\0646 \0639\0645\064A\0644 \2B50',
             U&'\0648\0635\0644\0643 \062A\0642\064A\064A\0645 \062C\062F\064A\062F: ' || NEW.stars::text || '/5',
             U&'New rating from a customer \2B50', 'You received a new rating: ' || NEW.stars::text || '/5',
-            'system', 'ride_rating', NEW.id, 'created', NULL, 'ride-rating-new-' || NEW.id::text);
+            'system', 'ride_rating', NEW.id, 'created', NULL, 'ride-rating-' || NEW.ride_id::text || '-' || NEW.rater_id::text);
         END IF;
       END IF;
     END IF;

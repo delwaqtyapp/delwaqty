@@ -9513,4 +9513,53 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get adminNavMore => 'المزيد';
+
+  @override
+  String get savedAccountsTitle => 'الحسابات المحفوظة';
+
+  @override
+  String get savedAccountNeedsPassword => 'سجّل الدخول بكلمة المرور';
+
+  @override
+  String get chooseSavedAccount => 'اختر حسابًا';
+
+  @override
+  String get saveAccountPromptMessageV2 =>
+      'بيانات دخولك تتحفظ مشفّرة على التليفون وتتفتح ببصمتك. لما تسجّل خروج، الحساب بيفضل مسجّل على التليفون ده لحد ما تمسحه.';
+
+  @override
+  String get savedAccountStaysSignedIn =>
+      'الحساب ده هيفضل مسجّل على التليفون ده. امسحه من الحسابات المحفوظة عشان تسجّل خروجه.';
+
+  @override
+  String get accountRemovedPendingRevoke =>
+      'اتمسح من التليفون. هيتسجّل خروجه من السيرفر أول ما ترجع أونلاين.';
+
+  @override
+  String get fingerprintSavedAccountsOff =>
+      'الحسابات المحفوظة محتاجة بصمة مضبوطة على التليفون.';
+
+  @override
+  String get setPasswordPromptTitle => 'عيّن كلمة مرور';
+
+  @override
+  String get setPasswordPromptMessage =>
+      'دخلت بجوجل. ضيف كلمة مرور عشان تقدر تدخل كمان باسم المستخدم أو رقم التليفون.';
+
+  @override
+  String get setPasswordLater => 'بعدين';
+
+  @override
+  String get setPasswordNow => 'عيّن كلمة المرور';
+
+  @override
+  String get signOutAllDevices => 'تسجيل الخروج من كل الأجهزة';
+
+  @override
+  String get signOutAllDevicesConfirm =>
+      'هيتسجّل خروج حسابك من كل مكان حتى التليفون ده. تكمل؟';
+
+  @override
+  String get passwordSetOthersSignedOut =>
+      'اتضبطت كلمة المرور. الأجهزة التانية اتسجّل منها خروج.';
 }

@@ -3439,5 +3439,19 @@
   "adminNotifAllRead": "All caught up",
   "adminNavFinance": "Finance",
   "adminNavMembers": "Members",
-  "adminNavMore": "More"
+  "adminNavMore": "More",
+  "savedAccountsTitle": "Saved accounts",
+  "savedAccountNeedsPassword": "Sign in with your password",
+  "chooseSavedAccount": "Choose an account",
+  "saveAccountPromptMessageV2": "Your login is kept encrypted on this phone and opened with your fingerprint. When you log out, this account stays signed in on this phone until you remove it.",
+  "savedAccountStaysSignedIn": "This account stays signed in on this phone. Remove it from the saved accounts to sign it out.",
+  "accountRemovedPendingRevoke": "Removed from this phone. It will be signed out on the server when you are back online.",
+  "fingerprintSavedAccountsOff": "Saved accounts need a fingerprint set up on this phone.",
+  "setPasswordPromptTitle": "Set a password",
+  "setPasswordPromptMessage": "You signed in with Google. Add a password so you can also sign in with your username or phone number.",
+  "setPasswordLater": "Later",
+  "setPasswordNow": "Set password",
+  "signOutAllDevices": "Sign out of all devices",
+  "signOutAllDevicesConfirm": "This signs your account out everywhere, including this phone. Continue?",
+  "passwordSetOthersSignedOut": "Password set. Other devices were signed out."
 }

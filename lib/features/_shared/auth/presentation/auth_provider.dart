@@ -3,6 +3,10 @@ import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' show Supabase;
+import 'package:delwaqty/core/config/app_mode_provider.dart';
+import 'package:delwaqty/features/_shared/auth/data/saved_session_service.dart';
+import 'package:delwaqty/features/_shared/auth/data/saved_session_store.dart';
+import 'package:delwaqty/services/supabase/logout_guard_client.dart';
 import 'package:delwaqty/data/datasources/local/biometric_auth_store.dart';
 import 'package:delwaqty/domain/enums/user_type.dart';
 import 'package:delwaqty/domain/entities/user.dart';
@@ -102,6 +106,7 @@ class AuthStateNotifier extends Notifier<AuthState> {
         _logger.i('Auth event: ${event.type}');
         switch (event.type) {
           case AuthEventType.signedIn:
+            unawaited(_rotateSavedToken());
             ref.read(pushNotificationServiceProvider).initialize();
             if (!_isSignUpInProgress && !_isSignInInProgress) {
               checkAuthStatus();
@@ -110,6 +115,7 @@ class AuthStateNotifier extends Notifier<AuthState> {
             _isSignUpInProgress = false;
             state = const AuthState.unauthenticated();
           case AuthEventType.tokenRefreshed:
+            unawaited(_rotateSavedToken());
             _logger.i('Token refreshed');
           case AuthEventType.passwordRecovery:
             _logger.i('Password recovery');
@@ -119,6 +125,48 @@ class AuthStateNotifier extends Notifier<AuthState> {
       });
     } catch (e) {
       _logger.e('Auth listener start failed', e);
+    }
+  }
+
+  bool get _savesSessions => ref.read(appFlavorProvider) == AppFlavor.customer;
+
+  /// Silent re-save of the rotated refresh token of a saved account (public
+  /// key encryption, no fingerprint prompt). No-op for unsaved accounts.
+  Future<void> _rotateSavedToken() async {
+    if (!_savesSessions) return;
+    try {
+      final svc = ref.read(savedSessionServiceProvider);
+      final id = svc.currentUserId;
+      final token = svc.currentRefreshToken;
+      if (id == null || token == null) return;
+      await ref.read(savedSessionStoreProvider).rotate(id, token);
+    } catch (_) {}
+  }
+
+  /// Signs in with a saved account's token (after the fingerprint). On a
+  /// rejected token the account is marked "needs sign-in" and nothing retries.
+  Future<bool> signInWithSavedSession({
+    required String userId,
+    required String refreshToken,
+  }) async {
+    _isSignInInProgress = true;
+    state = const AuthState.loading();
+    try {
+      await ref.read(savedSessionServiceProvider).adopt(refreshToken);
+      await _refreshRequireProviderDocuments();
+      final user = await ref
+          .read(getCurrentUserUseCaseProvider)
+          .call()
+          .timeout(const Duration(seconds: 12));
+      state = _resolveAuthenticated(user);
+      return true;
+    } catch (e) {
+      _logger.e('Saved session sign in failed ${e.runtimeType}');
+      await ref.read(savedSessionStoreProvider).markRejected(userId);
+      state = const AuthState.unauthenticated();
+      return false;
+    } finally {
+      _isSignInInProgress = false;
     }
   }
 
@@ -310,7 +358,27 @@ class AuthStateNotifier extends Notifier<AuthState> {
         final pushService = ref.read(pushNotificationServiceProvider);
         await pushService.deactivateTokensOnLogout();
       } catch (_) {}
-      await _signOutUseCase();
+      // A saved customer account stays signed in on the server so the
+      // fingerprint login keeps working; everything else revokes as before.
+      var keep = false;
+      if (_savesSessions) {
+        try {
+          final svc = ref.read(savedSessionServiceProvider);
+          final id = svc.currentUserId;
+          final token = svc.currentRefreshToken;
+          final store = ref.read(savedSessionStoreProvider);
+          if (id != null && token != null && await store.isSaved(id)) {
+            await store.rotate(id, token);
+            keep = true;
+          }
+        } catch (_) {}
+      }
+      LogoutGuardClient.keepServerSession = keep;
+      try {
+        await _signOutUseCase();
+      } finally {
+        LogoutGuardClient.keepServerSession = false;
+      }
       state = const AuthState.unauthenticated();
     } catch (e) {
       _logger.e('Sign out failed', e);

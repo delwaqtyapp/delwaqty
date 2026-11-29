@@ -58,7 +58,7 @@ void main() {
       final t = TopupRequest.fromJson(<String, dynamic>{
         'id': 'r1',
         'amount': 100.0,
-        'currency': 'SAR',
+        'currency': 'EGP',
         'status': 'approved',
         'payment_method': 'bank_transfer',
         'transfer_reference': 'REF123',

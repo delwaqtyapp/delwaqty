@@ -37,7 +37,7 @@ class AdminTamperAlertsPage extends ConsumerWidget {
             ),
             data: (alerts) => alerts.isEmpty
                 ? PremiumEmptyState(
-                    art: GenieKind.error,
+                    art: GenieKind.verifyApproved,
                     icon: Icons.verified_outlined,
                     title: l10n.noTamperSignals,
                     message: '',

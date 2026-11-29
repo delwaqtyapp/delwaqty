@@ -88,14 +88,10 @@ class _Popup extends StatelessWidget {
                     backgroundColor: AppColors.brandPurple.withValues(
                       alpha: 0.2,
                     ),
-                    child: Text(
-                      account.email.isEmpty
-                          ? '?'
-                          : account.email.substring(0, 1).toUpperCase(),
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w600,
-                        color: AuthKit.ink,
-                      ),
+                    child: const Icon(
+                      Icons.person_rounded,
+                      size: 18,
+                      color: AuthKit.ink,
                     ),
                   ),
                   title: Text(

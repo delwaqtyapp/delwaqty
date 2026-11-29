@@ -55,14 +55,14 @@ ON CONFLICT DO NOTHING;
 
 INSERT INTO public.regions (id, code, parent_region_id, country_code, type, name_ar, name_en, is_active, metadata)
 SELECT (md5('regions:EG121345:2'))::uuid, 'EG-ADM3-121345-2', r.parent_region_id, r.country_code, r.type, 'كفر الدليل', NULL, TRUE,
-       r.metadata || '{"split_from": "EG121345", "shared_coordinates": true}'::jsonb
+       coalesce(r.metadata, '{}'::jsonb) || '{"split_from": "EG121345", "shared_coordinates": true}'::jsonb
   FROM public.regions r
  WHERE r.id = 'fe37483a-0059-5b53-b0f5-fe3251282c45'
 ON CONFLICT (id) DO NOTHING;
 
 UPDATE public.regions
    SET name_ar = 'كوم النور',
-       metadata = metadata || '{"split_from": "EG121345", "shared_coordinates": true}'::jsonb
+       metadata = coalesce(metadata, '{}'::jsonb) || '{"split_from": "EG121345", "shared_coordinates": true}'::jsonb
  WHERE id = 'fe37483a-0059-5b53-b0f5-fe3251282c45' AND name_ar = 'كومالنوروكفرالدليل';
 
 INSERT INTO public.geo_aliases (entity_type, entity_id, alias, lang, is_primary, source)
@@ -200,7 +200,11 @@ ON CONFLICT DO NOTHING;
 UPDATE public.regions r SET name_ar = f.new_name
   FROM _fix504 f WHERE f.id = r.id AND r.name_ar = f.old_name;
 
+-- New spaced spelling and the old compact spelling both stay searchable as aliases
+-- (the old one usually already exists as source 'cod-ab'; the conflict clause skips it).
 INSERT INTO public.geo_aliases (entity_type, entity_id, alias, lang, is_primary, source)
-SELECT 'region', f.id, f.new_name, 'ar', false, 'name_fix_504'
-  FROM _fix504 f JOIN public.regions r ON r.id = f.id AND r.name_ar = f.new_name
+SELECT 'region', f.id, a.alias, 'ar', false, 'name_fix_504'
+  FROM _fix504 f
+  JOIN public.regions r ON r.id = f.id AND r.name_ar = f.new_name
+  CROSS JOIN LATERAL (VALUES (f.new_name), (f.old_name)) AS a(alias)
 ON CONFLICT (entity_type, entity_id, alias, lang) DO NOTHING;

@@ -1,4 +1,5 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:delwaqty/services/supabase/auth_link_guard.dart';
 import 'package:delwaqty/config/supabase_config.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/recovery_state.dart';
 
@@ -21,11 +22,18 @@ abstract final class SupabaseInitializer {
     await Supabase.initialize(
       url: SupabaseConfig.url,
       publishableKey: SupabaseConfig.anonKey,
-      // Keep the customer permanently signed in across app restarts: the
-      // Flutter client persists the session (SharedPreferences) and
-      // auto-refreshes the access token on launch (package defaults: PKCE
-      // flow + persistSession + autoRefreshToken).
+      // The session persists across restarts (SharedPreferences) and the
+      // token auto-refreshes. PKCE is pinned explicitly, and the SDK's own
+      // deep-link observer is off: AuthLinkGuard exchanges only links that
+      // carry a PKCE code (a fragment #access_token link would otherwise sign
+      // this device into someone else's account).
+      authOptions: const FlutterAuthClientOptions(
+        authFlowType: AuthFlowType.pkce,
+        detectSessionInUri: false,
+      ),
     ).timeout(const Duration(seconds: 10));
+    await AuthLinkGuard.start(Supabase.instance.client.auth)
+        .timeout(const Duration(seconds: 8), onTimeout: () {});
 
     _initialized = true;
   }

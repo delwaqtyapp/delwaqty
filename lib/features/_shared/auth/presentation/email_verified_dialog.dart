@@ -12,6 +12,7 @@ import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/recovery_state.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
+import 'package:delwaqty/services/supabase/auth_link_guard.dart';
 
 void showEmailVerifiedDialog(BuildContext context) {
   final l10n = AppLocalizations.of(context);
@@ -59,21 +60,29 @@ Future<void> handleEmailConfirmedDeepLink(
 }
 
 bool _activationRunning = false;
+final Set<String> _activationHandled = <String>{};
+
+@visibleForTesting
+void resetActivationForTest() {
+  _activationRunning = false;
+  _activationHandled.clear();
+}
 
 String activationCelebrationKey(String userId) =>
     'activation_celebration_shown_$userId';
 
-/// The activation email was tapped. The link signs the member in (PKCE: only
-/// the device that started the signup can finish the exchange). Wait for that
-/// session, move into the app and celebrate once per account. When no session
-/// arrives (link opened on another device, expired exchange), fall back to
-/// the login page with the plain "account is active" dialog.
+/// The activation email was tapped (the resolver only routes here for a link
+/// that carries a PKCE `code`). AuthLinkGuard exchanges that code; the
+/// session is kept and celebrated ONLY when that exchange succeeded for the
+/// signed-in member (so a session that was already there, or one planted by
+/// another link, never counts). Without a successful exchange (link opened on
+/// another device, expired) it behaves as before: sign out, login page, plain
+/// "account is active" dialog.
 Future<void> handleEmailActivatedDeepLink(
   WidgetRef ref, {
   required GlobalKey<NavigatorState> navigatorKey,
   required GoRouter router,
-  Duration retryEvery = const Duration(milliseconds: 1200),
-  int maxTries = 8,
+  Duration wait = const Duration(seconds: 7),
 }) async {
   // The stream and the cold-start check can both deliver the same link.
   if (_activationRunning) return;
@@ -83,8 +92,7 @@ Future<void> handleEmailActivatedDeepLink(
       ref,
       navigatorKey: navigatorKey,
       router: router,
-      retryEvery: retryEvery,
-      maxTries: maxTries,
+      wait: wait,
     );
   } finally {
     _activationRunning = false;
@@ -95,34 +103,54 @@ Future<void> _activate(
   WidgetRef ref, {
   required GlobalKey<NavigatorState> navigatorKey,
   required GoRouter router,
-  required Duration retryEvery,
-  required int maxTries,
+  required Duration wait,
 }) async {
-  for (var i = 0; i < maxTries; i++) {
-    if (ref.read(authStateProvider) is AuthAuthenticated) break;
-    await ref.read(authStateProvider.notifier).checkAuthStatus();
-    if (ref.read(authStateProvider) is AuthAuthenticated) break;
-    await Future<void>.delayed(retryEvery);
+  // A small spinner only while the exchange is still pending.
+  DialogRoute<void>? spinner;
+  if (!AuthLinkGuard.hasRecentExchange()) {
+    final ctx = navigatorKey.currentContext;
+    final nav = navigatorKey.currentState;
+    if (ctx != null && ctx.mounted && nav != null) {
+      spinner = DialogRoute<void>(
+        context: ctx,
+        barrierDismissible: false,
+        builder: (_) => const PopScope(
+          canPop: false,
+          child: Center(child: CircularProgressIndicator()),
+        ),
+      );
+      unawaited(nav.push(spinner));
+    }
   }
-  final state = ref.read(authStateProvider);
-  if (state is AuthAuthenticated) {
-    router.go(postAuthRoute(ref.read(appFlavorProvider)));
-    await Future<void>.delayed(const Duration(milliseconds: 400));
-    final context = navigatorKey.currentContext;
-    if (context == null || !context.mounted) return;
-    final key = activationCelebrationKey(state.user.id);
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      if (prefs.getBool(key) ?? false) return;
-      await prefs.setBool(key, true);
-    } catch (_) {
+  final exchangedUserId = await AuthLinkGuard.waitForExchange(timeout: wait);
+  if (spinner != null && spinner.isActive) {
+    spinner.navigator?.removeRoute(spinner);
+  }
+
+  if (exchangedUserId != null) {
+    if (_activationHandled.contains(exchangedUserId)) return;
+    await ref.read(authStateProvider.notifier).checkAuthStatus();
+    final state = ref.read(authStateProvider);
+    if (state is AuthAuthenticated && state.user.id == exchangedUserId) {
+      _activationHandled.add(exchangedUserId);
+      router.go(postAuthRoute(ref.read(appFlavorProvider)));
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+      final context = navigatorKey.currentContext;
+      if (context == null || !context.mounted) return;
+      final key = activationCelebrationKey(exchangedUserId);
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        if (prefs.getBool(key) ?? false) return;
+        await prefs.setBool(key, true);
+      } catch (_) {
+        return;
+      }
+      if (!context.mounted) return;
+      unawaited(showActivatedCelebration(context));
       return;
     }
-    if (!context.mounted) return;
-    unawaited(showActivatedCelebration(context));
-    return;
   }
-  // No session arrived: same as before, make sure nothing is left signed in.
+  // No exchange of our own: same as before this feature.
   await ref.read(authStateProvider.notifier).signOut();
   router.go('/login');
   await Future<void>.delayed(const Duration(milliseconds: 400));

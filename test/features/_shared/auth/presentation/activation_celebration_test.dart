@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart'
+    show AuthSessionUrlResponse, GoTrueClient;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -11,6 +13,7 @@ import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/email_verified_dialog.dart';
 import 'package:delwaqty/features/customer/work_with_us/presentation/verified_celebration_gate.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
+import 'package:delwaqty/services/supabase/auth_link_guard.dart';
 
 User _user({String role = 'customer', bool badge = false, DateTime? badgeAt}) =>
     User(
@@ -75,7 +78,11 @@ Widget _app({
 }
 
 void main() {
-  setUp(() => SharedPreferences.setMockInitialValues(<String, Object>{}));
+  setUp(() {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    AuthLinkGuard.resetForTest();
+    resetActivationForTest();
+  });
 
   group('activation link', () {
     testWidgets('keeps the session, goes home, celebrates once', (t) async {
@@ -94,7 +101,7 @@ void main() {
           router: router,
           overrides: [
             authStateProvider.overrideWith(
-              () => _SessionArrives(arrivesOnTry: 2),
+              () => _SessionArrives(arrivesOnTry: 1),
             ),
           ],
           body: (context, ref) => ElevatedButton(
@@ -102,12 +109,13 @@ void main() {
               ref,
               navigatorKey: navKey,
               router: router,
-              retryEvery: const Duration(milliseconds: 10),
+              wait: const Duration(milliseconds: 50),
             ),
             child: const Text('link'),
           ),
         ),
       );
+      AuthLinkGuard.record('u1');
       await t.pumpAndSettle();
       await t.tap(find.text('link'));
       await t.pump(const Duration(milliseconds: 100));
@@ -156,8 +164,7 @@ void main() {
               ref,
               navigatorKey: navKey,
               router: router,
-              retryEvery: const Duration(milliseconds: 10),
-              maxTries: 3,
+              wait: const Duration(milliseconds: 50),
             ),
             child: const Text('link'),
           ),
@@ -179,6 +186,112 @@ void main() {
         ),
         findsOneWidget,
       );
+    });
+  });
+
+  group('activation link, foreign session', () {
+    testWidgets('exchange for another user: no celebration, old path', (
+      t,
+    ) async {
+      final navKey = GlobalKey<NavigatorState>();
+      final router = GoRouter(
+        navigatorKey: navKey,
+        routes: [
+          GoRoute(path: '/', builder: (_, _) => const Text('start')),
+          GoRoute(path: '/home', builder: (_, _) => const Text('home')),
+          GoRoute(path: '/login', builder: (_, _) => const Text('login')),
+        ],
+      );
+      AuthLinkGuard.record('someone-else');
+      await t.pumpWidget(
+        _app(
+          navKey: navKey,
+          router: router,
+          overrides: [
+            authStateProvider.overrideWith(
+              () => _SessionArrives(arrivesOnTry: 1),
+            ),
+          ],
+          body: (context, ref) => ElevatedButton(
+            onPressed: () => handleEmailActivatedDeepLink(
+              ref,
+              navigatorKey: navKey,
+              router: router,
+              wait: const Duration(milliseconds: 50),
+            ),
+            child: const Text('link'),
+          ),
+        ),
+      );
+      await t.pumpAndSettle();
+      await t.tap(find.text('link'));
+      for (var i = 0; i < 20; i++) {
+        await t.pump(const Duration(milliseconds: 50));
+      }
+      await t.pumpAndSettle();
+      expect(find.text('Your account is active.'), findsNothing);
+      expect(find.text('login'), findsOneWidget);
+    });
+  });
+
+  group('AuthLinkGuard (login fixation)', () {
+    test('only a PKCE code or an error link is exchangeable', () {
+      bool ok(String u) => AuthLinkGuard.isExchangeable(Uri.parse(u));
+      expect(ok('io.delwaqty://login-callback/activated?code=abc'), isTrue);
+      expect(
+        ok('io.delwaqty://login-callback#error=x&error_code=otp_expired'),
+        isTrue,
+      );
+      // Crafted links carrying someone else's tokens never become a session.
+      expect(
+        ok(
+          'io.delwaqty://login-callback/activated#access_token=a&refresh_token=b&expires_in=1&token_type=bearer',
+        ),
+        isFalse,
+      );
+      expect(
+        ok(
+          'io.delwaqty://login-callback/activated?access_token=a&refresh_token=b',
+        ),
+        isFalse,
+      );
+      expect(
+        ok('io.delwaqty://login-callback/activated?token_hash=h&type=signup'),
+        isFalse,
+      );
+      expect(ok('io.delwaqty://login-callback/activated'), isFalse);
+    });
+
+    test('handle never calls the exchange for a fragment-token link', () async {
+      var called = 0;
+      Future<AuthSessionUrlResponse> fake(Uri _) async {
+        called++;
+        throw StateError('must not run');
+      }
+
+      // `auth` is unused when an exchange override is given.
+      final auth = GoTrueClient(url: 'http://localhost', headers: const {});
+      await AuthLinkGuard.handle(
+        auth,
+        Uri.parse(
+          'io.delwaqty://login-callback/activated#access_token=a&refresh_token=b',
+        ),
+        exchange: fake,
+      );
+      await AuthLinkGuard.handle(
+        auth,
+        Uri.parse('io.delwaqty://login-callback/activated?token_hash=h'),
+        exchange: fake,
+      );
+      expect(called, 0);
+      expect(AuthLinkGuard.hasRecentExchange(), isFalse);
+      await AuthLinkGuard.handle(
+        auth,
+        Uri.parse('io.delwaqty://login-callback/activated?code=abc'),
+        exchange: fake,
+      );
+      expect(called, 1); // the code link does reach the exchange (and fails)
+      expect(AuthLinkGuard.hasRecentExchange(), isFalse);
     });
   });
 

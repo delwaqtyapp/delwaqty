@@ -316,7 +316,9 @@ class FinanceToolsGrid extends StatelessWidget {
               Semantics(
                 container: true,
                 button: true,
-                label: tool.label,
+                label: tool.badge > 0
+                    ? '${tool.label} (${tool.badge})'
+                    : tool.label,
                 onTap: tool.onTap,
                 excludeSemantics: true,
                 child: AdminCard(

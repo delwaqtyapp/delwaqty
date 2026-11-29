@@ -50,24 +50,12 @@ class _ClientSupportPageState extends ConsumerState<ClientSupportPage> {
         ),
         data: (rooms) {
           if (rooms.isEmpty) {
+            // The floating "start chat" button is the one entry point.
             return Center(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  PremiumEmptyState(
-                    icon: Icons.support_agent_outlined,
-                    title: l10n.noSupportRooms,
-                    message: l10n.startSupportChatDescription,
-                  ),
-                  if (!roomsAsync.isLoading && !roomsAsync.hasError) ...[
-                    const SizedBox(height: 16),
-                    ElevatedButton.icon(
-                      icon: const Icon(Icons.add_comment_rounded),
-                      label: Text(l10n.startChat),
-                      onPressed: _startNewChat,
-                    ),
-                  ],
-                ],
+              child: PremiumEmptyState(
+                icon: Icons.support_agent_outlined,
+                title: l10n.noSupportRooms,
+                message: l10n.startSupportChatDescription,
               ),
             );
           }

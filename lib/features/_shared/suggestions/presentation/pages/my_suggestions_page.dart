@@ -48,8 +48,6 @@ class _MySuggestionsPageState extends ConsumerState<MySuggestionsPage> {
               icon: Icons.lightbulb_outline_rounded,
               title: l10n.noSuggestions,
               message: l10n.noSuggestionsDescription,
-              actionLabel: l10n.newSuggestion,
-              onAction: () => context.push('/new-suggestion'),
             );
           }
           return ListView.builder(

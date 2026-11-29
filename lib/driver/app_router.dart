@@ -1,3 +1,4 @@
+import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:flutter/foundation.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/recovery_state.dart';
 import 'package:flutter/material.dart';
@@ -31,7 +32,7 @@ final driverGoRouterProvider = Provider<GoRouter>((ref) {
 
   ref.onDispose(refreshNotifier.dispose);
 
-  return GoRouter(
+  final router = GoRouter(
     navigatorKey: driverRootNavigatorKey,
     initialLocation: '/splash',
     refreshListenable: refreshNotifier,
@@ -112,4 +113,6 @@ final driverGoRouterProvider = Provider<GoRouter>((ref) {
       ),
     ),
   );
+  router.routerDelegate.addListener(SnackBarRouteGuard.onRouteChanged);
+  return router;
 });

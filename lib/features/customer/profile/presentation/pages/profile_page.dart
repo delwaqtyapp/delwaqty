@@ -18,7 +18,6 @@ import 'package:delwaqty/shared/widgets/cairo_hero.dart';
 import 'package:delwaqty/features/customer/profile/presentation/widgets/profile_sections.dart';
 import 'package:delwaqty/gen/assets.gen.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
-import 'package:delwaqty/shared/widgets/animated_fade_in.dart';
 import 'package:delwaqty/shared/widgets/app_shell.dart';
 import 'package:delwaqty/shared/widgets/design/premium_card.dart';
 import 'package:delwaqty/shared/widgets/floating_glass_buttons.dart';
@@ -35,6 +34,11 @@ class ProfilePage extends ConsumerStatefulWidget {
 
 class _ProfilePageState extends ConsumerState<ProfilePage> {
   bool _isUploadingAvatar = false;
+
+  // Timing log for the "blank profile tab" report: how long after the tab is
+  // created the first real content (header with user) paints.
+  final Stopwatch _life = Stopwatch()..start();
+  bool _loggedFirstUser = false;
 
   @override
   Widget build(BuildContext context) {
@@ -55,6 +59,13 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
         ? ref.watch(watchProfileUseCaseProvider(authUser.id))
         : null;
     final user = profileAsync?.value ?? authUser;
+    if (!_loggedFirstUser) {
+      debugPrint(
+        '[profile] build user=${user != null} guest=$isGuest '
+        'at=${_life.elapsedMilliseconds}ms',
+      );
+      if (user != null) _loggedFirstUser = true;
+    }
 
     final page = Scaffold(
       body: ColoredBox(
@@ -65,8 +76,14 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
           ),
           slivers: [
             if (user == null)
+              // Header skeleton: the same hero backdrop at the header height,
+              // so the tab never shows a blank page while the profile loads.
               SliverToBoxAdapter(
-                child: SizedBox(height: MediaQuery.paddingOf(context).top + 64),
+                child: SizedBox(
+                  height:
+                      MediaQuery.paddingOf(context).top + 340 - _heroOverlap,
+                  child: Stack(children: const [CairoHeroBackdrop()]),
+                ),
               ),
             SliverPadding(
               padding: EdgeInsets.only(
@@ -91,29 +108,21 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          AnimatedFadeIn(
-                            child: _buildQuickActions(
-                              context,
-                              isProvider,
-                              isDriver,
-                              l10n,
-                            ),
+                          _buildQuickActions(
+                            context,
+                            isProvider,
+                            isDriver,
+                            l10n,
                           ),
                           const SizedBox(height: 18),
-                          AnimatedFadeIn(
-                            delay: const Duration(milliseconds: 70),
-                            child: _buildAccountSection(
-                              context,
-                              isProvider,
-                              isDriver,
-                              l10n,
-                            ),
+                          _buildAccountSection(
+                            context,
+                            isProvider,
+                            isDriver,
+                            l10n,
                           ),
                           const SizedBox(height: 22),
-                          AnimatedFadeIn(
-                            delay: const Duration(milliseconds: 120),
-                            child: _buildLogoutButton(context, l10n),
-                          ),
+                          _buildLogoutButton(context, l10n),
                         ],
                       ),
                     ),

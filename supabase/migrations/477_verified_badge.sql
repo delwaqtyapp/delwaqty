@@ -111,7 +111,8 @@ CREATE OR REPLACE FUNCTION public.admin_permission_grants_owner_only_verificatio
  SET search_path TO 'public', 'pg_temp'
 AS $f$
 BEGIN
-  IF NEW.permission = 'VERIFICATION_GRANT'
+  -- also on UPDATE of an existing VERIFICATION_GRANT row (OLD), so it cannot be renamed away
+  IF (NEW.permission = 'VERIFICATION_GRANT' OR (TG_OP = 'UPDATE' AND OLD.permission = 'VERIFICATION_GRANT'))
      AND auth.uid() IS NOT NULL
      AND NOT public._is_owner_uid(auth.uid()) THEN
     RAISE EXCEPTION 'Only the owner can assign the verification permission' USING ERRCODE = '42501';
@@ -125,6 +126,10 @@ CREATE TRIGGER admin_permission_grants_owner_only_verification
   FOR EACH ROW EXECUTE FUNCTION public.admin_permission_grants_owner_only_verification();
 
 -- Removing it is owner-only too (a supervisor must not strip it silently).
+-- Documented consequence: a non-owner admin who edits or removes an admin that holds
+-- VERIFICATION_GRANT (admin_promote_and_configure_member rewriting its grants, or an admin
+-- deletion that cascades the grant row) gets a 42501 error and nothing changes. Only the owner
+-- manages those admins. Service role / migrations (auth.uid() NULL) are unaffected.
 CREATE OR REPLACE FUNCTION public.admin_permission_grants_owner_only_verification_del()
  RETURNS trigger
  LANGUAGE plpgsql

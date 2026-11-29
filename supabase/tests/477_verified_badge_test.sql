@@ -130,6 +130,11 @@ BEGIN
   BEGIN DELETE FROM public.admin_permission_grants WHERE admin_id = ad AND permission = 'VERIFICATION_GRANT'; v_msg := NULL;
   EXCEPTION WHEN OTHERS THEN v_msg := SQLERRM; END;
   ASSERT v_msg LIKE 'Only the owner%', '477 h3: admin removal: ' || coalesce(v_msg, 'ok');
+  -- renaming the permission away by UPDATE is refused too
+  BEGIN UPDATE public.admin_permission_grants SET permission = 'MEMBER_VIEW' WHERE admin_id = ad AND permission = 'VERIFICATION_GRANT'; v_msg := NULL;
+  EXCEPTION WHEN OTHERS THEN v_msg := SQLERRM; END;
+  ASSERT v_msg LIKE 'Only the owner%', '477 h3b: admin UPDATE away: ' || coalesce(v_msg, 'ok');
+  ASSERT EXISTS (SELECT 1 FROM public.admin_permission_grants WHERE admin_id = ad AND permission = 'VERIFICATION_GRANT'), '477 h3c: still held';
   PERFORM set_config('request.jwt.claim.sub', o::text, true);
   PERFORM set_config('role', 'authenticated', true);
   PERFORM public.revoke_admin_permission(ad, 'VERIFICATION_GRANT');

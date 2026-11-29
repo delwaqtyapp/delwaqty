@@ -88,6 +88,7 @@ final unreadSupportCountProvider = StreamProvider<int>((ref) {
   }
 
   final controller = StreamController<int>.broadcast();
+  Timer? debounce;
 
   Future<void> check() async {
     try {
@@ -106,11 +107,15 @@ final unreadSupportCountProvider = StreamProvider<int>((ref) {
         event: PostgresChangeEvent.all,
         schema: 'public',
         table: 'chat_messages',
-        callback: (_) => check(),
+        callback: (_) {
+          debounce?.cancel();
+          debounce = Timer(const Duration(seconds: 1), check);
+        },
       )
       .subscribe();
 
   ref.onDispose(() {
+    debounce?.cancel();
     channel.unsubscribe();
     controller.close();
   });

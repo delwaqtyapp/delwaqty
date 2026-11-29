@@ -190,6 +190,14 @@ class SupabaseChatDataSource {
   Future<void> markAsRead(String messageOrRoomId) async {
     final now = DateTime.now().toIso8601String();
     final me = _client.auth.currentUser?.id;
+    // Participants (customers) have no UPDATE policy on the other side's
+    // messages; the RPC marks them with a participant check.
+    try {
+      await _client.rpc(
+        'mark_support_room_read',
+        params: {'p_room_id': messageOrRoomId},
+      );
+    } catch (_) {}
     try {
       var roomQuery = _client
           .from('chat_messages')

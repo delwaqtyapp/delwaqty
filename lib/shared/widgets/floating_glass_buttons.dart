@@ -303,7 +303,9 @@ class FloatingMessagesCircleButton extends ConsumerWidget {
       overDarkHero: overDarkHero,
       size: size,
       iconSize: iconSize,
-      tooltip: l10n.messagesTooltip,
+      tooltip: count > 0
+          ? '${l10n.messagesTooltip} ($count)'
+          : l10n.messagesTooltip,
       onTap: () => context.push(isGuest ? '/login' : route),
       child: Stack(
         clipBehavior: Clip.none,
@@ -328,7 +330,7 @@ class FloatingMessagesCircleButton extends ConsumerWidget {
                 child: Text(
                   count > 99 ? '99+' : '$count',
                   style: AppTextStyles.labelSmall.copyWith(
-                    fontSize: 9,
+                    fontSize: 10,
                     color: Colors.white,
                     fontWeight: FontWeight.w700,
                   ),

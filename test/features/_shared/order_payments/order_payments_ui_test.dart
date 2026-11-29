@@ -50,6 +50,7 @@ Widget _app(
 );
 
 void main() {
+  parseAmountTests();
   testWidgets('customer sees the deposit and a pay button', (t) async {
     await t.pumpWidget(
       _app(const CustomerOrderPaymentsCard(orderId: 'o1', merchantId: 'm1')),
@@ -125,4 +126,14 @@ void main() {
       expect(find.text('Request a deposit'), findsOneWidget);
     },
   );
+}
+
+void parseAmountTests() {
+  group('parseAmount', () {
+    test('arabic digits and comma decimal', () {
+      expect(parseOrderAmount('١٢٣٫٥'), 123.5);
+      expect(parseOrderAmount('45,5'), 45.5);
+      expect(parseOrderAmount('abc'), isNull);
+    });
+  });
 }

@@ -5,7 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/features/_shared/order_payments/customer_order_payments_card.dart'
-    show statusColor, statusLabel;
+    show parseOrderAmount, statusColor, statusLabel;
 import 'package:delwaqty/features/_shared/order_payments/order_payments_repository.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 
@@ -24,6 +24,11 @@ Future<void> showMerchantOrderPaymentsSheet(
         MerchantOrderPaymentsSheet(orderId: orderId, controller: scroll),
   ),
 );
+
+String _errText(BuildContext context, Object e) =>
+    e.toString().contains('FORBIDDEN')
+    ? AppLocalizations.of(context).opOwnerOnly
+    : appErrorText(context, e);
 
 String _money(AppLocalizations l10n, Object? v) {
   final n = (v as num?)?.toDouble() ?? 0;
@@ -78,7 +83,7 @@ class _MerchantOrderPaymentsSheetState
       _toast(okMessage);
       _refresh();
     } catch (e) {
-      if (mounted) _toast(appErrorText(context, e));
+      if (mounted) _toast(_errText(context, e));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -93,7 +98,7 @@ class _MerchantOrderPaymentsSheetState
         l10n.opDepositSaved,
       );
     } else {
-      final a = double.tryParse(_depositAmount.text.trim());
+      final a = parseOrderAmount(_depositAmount.text);
       if (a == null || a < 0) {
         _toast(l10n.enterValidAmount);
         return;
@@ -150,7 +155,7 @@ class _MerchantOrderPaymentsSheetState
           .proofUrl(path);
       await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
     } catch (e) {
-      if (mounted) _toast(appErrorText(context, e));
+      if (mounted) _toast(_errText(context, e));
     }
   }
 
@@ -190,7 +195,7 @@ class _MerchantOrderPaymentsSheetState
         const SizedBox(height: 8),
         summary.when(
           loading: () => const LinearProgressIndicator(),
-          error: (e, _) => Text(appErrorText(context, e)),
+          error: (e, _) => Text(_errText(context, e)),
           data: (s) => Column(
             children: [
               _row(theme, l10n.opOrderTotal, _money(l10n, s['total'])),
@@ -270,7 +275,7 @@ class _MerchantOrderPaymentsSheetState
         const Divider(height: 28),
         payments.when(
           loading: () => const SizedBox.shrink(),
-          error: (e, _) => Text(appErrorText(context, e)),
+          error: (e, _) => Text(_errText(context, e)),
           data: (rows) {
             if (rows.isEmpty) {
               return Text(
@@ -434,9 +439,8 @@ class _AccountsSheetState extends ConsumerState<_AccountsSheet> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showTrackedSnackBar(
-          SnackBar(content: Text(appErrorText(context, e))),
-        );
+        ScaffoldMessenger.of(context)
+            .showTrackedSnackBar(SnackBar(content: Text(_errText(context, e))));
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -460,9 +464,8 @@ class _AccountsSheetState extends ConsumerState<_AccountsSheet> {
       ref.invalidate(merchantPaymentAccountsProvider(widget.merchantId));
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showTrackedSnackBar(
-          SnackBar(content: Text(appErrorText(context, e))),
-        );
+        ScaffoldMessenger.of(context)
+            .showTrackedSnackBar(SnackBar(content: Text(_errText(context, e))));
       }
     }
   }
@@ -495,7 +498,7 @@ class _AccountsSheetState extends ConsumerState<_AccountsSheet> {
             const SizedBox(height: 8),
             accounts.when(
               loading: () => const LinearProgressIndicator(),
-              error: (e, _) => Text(appErrorText(context, e)),
+              error: (e, _) => Text(_errText(context, e)),
               data: (list) => list.isEmpty
                   ? Text(l10n.opNoAccounts)
                   : Column(

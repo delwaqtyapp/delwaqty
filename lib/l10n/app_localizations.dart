@@ -18001,6 +18001,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Add a username or phone number to your profile first, then turn on fingerprint login.'**
   String get biometricNeedsIdentifier;
+
+  /// No description provided for @opProofVisible.
+  ///
+  /// In en, this message translates to:
+  /// **'The merchant will see the proof image you attach.'**
+  String get opProofVisible;
+
+  /// No description provided for @opOwnerOnly.
+  ///
+  /// In en, this message translates to:
+  /// **'Only the merchant owner can manage payments.'**
+  String get opOwnerOnly;
 }
 
 class _AppLocalizationsDelegate

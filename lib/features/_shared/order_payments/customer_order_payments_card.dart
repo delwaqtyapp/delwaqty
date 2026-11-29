@@ -18,6 +18,18 @@ String _money(AppLocalizations l10n, Object? v) {
   return l10n.amountWithCurrency(s, l10n.currencySymbol);
 }
 
+/// Parses Arabic-Indic digits and a comma decimal separator.
+double? parseOrderAmount(String raw) {
+  const ar = '٠١٢٣٤٥٦٧٨٩';
+  var t = raw.trim().replaceAll('٫', '.').replaceAll(',', '.');
+  final b = StringBuffer();
+  for (final c in t.split('')) {
+    final i = ar.indexOf(c);
+    b.write(i >= 0 ? '$i' : c);
+  }
+  return double.tryParse(b.toString());
+}
+
 String statusLabel(AppLocalizations l10n, String? s) => switch (s) {
   'confirmed' => l10n.opStatusConfirmed,
   'rejected' => l10n.opStatusRejected,
@@ -25,9 +37,9 @@ String statusLabel(AppLocalizations l10n, String? s) => switch (s) {
 };
 
 Color statusColor(BuildContext context, String? s) => switch (s) {
-  'confirmed' => Colors.green.shade700,
+  'confirmed' => const Color(0xFF2E7D32),
   'rejected' => Theme.of(context).colorScheme.error,
-  _ => Colors.orange.shade800,
+  _ => Theme.of(context).colorScheme.tertiary,
 };
 
 /// Customer view on the order page: what is due, what is paid, and a way to
@@ -71,8 +83,9 @@ class CustomerOrderPaymentsCard extends ConsumerWidget {
                         0,
                         (a, p) => a + ((p['amount'] as num?)?.toDouble() ?? 0),
                       ));
-        final nothingToShow = dep == null && rows.isEmpty;
-        if (nothingToShow && closed) return const SizedBox.shrink();
+        // Existing order pages stay unchanged until a deposit is set or a
+        // payment was reported.
+        if (dep == null && rows.isEmpty) return const SizedBox.shrink();
         final canPayDeposit = !closed && dep != null && depositLeft > 0.009;
         final canPayRest = !closed && outstanding - pending > 0.009;
         return Padding(
@@ -147,8 +160,6 @@ class CustomerOrderPaymentsCard extends ConsumerWidget {
                       ),
                     ),
                   ],
-                  if (depPaid > 0 && dep != null && depPaid >= dep)
-                    const SizedBox.shrink(),
                 ],
               ),
             ),
@@ -222,7 +233,7 @@ class _PaySheetState extends ConsumerState<_PaySheet> {
         : widget.amount.toStringAsFixed(2),
   );
   final _reference = TextEditingController();
-  String? _method;
+  String? _accountId;
   XFile? _proof;
   Uint8List? _proofBytes;
   bool _busy = false;
@@ -253,7 +264,7 @@ class _PaySheetState extends ConsumerState<_PaySheet> {
 
   Future<void> _submit(String method) async {
     final l10n = AppLocalizations.of(context);
-    final amount = double.tryParse(_amount.text.trim());
+    final amount = parseOrderAmount(_amount.text);
     if (amount == null || amount <= 0) {
       ScaffoldMessenger.of(context)
           .showTrackedSnackBar(SnackBar(content: Text(l10n.enterValidAmount)));
@@ -285,6 +296,19 @@ class _PaySheetState extends ConsumerState<_PaySheet> {
         );
       }
     }
+  }
+
+  String _chipLabel(
+    AppLocalizations l10n,
+    Map<String, dynamic> a,
+    List<Map<String, dynamic>> all,
+  ) {
+    final base = _methodName(l10n, a['method'] as String);
+    final dup = all.where((x) => x['method'] == a['method']).length > 1;
+    if (!dup) return base;
+    final num = ((a['account_number'] ?? '') as String).trim();
+    final tail = num.length > 4 ? num.substring(num.length - 4) : num;
+    return tail.isEmpty ? base : '$base ...$tail';
   }
 
   String _methodName(AppLocalizations l10n, String m) => switch (m) {
@@ -319,12 +343,33 @@ class _PaySheetState extends ConsumerState<_PaySheet> {
             final active = list.where((a) => a['is_active'] == true).toList();
             if (active.isEmpty) {
               return Padding(
-                padding: const EdgeInsets.symmetric(vertical: 24),
-                child: Text(l10n.opNoMerchantAccount),
+                padding: const EdgeInsets.symmetric(vertical: 16),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      l10n.opTitle,
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(l10n.opNoMerchantAccount),
+                    const SizedBox(height: 12),
+                    Align(
+                      alignment: AlignmentDirectional.centerEnd,
+                      child: TextButton(
+                        onPressed: () => Navigator.of(context).pop(),
+                        child: Text(l10n.close),
+                      ),
+                    ),
+                  ],
+                ),
               );
             }
             final sel = active.firstWhere(
-              (a) => a['method'] == _method,
+              (a) => a['id'] == _accountId,
               orElse: () => active.first,
             );
             final method = sel['method'] as String;
@@ -349,10 +394,10 @@ class _PaySheetState extends ConsumerState<_PaySheet> {
                   children: [
                     for (final a in active)
                       ChoiceChip(
-                        label: Text(_methodName(l10n, a['method'] as String)),
-                        selected: a['method'] == method,
+                        label: Text(_chipLabel(l10n, a, active)),
+                        selected: a['id'] == sel['id'],
                         onSelected: (_) =>
-                            setState(() => _method = a['method'] as String),
+                            setState(() => _accountId = a['id'] as String?),
                       ),
                   ],
                 ),
@@ -437,6 +482,7 @@ class _PaySheetState extends ConsumerState<_PaySheet> {
                 const SizedBox(height: 12),
                 TextField(
                   controller: _reference,
+                  maxLength: 120,
                   decoration: InputDecoration(
                     labelText: l10n.transferReference,
                     border: OutlineInputBorder(
@@ -458,6 +504,12 @@ class _PaySheetState extends ConsumerState<_PaySheet> {
                           child: Text(l10n.changeProof),
                         ),
                   onTap: _proof == null ? _pick : null,
+                ),
+                Text(
+                  l10n.opProofVisible,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
                 ),
                 const SizedBox(height: 8),
                 SizedBox(

@@ -9465,4 +9465,10 @@ class AppLocalizationsAr extends AppLocalizations {
   @override
   String get biometricNeedsIdentifier =>
       'أضف اسم مستخدم أو رقم هاتف لملفك الشخصي أولاً ثم فعّل الدخول بالبصمة.';
+
+  @override
+  String get opProofVisible => 'سيرى التاجر صورة الإيصال التي ترفقها.';
+
+  @override
+  String get opOwnerOnly => 'إدارة المدفوعات متاحة لمالك المتجر فقط.';
 }

@@ -9560,4 +9560,11 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get biometricNeedsIdentifier =>
       'Add a username or phone number to your profile first, then turn on fingerprint login.';
+
+  @override
+  String get opProofVisible =>
+      'The merchant will see the proof image you attach.';
+
+  @override
+  String get opOwnerOnly => 'Only the merchant owner can manage payments.';
 }

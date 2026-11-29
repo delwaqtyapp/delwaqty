@@ -1,4 +1,5 @@
 import 'package:delwaqty/core/extensions/context_extensions.dart';
+import 'package:delwaqty/gen/assets.gen.dart';
 import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -263,6 +264,15 @@ class _AdminOrdersPageState extends ConsumerState<AdminOrdersPage> {
                         order: order,
                         l10n: l10n,
                         onStatusChanged: (status) async {
+                          // Cancelling refunds and releases stock: confirm first.
+                          if (status == 'cancelled' &&
+                              !await showAdminCancelOrderDialog(
+                                context,
+                                l10n,
+                              )) {
+                            return;
+                          }
+                          if (!context.mounted) return;
                           final adminService = ref.read(adminServiceProvider);
                           final res = await adminService.updateOrderStatus(
                             order['id'] as String,
@@ -968,3 +978,50 @@ String adminOrderStatusMessage(String code, AppLocalizations l10n) =>
       'OUT_FOR_DELIVERY' => l10n.adminOrderMsgOutForDelivery,
       _ => l10n.somethingWentWrong,
     };
+
+/// Confirm before an admin cancel: it refunds a paid order and releases
+/// stock, and cannot be undone. Returns true only on an explicit confirm.
+@visibleForTesting
+Future<bool> showAdminCancelOrderDialog(
+  BuildContext context,
+  AppLocalizations l10n,
+) async {
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      icon: ClipRRect(
+        borderRadius: BorderRadius.circular(AppSpacing.radiusXl),
+        child: Image(
+          image: Assets.egypt.delwaqtyLogoMark.provider(),
+          width: 52,
+          height: 52,
+          fit: BoxFit.contain,
+        ),
+      ),
+      title: Text(
+        l10n.adminOrderCancelConfirmTitle,
+        textAlign: TextAlign.center,
+      ),
+      content: Text(
+        l10n.adminOrderCancelConfirmBody,
+        textAlign: TextAlign.center,
+      ),
+      actionsAlignment: MainAxisAlignment.center,
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(ctx).pop(false),
+          child: Text(l10n.adminOrderKeepOrder),
+        ),
+        FilledButton(
+          style: FilledButton.styleFrom(
+            backgroundColor: Theme.of(ctx).colorScheme.error,
+            foregroundColor: Theme.of(ctx).colorScheme.onError,
+          ),
+          onPressed: () => Navigator.of(ctx).pop(true),
+          child: Text(l10n.cancelOrder),
+        ),
+      ],
+    ),
+  );
+  return ok ?? false;
+}

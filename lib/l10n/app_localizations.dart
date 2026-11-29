@@ -18361,6 +18361,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The order is out for delivery and cannot be cancelled.'**
   String get adminOrderMsgOutForDelivery;
+
+  /// No description provided for @adminOrderCancelConfirmTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Cancel this order?'**
+  String get adminOrderCancelConfirmTitle;
+
+  /// No description provided for @adminOrderCancelConfirmBody.
+  ///
+  /// In en, this message translates to:
+  /// **'The customer is refunded if they already paid, and the stock is released. This cannot be undone.'**
+  String get adminOrderCancelConfirmBody;
+
+  /// No description provided for @adminOrderKeepOrder.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep order'**
+  String get adminOrderKeepOrder;
 }
 
 class _AppLocalizationsDelegate

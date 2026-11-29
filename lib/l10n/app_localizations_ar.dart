@@ -9665,4 +9665,14 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get adminOrderMsgOutForDelivery => 'الطلب في الطريق ولا يمكن إلغاؤه.';
+
+  @override
+  String get adminOrderCancelConfirmTitle => 'إلغاء هذا الطلب؟';
+
+  @override
+  String get adminOrderCancelConfirmBody =>
+      'سيتم رد المبلغ للعميل إذا كان قد دفع، وسيعود المخزون. لا يمكن التراجع عن هذا الإجراء.';
+
+  @override
+  String get adminOrderKeepOrder => 'الإبقاء على الطلب';
 }

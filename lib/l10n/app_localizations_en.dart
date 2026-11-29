@@ -9764,4 +9764,14 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get adminOrderMsgOutForDelivery =>
       'The order is out for delivery and cannot be cancelled.';
+
+  @override
+  String get adminOrderCancelConfirmTitle => 'Cancel this order?';
+
+  @override
+  String get adminOrderCancelConfirmBody =>
+      'The customer is refunded if they already paid, and the stock is released. This cannot be undone.';
+
+  @override
+  String get adminOrderKeepOrder => 'Keep order';
 }

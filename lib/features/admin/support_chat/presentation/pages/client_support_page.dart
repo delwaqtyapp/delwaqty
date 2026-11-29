@@ -38,7 +38,7 @@ class _ClientSupportPageState extends ConsumerState<ClientSupportPage> {
         title: Text(l10n.support),
         actions: [
           IconButton(
-            icon: const Icon(Icons.verified_user_rounded),
+            icon: const Icon(Icons.tune_rounded),
             tooltip: l10n.chatPermissions,
             onPressed: () => context.push('/support/chat-permissions'),
           ),

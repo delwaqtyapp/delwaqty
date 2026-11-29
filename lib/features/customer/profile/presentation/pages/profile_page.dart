@@ -287,7 +287,7 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
                           ),
                         ),
                       ),
-                      if (user.verificationStatus.isApproved) ...[
+                      if (user.verifiedBadge) ...[
                         const SizedBox(width: 6),
                         Icon(Icons.verified_rounded, size: 20, color: ink),
                       ],

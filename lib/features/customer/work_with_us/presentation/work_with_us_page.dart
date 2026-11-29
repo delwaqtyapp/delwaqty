@@ -78,7 +78,9 @@ class _WorkWithUsPageState extends ConsumerState<WorkWithUsPage> {
     if (_service == null) {
       err = l.workWithUsServiceRequired;
     } else if (name.length < 2) {
-      err = l.workWithUsNameRequired;
+      err = type == WorkAccountType.driver
+          ? l.workWithUsFullNameRequired
+          : l.workWithUsNameRequired;
     } else if (type.needsIdCard && !_docs.containsKey('id_card')) {
       err = l.workWithUsIdRequired;
     }
@@ -451,7 +453,9 @@ class _WorkWithUsPageState extends ConsumerState<WorkWithUsPage> {
           const SizedBox(height: 12),
           AuthField(
             controller: _name,
-            hint: l.workWithUsBusinessName,
+            hint: type == WorkAccountType.driver
+                ? l.workWithUsFullName
+                : l.workWithUsBusinessName,
             icon: Icons.badge_outlined,
           ),
           const SizedBox(height: 12),

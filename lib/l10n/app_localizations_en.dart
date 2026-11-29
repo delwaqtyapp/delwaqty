@@ -9205,6 +9205,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get workWithUsBusinessName => 'Business name';
 
   @override
+  String get workWithUsFullName => 'Full name';
+
+  @override
   String get workWithUsIdPhoto => 'ID photo';
 
   @override
@@ -9261,6 +9264,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get workWithUsNameRequired => 'Enter the business name.';
+
+  @override
+  String get workWithUsFullNameRequired => 'Enter your full name.';
 
   @override
   String get workWithUsServiceRequired => 'Choose an option first.';

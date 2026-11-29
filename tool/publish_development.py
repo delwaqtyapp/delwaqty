@@ -15,6 +15,8 @@ import subprocess
 import tempfile
 
 REPO = 'delwaqtyapp/delwaqty'
+# Releases live in a small public repo (the code repo can then be private).
+REL_REPO = 'delwaqtyapp/delwaqty-releases'
 SIGNER = 'ad4e2f47be742f3c08bd5e97223b3e7fcc366ad958691995e6dbd52a4a77dc55'
 FLAVORS = ('customer', 'admin', 'driver', 'provider')
 WORKFLOW = f'{REPO}/.github/workflows/publish-development.yml@refs/heads/master'
@@ -31,6 +33,15 @@ PUBLISHER_FILES = {'.github/workflows/publish-development.yml', 'tool/publish_de
 
 def gh(*args):
     return subprocess.check_output(['gh', *args], text=True).strip()
+
+
+def gh_rel(*args):
+    # Writes to the releases repo use their own fine-grained token.
+    env = dict(os.environ)
+    token = env.get('REL_GH_TOKEN')
+    if token:
+        env['GH_TOKEN'] = token
+    return subprocess.check_output(['gh', *args], text=True, env=env).strip()
 
 
 def apksigner_path():
@@ -91,7 +102,7 @@ def release_manifest(release):
     matches = [a for a in release['assets'] if a['name'] == 'versions.json']
     if len(matches) != 1:
         raise SystemExit('Prior published release has no unambiguous manifest')
-    return json.loads(gh('api', f'repos/{REPO}/releases/assets/{matches[0]["id"]}',
+    return json.loads(gh_rel('api', f'repos/{REL_REPO}/releases/assets/{matches[0]["id"]}',
                          '-H', 'Accept: application/octet-stream'))
 
 
@@ -137,9 +148,9 @@ def main():
         raise SystemExit('Development versionName must stay 1.0.0')
     version, build = match[1], int(match[2])
     tag = 'development'
-    releases = json.loads(gh('api', f'repos/{REPO}/releases?per_page=100'))
+    releases = json.loads(gh_rel('api', f'repos/{REL_REPO}/releases?per_page=100'))
     release = next((r for r in releases if r['tag_name'] == tag), None)
-    latest = json.loads(gh('api', f'repos/{REPO}/releases/latest'))
+    latest = json.loads(gh_rel('api', f'repos/{REL_REPO}/releases/latest'))
     latest_manifest = release_manifest(latest)
     validate_floor(build, latest_manifest, allow_same=latest['tag_name'] == tag)
     old = release_manifest(release) if release and not release['draft'] else None
@@ -171,7 +182,9 @@ def main():
         manifest_path = root / 'versions.json'
         manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + '\n')
         if release is None:
-            gh('release', 'create', tag, '-R', REPO, '--draft', '--target', run['headSha'],
+            # No --target: the source commit lives in the code repo, not here. The
+            # release notes carry the source commit instead.
+            gh_rel('release', 'create', tag, '-R', REL_REPO, '--draft',
                '--title', 'Development build', '--notes', 'Current development build.')
         existing_names = {a['name'] for a in release['assets']} if release else set()
         check = root / 'verify'
@@ -179,23 +192,23 @@ def main():
         # Never replace an immutable APK, even on retry. Verify existing bytes.
         for apk in apks:
             if apk.name not in existing_names:
-                gh('release', 'upload', tag, '-R', REPO, str(apk))
-            gh('release', 'download', tag, '-R', REPO, '-p', apk.name, '-D', str(check))
+                gh_rel('release', 'upload', tag, '-R', REL_REPO, str(apk))
+            gh_rel('release', 'download', tag, '-R', REL_REPO, '-p', apk.name, '-D', str(check))
             if digest(check / apk.name) != digest(apk):
                 raise SystemExit(f'Round-trip checksum failed: {apk.name}')
             verify_apk(check / apk.name, executable)
         # Recheck after downloads; a new master must get its own successful CI.
         require_current_master(publisher_sha)
-        gh('release', 'upload', tag, '-R', REPO, str(manifest_path), '--clobber')
-        gh('release', 'download', tag, '-R', REPO, '-p', 'versions.json', '-D', str(check))
+        gh_rel('release', 'upload', tag, '-R', REL_REPO, str(manifest_path), '--clobber')
+        gh_rel('release', 'download', tag, '-R', REL_REPO, '-p', 'versions.json', '-D', str(check))
         if json.loads((check / 'versions.json').read_text()) != manifest:
             raise SystemExit('Round-trip manifest mismatch')
-        gh('release', 'edit', tag, '-R', REPO, '--draft=false', '--prerelease=false', '--latest',
+        gh_rel('release', 'edit', tag, '-R', REL_REPO, '--draft=false', '--prerelease=false', '--latest',
            '--title', 'Development build', '--notes',
            f'Current development build. Visible app version: 1.0.0. Source commit: {run["headSha"]}.')
         # Keep ALL development APK generations while this tag is active.
         # Older clients can retain old manifests for an unbounded time.
-        current = json.loads(gh('release', 'view', tag, '-R', REPO, '--json', 'url,assets'))
+        current = json.loads(gh_rel('release', 'view', tag, '-R', REL_REPO, '--json', 'url,assets'))
         print(json.dumps({'url': current['url'], 'commit': run['headSha'],
                           'build': build, 'sha256': {f: c['sha256'] for f, c in manifest['channels'].items()}}, indent=2))
 

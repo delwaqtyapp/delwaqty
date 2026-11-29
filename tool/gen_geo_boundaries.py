@@ -6,6 +6,8 @@ Usage: python3 tool/gen_geo_boundaries.py egy_admin3.geojson
 Needs: pip install shapely. Deterministic: same input -> byte-identical output.
 Input sha256 (egy_admin3.geojson, file dated 2026-01-26):
   0ea7b88be0b88a4de4fbff7a3973b27f03e3fa5ff5aaa3e08a21ed65963043fb
+Skipped on purpose (4 of 5716, no village/area region exists for them): EG021501 and EG031201
+(الدائرة الجمركية, customs zones), EG040601 (الدائرة الجمركية), EG110801 (ميناء دمياط الجديد, Damietta New Port).
 Simplification: topology-preserving Douglas-Peucker, tolerance 0.0003 deg (~33 m);
 coordinates rounded to 5 decimals (~1 m); polygons made valid in SQL with ST_MakeValid.
 """

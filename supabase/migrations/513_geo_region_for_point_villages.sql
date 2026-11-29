@@ -1,11 +1,17 @@
--- 513: geo_region_for_point uses the village/area polygons added by 505-512.
+-- 513: geo_region_for_point uses the village/area polygons added by 505-512 and always
+-- tries to name a village when the caller asks for depth 3.
 -- Same signature, same output columns, same ACL (CREATE OR REPLACE keeps grants).
---   1) deepest polygon (up to level p_max_depth: 1 governorate, 2 markaz/district, 3 village/area) that contains the point -> HIGH
---   2) a markaz/district/new_city/governorate polygon contains it and p_max_depth >= 3:
---      nearest village/area polygon of THAT unit within 2 km -> MEDIUM (distance returned),
---      otherwise the containing unit itself (HIGH)
---   3) outside every polygon: nearest district-level-or-higher polygon within p_tolerance_m
---      -> MEDIUM, else nearest governorate -> LOW
+--   1) deepest polygon (up to level p_max_depth: 1 governorate, 2 markaz/district/new_city,
+--      3 village/area) that contains the point -> HIGH. Ties: smaller area, then region_id.
+--   2) the point is in (or, outside every polygon, snapped within p_tolerance_m to) a unit above
+--      village level and p_max_depth >= 3: the NEAREST village/area polygon of that unit, with no
+--      distance cap. Within 2 km -> MEDIUM, farther -> APPROX (distance_m says how far).
+--      A unit with no village polygon is returned as is.
+--      Inside a governorate polygon but in a gap between unit polygons: nearest unit of that governorate first.
+--   3) outside every polygon and no unit within tolerance: nearest governorate -> LOW.
+--   A match on a polygon shared by several villages (regions.metadata.shared_coordinates, e.g.
+--   Kom El Nour / Kafr El Dalil) is reported as APPROX, never HIGH.
+-- APPROX and LOW answers must be confirmed by the user in the app; they are never saved silently.
 -- The old 25 km nearest-centroid village guess is gone: it could name a village far away.
 -- No BEGIN/COMMIT: the runner wraps the file. Callers (unchanged): _point_region_id (-> _merchant_region_id,
 -- _provider_region_id, _ride_region, platform KPI functions) and the Dart RPC call in
@@ -49,41 +55,23 @@ BEGIN
     FROM public.geo_admin_boundaries b
    WHERE ST_Contains(b.geometry, v_pt)
      AND b.level <= GREATEST(p_max_depth, 1)
-   ORDER BY b.level DESC
+   ORDER BY b.level DESC, ST_Area(b.geometry) ASC, b.region_id
    LIMIT 1;
 
   IF v_region_id IS NOT NULL THEN
     v_conf := 'HIGH';
     v_dist := 0;
-
-    -- (2) inside a unit above village level: nearest village/area polygon of that unit within 2 km
-    IF v_level < 3 AND p_max_depth >= 3 THEN
-      SELECT b3.region_id,
-             ST_Distance(b3.geometry::geography, v_pt::geography)
-        INTO v_child_id, v_child_dist
-        FROM public.geo_admin_boundaries b3
-        JOIN public.regions r ON r.id = b3.region_id
-       WHERE b3.level = 3
-         AND r.parent_region_id = v_region_id
-         AND ST_DWithin(b3.geometry, v_pt, 2000.0 / 111320.0)
-         AND ST_DWithin(b3.geometry::geography, v_pt::geography, 2000.0)
-       ORDER BY ST_Distance(b3.geometry::geography, v_pt::geography)
-       LIMIT 1;
-      IF v_child_id IS NOT NULL THEN
-        v_region_id := v_child_id;
-        v_dist := v_child_dist;
-        v_conf := 'MEDIUM';
-      END IF;
-    END IF;
   ELSE
-    -- (3a) nearest unit above village level within tolerance (GPS noise / snapping)
-    SELECT b.region_id,
+    -- (3a) nearest unit above village level within tolerance (GPS noise / snapping).
+    -- Degree prefilter widened by 1/cos(lat) so it never under-covers east-west, then exact meters.
+    SELECT b.region_id, b.level,
            ST_Distance(b.geometry::geography, v_pt::geography)
-      INTO v_region_id, v_dist
+      INTO v_region_id, v_level, v_dist
       FROM public.geo_admin_boundaries b
      WHERE b.level < 3
-       AND ST_DWithin(b.geometry, v_pt, p_tolerance_m / 111320.0)
-     ORDER BY ST_Distance(b.geometry::geography, v_pt::geography)
+       AND ST_DWithin(b.geometry, v_pt, p_tolerance_m / (111320.0 * GREATEST(cos(radians(p_lat)), 0.05)))
+       AND ST_DWithin(b.geometry::geography, v_pt::geography, p_tolerance_m)
+     ORDER BY ST_Distance(b.geometry::geography, v_pt::geography), b.level DESC, b.region_id
      LIMIT 1;
     IF v_region_id IS NOT NULL THEN
       v_conf := 'MEDIUM';
@@ -94,10 +82,56 @@ BEGIN
         INTO v_region_id, v_dist
         FROM public.geo_admin_boundaries b
        WHERE b.level = 1
-       ORDER BY ST_Distance(ST_PointOnSurface(b.geometry)::geography, v_pt::geography)
+       ORDER BY ST_Distance(ST_PointOnSurface(b.geometry)::geography, v_pt::geography), b.region_id
        LIMIT 1;
       v_conf := 'LOW';
+      v_level := NULL;
     END IF;
+  END IF;
+
+  -- (1b) inside a governorate polygon but in a gap between markaz/district polygons: take the
+  -- nearest unit of that governorate (children of one governorate only, exact meters, no cap)
+  IF v_region_id IS NOT NULL AND v_conf = 'HIGH' AND v_level = 1 AND p_max_depth >= 2 THEN
+    SELECT b2.region_id, b2.level,
+           ST_Distance(b2.geometry::geography, v_pt::geography)
+      INTO v_child_id, v_level, v_child_dist
+      FROM public.regions r
+      JOIN public.geo_admin_boundaries b2 ON b2.region_id = r.id AND b2.level = 2
+     WHERE r.parent_region_id = v_region_id
+     ORDER BY ST_Distance(b2.geometry::geography, v_pt::geography), b2.region_id
+     LIMIT 1;
+    IF v_child_id IS NOT NULL THEN
+      v_region_id := v_child_id;
+      v_dist := v_child_dist;
+      v_conf := 'MEDIUM';
+    ELSE
+      v_level := 1;
+    END IF;
+  END IF;
+
+  -- (2) village/area of the unit: nearest polygon, no cap (children of one unit only, so the
+  -- exact geography distance is cheap and needs no degree prefilter).
+  IF v_region_id IS NOT NULL AND v_conf IN ('HIGH', 'MEDIUM') AND v_level < 3 AND p_max_depth >= 3 THEN
+    SELECT b3.region_id,
+           ST_Distance(b3.geometry::geography, v_pt::geography)
+      INTO v_child_id, v_child_dist
+      FROM public.regions r
+      JOIN public.geo_admin_boundaries b3 ON b3.region_id = r.id AND b3.level = 3
+     WHERE r.parent_region_id = v_region_id
+     ORDER BY ST_Distance(b3.geometry::geography, v_pt::geography), b3.region_id
+     LIMIT 1;
+    IF v_child_id IS NOT NULL THEN
+      v_region_id := v_child_id;
+      v_dist := v_child_dist;
+      v_conf := CASE WHEN v_child_dist <= 2000 THEN 'MEDIUM' ELSE 'APPROX' END;
+    END IF;
+  END IF;
+
+  -- a polygon shared by several villages cannot tell which one the point is in
+  IF v_conf = 'HIGH' AND EXISTS (
+       SELECT 1 FROM public.regions r
+        WHERE r.id = v_region_id AND r.metadata->>'shared_coordinates' = 'true') THEN
+    v_conf := 'APPROX';
   END IF;
 
   IF v_region_id IS NULL THEN

@@ -1,17 +1,32 @@
 #!/usr/bin/env python3
 """Generate supabase/migrations/516_regions_english_names.sql from the reviewed evidence CSV
 tool/data/regions_names_516_english_evidence.csv (high-confidence rows only)."""
-import csv, pathlib
+import csv, pathlib, sys
 root = pathlib.Path(__file__).resolve().parent
 rows = list(csv.DictReader(open(root / 'data/regions_names_516_english_evidence.csv', encoding='utf-8')))
+sys.path.insert(0, str(root))
+from regions_en_skeleton import skel_ok
+
+# Hard rules (reviewer findings #659-#662): a row that breaks one stops the generator.
+refs = {}
+for r in rows:
+    ok, d = skel_ok(r['ar'], r['en'])
+    assert ok, f"skeleton mismatch {r['ar']} / {r['en']} (distance {d})"
+    assert r['ref'] not in refs, f"source ref {r['ref']} used by two units"
+    refs[r['ref']] = r['id']
+    assert float(r['km']) <= 3.0, f"distance over 3 km: {r['ar']}"
+    assert r['en'].replace(' ', '').isalpha() and r['en'][0].isupper() and '-' not in r['en'], r['en']
+    assert all(w[:1].isupper() for w in r['en'].split()), f"style: {r['en']}"
+
 def q(s): return "'" + s.replace("'", "''") + "'"
 vals = ',\n'.join(
     f"  ({q(r['id'])}, {q(r['en'])}, {q(r['en_alt'])}, {q(r['ref'].split(':')[0])})" for r in rows)
 sql = f"""-- 516: English names for villages/areas ({len(rows)} rows, high confidence only).
 -- Evidence: tool/data/regions_names_516_english_evidence.csv. A GeoNames or OpenStreetMap place whose
--- Arabic name equals the unit name and lies within 3 km of the COD-AB point (nearest match, a single
--- English variant, or two sources agree). Display name = ASCII form without ayn/hamza marks; the
--- diacritic form is kept as an alias. Rows without a source stay NULL (the app shows the Arabic name).
+-- Arabic name equals the unit name and lies near the COD-AB point (2 km for one source, 3 km when
+-- GeoNames and OSM agree; one English variant; a source id is used by one unit only; consonant-skeleton
+-- check against the Arabic name; no duplicate English name under one parent). Display name = ASCII form
+-- without ayn/hamza marks, capitalised words, no hyphens; the diacritic form is kept as an alias. Rows without a source stay NULL (the app shows the Arabic name).
 -- Credits: GeoNames (CC BY 4.0) and OpenStreetMap contributors (ODbL), shown in the app credits line.
 -- Guarded: only rows whose name_en is still NULL are written. Backup batch '516' (regions_name_fix_backup,
 -- from 504). No BEGIN/COMMIT: the runner wraps the file.

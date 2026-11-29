@@ -361,8 +361,7 @@ class _OrderTile extends StatelessWidget {
         side: const BorderSide(color: AppColors.brandLavender),
       ),
       child: InkWell(
-        onTap: () =>
-            _showOrderDetailsSheet(
+        onTap: () => _showOrderDetailsSheet(
           context,
           order,
           l10n,

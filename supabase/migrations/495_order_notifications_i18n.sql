@@ -87,8 +87,8 @@ BEGIN
             'order-' || NEW.id::text || '-cancelled-m');
         END IF;
         -- The assigned driver, if any.
-        IF NEW.driver_id IS NOT NULL AND NEW.cancelled_by IS DISTINCT FROM 'driver' THEN
-          SELECT d.user_id INTO v_driver_uid FROM public.drivers d WHERE d.id = NEW.driver_id;
+        IF OLD.driver_id IS NOT NULL AND NEW.cancelled_by IS DISTINCT FROM 'driver' THEN
+          SELECT d.user_id INTO v_driver_uid FROM public.drivers d WHERE d.id = OLD.driver_id;
           PERFORM public._notify_user(v_driver_uid, U&'\062A\0645 \0625\0644\063A\0627\0621 \0627\0644\0637\0644\0628', U&'\0627\0644\0637\0644\0628 \0627\0644\0644\064A \0643\0627\0646 \0645\0639\0627\0643 \0627\062A\0644\063A\0649. \0645\0641\064A\0634 \062D\0627\062C\0629 \0645\0637\0644\0648\0628\0629 \0645\0646\0643.',
             U&'Order cancelled', U&'The order assigned to you was cancelled. Nothing is needed from you.',
             'delivery', 'order', NEW.id, 'cancelled', '/driver/hub',

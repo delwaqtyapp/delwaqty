@@ -692,15 +692,18 @@ class AdminRepository implements admin.AdminRepository {
   }
 
   @override
-  Future<void> updateOrderStatus(String orderId, String status) async {
+  Future<Map<String, dynamic>> updateOrderStatus(
+    String orderId,
+    String status,
+  ) async {
     try {
-      await _supabase
-          .from('orders')
-          .update({
-            'status': status,
-            'updated_at': DateTime.now().toIso8601String(),
-          })
-          .eq('id', orderId);
+      // The RPC owns authorization, the transition chain and the refund /
+      // stock finalizers. It reports failures as {ok:false, code}.
+      final res = await _supabase.rpc(
+        'update_order_status',
+        params: {'p_order_id': orderId, 'p_status': status},
+      );
+      return Map<String, dynamic>.from(res as Map);
     } catch (e) {
       throw AdminException('Failed to update order status: $e');
     }

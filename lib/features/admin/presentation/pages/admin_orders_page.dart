@@ -1,5 +1,5 @@
-import 'package:delwaqty/core/extensions/context_extensions.dart'
-    show TrackedSnackBar;
+import 'package:delwaqty/core/extensions/context_extensions.dart';
+import 'package:delwaqty/gen/assets.gen.dart';
 import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -264,13 +264,31 @@ class _AdminOrdersPageState extends ConsumerState<AdminOrdersPage> {
                         order: order,
                         l10n: l10n,
                         onStatusChanged: (status) async {
+                          // Cancelling refunds and releases stock: confirm first.
+                          if (status == 'cancelled' &&
+                              !await showAdminCancelOrderDialog(
+                                context,
+                                l10n,
+                              )) {
+                            return;
+                          }
+                          if (!context.mounted) return;
                           final adminService = ref.read(adminServiceProvider);
-                          await adminService.updateOrderStatus(
+                          final res = await adminService.updateOrderStatus(
                             order['id'] as String,
                             status,
                           );
+                          // Refresh either way: a failure can mean the order
+                          // changed under us.
                           ref.invalidate(adminOrdersProvider(query));
                           ref.invalidate(adminOrderCountsProvider);
+                          if (!context.mounted) return;
+                          context.showAppSnackBar(
+                            res.ok
+                                ? l10n.adminOrderStatusUpdated
+                                : adminOrderStatusMessage(res.code, l10n),
+                            isError: !res.ok,
+                          );
                         },
                       ),
                     );
@@ -381,11 +399,6 @@ class _OrderTile extends StatelessWidget {
                           PopupMenuItem(
                             value: 'delivering',
                             child: Text(l10n.markDelivering),
-                          ),
-                        if (actions.contains('delivered'))
-                          PopupMenuItem(
-                            value: 'delivered',
-                            child: Text(l10n.markDelivered),
                           ),
                         if (actions.contains('cancelled'))
                           PopupMenuItem(
@@ -671,23 +684,6 @@ class _OrderTile extends StatelessWidget {
                           },
                         ),
                       ),
-                    if (actions.contains('delivering') &&
-                        actions.contains('delivered'))
-                      const SizedBox(width: 8),
-                    if (actions.contains('delivered'))
-                      Expanded(
-                        child: FilledButton.icon(
-                          icon: const Icon(
-                            Icons.check_circle_outline,
-                            size: 18,
-                          ),
-                          label: Text(l10n.markDelivered),
-                          onPressed: () {
-                            Navigator.pop(ctx);
-                            onStatusChanged('delivered');
-                          },
-                        ),
-                      ),
                   ],
                 ),
                 if (actions.contains('cancelled')) ...[
@@ -875,11 +871,7 @@ String adminOrderStatusLabel(String status, AppLocalizations l10n) =>
 @visibleForTesting
 List<String> adminOrderActions(String status, {required bool hasDriver}) {
   if (status == 'delivered' || status == 'cancelled') return const [];
-  return [
-    if (status == 'ready' && hasDriver) 'delivering',
-    'delivered',
-    'cancelled',
-  ];
+  return [if (status == 'ready' && hasDriver) 'delivering', 'cancelled'];
 }
 
 /// Total / in progress / cancelled from the real per-status counts (502).
@@ -966,4 +958,70 @@ class _OrderCountCards extends StatelessWidget {
       ],
     );
   }
+}
+
+/// Localized text for an update_order_status / cancel_order result code.
+/// Never shows the raw code.
+@visibleForTesting
+String adminOrderStatusMessage(String code, AppLocalizations l10n) =>
+    switch (code) {
+      'UNAUTHENTICATED' => l10n.adminOrderMsgUnauthenticated,
+      'NOT_FOUND' => l10n.adminOrderMsgNotFound,
+      'FORBIDDEN' => l10n.adminOrderMsgForbidden,
+      'INVALID_STATUS' => l10n.adminOrderMsgInvalidStatus,
+      'TERMINAL_STATE' => l10n.adminOrderMsgTerminal,
+      'USE_COMPLETION_FLOW' => l10n.adminOrderMsgCompletionFlow,
+      'INVALID_TRANSITION' => l10n.adminOrderMsgInvalidTransition,
+      'DRIVER_REQUIRED' => l10n.adminOrderMsgDriverRequired,
+      'USE_ASSIGNED_DELIVERY_FLOW' => l10n.adminOrderMsgAssignedFlow,
+      'NOT_CANCELLABLE' => l10n.adminOrderMsgNotCancellable,
+      'OUT_FOR_DELIVERY' => l10n.adminOrderMsgOutForDelivery,
+      _ => l10n.somethingWentWrong,
+    };
+
+/// Confirm before an admin cancel: it refunds a paid order and releases
+/// stock, and cannot be undone. Returns true only on an explicit confirm.
+@visibleForTesting
+Future<bool> showAdminCancelOrderDialog(
+  BuildContext context,
+  AppLocalizations l10n,
+) async {
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      icon: ClipRRect(
+        borderRadius: BorderRadius.circular(AppSpacing.radiusXl),
+        child: Image(
+          image: Assets.egypt.delwaqtyLogoMark.provider(),
+          width: 52,
+          height: 52,
+          fit: BoxFit.contain,
+        ),
+      ),
+      title: Text(
+        l10n.adminOrderCancelConfirmTitle,
+        textAlign: TextAlign.center,
+      ),
+      content: Text(
+        l10n.adminOrderCancelConfirmBody,
+        textAlign: TextAlign.center,
+      ),
+      actionsAlignment: MainAxisAlignment.center,
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(ctx).pop(false),
+          child: Text(l10n.adminOrderKeepOrder),
+        ),
+        FilledButton(
+          style: FilledButton.styleFrom(
+            backgroundColor: Theme.of(ctx).colorScheme.error,
+            foregroundColor: Theme.of(ctx).colorScheme.onError,
+          ),
+          onPressed: () => Navigator.of(ctx).pop(true),
+          child: Text(l10n.cancelOrder),
+        ),
+      ],
+    ),
+  );
+  return ok ?? false;
 }

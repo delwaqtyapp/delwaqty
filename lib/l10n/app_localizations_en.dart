@@ -9718,7 +9718,60 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get markDelivering => 'Mark Delivering';
 
+  @override
   String adminOrdersToday(int count) {
     return 'Orders today: $count';
   }
+
+  @override
+  String get adminOrderStatusUpdated => 'Order status updated';
+
+  @override
+  String get adminOrderMsgUnauthenticated => 'Please sign in again.';
+
+  @override
+  String get adminOrderMsgNotFound => 'Order not found.';
+
+  @override
+  String get adminOrderMsgForbidden =>
+      'You do not have permission to change this order.';
+
+  @override
+  String get adminOrderMsgInvalidStatus => 'This status is not valid.';
+
+  @override
+  String get adminOrderMsgTerminal => 'This order is already closed.';
+
+  @override
+  String get adminOrderMsgCompletionFlow =>
+      'Delivery is completed by the merchant or the driver, not from here.';
+
+  @override
+  String get adminOrderMsgInvalidTransition =>
+      'This order cannot move to that status yet.';
+
+  @override
+  String get adminOrderMsgDriverRequired => 'Assign a driver first.';
+
+  @override
+  String get adminOrderMsgAssignedFlow =>
+      'This order is managed through its linked delivery.';
+
+  @override
+  String get adminOrderMsgNotCancellable =>
+      'This order can no longer be cancelled.';
+
+  @override
+  String get adminOrderMsgOutForDelivery =>
+      'The order is out for delivery and cannot be cancelled.';
+
+  @override
+  String get adminOrderCancelConfirmTitle => 'Cancel this order?';
+
+  @override
+  String get adminOrderCancelConfirmBody =>
+      'The customer is refunded if they already paid, and the stock is released. This cannot be undone.';
+
+  @override
+  String get adminOrderKeepOrder => 'Keep order';
 }

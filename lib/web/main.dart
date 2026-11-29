@@ -29,6 +29,13 @@ void main() async {
   await Supabase.initialize(
     url: const String.fromEnvironment('SUPABASE_URL'),
     publishableKey: const String.fromEnvironment('SUPABASE_ANON_KEY'),
+    // The admin web signs in with email and password only. PKCE is pinned
+    // and URL session detection is off, so a page URL carrying
+    // #access_token=... (someone else's tokens) can never become a session.
+    authOptions: const FlutterAuthClientOptions(
+      authFlowType: AuthFlowType.pkce,
+      detectSessionInUri: false,
+    ),
   );
   runApp(
     AuthScopeGate(

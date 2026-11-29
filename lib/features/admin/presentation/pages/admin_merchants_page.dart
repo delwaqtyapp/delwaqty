@@ -164,7 +164,10 @@ class _AdminMerchantsPageState extends ConsumerState<AdminMerchantsPage> {
                             merchant['id'] as String,
                             status,
                           );
-                          ref.invalidate(adminMerchantsProvider(query));
+                          // Every status filter and the More badge share this
+                          // data: refresh all of them, not just this view.
+                          ref.invalidate(adminMerchantsProvider);
+                          ref.invalidate(adminPendingMerchantsCountProvider);
                         },
                         onManageProducts: () =>
                             _showManageProductsSheet(context, ref, merchant),
@@ -431,6 +434,7 @@ class _AdminMerchantsPageState extends ConsumerState<AdminMerchantsPage> {
         .read(adminServiceProvider)
         .deleteMerchant(merchant['id'] as String);
     ref.invalidate(adminMerchantsProvider);
+    ref.invalidate(adminPendingMerchantsCountProvider);
     messenger.showTrackedSnackBar(
       SnackBar(
         content: Text(done ? l10n.deleted : l10n.deleteFailed),

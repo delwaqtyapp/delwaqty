@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:delwaqty/shared/widgets/count_badge.dart';
 import 'package:delwaqty/shared/widgets/support_unread_badge.dart';
+import 'package:delwaqty/services/admin/admin_providers.dart';
 import 'package:delwaqty/core/config/app_mode_provider.dart';
 import 'package:delwaqty/core/constants/app_constants.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart';
@@ -237,23 +239,25 @@ class _AdminSettingsMenuPageState extends ConsumerState<AdminSettingsMenuPage> {
                 children: [
                   _IconTile(icon: themeIcon, color: AppColors.brandViolet),
                   const SizedBox(width: 12),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        l10n.theme,
-                        style: context.textTheme.bodyLarge?.copyWith(
-                          fontWeight: FontWeight.w700,
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          l10n.theme,
+                          style: context.textTheme.bodyLarge?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        themeLabel,
-                        style: context.textTheme.bodySmall?.copyWith(
-                          color: context.colorScheme.onSurfaceVariant,
+                        const SizedBox(height: 2),
+                        Text(
+                          themeLabel,
+                          style: context.textTheme.bodySmall?.copyWith(
+                            color: context.colorScheme.onSurfaceVariant,
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ],
               ),
@@ -294,25 +298,27 @@ class _AdminSettingsMenuPageState extends ConsumerState<AdminSettingsMenuPage> {
                     color: AppColors.brandPurple,
                   ),
                   const SizedBox(width: 12),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        l10n.language,
-                        style: context.textTheme.bodyLarge?.copyWith(
-                          fontWeight: FontWeight.w700,
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          l10n.language,
+                          style: context.textTheme.bodyLarge?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        locale.languageCode == 'ar'
-                            ? l10n.arabicLanguageName
-                            : l10n.englishLanguageName,
-                        style: context.textTheme.bodySmall?.copyWith(
-                          color: context.colorScheme.onSurfaceVariant,
+                        const SizedBox(height: 2),
+                        Text(
+                          locale.languageCode == 'ar'
+                              ? l10n.arabicLanguageName
+                              : l10n.englishLanguageName,
+                          style: context.textTheme.bodySmall?.copyWith(
+                            color: context.colorScheme.onSurfaceVariant,
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ],
               ),
@@ -342,6 +348,23 @@ class _AdminSettingsMenuPageState extends ConsumerState<AdminSettingsMenuPage> {
     );
   }
 
+  /// Real counts only: nothing renders while loading, on error or at zero.
+  Widget _ordersActiveBadge(AppLocalizations l10n) {
+    final active = ref.watch(adminOrderCountsProvider).value?.active ?? 0;
+    return CountBadge(
+      count: active,
+      semanticsLabel: l10n.adminActiveOrdersBadge(active),
+    );
+  }
+
+  Widget _merchantsPendingBadge(AppLocalizations l10n) {
+    final pending = ref.watch(adminPendingMerchantsCountProvider).value ?? 0;
+    return CountBadge(
+      count: pending,
+      semanticsLabel: l10n.adminPendingMerchantsBadge(pending),
+    );
+  }
+
   Widget _buildAdministrationSection(
     BuildContext context,
     AppLocalizations l10n,
@@ -353,6 +376,7 @@ class _AdminSettingsMenuPageState extends ConsumerState<AdminSettingsMenuPage> {
           icon: Icons.storefront_rounded,
           color: AppColors.brandPurple,
           title: l10n.adminMerchants,
+          badge: _merchantsPendingBadge(l10n),
           onTap: () => context.go('/admin/merchants'),
         ),
         _SectionTile(
@@ -365,6 +389,7 @@ class _AdminSettingsMenuPageState extends ConsumerState<AdminSettingsMenuPage> {
           icon: Icons.receipt_long_rounded,
           color: AppColors.infoLight,
           title: l10n.adminOrdersPage,
+          badge: _ordersActiveBadge(l10n),
           onTap: () => context.go('/admin/orders'),
         ),
         _SectionTile(

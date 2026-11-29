@@ -56,6 +56,19 @@ final adminMerchantsProvider =
       );
     });
 
+/// Pending merchants for the More tile badge. autoDispose, so every visit to
+/// the More page reads fresh; the merchants page also invalidates it after a
+/// status change or delete (adminMerchantsProvider is kept alive, so it would
+/// go stale).
+final adminPendingMerchantsCountProvider = FutureProvider.autoDispose<int>((
+  ref,
+) async {
+  final merchants = await ref
+      .watch(adminServiceProvider)
+      .getMerchants(status: 'pending');
+  return merchants.length;
+});
+
 /// Query parameters for the admin merchants list.
 class AdminMerchantsQuery {
   const AdminMerchantsQuery({this.search, this.status});

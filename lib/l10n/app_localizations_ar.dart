@@ -9675,4 +9675,34 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get adminOrderKeepOrder => 'الإبقاء على الطلب';
+
+  @override
+  String adminActiveOrdersBadge(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count طلب نشط',
+      many: '$count طلبًا نشطًا',
+      few: '$count طلبات نشطة',
+      two: 'طلبان نشطان',
+      one: 'طلب نشط واحد',
+      zero: 'لا طلبات نشطة',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String adminPendingMerchantsBadge(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count تاجر قيد المراجعة',
+      many: '$count تاجرًا قيد المراجعة',
+      few: '$count تجار قيد المراجعة',
+      two: 'تاجران قيد المراجعة',
+      one: 'تاجر واحد قيد المراجعة',
+      zero: 'لا تجار قيد المراجعة',
+    );
+    return '$_temp0';
+  }
 }

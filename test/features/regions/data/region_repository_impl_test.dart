@@ -257,5 +257,74 @@ void main() {
 
       expect(result, isNull);
     });
+
+    test(
+      'rounds to 4 decimals and reuses a nearby answer (one server call)',
+      () async {
+        const resolution = SpatialResolution(
+          regionId: 'r-kom',
+          governorateId: 'r-dkh',
+          confidence: GeoConfidence.high,
+        );
+        when(
+          () => dataSource.resolveRegionForPoint(
+            lat: 30.7361,
+            lon: 31.3061,
+            maxDepth: 3,
+            toleranceM: any(named: 'toleranceM'),
+          ),
+        ).thenAnswer((_) async => resolution);
+
+        final first = await repository.resolveRegionForPoint(
+          lat: 30.73614999,
+          lon: 31.30606,
+          maxDepth: 3,
+        );
+        // about 55 m away: served from the cache
+        final second = await repository.resolveRegionForPoint(
+          lat: 30.7366,
+          lon: 31.3061,
+          maxDepth: 3,
+        );
+
+        expect(first, resolution);
+        expect(second, resolution);
+        verify(
+          () => dataSource.resolveRegionForPoint(
+            lat: 30.7361,
+            lon: 31.3061,
+            maxDepth: 3,
+            toleranceM: any(named: 'toleranceM'),
+          ),
+        ).called(1);
+      },
+    );
+
+    test('does not cache a LOW answer', () async {
+      const low = SpatialResolution(
+        regionId: 'r-gov',
+        confidence: GeoConfidence.low,
+      );
+      when(
+        () => dataSource.resolveRegionForPoint(
+          lat: 32.5,
+          lon: 29.9,
+          maxDepth: any(named: 'maxDepth'),
+          toleranceM: any(named: 'toleranceM'),
+        ),
+      ).thenAnswer((_) async => low);
+
+      await repository.resolveRegionForPoint(lat: 32.5, lon: 29.9);
+      await repository.resolveRegionForPoint(lat: 32.5, lon: 29.9);
+
+      verify(
+        () => dataSource.resolveRegionForPoint(
+          lat: 32.5,
+          lon: 29.9,
+          maxDepth: any(named: 'maxDepth'),
+          toleranceM: any(named: 'toleranceM'),
+        ),
+      ).called(2);
+    });
   });
 }

@@ -26,6 +26,7 @@ _User _$UserFromJson(Map<String, dynamic> json) => _User(
         json['verificationStatus'],
       ) ??
       VerificationStatus.pending,
+  verifiedBadge: json['verifiedBadge'] as bool? ?? false,
   idCardUrl: json['idCardUrl'] as String?,
   profilePhotoUrl: json['profilePhotoUrl'] as String?,
   tradeLicenseUrl: json['tradeLicenseUrl'] as String?,
@@ -54,6 +55,7 @@ Map<String, dynamic> _$UserToJson(_User instance) => <String, dynamic>{
   'userType': _$UserTypeEnumMap[instance.userType]!,
   'verificationStatus':
       _$VerificationStatusEnumMap[instance.verificationStatus]!,
+  'verifiedBadge': instance.verifiedBadge,
   'idCardUrl': instance.idCardUrl,
   'profilePhotoUrl': instance.profilePhotoUrl,
   'tradeLicenseUrl': instance.tradeLicenseUrl,

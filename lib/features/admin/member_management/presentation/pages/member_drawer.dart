@@ -9,6 +9,7 @@ import 'package:delwaqty/features/admin/presentation/providers/platform_intellig
 import 'package:delwaqty/features/admin_management/presentation/providers/admin_management_providers.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:delwaqty/features/admin/member_management/presentation/member_providers.dart';
+import 'package:delwaqty/features/admin/member_management/presentation/widgets/verified_badge_section.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/shared/widgets/premium_empty_state.dart';
 import 'package:delwaqty/shared/widgets/shimmer_loading.dart';
@@ -57,6 +58,15 @@ class MemberDrawer extends ConsumerWidget {
               child: _VerificationSection(
                 memberId: memberId,
                 permissions: permissions,
+              ),
+            ),
+            SliverToBoxAdapter(
+              child: VerifiedBadgeSection(
+                memberId: memberId,
+                role:
+                    (adapted['basic'] as Map<String, dynamic>?)?['role']
+                        as String? ??
+                    '',
               ),
             ),
             SliverToBoxAdapter(child: _LocationSection(profile: adapted)),

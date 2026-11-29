@@ -21,6 +21,7 @@ abstract class UserModel with _$UserModel {
     @Default('customer') String role,
     @Default(UserType.customer) UserType userType,
     @Default(VerificationStatus.pending) VerificationStatus verificationStatus,
+    @Default(false) bool verifiedBadge,
     String? idCardUrl,
     String? profilePhotoUrl,
     String? tradeLicenseUrl,
@@ -55,6 +56,7 @@ abstract class UserModel with _$UserModel {
       verificationStatus: VerificationStatus.fromCode(
         _verificationCode(json, role),
       ),
+      verifiedBadge: json['verified_badge'] as bool? ?? false,
       idCardUrl: json['id_card_url'] as String?,
       profilePhotoUrl: json['profile_photo_url'] as String?,
       tradeLicenseUrl: json['trade_license_url'] as String?,
@@ -95,6 +97,7 @@ abstract class UserModel with _$UserModel {
     role: role,
     userType: userType,
     verificationStatus: verificationStatus,
+    verifiedBadge: verifiedBadge,
     idCardUrl: idCardUrl,
     profilePhotoUrl: profilePhotoUrl,
     tradeLicenseUrl: tradeLicenseUrl,

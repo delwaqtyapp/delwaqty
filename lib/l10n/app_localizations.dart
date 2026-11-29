@@ -17557,6 +17557,96 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The link expired or was already used. If your account is not active yet, sign in and we will offer to send a new activation email. For a password reset, request a new reset link.'**
   String get linkExpiredBody;
+
+  /// No description provided for @verifiedBadgeTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Verified badge'**
+  String get verifiedBadgeTitle;
+
+  /// No description provided for @verifiedBadgeGranted.
+  ///
+  /// In en, this message translates to:
+  /// **'Account is verified'**
+  String get verifiedBadgeGranted;
+
+  /// No description provided for @verifiedBadgeNotGranted.
+  ///
+  /// In en, this message translates to:
+  /// **'Account is not verified'**
+  String get verifiedBadgeNotGranted;
+
+  /// No description provided for @verifiedBadgeGrant.
+  ///
+  /// In en, this message translates to:
+  /// **'Grant verified badge'**
+  String get verifiedBadgeGrant;
+
+  /// No description provided for @verifiedBadgeRevoke.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove verified badge'**
+  String get verifiedBadgeRevoke;
+
+  /// No description provided for @verifiedBadgeDone.
+  ///
+  /// In en, this message translates to:
+  /// **'Verified badge updated'**
+  String get verifiedBadgeDone;
+
+  /// No description provided for @verifiedBadgeDocsMissing.
+  ///
+  /// In en, this message translates to:
+  /// **'Required documents are not complete'**
+  String get verifiedBadgeDocsMissing;
+
+  /// No description provided for @verifiedBadgeReviewIncomplete.
+  ///
+  /// In en, this message translates to:
+  /// **'The account review is not complete yet'**
+  String get verifiedBadgeReviewIncomplete;
+
+  /// No description provided for @verifiedBadgeNoPermission.
+  ///
+  /// In en, this message translates to:
+  /// **'You do not have permission to grant verification'**
+  String get verifiedBadgeNoPermission;
+
+  /// No description provided for @verifiedBadgeOwnerOnly.
+  ///
+  /// In en, this message translates to:
+  /// **'Only the owner, or an admin the owner allowed, can grant verification'**
+  String get verifiedBadgeOwnerOnly;
+
+  /// No description provided for @verifiedBadgeDocIdCard.
+  ///
+  /// In en, this message translates to:
+  /// **'National ID card'**
+  String get verifiedBadgeDocIdCard;
+
+  /// No description provided for @verifiedBadgeDocDrivingLicense.
+  ///
+  /// In en, this message translates to:
+  /// **'Driving licence'**
+  String get verifiedBadgeDocDrivingLicense;
+
+  /// No description provided for @verifiedBadgeDocTradeLicense.
+  ///
+  /// In en, this message translates to:
+  /// **'Trade licence'**
+  String get verifiedBadgeDocTradeLicense;
+
+  /// No description provided for @verifiedBadgeDocCommercialRegister.
+  ///
+  /// In en, this message translates to:
+  /// **'Commercial register'**
+  String get verifiedBadgeDocCommercialRegister;
+
+  /// No description provided for @verifiedBadgeMissingDocs.
+  ///
+  /// In en, this message translates to:
+  /// **'Missing documents: {docs}'**
+  String verifiedBadgeMissingDocs(String docs);
 }
 
 class _AppLocalizationsDelegate

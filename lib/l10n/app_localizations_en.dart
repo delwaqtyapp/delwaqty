@@ -9321,4 +9321,54 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get linkExpiredBody =>
       'The link expired or was already used. If your account is not active yet, sign in and we will offer to send a new activation email. For a password reset, request a new reset link.';
+
+  @override
+  String get verifiedBadgeTitle => 'Verified badge';
+
+  @override
+  String get verifiedBadgeGranted => 'Account is verified';
+
+  @override
+  String get verifiedBadgeNotGranted => 'Account is not verified';
+
+  @override
+  String get verifiedBadgeGrant => 'Grant verified badge';
+
+  @override
+  String get verifiedBadgeRevoke => 'Remove verified badge';
+
+  @override
+  String get verifiedBadgeDone => 'Verified badge updated';
+
+  @override
+  String get verifiedBadgeDocsMissing => 'Required documents are not complete';
+
+  @override
+  String get verifiedBadgeReviewIncomplete =>
+      'The account review is not complete yet';
+
+  @override
+  String get verifiedBadgeNoPermission =>
+      'You do not have permission to grant verification';
+
+  @override
+  String get verifiedBadgeOwnerOnly =>
+      'Only the owner, or an admin the owner allowed, can grant verification';
+
+  @override
+  String get verifiedBadgeDocIdCard => 'National ID card';
+
+  @override
+  String get verifiedBadgeDocDrivingLicense => 'Driving licence';
+
+  @override
+  String get verifiedBadgeDocTradeLicense => 'Trade licence';
+
+  @override
+  String get verifiedBadgeDocCommercialRegister => 'Commercial register';
+
+  @override
+  String verifiedBadgeMissingDocs(String docs) {
+    return 'Missing documents: $docs';
+  }
 }

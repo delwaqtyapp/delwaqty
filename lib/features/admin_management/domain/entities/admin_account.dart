@@ -31,6 +31,8 @@ const List<String> adminPermissionVocabulary = [
   'OFFER_REVIEW',
   'OFFER_APPROVE',
   'OFFER_PUBLISH',
+  // Owner-only to assign; lets an admin grant the verified badge.
+  'VERIFICATION_GRANT',
 ];
 
 /// Canonical admin identity sourced from the modern contract

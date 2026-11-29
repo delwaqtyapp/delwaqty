@@ -147,6 +147,7 @@ jobs:
           -f supabase/tests/474_work_with_us_requests_test.sql
           -f supabase/tests/475_signup_customer_only_test.sql
           -f supabase/tests/476_email_signup_cap_test.sql
+          -f supabase/tests/477_verified_badge_test.sql
   build:
     name: Build APK (${{ matrix.flavor }})
     needs: changes

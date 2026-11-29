@@ -9705,4 +9705,7 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get fingerprintLoginTurnedOff =>
       'Fingerprint login is off. This phone stays signed in until you log out.';
+
+  @override
+  String get adminFinanceTools => 'Financial tools';
 }

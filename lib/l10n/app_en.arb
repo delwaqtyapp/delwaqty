@@ -3468,5 +3468,6 @@
   "accountRemovedNotRevoked": "Removed from this phone, but it could not be signed out on the server. To end its sessions on other devices, sign in and use Sign out of all devices.",
   "fingerprintLoginToggleTitle": "Fingerprint login",
   "fingerprintLoginToggleSubtitle": "Sign in to this account on this phone with your fingerprint.",
-  "fingerprintLoginTurnedOff": "Fingerprint login is off. This phone stays signed in until you log out."
+  "fingerprintLoginTurnedOff": "Fingerprint login is off. This phone stays signed in until you log out.",
+  "adminFinanceTools": "Financial tools"
 }

@@ -9609,4 +9609,7 @@ class AppLocalizationsAr extends AppLocalizations {
   @override
   String get fingerprintLoginTurnedOff =>
       'تم إيقاف الدخول بالبصمة. يبقى هذا الهاتف مسجّلًا حتى تسجّل الخروج.';
+
+  @override
+  String get adminFinanceTools => 'الأدوات المالية';
 }

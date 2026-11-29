@@ -13,6 +13,9 @@
 --   Kom El Nour / Kafr El Dalil) is reported as APPROX, never HIGH.
 -- APPROX and LOW answers must be confirmed by the user in the app; they are never saved silently.
 -- The old 25 km nearest-centroid village guess is gone: it could name a village far away.
+-- SQL callers (merchant/provider/ride regions, KPIs, admin scope) ignore the confidence column, so
+-- _point_region_id now never returns an APPROX village: for APPROX it returns the containing unit
+-- (the village's parent). Only the app, with the user's confirmation, may pick an APPROX village.
 -- No BEGIN/COMMIT: the runner wraps the file. Callers (unchanged): _point_region_id (-> _merchant_region_id,
 -- _provider_region_id, _ride_region, platform KPI functions) and the Dart RPC call in
 -- supabase_region_data_source.dart.
@@ -173,4 +176,17 @@ BEGIN
     FROM chain ch
    WHERE ch.depth = 1;
 END;
+$function$;
+
+-- SQL callers must never persist an APPROX village (the nearest village can be far away).
+CREATE OR REPLACE FUNCTION public._point_region_id(p_lat double precision, p_lon double precision)
+RETURNS uuid
+LANGUAGE sql
+STABLE SECURITY DEFINER
+SET search_path TO 'public', 'pg_temp'
+AS $function$
+  SELECT CASE WHEN g.confidence = 'APPROX' AND g.type IN ('village', 'area')
+              THEN g.parent_region_id
+              ELSE g.region_id END
+    FROM public.geo_region_for_point(p_lat, p_lon, 3) g;
 $function$;

@@ -1,4 +1,4 @@
--- Rollback for 513: restores the prod pre-image of geo_region_for_point (captured 2026-11-30 before 513).
+-- Rollback for 513: restores the prod pre-images of geo_region_for_point and _point_region_id (captured 2026-11-30 before 513).
 -- No BEGIN/COMMIT.
 CREATE OR REPLACE FUNCTION public.geo_region_for_point(p_lat double precision, p_lon double precision, p_max_depth integer DEFAULT 2, p_tolerance_m double precision DEFAULT 25000)
  RETURNS TABLE(region_id uuid, code text, name_ar text, name_en text, type text, parent_region_id uuid, governorate_id uuid, governorate_code text, governorate_name_ar text, governorate_name_en text, confidence text, distance_m double precision)
@@ -140,5 +140,15 @@ BEGIN
     FROM chain ch
    WHERE ch.depth = 1;
 END;
+$function$
+;
+
+CREATE OR REPLACE FUNCTION public._point_region_id(p_lat double precision, p_lon double precision)
+ RETURNS uuid
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+  SELECT (public.geo_region_for_point(p_lat, p_lon, 3)).region_id;
 $function$
 ;

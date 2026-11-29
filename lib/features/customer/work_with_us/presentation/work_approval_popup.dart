@@ -278,7 +278,7 @@ class _CelebrationHeroState extends State<_CelebrationHero>
                 ],
               ),
             ),
-            const Positioned(top: 210, child: _CheckBadge()),
+            const Positioned(top: 186, child: _CheckBadge()),
           ],
         ),
       ),
@@ -342,7 +342,7 @@ class _Ribbon extends StatelessWidget {
                   Positioned(
                     left: w * 130 / 840 + 6,
                     width: w * 580 / 840 - 12,
-                    top: h * 0.40,
+                    top: h * 0.44,
                     height: h * 0.34,
                     child: FittedBox(
                       fit: BoxFit.scaleDown,

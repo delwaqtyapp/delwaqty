@@ -32,8 +32,7 @@ class RegionLoadingView extends StatelessWidget {
   const RegionLoadingView({super.key});
 
   @override
-  Widget build(BuildContext context) =>
-      const Center(child: GenieLoader());
+  Widget build(BuildContext context) => const Center(child: GenieLoader());
 }
 
 /// Load failure with a visible retry (error genie, scrolls at large text).

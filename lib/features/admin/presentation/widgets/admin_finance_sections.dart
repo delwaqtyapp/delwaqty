@@ -12,6 +12,41 @@ String financeMoney(AppLocalizations l10n, double v) {
   return '${l10n.currencySymbol} $s';
 }
 
+/// Readable rule name in the current language; unknown keys show as-is.
+String financeRuleName(AppLocalizations l10n, CommissionRule rule) =>
+    switch (rule.entityType) {
+      'account_type' => switch (rule.entityKey) {
+        'admin' => l10n.commissionAtAdmin,
+        'customer' => l10n.commissionAtCustomer,
+        'driver' => l10n.commissionAtDriver,
+        'merchant' => l10n.commissionAtMerchant,
+        'provider' => l10n.commissionAtProvider,
+        _ => rule.entityKey,
+      },
+      'service_category' => switch (rule.entityKey) {
+        'cleaning' => l10n.commissionScCleaning,
+        'electrical' => l10n.commissionScElectrical,
+        'grocery' => l10n.commissionScGrocery,
+        'marketplace' => l10n.commissionScMarketplace,
+        'plumbing' => l10n.commissionScPlumbing,
+        'restaurant' => l10n.commissionScRestaurant,
+        _ => rule.entityKey,
+      },
+      'service_type' => switch (rule.entityKey) {
+        'courier' => l10n.commissionStCourier,
+        'document_delivery' => l10n.commissionStDocumentDelivery,
+        'flower_delivery' => l10n.commissionStFlowerDelivery,
+        'food_delivery' => l10n.commissionStFoodDelivery,
+        'grocery_delivery' => l10n.commissionStGroceryDelivery,
+        'marketplace_delivery' => l10n.commissionStMarketplaceDelivery,
+        'package_delivery' => l10n.commissionStPackageDelivery,
+        'retail_delivery' => l10n.commissionStRetailDelivery,
+        'ride' => l10n.commissionStRide,
+        _ => rule.entityKey,
+      },
+      _ => rule.entityKey,
+    };
+
 /// Purple GMV hero with three real sub-figures. White icon and text.
 class FinanceHero extends StatelessWidget {
   const FinanceHero({super.key, required this.revenue});
@@ -455,7 +490,7 @@ class FinanceRulesCard extends StatelessWidget {
                     const SizedBox(width: AppSpacing.sm),
                     Expanded(
                       child: Text(
-                        '${rule.entityKey} (${rule.entityType})',
+                        financeRuleName(l10n, rule),
                         style: t.bodySmall,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,

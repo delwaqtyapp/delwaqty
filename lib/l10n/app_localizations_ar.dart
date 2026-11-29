@@ -9612,4 +9612,64 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get adminFinanceTools => 'الأدوات المالية';
+
+  @override
+  String get commissionAtAdmin => 'الإدارة';
+
+  @override
+  String get commissionAtCustomer => 'عميل';
+
+  @override
+  String get commissionAtDriver => 'مندوب توصيل';
+
+  @override
+  String get commissionAtMerchant => 'تاجر';
+
+  @override
+  String get commissionAtProvider => 'مزوّد خدمة';
+
+  @override
+  String get commissionScCleaning => 'تنظيف';
+
+  @override
+  String get commissionScElectrical => 'كهرباء';
+
+  @override
+  String get commissionScGrocery => 'بقالة';
+
+  @override
+  String get commissionScMarketplace => 'السوق';
+
+  @override
+  String get commissionScPlumbing => 'سباكة';
+
+  @override
+  String get commissionScRestaurant => 'مطاعم';
+
+  @override
+  String get commissionStCourier => 'توصيل سريع';
+
+  @override
+  String get commissionStDocumentDelivery => 'توصيل مستندات';
+
+  @override
+  String get commissionStFlowerDelivery => 'توصيل ورود';
+
+  @override
+  String get commissionStFoodDelivery => 'توصيل طعام';
+
+  @override
+  String get commissionStGroceryDelivery => 'توصيل بقالة';
+
+  @override
+  String get commissionStMarketplaceDelivery => 'توصيل السوق';
+
+  @override
+  String get commissionStPackageDelivery => 'توصيل طرود';
+
+  @override
+  String get commissionStRetailDelivery => 'توصيل تجزئة';
+
+  @override
+  String get commissionStRide => 'رحلة';
 }

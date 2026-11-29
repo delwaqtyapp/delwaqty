@@ -9377,4 +9377,13 @@ class AppLocalizationsAr extends AppLocalizations {
   @override
   String get biometricNeedsIdentifier =>
       'أضف اسم مستخدم أو رقم هاتف لملفك الشخصي أولاً ثم فعّل الدخول بالبصمة.';
+
+  @override
+  String get adminHeroGmv => 'إجمالي المبيعات (GMV)';
+
+  @override
+  String get adminHeroAccrued => 'مستحقة (غير محققة)';
+
+  @override
+  String get adminAllActions => 'كل الإجراءات';
 }

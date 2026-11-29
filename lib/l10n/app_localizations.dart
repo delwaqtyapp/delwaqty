@@ -17827,6 +17827,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Add a username or phone number to your profile first, then turn on fingerprint login.'**
   String get biometricNeedsIdentifier;
+
+  /// No description provided for @adminHeroGmv.
+  ///
+  /// In en, this message translates to:
+  /// **'Total sales (GMV)'**
+  String get adminHeroGmv;
+
+  /// No description provided for @adminHeroAccrued.
+  ///
+  /// In en, this message translates to:
+  /// **'Accrued (not earned)'**
+  String get adminHeroAccrued;
+
+  /// No description provided for @adminAllActions.
+  ///
+  /// In en, this message translates to:
+  /// **'All actions'**
+  String get adminAllActions;
 }
 
 class _AppLocalizationsDelegate

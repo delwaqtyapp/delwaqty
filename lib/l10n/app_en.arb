@@ -3394,5 +3394,8 @@
   "activatedCelebrationBody": "Your email is confirmed. Welcome to Delwaqty!",
   "activatedCelebrationContinue": "Continue",
   "biometricNeedsPassword": "Fingerprint login needs a password. Your account signed in with Google or Facebook and has none yet: use Forgot password on the login screen to set one, then come back.",
-  "biometricNeedsIdentifier": "Add a username or phone number to your profile first, then turn on fingerprint login."
+  "biometricNeedsIdentifier": "Add a username or phone number to your profile first, then turn on fingerprint login.",
+  "adminHeroGmv": "Total sales (GMV)",
+  "adminHeroAccrued": "Accrued (not earned)",
+  "adminAllActions": "All actions"
 }

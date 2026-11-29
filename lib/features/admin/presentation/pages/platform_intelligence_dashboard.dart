@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:delwaqty/features/admin/admin_shell.dart';
+import 'package:delwaqty/features/admin/presentation/widgets/admin_home_hero.dart';
 import 'package:delwaqty/features/admin/presentation/providers/platform_intelligence_providers.dart';
 import 'package:delwaqty/features/admin/domain/entities/platform_intelligence.dart';
 import 'package:delwaqty/features/_shared/regions/domain/entities/region.dart';
@@ -96,7 +97,19 @@ class _PlatformIntelligenceDashboardState
               const SizedBox(height: 12),
               AnimatedFadeIn(child: _buildTimeFilter(filter, cs)),
               const SizedBox(height: 12),
-              AnimatedFadeIn(child: _buildExecutiveHubBar(context, cs)),
+              kpiAsync.maybeWhen(
+                data: (kpi) => AnimatedFadeIn(
+                  child: Column(
+                    children: [
+                      const SizedBox(height: 4),
+                      AdminHomeHero(kpi: kpi),
+                      const SizedBox(height: 20),
+                      AdminHomeQuickActions(kpi: kpi),
+                    ],
+                  ),
+                ),
+                orElse: () => const SizedBox.shrink(),
+              ),
               const SizedBox(height: 20),
               kpiAsync.when(
                 loading: () => const Center(
@@ -759,81 +772,6 @@ class _PlatformIntelligenceDashboardState
             ),
           ],
         ),
-      ),
-    );
-  }
-
-  Widget _buildExecutiveHubBar(BuildContext context, ColorScheme cs) {
-    final l10n = AppLocalizations.of(context);
-    final pills = [
-      (
-        l10n.adminMembers,
-        Icons.people_rounded,
-        const Color(0xFF4A90D9),
-        '/admin/members',
-      ),
-      (
-        l10n.manageRegions,
-        Icons.public_rounded,
-        const Color(0xFF0D9488),
-        '/admin/regions',
-      ),
-      (
-        l10n.adminBannersTitle,
-        Icons.view_carousel_rounded,
-        const Color(0xFFAF52DE),
-        '/admin/campaigns',
-      ),
-      (
-        l10n.adminOrdersPage,
-        Icons.local_shipping_rounded,
-        const Color(0xFFFF9500),
-        '/admin/orders',
-      ),
-      (
-        l10n.supportChat,
-        Icons.chat_bubble_rounded,
-        const Color(0xFF34C759),
-        '/admin/support-chat',
-      ),
-    ];
-
-    return SizedBox(
-      height: 38,
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        itemCount: pills.length,
-        separatorBuilder: (_, _) => const SizedBox(width: 8),
-        itemBuilder: (context, index) {
-          final pill = pills[index];
-          return InkWell(
-            borderRadius: BorderRadius.circular(AppSpacing.radiusFull),
-            onTap: () => context.push(pill.$4),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-              decoration: BoxDecoration(
-                color: pill.$3.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(AppSpacing.radiusFull),
-                border: Border.all(color: pill.$3.withValues(alpha: 0.28)),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(pill.$2, size: 15, color: pill.$3),
-                  const SizedBox(width: 6),
-                  Text(
-                    pill.$1,
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                      color: cs.onSurface,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          );
-        },
       ),
     );
   }

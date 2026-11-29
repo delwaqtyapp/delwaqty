@@ -9472,4 +9472,13 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get biometricNeedsIdentifier =>
       'Add a username or phone number to your profile first, then turn on fingerprint login.';
+
+  @override
+  String get adminHeroGmv => 'Total sales (GMV)';
+
+  @override
+  String get adminHeroAccrued => 'Accrued (not earned)';
+
+  @override
+  String get adminAllActions => 'All actions';
 }

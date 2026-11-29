@@ -122,7 +122,12 @@ final spatialResolutionProvider =
     ) {
       return ref
           .watch(regionRepositoryProvider)
-          .resolveRegionForPoint(lat: coords.lat, lon: coords.lon);
+          .resolveRegionForPoint(
+            lat: coords.lat,
+            lon: coords.lon,
+            // 3 = village/area polygons (server side, after migration 513).
+            maxDepth: 3,
+          );
     });
 
 /// Applies GPS detection, honoring the state-preservation + confidence gates.

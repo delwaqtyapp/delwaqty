@@ -125,7 +125,7 @@ class RegionPreferencePolicy {
 
   /// Spatial-confidence gate (ADR-057 Â§17) applied before persisting a
   /// GPS-derived detection as `detected`:
-  ///   * LOW / UNVERIFIED / INVALID  -> never auto-persisted
+  ///   * APPROX / LOW / UNVERIFIED / INVALID -> never auto-persisted
   ///   * MEDIUM (snapped)            -> policy-gated: only when there is no
   ///                                    existing preference at all
   ///   * HIGH (point-in-polygon)     -> may persist, but still never
@@ -135,6 +135,7 @@ class RegionPreferencePolicy {
     required UserRegionPreference? existing,
   }) {
     switch (confidence) {
+      case GeoConfidence.approx:
       case GeoConfidence.low:
       case GeoConfidence.unverified:
       case GeoConfidence.invalid:

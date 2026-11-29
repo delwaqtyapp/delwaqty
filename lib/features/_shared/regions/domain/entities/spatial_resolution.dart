@@ -6,11 +6,15 @@ part 'spatial_resolution.g.dart';
 /// Confidence of a server-side spatial resolution (ADR-057 �17).
 ///   HIGH    point-in-polygon match (or verified centroid refinement)
 ///   MEDIUM  nearest-boundary snap within tolerance
+///   APPROX  nearest village of the containing unit (farther than the snap
+///           tolerance): shown to the user to confirm or change, never
+///           persisted silently
 ///   LOW     nearest governorate centroid fallback
 ///   UNVERIFIED / INVALID  nothing usable resolved
 enum GeoConfidence {
   high('HIGH'),
   medium('MEDIUM'),
+  approx('APPROX'),
   low('LOW'),
   unverified('UNVERIFIED'),
   invalid('INVALID');

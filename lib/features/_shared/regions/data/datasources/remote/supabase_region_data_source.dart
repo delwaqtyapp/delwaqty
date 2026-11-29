@@ -57,15 +57,36 @@ class SupabaseRegionDataSource implements RegionDataSource {
   @override
   Future<List<Region>> getChildren(String parentRegionId) async {
     try {
-      final rows = await _client
-          .from('regions')
-          .select()
-          .eq('parent_region_id', parentRegionId)
-          .order('name_ar');
+      final rows = await _childrenRows(parentRegionId, sortKey: true);
       return rows.map(_fromRow).toList();
+    } on PostgrestException catch (e) {
+      // 42703 = undefined column: an environment that has not applied the
+      // sort_key migration (504) yet keeps the old name order.
+      if (e.code == '42703') {
+        try {
+          final rows = await _childrenRows(parentRegionId, sortKey: false);
+          return rows.map(_fromRow).toList();
+        } catch (e2) {
+          throw RegionException('Failed to load region children: $e2');
+        }
+      }
+      throw RegionException('Failed to load region children: $e');
     } catch (e) {
       throw RegionException('Failed to load region children: $e');
     }
+  }
+
+  Future<List<Map<String, dynamic>>> _childrenRows(
+    String parentRegionId, {
+    required bool sortKey,
+  }) {
+    final query = _client
+        .from('regions')
+        .select()
+        .eq('parent_region_id', parentRegionId);
+    return sortKey
+        ? query.order('sort_key').order('name_ar')
+        : query.order('name_ar');
   }
 
   @override

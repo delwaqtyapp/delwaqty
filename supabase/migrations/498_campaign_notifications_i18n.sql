@@ -4,6 +4,8 @@
 --  * published (first time per campaign and user) -> the audience, only for non-promotional types
 --    (announcement, notice, outage, safety, informational): plain offers/promotions/coupons stay banners.
 --    Skipped when the campaign has order/spend eligibility rules (the audience is not just roles).
+-- Audience is limited to the campaign's target regions (same helper the banner display uses; a campaign with
+-- no targets reaches nobody). A swallowed failure writes an audit row CAMPAIGN_NOTIFY_FAILED.
 -- Set-based insert, idempotent per campaign and user, failures swallowed. Reuses the notifications table
 -- columns exactly like _notify_user (489). Banners have no lifecycle of their own, so nothing for them.
 CREATE OR REPLACE FUNCTION public.notify_campaign_events() RETURNS trigger
@@ -52,12 +54,19 @@ BEGIN
              CASE WHEN NEW.priority = 'critical' THEN 'high' ELSE 'normal' END, true, 'all'
         FROM public.users u
        WHERE u.account_status = 'active' AND u.anonymized_at IS NULL
+         AND public._campaign_region_visible(NEW.id, public._member_region_id(u.id))
          AND (cardinality(COALESCE(NEW.target_roles, '{}')) > 0 AND u.role = ANY(NEW.target_roles)
               OR cardinality(COALESCE(NEW.target_roles, '{}')) = 0 AND u.role NOT IN ('admin','owner'))
       ON CONFLICT (idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING;
     END IF;
   EXCEPTION WHEN OTHERS THEN
-    NULL;
+    -- Never block the status change, but leave a trace (error class only, no data).
+    BEGIN
+      PERFORM public.write_audit('CAMPAIGN_NOTIFY_FAILED', 'campaigns', NEW.id::text,
+        jsonb_build_object('to_status', NEW.status, 'sqlstate', SQLSTATE));
+    EXCEPTION WHEN OTHERS THEN
+      NULL;
+    END;
   END;
   RETURN NEW;
 END $$;

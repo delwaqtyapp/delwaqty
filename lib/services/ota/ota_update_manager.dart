@@ -17,11 +17,11 @@ import 'dart:async';
 /// The development release keeps one stable tag. Manifest requests bypass
 /// caches, while each build uses new APK asset names and a verified SHA-256.
 const kOtaRepoOwner = 'delwaqtyapp';
-const kOtaRepoName = 'delwaqty';
+const kOtaRepoName = 'delwaqty-releases';
 const kOtaApiLatest =
-    'https://api.github.com/repos/delwaqtyapp/delwaqty/releases/latest';
+    'https://api.github.com/repos/delwaqtyapp/delwaqty-releases/releases/latest';
 const kOtaDownloadBaseUrl =
-    'https://github.com/delwaqtyapp/delwaqty/releases/download/';
+    'https://github.com/delwaqtyapp/delwaqty-releases/releases/download/';
 const kOtaFallbackInterval = Duration(hours: 8);
 
 class OtaChannelConfig {

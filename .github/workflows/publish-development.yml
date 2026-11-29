@@ -31,5 +31,6 @@ jobs:
       - name: Publish signed, verified APKs
         env:
           GH_TOKEN: ${{ github.token }}
+          REL_GH_TOKEN: ${{ secrets.RELEASES_REPO_TOKEN }}
           CI_RUN: ${{ inputs.ci_run }}
         run: python3 tool/publish_development.py "$CI_RUN"

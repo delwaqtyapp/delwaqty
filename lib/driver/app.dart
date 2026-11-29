@@ -116,8 +116,8 @@ class _DriverAppState extends ConsumerState<DriverApp>
   Future<void> _handleLinkExpired() async {
     await handleLinkExpiredDeepLink(
       ref,
-      navigatorKey: rootNavigatorKey,
-      router: ref.read(goRouterProvider),
+      navigatorKey: driverRootNavigatorKey,
+      router: ref.read(driverGoRouterProvider),
     );
   }
 

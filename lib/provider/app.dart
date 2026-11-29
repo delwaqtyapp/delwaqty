@@ -113,8 +113,8 @@ class _ProviderAppState extends ConsumerState<ProviderApp>
   Future<void> _handleLinkExpired() async {
     await handleLinkExpiredDeepLink(
       ref,
-      navigatorKey: rootNavigatorKey,
-      router: ref.read(goRouterProvider),
+      navigatorKey: providerRootNavigatorKey,
+      router: ref.read(providerGoRouterProvider),
     );
   }
 

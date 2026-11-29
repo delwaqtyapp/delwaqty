@@ -13124,6 +13124,12 @@ abstract class AppLocalizations {
   /// **'Delivery policy'**
   String get deliveryPolicy;
 
+  /// No description provided for @storefrontAdminManaged.
+  ///
+  /// In en, this message translates to:
+  /// **'Delivery fee, minimum order, delivery time and store category are set by the admin.'**
+  String get storefrontAdminManaged;
+
   /// No description provided for @deliveryTimeMinutes.
   ///
   /// In en, this message translates to:

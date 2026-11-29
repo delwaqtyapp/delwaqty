@@ -6859,6 +6859,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get deliveryPolicy => 'Delivery policy';
 
   @override
+  String get storefrontAdminManaged =>
+      'Delivery fee, minimum order, delivery time and store category are set by the admin.';
+
+  @override
   String get deliveryTimeMinutes => 'Delivery time (minutes)';
 
   @override

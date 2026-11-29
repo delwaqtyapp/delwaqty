@@ -12,6 +12,7 @@ import 'package:delwaqty/shared/widgets/premium_empty_state.dart';
 import 'package:delwaqty/shared/widgets/app_loader.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
+import 'package:delwaqty/core/theme/app_spacing.dart';
 
 class AdminOrdersPage extends ConsumerStatefulWidget {
   const AdminOrdersPage({super.key});
@@ -50,7 +51,7 @@ class _AdminOrdersPageState extends ConsumerState<AdminOrdersPage> {
       body: Column(
         children: [
           SizedBox(
-            height: 68,
+            height: 112 + 32 * (_textScale(context) - 1),
             child: ListView(
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
@@ -58,20 +59,20 @@ class _AdminOrdersPageState extends ConsumerState<AdminOrdersPage> {
                 _OrderQuickAction(
                   icon: Icons.delivery_dining_rounded,
                   label: l10n.adminDeliveries,
-                  color: const Color(0xFFFF9500),
+                  color: AppColors.warningLight,
                   onTap: () => context.push('/admin/deliveries'),
                 ),
                 _OrderQuickAction(
                   icon: Icons.local_shipping_rounded,
                   label: l10n.adminDrivers,
-                  color: const Color(0xFF007AFF),
+                  color: AppColors.brandBlue,
                   onTap: () => context.push('/admin/drivers'),
                 ),
 
                 _OrderQuickAction(
                   icon: Icons.chat_bubble_rounded,
                   label: l10n.supportChat,
-                  color: const Color(0xFF34C759),
+                  color: AppColors.successLight,
                   onTap: () => context.push('/admin/support-chat'),
                 ),
               ],
@@ -86,8 +87,23 @@ class _AdminOrdersPageState extends ConsumerState<AdminOrdersPage> {
                     decoration: InputDecoration(
                       hintText: l10n.searchOrders,
                       prefixIcon: const Icon(Icons.search),
+                      filled: true,
+                      fillColor: Colors.white,
                       border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(12),
+                        borderRadius: BorderRadius.circular(
+                          AppSpacing.radiusFull,
+                        ),
+                        borderSide: const BorderSide(
+                          color: AppColors.brandLavender,
+                        ),
+                      ),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(
+                          AppSpacing.radiusFull,
+                        ),
+                        borderSide: const BorderSide(
+                          color: AppColors.brandLavender,
+                        ),
                       ),
                     ),
                     onChanged: (value) {
@@ -174,6 +190,31 @@ class _AdminOrdersPageState extends ConsumerState<AdminOrdersPage> {
               ],
             ),
           ),
+          SizedBox(
+            height: 44,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.lg,
+                vertical: AppSpacing.xs,
+              ),
+              children: [
+                for (final e in <(String?, String)>[
+                  (null, l10n.all),
+                  ('pending', l10n.pending),
+                  ('delivering', l10n.inTransit),
+                  ('delivered', l10n.delivered),
+                  ('cancelled', l10n.cancelled),
+                ])
+                  _OrderStatusChip(
+                    label: e.$2,
+                    selected: _status == e.$1,
+                    onTap: () => setState(() => _status = e.$1),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: AppSpacing.sm),
           Expanded(
             child: ordersAsync.when(
               loading: () => const Center(child: AppLoaderCircular()),
@@ -269,6 +310,14 @@ class _OrderTile extends StatelessWidget {
     // customer/merchant get the full width, status on its own chip.
     return Card(
       margin: const EdgeInsets.only(bottom: 8),
+      color: Colors.white,
+      elevation: 0,
+      shadowColor: AppColors.shadowBrand,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppSpacing.radiusXl),
+        side: const BorderSide(color: AppColors.brandLavender),
+      ),
       child: InkWell(
         onTap: () =>
             _showOrderDetailsSheet(context, order, l10n, onStatusChanged),
@@ -672,29 +721,109 @@ class _OrderQuickAction extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
+    final t = Theme.of(context).textTheme;
+    return Semantics(
+      container: true,
+      button: true,
+      label: label,
       onTap: onTap,
-      child: Container(
-        margin: const EdgeInsetsDirectional.only(end: 8),
-        padding: const EdgeInsets.symmetric(horizontal: 14),
-        decoration: BoxDecoration(
-          color: color.withValues(alpha: 0.12),
-          borderRadius: BorderRadius.circular(14),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 18, color: color),
-            const SizedBox(width: 6),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: color,
+      excludeSemantics: true,
+      child: GestureDetector(
+        onTap: onTap,
+        child: Container(
+          width: 96,
+          margin: const EdgeInsetsDirectional.only(end: AppSpacing.sm),
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.xs,
+            vertical: AppSpacing.sm,
+          ),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(AppSpacing.radiusXl),
+            border: Border.all(color: AppColors.brandLavender),
+          ),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: [
+                      Color.lerp(color, Colors.black, 0.25)!,
+                      Color.lerp(color, Colors.black, 0.1)!,
+                    ],
+                    begin: AlignmentDirectional.topStart,
+                    end: AlignmentDirectional.bottomEnd,
+                  ),
+                  borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
+                ),
+                child: Icon(icon, size: 20, color: Colors.white),
               ),
+              const SizedBox(height: AppSpacing.xs),
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 2,
+                  textAlign: TextAlign.center,
+                  overflow: TextOverflow.ellipsis,
+                  style: t.labelSmall?.copyWith(
+                    color: AppColors.textPrimary,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+double _textScale(BuildContext context) {
+  final k = MediaQuery.textScalerOf(context).scale(14) / 14;
+  return k < 1 ? 1 : k;
+}
+
+class _OrderStatusChip extends StatelessWidget {
+  const _OrderStatusChip({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      selected: selected,
+      child: GestureDetector(
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 200),
+          alignment: Alignment.center,
+          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+          margin: const EdgeInsetsDirectional.only(end: AppSpacing.sm),
+          decoration: BoxDecoration(
+            color: selected ? AppColors.brandPurple : Colors.white,
+            borderRadius: BorderRadius.circular(AppSpacing.radiusFull),
+            border: Border.all(
+              color: selected ? AppColors.brandPurple : AppColors.brandLavender,
             ),
-          ],
+          ),
+          child: Text(
+            label,
+            style: Theme.of(context).textTheme.labelMedium?.copyWith(
+              color: selected ? Colors.white : AppColors.textPrimary,
+              fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+            ),
+          ),
         ),
       ),
     );

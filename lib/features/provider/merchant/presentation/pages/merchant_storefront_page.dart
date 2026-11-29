@@ -516,9 +516,8 @@ class _MerchantStorefrontPageState
                               ),
                             )
                             .toList(),
-                    onChanged: (v) {
-                      if (v != null) setState(() => _storeType = v);
-                    },
+                    // The store category is set by the admin (server rule 479).
+                    onChanged: null,
                   ),
                 ),
                 _field(_description, l10n.description, maxLines: 3),
@@ -672,6 +671,7 @@ class _MerchantStorefrontPageState
                       child: _field(
                         _deliveryFee,
                         l10n.deliveryFee,
+                        readOnly: true,
                         keyboard: const TextInputType.numberWithOptions(
                           decimal: true,
                         ),
@@ -682,6 +682,7 @@ class _MerchantStorefrontPageState
                       child: _field(
                         _minOrder,
                         l10n.minimumOrder,
+                        readOnly: true,
                         keyboard: const TextInputType.numberWithOptions(
                           decimal: true,
                         ),
@@ -692,6 +693,7 @@ class _MerchantStorefrontPageState
                 _field(
                   _deliveryTime,
                   l10n.deliveryTimeMinutes,
+                  readOnly: true,
                   keyboard: TextInputType.number,
                 ),
                 const SizedBox(height: 16),
@@ -771,6 +773,7 @@ class _MerchantStorefrontPageState
     bool required = false,
     int maxLines = 1,
     TextInputType? keyboard,
+    bool readOnly = false,
   }) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
@@ -778,6 +781,8 @@ class _MerchantStorefrontPageState
         controller: controller,
         maxLines: maxLines,
         keyboardType: keyboard,
+        readOnly: readOnly,
+        enabled: !readOnly,
         decoration: InputDecoration(
           labelText: label,
           border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),

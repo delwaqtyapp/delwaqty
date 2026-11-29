@@ -248,7 +248,7 @@ begin
 
   return new;
 end;
-$function$;;
+$function$;
 
 CREATE OR REPLACE FUNCTION public.notify_order_events()
  RETURNS trigger

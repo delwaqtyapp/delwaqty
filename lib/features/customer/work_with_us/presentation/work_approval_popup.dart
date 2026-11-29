@@ -74,83 +74,90 @@ Future<void> showWorkApprovedDialog(BuildContext context, WorkRequest req) {
     context: context,
     builder: (ctx) => Dialog(
       backgroundColor: Colors.transparent,
-      insetPadding: const EdgeInsets.symmetric(horizontal: 24),
+      elevation: 0,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
       // The card is always light: force the light tone (dark ink).
       child: AuthTone(
         dark: false,
-        child: Container(
-          padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(32),
-            gradient: const LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [Color(0xFFFFFFFF), Color(0xFFF1EBFF)],
-            ),
-            border: Border.all(color: Colors.white, width: 1.5),
-            boxShadow: const [
-              BoxShadow(
-                color: Color(0x665B3DF0),
-                blurRadius: 40,
-                offset: Offset(0, 16),
-              ),
-            ],
-          ),
+        child: SingleChildScrollView(
           child: Stack(
+            alignment: AlignmentDirectional.topCenter,
             children: [
-              SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const SizedBox(height: 8),
-                    const _CelebrationHero(),
-                    const SizedBox(height: 6),
-                    _Ribbon(text: l.workApprovedRibbon),
-                    const SizedBox(height: 14),
-                    Text(
-                      l.workApprovedLine,
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
-                        color: AuthKit.ink,
-                        fontSize: 19,
-                        fontWeight: FontWeight.w900,
+              // Card, pushed down so the genie can stand over its top edge.
+              Padding(
+                padding: const EdgeInsets.only(top: 96),
+                child: Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(32),
+                    gradient: const LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [Color(0xFFFFFFFF), Color(0xFFEFE7FF)],
+                    ),
+                    border: Border.all(color: Colors.white, width: 1.5),
+                    boxShadow: const [
+                      BoxShadow(
+                        color: Color(0x665B3DF0),
+                        blurRadius: 40,
+                        offset: Offset(0, 16),
                       ),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      rt.role.isEmpty
-                          ? l.workApprovedBody
-                          : l.workApprovedAs(rt.role),
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
-                        color: AuthKit.hint,
-                        fontSize: 15,
-                        fontWeight: FontWeight.w700,
+                    ],
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      // Room under the genie and the check badge.
+                      const SizedBox(height: 132),
+                      _Ribbon(text: l.workApprovedRibbon),
+                      const SizedBox(height: 16),
+                      Text(
+                        l.workApprovedLine,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          color: AuthKit.ink,
+                          fontSize: 20,
+                          fontWeight: FontWeight.w900,
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 18),
-                    KeyedSubtree(
-                      key: const ValueKey('work_approved_download'),
-                      child: AuthGradientButton(
-                        label: rt.button,
-                        icon: Icons.download_rounded,
-                        onPressed: () {
-                          Navigator.of(ctx).pop();
-                          router?.push('/profile/app-invitations');
-                        },
+                      const SizedBox(height: 6),
+                      Text(
+                        rt.role.isEmpty
+                            ? l.workApprovedBody
+                            : l.workApprovedAs(rt.role),
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          color: AuthKit.hint,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 10),
-                    AuthLink(
-                      l.workApprovedLater,
-                      onTap: () => Navigator.of(ctx).pop(),
-                    ),
-                  ],
+                      const SizedBox(height: 18),
+                      KeyedSubtree(
+                        key: const ValueKey('work_approved_download'),
+                        child: AuthGradientButton(
+                          label: rt.button,
+                          icon: Icons.download_rounded,
+                          onPressed: () {
+                            Navigator.of(ctx).pop();
+                            router?.push('/profile/app-invitations');
+                          },
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      AuthLink(
+                        l.workApprovedLater,
+                        onTap: () => Navigator.of(ctx).pop(),
+                      ),
+                    ],
+                  ),
                 ),
               ),
+              const _CelebrationHero(),
               PositionedDirectional(
-                top: 0,
-                start: 0,
+                top: 110,
+                start: 10,
                 child: IconButton(
                   key: const ValueKey('work_approved_close'),
                   tooltip: MaterialLocalizations.of(ctx).closeButtonTooltip,
@@ -169,6 +176,7 @@ Future<void> showWorkApprovedDialog(BuildContext context, WorkRequest req) {
   );
 }
 
+/// Genie over the card edge with light rays, confetti burst and check badge.
 class _CelebrationHero extends StatefulWidget {
   const _CelebrationHero();
 
@@ -180,7 +188,7 @@ class _CelebrationHeroState extends State<_CelebrationHero>
     with SingleTickerProviderStateMixin {
   late final AnimationController _c = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 2800),
+    duration: const Duration(milliseconds: 3200),
   );
   bool _started = false;
 
@@ -206,31 +214,55 @@ class _CelebrationHeroState extends State<_CelebrationHero>
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      height: 190,
+      height: 236,
       width: double.infinity,
       child: ExcludeSemantics(
         child: Stack(
-          alignment: Alignment.center,
+          alignment: Alignment.topCenter,
+          clipBehavior: Clip.none,
           children: [
+            Positioned.fill(
+              child: CustomPaint(painter: _RaysPainter(center: 118)),
+            ),
             Positioned.fill(
               child: AnimatedBuilder(
                 animation: _c,
-                builder: (_, _) =>
-                    CustomPaint(painter: _ConfettiPainter(_c.value)),
+                builder: (_, _) => CustomPaint(
+                  painter: _ConfettiPainter(_c.value, originY: 110),
+                ),
               ),
             ),
-            Image.asset(
-              kCelebrationGenieAsset,
-              height: 150,
-              fit: BoxFit.contain,
-              errorBuilder: (_, _, _) => const SizedBox(height: 150),
+            Positioned(
+              top: 0,
+              child: Image.asset(
+                kCelebrationGenieAsset,
+                height: 190,
+                fit: BoxFit.contain,
+                errorBuilder: (_, _, _) => const SizedBox(height: 190),
+              ),
             ),
-            const PositionedDirectional(
-              bottom: 0,
-              child: CircleAvatar(
-                radius: 18,
-                backgroundColor: Color(0xFF1B9E5A),
-                child: Icon(Icons.check_rounded, color: Colors.white, size: 24),
+            const Positioned(
+              top: 168,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: Colors.white,
+                  boxShadow: [
+                    BoxShadow(color: Color(0x55000000), blurRadius: 10),
+                  ],
+                ),
+                child: Padding(
+                  padding: EdgeInsets.all(3),
+                  child: CircleAvatar(
+                    radius: 27,
+                    backgroundColor: Color(0xFF1B9E5A),
+                    child: Icon(
+                      Icons.check_rounded,
+                      color: Colors.white,
+                      size: 38,
+                    ),
+                  ),
+                ),
               ),
             ),
           ],
@@ -240,30 +272,28 @@ class _CelebrationHeroState extends State<_CelebrationHero>
   }
 }
 
+/// Banner: violet band with gold edges and folded tails.
 class _Ribbon extends StatelessWidget {
   const _Ribbon({required this.text});
   final String text;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(14),
-        gradient: const LinearGradient(
-          colors: [Color(0xFF5B2BC0), Color(0xFF8B3DF0)],
-        ),
-        border: Border.all(color: const Color(0xFFE8B84A), width: 2),
-      ),
-      child: FittedBox(
-        fit: BoxFit.scaleDown,
-        child: Text(
-          text,
-          maxLines: 1,
-          style: const TextStyle(
-            color: Colors.white,
-            fontSize: 26,
-            fontWeight: FontWeight.w900,
+    return CustomPaint(
+      painter: _BannerPainter(),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 44, vertical: 10),
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            text,
+            maxLines: 1,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 28,
+              fontWeight: FontWeight.w900,
+              shadows: [Shadow(color: Color(0x66000000), blurRadius: 4)],
+            ),
           ),
         ),
       ),
@@ -271,9 +301,102 @@ class _Ribbon extends StatelessWidget {
   }
 }
 
+class _BannerPainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    const gold = Color(0xFFE8B84A);
+    final w = size.width;
+    final h = size.height;
+    const tail = 22.0;
+    const notch = 14.0;
+    // Tails (behind), slightly lower and darker.
+    final tails = Path()
+      ..moveTo(0, 6)
+      ..lineTo(tail + 8, 6)
+      ..lineTo(tail + 8, h - 2)
+      ..lineTo(0, h - 2)
+      ..lineTo(notch, (h + 4) / 2)
+      ..close()
+      ..moveTo(w, 6)
+      ..lineTo(w - tail - 8, 6)
+      ..lineTo(w - tail - 8, h - 2)
+      ..lineTo(w, h - 2)
+      ..lineTo(w - notch, (h + 4) / 2)
+      ..close();
+    canvas.drawPath(tails, Paint()..color = const Color(0xFF3F1C94));
+    canvas.drawPath(
+      tails,
+      Paint()
+        ..color = gold
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2,
+    );
+    final band = RRect.fromRectAndRadius(
+      Rect.fromLTWH(tail, 0, w - 2 * tail, h - 6),
+      const Radius.circular(8),
+    );
+    canvas.drawRRect(
+      band,
+      Paint()
+        ..shader = const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xFF8B3DF0), Color(0xFF5B2BC0)],
+        ).createShader(band.outerRect),
+    );
+    canvas.drawRRect(
+      band,
+      Paint()
+        ..color = gold
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.5,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_BannerPainter old) => false;
+}
+
+class _RaysPainter extends CustomPainter {
+  const _RaysPainter({required this.center});
+  final double center;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final c = Offset(size.width / 2, center);
+    final glow = Paint()
+      ..shader = const RadialGradient(
+        colors: [Color(0xCCFFE9A8), Color(0x00FFE9A8)],
+      ).createShader(Rect.fromCircle(center: c, radius: 130));
+    canvas.drawCircle(c, 130, glow);
+    final ray = Paint()..color = const Color(0x55FFD36B);
+    for (var i = 0; i < 12; i++) {
+      final a = i * math.pi / 6;
+      final path = Path()
+        ..moveTo(c.dx, c.dy)
+        ..lineTo(
+          c.dx + 150 * math.cos(a - 0.07),
+          c.dy + 150 * math.sin(a - 0.07),
+        )
+        ..lineTo(
+          c.dx + 150 * math.cos(a + 0.07),
+          c.dy + 150 * math.sin(a + 0.07),
+        )
+        ..close();
+      canvas.drawPath(path, ray);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_RaysPainter old) => false;
+}
+
+/// Confetti: pieces burst up and out from behind the genie, then fall and
+/// fade. Rectangles and curly streamers in brand and gold colours.
 class _ConfettiPainter extends CustomPainter {
-  _ConfettiPainter(this.t);
+  _ConfettiPainter(this.t, {required this.originY});
   final double t;
+  final double originY;
 
   static const _colors = [
     Color(0xFFE8B84A),
@@ -281,31 +404,48 @@ class _ConfettiPainter extends CustomPainter {
     Color(0xFF8B3DF0),
     Color(0xFFEC4899),
     Color(0xFF3B82F6),
+    Color(0xFFFFD36B),
   ];
 
   @override
   void paint(Canvas canvas, Size size) {
     final r = math.Random(11);
-    final fade = t < 0.8 ? 1.0 : (1 - t) / 0.2;
-    for (var i = 0; i < 38; i++) {
-      final x0 = r.nextDouble() * size.width;
-      final delay = r.nextDouble() * 0.3;
-      final speed = 0.5 + r.nextDouble() * 0.5;
+    final fade = t < 0.75 ? 1.0 : (1 - t) / 0.25;
+    final ox = size.width / 2;
+    for (var i = 0; i < 70; i++) {
+      final angle = -math.pi * (0.05 + 0.9 * r.nextDouble());
+      final power = 90 + r.nextDouble() * 150;
+      final delay = r.nextDouble() * 0.15;
       final local = ((t - delay) / (1 - delay)).clamp(0.0, 1.0);
-      final y = -10 + local * speed * (size.height + 20);
-      final sway = math.sin((local * 6) + i) * 10;
+      final burst = Curves.easeOut.transform((local * 2.2).clamp(0.0, 1.0));
+      final dx = math.cos(angle) * power * burst * 1.4;
+      final dy = math.sin(angle) * power * burst + 260 * local * local;
+      final pos = Offset(ox + dx, originY + dy);
       final paint = Paint()
         ..color = _colors[i % _colors.length].withValues(alpha: fade);
       canvas.save();
-      canvas.translate(x0 + sway, y);
-      canvas.rotate(local * 8 + i);
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(
-          const Rect.fromLTWH(-4, -2, 8, 4),
-          const Radius.circular(1),
-        ),
-        paint,
-      );
+      canvas.translate(pos.dx, pos.dy);
+      canvas.rotate(local * 10 + i);
+      if (i % 5 == 0) {
+        final p = Path()
+          ..moveTo(-8, 0)
+          ..quadraticBezierTo(-4, -6, 0, 0)
+          ..quadraticBezierTo(4, 6, 8, 0);
+        canvas.drawPath(
+          p,
+          paint
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 2.4,
+        );
+      } else {
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(
+            const Rect.fromLTWH(-4.5, -2.5, 9, 5),
+            const Radius.circular(1),
+          ),
+          paint,
+        );
+      }
       canvas.restore();
     }
   }

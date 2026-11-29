@@ -149,6 +149,8 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
     final roleLabel = _roleLabel(user.role, l10n);
     final contact = (user.phone?.isNotEmpty ?? false)
         ? user.phone!
+        : (user.contactPhone?.isNotEmpty ?? false)
+        ? user.contactPhone!
         : (user.email.isNotEmpty ? user.email : null);
 
     final brightness = Theme.of(context).brightness;

@@ -7218,6 +7218,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'Your phone number is linked to WhatsApp verification and cannot be changed here.';
 
   @override
+  String get phoneNotVerifiedHint =>
+      'Saved as a contact number (not used to sign in)';
+
+  @override
   String get phoneAlreadyRegistered =>
       'This phone number is already registered. Sign in or reset your password.';
 

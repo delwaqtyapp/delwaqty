@@ -83,14 +83,17 @@ class SupabaseProfileDataSource {
     }
   }
 
-  Future<UserModel> setMyPhone({
+  Future<UserModel> setContactPhone({
     required String userId,
     required String phone,
   }) async {
     try {
-      final res = await _client.rpc('set_my_phone', params: {'p_phone': phone});
+      final res = await _client.rpc(
+        'set_contact_phone',
+        params: {'p_phone': phone},
+      );
       if (res is Map && res['ok'] != true) {
-        throw Exception('set_my_phone:${res['code']}');
+        throw Exception('set_contact_phone:${res['code']}');
       }
       return await getProfile(userId);
     } catch (e, stack) {

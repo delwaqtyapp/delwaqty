@@ -22,6 +22,9 @@ class EditProfilePage extends ConsumerStatefulWidget {
   ConsumerState<EditProfilePage> createState() => _EditProfilePageState();
 }
 
+String _initialPhone(User u) =>
+    (u.contactPhone?.isNotEmpty ?? false) ? u.contactPhone! : (u.phone ?? '');
+
 class _EditProfilePageState extends ConsumerState<EditProfilePage> {
   late final TextEditingController _nameController;
   late final TextEditingController _usernameController;
@@ -39,7 +42,7 @@ class _EditProfilePageState extends ConsumerState<EditProfilePage> {
     _usernameController = TextEditingController(
       text: widget.user.username ?? '',
     );
-    _phoneController = TextEditingController(text: widget.user.phone ?? '');
+    _phoneController = TextEditingController(text: _initialPhone(widget.user));
     _selectedDate = widget.user.dateOfBirth;
   }
 
@@ -89,9 +92,9 @@ class _EditProfilePageState extends ConsumerState<EditProfilePage> {
             .call(userId: widget.user.id, data: data);
       }
       final phone = _phoneController.text.trim();
-      if (phone.isNotEmpty && phone != (widget.user.phone ?? '').trim()) {
+      if (phone.isNotEmpty && phone != _initialPhone(widget.user).trim()) {
         await ref
-            .read(setMyPhoneUseCaseProvider)
+            .read(setContactPhoneUseCaseProvider)
             .call(userId: widget.user.id, phone: phone);
       }
       final dobChanged = _selectedDate != widget.user.dateOfBirth;
@@ -300,7 +303,11 @@ class _EditProfilePageState extends ConsumerState<EditProfilePage> {
                           controller: _phoneController,
                           enabled: !_saving,
                           keyboardType: TextInputType.phone,
-                          decoration: _deco(l10n.phone),
+                          decoration: _deco(l10n.phone).copyWith(
+                            helperText: (widget.user.phone ?? '').isEmpty
+                                ? l10n.phoneNotVerifiedHint
+                                : null,
+                          ),
                         ),
                       ),
                       const SizedBox(height: 12),

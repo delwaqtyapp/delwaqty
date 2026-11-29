@@ -7161,6 +7161,10 @@ class AppLocalizationsAr extends AppLocalizations {
       'رقم هاتفك مرتبط بتأكيد واتساب ولا يمكن تغييره من هنا.';
 
   @override
+  String get phoneNotVerifiedHint =>
+      'محفوظ كرقم تواصل (لا يُستخدم لتسجيل الدخول)';
+
+  @override
   String get phoneAlreadyRegistered =>
       'هذا الرقم مسجل بالفعل. سجّل الدخول أو استعد كلمة المرور.';
 

@@ -63,12 +63,15 @@ class ProfileRepositoryImpl implements ProfileRepository {
   }
 
   @override
-  Future<User> setMyPhone({
+  Future<User> setContactPhone({
     required String userId,
     required String phone,
   }) async {
     try {
-      final model = await _dataSource.setMyPhone(userId: userId, phone: phone);
+      final model = await _dataSource.setContactPhone(
+        userId: userId,
+        phone: phone,
+      );
       return model.toEntity();
     } catch (e) {
       _logger.e('Failed to set phone: $userId', e);

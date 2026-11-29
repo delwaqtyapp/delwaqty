@@ -156,7 +156,7 @@ class _FakeProfileRepository implements ProfileRepository {
   }) async => _fakeUser;
 
   @override
-  Future<User> setMyPhone({
+  Future<User> setContactPhone({
     required String userId,
     required String phone,
   }) async => _fakeUser;

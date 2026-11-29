@@ -13796,6 +13796,12 @@ abstract class AppLocalizations {
   /// **'Your phone number is linked to WhatsApp verification and cannot be changed here.'**
   String get phoneChangeUnavailable;
 
+  /// No description provided for @phoneNotVerifiedHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Saved as a contact number (not used to sign in)'**
+  String get phoneNotVerifiedHint;
+
   /// No description provided for @phoneAlreadyRegistered.
   ///
   /// In en, this message translates to:

@@ -2332,6 +2332,7 @@
   "registerWithPhoneFast": "Quick Registration with Phone & WhatsApp",
   "verifyViaWhatsApp": "Verify via WhatsApp",
   "phoneChangeUnavailable": "Your phone number is linked to WhatsApp verification and cannot be changed here.",
+  "phoneNotVerifiedHint": "Saved as a contact number (not used to sign in)",
   "phoneAlreadyRegistered": "This phone number is already registered. Sign in or reset your password.",
   "phoneIdentityMismatch": "The verified number does not match this registration. Check your number and verify it again.",
   "phoneSignupRequired": "Use your phone number and WhatsApp verification, or continue with Google.",

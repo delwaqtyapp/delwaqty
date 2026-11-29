@@ -187,7 +187,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('changing the phone saves it through set_my_phone', (
+  testWidgets('changing the phone saves it through set_contact_phone', (
     tester,
   ) async {
     final oldHandler = FlutterError.onError;
@@ -201,7 +201,7 @@ void main() {
       ),
     ).thenAnswer((_) async => _user);
     when(
-      () => mockRepo.setMyPhone(
+      () => mockRepo.setContactPhone(
         userId: any(named: 'userId'),
         phone: any(named: 'phone'),
       ),
@@ -222,7 +222,7 @@ void main() {
     await tester.tap(find.text('Save Changes'));
     await tester.pump(const Duration(milliseconds: 400));
 
-    verify(() => mockRepo.setMyPhone(userId: 'u1', phone: '01011112222'))
+    verify(() => mockRepo.setContactPhone(userId: 'u1', phone: '01011112222'))
         .called(1);
     expect(tester.takeException(), isNull);
   });

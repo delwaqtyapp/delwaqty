@@ -56,17 +56,17 @@ class UpdateDateOfBirthUseCase {
   }
 }
 
-final setMyPhoneUseCaseProvider = Provider<SetMyPhoneUseCase>((ref) {
-  return SetMyPhoneUseCase(ref.watch(profileRepositoryProvider));
+final setContactPhoneUseCaseProvider = Provider<SetContactPhoneUseCase>((ref) {
+  return SetContactPhoneUseCase(ref.watch(profileRepositoryProvider));
 });
 
-class SetMyPhoneUseCase {
-  SetMyPhoneUseCase(this._repository);
+class SetContactPhoneUseCase {
+  SetContactPhoneUseCase(this._repository);
 
   final ProfileRepository _repository;
 
   Future<User> call({required String userId, required String phone}) {
-    return _repository.setMyPhone(userId: userId, phone: phone);
+    return _repository.setContactPhone(userId: userId, phone: phone);
   }
 }
 

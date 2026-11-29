@@ -16,7 +16,7 @@ T _$identity<T>(T value) => value;
 /// @nodoc
 mixin _$User {
 
- String get id; String get email; String? get fullName; String? get username; String? get phone; String? get avatarUrl; String get language; bool get isOnboarded; bool get isBiometricEnabled; String get role; UserType get userType; VerificationStatus get verificationStatus; bool get verifiedBadge; DateTime? get verifiedBadgeAt; String? get idCardUrl; String? get profilePhotoUrl; String? get tradeLicenseUrl; String? get drivingLicenseUrl; String? get rejectionReason; DateTime? get dateOfBirth; DateTime get createdAt; DateTime? get updatedAt;
+ String get id; String get email; String? get fullName; String? get username; String? get phone; String? get contactPhone; String? get avatarUrl; String get language; bool get isOnboarded; bool get isBiometricEnabled; String get role; UserType get userType; VerificationStatus get verificationStatus; bool get verifiedBadge; DateTime? get verifiedBadgeAt; String? get idCardUrl; String? get profilePhotoUrl; String? get tradeLicenseUrl; String? get drivingLicenseUrl; String? get rejectionReason; DateTime? get dateOfBirth; DateTime get createdAt; DateTime? get updatedAt;
 /// Create a copy of User
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -30,20 +30,20 @@ $UserCopyWith<User> get copyWith => _$UserCopyWithImpl<User>(this as User, _$ide
 @override
 bool operator ==(Object other) {
   final _this = this as User;
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is User&&(identical(other.id, _this.id) || other.id == _this.id)&&(identical(other.email, _this.email) || other.email == _this.email)&&(identical(other.fullName, _this.fullName) || other.fullName == _this.fullName)&&(identical(other.username, _this.username) || other.username == _this.username)&&(identical(other.phone, _this.phone) || other.phone == _this.phone)&&(identical(other.avatarUrl, _this.avatarUrl) || other.avatarUrl == _this.avatarUrl)&&(identical(other.language, _this.language) || other.language == _this.language)&&(identical(other.isOnboarded, _this.isOnboarded) || other.isOnboarded == _this.isOnboarded)&&(identical(other.isBiometricEnabled, _this.isBiometricEnabled) || other.isBiometricEnabled == _this.isBiometricEnabled)&&(identical(other.role, _this.role) || other.role == _this.role)&&(identical(other.userType, _this.userType) || other.userType == _this.userType)&&(identical(other.verificationStatus, _this.verificationStatus) || other.verificationStatus == _this.verificationStatus)&&(identical(other.verifiedBadge, _this.verifiedBadge) || other.verifiedBadge == _this.verifiedBadge)&&(identical(other.verifiedBadgeAt, _this.verifiedBadgeAt) || other.verifiedBadgeAt == _this.verifiedBadgeAt)&&(identical(other.idCardUrl, _this.idCardUrl) || other.idCardUrl == _this.idCardUrl)&&(identical(other.profilePhotoUrl, _this.profilePhotoUrl) || other.profilePhotoUrl == _this.profilePhotoUrl)&&(identical(other.tradeLicenseUrl, _this.tradeLicenseUrl) || other.tradeLicenseUrl == _this.tradeLicenseUrl)&&(identical(other.drivingLicenseUrl, _this.drivingLicenseUrl) || other.drivingLicenseUrl == _this.drivingLicenseUrl)&&(identical(other.rejectionReason, _this.rejectionReason) || other.rejectionReason == _this.rejectionReason)&&(identical(other.dateOfBirth, _this.dateOfBirth) || other.dateOfBirth == _this.dateOfBirth)&&(identical(other.createdAt, _this.createdAt) || other.createdAt == _this.createdAt)&&(identical(other.updatedAt, _this.updatedAt) || other.updatedAt == _this.updatedAt));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is User&&(identical(other.id, _this.id) || other.id == _this.id)&&(identical(other.email, _this.email) || other.email == _this.email)&&(identical(other.fullName, _this.fullName) || other.fullName == _this.fullName)&&(identical(other.username, _this.username) || other.username == _this.username)&&(identical(other.phone, _this.phone) || other.phone == _this.phone)&&(identical(other.contactPhone, _this.contactPhone) || other.contactPhone == _this.contactPhone)&&(identical(other.avatarUrl, _this.avatarUrl) || other.avatarUrl == _this.avatarUrl)&&(identical(other.language, _this.language) || other.language == _this.language)&&(identical(other.isOnboarded, _this.isOnboarded) || other.isOnboarded == _this.isOnboarded)&&(identical(other.isBiometricEnabled, _this.isBiometricEnabled) || other.isBiometricEnabled == _this.isBiometricEnabled)&&(identical(other.role, _this.role) || other.role == _this.role)&&(identical(other.userType, _this.userType) || other.userType == _this.userType)&&(identical(other.verificationStatus, _this.verificationStatus) || other.verificationStatus == _this.verificationStatus)&&(identical(other.verifiedBadge, _this.verifiedBadge) || other.verifiedBadge == _this.verifiedBadge)&&(identical(other.verifiedBadgeAt, _this.verifiedBadgeAt) || other.verifiedBadgeAt == _this.verifiedBadgeAt)&&(identical(other.idCardUrl, _this.idCardUrl) || other.idCardUrl == _this.idCardUrl)&&(identical(other.profilePhotoUrl, _this.profilePhotoUrl) || other.profilePhotoUrl == _this.profilePhotoUrl)&&(identical(other.tradeLicenseUrl, _this.tradeLicenseUrl) || other.tradeLicenseUrl == _this.tradeLicenseUrl)&&(identical(other.drivingLicenseUrl, _this.drivingLicenseUrl) || other.drivingLicenseUrl == _this.drivingLicenseUrl)&&(identical(other.rejectionReason, _this.rejectionReason) || other.rejectionReason == _this.rejectionReason)&&(identical(other.dateOfBirth, _this.dateOfBirth) || other.dateOfBirth == _this.dateOfBirth)&&(identical(other.createdAt, _this.createdAt) || other.createdAt == _this.createdAt)&&(identical(other.updatedAt, _this.updatedAt) || other.updatedAt == _this.updatedAt));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
 int get hashCode {
   final _this = this as User;
-  return Object.hashAll([runtimeType,_this.id,_this.email,_this.fullName,_this.username,_this.phone,_this.avatarUrl,_this.language,_this.isOnboarded,_this.isBiometricEnabled,_this.role,_this.userType,_this.verificationStatus,_this.verifiedBadge,_this.verifiedBadgeAt,_this.idCardUrl,_this.profilePhotoUrl,_this.tradeLicenseUrl,_this.drivingLicenseUrl,_this.rejectionReason,_this.dateOfBirth,_this.createdAt,_this.updatedAt]);
+  return Object.hashAll([runtimeType,_this.id,_this.email,_this.fullName,_this.username,_this.phone,_this.contactPhone,_this.avatarUrl,_this.language,_this.isOnboarded,_this.isBiometricEnabled,_this.role,_this.userType,_this.verificationStatus,_this.verifiedBadge,_this.verifiedBadgeAt,_this.idCardUrl,_this.profilePhotoUrl,_this.tradeLicenseUrl,_this.drivingLicenseUrl,_this.rejectionReason,_this.dateOfBirth,_this.createdAt,_this.updatedAt]);
 }
 
 @override
 String toString() {
   final _this = this as User;
-  return 'User(id: ${_this.id}, email: ${_this.email}, fullName: ${_this.fullName}, username: ${_this.username}, phone: ${_this.phone}, avatarUrl: ${_this.avatarUrl}, language: ${_this.language}, isOnboarded: ${_this.isOnboarded}, isBiometricEnabled: ${_this.isBiometricEnabled}, role: ${_this.role}, userType: ${_this.userType}, verificationStatus: ${_this.verificationStatus}, verifiedBadge: ${_this.verifiedBadge}, verifiedBadgeAt: ${_this.verifiedBadgeAt}, idCardUrl: ${_this.idCardUrl}, profilePhotoUrl: ${_this.profilePhotoUrl}, tradeLicenseUrl: ${_this.tradeLicenseUrl}, drivingLicenseUrl: ${_this.drivingLicenseUrl}, rejectionReason: ${_this.rejectionReason}, dateOfBirth: ${_this.dateOfBirth}, createdAt: ${_this.createdAt}, updatedAt: ${_this.updatedAt})';
+  return 'User(id: ${_this.id}, email: ${_this.email}, fullName: ${_this.fullName}, username: ${_this.username}, phone: ${_this.phone}, contactPhone: ${_this.contactPhone}, avatarUrl: ${_this.avatarUrl}, language: ${_this.language}, isOnboarded: ${_this.isOnboarded}, isBiometricEnabled: ${_this.isBiometricEnabled}, role: ${_this.role}, userType: ${_this.userType}, verificationStatus: ${_this.verificationStatus}, verifiedBadge: ${_this.verifiedBadge}, verifiedBadgeAt: ${_this.verifiedBadgeAt}, idCardUrl: ${_this.idCardUrl}, profilePhotoUrl: ${_this.profilePhotoUrl}, tradeLicenseUrl: ${_this.tradeLicenseUrl}, drivingLicenseUrl: ${_this.drivingLicenseUrl}, rejectionReason: ${_this.rejectionReason}, dateOfBirth: ${_this.dateOfBirth}, createdAt: ${_this.createdAt}, updatedAt: ${_this.updatedAt})';
 }
 
 
@@ -54,7 +54,7 @@ abstract mixin class $UserCopyWith<$Res>  {
   factory $UserCopyWith(User value, $Res Function(User) _then) = _$UserCopyWithImpl;
 @useResult
 $Res call({
- String id, String email, String? fullName, String? username, String? phone, String? avatarUrl, String language, bool isOnboarded, bool isBiometricEnabled, String role, UserType userType, VerificationStatus verificationStatus, bool verifiedBadge, DateTime? verifiedBadgeAt, String? idCardUrl, String? profilePhotoUrl, String? tradeLicenseUrl, String? drivingLicenseUrl, String? rejectionReason, DateTime? dateOfBirth, DateTime createdAt, DateTime? updatedAt
+ String id, String email, String? fullName, String? username, String? phone, String? contactPhone, String? avatarUrl, String language, bool isOnboarded, bool isBiometricEnabled, String role, UserType userType, VerificationStatus verificationStatus, bool verifiedBadge, DateTime? verifiedBadgeAt, String? idCardUrl, String? profilePhotoUrl, String? tradeLicenseUrl, String? drivingLicenseUrl, String? rejectionReason, DateTime? dateOfBirth, DateTime createdAt, DateTime? updatedAt
 });
 
 
@@ -71,13 +71,14 @@ class _$UserCopyWithImpl<$Res>
 
 /// Create a copy of User
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? id = null,Object? email = null,Object? fullName = freezed,Object? username = freezed,Object? phone = freezed,Object? avatarUrl = freezed,Object? language = null,Object? isOnboarded = null,Object? isBiometricEnabled = null,Object? role = null,Object? userType = null,Object? verificationStatus = null,Object? verifiedBadge = null,Object? verifiedBadgeAt = freezed,Object? idCardUrl = freezed,Object? profilePhotoUrl = freezed,Object? tradeLicenseUrl = freezed,Object? drivingLicenseUrl = freezed,Object? rejectionReason = freezed,Object? dateOfBirth = freezed,Object? createdAt = null,Object? updatedAt = freezed,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? id = null,Object? email = null,Object? fullName = freezed,Object? username = freezed,Object? phone = freezed,Object? contactPhone = freezed,Object? avatarUrl = freezed,Object? language = null,Object? isOnboarded = null,Object? isBiometricEnabled = null,Object? role = null,Object? userType = null,Object? verificationStatus = null,Object? verifiedBadge = null,Object? verifiedBadgeAt = freezed,Object? idCardUrl = freezed,Object? profilePhotoUrl = freezed,Object? tradeLicenseUrl = freezed,Object? drivingLicenseUrl = freezed,Object? rejectionReason = freezed,Object? dateOfBirth = freezed,Object? createdAt = null,Object? updatedAt = freezed,}) {
   return _then(User(
 id: null == id ? _self.id : id // ignore: cast_nullable_to_non_nullable
 as String,email: null == email ? _self.email : email // ignore: cast_nullable_to_non_nullable
 as String,fullName: freezed == fullName ? _self.fullName : fullName // ignore: cast_nullable_to_non_nullable
 as String?,username: freezed == username ? _self.username : username // ignore: cast_nullable_to_non_nullable
 as String?,phone: freezed == phone ? _self.phone : phone // ignore: cast_nullable_to_non_nullable
+as String?,contactPhone: freezed == contactPhone ? _self.contactPhone : contactPhone // ignore: cast_nullable_to_non_nullable
 as String?,avatarUrl: freezed == avatarUrl ? _self.avatarUrl : avatarUrl // ignore: cast_nullable_to_non_nullable
 as String?,language: null == language ? _self.language : language // ignore: cast_nullable_to_non_nullable
 as String,isOnboarded: null == isOnboarded ? _self.isOnboarded : isOnboarded // ignore: cast_nullable_to_non_nullable
@@ -180,10 +181,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String id,  String email,  String? fullName,  String? username,  String? phone,  String? avatarUrl,  String language,  bool isOnboarded,  bool isBiometricEnabled,  String role,  UserType userType,  VerificationStatus verificationStatus,  bool verifiedBadge,  DateTime? verifiedBadgeAt,  String? idCardUrl,  String? profilePhotoUrl,  String? tradeLicenseUrl,  String? drivingLicenseUrl,  String? rejectionReason,  DateTime? dateOfBirth,  DateTime createdAt,  DateTime? updatedAt)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String id,  String email,  String? fullName,  String? username,  String? phone,  String? contactPhone,  String? avatarUrl,  String language,  bool isOnboarded,  bool isBiometricEnabled,  String role,  UserType userType,  VerificationStatus verificationStatus,  bool verifiedBadge,  DateTime? verifiedBadgeAt,  String? idCardUrl,  String? profilePhotoUrl,  String? tradeLicenseUrl,  String? drivingLicenseUrl,  String? rejectionReason,  DateTime? dateOfBirth,  DateTime createdAt,  DateTime? updatedAt)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _User() when $default != null:
-return $default(_that.id,_that.email,_that.fullName,_that.username,_that.phone,_that.avatarUrl,_that.language,_that.isOnboarded,_that.isBiometricEnabled,_that.role,_that.userType,_that.verificationStatus,_that.verifiedBadge,_that.verifiedBadgeAt,_that.idCardUrl,_that.profilePhotoUrl,_that.tradeLicenseUrl,_that.drivingLicenseUrl,_that.rejectionReason,_that.dateOfBirth,_that.createdAt,_that.updatedAt);case _:
+return $default(_that.id,_that.email,_that.fullName,_that.username,_that.phone,_that.contactPhone,_that.avatarUrl,_that.language,_that.isOnboarded,_that.isBiometricEnabled,_that.role,_that.userType,_that.verificationStatus,_that.verifiedBadge,_that.verifiedBadgeAt,_that.idCardUrl,_that.profilePhotoUrl,_that.tradeLicenseUrl,_that.drivingLicenseUrl,_that.rejectionReason,_that.dateOfBirth,_that.createdAt,_that.updatedAt);case _:
   return orElse();
 
 }
@@ -201,10 +202,10 @@ return $default(_that.id,_that.email,_that.fullName,_that.username,_that.phone,_
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String id,  String email,  String? fullName,  String? username,  String? phone,  String? avatarUrl,  String language,  bool isOnboarded,  bool isBiometricEnabled,  String role,  UserType userType,  VerificationStatus verificationStatus,  bool verifiedBadge,  DateTime? verifiedBadgeAt,  String? idCardUrl,  String? profilePhotoUrl,  String? tradeLicenseUrl,  String? drivingLicenseUrl,  String? rejectionReason,  DateTime? dateOfBirth,  DateTime createdAt,  DateTime? updatedAt)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String id,  String email,  String? fullName,  String? username,  String? phone,  String? contactPhone,  String? avatarUrl,  String language,  bool isOnboarded,  bool isBiometricEnabled,  String role,  UserType userType,  VerificationStatus verificationStatus,  bool verifiedBadge,  DateTime? verifiedBadgeAt,  String? idCardUrl,  String? profilePhotoUrl,  String? tradeLicenseUrl,  String? drivingLicenseUrl,  String? rejectionReason,  DateTime? dateOfBirth,  DateTime createdAt,  DateTime? updatedAt)  $default,) {final _that = this;
 switch (_that) {
 case _User():
-return $default(_that.id,_that.email,_that.fullName,_that.username,_that.phone,_that.avatarUrl,_that.language,_that.isOnboarded,_that.isBiometricEnabled,_that.role,_that.userType,_that.verificationStatus,_that.verifiedBadge,_that.verifiedBadgeAt,_that.idCardUrl,_that.profilePhotoUrl,_that.tradeLicenseUrl,_that.drivingLicenseUrl,_that.rejectionReason,_that.dateOfBirth,_that.createdAt,_that.updatedAt);case _:
+return $default(_that.id,_that.email,_that.fullName,_that.username,_that.phone,_that.contactPhone,_that.avatarUrl,_that.language,_that.isOnboarded,_that.isBiometricEnabled,_that.role,_that.userType,_that.verificationStatus,_that.verifiedBadge,_that.verifiedBadgeAt,_that.idCardUrl,_that.profilePhotoUrl,_that.tradeLicenseUrl,_that.drivingLicenseUrl,_that.rejectionReason,_that.dateOfBirth,_that.createdAt,_that.updatedAt);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -221,10 +222,10 @@ return $default(_that.id,_that.email,_that.fullName,_that.username,_that.phone,_
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String id,  String email,  String? fullName,  String? username,  String? phone,  String? avatarUrl,  String language,  bool isOnboarded,  bool isBiometricEnabled,  String role,  UserType userType,  VerificationStatus verificationStatus,  bool verifiedBadge,  DateTime? verifiedBadgeAt,  String? idCardUrl,  String? profilePhotoUrl,  String? tradeLicenseUrl,  String? drivingLicenseUrl,  String? rejectionReason,  DateTime? dateOfBirth,  DateTime createdAt,  DateTime? updatedAt)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String id,  String email,  String? fullName,  String? username,  String? phone,  String? contactPhone,  String? avatarUrl,  String language,  bool isOnboarded,  bool isBiometricEnabled,  String role,  UserType userType,  VerificationStatus verificationStatus,  bool verifiedBadge,  DateTime? verifiedBadgeAt,  String? idCardUrl,  String? profilePhotoUrl,  String? tradeLicenseUrl,  String? drivingLicenseUrl,  String? rejectionReason,  DateTime? dateOfBirth,  DateTime createdAt,  DateTime? updatedAt)?  $default,) {final _that = this;
 switch (_that) {
 case _User() when $default != null:
-return $default(_that.id,_that.email,_that.fullName,_that.username,_that.phone,_that.avatarUrl,_that.language,_that.isOnboarded,_that.isBiometricEnabled,_that.role,_that.userType,_that.verificationStatus,_that.verifiedBadge,_that.verifiedBadgeAt,_that.idCardUrl,_that.profilePhotoUrl,_that.tradeLicenseUrl,_that.drivingLicenseUrl,_that.rejectionReason,_that.dateOfBirth,_that.createdAt,_that.updatedAt);case _:
+return $default(_that.id,_that.email,_that.fullName,_that.username,_that.phone,_that.contactPhone,_that.avatarUrl,_that.language,_that.isOnboarded,_that.isBiometricEnabled,_that.role,_that.userType,_that.verificationStatus,_that.verifiedBadge,_that.verifiedBadgeAt,_that.idCardUrl,_that.profilePhotoUrl,_that.tradeLicenseUrl,_that.drivingLicenseUrl,_that.rejectionReason,_that.dateOfBirth,_that.createdAt,_that.updatedAt);case _:
   return null;
 
 }
@@ -236,7 +237,7 @@ return $default(_that.id,_that.email,_that.fullName,_that.username,_that.phone,_
 @JsonSerializable()
 
 class _User implements User {
-  const _User({required this.id, required this.email, this.fullName, this.username, this.phone, this.avatarUrl, this.language = 'en', this.isOnboarded = false, this.isBiometricEnabled = false, this.role = 'customer', this.userType = UserType.customer, this.verificationStatus = VerificationStatus.pending, this.verifiedBadge = false, this.verifiedBadgeAt, this.idCardUrl, this.profilePhotoUrl, this.tradeLicenseUrl, this.drivingLicenseUrl, this.rejectionReason, this.dateOfBirth, required this.createdAt, this.updatedAt});
+  const _User({required this.id, required this.email, this.fullName, this.username, this.phone, this.contactPhone, this.avatarUrl, this.language = 'en', this.isOnboarded = false, this.isBiometricEnabled = false, this.role = 'customer', this.userType = UserType.customer, this.verificationStatus = VerificationStatus.pending, this.verifiedBadge = false, this.verifiedBadgeAt, this.idCardUrl, this.profilePhotoUrl, this.tradeLicenseUrl, this.drivingLicenseUrl, this.rejectionReason, this.dateOfBirth, required this.createdAt, this.updatedAt});
   factory _User.fromJson(Map<String, dynamic> json) => _$UserFromJson(json);
 
 @override final  String id;
@@ -244,6 +245,7 @@ class _User implements User {
 @override final  String? fullName;
 @override final  String? username;
 @override final  String? phone;
+@override final  String? contactPhone;
 @override final  String? avatarUrl;
 @override@JsonKey() final  String language;
 @override@JsonKey() final  bool isOnboarded;
@@ -275,18 +277,18 @@ Map<String, dynamic> toJson() {
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is _User&&(identical(other.id, id) || other.id == id)&&(identical(other.email, email) || other.email == email)&&(identical(other.fullName, fullName) || other.fullName == fullName)&&(identical(other.username, username) || other.username == username)&&(identical(other.phone, phone) || other.phone == phone)&&(identical(other.avatarUrl, avatarUrl) || other.avatarUrl == avatarUrl)&&(identical(other.language, language) || other.language == language)&&(identical(other.isOnboarded, isOnboarded) || other.isOnboarded == isOnboarded)&&(identical(other.isBiometricEnabled, isBiometricEnabled) || other.isBiometricEnabled == isBiometricEnabled)&&(identical(other.role, role) || other.role == role)&&(identical(other.userType, userType) || other.userType == userType)&&(identical(other.verificationStatus, verificationStatus) || other.verificationStatus == verificationStatus)&&(identical(other.verifiedBadge, verifiedBadge) || other.verifiedBadge == verifiedBadge)&&(identical(other.verifiedBadgeAt, verifiedBadgeAt) || other.verifiedBadgeAt == verifiedBadgeAt)&&(identical(other.idCardUrl, idCardUrl) || other.idCardUrl == idCardUrl)&&(identical(other.profilePhotoUrl, profilePhotoUrl) || other.profilePhotoUrl == profilePhotoUrl)&&(identical(other.tradeLicenseUrl, tradeLicenseUrl) || other.tradeLicenseUrl == tradeLicenseUrl)&&(identical(other.drivingLicenseUrl, drivingLicenseUrl) || other.drivingLicenseUrl == drivingLicenseUrl)&&(identical(other.rejectionReason, rejectionReason) || other.rejectionReason == rejectionReason)&&(identical(other.dateOfBirth, dateOfBirth) || other.dateOfBirth == dateOfBirth)&&(identical(other.createdAt, createdAt) || other.createdAt == createdAt)&&(identical(other.updatedAt, updatedAt) || other.updatedAt == updatedAt));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _User&&(identical(other.id, id) || other.id == id)&&(identical(other.email, email) || other.email == email)&&(identical(other.fullName, fullName) || other.fullName == fullName)&&(identical(other.username, username) || other.username == username)&&(identical(other.phone, phone) || other.phone == phone)&&(identical(other.contactPhone, contactPhone) || other.contactPhone == contactPhone)&&(identical(other.avatarUrl, avatarUrl) || other.avatarUrl == avatarUrl)&&(identical(other.language, language) || other.language == language)&&(identical(other.isOnboarded, isOnboarded) || other.isOnboarded == isOnboarded)&&(identical(other.isBiometricEnabled, isBiometricEnabled) || other.isBiometricEnabled == isBiometricEnabled)&&(identical(other.role, role) || other.role == role)&&(identical(other.userType, userType) || other.userType == userType)&&(identical(other.verificationStatus, verificationStatus) || other.verificationStatus == verificationStatus)&&(identical(other.verifiedBadge, verifiedBadge) || other.verifiedBadge == verifiedBadge)&&(identical(other.verifiedBadgeAt, verifiedBadgeAt) || other.verifiedBadgeAt == verifiedBadgeAt)&&(identical(other.idCardUrl, idCardUrl) || other.idCardUrl == idCardUrl)&&(identical(other.profilePhotoUrl, profilePhotoUrl) || other.profilePhotoUrl == profilePhotoUrl)&&(identical(other.tradeLicenseUrl, tradeLicenseUrl) || other.tradeLicenseUrl == tradeLicenseUrl)&&(identical(other.drivingLicenseUrl, drivingLicenseUrl) || other.drivingLicenseUrl == drivingLicenseUrl)&&(identical(other.rejectionReason, rejectionReason) || other.rejectionReason == rejectionReason)&&(identical(other.dateOfBirth, dateOfBirth) || other.dateOfBirth == dateOfBirth)&&(identical(other.createdAt, createdAt) || other.createdAt == createdAt)&&(identical(other.updatedAt, updatedAt) || other.updatedAt == updatedAt));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
 int get hashCode {
-    return Object.hashAll([runtimeType,id,email,fullName,username,phone,avatarUrl,language,isOnboarded,isBiometricEnabled,role,userType,verificationStatus,verifiedBadge,verifiedBadgeAt,idCardUrl,profilePhotoUrl,tradeLicenseUrl,drivingLicenseUrl,rejectionReason,dateOfBirth,createdAt,updatedAt]);
+    return Object.hashAll([runtimeType,id,email,fullName,username,phone,contactPhone,avatarUrl,language,isOnboarded,isBiometricEnabled,role,userType,verificationStatus,verifiedBadge,verifiedBadgeAt,idCardUrl,profilePhotoUrl,tradeLicenseUrl,drivingLicenseUrl,rejectionReason,dateOfBirth,createdAt,updatedAt]);
 }
 
 @override
 String toString() {
-    return 'User(id: $id, email: $email, fullName: $fullName, username: $username, phone: $phone, avatarUrl: $avatarUrl, language: $language, isOnboarded: $isOnboarded, isBiometricEnabled: $isBiometricEnabled, role: $role, userType: $userType, verificationStatus: $verificationStatus, verifiedBadge: $verifiedBadge, verifiedBadgeAt: $verifiedBadgeAt, idCardUrl: $idCardUrl, profilePhotoUrl: $profilePhotoUrl, tradeLicenseUrl: $tradeLicenseUrl, drivingLicenseUrl: $drivingLicenseUrl, rejectionReason: $rejectionReason, dateOfBirth: $dateOfBirth, createdAt: $createdAt, updatedAt: $updatedAt)';
+    return 'User(id: $id, email: $email, fullName: $fullName, username: $username, phone: $phone, contactPhone: $contactPhone, avatarUrl: $avatarUrl, language: $language, isOnboarded: $isOnboarded, isBiometricEnabled: $isBiometricEnabled, role: $role, userType: $userType, verificationStatus: $verificationStatus, verifiedBadge: $verifiedBadge, verifiedBadgeAt: $verifiedBadgeAt, idCardUrl: $idCardUrl, profilePhotoUrl: $profilePhotoUrl, tradeLicenseUrl: $tradeLicenseUrl, drivingLicenseUrl: $drivingLicenseUrl, rejectionReason: $rejectionReason, dateOfBirth: $dateOfBirth, createdAt: $createdAt, updatedAt: $updatedAt)';
 }
 
 
@@ -297,7 +299,7 @@ abstract mixin class _$UserCopyWith<$Res> implements $UserCopyWith<$Res> {
   factory _$UserCopyWith(_User value, $Res Function(_User) _then) = __$UserCopyWithImpl;
 @override @useResult
 $Res call({
- String id, String email, String? fullName, String? username, String? phone, String? avatarUrl, String language, bool isOnboarded, bool isBiometricEnabled, String role, UserType userType, VerificationStatus verificationStatus, bool verifiedBadge, DateTime? verifiedBadgeAt, String? idCardUrl, String? profilePhotoUrl, String? tradeLicenseUrl, String? drivingLicenseUrl, String? rejectionReason, DateTime? dateOfBirth, DateTime createdAt, DateTime? updatedAt
+ String id, String email, String? fullName, String? username, String? phone, String? contactPhone, String? avatarUrl, String language, bool isOnboarded, bool isBiometricEnabled, String role, UserType userType, VerificationStatus verificationStatus, bool verifiedBadge, DateTime? verifiedBadgeAt, String? idCardUrl, String? profilePhotoUrl, String? tradeLicenseUrl, String? drivingLicenseUrl, String? rejectionReason, DateTime? dateOfBirth, DateTime createdAt, DateTime? updatedAt
 });
 
 
@@ -314,13 +316,14 @@ class __$UserCopyWithImpl<$Res>
 
 /// Create a copy of User
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? id = null,Object? email = null,Object? fullName = freezed,Object? username = freezed,Object? phone = freezed,Object? avatarUrl = freezed,Object? language = null,Object? isOnboarded = null,Object? isBiometricEnabled = null,Object? role = null,Object? userType = null,Object? verificationStatus = null,Object? verifiedBadge = null,Object? verifiedBadgeAt = freezed,Object? idCardUrl = freezed,Object? profilePhotoUrl = freezed,Object? tradeLicenseUrl = freezed,Object? drivingLicenseUrl = freezed,Object? rejectionReason = freezed,Object? dateOfBirth = freezed,Object? createdAt = null,Object? updatedAt = freezed,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? id = null,Object? email = null,Object? fullName = freezed,Object? username = freezed,Object? phone = freezed,Object? contactPhone = freezed,Object? avatarUrl = freezed,Object? language = null,Object? isOnboarded = null,Object? isBiometricEnabled = null,Object? role = null,Object? userType = null,Object? verificationStatus = null,Object? verifiedBadge = null,Object? verifiedBadgeAt = freezed,Object? idCardUrl = freezed,Object? profilePhotoUrl = freezed,Object? tradeLicenseUrl = freezed,Object? drivingLicenseUrl = freezed,Object? rejectionReason = freezed,Object? dateOfBirth = freezed,Object? createdAt = null,Object? updatedAt = freezed,}) {
   return _then(_User(
 id: null == id ? _self.id : id // ignore: cast_nullable_to_non_nullable
 as String,email: null == email ? _self.email : email // ignore: cast_nullable_to_non_nullable
 as String,fullName: freezed == fullName ? _self.fullName : fullName // ignore: cast_nullable_to_non_nullable
 as String?,username: freezed == username ? _self.username : username // ignore: cast_nullable_to_non_nullable
 as String?,phone: freezed == phone ? _self.phone : phone // ignore: cast_nullable_to_non_nullable
+as String?,contactPhone: freezed == contactPhone ? _self.contactPhone : contactPhone // ignore: cast_nullable_to_non_nullable
 as String?,avatarUrl: freezed == avatarUrl ? _self.avatarUrl : avatarUrl // ignore: cast_nullable_to_non_nullable
 as String?,language: null == language ? _self.language : language // ignore: cast_nullable_to_non_nullable
 as String,isOnboarded: null == isOnboarded ? _self.isOnboarded : isOnboarded // ignore: cast_nullable_to_non_nullable

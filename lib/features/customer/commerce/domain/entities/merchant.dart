@@ -60,6 +60,8 @@ enum MerchantType {
   butcher,
   @JsonValue('vegetables')
   vegetables,
+  @JsonValue('advertising')
+  advertising,
   @JsonValue('other')
   other,
 }

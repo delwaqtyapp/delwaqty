@@ -32,6 +32,7 @@ List<String> workServicesFor(WorkAccountType t) => switch (t) {
     'supermarket',
     'fashion',
     'electronics',
+    'advertising',
     'general',
   ],
   WorkAccountType.provider => const [
@@ -65,6 +66,7 @@ String workServiceLabel(AppLocalizations l, String code) => switch (code) {
   'fashion' => l.workSvcFashion,
   'electronics' => l.workSvcElectronics,
   'general' => l.workSvcGeneral,
+  'advertising' => l.workSvcAdvertising,
   'plumbing' => l.workSvcPlumbing,
   'electrical' => l.workSvcElectrical,
   'cleaning' => l.workSvcCleaning,

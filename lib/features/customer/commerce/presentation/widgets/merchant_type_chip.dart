@@ -68,6 +68,8 @@ class MerchantTypeChip extends StatelessWidget {
         return l10n.typePerfumes;
       case MerchantType.spices:
         return l10n.typeSpices;
+      case MerchantType.advertising:
+        return l10n.typeAdvertising;
       case MerchantType.dairy:
         return l10n.typeDairy;
       case MerchantType.accessories:
@@ -131,6 +133,8 @@ class MerchantTypeChip extends StatelessWidget {
         return Icons.spa;
       case MerchantType.spices:
         return Icons.rice_bowl;
+      case MerchantType.advertising:
+        return Icons.campaign;
       case MerchantType.dairy:
         return Icons.water_drop;
       case MerchantType.accessories:

@@ -1320,6 +1320,8 @@ class _MerchantDetailPageState extends ConsumerState<MerchantDetailPage> {
         return Icons.spa;
       case MerchantType.spices:
         return Icons.rice_bowl;
+      case MerchantType.advertising:
+        return Icons.campaign;
       case MerchantType.dairy:
         return Icons.water_drop;
       case MerchantType.accessories:
@@ -1383,6 +1385,8 @@ class _MerchantDetailPageState extends ConsumerState<MerchantDetailPage> {
         return AppColors.serviceFlowers;
       case MerchantType.spices:
         return AppColors.serviceSupermarket;
+      case MerchantType.advertising:
+        return AppColors.brandViolet;
       case MerchantType.dairy:
         return AppColors.serviceGrocery;
       case MerchantType.accessories:
@@ -1446,6 +1450,8 @@ class _MerchantDetailPageState extends ConsumerState<MerchantDetailPage> {
         return l10n.typePerfumes;
       case MerchantType.spices:
         return l10n.typeSpices;
+      case MerchantType.advertising:
+        return l10n.typeAdvertising;
       case MerchantType.dairy:
         return l10n.typeDairy;
       case MerchantType.accessories:
@@ -1887,6 +1893,8 @@ class _SimilarMerchantCard extends StatelessWidget {
         return Icons.spa;
       case MerchantType.spices:
         return Icons.rice_bowl;
+      case MerchantType.advertising:
+        return Icons.campaign;
       case MerchantType.dairy:
         return Icons.water_drop;
       case MerchantType.accessories:

@@ -93,5 +93,6 @@ const _$MerchantTypeEnumMap = {
   MerchantType.accessories: 'accessories',
   MerchantType.butcher: 'butcher',
   MerchantType.vegetables: 'vegetables',
+  MerchantType.advertising: 'advertising',
   MerchantType.other: 'other',
 };

@@ -62,6 +62,7 @@ class _CommerceDiscoveryPageState extends ConsumerState<CommerceDiscoveryPage> {
       MerchantType.restaurant,
     },
     {MerchantType.butcher, MerchantType.meat, MerchantType.seafood},
+    {MerchantType.advertising},
     {
       MerchantType.fashion,
       MerchantType.clothing,

@@ -110,11 +110,12 @@ class _CommerceDiscoveryPageState extends ConsumerState<CommerceDiscoveryPage> {
 
   List<Merchant> _filterMerchants(
     List<Merchant> merchants,
-    MerchantType? selectedType,
-  ) {
+    MerchantType? selectedType, {
+    bool openOnly = false,
+  }) {
     final bySearch = merchants
         .where(_matchesSearch)
-        .where((m) => !_openNowOnly || m.isOpenNow)
+        .where((m) => !openOnly || m.isOpenNow)
         .toList();
     if (selectedType == null) return bySearch;
     final exact = bySearch.where((m) => m.type == selectedType).toList();
@@ -403,7 +404,11 @@ class _CommerceDiscoveryPageState extends ConsumerState<CommerceDiscoveryPage> {
 
               merchantsAsync.when(
                 data: (merchants) {
-                  final filtered = _filterMerchants(merchants, selectedType);
+                  final filtered = _filterMerchants(
+                    merchants,
+                    selectedType,
+                    openOnly: _openNowOnly,
+                  );
 
                   if (filtered.isEmpty) {
                     return Padding(

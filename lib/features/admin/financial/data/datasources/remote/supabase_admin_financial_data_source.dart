@@ -68,6 +68,14 @@ class AdminFinancialDataSource {
     return _client.storage.from('topup-proofs').createSignedUrl(path, 60);
   }
 
+  /// Object name for one reply attempt: the timestamp suffix keeps a retry
+  /// from colliding with the previous attempt's object ("already exists"),
+  /// which would otherwise leave the owner unable to attach the reply after
+  /// a failed review call. Unreferenced leftovers are harmless; once a
+  /// reviewed row points at an object, _topup_proof_locked freezes it.
+  static String replyObjectPath(String uid, String topupId, DateTime now) =>
+      '$uid/replies/$topupId-${now.microsecondsSinceEpoch}.jpg';
+
   /// The reply screenshot is uploaded BEFORE the review call so the server
   /// can verify the object exists (#891).
   Future<String> uploadCommissionTopupReply({
@@ -76,7 +84,7 @@ class AdminFinancialDataSource {
     required String contentType,
   }) async {
     final uid = _client.auth.currentUser?.id ?? 'unknown';
-    final path = '$uid/replies/$topupId.jpg';
+    final path = replyObjectPath(uid, topupId, DateTime.now());
     await _client.storage
         .from('topup-proofs')
         .uploadBinary(

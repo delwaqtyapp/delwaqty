@@ -19968,17 +19968,47 @@ abstract class AppLocalizations {
   /// **'Proof'**
   String get commissionTopupProofTitle;
 
+  /// No description provided for @commissionTopupCreditScale.
+  ///
+  /// In en, this message translates to:
+  /// **'Use at most 2 decimals.'**
+  String get commissionTopupCreditScale;
+
+  /// No description provided for @commissionTopupCreditTooHigh.
+  ///
+  /// In en, this message translates to:
+  /// **'The credit can\'t be more than the requested amount.'**
+  String get commissionTopupCreditTooHigh;
+
+  /// No description provided for @commissionTopupErrInvalidAmount.
+  ///
+  /// In en, this message translates to:
+  /// **'That amount isn\'t valid. Check it and try again.'**
+  String get commissionTopupErrInvalidAmount;
+
+  /// No description provided for @commissionTopupErrReasonRequired.
+  ///
+  /// In en, this message translates to:
+  /// **'Add a reason first.'**
+  String get commissionTopupErrReasonRequired;
+
+  /// No description provided for @commissionTopupErrInvalidProof.
+  ///
+  /// In en, this message translates to:
+  /// **'The reply screenshot couldn\'t be verified. Attach it again.'**
+  String get commissionTopupErrInvalidProof;
+
+  /// No description provided for @commissionTopupErrForbidden.
+  ///
+  /// In en, this message translates to:
+  /// **'You can\'t review this request.'**
+  String get commissionTopupErrForbidden;
+
   /// No description provided for @commissionTopupReplyView.
   ///
   /// In en, this message translates to:
   /// **'View reply'**
   String get commissionTopupReplyView;
-
-  /// No description provided for @commissionTopupProofUnavailable.
-  ///
-  /// In en, this message translates to:
-  /// **'Could not open the file'**
-  String get commissionTopupProofUnavailable;
 
   /// No description provided for @commissionTopupSaved.
   ///

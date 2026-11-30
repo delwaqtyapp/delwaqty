@@ -10714,10 +10714,28 @@ class AppLocalizationsEn extends AppLocalizations {
   String get commissionTopupProofTitle => 'Proof';
 
   @override
-  String get commissionTopupReplyView => 'View reply';
+  String get commissionTopupCreditScale => 'Use at most 2 decimals.';
 
   @override
-  String get commissionTopupProofUnavailable => 'Could not open the file';
+  String get commissionTopupCreditTooHigh =>
+      'The credit can\'t be more than the requested amount.';
+
+  @override
+  String get commissionTopupErrInvalidAmount =>
+      'That amount isn\'t valid. Check it and try again.';
+
+  @override
+  String get commissionTopupErrReasonRequired => 'Add a reason first.';
+
+  @override
+  String get commissionTopupErrInvalidProof =>
+      'The reply screenshot couldn\'t be verified. Attach it again.';
+
+  @override
+  String get commissionTopupErrForbidden => 'You can\'t review this request.';
+
+  @override
+  String get commissionTopupReplyView => 'View reply';
 
   @override
   String get commissionTopupSaved => 'Review saved';

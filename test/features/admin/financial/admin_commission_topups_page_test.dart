@@ -177,7 +177,12 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(FilledButton, 'Confirm'));
       await tester.pumpAndSettle();
-      expect(find.textContaining('INVALID_PROOF'), findsOneWidget);
+      // Known server codes show plain copy, never the raw code.
+      expect(
+        find.textContaining("The reply screenshot couldn't be verified"),
+        findsOneWidget,
+      );
+      expect(find.textContaining('INVALID_PROOF'), findsNothing);
       expect(tester.takeException(), isNull);
     },
   );

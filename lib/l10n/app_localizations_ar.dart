@@ -10614,10 +10614,28 @@ class AppLocalizationsAr extends AppLocalizations {
   String get commissionTopupProofTitle => 'الإثبات';
 
   @override
-  String get commissionTopupReplyView => 'شوف الرد';
+  String get commissionTopupCreditScale => 'استخدم رقمين عشريين على الأكثر.';
 
   @override
-  String get commissionTopupProofUnavailable => 'مش قادر نفتح الملف';
+  String get commissionTopupCreditTooHigh =>
+      'المبلغ المضاف مينفعش يكون أكتر من المطلوب.';
+
+  @override
+  String get commissionTopupErrInvalidAmount =>
+      'المبلغ ده مش صحيح. راجعه وجرّب تاني.';
+
+  @override
+  String get commissionTopupErrReasonRequired => 'اكتب سبب الأول.';
+
+  @override
+  String get commissionTopupErrInvalidProof =>
+      'مقدرناش نتحقق من صورة الرد. ارفعها تاني.';
+
+  @override
+  String get commissionTopupErrForbidden => 'مش مسموح لك تراجع الطلب ده.';
+
+  @override
+  String get commissionTopupReplyView => 'شوف الرد';
 
   @override
   String get commissionTopupSaved => 'المراجعة اتحفظت';

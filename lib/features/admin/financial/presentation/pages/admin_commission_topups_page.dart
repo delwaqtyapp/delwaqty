@@ -32,6 +32,20 @@ class _AdminCommissionTopupsPageState
   static const _statuses = ['pending', 'approved', 'rejected'];
   String? _busyId;
 
+  // Owned by the state, not the dialog: the dialog route keeps building
+  // while it animates out, so disposing them the moment showDialog returns
+  // would touch a disposed controller. They are replaced on the next review
+  // and disposed with the page.
+  TextEditingController? _creditedController;
+  TextEditingController? _reasonController;
+
+  @override
+  void dispose() {
+    _creditedController?.dispose();
+    _reasonController?.dispose();
+    super.dispose();
+  }
+
   String _label(String status, AppLocalizations l10n) => switch (status) {
     'approved' => l10n.statusApproved,
     'rejected' => l10n.statusRejected,
@@ -39,8 +53,9 @@ class _AdminCommissionTopupsPageState
   };
 
   /// The signed URL is created on open only (60s TTL), never stored or
-  /// pre-signed for the list, and re-signed on every retry. Image.network
-  /// keeps the bytes in memory only; no disk cache is involved.
+  /// pre-signed for the list, and re-signed on every retry. On mobile the
+  /// bytes stay in memory; on web the browser's own HTTP cache may keep a
+  /// 60s-signed image, which is accepted for this owner-only page.
   Future<void> _viewProof(String path) async {
     final l10n = AppLocalizations.of(context);
     Future<String> sign() => ref
@@ -122,10 +137,12 @@ class _AdminCommissionTopupsPageState
   }) async {
     final l10n = AppLocalizations.of(context);
     final symbol = l10n.currencySymbol;
-    final creditedController = TextEditingController(
+    _creditedController?.dispose();
+    _reasonController?.dispose();
+    final creditedController = _creditedController = TextEditingController(
       text: approve ? item.amount.toStringAsFixed(2) : '',
     );
-    final reasonController = TextEditingController();
+    final reasonController = _reasonController = TextEditingController();
     XFile? reply;
     Uint8List? replyBytes;
     final submitted = await showDialog<bool>(
@@ -236,13 +253,26 @@ class _AdminCommissionTopupsPageState
         );
       },
     );
+    final creditedText = creditedController.text.trim();
+    final reason = reasonController.text.trim();
     if (submitted != true || !mounted) return;
 
-    final credited = double.tryParse(creditedController.text.trim());
-    final reason = reasonController.text.trim();
+    final credited = double.tryParse(creditedText);
     if (approve && (credited == null || credited <= 0)) {
       ScaffoldMessenger.of(context)
           .showTrackedSnackBar(SnackBar(content: Text(l10n.enterValidAmount)));
+      return;
+    }
+    if (approve && !RegExp(r'^\d+(\.\d{1,2})?$').hasMatch(creditedText)) {
+      ScaffoldMessenger.of(context).showTrackedSnackBar(
+        SnackBar(content: Text(l10n.commissionTopupCreditScale)),
+      );
+      return;
+    }
+    if (approve && credited! > item.amount) {
+      ScaffoldMessenger.of(context).showTrackedSnackBar(
+        SnackBar(content: Text(l10n.commissionTopupCreditTooHigh)),
+      );
       return;
     }
     if ((approve && credited! < item.amount || !approve) && reason.length < 3) {
@@ -355,7 +385,7 @@ class _AdminCommissionTopupsPageState
       } else {
         final code = (result['code'] ?? 'ERROR').toString();
         ScaffoldMessenger.of(context).showTrackedSnackBar(
-          SnackBar(content: Text(l10n.commissionTopupFailed(code))),
+          SnackBar(content: Text(_reviewErrorText(l10n, code))),
         );
       }
     } catch (e) {
@@ -368,6 +398,16 @@ class _AdminCommissionTopupsPageState
       if (mounted) setState(() => _busyId = null);
     }
   }
+
+  /// Known server codes get plain copy; anything else falls back to the
+  /// code so a new server error is never silently swallowed.
+  String _reviewErrorText(AppLocalizations l10n, String code) => switch (code) {
+    'INVALID_AMOUNT' => l10n.commissionTopupErrInvalidAmount,
+    'REASON_REQUIRED' => l10n.commissionTopupErrReasonRequired,
+    'INVALID_PROOF' => l10n.commissionTopupErrInvalidProof,
+    'FORBIDDEN' => l10n.commissionTopupErrForbidden,
+    _ => l10n.commissionTopupFailed(code),
+  };
 
   @override
   Widget build(BuildContext context) {

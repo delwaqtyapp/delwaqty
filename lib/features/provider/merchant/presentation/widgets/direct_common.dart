@@ -1,0 +1,58 @@
+import 'package:flutter/material.dart';
+import 'package:delwaqty/features/provider/merchant/data/direct_payments_api.dart';
+import 'package:delwaqty/l10n/app_localizations.dart';
+
+String directErrorText(AppLocalizations l, Object? error) => switch (error) {
+  DirectPaymentException(code: 'NOT_LIVE') => l.directNotLive,
+  DirectPaymentException(code: 'NO_METHOD') => l.directNeedMethod,
+  DirectPaymentException(
+    code: 'INVALID_PAYEE' || 'INVALID_LABEL' || 'INVALID_KIND',
+  ) =>
+    l.directInvalid,
+  DirectPaymentException(code: 'TOO_MANY_METHODS') => l.directLimit,
+  DirectPaymentException(code: 'RATE_LIMITED') => l.directRate,
+  DirectPaymentException(code: 'DUPLICATE') => l.directDuplicate,
+  DirectPaymentException(
+    code: 'EXPIRED' || 'DRIVER_CHANGED' || 'TOTAL_CHANGED' || 'INVALID_STATE',
+  ) =>
+    l.directExpired,
+  DirectPaymentException(code: 'FEE_OUT_OF_RANGE') => l.directFeeBounds,
+  DirectPaymentException(code: 'DRIVER_NOT_ASSIGNED') => l.directNoDriver,
+  DirectPaymentException(code: 'FEE_LIMITS_NOT_SET') => l.directLimitsMissing,
+  _ => l.directError,
+};
+
+String directKind(AppLocalizations l, String kind) =>
+    kind == 'instapay' ? l.directInsta : l.directWallet;
+
+Future<bool> directConfirm(
+  BuildContext context,
+  String title,
+  String message,
+) async {
+  final l = AppLocalizations.of(context);
+  return await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text(title),
+          content: Text(message),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: Text(
+                l.cancel,
+                style: const TextStyle(fontFamily: 'Cairo'),
+              ),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: Text(
+                l.confirm,
+                style: const TextStyle(fontFamily: 'Cairo'),
+              ),
+            ),
+          ],
+        ),
+      ) ??
+      false;
+}

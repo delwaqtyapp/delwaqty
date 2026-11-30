@@ -77,6 +77,10 @@ class DriverDashboardPage extends ConsumerWidget {
               ),
               PopupMenuItem(value: '/support', child: Text(l10n.support)),
               PopupMenuItem(
+                value: '/driver/direct-orders',
+                child: Text(l10n.directDriverQueue),
+              ),
+              PopupMenuItem(
                 value: '/driver/access',
                 child: Text(l10n.deliveryAccess),
               ),

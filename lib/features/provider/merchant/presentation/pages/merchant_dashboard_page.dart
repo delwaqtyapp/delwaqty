@@ -595,6 +595,13 @@ class _MerchantDashboardPageState extends ConsumerState<MerchantDashboardPage> {
         ),
       if (caps.contains(ProviderCapability.financial))
         _QuickActionItem(
+          title: l10n.directMethods,
+          icon: Icons.account_balance_outlined,
+          color: AppColors.brandViolet,
+          onTap: () => context.push('/merchant-dashboard/direct-methods'),
+        ),
+      if (caps.contains(ProviderCapability.financial))
+        _QuickActionItem(
           title: l10n.merchantPayouts,
           icon: Icons.payments_rounded,
           color: AppColors.successLight,

@@ -1,3 +1,5 @@
+import 'package:delwaqty/features/provider/merchant/presentation/pages/merchant_direct_methods_page.dart';
+import 'package:delwaqty/features/provider/merchant/presentation/pages/merchant_direct_dues_page.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart';
@@ -76,6 +78,14 @@ class MerchantModule extends FeatureModule {
             GoRoute(
               path: 'pos',
               builder: (context, state) => const MerchantPosPage(),
+            ),
+            GoRoute(
+              path: 'direct-methods',
+              builder: (context, state) => const MerchantDirectMethodsPage(),
+            ),
+            GoRoute(
+              path: 'direct-dues',
+              builder: (context, state) => const MerchantDirectDuesPage(),
             ),
             GoRoute(
               path: 'payouts',

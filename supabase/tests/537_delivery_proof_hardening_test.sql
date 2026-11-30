@@ -25,9 +25,10 @@ BEGIN
  EXCEPTION WHEN OTHERS THEN IF SQLERRM<>'recorded delivery evidence is immutable' THEN RAISE;END IF;END;
  BEGIN UPDATE public.rides SET delivery_proof_url='first/path.jpg' WHERE id=r;RAISE EXCEPTION 'set evidence from null';
  EXCEPTION WHEN OTHERS THEN IF SQLERRM<>'recorded delivery evidence is immutable' THEN RAISE;END IF;END;
+ -- INSERT branch is defence in depth: 430 revoked client INSERT on rides, so permission denied is expected.
  BEGIN INSERT INTO public.rides(id,rider_id,service_type,ride_type,status,payment_status,payment_method,fare,pickup_latitude,pickup_longitude,dropoff_latitude,dropoff_longitude,delivery_proof_url)
    VALUES(gen_random_uuid(),c,'courier','motorcycle','requested','pending','cash',30,0,0,0.001,0.001,'ins/path.jpg');RAISE EXCEPTION 'insert with evidence';
- EXCEPTION WHEN OTHERS THEN IF SQLERRM<>'recorded delivery evidence is immutable' AND SQLERRM NOT LIKE 'new row violates%' THEN RAISE;END IF;END;
+ EXCEPTION WHEN OTHERS THEN IF SQLERRM<>'recorded delivery evidence is immutable' AND SQLERRM NOT LIKE 'new row violates%' AND SQLERRM NOT LIKE 'permission denied%' THEN RAISE;END IF;END;
  PERFORM set_config('role','none',true);
  IF (SELECT delivery_proof_url FROM public.rides WHERE id=r2) IS DISTINCT FROM 'legacy/path.jpg' THEN RAISE EXCEPTION 'evidence changed';END IF;
  IF (SELECT delivery_proof_url FROM public.rides WHERE id=r) IS NOT NULL THEN RAISE EXCEPTION 'evidence set';END IF;

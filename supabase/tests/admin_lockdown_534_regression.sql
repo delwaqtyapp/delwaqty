@@ -43,7 +43,11 @@ BEGIN
     BEGIN
       EXECUTE replace(replace(f,'%A%',a::text),'%T%',t::text);
       RAISE EXCEPTION 'allowed: %', f;
-    EXCEPTION WHEN insufficient_privilege THEN NULL;
+    EXCEPTION WHEN insufficient_privilege THEN
+      -- wrappers must fail on their own gate, not inside the legacy body; the _legacy_ call fails on EXECUTE privilege
+      IF f NOT LIKE '%_legacy_%' AND SQLERRM <> 'forbidden: owner only' THEN
+        RAISE EXCEPTION 'wrong denial for %: %', f, SQLERRM;
+      END IF;
     END;
   END LOOP;
 
@@ -80,14 +84,21 @@ BEGIN
     CONTINUE WHEN f LIKE '%_legacy_%';
     BEGIN
       EXECUTE replace(replace(f,'%A%',a::text),'%T%',t::text);
-    EXCEPTION WHEN insufficient_privilege THEN RAISE EXCEPTION 'owner blocked by gate: %', f;
-              WHEN OTHERS THEN NULL;
+    EXCEPTION WHEN OTHERS THEN
+      -- any error raised after the gate is fine here; the gate's own denial is not
+      IF SQLERRM = 'forbidden: owner only' THEN RAISE EXCEPTION 'owner blocked by gate: %', f; END IF;
     END;
   END LOOP;
   -- the owner reaches the legacy body through the wrapper and the work happens (grant row written)
   PERFORM public.grant_admin_permission(a, 'MEMBER_VIEW');
   IF NOT EXISTS (SELECT 1 FROM public.admin_permission_grants WHERE admin_id = a AND permission = 'MEMBER_VIEW') THEN
     RAISE EXCEPTION 'owner grant did not land';
+  END IF;
+
+  -- the owner promotes a member through assign_admin_role and the tree row lands
+  PERFORM public.assign_admin_role(t, 'admin', 'regression');
+  IF NOT EXISTS (SELECT 1 FROM public.admin_management WHERE admin_id = t) THEN
+    RAISE EXCEPTION 'owner promote did not land';
   END IF;
 
   -- 5. anon cannot call any wrapper

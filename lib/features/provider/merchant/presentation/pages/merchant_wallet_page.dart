@@ -52,7 +52,7 @@ class _MerchantWalletPageState extends ConsumerState<MerchantWalletPage> {
   Object? _error;
   String? _merchantId;
   final _amount = TextEditingController(), _ref = TextEditingController();
-  String? _topupKey;
+  String? _topupKey, _topupKeyFor;
 
   @override
   void initState() {
@@ -108,20 +108,27 @@ class _MerchantWalletPageState extends ConsumerState<MerchantWalletPage> {
       context.showAppSnackBar(l.walletAmountInvalid, isError: true);
       return;
     }
-    // One key per attempt: a retry after a lost response reuses it, success clears it.
-    _topupKey ??=
-        'tk-${DateTime.now().microsecondsSinceEpoch}-${amount.hashCode}';
+    // One key per attempt. A retry of the same amount and reference after a
+    // lost response reuses it; any change gets a new key. Success clears it.
+    final reference = _ref.text.trim().isEmpty ? null : _ref.text.trim();
+    final fingerprint = '$amount|${reference ?? ''}';
+    if (_topupKey == null || _topupKeyFor != fingerprint) {
+      _topupKey =
+          'tk-${DateTime.now().microsecondsSinceEpoch}-${amount.hashCode}';
+      _topupKeyFor = fingerprint;
+    }
     setState(() => _busy = true);
     try {
       await ref
           .read(directPaymentsApiProvider)
           .requestTopup(
             amount,
-            reference: _ref.text.trim().isEmpty ? null : _ref.text.trim(),
+            reference: reference,
             merchantId: _merchantId,
             idempotencyKey: _topupKey,
           );
       _topupKey = null;
+      _topupKeyFor = null;
       _amount.clear();
       _ref.clear();
       if (mounted) {

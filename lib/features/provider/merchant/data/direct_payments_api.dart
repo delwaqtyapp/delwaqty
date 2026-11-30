@@ -141,6 +141,8 @@ class PlatformAccount {
     identifier: (row['account_identifier'] as String? ?? '').trim(),
   );
   final String method, name, identifier;
+}
+
 class PendingHandoff {
   const PendingHandoff({
     required this.orderId,

@@ -205,6 +205,7 @@ void main() {
       find.textContaining('Send the amount to the platform'),
       findsNothing,
     );
+  });
   testWidgets('handoff confirm needs the dialog and sends the order id', (
     tester,
   ) async {
@@ -244,6 +245,60 @@ void main() {
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
     expect(calls, isNot(contains('confirm_handoff')));
+  });
+  testWidgets('top-up retry reuses its key, a changed amount gets a new one', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(800, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final keys = <Object?>[];
+    final api = DirectPaymentsApi(
+      call: (name, params) async {
+        if (name == 'merchant_request_commission_topup') {
+          keys.add(params['p_idempotency_key']);
+          if (keys.length < 3) throw Exception('lost');
+          return {'ok': true, 'id': 'x'};
+        }
+        if (name == 'get_active_receiving_accounts') {
+          return {'ok': true, 'accounts': []};
+        }
+        return {
+          'ok': true,
+          'merchant_id': 'm',
+          'currency': 'EGP',
+          'status': {
+            'state': 'open',
+            'balance': 0,
+            'debt': 0,
+            'debt_cap': 500,
+            'grace_ends_at': null,
+          },
+          'ledger': [],
+          'topups': [],
+        };
+      },
+    );
+    await tester.pumpWidget(
+      directTestApp(
+        const MerchantWalletPage(merchantId: 'm'),
+        api,
+        locale: 'en',
+      ),
+    );
+    await tester.pumpAndSettle();
+    Future<void> submit(String amount) async {
+      await tester.enterText(find.byType(TextField).first, amount);
+      await tester.ensureVisible(find.text('I sent a top-up'));
+      await tester.tap(find.text('I sent a top-up'));
+      await tester.pumpAndSettle();
+    }
+
+    await submit('100');
+    await submit('100');
+    await submit('200');
+    expect(keys[0], keys[1]);
+    expect(keys[2], isNot(keys[0]));
   });
   test('wallet amount parsing', () {
     expect(parseWalletAmount('٢٠٠'), 200);

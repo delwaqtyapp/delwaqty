@@ -147,6 +147,7 @@ jobs:
           -f supabase/tests/528_merchant_direct_payment_test.sql
           -f supabase/tests/529_direct_dues_and_cash_warning_test.sql
           -f supabase/tests/530_settlement_sweep_cron_test.sql
+          -f supabase/tests/532_direct_client_reads_test.sql
           -f supabase/tests/526_busy_for_now_auto_accept_test.sql
           -f supabase/tests/472_contact_phone_verified_login_test.sql
           -f supabase/tests/473_whatsapp_otp_request_limits_test.sql

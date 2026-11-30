@@ -152,7 +152,10 @@ BEGIN
   PERFORM set_config('request.jwt.claim.sub', du2::text, true);
   IF public.driver_respond_delivery_fee(o1, true)->>'code' <> 'NOT_FOUND' THEN RAISE EXCEPTION 'other driver'; END IF;
   PERFORM set_config('request.jwt.claim.sub', du::text, true);
-  IF NOT (public.driver_respond_delivery_fee(o1, true)->>'ok')::boolean THEN RAISE EXCEPTION 'driver accept'; END IF;
+  v := public.direct_payment_context(o1);
+  IF public.respond_direct_quote(o1,'driver',true,(v->>'quote_id')::uuid,26,NULL)->>'code' IS DISTINCT FROM 'TOTAL_CHANGED' THEN RAISE EXCEPTION 'driver stale fee'; END IF;
+  IF public.respond_direct_quote(o1,'driver',true,gen_random_uuid(),25,NULL)->>'code' IS DISTINCT FROM 'TOTAL_CHANGED' THEN RAISE EXCEPTION 'driver stale quote'; END IF;
+  IF NOT (public.respond_direct_quote(o1,'driver',true,(v->>'quote_id')::uuid,25,NULL)->>'ok')::boolean THEN RAISE EXCEPTION 'driver wrapper accept'; END IF;
   PERFORM set_config('request.jwt.claim.sub', c::text, true);
   v := public.direct_payment_context(o1);
   IF (v->>'quote_total')::numeric IS DISTINCT FROM 120 THEN RAISE EXCEPTION 'quote total'; END IF;

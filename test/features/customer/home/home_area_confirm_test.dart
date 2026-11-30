@@ -5,6 +5,8 @@ import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
 import 'package:delwaqty/features/_shared/regions/domain/entities/region.dart';
 import 'package:delwaqty/features/_shared/regions/domain/repositories/region_repository.dart';
 import 'package:delwaqty/features/_shared/regions/presentation/providers/region_providers.dart';
+import 'package:delwaqty/features/_shared/regions/domain/entities/spatial_resolution.dart';
+import 'package:delwaqty/features/customer/location/presentation/providers/location_provider.dart';
 import 'package:delwaqty/features/customer/home/presentation/providers/home_area_provider.dart';
 import 'package:delwaqty/features/customer/home/presentation/widgets/home_top_area.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
@@ -215,7 +217,56 @@ void main() {
   });
 }
 
+class _Loc extends UserLocationNotifier {
+  @override
+  Future<UserLocation?> build() async => const UserLocation(
+    latitude: 30,
+    longitude: 31,
+    detailedAddress: 'x',
+    accuracyMeters: 1,
+  );
+}
+
+class _PointRepo implements RegionRepository {
+  @override
+  Future<SpatialResolution?> resolveRegionForPoint({
+    required double lat,
+    required double lon,
+    int maxDepth = 2,
+    double toleranceM = 25000,
+  }) async => const SpatialResolution(
+    regionId: 'r2',
+    nameAr: 'دمياط',
+    nameEn: 'Damietta',
+    confidence: GeoConfidence.approx,
+  );
+
+  @override
+  dynamic noSuchMethod(Invocation i) => super.noSuchMethod(i);
+}
+
 void guestPickerTests() {
+  testWidgets('a map pick wins over the stored area and is not doubtful', (
+    t,
+  ) async {
+    SharedPreferences.setMockInitialValues({guestRegionPrefsKey: 'r1'});
+    final c = ProviderContainer(
+      overrides: [
+        authStateProvider.overrideWith(_Guest.new),
+        regionRepositoryProvider.overrideWithValue(_PointRepo()),
+        regionByIdProvider.overrideWith((ref, id) async => _region),
+        userLocationProvider.overrideWith(_Loc.new),
+      ],
+    );
+    addTearDown(c.dispose);
+    final before = await c.read(homeAreaProvider.future);
+    expect(before?.regionId, 'r1');
+    c.read(homeMapPickProvider.notifier).picked();
+    final after = await c.read(homeAreaProvider.future);
+    expect(after?.regionId, 'r2');
+    expect(after?.doubtful, isFalse);
+  });
+
   testWidgets('guest can change the area through the shared picker, no server '
       'write', (t) async {
     SharedPreferences.setMockInitialValues({guestRegionPrefsKey: 'r1'});

@@ -66,6 +66,20 @@ class HomeArea {
   }
 }
 
+/// True for this session once the user picked a point on the map: the picked
+/// point (the session location) then wins over the stored confirmed area, and
+/// it is never flagged doubtful because the user chose it on purpose.
+class HomeMapPickNotifier extends Notifier<bool> {
+  @override
+  bool build() => false;
+
+  void picked() => state = true;
+}
+
+final homeMapPickProvider = NotifierProvider<HomeMapPickNotifier, bool>(
+  HomeMapPickNotifier.new,
+);
+
 /// Resolves the area for the home top area. A region the user confirmed
 /// (manual / verified on the account, or confirmed on this device as a guest)
 /// always wins and is never doubtful. Otherwise the GPS fix is resolved on the
@@ -101,10 +115,14 @@ final homeAreaProvider = FutureProvider<HomeArea?>((ref) async {
     );
   }
 
+  final mapPick = ref.watch(homeMapPickProvider);
+
   // 1) A region the user confirmed (account, or this device for a guest).
-  final saved = await ref
-      .watch(currentUserRegionProvider.future)
-      .catchError((Object _) => null);
+  final saved = mapPick
+      ? null
+      : await ref
+            .watch(currentUserRegionProvider.future)
+            .catchError((Object _) => null);
   if (saved != null && saved.source != RegionPreferenceSource.detected) {
     final area = await fromRegion(saved.regionId);
     if (area != null) return area;
@@ -141,7 +159,7 @@ final homeAreaProvider = FutureProvider<HomeArea?>((ref) async {
       markazEn: base?.markazEn,
       governorateAr: res.governorateNameAr ?? base?.governorateAr,
       governorateEn: res.governorateNameEn ?? base?.governorateEn,
-      doubtful: res.confidence == GeoConfidence.approx,
+      doubtful: !mapPick && res.confidence == GeoConfidence.approx,
     );
   }
   return HomeArea(address: location.detailedAddress);

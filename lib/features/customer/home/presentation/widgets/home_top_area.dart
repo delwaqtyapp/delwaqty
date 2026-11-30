@@ -69,6 +69,16 @@ class _HomeTopAreaState extends ConsumerState<HomeTopArea> {
     });
   }
 
+  /// Opens the map picker. A point picked there is session-only (that is what
+  /// the picker saves, for guests and signed-in users alike), so it wins over
+  /// the stored area for this session and the top area follows it.
+  Future<void> _pickOnMap() async {
+    final picked = await SmartMapPickerSheet.show(context);
+    if (picked != null && mounted) {
+      ref.read(homeMapPickProvider.notifier).picked();
+    }
+  }
+
   Future<void> _dismiss() =>
       ref.read(homeConfirmDoneProvider.notifier).markDone();
 
@@ -145,6 +155,7 @@ class _HomeTopAreaState extends ConsumerState<HomeTopArea> {
                           area: area,
                           onClose: () => _set(_Open.none),
                           onYes: () => _yes(area),
+                          onPickOnMap: _pickOnMap,
                         ),
                       ],
                       if (showCard) ...[
@@ -576,11 +587,13 @@ class _LocationPanel extends StatelessWidget {
     required this.area,
     required this.onClose,
     required this.onYes,
+    required this.onPickOnMap,
   });
 
   final HomeArea area;
   final VoidCallback onClose;
   final VoidCallback onYes;
+  final Future<void> Function() onPickOnMap;
 
   @override
   Widget build(BuildContext context) {
@@ -731,7 +744,7 @@ class _LocationPanel extends StatelessWidget {
             child: OutlinedButton(
               onPressed: () {
                 onClose();
-                unawaited(SmartMapPickerSheet.show(context));
+                unawaited(onPickOnMap());
               },
               style: OutlinedButton.styleFrom(
                 minimumSize: const Size.fromHeight(AppSpacing.d44),

@@ -1602,9 +1602,9 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
       _scrollToBottom();
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showTrackedSnackBar(SnackBar(content: Text(orderChatErrorText(context, e))));
+      ScaffoldMessenger.of(context).showTrackedSnackBar(
+        SnackBar(content: Text(orderChatErrorText(context, e))),
+      );
     }
   }
 

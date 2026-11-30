@@ -18511,6 +18511,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Not now'**
   String get quickRateLater;
+
+  /// Tooltip and screen-reader label of one rating star
+  ///
+  /// In en, this message translates to:
+  /// **'{n} of 5 stars'**
+  String quickRateStarLabel(int n);
 }
 
 class _AppLocalizationsDelegate

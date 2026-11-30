@@ -3532,5 +3532,10 @@
   "homeSearchSeeAll": "See all results",
   "checkoutPinHint": "The delivery pin stays at the map point. Use the map button to move it.",
   "quickRateTitle": "How was your last order?",
-  "quickRateLater": "Not now"
+  "quickRateLater": "Not now",
+  "quickRateStarLabel": "{n} of 5 stars",
+  "@quickRateStarLabel": {
+    "description": "Tooltip and screen-reader label of one rating star",
+    "placeholders": {"n": {"type": "int"}}
+  }
 }

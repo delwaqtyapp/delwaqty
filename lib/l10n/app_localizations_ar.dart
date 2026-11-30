@@ -9769,4 +9769,9 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get quickRateLater => 'مش دلوقتي';
+
+  @override
+  String quickRateStarLabel(int n) {
+    return '$n من 5 نجوم';
+  }
 }

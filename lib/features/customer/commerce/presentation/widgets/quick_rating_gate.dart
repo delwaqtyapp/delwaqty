@@ -100,6 +100,8 @@ class _QuickRatingGateState extends ConsumerState<QuickRatingGate> {
 
   Future<void> _show(Order order) async {
     if (_handled == order.id) return;
+    // Never stack over another modal or page; try again on the next rebuild.
+    if (ModalRoute.of(context)?.isCurrent == false) return;
     _handled = order.id;
     // Mark as shown first: the sheet appears once even if it is swiped away.
     await _dismiss(order.id);
@@ -200,61 +202,63 @@ class _QuickRatingSheetState extends ConsumerState<_QuickRatingSheet> {
           20,
           20 + MediaQuery.viewInsetsOf(context).bottom,
         ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              l10n.quickRateTitle,
-              textAlign: TextAlign.center,
-              style: theme.textTheme.titleLarge?.copyWith(
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              widget.order.merchantName,
-              textAlign: TextAlign.center,
-              style: theme.textTheme.bodyMedium,
-            ),
-            const SizedBox(height: 12),
-            _Stars(
-              key: const ValueKey('quickRateStore'),
-              value: _store,
-              onChanged: (v) => setState(() => _store = v),
-            ),
-            if (canRateDriver) ...[
-              const SizedBox(height: 16),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
               Text(
-                l10n.rateDriverPrompt,
+                l10n.quickRateTitle,
                 textAlign: TextAlign.center,
-                style: theme.textTheme.titleSmall,
+                style: theme.textTheme.titleLarge?.copyWith(
+                  fontWeight: FontWeight.bold,
+                ),
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 4),
+              Text(
+                widget.order.merchantName,
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodyMedium,
+              ),
+              const SizedBox(height: 12),
               _Stars(
-                key: const ValueKey('quickRateDriver'),
-                value: _driver,
-                onChanged: (v) => setState(() => _driver = v),
+                key: const ValueKey('quickRateStore'),
+                value: _store,
+                onChanged: (v) => setState(() => _store = v),
+              ),
+              if (canRateDriver) ...[
+                const SizedBox(height: 16),
+                Text(
+                  l10n.rateDriverPrompt,
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.titleSmall,
+                ),
+                const SizedBox(height: 8),
+                _Stars(
+                  key: const ValueKey('quickRateDriver'),
+                  value: _driver,
+                  onChanged: (v) => setState(() => _driver = v),
+                ),
+              ],
+              const SizedBox(height: 20),
+              FilledButton(
+                onPressed: _store < 1 || _busy
+                    ? null
+                    : () => _submit(ride?.id, ride?.driverId),
+                child: _busy
+                    ? const SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : Text(l10n.submit),
+              ),
+              TextButton(
+                onPressed: _busy ? null : () => Navigator.of(context).pop(),
+                child: Text(l10n.quickRateLater),
               ),
             ],
-            const SizedBox(height: 20),
-            FilledButton(
-              onPressed: _store < 1 || _busy
-                  ? null
-                  : () => _submit(ride?.id, ride?.driverId),
-              child: _busy
-                  ? const SizedBox(
-                      width: 20,
-                      height: 20,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : Text(l10n.submit),
-            ),
-            TextButton(
-              onPressed: _busy ? null : () => Navigator.of(context).pop(),
-              child: Text(l10n.quickRateLater),
-            ),
-          ],
+          ),
         ),
       ),
     );
@@ -274,6 +278,7 @@ class _Stars extends StatelessWidget {
         for (var i = 1; i <= 5; i++)
           IconButton(
             iconSize: 38,
+            tooltip: AppLocalizations.of(context).quickRateStarLabel(i),
             onPressed: () => onChanged(i),
             icon: Icon(
               i <= value ? Icons.star_rounded : Icons.star_outline_rounded,

@@ -9862,4 +9862,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get quickRateLater => 'Not now';
+
+  @override
+  String quickRateStarLabel(int n) {
+    return '$n of 5 stars';
+  }
 }

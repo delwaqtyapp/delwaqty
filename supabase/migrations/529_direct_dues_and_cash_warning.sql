@@ -1,7 +1,9 @@
 -- 529: merchant <-> driver dues for direct transfers, the confirmation-timeout sweep and the
 -- SPEC-17 early cash warning. Needs 528.
--- Owner decisions (2026-11-30): in transfer mode the merchant holds the money and pays the driver
--- his delivery fee (one due per order); no merchant answer inside the window -> dispute for the
+-- Owner decisions (2026-11-30), netting option B: the platform keeps crediting the driver exactly
+-- as today (driver_earnings untouched, no edit to the settlement functions). On a direct-pay order
+-- the MERCHANT owes the PLATFORM the full delivery fee (driver credit + commission), one due per
+-- order, settled monthly: the merchant marks it paid and the owner confirms or resolves it; no merchant answer inside the window -> dispute for the
 -- owner; platform commission settles monthly under the existing rules (nothing here moves it).
 -- This file replaces _settlement_escalation_sweep with its LIVE definition plus block 1b and the
 -- call to the direct payment sweep. Pre-image md5s are in the PR.
@@ -11,7 +13,7 @@ ALTER TABLE public.platform_settings
     CHECK (settlement_warn_percent BETWEEN 10 AND 100);
 ALTER TABLE public.drivers ADD COLUMN IF NOT EXISTS cash_warn_at timestamptz;
 
-CREATE TABLE IF NOT EXISTS public.merchant_driver_dues (
+CREATE TABLE IF NOT EXISTS public.merchant_fee_dues (
   order_id uuid PRIMARY KEY REFERENCES public.orders(id) ON DELETE CASCADE,
   merchant_id uuid NOT NULL REFERENCES public.merchants(id),
   driver_id uuid NOT NULL REFERENCES public.drivers(id),
@@ -24,10 +26,10 @@ CREATE TABLE IF NOT EXISTS public.merchant_driver_dues (
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
 );
-CREATE INDEX IF NOT EXISTS merchant_driver_dues_merchant_idx ON public.merchant_driver_dues (merchant_id, status);
-CREATE INDEX IF NOT EXISTS merchant_driver_dues_driver_idx ON public.merchant_driver_dues (driver_id, status);
-ALTER TABLE public.merchant_driver_dues ENABLE ROW LEVEL SECURITY;
-REVOKE ALL ON public.merchant_driver_dues FROM PUBLIC, anon, authenticated;
+CREATE INDEX IF NOT EXISTS merchant_fee_dues_merchant_idx ON public.merchant_fee_dues (merchant_id, status);
+CREATE INDEX IF NOT EXISTS merchant_fee_dues_driver_idx ON public.merchant_fee_dues (driver_id, status);
+ALTER TABLE public.merchant_fee_dues ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.merchant_fee_dues FROM PUBLIC, anon, authenticated;
 
 -- One due per order, created once the order is delivered AND the merchant (or the owner) has
 -- confirmed the transfer. Either event can come first.
@@ -49,7 +51,7 @@ BEGIN
     RETURN;
   END IF;
   SELECT COALESCE(settlement_remittance_due_hours, 24) INTO v_hours FROM public._settlement_settings();
-  INSERT INTO public.merchant_driver_dues (order_id, merchant_id, driver_id, amount, due_at)
+  INSERT INTO public.merchant_fee_dues (order_id, merchant_id, driver_id, amount, due_at)
   VALUES (p_order_id, o.merchant_id, o.driver_id, o.delivery_fee, now() + make_interval(hours => COALESCE(v_hours, 24)))
   ON CONFLICT (order_id) DO NOTHING;
 END;
@@ -89,7 +91,7 @@ CREATE TRIGGER direct_dues_after_confirmed AFTER UPDATE OF state ON public.order
   FOR EACH ROW WHEN (NEW.state = 'confirmed' AND OLD.state IS DISTINCT FROM 'confirmed')
   EXECUTE FUNCTION public._trg_direct_dues_payment();
 
-CREATE OR REPLACE FUNCTION public.merchant_mark_driver_due_paid(p_order_id uuid)
+CREATE OR REPLACE FUNCTION public.merchant_mark_fee_due_paid(p_order_id uuid)
  RETURNS jsonb
  LANGUAGE plpgsql
  SECURITY DEFINER
@@ -97,68 +99,38 @@ CREATE OR REPLACE FUNCTION public.merchant_mark_driver_due_paid(p_order_id uuid)
 AS $function$
 DECLARE
   v_uid uuid := auth.uid();
-  x public.merchant_driver_dues%ROWTYPE;
+  x public.merchant_fee_dues%ROWTYPE;
 BEGIN
   IF v_uid IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'UNAUTHENTICATED'); END IF;
-  SELECT * INTO x FROM public.merchant_driver_dues WHERE order_id = p_order_id FOR UPDATE;
+  SELECT * INTO x FROM public.merchant_fee_dues WHERE order_id = p_order_id FOR UPDATE;
   IF NOT FOUND OR NOT EXISTS (SELECT 1 FROM public.merchants m WHERE m.id = x.merchant_id AND m.owner_user_id = v_uid) THEN
     RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND');
   END IF;
   IF x.status = 'merchant_marked_paid' THEN RETURN jsonb_build_object('ok', true, 'status', x.status, 'already', true); END IF;
   IF x.status <> 'open' THEN RETURN jsonb_build_object('ok', false, 'code', 'INVALID_STATE'); END IF;
-  UPDATE public.merchant_driver_dues SET status = 'merchant_marked_paid', merchant_marked_at = now(), updated_at = now()
+  UPDATE public.merchant_fee_dues SET status = 'merchant_marked_paid', merchant_marked_at = now(), updated_at = now()
    WHERE order_id = p_order_id;
   PERFORM public._direct_log(p_order_id, x.merchant_id, 'due_marked_paid', jsonb_build_object('amount', x.amount));
   RETURN jsonb_build_object('ok', true, 'status', 'merchant_marked_paid');
 END;
 $function$;
 
-CREATE OR REPLACE FUNCTION public.driver_respond_driver_due(p_order_id uuid, p_received boolean)
+CREATE OR REPLACE FUNCTION public.owner_resolve_fee_due(p_order_id uuid, p_outcome text)
  RETURNS jsonb
  LANGUAGE plpgsql
  SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
 AS $function$
 DECLARE
-  v_uid uuid := auth.uid();
-  x public.merchant_driver_dues%ROWTYPE;
-BEGIN
-  IF v_uid IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'UNAUTHENTICATED'); END IF;
-  IF p_received IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'INVALID_INPUT'); END IF;
-  SELECT * INTO x FROM public.merchant_driver_dues WHERE order_id = p_order_id FOR UPDATE;
-  IF NOT FOUND OR NOT EXISTS (SELECT 1 FROM public.drivers d WHERE d.id = x.driver_id AND d.user_id = v_uid) THEN
-    RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND');
-  END IF;
-  IF x.status = 'settled' AND p_received THEN RETURN jsonb_build_object('ok', true, 'status', 'settled', 'already', true); END IF;
-  IF p_received THEN
-    IF x.status NOT IN ('open', 'merchant_marked_paid') THEN RETURN jsonb_build_object('ok', false, 'code', 'INVALID_STATE'); END IF;
-    UPDATE public.merchant_driver_dues SET status = 'settled', settled_at = now(), updated_at = now() WHERE order_id = p_order_id;
-  ELSE
-    IF x.status <> 'merchant_marked_paid' THEN RETURN jsonb_build_object('ok', false, 'code', 'INVALID_STATE'); END IF;
-    UPDATE public.merchant_driver_dues SET status = 'disputed', updated_at = now() WHERE order_id = p_order_id;
-  END IF;
-  PERFORM public._direct_log(p_order_id, x.merchant_id, CASE WHEN p_received THEN 'due_settled' ELSE 'due_disputed' END,
-                             jsonb_build_object('amount', x.amount));
-  RETURN jsonb_build_object('ok', true, 'status', CASE WHEN p_received THEN 'settled' ELSE 'disputed' END);
-END;
-$function$;
-
-CREATE OR REPLACE FUNCTION public.owner_resolve_driver_due(p_order_id uuid, p_outcome text)
- RETURNS jsonb
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO 'public', 'pg_temp'
-AS $function$
-DECLARE
-  x public.merchant_driver_dues%ROWTYPE;
+  x public.merchant_fee_dues%ROWTYPE;
 BEGIN
   IF auth.uid() IS NULL OR NOT public._is_owner_uid(auth.uid()) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
   IF p_outcome IS NULL OR p_outcome NOT IN ('settled', 'waived') THEN
     RETURN jsonb_build_object('ok', false, 'code', 'INVALID_OUTCOME');
   END IF;
-  SELECT * INTO x FROM public.merchant_driver_dues WHERE order_id = p_order_id FOR UPDATE;
-  IF NOT FOUND OR x.status <> 'disputed' THEN RETURN jsonb_build_object('ok', false, 'code', 'INVALID_STATE'); END IF;
-  UPDATE public.merchant_driver_dues
+  SELECT * INTO x FROM public.merchant_fee_dues WHERE order_id = p_order_id FOR UPDATE;
+  IF NOT FOUND OR x.status NOT IN ('open', 'merchant_marked_paid', 'disputed') THEN RETURN jsonb_build_object('ok', false, 'code', 'INVALID_STATE'); END IF;
+  UPDATE public.merchant_fee_dues
      SET status = p_outcome, settled_at = CASE WHEN p_outcome = 'settled' THEN now() ELSE settled_at END, updated_at = now()
    WHERE order_id = p_order_id;
   PERFORM public._direct_log(p_order_id, x.merchant_id, 'due_owner_resolved', jsonb_build_object('outcome', p_outcome));
@@ -167,7 +139,7 @@ END;
 $function$;
 
 -- Read-only statements. Amounts and statuses only: no payee, no customer data.
-CREATE OR REPLACE FUNCTION public.merchant_list_driver_dues(p_merchant_id uuid DEFAULT NULL)
+CREATE OR REPLACE FUNCTION public.merchant_list_fee_dues(p_merchant_id uuid DEFAULT NULL)
  RETURNS jsonb
  LANGUAGE plpgsql
  STABLE
@@ -181,27 +153,7 @@ BEGIN
   RETURN jsonb_build_object('ok', true, 'dues', COALESCE((SELECT jsonb_agg(jsonb_build_object(
     'order_ref', left(order_id::text, 8), 'order_id', order_id, 'amount', amount, 'currency', currency,
     'status', status, 'due_at', due_at) ORDER BY created_at DESC)
-    FROM (SELECT * FROM public.merchant_driver_dues WHERE merchant_id = v_m ORDER BY created_at DESC LIMIT 200) t), '[]'::jsonb));
-END;
-$function$;
-
-CREATE OR REPLACE FUNCTION public.driver_list_merchant_dues()
- RETURNS jsonb
- LANGUAGE plpgsql
- STABLE
- SECURITY DEFINER
- SET search_path TO 'public', 'pg_temp'
-AS $function$
-DECLARE v_uid uuid := auth.uid(); v_d uuid;
-BEGIN
-  IF v_uid IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'UNAUTHENTICATED'); END IF;
-  SELECT id INTO v_d FROM public.drivers WHERE user_id = v_uid LIMIT 1;
-  IF v_d IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'NO_DRIVER'); END IF;
-  RETURN jsonb_build_object('ok', true, 'dues', COALESCE((SELECT jsonb_agg(jsonb_build_object(
-    'order_ref', left(order_id::text, 8), 'order_id', order_id, 'amount', amount, 'currency', currency,
-    'status', status, 'due_at', due_at, 'merchant_name', mname) ORDER BY created_at DESC)
-    FROM (SELECT t.*, (SELECT m.name FROM public.merchants m WHERE m.id = t.merchant_id) AS mname
-            FROM public.merchant_driver_dues t WHERE t.driver_id = v_d ORDER BY t.created_at DESC LIMIT 200) t), '[]'::jsonb));
+    FROM (SELECT * FROM public.merchant_fee_dues WHERE merchant_id = v_m ORDER BY created_at DESC LIMIT 200) t), '[]'::jsonb));
 END;
 $function$;
 
@@ -237,16 +189,12 @@ END;
 $function$;
 REVOKE ALL ON FUNCTION public._direct_payment_sweep() FROM PUBLIC, anon, authenticated;
 
-REVOKE ALL ON FUNCTION public.merchant_mark_driver_due_paid(uuid) FROM PUBLIC, anon;
-REVOKE ALL ON FUNCTION public.driver_respond_driver_due(uuid, boolean) FROM PUBLIC, anon;
-REVOKE ALL ON FUNCTION public.owner_resolve_driver_due(uuid, text) FROM PUBLIC, anon;
-REVOKE ALL ON FUNCTION public.merchant_list_driver_dues(uuid) FROM PUBLIC, anon;
-REVOKE ALL ON FUNCTION public.driver_list_merchant_dues() FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.merchant_mark_driver_due_paid(uuid) TO authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.driver_respond_driver_due(uuid, boolean) TO authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.owner_resolve_driver_due(uuid, text) TO authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.merchant_list_driver_dues(uuid) TO authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.driver_list_merchant_dues() TO authenticated, service_role;
+REVOKE ALL ON FUNCTION public.merchant_mark_fee_due_paid(uuid) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.owner_resolve_fee_due(uuid, text) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.merchant_list_fee_dues(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.merchant_mark_fee_due_paid(uuid) TO authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.owner_resolve_fee_due(uuid, text) TO authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.merchant_list_fee_dues(uuid) TO authenticated, service_role;
 
 CREATE OR REPLACE FUNCTION public._settlement_escalation_sweep()
  RETURNS integer

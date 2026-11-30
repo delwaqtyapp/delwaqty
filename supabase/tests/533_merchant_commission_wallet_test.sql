@@ -5,7 +5,7 @@ DECLARE
   ow uuid := gen_random_uuid(); c uuid := gen_random_uuid(); mo uuid := gen_random_uuid(); mo2 uuid := gen_random_uuid();
   du uuid := gen_random_uuid(); du2 uuid := gen_random_uuid(); dr uuid := gen_random_uuid(); dr2 uuid := gen_random_uuid();
   m1 uuid := gen_random_uuid(); m2 uuid := gen_random_uuid(); rg uuid := gen_random_uuid();
-  o1 uuid := gen_random_uuid(); o2 uuid := gen_random_uuid(); o3 uuid := gen_random_uuid(); o4 uuid := gen_random_uuid(); o5 uuid := gen_random_uuid(); pr uuid := gen_random_uuid();
+  o1 uuid := gen_random_uuid(); o2 uuid := gen_random_uuid(); o3 uuid := gen_random_uuid(); o4 uuid := gen_random_uuid(); o5 uuid := gen_random_uuid(); pr uuid := gen_random_uuid(); o6 uuid := gen_random_uuid();
   v jsonb; n integer; b numeric; t uuid;
 BEGIN
   INSERT INTO auth.users(id,email) SELECT x, x::text||'@example.invalid' FROM unnest(ARRAY[ow,c,mo,mo2,du,du2]) x;
@@ -232,11 +232,18 @@ BEGIN
   PERFORM public.owner_unlock_merchant(m1, 'override');
   PERFORM set_config('role','none',true);
   IF NOT EXISTS (SELECT 1 FROM public.notifications WHERE user_id = mo AND type = 'wallet_unlocked') THEN RAISE EXCEPTION 'no unlock notice'; END IF;
-  -- reconcile cutoff: an older delivered direct order is not charged
-  UPDATE public.merchant_wallet_settings SET reconcile_from = now() + interval '1 day';
-  DELETE FROM public.merchant_commission_ledger WHERE false;
+  -- reconcile cutoff: an older delivered direct order stays uncharged until the cutoff moves back
+  INSERT INTO public.orders(id, user_id, merchant_id, merchant_name, driver_id, status, payment_status, payment_method, subtotal, delivery_fee, total_amount, created_at)
+    VALUES (o6, c, m1, 'Wallet Fixture One', dr, 'delivered', 'pending', 'instapay', 200, 0, 200, now() - interval '2 days');
+  INSERT INTO public.order_direct_payments(order_id, merchant_id, method_kind, payee_snapshot, state, agreed_fee, agreed_total)
+    VALUES (o6, m1, 'instapay', 'fixture-payee', 'confirmed', 0, 200);
+  UPDATE public.merchant_wallet_settings SET reconcile_from = now() - interval '1 day';
   PERFORM set_config('request.jwt.claim.sub','',true);
   PERFORM public._wallet_notify_sweep();
+  IF EXISTS (SELECT 1 FROM public.merchant_commission_ledger WHERE order_id = o6) THEN RAISE EXCEPTION 'sweep charged an order older than the cutoff'; END IF;
+  UPDATE public.merchant_wallet_settings SET reconcile_from = now() - interval '3 days';
+  PERFORM public._wallet_notify_sweep();
+  IF NOT EXISTS (SELECT 1 FROM public.merchant_commission_ledger WHERE order_id = o6 AND kind = 'commission') THEN RAISE EXCEPTION 'reconcile did not post inside the cutoff'; END IF;
   UPDATE public.merchant_wallet_settings SET reconcile_from = now();
   -- no FKs: deleting a merchant with history works (ledger rows stay)
   DELETE FROM public.pos_sales WHERE merchant_id = m2;

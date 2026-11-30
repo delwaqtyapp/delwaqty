@@ -47,6 +47,8 @@ CREATE TABLE IF NOT EXISTS public.merchant_wallet_changes (
   created_at timestamptz NOT NULL DEFAULT now()
 );
 
+-- Rule change vs the first draft: zero debt never locks, and an exact cover (balance >= buffer, buffer default 0) ends the episode.
+-- Known accepted gap: the lock binds the merchant's own owner uid; cashier/staff uids are not blocked.
 -- ---------- account, ledger, top-ups ----------
 -- No foreign keys to merchants/orders/drivers: the ledger is append-only history and must outlive deletes.
 CREATE TABLE IF NOT EXISTS public.merchant_commission_accounts (
@@ -780,7 +782,8 @@ BEGIN
   END LOOP;
   -- Reconcile: delivered direct orders missing their commission entry.
   FOR r IN SELECT o.id FROM public.orders o JOIN public.order_direct_payments p ON p.order_id = o.id
-            WHERE o.status = 'delivered' AND p.state NOT IN ('cancelled', 'closed_unpaid')
+            WHERE o.status = 'delivered' AND o.created_at >= (SELECT reconcile_from FROM public.merchant_wallet_settings WHERE id = 1)
+              AND p.state NOT IN ('cancelled', 'closed_unpaid')
               AND NOT EXISTS (SELECT 1 FROM public.merchant_commission_ledger l WHERE l.order_id = o.id AND l.kind = 'commission') LIMIT 200 LOOP
     BEGIN
       PERFORM public._direct_commission_post(r.id);

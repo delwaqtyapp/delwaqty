@@ -49,6 +49,11 @@ BEGIN
 
   -- pin recorded and matches
   ASSERT (SELECT pin FROM public.cashier_policy_pins WHERE table_name = 'cashier_audit_log') = public._cashier_policy_set_md5('cashier_audit_log'), '522 m: pin drift';
+  -- a merchant delete may cascade into the log (and only that path may delete rows)
+  PERFORM set_config('request.jwt.claims', '', true);
+  DELETE FROM public.merchants WHERE id = v_m;
+  SELECT count(*) INTO v_n FROM public.cashier_audit_log WHERE merchant_id = v_m;
+  ASSERT v_n = 0, '522 n: cascade did not clear the log';
   RAISE NOTICE '522 audit log: all assertions passed';
 END
 $$;

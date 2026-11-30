@@ -17,19 +17,16 @@ import 'package:delwaqty/l10n/app_localizations.dart';
 /// Parses a typed amount. Accepts Arabic-Indic and Persian digits and the
 /// Arabic decimal separator. Returns null unless finite, positive and sane.
 num? parseWalletAmount(String raw) {
-  const arabic = '٠١٢٣٤٥٦٧٨٩', persian = '۰۱۲۳۴۵۶۷۸۹';
   final b = StringBuffer();
   for (final r in raw.trim().runes) {
-    final c = String.fromCharCode(r);
-    final a = arabic.indexOf(c), p = persian.indexOf(c);
-    if (a >= 0) {
-      b.write(a);
-    } else if (p >= 0) {
-      b.write(p);
-    } else if (c == '٫' || c == ',' || c == '،') {
-      b.write('.');
+    if (r >= 0x660 && r <= 0x669) {
+      b.write(r - 0x660); // Arabic-Indic digits
+    } else if (r >= 0x6F0 && r <= 0x6F9) {
+      b.write(r - 0x6F0); // Persian digits
+    } else if (r == 0x66B || r == 0x2C || r == 0x60C) {
+      b.write('.'); // Arabic decimal separator, comma, Arabic comma
     } else {
-      b.write(c);
+      b.writeCharCode(r);
     }
   }
   final text = b.toString();

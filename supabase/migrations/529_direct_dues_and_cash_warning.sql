@@ -167,18 +167,17 @@ END;
 $function$;
 
 -- Read-only statements. Amounts and statuses only: no payee, no customer data.
-CREATE OR REPLACE FUNCTION public.merchant_list_driver_dues()
+CREATE OR REPLACE FUNCTION public.merchant_list_driver_dues(p_merchant_id uuid DEFAULT NULL)
  RETURNS jsonb
  LANGUAGE plpgsql
  STABLE
  SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
 AS $function$
-DECLARE v_uid uuid := auth.uid(); v_m uuid;
+DECLARE v_m uuid; v_code text;
 BEGIN
-  IF v_uid IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'UNAUTHENTICATED'); END IF;
-  SELECT id INTO v_m FROM public.merchants WHERE owner_user_id = v_uid ORDER BY created_at LIMIT 1;
-  IF v_m IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'NO_MERCHANT'); END IF;
+  SELECT m_id, m_code INTO v_m, v_code FROM public._direct_resolve_merchant(p_merchant_id);
+  IF v_m IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', v_code); END IF;
   RETURN jsonb_build_object('ok', true, 'dues', COALESCE((SELECT jsonb_agg(jsonb_build_object(
     'order_ref', left(order_id::text, 8), 'order_id', order_id, 'amount', amount, 'currency', currency,
     'status', status, 'due_at', due_at) ORDER BY created_at DESC)
@@ -241,12 +240,12 @@ REVOKE ALL ON FUNCTION public._direct_payment_sweep() FROM PUBLIC, anon, authent
 REVOKE ALL ON FUNCTION public.merchant_mark_driver_due_paid(uuid) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.driver_respond_driver_due(uuid, boolean) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.owner_resolve_driver_due(uuid, text) FROM PUBLIC, anon;
-REVOKE ALL ON FUNCTION public.merchant_list_driver_dues() FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.merchant_list_driver_dues(uuid) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.driver_list_merchant_dues() FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.merchant_mark_driver_due_paid(uuid) TO authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.driver_respond_driver_due(uuid, boolean) TO authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.owner_resolve_driver_due(uuid, text) TO authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.merchant_list_driver_dues() TO authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.merchant_list_driver_dues(uuid) TO authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.driver_list_merchant_dues() TO authenticated, service_role;
 
 CREATE OR REPLACE FUNCTION public._settlement_escalation_sweep()

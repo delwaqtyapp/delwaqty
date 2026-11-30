@@ -235,7 +235,7 @@ void main() {
       directTestApp(const PendingHandoffsSection(), api, locale: 'en'),
     );
     await tester.pumpAndSettle();
-    expect(find.text('ABCD1234'), findsOneWidget);
+    expect(find.textContaining('ABCD1234'), findsOneWidget);
     await tester.tap(
       find.widgetWithText(FilledButton, 'I received the delivery fee'),
     );

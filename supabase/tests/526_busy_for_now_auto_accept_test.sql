@@ -1,6 +1,6 @@
 -- Run after migration 526. Fixtures and rows roll back.
--- Busy pause (set_my_busy, MERCHANT_BUSY, self-heal by time, not client-writable,
--- merchants_public exposure) and server auto-accept in create_order.
+-- Busy pause (set_my_busy, MERCHANT_BUSY, self-heal by time, merchants_public exposure)
+-- and server auto-accept in create_order (cash orders only).
 BEGIN;
 DO $$
 DECLARE
@@ -63,7 +63,7 @@ BEGIN
   IF public.set_my_busy(15)->>'code' IS DISTINCT FROM 'RATE_LIMITED' THEN RAISE EXCEPTION 'no rate limit'; END IF;
   IF NOT (public.set_my_busy(0)->>'ok')::boolean THEN RAISE EXCEPTION 'clear blocked by rate limit'; END IF;
 
-  -- auto accept: off -> pending, on -> confirmed
+  -- auto accept: flag on + cash -> confirmed; flag on + non-cash -> stays pending; flag off -> pending
   PERFORM set_config('role','none',true);
   INSERT INTO public.restaurant_settings(merchant_id, auto_accept_orders) VALUES (mer, true);
   PERFORM set_config('request.jwt.claim.sub', c::text, true);
@@ -77,12 +77,15 @@ BEGIN
   v_res := public.create_order(mer, jsonb_build_array(jsonb_build_object('product_id', pr, 'quantity', 1)),
           'Test address', 30.0, 31.0, 'cash', null, null, 'auto-1');
   IF NOT (v_res->>'idempotent_replay')::boolean THEN RAISE EXCEPTION 'replay broken'; END IF;
+  v_res := public.create_order(mer, jsonb_build_array(jsonb_build_object('product_id', pr, 'quantity', 1)),
+          'Test address', 30.0, 31.0, 'instapay', null, null, 'auto-3');
+  IF v_res->>'status' <> 'pending' THEN RAISE EXCEPTION 'non-cash order was auto-accepted: %', v_res; END IF;
   PERFORM set_config('role','none',true);
   UPDATE public.restaurant_settings SET auto_accept_orders = false WHERE merchant_id = mer;
   PERFORM set_config('role','authenticated',true);
   v_res := public.create_order(mer, jsonb_build_array(jsonb_build_object('product_id', pr, 'quantity', 1)),
           'Test address', 30.0, 31.0, 'cash', null, null, 'auto-2');
-  IF v_res->>'status' <> 'pending' THEN RAISE EXCEPTION 'auto accept off but confirmed: %', v_res; END IF;
+  IF v_res->>'status' <> 'pending' THEN RAISE EXCEPTION 'flag off but order confirmed: %', v_res; END IF;
 END $$;
 SELECT 'PASS: 526_busy_for_now_auto_accept_test.sql' AS result;
 ROLLBACK;

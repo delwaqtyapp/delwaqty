@@ -5,7 +5,7 @@
 --    busy_until passed. create_order refuses MERCHANT_BUSY (hint = busy_until, UTC).
 --    In-flight pending orders are unaffected.
 -- B. create_order honours restaurant_settings.auto_accept_orders (it was ignored by the
---    server): pending -> confirmed right after insert, same status write as a manual
+--    server) for CASH orders only (other methods need the merchant to confirm receipt): pending -> confirmed right after insert, same status write as a manual
 --    accept so notification and settlement triggers behave identically.
 -- No money path changes. Rollback: supabase/rollback/526_busy_for_now_auto_accept_rollback.sql.
 
@@ -314,13 +314,15 @@ begin
     v_total := v_total - v_credit;
   end if;
 
-  -- 526: auto-accept. The server honours restaurant_settings.auto_accept_orders:
-  -- the order moves pending -> confirmed through the same status write a merchant
+  -- 526: auto-accept, cash orders only. The server honours restaurant_settings.auto_accept_orders
+  -- for cash: a transfer, wallet or card order needs the merchant to confirm receipt, so it
+  -- stays pending. The order moves pending -> confirmed through the same status write a merchant
   -- uses by hand (notify and settlement triggers run as for a manual accept). The
   -- merchant is already known to be active and open here.
   v_status := 'pending';
-  if exists (select 1 from public.restaurant_settings rs
-              where rs.merchant_id = p_merchant_id and rs.auto_accept_orders is true) then
+  if p_payment_method = 'cash'
+     and exists (select 1 from public.restaurant_settings rs
+                  where rs.merchant_id = p_merchant_id and rs.auto_accept_orders is true) then
     update public.orders set status = 'confirmed', updated_at = now()
      where id = v_order_id and status = 'pending';
     v_status := 'confirmed';

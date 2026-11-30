@@ -1,0 +1,84 @@
+-- Run after migration 534. Every fixture and resulting row is rolled back.
+-- Verifies: a non-owner admin cannot write the admin tables directly, cannot call any of the 14
+-- legacy admin mutators (all return 42501), cannot call the renamed _legacy_ bodies, still reads
+-- the tables, and the owner passes the gate.
+BEGIN;
+DO $$
+DECLARE
+  a uuid := gen_random_uuid();
+  t uuid := gen_random_uuid();
+  o uuid;
+  r text := '';
+  n int;
+  f text;
+  calls text[] := ARRAY[
+    $q$SELECT public.assign_admin_role('%A%'::uuid,'admin',null)$q$,
+    $q$SELECT public.assign_admin_role('x@example.invalid','admin',null)$q$,
+    $q$SELECT public.assign_admin_region('%A%'::uuid,'%A%'::uuid,'descendants')$q$,
+    $q$SELECT public.assign_admin_region('x@example.invalid','x','descendants')$q$,
+    $q$SELECT public.admin_assign_region_by_id('x@example.invalid','%A%'::uuid,'descendants')$q$,
+    $q$SELECT public.create_admin_account('%T%'::uuid,null,null,'descendants')$q$,
+    $q$SELECT public.grant_admin_permission('%T%'::uuid,'MEMBER_VIEW')$q$,
+    $q$SELECT public.revoke_admin_permission('%T%'::uuid,'MEMBER_VIEW')$q$,
+    $q$SELECT public.change_admin_supervisor('%T%'::uuid,'%A%'::uuid,null)$q$,
+    $q$SELECT public.deactivate_admin('%T%'::uuid,null)$q$,
+    $q$SELECT public.reactivate_admin('%T%'::uuid,null)$q$,
+    $q$SELECT public.admin_set_user_role('%T%'::uuid,'admin')$q$,
+    $q$SELECT public.admin_promote_and_configure_member('%T%'::uuid,'admin',null,null)$q$,
+    $q$SELECT public.admin_apply_role_template('%T%'::uuid,'x',null)$q$,
+    $q$SELECT public._legacy_grant_admin_permission('%T%'::uuid,'MEMBER_VIEW')$q$];
+BEGIN
+  SELECT id INTO o FROM public.users WHERE role = 'owner' LIMIT 1;
+  INSERT INTO auth.users(id,email) VALUES (a,a::text||'@example.invalid'),(t,t::text||'@example.invalid');
+  INSERT INTO public.users(id,email,role) VALUES (a,a::text||'@example.invalid','admin'),(t,t::text||'@example.invalid','customer')
+    ON CONFLICT(id) DO NOTHING;
+  INSERT INTO public.admin_management(admin_id,supervisor_id,is_active,created_by) VALUES (a,o,true,o);
+
+  PERFORM set_config('request.jwt.claims', json_build_object('sub',a,'role','authenticated')::text, true);
+  PERFORM set_config('request.jwt.claim.sub', a::text, true);
+  SET LOCAL ROLE authenticated;
+
+  -- 1. every mutator is forbidden for a non-owner admin (and the legacy body is not callable)
+  FOREACH f IN ARRAY calls LOOP
+    BEGIN
+      EXECUTE replace(replace(f,'%A%',a::text),'%T%',t::text);
+      RAISE EXCEPTION 'allowed: %', f;
+    EXCEPTION WHEN insufficient_privilege THEN NULL;
+    END;
+  END LOOP;
+
+  -- 2. direct writes on the three tables are denied
+  BEGIN INSERT INTO public.admin_permission_grants(admin_id,permission) VALUES (a,'MEMBER_VIEW'); RAISE EXCEPTION 'grant insert allowed';
+  EXCEPTION WHEN insufficient_privilege OR check_violation OR raise_exception THEN
+    IF SQLERRM = 'grant insert allowed' THEN RAISE; END IF; END;
+  BEGIN INSERT INTO public.admin_region_assignments(admin_id,region_id) SELECT a, id FROM public.regions LIMIT 1; RAISE EXCEPTION 'region insert allowed';
+  EXCEPTION WHEN insufficient_privilege OR check_violation OR raise_exception THEN
+    IF SQLERRM = 'region insert allowed' THEN RAISE; END IF; END;
+  BEGIN INSERT INTO public.admin_management(admin_id,supervisor_id) VALUES (t,a); RAISE EXCEPTION 'tree insert allowed';
+  EXCEPTION WHEN insufficient_privilege OR check_violation OR raise_exception THEN
+    IF SQLERRM = 'tree insert allowed' THEN RAISE; END IF; END;
+  BEGIN UPDATE public.admin_management SET supervisor_id = a WHERE admin_id = a; GET DIAGNOSTICS n = ROW_COUNT;
+    IF n <> 0 THEN RAISE EXCEPTION 'tree update allowed'; END IF;
+  EXCEPTION WHEN insufficient_privilege OR raise_exception THEN
+    IF SQLERRM = 'tree update allowed' THEN RAISE; END IF; END;
+  BEGIN DELETE FROM public.admin_management WHERE admin_id = o; GET DIAGNOSTICS n = ROW_COUNT;
+    IF n <> 0 THEN RAISE EXCEPTION 'owner row delete allowed'; END IF;
+  EXCEPTION WHEN insufficient_privilege OR raise_exception THEN
+    IF SQLERRM = 'owner row delete allowed' THEN RAISE; END IF; END;
+  BEGIN UPDATE public.admin_roles SET description = 'x'; RAISE EXCEPTION 'roles update allowed';
+  EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+
+  -- 3. reads still work for the admin
+  SELECT count(*) INTO n FROM public.admin_management;
+  IF n < 1 THEN RAISE EXCEPTION 'admin cannot read tree'; END IF;
+
+  -- 4. the owner passes the gate (fails later on the unknown permission, not on 42501)
+  PERFORM set_config('request.jwt.claims', json_build_object('sub',o,'role','authenticated')::text, true);
+  PERFORM set_config('request.jwt.claim.sub', o::text, true);
+  BEGIN PERFORM public.grant_admin_permission(t,'NOPE_NOT_A_PERMISSION'); RAISE EXCEPTION 'owner call did not fail inside';
+  EXCEPTION WHEN insufficient_privilege THEN RAISE EXCEPTION 'owner blocked by gate';
+            WHEN raise_exception THEN IF SQLERRM = 'owner call did not fail inside' THEN RAISE; END IF; END;
+  RESET ROLE;
+END;
+$$;
+ROLLBACK;

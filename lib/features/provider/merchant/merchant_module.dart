@@ -1,5 +1,5 @@
 import 'package:delwaqty/features/provider/merchant/presentation/pages/merchant_direct_methods_page.dart';
-import 'package:delwaqty/features/provider/merchant/presentation/pages/merchant_direct_dues_page.dart';
+import 'package:delwaqty/features/provider/merchant/presentation/pages/merchant_wallet_page.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart';
@@ -86,8 +86,8 @@ class MerchantModule extends FeatureModule {
               ),
             ),
             GoRoute(
-              path: 'direct-dues',
-              builder: (context, state) => MerchantDirectDuesPage(
+              path: 'wallet',
+              builder: (context, state) => MerchantWalletPage(
                 merchantId: state.uri.queryParameters['merchantId'],
               ),
             ),

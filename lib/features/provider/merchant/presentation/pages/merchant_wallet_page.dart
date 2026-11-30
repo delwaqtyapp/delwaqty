@@ -1,0 +1,349 @@
+import 'package:delwaqty/features/provider/merchant/presentation/providers/merchant_providers.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
+import 'package:timezone/data/latest.dart' as tzdata;
+import 'package:timezone/timezone.dart' as tz;
+import 'package:delwaqty/core/theme/app_spacing.dart';
+import 'package:delwaqty/core/theme/app_text_styles.dart';
+import 'package:delwaqty/core/extensions/context_extensions.dart';
+import 'package:delwaqty/core/utils/bidi_text.dart';
+import 'package:delwaqty/shared/widgets/error_state.dart';
+import 'package:delwaqty/features/provider/merchant/data/direct_payments_api.dart';
+import 'package:delwaqty/features/provider/merchant/presentation/widgets/direct_common.dart';
+import 'package:delwaqty/l10n/app_localizations.dart';
+
+/// Parses a typed amount. Accepts Arabic-Indic and Persian digits and the
+/// Arabic decimal separator. Returns null unless finite, positive and sane.
+num? parseWalletAmount(String raw) {
+  final b = StringBuffer();
+  for (final r in raw.trim().runes) {
+    if (r >= 0x660 && r <= 0x669) {
+      b.write(r - 0x660); // Arabic-Indic digits
+    } else if (r >= 0x6F0 && r <= 0x6F9) {
+      b.write(r - 0x6F0); // Persian digits
+    } else if (r == 0x66B || r == 0x2C || r == 0x60C) {
+      b.write('.'); // Arabic decimal separator, comma, Arabic comma
+    } else {
+      b.writeCharCode(r);
+    }
+  }
+  final text = b.toString();
+  if (!RegExp(r'^\d{1,6}(\.\d{1,2})?$').hasMatch(text)) return null;
+  final v = num.parse(text);
+  return v > 0 && v.isFinite ? v : null;
+}
+
+/// The merchant's prepaid commission account: balance, lock state, history
+/// and top-up requests. Money moves only through the server RPCs.
+class MerchantWalletPage extends ConsumerStatefulWidget {
+  const MerchantWalletPage({super.key, this.merchantId});
+  final String? merchantId;
+  @override
+  ConsumerState<MerchantWalletPage> createState() => _MerchantWalletPageState();
+}
+
+class _MerchantWalletPageState extends ConsumerState<MerchantWalletPage> {
+  MerchantWallet? _wallet;
+  List<PlatformAccount> _accounts = const [];
+  bool _loading = true, _busy = false;
+  Object? _error;
+  String? _merchantId;
+  final _amount = TextEditingController(), _ref = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    tzdata.initializeTimeZones();
+    _load();
+  }
+
+  @override
+  void dispose() {
+    _amount.dispose();
+    _ref.dispose();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      _merchantId =
+          widget.merchantId ??
+          await ref.read(providerMerchantIdProvider.future);
+      if (_merchantId == null || _merchantId!.isEmpty) {
+        throw const DirectPaymentException('NO_MERCHANT');
+      }
+      final w = await ref
+          .read(directPaymentsApiProvider)
+          .wallet(merchantId: _merchantId);
+      var accounts = const <PlatformAccount>[];
+      try {
+        accounts = await ref.read(directPaymentsApiProvider).platformAccounts();
+      } catch (_) {}
+      if (mounted) {
+        setState(() {
+          _wallet = w;
+          _accounts = accounts;
+        });
+      }
+    } catch (e) {
+      if (mounted) setState(() => _error = e);
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _topup() async {
+    final l = AppLocalizations.of(context);
+    final amount = parseWalletAmount(_amount.text);
+    if (_busy) return;
+    if (amount == null) {
+      context.showAppSnackBar(l.walletAmountInvalid, isError: true);
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      await ref
+          .read(directPaymentsApiProvider)
+          .requestTopup(
+            amount,
+            reference: _ref.text.trim().isEmpty ? null : _ref.text.trim(),
+            merchantId: _merchantId,
+          );
+      _amount.clear();
+      _ref.clear();
+      if (mounted) {
+        context.showAppSnackBar(l.walletTopupSent);
+        await _load();
+      }
+    } catch (e) {
+      if (mounted) {
+        context.showAppSnackBar(directErrorText(l, e), isError: true);
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  String _date(DateTime d) => DateFormat(
+    'dd/MM/yyyy HH:mm',
+    'en',
+  ).format(tz.TZDateTime.from(d, tz.getLocation('Africa/Cairo')));
+
+  String _money(AppLocalizations l, num v) => isolateLtr(
+    l.amountWithCurrency(v.abs().toStringAsFixed(2), l.currencySymbol),
+  );
+
+  String _kind(AppLocalizations l, String k) => switch (k) {
+    'topup' => l.walletKindTopup,
+    'commission' => l.walletKindCommission,
+    'delivery_commission' => l.walletKindDelivery,
+    'commission_reversal' ||
+    'delivery_commission_reversal' => l.walletKindReversal,
+    _ => l.walletKindAdjust,
+  };
+
+  String _topupStatus(AppLocalizations l, String s) => switch (s) {
+    'approved' => l.walletTopupApproved,
+    'rejected' => l.walletTopupRejected,
+    _ => l.walletTopupPending,
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    final w = _wallet;
+    final font = Theme.of(context).textTheme.bodyMedium?.fontFamily;
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(l.walletTitle, style: TextStyle(fontFamily: font)),
+        actions: [
+          IconButton(
+            onPressed: _busy || _loading ? null : _load,
+            icon: const Icon(Icons.refresh),
+            tooltip: l.refresh,
+          ),
+        ],
+      ),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : _error != null || w == null
+          ? ErrorState(message: directErrorText(l, _error), onRetry: _load)
+          : RefreshIndicator(
+              onRefresh: _load,
+              child: ListView(
+                padding: const EdgeInsetsDirectional.all(AppSpacing.lg),
+                children: [
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsetsDirectional.all(AppSpacing.lg),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            w.balance < 0
+                                ? l.walletOwed
+                                : w.balance > 0
+                                ? l.walletCredit
+                                : l.walletSettled,
+                            style: Theme.of(context).textTheme.titleMedium,
+                          ),
+                          Text(
+                            _money(l, w.balance),
+                            style: AppTextStyles.price,
+                          ),
+                          if (w.state != 'open') ...[
+                            const SizedBox(height: AppSpacing.sm),
+                            if (w.state != 'grace' ||
+                                (w.graceEndsAt?.isAfter(DateTime.now()) ??
+                                    false))
+                              Text(switch (w.state) {
+                                'locked' => l.walletStateLocked,
+                                'warning' => l.walletStateWarning,
+                                _ => l.walletStateGrace,
+                              }),
+                            if (!w.locked &&
+                                w.graceEndsAt != null &&
+                                w.graceEndsAt!.isAfter(DateTime.now()))
+                              Padding(
+                                padding: const EdgeInsetsDirectional.only(
+                                  top: AppSpacing.sm,
+                                ),
+                                child: Text(
+                                  l.walletGraceEnds(
+                                    isolateLtr(_date(w.graceEndsAt!)),
+                                  ),
+                                ),
+                              )
+                            else if (!w.locked)
+                              Padding(
+                                padding: const EdgeInsetsDirectional.only(
+                                  top: AppSpacing.sm,
+                                ),
+                                child: Text(l.walletGraceNeutral),
+                              ),
+                            if (!w.locked && w.debtCap != null)
+                              Padding(
+                                padding: const EdgeInsetsDirectional.only(
+                                  top: AppSpacing.sm,
+                                ),
+                                child: Text(
+                                  l.walletDebtCap(_money(l, w.debtCap!)),
+                                ),
+                              ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.lg),
+                  if (_accounts.isEmpty)
+                    Padding(
+                      padding: const EdgeInsetsDirectional.only(
+                        bottom: AppSpacing.md,
+                      ),
+                      child: Text(l.walletAccountsUnavailable),
+                    ),
+                  for (final a in _accounts)
+                    Card(
+                      margin: const EdgeInsetsDirectional.only(
+                        bottom: AppSpacing.md,
+                      ),
+                      child: ListTile(
+                        title: Text(
+                          a.method == 'instapay'
+                              ? l.walletAccountInstapay
+                              : l.walletAccountVodafone,
+                        ),
+                        subtitle: Text(
+                          isolateLtr(
+                            a.identifier.replaceAllMapped(
+                              RegExp(r'[@.\-_]'),
+                              (m) => '${m[0]}\u200B',
+                            ),
+                          ),
+                        ),
+                        trailing: IconButton(
+                          tooltip: l.walletPayeeCopy,
+                          icon: const Icon(Icons.copy),
+                          onPressed: () async {
+                            await Clipboard.setData(
+                              ClipboardData(text: a.identifier),
+                            );
+                            if (context.mounted) {
+                              context.showAppSnackBar(l.walletPayeeCopied);
+                            }
+                          },
+                        ),
+                      ),
+                    ),
+                  Text(
+                    _accounts.isEmpty
+                        ? l.walletTopupHelpNoDestination
+                        : l.walletTopupHelp,
+                    style: Theme.of(context).textTheme.bodyMedium,
+                  ),
+                  const SizedBox(height: AppSpacing.md),
+                  TextField(
+                    controller: _amount,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    decoration: InputDecoration(labelText: l.walletTopupAmount),
+                  ),
+                  const SizedBox(height: AppSpacing.md),
+                  TextField(
+                    controller: _ref,
+                    maxLength: 80,
+                    decoration: InputDecoration(labelText: l.walletTopupRef),
+                  ),
+                  FilledButton(
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(0, AppSpacing.d48),
+                    ),
+                    onPressed: _busy ? null : _topup,
+                    child: Text(
+                      l.walletTopupAction,
+                      style: TextStyle(fontFamily: font),
+                    ),
+                  ),
+                  if (w.topups.isNotEmpty) ...[
+                    const SizedBox(height: AppSpacing.lg),
+                    Text(
+                      l.walletTopupsTitle,
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                    for (final t in w.topups)
+                      ListTile(
+                        contentPadding: EdgeInsetsDirectional.zero,
+                        title: Text(_money(l, t.amount)),
+                        subtitle: Text(
+                          '${_topupStatus(l, t.status)}\n${isolateLtr(_date(t.createdAt))}',
+                        ),
+                      ),
+                  ],
+                  const SizedBox(height: AppSpacing.lg),
+                  Text(
+                    l.walletLedgerTitle,
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                  if (w.ledger.isEmpty) Text(l.walletLedgerEmpty),
+                  for (final e in w.ledger)
+                    ListTile(
+                      contentPadding: EdgeInsetsDirectional.zero,
+                      title: Text(_kind(l, e.kind)),
+                      subtitle: Text(
+                        '${e.amount < 0 ? '-' : '+'}${_money(l, e.amount)}\n${e.orderRef.isEmpty ? '' : '${isolateLtr(e.orderRef)}  '}${isolateLtr(_date(e.createdAt))}',
+                      ),
+                    ),
+                ],
+              ),
+            ),
+    );
+  }
+}

@@ -10479,4 +10479,150 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get adminOwnerOnly => 'صاحب الحساب فقط هو من يقدر يعمل ده حاليا.';
+
+  @override
+  String get walletTitle => 'حساب العمولة';
+
+  @override
+  String get walletOwed => 'عليك للمنصة';
+
+  @override
+  String get walletCredit => 'رصيدك';
+
+  @override
+  String get walletSettled => 'الحساب مسدّد';
+
+  @override
+  String get walletStateGrace =>
+      'سدّد خلال فترة السماح علشان تفضل تستقبل طلبات.';
+
+  @override
+  String get walletStateWarning => 'محلك هيتقفل قريب لو ما شحنتش الحساب.';
+
+  @override
+  String get walletStateLocked =>
+      'محلك مقفول قدام الطلبات الجديدة لحد ما تشحن الحساب. الطلبات الجارية هتكمل عادي.';
+
+  @override
+  String walletGraceEnds(String date) {
+    return 'سدّد قبل $date';
+  }
+
+  @override
+  String walletDebtCap(String amount) {
+    return 'بيتقفل تلقائي لما يوصل $amount عليك';
+  }
+
+  @override
+  String get walletTopupAction => 'حوّلت مبلغ';
+
+  @override
+  String get walletTopupHelp =>
+      'حوّل المبلغ للمنصة وبعدها اكتب المبلغ ورقم التحويل. المنصة بتراجعه وتضيفه لحسابك.';
+
+  @override
+  String get walletTopupHelpNoDestination =>
+      'لو حوّلت مبلغ قبل كده، اكتب المبلغ ورقم التحويل هنا. المنصة بتراجعه وتضيفه لحسابك. التحويلات الجديدة ابعتها بعد ما بيانات الدفع تظهر.';
+
+  @override
+  String get walletTopupAmount => 'المبلغ';
+
+  @override
+  String get walletTopupRef => 'رقم التحويل';
+
+  @override
+  String get walletTopupSent => 'اتبعت طلب الشحن. هيتضاف بعد المراجعة.';
+
+  @override
+  String get walletTopupPending => 'في انتظار المراجعة';
+
+  @override
+  String get walletTopupApproved => 'اتضاف';
+
+  @override
+  String get walletTopupRejected => 'مرفوض';
+
+  @override
+  String get walletTopupsTitle => 'طلبات الشحن';
+
+  @override
+  String get walletLedgerTitle => 'سجل الحساب';
+
+  @override
+  String get walletLedgerEmpty => 'مفيش حركات لسه';
+
+  @override
+  String get walletKindTopup => 'شحن';
+
+  @override
+  String get walletKindCommission => 'عمولة الطلب';
+
+  @override
+  String get walletKindDelivery => 'عمولة التوصيل';
+
+  @override
+  String get walletKindReversal => 'عمولة مرتجعة';
+
+  @override
+  String get walletKindAdjust => 'تسوية';
+
+  @override
+  String get walletLocked => 'محلك مقفول لأن حساب العمولة متأخر.';
+
+  @override
+  String get walletDebt => 'سدّد حساب العمولة الأول قبل ما تغيّر ده.';
+
+  @override
+  String get handoffConfirm => 'سلّمت أجرة التوصيل';
+
+  @override
+  String get handoffConfirmDriver => 'استلمت أجرة التوصيل';
+
+  @override
+  String get handoffConfirmBody => 'أكّد بس لو الفلوس اتسلمت فعلاً.';
+
+  @override
+  String get handoffComplain => 'بلّغ عن مشكلة';
+
+  @override
+  String get handoffReasonHint => 'إيه اللي حصل؟';
+
+  @override
+  String get handoffDone => 'اتحفظ';
+
+  @override
+  String get handoffComplaintSent => 'البلاغ اتبعت للمنصة.';
+
+  @override
+  String get walletAmountInvalid => 'اكتب مبلغ أكبر من صفر، زي 200 أو 150.50.';
+
+  @override
+  String get walletErrPending =>
+      'عندك طلبات شحن كتير مستنية. استنى المراجعة الأول.';
+
+  @override
+  String get walletErrProof => 'الإثبات المرفق مش صالح.';
+
+  @override
+  String get walletErrNoMerchant => 'مفيش محل لحسابك ده.';
+
+  @override
+  String get walletAccountInstapay => 'إنستا باي';
+
+  @override
+  String get walletAccountVodafone => 'فودافون كاش';
+
+  @override
+  String get walletAccountsUnavailable =>
+      'بيانات الدفع مش متاحة دلوقتي. اسحب للتحديث.';
+
+  @override
+  String get walletPayeeCopy => 'نسخ';
+
+  @override
+  String get walletPayeeCopied => 'اتنسخ';
+
+  @override
+  String get walletGraceNeutral =>
+      'سدّد المبلغ اللي عليك علشان محلك يفضل مفتوح.';
 }

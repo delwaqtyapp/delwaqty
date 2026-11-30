@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:delwaqty/core/theme/app_theme.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:delwaqty/features/provider/merchant/data/direct_payments_api.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/pages/merchant_direct_methods_page.dart';
-import 'package:delwaqty/features/provider/merchant/presentation/pages/merchant_direct_dues_page.dart';
+import 'package:delwaqty/features/provider/merchant/presentation/pages/merchant_wallet_page.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/widgets/direct_order_card.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/widgets/order_transfer_flow.dart';
@@ -73,46 +74,146 @@ void main() {
     );
     expect(tester.takeException(), isNull);
   });
-  testWidgets('dues require explicit confirmation before mark RPC', (
+  testWidgets('wallet shows lock state and sends a top-up request', (
     tester,
   ) async {
-    var marks = 0;
+    Map<String, dynamic>? sent;
     final api = DirectPaymentsApi(
       call: (name, params) async {
-        if (name == 'merchant_mark_fee_due_paid') {
-          marks++;
-          return {'ok': true};
+        if (name == 'merchant_request_commission_topup') {
+          sent = params;
+          return {'ok': true, 'id': 'x'};
+        }
+        if (name == 'get_active_receiving_accounts') {
+          return {
+            'ok': true,
+            'accounts': [
+              {
+                'method': 'instapay',
+                'account_identifier': 'ACCT_A_PLACEHOLDER',
+              },
+              {
+                'method': 'vodafone_cash',
+                'account_identifier': 'ACCT_B_PLACEHOLDER',
+              },
+            ],
+          };
         }
         return {
           'ok': true,
-          'dues': [
+          'merchant_id': 'm',
+          'currency': 'EGP',
+          'status': {
+            'state': 'locked',
+            'balance': -42.5,
+            'debt': 42.5,
+            'debt_cap': 500,
+            'grace_ends_at': '2026-12-01T00:00:00+02:00',
+          },
+          'ledger': [
             {
-              'order_id': 'order',
-              'order_ref': 'TEST',
-              'amount': 20,
-              'currency': 'EGP',
-              'status': 'open',
-              'due_at': '2026-12-01T00:00:00+02:00',
+              'kind': 'commission',
+              'order_ref': 'ABCD1234',
+              'amount': -1.5,
+              'balance_after': -42.5,
+              'created_at': '2026-12-01T00:00:00+02:00',
             },
           ],
+          'topups': [],
         };
       },
     );
+    tester.view.physicalSize = const Size(800, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
     await tester.pumpWidget(
       directTestApp(
-        const MerchantDirectDuesPage(merchantId: 'selected-store'),
+        const MerchantWalletPage(merchantId: 'selected-store'),
         api,
         locale: 'en',
       ),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('I paid the platform'));
+    expect(find.text('You owe the platform'), findsOneWidget);
+    expect(find.text('InstaPay'), findsOneWidget);
+    expect(find.text('Vodafone Cash'), findsOneWidget);
+    expect(find.textContaining('ACCT_'), findsWidgets);
+    expect(find.textContaining('unavailable'), findsNothing);
+    expect(find.byType(SelectableText), findsNothing);
+    expect(find.textContaining('Already sent a top-up'), findsNothing);
+    String? copied;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied = (call.arguments as Map)['text'] as String?;
+        }
+        return null;
+      },
+    );
+    await tester.tap(find.byIcon(Icons.copy).first);
+    await tester.pump();
+    expect(copied, 'ACCT_A_PLACEHOLDER');
+    expect(find.textContaining('closed to new orders'), findsOneWidget);
+    await tester.enterText(find.byType(TextField).first, '100');
+    await tester.ensureVisible(find.text('I sent a top-up'));
+    await tester.tap(find.text('I sent a top-up'));
     await tester.pumpAndSettle();
-    expect(marks, 0);
-    await tester.tap(find.text('Cancel'));
-    await tester.pumpAndSettle();
-    expect(marks, 0);
+    expect(sent?['p_amount'], 100);
+    expect(sent?['p_merchant_id'], 'selected-store');
     expect(tester.takeException(), isNull);
+  });
+  testWidgets('without account details the help names the past-transfer case', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(800, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final api = DirectPaymentsApi(
+      call: (name, params) async {
+        if (name == 'get_active_receiving_accounts') {
+          return {'ok': true, 'accounts': []};
+        }
+        return {
+          'ok': true,
+          'merchant_id': 'm',
+          'currency': 'EGP',
+          'status': {
+            'state': 'open',
+            'balance': 0,
+            'debt': 0,
+            'debt_cap': 500,
+            'grace_ends_at': null,
+          },
+          'ledger': [],
+          'topups': [],
+        };
+      },
+    );
+    await tester.pumpWidget(
+      directTestApp(
+        const MerchantWalletPage(merchantId: 'm'),
+        api,
+        locale: 'en',
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Payment details unavailable'), findsOneWidget);
+    expect(find.textContaining('Already sent a top-up'), findsOneWidget);
+    expect(
+      find.textContaining('Send the amount to the platform'),
+      findsNothing,
+    );
+  });
+  test('wallet amount parsing', () {
+    expect(parseWalletAmount('٢٠٠'), 200);
+    expect(parseWalletAmount('150,5'), 150.5);
+    expect(parseWalletAmount('١٥٠٫٥٠'), 150.5);
+    expect(parseWalletAmount('Infinity'), isNull);
+    expect(parseWalletAmount('0'), isNull);
+    expect(parseWalletAmount('-5'), isNull);
+    expect(parseWalletAmount('1e9'), isNull);
+    expect(parseWalletAmount(''), isNull);
   });
   testWidgets('customer quote acceptance sends the displayed quote and total', (
     t,
@@ -308,7 +409,7 @@ void main() {
     },
   );
   testWidgets(
-    'selected store scopes list, enable and dues for multi-store owner',
+    'selected store scopes list, enable and wallet for multi-store owner',
     (t) async {
       final calls = <String>[];
       final api = DirectPaymentsApi(
@@ -317,22 +418,31 @@ void main() {
           if ([
             'merchant_list_payment_methods',
             'merchant_set_direct_enabled',
-            'merchant_list_fee_dues',
+            'merchant_wallet_status',
           ].contains(name))
             expect(params['p_merchant_id'], 'store-B');
-          if (name == 'merchant_list_fee_dues')
+          if (name == 'merchant_wallet_status')
             return {
               'ok': true,
-              'dues': [
+              'merchant_id': 'm',
+              'currency': 'EGP',
+              'status': {
+                'state': 'locked',
+                'balance': -42.5,
+                'debt': 42.5,
+                'debt_cap': 500,
+                'grace_ends_at': '2026-12-01T00:00:00+02:00',
+              },
+              'ledger': [
                 {
-                  'order_id': 'test',
-                  'order_ref': 'TEST',
-                  'amount': 20,
-                  'currency': 'EGP',
-                  'status': 'open',
-                  'due_at': '2026-12-01T00:00:00+02:00',
+                  'kind': 'commission',
+                  'order_ref': 'ABCD1234',
+                  'amount': -1.5,
+                  'balance_after': -42.5,
+                  'created_at': '2026-12-01T00:00:00+02:00',
                 },
               ],
+              'topups': [],
             };
           return {
             'ok': true,
@@ -361,13 +471,13 @@ void main() {
       expect(calls, contains('merchant_set_direct_enabled'));
       await t.pumpWidget(
         directTestApp(
-          const MerchantDirectDuesPage(merchantId: 'store-B'),
+          const MerchantWalletPage(merchantId: 'store-B'),
           api,
           locale: 'en',
         ),
       );
       await t.pumpAndSettle();
-      expect(calls, contains('merchant_list_fee_dues'));
+      expect(calls, contains('merchant_wallet_status'));
       await t.pumpWidget(const SizedBox());
     },
   );

@@ -10579,4 +10579,155 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get adminOwnerOnly => 'Only the account owner can do this for now.';
+
+  @override
+  String get walletTitle => 'Commission';
+
+  @override
+  String get walletOwed => 'You owe the platform';
+
+  @override
+  String get walletCredit => 'Your credit';
+
+  @override
+  String get walletSettled => 'Account is clear';
+
+  @override
+  String get walletStateGrace =>
+      'Pay within the grace period to keep taking orders.';
+
+  @override
+  String get walletStateWarning =>
+      'Your shop will close soon unless you top up.';
+
+  @override
+  String get walletStateLocked =>
+      'Your shop is closed to new orders until you top up. Orders already in progress will still finish.';
+
+  @override
+  String walletGraceEnds(String date) {
+    return 'Pay before $date';
+  }
+
+  @override
+  String walletDebtCap(String amount) {
+    return 'Closes automatically at $amount owed';
+  }
+
+  @override
+  String get walletTopupAction => 'I sent a top-up';
+
+  @override
+  String get walletTopupHelp =>
+      'Send the amount to the platform, then tell us the amount and your transfer reference. The platform checks it and credits your account.';
+
+  @override
+  String get walletTopupHelpNoDestination =>
+      'Already sent a top-up? Tell us the amount and your transfer reference here. The platform checks it and credits your account. Send new top-ups only after the payment details show.';
+
+  @override
+  String get walletTopupAmount => 'Amount';
+
+  @override
+  String get walletTopupRef => 'Transfer reference';
+
+  @override
+  String get walletTopupSent =>
+      'Top-up request sent. It will be credited after review.';
+
+  @override
+  String get walletTopupPending => 'Waiting for review';
+
+  @override
+  String get walletTopupApproved => 'Credited';
+
+  @override
+  String get walletTopupRejected => 'Rejected';
+
+  @override
+  String get walletTopupsTitle => 'Top-up requests';
+
+  @override
+  String get walletLedgerTitle => 'Account history';
+
+  @override
+  String get walletLedgerEmpty => 'No entries yet';
+
+  @override
+  String get walletKindTopup => 'Top-up';
+
+  @override
+  String get walletKindCommission => 'Order commission';
+
+  @override
+  String get walletKindDelivery => 'Delivery commission';
+
+  @override
+  String get walletKindReversal => 'Commission returned';
+
+  @override
+  String get walletKindAdjust => 'Adjustment';
+
+  @override
+  String get walletLocked =>
+      'Your shop is locked because the commission account is overdue.';
+
+  @override
+  String get walletDebt =>
+      'Clear your commission account before changing this.';
+
+  @override
+  String get handoffConfirm => 'I handed over the delivery fee';
+
+  @override
+  String get handoffConfirmDriver => 'I received the delivery fee';
+
+  @override
+  String get handoffConfirmBody => 'Confirm only when the money changed hands.';
+
+  @override
+  String get handoffComplain => 'Report a problem';
+
+  @override
+  String get handoffReasonHint => 'What went wrong?';
+
+  @override
+  String get handoffDone => 'Saved';
+
+  @override
+  String get handoffComplaintSent => 'Report sent to the platform.';
+
+  @override
+  String get walletAmountInvalid =>
+      'Enter an amount above zero, such as 200 or 150.50.';
+
+  @override
+  String get walletErrPending =>
+      'You already have several top-up requests waiting. Wait for review first.';
+
+  @override
+  String get walletErrProof => 'The attached proof is not valid.';
+
+  @override
+  String get walletErrNoMerchant => 'No shop found for this account.';
+
+  @override
+  String get walletAccountInstapay => 'InstaPay';
+
+  @override
+  String get walletAccountVodafone => 'Vodafone Cash';
+
+  @override
+  String get walletAccountsUnavailable =>
+      'Payment details unavailable. Pull to refresh.';
+
+  @override
+  String get walletPayeeCopy => 'Copy';
+
+  @override
+  String get walletPayeeCopied => 'Copied';
+
+  @override
+  String get walletGraceNeutral =>
+      'Pay the amount you owe to keep your shop open.';
 }

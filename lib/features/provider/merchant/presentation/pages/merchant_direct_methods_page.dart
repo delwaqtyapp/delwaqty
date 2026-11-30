@@ -205,14 +205,14 @@ class _MerchantDirectMethodsPageState
                         ? null
                         : () => context.push(
                             Uri(
-                              path: '/merchant-dashboard/direct-dues',
+                              path: '/merchant-dashboard/wallet',
                               queryParameters: _merchantId == null
                                   ? null
                                   : {'merchantId': _merchantId!},
                             ).toString(),
                           ),
                     child: Text(
-                      l.directDues,
+                      l.walletTitle,
                       style: TextStyle(
                         fontFamily: Theme.of(context)
                             .textTheme

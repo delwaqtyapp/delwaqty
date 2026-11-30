@@ -59,6 +59,20 @@ BEGIN
   UPDATE public.rides SET driver_id = du WHERE id = rid;
   IF (SELECT participant_ids FROM public.chat_rooms WHERE id = droom) @> ARRAY[dr2] THEN RAISE EXCEPTION 'second driver kept the room'; END IF;
 
+  -- driver unassigned: no NULL participant, a non-participant gets nothing from the contact RPC
+  UPDATE public.rides SET driver_id = NULL WHERE id = rid;
+  IF array_position((SELECT participant_ids FROM public.chat_rooms WHERE id = droom), NULL) IS NOT NULL THEN RAISE EXCEPTION 'NULL participant after unassign'; END IF;
+  IF (SELECT array_length(participant_ids,1) FROM public.chat_rooms WHERE id = droom) IS DISTINCT FROM 1 THEN RAISE EXCEPTION 'unassign left a driver in the room'; END IF;
+  v_blocked := false;
+  BEGIN UPDATE public.chat_rooms SET participant_ids = ARRAY[cu, NULL]::uuid[] WHERE id = droom;
+  EXCEPTION WHEN check_violation THEN v_blocked := true; END;
+  IF NOT v_blocked THEN RAISE EXCEPTION 'NULL participant accepted'; END IF;
+  PERFORM set_config('request.jwt.claim.sub', ot::text, true);
+  PERFORM set_config('role','authenticated',true);
+  IF public.get_support_room_contact(droom) IS NOT NULL THEN RAISE EXCEPTION 'non-participant got contact after unassign'; END IF;
+  PERFORM set_config('role','none',true);
+  UPDATE public.rides SET driver_id = du WHERE id = rid;
+
   -- stranger cannot open
   PERFORM set_config('role','none',true);
   PERFORM set_config('request.jwt.claim.sub', ot::text, true);

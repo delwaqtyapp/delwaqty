@@ -15,6 +15,9 @@ ALTER TABLE public.chat_rooms ADD CONSTRAINT chat_rooms_closed_reason_check
          ('merchant', 'driver', 'admin', 'delivered_and_rated', 'auto_no_rating', 'order_cancelled'));
 UPDATE public.chat_rooms SET order_chat_kind = 'merchant'
  WHERE room_type = 'order' AND order_chat_kind IS NULL;
+ALTER TABLE public.chat_rooms DROP CONSTRAINT IF EXISTS chat_rooms_order_no_null_participant;
+ALTER TABLE public.chat_rooms ADD CONSTRAINT chat_rooms_order_no_null_participant
+  CHECK (room_type <> 'order' OR array_position(participant_ids, NULL) IS NULL);
 ALTER TABLE public.chat_rooms DROP CONSTRAINT IF EXISTS chat_rooms_order_kind_required;
 ALTER TABLE public.chat_rooms ADD CONSTRAINT chat_rooms_order_kind_required
   CHECK (room_type <> 'order' OR order_chat_kind IS NOT NULL);
@@ -215,7 +218,7 @@ BEGIN
     FROM public.chat_rooms
    WHERE room_type = 'order' AND order_id = p_order_id AND order_chat_kind = 'merchant';
   IF FOUND THEN
-    IF NOT (v_uid = ANY (v_parts)) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
+    IF NOT (COALESCE(v_uid = ANY (v_parts), false)) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
     v_reason := public._order_chat_close_reason(v_room);
     IF v_reason IS NOT NULL THEN
       PERFORM public._order_chat_close_now(v_room, v_reason, NULL);
@@ -275,16 +278,17 @@ BEGIN
    WHERE room_type = 'order' AND order_id = p_order_id AND order_chat_kind = 'delivery';
   IF FOUND THEN
     -- Driver reassignment: any earlier driver of this order leaves the room, the current one joins.
-    IF NOT (v_driver_user = ANY (v_parts))
+    IF NOT (COALESCE(v_driver_user = ANY (v_parts), false))
        OR EXISTS (SELECT 1 FROM unnest(v_parts) x JOIN public.drivers d2 ON d2.user_id = x
                    WHERE x <> v_driver_user AND x <> o.user_id) THEN
       v_parts := ARRAY(
         SELECT DISTINCT x FROM unnest(v_parts || v_driver_user) AS x
-         WHERE x = v_driver_user OR x = o.user_id
-            OR NOT EXISTS (SELECT 1 FROM public.drivers d3 WHERE d3.user_id = x));
+         WHERE x IS NOT NULL
+           AND (x = v_driver_user OR x = o.user_id
+                OR NOT EXISTS (SELECT 1 FROM public.drivers d3 WHERE d3.user_id = x)));
       UPDATE public.chat_rooms SET participant_ids = v_parts, updated_at = now() WHERE id = v_room;
     END IF;
-    IF NOT (v_uid = ANY (v_parts)) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
+    IF NOT (COALESCE(v_uid = ANY (v_parts), false)) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
     v_reason := public._order_chat_close_reason(v_room);
     IF v_reason IS NOT NULL THEN
       PERFORM public._order_chat_close_now(v_room, v_reason, NULL);
@@ -343,7 +347,7 @@ BEGIN
   UPDATE public.chat_rooms
      SET participant_ids = array_append(participant_ids, v_uid), updated_at = now()
    WHERE room_type = 'order' AND order_id = p_order_id AND is_active
-     AND NOT (v_uid = ANY (participant_ids));
+     AND NOT (COALESCE(v_uid = ANY (participant_ids), false));
   PERFORM public.write_audit('ORDER_CHAT_ADMIN_JOIN', 'order_chat', p_order_id::text,
                              jsonb_build_object('room_id', v_room));
   RETURN v_room;
@@ -368,7 +372,7 @@ BEGIN
   IF NOT FOUND THEN RAISE EXCEPTION 'Room not found'; END IF;
   SELECT o.user_id INTO v_customer FROM public.orders o WHERE o.id = rm.order_id;
   IF v_uid = v_customer
-     OR NOT (v_uid = ANY (rm.participant_ids))
+     OR NOT (COALESCE(v_uid = ANY (rm.participant_ids), false))
      OR v_uid IS DISTINCT FROM public._order_chat_counterpart(p_room_id) THEN
     RAISE EXCEPTION 'Not authorized';
   END IF;
@@ -432,7 +436,7 @@ BEGIN
   SELECT * INTO rm FROM public.chat_rooms WHERE id = p_room_id AND room_type = 'order';
   IF NOT FOUND THEN RETURN jsonb_build_object('ok', false, 'reason', 'NOT_FOUND'); END IF;
   SELECT * INTO o FROM public.orders WHERE id = rm.order_id;
-  IF NOT FOUND OR o.user_id IS DISTINCT FROM v_uid OR NOT (v_uid = ANY (rm.participant_ids)) THEN
+  IF NOT FOUND OR o.user_id IS DISTINCT FROM v_uid OR NOT (COALESCE(v_uid = ANY (rm.participant_ids), false)) THEN
     RETURN jsonb_build_object('ok', false, 'reason', 'FORBIDDEN');
   END IF;
   IF NOT (o.status = 'delivered' OR NOT rm.is_active OR public._order_chat_close_reason(p_room_id) IS NOT NULL) THEN
@@ -489,7 +493,7 @@ BEGIN
   SELECT * INTO rm FROM public.chat_rooms WHERE id = p_room_id AND room_type = 'order';
   IF NOT FOUND THEN RAISE EXCEPTION 'Room not found'; END IF;
   SELECT * INTO o FROM public.orders WHERE id = rm.order_id;
-  IF NOT FOUND OR o.user_id IS DISTINCT FROM v_uid OR NOT (v_uid = ANY (rm.participant_ids)) THEN
+  IF NOT FOUND OR o.user_id IS DISTINCT FROM v_uid OR NOT (COALESCE(v_uid = ANY (rm.participant_ids), false)) THEN
     RAISE EXCEPTION 'FORBIDDEN';
   END IF;
   IF EXISTS (SELECT 1 FROM public.chat_complaint_links l WHERE l.room_id = p_room_id) THEN
@@ -529,8 +533,10 @@ BEGIN
   SELECT d.user_id INTO v_new FROM public.drivers d WHERE d.id = NEW.driver_id;
   UPDATE public.chat_rooms c
      SET participant_ids = (
-           SELECT COALESCE(array_agg(DISTINCT x), '{}')
-             FROM unnest(array_remove(c.participant_ids, v_old) || COALESCE(ARRAY[v_new], '{}')) AS x),
+           SELECT COALESCE(array_agg(DISTINCT x), '{}'::uuid[])
+             FROM unnest(array_remove(c.participant_ids, v_old)
+                         || CASE WHEN v_new IS NULL THEN '{}'::uuid[] ELSE ARRAY[v_new] END) AS x
+            WHERE x IS NOT NULL),
          updated_at = now()
    WHERE c.room_type = 'order' AND c.order_id = NEW.order_id AND c.order_chat_kind = 'delivery';
   RETURN NEW;
@@ -568,7 +574,7 @@ BEGIN
       RAISE EXCEPTION 'Not authorized';
     END IF;
   ELSIF NOT (public._admin_write_scope(public._ops_scope_region(v_room.region_id))
-          OR v_admin = ANY (v_room.participant_ids)) THEN
+          OR COALESCE(v_admin = ANY (v_room.participant_ids), false)) THEN
     RAISE EXCEPTION 'Not authorized';
   END IF;
 
@@ -645,10 +651,10 @@ BEGIN
 
   -- Order rooms: only participants (an admin becomes one through order_chat_join_admin).
   IF v_room.room_type = 'order' THEN
-    IF NOT (v_uid = ANY(v_room.participant_ids)) THEN
+    IF NOT (COALESCE(v_uid = ANY (v_room.participant_ids), false)) THEN
       RETURN NULL;
     END IF;
-  ELSIF NOT (v_uid = ANY(v_room.participant_ids)
+  ELSIF NOT (COALESCE(v_uid = ANY (v_room.participant_ids), false)
       OR public._admin_write_scope(public._ops_scope_region(v_room.region_id))) THEN
     RETURN NULL;
   END IF;

@@ -18,6 +18,7 @@ DROP FUNCTION IF EXISTS public.order_chat_open_delivery(uuid);
 DROP FUNCTION IF EXISTS public.order_chats_close_due();
 DROP TABLE IF EXISTS public.chat_complaint_links;
 GRANT EXECUTE ON FUNCTION public._order_chat_expired(uuid) TO authenticated;
+ALTER TABLE public.chat_rooms DROP CONSTRAINT IF EXISTS chat_rooms_order_no_null_participant;
 DROP TRIGGER IF EXISTS rides_sync_order_chat_driver ON public.rides;
 DROP FUNCTION IF EXISTS public._order_chat_sync_driver();
 DROP TABLE IF EXISTS public.chat_ratings;

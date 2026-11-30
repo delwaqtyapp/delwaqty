@@ -193,3 +193,19 @@ String appErrorText(BuildContext context, Object? error) =>
 
 /// The technical text, for logs only. Never render this in the UI.
 String appErrorDetail(Object? error) => error?.toString() ?? '';
+
+/// True when the server refused an admin management call because only the owner may do it
+/// (migration 534 wrappers raise 'forbidden: owner only', SQLSTATE 42501).
+bool isAdminOwnerOnlyError(Object? error) {
+  final message = _readStringField(error, 'message') ?? error.toString();
+  return message.toLowerCase().contains('forbidden: owner only');
+}
+
+/// Text for a failed admin management action: a clear owner-only message, else the normal mapping.
+String adminActionErrorMessage(AppLocalizations l10n, Object? error) =>
+    isAdminOwnerOnlyError(error)
+    ? l10n.adminOwnerOnly
+    : appErrorMessage(l10n, error);
+
+String adminActionErrorText(BuildContext context, Object? error) =>
+    adminActionErrorMessage(AppLocalizations.of(context), error);

@@ -10576,4 +10576,7 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get podDisabledHint =>
       'Take a photo and choose a reason to enable completion.';
+
+  @override
+  String get adminOwnerOnly => 'Only the account owner can do this for now.';
 }

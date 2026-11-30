@@ -10476,4 +10476,7 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get podDisabledHint => 'صوّر واختار سبب عشان تقدر تأكد التسليم.';
+
+  @override
+  String get adminOwnerOnly => 'صاحب الحساب فقط هو من يقدر يعمل ده حاليا.';
 }

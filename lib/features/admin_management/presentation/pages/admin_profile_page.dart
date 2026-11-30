@@ -1,3 +1,4 @@
+import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart'
     show TrackedSnackBar;
 import 'package:flutter/material.dart';
@@ -43,8 +44,15 @@ class _AdminProfilePageState extends ConsumerState<AdminManagementProfilePage> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showTrackedSnackBar(SnackBar(content: Text(loc.adminMgmtFailed)));
+        ScaffoldMessenger.of(context).showTrackedSnackBar(
+          SnackBar(
+            content: Text(
+              isAdminOwnerOnlyError(e)
+                  ? loc.adminOwnerOnly
+                  : loc.adminMgmtFailed,
+            ),
+          ),
+        );
       }
     }
   }

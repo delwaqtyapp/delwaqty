@@ -207,4 +207,105 @@ void main() {
     expect(find.textContaining('Note: received less'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  for (final locale in ['en', 'ar']) {
+    testWidgets(
+      'review dialog at 320x568, scale 2, 300dp inset ($locale): full rule, reachable buttons',
+      (tester) async {
+        tester.view.physicalSize = const Size(640, 1136);
+        tester.view.devicePixelRatio = 2;
+        addTearDown(tester.view.reset);
+        final repo = _FakeRepo()..items = [_topup()];
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              adminFinancialRepositoryProvider.overrideWithValue(repo),
+            ],
+            child: MaterialApp(
+              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              supportedLocales: AppLocalizations.supportedLocales,
+              locale: Locale(locale),
+              builder: (context, child) => MediaQuery(
+                data: MediaQuery.of(context)
+                    .copyWith(textScaler: const TextScaler.linear(2)),
+                child: child!,
+              ),
+              home: const AdminCommissionTopupsPage(),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final l10n = AppLocalizations.of(
+          tester.element(find.byType(AdminCommissionTopupsPage)),
+        );
+        await tester.drag(find.byType(ListView), const Offset(0, -400));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(l10n.approve));
+        await tester.pumpAndSettle();
+        // Simulated keyboard inset (widget tests cannot open a real one).
+        tester.view.viewInsets = const FakeViewPadding(bottom: 600);
+        await tester.pumpAndSettle();
+        await tester.scrollUntilVisible(
+          find.byType(TextField).last,
+          80,
+          scrollable: find
+              .descendant(
+                of: find.byType(AlertDialog),
+                matching: find.byType(Scrollable),
+              )
+              .first,
+        );
+        await tester.enterText(find.byType(TextField).last, 'x');
+        await tester.pumpAndSettle();
+        final hint = find.text(l10n.commissionTopupReasonHint);
+        expect(hint, findsOneWidget);
+        // The rule is allowed 4 lines and shares no row with a counter, so
+        // it is never ellipsized (real-font fit is checked in the renders).
+        final field = tester.widget<TextField>(find.byType(TextField).last);
+        expect(field.decoration?.helperMaxLines, 4);
+        expect(field.buildCounter, isNotNull);
+        final confirm = find.widgetWithText(FilledButton, l10n.approve).last;
+        await tester.ensureVisible(confirm);
+        await tester.pumpAndSettle();
+        final r = tester.getRect(confirm);
+        expect(r.bottom <= 568 - 300 + 0.5, isTrue);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
+  testWidgets(
+    'proof viewer is not nested in a scroll view and has a bounded height',
+    (tester) async {
+      tester.view.physicalSize = const Size(640, 1136);
+      tester.view.devicePixelRatio = 2;
+      addTearDown(tester.view.reset);
+      final repo = _FakeRepo()..items = [_topup(proofPath: 'merchant/p.jpg')];
+      await tester.pumpWidget(_app(repo));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('View proof'));
+      await tester.tap(find.text('View proof'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump(const Duration(milliseconds: 500));
+      final viewer = find.byType(InteractiveViewer);
+      expect(viewer, findsOneWidget);
+      expect(
+        find.ancestor(of: viewer, matching: find.byType(SingleChildScrollView)),
+        findsNothing,
+      );
+      expect(
+        tester
+                .getSize(
+                  find
+                      .ancestor(of: viewer, matching: find.byType(Column))
+                      .first,
+                )
+                .height <=
+            568 * 0.85 + 1,
+        isTrue,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

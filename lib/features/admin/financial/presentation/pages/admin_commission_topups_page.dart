@@ -70,54 +70,86 @@ class _AdminCommissionTopupsPageState
           return StatefulBuilder(
             builder: (ctx, setDialogState) {
               void retry() => setDialogState(() => future = sign());
-              return AlertDialog(
-                scrollable: true,
-                title: Text(l10n.commissionTopupProofTitle),
-                content: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 480),
-                  child: FutureBuilder<String>(
-                    future: future,
-                    builder: (ctx, snap) {
-                      if (snap.hasError) {
-                        return Column(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(l10n.commissionTopupProofFailed),
-                            TextButton.icon(
-                              onPressed: retry,
-                              icon: const Icon(Icons.refresh),
-                              label: Text(l10n.retry),
-                            ),
-                          ],
-                        );
-                      }
-                      final url = snap.data;
-                      if (url == null) {
-                        return const SizedBox(
-                          height: 120,
-                          child: Center(child: AppLoaderCircular()),
-                        );
-                      }
-                      return InteractiveViewer(
-                        child: Image.network(
-                          url,
-                          errorBuilder: (_, _, _) => TextButton.icon(
-                            onPressed: retry,
-                            icon: const Icon(Icons.refresh),
-                            label: Text(l10n.retry),
+              return Dialog(
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxWidth: 480,
+                    maxHeight: MediaQuery.sizeOf(ctx).height * 0.85,
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsetsDirectional.all(AppSpacing.d20),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          l10n.commissionTopupProofTitle,
+                          style: Theme.of(ctx).textTheme.titleLarge,
+                        ),
+                        const SizedBox(height: AppSpacing.md),
+                        Flexible(
+                          child: FutureBuilder<String>(
+                            future: future,
+                            builder: (ctx, snap) {
+                              if (snap.hasError) {
+                                return Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(l10n.commissionTopupProofFailed),
+                                    TextButton.icon(
+                                      onPressed: retry,
+                                      icon: const Icon(Icons.refresh),
+                                      label: Text(l10n.retry),
+                                    ),
+                                  ],
+                                );
+                              }
+                              final url = snap.data;
+                              if (url == null) {
+                                return const SizedBox(
+                                  height: 120,
+                                  child: Center(child: AppLoaderCircular()),
+                                );
+                              }
+                              // Not inside a scroll view: the viewer owns
+                              // pinch and pan, so a tall screenshot can be
+                              // zoomed and dragged.
+                              return InteractiveViewer(
+                                child: Image.network(
+                                  url,
+                                  fit: BoxFit.contain,
+                                  loadingBuilder: (_, child, progress) =>
+                                      progress == null
+                                      ? child
+                                      : const SizedBox(
+                                          height: 120,
+                                          child: Center(
+                                            child: AppLoaderCircular(),
+                                          ),
+                                        ),
+                                  errorBuilder: (_, _, _) => TextButton.icon(
+                                    onPressed: retry,
+                                    icon: const Icon(Icons.refresh),
+                                    label: Text(l10n.retry),
+                                  ),
+                                ),
+                              );
+                            },
                           ),
                         ),
-                      );
-                    },
+                        const SizedBox(height: AppSpacing.sm),
+                        Align(
+                          alignment: AlignmentDirectional.centerEnd,
+                          child: TextButton(
+                            onPressed: () => Navigator.of(ctx).pop(),
+                            child: Text(l10n.cancel),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
-                actions: [
-                  TextButton(
-                    onPressed: () => Navigator.of(ctx).pop(),
-                    child: Text(l10n.cancel),
-                  ),
-                ],
               );
             },
           );
@@ -167,6 +199,17 @@ class _AdminCommissionTopupsPageState
 
             return AlertDialog(
               scrollable: true,
+              // Tight insets so a short screen with the keyboard open keeps
+              // as much scroll area as possible.
+              insetPadding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.lg,
+                vertical: AppSpacing.sm,
+              ),
+              actionsPadding: const EdgeInsetsDirectional.only(
+                start: AppSpacing.md,
+                end: AppSpacing.md,
+                bottom: AppSpacing.sm,
+              ),
               title: Text(
                 approve
                     ? l10n.commissionTopupApproveTitle
@@ -210,15 +253,28 @@ class _AdminCommissionTopupsPageState
                   TextField(
                     controller: reasonController,
                     maxLength: 300,
+                    buildCounter: (
+                      _, {
+                      required currentLength,
+                      required isFocused,
+                      maxLength,
+                    }) => null,
                     decoration: InputDecoration(
                       labelText: l10n.commissionTopupReason,
                       helperText: l10n.commissionTopupReasonHint,
-                      helperMaxLines: 2,
+                      helperMaxLines: 4,
                     ),
                   ),
                   const SizedBox(height: AppSpacing.sm),
                   OutlinedButton.icon(
                     onPressed: pickReply,
+                    style: OutlinedButton.styleFrom(
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(
+                          AppSpacing.radiusLg,
+                        ),
+                      ),
+                    ),
                     icon: const Icon(Icons.add_photo_alternate_outlined),
                     label: Text(
                       reply == null
@@ -416,6 +472,8 @@ class _AdminCommissionTopupsPageState
     final filter = ref.watch(adminCommissionTopupStatusFilterProvider);
     final symbol = l10n.currencySymbol;
     return Scaffold(
+      // The page has no text field; dialogs handle the keyboard themselves.
+      resizeToAvoidBottomInset: false,
       appBar: AppBar(title: Text(l10n.commissionTopupsTitle)),
       body: Column(
         children: [
@@ -489,9 +547,11 @@ class _AdminCommissionTopupsPageState
                                               .titleMedium,
                                         ),
                                       ),
-                                      _StatusBadge(
-                                        label: _label(item.status, l10n),
-                                        status: item.status,
+                                      Flexible(
+                                        child: _StatusBadge(
+                                          label: _label(item.status, l10n),
+                                          status: item.status,
+                                        ),
                                       ),
                                     ],
                                   ),

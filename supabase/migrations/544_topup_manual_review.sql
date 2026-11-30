@@ -85,7 +85,8 @@ BEGIN
     RETURN jsonb_build_object('ok', true, 'duplicate', true, 'status', t.status, 'approved_amount', t.approved_amount);
   END IF;
   IF p_review_proof_path IS NOT NULL AND p_review_proof_path <> ''
-     AND split_part(p_review_proof_path, '/', 1) IS DISTINCT FROM auth.uid()::text THEN
+     AND (split_part(p_review_proof_path, '/', 1) IS DISTINCT FROM auth.uid()::text
+          OR NOT EXISTS (SELECT 1 FROM storage.objects WHERE bucket_id = 'topup-proofs' AND name = p_review_proof_path)) THEN
     RETURN jsonb_build_object('ok', false, 'code', 'INVALID_PROOF');
   END IF;
   IF p_approve THEN
@@ -152,3 +153,24 @@ END;
 $function$;
 REVOKE ALL ON FUNCTION public.owner_list_commission_topups(text, integer) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.owner_list_commission_topups(text, integer) TO authenticated, service_role;
+
+-- the merchant sees the outcome of their own requests: credited amount and review trail
+CREATE OR REPLACE FUNCTION public.merchant_list_commission_topups(p_merchant_id uuid DEFAULT NULL::uuid, p_limit integer DEFAULT 50)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE v_m uuid; v_code text;
+BEGIN
+  SELECT m_id, m_code INTO v_m, v_code FROM public._direct_resolve_merchant(p_merchant_id);
+  IF v_m IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', v_code); END IF;
+  RETURN jsonb_build_object('ok', true, 'topups', COALESCE((SELECT jsonb_agg(jsonb_build_object('id', id,
+     'amount', amount, 'reference', reference, 'status', status, 'created_at', created_at,
+     'approved_amount', approved_amount, 'review_reason', review_reason, 'review_proof_path', review_proof_path) ORDER BY created_at DESC)
+    FROM (SELECT * FROM public.merchant_commission_topups WHERE merchant_id = v_m ORDER BY created_at DESC
+          LIMIT LEAST(GREATEST(COALESCE(p_limit, 50), 1), 200)) t), '[]'::jsonb));
+END;
+$function$;
+REVOKE ALL ON FUNCTION public.merchant_list_commission_topups(uuid, integer) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.merchant_list_commission_topups(uuid, integer) TO authenticated, service_role;

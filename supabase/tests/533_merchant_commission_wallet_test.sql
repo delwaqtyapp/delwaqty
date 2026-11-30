@@ -125,8 +125,8 @@ BEGIN
   BEGIN PERFORM public.admin_review_commission_topup(t, true, NULL); RAISE EXCEPTION 'merchant approved own topup';
   EXCEPTION WHEN OTHERS THEN IF SQLERRM <> 'FORBIDDEN' THEN RAISE; END IF; END;
   PERFORM set_config('request.jwt.claim.sub', ow::text, true);
-  IF NOT (public.admin_review_commission_topup(t, true, NULL)->>'ok')::boolean THEN RAISE EXCEPTION 'approve'; END IF;
-  IF public.admin_review_commission_topup(t, true, NULL)->>'code' <> 'INVALID_STATE' THEN RAISE EXCEPTION 'double approve'; END IF;
+  IF NOT (public.admin_review_commission_topup(t, true, NULL, 1)->>'ok')::boolean THEN RAISE EXCEPTION 'approve'; END IF;
+  IF NOT (public.admin_review_commission_topup(t, true, NULL, 1)->>'duplicate')::boolean THEN RAISE EXCEPTION 'double approve'; END IF;
   PERFORM set_config('role','none',true);
   -- a 1 EGP top-up does not clear the debt or reset the clock
   IF (public._merchant_lock_state(m1)->>'state') <> 'locked' THEN RAISE EXCEPTION 'small topup unlocked: %', public._merchant_lock_state(m1); END IF;

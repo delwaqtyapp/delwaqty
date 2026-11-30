@@ -41,8 +41,19 @@ BEGIN
      OR v->'topups'->0->>'review_reason' <> 'received less' THEN RAISE EXCEPTION 'list trail %', v; END IF;
   PERFORM set_config('role','none',true);
 
+  -- the merchant reads their own outcome: credited amount and review trail
+  PERFORM set_config('request.jwt.claim.sub', mo::text, true); PERFORM set_config('role','authenticated',true);
+  v := public.merchant_list_commission_topups(NULL, 10);
+  IF NOT (v->>'ok')::boolean OR jsonb_array_length(v->'topups') <> 3
+     OR (SELECT count(*) FROM jsonb_array_elements(v->'topups') e
+         WHERE e->>'id' = id1::text AND (e->>'approved_amount')::numeric = 80
+           AND e->>'review_reason' = 'received less' AND e->>'status' = 'approved') <> 1 THEN RAISE EXCEPTION 'merchant list %', v; END IF;
+  -- a member with no shop cannot read anything
+  PERFORM set_config('request.jwt.claim.sub', s::text, true);
+  IF (public.merchant_list_commission_topups(NULL, 10)->>'ok')::boolean THEN RAISE EXCEPTION 'stranger list'; END IF;
+
   -- repeat call returns the stored result, never a second credit
-  PERFORM set_config('role','authenticated',true);
+  PERFORM set_config('request.jwt.claim.sub', ow::text, true); PERFORM set_config('role','authenticated',true);
   v := public.admin_review_commission_topup(id1, true, 'received less', 80);
   IF NOT (v->>'duplicate')::boolean OR (v->>'approved_amount')::numeric <> 80 THEN RAISE EXCEPTION 'repeat %', v; END IF;
   PERFORM set_config('role','none',true);
@@ -69,6 +80,11 @@ BEGIN
   EXCEPTION WHEN OTHERS THEN IF SQLERRM <> 'IMMUTABLE_REQUEST' THEN RAISE; END IF; END;
   BEGIN UPDATE public.merchant_commission_topups SET review_reason = 'changed' WHERE id = id2; RAISE EXCEPTION 'reviewed changed';
   EXCEPTION WHEN OTHERS THEN IF SQLERRM <> 'INVALID_STATE' THEN RAISE; END IF; END;
+
+  -- a reply screenshot must be an existing object under the reviewer's own prefix
+  PERFORM set_config('request.jwt.claim.sub', ow::text, true);
+  IF public.admin_review_commission_topup(id3, true, NULL, 100, ow::text || '/missing.jpg')->>'code' <> 'INVALID_PROOF' THEN RAISE EXCEPTION 'missing reply object'; END IF;
+  IF public.admin_review_commission_topup(id3, true, NULL, 100, mo::text || '/other.jpg')->>'code' <> 'INVALID_PROOF' THEN RAISE EXCEPTION 'foreign reply prefix'; END IF;
 
   -- the platform owner who also owns the shop cannot review its request
   PERFORM set_config('request.jwt.claim.sub', ow2::text, true); PERFORM set_config('role','authenticated',true);

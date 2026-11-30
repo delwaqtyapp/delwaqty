@@ -11,6 +11,7 @@ BEGIN
   END IF;
 END $guard$;
 DROP POLICY IF EXISTS topup_proofs_select_review_reply ON storage.objects;
+DROP FUNCTION IF EXISTS public.merchant_list_commission_topups(uuid, integer);
 DROP FUNCTION IF EXISTS public.admin_review_commission_topup(uuid, boolean, text, numeric, text);
 CREATE OR REPLACE FUNCTION public.admin_review_commission_topup(p_topup_id uuid, p_approve boolean, p_reason text DEFAULT NULL::text)
  RETURNS jsonb

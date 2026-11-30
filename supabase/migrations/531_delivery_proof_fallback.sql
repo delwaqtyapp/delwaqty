@@ -46,11 +46,6 @@ BEGIN
      AND NEW.delivery_proof_url IS DISTINCT FROM OLD.delivery_proof_url THEN
     RAISE EXCEPTION 'recorded delivery evidence is immutable';
   END IF;
-  IF TG_OP = 'UPDATE' AND NEW.status = 'completed' AND OLD.status IS DISTINCT FROM 'completed'
-     AND NEW.proof_method IS NULL AND NEW.service_type IS DISTINCT FROM 'ride'
-     AND EXISTS (SELECT 1 FROM public.delivery_handoff_challenges c WHERE c.ride_id=NEW.id AND c.stage='dropoff' AND c.verified_at IS NOT NULL) THEN
-    NEW.proof_method := 'code';
-  END IF;
   RETURN NEW;
 END;
 $function$;
@@ -59,6 +54,26 @@ CREATE TRIGGER trg_stamp_proof_method_code
   BEFORE INSERT OR UPDATE ON public.rides
   FOR EACH ROW EXECUTE FUNCTION public._stamp_proof_method_code();
 REVOKE ALL ON FUNCTION public._stamp_proof_method_code() FROM PUBLIC, anon, authenticated;
+
+-- Runs after the invoker guard (trigger names sort alphabetically).
+-- Trigger-only DEFINER can inspect challenges without a client SELECT grant.
+CREATE OR REPLACE FUNCTION public._stamp_verified_dropoff_code()
+ RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
+ SET search_path TO 'public','pg_temp'
+AS $function$
+BEGIN
+  IF TG_OP = 'UPDATE' AND NEW.status = 'completed' AND OLD.status IS DISTINCT FROM 'completed'
+     AND NEW.proof_method IS NULL AND NEW.service_type IS DISTINCT FROM 'ride'
+     AND EXISTS (SELECT 1 FROM public.delivery_handoff_challenges c WHERE c.ride_id=NEW.id AND c.stage='dropoff' AND c.verified_at IS NOT NULL) THEN
+    NEW.proof_method := 'code';
+  END IF;
+  RETURN NEW;
+END;
+$function$;
+REVOKE ALL ON FUNCTION public._stamp_verified_dropoff_code() FROM PUBLIC,anon,authenticated;
+DROP TRIGGER IF EXISTS zz_stamp_verified_dropoff_code ON public.rides;
+CREATE TRIGGER zz_stamp_verified_dropoff_code BEFORE UPDATE ON public.rides
+ FOR EACH ROW EXECUTE FUNCTION public._stamp_verified_dropoff_code();
 
 CREATE OR REPLACE FUNCTION public.complete_delivery_no_code(
   p_ride_id uuid,

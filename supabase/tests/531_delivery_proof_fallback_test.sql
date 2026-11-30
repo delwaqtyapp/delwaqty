@@ -7,6 +7,7 @@ DECLARE
  c uuid:=gen_random_uuid(); x uuid:=gen_random_uuid(); du uuid:=gen_random_uuid();
  dx uuid:=gen_random_uuid(); ow uuid:=gen_random_uuid(); dr uuid:=gen_random_uuid();
  drx uuid:=gen_random_uuid(); r uuid:=gen_random_uuid(); r2 uuid:=gen_random_uuid();
+ r3 uuid:=gen_random_uuid(); r4 uuid:=gen_random_uuid();
  a uuid:=gen_random_uuid(); b uuid:=gen_random_uuid(); rg uuid:=gen_random_uuid(); rg2 uuid:=gen_random_uuid();
  p text; v jsonb; code text; n integer;
 BEGIN
@@ -73,7 +74,18 @@ BEGIN
  IF public.complete_delivery(r2,dr,NULL,NULL,code)->>'success' IS DISTINCT FROM 'true' THEN RAISE EXCEPTION 'code completion';END IF;
  PERFORM set_config('role','none',true);
  IF (SELECT proof_method FROM public.rides WHERE id=r2) IS DISTINCT FROM 'code' THEN RAISE EXCEPTION 'verified code not stamped';END IF;
+ -- Regression: authenticated owner force-complete works with/without a verified challenge.
+ INSERT INTO public.rides(id,rider_id,driver_id,service_type,ride_type,status,payment_status,payment_method,fare,pickup_latitude,pickup_longitude,dropoff_latitude,dropoff_longitude)
+ VALUES(r3,c,dr,'courier','motorcycle','inTrip','pending','cash',30,0,0,0.001,0.001),
+ (r4,c,dr,'courier','motorcycle','inTrip','pending','cash',30,0,0,0.001,0.001);
+ UPDATE public.delivery_handoff_challenges SET verified_at=now() WHERE ride_id=r3 AND stage='dropoff';
  PERFORM set_config('request.jwt.claim.sub',ow::text,true);PERFORM set_config('role','authenticated',true);
+ UPDATE public.rides SET status='completed' WHERE id IN(r3,r4);
+ GET DIAGNOSTICS n=ROW_COUNT;IF n<>2 THEN RAISE EXCEPTION 'owner force-complete hidden';END IF;
+ PERFORM set_config('role','none',true);
+ IF (SELECT proof_method FROM public.rides WHERE id=r3) IS DISTINCT FROM 'code' THEN RAISE EXCEPTION 'verified admin complete stamp';END IF;
+ IF (SELECT proof_method FROM public.rides WHERE id=r4) IS NOT NULL THEN RAISE EXCEPTION 'unverified admin complete stamp';END IF;
+ PERFORM set_config('role','authenticated',true);
  v:=public.admin_get_delivery_proof(r2);
  IF v ? 'code' OR v->>'photo_path' IS NOT NULL OR v->>'code_verified_at' IS NULL THEN RAISE EXCEPTION 'admin code leak';END IF;
  v:=public.admin_get_delivery_proof(r);

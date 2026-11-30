@@ -1,3 +1,5 @@
+DROP TRIGGER IF EXISTS zz_stamp_verified_dropoff_code ON public.rides;
+DROP FUNCTION IF EXISTS public._stamp_verified_dropoff_code();
 -- Keep the private bucket and objects: evidence must never be deleted by rollback.
 DROP POLICY IF EXISTS delivery_proofs_select ON storage.objects;
 DROP POLICY IF EXISTS delivery_proofs_insert_driver ON storage.objects;

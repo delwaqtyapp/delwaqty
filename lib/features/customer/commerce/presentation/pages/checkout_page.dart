@@ -580,6 +580,19 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
                                   '-${creditApplied.toStringAsFixed(0)} ${l10n.egp}',
                               color: colorScheme.primary,
                             ),
+                          if (ref
+                                  .watch(_merchantEtaProvider(cart.merchantId))
+                                  .value
+                              case final eta?)
+                            _SummaryRow(
+                              label: l10n.estimatedDelivery,
+                              value: l10n.estimatedDeliveryTime(eta),
+                            ),
+                          if (checkoutContactPhone(
+                                ref.watch(authStateProvider),
+                              )
+                              case final phone?)
+                            _SummaryRow(label: l10n.phoneNumber, value: phone),
                           Divider(color: colorScheme.outlineVariant),
                           _SummaryRow(
                             label: l10n.total,
@@ -944,4 +957,29 @@ String plainDeliveryAddress(String fieldText, String label) {
     if (rest.isNotEmpty) return rest;
   }
   return text;
+}
+
+/// Merchant's typical delivery time in minutes (public view, 449). Null when
+/// the merchant has not set one, so the row is hidden instead of showing 0.
+final _merchantEtaProvider = FutureProvider.family<int?, String>((
+  ref,
+  merchantId,
+) async {
+  if (merchantId.isEmpty) return null;
+  final row = await Supabase.instance.client
+      .from('merchants_public')
+      .select('delivery_time_min')
+      .eq('id', merchantId)
+      .maybeSingle();
+  final v = (row?['delivery_time_min'] as num?)?.toInt();
+  return (v == null || v <= 0) ? null : v;
+});
+
+/// The number the courier will call: account phone, else contact phone.
+String? checkoutContactPhone(AuthState auth) {
+  if (auth is! AuthAuthenticated) return null;
+  final u = auth.user;
+  if (u.phone?.isNotEmpty ?? false) return u.phone;
+  if (u.contactPhone?.isNotEmpty ?? false) return u.contactPhone;
+  return null;
 }

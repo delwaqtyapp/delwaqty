@@ -33,7 +33,7 @@ num? parseWalletAmount(String raw) {
     }
   }
   final text = b.toString();
-  if (!RegExp(r'^\d{1,7}(\.\d{1,2})?$').hasMatch(text)) return null;
+  if (!RegExp(r'^\d{1,6}(\.\d{1,2})?$').hasMatch(text)) return null;
   final v = num.parse(text);
   return v > 0 && v.isFinite ? v : null;
 }
@@ -192,11 +192,14 @@ class _MerchantWalletPageState extends ConsumerState<MerchantWalletPage> {
                           ),
                           if (w.state != 'open') ...[
                             const SizedBox(height: AppSpacing.sm),
-                            Text(switch (w.state) {
-                              'locked' => l.walletStateLocked,
-                              'warning' => l.walletStateWarning,
-                              _ => l.walletStateGrace,
-                            }),
+                            if (w.locked ||
+                                (w.graceEndsAt?.isAfter(DateTime.now()) ??
+                                    false))
+                              Text(switch (w.state) {
+                                'locked' => l.walletStateLocked,
+                                'warning' => l.walletStateWarning,
+                                _ => l.walletStateGrace,
+                              }),
                             if (!w.locked &&
                                 w.graceEndsAt != null &&
                                 w.graceEndsAt!.isAfter(DateTime.now()))
@@ -217,7 +220,7 @@ class _MerchantWalletPageState extends ConsumerState<MerchantWalletPage> {
                                 ),
                                 child: Text(l.walletGraceNeutral),
                               ),
-                            if (w.debtCap != null)
+                            if (!w.locked && w.debtCap != null)
                               Padding(
                                 padding: const EdgeInsetsDirectional.only(
                                   top: AppSpacing.sm,

@@ -32,6 +32,10 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
   final _couponController = TextEditingController();
   bool _isPlacing = false;
   bool _addressPrefilled = false;
+  final _noteController = TextEditingController();
+  // Saved-address label shown as a "Label - address" prefix in the field;
+  // kept so the order carries the plain address only.
+  String _addressLabel = '';
 
   @override
   void initState() {
@@ -53,6 +57,7 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
   void dispose() {
     _addressController.dispose();
     _couponController.dispose();
+    _noteController.dispose();
     super.dispose();
   }
 
@@ -60,6 +65,7 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
     final picked = await SmartMapPickerSheet.show(context);
     if (picked != null && mounted) {
       setState(() {
+        _addressLabel = '';
         _addressController.text = picked.detailedAddress;
         _deliveryLocation = picked;
         _addressPrefilled = true;
@@ -166,6 +172,7 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
       ref.invalidate(_savedAddressesProvider);
       final labelText = labelController.text.trim();
       setState(() {
+        _addressLabel = labelText;
         _addressController.text = labelText.isNotEmpty
             ? '$labelText - $addressText'
             : addressText;
@@ -208,6 +215,7 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
       final lbl = (def['label'] as String?)?.trim() ?? '';
       if (lat != null && lng != null && addr.isNotEmpty) {
         _addressController.text = lbl.isNotEmpty ? '$lbl - $addr' : addr;
+        _addressLabel = lbl;
         _deliveryLocation = UserLocation(
           latitude: lat,
           longitude: lng,
@@ -293,7 +301,6 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
                   delay: const Duration(milliseconds: 100),
                   child: TextField(
                     controller: _addressController,
-                    onChanged: (_) => _deliveryLocation = null,
                     decoration: InputDecoration(
                       hintText: l10n.selectDeliveryAddress,
                       prefixIcon: const Icon(Icons.location_on_outlined),
@@ -324,6 +331,7 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
                       _addressController.text = lbl.isNotEmpty
                           ? '$lbl - $addr'
                           : addr;
+                      _addressLabel = lbl;
                       _deliveryLocation = UserLocation(
                         latitude: lat!,
                         longitude: lng!,
@@ -348,6 +356,20 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
                       child: Text(l10n.addNewAddress),
                     ),
                   ],
+                ),
+                const SizedBox(height: 16),
+                TextField(
+                  controller: _noteController,
+                  maxLength: 200,
+                  maxLines: 2,
+                  minLines: 1,
+                  textInputAction: TextInputAction.done,
+                  decoration: InputDecoration(
+                    labelText: l10n.specialInstructions,
+                    hintText: l10n.specialInstructionsHint,
+                    prefixIcon: const Icon(Icons.sticky_note_2_outlined),
+                    border: const OutlineInputBorder(),
+                  ),
                 ),
                 const SizedBox(height: 16),
                 AnimatedFadeIn(
@@ -642,7 +664,10 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
         deliveryFee: cart.deliveryFee,
         discount: cart.discount,
         total: cart.total,
-        deliveryAddress: address,
+        deliveryAddress: plainDeliveryAddress(address, _addressLabel),
+        specialInstructions: _noteController.text.trim().isEmpty
+            ? null
+            : _noteController.text.trim(),
         deliveryLatitude: _deliveryLocation!.latitude,
         deliveryLongitude: _deliveryLocation!.longitude,
         paymentMethod: _paymentMethod,
@@ -906,4 +931,17 @@ class SavedAddressChipStrip extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The address field shows "Label - address" for saved addresses. The order
+/// carries the plain address (what the courier reads); a customer's own
+/// edits after the prefix are kept.
+String plainDeliveryAddress(String fieldText, String label) {
+  final text = fieldText.trim();
+  final prefix = '${label.trim()} - ';
+  if (label.trim().isNotEmpty && text.startsWith(prefix)) {
+    final rest = text.substring(prefix.length).trim();
+    if (rest.isNotEmpty) return rest;
+  }
+  return text;
 }

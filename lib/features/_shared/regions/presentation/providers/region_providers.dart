@@ -89,7 +89,12 @@ final selectRegionProvider =
         final authState = ref.read(authStateProvider);
         final user = authState is AuthAuthenticated ? authState.user : null;
         if (user == null) {
-          throw const RegionException('Not authenticated');
+          // A guest has no account: the choice stays on this device and no
+          // server write happens.
+          final prefs = await SharedPreferences.getInstance();
+          await prefs.setString(guestRegionPrefsKey, region.id);
+          ref.invalidate(currentUserRegionProvider);
+          return;
         }
         await ref
             .read(regionRepositoryProvider)

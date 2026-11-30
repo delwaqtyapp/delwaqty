@@ -1,5 +1,6 @@
 import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:delwaqty/domain/entities/user.dart';
@@ -11,6 +12,11 @@ import 'package:delwaqty/features/_shared/regions/presentation/providers/region_
 import 'package:delwaqty/l10n/app_localizations.dart';
 
 import '../../data/mock_region_repository.dart';
+
+class _GuestAuthNotifier extends AuthStateNotifier {
+  @override
+  AuthState build() => const AuthState.guest();
+}
 
 class _FakeAuthNotifier extends AuthStateNotifier {
   @override
@@ -175,6 +181,52 @@ void main() {
     expect(repository.preference?.source, RegionPreferenceSource.manual);
     expect(popped, giza);
     expect(find.byType(RegionSelectionPage), findsNothing);
+  });
+
+  testWidgets('a guest picks an area: saved on the device, no server write', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final repository = MockRegionRepository(governorates: [cairo, giza]);
+    Region? popped;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          authStateProvider.overrideWith(_GuestAuthNotifier.new),
+          regionRepositoryProvider.overrideWithValue(repository),
+        ],
+        child: MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          locale: const Locale('en'),
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: Center(
+                child: ElevatedButton(
+                  onPressed: () async {
+                    popped = await Navigator.of(context).push<Region>(
+                      MaterialPageRoute(
+                        builder: (_) => const RegionSelectionPage(),
+                      ),
+                    );
+                  },
+                  child: const Text('open'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await settle(tester);
+    await tester.tap(find.text('Giza'));
+    await settle(tester);
+
+    expect(popped, giza);
+    expect(repository.preference, isNull);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getString(guestRegionPrefsKey), 'r-giza');
   });
 
   testWidgets('shows a failure snack bar when saving fails', (tester) async {

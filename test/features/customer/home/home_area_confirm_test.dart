@@ -3,6 +3,7 @@ import 'package:delwaqty/domain/entities/user.dart';
 import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
 import 'package:delwaqty/features/_shared/regions/domain/entities/region.dart';
+import 'package:delwaqty/features/_shared/regions/domain/repositories/region_repository.dart';
 import 'package:delwaqty/features/_shared/regions/presentation/providers/region_providers.dart';
 import 'package:delwaqty/features/customer/home/presentation/providers/home_area_provider.dart';
 import 'package:delwaqty/features/customer/home/presentation/widgets/home_top_area.dart';
@@ -83,8 +84,19 @@ Future<void> _settle(WidgetTester t) async {
   }
 }
 
+class _NoServerRepo implements RegionRepository {
+  _NoServerRepo(this.onCall);
+  final void Function() onCall;
+  @override
+  dynamic noSuchMethod(Invocation i) {
+    onCall();
+    return super.noSuchMethod(i);
+  }
+}
+
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
+  guestPickerTests();
 
   testWidgets('failed account save keeps the card and does not retire it', (
     t,
@@ -200,5 +212,42 @@ void main() {
     await _settle(t);
     expect(find.text('هل أنت في كفر سعد؟'), findsOneWidget);
     expect(t.takeException(), isNull);
+  });
+}
+
+void guestPickerTests() {
+  testWidgets('guest can change the area through the shared picker, no server '
+      'write', (t) async {
+    SharedPreferences.setMockInitialValues({guestRegionPrefsKey: 'r1'});
+    var serverWrites = 0;
+    final container = ProviderContainer(
+      overrides: [
+        authStateProvider.overrideWith(_Guest.new),
+        regionRepositoryProvider.overrideWithValue(
+          _NoServerRepo(() => serverWrites++),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    expect(
+      (await container.read(currentUserRegionProvider.future))?.regionId,
+      'r1',
+    );
+    final other = Region(
+      id: 'r2',
+      code: 'r2',
+      type: RegionType.village,
+      nameAr: 'دمياط',
+      createdAt: DateTime(2026, 1, 1),
+    );
+    await container.read(selectRegionProvider)(
+      region: other,
+      source: RegionPreferenceSource.manual,
+    );
+    expect(
+      (await container.read(currentUserRegionProvider.future))?.regionId,
+      'r2',
+    );
+    expect(serverWrites, 0);
   });
 }

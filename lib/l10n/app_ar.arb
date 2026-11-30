@@ -3462,5 +3462,6 @@
   "checkoutPinHint": "يبقى دبوس التوصيل عند نقطة الخريطة. استخدم زر الخريطة لتحريكه.",
   "quickRateTitle": "إيه رأيك في آخر طلب؟",
   "quickRateLater": "مش دلوقتي",
-  "quickRateStarLabel": "{n} من 5 نجوم"
+  "quickRateStarLabel": "{n} من 5 نجوم",
+  "orderChatClose": "إغلاق المحادثة"
 }

@@ -9850,4 +9850,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String quickRateStarLabel(int n) {
     return '$n من 5 نجوم';
   }
+
+  @override
+  String get orderChatClose => 'إغلاق المحادثة';
 }

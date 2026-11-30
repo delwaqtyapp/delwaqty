@@ -17,23 +17,27 @@ class OrderChatCustomerActions extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
-      child: Wrap(
-        spacing: 8,
-        children: [
-          ActionChip(
-            key: const ValueKey('orderChatRate'),
-            avatar: const Icon(Icons.star_rounded, size: 18),
-            label: Text(l10n.orderChatRate),
-            onPressed: () => _rate(context, ref),
-          ),
-          ActionChip(
-            key: const ValueKey('orderChatComplain'),
-            avatar: const Icon(Icons.flag_outlined, size: 18),
-            label: Text(l10n.orderChatComplain),
-            onPressed: () => _complain(context, ref),
-          ),
-        ],
+      padding: const EdgeInsetsDirectional.fromSTEB(12, 4, 12, 0),
+      child: SizedBox(
+        width: double.infinity,
+        child: Wrap(
+          spacing: 8,
+          runSpacing: 4,
+          children: [
+            ActionChip(
+              key: const ValueKey('orderChatRate'),
+              avatar: const Icon(Icons.star_rounded, size: 18),
+              label: Text(l10n.orderChatRate),
+              onPressed: () => _rate(context, ref),
+            ),
+            ActionChip(
+              key: const ValueKey('orderChatComplain'),
+              avatar: const Icon(Icons.flag_outlined, size: 18),
+              label: Text(l10n.orderChatComplain),
+              onPressed: () => _complain(context, ref),
+            ),
+          ],
+        ),
       ),
     );
   }

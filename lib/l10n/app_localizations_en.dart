@@ -9948,4 +9948,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String quickRateStarLabel(int n) {
     return '$n of 5 stars';
   }
+
+  @override
+  String get orderChatClose => 'Close chat';
 }

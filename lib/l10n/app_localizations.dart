@@ -18661,6 +18661,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{n} of 5 stars'**
   String quickRateStarLabel(int n);
+
+  /// No description provided for @orderChatClose.
+  ///
+  /// In en, this message translates to:
+  /// **'Close chat'**
+  String get orderChatClose;
 }
 
 class _AppLocalizationsDelegate

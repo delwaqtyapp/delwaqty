@@ -369,7 +369,7 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
             IconButton(
               key: const ValueKey('orderChatClose'),
               icon: const Icon(Icons.lock_outline_rounded),
-              tooltip: l10n.closeChat,
+              tooltip: l10n.orderChatClose,
               onPressed: _confirmCloseOrderChat,
             ),
           if (isRoomActive && callEnabled)
@@ -1613,7 +1613,11 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text(l10n.closeChatConfirmTitle),
+        title: Text(
+          ref.read(chatRoomProvider(widget.roomId)).value?.orderChatKind != null
+              ? l10n.orderChatClose
+              : l10n.closeChatConfirmTitle,
+        ),
         content: Text(
           ref.read(chatRoomProvider(widget.roomId)).value?.orderChatKind != null
               ? l10n.orderChatCloseConfirm
@@ -1662,7 +1666,7 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text(l10n.closeChatConfirmTitle),
+        title: Text(l10n.orderChatClose),
         content: Text(l10n.orderChatCloseConfirm),
         actions: [
           TextButton(

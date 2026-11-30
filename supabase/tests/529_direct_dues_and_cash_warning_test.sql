@@ -86,6 +86,13 @@ BEGIN
   EXCEPTION WHEN OTHERS THEN IF SQLERRM NOT LIKE '%managed by the settlement sweep%' THEN RAISE; END IF; END;
   PERFORM set_config('role','none',true);
 
+  -- owner resolve still works with the orders-first lock (o3 disputed -> confirmed needs a delivered order for a due; here just the state)
+  UPDATE public.order_direct_payments SET state = 'disputed' WHERE order_id = o3;
+  PERFORM set_config('request.jwt.claim.sub', ow::text, true); PERFORM set_config('role','authenticated',true);
+  IF NOT (public.owner_resolve_direct_dispute(o3, 'closed_unpaid')->>'ok')::boolean THEN RAISE EXCEPTION 'owner resolve after lock change'; END IF;
+  PERFORM set_config('role','none',true);
+  UPDATE public.order_direct_payments SET state = 'paid_marked' WHERE order_id = o3;
+
   -- timeout sweep: o3 is paid_marked past its deadline
   UPDATE public.order_direct_payments SET confirm_deadline = now() - interval '1 minute' WHERE order_id = o3;
   PERFORM public._settlement_escalation_sweep();

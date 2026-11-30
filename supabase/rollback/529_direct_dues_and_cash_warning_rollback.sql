@@ -150,6 +150,35 @@ BEGIN
   RETURN v_count;
 END;
 $function$;
+-- restore the 528 definition of owner_resolve_direct_dispute
+CREATE OR REPLACE FUNCTION public.owner_resolve_direct_dispute(p_order_id uuid, p_outcome text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  d public.order_direct_payments%ROWTYPE;
+BEGIN
+  IF auth.uid() IS NULL OR NOT public._is_owner_uid(auth.uid()) THEN
+    RAISE EXCEPTION 'FORBIDDEN';
+  END IF;
+  IF p_outcome IS NULL OR p_outcome NOT IN ('confirmed', 'closed_unpaid') THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'INVALID_OUTCOME');
+  END IF;
+  SELECT * INTO d FROM public.order_direct_payments WHERE order_id = p_order_id FOR UPDATE;
+  IF NOT FOUND OR d.state <> 'disputed' THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'INVALID_STATE');
+  END IF;
+  UPDATE public.order_direct_payments
+     SET state = p_outcome, resolved_by = auth.uid(), resolved_at = now(),
+         confirmed_at = CASE WHEN p_outcome = 'confirmed' THEN now() ELSE confirmed_at END,
+         updated_at = now()
+   WHERE order_id = p_order_id;
+  PERFORM public._direct_log(p_order_id, d.merchant_id, 'owner_resolved', jsonb_build_object('outcome', p_outcome));
+  RETURN jsonb_build_object('ok', true, 'state', p_outcome);
+END;
+$function$;
 DROP TRIGGER IF EXISTS drivers_guard_cash_warn ON public.drivers;
 DROP FUNCTION IF EXISTS public._trg_drivers_guard_cash_warn();
 DROP TRIGGER IF EXISTS direct_dues_after_delivered ON public.orders;

@@ -160,6 +160,39 @@ BEGIN
 END;
 $function$;
 
+-- #774: owner_resolve_direct_dispute (528) now takes the orders row lock before the direct row, the
+-- same order cancel and delivery use. Pre-image is the 528 definition; the rollback restores it.
+CREATE OR REPLACE FUNCTION public.owner_resolve_direct_dispute(p_order_id uuid, p_outcome text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  d public.order_direct_payments%ROWTYPE;
+BEGIN
+  IF auth.uid() IS NULL OR NOT public._is_owner_uid(auth.uid()) THEN
+    RAISE EXCEPTION 'FORBIDDEN';
+  END IF;
+  IF p_outcome IS NULL OR p_outcome NOT IN ('confirmed', 'closed_unpaid') THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'INVALID_OUTCOME');
+  END IF;
+  -- Lock order everywhere: orders row first, then the direct row (cancel and delivery do the same).
+  PERFORM 1 FROM public.orders WHERE id = p_order_id FOR UPDATE;
+  SELECT * INTO d FROM public.order_direct_payments WHERE order_id = p_order_id FOR UPDATE;
+  IF NOT FOUND OR d.state <> 'disputed' THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'INVALID_STATE');
+  END IF;
+  UPDATE public.order_direct_payments
+     SET state = p_outcome, resolved_by = auth.uid(), resolved_at = now(),
+         confirmed_at = CASE WHEN p_outcome = 'confirmed' THEN now() ELSE confirmed_at END,
+         updated_at = now()
+   WHERE order_id = p_order_id;
+  PERFORM public._direct_log(p_order_id, d.merchant_id, 'owner_resolved', jsonb_build_object('outcome', p_outcome));
+  RETURN jsonb_build_object('ok', true, 'state', p_outcome);
+END;
+$function$;
+
 -- Timeout sweep: no merchant answer inside the owner-set window -> dispute for the owner.
 CREATE OR REPLACE FUNCTION public._direct_payment_sweep()
  RETURNS integer

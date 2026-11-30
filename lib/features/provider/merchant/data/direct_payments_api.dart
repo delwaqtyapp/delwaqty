@@ -143,6 +143,37 @@ class PlatformAccount {
   final String method, name, identifier;
 }
 
+class PendingHandoff {
+  const PendingHandoff({
+    required this.orderId,
+    required this.orderRef,
+    required this.amount,
+    required this.state,
+    required this.isDriver,
+    required this.myConfirmed,
+    this.merchantId,
+    this.merchantName,
+  });
+  factory PendingHandoff.fromJson(Map<String, dynamic> row) => PendingHandoff(
+    orderId: row['order_id'] as String,
+    orderRef: row['order_ref'] as String,
+    amount: row['amount'] as num,
+    state: row['state'] as String,
+    isDriver: row['role'] == 'driver',
+    myConfirmed: row['my_confirmed'] == true,
+    merchantId: row['merchant_id'] as String?,
+    merchantName: (row['merchant_name'] as String?)?.trim(),
+  );
+  final String orderId, orderRef, state;
+  final num amount;
+  final bool isDriver, myConfirmed;
+
+  /// Which shop the handoff belongs to; null only while the server predates
+  /// the shop-context field. A shop-scoped list hides unattributed rows.
+  final String? merchantId, merchantName;
+  bool get hasComplaint => state == 'complaint';
+}
+
 typedef DirectRpc = Future<Object?> Function(
   String name,
   Map<String, dynamic> params,
@@ -153,12 +184,27 @@ final directPaymentsApiProvider = Provider<DirectPaymentsApi>(
 
 /// No payees are persisted, logged, or cached by this adapter.
 class DirectPaymentsApi {
-  DirectPaymentsApi({DirectRpc? call})
-    : _call =
+  DirectPaymentsApi({DirectRpc? call, String? Function()? userId})
+    : _userId =
+          userId ??
+          (() {
+            try {
+              return Supabase.instance.client.auth.currentUser?.id;
+            } catch (_) {
+              // Supabase not initialized (early boot or tests): treat as
+              // signed out, never as another account.
+              return null;
+            }
+          }),
+      _call =
           call ??
           ((name, params) =>
               Supabase.instance.client.rpc(name, params: params));
   final DirectRpc _call;
+  final String? Function() _userId;
+
+  /// The signed-in user, used to scope on-device request keys.
+  String? get currentUserId => _userId();
   Future<Map<String, dynamic>> _rpc(
     String name,
     Map<String, dynamic> params,
@@ -279,17 +325,29 @@ class DirectPaymentsApi {
         await _rpc('merchant_wallet_status', {'p_merchant_id': merchantId}),
       );
 
+  /// [idempotencyKey] makes a retry after a lost response return the first request.
   Future<void> requestTopup(
     num amount, {
     String? reference,
     String? merchantId,
+    String? idempotencyKey,
   }) async {
     await _rpc('merchant_request_commission_topup', {
       'p_amount': amount,
       'p_reference': reference,
       'p_proof_path': null,
       'p_merchant_id': merchantId,
+      'p_idempotency_key': idempotencyKey,
     });
+  }
+
+  Future<List<PendingHandoff>> pendingHandoffs() async {
+    final row = await _rpc('my_pending_handoffs', {});
+    return (row['items'] as List)
+        .map(
+          (e) => PendingHandoff.fromJson(Map<String, dynamic>.from(e as Map)),
+        )
+        .toList(growable: false);
   }
 
   Future<void> confirmHandoff(String orderId) async {

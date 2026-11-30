@@ -1,5 +1,7 @@
 import 'package:delwaqty/features/provider/merchant/presentation/providers/merchant_providers.dart';
+import 'package:delwaqty/features/provider/merchant/data/topup_key_store.dart';
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -12,6 +14,7 @@ import 'package:delwaqty/core/utils/bidi_text.dart';
 import 'package:delwaqty/shared/widgets/error_state.dart';
 import 'package:delwaqty/features/provider/merchant/data/direct_payments_api.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/widgets/direct_common.dart';
+import 'package:delwaqty/features/provider/merchant/presentation/widgets/pending_handoffs.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 
 /// Parses a typed amount. Accepts Arabic-Indic and Persian digits and the
@@ -51,6 +54,7 @@ class _MerchantWalletPageState extends ConsumerState<MerchantWalletPage> {
   Object? _error;
   String? _merchantId;
   final _amount = TextEditingController(), _ref = TextEditingController();
+  final _handoffsKey = GlobalKey<PendingHandoffsSectionState>();
 
   @override
   void initState() {
@@ -91,6 +95,8 @@ class _MerchantWalletPageState extends ConsumerState<MerchantWalletPage> {
           _accounts = accounts;
         });
       }
+      // A wallet refresh refreshes the handoffs on the same page too.
+      _handoffsKey.currentState?.reload();
     } catch (e) {
       if (mounted) setState(() => _error = e);
     } finally {
@@ -106,24 +112,43 @@ class _MerchantWalletPageState extends ConsumerState<MerchantWalletPage> {
       context.showAppSnackBar(l.walletAmountInvalid, isError: true);
       return;
     }
+    final reference = _ref.text.trim().isEmpty ? null : _ref.text.trim();
     setState(() => _busy = true);
     try {
-      await ref
-          .read(directPaymentsApiProvider)
-          .requestTopup(
-            amount,
-            reference: _ref.text.trim().isEmpty ? null : _ref.text.trim(),
-            merchantId: _merchantId,
-          );
+      // The key outlives the page and the app: same amount and reference after
+      // a lost response, a restart or leaving the page reuses it; a change or a
+      // success gets a new one. One slot per user and shop: a changed input
+      // overwrites the stored key, so only the latest unfinished request is
+      // recoverable (not full deduplication).
+      // Capture the initiating identity once: the whole lifecycle (key slot,
+      // clearing, completion) belongs to it, even if the account changes
+      // mid-request.
+      final api = ref.read(directPaymentsApiProvider);
+      final uid = api.currentUserId;
+      final store = TopupKeyStore(await SharedPreferences.getInstance());
+      final key = await store.keyFor(uid, _merchantId, amount, reference);
+      await api.requestTopup(
+        amount,
+        reference: reference,
+        merchantId: _merchantId,
+        idempotencyKey: key,
+      );
+      await store.clear(uid, _merchantId);
+      // Another signed-in account now owns the screen: the initiator's key is
+      // cleared, but no completion is applied to a wallet that is not theirs.
+      if (!mounted || api.currentUserId != uid) return;
       _amount.clear();
       _ref.clear();
-      if (mounted) {
-        context.showAppSnackBar(l.walletTopupSent);
-        await _load();
-      }
+      context.showAppSnackBar(l.walletTopupSent);
+      await _load();
     } catch (e) {
       if (mounted) {
-        context.showAppSnackBar(directErrorText(l, e), isError: true);
+        context.showAppSnackBar(
+          e is TopupKeyStoreException || e is MissingPluginException
+              ? l.walletErrKeyStore
+              : directErrorText(l, e),
+          isError: true,
+        );
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -242,6 +267,10 @@ class _MerchantWalletPageState extends ConsumerState<MerchantWalletPage> {
                     ),
                   ),
                   const SizedBox(height: AppSpacing.lg),
+                  PendingHandoffsSection(
+                    key: _handoffsKey,
+                    merchantId: _merchantId,
+                  ),
                   if (_accounts.isEmpty)
                     Padding(
                       padding: const EdgeInsetsDirectional.only(

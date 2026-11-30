@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:delwaqty/core/theme/app_spacing.dart';
+import 'package:delwaqty/core/utils/bidi_text.dart';
 import 'package:delwaqty/features/provider/merchant/data/direct_payments_api.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 
@@ -31,17 +33,40 @@ String directErrorText(AppLocalizations l, Object? error) => switch (error) {
 String directKind(AppLocalizations l, String kind) =>
     kind == 'instapay' ? l.directInsta : l.directWallet;
 
+/// [detail] is an optional identifier line (order reference and amount),
+/// always rendered left-to-right so numbers and Latin references stay intact
+/// inside an Arabic dialog.
 Future<bool> directConfirm(
   BuildContext context,
   String title,
-  String message,
-) async {
+  String message, {
+  String? detail,
+}) async {
   final l = AppLocalizations.of(context);
   return await showDialog<bool>(
         context: context,
+        // scrollable keeps title and detail reachable without overflow when
+        // text is large or the keyboard shrinks the dialog.
         builder: (ctx) => AlertDialog(
+          scrollable: true,
           title: Text(title),
-          content: Text(message),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (detail != null && detail.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsetsDirectional.only(
+                    bottom: AppSpacing.md,
+                  ),
+                  child: Text(
+                    isolateLtr(detail),
+                    style: Theme.of(ctx).textTheme.titleSmall,
+                  ),
+                ),
+              Text(message),
+            ],
+          ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(ctx, false),

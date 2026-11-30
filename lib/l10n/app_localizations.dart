@@ -19874,6 +19874,30 @@ abstract class AppLocalizations {
   /// **'Top-up requests'**
   String get walletTopupsTitle;
 
+  /// No description provided for @walletTopupCreditedOf.
+  ///
+  /// In en, this message translates to:
+  /// **'Credited {credited} of the requested {requested}'**
+  String walletTopupCreditedOf(Object credited, Object requested);
+
+  /// No description provided for @walletTopupReason.
+  ///
+  /// In en, this message translates to:
+  /// **'Note: {reason}'**
+  String walletTopupReason(Object reason);
+
+  /// No description provided for @walletTopupViewReply.
+  ///
+  /// In en, this message translates to:
+  /// **'View the reply'**
+  String get walletTopupViewReply;
+
+  /// No description provided for @walletTopupReplyUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not open the reply'**
+  String get walletTopupReplyUnavailable;
+
   /// No description provided for @walletLedgerTitle.
   ///
   /// In en, this message translates to:

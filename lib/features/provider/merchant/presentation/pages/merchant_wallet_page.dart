@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:timezone/data/latest.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
 import 'package:delwaqty/core/theme/app_spacing.dart';
@@ -50,6 +51,8 @@ class MerchantWalletPage extends ConsumerStatefulWidget {
 class _MerchantWalletPageState extends ConsumerState<MerchantWalletPage> {
   MerchantWallet? _wallet;
   List<PlatformAccount> _accounts = const [];
+  List<CommissionTopup>? _commissionTopups;
+  String? _topupsMerchantId;
   bool _loading = true, _busy = false;
   Object? _error;
   String? _merchantId;
@@ -89,10 +92,18 @@ class _MerchantWalletPageState extends ConsumerState<MerchantWalletPage> {
       try {
         accounts = await ref.read(directPaymentsApiProvider).platformAccounts();
       } catch (_) {}
+      List<CommissionTopup>? topups;
+      try {
+        topups = await ref
+            .read(directPaymentsApiProvider)
+            .commissionTopups(merchantId: _merchantId);
+      } catch (_) {}
       if (mounted) {
         setState(() {
           _wallet = w;
           _accounts = accounts;
+          _commissionTopups = topups;
+          _topupsMerchantId = _merchantId;
         });
       }
       // A wallet refresh refreshes the handoffs on the same page too.
@@ -152,6 +163,24 @@ class _MerchantWalletPageState extends ConsumerState<MerchantWalletPage> {
       }
     } finally {
       if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _viewReply(String path) async {
+    final l = AppLocalizations.of(context);
+    try {
+      final url = await ref.read(directPaymentsApiProvider).topupProofUrl(path);
+      final uri = Uri.tryParse(url);
+      if (uri == null ||
+          !await launchUrl(uri, mode: LaunchMode.externalApplication)) {
+        if (mounted) {
+          context.showAppSnackBar(l.walletTopupReplyUnavailable, isError: true);
+        }
+      }
+    } catch (_) {
+      if (mounted) {
+        context.showAppSnackBar(l.walletTopupReplyUnavailable, isError: true);
+      }
     }
   }
 
@@ -341,7 +370,48 @@ class _MerchantWalletPageState extends ConsumerState<MerchantWalletPage> {
                       style: TextStyle(fontFamily: font),
                     ),
                   ),
-                  if (w.topups.isNotEmpty) ...[
+                  if (_topupsMerchantId == _merchantId &&
+                      (_commissionTopups ?? const []).isNotEmpty) ...[
+                    const SizedBox(height: AppSpacing.lg),
+                    Text(
+                      l.walletTopupsTitle,
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                    for (final t in _commissionTopups!)
+                      ListTile(
+                        contentPadding: EdgeInsetsDirectional.zero,
+                        title: Text(_money(l, t.amount)),
+                        subtitle: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            if (t.status == 'approved' &&
+                                t.approvedAmount != null &&
+                                t.approvedAmount != t.amount)
+                              Text(
+                                '${l.walletTopupCreditedOf(_money(l, t.approvedAmount!), _money(l, t.amount))}\n${isolateLtr(_date(t.createdAt))}',
+                              )
+                            else
+                              Text(
+                                '${_topupStatus(l, t.status)}\n${isolateLtr(_date(t.createdAt))}',
+                              ),
+                            if ((t.reviewReason ?? '').isNotEmpty)
+                              Text(l.walletTopupReason(t.reviewReason!)),
+                            if ((t.reviewProofPath ?? '').isNotEmpty)
+                              SizedBox(
+                                width: double.infinity,
+                                child: TextButton.icon(
+                                  icon: const Icon(Icons.receipt_long),
+                                  label: Text(l.walletTopupViewReply),
+                                  onPressed: () =>
+                                      _viewReply(t.reviewProofPath!),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                  ] else if ((_commissionTopups == null ||
+                          _topupsMerchantId != _merchantId) &&
+                      w.topups.isNotEmpty) ...[
                     const SizedBox(height: AppSpacing.lg),
                     Text(
                       l.walletTopupsTitle,

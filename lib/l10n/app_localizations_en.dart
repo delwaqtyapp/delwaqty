@@ -10648,6 +10648,22 @@ class AppLocalizationsEn extends AppLocalizations {
   String get walletTopupsTitle => 'Top-up requests';
 
   @override
+  String walletTopupCreditedOf(Object credited, Object requested) {
+    return 'Credited $credited of the requested $requested';
+  }
+
+  @override
+  String walletTopupReason(Object reason) {
+    return 'Note: $reason';
+  }
+
+  @override
+  String get walletTopupViewReply => 'View the reply';
+
+  @override
+  String get walletTopupReplyUnavailable => 'Could not open the reply';
+
+  @override
   String get walletLedgerTitle => 'Account history';
 
   @override

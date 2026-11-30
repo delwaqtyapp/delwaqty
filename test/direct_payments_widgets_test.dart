@@ -213,6 +213,134 @@ void main() {
       findsNothing,
     );
   });
+  testWidgets(
+    'wallet shows credited amount, reason and reply from the outcome list',
+    (tester) async {
+      final api = DirectPaymentsApi(
+        call: (name, params) async {
+          if (name == 'get_active_receiving_accounts') {
+            return {'ok': true, 'accounts': []};
+          }
+          if (name == 'merchant_list_commission_topups') {
+            return {
+              'ok': true,
+              'topups': [
+                {
+                  'id': 't1',
+                  'amount': 100,
+                  'reference': 'r1',
+                  'status': 'approved',
+                  'created_at': '2026-11-28T10:00:00+02:00',
+                  'approved_amount': 80,
+                  'review_reason': 'received less',
+                  'review_proof_path': 'owner/reply.jpg',
+                },
+                {
+                  'id': 't2',
+                  'amount': 50,
+                  'reference': 'r2',
+                  'status': 'rejected',
+                  'created_at': '2026-11-29T10:00:00+02:00',
+                  'review_reason': 'no matching transfer',
+                },
+              ],
+            };
+          }
+          return {
+            'ok': true,
+            'merchant_id': 'm',
+            'currency': 'EGP',
+            'status': {
+              'state': 'open',
+              'balance': 80,
+              'debt': 0,
+              'debt_cap': 500,
+              'grace_ends_at': null,
+            },
+            'ledger': [],
+            'topups': [
+              {
+                'id': 'legacy',
+                'amount': 999,
+                'status': 'pending',
+                'created_at': '2026-11-01T00:00:00+02:00',
+              },
+            ],
+          };
+        },
+      );
+      tester.view.physicalSize = const Size(800, 1600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        directTestApp(
+          const MerchantWalletPage(merchantId: 'm'),
+          api,
+          locale: 'en',
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Top-up requests'), findsOneWidget);
+      expect(find.textContaining('Credited'), findsWidgets);
+      expect(find.textContaining('of the requested'), findsOneWidget);
+      expect(find.textContaining('Note: received less'), findsOneWidget);
+      expect(find.textContaining('Note: no matching transfer'), findsOneWidget);
+      expect(find.byIcon(Icons.receipt_long), findsOneWidget);
+      // the rich outcome list replaces the basic wallet-status rows
+      expect(find.textContaining('999'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+  testWidgets(
+    'wallet falls back to the basic list when outcomes are unavailable',
+    (tester) async {
+      final api = DirectPaymentsApi(
+        call: (name, params) async {
+          if (name == 'get_active_receiving_accounts') {
+            return {'ok': true, 'accounts': []};
+          }
+          if (name == 'merchant_list_commission_topups') {
+            throw Exception('function not found');
+          }
+          return {
+            'ok': true,
+            'merchant_id': 'm',
+            'currency': 'EGP',
+            'status': {
+              'state': 'open',
+              'balance': 0,
+              'debt': 0,
+              'debt_cap': 500,
+              'grace_ends_at': null,
+            },
+            'ledger': [],
+            'topups': [
+              {
+                'id': 'legacy',
+                'amount': 75,
+                'status': 'pending',
+                'created_at': '2026-11-01T00:00:00+02:00',
+              },
+            ],
+          };
+        },
+      );
+      tester.view.physicalSize = const Size(800, 1600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        directTestApp(
+          const MerchantWalletPage(merchantId: 'm'),
+          api,
+          locale: 'en',
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Top-up requests'), findsOneWidget);
+      expect(find.textContaining('Waiting for review'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
   Map<String, dynamic> handoffRows() => {
     'ok': true,
     'items': [

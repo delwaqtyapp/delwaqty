@@ -10546,6 +10546,22 @@ class AppLocalizationsAr extends AppLocalizations {
   String get walletTopupsTitle => 'طلبات الشحن';
 
   @override
+  String walletTopupCreditedOf(Object credited, Object requested) {
+    return 'اتضاف $credited من المطلوب $requested';
+  }
+
+  @override
+  String walletTopupReason(Object reason) {
+    return 'ملاحظة: $reason';
+  }
+
+  @override
+  String get walletTopupViewReply => 'شوف الرد';
+
+  @override
+  String get walletTopupReplyUnavailable => 'مش قادر نفتح الرد';
+
+  @override
   String get walletLedgerTitle => 'سجل الحساب';
 
   @override

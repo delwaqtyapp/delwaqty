@@ -21,6 +21,7 @@ CREATE TABLE IF NOT EXISTS public.merchant_fee_dues (
   currency text NOT NULL DEFAULT 'EGP',
   status text NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'merchant_marked_paid', 'settled', 'disputed', 'waived')),
   due_at timestamptz NOT NULL,
+  overdue_notified_at timestamptz,
   merchant_marked_at timestamptz,
   settled_at timestamptz,
   created_at timestamptz NOT NULL DEFAULT now(),
@@ -41,18 +42,20 @@ CREATE OR REPLACE FUNCTION public._direct_dues_ensure(p_order_id uuid)
 AS $function$
 DECLARE
   o public.orders%ROWTYPE;
-  v_hours integer;
+  v_due timestamptz := ((date_trunc('month', now() AT TIME ZONE 'Africa/Cairo') + interval '1 month') AT TIME ZONE 'Africa/Cairo');
 BEGIN
-  SELECT * INTO o FROM public.orders WHERE id = p_order_id;
+  -- Serialize with delivery and with the owner/merchant confirmation: both paths take the orders row
+  -- lock before reading the other side, so a delivery and a confirm that commit together cannot each
+  -- miss the other and leave no due.
+  SELECT * INTO o FROM public.orders WHERE id = p_order_id FOR UPDATE;
   IF NOT FOUND OR o.status <> 'delivered' OR o.driver_id IS NULL OR COALESCE(o.delivery_fee, 0) <= 0 THEN
     RETURN;
   END IF;
   IF NOT EXISTS (SELECT 1 FROM public.order_direct_payments WHERE order_id = p_order_id AND state = 'confirmed') THEN
     RETURN;
   END IF;
-  SELECT COALESCE(settlement_remittance_due_hours, 24) INTO v_hours FROM public._settlement_settings();
   INSERT INTO public.merchant_fee_dues (order_id, merchant_id, driver_id, amount, due_at)
-  VALUES (p_order_id, o.merchant_id, o.driver_id, o.delivery_fee, now() + make_interval(hours => COALESCE(v_hours, 24)))
+  VALUES (p_order_id, o.merchant_id, o.driver_id, o.delivery_fee, v_due)
   ON CONFLICT (order_id) DO NOTHING;
 END;
 $function$;
@@ -168,6 +171,28 @@ DECLARE
   r RECORD;
   v_count integer := 0;
 BEGIN
+  -- Reconcile: a delivered order whose transfer is confirmed always has its due.
+  FOR r IN
+    SELECT p.order_id FROM public.order_direct_payments p JOIN public.orders o ON o.id = p.order_id
+     WHERE p.state = 'confirmed' AND o.status = 'delivered'
+       AND NOT EXISTS (SELECT 1 FROM public.merchant_fee_dues x WHERE x.order_id = p.order_id)
+  LOOP
+    PERFORM public._direct_dues_ensure(r.order_id);
+  END LOOP;
+  -- Overdue dues (end of the month): tell the owner once.
+  FOR r IN
+    SELECT order_id, merchant_id FROM public.merchant_fee_dues
+     WHERE status IN ('open', 'merchant_marked_paid', 'disputed') AND due_at < now() AND overdue_notified_at IS NULL FOR UPDATE SKIP LOCKED
+  LOOP
+    UPDATE public.merchant_fee_dues SET overdue_notified_at = now(), updated_at = now() WHERE order_id = r.order_id;
+    INSERT INTO public.direct_payment_events (order_id, merchant_id, actor, action, meta)
+    VALUES (r.order_id, r.merchant_id, NULL, 'due_overdue', '{}'::jsonb);
+    INSERT INTO public.notifications (user_id, title, body, type, data, priority, send_push)
+    SELECT u.id, 'مستحقات توصيل متأخرة من تاجر',
+           'مستحقات الطلب ' || left(r.order_id::text, 8) || ' عدّى ميعاد التسوية الشهرية.',
+           'fee_due_overdue', jsonb_build_object('order_id', r.order_id), 'normal', true
+      FROM public.users u WHERE u.role = 'owner';
+  END LOOP;
   FOR r IN
     SELECT order_id, merchant_id FROM public.order_direct_payments
      WHERE state = 'paid_marked' AND confirm_deadline < now() FOR UPDATE SKIP LOCKED
@@ -196,6 +221,28 @@ GRANT EXECUTE ON FUNCTION public.merchant_mark_fee_due_paid(uuid) TO authenticat
 GRANT EXECUTE ON FUNCTION public.owner_resolve_fee_due(uuid, text) TO authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.merchant_list_fee_dues(uuid) TO authenticated, service_role;
 
+-- cash_warn_at belongs to the sweep: no client write, insert or update.
+CREATE OR REPLACE FUNCTION public._trg_drivers_guard_cash_warn()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+BEGIN
+  IF current_user IN ('authenticated', 'anon') THEN
+    IF TG_OP = 'INSERT' THEN
+      IF NEW.cash_warn_at IS NOT NULL THEN RAISE EXCEPTION 'cash_warn_at is managed by the settlement sweep'; END IF;
+    ELSIF NEW.cash_warn_at IS DISTINCT FROM OLD.cash_warn_at THEN
+      RAISE EXCEPTION 'cash_warn_at is managed by the settlement sweep';
+    END IF;
+  END IF;
+  RETURN NEW;
+END;
+$function$;
+REVOKE ALL ON FUNCTION public._trg_drivers_guard_cash_warn() FROM PUBLIC, anon, authenticated;
+DROP TRIGGER IF EXISTS drivers_guard_cash_warn ON public.drivers;
+CREATE TRIGGER drivers_guard_cash_warn BEFORE INSERT OR UPDATE ON public.drivers
+  FOR EACH ROW EXECUTE FUNCTION public._trg_drivers_guard_cash_warn();
+
 CREATE OR REPLACE FUNCTION public._settlement_escalation_sweep()
  RETURNS integer
  LANGUAGE plpgsql
@@ -212,6 +259,7 @@ DECLARE
   v_ceiling numeric;
   v_warn_level numeric;
   w RECORD;
+  v_claimed uuid;
 BEGIN
   PERFORM set_config('app.escalation_rpc', 'true', true);
   SELECT * INTO v_cfg FROM public._settlement_settings();
@@ -264,7 +312,13 @@ BEGIN
       END IF;
     ELSIF w.weighted <= v_ceiling
           AND (w.cash_warn_at IS NULL OR w.cash_warn_at < now() - interval '24 hours') THEN
-      UPDATE public.drivers SET cash_warn_at = now() WHERE id = w.driver_id;
+      -- Atomic claim: only the sweep that flips the flag sends; a concurrent sweep with a stale
+      -- snapshot updates zero rows and stays silent.
+      v_claimed := NULL;
+      UPDATE public.drivers SET cash_warn_at = now()
+       WHERE id = w.driver_id AND (cash_warn_at IS NULL OR cash_warn_at < now() - interval '24 hours')
+      RETURNING id INTO v_claimed;
+      IF v_claimed IS NULL THEN CONTINUE; END IF;
       INSERT INTO public.notifications (user_id, title, body, type, data, priority, send_push)
       VALUES (w.driver_uid, 'تنبيه: مديونية الكاش قربت من الحد',
               'مديونيتك الحالية ' || trim(to_char(w.weighted, 'FM999990.##')) || ' جنيه من حد ' ||

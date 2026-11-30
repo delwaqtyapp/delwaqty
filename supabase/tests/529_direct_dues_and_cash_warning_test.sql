@@ -63,6 +63,29 @@ BEGIN
   IF (public.owner_resolve_fee_due(o2, 'waived')->>'status') <> 'waived' THEN RAISE EXCEPTION 'owner resolve'; END IF;
   PERFORM set_config('role','none',true);
 
+  -- monthly due date: first instant of next month, Cairo time
+  IF (SELECT due_at FROM public.merchant_fee_dues WHERE order_id = o2) <> ((date_trunc('month', now() AT TIME ZONE 'Africa/Cairo') + interval '1 month') AT TIME ZONE 'Africa/Cairo') THEN
+    RAISE EXCEPTION 'due_at is not the monthly settlement date';
+  END IF;
+  -- reconcile: a confirmed delivered order that lost its due gets it back; overdue tells the owner once
+  DELETE FROM public.merchant_fee_dues WHERE order_id = o1;
+  PERFORM public._direct_payment_sweep();
+  IF NOT EXISTS (SELECT 1 FROM public.merchant_fee_dues WHERE order_id = o1 AND status = 'open') THEN RAISE EXCEPTION 'reconcile did not restore the due'; END IF;
+  UPDATE public.merchant_fee_dues SET due_at = now() - interval '1 hour' WHERE order_id = o1;
+  PERFORM public._direct_payment_sweep();
+  PERFORM public._direct_payment_sweep();
+  SELECT count(*) INTO n FROM public.notifications WHERE user_id = ow AND type = 'fee_due_overdue' AND data->>'order_id' = o1::text;
+  IF n <> 1 THEN RAISE EXCEPTION 'overdue notice count %', n; END IF;
+  -- delivery after owner-confirm and confirm after delivery both end with exactly one due
+  IF (SELECT count(*) FROM public.merchant_fee_dues WHERE order_id IN (o1, o2)) <> 2 THEN RAISE EXCEPTION 'due count'; END IF;
+  -- cash_warn_at is not client-writable
+  PERFORM set_config('request.jwt.claim.sub', du::text, true); PERFORM set_config('role','authenticated',true);
+  BEGIN
+    UPDATE public.drivers SET cash_warn_at = now() WHERE id = dr;
+    RAISE EXCEPTION 'client wrote cash_warn_at';
+  EXCEPTION WHEN OTHERS THEN IF SQLERRM NOT LIKE '%managed by the settlement sweep%' THEN RAISE; END IF; END;
+  PERFORM set_config('role','none',true);
+
   -- timeout sweep: o3 is paid_marked past its deadline
   UPDATE public.order_direct_payments SET confirm_deadline = now() - interval '1 minute' WHERE order_id = o3;
   PERFORM public._settlement_escalation_sweep();
@@ -84,12 +107,24 @@ BEGIN
   PERFORM public._settlement_escalation_sweep();
   SELECT count(*) INTO n FROM public.notifications WHERE user_id = du2 AND type = 'settlement_warn';
   IF n <> 1 THEN RAISE EXCEPTION 'repeated inside 24h'; END IF;
+  -- atomic claim: a stale snapshot (flag already set inside 24h) sends nothing, and the flag is only moved once
+  UPDATE public.drivers SET cash_warn_at = now() - interval '1 hour' WHERE id = dr2;
+  PERFORM public._settlement_escalation_sweep();
+  SELECT count(*) INTO n FROM public.notifications WHERE user_id = du2 AND type = 'settlement_warn';
+  IF n <> 1 THEN RAISE EXCEPTION 'warned again with a fresh claim'; END IF;
+  UPDATE public.drivers SET cash_warn_at = now() - interval '25 hours' WHERE id = dr2;
+  PERFORM public._settlement_escalation_sweep();
+  SELECT count(*) INTO n FROM public.notifications WHERE user_id = du2 AND type = 'settlement_warn';
+  IF n <> 2 THEN RAISE EXCEPTION 'stale flag should re-warn once, got %', n; END IF;
+  PERFORM public._settlement_escalation_sweep();
+  SELECT count(*) INTO n FROM public.notifications WHERE user_id = du2 AND type = 'settlement_warn';
+  IF n <> 2 THEN RAISE EXCEPTION 'second sweep re-warned'; END IF;
   UPDATE public.driver_obligations SET amount = 100 WHERE driver_id = dr2;
   PERFORM public._settlement_escalation_sweep();
   IF (SELECT cash_warn_at FROM public.drivers WHERE id = dr2) IS NOT NULL THEN RAISE EXCEPTION 'flag not reset'; END IF;
   UPDATE public.driver_obligations SET amount = 900 WHERE driver_id = dr2;
   PERFORM public._settlement_escalation_sweep();
   SELECT count(*) INTO n FROM public.notifications WHERE user_id = du2 AND type = 'settlement_warn';
-  IF n <> 2 THEN RAISE EXCEPTION 'no re-alert after reset, got %', n; END IF;
+  IF n <> 3 THEN RAISE EXCEPTION 'no re-alert after reset, got %', n; END IF;
 END $$;
 ROLLBACK;

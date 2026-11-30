@@ -19,6 +19,7 @@ import 'package:delwaqty/shared/widgets/app_loader.dart';
 import 'package:delwaqty/shared/widgets/design/premium_card.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
+import 'package:delwaqty/features/admin/financial/presentation/providers/admin_financial_providers.dart';
 
 class PlatformIntelligenceDashboard extends ConsumerStatefulWidget {
   const PlatformIntelligenceDashboard({super.key});
@@ -65,6 +66,12 @@ class _PlatformIntelligenceDashboardState
               ),
             ),
           ),
+          if (ref.watch(adminIsOwnerProvider).value ?? false)
+            IconButton(
+              tooltip: l10n.problemRadarTitle,
+              icon: const Icon(Icons.radar_rounded),
+              onPressed: () => context.push('/admin/radar'),
+            ),
           IconButton(
             tooltip: l10n.adminQuickActions,
             icon: const Icon(Icons.grid_view_rounded),

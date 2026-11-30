@@ -54,6 +54,9 @@ import 'package:delwaqty/features/admin/financial/presentation/pages/admin_payou
 import 'package:delwaqty/features/admin/financial/presentation/pages/admin_refund_requests_page.dart';
 import 'package:delwaqty/features/admin/presentation/pages/admin_categories_management_page.dart';
 import 'package:delwaqty/features/admin/presentation/pages/admin_campaigns_page.dart';
+import 'package:delwaqty/features/admin/radar/presentation/radar_page.dart';
+import 'package:delwaqty/features/admin/radar/presentation/radar_rules_page.dart';
+import 'package:delwaqty/features/admin/radar/presentation/radar_drilldown_page.dart';
 
 /// Smooth page transition for the admin module: quick fade + subtle rise.
 Page<void> _adminPage(Widget page, {bool showFab = true, String? keySuffix}) {
@@ -315,6 +318,26 @@ class AdminModule extends FeatureModule {
           path: 'receiving-wallets',
           pageBuilder: (context, state) =>
               _adminPage(const AdminReceivingWalletsPage()),
+        ),
+        GoRoute(
+          path: 'radar',
+          pageBuilder: (context, state) =>
+              _adminPage(const RadarPage(), showFab: false),
+          routes: [
+            GoRoute(
+              path: 'rules',
+              pageBuilder: (context, state) =>
+                  _adminPage(const RadarRulesPage(), showFab: false),
+            ),
+            GoRoute(
+              path: ':signal',
+              pageBuilder: (context, state) => _adminPage(
+                RadarDrilldownPage(signal: state.pathParameters['signal']!),
+                showFab: false,
+                keySuffix: state.pathParameters['signal'],
+              ),
+            ),
+          ],
         ),
         GoRoute(
           path: 'owner-dashboard',

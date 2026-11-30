@@ -48,6 +48,7 @@ class _RuleTile extends ConsumerWidget {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
     return PremiumCard(
+      padding: const EdgeInsetsDirectional.all(AppSpacing.d16),
       onTap: () async {
         final saved = await showModalBottomSheet<bool>(
           context: context,

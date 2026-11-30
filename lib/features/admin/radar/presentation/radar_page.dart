@@ -113,6 +113,7 @@ class _RadarPageState extends ConsumerState<RadarPage> {
               child: Center(child: AppLoaderCircular()),
             ),
             error: (e, _) => PremiumCard(
+              padding: const EdgeInsetsDirectional.all(AppSpacing.d16),
               child: AdminErrorState(
                 message: appErrorText(context, e),
                 onRetry: () => ref.invalidate(radarOverviewProvider),
@@ -185,6 +186,7 @@ class _OverallCard extends StatelessWidget {
     };
     return PremiumCard(
       pressAnimation: false,
+      padding: const EdgeInsetsDirectional.all(AppSpacing.d16),
       borderColor: color.withValues(alpha: 0.5),
       child: Row(
         children: [
@@ -237,6 +239,7 @@ class _SignalCard extends StatelessWidget {
     final problem = signal.level != RadarLevel.green;
     final trend = signal.trend;
     return PremiumCard(
+      padding: const EdgeInsetsDirectional.all(AppSpacing.d16),
       borderColor: color.withValues(alpha: problem ? 0.5 : 0.15),
       onTap: () => context.push('/admin/radar/${signal.key}'),
       child: Column(

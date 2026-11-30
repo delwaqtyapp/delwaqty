@@ -10603,7 +10603,10 @@ class AppLocalizationsAr extends AppLocalizations {
   String get walletErrNoMerchant => 'مفيش محل لحسابك ده.';
 
   @override
-  String get walletPayeeTitle => 'حوّل مبلغ الشحن على';
+  String get walletAccountInstapay => 'إنستا باي';
+
+  @override
+  String get walletAccountVodafone => 'فودافون كاش';
 
   @override
   String get walletPayeeCopy => 'نسخ';

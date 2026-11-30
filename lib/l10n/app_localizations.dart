@@ -19988,11 +19988,17 @@ abstract class AppLocalizations {
   /// **'No shop found for this account.'**
   String get walletErrNoMerchant;
 
-  /// No description provided for @walletPayeeTitle.
+  /// No description provided for @walletAccountInstapay.
   ///
   /// In en, this message translates to:
-  /// **'Send the top-up to'**
-  String get walletPayeeTitle;
+  /// **'InstaPay'**
+  String get walletAccountInstapay;
+
+  /// No description provided for @walletAccountVodafone.
+  ///
+  /// In en, this message translates to:
+  /// **'Vodafone Cash'**
+  String get walletAccountVodafone;
 
   /// No description provided for @walletPayeeCopy.
   ///

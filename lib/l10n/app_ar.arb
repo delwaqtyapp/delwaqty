@@ -3694,7 +3694,8 @@
   "walletErrPending": "عندك طلبات شحن كتير مستنية. استنى المراجعة الأول.",
   "walletErrProof": "الإثبات المرفق مش صالح.",
   "walletErrNoMerchant": "مفيش محل لحسابك ده.",
-  "walletPayeeTitle": "حوّل مبلغ الشحن على",
+  "walletAccountInstapay": "إنستا باي",
+  "walletAccountVodafone": "فودافون كاش",
   "walletPayeeCopy": "نسخ",
   "walletPayeeCopied": "اتنسخ",
   "walletGraceNeutral": "سدّد المبلغ اللي عليك علشان محلك يفضل مفتوح."

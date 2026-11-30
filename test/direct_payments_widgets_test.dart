@@ -83,6 +83,21 @@ void main() {
           sent = params;
           return {'ok': true, 'id': 'x'};
         }
+        if (name == 'get_active_receiving_accounts') {
+          return {
+            'ok': true,
+            'accounts': [
+              {
+                'method': 'instapay',
+                'account_identifier': 'ACCT_A_PLACEHOLDER',
+              },
+              {
+                'method': 'vodafone_cash',
+                'account_identifier': 'ACCT_B_PLACEHOLDER',
+              },
+            ],
+          };
+        }
         return {
           'ok': true,
           'merchant_id': 'm',
@@ -107,6 +122,9 @@ void main() {
         };
       },
     );
+    tester.view.physicalSize = const Size(800, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
     await tester.pumpWidget(
       directTestApp(
         const MerchantWalletPage(merchantId: 'selected-store'),
@@ -116,6 +134,9 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('You owe the platform'), findsOneWidget);
+    expect(find.text('InstaPay'), findsOneWidget);
+    expect(find.text('Vodafone Cash'), findsOneWidget);
+    expect(find.textContaining('ACCT_A_PLACEHOLDER'), findsOneWidget);
     expect(find.textContaining('closed to new orders'), findsOneWidget);
     await tester.enterText(find.byType(TextField).first, '100');
     await tester.ensureVisible(find.text('I sent a top-up'));

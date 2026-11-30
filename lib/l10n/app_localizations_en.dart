@@ -10708,7 +10708,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get walletErrNoMerchant => 'No shop found for this account.';
 
   @override
-  String get walletPayeeTitle => 'Send the top-up to';
+  String get walletAccountInstapay => 'InstaPay';
+
+  @override
+  String get walletAccountVodafone => 'Vodafone Cash';
 
   @override
   String get walletPayeeCopy => 'Copy';

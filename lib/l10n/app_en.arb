@@ -3795,7 +3795,8 @@
   "walletErrPending": "You already have several top-up requests waiting. Wait for review first.",
   "walletErrProof": "The attached proof is not valid.",
   "walletErrNoMerchant": "No shop found for this account.",
-  "walletPayeeTitle": "Send the top-up to",
+  "walletAccountInstapay": "InstaPay",
+  "walletAccountVodafone": "Vodafone Cash",
   "walletPayeeCopy": "Copy",
   "walletPayeeCopied": "Copied",
   "walletGraceNeutral": "Pay the amount you owe to keep your shop open."

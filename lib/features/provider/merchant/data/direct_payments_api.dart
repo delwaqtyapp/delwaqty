@@ -96,7 +96,6 @@ class MerchantWallet {
     required this.graceEndsAt,
     required this.ledger,
     required this.topups,
-    this.payee,
   });
   factory MerchantWallet.fromJson(Map<String, dynamic> row) {
     final st = Map<String, dynamic>.from(row['status'] as Map);
@@ -107,7 +106,6 @@ class MerchantWallet {
       debt: st['debt'] as num,
       debtCap: st['debt_cap'] as num?,
       graceEndsAt: ends == null ? null : DateTime.parse(ends),
-      payee: (row['payee'] as String?)?.trim(),
       ledger: (row['ledger'] as List)
           .map(
             (e) =>
@@ -126,9 +124,23 @@ class MerchantWallet {
   final List<WalletLedgerEntry> ledger;
   final List<WalletTopup> topups;
 
-  /// Platform top-up destination, shown only when the server returns one.
-  final String? payee;
   bool get locked => state == 'locked';
+}
+
+/// A platform receiving account (InstaPay / Vodafone Cash) for wallet top-ups.
+/// Read live from the existing active-accounts RPC; never stored in the app.
+class PlatformAccount {
+  const PlatformAccount({
+    required this.method,
+    required this.name,
+    required this.identifier,
+  });
+  factory PlatformAccount.fromJson(Map<String, dynamic> row) => PlatformAccount(
+    method: row['method'] as String? ?? '',
+    name: (row['display_name'] as String? ?? '').trim(),
+    identifier: (row['account_identifier'] as String? ?? '').trim(),
+  );
+  final String method, name, identifier;
 }
 
 typedef DirectRpc = Future<Object?> Function(
@@ -246,6 +258,20 @@ class DirectPaymentsApi {
 
   Future<void> reportNotReceived(String id) async {
     await _rpc('merchant_report_payment_not_received', {'p_order_id': id});
+  }
+
+  Future<List<PlatformAccount>> platformAccounts() async {
+    final row = await _rpc('get_active_receiving_accounts', {});
+    return (row['accounts'] as List)
+        .map(
+          (e) => PlatformAccount.fromJson(Map<String, dynamic>.from(e as Map)),
+        )
+        .where(
+          (a) =>
+              a.identifier.isNotEmpty &&
+              (a.method == 'instapay' || a.method == 'vodafone_cash'),
+        )
+        .toList(growable: false);
   }
 
   Future<MerchantWallet> wallet({String? merchantId}) async =>

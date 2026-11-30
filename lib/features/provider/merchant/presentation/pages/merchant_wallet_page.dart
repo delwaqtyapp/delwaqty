@@ -46,6 +46,7 @@ class MerchantWalletPage extends ConsumerStatefulWidget {
 
 class _MerchantWalletPageState extends ConsumerState<MerchantWalletPage> {
   MerchantWallet? _wallet;
+  List<PlatformAccount> _accounts = const [];
   bool _loading = true, _busy = false;
   Object? _error;
   String? _merchantId;
@@ -80,7 +81,16 @@ class _MerchantWalletPageState extends ConsumerState<MerchantWalletPage> {
       final w = await ref
           .read(directPaymentsApiProvider)
           .wallet(merchantId: _merchantId);
-      if (mounted) setState(() => _wallet = w);
+      var accounts = const <PlatformAccount>[];
+      try {
+        accounts = await ref.read(directPaymentsApiProvider).platformAccounts();
+      } catch (_) {}
+      if (mounted) {
+        setState(() {
+          _wallet = w;
+          _accounts = accounts;
+        });
+      }
     } catch (e) {
       if (mounted) setState(() => _error = e);
     } finally {
@@ -232,17 +242,21 @@ class _MerchantWalletPageState extends ConsumerState<MerchantWalletPage> {
                     ),
                   ),
                   const SizedBox(height: AppSpacing.lg),
-                  if (w.payee != null && w.payee!.isNotEmpty)
+                  for (final a in _accounts)
                     Card(
                       child: ListTile(
-                        title: Text(l.walletPayeeTitle),
-                        subtitle: SelectableText(isolateLtr(w.payee!)),
+                        title: Text(
+                          a.method == 'instapay'
+                              ? l.walletAccountInstapay
+                              : l.walletAccountVodafone,
+                        ),
+                        subtitle: SelectableText(isolateLtr(a.identifier)),
                         trailing: IconButton(
                           tooltip: l.walletPayeeCopy,
                           icon: const Icon(Icons.copy),
                           onPressed: () async {
                             await Clipboard.setData(
-                              ClipboardData(text: w.payee!),
+                              ClipboardData(text: a.identifier),
                             );
                             if (context.mounted) {
                               context.showAppSnackBar(l.walletPayeeCopied);

@@ -52,6 +52,7 @@ class _MerchantWalletPageState extends ConsumerState<MerchantWalletPage> {
   MerchantWallet? _wallet;
   List<PlatformAccount> _accounts = const [];
   List<CommissionTopup>? _commissionTopups;
+  String? _topupsMerchantId;
   bool _loading = true, _busy = false;
   Object? _error;
   String? _merchantId;
@@ -102,6 +103,7 @@ class _MerchantWalletPageState extends ConsumerState<MerchantWalletPage> {
           _wallet = w;
           _accounts = accounts;
           _commissionTopups = topups;
+          _topupsMerchantId = _merchantId;
         });
       }
       // A wallet refresh refreshes the handoffs on the same page too.
@@ -368,7 +370,8 @@ class _MerchantWalletPageState extends ConsumerState<MerchantWalletPage> {
                       style: TextStyle(fontFamily: font),
                     ),
                   ),
-                  if ((_commissionTopups ?? const []).isNotEmpty) ...[
+                  if (_topupsMerchantId == _merchantId &&
+                      (_commissionTopups ?? const []).isNotEmpty) ...[
                     const SizedBox(height: AppSpacing.lg),
                     Text(
                       l.walletTopupsTitle,
@@ -381,31 +384,33 @@ class _MerchantWalletPageState extends ConsumerState<MerchantWalletPage> {
                         subtitle: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(
-                              '${_topupStatus(l, t.status)}\n${isolateLtr(_date(t.createdAt))}',
-                            ),
                             if (t.status == 'approved' &&
                                 t.approvedAmount != null &&
                                 t.approvedAmount != t.amount)
                               Text(
-                                l.walletTopupCreditedOf(
-                                  _money(l, t.approvedAmount!),
-                                  _money(l, t.amount),
-                                ),
+                                '${l.walletTopupCreditedOf(_money(l, t.approvedAmount!), _money(l, t.amount))}\n${isolateLtr(_date(t.createdAt))}',
+                              )
+                            else
+                              Text(
+                                '${_topupStatus(l, t.status)}\n${isolateLtr(_date(t.createdAt))}',
                               ),
                             if ((t.reviewReason ?? '').isNotEmpty)
                               Text(l.walletTopupReason(t.reviewReason!)),
+                            if ((t.reviewProofPath ?? '').isNotEmpty)
+                              SizedBox(
+                                width: double.infinity,
+                                child: TextButton.icon(
+                                  icon: const Icon(Icons.receipt_long),
+                                  label: Text(l.walletTopupViewReply),
+                                  onPressed: () =>
+                                      _viewReply(t.reviewProofPath!),
+                                ),
+                              ),
                           ],
                         ),
-                        trailing: (t.reviewProofPath ?? '').isEmpty
-                            ? null
-                            : IconButton(
-                                tooltip: l.walletTopupViewReply,
-                                icon: const Icon(Icons.receipt_long),
-                                onPressed: () => _viewReply(t.reviewProofPath!),
-                              ),
                       ),
-                  ] else if (_commissionTopups == null &&
+                  ] else if ((_commissionTopups == null ||
+                          _topupsMerchantId != _merchantId) &&
                       w.topups.isNotEmpty) ...[
                     const SizedBox(height: AppSpacing.lg),
                     Text(

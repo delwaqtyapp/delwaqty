@@ -369,9 +369,11 @@ class DirectPaymentsApi {
         .toList(growable: false);
   }
 
+  // Short-lived on purpose: the link opens externally and must not become a
+  // long-lived bearer token to the owner's screenshot. Never store or log it.
   Future<String> topupProofUrl(String path) => Supabase.instance.client.storage
       .from('topup-proofs')
-      .createSignedUrl(path, 3600);
+      .createSignedUrl(path, 60);
 
   /// [idempotencyKey] makes a retry after a lost response return the first request.
   Future<void> requestTopup(

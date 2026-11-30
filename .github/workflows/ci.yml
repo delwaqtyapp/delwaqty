@@ -143,6 +143,7 @@ jobs:
           -f supabase/tests/470_spatial_ref_sys_merchant_pins_test.sql
           -f supabase/tests/471_cashier_actor_foundation_test.sql
           -f supabase/tests/522_cashier_audit_log_test.sql
+          -f supabase/tests/527_problem_radar_test.sql
           -f supabase/tests/472_contact_phone_verified_login_test.sql
           -f supabase/tests/473_whatsapp_otp_request_limits_test.sql
           -f supabase/tests/474_work_with_us_requests_test.sql

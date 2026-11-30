@@ -10235,6 +10235,13 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String orderAgainSomeUnavailable(int count) {
-    return '$count items were not available and were left out.';
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          '$count items were left out: they are not available or need choices on their own page.',
+      one: '1 item was left out: it is not available or needs choices on its own page.',
+    );
+    return '$_temp0';
   }
 }

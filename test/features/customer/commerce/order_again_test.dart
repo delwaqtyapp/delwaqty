@@ -1,7 +1,10 @@
 import 'package:delwaqty/features/customer/commerce/domain/entities/order.dart';
 import 'package:delwaqty/features/customer/commerce/domain/entities/product.dart';
 import 'package:delwaqty/features/customer/commerce/presentation/order_again.dart';
+import 'package:delwaqty/data/repositories/local_cart_repository.dart';
+import 'package:delwaqty/features/customer/commerce/domain/entities/cart.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 Product _p(
   String id, {
@@ -81,4 +84,61 @@ void main() {
     expect(plan.items.single.unitPrice, 40);
     expect(plan.skipped, 2);
   });
+
+  test('needsChoice products are left out and counted', () {
+    var n = 0;
+    final plan = planOrderAgain(
+      lines: [_l('a', 1), _l('b', 1)],
+      products: {'a': _p('a'), 'b': _p('b')},
+      newId: () => 'id${n++}',
+      needsChoice: {'b'},
+    );
+    expect(plan.items.map((i) => i.productId), ['a']);
+    expect(plan.skipped, 1);
+  });
+
+  test(
+    'a line with a variant name is skipped when variants are not loaded',
+    () {
+      var n = 0;
+      final plan = planOrderAgain(
+        lines: [_l('a', 1, variant: 'Large')],
+        products: {'a': _p('a')},
+        newId: () => 'id${n++}',
+      );
+      expect(plan.items, isEmpty);
+      expect(plan.skipped, 1);
+    },
+  );
+
+  test(
+    'real cart repository: merging reprices the line to the current price',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final repo = LocalCartRepository(userId: 'u1');
+      CartItem item(String id, double price, int q) => CartItem(
+        id: id,
+        productId: 'a',
+        productName: 'Pa',
+        quantity: q,
+        unitPrice: price,
+        totalPrice: price * q,
+      );
+      await repo.addToCart(
+        merchantId: 'm',
+        merchantName: 'M',
+        item: item('c1', 10, 2),
+      );
+      final cart = await repo.addToCart(
+        merchantId: 'm',
+        merchantName: 'M',
+        item: item('c2', 25, 1),
+      );
+      expect(cart.items.length, 1);
+      expect(cart.items.single.quantity, 3);
+      expect(cart.items.single.unitPrice, 25);
+      expect(cart.items.single.totalPrice, 75);
+      expect(cart.subtotal, 75);
+    },
+  );
 }

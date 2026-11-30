@@ -10143,6 +10143,17 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String orderAgainSomeUnavailable(int count) {
-    return 'تعذّر إضافة $count منتجات لعدم توفرها.';
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'تعذّر إضافة $count منتج: غير متاحة أو تحتاج اختيارات من صفحاتها.',
+      many:
+          'تعذّر إضافة $count منتجًا: غير متاحة أو تحتاج اختيارات من صفحاتها.',
+      few: 'تعذّر إضافة $count منتجات: غير متاحة أو تحتاج اختيارات من صفحاتها.',
+      two: 'تعذّر إضافة منتجين: غير متاحين أو يحتاجان اختيارات من صفحتيهما.',
+      one: 'تعذّر إضافة منتج واحد: غير متاح أو يحتاج اختيارات من صفحته.',
+      zero: '',
+    );
+    return '$_temp0';
   }
 }

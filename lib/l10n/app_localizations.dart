@@ -19157,7 +19157,7 @@ abstract class AppLocalizations {
   /// No description provided for @orderAgainSomeUnavailable.
   ///
   /// In en, this message translates to:
-  /// **'{count} items were not available and were left out.'**
+  /// **'{count, plural, one{1 item was left out: it is not available or needs choices on its own page.} other{{count} items were left out: they are not available or need choices on their own page.}}'**
   String orderAgainSomeUnavailable(int count);
 }
 

@@ -7,6 +7,8 @@ import 'package:delwaqty/features/customer/commerce/domain/entities/order.dart';
 import 'package:delwaqty/features/customer/commerce/domain/entities/product.dart';
 import 'package:delwaqty/features/customer/commerce/presentation/providers/cart_providers.dart';
 import 'package:delwaqty/features/customer/commerce/presentation/widgets/cart_conflict_guard.dart';
+import 'package:delwaqty/features/customer/restaurant/restaurant_module.dart'
+    as restaurant;
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -27,15 +29,24 @@ OrderAgainPlan planOrderAgain({
   required List<OrderItem> lines,
   required Map<String, Product?> products,
   required String Function() newId,
+  Set<String> needsChoice = const {},
 }) {
   final items = <CartItem>[];
   var skipped = 0;
   for (final line in lines) {
     final product = products[line.productId];
-    if (product == null || !product.isAvailable || line.quantity < 1) {
+    // A product with a required modifier group (or one we could not check)
+    // needs the customer's choice on its own page, so it is left out.
+    if (product == null ||
+        !product.isAvailable ||
+        line.quantity < 1 ||
+        needsChoice.contains(line.productId)) {
       skipped++;
       continue;
     }
+    // Variants: real product reads do not populate Product.variants today (the
+    // product page shows none either), so a line that has a variant name cannot
+    // be matched and is left out and counted. That is deliberate, not silent.
     var unit = product.price;
     final variantName = line.variantName;
     if (variantName != null && variantName.isNotEmpty) {
@@ -106,11 +117,23 @@ Future<void> orderAgain(
         products[id] = null;
       }
     }
+    final needsChoice = <String>{};
+    final modifiers = ref.read(restaurant.modifierRepositoryProvider);
+    for (final id in products.keys) {
+      if (products[id] == null) continue;
+      try {
+        final required = await modifiers.getRequiredGroupOptions(id);
+        if (required.isNotEmpty) needsChoice.add(id);
+      } catch (_) {
+        needsChoice.add(id);
+      }
+    }
     var n = 0;
     final plan = planOrderAgain(
       lines: lines,
       products: products,
       newId: () => 'ci_${DateTime.now().microsecondsSinceEpoch}_${n++}',
+      needsChoice: needsChoice,
     );
     if (plan.items.isEmpty) {
       say(l10n.orderAgainNoneAvailable);

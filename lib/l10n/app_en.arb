@@ -3651,6 +3651,6 @@
   "orderAgain": "Order again",
   "orderAgainClosed": "This store is closed right now. Try again when it opens.",
   "orderAgainNoneAvailable": "Those items are not available right now.",
-  "orderAgainSomeUnavailable": "{count} items were not available and were left out.",
+  "orderAgainSomeUnavailable": "{count, plural, one{1 item was left out: it is not available or needs choices on its own page.} other{{count} items were left out: they are not available or need choices on their own page.}}",
   "@orderAgainSomeUnavailable": {"placeholders": {"count": {"type": "int"}}}
 }

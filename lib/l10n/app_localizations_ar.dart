@@ -10374,7 +10374,7 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String directDeadlineIn(String hours, String minutes) {
-    return 'تأكيد الاستلام خلال $hours ساعة و$minutes دقيقة';
+    return 'تأكيد الاستلام خلال $hours:$minutes ساعة';
   }
 
   @override

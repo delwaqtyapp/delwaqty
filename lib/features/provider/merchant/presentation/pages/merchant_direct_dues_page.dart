@@ -143,7 +143,7 @@ class _MerchantDirectDuesPageState
                               _ => l.directDisputed,
                             }),
                             Text(
-                              '${l.directDueDate}: ${DateFormat.yMMMd('en').format(tz.TZDateTime.from(due.dueAt, tz.getLocation('Africa/Cairo')))}',
+                              '${l.directDueDate}: ${DateFormat('dd/MM/yyyy', 'en').format(tz.TZDateTime.from(due.dueAt, tz.getLocation('Africa/Cairo')))}',
                             ),
                             if (due.status == 'open')
                               OutlinedButton(

@@ -3619,7 +3619,7 @@
   "directLimitsMissing": "المالك لسه محددش حدود رسوم التوصيل.",
   "directExpiresIn": "ينتهي خلال {time} دقيقة",
   "@directExpiresIn": {"placeholders": {"time": {"type": "String"}}},
-  "directDeadlineIn": "تأكيد الاستلام خلال {hours} ساعة و{minutes} دقيقة",
+  "directDeadlineIn": "تأكيد الاستلام خلال {hours}:{minutes} ساعة",
   "@directDeadlineIn": {"placeholders": {"hours": {"type": "String"}, "minutes": {"type": "String"}}},
   "directTimeExpired": "انتهت المدة. حدّث لمعرفة الحالة الحالية.",
   "directDriverOffer": "المتجر عارض رسوم التوصيل دي",

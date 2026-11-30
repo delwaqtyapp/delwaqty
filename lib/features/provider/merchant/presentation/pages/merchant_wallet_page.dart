@@ -115,18 +115,21 @@ class _MerchantWalletPageState extends ConsumerState<MerchantWalletPage> {
       // The key outlives the page and the app: same amount and reference after
       // a lost response, a restart or leaving the page reuses it; a change or a
       // success gets a new one.
+      final api = ref.read(directPaymentsApiProvider);
       final store = TopupKeyStore(await SharedPreferences.getInstance());
-      final scope = _merchantId ?? '';
-      final key = await store.keyFor(scope, amount, reference);
-      await ref
-          .read(directPaymentsApiProvider)
-          .requestTopup(
-            amount,
-            reference: reference,
-            merchantId: _merchantId,
-            idempotencyKey: key,
-          );
-      await store.clear(scope);
+      final key = await store.keyFor(
+        api.currentUserId,
+        _merchantId,
+        amount,
+        reference,
+      );
+      await api.requestTopup(
+        amount,
+        reference: reference,
+        merchantId: _merchantId,
+        idempotencyKey: key,
+      );
+      await store.clear(api.currentUserId, _merchantId);
       _amount.clear();
       _ref.clear();
       if (mounted) {
@@ -135,7 +138,12 @@ class _MerchantWalletPageState extends ConsumerState<MerchantWalletPage> {
       }
     } catch (e) {
       if (mounted) {
-        context.showAppSnackBar(directErrorText(l, e), isError: true);
+        context.showAppSnackBar(
+          e is TopupKeyStoreException || e is MissingPluginException
+              ? l.walletErrKeyStore
+              : directErrorText(l, e),
+          isError: true,
+        );
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -254,6 +262,7 @@ class _MerchantWalletPageState extends ConsumerState<MerchantWalletPage> {
                     ),
                   ),
                   const SizedBox(height: AppSpacing.lg),
+                  const PendingHandoffsSection(),
                   if (_accounts.isEmpty)
                     Padding(
                       padding: const EdgeInsetsDirectional.only(

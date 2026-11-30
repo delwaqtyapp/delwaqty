@@ -10698,6 +10698,34 @@ class AppLocalizationsEn extends AppLocalizations {
   String get handoffComplaintSent => 'Report sent to the platform.';
 
   @override
+  String get handoffUnderReview => 'Report sent. The platform is reviewing it.';
+
+  @override
+  String get handoffWaitingOther =>
+      'You confirmed. Waiting for the other side to confirm.';
+
+  @override
+  String get handoffAwaitDriver =>
+      'Waiting for you: confirm once the merchant paid you the delivery fee.';
+
+  @override
+  String get handoffAwaitMerchant =>
+      'Waiting for you: confirm once you paid the driver the delivery fee.';
+
+  @override
+  String get handoffLoadFailed => 'Could not load delivery fee confirmations.';
+
+  @override
+  String get handoffErrNotFound => 'This delivery fee record was not found.';
+
+  @override
+  String get handoffErrState =>
+      'This delivery fee record already changed. Showing the latest state.';
+
+  @override
+  String get handoffReasonShort => 'At least 3 characters.';
+
+  @override
   String get walletAmountInvalid =>
       'Enter an amount above zero, such as 200 or 150.50.';
 
@@ -10720,6 +10748,10 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get walletAccountsUnavailable =>
       'Payment details unavailable. Pull to refresh.';
+
+  @override
+  String get walletErrKeyStore =>
+      'Could not save this request safely on this device, so nothing was sent. Free some storage and try again.';
 
   @override
   String get walletPayeeCopy => 'Copy';

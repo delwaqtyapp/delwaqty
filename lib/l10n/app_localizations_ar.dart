@@ -10594,6 +10594,32 @@ class AppLocalizationsAr extends AppLocalizations {
   String get handoffComplaintSent => 'البلاغ اتبعت للمنصة.';
 
   @override
+  String get handoffUnderReview => 'البلاغ اتبعت. المنصة بتراجعه.';
+
+  @override
+  String get handoffWaitingOther => 'إنت أكدت. مستنيين الطرف التاني يأكد.';
+
+  @override
+  String get handoffAwaitDriver =>
+      'مستنيين تأكيدك: أكّد لما التاجر يدفعلك أجرة التوصيل.';
+
+  @override
+  String get handoffAwaitMerchant =>
+      'مستنيين تأكيدك: أكّد لما تدفع للسائق أجرة التوصيل.';
+
+  @override
+  String get handoffLoadFailed => 'معرفناش نحمّل تأكيدات أجرة التوصيل.';
+
+  @override
+  String get handoffErrNotFound => 'سجل أجرة التوصيل ده مش موجود.';
+
+  @override
+  String get handoffErrState => 'سجل أجرة التوصيل اتغيّر. بنعرض آخر حالة.';
+
+  @override
+  String get handoffReasonShort => 'اكتب 3 حروف على الأقل.';
+
+  @override
   String get walletAmountInvalid => 'اكتب مبلغ أكبر من صفر، زي 200 أو 150.50.';
 
   @override
@@ -10615,6 +10641,10 @@ class AppLocalizationsAr extends AppLocalizations {
   @override
   String get walletAccountsUnavailable =>
       'بيانات الدفع مش متاحة دلوقتي. اسحب للتحديث.';
+
+  @override
+  String get walletErrKeyStore =>
+      'معرفناش نحفظ الطلب ده بأمان على الجهاز، فمفيش حاجة اتبعتت. فضّي مساحة وجرّب تاني.';
 
   @override
   String get walletPayeeCopy => 'نسخ';

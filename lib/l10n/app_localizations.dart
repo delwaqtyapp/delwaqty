@@ -19970,6 +19970,54 @@ abstract class AppLocalizations {
   /// **'Report sent to the platform.'**
   String get handoffComplaintSent;
 
+  /// No description provided for @handoffUnderReview.
+  ///
+  /// In en, this message translates to:
+  /// **'Report sent. The platform is reviewing it.'**
+  String get handoffUnderReview;
+
+  /// No description provided for @handoffWaitingOther.
+  ///
+  /// In en, this message translates to:
+  /// **'You confirmed. Waiting for the other side to confirm.'**
+  String get handoffWaitingOther;
+
+  /// No description provided for @handoffAwaitDriver.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for you: confirm once the merchant paid you the delivery fee.'**
+  String get handoffAwaitDriver;
+
+  /// No description provided for @handoffAwaitMerchant.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for you: confirm once you paid the driver the delivery fee.'**
+  String get handoffAwaitMerchant;
+
+  /// No description provided for @handoffLoadFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not load delivery fee confirmations.'**
+  String get handoffLoadFailed;
+
+  /// No description provided for @handoffErrNotFound.
+  ///
+  /// In en, this message translates to:
+  /// **'This delivery fee record was not found.'**
+  String get handoffErrNotFound;
+
+  /// No description provided for @handoffErrState.
+  ///
+  /// In en, this message translates to:
+  /// **'This delivery fee record already changed. Showing the latest state.'**
+  String get handoffErrState;
+
+  /// No description provided for @handoffReasonShort.
+  ///
+  /// In en, this message translates to:
+  /// **'At least 3 characters.'**
+  String get handoffReasonShort;
+
   /// No description provided for @walletAmountInvalid.
   ///
   /// In en, this message translates to:
@@ -20011,6 +20059,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Payment details unavailable. Pull to refresh.'**
   String get walletAccountsUnavailable;
+
+  /// No description provided for @walletErrKeyStore.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not save this request safely on this device, so nothing was sent. Free some storage and try again.'**
+  String get walletErrKeyStore;
 
   /// No description provided for @walletPayeeCopy.
   ///

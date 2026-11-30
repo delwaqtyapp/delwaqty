@@ -46,6 +46,27 @@ BEGIN
   EXCEPTION WHEN insufficient_privilege THEN NULL; END;
   PERFORM set_config('role','none',true);
 
+  -- off by default: nobody can enable or start until the owner flips it
+  PERFORM set_config('request.jwt.claim.sub', mo::text, true); PERFORM set_config('role','authenticated',true);
+  PERFORM public.merchant_set_payment_method('instapay', payee, 'Main');
+  IF public.merchant_set_direct_enabled(true)->>'code' <> 'NOT_LIVE' THEN RAISE EXCEPTION 'enabled while not live'; END IF;
+  PERFORM set_config('role','none',true);
+  PERFORM set_config('request.jwt.claim.sub', mo2::text, true); PERFORM set_config('role','authenticated',true);
+  BEGIN UPDATE public.platform_settings SET direct_payment_live = true; EXCEPTION WHEN OTHERS THEN NULL; END;
+  PERFORM set_config('role','none',true);
+  IF (SELECT direct_payment_live FROM public.platform_settings LIMIT 1) THEN RAISE EXCEPTION 'client wrote settings'; END IF;
+  PERFORM public._is_owner_uid(ow);
+  UPDATE public.platform_settings SET direct_fee_min = 10, direct_fee_max = 30;
+  PERFORM set_config('request.jwt.claim.sub', mo::text, true); PERFORM set_config('role','authenticated',true);
+  BEGIN PERFORM public.owner_set_direct_payment_live(true); RAISE EXCEPTION 'merchant set live';
+  EXCEPTION WHEN OTHERS THEN IF SQLERRM <> 'FORBIDDEN' THEN RAISE; END IF; END;
+  PERFORM set_config('request.jwt.claim.sub', ow::text, true);
+  IF NOT (public.owner_set_direct_payment_live(true)->>'ok')::boolean THEN RAISE EXCEPTION 'owner live'; END IF;
+  PERFORM set_config('role','none',true);
+  DELETE FROM public.merchant_payment_methods WHERE merchant_id = mer;
+  -- append-only audit
+  BEGIN UPDATE public.direct_payment_events SET action = 'x'; RAISE EXCEPTION 'events updated';
+  EXCEPTION WHEN OTHERS THEN IF SQLERRM NOT LIKE '%append-only%' THEN RAISE; END IF; END;
   -- merchant methods
   PERFORM set_config('request.jwt.claim.sub', c::text, true); PERFORM set_config('role','authenticated',true);
   v := public.merchant_set_payment_method('instapay', payee);
@@ -64,6 +85,18 @@ BEGIN
   v := public.merchant_list_payment_methods();
   IF position(payee in v::text) > 0 THEN RAISE EXCEPTION 'list leaks payee'; END IF;
   IF jsonb_array_length(v->'methods') <> 3 OR NOT (v->>'direct_enabled')::boolean THEN RAISE EXCEPTION 'list: %', v; END IF;
+  -- an owner with two stores must name one
+  PERFORM set_config('role','none',true);
+  INSERT INTO public.merchants(id, owner_user_id, name, delivery_fee, min_order, status, is_open)
+    VALUES (gen_random_uuid(), mo, 'Direct Fixture A2', 15, 20, 'active', true);
+  PERFORM set_config('role','authenticated',true);
+  IF public.merchant_list_payment_methods()->>'code' <> 'MERCHANT_REQUIRED' THEN RAISE EXCEPTION 'two stores not asked'; END IF;
+  IF jsonb_array_length(public.merchant_list_payment_methods(mer)->'methods') <> 3 THEN RAISE EXCEPTION 'named store'; END IF;
+  PERFORM set_config('request.jwt.claim.sub', mo2::text, true);
+  IF public.merchant_list_payment_methods(mer)->>'code' <> 'NO_MERCHANT' THEN RAISE EXCEPTION 'foreign store named'; END IF;
+  PERFORM set_config('request.jwt.claim.sub', mo::text, true);
+  PERFORM public.merchant_set_direct_enabled(true, mer);
+  PERFORM set_config('request.jwt.claim.sub', mo2::text, true);
   -- another merchant cannot remove this method
   PERFORM set_config('request.jwt.claim.sub', mo2::text, true);
   IF public.merchant_remove_payment_method(m1)->>'code' <> 'NOT_FOUND' THEN RAISE EXCEPTION 'cross remove'; END IF;
@@ -176,6 +209,27 @@ BEGIN
   IF EXISTS (SELECT 1 FROM public.direct_payment_events WHERE meta::text LIKE '%'||payee||'%') THEN
     RAISE EXCEPTION 'audit holds payee';
   END IF;
+  -- method kind must fit the order; a cancelled order closes the row and refuses payee/mark/confirm
+  DECLARE o4 uuid := gen_random_uuid(); mw uuid := gen_random_uuid();
+  BEGIN
+    INSERT INTO public.merchant_payment_methods(id, merchant_id, kind, payee_ref) VALUES (mw, mer, 'wallet', 'wallet-kind-test');
+    INSERT INTO public.orders(id, user_id, merchant_id, merchant_name, driver_id, status, payment_status, payment_method, subtotal, delivery_fee, total_amount)
+      VALUES (o4, c, mer, 'Direct Fixture A', dr, 'confirmed', 'pending', 'instapay', 50, 15, 65);
+    PERFORM set_config('request.jwt.claim.sub', c::text, true); PERFORM set_config('role','authenticated',true);
+    IF public.start_direct_payment(o4, mw)->>'code' <> 'METHOD_MISMATCH' THEN RAISE EXCEPTION 'wallet for instapay order'; END IF;
+    IF NOT (public.start_direct_payment(o4, m1)->>'ok')::boolean THEN RAISE EXCEPTION 'start o4'; END IF;
+    PERFORM set_config('role','none',true);
+    UPDATE public.order_direct_payments SET state = 'awaiting_payment', agreed_fee = 15, agreed_total = 65 WHERE order_id = o4;
+    UPDATE public.orders SET status = 'cancelled' WHERE id = o4;
+    IF (SELECT state FROM public.order_direct_payments WHERE order_id = o4) <> 'cancelled' THEN RAISE EXCEPTION 'row not closed on cancel'; END IF;
+    IF NOT EXISTS (SELECT 1 FROM public.direct_payment_events WHERE order_id = o4 AND action = 'order_cancelled') THEN RAISE EXCEPTION 'no cancel event'; END IF;
+    PERFORM set_config('request.jwt.claim.sub', c::text, true); PERFORM set_config('role','authenticated',true);
+    IF public.direct_payment_payee(o4)->>'code' <> 'ORDER_CANCELLED' THEN RAISE EXCEPTION 'payee after cancel'; END IF;
+    IF public.customer_mark_paid(o4)->>'code' <> 'ORDER_CANCELLED' THEN RAISE EXCEPTION 'mark after cancel'; END IF;
+    PERFORM set_config('request.jwt.claim.sub', mo::text, true);
+    IF public.merchant_confirm_payment_received(o4)->>'code' <> 'ORDER_CANCELLED' THEN RAISE EXCEPTION 'confirm after cancel'; END IF;
+    PERFORM set_config('role','none',true);
+  END;
   SELECT total_amount INTO t FROM public.orders WHERE id = o3;
   IF t <> 65 THEN RAISE EXCEPTION 'cash order touched'; END IF;
 END $$;

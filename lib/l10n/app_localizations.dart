@@ -20321,6 +20321,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Pay the amount you owe to keep your shop open.'**
   String get walletGraceNeutral;
+
+  /// No description provided for @merchantRemoved.
+  ///
+  /// In en, this message translates to:
+  /// **'Merchant removed'**
+  String get merchantRemoved;
 }
 
 class _AppLocalizationsDelegate

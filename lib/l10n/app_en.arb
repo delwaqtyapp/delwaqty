@@ -4004,5 +4004,6 @@
   "walletErrKeyStore": "Could not save this request safely on this device, so nothing was sent. Free some storage and try again.",
   "walletPayeeCopy": "Copy",
   "walletPayeeCopied": "Copied",
-  "walletGraceNeutral": "Pay the amount you owe to keep your shop open."
+  "walletGraceNeutral": "Pay the amount you owe to keep your shop open.",
+  "merchantRemoved": "Merchant removed"
 }

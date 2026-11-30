@@ -10923,4 +10923,7 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get walletGraceNeutral =>
       'Pay the amount you owe to keep your shop open.';
+
+  @override
+  String get merchantRemoved => 'Merchant removed';
 }

@@ -677,7 +677,12 @@ class AdminRepository implements admin.AdminRepository {
 
       return [
         for (final r in rows)
-          if (contactsById.containsKey(r['merchant_id']))
+          // A NULL merchant_id is an order whose merchant was deleted: keep
+          // it (the home counts include it). A merchant the caller may not
+          // see still drops out.
+          if (r['merchant_id'] == null)
+            {...r, 'merchants': null}
+          else if (contactsById.containsKey(r['merchant_id']))
             {
               ...r,
               'merchants': {

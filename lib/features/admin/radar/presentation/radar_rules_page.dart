@@ -1,3 +1,4 @@
+import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
@@ -123,7 +124,7 @@ class _RuleSheetState extends ConsumerState<_RuleSheet> {
     final amber = num.tryParse(_amber.text.trim());
     final red = num.tryParse(_red.text.trim());
     if (amber == null || red == null || amber < 0 || red < amber) {
-      messenger.showSnackBar(
+      messenger.showTrackedSnackBar(
         SnackBar(content: Text(l10n.problemRadarInvalidThreshold)),
       );
       return;
@@ -137,12 +138,16 @@ class _RuleSheetState extends ConsumerState<_RuleSheet> {
       await api.setThreshold(widget.item.key, amber, red, _enabled);
       await api.setRule(widget.item.key, _class, en, ar, _enabled);
       ref.invalidate(radarOverviewProvider);
-      messenger.showSnackBar(SnackBar(content: Text(l10n.problemRadarSaved)));
+      messenger.showTrackedSnackBar(
+        SnackBar(content: Text(l10n.problemRadarSaved)),
+      );
       nav.pop(true);
     } catch (e) {
       if (!mounted) return;
       setState(() => _busy = false);
-      messenger.showSnackBar(SnackBar(content: Text(appErrorText(context, e))));
+      messenger.showTrackedSnackBar(
+        SnackBar(content: Text(appErrorText(context, e))),
+      );
     }
   }
 

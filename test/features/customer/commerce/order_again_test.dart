@@ -52,7 +52,12 @@ void main() {
     final product = _p(
       'a',
       variants: [
-        const ProductVariant(id: 'v1', productId: 'a', name: 'Large', price: 40),
+        const ProductVariant(
+          id: 'v1',
+          productId: 'a',
+          name: 'Large',
+          price: 40,
+        ),
         const ProductVariant(
           id: 'v2',
           productId: 'a',

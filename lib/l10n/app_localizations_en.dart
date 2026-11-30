@@ -10226,10 +10226,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get orderAgain => 'Order again';
 
   @override
-  String get orderAgainClosed => 'This store is closed right now. Try again when it opens.';
+  String get orderAgainClosed =>
+      'This store is closed right now. Try again when it opens.';
 
   @override
-  String get orderAgainNoneAvailable => 'Those items are not available right now.';
+  String get orderAgainNoneAvailable =>
+      'Those items are not available right now.';
 
   @override
   String orderAgainSomeUnavailable(int count) {

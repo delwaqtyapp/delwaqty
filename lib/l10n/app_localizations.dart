@@ -19135,6 +19135,30 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Codes expired unused'**
   String get problemRadarSignalOtpExpiredUnverified;
+
+  /// No description provided for @orderAgain.
+  ///
+  /// In en, this message translates to:
+  /// **'Order again'**
+  String get orderAgain;
+
+  /// No description provided for @orderAgainClosed.
+  ///
+  /// In en, this message translates to:
+  /// **'This store is closed right now. Try again when it opens.'**
+  String get orderAgainClosed;
+
+  /// No description provided for @orderAgainNoneAvailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Those items are not available right now.'**
+  String get orderAgainNoneAvailable;
+
+  /// No description provided for @orderAgainSomeUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} items were not available and were left out.'**
+  String orderAgainSomeUnavailable(int count);
 }
 
 class _AppLocalizationsDelegate
@@ -19169,28 +19193,4 @@ AppLocalizations lookupAppLocalizations(Locale locale) {
     'on GitHub with a reproducible sample app and the gen-l10n configuration '
     'that was used.',
   );
-
-  /// No description provided for @orderAgain.
-  ///
-  /// In en, this message translates to:
-  /// **'Order again'**
-  String get orderAgain;
-
-  /// No description provided for @orderAgainClosed.
-  ///
-  /// In en, this message translates to:
-  /// **'This store is closed right now. Try again when it opens.'**
-  String get orderAgainClosed;
-
-  /// No description provided for @orderAgainNoneAvailable.
-  ///
-  /// In en, this message translates to:
-  /// **'Those items are not available right now.'**
-  String get orderAgainNoneAvailable;
-
-  /// No description provided for @orderAgainSomeUnavailable.
-  ///
-  /// In en, this message translates to:
-  /// **'{count} items were not available and were left out.'**
-  String orderAgainSomeUnavailable(int count);
 }

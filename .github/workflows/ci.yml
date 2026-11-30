@@ -153,6 +153,7 @@ jobs:
           -f supabase/tests/537_delivery_proof_hardening_test.sql
           -f supabase/tests/539_handoff_shop_context_test.sql
           -f supabase/tests/544_topup_manual_review_test.sql
+          -f supabase/tests/545_ratings_favorites_integrity_test.sql
           -f supabase/tests/532_direct_client_reads_test.sql
           -f supabase/tests/admin_lockdown_534_regression.sql
           -f supabase/tests/526_busy_for_now_auto_accept_test.sql

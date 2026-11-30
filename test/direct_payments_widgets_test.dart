@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:delwaqty/core/theme/app_theme.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -138,6 +139,20 @@ void main() {
     expect(find.text('Vodafone Cash'), findsOneWidget);
     expect(find.textContaining('ACCT_'), findsWidgets);
     expect(find.textContaining('unavailable'), findsNothing);
+    expect(find.byType(SelectableText), findsNothing);
+    String? copied;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied = (call.arguments as Map)['text'] as String?;
+        }
+        return null;
+      },
+    );
+    await tester.tap(find.byIcon(Icons.copy).first);
+    await tester.pump();
+    expect(copied, 'ACCT_A_PLACEHOLDER');
     expect(find.textContaining('closed to new orders'), findsOneWidget);
     await tester.enterText(find.byType(TextField).first, '100');
     await tester.ensureVisible(find.text('I sent a top-up'));

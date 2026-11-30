@@ -260,7 +260,7 @@ class _MerchantWalletPageState extends ConsumerState<MerchantWalletPage> {
                               ? l.walletAccountInstapay
                               : l.walletAccountVodafone,
                         ),
-                        subtitle: SelectableText(
+                        subtitle: Text(
                           isolateLtr(
                             a.identifier.replaceAllMapped(
                               RegExp(r'[@.\-_]'),

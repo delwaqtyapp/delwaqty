@@ -171,22 +171,28 @@ DROP POLICY IF EXISTS topup_proofs_select_review_reply ON storage.objects;
 CREATE POLICY topup_proofs_select_review_reply ON storage.objects FOR SELECT TO authenticated
 USING (bucket_id = 'topup-proofs' AND public._can_read_topup_reply(name));
 
--- referenced proof objects can no longer be overwritten, updated or deleted
+-- referenced proof objects can no longer be overwritten, updated or deleted.
+-- Same live scope as 411 (TO authenticated, schema-qualified owner helper); the
+-- uuid cast is replaced by an exception-free text comparison so a malformed
+-- object name can never error the whole query.
 DROP POLICY IF EXISTS topup_proofs_insert_self_owner ON storage.objects;
-CREATE POLICY topup_proofs_insert_self_owner ON storage.objects AS PERMISSIVE FOR INSERT TO public
-WITH CHECK ((bucket_id = 'topup-proofs'::text)
-  AND (((split_part(name, '/'::text, 1))::uuid = auth.uid()) OR _is_owner_uid(auth.uid()))
-  AND NOT public._topup_proof_locked(name));
+CREATE POLICY topup_proofs_insert_self_owner ON storage.objects
+  AS PERMISSIVE FOR INSERT TO authenticated
+  WITH CHECK ((bucket_id = 'topup-proofs'::text)
+    AND ((split_part(name, '/'::text, 1) = (auth.uid())::text) OR public._is_owner_uid(auth.uid()))
+    AND NOT public._topup_proof_locked(name));
 DROP POLICY IF EXISTS topup_proofs_update_self_owner ON storage.objects;
-CREATE POLICY topup_proofs_update_self_owner ON storage.objects AS PERMISSIVE FOR UPDATE TO public
-USING ((bucket_id = 'topup-proofs'::text)
-  AND (((split_part(name, '/'::text, 1))::uuid = auth.uid()) OR _is_owner_uid(auth.uid()))
-  AND NOT public._topup_proof_locked(name));
+CREATE POLICY topup_proofs_update_self_owner ON storage.objects
+  AS PERMISSIVE FOR UPDATE TO authenticated
+  USING ((bucket_id = 'topup-proofs'::text)
+    AND ((split_part(name, '/'::text, 1) = (auth.uid())::text) OR public._is_owner_uid(auth.uid()))
+    AND NOT public._topup_proof_locked(name));
 DROP POLICY IF EXISTS topup_proofs_delete_self_owner ON storage.objects;
-CREATE POLICY topup_proofs_delete_self_owner ON storage.objects AS PERMISSIVE FOR DELETE TO public
-USING ((bucket_id = 'topup-proofs'::text)
-  AND (((split_part(name, '/'::text, 1))::uuid = auth.uid()) OR _is_owner_uid(auth.uid()))
-  AND NOT public._topup_proof_locked(name));
+CREATE POLICY topup_proofs_delete_self_owner ON storage.objects
+  AS PERMISSIVE FOR DELETE TO authenticated
+  USING ((bucket_id = 'topup-proofs'::text)
+    AND ((split_part(name, '/'::text, 1) = (auth.uid())::text) OR public._is_owner_uid(auth.uid()))
+    AND NOT public._topup_proof_locked(name));
 
 -- the owner review list must show credited-versus-requested and the review trail
 CREATE OR REPLACE FUNCTION public.owner_list_commission_topups(p_status text DEFAULT 'pending'::text, p_limit integer DEFAULT 100)

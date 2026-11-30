@@ -195,6 +195,28 @@ BEGIN
   EXCEPTION WHEN insufficient_privilege THEN NULL; END;
   BEGIN PERFORM public._topup_proof_locked('x/y.jpg'); RAISE EXCEPTION 'anon helper lock';
   EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+  -- anonymous storage calls fail closed with a clean RLS denial: no helper
+  -- permission errors (the 411 regression class) and no cross-bucket leakage
+  SELECT count(*) INTO n FROM storage.objects; -- must not raise
+  BEGIN
+    INSERT INTO storage.objects (bucket_id, name) VALUES ('topup-proofs', 'a4400000-0000-4000-8000-000000000003/anon.jpg');
+    RAISE EXCEPTION 'anon proof write allowed';
+  EXCEPTION WHEN insufficient_privilege THEN
+    IF SQLERRM ILIKE '%_is_owner_uid%' OR SQLERRM ILIKE '%_can_read_topup_reply%' OR SQLERRM ILIKE '%_topup_proof_locked%' THEN RAISE; END IF;
+  END;
+  BEGIN
+    INSERT INTO storage.objects (bucket_id, name) VALUES ('probe-bucket-544', 'anon.txt');
+    RAISE EXCEPTION 'anon unrelated write allowed';
+  EXCEPTION WHEN insufficient_privilege THEN
+    IF SQLERRM ILIKE '%_is_owner_uid%' OR SQLERRM ILIKE '%_can_read_topup_reply%' OR SQLERRM ILIKE '%_topup_proof_locked%' THEN RAISE; END IF;
+  END;
+  -- a malformed object name is a clean denial, never a uuid cast error
+  PERFORM set_config('request.jwt.claim.sub', mo::text, true); PERFORM set_config('role','authenticated',true);
+  BEGIN
+    INSERT INTO storage.objects (bucket_id, name) VALUES ('topup-proofs', 'not-a-uuid/x.jpg');
+    RAISE EXCEPTION 'malformed prefix write allowed';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
   PERFORM set_config('role','none',true);
 END $fixture$;
 $test$, 'manual top-up review: explicit approved amount, once-only credit, immutable rows and proof objects, owner-only');

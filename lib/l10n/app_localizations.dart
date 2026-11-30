@@ -19962,6 +19962,12 @@ abstract class AppLocalizations {
   /// **'View proof'**
   String get commissionTopupProofView;
 
+  /// No description provided for @commissionTopupProofTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Proof'**
+  String get commissionTopupProofTitle;
+
   /// No description provided for @commissionTopupReplyView.
   ///
   /// In en, this message translates to:

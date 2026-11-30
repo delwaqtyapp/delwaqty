@@ -10711,6 +10711,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get commissionTopupProofView => 'View proof';
 
   @override
+  String get commissionTopupProofTitle => 'Proof';
+
+  @override
   String get commissionTopupReplyView => 'View reply';
 
   @override

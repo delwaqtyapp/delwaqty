@@ -3924,6 +3924,7 @@
   "commissionTopupCreditedOf": "Credited {credited} of {requested} {symbol}",
   "commissionTopupPriorClaims": "{count, plural, =1{The same reference was used in 1 earlier reviewed request} other{The same reference was used in {count} earlier reviewed requests}}",
   "commissionTopupProofView": "View proof",
+  "commissionTopupProofTitle": "Proof",
   "commissionTopupReplyView": "View reply",
   "commissionTopupProofUnavailable": "Could not open the file",
   "commissionTopupSaved": "Review saved",

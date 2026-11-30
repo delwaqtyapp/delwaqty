@@ -56,7 +56,7 @@ class _AdminCommissionTopupsPageState
               void retry() => setDialogState(() => future = sign());
               return AlertDialog(
                 scrollable: true,
-                contentPadding: const EdgeInsetsDirectional.all(AppSpacing.sm),
+                title: Text(l10n.commissionTopupProofTitle),
                 content: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 480),
                   child: FutureBuilder<String>(

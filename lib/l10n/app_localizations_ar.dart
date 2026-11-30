@@ -10611,6 +10611,9 @@ class AppLocalizationsAr extends AppLocalizations {
   String get commissionTopupProofView => 'شوف الإثبات';
 
   @override
+  String get commissionTopupProofTitle => 'الإثبات';
+
+  @override
   String get commissionTopupReplyView => 'شوف الرد';
 
   @override

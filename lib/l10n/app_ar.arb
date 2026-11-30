@@ -3780,6 +3780,7 @@
   "commissionTopupCreditedOf": "اتضاف {credited} من {requested} {symbol}",
   "commissionTopupPriorClaims": "{count, plural, one{نفس الرقم اتحط في طلب واحد قبل كده واتراجع} two{نفس الرقم اتحط في طلبين قبل كده واتراجعوا} few{نفس الرقم اتحط في ‎⁦{count}⁩‎ طلبات قبل كده واتراجعت} many{نفس الرقم اتحط في ‎⁦{count}⁩‎ طلب قبل كده واتراجعت} other{نفس الرقم اتحط في ‎⁦{count}⁩‎ طلب قبل كده واتراجعت}}",
   "commissionTopupProofView": "شوف الإثبات",
+  "commissionTopupProofTitle": "الإثبات",
   "commissionTopupReplyView": "شوف الرد",
   "commissionTopupProofUnavailable": "مش قادر نفتح الملف",
   "commissionTopupSaved": "المراجعة اتحفظت",

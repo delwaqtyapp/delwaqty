@@ -19591,6 +19591,168 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Delivery offers'**
   String get directOffersShort;
+
+  /// No description provided for @podTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Delivery proof'**
+  String get podTitle;
+
+  /// No description provided for @podNoCode.
+  ///
+  /// In en, this message translates to:
+  /// **'Cannot use the delivery code?'**
+  String get podNoCode;
+
+  /// No description provided for @podPhoto.
+  ///
+  /// In en, this message translates to:
+  /// **'Take a delivery photo'**
+  String get podPhoto;
+
+  /// No description provided for @podPhotoHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Photograph the parcel at the delivery point. Avoid faces, IDs and private documents.'**
+  String get podPhotoHint;
+
+  /// No description provided for @podReason.
+  ///
+  /// In en, this message translates to:
+  /// **'Why was no code used?'**
+  String get podReason;
+
+  /// No description provided for @podAbsent.
+  ///
+  /// In en, this message translates to:
+  /// **'Customer absent'**
+  String get podAbsent;
+
+  /// No description provided for @podCodeFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Code not working'**
+  String get podCodeFailed;
+
+  /// No description provided for @podOther.
+  ///
+  /// In en, this message translates to:
+  /// **'Other reason'**
+  String get podOther;
+
+  /// No description provided for @podReasonText.
+  ///
+  /// In en, this message translates to:
+  /// **'Short explanation'**
+  String get podReasonText;
+
+  /// No description provided for @podFlag.
+  ///
+  /// In en, this message translates to:
+  /// **'This completion will be flagged for review. Cash collection remains a separate step.'**
+  String get podFlag;
+
+  /// No description provided for @podSubmit.
+  ///
+  /// In en, this message translates to:
+  /// **'Complete with photo'**
+  String get podSubmit;
+
+  /// No description provided for @podRetryPhoto.
+  ///
+  /// In en, this message translates to:
+  /// **'Retake photo'**
+  String get podRetryPhoto;
+
+  /// No description provided for @podReady.
+  ///
+  /// In en, this message translates to:
+  /// **'Photo ready'**
+  String get podReady;
+
+  /// No description provided for @podError.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not save delivery proof. Your delivery has not been confirmed. Try again.'**
+  String get podError;
+
+  /// No description provided for @podInvalidPhoto.
+  ///
+  /// In en, this message translates to:
+  /// **'Use a JPEG, PNG or WebP image under 10 MB.'**
+  String get podInvalidPhoto;
+
+  /// No description provided for @podReasonRequired.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a reason, or write 3–300 characters.'**
+  String get podReasonRequired;
+
+  /// No description provided for @podCode.
+  ///
+  /// In en, this message translates to:
+  /// **'Completed with verified code'**
+  String get podCode;
+
+  /// No description provided for @podFallback.
+  ///
+  /// In en, this message translates to:
+  /// **'Photo completion without code. Needs review.'**
+  String get podFallback;
+
+  /// No description provided for @podUnknown.
+  ///
+  /// In en, this message translates to:
+  /// **'No verified proof recorded'**
+  String get podUnknown;
+
+  /// No description provided for @podViewPhoto.
+  ///
+  /// In en, this message translates to:
+  /// **'View delivery photo'**
+  String get podViewPhoto;
+
+  /// No description provided for @podReadError.
+  ///
+  /// In en, this message translates to:
+  /// **'Delivery proof is unavailable. Retry.'**
+  String get podReadError;
+
+  /// No description provided for @podPhotoError.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not load the photo. Close and open it again.'**
+  String get podPhotoError;
+
+  /// No description provided for @podCustomerDone.
+  ///
+  /// In en, this message translates to:
+  /// **'Delivered with a confirmation photo'**
+  String get podCustomerDone;
+
+  /// No description provided for @podCameraDenied.
+  ///
+  /// In en, this message translates to:
+  /// **'Allow camera access in your device settings, then try again.'**
+  String get podCameraDenied;
+
+  /// No description provided for @podWrongState.
+  ///
+  /// In en, this message translates to:
+  /// **'This delivery is no longer in progress. Go back and refresh.'**
+  String get podWrongState;
+
+  /// No description provided for @podNotAssigned.
+  ///
+  /// In en, this message translates to:
+  /// **'This delivery is not assigned to you. Go back and refresh.'**
+  String get podNotAssigned;
+
+  /// No description provided for @podDisabledHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Take a photo and choose a reason to enable completion.'**
+  String get podDisabledHint;
 }
 
 class _AppLocalizationsDelegate

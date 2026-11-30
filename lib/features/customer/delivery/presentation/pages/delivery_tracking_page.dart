@@ -1,3 +1,4 @@
+import 'package:delwaqty/features/_shared/delivery_proof/delivery_proof_card.dart';
 import 'package:delwaqty/shared/widgets/readable_fit_text.dart';
 import 'package:delwaqty/shared/widgets/delivery_handoff_button.dart';
 import 'package:delwaqty/shared/widgets/delivery_incident_dialog.dart';
@@ -211,6 +212,8 @@ class _TrackingBody extends ConsumerWidget {
       padding: const EdgeInsets.all(16),
       children: [
         AnimatedFadeIn(child: _MapSection(ride: ride)),
+        if (ride.status == RideStatus.completed)
+          DeliveryProofCard(rideId: ride.id),
         if (ride.driverId != null && !ride.status.isTerminal) ...[
           if (ride.status != RideStatus.inTrip &&
               delivery != null &&

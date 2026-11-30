@@ -10392,4 +10392,88 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get directOffersShort => 'عروض التوصيل';
+
+  @override
+  String get podTitle => 'إثبات التسليم';
+
+  @override
+  String get podNoCode => 'مش قادر تستخدم كود التسليم؟';
+
+  @override
+  String get podPhoto => 'صوّر مكان التسليم';
+
+  @override
+  String get podPhotoHint =>
+      'صوّر الطلب في مكان التسليم. بلاش وشوش أو بطاقات أو مستندات خاصة.';
+
+  @override
+  String get podReason => 'ليه الكود متستخدمش؟';
+
+  @override
+  String get podAbsent => 'العميل مش موجود';
+
+  @override
+  String get podCodeFailed => 'الكود مش شغال';
+
+  @override
+  String get podOther => 'سبب تاني';
+
+  @override
+  String get podReasonText => 'توضيح قصير';
+
+  @override
+  String get podFlag => 'التسليم ده هيتعلّم للمراجعة. تحصيل الكاش خطوة منفصلة.';
+
+  @override
+  String get podSubmit => 'تأكيد التسليم بالصورة';
+
+  @override
+  String get podRetryPhoto => 'تصوير تاني';
+
+  @override
+  String get podReady => 'الصورة جاهزة';
+
+  @override
+  String get podError => 'مقدرناش نحفظ الإثبات. التسليم لسه متأكدش. جرّب تاني.';
+
+  @override
+  String get podInvalidPhoto =>
+      'استخدم صورة JPEG أو PNG أو WebP أقل من 10 ميجابايت.';
+
+  @override
+  String get podReasonRequired => 'اختار سبب أو اكتب توضيح من 3 لـ300 حرف.';
+
+  @override
+  String get podCode => 'تم بكود تسليم متحقق منه';
+
+  @override
+  String get podFallback => 'تسليم بصورة من غير كود. محتاج مراجعة.';
+
+  @override
+  String get podUnknown => 'مفيش إثبات متحقق منه مسجّل';
+
+  @override
+  String get podViewPhoto => 'عرض صورة التسليم';
+
+  @override
+  String get podReadError => 'إثبات التسليم مش متاح. جرّب تاني.';
+
+  @override
+  String get podPhotoError => 'مقدرناش نعرض الصورة. اقفل وافتحها تاني.';
+
+  @override
+  String get podCustomerDone => 'تم التسليم بصورة تأكيد';
+
+  @override
+  String get podCameraDenied =>
+      'اسمح باستخدام الكاميرا من إعدادات جهازك وجرب تاني.';
+
+  @override
+  String get podWrongState => 'التوصيل ده مش قيد التنفيذ دلوقتي. ارجع وحدّث.';
+
+  @override
+  String get podNotAssigned => 'التوصيل ده مش متعيّن ليك. ارجع وحدّث.';
+
+  @override
+  String get podDisabledHint => 'صوّر واختار سبب عشان تقدر تأكد التسليم.';
 }

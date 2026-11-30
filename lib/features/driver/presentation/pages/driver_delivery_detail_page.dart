@@ -1,3 +1,5 @@
+import 'package:delwaqty/features/_shared/delivery_proof/no_code_delivery_page.dart';
+import 'package:delwaqty/features/_shared/delivery_proof/delivery_proof_card.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart'
     show TrackedSnackBar;
 import 'package:delwaqty/shared/widgets/error_state.dart';
@@ -634,6 +636,40 @@ class _DriverDeliveryDetailPageState
                           : () => _confirmAndComplete(order, driverId),
                       child: Text(l10n.completeDelivery),
                     ),
+                  if (status == 'inTrip')
+                    TextButton(
+                      onPressed: _busy
+                          ? null
+                          : () async {
+                              final done = await Navigator.of(context)
+                                  .push<bool>(
+                                    MaterialPageRoute(
+                                      builder: (_) => NoCodeDeliveryPage(
+                                        rideId: order.id,
+                                        driverId: driverId,
+                                      ),
+                                    ),
+                                  );
+                              if (done == true && mounted) {
+                                ref.invalidate(
+                                  deliveryOrderByIdProvider(order.id),
+                                );
+                                ref.invalidate(
+                                  cashCollectionStateProvider(order.id),
+                                );
+                                ref.invalidate(driverStatsProvider(driverId));
+                                ref.invalidate(
+                                  driverEarningsProvider(driverId),
+                                );
+                                ref.invalidate(
+                                  activeDeliveryProvider(driverId),
+                                );
+                              }
+                            },
+                      child: Text(l10n.podNoCode),
+                    ),
+                  if (status == 'completed')
+                    DeliveryProofCard(rideId: order.id),
                   if (canCancel) ...[
                     const SizedBox(height: 8),
                     OutlinedButton(

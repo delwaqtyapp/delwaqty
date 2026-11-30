@@ -192,7 +192,7 @@ class _MerchantWalletPageState extends ConsumerState<MerchantWalletPage> {
                           ),
                           if (w.state != 'open') ...[
                             const SizedBox(height: AppSpacing.sm),
-                            if (w.locked ||
+                            if (w.state != 'grace' ||
                                 (w.graceEndsAt?.isAfter(DateTime.now()) ??
                                     false))
                               Text(switch (w.state) {

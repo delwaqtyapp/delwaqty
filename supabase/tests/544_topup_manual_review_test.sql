@@ -140,27 +140,19 @@ BEGIN
   IF public._mwallet_post(m1, 'topup', 80, id1, 'dup', ow) IS NOT NULL THEN RAISE EXCEPTION 'unique key bypassed'; END IF;
   PERFORM set_config('role','authenticated',true);
 
-  -- two pending claims against the SAME receipt: approving the second one needs
-  -- the owner's explicit confirmation after seeing the prior reviewed claim
+  -- two pending claims can share the SAME reference text: no blocking and no
+  -- override, but the owner list surfaces the prior reviewed claims as context
   PERFORM set_config('request.jwt.claim.sub', mo::text, true);
   id5 := (public.merchant_request_commission_topup(50, 'r1', NULL, NULL, 'key-544-0005')->>'id')::uuid;
   PERFORM set_config('request.jwt.claim.sub', ow::text, true);
-  v := public.admin_review_commission_topup(id5, true, NULL, 50);
-  IF v->>'code' <> 'DUPLICATE_REFERENCE'
-     OR (SELECT count(*) FROM jsonb_array_elements(v->'prior_claims') e WHERE e->>'id' = id1::text) <> 1
-  THEN RAISE EXCEPTION 'duplicate reference not surfaced %', v; END IF;
-  PERFORM set_config('role','none',true);
-  IF (SELECT status FROM public.merchant_commission_topups WHERE id = id5) <> 'pending' THEN RAISE EXCEPTION 'duplicate credited without confirmation'; END IF;
-  PERFORM set_config('role','authenticated',true);
-  -- the owner list surfaces the prior reviewed claims for the same reference
   v := public.owner_list_commission_topups('pending', 10);
   IF (SELECT count(*) FROM jsonb_array_elements(v->'topups') e
-      WHERE e->>'id' = id5::text AND jsonb_array_length(e->'prior_claims') = 1) <> 1 THEN RAISE EXCEPTION 'list prior claims %', v; END IF;
-  -- explicit confirmation credits anyway (manual verification, no auto-reject)
-  v := public.admin_review_commission_topup(id5, true, 'same transfer verified once', 50, NULL, true);
-  IF NOT (v->>'ok')::boolean THEN RAISE EXCEPTION 'confirmed duplicate %', v; END IF;
+      WHERE e->>'id' = id5::text AND jsonb_array_length(e->'prior_claims') = 1
+        AND e->'prior_claims'->0->>'id' = id1::text) <> 1 THEN RAISE EXCEPTION 'list prior claims %', v; END IF;
+  v := public.admin_review_commission_topup(id5, true, 'verified against receipt', 50);
+  IF NOT (v->>'ok')::boolean OR (v->>'approved_amount')::numeric <> 50 THEN RAISE EXCEPTION 'plain approve with shared reference %', v; END IF;
   PERFORM set_config('role','none',true);
-  IF (SELECT balance FROM public.merchant_commission_accounts WHERE merchant_id = m1) <> 130 THEN RAISE EXCEPTION 'balance after confirmed duplicate'; END IF;
+  IF (SELECT balance FROM public.merchant_commission_accounts WHERE merchant_id = m1) <> 130 THEN RAISE EXCEPTION 'balance after second claim'; END IF;
   PERFORM set_config('role','authenticated',true);
 
   -- validation of the review inputs

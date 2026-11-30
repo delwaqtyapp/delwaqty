@@ -20,7 +20,7 @@ CREATE POLICY topup_proofs_delete_self_owner ON storage.objects AS PERMISSIVE FO
 DROP FUNCTION IF EXISTS public._can_read_topup_reply(text);
 DROP FUNCTION IF EXISTS public._topup_proof_locked(text);
 DROP FUNCTION IF EXISTS public.merchant_list_commission_topups(uuid, integer);
-DROP FUNCTION IF EXISTS public.admin_review_commission_topup(uuid, boolean, text, numeric, text, boolean);
+DROP FUNCTION IF EXISTS public.admin_review_commission_topup(uuid, boolean, text, numeric, text);
 CREATE OR REPLACE FUNCTION public.admin_review_commission_topup(p_topup_id uuid, p_approve boolean, p_reason text DEFAULT NULL::text)
  RETURNS jsonb
  LANGUAGE plpgsql

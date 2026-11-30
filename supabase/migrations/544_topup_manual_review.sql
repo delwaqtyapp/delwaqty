@@ -65,11 +65,9 @@ CREATE TRIGGER topups_guard_immutable BEFORE UPDATE ON public.merchant_commissio
 -- the 3-arg original is replaced by the 5-arg review; the DROP runs inside the
 -- same migration transaction and the ACL is reasserted right after.
 DROP FUNCTION IF EXISTS public.admin_review_commission_topup(uuid, boolean, text);
-DROP FUNCTION IF EXISTS public.admin_review_commission_topup(uuid, boolean, text, numeric, text);
 CREATE OR REPLACE FUNCTION public.admin_review_commission_topup(
   p_topup_id uuid, p_approve boolean, p_reason text DEFAULT NULL::text,
-  p_approved_amount numeric DEFAULT NULL::numeric, p_review_proof_path text DEFAULT NULL::text,
-  p_confirm_duplicate boolean DEFAULT false)
+  p_approved_amount numeric DEFAULT NULL::numeric, p_review_proof_path text DEFAULT NULL::text)
  RETURNS jsonb
  LANGUAGE plpgsql
  SECURITY DEFINER
@@ -91,22 +89,11 @@ BEGIN
           OR NOT EXISTS (SELECT 1 FROM storage.objects WHERE bucket_id = 'topup-proofs' AND name = p_review_proof_path)) THEN
     RETURN jsonb_build_object('ok', false, 'code', 'INVALID_PROOF');
   END IF;
+  -- Merchant-entered reference text is not authoritative receipt identity: the
+  -- owner list surfaces prior reviewed claims with the same exact reference as
+  -- information only (manual receipt verification stands; no blocking, no
+  -- override, no unique constraint, no normalization).
   IF p_approve THEN
-    -- Once per top-up ID is not once per real incoming transfer: the same rail
-    -- reference can be claimed twice. Reference semantics are unknown, so this is
-    -- an EXACT-match warning only: no unique constraint, no normalization, no
-    -- auto-reject, no OCR. The owner sees the prior approved claims and must
-    -- explicitly confirm to credit anyway (manual receipt verification stands).
-    IF NULLIF(t.reference, '') IS NOT NULL AND NOT COALESCE(p_confirm_duplicate, false)
-       AND EXISTS (SELECT 1 FROM public.merchant_commission_topups p
-                   WHERE p.id <> t.id AND p.status = 'approved' AND p.reference = t.reference) THEN
-      RETURN jsonb_build_object('ok', false, 'code', 'DUPLICATE_REFERENCE', 'prior_claims',
-        (SELECT COALESCE(jsonb_agg(jsonb_build_object('id', p.id, 'merchant_id', p.merchant_id,
-            'amount', p.amount, 'approved_amount', p.approved_amount, 'reference', p.reference,
-            'reviewed_at', p.reviewed_at) ORDER BY p.reviewed_at), '[]'::jsonb)
-         FROM public.merchant_commission_topups p
-         WHERE p.id <> t.id AND p.status = 'approved' AND p.reference = t.reference));
-    END IF;
     IF p_approved_amount IS NULL OR p_approved_amount <= 0 OR p_approved_amount > t.amount
        OR round(p_approved_amount, 2) <> p_approved_amount THEN
       RETURN jsonb_build_object('ok', false, 'code', 'INVALID_AMOUNT');
@@ -140,8 +127,8 @@ BEGIN
     CASE WHEN p_approve THEN p_approved_amount END, 'status', CASE WHEN p_approve THEN 'approved' ELSE 'rejected' END);
 END;
 $function$;
-REVOKE ALL ON FUNCTION public.admin_review_commission_topup(uuid, boolean, text, numeric, text, boolean) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.admin_review_commission_topup(uuid, boolean, text, numeric, text, boolean) TO authenticated, service_role;
+REVOKE ALL ON FUNCTION public.admin_review_commission_topup(uuid, boolean, text, numeric, text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.admin_review_commission_topup(uuid, boolean, text, numeric, text) TO authenticated, service_role;
 
 -- Storage authorization helpers. SECURITY DEFINER so storage policies never need
 -- table grants on financial tables; identity always derives from auth.uid(); the

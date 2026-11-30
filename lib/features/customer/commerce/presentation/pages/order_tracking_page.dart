@@ -10,6 +10,7 @@ import 'package:delwaqty/features/customer/commerce/commerce_module.dart';
 import 'package:delwaqty/features/customer/commerce/domain/entities/order.dart';
 import 'package:delwaqty/features/customer/commerce/presentation/widgets/cancel_order_button.dart';
 import 'package:delwaqty/features/customer/commerce/presentation/widgets/merchant_review_section.dart';
+import 'package:delwaqty/features/customer/commerce/presentation/widgets/order_live_map_section.dart';
 import 'package:delwaqty/features/customer/commerce/presentation/widgets/refund_request_section.dart';
 import 'package:delwaqty/features/customer/delivery/presentation/providers/delivery_providers.dart';
 import 'package:delwaqty/features/_shared/order_payments/customer_order_payments_card.dart';
@@ -93,6 +94,7 @@ class _OrderTrackingPageState extends ConsumerState<OrderTrackingPage>
                 if (order.status == OrderStatus.inTransit)
                   DeliveryHandoffButton(orderId: order.id, pickup: false),
                 const SizedBox(height: 24),
+                OrderLiveMapSection(orderId: order.id),
                 _EstimatedArrivalSection(order: order),
                 // Cash handoff (migration 392): after the captain collected
                 // the cash, the customer rates the delivery driver here.

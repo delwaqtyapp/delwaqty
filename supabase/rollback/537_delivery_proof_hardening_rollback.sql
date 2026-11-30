@@ -67,3 +67,5 @@ END;
 $function$;
 REVOKE ALL ON FUNCTION public.admin_get_delivery_proof(uuid) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.admin_get_delivery_proof(uuid) TO authenticated;
+DROP FUNCTION IF EXISTS public.owner_list_delivery_proof_access(uuid,integer);
+-- The access log table, its append-only triggers and rows stay (audit evidence is never dropped).

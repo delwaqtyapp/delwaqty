@@ -9856,4 +9856,21 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get orderChatWithCustomer => 'تحدث مع العميل';
+
+  @override
+  String get earningsToday => 'اليوم';
+
+  @override
+  String get dailyTargetSet => 'حدد هدفًا';
+
+  @override
+  String get dailyTargetEdit => 'الهدف اليومي';
+
+  @override
+  String get dailyTargetReached => 'وصلت للهدف. عمل رائع!';
+
+  @override
+  String dailyTargetProgress(String earned, String target) {
+    return '$earned من $target';
+  }
 }

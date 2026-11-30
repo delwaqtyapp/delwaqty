@@ -3464,5 +3464,10 @@
   "quickRateLater": "مش دلوقتي",
   "quickRateStarLabel": "{n} من 5 نجوم",
   "orderChatClose": "إغلاق المحادثة",
-  "orderChatWithCustomer": "تحدث مع العميل"
+  "orderChatWithCustomer": "تحدث مع العميل",
+  "earningsToday": "اليوم",
+  "dailyTargetSet": "حدد هدفًا",
+  "dailyTargetEdit": "الهدف اليومي",
+  "dailyTargetReached": "وصلت للهدف. عمل رائع!",
+  "dailyTargetProgress": "{earned} من {target}"
 }

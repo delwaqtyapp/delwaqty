@@ -18673,6 +18673,36 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Chat with the customer'**
   String get orderChatWithCustomer;
+
+  /// No description provided for @earningsToday.
+  ///
+  /// In en, this message translates to:
+  /// **'Today'**
+  String get earningsToday;
+
+  /// No description provided for @dailyTargetSet.
+  ///
+  /// In en, this message translates to:
+  /// **'Set a target'**
+  String get dailyTargetSet;
+
+  /// No description provided for @dailyTargetEdit.
+  ///
+  /// In en, this message translates to:
+  /// **'Daily target'**
+  String get dailyTargetEdit;
+
+  /// No description provided for @dailyTargetReached.
+  ///
+  /// In en, this message translates to:
+  /// **'Target reached. Great work!'**
+  String get dailyTargetReached;
+
+  /// No description provided for @dailyTargetProgress.
+  ///
+  /// In en, this message translates to:
+  /// **'{earned} of {target}'**
+  String dailyTargetProgress(String earned, String target);
 }
 
 class _AppLocalizationsDelegate

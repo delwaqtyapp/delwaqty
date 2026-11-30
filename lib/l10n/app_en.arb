@@ -3563,5 +3563,11 @@
     "placeholders": {"n": {"type": "int"}}
   },
   "orderChatClose": "Close chat",
-  "orderChatWithCustomer": "Chat with the customer"
+  "orderChatWithCustomer": "Chat with the customer",
+  "earningsToday": "Today",
+  "dailyTargetSet": "Set a target",
+  "dailyTargetEdit": "Daily target",
+  "dailyTargetReached": "Target reached. Great work!",
+  "dailyTargetProgress": "{earned} of {target}",
+  "@dailyTargetProgress": {"placeholders": {"earned": {"type": "String"}, "target": {"type": "String"}}}
 }

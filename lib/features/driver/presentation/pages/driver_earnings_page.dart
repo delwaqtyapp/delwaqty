@@ -15,6 +15,7 @@ import 'package:delwaqty/features/driver/driver_module.dart';
 import 'package:delwaqty/features/customer/driver/domain/entities/driver_stats.dart';
 import 'package:delwaqty/features/driver/domain/entities/wallet_detail.dart';
 import 'package:delwaqty/features/customer/driver/presentation/providers/dispatch_providers.dart';
+import 'package:delwaqty/features/driver/presentation/widgets/daily_target_card.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 
 final _walletDetailProvider = FutureProvider.family<WalletDetail, String>((
@@ -84,6 +85,8 @@ class _EarningsBody extends ConsumerWidget {
         ref.invalidate(driverStatsProvider(driverId));
         ref.invalidate(driverEarningsProvider(driverId));
         ref.invalidate(_walletDetailProvider(driverId));
+        ref.invalidate(dailyTargetProvider);
+        ref.invalidate(todayEarningsProvider(driverId));
       },
       child: ListView(
         padding: const EdgeInsets.all(16),
@@ -93,6 +96,8 @@ class _EarningsBody extends ConsumerWidget {
           if (_isZeroState(statsAsync, walletAsync, earningsAsync))
             const _EarningsZeroState()
           else ...[
+            DailyTargetCard(driverId: driverId),
+            const SizedBox(height: 16),
             statsAsync.when(
               loading: () =>
                   const Center(child: GenieLoader(kind: GenieKind.loaderBox)),

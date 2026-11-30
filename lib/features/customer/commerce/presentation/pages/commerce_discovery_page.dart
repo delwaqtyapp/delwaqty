@@ -44,6 +44,7 @@ class _CommerceDiscoveryPageState extends ConsumerState<CommerceDiscoveryPage> {
   String? _lastQueryType;
   final _searchController = TextEditingController();
   String _searchQuery = '';
+  bool _openNowOnly = false;
 
   static const List<Set<MerchantType>> _typeFamilies = [
     {
@@ -111,7 +112,10 @@ class _CommerceDiscoveryPageState extends ConsumerState<CommerceDiscoveryPage> {
     List<Merchant> merchants,
     MerchantType? selectedType,
   ) {
-    final bySearch = merchants.where(_matchesSearch).toList();
+    final bySearch = merchants
+        .where(_matchesSearch)
+        .where((m) => !_openNowOnly || m.isOpenNow)
+        .toList();
     if (selectedType == null) return bySearch;
     final exact = bySearch.where((m) => m.type == selectedType).toList();
     if (exact.isNotEmpty) return exact;
@@ -383,6 +387,16 @@ class _CommerceDiscoveryPageState extends ConsumerState<CommerceDiscoveryPage> {
                   style: theme.textTheme.titleMedium?.copyWith(
                     fontWeight: FontWeight.bold,
                   ),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: FilterChip(
+                  key: const Key('openNowFilterChip'),
+                  label: Text(l10n.openNow),
+                  selected: _openNowOnly,
+                  onSelected: (v) => setState(() => _openNowOnly = v),
                 ),
               ),
               const SizedBox(height: 8),

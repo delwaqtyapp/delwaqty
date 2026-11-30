@@ -4,6 +4,7 @@ import 'package:delwaqty/features/admin/support_chat/data/order_chat_api.dart';
 import 'package:delwaqty/features/admin/support_chat/domain/entities/chat_room.dart';
 
 void main() {
+  closeRpcTests();
   group('extractOrderChatCode', () {
     test('reads each 521 code from a Postgrest message', () {
       for (final c in orderChatCodes) {
@@ -64,5 +65,31 @@ void main() {
     });
     expect(r.orderChatKind, 'delivery');
     expect(r.closedReason, 'auto_no_rating');
+  });
+}
+
+void closeRpcTests() {
+  group('orderChatCloseRpc', () {
+    test('admin on an order room uses close_support_chat', () {
+      expect(orderChatCloseRpc(isAdmin: true, isOrderRoom: true), 'close_support_chat');
+    });
+    test('merchant/driver lock button uses order_chat_close', () {
+      expect(orderChatCloseRpc(isAdmin: false, isOrderRoom: true), 'order_chat_close');
+    });
+    test('non order rooms keep the legacy path', () {
+      expect(orderChatCloseRpc(isAdmin: true, isOrderRoom: false), isNull);
+    });
+  });
+  group('raw server messages', () {
+    test('Not authorized -> FORBIDDEN', () {
+      expect(extractOrderChatCode(PostgrestException(message: 'Not authorized')), 'FORBIDDEN');
+    });
+    test('Room not found -> NOT_FOUND', () {
+      expect(extractOrderChatCode(PostgrestException(message: 'Room not found')), 'NOT_FOUND');
+      expect(extractOrderChatCode(PostgrestException(message: 'ORDER_NOT_FOUND')), 'NOT_FOUND');
+    });
+    test('closed-room send error -> ORDER_CHAT_CLOSED', () {
+      expect(extractOrderChatCode(PostgrestException(message: 'chat room is closed')), 'ORDER_CHAT_CLOSED');
+    });
   });
 }

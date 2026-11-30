@@ -26,6 +26,8 @@ String orderChatErrorText(BuildContext context, Object e) {
       return l.orderChatErrInvalidRating;
     case 'NOT_RATEABLE_YET':
       return l.orderChatErrNotRateable;
+    case 'NOT_FOUND':
+      return l.errorNotFound;
   }
   return appErrorText(context, e);
 }

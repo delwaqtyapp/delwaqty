@@ -1414,7 +1414,7 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showTrackedSnackBar(
-          SnackBar(content: Text(appErrorText(context, e))),
+          SnackBar(content: Text(orderChatErrorText(context, e))),
         );
       }
     } finally {
@@ -1461,7 +1461,7 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showTrackedSnackBar(
-          SnackBar(content: Text(appErrorText(context, e))),
+          SnackBar(content: Text(orderChatErrorText(context, e))),
         );
       }
     }
@@ -1604,7 +1604,7 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
       if (!mounted) return;
       ScaffoldMessenger.of(
         context,
-      ).showTrackedSnackBar(SnackBar(content: Text(appErrorText(context, e))));
+      ).showTrackedSnackBar(SnackBar(content: Text(orderChatErrorText(context, e))));
     }
   }
 
@@ -1630,11 +1630,12 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
     if (confirmed != true) return;
     final repo = ref.read(chatRepositoryProvider);
     try {
-      // Order chats close through the server RPC so closed_by and the close
-      // reason are recorded (521); a direct update would skip both.
+      // Order chats close through close_support_chat (admin scope) so
+      // closed_by and the close reason are recorded (521); order_chat_close
+      // is only for the merchant/driver lock button.
       final room = ref.read(chatRoomProvider(widget.roomId)).value;
-      if (room?.orderChatKind != null) {
-        await ref.read(orderChatApiProvider).close(widget.roomId);
+      if (room?.roomType == 'order') {
+        await ref.read(orderChatApiProvider).closeAsAdmin(widget.roomId);
       } else {
         await repo.closeRoom(widget.roomId);
       }
@@ -1645,7 +1646,7 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showTrackedSnackBar(
-          SnackBar(content: Text(appErrorText(context, e))),
+          SnackBar(content: Text(orderChatErrorText(context, e))),
         );
       }
     }

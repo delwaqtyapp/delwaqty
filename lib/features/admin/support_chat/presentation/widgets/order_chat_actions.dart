@@ -111,7 +111,7 @@ class _RateSheetState extends State<_RateSheet> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     return SafeArea(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: EdgeInsets.fromLTRB(
           20,
           0,
@@ -133,6 +133,7 @@ class _RateSheetState extends State<_RateSheet> {
                 for (var i = 1; i <= 5; i++)
                   IconButton(
                     iconSize: 38,
+                    tooltip: '$i',
                     onPressed: () => setState(() => _stars = i),
                     icon: Icon(
                       i <= _stars
@@ -194,7 +195,7 @@ class _ComplainSheetState extends State<_ComplainSheet> {
       'not_as_expected': l10n.orderChatCategoryNotAsExpected,
     };
     return SafeArea(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: EdgeInsets.fromLTRB(
           20,
           0,

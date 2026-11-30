@@ -13,6 +13,7 @@ const orderChatCodes = <String>[
   'INVALID_RATING',
   'NOT_RATEABLE_YET',
   'FORBIDDEN',
+  'NOT_FOUND',
 ];
 
 /// An order chat refusal carrying the server code.
@@ -33,6 +34,14 @@ String? extractOrderChatCode(Object e) {
   for (final c in orderChatCodes) {
     if (text.contains(c)) return c;
   }
+  // Raw messages from the chat RPCs and the closed-room trigger (521/520).
+  if (text.contains('chat room is closed')) return 'ORDER_CHAT_CLOSED';
+  if (text.contains('Not authorized')) return 'FORBIDDEN';
+  if (text.contains('Room not found') ||
+      text.contains('ORDER_CHAT_NOT_FOUND') ||
+      text.contains('ORDER_NOT_FOUND')) {
+    return 'NOT_FOUND';
+  }
   return null;
 }
 
@@ -47,6 +56,15 @@ String? orderRoomPhone(Map<dynamic, dynamic>? contact) {
   final support = (contact['support_phone'] as String?)?.trim() ?? '';
   if (support.isNotEmpty && phone == support) return null;
   return phone;
+}
+
+/// Which RPC closes an order chat for this caller. Admins go through
+/// close_support_chat (521 handles order rooms under admin scope);
+/// order_chat_close only accepts the merchant owner / assigned driver.
+/// Null = not an order room (legacy direct update).
+String? orderChatCloseRpc({required bool isAdmin, required bool isOrderRoom}) {
+  if (!isOrderRoom) return null;
+  return isAdmin ? 'close_support_chat' : 'order_chat_close';
 }
 
 const orderChatComplaintCategories = <String>[
@@ -83,7 +101,18 @@ class OrderChatApi {
   }
 
   Future<void> close(String roomId) async {
-    await _client.rpc('order_chat_close', params: {'p_room_id': roomId});
+    await _client.rpc(
+      orderChatCloseRpc(isAdmin: false, isOrderRoom: true)!,
+      params: {'p_room_id': roomId},
+    );
+  }
+
+  /// Admin-panel close of an order room (admin scope, closed_by recorded).
+  Future<void> closeAsAdmin(String roomId) async {
+    await _client.rpc(
+      orderChatCloseRpc(isAdmin: true, isOrderRoom: true)!,
+      params: {'p_room_id': roomId},
+    );
   }
 
   Future<void> rate(String roomId, int stars, {String? comment}) async {

@@ -394,8 +394,9 @@ class _DirectOrderCardState extends ConsumerState<DirectOrderCard> {
               remaining.isNegative
                   ? l.directTimeExpired
                   : l.directDeadlineIn(
-                      isolateLtr('${remaining.inHours}'),
-                      isolateLtr('${remaining.inMinutes % 60}'.padLeft(2, '0')),
+                      isolateLtr(
+                        '${remaining.inHours}:${(remaining.inMinutes % 60).toString().padLeft(2, "0")}',
+                      ),
                     ),
             ),
           );

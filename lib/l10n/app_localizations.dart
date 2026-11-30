@@ -19559,8 +19559,8 @@ abstract class AppLocalizations {
   /// No description provided for @directDeadlineIn.
   ///
   /// In en, this message translates to:
-  /// **'Confirm receipt within {hours} h {minutes} min'**
-  String directDeadlineIn(String hours, String minutes);
+  /// **'Confirm receipt within {time} h'**
+  String directDeadlineIn(String time);
 
   /// No description provided for @directTimeExpired.
   ///

@@ -10229,7 +10229,7 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get directDuesHelp =>
-      'رسوم التوصيل كاملة للطلبات المكتملة بالتحويل المباشر. تسجيل الدفع مش تسوية نهائية إلا بعد تأكيد المالك. آخر ٢٠٠ عملية.';
+      'رسوم التوصيل كاملة للطلبات المكتملة بالتحويل المباشر. تسجيل الدفع مش تسوية نهائية إلا بعد تأكيد المالك. آخر 200 عملية.';
 
   @override
   String get directDuesEmpty => 'لسه مفيش رسوم مستحقة';
@@ -10373,8 +10373,8 @@ class AppLocalizationsAr extends AppLocalizations {
   }
 
   @override
-  String directDeadlineIn(String hours, String minutes) {
-    return 'تأكيد الاستلام خلال $hours:$minutes ساعة';
+  String directDeadlineIn(String time) {
+    return 'تأكيد الاستلام خلال $time ساعة';
   }
 
   @override

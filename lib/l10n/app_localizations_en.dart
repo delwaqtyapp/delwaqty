@@ -10468,8 +10468,8 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String directDeadlineIn(String hours, String minutes) {
-    return 'Confirm receipt within $hours h $minutes min';
+  String directDeadlineIn(String time) {
+    return 'Confirm receipt within $time h';
   }
 
   @override

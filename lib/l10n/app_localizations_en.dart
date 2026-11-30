@@ -10557,4 +10557,23 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get podPhotoError =>
       'Could not load the photo. Close and open it again.';
+
+  @override
+  String get podCustomerDone => 'Delivered with a confirmation photo';
+
+  @override
+  String get podCameraDenied =>
+      'Allow camera access in your device settings, then try again.';
+
+  @override
+  String get podWrongState =>
+      'This delivery is no longer in progress. Go back and refresh.';
+
+  @override
+  String get podNotAssigned =>
+      'This delivery is not assigned to you. Go back and refresh.';
+
+  @override
+  String get podDisabledHint =>
+      'Take a photo and choose a reason to enable completion.';
 }

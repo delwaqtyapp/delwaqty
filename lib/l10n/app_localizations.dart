@@ -19723,6 +19723,36 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Could not load the photo. Close and open it again.'**
   String get podPhotoError;
+
+  /// No description provided for @podCustomerDone.
+  ///
+  /// In en, this message translates to:
+  /// **'Delivered with a confirmation photo'**
+  String get podCustomerDone;
+
+  /// No description provided for @podCameraDenied.
+  ///
+  /// In en, this message translates to:
+  /// **'Allow camera access in your device settings, then try again.'**
+  String get podCameraDenied;
+
+  /// No description provided for @podWrongState.
+  ///
+  /// In en, this message translates to:
+  /// **'This delivery is no longer in progress. Go back and refresh.'**
+  String get podWrongState;
+
+  /// No description provided for @podNotAssigned.
+  ///
+  /// In en, this message translates to:
+  /// **'This delivery is not assigned to you. Go back and refresh.'**
+  String get podNotAssigned;
+
+  /// No description provided for @podDisabledHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Take a photo and choose a reason to enable completion.'**
+  String get podDisabledHint;
 }
 
 class _AppLocalizationsDelegate

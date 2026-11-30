@@ -10460,4 +10460,20 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get podPhotoError => 'مقدرناش نعرض الصورة. اقفل وافتحها تاني.';
+
+  @override
+  String get podCustomerDone => 'تم التسليم بصورة تأكيد';
+
+  @override
+  String get podCameraDenied =>
+      'اسمح باستخدام الكاميرا من إعدادات جهازك وجرب تاني.';
+
+  @override
+  String get podWrongState => 'التوصيل ده مش قيد التنفيذ دلوقتي. ارجع وحدّث.';
+
+  @override
+  String get podNotAssigned => 'التوصيل ده مش متعيّن ليك. ارجع وحدّث.';
+
+  @override
+  String get podDisabledHint => 'صوّر واختار سبب عشان تقدر تأكد التسليم.';
 }

@@ -13,6 +13,7 @@ class DeliveryProofException implements Exception {
 class DeliveryProof {
   const DeliveryProof({
     this.method,
+    this.status,
     this.reason,
     this.photoPath,
     this.deliveredAt,
@@ -20,12 +21,13 @@ class DeliveryProof {
   });
   factory DeliveryProof.fromJson(Map<String, dynamic> row) => DeliveryProof(
     method: row['proof_method'] as String?,
+    status: row['status'] as String?,
     reason: row['no_code_reason'] as String?,
     photoPath: (row['photo_path'] ?? row['delivery_proof_url']) as String?,
     deliveredAt: DateTime.tryParse(row['delivered_at'] as String? ?? ''),
     codeVerifiedAt: DateTime.tryParse(row['code_verified_at'] as String? ?? ''),
   );
-  final String? method, reason, photoPath;
+  final String? method, reason, photoPath, status;
   final DateTime? deliveredAt, codeVerifiedAt;
 }
 
@@ -76,7 +78,9 @@ class DeliveryProofApi {
     }
     final row = await _client
         .from('rides')
-        .select('proof_method,no_code_reason,delivery_proof_url,delivered_at')
+        .select(
+          'status,proof_method,no_code_reason,delivery_proof_url,delivered_at',
+        )
         .eq('id', rideId)
         .single();
     return DeliveryProof.fromJson(row);

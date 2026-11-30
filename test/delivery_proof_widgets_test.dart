@@ -143,7 +143,66 @@ void main() {
       ),
     );
     await t.pumpAndSettle();
-    expect(find.text('No verified proof recorded'), findsOneWidget);
+    expect(find.text('No verified proof recorded'), findsNothing);
+    expect(find.byType(Card), findsNothing);
     expect(find.text('Completed with verified code'), findsNothing);
+  });
+  testWidgets('lost completion response reconciles recorded photo and closes', (
+    t,
+  ) async {
+    final api = FakeProofApi()
+      ..proof = const DeliveryProof(
+        status: 'completed',
+        method: 'photo_no_code',
+        photoPath: 'fixture/fixture/photo.png',
+      );
+    await t.pumpWidget(
+      proofTestApp(
+        Builder(
+          builder: (context) => Scaffold(
+            body: TextButton(
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => NoCodeDeliveryPage(
+                    rideId: 'ride',
+                    driverId: 'driver',
+                    camera: () async => Uint8List.fromList([255, 216, 255, 0]),
+                  ),
+                ),
+              ),
+              child: const Text('open'),
+            ),
+          ),
+        ),
+        api,
+      ),
+    );
+    await t.tap(find.text('open'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Take a delivery photo'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Customer absent'));
+    await t.pumpAndSettle();
+    await t.ensureVisible(find.text('Complete with photo'));
+    await t.tap(find.text('Complete with photo'));
+    await t.pumpAndSettle();
+    expect(find.byType(NoCodeDeliveryPage), findsNothing);
+    expect(api.reads, 1);
+  });
+  testWidgets('customer never sees captain free text or admin review label', (
+    t,
+  ) async {
+    final api = FakeProofApi();
+    await t.pumpWidget(
+      proofTestApp(
+        const Scaffold(body: DeliveryProofCard(rideId: 'ride')),
+        api,
+      ),
+    );
+    await t.pumpAndSettle();
+    expect(find.text('Fixture reason'), findsNothing);
+    expect(find.text('Delivered with a confirmation photo'), findsOneWidget);
+    expect(find.textContaining('Needs review'), findsNothing);
   });
 }

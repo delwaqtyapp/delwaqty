@@ -1,3 +1,5 @@
+import 'package:flutter/services.dart';
+
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -63,9 +65,14 @@ class _NoCodeDeliveryPageState extends ConsumerState<NoCodeDeliveryPage> {
             _error = null;
           });
       }
-    } catch (_) {
+    } catch (e) {
       if (mounted)
-        setState(() => _error = AppLocalizations.of(context).podInvalidPhoto);
+        setState(
+          () => _error =
+              e is PlatformException && e.code.toLowerCase().contains('denied')
+              ? AppLocalizations.of(context).podCameraDenied
+              : AppLocalizations.of(context).podInvalidPhoto,
+        );
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -74,8 +81,8 @@ class _NoCodeDeliveryPageState extends ConsumerState<NoCodeDeliveryPage> {
   Future<void> _submit() async {
     final l = AppLocalizations.of(context);
     final reason = switch (_choice) {
-      'absent' => l.podAbsent,
-      'code' => l.podCodeFailed,
+      'absent' => 'customer_absent',
+      'code' => 'code_failed',
       _ => _reason.text.trim(),
     };
     if (reason.length < 3 || reason.length > 300) {
@@ -97,8 +104,32 @@ class _NoCodeDeliveryPageState extends ConsumerState<NoCodeDeliveryPage> {
         reason: reason,
       );
       if (mounted) Navigator.pop(context, true);
-    } catch (_) {
-      if (mounted) setState(() => _error = l.podError);
+    } catch (error) {
+      // A lost response can follow a committed completion. Reconcile before
+      // telling the captain it failed; do not create another upload on retry.
+      try {
+        final proof = await ref
+            .read(deliveryProofApiProvider)
+            .read(widget.rideId);
+        if (proof.status == 'completed' &&
+            proof.method == 'photo_no_code' &&
+            proof.photoPath == _path) {
+          if (mounted) Navigator.pop(context, true);
+          return;
+        }
+      } catch (_) {
+        /* A failed read cannot prove completion. */
+      }
+      if (mounted)
+        setState(
+          () => _error = switch (error) {
+            DeliveryProofException(code: 'forbidden' || 'not_your_delivery') =>
+              l.podNotAssigned,
+            DeliveryProofException(code: 'invalid_transition') =>
+              l.podWrongState,
+            _ => l.podError,
+          },
+        );
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -174,6 +205,7 @@ class _NoCodeDeliveryPageState extends ConsumerState<NoCodeDeliveryPage> {
               ),
             const SizedBox(height: AppSpacing.lg),
             Text(l.podFlag),
+            if (_bytes == null || _choice == null) Text(l.podDisabledHint),
             if (_error != null) ...[
               const SizedBox(height: AppSpacing.sm),
               Text(

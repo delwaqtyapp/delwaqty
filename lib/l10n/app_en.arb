@@ -3748,5 +3748,10 @@
   "podUnknown": "No verified proof recorded",
   "podViewPhoto": "View delivery photo",
   "podReadError": "Delivery proof is unavailable. Retry.",
-  "podPhotoError": "Could not load the photo. Close and open it again."
+  "podPhotoError": "Could not load the photo. Close and open it again.",
+  "podCustomerDone": "Delivered with a confirmation photo",
+  "podCameraDenied": "Allow camera access in your device settings, then try again.",
+  "podWrongState": "This delivery is no longer in progress. Go back and refresh.",
+  "podNotAssigned": "This delivery is not assigned to you. Go back and refresh.",
+  "podDisabledHint": "Take a photo and choose a reason to enable completion."
 }

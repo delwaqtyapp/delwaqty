@@ -10543,6 +10543,122 @@ class AppLocalizationsAr extends AppLocalizations {
   String get walletTopupRejected => 'مرفوض';
 
   @override
+  String get commissionTopupsTitle => 'شحن رصيد العمولة';
+
+  @override
+  String get commissionTopupsEmpty => 'مفيش طلبات شحن هنا';
+
+  @override
+  String get commissionTopupApproveTitle => 'قبول طلب الشحن';
+
+  @override
+  String get commissionTopupRejectTitle => 'رفض طلب الشحن';
+
+  @override
+  String commissionTopupRequestedLine(Object amount, Object symbol) {
+    return 'المطلوب: $amount $symbol';
+  }
+
+  @override
+  String get commissionTopupCreditedAmount => 'المبلغ المضاف';
+
+  @override
+  String get commissionTopupReason => 'السبب';
+
+  @override
+  String get commissionTopupReasonHint =>
+      'مطلوب لو هتضيف أقل من المطلوب أو هترفض';
+
+  @override
+  String get commissionTopupReasonRequired =>
+      'اكتب السبب لو هتضيف أقل من المطلوب أو هترفض';
+
+  @override
+  String commissionTopupReasonLine(Object reason) {
+    return 'ملاحظة: $reason';
+  }
+
+  @override
+  String get commissionTopupReplyAttach => 'ضيف سكرينشوت للرد (اختياري)';
+
+  @override
+  String get commissionTopupReplyChange => 'غيّر السكرينشوت';
+
+  @override
+  String commissionTopupCreditedOf(
+    Object credited,
+    Object requested,
+    Object symbol,
+  ) {
+    return 'اتضاف $credited من $requested $symbol';
+  }
+
+  @override
+  String commissionTopupPriorClaims(num count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'نفس الرقم اتحط في ‎⁦$count⁩‎ طلب قبل كده واتراجعت',
+      many: 'نفس الرقم اتحط في ‎⁦$count⁩‎ طلب قبل كده واتراجعت',
+      few: 'نفس الرقم اتحط في ‎⁦$count⁩‎ طلبات قبل كده واتراجعت',
+      two: 'نفس الرقم اتحط في طلبين قبل كده واتراجعوا',
+      one: 'نفس الرقم اتحط في طلب واحد قبل كده واتراجع',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get commissionTopupProofView => 'شوف الإثبات';
+
+  @override
+  String get commissionTopupReplyView => 'شوف الرد';
+
+  @override
+  String get commissionTopupProofUnavailable => 'مش قادر نفتح الملف';
+
+  @override
+  String get commissionTopupSaved => 'المراجعة اتحفظت';
+
+  @override
+  String get commissionTopupConfirmTitle => 'تأكيد المراجعة';
+
+  @override
+  String commissionTopupConfirmShop(Object name) {
+    return 'المتجر: $name';
+  }
+
+  @override
+  String commissionTopupConfirmRef(Object reference) {
+    return 'الرقم المرجعي: $reference';
+  }
+
+  @override
+  String commissionTopupConfirmRequested(Object requested, Object symbol) {
+    return 'المطلوب: $requested $symbol';
+  }
+
+  @override
+  String commissionTopupConfirmCredit(Object credited, Object symbol) {
+    return 'هيتضاف للمتجر: $credited $symbol';
+  }
+
+  @override
+  String commissionTopupConfirmCreditLower(Object credited, Object symbol) {
+    return 'هيتضاف للمتجر: $credited $symbol (أقل من المطلوب)';
+  }
+
+  @override
+  String get commissionTopupConfirmRejectNote => 'الشحنة دي هتترفض';
+
+  @override
+  String get commissionTopupProofFailed => 'مقدرناش نفتح الإثبات. جرّب تاني.';
+
+  @override
+  String commissionTopupFailed(Object code) {
+    return 'المراجعة فشلت ($code)';
+  }
+
+  @override
   String get walletTopupsTitle => 'طلبات الشحن';
 
   @override

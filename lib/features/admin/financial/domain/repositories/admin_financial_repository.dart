@@ -1,6 +1,22 @@
+import 'dart:typed_data';
+
 import 'package:delwaqty/features/admin/financial/domain/entities/admin_financial_entities.dart';
 
 abstract class AdminFinancialRepository {
+  Future<List<AdminCommissionTopup>> listCommissionTopups(String? status);
+  Future<Map<String, dynamic>> reviewCommissionTopup(
+    String topupId, {
+    required bool approve,
+    String? reason,
+    num? approvedAmount,
+    String? reviewProofPath,
+  });
+  Future<String> commissionTopupProofUrl(String path);
+  Future<String> uploadCommissionTopupReply({
+    required String topupId,
+    required Uint8List bytes,
+    required String contentType,
+  });
   Future<List<AdminTopupRequest>> listTopupRequests(String? status);
   Future<Map<String, dynamic>> approveTopup(String requestId);
   Future<Map<String, dynamic>> rejectTopup(String requestId, String? reason);

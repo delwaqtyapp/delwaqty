@@ -23,6 +23,19 @@ final adminFinancialRepositoryProvider = Provider<AdminFinancialRepository>((
 
 final adminTopupStatusFilterProvider = StateProvider<String?>((ref) => null);
 
+final adminCommissionTopupStatusFilterProvider = StateProvider<String?>(
+  (ref) => 'pending',
+);
+
+final adminCommissionTopupsProvider =
+    FutureProvider<List<AdminCommissionTopup>>((ref) {
+      return ref
+          .watch(adminFinancialRepositoryProvider)
+          .listCommissionTopups(
+            ref.watch(adminCommissionTopupStatusFilterProvider),
+          );
+    });
+
 final adminTopupRequestsProvider = FutureProvider<List<AdminTopupRequest>>((
   ref,
 ) {

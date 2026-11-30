@@ -222,3 +222,54 @@ class GraceAccount {
 
   int get remaining => (graceLimit - graceUsed).clamp(0, graceLimit);
 }
+
+/// A merchant commission top-up request in the owner review queue (544).
+class AdminCommissionTopup {
+  const AdminCommissionTopup({
+    required this.id,
+    required this.merchantId,
+    this.merchantName,
+    required this.amount,
+    this.reference,
+    this.proofPath,
+    required this.status,
+    this.createdAt,
+    this.approvedAmount,
+    this.reviewReason,
+    this.reviewProofPath,
+    this.priorClaims = const [],
+  });
+
+  final String id;
+  final String merchantId;
+  final String? merchantName;
+  final double amount;
+  final String? reference;
+  final String? proofPath;
+  final String status;
+  final String? createdAt;
+  final double? approvedAmount;
+  final String? reviewReason;
+  final String? reviewProofPath;
+  final List<Map<String, dynamic>> priorClaims;
+
+  bool get isPartial => approvedAmount != null && approvedAmount! < amount;
+
+  factory AdminCommissionTopup.fromJson(Map<String, dynamic> json) =>
+      AdminCommissionTopup(
+        id: json['id'].toString(),
+        merchantId: json['merchant_id'].toString(),
+        merchantName: json['merchant_name'] as String?,
+        amount: (json['amount'] as num).toDouble(),
+        reference: json['reference'] as String?,
+        proofPath: json['proof_path'] as String?,
+        status: json['status'] as String? ?? 'pending',
+        createdAt: json['created_at']?.toString(),
+        approvedAmount: (json['approved_amount'] as num?)?.toDouble(),
+        reviewReason: json['review_reason'] as String?,
+        reviewProofPath: json['review_proof_path'] as String?,
+        priorClaims: (json['prior_claims'] as List? ?? const [])
+            .map((e) => Map<String, dynamic>.from(e as Map))
+            .toList(growable: false),
+      );
+}

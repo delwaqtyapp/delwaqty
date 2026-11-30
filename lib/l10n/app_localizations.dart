@@ -19625,7 +19625,7 @@ abstract class AppLocalizations {
   /// No description provided for @podAbsent.
   ///
   /// In en, this message translates to:
-  /// **'Customer unavailable'**
+  /// **'Customer absent'**
   String get podAbsent;
 
   /// No description provided for @podCodeFailed.

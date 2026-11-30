@@ -3732,7 +3732,7 @@
   "podPhoto": "Take a delivery photo",
   "podPhotoHint": "Photograph the parcel at the delivery point. Avoid faces, IDs and private documents.",
   "podReason": "Why was no code used?",
-  "podAbsent": "Customer unavailable",
+  "podAbsent": "Customer absent",
   "podCodeFailed": "Code not working",
   "podOther": "Other reason",
   "podReasonText": "Short explanation",

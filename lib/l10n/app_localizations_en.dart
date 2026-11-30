@@ -10505,7 +10505,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get podReason => 'Why was no code used?';
 
   @override
-  String get podAbsent => 'Customer unavailable';
+  String get podAbsent => 'Customer absent';
 
   @override
   String get podCodeFailed => 'Code not working';

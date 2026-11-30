@@ -110,7 +110,12 @@ class _NoCodeDeliveryPageState extends ConsumerState<NoCodeDeliveryPage> {
     return PopScope(
       canPop: !_busy,
       child: Scaffold(
-        appBar: AppBar(title: Text(l.podTitle)),
+        appBar: AppBar(
+          title: Text(
+            l.podTitle,
+            style: Theme.of(context).textTheme.titleLarge,
+          ),
+        ),
         body: ListView(
           padding: const EdgeInsetsDirectional.all(AppSpacing.lg),
           children: [
@@ -145,6 +150,12 @@ class _NoCodeDeliveryPageState extends ConsumerState<NoCodeDeliveryPage> {
                       'code' => l.podCodeFailed,
                       _ => l.podOther,
                     }),
+                    labelStyle: TextStyle(
+                      fontFamily: Theme.of(context)
+                          .textTheme
+                          .bodyMedium
+                          ?.fontFamily,
+                    ),
                     selected: _choice == c,
                     onSelected: _busy
                         ? null
@@ -175,7 +186,15 @@ class _NoCodeDeliveryPageState extends ConsumerState<NoCodeDeliveryPage> {
               onPressed: _busy || _bytes == null || _choice == null
                   ? null
                   : _submit,
-              child: Text(l.podSubmit),
+              child: Text(
+                l.podSubmit,
+                style: TextStyle(
+                  fontFamily: Theme.of(context)
+                      .textTheme
+                      .bodyMedium
+                      ?.fontFamily,
+                ),
+              ),
             ),
             if (_busy) const LinearProgressIndicator(),
           ],

@@ -9852,4 +9852,8 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get homeSearchSeeAll => 'See all results';
+
+  @override
+  String get checkoutPinHint =>
+      'The delivery pin stays at the map point. Tap the map to move it.';
 }

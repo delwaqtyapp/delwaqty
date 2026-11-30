@@ -3529,5 +3529,6 @@
   "homeDismiss": "Dismiss",
   "homeCloseSearch": "Close search",
   "homeYourLocation": "Your location",
-  "homeSearchSeeAll": "See all results"
+  "homeSearchSeeAll": "See all results",
+  "checkoutPinHint": "The delivery pin stays at the map point. Tap the map to move it."
 }

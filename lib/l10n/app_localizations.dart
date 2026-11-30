@@ -1547,7 +1547,7 @@ abstract class AppLocalizations {
   /// No description provided for @selectDeliveryAddress.
   ///
   /// In en, this message translates to:
-  /// **'Select Delivery Address'**
+  /// **'Delivery address'**
   String get selectDeliveryAddress;
 
   /// No description provided for @addNewAddress.
@@ -18497,8 +18497,20 @@ abstract class AppLocalizations {
   /// No description provided for @checkoutPinHint.
   ///
   /// In en, this message translates to:
-  /// **'The delivery pin stays at the map point. Tap the map to move it.'**
+  /// **'The delivery pin stays at the map point. Use the map button to move it.'**
   String get checkoutPinHint;
+
+  /// No description provided for @quickRateTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'How was your last order?'**
+  String get quickRateTitle;
+
+  /// No description provided for @quickRateLater.
+  ///
+  /// In en, this message translates to:
+  /// **'Not now'**
+  String get quickRateLater;
 }
 
 class _AppLocalizationsDelegate

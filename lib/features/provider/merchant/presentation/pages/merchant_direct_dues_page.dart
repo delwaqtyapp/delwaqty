@@ -85,7 +85,7 @@ class _MerchantDirectDuesPageState
     return Scaffold(
       appBar: AppBar(
         title: Text(
-          l.directDues,
+          l.directDuesShort,
           style: TextStyle(
             fontFamily: Theme.of(context).textTheme.bodyMedium?.fontFamily,
           ),

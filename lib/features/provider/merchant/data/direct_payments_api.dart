@@ -174,6 +174,39 @@ class PendingHandoff {
   bool get hasComplaint => state == 'complaint';
 }
 
+/// The merchant's own commission top-up outcome: requested versus credited
+/// amount plus the owner's review trail. Read from the 544 list RPC.
+class CommissionTopup {
+  const CommissionTopup({
+    required this.id,
+    required this.amount,
+    required this.status,
+    required this.createdAt,
+    this.reference,
+    this.approvedAmount,
+    this.reviewReason,
+    this.reviewProofPath,
+  });
+  factory CommissionTopup.fromJson(Map<String, dynamic> row) => CommissionTopup(
+    id: row['id'] as String,
+    amount: row['amount'] as num,
+    status: row['status'] as String? ?? 'pending',
+    createdAt: row['created_at'] is String
+        ? DateTime.parse(row['created_at'] as String)
+        : DateTime.now(),
+    reference: row['reference'] as String?,
+    approvedAmount: row['approved_amount'] as num?,
+    reviewReason: row['review_reason'] as String?,
+    reviewProofPath: row['review_proof_path'] as String?,
+  );
+  final String id, status;
+  final num amount;
+  final DateTime createdAt;
+  final String? reference;
+  final num? approvedAmount;
+  final String? reviewReason, reviewProofPath;
+}
+
 typedef DirectRpc = Future<Object?> Function(
   String name,
   Map<String, dynamic> params,
@@ -324,6 +357,21 @@ class DirectPaymentsApi {
       MerchantWallet.fromJson(
         await _rpc('merchant_wallet_status', {'p_merchant_id': merchantId}),
       );
+
+  Future<List<CommissionTopup>> commissionTopups({String? merchantId}) async {
+    final row = await _rpc('merchant_list_commission_topups', {
+      'p_merchant_id': merchantId,
+    });
+    return (row['topups'] as List)
+        .map(
+          (e) => CommissionTopup.fromJson(Map<String, dynamic>.from(e as Map)),
+        )
+        .toList(growable: false);
+  }
+
+  Future<String> topupProofUrl(String path) => Supabase.instance.client.storage
+      .from('topup-proofs')
+      .createSignedUrl(path, 3600);
 
   /// [idempotencyKey] makes a retry after a lost response return the first request.
   Future<void> requestTopup(

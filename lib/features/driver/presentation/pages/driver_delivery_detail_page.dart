@@ -6,6 +6,8 @@ import 'package:delwaqty/shared/widgets/delivery_incident_dialog.dart';
 
 import 'dart:async';
 
+import 'package:delwaqty/features/admin/support_chat/presentation/open_order_chat.dart';
+
 import 'package:flutter/material.dart';
 import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -576,6 +578,7 @@ class _DriverDeliveryDetailPageState
                     ),
                   ),
                   const SizedBox(height: 16),
+                  DriverOrderChatButton(rideId: order.id, rideStatus: status),
                   // Cash handoff: once delivered, the captain collects the
                   // cash here. The card flips to a collected confirmation.
                   // Fail closed: if the collection state cannot be read, a

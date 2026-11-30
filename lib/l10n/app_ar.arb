@@ -3463,5 +3463,6 @@
   "quickRateTitle": "إيه رأيك في آخر طلب؟",
   "quickRateLater": "مش دلوقتي",
   "quickRateStarLabel": "{n} من 5 نجوم",
-  "orderChatClose": "إغلاق المحادثة"
+  "orderChatClose": "إغلاق المحادثة",
+  "orderChatWithCustomer": "تحدث مع العميل"
 }

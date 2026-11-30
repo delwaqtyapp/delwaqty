@@ -9951,4 +9951,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get orderChatClose => 'Close chat';
+
+  @override
+  String get orderChatWithCustomer => 'Chat with the customer';
 }

@@ -18667,6 +18667,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Close chat'**
   String get orderChatClose;
+
+  /// No description provided for @orderChatWithCustomer.
+  ///
+  /// In en, this message translates to:
+  /// **'Chat with the customer'**
+  String get orderChatWithCustomer;
 }
 
 class _AppLocalizationsDelegate

@@ -3562,5 +3562,6 @@
     "description": "Tooltip and screen-reader label of one rating star",
     "placeholders": {"n": {"type": "int"}}
   },
-  "orderChatClose": "Close chat"
+  "orderChatClose": "Close chat",
+  "orderChatWithCustomer": "Chat with the customer"
 }

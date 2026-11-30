@@ -85,8 +85,13 @@ class LocalCartRepository implements CartRepository {
       final existingIndex = _cart!.items.indexWhere((i) => sameLine(i, item0));
       if (existingIndex >= 0) {
         final existing = _cart!.items[existingIndex];
+        // Reprice: the incoming line carries the CURRENT price, so the merged
+        // line must not keep the old one (order again, price changes).
+        final mergedQuantity = existing.quantity + item0.quantity;
         final updated = existing.copyWith(
-          quantity: existing.quantity + item0.quantity,
+          quantity: mergedQuantity,
+          unitPrice: item0.unitPrice,
+          totalPrice: item0.unitPrice * mergedQuantity,
         );
         final items = List<CartItem>.from(_cart!.items);
         items[existingIndex] = updated;

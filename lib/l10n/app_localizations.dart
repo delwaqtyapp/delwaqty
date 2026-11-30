@@ -19135,6 +19135,30 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Codes expired unused'**
   String get problemRadarSignalOtpExpiredUnverified;
+
+  /// No description provided for @orderAgain.
+  ///
+  /// In en, this message translates to:
+  /// **'Order again'**
+  String get orderAgain;
+
+  /// No description provided for @orderAgainClosed.
+  ///
+  /// In en, this message translates to:
+  /// **'This store is closed right now. Try again when it opens.'**
+  String get orderAgainClosed;
+
+  /// No description provided for @orderAgainNoneAvailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Those items are not available right now.'**
+  String get orderAgainNoneAvailable;
+
+  /// No description provided for @orderAgainSomeUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{1 item was left out: it is not available or needs choices on its own page.} other{{count} items were left out: they are not available or need choices on their own page.}}'**
+  String orderAgainSomeUnavailable(int count);
 }
 
 class _AppLocalizationsDelegate

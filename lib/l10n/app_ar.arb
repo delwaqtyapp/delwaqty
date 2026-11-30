@@ -3547,5 +3547,9 @@
   "problemRadarSignalPushFailed": "إشعارات فاشلة",
   "problemRadarSignalPaymentFailed": "مدفوعات فاشلة",
   "problemRadarSignalOtpLockouts": "أرقام مقفلة من رمز التحقق",
-  "problemRadarSignalOtpExpiredUnverified": "رموز انتهت دون استخدام"
+  "problemRadarSignalOtpExpiredUnverified": "رموز انتهت دون استخدام",
+  "orderAgain": "اطلب مرة أخرى",
+  "orderAgainClosed": "المتجر مغلق الآن. جرّب مرة أخرى عند فتحه.",
+  "orderAgainNoneAvailable": "هذه المنتجات غير متاحة الآن.",
+  "orderAgainSomeUnavailable": "{count, plural, =0{} one{تعذّر إضافة منتج واحد: غير متاح أو يحتاج اختيارات من صفحته.} two{تعذّر إضافة منتجين: غير متاحين أو يحتاجان اختيارات من صفحتيهما.} few{تعذّر إضافة {count} منتجات: غير متاحة أو تحتاج اختيارات من صفحاتها.} many{تعذّر إضافة {count} منتجًا: غير متاحة أو تحتاج اختيارات من صفحاتها.} other{تعذّر إضافة {count} منتج: غير متاحة أو تحتاج اختيارات من صفحاتها.}}"
 }

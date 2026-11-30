@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:delwaqty/features/customer/commerce/commerce_module.dart';
 import 'package:delwaqty/features/customer/commerce/domain/entities/order.dart';
+import 'package:delwaqty/features/customer/commerce/presentation/order_again.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
@@ -176,34 +177,44 @@ class _OrderCard extends StatelessWidget {
               child: _StatusChip(label: statusLabel, color: statusColor),
             ),
             const SizedBox(height: 14),
-            Row(
+            // Wrap, not Row: at large text sizes the track link drops to its own line
+            // instead of overflowing.
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 12,
+              runSpacing: 6,
               children: [
-                if (itemCount > 0) ...[
-                  Text(
-                    l10n.itemCount(itemCount),
-                    style: textTheme.bodySmall?.copyWith(
-                      color: colorScheme.onSurfaceVariant,
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (itemCount > 0) ...[
+                      Text(
+                        l10n.itemCount(itemCount),
+                        style: textTheme.bodySmall?.copyWith(
+                          color: colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Container(
+                        width: 4,
+                        height: 4,
+                        decoration: BoxDecoration(
+                          color: colorScheme.onSurfaceVariant,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                    ],
+                    Text(
+                      '${order.total.toStringAsFixed(0)} ${l10n.currencySymbol}',
+                      style: textTheme.bodySmall?.copyWith(
+                        color: AppColors.brandPurple,
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  Container(
-                    width: 4,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: colorScheme.onSurfaceVariant,
-                      shape: BoxShape.circle,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                ],
-                Text(
-                  '${order.total.toStringAsFixed(0)} ${l10n.currencySymbol}',
-                  style: textTheme.bodySmall?.copyWith(
-                    color: AppColors.brandPurple,
-                    fontWeight: FontWeight.w700,
-                  ),
+                  ],
                 ),
-                const Spacer(),
                 if (canTrack)
                   Row(
                     mainAxisSize: MainAxisSize.min,
@@ -225,6 +236,14 @@ class _OrderCard extends StatelessWidget {
                   ),
               ],
             ),
+            if (order.status == OrderStatus.delivered ||
+                order.status == OrderStatus.cancelled) ...[
+              const SizedBox(height: 8),
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: _OrderAgainButton(order: order, label: l10n.orderAgain),
+              ),
+            ],
             const SizedBox(height: 8),
             Row(
               children: [
@@ -234,10 +253,12 @@ class _OrderCard extends StatelessWidget {
                   color: colorScheme.onSurfaceVariant,
                 ),
                 const SizedBox(width: 6),
-                Text(
-                  _formatDate(order.createdAt),
-                  style: textTheme.bodySmall?.copyWith(
-                    color: colorScheme.onSurfaceVariant,
+                Flexible(
+                  child: Text(
+                    _formatDate(order.createdAt),
+                    style: textTheme.bodySmall?.copyWith(
+                      color: colorScheme.onSurfaceVariant,
+                    ),
                   ),
                 ),
               ],
@@ -474,4 +495,46 @@ class _OrderSkeletonCard extends StatelessWidget {
 String _shortOrderId(String id) {
   if (id.length <= 6) return id;
   return id.substring(id.length - 6).toUpperCase();
+}
+
+/// Order again with an in-flight guard: one tap runs it, the button is
+/// disabled until it finishes so a double tap cannot add the lines twice.
+class _OrderAgainButton extends ConsumerStatefulWidget {
+  const _OrderAgainButton({required this.order, required this.label});
+
+  final Order order;
+  final String label;
+
+  @override
+  ConsumerState<_OrderAgainButton> createState() => _OrderAgainButtonState();
+}
+
+class _OrderAgainButtonState extends ConsumerState<_OrderAgainButton> {
+  bool _busy = false;
+
+  Future<void> _run() async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      await orderAgain(context, ref, widget.order);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return OutlinedButton.icon(
+      key: Key('orderAgain_${widget.order.id}'),
+      onPressed: _busy ? null : _run,
+      icon: _busy
+          ? const SizedBox(
+              width: 18,
+              height: 18,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          : const Icon(Icons.replay_rounded, size: 18),
+      label: Text(widget.label),
+    );
+  }
 }

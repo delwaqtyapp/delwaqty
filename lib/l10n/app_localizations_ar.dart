@@ -10131,4 +10131,29 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get problemRadarSignalOtpExpiredUnverified => 'رموز انتهت دون استخدام';
+
+  @override
+  String get orderAgain => 'اطلب مرة أخرى';
+
+  @override
+  String get orderAgainClosed => 'المتجر مغلق الآن. جرّب مرة أخرى عند فتحه.';
+
+  @override
+  String get orderAgainNoneAvailable => 'هذه المنتجات غير متاحة الآن.';
+
+  @override
+  String orderAgainSomeUnavailable(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'تعذّر إضافة $count منتج: غير متاحة أو تحتاج اختيارات من صفحاتها.',
+      many:
+          'تعذّر إضافة $count منتجًا: غير متاحة أو تحتاج اختيارات من صفحاتها.',
+      few: 'تعذّر إضافة $count منتجات: غير متاحة أو تحتاج اختيارات من صفحاتها.',
+      two: 'تعذّر إضافة منتجين: غير متاحين أو يحتاجان اختيارات من صفحتيهما.',
+      one: 'تعذّر إضافة منتج واحد: غير متاح أو يحتاج اختيارات من صفحته.',
+      zero: '',
+    );
+    return '$_temp0';
+  }
 }

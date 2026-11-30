@@ -3647,5 +3647,10 @@
   "problemRadarSignalPushFailed": "Failed notifications",
   "problemRadarSignalPaymentFailed": "Failed payments",
   "problemRadarSignalOtpLockouts": "Phones locked out of OTP",
-  "problemRadarSignalOtpExpiredUnverified": "Codes expired unused"
+  "problemRadarSignalOtpExpiredUnverified": "Codes expired unused",
+  "orderAgain": "Order again",
+  "orderAgainClosed": "This store is closed right now. Try again when it opens.",
+  "orderAgainNoneAvailable": "Those items are not available right now.",
+  "orderAgainSomeUnavailable": "{count, plural, one{1 item was left out: it is not available or needs choices on its own page.} other{{count} items were left out: they are not available or need choices on their own page.}}",
+  "@orderAgainSomeUnavailable": {"placeholders": {"count": {"type": "int"}}}
 }

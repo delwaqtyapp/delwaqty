@@ -6040,6 +6040,12 @@ class AppLocalizationsAr extends AppLocalizations {
   String get regionVillage => 'قرية';
 
   @override
+  String get regionEzba => 'عزبة';
+
+  @override
+  String get regionNagaa => 'نجع';
+
+  @override
   String get regionCountry => 'دولة';
 
   @override

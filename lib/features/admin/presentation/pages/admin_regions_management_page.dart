@@ -83,6 +83,8 @@ class _AdminRegionsManagementPageState
     RegionType.newCity => l10n.regionNewCity,
     RegionType.village => l10n.regionVillage,
     RegionType.area => l10n.regionArea,
+    RegionType.ezba => l10n.regionEzba,
+    RegionType.nagaa => l10n.regionNagaa,
   };
 
   @override
@@ -423,6 +425,8 @@ class _RegionUpsertSheetState extends ConsumerState<_RegionUpsertSheet> {
     RegionType.newCity,
     RegionType.village,
     RegionType.area,
+    RegionType.ezba,
+    RegionType.nagaa,
   ];
 
   @override
@@ -461,6 +465,8 @@ class _RegionUpsertSheetState extends ConsumerState<_RegionUpsertSheet> {
     RegionType.newCity => l10n.regionNewCity,
     RegionType.village => l10n.regionVillage,
     RegionType.area => l10n.regionArea,
+    RegionType.ezba => l10n.regionEzba,
+    RegionType.nagaa => l10n.regionNagaa,
   };
 
   Future<void> _pickParent() async {

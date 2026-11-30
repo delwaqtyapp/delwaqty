@@ -65,6 +65,10 @@ class _RegionBrowserState extends ConsumerState<RegionBrowser> {
         return Icons.cottage_outlined;
       case RegionType.area:
         return Icons.place_rounded;
+      case RegionType.ezba:
+        return Icons.home_work_outlined;
+      case RegionType.nagaa:
+        return Icons.holiday_village_outlined;
     }
   }
 
@@ -158,6 +162,8 @@ class _RegionBrowserState extends ConsumerState<RegionBrowser> {
       case RegionType.markaz:
         return const Color(0xFF0D9488);
       case RegionType.village:
+      case RegionType.ezba:
+      case RegionType.nagaa:
         return const Color(0xFF65A30D);
       case RegionType.area:
         return const Color(0xFFB45309);

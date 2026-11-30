@@ -6079,6 +6079,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get regionVillage => 'Village';
 
   @override
+  String get regionEzba => 'Ezba';
+
+  @override
+  String get regionNagaa => 'Nagaa';
+
+  @override
   String get regionCountry => 'Country';
 
   @override

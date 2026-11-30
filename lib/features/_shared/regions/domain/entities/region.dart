@@ -11,7 +11,9 @@ enum RegionType {
   city('city'),
   village('village'),
   newCity('new_city'),
-  area('area');
+  area('area'),
+  ezba('ezba'),
+  nagaa('nagaa');
 
   const RegionType(this.code);
 

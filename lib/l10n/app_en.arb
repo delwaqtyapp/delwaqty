@@ -1961,6 +1961,8 @@
   "regionGovernorate": "Governorate",
   "regionCenter": "Center",
   "regionVillage": "Village",
+  "regionEzba": "Ezba",
+  "regionNagaa": "Nagaa",
   "regionCountry": "Country",
   "assignRegion": "Assign Region",
   "selectGovernorate": "Select Governorate",

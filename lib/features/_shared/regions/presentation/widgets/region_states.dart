@@ -23,6 +23,10 @@ String regionTypeLabel(RegionType type, AppLocalizations l10n) {
       return l10n.regionVillage;
     case RegionType.area:
       return l10n.regionArea;
+    case RegionType.ezba:
+      return l10n.regionEzba;
+    case RegionType.nagaa:
+      return l10n.regionNagaa;
   }
 }
 

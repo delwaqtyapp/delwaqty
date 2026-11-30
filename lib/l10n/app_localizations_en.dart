@@ -10487,4 +10487,74 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get directOffersShort => 'Delivery offers';
+
+  @override
+  String get podTitle => 'Delivery proof';
+
+  @override
+  String get podNoCode => 'Cannot use the delivery code?';
+
+  @override
+  String get podPhoto => 'Take a delivery photo';
+
+  @override
+  String get podPhotoHint =>
+      'Photograph the parcel at the delivery point. Avoid faces, IDs and private documents.';
+
+  @override
+  String get podReason => 'Why was no code used?';
+
+  @override
+  String get podAbsent => 'Customer unavailable';
+
+  @override
+  String get podCodeFailed => 'Code not working';
+
+  @override
+  String get podOther => 'Other reason';
+
+  @override
+  String get podReasonText => 'Short explanation';
+
+  @override
+  String get podFlag =>
+      'This completion will be flagged for review. Cash collection remains a separate step.';
+
+  @override
+  String get podSubmit => 'Complete with photo';
+
+  @override
+  String get podRetryPhoto => 'Retake photo';
+
+  @override
+  String get podReady => 'Photo ready';
+
+  @override
+  String get podError =>
+      'Could not save delivery proof. Your delivery has not been confirmed. Try again.';
+
+  @override
+  String get podInvalidPhoto => 'Use a JPEG, PNG or WebP image under 10 MB.';
+
+  @override
+  String get podReasonRequired => 'Choose a reason, or write 3–300 characters.';
+
+  @override
+  String get podCode => 'Completed with verified code';
+
+  @override
+  String get podFallback => 'Photo completion without code. Needs review.';
+
+  @override
+  String get podUnknown => 'No verified proof recorded';
+
+  @override
+  String get podViewPhoto => 'View delivery photo';
+
+  @override
+  String get podReadError => 'Delivery proof is unavailable. Retry.';
+
+  @override
+  String get podPhotoError =>
+      'Could not load the photo. Close and open it again.';
 }

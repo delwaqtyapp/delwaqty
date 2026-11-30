@@ -1,3 +1,4 @@
+import 'package:delwaqty/features/_shared/delivery_proof/delivery_proof_card.dart';
 import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -402,6 +403,28 @@ class _DeliveryGlassTile extends StatelessWidget {
               ],
             ),
           ],
+          if (status == 'completed')
+            TextButton(
+              onPressed: () => showDialog<void>(
+                context: context,
+                builder: (ctx) => AlertDialog(
+                  title: Text(l10n.podTitle),
+                  content: SingleChildScrollView(
+                    child: DeliveryProofCard(
+                      rideId: delivery['id'] as String,
+                      admin: true,
+                    ),
+                  ),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.pop(ctx),
+                      child: Text(l10n.close),
+                    ),
+                  ],
+                ),
+              ),
+              child: Text(l10n.podTitle),
+            ),
           const SizedBox(height: 10),
           Row(
             mainAxisAlignment: MainAxisAlignment.end,

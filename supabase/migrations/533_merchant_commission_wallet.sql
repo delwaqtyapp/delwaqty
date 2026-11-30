@@ -18,6 +18,7 @@ CREATE TABLE IF NOT EXISTS public.merchant_wallet_settings (
   warn_lead_hours integer NOT NULL DEFAULT 2 CHECK (warn_lead_hours BETWEEN 0 AND 48),
   lock_enabled boolean NOT NULL DEFAULT true,
   override_hours integer NOT NULL DEFAULT 24 CHECK (override_hours BETWEEN 1 AND 168),
+  reconcile_from timestamptz NOT NULL DEFAULT now(),
   updated_by uuid,
   updated_at timestamptz NOT NULL DEFAULT now()
 );
@@ -47,8 +48,9 @@ CREATE TABLE IF NOT EXISTS public.merchant_wallet_changes (
 );
 
 -- ---------- account, ledger, top-ups ----------
+-- No foreign keys to merchants/orders/drivers: the ledger is append-only history and must outlive deletes.
 CREATE TABLE IF NOT EXISTS public.merchant_commission_accounts (
-  merchant_id uuid PRIMARY KEY REFERENCES public.merchants(id),
+  merchant_id uuid PRIMARY KEY,
   balance numeric(12,2) NOT NULL DEFAULT 0,
   grace_started_at timestamptz,
   locked_at timestamptz,
@@ -59,9 +61,9 @@ CREATE TABLE IF NOT EXISTS public.merchant_commission_accounts (
 );
 CREATE TABLE IF NOT EXISTS public.merchant_commission_ledger (
   id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-  merchant_id uuid NOT NULL REFERENCES public.merchants(id),
+  merchant_id uuid NOT NULL,
   kind text NOT NULL CHECK (kind IN ('topup','commission','delivery_commission','commission_reversal','delivery_commission_reversal','adjust')),
-  order_id uuid REFERENCES public.orders(id),
+  order_id uuid,
   amount numeric(12,2) NOT NULL CHECK (amount <> 0),
   balance_after numeric(12,2) NOT NULL,
   reason text,
@@ -76,7 +78,7 @@ CREATE INDEX IF NOT EXISTS merchant_commission_ledger_merchant_idx
 
 CREATE TABLE IF NOT EXISTS public.merchant_commission_topups (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  merchant_id uuid NOT NULL REFERENCES public.merchants(id),
+  merchant_id uuid NOT NULL,
   amount numeric(12,2) NOT NULL CHECK (amount > 0 AND amount <= 1000000),
   reference text CHECK (reference IS NULL OR length(reference) <= 120),
   proof_path text CHECK (proof_path IS NULL OR length(proof_path) <= 300),
@@ -99,8 +101,8 @@ CREATE TABLE IF NOT EXISTS public.merchant_wallet_notices (
 
 CREATE TABLE IF NOT EXISTS public.direct_handoffs (
   order_id uuid PRIMARY KEY REFERENCES public.orders(id) ON DELETE CASCADE,
-  merchant_id uuid NOT NULL REFERENCES public.merchants(id),
-  driver_id uuid NOT NULL REFERENCES public.drivers(id),
+  merchant_id uuid NOT NULL,
+  driver_id uuid NOT NULL,
   amount numeric(10,2) NOT NULL CHECK (amount >= 0),
   state text NOT NULL DEFAULT 'pending' CHECK (state IN ('pending','merchant_confirmed','driver_confirmed','both_confirmed','complaint','resolved')),
   merchant_confirmed_at timestamptz,
@@ -197,6 +199,8 @@ BEGIN
   v_end := a.grace_started_at + make_interval(hours => v_grace);
   IF s.lock_enabled IS NOT TRUE OR (a.override_until IS NOT NULL AND a.override_until > now()) THEN
     v_state := 'grace';
+  ELSIF v_debt <= 0 THEN
+    v_state := 'grace'; -- zero debt never locks, whatever the buffer says
   ELSIF now() >= v_end OR v_debt >= v_cap THEN
     v_state := 'locked';
   ELSIF now() >= v_end - make_interval(hours => s.warn_lead_hours) OR v_debt >= 0.8 * v_cap THEN
@@ -231,9 +235,9 @@ BEGIN
   UPDATE public.merchant_commission_accounts SET
     balance = v_new,
     grace_started_at = CASE WHEN v_new < 0 AND grace_started_at IS NULL THEN now()
-                            WHEN v_new > COALESCE(v_buf, 0) THEN NULL ELSE grace_started_at END,
-    locked_at = CASE WHEN v_new > COALESCE(v_buf, 0) THEN NULL ELSE locked_at END,
-    override_until = CASE WHEN v_new > COALESCE(v_buf, 0) THEN NULL ELSE override_until END,
+                            WHEN v_new >= COALESCE(v_buf, 0) THEN NULL ELSE grace_started_at END,
+    locked_at = CASE WHEN v_new >= COALESCE(v_buf, 0) THEN NULL ELSE locked_at END,
+    override_until = CASE WHEN v_new >= COALESCE(v_buf, 0) THEN NULL ELSE override_until END,
     updated_at = now()
   WHERE merchant_id = p_merchant;
   RETURN v_new;
@@ -360,6 +364,16 @@ BEGIN
   v_row := to_jsonb(COALESCE(NEW, OLD));
   IF TG_TABLE_NAME = 'merchants' THEN v_m := (v_row->>'id')::uuid; ELSE v_m := (v_row->>'merchant_id')::uuid; END IF;
   IF v_m IS NULL THEN RETURN COALESCE(NEW, OLD); END IF;
+  -- Only the merchant's own owner is restricted. Admins, customers (stock restore on cancel),
+  -- cashier and POS definer paths acting under another uid pass.
+  IF NOT EXISTS (SELECT 1 FROM public.merchants mm WHERE mm.id = v_m AND (mm.owner_user_id = auth.uid() OR mm.id = auth.uid())) THEN
+    RETURN COALESCE(NEW, OLD);
+  END IF;
+  -- Stock-only product changes (POS sale, void, restock) always pass.
+  IF TG_TABLE_NAME = 'products' AND TG_OP = 'UPDATE'
+     AND (to_jsonb(NEW) - 'stock_quantity' - 'updated_at') IS NOT DISTINCT FROM (to_jsonb(OLD) - 'stock_quantity' - 'updated_at') THEN
+    RETURN NEW;
+  END IF;
   v_state := public._merchant_lock_state(v_m)->>'state';
   v_in_debt := COALESCE((SELECT balance < 0 FROM public.merchant_commission_accounts WHERE merchant_id = v_m), false);
   IF TG_TABLE_NAME = 'merchants' THEN
@@ -439,6 +453,9 @@ BEGIN
   IF v_m IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', v_code); END IF;
   IF p_amount IS NULL OR p_amount <= 0 OR p_amount > 1000000 THEN
     RETURN jsonb_build_object('ok', false, 'code', 'INVALID_AMOUNT');
+  END IF;
+  IF p_proof_path IS NOT NULL AND p_proof_path <> '' AND split_part(p_proof_path, '/', 1) IS DISTINCT FROM auth.uid()::text THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'INVALID_PROOF');
   END IF;
   PERFORM 1 FROM public.merchants WHERE id = v_m FOR UPDATE;
   IF (SELECT count(*) FROM public.merchant_commission_topups WHERE merchant_id = v_m AND status = 'pending') >= 5 THEN
@@ -658,6 +675,9 @@ BEGIN
   IF NOT FOUND THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_IN_DEBT'); END IF;
   INSERT INTO public.merchant_wallet_changes (actor_id, area, merchant_id, detail)
   VALUES (auth.uid(), 'unlock_override', p_merchant_id, jsonb_build_object('reason', left(btrim(p_reason), 300), 'hours', v_h));
+  INSERT INTO public.notifications (user_id, title, body, type, data, priority, send_push)
+  SELECT m.owner_user_id, 'المنصة فتحت محلك مؤقتاً', 'سدّد رصيد العمولة خلال ' || v_h::text || ' ساعة علشان المحل يفضل مفتوح.', 'wallet_unlocked',
+         jsonb_build_object('merchant_id', m.id), 'high', true FROM public.merchants m WHERE m.id = p_merchant_id AND m.owner_user_id IS NOT NULL;
   RETURN jsonb_build_object('ok', true, 'hours', v_h);
 END;
 $function$;
@@ -713,7 +733,7 @@ BEGIN
   IF auth.uid() IS NULL OR NOT public._is_owner_uid(auth.uid()) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
   RETURN jsonb_build_object('ok', true, 'missing', COALESCE((SELECT jsonb_agg(o.id) FROM public.orders o
     JOIN public.order_direct_payments p ON p.order_id = o.id
-   WHERE o.status = 'delivered' AND p.state NOT IN ('cancelled', 'closed_unpaid')
+   WHERE o.status = 'delivered' AND o.created_at >= (SELECT reconcile_from FROM public.merchant_wallet_settings WHERE id = 1) AND p.state NOT IN ('cancelled', 'closed_unpaid')
      AND NOT EXISTS (SELECT 1 FROM public.merchant_commission_ledger l WHERE l.order_id = o.id AND l.kind = 'commission')), '[]'::jsonb));
 END;
 $function$;
@@ -726,6 +746,7 @@ AS $function$
 DECLARE r RECORD; v_state jsonb; v_s text; v_owner uuid; v_n integer := 0; v_ins integer;
 BEGIN
   FOR r IN SELECT a.merchant_id, a.grace_started_at FROM public.merchant_commission_accounts a WHERE a.grace_started_at IS NOT NULL LOOP
+   BEGIN
     v_state := public._merchant_lock_state(r.merchant_id);
     v_s := v_state->>'state';
     SELECT owner_user_id INTO v_owner FROM public.merchants WHERE id = r.merchant_id;
@@ -753,12 +774,19 @@ BEGIN
         UPDATE public.merchants SET is_open = false WHERE id = r.merchant_id AND is_open IS TRUE;
       END IF;
     END IF;
+   EXCEPTION WHEN OTHERS THEN
+    RAISE WARNING 'wallet sweep merchant %: %', r.merchant_id, SQLERRM;
+   END;
   END LOOP;
   -- Reconcile: delivered direct orders missing their commission entry.
   FOR r IN SELECT o.id FROM public.orders o JOIN public.order_direct_payments p ON p.order_id = o.id
             WHERE o.status = 'delivered' AND p.state NOT IN ('cancelled', 'closed_unpaid')
               AND NOT EXISTS (SELECT 1 FROM public.merchant_commission_ledger l WHERE l.order_id = o.id AND l.kind = 'commission') LIMIT 200 LOOP
-    PERFORM public._direct_commission_post(r.id);
+    BEGIN
+      PERFORM public._direct_commission_post(r.id);
+    EXCEPTION WHEN OTHERS THEN
+      RAISE WARNING 'wallet reconcile order %: %', r.id, SQLERRM;
+    END;
   END LOOP;
   RETURN v_n;
 END;

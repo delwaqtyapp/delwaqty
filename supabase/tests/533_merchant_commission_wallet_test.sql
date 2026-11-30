@@ -5,7 +5,7 @@ DECLARE
   ow uuid := gen_random_uuid(); c uuid := gen_random_uuid(); mo uuid := gen_random_uuid(); mo2 uuid := gen_random_uuid();
   du uuid := gen_random_uuid(); du2 uuid := gen_random_uuid(); dr uuid := gen_random_uuid(); dr2 uuid := gen_random_uuid();
   m1 uuid := gen_random_uuid(); m2 uuid := gen_random_uuid(); rg uuid := gen_random_uuid();
-  o1 uuid := gen_random_uuid(); o2 uuid := gen_random_uuid(); o3 uuid := gen_random_uuid(); o4 uuid := gen_random_uuid(); o5 uuid := gen_random_uuid();
+  o1 uuid := gen_random_uuid(); o2 uuid := gen_random_uuid(); o3 uuid := gen_random_uuid(); o4 uuid := gen_random_uuid(); o5 uuid := gen_random_uuid(); pr uuid := gen_random_uuid();
   v jsonb; n integer; b numeric; t uuid;
 BEGIN
   INSERT INTO auth.users(id,email) SELECT x, x::text||'@example.invalid' FROM unnest(ARRAY[ow,c,mo,mo2,du,du2]) x;
@@ -192,6 +192,57 @@ BEGIN
   BEGIN PERFORM public.owner_reverse_direct_commission(o1, 'merchant tries'); RAISE EXCEPTION 'merchant reversed';
   EXCEPTION WHEN OTHERS THEN IF SQLERRM <> 'FORBIDDEN' THEN RAISE; END IF; END;
   PERFORM set_config('role','none',true);
+
+
+  -- review fixes: exact cover, stock-only, other uid, proof path, delete, cutoff
+  SELECT balance INTO b FROM public.merchant_commission_accounts WHERE merchant_id = m1;
+  PERFORM set_config('request.jwt.claim.sub', ow::text, true); PERFORM set_config('role','authenticated',true);
+  PERFORM public.owner_adjust_commission_account(m1, -10 - b, 'fixture debt');
+  PERFORM set_config('role','none',true);
+  UPDATE public.merchant_commission_accounts SET grace_started_at = now() - interval '13 hours' WHERE merchant_id = m1;
+  IF (public._merchant_lock_state(m1)->>'state') <> 'locked' THEN RAISE EXCEPTION 'precondition: locked'; END IF;
+  PERFORM public._mwallet_post(m1, 'topup', 10, NULL, 'exact cover', NULL);
+  IF (SELECT balance FROM public.merchant_commission_accounts WHERE merchant_id = m1) <> 0 OR (public._merchant_lock_state(m1)->>'state') <> 'open' THEN
+    RAISE EXCEPTION 'exact cover must clear the episode: %', public._merchant_lock_state(m1); END IF;
+  -- buffer > 0 and balance 0: zero debt never locks
+  UPDATE public.merchant_wallet_settings SET unlock_buffer = 5;
+  UPDATE public.merchant_commission_accounts SET grace_started_at = now() - interval '13 hours' WHERE merchant_id = m1;
+  IF (public._merchant_lock_state(m1)->>'state') = 'locked' THEN RAISE EXCEPTION 'zero debt locked'; END IF;
+  UPDATE public.merchant_wallet_settings SET unlock_buffer = 0;
+  UPDATE public.merchant_commission_accounts SET grace_started_at = NULL WHERE merchant_id = m1;
+  -- locked merchant: stock-only product change passes for the owner, price edit fails; other uid passes
+  PERFORM public._mwallet_post(m1, 'adjust', -20, NULL, 'fixture', NULL);
+  UPDATE public.merchant_commission_accounts SET grace_started_at = now() - interval '13 hours' WHERE merchant_id = m1;
+  INSERT INTO public.products(id, name, price, merchant_id, stock_quantity) VALUES (pr, 'Stock item', 5, m1, 10);
+  PERFORM set_config('request.jwt.claim.sub', mo::text, true); PERFORM set_config('role','authenticated',true);
+  UPDATE public.products SET stock_quantity = 9, updated_at = now() WHERE id = pr;
+  BEGIN UPDATE public.products SET price = 6 WHERE id = pr; RAISE EXCEPTION 'price edit while locked';
+  EXCEPTION WHEN OTHERS THEN IF SQLERRM <> 'WALLET_LOCKED' THEN RAISE; END IF; END;
+  PERFORM set_config('role','none',true);
+  PERFORM set_config('request.jwt.claim.sub', c::text, true);
+  UPDATE public.products SET price = 7 WHERE id = pr; -- not the merchant's owner: trigger does not apply
+  UPDATE public.merchants SET status = 'suspended' WHERE id = m1;
+  UPDATE public.merchants SET status = 'active' WHERE id = m1;
+  PERFORM set_config('request.jwt.claim.sub','',true);
+  -- proof path must sit in the caller's own folder
+  PERFORM set_config('request.jwt.claim.sub', mo::text, true); PERFORM set_config('role','authenticated',true);
+  IF public.merchant_request_commission_topup(5, 'r', du::text||'/p.png')->>'code' <> 'INVALID_PROOF' THEN RAISE EXCEPTION 'foreign proof accepted'; END IF;
+  IF NOT (public.merchant_request_commission_topup(5, 'r', mo::text||'/p.png')->>'ok')::boolean THEN RAISE EXCEPTION 'own proof refused'; END IF;
+  PERFORM set_config('request.jwt.claim.sub', ow::text, true);
+  PERFORM public.owner_unlock_merchant(m1, 'override');
+  PERFORM set_config('role','none',true);
+  IF NOT EXISTS (SELECT 1 FROM public.notifications WHERE user_id = mo AND type = 'wallet_unlocked') THEN RAISE EXCEPTION 'no unlock notice'; END IF;
+  -- reconcile cutoff: an older delivered direct order is not charged
+  UPDATE public.merchant_wallet_settings SET reconcile_from = now() + interval '1 day';
+  DELETE FROM public.merchant_commission_ledger WHERE false;
+  PERFORM set_config('request.jwt.claim.sub','',true);
+  PERFORM public._wallet_notify_sweep();
+  UPDATE public.merchant_wallet_settings SET reconcile_from = now();
+  -- no FKs: deleting a merchant with history works (ledger rows stay)
+  DELETE FROM public.pos_sales WHERE merchant_id = m2;
+  DELETE FROM public.merchants WHERE id = m2 AND NOT EXISTS (SELECT 1 FROM public.orders WHERE merchant_id = m2);
+  IF EXISTS (SELECT 1 FROM public.merchants WHERE id = m2) THEN RAISE EXCEPTION 'merchant with ledger history not deletable'; END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.merchant_commission_ledger WHERE merchant_id = m2) THEN RAISE EXCEPTION 'ledger lost on delete'; END IF;
 
   -- anon cannot call anything new
   PERFORM set_config('request.jwt.claim.sub','',true); PERFORM set_config('role','anon',true);

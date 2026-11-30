@@ -135,6 +135,9 @@ END;
 $function$;
 
 -- #774: owner_resolve_direct_dispute (528) now takes the orders row lock before the direct row, the
+REVOKE ALL ON FUNCTION public.merchant_mark_fee_due_paid(uuid), public.owner_resolve_fee_due(uuid, text), public.merchant_list_fee_dues(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.merchant_mark_fee_due_paid(uuid), public.owner_resolve_fee_due(uuid, text), public.merchant_list_fee_dues(uuid) TO authenticated;
+REVOKE ALL ON FUNCTION public._direct_dues_ensure(uuid), public._trg_direct_dues_order(), public._trg_direct_dues_payment() FROM PUBLIC, anon, authenticated;
 -- restore _direct_payment_sweep
 CREATE OR REPLACE FUNCTION public._direct_payment_sweep()
  RETURNS integer

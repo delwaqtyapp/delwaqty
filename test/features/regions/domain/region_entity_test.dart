@@ -30,8 +30,8 @@ void main() {
       expect(RegionType.fromCode('ezba'), RegionType.ezba);
       expect(RegionType.fromCode('nagaa'), RegionType.nagaa);
       expect(RegionType.fromCode('country'), RegionType.country);
-      expect(RegionType.fromCode('unknown'), RegionType.country);
-      expect(RegionType.fromCode(null), RegionType.country);
+      expect(RegionType.fromCode('unknown'), RegionType.village);
+      expect(RegionType.fromCode(null), RegionType.village);
     });
   });
 

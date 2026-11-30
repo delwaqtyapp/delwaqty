@@ -21,7 +21,7 @@ enum RegionType {
 
   static RegionType fromCode(String? code) => RegionType.values.firstWhere(
     (t) => t.code == code,
-    orElse: () => RegionType.country,
+    orElse: () => RegionType.village,
   );
 }
 

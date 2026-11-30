@@ -10817,4 +10817,7 @@ class AppLocalizationsAr extends AppLocalizations {
   @override
   String get walletGraceNeutral =>
       'سدّد المبلغ اللي عليك علشان محلك يفضل مفتوح.';
+
+  @override
+  String get merchantRemoved => 'التاجر اتحذف';
 }

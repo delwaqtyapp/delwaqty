@@ -333,7 +333,9 @@ class _OrderTile extends StatelessWidget {
     final users = order['users'] as Map<String, dynamic>?;
     final merchants = order['merchants'] as Map<String, dynamic>?;
     final customerName = users?['full_name'] as String? ?? '';
-    final merchantName = merchants?['name'] as String? ?? '';
+    final merchantName =
+        merchants?['name'] as String? ??
+        (order['merchant_id'] == null ? l10n.merchantRemoved : '');
 
     final statusColor = adminOrderStatusColor(
       status,
@@ -487,7 +489,9 @@ class _OrderTile extends StatelessWidget {
     final merchants = order['merchants'] as Map<String, dynamic>?;
     final customerName = users?['full_name'] as String? ?? '';
     final customerEmail = users?['email'] as String? ?? '';
-    final merchantName = merchants?['name'] as String? ?? '';
+    final merchantName =
+        merchants?['name'] as String? ??
+        (order['merchant_id'] == null ? l10n.merchantRemoved : '');
 
     final statusColor = adminOrderStatusColor(
       status,

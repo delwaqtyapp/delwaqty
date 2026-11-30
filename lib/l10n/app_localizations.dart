@@ -19759,6 +19759,210 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Only the account owner can do this for now.'**
   String get adminOwnerOnly;
+
+  /// No description provided for @walletTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Commission account'**
+  String get walletTitle;
+
+  /// No description provided for @walletOwed.
+  ///
+  /// In en, this message translates to:
+  /// **'You owe the platform'**
+  String get walletOwed;
+
+  /// No description provided for @walletCredit.
+  ///
+  /// In en, this message translates to:
+  /// **'Your credit'**
+  String get walletCredit;
+
+  /// No description provided for @walletSettled.
+  ///
+  /// In en, this message translates to:
+  /// **'Account is clear'**
+  String get walletSettled;
+
+  /// No description provided for @walletStateGrace.
+  ///
+  /// In en, this message translates to:
+  /// **'Pay within the grace period to keep taking orders.'**
+  String get walletStateGrace;
+
+  /// No description provided for @walletStateWarning.
+  ///
+  /// In en, this message translates to:
+  /// **'Your shop will close soon unless you top up.'**
+  String get walletStateWarning;
+
+  /// No description provided for @walletStateLocked.
+  ///
+  /// In en, this message translates to:
+  /// **'Your shop is closed to new orders until you top up. Orders already in progress will still finish.'**
+  String get walletStateLocked;
+
+  /// No description provided for @walletGraceEnds.
+  ///
+  /// In en, this message translates to:
+  /// **'Pay before {date}'**
+  String walletGraceEnds(String date);
+
+  /// No description provided for @walletDebtCap.
+  ///
+  /// In en, this message translates to:
+  /// **'Closes automatically at {amount} owed'**
+  String walletDebtCap(String amount);
+
+  /// No description provided for @walletTopupAction.
+  ///
+  /// In en, this message translates to:
+  /// **'I sent a top-up'**
+  String get walletTopupAction;
+
+  /// No description provided for @walletTopupHelp.
+  ///
+  /// In en, this message translates to:
+  /// **'Send the amount to the platform, then tell us the amount and your transfer reference. The platform checks it and credits your account.'**
+  String get walletTopupHelp;
+
+  /// No description provided for @walletTopupAmount.
+  ///
+  /// In en, this message translates to:
+  /// **'Amount'**
+  String get walletTopupAmount;
+
+  /// No description provided for @walletTopupRef.
+  ///
+  /// In en, this message translates to:
+  /// **'Transfer reference'**
+  String get walletTopupRef;
+
+  /// No description provided for @walletTopupSent.
+  ///
+  /// In en, this message translates to:
+  /// **'Top-up request sent. It will be credited after review.'**
+  String get walletTopupSent;
+
+  /// No description provided for @walletTopupPending.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for review'**
+  String get walletTopupPending;
+
+  /// No description provided for @walletTopupApproved.
+  ///
+  /// In en, this message translates to:
+  /// **'Credited'**
+  String get walletTopupApproved;
+
+  /// No description provided for @walletTopupRejected.
+  ///
+  /// In en, this message translates to:
+  /// **'Rejected'**
+  String get walletTopupRejected;
+
+  /// No description provided for @walletTopupsTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Top-up requests'**
+  String get walletTopupsTitle;
+
+  /// No description provided for @walletLedgerTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Account history'**
+  String get walletLedgerTitle;
+
+  /// No description provided for @walletLedgerEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No entries yet'**
+  String get walletLedgerEmpty;
+
+  /// No description provided for @walletKindTopup.
+  ///
+  /// In en, this message translates to:
+  /// **'Top-up'**
+  String get walletKindTopup;
+
+  /// No description provided for @walletKindCommission.
+  ///
+  /// In en, this message translates to:
+  /// **'Order commission'**
+  String get walletKindCommission;
+
+  /// No description provided for @walletKindDelivery.
+  ///
+  /// In en, this message translates to:
+  /// **'Delivery commission'**
+  String get walletKindDelivery;
+
+  /// No description provided for @walletKindReversal.
+  ///
+  /// In en, this message translates to:
+  /// **'Commission returned'**
+  String get walletKindReversal;
+
+  /// No description provided for @walletKindAdjust.
+  ///
+  /// In en, this message translates to:
+  /// **'Adjustment'**
+  String get walletKindAdjust;
+
+  /// No description provided for @walletLocked.
+  ///
+  /// In en, this message translates to:
+  /// **'Your shop is locked because the commission account is overdue.'**
+  String get walletLocked;
+
+  /// No description provided for @walletDebt.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear your commission account before changing this.'**
+  String get walletDebt;
+
+  /// No description provided for @handoffConfirm.
+  ///
+  /// In en, this message translates to:
+  /// **'I handed over the delivery fee'**
+  String get handoffConfirm;
+
+  /// No description provided for @handoffConfirmDriver.
+  ///
+  /// In en, this message translates to:
+  /// **'I received the delivery fee'**
+  String get handoffConfirmDriver;
+
+  /// No description provided for @handoffConfirmBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Confirm only when the money changed hands.'**
+  String get handoffConfirmBody;
+
+  /// No description provided for @handoffComplain.
+  ///
+  /// In en, this message translates to:
+  /// **'Report a problem'**
+  String get handoffComplain;
+
+  /// No description provided for @handoffReasonHint.
+  ///
+  /// In en, this message translates to:
+  /// **'What went wrong?'**
+  String get handoffReasonHint;
+
+  /// No description provided for @handoffDone.
+  ///
+  /// In en, this message translates to:
+  /// **'Saved'**
+  String get handoffDone;
+
+  /// No description provided for @handoffComplaintSent.
+  ///
+  /// In en, this message translates to:
+  /// **'Report sent to the platform.'**
+  String get handoffComplaintSent;
 }
 
 class _AppLocalizationsDelegate

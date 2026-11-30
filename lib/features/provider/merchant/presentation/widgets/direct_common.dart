@@ -19,6 +19,8 @@ String directErrorText(AppLocalizations l, Object? error) => switch (error) {
   DirectPaymentException(code: 'FEE_OUT_OF_RANGE') => l.directFeeBounds,
   DirectPaymentException(code: 'DRIVER_NOT_ASSIGNED') => l.directNoDriver,
   DirectPaymentException(code: 'FEE_LIMITS_NOT_SET') => l.directLimitsMissing,
+  DirectPaymentException(code: 'WALLET_LOCKED') => l.walletLocked,
+  DirectPaymentException(code: 'WALLET_DEBT') => l.walletDebt,
   _ => l.directError,
 };
 

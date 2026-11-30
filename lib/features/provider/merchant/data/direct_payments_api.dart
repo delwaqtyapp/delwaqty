@@ -47,26 +47,83 @@ class DirectMethods {
   final List<DirectMethod> methods;
 }
 
-class DirectFeeDue {
-  const DirectFeeDue({
-    required this.orderId,
+class WalletLedgerEntry {
+  const WalletLedgerEntry({
+    required this.kind,
     required this.orderRef,
     required this.amount,
-    required this.currency,
-    required this.status,
-    required this.dueAt,
+    required this.balanceAfter,
+    required this.createdAt,
   });
-  factory DirectFeeDue.fromJson(Map<String, dynamic> row) => DirectFeeDue(
-    orderId: row['order_id'] as String,
-    orderRef: row['order_ref'] as String,
+  factory WalletLedgerEntry.fromJson(Map<String, dynamic> row) =>
+      WalletLedgerEntry(
+        kind: row['kind'] as String,
+        orderRef: row['order_ref'] as String? ?? '',
+        amount: row['amount'] as num,
+        balanceAfter: row['balance_after'] as num,
+        createdAt: DateTime.parse(row['created_at'] as String),
+      );
+  final String kind, orderRef;
+  final num amount, balanceAfter;
+  final DateTime createdAt;
+}
+
+class WalletTopup {
+  const WalletTopup({
+    required this.id,
+    required this.amount,
+    required this.status,
+    required this.createdAt,
+  });
+  factory WalletTopup.fromJson(Map<String, dynamic> row) => WalletTopup(
+    id: row['id'] as String,
     amount: row['amount'] as num,
-    currency: row['currency'] as String,
     status: row['status'] as String,
-    dueAt: DateTime.parse(row['due_at'] as String),
+    createdAt: DateTime.parse(row['created_at'] as String),
   );
-  final String orderId, orderRef, currency, status;
+  final String id, status;
   final num amount;
-  final DateTime dueAt;
+  final DateTime createdAt;
+}
+
+/// state is one of open, grace, warning, locked.
+class MerchantWallet {
+  const MerchantWallet({
+    required this.state,
+    required this.balance,
+    required this.debt,
+    required this.debtCap,
+    required this.graceEndsAt,
+    required this.ledger,
+    required this.topups,
+  });
+  factory MerchantWallet.fromJson(Map<String, dynamic> row) {
+    final st = Map<String, dynamic>.from(row['status'] as Map);
+    final ends = st['grace_ends_at'] as String?;
+    return MerchantWallet(
+      state: st['state'] as String,
+      balance: st['balance'] as num,
+      debt: st['debt'] as num,
+      debtCap: st['debt_cap'] as num?,
+      graceEndsAt: ends == null ? null : DateTime.parse(ends),
+      ledger: (row['ledger'] as List)
+          .map(
+            (e) =>
+                WalletLedgerEntry.fromJson(Map<String, dynamic>.from(e as Map)),
+          )
+          .toList(growable: false),
+      topups: (row['topups'] as List)
+          .map((e) => WalletTopup.fromJson(Map<String, dynamic>.from(e as Map)))
+          .toList(growable: false),
+    );
+  }
+  final String state;
+  final num balance, debt;
+  final num? debtCap;
+  final DateTime? graceEndsAt;
+  final List<WalletLedgerEntry> ledger;
+  final List<WalletTopup> topups;
+  bool get locked => state == 'locked';
 }
 
 typedef DirectRpc = Future<Object?> Function(
@@ -186,28 +243,37 @@ class DirectPaymentsApi {
     await _rpc('merchant_report_payment_not_received', {'p_order_id': id});
   }
 
-  Future<List<DirectFeeDue>> dues({String? merchantId}) async {
-    final row = await _rpc('merchant_list_fee_dues', {
+  Future<MerchantWallet> wallet({String? merchantId}) async =>
+      MerchantWallet.fromJson(
+        await _rpc('merchant_wallet_status', {'p_merchant_id': merchantId}),
+      );
+
+  Future<void> requestTopup(
+    num amount, {
+    String? reference,
+    String? merchantId,
+  }) async {
+    await _rpc('merchant_request_commission_topup', {
+      'p_amount': amount,
+      'p_reference': reference,
+      'p_proof_path': null,
       'p_merchant_id': merchantId,
     });
-    return (row['dues'] as List)
-        .map((e) => DirectFeeDue.fromJson(Map<String, dynamic>.from(e as Map)))
-        .toList(growable: false);
   }
 
-  Future<void> markDuePaid(String id) async {
-    await _rpc('merchant_mark_fee_due_paid', {'p_order_id': id});
+  Future<void> confirmHandoff(String orderId) async {
+    await _rpc('confirm_handoff', {'p_order_id': orderId});
+  }
+
+  Future<void> handoffComplaint(String orderId, String reason) async {
+    await _rpc('driver_file_handoff_complaint', {
+      'p_order_id': orderId,
+      'p_reason': reason,
+    });
   }
 
   Future<void> resolveDispute(String id, String outcome) async {
     await _rpc('owner_resolve_direct_dispute', {
-      'p_order_id': id,
-      'p_outcome': outcome,
-    });
-  }
-
-  Future<void> resolveDue(String id, String outcome) async {
-    await _rpc('owner_resolve_fee_due', {
       'p_order_id': id,
       'p_outcome': outcome,
     });

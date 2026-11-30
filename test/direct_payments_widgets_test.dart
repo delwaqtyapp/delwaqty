@@ -4,7 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:delwaqty/features/provider/merchant/data/direct_payments_api.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/pages/merchant_direct_methods_page.dart';
-import 'package:delwaqty/features/provider/merchant/presentation/pages/merchant_direct_dues_page.dart';
+import 'package:delwaqty/features/provider/merchant/presentation/pages/merchant_wallet_page.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/widgets/direct_order_card.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/widgets/order_transfer_flow.dart';
@@ -73,45 +73,56 @@ void main() {
     );
     expect(tester.takeException(), isNull);
   });
-  testWidgets('dues require explicit confirmation before mark RPC', (
+  testWidgets('wallet shows lock state and sends a top-up request', (
     tester,
   ) async {
-    var marks = 0;
+    Map<String, dynamic>? sent;
     final api = DirectPaymentsApi(
       call: (name, params) async {
-        if (name == 'merchant_mark_fee_due_paid') {
-          marks++;
-          return {'ok': true};
+        if (name == 'merchant_request_commission_topup') {
+          sent = params;
+          return {'ok': true, 'id': 'x'};
         }
         return {
           'ok': true,
-          'dues': [
+          'merchant_id': 'm',
+          'currency': 'EGP',
+          'status': {
+            'state': 'locked',
+            'balance': -42.5,
+            'debt': 42.5,
+            'debt_cap': 500,
+            'grace_ends_at': '2026-12-01T00:00:00+02:00',
+          },
+          'ledger': [
             {
-              'order_id': 'order',
-              'order_ref': 'TEST',
-              'amount': 20,
-              'currency': 'EGP',
-              'status': 'open',
-              'due_at': '2026-12-01T00:00:00+02:00',
+              'kind': 'commission',
+              'order_ref': 'ABCD1234',
+              'amount': -1.5,
+              'balance_after': -42.5,
+              'created_at': '2026-12-01T00:00:00+02:00',
             },
           ],
+          'topups': [],
         };
       },
     );
     await tester.pumpWidget(
       directTestApp(
-        const MerchantDirectDuesPage(merchantId: 'selected-store'),
+        const MerchantWalletPage(merchantId: 'selected-store'),
         api,
         locale: 'en',
       ),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('I paid the platform'));
+    expect(find.text('You owe the platform'), findsOneWidget);
+    expect(find.textContaining('closed to new orders'), findsOneWidget);
+    await tester.enterText(find.byType(TextField).first, '100');
+    await tester.ensureVisible(find.text('I sent a top-up'));
+    await tester.tap(find.text('I sent a top-up'));
     await tester.pumpAndSettle();
-    expect(marks, 0);
-    await tester.tap(find.text('Cancel'));
-    await tester.pumpAndSettle();
-    expect(marks, 0);
+    expect(sent?['p_amount'], 100);
+    expect(sent?['p_merchant_id'], 'selected-store');
     expect(tester.takeException(), isNull);
   });
   testWidgets('customer quote acceptance sends the displayed quote and total', (
@@ -308,7 +319,7 @@ void main() {
     },
   );
   testWidgets(
-    'selected store scopes list, enable and dues for multi-store owner',
+    'selected store scopes list, enable and wallet for multi-store owner',
     (t) async {
       final calls = <String>[];
       final api = DirectPaymentsApi(
@@ -317,22 +328,31 @@ void main() {
           if ([
             'merchant_list_payment_methods',
             'merchant_set_direct_enabled',
-            'merchant_list_fee_dues',
+            'merchant_wallet_status',
           ].contains(name))
             expect(params['p_merchant_id'], 'store-B');
-          if (name == 'merchant_list_fee_dues')
+          if (name == 'merchant_wallet_status')
             return {
               'ok': true,
-              'dues': [
+              'merchant_id': 'm',
+              'currency': 'EGP',
+              'status': {
+                'state': 'locked',
+                'balance': -42.5,
+                'debt': 42.5,
+                'debt_cap': 500,
+                'grace_ends_at': '2026-12-01T00:00:00+02:00',
+              },
+              'ledger': [
                 {
-                  'order_id': 'test',
-                  'order_ref': 'TEST',
-                  'amount': 20,
-                  'currency': 'EGP',
-                  'status': 'open',
-                  'due_at': '2026-12-01T00:00:00+02:00',
+                  'kind': 'commission',
+                  'order_ref': 'ABCD1234',
+                  'amount': -1.5,
+                  'balance_after': -42.5,
+                  'created_at': '2026-12-01T00:00:00+02:00',
                 },
               ],
+              'topups': [],
             };
           return {
             'ok': true,
@@ -361,13 +381,13 @@ void main() {
       expect(calls, contains('merchant_set_direct_enabled'));
       await t.pumpWidget(
         directTestApp(
-          const MerchantDirectDuesPage(merchantId: 'store-B'),
+          const MerchantWalletPage(merchantId: 'store-B'),
           api,
           locale: 'en',
         ),
       );
       await t.pumpAndSettle();
-      expect(calls, contains('merchant_list_fee_dues'));
+      expect(calls, contains('merchant_wallet_status'));
       await t.pumpWidget(const SizedBox());
     },
   );

@@ -9761,6 +9761,82 @@ class AppLocalizationsAr extends AppLocalizations {
   String get homeSearchSeeAll => 'عرض كل النتائج';
 
   @override
+  String get orderChatWithStore => 'تحدث مع المتجر';
+
+  @override
+  String get orderChatWithDriver => 'تحدث مع السائق';
+
+  @override
+  String get orderChatClosedMerchant => 'المتجر أنهى المحادثة. تقدر تقراها بس.';
+
+  @override
+  String get orderChatClosedDriver => 'السائق أنهى المحادثة. تقدر تقراها بس.';
+
+  @override
+  String get orderChatClosedAdmin => 'الدعم أنهى المحادثة. تقدر تقراها بس.';
+
+  @override
+  String get orderChatClosedRated => 'المحادثة اتقفلت: الطلب اتسلم واتقيّم.';
+
+  @override
+  String get orderChatClosedAuto => 'المحادثة اتقفلت تلقائي بعد يوم.';
+
+  @override
+  String get orderChatClosedCancelled => 'المحادثة اتقفلت لأن الطلب اتلغى.';
+
+  @override
+  String get orderChatRate => 'قيّم المحادثة';
+
+  @override
+  String get orderChatRatedThanks => 'شكرا على تقييمك.';
+
+  @override
+  String get orderChatComplain => 'إبلاغ عن مشكلة';
+
+  @override
+  String get orderChatComplainSent => 'وصل بلاغك للفريق.';
+
+  @override
+  String get orderChatCategoryConduct => 'سلوك غير لائق في المحادثة';
+
+  @override
+  String get orderChatCategoryNotAsExpected => 'الطلب مش زي المتوقع';
+
+  @override
+  String get orderChatErrNotActive =>
+      'المحادثة بتتفتح بعد ما المتجر يأكد طلبك.';
+
+  @override
+  String get orderChatErrClosed => 'المحادثة دي مقفولة.';
+
+  @override
+  String get orderChatErrForbidden => 'مش مسموح لك تستخدم المحادثة دي.';
+
+  @override
+  String get orderChatErrNoDriver => 'لسه مفيش سائق متعين للطلب ده.';
+
+  @override
+  String get orderChatErrAlreadyClosed => 'المحادثة دي مقفولة بالفعل.';
+
+  @override
+  String get orderChatErrAlreadyComplained =>
+      'انت بلغت عن المحادثة دي قبل كده.';
+
+  @override
+  String get orderChatErrInvalidCategory => 'اختار نوع بلاغ صحيح.';
+
+  @override
+  String get orderChatErrInvalidRating => 'اختار من 1 لـ 5 نجوم.';
+
+  @override
+  String get orderChatErrNotRateable =>
+      'تقدر تقيّم المحادثة بعد ما الطلب يتسلم.';
+
+  @override
+  String get orderChatCloseConfirm =>
+      'تقفل المحادثة؟ محدش هيقدر يبعت رسايل جديدة، لكن تقدر تقراها.';
+
+  @override
   String get checkoutPinHint =>
       'يبقى دبوس التوصيل عند نقطة الخريطة. استخدم زر الخريطة لتحريكه.';
 
@@ -9774,4 +9850,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String quickRateStarLabel(int n) {
     return '$n من 5 نجوم';
   }
+
+  @override
+  String get orderChatClose => 'إغلاق المحادثة';
 }

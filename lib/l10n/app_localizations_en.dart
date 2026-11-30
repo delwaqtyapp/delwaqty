@@ -2474,7 +2474,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get dataCreditsBody =>
-      'Boundaries and place names: OCHA COD-AB Egypt (CC BY-IGO). Place names: GeoNames (CC BY 4.0) and OpenStreetMap contributors (ODbL).';
+      'Boundaries and place names: OCHA COD-AB Egypt (CC BY-IGO)\nPlace names: GeoNames (CC BY 4.0) and OpenStreetMap contributors (ODbL)';
 
   @override
   String get pageNotFound => 'Page not found';

@@ -2457,11 +2457,11 @@ class AppLocalizationsAr extends AppLocalizations {
   String get builtWithLove => 'صُنع بحب من فريق دلوقتي';
 
   @override
-  String get dataCreditsTitle => 'حقوق البيانات';
+  String get dataCreditsTitle => 'مصادر البيانات';
 
   @override
   String get dataCreditsBody =>
-      'حدود وأسماء المناطق: OCHA COD-AB مصر (CC BY-IGO). أسماء الأماكن: GeoNames (CC BY 4.0) ومساهمو OpenStreetMap (ODbL).';
+      'حدود وأسماء المناطق: OCHA COD-AB مصر (CC BY-IGO)\nأسماء الأماكن: GeoNames (CC BY 4.0) ومساهمو OpenStreetMap (ODbL)';
 
   @override
   String get pageNotFound => 'الصفحة غير موجودة';

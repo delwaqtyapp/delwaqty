@@ -4787,7 +4787,7 @@ abstract class AppLocalizations {
   /// No description provided for @dataCreditsBody.
   ///
   /// In en, this message translates to:
-  /// **'Boundaries and place names: OCHA COD-AB Egypt (CC BY-IGO). Place names: GeoNames (CC BY 4.0) and OpenStreetMap contributors (ODbL).'**
+  /// **'Boundaries and place names: OCHA COD-AB Egypt (CC BY-IGO)\nPlace names: GeoNames (CC BY 4.0) and OpenStreetMap contributors (ODbL)'**
   String get dataCreditsBody;
 
   /// No description provided for @pageNotFound.

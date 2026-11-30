@@ -3797,6 +3797,7 @@
   "walletErrNoMerchant": "No shop found for this account.",
   "walletAccountInstapay": "InstaPay",
   "walletAccountVodafone": "Vodafone Cash",
+  "walletAccountsUnavailable": "Payment details unavailable. Pull to refresh.",
   "walletPayeeCopy": "Copy",
   "walletPayeeCopied": "Copied",
   "walletGraceNeutral": "Pay the amount you owe to keep your shop open."

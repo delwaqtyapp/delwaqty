@@ -10609,6 +10609,10 @@ class AppLocalizationsAr extends AppLocalizations {
   String get walletAccountVodafone => 'فودافون كاش';
 
   @override
+  String get walletAccountsUnavailable =>
+      'بيانات الدفع مش متاحة دلوقتي. اسحب للتحديث.';
+
+  @override
   String get walletPayeeCopy => 'نسخ';
 
   @override

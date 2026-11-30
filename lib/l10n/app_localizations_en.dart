@@ -10714,6 +10714,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get walletAccountVodafone => 'Vodafone Cash';
 
   @override
+  String get walletAccountsUnavailable =>
+      'Payment details unavailable. Pull to refresh.';
+
+  @override
   String get walletPayeeCopy => 'Copy';
 
   @override

@@ -136,7 +136,8 @@ void main() {
     expect(find.text('You owe the platform'), findsOneWidget);
     expect(find.text('InstaPay'), findsOneWidget);
     expect(find.text('Vodafone Cash'), findsOneWidget);
-    expect(find.textContaining('ACCT_A_PLACEHOLDER'), findsOneWidget);
+    expect(find.textContaining('ACCT_'), findsWidgets);
+    expect(find.textContaining('unavailable'), findsNothing);
     expect(find.textContaining('closed to new orders'), findsOneWidget);
     await tester.enterText(find.byType(TextField).first, '100');
     await tester.ensureVisible(find.text('I sent a top-up'));

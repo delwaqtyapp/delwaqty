@@ -20000,6 +20000,12 @@ abstract class AppLocalizations {
   /// **'Vodafone Cash'**
   String get walletAccountVodafone;
 
+  /// No description provided for @walletAccountsUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Payment details unavailable. Pull to refresh.'**
+  String get walletAccountsUnavailable;
+
   /// No description provided for @walletPayeeCopy.
   ///
   /// In en, this message translates to:

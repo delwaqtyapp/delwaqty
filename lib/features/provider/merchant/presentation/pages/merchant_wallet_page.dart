@@ -242,15 +242,32 @@ class _MerchantWalletPageState extends ConsumerState<MerchantWalletPage> {
                     ),
                   ),
                   const SizedBox(height: AppSpacing.lg),
+                  if (_accounts.isEmpty)
+                    Padding(
+                      padding: const EdgeInsetsDirectional.only(
+                        bottom: AppSpacing.md,
+                      ),
+                      child: Text(l.walletAccountsUnavailable),
+                    ),
                   for (final a in _accounts)
                     Card(
+                      margin: const EdgeInsetsDirectional.only(
+                        bottom: AppSpacing.md,
+                      ),
                       child: ListTile(
                         title: Text(
                           a.method == 'instapay'
                               ? l.walletAccountInstapay
                               : l.walletAccountVodafone,
                         ),
-                        subtitle: SelectableText(isolateLtr(a.identifier)),
+                        subtitle: SelectableText(
+                          isolateLtr(
+                            a.identifier.replaceAllMapped(
+                              RegExp(r'[@.\-_]'),
+                              (m) => '${m[0]}\u200B',
+                            ),
+                          ),
+                        ),
                         trailing: IconButton(
                           tooltip: l.walletPayeeCopy,
                           icon: const Icon(Icons.copy),

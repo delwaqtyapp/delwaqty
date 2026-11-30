@@ -63,7 +63,7 @@ def brand_ok(ar, en):
             if other:
                 return False
     for b, arx in BRANDS:
-        if re.search(arx, ar) and b not in el and any(bb in el for bb, _ in BRANDS):
+        if re.search(arx, ar) and b not in el:
             return False
     return True
 

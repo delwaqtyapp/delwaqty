@@ -9954,4 +9954,24 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get orderChatWithCustomer => 'Chat with the customer';
+
+  @override
+  String get earningsToday => 'Today';
+
+  @override
+  String get dailyTargetSet => 'Set a target';
+
+  @override
+  String get dailyTargetEditButton => 'Edit target';
+
+  @override
+  String get dailyTargetEdit => 'Daily target';
+
+  @override
+  String get dailyTargetReached => 'Target reached. Great work!';
+
+  @override
+  String dailyTargetProgress(String earned, String target) {
+    return '$earned of $target';
+  }
 }

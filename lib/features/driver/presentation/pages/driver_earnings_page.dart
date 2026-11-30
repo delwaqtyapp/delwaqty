@@ -85,7 +85,7 @@ class _EarningsBody extends ConsumerWidget {
         ref.invalidate(driverStatsProvider(driverId));
         ref.invalidate(driverEarningsProvider(driverId));
         ref.invalidate(_walletDetailProvider(driverId));
-        ref.invalidate(dailyTargetProvider);
+        ref.invalidate(dailyTargetProvider(driverId));
         ref.invalidate(todayEarningsProvider(driverId));
       },
       child: ListView(

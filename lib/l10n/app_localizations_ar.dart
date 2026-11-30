@@ -9864,6 +9864,9 @@ class AppLocalizationsAr extends AppLocalizations {
   String get dailyTargetSet => 'حدد هدفًا';
 
   @override
+  String get dailyTargetEditButton => 'تعديل الهدف';
+
+  @override
   String get dailyTargetEdit => 'الهدف اليومي';
 
   @override

@@ -3467,6 +3467,7 @@
   "orderChatWithCustomer": "تحدث مع العميل",
   "earningsToday": "اليوم",
   "dailyTargetSet": "حدد هدفًا",
+  "dailyTargetEditButton": "تعديل الهدف",
   "dailyTargetEdit": "الهدف اليومي",
   "dailyTargetReached": "وصلت للهدف. عمل رائع!",
   "dailyTargetProgress": "{earned} من {target}"

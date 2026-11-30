@@ -9962,6 +9962,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get dailyTargetSet => 'Set a target';
 
   @override
+  String get dailyTargetEditButton => 'Edit target';
+
+  @override
   String get dailyTargetEdit => 'Daily target';
 
   @override

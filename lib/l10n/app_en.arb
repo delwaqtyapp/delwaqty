@@ -3566,6 +3566,7 @@
   "orderChatWithCustomer": "Chat with the customer",
   "earningsToday": "Today",
   "dailyTargetSet": "Set a target",
+  "dailyTargetEditButton": "Edit target",
   "dailyTargetEdit": "Daily target",
   "dailyTargetReached": "Target reached. Great work!",
   "dailyTargetProgress": "{earned} of {target}",

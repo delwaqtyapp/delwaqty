@@ -7,8 +7,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-const _kTargetKey = 'driver_daily_target_egp';
-const _kEarnedTypes = {'trip', 'bonus', 'tip', 'incentive'};
+String _targetKey(String driverId) => 'driver_daily_target_egp_$driverId';
+const _kEarnedTypes = {'trip', 'bonus', 'tip'};
 
 /// Sum of today's (device local day) positive earnings of the earned types.
 double todayEarnings(Iterable<DriverEarning> earnings, DateTime now) {
@@ -35,10 +35,17 @@ final todayEarningsProvider = FutureProvider.autoDispose.family<double, String>(
   },
 );
 
-final dailyTargetProvider = FutureProvider.autoDispose<double?>((ref) async {
+final dailyTargetProvider = FutureProvider.autoDispose.family<double?, String>((
+  ref,
+  driverId,
+) async {
   final prefs = await SharedPreferences.getInstance();
-  return prefs.getDouble(_kTargetKey);
+  return prefs.getDouble(_targetKey(driverId));
 });
+
+/// Whole numbers show without decimals, fractions with two.
+String formatEgp(double v) =>
+    v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toStringAsFixed(2);
 
 /// Today's earnings with an optional personal target and progress bar.
 /// Local-only target (no server), shown above the balance.
@@ -52,13 +59,13 @@ class DailyTargetCard extends ConsumerWidget {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
     final earned = ref.watch(todayEarningsProvider(driverId)).value;
-    final target = ref.watch(dailyTargetProvider).value;
+    final target = ref.watch(dailyTargetProvider(driverId)).value;
     if (earned == null) return const SizedBox.shrink();
     final hasTarget = target != null && target > 0;
     final progress = hasTarget ? (earned / target).clamp(0.0, 1.0) : 0.0;
     final reached = hasTarget && earned >= target;
     String money(double v) =>
-        l10n.amountWithCurrency(v.toStringAsFixed(0), l10n.currencySymbol);
+        l10n.amountWithCurrency(formatEgp(v), l10n.currencySymbol);
 
     return Card(
       key: const Key('dailyTargetCard'),
@@ -79,7 +86,9 @@ class DailyTargetCard extends ConsumerWidget {
                   key: const Key('dailyTargetEdit'),
                   onPressed: () => _editTarget(context, ref, target),
                   child: Text(
-                    hasTarget ? l10n.dailyTargetEdit : l10n.dailyTargetSet,
+                    hasTarget
+                        ? l10n.dailyTargetEditButton
+                        : l10n.dailyTargetSet,
                   ),
                 ),
               ],
@@ -122,45 +131,57 @@ class DailyTargetCard extends ConsumerWidget {
   ) async {
     final l10n = AppLocalizations.of(context);
     final controller = TextEditingController(
-      text: current == null ? '' : current.toStringAsFixed(0),
+      text: current == null ? '' : formatEgp(current),
     );
     final result = await showDialog<double?>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(l10n.dailyTargetEdit),
-        content: TextField(
-          key: const Key('dailyTargetField'),
-          controller: controller,
-          autofocus: true,
-          keyboardType: TextInputType.number,
-          decoration: InputDecoration(suffixText: l10n.currencySymbol),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: Text(l10n.cancel),
-          ),
-          FilledButton(
-            key: const Key('dailyTargetSave'),
-            onPressed: () {
-              final v = double.tryParse(
-                controller.text.trim().replaceAll(',', '.'),
-              );
-              Navigator.pop(ctx, (v == null || v <= 0) ? -1.0 : v);
-            },
-            child: Text(l10n.save),
-          ),
-        ],
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setState) {
+          final v = double.tryParse(
+            controller.text.trim().replaceAll(',', '.'),
+          );
+          final valid = v != null && v > 0 && v <= 100000;
+          return AlertDialog(
+            title: Text(l10n.dailyTargetEdit),
+            content: TextField(
+              key: const Key('dailyTargetField'),
+              controller: controller,
+              autofocus: true,
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
+              onChanged: (_) => setState(() {}),
+              decoration: InputDecoration(suffixText: l10n.currencySymbol),
+            ),
+            actions: [
+              if (current != null)
+                TextButton(
+                  key: const Key('dailyTargetClear'),
+                  onPressed: () => Navigator.pop(ctx, -1.0),
+                  child: Text(l10n.clear),
+                ),
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: Text(l10n.cancel),
+              ),
+              FilledButton(
+                key: const Key('dailyTargetSave'),
+                onPressed: valid ? () => Navigator.pop(ctx, v) : null,
+                child: Text(l10n.save),
+              ),
+            ],
+          );
+        },
       ),
     );
     controller.dispose();
     if (result == null) return;
     final prefs = await SharedPreferences.getInstance();
     if (result < 0) {
-      await prefs.remove(_kTargetKey);
+      await prefs.remove(_targetKey(driverId));
     } else {
-      await prefs.setDouble(_kTargetKey, result.clamp(1, 100000).toDouble());
+      await prefs.setDouble(_targetKey(driverId), result);
     }
-    ref.invalidate(dailyTargetProvider);
+    ref.invalidate(dailyTargetProvider(driverId));
   }
 }

@@ -18686,6 +18686,12 @@ abstract class AppLocalizations {
   /// **'Set a target'**
   String get dailyTargetSet;
 
+  /// No description provided for @dailyTargetEditButton.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit target'**
+  String get dailyTargetEditButton;
+
   /// No description provided for @dailyTargetEdit.
   ///
   /// In en, this message translates to:

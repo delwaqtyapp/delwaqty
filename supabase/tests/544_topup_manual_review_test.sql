@@ -34,6 +34,12 @@ BEGIN
      OR (SELECT approved_amount FROM public.merchant_commission_topups WHERE id = id1) <> 80 THEN RAISE EXCEPTION 'state after approve'; END IF;
   IF (SELECT balance FROM public.merchant_commission_accounts WHERE merchant_id = m1) <> 80 THEN RAISE EXCEPTION 'balance after lower approve'; END IF;
   IF (SELECT count(*) FROM public.merchant_commission_ledger WHERE merchant_id = m1 AND kind = 'topup' AND order_id = id1 AND amount = 80) <> 1 THEN RAISE EXCEPTION 'ledger row'; END IF;
+  -- the owner list shows credited-versus-requested and the review trail
+  PERFORM set_config('role','authenticated',true);
+  v := public.owner_list_commission_topups('approved', 10);
+  IF (v->'topups'->0->>'approved_amount')::numeric <> 80 OR (v->'topups'->0->>'amount')::numeric <> 100
+     OR v->'topups'->0->>'review_reason' <> 'received less' THEN RAISE EXCEPTION 'list trail %', v; END IF;
+  PERFORM set_config('role','none',true);
 
   -- repeat call returns the stored result, never a second credit
   PERFORM set_config('role','authenticated',true);

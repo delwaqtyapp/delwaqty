@@ -40,6 +40,23 @@ END;
 $function$;
 REVOKE ALL ON FUNCTION public.admin_review_commission_topup(uuid, boolean, text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.admin_review_commission_topup(uuid, boolean, text) TO authenticated, service_role;
+CREATE OR REPLACE FUNCTION public.owner_list_commission_topups(p_status text DEFAULT 'pending'::text, p_limit integer DEFAULT 100)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+BEGIN
+  IF auth.uid() IS NULL OR NOT public._is_owner_uid(auth.uid()) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
+  RETURN jsonb_build_object('ok', true, 'topups', COALESCE((SELECT jsonb_agg(jsonb_build_object('id', id, 'merchant_id', merchant_id,
+     'merchant_name', (SELECT name FROM public.merchants m WHERE m.id = t.merchant_id), 'amount', amount, 'reference', reference,
+     'proof_path', proof_path, 'status', status, 'created_at', created_at) ORDER BY created_at DESC)
+    FROM (SELECT * FROM public.merchant_commission_topups WHERE p_status IS NULL OR status = p_status ORDER BY created_at DESC
+          LIMIT LEAST(GREATEST(COALESCE(p_limit, 100), 1), 200)) t), '[]'::jsonb));
+END;
+$function$;
+REVOKE ALL ON FUNCTION public.owner_list_commission_topups(text, integer) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.owner_list_commission_topups(text, integer) TO authenticated, service_role;
 DROP TRIGGER IF EXISTS topups_guard_immutable ON public.merchant_commission_topups;
 DROP FUNCTION IF EXISTS public._topups_guard_immutable();
 ALTER TABLE public.merchant_commission_topups

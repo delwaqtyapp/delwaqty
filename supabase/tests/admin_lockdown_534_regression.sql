@@ -7,7 +7,7 @@ DO $$
 DECLARE
   a uuid := gen_random_uuid();
   t uuid := gen_random_uuid();
-  o uuid;
+  o uuid := gen_random_uuid();
   r text := '';
   n int;
   f text;
@@ -28,10 +28,10 @@ DECLARE
     $q$SELECT public.admin_apply_role_template('%T%'::uuid,'x',null)$q$,
     $q$SELECT public._legacy_grant_admin_permission('%T%'::uuid,'MEMBER_VIEW')$q$];
 BEGIN
-  SELECT id INTO o FROM public.users WHERE role = 'owner' LIMIT 1;
-  INSERT INTO auth.users(id,email) VALUES (a,a::text||'@example.invalid'),(t,t::text||'@example.invalid');
-  INSERT INTO public.users(id,email,role) VALUES (a,a::text||'@example.invalid','admin'),(t,t::text||'@example.invalid','customer')
+  INSERT INTO auth.users(id,email) VALUES (o,o::text||'@example.invalid'),(a,a::text||'@example.invalid'),(t,t::text||'@example.invalid');
+  INSERT INTO public.users(id,email,role) VALUES (o,o::text||'@example.invalid','customer'),(a,a::text||'@example.invalid','admin'),(t,t::text||'@example.invalid','customer')
     ON CONFLICT(id) DO NOTHING;
+  UPDATE public.users SET role = 'owner' WHERE id = o;
   INSERT INTO public.admin_management(admin_id,supervisor_id,is_active,created_by) VALUES (a,o,true,o);
 
   PERFORM set_config('request.jwt.claims', json_build_object('sub',a,'role','authenticated')::text, true);
@@ -72,12 +72,35 @@ BEGIN
   SELECT count(*) INTO n FROM public.admin_management;
   IF n < 1 THEN RAISE EXCEPTION 'admin cannot read tree'; END IF;
 
-  -- 4. the owner passes the gate (fails later on the unknown permission, not on 42501)
+  -- 4. the owner passes the gate on every wrapper: no 42501 (any other outcome, including an error
+  --    raised later by the legacy body, proves the gate let the owner through)
   PERFORM set_config('request.jwt.claims', json_build_object('sub',o,'role','authenticated')::text, true);
   PERFORM set_config('request.jwt.claim.sub', o::text, true);
-  BEGIN PERFORM public.grant_admin_permission(t,'NOPE_NOT_A_PERMISSION'); RAISE EXCEPTION 'owner call did not fail inside';
-  EXCEPTION WHEN insufficient_privilege THEN RAISE EXCEPTION 'owner blocked by gate';
-            WHEN raise_exception THEN IF SQLERRM = 'owner call did not fail inside' THEN RAISE; END IF; END;
+  FOREACH f IN ARRAY calls LOOP
+    CONTINUE WHEN f LIKE '%_legacy_%';
+    BEGIN
+      EXECUTE replace(replace(f,'%A%',a::text),'%T%',t::text);
+    EXCEPTION WHEN insufficient_privilege THEN RAISE EXCEPTION 'owner blocked by gate: %', f;
+              WHEN OTHERS THEN NULL;
+    END;
+  END LOOP;
+  -- the owner reaches the legacy body through the wrapper and the work happens (grant row written)
+  PERFORM public.grant_admin_permission(a, 'MEMBER_VIEW');
+  IF NOT EXISTS (SELECT 1 FROM public.admin_permission_grants WHERE admin_id = a AND permission = 'MEMBER_VIEW') THEN
+    RAISE EXCEPTION 'owner grant did not land';
+  END IF;
+
+  -- 5. anon cannot call any wrapper
+  PERFORM set_config('request.jwt.claims', '{"role":"anon"}', true);
+  PERFORM set_config('request.jwt.claim.sub', '', true);
+  SET LOCAL ROLE anon;
+  FOREACH f IN ARRAY calls LOOP
+    BEGIN
+      EXECUTE replace(replace(f,'%A%',a::text),'%T%',t::text);
+      RAISE EXCEPTION 'anon allowed: %', f;
+    EXCEPTION WHEN insufficient_privilege THEN NULL;
+    END;
+  END LOOP;
   RESET ROLE;
 END;
 $$;

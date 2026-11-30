@@ -10,7 +10,23 @@
 -- SECURITY DEFINER wrapper with the same signature checks the owner from auth.uid() and calls it.
 -- The owner keeps today's admin screens working (same RPC names and arguments).
 -- Behaviour change: non-owner admins cannot appoint, grant, region-assign, or change roles until 536.
--- No BEGIN/COMMIT: the applier wraps the batch.
+-- Numbering: 533 is intentionally skipped. It is reserved for the held direct-payment rework (handoff model),
+-- so the registry has no 533 row; 534 does not depend on it.
+-- Server callers: no edge function, script or server job calls these 14 names or the _legacy_ bodies (grep of
+-- supabase/functions, scripts, tools, web found none). The _legacy_ bodies keep service_role/postgres EXECUTE
+-- only because every renamed function started with it; nothing uses that grant.
+-- Not re-runnable: the RENAME is not idempotent. The guard below fails a second run before it changes anything,
+-- and the registry row stops the applier from running it twice. The applier wraps the batch in a transaction
+-- (no BEGIN/COMMIT here), so a failure rolls everything back.
+-- Rollback: supabase/rollback/534_admin_delegation_lockdown_rollback.sql.
+
+DO $guard$
+BEGIN
+  IF to_regprocedure('public._legacy_grant_admin_permission(uuid,text)') IS NOT NULL THEN
+    RAISE EXCEPTION '534 already applied';
+  END IF;
+END
+$guard$;
 
 -- A) Tables: reads stay as today; writes only for the owner through RLS, and no write grant for anon.
 DO $do$

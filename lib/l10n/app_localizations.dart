@@ -16358,6 +16358,144 @@ abstract class AppLocalizations {
   /// **'Admin management'**
   String get adminManagement;
 
+  /// orderChatWithStore
+  ///
+  /// In en, this message translates to:
+  /// **'Chat with the store'**
+  String get orderChatWithStore;
+
+  /// orderChatWithDriver
+  ///
+  /// In en, this message translates to:
+  /// **'Chat with the driver'**
+  String get orderChatWithDriver;
+
+  /// orderChatClosedMerchant
+  ///
+  /// In en, this message translates to:
+  /// **'The store closed this chat. You can still read it.'**
+  String get orderChatClosedMerchant;
+
+  /// orderChatClosedDriver
+  ///
+  /// In en, this message translates to:
+  /// **'The driver closed this chat. You can still read it.'**
+  String get orderChatClosedDriver;
+
+  /// orderChatClosedAdmin
+  ///
+  /// In en, this message translates to:
+  /// **'Support closed this chat. You can still read it.'**
+  String get orderChatClosedAdmin;
+
+  /// orderChatClosedRated
+  ///
+  /// In en, this message translates to:
+  /// **'Chat closed: the order was delivered and rated.'**
+  String get orderChatClosedRated;
+
+  /// orderChatClosedAuto
+  ///
+  /// In en, this message translates to:
+  /// **'Chat closed automatically after one day.'**
+  String get orderChatClosedAuto;
+
+  /// orderChatClosedCancelled
+  ///
+  /// In en, this message translates to:
+  /// **'Chat closed because the order was cancelled.'**
+  String get orderChatClosedCancelled;
+
+  /// orderChatRate
+  ///
+  /// In en, this message translates to:
+  /// **'Rate this chat'**
+  String get orderChatRate;
+
+  /// orderChatRatedThanks
+  ///
+  /// In en, this message translates to:
+  /// **'Thanks for your rating.'**
+  String get orderChatRatedThanks;
+
+  /// orderChatComplain
+  ///
+  /// In en, this message translates to:
+  /// **'Report a problem'**
+  String get orderChatComplain;
+
+  /// orderChatComplainSent
+  ///
+  /// In en, this message translates to:
+  /// **'Your report was sent to the team.'**
+  String get orderChatComplainSent;
+
+  /// orderChatCategoryConduct
+  ///
+  /// In en, this message translates to:
+  /// **'Inappropriate behaviour in the chat'**
+  String get orderChatCategoryConduct;
+
+  /// orderChatCategoryNotAsExpected
+  ///
+  /// In en, this message translates to:
+  /// **'Order not as expected'**
+  String get orderChatCategoryNotAsExpected;
+
+  /// orderChatErrNotActive
+  ///
+  /// In en, this message translates to:
+  /// **'The chat opens once the store confirms your order.'**
+  String get orderChatErrNotActive;
+
+  /// orderChatErrClosed
+  ///
+  /// In en, this message translates to:
+  /// **'This chat is closed.'**
+  String get orderChatErrClosed;
+
+  /// orderChatErrForbidden
+  ///
+  /// In en, this message translates to:
+  /// **'You are not allowed to use this chat.'**
+  String get orderChatErrForbidden;
+
+  /// orderChatErrNoDriver
+  ///
+  /// In en, this message translates to:
+  /// **'No driver is assigned to this order yet.'**
+  String get orderChatErrNoDriver;
+
+  /// orderChatErrAlreadyClosed
+  ///
+  /// In en, this message translates to:
+  /// **'This chat is already closed.'**
+  String get orderChatErrAlreadyClosed;
+
+  /// orderChatErrAlreadyComplained
+  ///
+  /// In en, this message translates to:
+  /// **'You already reported this chat.'**
+  String get orderChatErrAlreadyComplained;
+
+  /// orderChatErrInvalidCategory
+  ///
+  /// In en, this message translates to:
+  /// **'Please choose a valid report type.'**
+  String get orderChatErrInvalidCategory;
+
+  /// orderChatErrInvalidRating
+  ///
+  /// In en, this message translates to:
+  /// **'Please choose 1 to 5 stars.'**
+  String get orderChatErrInvalidRating;
+
+  /// orderChatErrNotRateable
+  ///
+  /// In en, this message translates to:
+  /// **'You can rate the chat after the order is delivered.'**
+  String get orderChatErrNotRateable;
+
   /// No description provided for @customerTourStep1Title.
   ///
   /// In en, this message translates to:

@@ -18,6 +18,9 @@ import 'package:supabase_flutter/supabase_flutter.dart' hide User;
 import 'package:url_launcher/url_launcher.dart';
 import 'package:delwaqty/shared/widgets/error_state.dart';
 import 'package:delwaqty/features/admin/support_chat/presentation/chat_providers.dart';
+import 'package:delwaqty/features/admin/support_chat/data/order_chat_api.dart';
+import 'package:delwaqty/features/admin/support_chat/presentation/order_chat_text.dart';
+import 'package:delwaqty/features/admin/support_chat/presentation/widgets/order_chat_actions.dart';
 import 'package:delwaqty/features/admin/support_chat/presentation/chat_origin_helpers.dart';
 import 'package:delwaqty/features/admin/support_chat/presentation/widgets/chat_media_bubbles.dart';
 import 'package:delwaqty/features/admin/support_chat/domain/entities/chat_message.dart';
@@ -74,9 +77,17 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
         params: {'p_room_id': widget.roomId},
       );
       final map = res is Map ? Map<String, dynamic>.from(res) : null;
-      final phone = (map?['other_phone'] ?? map?['support_phone'] ?? '')
-          .toString()
-          .replaceAll(RegExp(r'[^\d+]'), '');
+      // Order chats (521): the other side's number only, and only while the
+      // chat is open. Never the support number as a stand-in.
+      final isOrder = ref.read(chatRoomProvider(widget.roomId)).asData?.value
+              .roomType ==
+          'order';
+      final phone =
+          (isOrder
+                  ? (orderRoomPhone(map) ?? '')
+                  : (map?['other_phone'] ?? map?['support_phone'] ?? ''))
+              .toString()
+              .replaceAll(RegExp(r'[^\d+]'), '');
       if (phone.isEmpty) {
         if (mounted) {
           ScaffoldMessenger.of(context).showTrackedSnackBar(
@@ -305,6 +316,14 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
               const <String, dynamic>{})
         : const <String, dynamic>{};
     final peerName = (peerProfile['full_name'] as String?)?.trim() ?? '';
+    final isOrderRoom = roomVal?.roomType == 'order';
+    final flavor = ref.read(appFlavorProvider);
+    final isCustomerSide = !isAdminPanel && flavor == AppFlavor.customer;
+    final canCloseOrderChat =
+        isOrderRoom &&
+        isRoomActive &&
+        !isAdminPanel &&
+        (flavor == AppFlavor.provider || flavor == AppFlavor.driver);
 
     return Scaffold(
       appBar: AppBar(
@@ -329,11 +348,27 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
           ],
         ),
         actions: [
-          IconButton(
-            icon: const Icon(Icons.phone_forwarded_rounded),
-            tooltip: l10n.phone,
-            onPressed: _launchDirectPhoneCall,
-          ),
+          // Order chats hide phones once closed (521).
+          if (!isOrderRoom ||
+              (isRoomActive &&
+                  ref
+                          .watch(
+                            orderRoomPhoneProvider((widget.roomId, isRoomActive)),
+                          )
+                          .value !=
+                      null))
+            IconButton(
+              icon: const Icon(Icons.phone_forwarded_rounded),
+              tooltip: l10n.phone,
+              onPressed: _launchDirectPhoneCall,
+            ),
+          if (canCloseOrderChat)
+            IconButton(
+              key: const ValueKey('orderChatClose'),
+              icon: const Icon(Icons.lock_outline_rounded),
+              tooltip: l10n.closeChat,
+              onPressed: _confirmCloseOrderChat,
+            ),
           if (isRoomActive && callEnabled)
             IconButton(
               icon: const Icon(Icons.call_rounded),
@@ -358,6 +393,8 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
         children: [
           if (roomAsync.asData?.value != null)
             _originBanner(roomAsync.asData!.value, l10n, cs),
+          if (isOrderRoom && isCustomerSide)
+            OrderChatCustomerActions(roomId: widget.roomId),
           Expanded(
             child: roomAsync.when(
               data: (room) {
@@ -381,7 +418,12 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
                               const SizedBox(width: 8),
                               Expanded(
                                 child: Text(
-                                  l10n.chatClosed,
+                                  room.roomType == 'order'
+                                      ? orderChatClosedText(
+                                          l10n,
+                                          room.closedReason,
+                                        )
+                                      : l10n.chatClosed,
                                   style: TextStyle(color: cs.onErrorContainer),
                                 ),
                               ),
@@ -1594,6 +1636,40 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
       if (mounted) {
         ScaffoldMessenger.of(context).showTrackedSnackBar(
           SnackBar(content: Text(appErrorText(context, e))),
+        );
+      }
+    }
+  }
+
+  /// Merchant / driver closes an order chat (521). The customer never can.
+  Future<void> _confirmCloseOrderChat() async {
+    final l10n = AppLocalizations.of(context);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(l10n.closeChatConfirmTitle),
+        content: Text(l10n.closeChatConfirm),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: Text(l10n.cancel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: Text(l10n.close),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    try {
+      await ref.read(orderChatApiProvider).close(widget.roomId);
+      ref.invalidate(chatRoomProvider(widget.roomId));
+      ref.invalidate(customerMyRoomsProvider);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showTrackedSnackBar(
+          SnackBar(content: Text(orderChatErrorText(context, e))),
         );
       }
     }

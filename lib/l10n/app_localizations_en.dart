@@ -8653,6 +8653,75 @@ class AppLocalizationsEn extends AppLocalizations {
   String get adminManagement => 'Admin management';
 
   @override
+  String get orderChatWithStore => 'Chat with the store';
+
+  @override
+  String get orderChatWithDriver => 'Chat with the driver';
+
+  @override
+  String get orderChatClosedMerchant => 'The store closed this chat. You can still read it.';
+
+  @override
+  String get orderChatClosedDriver => 'The driver closed this chat. You can still read it.';
+
+  @override
+  String get orderChatClosedAdmin => 'Support closed this chat. You can still read it.';
+
+  @override
+  String get orderChatClosedRated => 'Chat closed: the order was delivered and rated.';
+
+  @override
+  String get orderChatClosedAuto => 'Chat closed automatically after one day.';
+
+  @override
+  String get orderChatClosedCancelled => 'Chat closed because the order was cancelled.';
+
+  @override
+  String get orderChatRate => 'Rate this chat';
+
+  @override
+  String get orderChatRatedThanks => 'Thanks for your rating.';
+
+  @override
+  String get orderChatComplain => 'Report a problem';
+
+  @override
+  String get orderChatComplainSent => 'Your report was sent to the team.';
+
+  @override
+  String get orderChatCategoryConduct => 'Inappropriate behaviour in the chat';
+
+  @override
+  String get orderChatCategoryNotAsExpected => 'Order not as expected';
+
+  @override
+  String get orderChatErrNotActive => 'The chat opens once the store confirms your order.';
+
+  @override
+  String get orderChatErrClosed => 'This chat is closed.';
+
+  @override
+  String get orderChatErrForbidden => 'You are not allowed to use this chat.';
+
+  @override
+  String get orderChatErrNoDriver => 'No driver is assigned to this order yet.';
+
+  @override
+  String get orderChatErrAlreadyClosed => 'This chat is already closed.';
+
+  @override
+  String get orderChatErrAlreadyComplained => 'You already reported this chat.';
+
+  @override
+  String get orderChatErrInvalidCategory => 'Please choose a valid report type.';
+
+  @override
+  String get orderChatErrInvalidRating => 'Please choose 1 to 5 stars.';
+
+  @override
+  String get orderChatErrNotRateable => 'You can rate the chat after the order is delivered.';
+
+  @override
   String get customerTourStep1Title => 'Explore everything around you';
 
   @override

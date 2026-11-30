@@ -16,6 +16,8 @@ class ChatRoom {
     this.referenceNumber,
     this.originType = 'customer',
     this.originLabel,
+    this.orderChatKind,
+    this.closedReason,
     required this.createdAt,
     this.updatedAt,
   });
@@ -44,6 +46,8 @@ class ChatRoom {
       referenceNumber: json['reference_number'] as String?,
       originType: json['origin_type'] as String? ?? 'customer',
       originLabel: json['origin_label'] as String?,
+      orderChatKind: json['order_chat_kind'] as String?,
+      closedReason: json['closed_reason'] as String?,
       createdAt: DateTime.parse(json['created_at'] as String),
       updatedAt: json['updated_at'] != null
           ? DateTime.parse(json['updated_at'] as String)
@@ -67,6 +71,12 @@ class ChatRoom {
   final String? referenceNumber;
   final String originType;
   final String? originLabel;
+
+  /// Order rooms (migration 521): 'merchant' or 'delivery'.
+  final String? orderChatKind;
+
+  /// Why an order room closed (migration 521), null while open.
+  final String? closedReason;
   final DateTime createdAt;
   final DateTime? updatedAt;
 
@@ -85,6 +95,8 @@ class ChatRoom {
     'auto_delete_at': autoDeleteAt?.toIso8601String(),
     'welcome_message': welcomeMessage,
     'reference_number': referenceNumber,
+    'order_chat_kind': orderChatKind,
+    'closed_reason': closedReason,
     'created_at': createdAt.toIso8601String(),
     'updated_at': updatedAt?.toIso8601String(),
   };

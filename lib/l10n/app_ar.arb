@@ -3083,7 +3083,16 @@
   "cashierLicenseExpiresOn": "ينتهي في {date}",
   "cashierLicensePrices": "أسعار ترخيص الكاشير",
   "cashierLicensePlanWithPrice": "{plan}: {price} جنيه",
-  "@cashierLicensePlanWithPrice": {"placeholders": {"plan": {"type": "String"}, "price": {"type": "int"}}},
+  "@cashierLicensePlanWithPrice": {
+    "placeholders": {
+      "plan": {
+        "type": "String"
+      },
+      "price": {
+        "type": "int"
+      }
+    }
+  },
   "cashierLicensePlanTrial": "تجربة مجانية",
   "cashierLicensePlanMonthly": "شهري",
   "cashierLicensePlanQuarterly": "ربع سنوي",
@@ -3190,8 +3199,20 @@
   "changeEmailHint": "هنبعت رابط تأكيد على العنوان الجديد. بريدك مش هيتغير غير بعد ما تفتح الرابط.",
   "newEmailLabel": "البريد الجديد",
   "emailChangeSent": "افتح بريدك الجديد واضغط على الرابط لتأكيد التغيير.",
-  "@adminPricingConfirmTitle": {"placeholders": {"service": {"type": "String"}}},
-  "@adminPricingConfirmSample": {"placeholders": {"fare": {"type": "String"}}},
+  "@adminPricingConfirmTitle": {
+    "placeholders": {
+      "service": {
+        "type": "String"
+      }
+    }
+  },
+  "@adminPricingConfirmSample": {
+    "placeholders": {
+      "fare": {
+        "type": "String"
+      }
+    }
+  },
   "adminWorkRequests": "طلبات اعمل معنا",
   "workRequestsEmpty": "مفيش طلبات معلقة",
   "workRequestsOwnerOnly": "مراجعة الطلبات للمالك فقط",
@@ -3313,11 +3334,23 @@
   "verifiedBadgeDocTradeLicense": "الرخصة التجارية",
   "verifiedBadgeDocCommercialRegister": "السجل التجاري",
   "verifiedBadgeMissingDocs": "المستندات الناقصة: {docs}",
-  "@verifiedBadgeMissingDocs": {"placeholders": {"docs": {"type": "String"}}},
+  "@verifiedBadgeMissingDocs": {
+    "placeholders": {
+      "docs": {
+        "type": "String"
+      }
+    }
+  },
   "workApprovedRibbon": "مبروك!",
   "workApprovedLine": "تمت الموافقة على طلبك.",
   "workApprovedAs": "أصبح بإمكانك الآن العمل معنا بصفتك {role}.",
-  "@workApprovedAs": {"placeholders": {"role": {"type": "String"}}},
+  "@workApprovedAs": {
+    "placeholders": {
+      "role": {
+        "type": "String"
+      }
+    }
+  },
   "workRoleDriver": "كابتن توصيل",
   "workRoleMerchant": "تاجر",
   "workRoleProvider": "مقدّم خدمة",
@@ -3329,7 +3362,13 @@
   "saveAccountNoThanks": "لا، شكرًا",
   "verifiedCelebrationLine": "تم توثيق حسابك.",
   "verifiedCelebrationAs": "تم توثيق حسابك بصفتك {role}.",
-  "@verifiedCelebrationAs": {"placeholders": {"role": {"type": "String"}}},
+  "@verifiedCelebrationAs": {
+    "placeholders": {
+      "role": {
+        "type": "String"
+      }
+    }
+  },
   "verifiedCelebrationBodyGeneric": "تم توثيق حسابك الآن.",
   "verifiedCelebrationGreat": "رائع",
   "activatedCelebrationLine": "حسابك أصبح مفعّلًا.",
@@ -3374,7 +3413,13 @@
   "turnOnFingerprintYes": "نعم، فعّل",
   "turnOnFingerprintNotNow": "ليس الآن",
   "removeSessionConfirm": "إزالة {name} من هذا الهاتف؟ سيتم تسجيل خروجه من هذا الهاتف ومن كل أجهزتك الأخرى، وسيتم إيقاف الدخول بالبصمة له.",
-  "@removeSessionConfirm": {"placeholders": {"name": {"type": "String"}}},
+  "@removeSessionConfirm": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "accountRemovedNotRevoked": "تمت الإزالة من هذا الهاتف، لكن تعذر تسجيل خروجه من الخادم. لإنهاء جلساته على الأجهزة الأخرى سجّل الدخول واستخدم تسجيل الخروج من كل الأجهزة.",
   "fingerprintLoginToggleTitle": "الدخول بالبصمة",
   "fingerprintLoginToggleSubtitle": "سجّل الدخول لهذا الحساب على هذا الهاتف ببصمة إصبعك.",
@@ -3488,17 +3533,47 @@
   "problemRadarClassOps": "تشغيل",
   "problemRadarClassUx": "تجربة المستخدم",
   "problemRadarWhere": "المكان: {where}",
-  "@problemRadarWhere": {"placeholders": {"where": {"type": "String"}}},
+  "@problemRadarWhere": {
+    "placeholders": {
+      "where": {
+        "type": "String"
+      }
+    }
+  },
   "problemRadarSuggested": "الإجراء المقترح",
   "problemRadarTrend": "{delta} مقارنة بالفترة السابقة",
-  "@problemRadarTrend": {"placeholders": {"delta": {"type": "String"}}},
+  "@problemRadarTrend": {
+    "placeholders": {
+      "delta": {
+        "type": "String"
+      }
+    }
+  },
   "problemRadarDetailsTitle": "التفاصيل",
   "problemRadarAgeMinutes": "{n, plural, =1{دقيقة} =2{دقيقتان} few{{n} دقائق} many{{n} دقيقة} other{{n} دقيقة}}",
-  "@problemRadarAgeMinutes": {"placeholders": {"n": {"type": "int"}}},
+  "@problemRadarAgeMinutes": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
   "problemRadarAgeHours": "{n, plural, =1{ساعة} =2{ساعتان} few{{n} ساعات} many{{n} ساعة} other{{n} ساعة}}",
-  "@problemRadarAgeHours": {"placeholders": {"n": {"type": "int"}}},
+  "@problemRadarAgeHours": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
   "problemRadarAgeDays": "{n, plural, =1{يوم} =2{يومان} few{{n} أيام} many{{n} يومًا} other{{n} يوم}}",
-  "@problemRadarAgeDays": {"placeholders": {"n": {"type": "int"}}},
+  "@problemRadarAgeDays": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
   "problemRadarStatusPending": "قيد الانتظار",
   "problemRadarStatusConfirmed": "تم التأكيد",
   "problemRadarStatusPreparing": "قيد التجهيز",
@@ -3525,7 +3600,13 @@
   "problemRadarWhereOtpSent": "الدخول: إرسال الرمز",
   "problemRadarNoRows": "لا يوجد شيء لعرضه لهذه الإشارة.",
   "problemRadarRef": "#{ref}",
-  "@problemRadarRef": {"placeholders": {"ref": {"type": "String"}}},
+  "@problemRadarRef": {
+    "placeholders": {
+      "ref": {
+        "type": "String"
+      }
+    }
+  },
   "problemRadarRules": "القواعد والحدود",
   "problemRadarThresholdAmber": "الانتباه من",
   "problemRadarThresholdRed": "المشكلة من",
@@ -3618,9 +3699,21 @@
   "directNoDriver": "لازم سائق يتحدد قبل اقتراح رسوم التوصيل.",
   "directLimitsMissing": "المالك لسه محددش حدود رسوم التوصيل.",
   "directExpiresIn": "ينتهي خلال {time} دقيقة",
-  "@directExpiresIn": {"placeholders": {"time": {"type": "String"}}},
+  "@directExpiresIn": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
   "directDeadlineIn": "تأكيد الاستلام خلال {time} ساعة",
-  "@directDeadlineIn": {"placeholders": {"time": {"type": "String"}}},
+  "@directDeadlineIn": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
   "directTimeExpired": "انتهت المدة. حدّث لمعرفة الحالة الحالية.",
   "directDriverOffer": "المتجر عارض رسوم التوصيل دي",
   "directDuesShort": "المستحقات",
@@ -3672,6 +3765,39 @@
   "walletTopupPending": "في انتظار المراجعة",
   "walletTopupApproved": "اتضاف",
   "walletTopupRejected": "مرفوض",
+  "commissionTopupsTitle": "شحن رصيد العمولة",
+  "commissionTopupsEmpty": "مفيش طلبات شحن هنا",
+  "commissionTopupApproveTitle": "قبول طلب الشحن",
+  "commissionTopupRejectTitle": "رفض طلب الشحن",
+  "commissionTopupRequestedLine": "المطلوب: {amount} {symbol}",
+  "commissionTopupCreditedAmount": "المبلغ المضاف",
+  "commissionTopupReason": "السبب",
+  "commissionTopupReasonHint": "مطلوب لو هتضيف أقل من المطلوب أو هترفض",
+  "commissionTopupReasonRequired": "اكتب السبب لو هتضيف أقل من المطلوب أو هترفض",
+  "commissionTopupReasonLine": "ملاحظة: {reason}",
+  "commissionTopupReplyAttach": "ضيف سكرينشوت للرد (اختياري)",
+  "commissionTopupReplyChange": "غيّر السكرينشوت",
+  "commissionTopupCreditedOf": "اتضاف {credited} من {requested} {symbol}",
+  "commissionTopupPriorClaims": "{count, plural, one{نفس الرقم اتحط في طلب واحد قبل كده واتراجع} two{نفس الرقم اتحط في طلبين قبل كده واتراجعوا} few{نفس الرقم اتحط في ‎⁦{count}⁩‎ طلبات قبل كده واتراجعت} many{نفس الرقم اتحط في ‎⁦{count}⁩‎ طلب قبل كده واتراجعت} other{نفس الرقم اتحط في ‎⁦{count}⁩‎ طلب قبل كده واتراجعت}}",
+  "commissionTopupProofView": "شوف الإثبات",
+  "commissionTopupProofTitle": "الإثبات",
+  "commissionTopupCreditScale": "استخدم رقمين عشريين على الأكثر.",
+  "commissionTopupCreditTooHigh": "المبلغ المضاف مينفعش يكون أكتر من المطلوب.",
+  "commissionTopupErrInvalidAmount": "المبلغ ده مش صحيح. راجعه وجرّب تاني.",
+  "commissionTopupErrReasonRequired": "اكتب سبب الأول.",
+  "commissionTopupErrInvalidProof": "مقدرناش نتحقق من صورة الرد. ارفعها تاني.",
+  "commissionTopupErrForbidden": "مش مسموح لك تراجع الطلب ده.",
+  "commissionTopupReplyView": "شوف الرد",
+  "commissionTopupSaved": "المراجعة اتحفظت",
+  "commissionTopupConfirmTitle": "تأكيد المراجعة",
+  "commissionTopupConfirmShop": "المتجر: {name}",
+  "commissionTopupConfirmRef": "الرقم المرجعي: {reference}",
+  "commissionTopupConfirmRequested": "المطلوب: {requested} {symbol}",
+  "commissionTopupConfirmCredit": "هيتضاف للمتجر: {credited} {symbol}",
+  "commissionTopupConfirmCreditLower": "هيتضاف للمتجر: {credited} {symbol} (أقل من المطلوب)",
+  "commissionTopupConfirmRejectNote": "الشحنة دي هتترفض",
+  "commissionTopupProofFailed": "مقدرناش نفتح الإثبات. جرّب تاني.",
+  "commissionTopupFailed": "المراجعة فشلت ({code})",
   "walletTopupsTitle": "طلبات الشحن",
   "walletTopupCreditedOf": "اتضاف {credited} من المطلوب {requested}",
   "walletTopupReason": "ملاحظة: {reason}",
@@ -3703,9 +3829,27 @@
   "handoffReasonShort": "اكتب 3 حروف على الأقل.",
   "handoffShopLabel": "المتجر: {shop}",
   "handoffScopeUnknown": "يتم تحديث تأكيدات أجرة التوصيل. حاول مرة أخرى بعد قليل.",
-  "@handoffShopLabel": {"placeholders": {"shop": {"type": "String"}}},
-  "@walletGraceEnds": {"placeholders": {"date": {"type": "String"}}},
-  "@walletDebtCap": {"placeholders": {"amount": {"type": "String"}}},
+  "@handoffShopLabel": {
+    "placeholders": {
+      "shop": {
+        "type": "String"
+      }
+    }
+  },
+  "@walletGraceEnds": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "@walletDebtCap": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
   "walletAmountInvalid": "اكتب مبلغ أكبر من صفر، زي 200 أو 150.50.",
   "walletErrPending": "عندك طلبات شحن كتير مستنية. استنى المراجعة الأول.",
   "walletErrProof": "الإثبات المرفق مش صالح.",

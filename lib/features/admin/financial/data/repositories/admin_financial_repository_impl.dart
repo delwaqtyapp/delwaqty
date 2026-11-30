@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:delwaqty/core/errors/exceptions.dart';
 import 'package:delwaqty/features/admin/financial/data/datasources/remote/supabase_admin_financial_data_source.dart';
 import 'package:delwaqty/features/admin/financial/domain/entities/admin_financial_entities.dart';
@@ -6,6 +8,64 @@ import 'package:delwaqty/features/admin/financial/domain/repositories/admin_fina
 class AdminFinancialRepositoryImpl implements AdminFinancialRepository {
   AdminFinancialRepositoryImpl(this._source);
   final AdminFinancialDataSource _source;
+
+  @override
+  Future<List<AdminCommissionTopup>> listCommissionTopups(
+    String? status,
+  ) async {
+    try {
+      return await _source.listCommissionTopups(status);
+    } catch (e) {
+      throw ServerException(message: 'Failed to load commission top-ups: $e');
+    }
+  }
+
+  @override
+  Future<Map<String, dynamic>> reviewCommissionTopup(
+    String topupId, {
+    required bool approve,
+    String? reason,
+    num? approvedAmount,
+    String? reviewProofPath,
+  }) async {
+    try {
+      return await _source.reviewCommissionTopup(
+        topupId,
+        approve: approve,
+        reason: reason,
+        approvedAmount: approvedAmount,
+        reviewProofPath: reviewProofPath,
+      );
+    } catch (e) {
+      throw ServerException(message: 'Failed to review commission top-up: $e');
+    }
+  }
+
+  @override
+  Future<String> commissionTopupProofUrl(String path) async {
+    try {
+      return await _source.commissionTopupProofUrl(path);
+    } catch (e) {
+      throw ServerException(message: 'Failed to open proof: $e');
+    }
+  }
+
+  @override
+  Future<String> uploadCommissionTopupReply({
+    required String topupId,
+    required Uint8List bytes,
+    required String contentType,
+  }) async {
+    try {
+      return await _source.uploadCommissionTopupReply(
+        topupId: topupId,
+        bytes: bytes,
+        contentType: contentType,
+      );
+    } catch (e) {
+      throw ServerException(message: 'Failed to upload reply: $e');
+    }
+  }
 
   @override
   Future<List<AdminTopupRequest>> listTopupRequests(String? status) async {

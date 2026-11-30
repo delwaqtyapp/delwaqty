@@ -3165,10 +3165,25 @@
   "cashierLicenseInvalidDays": "Days must be between 1 and 400.",
   "cashierLicenseNeverExpires": "Never expires",
   "cashierLicenseExpiresOn": "Expires {date}",
-  "@cashierLicenseExpiresOn": {"placeholders": {"date": {"type": "String"}}},
+  "@cashierLicenseExpiresOn": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
   "cashierLicensePrices": "Cashier license prices",
   "cashierLicensePlanWithPrice": "{plan}: {price} EGP",
-  "@cashierLicensePlanWithPrice": {"placeholders": {"plan": {"type": "String"}, "price": {"type": "int"}}},
+  "@cashierLicensePlanWithPrice": {
+    "placeholders": {
+      "plan": {
+        "type": "String"
+      },
+      "price": {
+        "type": "int"
+      }
+    }
+  },
   "cashierLicensePlanTrial": "Free trial",
   "cashierLicensePlanMonthly": "Monthly",
   "cashierLicensePlanQuarterly": "Quarterly",
@@ -3275,8 +3290,20 @@
   "changeEmailHint": "We send a confirmation link to the new address. Your email only changes after you open it.",
   "newEmailLabel": "New email",
   "emailChangeSent": "Check your new email and open the link to confirm the change.",
-  "@adminPricingConfirmTitle": {"placeholders": {"service": {"type": "String"}}},
-  "@adminPricingConfirmSample": {"placeholders": {"fare": {"type": "String"}}},
+  "@adminPricingConfirmTitle": {
+    "placeholders": {
+      "service": {
+        "type": "String"
+      }
+    }
+  },
+  "@adminPricingConfirmSample": {
+    "placeholders": {
+      "fare": {
+        "type": "String"
+      }
+    }
+  },
   "adminWorkRequests": "Work requests",
   "workRequestsEmpty": "No pending work requests",
   "workRequestsOwnerOnly": "Only the owner can review work requests",
@@ -3379,7 +3406,13 @@
   "workWithUsErrUpload": "Could not upload the file. Try again.",
   "workWithUsErrNotEligible": "Only active customer accounts can send this request.",
   "workWithUsRejectedReason": "Reason: {reason}",
-  "@workWithUsRejectedReason": {"placeholders": {"reason": {"type": "String"}}},
+  "@workWithUsRejectedReason": {
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
   "workApprovedTitle": "Congratulations! Your request was approved",
   "workApprovedBody": "Your account is active. Download the matching app and sign in with the same details.",
   "workApprovedDownload": "Download the app",
@@ -3406,11 +3439,23 @@
   "verifiedBadgeDocTradeLicense": "Trade licence",
   "verifiedBadgeDocCommercialRegister": "Commercial register",
   "verifiedBadgeMissingDocs": "Missing documents: {docs}",
-  "@verifiedBadgeMissingDocs": {"placeholders": {"docs": {"type": "String"}}},
+  "@verifiedBadgeMissingDocs": {
+    "placeholders": {
+      "docs": {
+        "type": "String"
+      }
+    }
+  },
   "workApprovedRibbon": "Congratulations!",
   "workApprovedLine": "Your request was approved.",
   "workApprovedAs": "You can now work with us as {role}.",
-  "@workApprovedAs": {"placeholders": {"role": {"type": "String"}}},
+  "@workApprovedAs": {
+    "placeholders": {
+      "role": {
+        "type": "String"
+      }
+    }
+  },
   "workRoleDriver": "a delivery captain",
   "workRoleMerchant": "a merchant",
   "workRoleProvider": "a service provider",
@@ -3422,7 +3467,13 @@
   "saveAccountNoThanks": "No thanks",
   "verifiedCelebrationLine": "Your account is verified.",
   "verifiedCelebrationAs": "Your account is now verified as {role}.",
-  "@verifiedCelebrationAs": {"placeholders": {"role": {"type": "String"}}},
+  "@verifiedCelebrationAs": {
+    "placeholders": {
+      "role": {
+        "type": "String"
+      }
+    }
+  },
   "verifiedCelebrationBodyGeneric": "Your account is now verified.",
   "verifiedCelebrationGreat": "Great",
   "activatedCelebrationLine": "Your account is active.",
@@ -3439,7 +3490,13 @@
   "opOwnerOnly": "Only the merchant owner can manage payments.",
   "adminNotifUnreadTab": "Unread",
   "adminNotifUnreadCount": "{count} unread",
-  "@adminNotifUnreadCount": {"placeholders": {"count": {"type": "int"}}},
+  "@adminNotifUnreadCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "adminNotifAllRead": "All caught up",
   "adminNavFinance": "Finance",
   "adminNavMembers": "Members",
@@ -3468,7 +3525,13 @@
   "turnOnFingerprintYes": "Yes, turn on",
   "turnOnFingerprintNotNow": "Not now",
   "removeSessionConfirm": "Remove {name} from this phone? It will be signed out on this phone and on all your other devices, and fingerprint login for it will be turned off.",
-  "@removeSessionConfirm": {"placeholders": {"name": {"type": "String"}}},
+  "@removeSessionConfirm": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "accountRemovedNotRevoked": "Removed from this phone, but it could not be signed out on the server. To end its sessions on other devices, sign in and use Sign out of all devices.",
   "fingerprintLoginToggleTitle": "Fingerprint login",
   "fingerprintLoginToggleSubtitle": "Sign in to this account on this phone with your fingerprint.",
@@ -3522,7 +3585,13 @@
   "homeSuggestSupermarkets": "Supermarkets",
   "homeSuggestFruitVeg": "Fruit & veg",
   "homeAreYouIn": "Are you in {village}?",
-  "@homeAreYouIn": {"placeholders": {"village": {"type": "String"}}},
+  "@homeAreYouIn": {
+    "placeholders": {
+      "village": {
+        "type": "String"
+      }
+    }
+  },
   "homeAreaSaved": "Your area is saved",
   "homeChange": "Change",
   "homeChooseAnotherArea": "Choose another area",
@@ -3560,7 +3629,11 @@
   "quickRateStarLabel": "{n} of 5 stars",
   "@quickRateStarLabel": {
     "description": "Tooltip and screen-reader label of one rating star",
-    "placeholders": {"n": {"type": "int"}}
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
   },
   "orderChatClose": "Close chat",
   "orderChatWithCustomer": "Chat with the customer",
@@ -3570,7 +3643,16 @@
   "dailyTargetEdit": "Daily target",
   "dailyTargetReached": "Target reached. Great work!",
   "dailyTargetProgress": "{earned} of {target}",
-  "@dailyTargetProgress": {"placeholders": {"earned": {"type": "String"}, "target": {"type": "String"}}},
+  "@dailyTargetProgress": {
+    "placeholders": {
+      "earned": {
+        "type": "String"
+      },
+      "target": {
+        "type": "String"
+      }
+    }
+  },
   "problemRadarTitle": "Problem radar",
   "problemRadarOwnerOnly": "This screen is for the owner only.",
   "problemRadarAllClear": "All clear",
@@ -3588,17 +3670,47 @@
   "problemRadarClassOps": "Operations",
   "problemRadarClassUx": "Design",
   "problemRadarWhere": "Where: {where}",
-  "@problemRadarWhere": {"placeholders": {"where": {"type": "String"}}},
+  "@problemRadarWhere": {
+    "placeholders": {
+      "where": {
+        "type": "String"
+      }
+    }
+  },
   "problemRadarSuggested": "Suggested action",
   "problemRadarTrend": "{delta} vs previous period",
-  "@problemRadarTrend": {"placeholders": {"delta": {"type": "String"}}},
+  "@problemRadarTrend": {
+    "placeholders": {
+      "delta": {
+        "type": "String"
+      }
+    }
+  },
   "problemRadarDetailsTitle": "Details",
   "problemRadarAgeMinutes": "{n, plural, =1{1 minute} other{{n} minutes}}",
-  "@problemRadarAgeMinutes": {"placeholders": {"n": {"type": "int"}}},
+  "@problemRadarAgeMinutes": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
   "problemRadarAgeHours": "{n, plural, =1{1 hour} other{{n} hours}}",
-  "@problemRadarAgeHours": {"placeholders": {"n": {"type": "int"}}},
+  "@problemRadarAgeHours": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
   "problemRadarAgeDays": "{n, plural, =1{1 day} other{{n} days}}",
-  "@problemRadarAgeDays": {"placeholders": {"n": {"type": "int"}}},
+  "@problemRadarAgeDays": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
   "problemRadarStatusPending": "Pending",
   "problemRadarStatusConfirmed": "Confirmed",
   "problemRadarStatusPreparing": "Preparing",
@@ -3625,7 +3737,13 @@
   "problemRadarWhereOtpSent": "Login: code sent",
   "problemRadarNoRows": "Nothing to show for this signal.",
   "problemRadarRef": "#{ref}",
-  "@problemRadarRef": {"placeholders": {"ref": {"type": "String"}}},
+  "@problemRadarRef": {
+    "placeholders": {
+      "ref": {
+        "type": "String"
+      }
+    }
+  },
   "problemRadarRules": "Rules and thresholds",
   "problemRadarThresholdAmber": "Amber from",
   "problemRadarThresholdRed": "Red from",
@@ -3652,7 +3770,13 @@
   "orderAgainClosed": "This store is closed right now. Try again when it opens.",
   "orderAgainNoneAvailable": "Those items are not available right now.",
   "orderAgainSomeUnavailable": "{count, plural, one{1 item was left out: it is not available or needs choices on its own page.} other{{count} items were left out: they are not available or need choices on their own page.}}",
-  "@orderAgainSomeUnavailable": {"placeholders": {"count": {"type": "int"}}},
+  "@orderAgainSomeUnavailable": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "directTitle": "Direct transfer",
   "directMethods": "Customer payment methods",
   "directEnable": "Accept direct transfers",
@@ -3719,9 +3843,21 @@
   "directNoDriver": "A driver must be assigned before proposing a fee.",
   "directLimitsMissing": "The owner has not set delivery fee limits yet.",
   "directExpiresIn": "Expires in {time} min",
-  "@directExpiresIn": {"placeholders": {"time": {"type": "String"}}},
+  "@directExpiresIn": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
   "directDeadlineIn": "Confirm receipt within {time} h",
-  "@directDeadlineIn": {"placeholders": {"time": {"type": "String"}}},
+  "@directDeadlineIn": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
   "directTimeExpired": "Expired. Refresh for the latest status.",
   "directDriverOffer": "The store offers this delivery fee",
   "directDuesShort": "Fees owed",
@@ -3773,6 +3909,39 @@
   "walletTopupPending": "Waiting for review",
   "walletTopupApproved": "Credited",
   "walletTopupRejected": "Rejected",
+  "commissionTopupsTitle": "Commission top-ups",
+  "commissionTopupsEmpty": "No commission top-ups here",
+  "commissionTopupApproveTitle": "Approve top-up",
+  "commissionTopupRejectTitle": "Reject top-up",
+  "commissionTopupRequestedLine": "Requested: {amount} {symbol}",
+  "commissionTopupCreditedAmount": "Credited amount",
+  "commissionTopupReason": "Reason",
+  "commissionTopupReasonHint": "Required when crediting less or rejecting",
+  "commissionTopupReasonRequired": "Add a reason when crediting less or rejecting",
+  "commissionTopupReasonLine": "Note: {reason}",
+  "commissionTopupReplyAttach": "Attach a reply screenshot (optional)",
+  "commissionTopupReplyChange": "Change the reply screenshot",
+  "commissionTopupCreditedOf": "Credited {credited} of {requested} {symbol}",
+  "commissionTopupPriorClaims": "{count, plural, =1{The same reference was used in 1 earlier reviewed request} other{The same reference was used in {count} earlier reviewed requests}}",
+  "commissionTopupProofView": "View proof",
+  "commissionTopupProofTitle": "Proof",
+  "commissionTopupCreditScale": "Use at most 2 decimals.",
+  "commissionTopupCreditTooHigh": "The credit can't be more than the requested amount.",
+  "commissionTopupErrInvalidAmount": "That amount isn't valid. Check it and try again.",
+  "commissionTopupErrReasonRequired": "Add a reason first.",
+  "commissionTopupErrInvalidProof": "The reply screenshot couldn't be verified. Attach it again.",
+  "commissionTopupErrForbidden": "You can't review this request.",
+  "commissionTopupReplyView": "View reply",
+  "commissionTopupSaved": "Review saved",
+  "commissionTopupConfirmTitle": "Confirm the review",
+  "commissionTopupConfirmShop": "Store: {name}",
+  "commissionTopupConfirmRef": "Reference: {reference}",
+  "commissionTopupConfirmRequested": "Requested: {requested} {symbol}",
+  "commissionTopupConfirmCredit": "Credit to the store: {credited} {symbol}",
+  "commissionTopupConfirmCreditLower": "Credit to the store: {credited} {symbol} (less than requested)",
+  "commissionTopupConfirmRejectNote": "This top-up will be rejected",
+  "commissionTopupProofFailed": "Couldn't open the proof. Try again.",
+  "commissionTopupFailed": "Review failed ({code})",
   "walletTopupsTitle": "Top-up requests",
   "walletTopupCreditedOf": "Credited {credited} of the requested {requested}",
   "walletTopupReason": "Note: {reason}",
@@ -3804,9 +3973,27 @@
   "handoffReasonShort": "At least 3 characters.",
   "handoffShopLabel": "Shop: {shop}",
   "handoffScopeUnknown": "Delivery fee confirmations are being updated. Retry in a moment.",
-  "@handoffShopLabel": {"placeholders": {"shop": {"type": "String"}}},
-  "@walletGraceEnds": {"placeholders": {"date": {"type": "String"}}},
-  "@walletDebtCap": {"placeholders": {"amount": {"type": "String"}}},
+  "@handoffShopLabel": {
+    "placeholders": {
+      "shop": {
+        "type": "String"
+      }
+    }
+  },
+  "@walletGraceEnds": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "@walletDebtCap": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
   "walletAmountInvalid": "Enter an amount above zero, such as 200 or 150.50.",
   "walletErrPending": "You already have several top-up requests waiting. Wait for review first.",
   "walletErrProof": "The attached proof is not valid.",

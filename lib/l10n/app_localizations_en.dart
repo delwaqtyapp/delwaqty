@@ -10645,6 +10645,142 @@ class AppLocalizationsEn extends AppLocalizations {
   String get walletTopupRejected => 'Rejected';
 
   @override
+  String get commissionTopupsTitle => 'Commission top-ups';
+
+  @override
+  String get commissionTopupsEmpty => 'No commission top-ups here';
+
+  @override
+  String get commissionTopupApproveTitle => 'Approve top-up';
+
+  @override
+  String get commissionTopupRejectTitle => 'Reject top-up';
+
+  @override
+  String commissionTopupRequestedLine(Object amount, Object symbol) {
+    return 'Requested: $amount $symbol';
+  }
+
+  @override
+  String get commissionTopupCreditedAmount => 'Credited amount';
+
+  @override
+  String get commissionTopupReason => 'Reason';
+
+  @override
+  String get commissionTopupReasonHint =>
+      'Required when crediting less or rejecting';
+
+  @override
+  String get commissionTopupReasonRequired =>
+      'Add a reason when crediting less or rejecting';
+
+  @override
+  String commissionTopupReasonLine(Object reason) {
+    return 'Note: $reason';
+  }
+
+  @override
+  String get commissionTopupReplyAttach =>
+      'Attach a reply screenshot (optional)';
+
+  @override
+  String get commissionTopupReplyChange => 'Change the reply screenshot';
+
+  @override
+  String commissionTopupCreditedOf(
+    Object credited,
+    Object requested,
+    Object symbol,
+  ) {
+    return 'Credited $credited of $requested $symbol';
+  }
+
+  @override
+  String commissionTopupPriorClaims(num count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'The same reference was used in $count earlier reviewed requests',
+      one: 'The same reference was used in 1 earlier reviewed request',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get commissionTopupProofView => 'View proof';
+
+  @override
+  String get commissionTopupProofTitle => 'Proof';
+
+  @override
+  String get commissionTopupCreditScale => 'Use at most 2 decimals.';
+
+  @override
+  String get commissionTopupCreditTooHigh =>
+      'The credit can\'t be more than the requested amount.';
+
+  @override
+  String get commissionTopupErrInvalidAmount =>
+      'That amount isn\'t valid. Check it and try again.';
+
+  @override
+  String get commissionTopupErrReasonRequired => 'Add a reason first.';
+
+  @override
+  String get commissionTopupErrInvalidProof =>
+      'The reply screenshot couldn\'t be verified. Attach it again.';
+
+  @override
+  String get commissionTopupErrForbidden => 'You can\'t review this request.';
+
+  @override
+  String get commissionTopupReplyView => 'View reply';
+
+  @override
+  String get commissionTopupSaved => 'Review saved';
+
+  @override
+  String get commissionTopupConfirmTitle => 'Confirm the review';
+
+  @override
+  String commissionTopupConfirmShop(Object name) {
+    return 'Store: $name';
+  }
+
+  @override
+  String commissionTopupConfirmRef(Object reference) {
+    return 'Reference: $reference';
+  }
+
+  @override
+  String commissionTopupConfirmRequested(Object requested, Object symbol) {
+    return 'Requested: $requested $symbol';
+  }
+
+  @override
+  String commissionTopupConfirmCredit(Object credited, Object symbol) {
+    return 'Credit to the store: $credited $symbol';
+  }
+
+  @override
+  String commissionTopupConfirmCreditLower(Object credited, Object symbol) {
+    return 'Credit to the store: $credited $symbol (less than requested)';
+  }
+
+  @override
+  String get commissionTopupConfirmRejectNote => 'This top-up will be rejected';
+
+  @override
+  String get commissionTopupProofFailed =>
+      'Couldn\'t open the proof. Try again.';
+
+  @override
+  String commissionTopupFailed(Object code) {
+    return 'Review failed ($code)';
+  }
+
+  @override
   String get walletTopupsTitle => 'Top-up requests';
 
   @override

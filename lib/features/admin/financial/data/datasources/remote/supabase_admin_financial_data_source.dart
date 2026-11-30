@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:delwaqty/features/admin/financial/domain/entities/admin_financial_entities.dart';
 
@@ -17,6 +19,80 @@ class AdminFinancialDataSource {
       for (final e in list)
         AdminTopupRequest.fromJson(Map<String, dynamic>.from(e as Map)),
     ];
+  }
+
+  /// Owner review queue for merchant commission top-ups (544).
+  Future<List<AdminCommissionTopup>> listCommissionTopups(
+    String? status,
+  ) async {
+    final res = await _client.rpc(
+      'owner_list_commission_topups',
+      params: {'p_status': status, 'p_limit': 100},
+    );
+    if (res == null) return const [];
+    final list =
+        (res as Map<String, dynamic>)['topups'] as List<dynamic>? ?? [];
+    return [
+      for (final e in list)
+        AdminCommissionTopup.fromJson(Map<String, dynamic>.from(e as Map)),
+    ];
+  }
+
+  /// Approving credits exactly [approvedAmount] (at most the requested
+  /// amount; a lower actually-received amount needs a short [reason]).
+  /// [reviewProofPath] must be an already-uploaded object in the private
+  /// topup-proofs bucket under the reviewer's own prefix.
+  Future<Map<String, dynamic>> reviewCommissionTopup(
+    String topupId, {
+    required bool approve,
+    String? reason,
+    num? approvedAmount,
+    String? reviewProofPath,
+  }) async {
+    final res = await _client.rpc(
+      'admin_review_commission_topup',
+      params: {
+        'p_topup_id': topupId,
+        'p_approve': approve,
+        'p_reason': reason,
+        'p_approved_amount': approvedAmount,
+        'p_review_proof_path': reviewProofPath,
+      },
+    );
+    return Map<String, dynamic>.from(res as Map);
+  }
+
+  /// Private transfer-proof images are never public: viewers get a
+  /// short-lived signed URL through the authorized storage policies.
+  Future<String> commissionTopupProofUrl(String path) {
+    return _client.storage.from('topup-proofs').createSignedUrl(path, 60);
+  }
+
+  /// Object name for one reply attempt: the timestamp suffix keeps a retry
+  /// from colliding with the previous attempt's object ("already exists"),
+  /// which would otherwise leave the owner unable to attach the reply after
+  /// a failed review call. Unreferenced leftovers are harmless; once a
+  /// reviewed row points at an object, _topup_proof_locked freezes it.
+  static String replyObjectPath(String uid, String topupId, DateTime now) =>
+      '$uid/replies/$topupId-${now.microsecondsSinceEpoch}.jpg';
+
+  /// The reply screenshot is uploaded BEFORE the review call so the server
+  /// can verify the object exists (#891).
+  Future<String> uploadCommissionTopupReply({
+    required String topupId,
+    required Uint8List bytes,
+    required String contentType,
+  }) async {
+    final uid = _client.auth.currentUser?.id ?? 'unknown';
+    final path = replyObjectPath(uid, topupId, DateTime.now());
+    await _client.storage
+        .from('topup-proofs')
+        .uploadBinary(
+          path,
+          bytes,
+          fileOptions: FileOptions(contentType: contentType),
+        );
+    return path;
   }
 
   Future<Map<String, dynamic>> approveTopup(String requestId) async {

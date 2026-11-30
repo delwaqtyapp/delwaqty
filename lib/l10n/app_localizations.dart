@@ -19868,6 +19868,208 @@ abstract class AppLocalizations {
   /// **'Rejected'**
   String get walletTopupRejected;
 
+  /// No description provided for @commissionTopupsTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Commission top-ups'**
+  String get commissionTopupsTitle;
+
+  /// No description provided for @commissionTopupsEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No commission top-ups here'**
+  String get commissionTopupsEmpty;
+
+  /// No description provided for @commissionTopupApproveTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Approve top-up'**
+  String get commissionTopupApproveTitle;
+
+  /// No description provided for @commissionTopupRejectTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Reject top-up'**
+  String get commissionTopupRejectTitle;
+
+  /// No description provided for @commissionTopupRequestedLine.
+  ///
+  /// In en, this message translates to:
+  /// **'Requested: {amount} {symbol}'**
+  String commissionTopupRequestedLine(Object amount, Object symbol);
+
+  /// No description provided for @commissionTopupCreditedAmount.
+  ///
+  /// In en, this message translates to:
+  /// **'Credited amount'**
+  String get commissionTopupCreditedAmount;
+
+  /// No description provided for @commissionTopupReason.
+  ///
+  /// In en, this message translates to:
+  /// **'Reason'**
+  String get commissionTopupReason;
+
+  /// No description provided for @commissionTopupReasonHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Required when crediting less or rejecting'**
+  String get commissionTopupReasonHint;
+
+  /// No description provided for @commissionTopupReasonRequired.
+  ///
+  /// In en, this message translates to:
+  /// **'Add a reason when crediting less or rejecting'**
+  String get commissionTopupReasonRequired;
+
+  /// No description provided for @commissionTopupReasonLine.
+  ///
+  /// In en, this message translates to:
+  /// **'Note: {reason}'**
+  String commissionTopupReasonLine(Object reason);
+
+  /// No description provided for @commissionTopupReplyAttach.
+  ///
+  /// In en, this message translates to:
+  /// **'Attach a reply screenshot (optional)'**
+  String get commissionTopupReplyAttach;
+
+  /// No description provided for @commissionTopupReplyChange.
+  ///
+  /// In en, this message translates to:
+  /// **'Change the reply screenshot'**
+  String get commissionTopupReplyChange;
+
+  /// No description provided for @commissionTopupCreditedOf.
+  ///
+  /// In en, this message translates to:
+  /// **'Credited {credited} of {requested} {symbol}'**
+  String commissionTopupCreditedOf(
+    Object credited,
+    Object requested,
+    Object symbol,
+  );
+
+  /// No description provided for @commissionTopupPriorClaims.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{The same reference was used in 1 earlier reviewed request} other{The same reference was used in {count} earlier reviewed requests}}'**
+  String commissionTopupPriorClaims(num count);
+
+  /// No description provided for @commissionTopupProofView.
+  ///
+  /// In en, this message translates to:
+  /// **'View proof'**
+  String get commissionTopupProofView;
+
+  /// No description provided for @commissionTopupProofTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Proof'**
+  String get commissionTopupProofTitle;
+
+  /// No description provided for @commissionTopupCreditScale.
+  ///
+  /// In en, this message translates to:
+  /// **'Use at most 2 decimals.'**
+  String get commissionTopupCreditScale;
+
+  /// No description provided for @commissionTopupCreditTooHigh.
+  ///
+  /// In en, this message translates to:
+  /// **'The credit can\'t be more than the requested amount.'**
+  String get commissionTopupCreditTooHigh;
+
+  /// No description provided for @commissionTopupErrInvalidAmount.
+  ///
+  /// In en, this message translates to:
+  /// **'That amount isn\'t valid. Check it and try again.'**
+  String get commissionTopupErrInvalidAmount;
+
+  /// No description provided for @commissionTopupErrReasonRequired.
+  ///
+  /// In en, this message translates to:
+  /// **'Add a reason first.'**
+  String get commissionTopupErrReasonRequired;
+
+  /// No description provided for @commissionTopupErrInvalidProof.
+  ///
+  /// In en, this message translates to:
+  /// **'The reply screenshot couldn\'t be verified. Attach it again.'**
+  String get commissionTopupErrInvalidProof;
+
+  /// No description provided for @commissionTopupErrForbidden.
+  ///
+  /// In en, this message translates to:
+  /// **'You can\'t review this request.'**
+  String get commissionTopupErrForbidden;
+
+  /// No description provided for @commissionTopupReplyView.
+  ///
+  /// In en, this message translates to:
+  /// **'View reply'**
+  String get commissionTopupReplyView;
+
+  /// No description provided for @commissionTopupSaved.
+  ///
+  /// In en, this message translates to:
+  /// **'Review saved'**
+  String get commissionTopupSaved;
+
+  /// No description provided for @commissionTopupConfirmTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Confirm the review'**
+  String get commissionTopupConfirmTitle;
+
+  /// No description provided for @commissionTopupConfirmShop.
+  ///
+  /// In en, this message translates to:
+  /// **'Store: {name}'**
+  String commissionTopupConfirmShop(Object name);
+
+  /// No description provided for @commissionTopupConfirmRef.
+  ///
+  /// In en, this message translates to:
+  /// **'Reference: {reference}'**
+  String commissionTopupConfirmRef(Object reference);
+
+  /// No description provided for @commissionTopupConfirmRequested.
+  ///
+  /// In en, this message translates to:
+  /// **'Requested: {requested} {symbol}'**
+  String commissionTopupConfirmRequested(Object requested, Object symbol);
+
+  /// No description provided for @commissionTopupConfirmCredit.
+  ///
+  /// In en, this message translates to:
+  /// **'Credit to the store: {credited} {symbol}'**
+  String commissionTopupConfirmCredit(Object credited, Object symbol);
+
+  /// No description provided for @commissionTopupConfirmCreditLower.
+  ///
+  /// In en, this message translates to:
+  /// **'Credit to the store: {credited} {symbol} (less than requested)'**
+  String commissionTopupConfirmCreditLower(Object credited, Object symbol);
+
+  /// No description provided for @commissionTopupConfirmRejectNote.
+  ///
+  /// In en, this message translates to:
+  /// **'This top-up will be rejected'**
+  String get commissionTopupConfirmRejectNote;
+
+  /// No description provided for @commissionTopupProofFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t open the proof. Try again.'**
+  String get commissionTopupProofFailed;
+
+  /// No description provided for @commissionTopupFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Review failed ({code})'**
+  String commissionTopupFailed(Object code);
+
   /// No description provided for @walletTopupsTitle.
   ///
   /// In en, this message translates to:

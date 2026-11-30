@@ -45,6 +45,7 @@ import 'package:delwaqty/features/admin/presentation/pages/admin_profile_page.da
 import 'package:delwaqty/features/admin/presentation/pages/admin_hierarchy_page.dart';
 import 'package:delwaqty/features/admin/presentation/pages/admin_pending_deletions_page.dart';
 import 'package:delwaqty/features/admin/financial/presentation/pages/admin_topup_requests_page.dart';
+import 'package:delwaqty/features/admin/financial/presentation/pages/admin_commission_topups_page.dart';
 import 'package:delwaqty/features/admin/financial/presentation/pages/admin_collections_page.dart';
 import 'package:delwaqty/features/admin/financial/presentation/pages/admin_settlements_page.dart';
 import 'package:delwaqty/features/admin/financial/presentation/pages/admin_grace_management_page.dart';
@@ -298,6 +299,11 @@ class AdminModule extends FeatureModule {
           path: 'topup-requests',
           pageBuilder: (context, state) =>
               _adminPage(const AdminTopupRequestsPage()),
+        ),
+        GoRoute(
+          path: 'commission-topups',
+          pageBuilder: (context, state) =>
+              _adminPage(const AdminCommissionTopupsPage()),
         ),
         GoRoute(
           path: 'collections',

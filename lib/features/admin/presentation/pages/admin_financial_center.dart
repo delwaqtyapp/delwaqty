@@ -184,6 +184,13 @@ class AdminFinancialCenter extends ConsumerWidget {
                       color: AppColors.brandViolet,
                       onTap: () => _showAdjustWalletDialog(context, ref),
                     ),
+                  if (ref.watch(adminIsOwnerProvider).value ?? false)
+                    FinanceTool(
+                      icon: Icons.price_check_rounded,
+                      label: l10n.commissionTopupsTitle,
+                      color: AppColors.brandTeal,
+                      onTap: () => context.push('/admin/commission-topups'),
+                    ),
                   FinanceTool(
                     icon: Icons.menu_book_rounded,
                     label: l10n.adminTransactionLedger,

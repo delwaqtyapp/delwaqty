@@ -1,0 +1,103 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:delwaqty/core/errors/app_error_text.dart';
+import 'package:delwaqty/core/theme/app_spacing.dart';
+import 'package:delwaqty/features/admin/presentation/widgets/admin_states.dart';
+import 'package:delwaqty/features/admin/radar/data/radar_api.dart';
+import 'package:delwaqty/features/admin/radar/presentation/radar_common.dart';
+import 'package:delwaqty/l10n/app_localizations.dart';
+import 'package:delwaqty/shared/widgets/app_loader.dart';
+import 'package:delwaqty/shared/widgets/design/premium_card.dart';
+
+/// The few rows behind one signal. The server sends masked data only: short
+/// id, first name, last three phone digits, status, age.
+class RadarDrilldownPage extends ConsumerWidget {
+  const RadarDrilldownPage({super.key, required this.signal});
+  final String signal;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context);
+    final rows = ref.watch(radarDrilldownProvider(signal));
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(radarSignalName(l10n, signal)),
+        actions: [
+          IconButton(
+            tooltip: l10n.refresh,
+            icon: const Icon(Icons.refresh_rounded),
+            onPressed: () => ref.invalidate(radarDrilldownProvider(signal)),
+          ),
+        ],
+      ),
+      body: rows.when(
+        loading: () => const Center(child: AppLoaderCircular()),
+        error: (e, _) => AdminErrorState(
+          message: appErrorText(context, e),
+          onRetry: () => ref.invalidate(radarDrilldownProvider(signal)),
+        ),
+        data: (list) => list.isEmpty
+            ? AdminEmptyState(message: l10n.problemRadarNoRows)
+            : RefreshIndicator(
+                onRefresh: () async {
+                  ref.invalidate(radarDrilldownProvider(signal));
+                  await ref.read(radarDrilldownProvider(signal).future);
+                },
+                child: ListView.separated(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  padding: const EdgeInsetsDirectional.all(AppSpacing.d16),
+                  itemCount: list.length,
+                  separatorBuilder: (_, _) =>
+                      const SizedBox(height: AppSpacing.d8),
+                  itemBuilder: (_, i) => _RowCard(row: list[i]),
+                ),
+              ),
+      ),
+    );
+  }
+}
+
+class _RowCard extends StatelessWidget {
+  const _RowCard({required this.row});
+  final RadarRow row;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    final who = [
+      if ((row.firstName ?? '').isNotEmpty) row.firstName!,
+      if ((row.phoneTail ?? '').isNotEmpty) '\u2066•••${row.phoneTail}\u2069',
+    ].join('  ');
+    final details = [
+      if ((row.merchantName ?? '').isNotEmpty) row.merchantName!,
+      if (who.isNotEmpty) who,
+      if ((row.status ?? '').isNotEmpty) row.status!,
+      if ((row.code ?? '').isNotEmpty) row.code!,
+    ];
+    return PremiumCard(
+      pressAnimation: false,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            l10n.problemRadarRef('\u2066${row.ref}\u2069'),
+            style: theme.textTheme.titleMedium?.copyWith(
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          for (final d in details) ...[
+            const SizedBox(height: AppSpacing.d4),
+            Text(d, style: theme.textTheme.bodyMedium),
+          ],
+          const SizedBox(height: AppSpacing.d8),
+          RadarPill(
+            label: l10n.problemRadarAgeMinutes(row.ageMinutes),
+            color: theme.colorScheme.primary,
+            icon: Icons.schedule_rounded,
+          ),
+        ],
+      ),
+    );
+  }
+}

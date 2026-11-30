@@ -9876,4 +9876,146 @@ class AppLocalizationsAr extends AppLocalizations {
   String dailyTargetProgress(String earned, String target) {
     return '$earned من $target';
   }
+
+  @override
+  String get problemRadarTitle => 'رادار المشاكل';
+
+  @override
+  String get problemRadarOwnerOnly => 'هذه الشاشة للمالك فقط.';
+
+  @override
+  String get problemRadarAllClear => 'كله تمام';
+
+  @override
+  String get problemRadarOverallGreen => 'كل شيء تمام';
+
+  @override
+  String get problemRadarOverallAmber => 'يحتاج انتباه';
+
+  @override
+  String get problemRadarOverallRed => 'في مشكلة';
+
+  @override
+  String get problemRadarLevelGreen => 'تمام';
+
+  @override
+  String get problemRadarLevelAmber => 'انتبه';
+
+  @override
+  String get problemRadarLevelRed => 'مشكلة';
+
+  @override
+  String get problemRadarWindow15 => '15 دقيقة';
+
+  @override
+  String get problemRadarWindow60 => 'ساعة';
+
+  @override
+  String get problemRadarWindow1440 => '24 ساعة';
+
+  @override
+  String get problemRadarFilterAll => 'الكل';
+
+  @override
+  String get problemRadarClassCode => 'برمجة';
+
+  @override
+  String get problemRadarClassOps => 'تشغيل';
+
+  @override
+  String get problemRadarClassUx => 'تجربة المستخدم';
+
+  @override
+  String problemRadarWhere(String where) {
+    return 'المكان: $where';
+  }
+
+  @override
+  String get problemRadarSuggested => 'الإجراء المقترح';
+
+  @override
+  String problemRadarTrend(String delta) {
+    return '$delta مقارنة بالفترة السابقة';
+  }
+
+  @override
+  String problemRadarAgeMinutes(int minutes) {
+    return '$minutes د';
+  }
+
+  @override
+  String get problemRadarNoRows => 'لا يوجد شيء لعرضه لهذه الإشارة.';
+
+  @override
+  String problemRadarRef(String ref) {
+    return '#$ref';
+  }
+
+  @override
+  String get problemRadarRules => 'القواعد والحدود';
+
+  @override
+  String get problemRadarThresholdAmber => 'الانتباه من';
+
+  @override
+  String get problemRadarThresholdRed => 'المشكلة من';
+
+  @override
+  String get problemRadarRuleEnabled => 'إظهار هذه الإشارة';
+
+  @override
+  String get problemRadarClassLabel => 'النوع';
+
+  @override
+  String get problemRadarActionEn => 'الإجراء المقترح (إنجليزي)';
+
+  @override
+  String get problemRadarActionAr => 'الإجراء المقترح (عربي)';
+
+  @override
+  String get problemRadarSaved => 'تم الحفظ';
+
+  @override
+  String get problemRadarInvalidThreshold =>
+      'يجب أن تكون قيمة المشكلة أكبر من أو تساوي قيمة الانتباه.';
+
+  @override
+  String get problemRadarSignalOrderPendingUnconfirmed =>
+      'طلبات تنتظر تأكيد التاجر';
+
+  @override
+  String get problemRadarSignalOrderReadyNoDriver => 'طلبات جاهزة بدون سائق';
+
+  @override
+  String get problemRadarSignalOrderDispatchFailed => 'فشل إرسال السائق';
+
+  @override
+  String get problemRadarSignalOrderPrepLate => 'تأخر في التحضير';
+
+  @override
+  String get problemRadarSignalOrderDeliveryLate => 'توصيل متأخر';
+
+  @override
+  String get problemRadarSignalMerchantUnanswered => 'تجار لا يردون';
+
+  @override
+  String get problemRadarSignalCashNotCollected => 'نقدية غير محصلة';
+
+  @override
+  String get problemRadarSignalTopupPendingLong => 'طلبات شحن بانتظار المراجعة';
+
+  @override
+  String get problemRadarSignalDriverDelays => 'بلاغات تأخر السائقين';
+
+  @override
+  String get problemRadarSignalPushFailed => 'إشعارات فاشلة';
+
+  @override
+  String get problemRadarSignalPaymentFailed => 'مدفوعات فاشلة';
+
+  @override
+  String get problemRadarSignalOtpLockouts => 'أرقام مقفلة من رمز التحقق';
+
+  @override
+  String get problemRadarSignalOtpExpiredUnverified => 'رموز انتهت دون استخدام';
 }

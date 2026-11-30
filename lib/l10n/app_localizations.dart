@@ -18709,6 +18709,270 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{earned} of {target}'**
   String dailyTargetProgress(String earned, String target);
+
+  /// No description provided for @problemRadarTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Problem radar'**
+  String get problemRadarTitle;
+
+  /// No description provided for @problemRadarOwnerOnly.
+  ///
+  /// In en, this message translates to:
+  /// **'This screen is for the owner only.'**
+  String get problemRadarOwnerOnly;
+
+  /// No description provided for @problemRadarAllClear.
+  ///
+  /// In en, this message translates to:
+  /// **'All clear'**
+  String get problemRadarAllClear;
+
+  /// No description provided for @problemRadarOverallGreen.
+  ///
+  /// In en, this message translates to:
+  /// **'Everything looks fine'**
+  String get problemRadarOverallGreen;
+
+  /// No description provided for @problemRadarOverallAmber.
+  ///
+  /// In en, this message translates to:
+  /// **'Needs attention'**
+  String get problemRadarOverallAmber;
+
+  /// No description provided for @problemRadarOverallRed.
+  ///
+  /// In en, this message translates to:
+  /// **'Something is broken'**
+  String get problemRadarOverallRed;
+
+  /// No description provided for @problemRadarLevelGreen.
+  ///
+  /// In en, this message translates to:
+  /// **'OK'**
+  String get problemRadarLevelGreen;
+
+  /// No description provided for @problemRadarLevelAmber.
+  ///
+  /// In en, this message translates to:
+  /// **'Watch'**
+  String get problemRadarLevelAmber;
+
+  /// No description provided for @problemRadarLevelRed.
+  ///
+  /// In en, this message translates to:
+  /// **'Problem'**
+  String get problemRadarLevelRed;
+
+  /// No description provided for @problemRadarWindow15.
+  ///
+  /// In en, this message translates to:
+  /// **'15 min'**
+  String get problemRadarWindow15;
+
+  /// No description provided for @problemRadarWindow60.
+  ///
+  /// In en, this message translates to:
+  /// **'1 hour'**
+  String get problemRadarWindow60;
+
+  /// No description provided for @problemRadarWindow1440.
+  ///
+  /// In en, this message translates to:
+  /// **'24 hours'**
+  String get problemRadarWindow1440;
+
+  /// No description provided for @problemRadarFilterAll.
+  ///
+  /// In en, this message translates to:
+  /// **'All'**
+  String get problemRadarFilterAll;
+
+  /// No description provided for @problemRadarClassCode.
+  ///
+  /// In en, this message translates to:
+  /// **'Code'**
+  String get problemRadarClassCode;
+
+  /// No description provided for @problemRadarClassOps.
+  ///
+  /// In en, this message translates to:
+  /// **'Operations'**
+  String get problemRadarClassOps;
+
+  /// No description provided for @problemRadarClassUx.
+  ///
+  /// In en, this message translates to:
+  /// **'Design'**
+  String get problemRadarClassUx;
+
+  /// No description provided for @problemRadarWhere.
+  ///
+  /// In en, this message translates to:
+  /// **'Where: {where}'**
+  String problemRadarWhere(String where);
+
+  /// No description provided for @problemRadarSuggested.
+  ///
+  /// In en, this message translates to:
+  /// **'Suggested action'**
+  String get problemRadarSuggested;
+
+  /// No description provided for @problemRadarTrend.
+  ///
+  /// In en, this message translates to:
+  /// **'{delta} vs previous period'**
+  String problemRadarTrend(String delta);
+
+  /// No description provided for @problemRadarAgeMinutes.
+  ///
+  /// In en, this message translates to:
+  /// **'{minutes} min'**
+  String problemRadarAgeMinutes(int minutes);
+
+  /// No description provided for @problemRadarNoRows.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing to show for this signal.'**
+  String get problemRadarNoRows;
+
+  /// No description provided for @problemRadarRef.
+  ///
+  /// In en, this message translates to:
+  /// **'#{ref}'**
+  String problemRadarRef(String ref);
+
+  /// No description provided for @problemRadarRules.
+  ///
+  /// In en, this message translates to:
+  /// **'Rules and thresholds'**
+  String get problemRadarRules;
+
+  /// No description provided for @problemRadarThresholdAmber.
+  ///
+  /// In en, this message translates to:
+  /// **'Amber from'**
+  String get problemRadarThresholdAmber;
+
+  /// No description provided for @problemRadarThresholdRed.
+  ///
+  /// In en, this message translates to:
+  /// **'Red from'**
+  String get problemRadarThresholdRed;
+
+  /// No description provided for @problemRadarRuleEnabled.
+  ///
+  /// In en, this message translates to:
+  /// **'Show this signal'**
+  String get problemRadarRuleEnabled;
+
+  /// No description provided for @problemRadarClassLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Class'**
+  String get problemRadarClassLabel;
+
+  /// No description provided for @problemRadarActionEn.
+  ///
+  /// In en, this message translates to:
+  /// **'Suggested action (English)'**
+  String get problemRadarActionEn;
+
+  /// No description provided for @problemRadarActionAr.
+  ///
+  /// In en, this message translates to:
+  /// **'Suggested action (Arabic)'**
+  String get problemRadarActionAr;
+
+  /// No description provided for @problemRadarSaved.
+  ///
+  /// In en, this message translates to:
+  /// **'Saved'**
+  String get problemRadarSaved;
+
+  /// No description provided for @problemRadarInvalidThreshold.
+  ///
+  /// In en, this message translates to:
+  /// **'Red must be at least the amber value.'**
+  String get problemRadarInvalidThreshold;
+
+  /// No description provided for @problemRadarSignalOrderPendingUnconfirmed.
+  ///
+  /// In en, this message translates to:
+  /// **'Orders waiting for the merchant'**
+  String get problemRadarSignalOrderPendingUnconfirmed;
+
+  /// No description provided for @problemRadarSignalOrderReadyNoDriver.
+  ///
+  /// In en, this message translates to:
+  /// **'Ready orders without a driver'**
+  String get problemRadarSignalOrderReadyNoDriver;
+
+  /// No description provided for @problemRadarSignalOrderDispatchFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Dispatch failed'**
+  String get problemRadarSignalOrderDispatchFailed;
+
+  /// No description provided for @problemRadarSignalOrderPrepLate.
+  ///
+  /// In en, this message translates to:
+  /// **'Late preparation'**
+  String get problemRadarSignalOrderPrepLate;
+
+  /// No description provided for @problemRadarSignalOrderDeliveryLate.
+  ///
+  /// In en, this message translates to:
+  /// **'Late deliveries'**
+  String get problemRadarSignalOrderDeliveryLate;
+
+  /// No description provided for @problemRadarSignalMerchantUnanswered.
+  ///
+  /// In en, this message translates to:
+  /// **'Merchants not answering'**
+  String get problemRadarSignalMerchantUnanswered;
+
+  /// No description provided for @problemRadarSignalCashNotCollected.
+  ///
+  /// In en, this message translates to:
+  /// **'Cash not collected'**
+  String get problemRadarSignalCashNotCollected;
+
+  /// No description provided for @problemRadarSignalTopupPendingLong.
+  ///
+  /// In en, this message translates to:
+  /// **'Top-ups waiting for review'**
+  String get problemRadarSignalTopupPendingLong;
+
+  /// No description provided for @problemRadarSignalDriverDelays.
+  ///
+  /// In en, this message translates to:
+  /// **'Driver delay reports'**
+  String get problemRadarSignalDriverDelays;
+
+  /// No description provided for @problemRadarSignalPushFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Failed notifications'**
+  String get problemRadarSignalPushFailed;
+
+  /// No description provided for @problemRadarSignalPaymentFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Failed payments'**
+  String get problemRadarSignalPaymentFailed;
+
+  /// No description provided for @problemRadarSignalOtpLockouts.
+  ///
+  /// In en, this message translates to:
+  /// **'Phones locked out of OTP'**
+  String get problemRadarSignalOtpLockouts;
+
+  /// No description provided for @problemRadarSignalOtpExpiredUnverified.
+  ///
+  /// In en, this message translates to:
+  /// **'Codes expired unused'**
+  String get problemRadarSignalOtpExpiredUnverified;
 }
 
 class _AppLocalizationsDelegate

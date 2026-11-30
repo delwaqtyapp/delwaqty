@@ -9974,4 +9974,147 @@ class AppLocalizationsEn extends AppLocalizations {
   String dailyTargetProgress(String earned, String target) {
     return '$earned of $target';
   }
+
+  @override
+  String get problemRadarTitle => 'Problem radar';
+
+  @override
+  String get problemRadarOwnerOnly => 'This screen is for the owner only.';
+
+  @override
+  String get problemRadarAllClear => 'All clear';
+
+  @override
+  String get problemRadarOverallGreen => 'Everything looks fine';
+
+  @override
+  String get problemRadarOverallAmber => 'Needs attention';
+
+  @override
+  String get problemRadarOverallRed => 'Something is broken';
+
+  @override
+  String get problemRadarLevelGreen => 'OK';
+
+  @override
+  String get problemRadarLevelAmber => 'Watch';
+
+  @override
+  String get problemRadarLevelRed => 'Problem';
+
+  @override
+  String get problemRadarWindow15 => '15 min';
+
+  @override
+  String get problemRadarWindow60 => '1 hour';
+
+  @override
+  String get problemRadarWindow1440 => '24 hours';
+
+  @override
+  String get problemRadarFilterAll => 'All';
+
+  @override
+  String get problemRadarClassCode => 'Code';
+
+  @override
+  String get problemRadarClassOps => 'Operations';
+
+  @override
+  String get problemRadarClassUx => 'Design';
+
+  @override
+  String problemRadarWhere(String where) {
+    return 'Where: $where';
+  }
+
+  @override
+  String get problemRadarSuggested => 'Suggested action';
+
+  @override
+  String problemRadarTrend(String delta) {
+    return '$delta vs previous period';
+  }
+
+  @override
+  String problemRadarAgeMinutes(int minutes) {
+    return '$minutes min';
+  }
+
+  @override
+  String get problemRadarNoRows => 'Nothing to show for this signal.';
+
+  @override
+  String problemRadarRef(String ref) {
+    return '#$ref';
+  }
+
+  @override
+  String get problemRadarRules => 'Rules and thresholds';
+
+  @override
+  String get problemRadarThresholdAmber => 'Amber from';
+
+  @override
+  String get problemRadarThresholdRed => 'Red from';
+
+  @override
+  String get problemRadarRuleEnabled => 'Show this signal';
+
+  @override
+  String get problemRadarClassLabel => 'Class';
+
+  @override
+  String get problemRadarActionEn => 'Suggested action (English)';
+
+  @override
+  String get problemRadarActionAr => 'Suggested action (Arabic)';
+
+  @override
+  String get problemRadarSaved => 'Saved';
+
+  @override
+  String get problemRadarInvalidThreshold =>
+      'Red must be at least the amber value.';
+
+  @override
+  String get problemRadarSignalOrderPendingUnconfirmed =>
+      'Orders waiting for the merchant';
+
+  @override
+  String get problemRadarSignalOrderReadyNoDriver =>
+      'Ready orders without a driver';
+
+  @override
+  String get problemRadarSignalOrderDispatchFailed => 'Dispatch failed';
+
+  @override
+  String get problemRadarSignalOrderPrepLate => 'Late preparation';
+
+  @override
+  String get problemRadarSignalOrderDeliveryLate => 'Late deliveries';
+
+  @override
+  String get problemRadarSignalMerchantUnanswered => 'Merchants not answering';
+
+  @override
+  String get problemRadarSignalCashNotCollected => 'Cash not collected';
+
+  @override
+  String get problemRadarSignalTopupPendingLong => 'Top-ups waiting for review';
+
+  @override
+  String get problemRadarSignalDriverDelays => 'Driver delay reports';
+
+  @override
+  String get problemRadarSignalPushFailed => 'Failed notifications';
+
+  @override
+  String get problemRadarSignalPaymentFailed => 'Failed payments';
+
+  @override
+  String get problemRadarSignalOtpLockouts => 'Phones locked out of OTP';
+
+  @override
+  String get problemRadarSignalOtpExpiredUnverified => 'Codes expired unused';
 }

@@ -11,22 +11,45 @@ void main() {
       }
     });
     test('own exception and unknown errors', () {
-      expect(extractOrderChatCode(const OrderChatException('INVALID_RATING')), 'INVALID_RATING');
+      expect(
+        extractOrderChatCode(const OrderChatException('INVALID_RATING')),
+        'INVALID_RATING',
+      );
       expect(extractOrderChatCode(Exception('boom')), isNull);
     });
   });
 
   group('orderRoomPhone', () {
     test('hidden when closed', () {
-      expect(orderRoomPhone({'phone_hidden': true, 'other_phone': '0100'}), isNull);
+      expect(
+        orderRoomPhone({'phone_hidden': true, 'other_phone': '0100'}),
+        isNull,
+      );
     });
     test('null when the other person has no phone (no support fallback)', () {
-      expect(orderRoomPhone({'phone_hidden': false, 'other_phone': '0199', 'support_phone': '0199'}), isNull);
-      expect(orderRoomPhone({'phone_hidden': false, 'other_phone': null}), isNull);
+      expect(
+        orderRoomPhone({
+          'phone_hidden': false,
+          'other_phone': '0199',
+          'support_phone': '0199',
+        }),
+        isNull,
+      );
+      expect(
+        orderRoomPhone({'phone_hidden': false, 'other_phone': null}),
+        isNull,
+      );
       expect(orderRoomPhone(null), isNull);
     });
     test('returns the other side phone while open', () {
-      expect(orderRoomPhone({'phone_hidden': false, 'other_phone': '0100', 'support_phone': '0199'}), '0100');
+      expect(
+        orderRoomPhone({
+          'phone_hidden': false,
+          'other_phone': '0100',
+          'support_phone': '0199',
+        }),
+        '0100',
+      );
     });
   });
 

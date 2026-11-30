@@ -27,7 +27,9 @@ class OrderChatException implements Exception {
 /// whose message/details carries the raised code.
 String? extractOrderChatCode(Object e) {
   if (e is OrderChatException) return e.code;
-  final text = e is PostgrestException ? '${e.message} ${e.details ?? ''}' : '$e';
+  final text = e is PostgrestException
+      ? '${e.message} ${e.details ?? ''}'
+      : '$e';
   for (final c in orderChatCodes) {
     if (text.contains(c)) return c;
   }
@@ -47,7 +49,10 @@ String? orderRoomPhone(Map<dynamic, dynamic>? contact) {
   return phone;
 }
 
-const orderChatComplaintCategories = <String>['chat_conduct', 'not_as_expected'];
+const orderChatComplaintCategories = <String>[
+  'chat_conduct',
+  'not_as_expected',
+];
 
 class OrderChatApi {
   OrderChatApi(this._client);

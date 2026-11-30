@@ -79,8 +79,8 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
       final map = res is Map ? Map<String, dynamic>.from(res) : null;
       // Order chats (521): the other side's number only, and only while the
       // chat is open. Never the support number as a stand-in.
-      final isOrder = ref.read(chatRoomProvider(widget.roomId)).asData?.value
-              .roomType ==
+      final isOrder =
+          ref.read(chatRoomProvider(widget.roomId)).asData?.value.roomType ==
           'order';
       final phone =
           (isOrder
@@ -353,7 +353,10 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
               (isRoomActive &&
                   ref
                           .watch(
-                            orderRoomPhoneProvider((widget.roomId, isRoomActive)),
+                            orderRoomPhoneProvider((
+                              widget.roomId,
+                              isRoomActive,
+                            )),
                           )
                           .value !=
                       null))

@@ -239,7 +239,8 @@ class _ComplainSheetState extends State<_ComplainSheet> {
                   ? null
                   : () {
                       final n = _note.text.trim();
-                      Navigator.of(context).pop((_category!, n.isEmpty ? null : n));
+                      Navigator.of(context)
+                          .pop((_category!, n.isEmpty ? null : n));
                     },
               child: Text(l10n.submit),
             ),

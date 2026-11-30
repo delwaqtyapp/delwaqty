@@ -1,23 +1,26 @@
 -- 525: Area Admin ("مدير المنطقة"), the 4th work-with-us role.
 --
+-- DESIGN: an area admin is NOT a database admin. Approval records an area_admin_profiles
+-- row (region, background-check state) and leaves users.role / user_type untouched, so
+-- is_admin() stays false and none of the ~220 is_admin() checks or admin RLS policies
+-- apply to them. What an area admin may do in their region is added later as
+-- region-scoped definer RPCs keyed on area_admin_profiles; nothing here grants any
+-- admin-panel access. (A first version made them role 'admin' and was rejected: the
+-- default permission matrix and is_admin()-only paths would have opened too much.)
+--
 -- * work_requests accepts account_type 'area_admin' (+ region, accepted terms version).
 --   submit_work_request is NOT changed (it keeps rejecting 'area_admin'); the new
 --   submit_area_admin_request does the customer-only checks, region and terms checks.
--- * decide_work_request (owner-only): an approved area_admin becomes a regional admin
---   (users.role 'admin') under the owner with the requested region, scope descendants.
---   Several area admins per region are allowed (owner decision pending; no unique rule).
--- * has_permission: an active area admin gets only MEMBER_VIEW, MERCHANT_VIEW,
---   DRIVER_VIEW, ORDER_VIEW, ANALYTICS_VIEW by default. The default matrix would have
---   given every subordinate admin ADMIN_CREATE, MEMBER_SUSPEND and more. Explicit
---   admin_permission_grants rows still work. Document viewing (405) still needs the
---   explicit MEMBER_VIEW_DOCUMENTS grant, so an area admin cannot read applicants' IDs.
+-- * decide_work_request (owner-only): area_admin branch inserts the profile; the other
+--   account types run the original code. Several area admins per region are allowed.
+-- * owner_deactivate_area_admin removes the role (profile is_active = false).
 -- * Config, owner-editable, nothing hardcoded in the app: area_admin_terms (base share
---   33.33, cap 50 by default), area_admin_performance_rules, and an append-only ledger
---   area_admin_share_periods. Percentages only; no payout logic. The share inputs are
---   owner-supplied per period (there is no profit or payout data to derive them from).
+--   33.33, cap 50, request retention days 90 by default), area_admin_performance_rules,
+--   and an append-only ledger area_admin_share_periods. Percentages only; no payout logic.
+--   The share inputs are owner-supplied per period (there is no profit data to derive from).
 -- * Background check: area_admin_profiles + owner/self functions; not required at signup.
 -- * Retention: purge_area_admin_requests() removes rejected/cancelled area_admin requests
---   after 90 days (weekly cron). Files in storage are NOT touched here.
+--   after the terms' request_retention_days (weekly cron). Storage files are NOT touched.
 -- * Suggestions: category 'area' (submit_suggestion + CHECK).
 -- All new tables: RLS on, no client grants; clients reach them only through the
 -- definer functions below. No BEGIN/COMMIT: the applier wraps the batch.
@@ -44,6 +47,7 @@ CREATE TABLE IF NOT EXISTS public.area_admin_terms (
   admin_max_share_pct numeric(5,2) NOT NULL DEFAULT 50.00,
   notes_ar text CHECK (notes_ar IS NULL OR char_length(notes_ar) <= 4000),
   background_check_required_from date,
+  request_retention_days integer NOT NULL DEFAULT 90 CHECK (request_retention_days BETWEEN 7 AND 3650),
   created_by uuid REFERENCES public.users(id) ON DELETE SET NULL,
   created_at timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT area_admin_terms_share_range
@@ -147,85 +151,6 @@ BEGIN
 END;
 $function$;
 
--- ---------------------------------------------------------------- permissions
-CREATE OR REPLACE FUNCTION public.has_permission(p_permission text, p_region_id uuid DEFAULT NULL::uuid, p_target_admin_id uuid DEFAULT NULL::uuid)
- RETURNS boolean
- LANGUAGE plpgsql
- STABLE SECURITY DEFINER
- SET search_path TO 'public', 'pg_temp'
-AS $function$
-DECLARE
-  v_actor uuid := auth.uid();
-  v_granted boolean;
-  v_default_in_scope boolean;
-BEGIN
-  IF v_actor IS NULL OR p_permission IS NULL OR btrim(p_permission) = '' THEN
-    RETURN false;
-  END IF;
-
-  -- Owner has absolute, universal authority across every permission
-  IF public._is_owner_uid(v_actor) THEN
-    RETURN true;
-  END IF;
-
-  -- Validate permission vocabulary for non-owner admins
-  IF NOT public._valid_permission(p_permission) THEN
-    RETURN false;
-  END IF;
-
-  IF NOT public._is_active_admin_uid(v_actor) THEN
-    RETURN false;
-  END IF;
-
-  -- Geographic scope gate
-  IF p_region_id IS NOT NULL AND NOT public._region_in_scope(v_actor, p_region_id) THEN
-    RETURN false;
-  END IF;
-
-  -- Unassigned admins have no regional footprint: with a NULL region there is
-  -- nothing to scope-check against, so deny (the owner returned above).
-  IF p_region_id IS NULL AND NOT EXISTS (
-    SELECT 1 FROM public.admin_region_assignments a WHERE a.admin_id = v_actor
-  ) THEN
-    RETURN false;
-  END IF;
-
-  -- Target-admin gate (ADMIN_* actions are always supervisor-scoped)
-  IF p_target_admin_id IS NOT NULL
-     AND NOT public.is_supervisor_of(v_actor, p_target_admin_id) THEN
-    RETURN false;
-  END IF;
-
-  -- Explicit grant check
-  SELECT EXISTS (
-    SELECT 1 FROM public.admin_permission_grants g
-    WHERE g.admin_id = v_actor AND g.permission = p_permission
-  ) INTO v_granted;
-  IF v_granted THEN
-    RETURN true;
-  END IF;
-
-  -- Area admins (work-with-us role) get only a narrow read set by default; anything
-  -- else needs an explicit admin_permission_grants row from the owner.
-  IF EXISTS (SELECT 1 FROM public.area_admin_profiles p
-              WHERE p.user_id = v_actor AND p.is_active) THEN
-    RETURN p_permission IN ('MEMBER_VIEW','MERCHANT_VIEW','DRIVER_VIEW','ORDER_VIEW','ANALYTICS_VIEW');
-  END IF;
-
-  -- Default in-scope matrix for subordinate admins
-  SELECT p_permission IN (
-    'ADMIN_CREATE','ADMIN_ASSIGN','ADMIN_ROLE_ASSIGN','ADMIN_REGION_ASSIGN',
-    'ADMIN_SUPERVISOR_ASSIGN','ADMIN_SUSPEND',
-    'MEMBER_VIEW','MEMBER_VIEW_LOCATION','MEMBER_VIEW_CHAT_HISTORY',
-    'MEMBER_VIEW_COMPLAINTS','MEMBER_VIEW_TIMELINE',
-    'MEMBER_MODERATE','MEMBER_WARN','MEMBER_RESTRICT','MEMBER_SUSPEND',
-    'EMERGENCY_VIEW','OFFER_CREATE','OFFER_REVIEW',
-    'ORDER_VIEW', 'MERCHANT_VIEW', 'DRIVER_VIEW', 'ANALYTICS_VIEW', 'AUDIT_LOG_VIEW'
-  ) INTO v_default_in_scope;
-  RETURN v_default_in_scope;
-END;
-$function$;
-
 -- ---------------------------------------------------------------- requests
 CREATE OR REPLACE FUNCTION public.submit_area_admin_request(
   p_display_name text, p_id_card_path text, p_region_id uuid, p_terms_version text,
@@ -279,6 +204,9 @@ BEGIN
   END IF;
   IF EXISTS (SELECT 1 FROM public.work_requests WHERE user_id = v_uid AND status = 'pending') THEN
     RAISE EXCEPTION 'REQUEST_ALREADY_PENDING';
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.area_admin_profiles WHERE user_id = v_uid AND is_active) THEN
+    RAISE EXCEPTION 'ALREADY_AREA_ADMIN';
   END IF;
   INSERT INTO public.work_requests(user_id, account_type, service, display_name, contact_phone,
          id_card_path, region_id, terms_version, terms_accepted_at)
@@ -388,17 +316,11 @@ BEGIN
   v_role := r.account_type;
 
   IF v_role = 'area_admin' THEN
-    -- Area admin: becomes a regional admin under the owner, scoped to the approved
-    -- region. Permissions stay narrow through has_permission (area_admin_profiles).
+    -- Area admin is a profile, not a database admin: users.role stays 'customer'.
     IF r.region_id IS NULL
        OR NOT EXISTS (SELECT 1 FROM public.regions g WHERE g.id = r.region_id AND g.is_active) THEN
       RAISE EXCEPTION 'REGION_REQUIRED';
     END IF;
-    PERFORM public._admin_exec_create(auth.uid(), r.user_id, auth.uid(), r.region_id, 'descendants');
-    UPDATE public.users
-       SET user_type = 'admin', verification_status = 'approved',
-           id_card_url = coalesce(r.id_card_path, id_card_url), updated_at = now()
-     WHERE id = r.user_id;
     INSERT INTO public.area_admin_profiles(user_id, region_id, background_check_status, required_from)
     SELECT r.user_id, r.region_id,
            CASE WHEN t.background_check_required_from IS NOT NULL
@@ -449,7 +371,7 @@ BEGIN
      SET status = 'approved', decided_by = auth.uid(), decided_at = now(), updated_at = now()
    WHERE id = r.id;
   INSERT INTO public.notifications(user_id, title, body, type, data, deep_link, idempotency_key, audience, send_push)
-  VALUES (r.user_id, 'تم قبول طلبك', 'مبروك! اتقبل طلبك. حمّل التطبيق المناسب وسجّل دخولك بنفس الحساب.',
+  VALUES (r.user_id, 'تم قبول طلبك', CASE WHEN v_role = 'area_admin' THEN 'مبروك! اتقبل طلبك كمدير منطقة. هنتواصل معاك بالخطوات الجاية.' ELSE 'مبروك! اتقبل طلبك. حمّل التطبيق المناسب وسجّل دخولك بنفس الحساب.' END,
           'account', jsonb_build_object('work_request_id', r.id, 'status', 'approved', 'account_type', v_role),
           '/profile/app-invitations', 'work-request-decided-' || r.id, 'customer', true);
   PERFORM public.write_audit('WORK_REQUEST_APPROVED', 'work_requests', r.id::text,
@@ -471,7 +393,7 @@ $function$;
 
 CREATE OR REPLACE FUNCTION public.owner_set_area_admin_terms(
   p_base numeric DEFAULT 33.33, p_max numeric DEFAULT 50.00, p_notes_ar text DEFAULT NULL,
-  p_background_check_from date DEFAULT NULL)
+  p_background_check_from date DEFAULT NULL, p_request_retention_days integer DEFAULT 90)
  RETURNS integer
  LANGUAGE plpgsql
  SECURITY DEFINER
@@ -482,18 +404,19 @@ BEGIN
   IF auth.uid() IS NULL OR NOT public._is_owner_uid(auth.uid()) THEN
     RAISE EXCEPTION 'Not authorized';
   END IF;
-  IF p_base IS NULL OR p_max IS NULL OR p_base < 0 OR p_base > p_max OR p_max > 100 THEN
+  IF p_base IS NULL OR p_max IS NULL OR p_base < 0 OR p_base > p_max OR p_max > 100
+     OR p_request_retention_days IS NULL OR p_request_retention_days NOT BETWEEN 7 AND 3650 THEN
     RAISE EXCEPTION 'INVALID_SHARE';
   END IF;
   PERFORM pg_advisory_xact_lock(hashtext('area_admin_terms'));
   SELECT coalesce(max(version), 0) + 1 INTO v_ver FROM public.area_admin_terms;
   UPDATE public.area_admin_terms SET active = false WHERE active;
   INSERT INTO public.area_admin_terms(version, active, admin_base_share_pct, admin_max_share_pct,
-         notes_ar, background_check_required_from, created_by)
+         notes_ar, background_check_required_from, request_retention_days, created_by)
   VALUES (v_ver, true, p_base, p_max, nullif(btrim(coalesce(p_notes_ar, '')), ''),
-          p_background_check_from, auth.uid());
+          p_background_check_from, p_request_retention_days, auth.uid());
   PERFORM public.write_audit('AREA_ADMIN_TERMS_SET', 'area_admin_terms', v_ver::text,
-    jsonb_build_object('base', p_base, 'max', p_max, 'background_check_from', p_background_check_from));
+    jsonb_build_object('base', p_base, 'max', p_max, 'background_check_from', p_background_check_from, 'retention_days', p_request_retention_days));
   RETURN v_ver;
 END
 $function$;
@@ -546,7 +469,7 @@ $function$;
 -- (complaint_rate counts inverted: lower is better), the sum is clamped to
 -- [0, max - base]. A computed period is never changed afterwards.
 CREATE OR REPLACE FUNCTION public.owner_compute_area_admin_share(
-  p_admin uuid, p_period date, p_inputs jsonb, p_region uuid DEFAULT NULL)
+  p_admin uuid, p_period date, p_inputs jsonb)
  RETURNS numeric
  LANGUAGE plpgsql
  SECURITY DEFINER
@@ -574,11 +497,7 @@ BEGIN
   IF NOT FOUND THEN RAISE EXCEPTION 'NO_ACTIVE_TERMS'; END IF;
   SELECT * INTO v_prof FROM public.area_admin_profiles WHERE user_id = p_admin AND is_active;
   IF NOT FOUND THEN RAISE EXCEPTION 'NOT_AN_AREA_ADMIN'; END IF;
-  v_region := coalesce(p_region, v_prof.region_id);
-  IF NOT EXISTS (SELECT 1 FROM public.admin_region_assignments a
-                  WHERE a.admin_id = p_admin AND a.region_id = v_region) THEN
-    RAISE EXCEPTION 'REGION_NOT_ASSIGNED';
-  END IF;
+  v_region := v_prof.region_id;
   SELECT coalesce(jsonb_agg(to_jsonb(r) ORDER BY r.metric), '[]'::jsonb) INTO v_snapshot
     FROM public.area_admin_performance_rules r WHERE r.is_active;
   FOR v_rule IN SELECT * FROM public.area_admin_performance_rules WHERE is_active ORDER BY metric LOOP
@@ -722,6 +641,24 @@ BEGIN
 END
 $function$;
 
+CREATE OR REPLACE FUNCTION public.owner_deactivate_area_admin(p_user uuid, p_reason text DEFAULT NULL)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+BEGIN
+  IF auth.uid() IS NULL OR NOT public._is_owner_uid(auth.uid()) THEN
+    RAISE EXCEPTION 'Not authorized';
+  END IF;
+  UPDATE public.area_admin_profiles SET is_active = false, updated_at = now()
+   WHERE user_id = p_user AND is_active;
+  IF NOT FOUND THEN RAISE EXCEPTION 'NOT_AN_AREA_ADMIN'; END IF;
+  PERFORM public.write_audit('AREA_ADMIN_DEACTIVATED', 'area_admin_profiles', p_user::text,
+    jsonb_build_object('reason', left(coalesce(p_reason, ''), 300)));
+END
+$function$;
+
 -- ---------------------------------------------------------------- retention
 CREATE OR REPLACE FUNCTION public.purge_area_admin_requests()
  RETURNS integer
@@ -729,11 +666,13 @@ CREATE OR REPLACE FUNCTION public.purge_area_admin_requests()
  SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
 AS $function$
-DECLARE v_n integer;
+DECLARE
+  v_n integer;
+  v_days integer := coalesce((SELECT request_retention_days FROM public.area_admin_terms WHERE active), 90);
 BEGIN
   DELETE FROM public.work_requests
    WHERE account_type = 'area_admin' AND status IN ('rejected', 'cancelled')
-     AND updated_at < now() - interval '90 days';
+     AND updated_at < now() - make_interval(days => v_days);
   GET DIAGNOSTICS v_n = ROW_COUNT;
   RETURN v_n;
 END
@@ -746,15 +685,16 @@ REVOKE ALL ON FUNCTION
   public.set_work_request_region(uuid, uuid),
   public.list_area_admin_requests(text),
   public.area_admin_terms_active(),
-  public.owner_set_area_admin_terms(numeric, numeric, text, date),
+  public.owner_set_area_admin_terms(numeric, numeric, text, date, integer),
   public.owner_upsert_area_admin_rule(text, numeric, numeric, numeric, numeric, boolean),
   public.owner_area_admin_config(),
-  public.owner_compute_area_admin_share(uuid, date, jsonb, uuid),
+  public.owner_compute_area_admin_share(uuid, date, jsonb),
   public.owner_list_area_admin_shares(uuid),
   public.my_area_admin_profile(),
   public.submit_area_admin_background_check(text),
   public.owner_decide_area_admin_background_check(uuid, boolean),
-  public.owner_require_area_admin_background_check(date)
+  public.owner_require_area_admin_background_check(date),
+  public.owner_deactivate_area_admin(uuid, text)
   FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.purge_area_admin_requests() FROM authenticated;
 GRANT EXECUTE ON FUNCTION
@@ -762,15 +702,16 @@ GRANT EXECUTE ON FUNCTION
   public.set_work_request_region(uuid, uuid),
   public.list_area_admin_requests(text),
   public.area_admin_terms_active(),
-  public.owner_set_area_admin_terms(numeric, numeric, text, date),
+  public.owner_set_area_admin_terms(numeric, numeric, text, date, integer),
   public.owner_upsert_area_admin_rule(text, numeric, numeric, numeric, numeric, boolean),
   public.owner_area_admin_config(),
-  public.owner_compute_area_admin_share(uuid, date, jsonb, uuid),
+  public.owner_compute_area_admin_share(uuid, date, jsonb),
   public.owner_list_area_admin_shares(uuid),
   public.my_area_admin_profile(),
   public.submit_area_admin_background_check(text),
   public.owner_decide_area_admin_background_check(uuid, boolean),
-  public.owner_require_area_admin_background_check(date)
+  public.owner_require_area_admin_background_check(date),
+  public.owner_deactivate_area_admin(uuid, text)
   TO authenticated;
 
 -- ---------------------------------------------------------------- cron

@@ -1,7 +1,7 @@
--- Rollback for 525 (area admin). Restores the three replaced functions to their 524-era
--- bodies, drops everything 525 added. It deletes area_admin work requests, area admin
--- profiles, terms, rules and the share ledger (data loss by design). Admin users already
--- created through approval keep their admin rows (revoke them through the admin screens).
+-- Rollback for 525 (area admin). Restores decide_work_request and submit_suggestion to their
+-- pre-525 bodies and drops everything 525 added. It deletes area_admin work requests, area
+-- admin profiles, terms, rules and the share ledger (data loss by design). 525 creates no
+-- admin rows and changes no users.role, so there is nothing to deactivate in admin tables.
 DELETE FROM public.work_requests WHERE account_type = 'area_admin';
 UPDATE public.suggestions SET category = 'other' WHERE category = 'area';
 DO $cron$
@@ -102,77 +102,6 @@ BEGIN
 END
 $function$;
 
-CREATE OR REPLACE FUNCTION public.has_permission(p_permission text, p_region_id uuid DEFAULT NULL::uuid, p_target_admin_id uuid DEFAULT NULL::uuid)
- RETURNS boolean
- LANGUAGE plpgsql
- STABLE SECURITY DEFINER
- SET search_path TO 'public', 'pg_temp'
-AS $function$
-DECLARE
-  v_actor uuid := auth.uid();
-  v_granted boolean;
-  v_default_in_scope boolean;
-BEGIN
-  IF v_actor IS NULL OR p_permission IS NULL OR btrim(p_permission) = '' THEN
-    RETURN false;
-  END IF;
-
-  -- Owner has absolute, universal authority across every permission
-  IF public._is_owner_uid(v_actor) THEN
-    RETURN true;
-  END IF;
-
-  -- Validate permission vocabulary for non-owner admins
-  IF NOT public._valid_permission(p_permission) THEN
-    RETURN false;
-  END IF;
-
-  IF NOT public._is_active_admin_uid(v_actor) THEN
-    RETURN false;
-  END IF;
-
-  -- Geographic scope gate
-  IF p_region_id IS NOT NULL AND NOT public._region_in_scope(v_actor, p_region_id) THEN
-    RETURN false;
-  END IF;
-
-  -- Unassigned admins have no regional footprint: with a NULL region there is
-  -- nothing to scope-check against, so deny (the owner returned above).
-  IF p_region_id IS NULL AND NOT EXISTS (
-    SELECT 1 FROM public.admin_region_assignments a WHERE a.admin_id = v_actor
-  ) THEN
-    RETURN false;
-  END IF;
-
-  -- Target-admin gate (ADMIN_* actions are always supervisor-scoped)
-  IF p_target_admin_id IS NOT NULL
-     AND NOT public.is_supervisor_of(v_actor, p_target_admin_id) THEN
-    RETURN false;
-  END IF;
-
-  -- Explicit grant check
-  SELECT EXISTS (
-    SELECT 1 FROM public.admin_permission_grants g
-    WHERE g.admin_id = v_actor AND g.permission = p_permission
-  ) INTO v_granted;
-  IF v_granted THEN
-    RETURN true;
-  END IF;
-
-  -- Default in-scope matrix for subordinate admins
-  SELECT p_permission IN (
-    'ADMIN_CREATE','ADMIN_ASSIGN','ADMIN_ROLE_ASSIGN','ADMIN_REGION_ASSIGN',
-    'ADMIN_SUPERVISOR_ASSIGN','ADMIN_SUSPEND',
-    'MEMBER_VIEW','MEMBER_VIEW_LOCATION','MEMBER_VIEW_CHAT_HISTORY',
-    'MEMBER_VIEW_COMPLAINTS','MEMBER_VIEW_TIMELINE',
-    'MEMBER_MODERATE','MEMBER_WARN','MEMBER_RESTRICT','MEMBER_SUSPEND',
-    'EMERGENCY_VIEW','OFFER_CREATE','OFFER_REVIEW',
-    'ORDER_VIEW', 'MERCHANT_VIEW', 'DRIVER_VIEW', 'ANALYTICS_VIEW', 'AUDIT_LOG_VIEW'
-  ) INTO v_default_in_scope;
-  RETURN v_default_in_scope;
-END;
-$function$;
-
 CREATE OR REPLACE FUNCTION public.submit_suggestion(p_subject text, p_description text, p_category text DEFAULT 'general'::text, p_app_role text DEFAULT 'customer'::text)
  RETURNS uuid
  LANGUAGE plpgsql
@@ -222,15 +151,16 @@ DROP FUNCTION IF EXISTS public.submit_area_admin_request(text, text, uuid, text,
 DROP FUNCTION IF EXISTS public.set_work_request_region(uuid, uuid);
 DROP FUNCTION IF EXISTS public.list_area_admin_requests(text);
 DROP FUNCTION IF EXISTS public.area_admin_terms_active();
-DROP FUNCTION IF EXISTS public.owner_set_area_admin_terms(numeric, numeric, text, date);
+DROP FUNCTION IF EXISTS public.owner_set_area_admin_terms(numeric, numeric, text, date, integer);
 DROP FUNCTION IF EXISTS public.owner_upsert_area_admin_rule(text, numeric, numeric, numeric, numeric, boolean);
 DROP FUNCTION IF EXISTS public.owner_area_admin_config();
-DROP FUNCTION IF EXISTS public.owner_compute_area_admin_share(uuid, date, jsonb, uuid);
+DROP FUNCTION IF EXISTS public.owner_compute_area_admin_share(uuid, date, jsonb);
 DROP FUNCTION IF EXISTS public.owner_list_area_admin_shares(uuid);
 DROP FUNCTION IF EXISTS public.my_area_admin_profile();
 DROP FUNCTION IF EXISTS public.submit_area_admin_background_check(text);
 DROP FUNCTION IF EXISTS public.owner_decide_area_admin_background_check(uuid, boolean);
 DROP FUNCTION IF EXISTS public.owner_require_area_admin_background_check(date);
+DROP FUNCTION IF EXISTS public.owner_deactivate_area_admin(uuid, text);
 DROP TABLE IF EXISTS public.area_admin_share_periods;
 DROP TABLE IF EXISTS public.area_admin_profiles;
 DROP TABLE IF EXISTS public.area_admin_performance_rules;

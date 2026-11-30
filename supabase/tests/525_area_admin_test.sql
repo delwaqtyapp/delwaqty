@@ -1,7 +1,9 @@
 -- Run after migration 525. Everything is rolled back.
--- Customer applies as area admin -> owner approves -> regional admin with a narrow
--- default permission set; share config clamps at the cap and a computed period never
--- changes; background check flow; purge; new tables have no client access.
+-- Customer applies as area admin -> owner approves -> a profile only: users.role stays
+-- customer, is_admin() and has_permission() stay false, the admin-only paths (receiving
+-- wallets, suggestions triage, appeals) refuse them. Share config clamps at the cap and a
+-- computed period never changes; background check flow; purge with configurable
+-- retention; new tables have no client access.
 BEGIN;
 DO $$
 DECLARE
@@ -29,6 +31,7 @@ BEGIN
   UPDATE public.users SET role = 'owner' WHERE id = ow;
   v_path := c1::text || '/idcard-0000000000000000.jpg';
   v_bg := c1::text || '/background/check-0000000000000.pdf';
+  INSERT INTO storage.buckets(id, name) VALUES ('identity-documents', 'identity-documents') ON CONFLICT DO NOTHING;
   INSERT INTO storage.objects(bucket_id, name) VALUES ('identity-documents', v_path), ('identity-documents', v_bg);
 
   PERFORM set_config('role','none',true);
@@ -70,22 +73,32 @@ BEGIN
   PERFORM set_config('request.jwt.claims', json_build_object('sub', ow::text, 'role', 'authenticated')::text, true);
   PERFORM public.decide_work_request(req, 'approve', NULL);
   PERFORM set_config('role','none',true);
-  IF NOT EXISTS (SELECT 1 FROM public.users WHERE id = c1 AND role = 'admin' AND user_type = 'admin')
-     OR NOT EXISTS (SELECT 1 FROM public.admin_region_assignments WHERE admin_id = c1 AND region_id = reg AND scope = 'descendants')
+  IF NOT EXISTS (SELECT 1 FROM public.users WHERE id = c1 AND role = 'customer' AND user_type = 'customer')
+     OR EXISTS (SELECT 1 FROM public.admin_management WHERE admin_id = c1)
+     OR EXISTS (SELECT 1 FROM public.admin_region_assignments WHERE admin_id = c1)
      OR NOT EXISTS (SELECT 1 FROM public.area_admin_profiles WHERE user_id = c1 AND background_check_status = 'not_required') THEN
-    RAISE EXCEPTION 'approval did not create the area admin';
+    RAISE EXCEPTION 'approval must create a profile only';
   END IF;
 
-  -- narrow default permissions
+  -- not an admin anywhere
   PERFORM set_config('request.jwt.claim.sub', c1::text, true);
   PERFORM set_config('request.jwt.claims', json_build_object('sub', c1::text, 'role', 'authenticated')::text, true);
   PERFORM set_config('role','authenticated',true);
-  IF public.has_permission('ADMIN_CREATE', reg) OR public.has_permission('MEMBER_SUSPEND', reg)
-     OR public.has_permission('MEMBER_VIEW_DOCUMENTS', reg) OR public.has_permission('FINANCIAL_VIEW', reg) THEN
-    RAISE EXCEPTION 'area admin got a broad default permission';
+  IF public.is_admin() OR public.is_admin_for_region(reg) OR public.has_permission('MEMBER_VIEW', reg) THEN
+    RAISE EXCEPTION 'area admin passes an admin check';
   END IF;
-  IF NOT public.has_permission('MEMBER_VIEW', reg) THEN RAISE EXCEPTION 'MEMBER_VIEW missing in region'; END IF;
-  IF public.has_permission('MEMBER_VIEW', root) THEN RAISE EXCEPTION 'permission leaked outside the region'; END IF;
+  BEGIN PERFORM public.admin_create_receiving_wallet(reg, 'wallet', '01000000000', 'X', 'vodafone'); v_err := NULL;
+  EXCEPTION WHEN OTHERS THEN v_err := SQLERRM; END;
+  IF v_err IS NULL THEN RAISE EXCEPTION 'area admin created a receiving wallet'; END IF;
+  BEGIN PERFORM public.admin_list_suggestions(NULL, 50, 0, NULL); v_err := NULL;
+  EXCEPTION WHEN OTHERS THEN v_err := SQLERRM; END;
+  IF v_err IS NULL THEN RAISE EXCEPTION 'area admin listed all suggestions'; END IF;
+  IF (public.decide_appeal(gen_random_uuid(), true, 'x')->>'ok') IS DISTINCT FROM 'false' THEN
+    RAISE EXCEPTION 'area admin decided an appeal';
+  END IF;
+  BEGIN PERFORM public.submit_area_admin_request('Ahmed Ali', v_path, reg, '1'); v_err := NULL;
+  EXCEPTION WHEN OTHERS THEN v_err := SQLERRM; END;
+  IF v_err IS DISTINCT FROM 'ALREADY_AREA_ADMIN' THEN RAISE EXCEPTION 'resubmit: %', v_err; END IF;
 
   -- share config: owner only, clamp at the cap, a period never changes
   BEGIN PERFORM public.owner_set_area_admin_terms(); v_err := NULL;
@@ -96,7 +109,10 @@ BEGIN
   BEGIN PERFORM public.owner_set_area_admin_terms(60, 50); v_err := NULL;
   EXCEPTION WHEN OTHERS THEN v_err := SQLERRM; END;
   IF v_err IS DISTINCT FROM 'INVALID_SHARE' THEN RAISE EXCEPTION 'bad terms: %', v_err; END IF;
-  PERFORM public.owner_set_area_admin_terms();
+  BEGIN PERFORM public.owner_set_area_admin_terms(33.33, 50, NULL, NULL, 3); v_err := NULL;
+  EXCEPTION WHEN OTHERS THEN v_err := SQLERRM; END;
+  IF v_err IS DISTINCT FROM 'INVALID_SHARE' THEN RAISE EXCEPTION 'bad retention: %', v_err; END IF;
+  PERFORM public.owner_set_area_admin_terms(33.33, 50, NULL, NULL, 30);
   SELECT admin_base_share_pct INTO v_n FROM public.area_admin_terms_active();
   IF v_n <> 33.33 THEN RAISE EXCEPTION 'base share default %', v_n; END IF;
   PERFORM public.owner_upsert_area_admin_rule('rating', 1, 3, 5, 10);
@@ -148,8 +164,18 @@ BEGIN
          terms_accepted_at, status, rejection_reason, updated_at)
   VALUES (c2, 'area_admin', 'area_admin', 'Old One', c2::text || '/idcard-0000000000000000.jpg', reg,
           now(), 'rejected', 'x', now() - interval '91 days'),
+         (c2, 'area_admin', 'area_admin', 'Mid One', c2::text || '/idcard-0000000000000000.jpg', reg,
+          now(), 'rejected', 'x', now() - interval '40 days'),
          (c2, 'area_admin', 'area_admin', 'New One', c2::text || '/idcard-0000000000000000.jpg', reg,
           now(), 'rejected', 'x', now() - interval '10 days');
-  IF public.purge_area_admin_requests() <> 1 THEN RAISE EXCEPTION 'purge count'; END IF;
+  IF public.purge_area_admin_requests() <> 2 THEN RAISE EXCEPTION 'purge count (30 day retention)'; END IF;
+  -- deactivation is owner-only and removes the profile from my_area_admin_profile
+  PERFORM set_config('request.jwt.claim.sub', ow::text, true);
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', ow::text, 'role', 'authenticated')::text, true);
+  PERFORM set_config('role','authenticated',true);
+  PERFORM public.owner_deactivate_area_admin(c1, 'test');
+  PERFORM set_config('request.jwt.claim.sub', c1::text, true);
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', c1::text, 'role', 'authenticated')::text, true);
+  IF EXISTS (SELECT 1 FROM public.my_area_admin_profile()) THEN RAISE EXCEPTION 'profile still active'; END IF;
 END $$;
 ROLLBACK;

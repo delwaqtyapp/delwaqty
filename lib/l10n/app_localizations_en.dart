@@ -10581,7 +10581,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get adminOwnerOnly => 'Only the account owner can do this for now.';
 
   @override
-  String get walletTitle => 'Commission account';
+  String get walletTitle => 'Commission';
 
   @override
   String get walletOwed => 'You owe the platform';
@@ -10692,4 +10692,31 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get handoffComplaintSent => 'Report sent to the platform.';
+
+  @override
+  String get walletAmountInvalid =>
+      'Enter an amount above zero, such as 200 or 150.50.';
+
+  @override
+  String get walletErrPending =>
+      'You already have several top-up requests waiting. Wait for review first.';
+
+  @override
+  String get walletErrProof => 'The attached proof is not valid.';
+
+  @override
+  String get walletErrNoMerchant => 'No shop found for this account.';
+
+  @override
+  String get walletPayeeTitle => 'Send the top-up to';
+
+  @override
+  String get walletPayeeCopy => 'Copy';
+
+  @override
+  String get walletPayeeCopied => 'Copied';
+
+  @override
+  String get walletGraceNeutral =>
+      'Pay the amount you owe to keep your shop open.';
 }

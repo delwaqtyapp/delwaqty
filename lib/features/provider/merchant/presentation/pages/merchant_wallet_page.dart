@@ -1,5 +1,6 @@
 import 'package:delwaqty/features/provider/merchant/presentation/providers/merchant_providers.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:timezone/data/latest.dart' as tzdata;
@@ -12,6 +13,30 @@ import 'package:delwaqty/shared/widgets/error_state.dart';
 import 'package:delwaqty/features/provider/merchant/data/direct_payments_api.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/widgets/direct_common.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
+
+/// Parses a typed amount. Accepts Arabic-Indic and Persian digits and the
+/// Arabic decimal separator. Returns null unless finite, positive and sane.
+num? parseWalletAmount(String raw) {
+  const arabic = '٠١٢٣٤٥٦٧٨٩', persian = '۰۱۲۳۴۵۶۷۸۹';
+  final b = StringBuffer();
+  for (final r in raw.trim().runes) {
+    final c = String.fromCharCode(r);
+    final a = arabic.indexOf(c), p = persian.indexOf(c);
+    if (a >= 0) {
+      b.write(a);
+    } else if (p >= 0) {
+      b.write(p);
+    } else if (c == '٫' || c == ',' || c == '،') {
+      b.write('.');
+    } else {
+      b.write(c);
+    }
+  }
+  final text = b.toString();
+  if (!RegExp(r'^\d{1,7}(\.\d{1,2})?$').hasMatch(text)) return null;
+  final v = num.parse(text);
+  return v > 0 && v.isFinite ? v : null;
+}
 
 /// The merchant's prepaid commission account: balance, lock state, history
 /// and top-up requests. Money moves only through the server RPCs.
@@ -68,9 +93,10 @@ class _MerchantWalletPageState extends ConsumerState<MerchantWalletPage> {
 
   Future<void> _topup() async {
     final l = AppLocalizations.of(context);
-    final amount = num.tryParse(_amount.text.trim().replaceAll(',', '.'));
-    if (_busy || amount == null || amount <= 0) {
-      context.showAppSnackBar(l.directInvalid, isError: true);
+    final amount = parseWalletAmount(_amount.text);
+    if (_busy) return;
+    if (amount == null) {
+      context.showAppSnackBar(l.walletAmountInvalid, isError: true);
       return;
     }
     setState(() => _busy = true);
@@ -171,16 +197,60 @@ class _MerchantWalletPageState extends ConsumerState<MerchantWalletPage> {
                               'warning' => l.walletStateWarning,
                               _ => l.walletStateGrace,
                             }),
-                            if (!w.locked && w.graceEndsAt != null)
-                              Text(l.walletGraceEnds(_date(w.graceEndsAt!))),
+                            if (!w.locked &&
+                                w.graceEndsAt != null &&
+                                w.graceEndsAt!.isAfter(DateTime.now()))
+                              Padding(
+                                padding: const EdgeInsetsDirectional.only(
+                                  top: AppSpacing.sm,
+                                ),
+                                child: Text(
+                                  l.walletGraceEnds(
+                                    isolateLtr(_date(w.graceEndsAt!)),
+                                  ),
+                                ),
+                              )
+                            else if (!w.locked)
+                              Padding(
+                                padding: const EdgeInsetsDirectional.only(
+                                  top: AppSpacing.sm,
+                                ),
+                                child: Text(l.walletGraceNeutral),
+                              ),
                             if (w.debtCap != null)
-                              Text(l.walletDebtCap(_money(l, w.debtCap!))),
+                              Padding(
+                                padding: const EdgeInsetsDirectional.only(
+                                  top: AppSpacing.sm,
+                                ),
+                                child: Text(
+                                  l.walletDebtCap(_money(l, w.debtCap!)),
+                                ),
+                              ),
                           ],
                         ],
                       ),
                     ),
                   ),
                   const SizedBox(height: AppSpacing.lg),
+                  if (w.payee != null && w.payee!.isNotEmpty)
+                    Card(
+                      child: ListTile(
+                        title: Text(l.walletPayeeTitle),
+                        subtitle: SelectableText(isolateLtr(w.payee!)),
+                        trailing: IconButton(
+                          tooltip: l.walletPayeeCopy,
+                          icon: const Icon(Icons.copy),
+                          onPressed: () async {
+                            await Clipboard.setData(
+                              ClipboardData(text: w.payee!),
+                            );
+                            if (context.mounted) {
+                              context.showAppSnackBar(l.walletPayeeCopied);
+                            }
+                          },
+                        ),
+                      ),
+                    ),
                   Text(
                     l.walletTopupHelp,
                     style: Theme.of(context).textTheme.bodyMedium,

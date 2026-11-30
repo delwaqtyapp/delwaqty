@@ -96,6 +96,7 @@ class MerchantWallet {
     required this.graceEndsAt,
     required this.ledger,
     required this.topups,
+    this.payee,
   });
   factory MerchantWallet.fromJson(Map<String, dynamic> row) {
     final st = Map<String, dynamic>.from(row['status'] as Map);
@@ -106,6 +107,7 @@ class MerchantWallet {
       debt: st['debt'] as num,
       debtCap: st['debt_cap'] as num?,
       graceEndsAt: ends == null ? null : DateTime.parse(ends),
+      payee: (row['payee'] as String?)?.trim(),
       ledger: (row['ledger'] as List)
           .map(
             (e) =>
@@ -123,6 +125,9 @@ class MerchantWallet {
   final DateTime? graceEndsAt;
   final List<WalletLedgerEntry> ledger;
   final List<WalletTopup> topups;
+
+  /// Platform top-up destination, shown only when the server returns one.
+  final String? payee;
   bool get locked => state == 'locked';
 }
 

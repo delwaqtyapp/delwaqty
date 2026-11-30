@@ -125,6 +125,16 @@ void main() {
     expect(sent?['p_merchant_id'], 'selected-store');
     expect(tester.takeException(), isNull);
   });
+  test('wallet amount parsing', () {
+    expect(parseWalletAmount('٢٠٠'), 200);
+    expect(parseWalletAmount('150,5'), 150.5);
+    expect(parseWalletAmount('١٥٠٫٥٠'), 150.5);
+    expect(parseWalletAmount('Infinity'), isNull);
+    expect(parseWalletAmount('0'), isNull);
+    expect(parseWalletAmount('-5'), isNull);
+    expect(parseWalletAmount('1e9'), isNull);
+    expect(parseWalletAmount(''), isNull);
+  });
   testWidgets('customer quote acceptance sends the displayed quote and total', (
     t,
   ) async {

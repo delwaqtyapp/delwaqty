@@ -10588,4 +10588,30 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get handoffComplaintSent => 'البلاغ اتبعت للمنصة.';
+
+  @override
+  String get walletAmountInvalid => 'اكتب مبلغ أكبر من صفر، زي 200 أو 150.50.';
+
+  @override
+  String get walletErrPending =>
+      'عندك طلبات شحن كتير مستنية. استنى المراجعة الأول.';
+
+  @override
+  String get walletErrProof => 'الإثبات المرفق مش صالح.';
+
+  @override
+  String get walletErrNoMerchant => 'مفيش محل لحسابك ده.';
+
+  @override
+  String get walletPayeeTitle => 'حوّل مبلغ الشحن على';
+
+  @override
+  String get walletPayeeCopy => 'نسخ';
+
+  @override
+  String get walletPayeeCopied => 'اتنسخ';
+
+  @override
+  String get walletGraceNeutral =>
+      'سدّد المبلغ اللي عليك علشان محلك يفضل مفتوح.';
 }

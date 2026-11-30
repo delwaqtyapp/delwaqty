@@ -3755,7 +3755,7 @@
   "podNotAssigned": "This delivery is not assigned to you. Go back and refresh.",
   "podDisabledHint": "Take a photo and choose a reason to enable completion.",
   "adminOwnerOnly": "Only the account owner can do this for now.",
-  "walletTitle": "Commission account",
+  "walletTitle": "Commission",
   "walletOwed": "You owe the platform",
   "walletCredit": "Your credit",
   "walletSettled": "Account is clear",
@@ -3790,5 +3790,13 @@
   "handoffDone": "Saved",
   "handoffComplaintSent": "Report sent to the platform.",
   "@walletGraceEnds": {"placeholders": {"date": {"type": "String"}}},
-  "@walletDebtCap": {"placeholders": {"amount": {"type": "String"}}}
+  "@walletDebtCap": {"placeholders": {"amount": {"type": "String"}}},
+  "walletAmountInvalid": "Enter an amount above zero, such as 200 or 150.50.",
+  "walletErrPending": "You already have several top-up requests waiting. Wait for review first.",
+  "walletErrProof": "The attached proof is not valid.",
+  "walletErrNoMerchant": "No shop found for this account.",
+  "walletPayeeTitle": "Send the top-up to",
+  "walletPayeeCopy": "Copy",
+  "walletPayeeCopied": "Copied",
+  "walletGraceNeutral": "Pay the amount you owe to keep your shop open."
 }

@@ -19763,7 +19763,7 @@ abstract class AppLocalizations {
   /// No description provided for @walletTitle.
   ///
   /// In en, this message translates to:
-  /// **'Commission account'**
+  /// **'Commission'**
   String get walletTitle;
 
   /// No description provided for @walletOwed.
@@ -19963,6 +19963,54 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Report sent to the platform.'**
   String get handoffComplaintSent;
+
+  /// No description provided for @walletAmountInvalid.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter an amount above zero, such as 200 or 150.50.'**
+  String get walletAmountInvalid;
+
+  /// No description provided for @walletErrPending.
+  ///
+  /// In en, this message translates to:
+  /// **'You already have several top-up requests waiting. Wait for review first.'**
+  String get walletErrPending;
+
+  /// No description provided for @walletErrProof.
+  ///
+  /// In en, this message translates to:
+  /// **'The attached proof is not valid.'**
+  String get walletErrProof;
+
+  /// No description provided for @walletErrNoMerchant.
+  ///
+  /// In en, this message translates to:
+  /// **'No shop found for this account.'**
+  String get walletErrNoMerchant;
+
+  /// No description provided for @walletPayeeTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Send the top-up to'**
+  String get walletPayeeTitle;
+
+  /// No description provided for @walletPayeeCopy.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy'**
+  String get walletPayeeCopy;
+
+  /// No description provided for @walletPayeeCopied.
+  ///
+  /// In en, this message translates to:
+  /// **'Copied'**
+  String get walletPayeeCopied;
+
+  /// No description provided for @walletGraceNeutral.
+  ///
+  /// In en, this message translates to:
+  /// **'Pay the amount you owe to keep your shop open.'**
+  String get walletGraceNeutral;
 }
 
 class _AppLocalizationsDelegate

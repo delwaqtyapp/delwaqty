@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:delwaqty/features/customer/commerce/commerce_module.dart';
 import 'package:delwaqty/features/customer/commerce/domain/entities/order.dart';
+import 'package:delwaqty/features/customer/commerce/presentation/order_again.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
@@ -225,6 +226,21 @@ class _OrderCard extends StatelessWidget {
                   ),
               ],
             ),
+            if (order.status == OrderStatus.delivered ||
+                order.status == OrderStatus.cancelled) ...[
+              const SizedBox(height: 8),
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: Consumer(
+                  builder: (context, ref, _) => OutlinedButton.icon(
+                    key: Key('orderAgain_${order.id}'),
+                    onPressed: () => orderAgain(context, ref, order),
+                    icon: const Icon(Icons.replay_rounded, size: 18),
+                    label: Text(l10n.orderAgain),
+                  ),
+                ),
+              ),
+            ],
             const SizedBox(height: 8),
             Row(
               children: [

@@ -10221,4 +10221,18 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get problemRadarSignalOtpExpiredUnverified => 'Codes expired unused';
+
+  @override
+  String get orderAgain => 'Order again';
+
+  @override
+  String get orderAgainClosed => 'This store is closed right now. Try again when it opens.';
+
+  @override
+  String get orderAgainNoneAvailable => 'Those items are not available right now.';
+
+  @override
+  String orderAgainSomeUnavailable(int count) {
+    return '$count items were not available and were left out.';
+  }
 }

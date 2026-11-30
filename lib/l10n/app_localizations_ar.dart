@@ -10131,4 +10131,18 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get problemRadarSignalOtpExpiredUnverified => 'رموز انتهت دون استخدام';
+
+  @override
+  String get orderAgain => 'اطلب مرة أخرى';
+
+  @override
+  String get orderAgainClosed => 'المتجر مغلق الآن. جرّب مرة أخرى عند فتحه.';
+
+  @override
+  String get orderAgainNoneAvailable => 'هذه المنتجات غير متاحة الآن.';
+
+  @override
+  String orderAgainSomeUnavailable(int count) {
+    return 'تعذّر إضافة $count منتجات لعدم توفرها.';
+  }
 }

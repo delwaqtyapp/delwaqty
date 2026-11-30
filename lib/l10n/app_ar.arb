@@ -3547,5 +3547,9 @@
   "problemRadarSignalPushFailed": "إشعارات فاشلة",
   "problemRadarSignalPaymentFailed": "مدفوعات فاشلة",
   "problemRadarSignalOtpLockouts": "أرقام مقفلة من رمز التحقق",
-  "problemRadarSignalOtpExpiredUnverified": "رموز انتهت دون استخدام"
+  "problemRadarSignalOtpExpiredUnverified": "رموز انتهت دون استخدام",
+  "orderAgain": "اطلب مرة أخرى",
+  "orderAgainClosed": "المتجر مغلق الآن. جرّب مرة أخرى عند فتحه.",
+  "orderAgainNoneAvailable": "هذه المنتجات غير متاحة الآن.",
+  "orderAgainSomeUnavailable": "تعذّر إضافة {count} منتجات لعدم توفرها."
 }

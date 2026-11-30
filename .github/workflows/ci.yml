@@ -155,6 +155,7 @@ jobs:
           -f supabase/tests/478_identity_documents_policies_test.sql
           -f supabase/tests/523_admin_write_permissions_test.sql
           -f supabase/tests/521_order_chats_test.sql
+          -f supabase/tests/525_area_admin_test.sql
   build:
     name: Build APK (${{ matrix.flavor }})
     needs: changes

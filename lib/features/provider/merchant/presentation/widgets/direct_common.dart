@@ -41,14 +41,24 @@ Future<bool> directConfirm(
               onPressed: () => Navigator.pop(ctx, false),
               child: Text(
                 l.cancel,
-                style: const TextStyle(fontFamily: 'Cairo'),
+                style: TextStyle(
+                  fontFamily: Theme.of(context)
+                      .textTheme
+                      .bodyMedium
+                      ?.fontFamily,
+                ),
               ),
             ),
             FilledButton(
               onPressed: () => Navigator.pop(ctx, true),
               child: Text(
                 l.confirm,
-                style: const TextStyle(fontFamily: 'Cairo'),
+                style: TextStyle(
+                  fontFamily: Theme.of(context)
+                      .textTheme
+                      .bodyMedium
+                      ?.fontFamily,
+                ),
               ),
             ),
           ],

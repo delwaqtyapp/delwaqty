@@ -3593,7 +3593,7 @@
   "directPaidMarked": "تم تسجيل التحويل. في انتظار تأكيد المتجر للاستلام.",
   "directConfirmed": "المتجر أكد استلام المبلغ",
   "directClosed": "اتقفل بدون تأكيد الدفع",
-  "directCancelledPaid": "الطلب اتلغى بعد الدفع. تواصل مع المتجر لاسترداد المبلغ مباشرة. المنصة بتسجل الاسترداد.",
+  "directCancelledPaid": "الطلب اتلغى. لو حوّلت أي مبلغ، تواصل مع المتجر لاسترداده مباشرة.",
   "directFee": "رسوم التوصيل",
   "directPropose": "اقتراح رسوم التوصيل",
   "directReceived": "استلمت المبلغ بالكامل",
@@ -3616,5 +3616,14 @@
   "directCancelled": "التحويل المباشر اتقفل بسبب إلغاء الطلب.",
   "directFeeBounds": "رسوم التوصيل خارج حدود المالك. راجع الدعم لمعرفة النطاق المتاح.",
   "directNoDriver": "لازم سائق يتحدد قبل اقتراح رسوم التوصيل.",
-  "directLimitsMissing": "المالك لسه محددش حدود رسوم التوصيل."
+  "directLimitsMissing": "المالك لسه محددش حدود رسوم التوصيل.",
+  "directExpiresIn": "ينتهي خلال {time} دقيقة",
+  "@directExpiresIn": {"placeholders": {"time": {"type": "String"}}},
+  "directDeadlineIn": "تأكيد الاستلام خلال {hours} ساعة و{minutes} دقيقة",
+  "@directDeadlineIn": {"placeholders": {"hours": {"type": "String"}, "minutes": {"type": "String"}}},
+  "directTimeExpired": "انتهت المدة. حدّث لمعرفة الحالة الحالية.",
+  "directDriverOffer": "المتجر عارض رسوم التوصيل دي",
+  "directDuesShort": "المستحقات",
+  "directCustomerExplain": "هتحوّل للمتجر مباشرة بعد موافقتك على رسوم التوصيل والإجمالي. مفيش تحويل تلقائي.",
+  "directOffersShort": "عروض التوصيل"
 }

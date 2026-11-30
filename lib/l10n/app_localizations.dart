@@ -19409,7 +19409,7 @@ abstract class AppLocalizations {
   /// No description provided for @directCancelledPaid.
   ///
   /// In en, this message translates to:
-  /// **'Order cancelled after payment. Contact the store for a direct refund. The platform records the refund.'**
+  /// **'Order cancelled. If you transferred any amount, contact the store for a direct refund.'**
   String get directCancelledPaid;
 
   /// No description provided for @directFee.
@@ -19549,6 +19549,48 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The owner has not set delivery fee limits yet.'**
   String get directLimitsMissing;
+
+  /// No description provided for @directExpiresIn.
+  ///
+  /// In en, this message translates to:
+  /// **'Expires in {time} min'**
+  String directExpiresIn(String time);
+
+  /// No description provided for @directDeadlineIn.
+  ///
+  /// In en, this message translates to:
+  /// **'Confirm receipt within {hours} h {minutes} min'**
+  String directDeadlineIn(String hours, String minutes);
+
+  /// No description provided for @directTimeExpired.
+  ///
+  /// In en, this message translates to:
+  /// **'Expired. Refresh for the latest status.'**
+  String get directTimeExpired;
+
+  /// No description provided for @directDriverOffer.
+  ///
+  /// In en, this message translates to:
+  /// **'The store offers this delivery fee'**
+  String get directDriverOffer;
+
+  /// No description provided for @directDuesShort.
+  ///
+  /// In en, this message translates to:
+  /// **'Fees owed'**
+  String get directDuesShort;
+
+  /// No description provided for @directCustomerExplain.
+  ///
+  /// In en, this message translates to:
+  /// **'You pay the store directly after accepting the delivery fee and total. No money is transferred automatically.'**
+  String get directCustomerExplain;
+
+  /// No description provided for @directOffersShort.
+  ///
+  /// In en, this message translates to:
+  /// **'Delivery offers'**
+  String get directOffersShort;
 }
 
 class _AppLocalizationsDelegate

@@ -10290,7 +10290,7 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get directCancelledPaid =>
-      'الطلب اتلغى بعد الدفع. تواصل مع المتجر لاسترداد المبلغ مباشرة. المنصة بتسجل الاسترداد.';
+      'الطلب اتلغى. لو حوّلت أي مبلغ، تواصل مع المتجر لاسترداده مباشرة.';
 
   @override
   String get directFee => 'رسوم التوصيل';
@@ -10366,4 +10366,30 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get directLimitsMissing => 'المالك لسه محددش حدود رسوم التوصيل.';
+
+  @override
+  String directExpiresIn(String time) {
+    return 'ينتهي خلال $time دقيقة';
+  }
+
+  @override
+  String directDeadlineIn(String hours, String minutes) {
+    return 'تأكيد الاستلام خلال $hours ساعة و$minutes دقيقة';
+  }
+
+  @override
+  String get directTimeExpired => 'انتهت المدة. حدّث لمعرفة الحالة الحالية.';
+
+  @override
+  String get directDriverOffer => 'المتجر عارض رسوم التوصيل دي';
+
+  @override
+  String get directDuesShort => 'المستحقات';
+
+  @override
+  String get directCustomerExplain =>
+      'هتحوّل للمتجر مباشرة بعد موافقتك على رسوم التوصيل والإجمالي. مفيش تحويل تلقائي.';
+
+  @override
+  String get directOffersShort => 'عروض التوصيل';
 }

@@ -3694,7 +3694,7 @@
   "directPaidMarked": "Transfer reported. Waiting for the store to confirm receipt.",
   "directConfirmed": "The store confirmed receipt",
   "directClosed": "Closed without confirmed payment",
-  "directCancelledPaid": "Order cancelled after payment. Contact the store for a direct refund. The platform records the refund.",
+  "directCancelledPaid": "Order cancelled. If you transferred any amount, contact the store for a direct refund.",
   "directFee": "Delivery fee",
   "directPropose": "Propose delivery fee",
   "directReceived": "I received the full amount",
@@ -3717,5 +3717,14 @@
   "directCancelled": "Direct transfer closed because the order was cancelled.",
   "directFeeBounds": "The delivery fee is outside the owner limits. Ask support for the allowed range.",
   "directNoDriver": "A driver must be assigned before proposing a fee.",
-  "directLimitsMissing": "The owner has not set delivery fee limits yet."
+  "directLimitsMissing": "The owner has not set delivery fee limits yet.",
+  "directExpiresIn": "Expires in {time} min",
+  "@directExpiresIn": {"placeholders": {"time": {"type": "String"}}},
+  "directDeadlineIn": "Confirm receipt within {hours} h {minutes} min",
+  "@directDeadlineIn": {"placeholders": {"hours": {"type": "String"}, "minutes": {"type": "String"}}},
+  "directTimeExpired": "Expired. Refresh for the latest status.",
+  "directDriverOffer": "The store offers this delivery fee",
+  "directDuesShort": "Fees owed",
+  "directCustomerExplain": "You pay the store directly after accepting the delivery fee and total. No money is transferred automatically.",
+  "directOffersShort": "Delivery offers"
 }

@@ -86,6 +86,7 @@ class _OrderTrackingPageState extends ConsumerState<OrderTrackingPage>
                 OrderTransferFlow(
                   orderId: order.id,
                   actor: DirectActor.customer,
+                  revision: order.status,
                   legacy: CustomerOrderPaymentsCard(
                     orderId: order.id,
                     merchantId: order.merchantId,

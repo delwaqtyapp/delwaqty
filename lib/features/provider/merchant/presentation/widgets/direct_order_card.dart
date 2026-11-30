@@ -20,9 +20,11 @@ class DirectOrderCard extends ConsumerStatefulWidget {
     super.key,
     required this.orderId,
     required this.actor,
+    this.revision,
   });
   final String orderId;
   final DirectActor actor;
+  final Object? revision;
   @override
   ConsumerState<DirectOrderCard> createState() => _DirectOrderCardState();
 }
@@ -33,6 +35,7 @@ class _DirectOrderCardState extends ConsumerState<DirectOrderCard> {
   bool _loading = true, _busy = false;
   Timer? _timer;
   Duration _offset = Duration.zero;
+  int _generation = 0;
   DirectPaymentsApi get _api => ref.read(directPaymentsApiProvider);
   @override
   void initState() {
@@ -47,7 +50,9 @@ class _DirectOrderCardState extends ConsumerState<DirectOrderCard> {
   @override
   void didUpdateWidget(covariant DirectOrderCard old) {
     super.didUpdateWidget(old);
-    if (old.orderId != widget.orderId || old.actor != widget.actor) {
+    if (old.orderId != widget.orderId ||
+        old.actor != widget.actor ||
+        old.revision != widget.revision) {
       _data = null;
       _payee = null;
       _load();
@@ -63,6 +68,7 @@ class _DirectOrderCardState extends ConsumerState<DirectOrderCard> {
 
   Future<void> _load() async {
     final id = widget.orderId;
+    final generation = ++_generation;
     setState(() {
       _loading = true;
       _error = null;
@@ -76,7 +82,7 @@ class _DirectOrderCardState extends ConsumerState<DirectOrderCard> {
           ['awaiting_payment', 'paid_marked'].contains(data['state'])) {
         payee = await _api.payee(id);
       }
-      if (mounted && id == widget.orderId)
+      if (mounted && id == widget.orderId && generation == _generation)
         setState(() {
           _data = data;
           _payee = payee;
@@ -84,13 +90,14 @@ class _DirectOrderCardState extends ConsumerState<DirectOrderCard> {
           _offset = now?.difference(DateTime.now().toUtc()) ?? Duration.zero;
         });
     } catch (e) {
-      if (mounted && id == widget.orderId)
+      if (mounted && id == widget.orderId && generation == _generation)
         setState(() {
           _error = e;
           _data = null;
         });
     } finally {
-      if (mounted && id == widget.orderId) setState(() => _loading = false);
+      if (mounted && id == widget.orderId && generation == _generation)
+        setState(() => _loading = false);
     }
   }
 
@@ -155,7 +162,7 @@ class _DirectOrderCardState extends ConsumerState<DirectOrderCard> {
       final methods = (data['methods'] as List?) ?? [];
       if (widget.actor != DirectActor.customer || methods.isEmpty)
         return const SizedBox.shrink();
-      content.add(Text(l.directExplain));
+      content.add(Text(l.directCustomerExplain));
       for (final raw in methods) {
         final m = DirectMethod.fromJson(Map<String, dynamic>.from(raw as Map));
         content.add(
@@ -194,7 +201,9 @@ class _DirectOrderCardState extends ConsumerState<DirectOrderCard> {
             quote == null
                 ? l.directAwaitQuote
                 : quote['status'] == 'proposed'
-                ? l.directAwaitDriver
+                ? (widget.actor == DirectActor.driver
+                      ? l.directDriverOffer
+                      : l.directAwaitDriver)
                 : l.directAcceptTotal,
           ),
         );
@@ -211,8 +220,12 @@ class _DirectOrderCardState extends ConsumerState<DirectOrderCard> {
             content.add(
               Text(
                 expired
-                    ? l.directExpired
-                    : '${l.directQuoteExpiry}: ${isolateLtr('${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')}')}',
+                    ? l.directTimeExpired
+                    : l.directExpiresIn(
+                        isolateLtr(
+                          '${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')}',
+                        ),
+                      ),
               ),
             );
           }
@@ -223,7 +236,12 @@ class _DirectOrderCardState extends ConsumerState<DirectOrderCard> {
               onPressed: canAct ? _propose : null,
               child: Text(
                 l.directPropose,
-                style: const TextStyle(fontFamily: 'Cairo'),
+                style: TextStyle(
+                  fontFamily: Theme.of(context)
+                      .textTheme
+                      .bodyMedium
+                      ?.fontFamily,
+                ),
               ),
             ),
           );
@@ -241,7 +259,12 @@ class _DirectOrderCardState extends ConsumerState<DirectOrderCard> {
                   : null,
               child: Text(
                 l.directAcceptFee,
-                style: const TextStyle(fontFamily: 'Cairo'),
+                style: TextStyle(
+                  fontFamily: Theme.of(context)
+                      .textTheme
+                      .bodyMedium
+                      ?.fontFamily,
+                ),
               ),
             ),
           );
@@ -252,7 +275,12 @@ class _DirectOrderCardState extends ConsumerState<DirectOrderCard> {
                   : null,
               child: Text(
                 l.directDecline,
-                style: const TextStyle(fontFamily: 'Cairo'),
+                style: TextStyle(
+                  fontFamily: Theme.of(context)
+                      .textTheme
+                      .bodyMedium
+                      ?.fontFamily,
+                ),
               ),
             ),
           );
@@ -279,7 +307,12 @@ class _DirectOrderCardState extends ConsumerState<DirectOrderCard> {
                   : null,
               child: Text(
                 l.directAcceptTotal,
-                style: const TextStyle(fontFamily: 'Cairo'),
+                style: TextStyle(
+                  fontFamily: Theme.of(context)
+                      .textTheme
+                      .bodyMedium
+                      ?.fontFamily,
+                ),
               ),
             ),
           );
@@ -292,7 +325,12 @@ class _DirectOrderCardState extends ConsumerState<DirectOrderCard> {
                   : null,
               child: Text(
                 l.directDecline,
-                style: const TextStyle(fontFamily: 'Cairo'),
+                style: TextStyle(
+                  fontFamily: Theme.of(context)
+                      .textTheme
+                      .bodyMedium
+                      ?.fontFamily,
+                ),
               ),
             ),
           );
@@ -338,7 +376,12 @@ class _DirectOrderCardState extends ConsumerState<DirectOrderCard> {
                     : null,
                 child: Text(
                   l.directMarkPaid,
-                  style: const TextStyle(fontFamily: 'Cairo'),
+                  style: TextStyle(
+                    fontFamily: Theme.of(context)
+                        .textTheme
+                        .bodyMedium
+                        ?.fontFamily,
+                  ),
                 ),
               ),
             );
@@ -348,7 +391,12 @@ class _DirectOrderCardState extends ConsumerState<DirectOrderCard> {
           final remaining = deadline.difference(now);
           content.add(
             Text(
-              '${l.directConfirmDeadline}: ${remaining.isNegative ? l.directDisputed : isolateLtr('${remaining.inMinutes}:${(remaining.inSeconds % 60).toString().padLeft(2, '0')}')}',
+              remaining.isNegative
+                  ? l.directTimeExpired
+                  : l.directDeadlineIn(
+                      isolateLtr('${remaining.inHours}'),
+                      isolateLtr('${remaining.inMinutes % 60}'),
+                    ),
             ),
           );
         }
@@ -364,7 +412,12 @@ class _DirectOrderCardState extends ConsumerState<DirectOrderCard> {
                   : null,
               child: Text(
                 l.directReceived,
-                style: const TextStyle(fontFamily: 'Cairo'),
+                style: TextStyle(
+                  fontFamily: Theme.of(context)
+                      .textTheme
+                      .bodyMedium
+                      ?.fontFamily,
+                ),
               ),
             ),
           );
@@ -379,7 +432,12 @@ class _DirectOrderCardState extends ConsumerState<DirectOrderCard> {
                   : null,
               child: Text(
                 l.directNotReceived,
-                style: const TextStyle(fontFamily: 'Cairo'),
+                style: TextStyle(
+                  fontFamily: Theme.of(context)
+                      .textTheme
+                      .bodyMedium
+                      ?.fontFamily,
+                ),
               ),
             ),
           );
@@ -407,7 +465,15 @@ class _DirectOrderCardState extends ConsumerState<DirectOrderCard> {
           children: [
             Text(l.directTitle, style: Theme.of(context).textTheme.titleMedium),
             const SizedBox(height: AppSpacing.sm),
-            ...content,
+            for (var i = 0; i < content.length; i++) ...[
+              if (i > 0)
+                SizedBox(
+                  height: content[i] is ButtonStyleButton
+                      ? AppSpacing.md
+                      : AppSpacing.sm,
+                ),
+              content[i],
+            ],
             Align(
               alignment: AlignmentDirectional.centerEnd,
               child: IconButton(
@@ -463,7 +529,12 @@ class _FeeDialogState extends State<_FeeDialog> {
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(context),
-          child: Text(l.cancel, style: const TextStyle(fontFamily: 'Cairo')),
+          child: Text(
+            l.cancel,
+            style: TextStyle(
+              fontFamily: Theme.of(context).textTheme.bodyMedium?.fontFamily,
+            ),
+          ),
         ),
         FilledButton(
           onPressed: () {
@@ -472,7 +543,9 @@ class _FeeDialogState extends State<_FeeDialog> {
           },
           child: Text(
             l.directPropose,
-            style: const TextStyle(fontFamily: 'Cairo'),
+            style: TextStyle(
+              fontFamily: Theme.of(context).textTheme.bodyMedium?.fontFamily,
+            ),
           ),
         ),
       ],

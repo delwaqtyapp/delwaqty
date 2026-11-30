@@ -10380,7 +10380,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get directCancelledPaid =>
-      'Order cancelled after payment. Contact the store for a direct refund. The platform records the refund.';
+      'Order cancelled. If you transferred any amount, contact the store for a direct refund.';
 
   @override
   String get directFee => 'Delivery fee';
@@ -10461,4 +10461,30 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get directLimitsMissing =>
       'The owner has not set delivery fee limits yet.';
+
+  @override
+  String directExpiresIn(String time) {
+    return 'Expires in $time min';
+  }
+
+  @override
+  String directDeadlineIn(String hours, String minutes) {
+    return 'Confirm receipt within $hours h $minutes min';
+  }
+
+  @override
+  String get directTimeExpired => 'Expired. Refresh for the latest status.';
+
+  @override
+  String get directDriverOffer => 'The store offers this delivery fee';
+
+  @override
+  String get directDuesShort => 'Fees owed';
+
+  @override
+  String get directCustomerExplain =>
+      'You pay the store directly after accepting the delivery fee and total. No money is transferred automatically.';
+
+  @override
+  String get directOffersShort => 'Delivery offers';
 }

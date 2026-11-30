@@ -81,11 +81,15 @@ class MerchantModule extends FeatureModule {
             ),
             GoRoute(
               path: 'direct-methods',
-              builder: (context, state) => const MerchantDirectMethodsPage(),
+              builder: (context, state) => MerchantDirectMethodsPage(
+                merchantId: state.uri.queryParameters['merchantId'],
+              ),
             ),
             GoRoute(
               path: 'direct-dues',
-              builder: (context, state) => const MerchantDirectDuesPage(),
+              builder: (context, state) => MerchantDirectDuesPage(
+                merchantId: state.uri.queryParameters['merchantId'],
+              ),
             ),
             GoRoute(
               path: 'payouts',

@@ -1,3 +1,4 @@
+import 'package:delwaqty/features/provider/merchant/presentation/providers/merchant_providers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -10,7 +11,8 @@ import 'package:delwaqty/features/provider/merchant/presentation/widgets/direct_
 import 'package:delwaqty/l10n/app_localizations.dart';
 
 class MerchantDirectMethodsPage extends ConsumerStatefulWidget {
-  const MerchantDirectMethodsPage({super.key});
+  const MerchantDirectMethodsPage({super.key, this.merchantId});
+  final String? merchantId;
   @override
   ConsumerState<MerchantDirectMethodsPage> createState() =>
       _MerchantDirectMethodsPageState();
@@ -20,6 +22,7 @@ class _MerchantDirectMethodsPageState
     extends ConsumerState<MerchantDirectMethodsPage> {
   DirectMethods? _data;
   Object? _error;
+  String? _merchantId;
   bool _loading = true, _busy = false;
   DirectPaymentsApi get _api => ref.read(directPaymentsApiProvider);
   @override
@@ -34,7 +37,12 @@ class _MerchantDirectMethodsPageState
       _error = null;
     });
     try {
-      final data = await _api.methods();
+      _merchantId =
+          widget.merchantId ??
+          await ref.read(providerMerchantIdProvider.future);
+      if (_merchantId == null || _merchantId!.isEmpty)
+        throw const DirectPaymentException('NO_MERCHANT');
+      final data = await _api.methods(merchantId: _merchantId);
       if (mounted) setState(() => _data = data);
     } catch (e) {
       if (mounted) setState(() => _error = e);
@@ -72,6 +80,7 @@ class _MerchantDirectMethodsPageState
         result.kind,
         result.payee,
         result.label.isEmpty ? null : result.label,
+        merchantId: _merchantId,
       ),
     );
   }
@@ -81,7 +90,12 @@ class _MerchantDirectMethodsPageState
     final l = AppLocalizations.of(context), data = _data;
     return Scaffold(
       appBar: AppBar(
-        title: Text(l.directTitle, style: const TextStyle(fontFamily: 'Cairo')),
+        title: Text(
+          l.directTitle,
+          style: TextStyle(
+            fontFamily: Theme.of(context).textTheme.bodyMedium?.fontFamily,
+          ),
+        ),
         actions: [
           IconButton(
             onPressed: _busy || _loading ? null : _load,
@@ -108,7 +122,9 @@ class _MerchantDirectMethodsPageState
                       value: data.enabled,
                       onChanged: _busy
                           ? null
-                          : (v) => _act(() => _api.setEnabled(v)),
+                          : (v) => _act(
+                              () => _api.setEnabled(v, merchantId: _merchantId),
+                            ),
                     ),
                   ),
                   const SizedBox(height: AppSpacing.lg),
@@ -137,6 +153,9 @@ class _MerchantDirectMethodsPageState
                             Align(
                               alignment: AlignmentDirectional.centerEnd,
                               child: TextButton.icon(
+                                style: TextButton.styleFrom(
+                                  minimumSize: const Size(0, AppSpacing.d48),
+                                ),
                                 onPressed: _busy
                                     ? null
                                     : () async {
@@ -154,7 +173,12 @@ class _MerchantDirectMethodsPageState
                                 icon: const Icon(Icons.delete_outline),
                                 label: Text(
                                   l.delete,
-                                  style: const TextStyle(fontFamily: 'Cairo'),
+                                  style: TextStyle(
+                                    fontFamily: Theme.of(context)
+                                        .textTheme
+                                        .bodyMedium
+                                        ?.fontFamily,
+                                  ),
                                 ),
                               ),
                             ),
@@ -168,16 +192,33 @@ class _MerchantDirectMethodsPageState
                     icon: const Icon(Icons.add),
                     label: Text(
                       l.directAdd,
-                      style: const TextStyle(fontFamily: 'Cairo'),
+                      style: TextStyle(
+                        fontFamily: Theme.of(context)
+                            .textTheme
+                            .bodyMedium
+                            ?.fontFamily,
+                      ),
                     ),
                   ),
                   TextButton(
                     onPressed: _busy
                         ? null
-                        : () => context.push('/merchant-dashboard/direct-dues'),
+                        : () => context.push(
+                            Uri(
+                              path: '/merchant-dashboard/direct-dues',
+                              queryParameters: _merchantId == null
+                                  ? null
+                                  : {'merchantId': _merchantId!},
+                            ).toString(),
+                          ),
                     child: Text(
                       l.directDues,
-                      style: const TextStyle(fontFamily: 'Cairo'),
+                      style: TextStyle(
+                        fontFamily: Theme.of(context)
+                            .textTheme
+                            .bodyMedium
+                            ?.fontFamily,
+                      ),
                     ),
                   ),
                 ],
@@ -256,7 +297,12 @@ class _AddMethodDialogState extends State<_AddMethodDialog> {
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(context),
-          child: Text(l.cancel, style: const TextStyle(fontFamily: 'Cairo')),
+          child: Text(
+            l.cancel,
+            style: TextStyle(
+              fontFamily: Theme.of(context).textTheme.bodyMedium?.fontFamily,
+            ),
+          ),
         ),
         FilledButton(
           onPressed: () {
@@ -267,7 +313,12 @@ class _AddMethodDialogState extends State<_AddMethodDialog> {
                 label: _label.text.trim(),
               ));
           },
-          child: Text(l.save, style: const TextStyle(fontFamily: 'Cairo')),
+          child: Text(
+            l.save,
+            style: TextStyle(
+              fontFamily: Theme.of(context).textTheme.bodyMedium?.fontFamily,
+            ),
+          ),
         ),
       ],
     );

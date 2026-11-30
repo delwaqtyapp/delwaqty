@@ -34,7 +34,7 @@ class _DriverDirectOrdersPageState
     return Scaffold(
       appBar: AppBar(
         title: Text(
-          l.directDriverQueue,
+          l.directOffersShort,
           style: const TextStyle(fontFamily: 'Cairo'),
         ),
         actions: [

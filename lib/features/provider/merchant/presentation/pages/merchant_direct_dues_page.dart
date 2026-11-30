@@ -1,3 +1,4 @@
+import 'package:delwaqty/features/provider/merchant/presentation/providers/merchant_providers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -14,7 +15,8 @@ import 'package:delwaqty/features/provider/merchant/presentation/widgets/direct_
 import 'package:delwaqty/l10n/app_localizations.dart';
 
 class MerchantDirectDuesPage extends ConsumerStatefulWidget {
-  const MerchantDirectDuesPage({super.key});
+  const MerchantDirectDuesPage({super.key, this.merchantId});
+  final String? merchantId;
   @override
   ConsumerState<MerchantDirectDuesPage> createState() =>
       _MerchantDirectDuesPageState();
@@ -25,6 +27,7 @@ class _MerchantDirectDuesPageState
   List<DirectFeeDue> _dues = [];
   bool _loading = true, _busy = false;
   Object? _error;
+  String? _merchantId;
   @override
   void initState() {
     super.initState();
@@ -38,7 +41,14 @@ class _MerchantDirectDuesPageState
       _error = null;
     });
     try {
-      final dues = await ref.read(directPaymentsApiProvider).dues();
+      _merchantId =
+          widget.merchantId ??
+          await ref.read(providerMerchantIdProvider.future);
+      if (_merchantId == null || _merchantId!.isEmpty)
+        throw const DirectPaymentException('NO_MERCHANT');
+      final dues = await ref
+          .read(directPaymentsApiProvider)
+          .dues(merchantId: _merchantId);
       if (mounted) setState(() => _dues = dues);
     } catch (e) {
       if (mounted) setState(() => _error = e);
@@ -74,7 +84,12 @@ class _MerchantDirectDuesPageState
     final l = AppLocalizations.of(context);
     return Scaffold(
       appBar: AppBar(
-        title: Text(l.directDues, style: const TextStyle(fontFamily: 'Cairo')),
+        title: Text(
+          l.directDues,
+          style: TextStyle(
+            fontFamily: Theme.of(context).textTheme.bodyMedium?.fontFamily,
+          ),
+        ),
         actions: [
           IconButton(
             onPressed: _busy || _loading ? null : _load,
@@ -112,9 +127,11 @@ class _MerchantDirectDuesPageState
                               style: Theme.of(context).textTheme.titleMedium,
                             ),
                             Text(
-                              l.amountWithCurrency(
-                                due.amount.toStringAsFixed(2),
-                                due.currency,
+                              isolateLtr(
+                                l.amountWithCurrency(
+                                  due.amount.toStringAsFixed(2),
+                                  l.currencySymbol,
+                                ),
                               ),
                               style: AppTextStyles.price,
                             ),
@@ -126,14 +143,22 @@ class _MerchantDirectDuesPageState
                               _ => l.directDisputed,
                             }),
                             Text(
-                              '${l.directDueDate}: ${DateFormat.yMMMd(l.localeName).format(tz.TZDateTime.from(due.dueAt, tz.getLocation('Africa/Cairo')))}',
+                              '${l.directDueDate}: ${DateFormat.yMMMd('en').format(tz.TZDateTime.from(due.dueAt, tz.getLocation('Africa/Cairo')))}',
                             ),
                             if (due.status == 'open')
                               OutlinedButton(
+                                style: OutlinedButton.styleFrom(
+                                  minimumSize: const Size(0, AppSpacing.d48),
+                                ),
                                 onPressed: _busy ? null : () => _mark(due),
                                 child: Text(
                                   l.directMarkDue,
-                                  style: const TextStyle(fontFamily: 'Cairo'),
+                                  style: TextStyle(
+                                    fontFamily: Theme.of(context)
+                                        .textTheme
+                                        .bodyMedium
+                                        ?.fontFamily,
+                                  ),
                                 ),
                               ),
                           ],

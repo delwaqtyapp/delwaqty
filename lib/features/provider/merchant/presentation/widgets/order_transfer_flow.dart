@@ -13,9 +13,11 @@ class OrderTransferFlow extends ConsumerStatefulWidget {
     required this.orderId,
     required this.actor,
     required this.legacy,
+    this.revision,
   });
   final String orderId;
   final DirectActor actor;
+  final Object? revision;
   final Widget legacy;
   @override
   ConsumerState<OrderTransferFlow> createState() => _OrderTransferFlowState();
@@ -32,7 +34,8 @@ class _OrderTransferFlowState extends ConsumerState<OrderTransferFlow> {
   @override
   void didUpdateWidget(covariant OrderTransferFlow old) {
     super.didUpdateWidget(old);
-    if (old.orderId != widget.orderId) _refresh();
+    if (old.orderId != widget.orderId || old.revision != widget.revision)
+      _refresh();
   }
 
   void _refresh() {
@@ -68,9 +71,14 @@ class _OrderTransferFlowState extends ConsumerState<OrderTransferFlow> {
                     child: DirectOrderCard(
                       orderId: widget.orderId,
                       actor: widget.actor,
+                      revision: widget.revision,
                     ),
                   )
-                : DirectOrderCard(orderId: widget.orderId, actor: widget.actor))
+                : DirectOrderCard(
+                    orderId: widget.orderId,
+                    actor: widget.actor,
+                    revision: widget.revision,
+                  ))
           : widget.legacy;
     },
   );

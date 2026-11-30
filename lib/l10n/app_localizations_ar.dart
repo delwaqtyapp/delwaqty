@@ -9761,10 +9761,6 @@ class AppLocalizationsAr extends AppLocalizations {
   String get homeSearchSeeAll => 'عرض كل النتائج';
 
   @override
-  String get checkoutPinHint =>
-      'يبقى دبوس التوصيل عند نقطة الخريطة. اضغط على الخريطة لتحريكه.';
-
-  @override
   String get orderChatWithStore => 'تحدث مع المتجر';
 
   @override
@@ -9839,4 +9835,19 @@ class AppLocalizationsAr extends AppLocalizations {
   @override
   String get orderChatCloseConfirm =>
       'تقفل المحادثة؟ محدش هيقدر يبعت رسايل جديدة، لكن تقدر تقراها.';
+
+  @override
+  String get checkoutPinHint =>
+      'يبقى دبوس التوصيل عند نقطة الخريطة. استخدم زر الخريطة لتحريكه.';
+
+  @override
+  String get quickRateTitle => 'إيه رأيك في آخر طلب؟';
+
+  @override
+  String get quickRateLater => 'مش دلوقتي';
+
+  @override
+  String quickRateStarLabel(int n) {
+    return '$n من 5 نجوم';
+  }
 }

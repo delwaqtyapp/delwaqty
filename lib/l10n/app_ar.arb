@@ -3435,7 +3435,6 @@
   "homeCloseSearch": "إغلاق البحث",
   "homeYourLocation": "موقعك",
   "homeSearchSeeAll": "عرض كل النتائج",
-  "checkoutPinHint": "يبقى دبوس التوصيل عند نقطة الخريطة. اضغط على الخريطة لتحريكه.",
   "orderChatWithStore": "تحدث مع المتجر",
   "orderChatWithDriver": "تحدث مع السائق",
   "orderChatClosedMerchant": "المتجر أنهى المحادثة. تقدر تقراها بس.",
@@ -3459,5 +3458,9 @@
   "orderChatErrInvalidCategory": "اختار نوع بلاغ صحيح.",
   "orderChatErrInvalidRating": "اختار من 1 لـ 5 نجوم.",
   "orderChatErrNotRateable": "تقدر تقيّم المحادثة بعد ما الطلب يتسلم.",
-  "orderChatCloseConfirm": "تقفل المحادثة؟ محدش هيقدر يبعت رسايل جديدة، لكن تقدر تقراها."
+  "orderChatCloseConfirm": "تقفل المحادثة؟ محدش هيقدر يبعت رسايل جديدة، لكن تقدر تقراها.",
+  "checkoutPinHint": "يبقى دبوس التوصيل عند نقطة الخريطة. استخدم زر الخريطة لتحريكه.",
+  "quickRateTitle": "إيه رأيك في آخر طلب؟",
+  "quickRateLater": "مش دلوقتي",
+  "quickRateStarLabel": "{n} من 5 نجوم"
 }

@@ -283,7 +283,9 @@ class _MerchantWalletPageState extends ConsumerState<MerchantWalletPage> {
                       ),
                     ),
                   Text(
-                    l.walletTopupHelp,
+                    _accounts.isEmpty
+                        ? l.walletTopupHelpNoDestination
+                        : l.walletTopupHelp,
                     style: Theme.of(context).textTheme.bodyMedium,
                   ),
                   const SizedBox(height: AppSpacing.md),

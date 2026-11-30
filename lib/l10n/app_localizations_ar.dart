@@ -10521,6 +10521,10 @@ class AppLocalizationsAr extends AppLocalizations {
       'حوّل المبلغ للمنصة وبعدها اكتب المبلغ ورقم التحويل. المنصة بتراجعه وتضيفه لحسابك.';
 
   @override
+  String get walletTopupHelpNoDestination =>
+      'لو حوّلت مبلغ قبل كده، اكتب المبلغ ورقم التحويل هنا. المنصة بتراجعه وتضيفه لحسابك. التحويلات الجديدة ابعتها بعد ما بيانات الدفع تظهر.';
+
+  @override
   String get walletTopupAmount => 'المبلغ';
 
   @override

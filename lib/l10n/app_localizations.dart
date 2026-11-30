@@ -19826,6 +19826,12 @@ abstract class AppLocalizations {
   /// **'Send the amount to the platform, then tell us the amount and your transfer reference. The platform checks it and credits your account.'**
   String get walletTopupHelp;
 
+  /// No description provided for @walletTopupHelpNoDestination.
+  ///
+  /// In en, this message translates to:
+  /// **'Already sent a top-up? Tell us the amount and your transfer reference here. The platform checks it and credits your account. Send new top-ups only after the payment details show.'**
+  String get walletTopupHelpNoDestination;
+
   /// No description provided for @walletTopupAmount.
   ///
   /// In en, this message translates to:

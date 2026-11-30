@@ -140,6 +140,7 @@ void main() {
     expect(find.textContaining('ACCT_'), findsWidgets);
     expect(find.textContaining('unavailable'), findsNothing);
     expect(find.byType(SelectableText), findsNothing);
+    expect(find.textContaining('Already sent a top-up'), findsNothing);
     String? copied;
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
       SystemChannels.platform,
@@ -161,6 +162,48 @@ void main() {
     expect(sent?['p_amount'], 100);
     expect(sent?['p_merchant_id'], 'selected-store');
     expect(tester.takeException(), isNull);
+  });
+  testWidgets('without account details the help names the past-transfer case', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(800, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final api = DirectPaymentsApi(
+      call: (name, params) async {
+        if (name == 'get_active_receiving_accounts') {
+          return {'ok': true, 'accounts': []};
+        }
+        return {
+          'ok': true,
+          'merchant_id': 'm',
+          'currency': 'EGP',
+          'status': {
+            'state': 'open',
+            'balance': 0,
+            'debt': 0,
+            'debt_cap': 500,
+            'grace_ends_at': null,
+          },
+          'ledger': [],
+          'topups': [],
+        };
+      },
+    );
+    await tester.pumpWidget(
+      directTestApp(
+        const MerchantWalletPage(merchantId: 'm'),
+        api,
+        locale: 'en',
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Payment details unavailable'), findsOneWidget);
+    expect(find.textContaining('Already sent a top-up'), findsOneWidget);
+    expect(
+      find.textContaining('Send the amount to the platform'),
+      findsNothing,
+    );
   });
   test('wallet amount parsing', () {
     expect(parseWalletAmount('٢٠٠'), 200);

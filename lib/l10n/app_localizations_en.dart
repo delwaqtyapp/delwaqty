@@ -10622,6 +10622,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'Send the amount to the platform, then tell us the amount and your transfer reference. The platform checks it and credits your account.';
 
   @override
+  String get walletTopupHelpNoDestination =>
+      'Already sent a top-up? Tell us the amount and your transfer reference here. The platform checks it and credits your account. Send new top-ups only after the payment details show.';
+
+  @override
   String get walletTopupAmount => 'Amount';
 
   @override

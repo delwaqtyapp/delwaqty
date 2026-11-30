@@ -1963,6 +1963,8 @@
   "regionGovernorate": "محافظة",
   "regionCenter": "مركز",
   "regionVillage": "قرية",
+  "regionEzba": "عزبة",
+  "regionNagaa": "نجع",
   "regionCountry": "دولة",
   "assignRegion": "تعيين منطقة",
   "selectGovernorate": "اختر المحافظة",

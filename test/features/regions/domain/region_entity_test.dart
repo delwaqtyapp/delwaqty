@@ -6,7 +6,7 @@ void main() {
 
   group('RegionType', () {
     test('has all values', () {
-      expect(RegionType.values.length, 8);
+      expect(RegionType.values.length, 10);
       expect(RegionType.country.code, 'country');
       expect(RegionType.governorate.code, 'governorate');
       expect(RegionType.markaz.code, 'markaz');
@@ -15,6 +15,8 @@ void main() {
       expect(RegionType.village.code, 'village');
       expect(RegionType.newCity.code, 'new_city');
       expect(RegionType.area.code, 'area');
+      expect(RegionType.ezba.code, 'ezba');
+      expect(RegionType.nagaa.code, 'nagaa');
     });
 
     test('fromCode maps known codes and falls back to country', () {
@@ -25,9 +27,11 @@ void main() {
       expect(RegionType.fromCode('new_city'), RegionType.newCity);
       expect(RegionType.fromCode('district'), RegionType.district);
       expect(RegionType.fromCode('area'), RegionType.area);
+      expect(RegionType.fromCode('ezba'), RegionType.ezba);
+      expect(RegionType.fromCode('nagaa'), RegionType.nagaa);
       expect(RegionType.fromCode('country'), RegionType.country);
-      expect(RegionType.fromCode('unknown'), RegionType.country);
-      expect(RegionType.fromCode(null), RegionType.country);
+      expect(RegionType.fromCode('unknown'), RegionType.village);
+      expect(RegionType.fromCode(null), RegionType.village);
     });
   });
 

@@ -11,7 +11,9 @@ enum RegionType {
   city('city'),
   village('village'),
   newCity('new_city'),
-  area('area');
+  area('area'),
+  ezba('ezba'),
+  nagaa('nagaa');
 
   const RegionType(this.code);
 
@@ -19,7 +21,7 @@ enum RegionType {
 
   static RegionType fromCode(String? code) => RegionType.values.firstWhere(
     (t) => t.code == code,
-    orElse: () => RegionType.country,
+    orElse: () => RegionType.village,
   );
 }
 

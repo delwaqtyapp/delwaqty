@@ -257,6 +257,10 @@ class _PlatformIntelligenceDashboardState
         return l10n.regionVillage;
       case RegionType.area:
         return l10n.regionArea;
+      case RegionType.ezba:
+        return l10n.regionEzba;
+      case RegionType.nagaa:
+        return l10n.regionNagaa;
     }
   }
 
@@ -277,6 +281,10 @@ class _PlatformIntelligenceDashboardState
         return Icons.cottage_outlined;
       case RegionType.area:
         return Icons.place_rounded;
+      case RegionType.ezba:
+        return Icons.home_work_outlined;
+      case RegionType.nagaa:
+        return Icons.holiday_village_outlined;
     }
   }
 

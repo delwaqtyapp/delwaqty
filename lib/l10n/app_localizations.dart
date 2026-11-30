@@ -11648,6 +11648,18 @@ abstract class AppLocalizations {
   /// **'Village'**
   String get regionVillage;
 
+  /// No description provided for @regionEzba.
+  ///
+  /// In en, this message translates to:
+  /// **'Ezba'**
+  String get regionEzba;
+
+  /// No description provided for @regionNagaa.
+  ///
+  /// In en, this message translates to:
+  /// **'Nagaa'**
+  String get regionNagaa;
+
   /// No description provided for @regionCountry.
   ///
   /// In en, this message translates to:

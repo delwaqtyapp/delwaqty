@@ -34,6 +34,12 @@ class PendingHandoffsSectionState
     extends ConsumerState<PendingHandoffsSection> {
   List<PendingHandoff> _items = const [];
   bool _busy = false, _failed = false;
+
+  /// Which account the visible rows belong to, and the latest load's
+  /// generation. Financial rows for one account must never be shown to
+  /// another, and an older response must never overwrite a newer one.
+  String? _itemsUid;
+  int _gen = 0;
   @override
   void initState() {
     super.initState();
@@ -44,16 +50,29 @@ class PendingHandoffsSectionState
   Future<void> reload() => _load();
 
   Future<void> _load() async {
+    final gen = ++_gen;
+    final api = ref.read(directPaymentsApiProvider);
+    final uid = api.currentUserId;
+    if (uid != _itemsUid && _itemsUid != null && mounted) {
+      // The account changed since the visible rows were loaded: clear them
+      // before anything for the new account arrives.
+      setState(() {
+        _items = const [];
+        _itemsUid = null;
+      });
+    }
     try {
-      final items = await ref.read(directPaymentsApiProvider).pendingHandoffs();
-      if (mounted) {
-        setState(() {
-          _items = items;
-          _failed = false;
-        });
-      }
+      final items = await api.pendingHandoffs();
+      // Drop the response if a newer reload started or the signed-in account
+      // changed while it was in flight.
+      if (!mounted || gen != _gen || uid != api.currentUserId) return;
+      setState(() {
+        _items = items;
+        _itemsUid = uid;
+        _failed = false;
+      });
     } catch (_) {
-      if (mounted) setState(() => _failed = true);
+      if (mounted && gen == _gen) setState(() => _failed = true);
     }
   }
 
@@ -117,6 +136,15 @@ class PendingHandoffsSectionState
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
+    final uidNow = ref.read(directPaymentsApiProvider).currentUserId;
+    if (_itemsUid != null && uidNow != _itemsUid) {
+      // The signed-in account changed: never paint another account's rows;
+      // reload for the new account (which also clears the old ones).
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _load();
+      });
+      return const SizedBox.shrink();
+    }
     if (_failed) {
       return Card(
         margin: const EdgeInsetsDirectional.only(bottom: AppSpacing.md),
@@ -160,7 +188,8 @@ class PendingHandoffsSectionState
                     isolateLtr(h.orderRef),
                     style: theme.textTheme.titleMedium,
                   ),
-                  if ((widget.merchantId == null || widget.merchantId!.isEmpty) &&
+                  if ((widget.merchantId == null ||
+                          widget.merchantId!.isEmpty) &&
                       (h.merchantName?.isNotEmpty ?? false))
                     Text(l.handoffShopLabel(h.merchantName!)),
                   Text(
@@ -287,9 +316,7 @@ class _ComplaintDialogState extends State<_ComplaintDialog> {
         children: [
           if (widget.detail != null && widget.detail!.isNotEmpty)
             Padding(
-              padding: const EdgeInsetsDirectional.only(
-                bottom: AppSpacing.md,
-              ),
+              padding: const EdgeInsetsDirectional.only(bottom: AppSpacing.md),
               child: Text(
                 isolateLtr(widget.detail!),
                 style: Theme.of(context).textTheme.titleSmall,

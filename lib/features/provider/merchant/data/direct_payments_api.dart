@@ -185,7 +185,17 @@ final directPaymentsApiProvider = Provider<DirectPaymentsApi>(
 /// No payees are persisted, logged, or cached by this adapter.
 class DirectPaymentsApi {
   DirectPaymentsApi({DirectRpc? call, String? Function()? userId})
-    : _userId = userId ?? (() => Supabase.instance.client.auth.currentUser?.id),
+    : _userId =
+          userId ??
+          (() {
+            try {
+              return Supabase.instance.client.auth.currentUser?.id;
+            } catch (_) {
+              // Supabase not initialized (early boot or tests): treat as
+              // signed out, never as another account.
+              return null;
+            }
+          }),
       _call =
           call ??
           ((name, params) =>

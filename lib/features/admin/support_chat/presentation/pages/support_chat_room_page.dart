@@ -1630,7 +1630,14 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
     if (confirmed != true) return;
     final repo = ref.read(chatRepositoryProvider);
     try {
-      await repo.closeRoom(widget.roomId);
+      // Order chats close through the server RPC so closed_by and the close
+      // reason are recorded (521); a direct update would skip both.
+      final room = ref.read(chatRoomProvider(widget.roomId)).value;
+      if (room?.orderChatKind != null) {
+        await ref.read(orderChatApiProvider).close(widget.roomId);
+      } else {
+        await repo.closeRoom(widget.roomId);
+      }
       ref.invalidate(adminAllRoomsProvider);
       ref.invalidate(customerMyRoomsProvider);
       ref.invalidate(chatRoomProvider(widget.roomId));

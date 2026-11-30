@@ -4778,6 +4778,18 @@ abstract class AppLocalizations {
   /// **'Built with love by the Delwaqty team'**
   String get builtWithLove;
 
+  /// No description provided for @dataCreditsTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Data credits'**
+  String get dataCreditsTitle;
+
+  /// No description provided for @dataCreditsBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Boundaries and place names: OCHA COD-AB Egypt (CC BY-IGO)\nPlace names: GeoNames (CC BY 4.0) and OpenStreetMap contributors (ODbL)'**
+  String get dataCreditsBody;
+
   /// No description provided for @pageNotFound.
   ///
   /// In en, this message translates to:

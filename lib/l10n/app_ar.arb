@@ -808,6 +808,8 @@
   "weekdaySun": "الأحد",
   "comingSoon": "قريباً",
   "builtWithLove": "صُنع بحب من فريق دلوقتي",
+  "dataCreditsTitle": "مصادر البيانات",
+  "dataCreditsBody": "حدود وأسماء المناطق: OCHA COD-AB مصر (CC BY-IGO)\nأسماء الأماكن: GeoNames (CC BY 4.0) ومساهمو OpenStreetMap (ODbL)",
   "pageNotFound": "الصفحة غير موجودة",
   "driverFound": "تم العثور على سائق!",
   "noDriversFound": "لا يوجد سائقون متاحون بالقرب منك. حاول مرة أخرى بعد قليل.",

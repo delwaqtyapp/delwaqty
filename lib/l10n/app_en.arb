@@ -811,6 +811,8 @@
   "weekdaySun": "Sun",
   "comingSoon": "Coming soon",
   "builtWithLove": "Built with love by the Delwaqty team",
+  "dataCreditsTitle": "Data credits",
+  "dataCreditsBody": "Boundaries and place names: OCHA COD-AB Egypt (CC BY-IGO)\nPlace names: GeoNames (CC BY 4.0) and OpenStreetMap contributors (ODbL)",
   "pageNotFound": "Page not found",
   "driverFound": "Driver found!",
   "noDriversFound": "No drivers available nearby. Please try again shortly.",

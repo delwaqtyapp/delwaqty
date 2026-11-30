@@ -16,6 +16,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/providers/merchant_providers.dart';
 import 'package:delwaqty/features/provider/merchant/merchant_module.dart';
+import 'package:delwaqty/features/admin/support_chat/presentation/open_order_chat.dart';
 import 'package:delwaqty/features/provider/merchant/domain/entities/merchant_order.dart';
 import 'package:delwaqty/shared/widgets/animated_fade_in.dart';
 import 'package:delwaqty/shared/widgets/premium_empty_state.dart';
@@ -419,6 +420,10 @@ class _OrderCard extends StatelessWidget {
                           onPressed: () => _whatsappCustomer(customerPhone),
                         ),
                       ],
+                      // In-app order chat (521), after the call and WhatsApp icons so
+                      // those keep their position.
+                      if (showOrderChatForStatus(order.status))
+                        OrderChatIconButton(orderId: order.id, delivery: false),
                       _ElapsedPill(
                         createdAt: order.createdAt,
                         pending: isPending,

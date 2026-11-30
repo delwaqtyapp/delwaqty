@@ -9853,4 +9853,7 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get orderChatClose => 'إغلاق المحادثة';
+
+  @override
+  String get orderChatWithCustomer => 'تحدث مع العميل';
 }

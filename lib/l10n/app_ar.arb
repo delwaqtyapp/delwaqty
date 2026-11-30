@@ -3458,5 +3458,6 @@
   "orderChatErrAlreadyComplained": "انت بلغت عن المحادثة دي قبل كده.",
   "orderChatErrInvalidCategory": "اختار نوع بلاغ صحيح.",
   "orderChatErrInvalidRating": "اختار من 1 لـ 5 نجوم.",
-  "orderChatErrNotRateable": "تقدر تقيّم المحادثة بعد ما الطلب يتسلم."
+  "orderChatErrNotRateable": "تقدر تقيّم المحادثة بعد ما الطلب يتسلم.",
+  "orderChatCloseConfirm": "تقفل المحادثة؟ محدش هيقدر يبعت رسايل جديدة، لكن تقدر تقراها."
 }

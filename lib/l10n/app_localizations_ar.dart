@@ -9835,4 +9835,8 @@ class AppLocalizationsAr extends AppLocalizations {
   @override
   String get orderChatErrNotRateable =>
       'تقدر تقيّم المحادثة بعد ما الطلب يتسلم.';
+
+  @override
+  String get orderChatCloseConfirm =>
+      'تقفل المحادثة؟ محدش هيقدر يبعت رسايل جديدة، لكن تقدر تقراها.';
 }

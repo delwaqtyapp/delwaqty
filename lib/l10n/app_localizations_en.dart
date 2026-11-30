@@ -9933,4 +9933,8 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get orderChatErrNotRateable =>
       'You can rate the chat after the order is delivered.';
+
+  @override
+  String get orderChatCloseConfirm =>
+      'Close this chat? No new messages can be sent, but everyone can still read it.';
 }

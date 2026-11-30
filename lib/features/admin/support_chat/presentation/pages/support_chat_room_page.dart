@@ -1614,7 +1614,11 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
       context: context,
       builder: (context) => AlertDialog(
         title: Text(l10n.closeChatConfirmTitle),
-        content: Text(l10n.closeChatConfirm),
+        content: Text(
+          ref.read(chatRoomProvider(widget.roomId)).value?.orderChatKind != null
+              ? l10n.orderChatCloseConfirm
+              : l10n.closeChatConfirm,
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
@@ -1659,7 +1663,7 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
       context: context,
       builder: (context) => AlertDialog(
         title: Text(l10n.closeChatConfirmTitle),
-        content: Text(l10n.closeChatConfirm),
+        content: Text(l10n.orderChatCloseConfirm),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),

@@ -28,28 +28,46 @@ class OrderChatButtons extends ConsumerWidget {
     final hasDriver = ride != null && ride.driverId != null;
     return Padding(
       padding: const EdgeInsets.only(bottom: 16),
-      child: Row(
-        children: [
-          Expanded(
-            child: OutlinedButton.icon(
-              key: const ValueKey('orderChatStore'),
-              icon: const Icon(Icons.storefront_outlined),
-              label: Text(l10n.orderChatWithStore),
-              onPressed: () => _open(context, ref, delivery: false),
-            ),
-          ),
-          if (hasDriver) ...[
-            const SizedBox(width: 8),
-            Expanded(
-              child: OutlinedButton.icon(
-                key: const ValueKey('orderChatDriver'),
-                icon: const Icon(Icons.delivery_dining_outlined),
-                label: Text(l10n.orderChatWithDriver),
-                onPressed: () => _open(context, ref, delivery: true),
-              ),
-            ),
-          ],
-        ],
+      child: LayoutBuilder(
+        builder: (context, box) {
+          // Large text or a narrow phone: stack the buttons so labels never
+          // wrap inside a pill.
+          final stacked =
+              box.maxWidth < 360 ||
+              MediaQuery.textScalerOf(context).scale(14) > 18;
+          final store = OutlinedButton.icon(
+            key: const ValueKey('orderChatStore'),
+            icon: const Icon(Icons.storefront_outlined),
+            label: Text(l10n.orderChatWithStore),
+            onPressed: () => _open(context, ref, delivery: false),
+          );
+          final driver = hasDriver
+              ? OutlinedButton.icon(
+                  key: const ValueKey('orderChatDriver'),
+                  icon: const Icon(Icons.delivery_dining_outlined),
+                  label: Text(l10n.orderChatWithDriver),
+                  onPressed: () => _open(context, ref, delivery: true),
+                )
+              : null;
+          if (stacked) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                store,
+                if (driver != null) ...[const SizedBox(height: 8), driver],
+              ],
+            );
+          }
+          return Row(
+            children: [
+              Expanded(child: store),
+              if (driver != null) ...[
+                const SizedBox(width: 8),
+                Expanded(child: driver),
+              ],
+            ],
+          );
+        },
       ),
     );
   }

@@ -3553,5 +3553,6 @@
   "orderChatErrAlreadyComplained": "You already reported this chat.",
   "orderChatErrInvalidCategory": "Please choose a valid report type.",
   "orderChatErrInvalidRating": "Please choose 1 to 5 stars.",
-  "orderChatErrNotRateable": "You can rate the chat after the order is delivered."
+  "orderChatErrNotRateable": "You can rate the chat after the order is delivered.",
+  "orderChatCloseConfirm": "Close this chat? No new messages can be sent, but everyone can still read it."
 }

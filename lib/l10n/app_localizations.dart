@@ -18637,6 +18637,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'You can rate the chat after the order is delivered.'**
   String get orderChatErrNotRateable;
+
+  /// No description provided for @orderChatCloseConfirm.
+  ///
+  /// In en, this message translates to:
+  /// **'Close this chat? No new messages can be sent, but everyone can still read it.'**
+  String get orderChatCloseConfirm;
 }
 
 class _AppLocalizationsDelegate

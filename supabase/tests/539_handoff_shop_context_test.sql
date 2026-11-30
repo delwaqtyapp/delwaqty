@@ -24,8 +24,9 @@ BEGIN
  -- pending handoff, a merchant_confirmed one, and a both_confirmed one (must drop out).
  INSERT INTO public.direct_handoffs(order_id, merchant_id, driver_id, amount, state)
  VALUES (o1, m1, dr, 30, 'pending'),
-        (o2, m1, dr, 30, 'merchant_confirmed'),
         (o3, m1, dr, 30, 'both_confirmed');
+ INSERT INTO public.direct_handoffs(order_id, merchant_id, driver_id, amount, state, merchant_confirmed_at)
+ VALUES (o2, m1, dr, 30, 'merchant_confirmed', now());
  -- pre-539-style row: merchant lookup misses (no FK on merchant_id) so shop name is null.
  INSERT INTO public.orders(id, user_id, merchant_id, merchant_name, driver_id, status, payment_status, payment_method, subtotal, delivery_fee, total_amount)
  VALUES ('11111111-1111-1111-1111-111111111539', c, m1, 'Shop Fixture One', dr, 'delivering', 'pending', 'instapay', 50, 20, 70);
@@ -50,7 +51,7 @@ BEGIN
  -- merchant owner view: same shop fields, role merchant, o2 already confirmed by merchant
  PERFORM set_config('request.jwt.claim.sub', mo::text, true);
  v := public.my_pending_handoffs();
- IF jsonb_array_length(v->'items') <> 3 THEN RAISE EXCEPTION 'merchant item count %', v; END IF;
+ IF jsonb_array_length(v->'items') <> 2 THEN RAISE EXCEPTION 'merchant item count %', v; END IF;
  IF (SELECT count(*) FROM jsonb_array_elements(v->'items') e
      WHERE e->>'role'='merchant' AND e->>'merchant_id'=m1::text AND e->>'merchant_name'='Shop Fixture One') <> 2
    THEN RAISE EXCEPTION 'merchant shop fields %', v; END IF;

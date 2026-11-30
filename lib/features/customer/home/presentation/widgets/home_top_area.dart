@@ -496,7 +496,7 @@ class _ConfirmCard extends StatelessWidget {
                   padding: const EdgeInsets.symmetric(
                     horizontal: AppSpacing.d8,
                   ),
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  tapTargetSize: MaterialTapTargetSize.padded,
                 ),
                 child: Text(
                   l10n.yes,
@@ -512,10 +512,9 @@ class _ConfirmCard extends StatelessWidget {
             IconButton(
               onPressed: onDismiss,
               tooltip: l10n.homeDismiss,
-              visualDensity: VisualDensity.compact,
               constraints: const BoxConstraints(
-                minWidth: AppSpacing.d36,
-                minHeight: AppSpacing.d36,
+                minWidth: AppSpacing.d44,
+                minHeight: AppSpacing.d44,
               ),
               icon: Icon(
                 Icons.close_rounded,
@@ -618,7 +617,7 @@ class _LocationPanel extends StatelessWidget {
                   children: [
                     Text(
                       name,
-                      maxLines: 2,
+                      maxLines: 3,
                       overflow: TextOverflow.ellipsis,
                       style: AppTextStyles.titleMedium.copyWith(
                         color: cs.onSurface,
@@ -645,10 +644,9 @@ class _LocationPanel extends StatelessWidget {
               IconButton(
                 onPressed: onClose,
                 tooltip: l10n.homeCloseSearch,
-                visualDensity: VisualDensity.compact,
                 constraints: const BoxConstraints(
-                  minWidth: AppSpacing.d36,
-                  minHeight: AppSpacing.d36,
+                  minWidth: AppSpacing.d44,
+                  minHeight: AppSpacing.d44,
                 ),
                 icon: Icon(
                   Icons.close_rounded,
@@ -662,64 +660,66 @@ class _LocationPanel extends StatelessWidget {
             const SizedBox(height: AppSpacing.d12),
             Padding(
               padding: const EdgeInsetsDirectional.only(end: AppSpacing.d8),
-              child: Row(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Expanded(
-                    child: Text(
-                      l10n.homeAreYouIn(name),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppTextStyles.labelLarge.copyWith(
-                        color: cs.onSurface,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 0,
-                      ),
+                  Text(
+                    l10n.homeAreYouIn(name),
+                    style: AppTextStyles.labelLarge.copyWith(
+                      color: cs.onSurface,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 0,
                     ),
                   ),
-                  const SizedBox(width: AppSpacing.d8),
-                  SizedBox(
-                    height: AppSpacing.d36,
-                    child: FilledButton(
-                      onPressed: onYes,
-                      style: FilledButton.styleFrom(
-                        minimumSize: const Size(AppSpacing.d48, AppSpacing.d36),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: AppSpacing.d16,
+                  const SizedBox(height: AppSpacing.d8),
+                  Wrap(
+                    alignment: WrapAlignment.end,
+                    spacing: AppSpacing.d8,
+                    runSpacing: AppSpacing.d4,
+                    children: [
+                      OutlinedButton(
+                        onPressed: () => context.push('/region-selection'),
+                        style: OutlinedButton.styleFrom(
+                          minimumSize: const Size(
+                            AppSpacing.d48,
+                            AppSpacing.d44,
+                          ),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: AppSpacing.d12,
+                          ),
                         ),
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      ),
-                      child: Text(
-                        l10n.yes,
-                        maxLines: 1,
-                        style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                          color: cs.onPrimary,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 0,
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: AppSpacing.d8),
-                  SizedBox(
-                    height: AppSpacing.d36,
-                    child: OutlinedButton(
-                      onPressed: () => context.push('/region-selection'),
-                      style: OutlinedButton.styleFrom(
-                        minimumSize: const Size(AppSpacing.d48, AppSpacing.d36),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: AppSpacing.d12,
-                        ),
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      ),
-                      child: Text(
-                        l10n.homeChange,
-                        maxLines: 1,
-                        style: AppTextStyles.labelLarge.copyWith(
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 0,
+                        child: Text(
+                          l10n.homeChange,
+                          maxLines: 1,
+                          style: AppTextStyles.labelLarge.copyWith(
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 0,
+                          ),
                         ),
                       ),
-                    ),
+                      FilledButton(
+                        onPressed: onYes,
+                        style: FilledButton.styleFrom(
+                          minimumSize: const Size(
+                            AppSpacing.d48,
+                            AppSpacing.d44,
+                          ),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: AppSpacing.d16,
+                          ),
+                        ),
+                        child: Text(
+                          l10n.yes,
+                          maxLines: 1,
+                          style: Theme.of(context).textTheme.labelLarge
+                              ?.copyWith(
+                                color: cs.onPrimary,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: 0,
+                              ),
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),
@@ -742,7 +742,7 @@ class _LocationPanel extends StatelessWidget {
                   Expanded(
                     child: Text(
                       l10n.homeChooseAnotherArea,
-                      maxLines: 1,
+                      maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: AppTextStyles.labelLarge.copyWith(
                         color: cs.onSurface,

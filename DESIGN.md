@@ -12,7 +12,8 @@ document disagree, the screen is wrong.
    sheets are solid; scrims are flat (`Colors.black` at 55%), never blur.
 3. **Content over chrome.** No photographic heroes behind UI. Color blocks and
    photography are for content (store photos, offers), never behind text or
-   navigation.
+   navigation. Exception (owner-approved 2026-11-30): the customer home panorama
+   hero, which fades into the page colour before any control sits on it.
 4. **Tokens or it doesn't merge.** Raw `Color(0x...)`, `fontSize: n`,
    `BorderRadius.circular(n)` and literal `EdgeInsets` numbers outside
    `lib/core/theme` and `lib/shared/widgets` fail CI (`tool/design_guard.sh`).

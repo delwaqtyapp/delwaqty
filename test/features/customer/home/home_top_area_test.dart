@@ -79,7 +79,7 @@ void main() {
 
     final prefs = await SharedPreferences.getInstance();
     expect(prefs.getString('home_area_confirmed_region_v1'), 'r1');
-    expect(prefs.getBool('home_area_confirm_done_v1'), isTrue);
+    expect(prefs.getBool('home_area_confirm_done_v1_guest'), isTrue);
 
     // A fresh start: still gone.
     await tester.pumpWidget(const SizedBox());
@@ -95,7 +95,7 @@ void main() {
     await _settle(tester);
     expect(find.text('Are you in Manshiyat El-Sheikh?'), findsNothing);
     final prefs = await SharedPreferences.getInstance();
-    expect(prefs.getBool('home_area_confirm_done_v1'), isTrue);
+    expect(prefs.getBool('home_area_confirm_done_v1_guest'), isTrue);
     expect(prefs.getString('home_area_confirmed_region_v1'), isNull);
   });
 

@@ -1,6 +1,8 @@
 -- Rollback for 528. Drops the direct-payment overlay. Orders whose delivery fee and total were
 -- changed by an accepted quote keep the new values (they are the agreed amounts). Dropping the
 -- tables discards payment states and the audit trail; export first if any order is in flight.
+DROP TRIGGER IF EXISTS order_payments_one_flow ON public.order_payments;
+DROP FUNCTION IF EXISTS public._trg_order_payments_one_flow();
 DROP TRIGGER IF EXISTS direct_after_order_cancelled ON public.orders;
 DROP TRIGGER IF EXISTS direct_settings_guard ON public.platform_settings;
 DROP TRIGGER IF EXISTS direct_events_append_only ON public.direct_payment_events;

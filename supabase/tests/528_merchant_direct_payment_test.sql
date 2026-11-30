@@ -230,6 +230,40 @@ BEGIN
     IF public.merchant_confirm_payment_received(o4)->>'code' <> 'ORDER_CANCELLED' THEN RAISE EXCEPTION 'confirm after cancel'; END IF;
     PERFORM set_config('role','none',true);
   END;
+  -- one flow per order, both directions
+  DECLARE o5 uuid := gen_random_uuid(); o6 uuid := gen_random_uuid();
+  BEGIN
+    INSERT INTO public.orders(id, user_id, merchant_id, merchant_name, driver_id, status, payment_status, payment_method, subtotal, delivery_fee, total_amount)
+      VALUES (o5, c, mer, 'Direct Fixture A', dr, 'confirmed', 'pending', 'instapay', 50, 15, 65),
+             (o6, c, mer, 'Direct Fixture A', dr, 'confirmed', 'pending', 'instapay', 50, 15, 65);
+    INSERT INTO public.order_payments(order_id, kind, amount, method, status, created_by)
+      VALUES (o5, 'deposit', 10, 'instapay', 'pending', c);
+    PERFORM set_config('request.jwt.claim.sub', c::text, true); PERFORM set_config('role','authenticated',true);
+    IF public.start_direct_payment(o5, m1)->>'code' <> 'OTHER_FLOW_IN_USE' THEN RAISE EXCEPTION 'direct started over order_payments'; END IF;
+    PERFORM public.start_direct_payment(o6, m1);
+    PERFORM set_config('role','none',true);
+    BEGIN
+      INSERT INTO public.order_payments(order_id, kind, amount, method, status, created_by) VALUES (o6, 'deposit', 10, 'instapay', 'pending', c);
+      RAISE EXCEPTION 'order_payments accepted on a direct order';
+    EXCEPTION WHEN OTHERS THEN IF SQLERRM <> 'DIRECT_PAYMENT_IN_USE' THEN RAISE; END IF; END;
+  END;
+  -- quote is bound to the driver: a redispatched order refuses the old quote
+  DECLARE o7 uuid := gen_random_uuid();
+  BEGIN
+    INSERT INTO public.orders(id, user_id, merchant_id, merchant_name, driver_id, status, payment_status, payment_method, subtotal, delivery_fee, total_amount)
+      VALUES (o7, c, mer, 'Direct Fixture A', dr, 'confirmed', 'pending', 'instapay', 50, 15, 65);
+    PERFORM set_config('request.jwt.claim.sub', c::text, true); PERFORM set_config('role','authenticated',true);
+    PERFORM public.start_direct_payment(o7, m1);
+    PERFORM set_config('request.jwt.claim.sub', mo::text, true);
+    PERFORM public.merchant_propose_delivery_fee(o7, 20);
+    PERFORM set_config('request.jwt.claim.sub', du::text, true);
+    PERFORM public.driver_respond_delivery_fee(o7, true);
+    PERFORM set_config('role','none',true);
+    UPDATE public.orders SET driver_id = dr2 WHERE id = o7;
+    PERFORM set_config('request.jwt.claim.sub', c::text, true); PERFORM set_config('role','authenticated',true);
+    IF public.customer_respond_delivery_total(o7, true)->>'code' <> 'DRIVER_CHANGED' THEN RAISE EXCEPTION 'old quote accepted after redispatch'; END IF;
+    PERFORM set_config('role','none',true);
+  END;
   SELECT total_amount INTO t FROM public.orders WHERE id = o3;
   IF t <> 65 THEN RAISE EXCEPTION 'cash order touched'; END IF;
 END $$;

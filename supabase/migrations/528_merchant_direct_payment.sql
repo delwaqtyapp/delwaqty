@@ -69,6 +69,7 @@ CREATE TABLE IF NOT EXISTS public.order_delivery_quotes (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   order_id uuid NOT NULL REFERENCES public.orders(id) ON DELETE CASCADE,
   proposed_by uuid NOT NULL,
+  driver_id uuid NOT NULL,
   fee numeric NOT NULL CHECK (fee >= 0),
   status text NOT NULL DEFAULT 'proposed' CHECK (status IN
     ('proposed', 'driver_accepted', 'accepted', 'rejected', 'superseded', 'expired')),
@@ -203,6 +204,24 @@ DROP TRIGGER IF EXISTS direct_after_order_cancelled ON public.orders;
 CREATE TRIGGER direct_after_order_cancelled AFTER UPDATE OF status ON public.orders
   FOR EACH ROW WHEN (NEW.status = 'cancelled' AND OLD.status IS DISTINCT FROM 'cancelled')
   EXECUTE FUNCTION public._trg_direct_order_cancelled();
+
+-- The reverse direction: once direct payment is started for an order, the older order_payments flow
+-- cannot add a payment to it.
+CREATE OR REPLACE FUNCTION public._trg_order_payments_one_flow()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+BEGIN
+  IF EXISTS (SELECT 1 FROM public.order_direct_payments WHERE order_id = NEW.order_id) THEN
+    RAISE EXCEPTION 'DIRECT_PAYMENT_IN_USE';
+  END IF;
+  RETURN NEW;
+END;
+$function$;
+DROP TRIGGER IF EXISTS order_payments_one_flow ON public.order_payments;
+CREATE TRIGGER order_payments_one_flow BEFORE INSERT ON public.order_payments
+  FOR EACH ROW EXECUTE FUNCTION public._trg_order_payments_one_flow();
 
 -- ---------------------------------------------------------------- merchant settings
 CREATE OR REPLACE FUNCTION public.merchant_set_payment_method(p_kind text, p_payee text, p_label text DEFAULT NULL, p_merchant_id uuid DEFAULT NULL)
@@ -359,6 +378,10 @@ BEGIN
   IF EXISTS (SELECT 1 FROM public.order_direct_payments WHERE order_id = p_order_id) THEN
     RETURN jsonb_build_object('ok', false, 'code', 'ALREADY_STARTED');
   END IF;
+  -- One payment flow per order: the older order_payments flow must not be in use on this order.
+  IF EXISTS (SELECT 1 FROM public.order_payments WHERE order_id = p_order_id) THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'OTHER_FLOW_IN_USE');
+  END IF;
   IF NOT COALESCE((SELECT direct_payment_live FROM public._settlement_settings()), false) THEN
     RETURN jsonb_build_object('ok', false, 'code', 'NOT_LIVE');
   END IF;
@@ -419,8 +442,8 @@ BEGIN
   END IF;
   UPDATE public.order_delivery_quotes SET status = 'superseded'
    WHERE order_id = p_order_id AND status IN ('proposed', 'driver_accepted');
-  INSERT INTO public.order_delivery_quotes (order_id, proposed_by, fee, expires_at)
-  VALUES (p_order_id, v_uid, v_fee, now() + make_interval(mins => s.direct_quote_ttl_minutes));
+  INSERT INTO public.order_delivery_quotes (order_id, proposed_by, driver_id, fee, expires_at)
+  VALUES (p_order_id, v_uid, o.driver_id, v_fee, now() + make_interval(mins => s.direct_quote_ttl_minutes));
   PERFORM public._direct_log(p_order_id, o.merchant_id, 'fee_proposed', jsonb_build_object('fee', v_fee));
   RETURN jsonb_build_object('ok', true, 'fee', v_fee);
 END;
@@ -448,6 +471,10 @@ BEGIN
   SELECT * INTO q FROM public.order_delivery_quotes
    WHERE order_id = p_order_id AND status = 'proposed' FOR UPDATE;
   IF NOT FOUND THEN RETURN jsonb_build_object('ok', false, 'code', 'NO_OPEN_QUOTE'); END IF;
+  IF q.driver_id IS DISTINCT FROM o.driver_id THEN
+    UPDATE public.order_delivery_quotes SET status = 'superseded' WHERE id = q.id;
+    RETURN jsonb_build_object('ok', false, 'code', 'DRIVER_CHANGED');
+  END IF;
   IF q.expires_at < now() THEN
     UPDATE public.order_delivery_quotes SET status = 'expired' WHERE id = q.id;
     RETURN jsonb_build_object('ok', false, 'code', 'EXPIRED');
@@ -498,6 +525,10 @@ BEGIN
   SELECT * INTO q FROM public.order_delivery_quotes
    WHERE order_id = p_order_id AND status = 'driver_accepted' FOR UPDATE;
   IF NOT FOUND THEN RETURN jsonb_build_object('ok', false, 'code', 'NO_ACCEPTED_QUOTE'); END IF;
+  IF q.driver_id IS DISTINCT FROM o.driver_id THEN
+    UPDATE public.order_delivery_quotes SET status = 'superseded' WHERE id = q.id;
+    RETURN jsonb_build_object('ok', false, 'code', 'DRIVER_CHANGED');
+  END IF;
   IF q.expires_at < now() THEN
     UPDATE public.order_delivery_quotes SET status = 'expired' WHERE id = q.id;
     RETURN jsonb_build_object('ok', false, 'code', 'EXPIRED');

@@ -33,6 +33,7 @@ import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/core/theme/app_text_styles.dart';
 import 'package:delwaqty/core/theme/app_elevation.dart';
 import 'package:delwaqty/features/customer/home/presentation/widgets/home_top_area.dart';
+import 'package:delwaqty/features/customer/commerce/presentation/widgets/quick_rating_gate.dart';
 import 'package:delwaqty/features/customer/work_with_us/presentation/work_approval_popup.dart';
 
 final _homeServiceCategoriesProvider = FutureProvider<List<ServiceCategory>>((
@@ -90,6 +91,7 @@ class HomePage extends ConsumerWidget {
       child: Stack(
         children: [
           if (!isGuest) const WorkApprovalPopupGate(),
+          if (!isGuest) const QuickRatingGate(),
           _precacheSection(context, ref),
           Scaffold(
             body: RefreshIndicator(

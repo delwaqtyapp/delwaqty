@@ -262,7 +262,7 @@
   "trackYourOrder": "Track Your Order",
   "itemAddedToCart": "Item added to cart",
   "viewCart": "View Cart",
-  "selectDeliveryAddress": "Select Delivery Address",
+  "selectDeliveryAddress": "Delivery address",
   "addNewAddress": "Add New Address",
   "addressLabel": "Label (e.g. Home)",
   "addressLocationRequired": "Pick the location on the map to save this address.",
@@ -3529,5 +3529,13 @@
   "homeDismiss": "Dismiss",
   "homeCloseSearch": "Close search",
   "homeYourLocation": "Your location",
-  "homeSearchSeeAll": "See all results"
+  "homeSearchSeeAll": "See all results",
+  "checkoutPinHint": "The delivery pin stays at the map point. Use the map button to move it.",
+  "quickRateTitle": "How was your last order?",
+  "quickRateLater": "Not now",
+  "quickRateStarLabel": "{n} of 5 stars",
+  "@quickRateStarLabel": {
+    "description": "Tooltip and screen-reader label of one rating star",
+    "placeholders": {"n": {"type": "int"}}
+  }
 }

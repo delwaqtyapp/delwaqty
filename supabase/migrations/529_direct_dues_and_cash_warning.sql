@@ -254,75 +254,22 @@ GRANT EXECUTE ON FUNCTION public.merchant_mark_fee_due_paid(uuid) TO authenticat
 GRANT EXECUTE ON FUNCTION public.owner_resolve_fee_due(uuid, text) TO authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.merchant_list_fee_dues(uuid) TO authenticated, service_role;
 
--- cash_warn_at belongs to the sweep: no client write, insert or update.
-CREATE OR REPLACE FUNCTION public._trg_drivers_guard_cash_warn()
- RETURNS trigger
- LANGUAGE plpgsql
- SET search_path TO 'public', 'pg_temp'
-AS $function$
-BEGIN
-  IF current_user IN ('authenticated', 'anon') THEN
-    IF TG_OP = 'INSERT' THEN
-      IF NEW.cash_warn_at IS NOT NULL THEN RAISE EXCEPTION 'cash_warn_at is managed by the settlement sweep'; END IF;
-    ELSIF NEW.cash_warn_at IS DISTINCT FROM OLD.cash_warn_at THEN
-      RAISE EXCEPTION 'cash_warn_at is managed by the settlement sweep';
-    END IF;
-  END IF;
-  RETURN NEW;
-END;
-$function$;
-REVOKE ALL ON FUNCTION public._trg_drivers_guard_cash_warn() FROM PUBLIC, anon, authenticated;
-DROP TRIGGER IF EXISTS drivers_guard_cash_warn ON public.drivers;
-CREATE TRIGGER drivers_guard_cash_warn BEFORE INSERT OR UPDATE ON public.drivers
-  FOR EACH ROW EXECUTE FUNCTION public._trg_drivers_guard_cash_warn();
-
-CREATE OR REPLACE FUNCTION public._settlement_escalation_sweep()
+-- SPEC-17 early cash warning on its own, so it can run on a timer without the suspension logic.
+CREATE OR REPLACE FUNCTION public._cash_warning_sweep()
  RETURNS integer
  LANGUAGE plpgsql
  SECURITY DEFINER
- SET search_path TO 'public'
+ SET search_path TO 'public', 'pg_temp'
 AS $function$
 DECLARE
   v_cfg public.platform_settings;
-  ob RECORD;
   v_count integer := 0;
-  v_driver RECORD;
-  v_amount numeric;
-  v_days integer;
   v_ceiling numeric;
   v_warn_level numeric;
   w RECORD;
   v_claimed uuid;
 BEGIN
-  PERFORM set_config('app.escalation_rpc', 'true', true);
   SELECT * INTO v_cfg FROM public._settlement_settings();
-  v_amount := COALESCE(v_cfg.settlement_suspension_amount, 1500);
-  v_days := COALESCE(v_cfg.settlement_suspension_days, 5);
-
-  -- 1) Overdue individual obligations -> ops complaint (unchanged behavior)
-  FOR ob IN
-    SELECT o.*, d.user_id AS driver_uid
-      FROM public.driver_obligations o
-      JOIN public.drivers d ON d.id = o.driver_id
-     WHERE o.status = 'open'
-       AND o.escalated_at IS NULL
-       AND o.due_at + make_interval(hours => COALESCE(v_cfg.settlement_escalation_hours, 24)) < now()
-  LOOP
-    INSERT INTO public.complaints
-      (order_id, ride_id, complainant_id, respondent_id, reporter_id,
-       complaint_type, category, subject, description, status, priority)
-    VALUES
-      (ob.order_id, ob.ride_id, ob.driver_uid, ob.driver_uid, ob.driver_uid,
-       'driver', 'settlement_overdue',
-       'مديونية كاش متأخرة',
-       'الكابتن متأخر عن توريد ' || ob.amount::text || ' ' || ob.currency ||
-         ' (نوع: ' || ob.kind || '، مستحق لـ ' || ob.owed_to || ') منذ ' ||
-         ob.due_at::date::text || '.',
-       'pending', 'high');
-    UPDATE public.driver_obligations SET escalated_at = now() WHERE id = ob.id;
-    v_count := v_count + 1;
-  END LOOP;
-
   -- 1b) Early cash warning (SPEC-17): a driver whose weighted open cash (open 1x, disputed 0.5x,
   --     same formula as the dispatch gate) reaches settlement_warn_percent of the ceiling gets
   --     one notice per 24 hours, and so does the owner. The flag resets when the balance falls
@@ -370,6 +317,78 @@ BEGIN
       v_count := v_count + 2;
     END IF;
   END LOOP;
+  RETURN v_count;
+END;
+$function$;
+REVOKE ALL ON FUNCTION public._cash_warning_sweep() FROM PUBLIC, anon, authenticated;
+
+-- cash_warn_at belongs to the sweep: no client write, insert or update.
+CREATE OR REPLACE FUNCTION public._trg_drivers_guard_cash_warn()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+BEGIN
+  IF current_user IN ('authenticated', 'anon') THEN
+    IF TG_OP = 'INSERT' THEN
+      IF NEW.cash_warn_at IS NOT NULL THEN RAISE EXCEPTION 'cash_warn_at is managed by the settlement sweep'; END IF;
+    ELSIF NEW.cash_warn_at IS DISTINCT FROM OLD.cash_warn_at THEN
+      RAISE EXCEPTION 'cash_warn_at is managed by the settlement sweep';
+    END IF;
+  END IF;
+  RETURN NEW;
+END;
+$function$;
+REVOKE ALL ON FUNCTION public._trg_drivers_guard_cash_warn() FROM PUBLIC, anon, authenticated;
+DROP TRIGGER IF EXISTS drivers_guard_cash_warn ON public.drivers;
+CREATE TRIGGER drivers_guard_cash_warn BEFORE INSERT OR UPDATE ON public.drivers
+  FOR EACH ROW EXECUTE FUNCTION public._trg_drivers_guard_cash_warn();
+
+CREATE OR REPLACE FUNCTION public._settlement_escalation_sweep()
+ RETURNS integer
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  v_cfg public.platform_settings;
+  ob RECORD;
+  v_count integer := 0;
+  v_driver RECORD;
+  v_amount numeric;
+  v_days integer;
+BEGIN
+  PERFORM set_config('app.escalation_rpc', 'true', true);
+  SELECT * INTO v_cfg FROM public._settlement_settings();
+  v_amount := COALESCE(v_cfg.settlement_suspension_amount, 1500);
+  v_days := COALESCE(v_cfg.settlement_suspension_days, 5);
+
+  -- 1) Overdue individual obligations -> ops complaint (unchanged behavior)
+  FOR ob IN
+    SELECT o.*, d.user_id AS driver_uid
+      FROM public.driver_obligations o
+      JOIN public.drivers d ON d.id = o.driver_id
+     WHERE o.status = 'open'
+       AND o.escalated_at IS NULL
+       AND o.due_at + make_interval(hours => COALESCE(v_cfg.settlement_escalation_hours, 24)) < now()
+  LOOP
+    INSERT INTO public.complaints
+      (order_id, ride_id, complainant_id, respondent_id, reporter_id,
+       complaint_type, category, subject, description, status, priority)
+    VALUES
+      (ob.order_id, ob.ride_id, ob.driver_uid, ob.driver_uid, ob.driver_uid,
+       'driver', 'settlement_overdue',
+       'مديونية كاش متأخرة',
+       'الكابتن متأخر عن توريد ' || ob.amount::text || ' ' || ob.currency ||
+         ' (نوع: ' || ob.kind || '، مستحق لـ ' || ob.owed_to || ') منذ ' ||
+         ob.due_at::date::text || '.',
+       'pending', 'high');
+    UPDATE public.driver_obligations SET escalated_at = now() WHERE id = ob.id;
+    v_count := v_count + 1;
+  END LOOP;
+
+  -- 1b) Early cash warning (SPEC-17) lives in _cash_warning_sweep() so it can also run alone.
+  v_count := v_count + public._cash_warning_sweep();
 
   -- 2) Outstanding > suspension amount -> auto-suspend 5 days
   FOR v_driver IN

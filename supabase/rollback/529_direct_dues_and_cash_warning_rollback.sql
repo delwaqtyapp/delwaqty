@@ -181,6 +181,7 @@ END;
 $function$;
 DROP TRIGGER IF EXISTS drivers_guard_cash_warn ON public.drivers;
 DROP FUNCTION IF EXISTS public._trg_drivers_guard_cash_warn();
+DROP FUNCTION IF EXISTS public._cash_warning_sweep();
 DROP TRIGGER IF EXISTS direct_dues_after_delivered ON public.orders;
 DROP TRIGGER IF EXISTS direct_dues_after_confirmed ON public.order_direct_payments;
 DROP FUNCTION IF EXISTS public._trg_direct_dues_order();

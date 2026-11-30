@@ -758,7 +758,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get viewCart => 'View Cart';
 
   @override
-  String get selectDeliveryAddress => 'Select Delivery Address';
+  String get selectDeliveryAddress => 'Delivery address';
 
   @override
   String get addNewAddress => 'Add New Address';
@@ -9855,5 +9855,16 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get checkoutPinHint =>
-      'The delivery pin stays at the map point. Tap the map to move it.';
+      'The delivery pin stays at the map point. Use the map button to move it.';
+
+  @override
+  String get quickRateTitle => 'How was your last order?';
+
+  @override
+  String get quickRateLater => 'Not now';
+
+  @override
+  String quickRateStarLabel(int n) {
+    return '$n of 5 stars';
+  }
 }

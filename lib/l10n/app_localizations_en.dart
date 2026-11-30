@@ -10731,6 +10731,10 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get handoffScopeUnknown =>
+      'Delivery fee confirmations are being updated. Retry in a moment.';
+
+  @override
   String get walletAmountInvalid =>
       'Enter an amount above zero, such as 200 or 150.50.';
 

@@ -10625,6 +10625,10 @@ class AppLocalizationsAr extends AppLocalizations {
   }
 
   @override
+  String get handoffScopeUnknown =>
+      'يتم تحديث تأكيدات أجرة التوصيل. حاول مرة أخرى بعد قليل.';
+
+  @override
   String get walletAmountInvalid => 'اكتب مبلغ أكبر من صفر، زي 200 أو 150.50.';
 
   @override

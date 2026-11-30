@@ -20024,6 +20024,12 @@ abstract class AppLocalizations {
   /// **'Shop: {shop}'**
   String handoffShopLabel(String shop);
 
+  /// No description provided for @handoffScopeUnknown.
+  ///
+  /// In en, this message translates to:
+  /// **'Delivery fee confirmations are being updated. Retry in a moment.'**
+  String get handoffScopeUnknown;
+
   /// No description provided for @walletAmountInvalid.
   ///
   /// In en, this message translates to:

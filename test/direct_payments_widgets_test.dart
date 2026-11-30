@@ -449,6 +449,56 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('scoped page without server shop context says so, never a false empty', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(800, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    var loads = 0;
+    final api = DirectPaymentsApi(
+      call: (name, params) async {
+        loads++;
+        // The server predates the shop-context field: no merchant_id keys.
+        return {
+          'ok': true,
+          'items': [
+            {
+              'order_id': 'o-1',
+              'order_ref': 'ABCD1234',
+              'amount': 20,
+              'state': 'pending',
+              'role': 'merchant',
+              'my_confirmed': false,
+            },
+          ],
+        };
+      },
+    );
+    await tester.pumpWidget(
+      directTestApp(
+        const Scaffold(
+          body: SingleChildScrollView(
+            child: PendingHandoffsSection(merchantId: 'm1'),
+          ),
+        ),
+        api,
+        locale: 'en',
+      ),
+    );
+    await tester.pumpAndSettle();
+    // Not a false empty list, and the row is not shown either.
+    expect(
+      find.text('Delivery fee confirmations are being updated. Retry in a moment.'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('ABCD1234'), findsNothing);
+    await tester.tap(find.text('Retry'));
+    await tester.pumpAndSettle();
+    expect(loads, 2);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
     'account switch during a top-up clears only the initiator key and applies nothing to the visible wallet',
     (tester) async {

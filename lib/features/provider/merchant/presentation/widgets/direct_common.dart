@@ -45,7 +45,10 @@ Future<bool> directConfirm(
   final l = AppLocalizations.of(context);
   return await showDialog<bool>(
         context: context,
+        // scrollable keeps title and detail reachable without overflow when
+        // text is large or the keyboard shrinks the dialog.
         builder: (ctx) => AlertDialog(
+          scrollable: true,
           title: Text(title),
           content: Column(
             mainAxisSize: MainAxisSize.min,

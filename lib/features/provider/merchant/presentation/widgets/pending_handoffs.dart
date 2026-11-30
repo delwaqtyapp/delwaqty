@@ -65,6 +65,17 @@ class PendingHandoffsSectionState
     return _items.where((e) => e.merchantId == scope).toList(growable: false);
   }
 
+  /// Shop scoping needs the server shop-context field (migration 539). While
+  /// the server predates it, every row is unattributed; rather than showing a
+  /// false empty state on a shop's wallet, say so and offer a retry.
+  bool get _scopeUnavailable {
+    final scope = widget.merchantId;
+    return scope != null &&
+        scope.isNotEmpty &&
+        _items.isNotEmpty &&
+        _items.every((e) => e.merchantId == null);
+  }
+
   Future<void> _run(Future<void> Function() action, String done) async {
     final l = AppLocalizations.of(context);
     if (_busy) return;
@@ -111,6 +122,15 @@ class PendingHandoffsSectionState
         margin: const EdgeInsetsDirectional.only(bottom: AppSpacing.md),
         child: ListTile(
           title: Text(l.handoffLoadFailed),
+          trailing: TextButton(onPressed: _load, child: Text(l.retry)),
+        ),
+      );
+    }
+    if (_scopeUnavailable) {
+      return Card(
+        margin: const EdgeInsetsDirectional.only(bottom: AppSpacing.md),
+        child: ListTile(
+          title: Text(l.handoffScopeUnknown),
           trailing: TextButton(onPressed: _load, child: Text(l.retry)),
         ),
       );
@@ -256,7 +276,10 @@ class _ComplaintDialogState extends State<_ComplaintDialog> {
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
+    // scrollable keeps the focused field and its inline error in view while
+    // the actions stay reachable when text is large or the keyboard is open.
     return AlertDialog(
+      scrollable: true,
       title: Text(l.handoffComplain),
       content: Column(
         mainAxisSize: MainAxisSize.min,
@@ -264,7 +287,9 @@ class _ComplaintDialogState extends State<_ComplaintDialog> {
         children: [
           if (widget.detail != null && widget.detail!.isNotEmpty)
             Padding(
-              padding: const EdgeInsetsDirectional.only(bottom: AppSpacing.md),
+              padding: const EdgeInsetsDirectional.only(
+                bottom: AppSpacing.md,
+              ),
               child: Text(
                 isolateLtr(widget.detail!),
                 style: Theme.of(context).textTheme.titleSmall,
@@ -273,7 +298,9 @@ class _ComplaintDialogState extends State<_ComplaintDialog> {
           TextField(
             controller: _controller,
             maxLength: 300,
-            maxLines: 3,
+            // Two visible lines keep the inline error on screen at large
+            // text scales; the field itself scrolls for longer reasons.
+            maxLines: 2,
             buildCounter: (
               _, {
               required currentLength,

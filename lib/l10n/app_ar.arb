@@ -3698,6 +3698,7 @@
   "handoffErrState": "سجل أجرة التوصيل اتغيّر. بنعرض آخر حالة.",
   "handoffReasonShort": "اكتب 3 حروف على الأقل.",
   "handoffShopLabel": "المتجر: {shop}",
+  "handoffScopeUnknown": "يتم تحديث تأكيدات أجرة التوصيل. حاول مرة أخرى بعد قليل.",
   "@handoffShopLabel": {"placeholders": {"shop": {"type": "String"}}},
   "@walletGraceEnds": {"placeholders": {"date": {"type": "String"}}},
   "@walletDebtCap": {"placeholders": {"amount": {"type": "String"}}},

@@ -7,7 +7,9 @@ BEGIN
   FOREACH t IN ARRAY ARRAY['admin_management','admin_permission_grants','admin_region_assignments'] LOOP
     EXECUTE format('DROP TRIGGER IF EXISTS aa_owner_write_guard ON public.%I', t);
     EXECUTE format('DROP POLICY IF EXISTS %I ON public.%I', t || ' admin read', t);
-    EXECUTE format('DROP POLICY IF EXISTS %I ON public.%I', t || ' owner write', t);
+    EXECUTE format('DROP POLICY IF EXISTS %I ON public.%I', t || ' owner insert', t);
+    EXECUTE format('DROP POLICY IF EXISTS %I ON public.%I', t || ' owner update', t);
+    EXECUTE format('DROP POLICY IF EXISTS %I ON public.%I', t || ' owner delete', t);
     EXECUTE format('CREATE POLICY %I ON public.%I FOR ALL TO public USING (public._is_country_admin_uid(auth.uid())) WITH CHECK (public._is_country_admin_uid(auth.uid()))', t || ' admin all', t);
   END LOOP;
 END

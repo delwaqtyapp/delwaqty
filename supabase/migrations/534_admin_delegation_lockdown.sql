@@ -35,9 +35,15 @@ BEGIN
   FOREACH t IN ARRAY ARRAY['admin_management','admin_permission_grants','admin_region_assignments'] LOOP
     EXECUTE format('DROP POLICY IF EXISTS %I ON public.%I', t || ' admin all', t);
     EXECUTE format('DROP POLICY IF EXISTS %I ON public.%I', t || ' admin read', t);
-    EXECUTE format('DROP POLICY IF EXISTS %I ON public.%I', t || ' owner write', t);
+    EXECUTE format('DROP POLICY IF EXISTS %I ON public.%I', t || ' owner insert', t);
+    EXECUTE format('DROP POLICY IF EXISTS %I ON public.%I', t || ' owner update', t);
+    EXECUTE format('DROP POLICY IF EXISTS %I ON public.%I', t || ' owner delete', t);
     EXECUTE format('CREATE POLICY %I ON public.%I FOR SELECT TO public USING (public._is_country_admin_uid(auth.uid()))', t || ' admin read', t);
-    EXECUTE format('CREATE POLICY %I ON public.%I FOR ALL TO public USING (public._is_owner_uid(auth.uid())) WITH CHECK (public._is_owner_uid(auth.uid()))', t || ' owner write', t);
+    -- Write policies are per command (never FOR ALL): a FOR ALL policy is also evaluated for SELECT, which would
+    -- make an anon read fail on EXECUTE of _is_owner_uid instead of returning no rows.
+    EXECUTE format('CREATE POLICY %I ON public.%I FOR INSERT TO public WITH CHECK (public._is_owner_uid(auth.uid()))', t || ' owner insert', t);
+    EXECUTE format('CREATE POLICY %I ON public.%I FOR UPDATE TO public USING (public._is_owner_uid(auth.uid())) WITH CHECK (public._is_owner_uid(auth.uid()))', t || ' owner update', t);
+    EXECUTE format('CREATE POLICY %I ON public.%I FOR DELETE TO public USING (public._is_owner_uid(auth.uid()))', t || ' owner delete', t);
     EXECUTE format('REVOKE INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER ON public.%I FROM PUBLIC, anon', t);
     EXECUTE format('REVOKE TRUNCATE, REFERENCES, TRIGGER ON public.%I FROM authenticated', t);
   END LOOP;

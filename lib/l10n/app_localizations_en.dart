@@ -9811,4 +9811,45 @@ class AppLocalizationsEn extends AppLocalizations {
     );
     return '$_temp0';
   }
+
+  @override
+  String get homeSearchPill => 'Search';
+
+  @override
+  String get homeSearchHint => 'Search food, markets...';
+
+  @override
+  String get homeSuggestRestaurants => 'Restaurants near you';
+
+  @override
+  String get homeSuggestSupermarkets => 'Supermarkets';
+
+  @override
+  String get homeSuggestFruitVeg => 'Fruit & veg';
+
+  @override
+  String homeAreYouIn(String village) {
+    return 'Are you in $village?';
+  }
+
+  @override
+  String get homeAreaSaved => 'Your area is saved';
+
+  @override
+  String get homeChange => 'Change';
+
+  @override
+  String get homeChooseAnotherArea => 'Choose another area';
+
+  @override
+  String get homeDismiss => 'Dismiss';
+
+  @override
+  String get homeCloseSearch => 'Close search';
+
+  @override
+  String get homeYourLocation => 'Your location';
+
+  @override
+  String get homeSearchSeeAll => 'See all results';
 }

@@ -18415,6 +18415,84 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{count, plural, =0{No pending merchants} one{1 pending merchant} other{{count} pending merchants}}'**
   String adminPendingMerchantsBadge(int count);
+
+  /// No description provided for @homeSearchPill.
+  ///
+  /// In en, this message translates to:
+  /// **'Search'**
+  String get homeSearchPill;
+
+  /// No description provided for @homeSearchHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Search food, markets...'**
+  String get homeSearchHint;
+
+  /// No description provided for @homeSuggestRestaurants.
+  ///
+  /// In en, this message translates to:
+  /// **'Restaurants near you'**
+  String get homeSuggestRestaurants;
+
+  /// No description provided for @homeSuggestSupermarkets.
+  ///
+  /// In en, this message translates to:
+  /// **'Supermarkets'**
+  String get homeSuggestSupermarkets;
+
+  /// No description provided for @homeSuggestFruitVeg.
+  ///
+  /// In en, this message translates to:
+  /// **'Fruit & veg'**
+  String get homeSuggestFruitVeg;
+
+  /// No description provided for @homeAreYouIn.
+  ///
+  /// In en, this message translates to:
+  /// **'Are you in {village}?'**
+  String homeAreYouIn(String village);
+
+  /// No description provided for @homeAreaSaved.
+  ///
+  /// In en, this message translates to:
+  /// **'Your area is saved'**
+  String get homeAreaSaved;
+
+  /// No description provided for @homeChange.
+  ///
+  /// In en, this message translates to:
+  /// **'Change'**
+  String get homeChange;
+
+  /// No description provided for @homeChooseAnotherArea.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose another area'**
+  String get homeChooseAnotherArea;
+
+  /// No description provided for @homeDismiss.
+  ///
+  /// In en, this message translates to:
+  /// **'Dismiss'**
+  String get homeDismiss;
+
+  /// No description provided for @homeCloseSearch.
+  ///
+  /// In en, this message translates to:
+  /// **'Close search'**
+  String get homeCloseSearch;
+
+  /// No description provided for @homeYourLocation.
+  ///
+  /// In en, this message translates to:
+  /// **'Your location'**
+  String get homeYourLocation;
+
+  /// No description provided for @homeSearchSeeAll.
+  ///
+  /// In en, this message translates to:
+  /// **'See all results'**
+  String get homeSearchSeeAll;
 }
 
 class _AppLocalizationsDelegate

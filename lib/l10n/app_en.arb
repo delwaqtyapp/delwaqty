@@ -3515,5 +3515,19 @@
         "type": "int"
       }
     }
-  }
+  },
+  "homeSearchPill": "Search",
+  "homeSearchHint": "Search food, markets...",
+  "homeSuggestRestaurants": "Restaurants near you",
+  "homeSuggestSupermarkets": "Supermarkets",
+  "homeSuggestFruitVeg": "Fruit & veg",
+  "homeAreYouIn": "Are you in {village}?",
+  "@homeAreYouIn": {"placeholders": {"village": {"type": "String"}}},
+  "homeAreaSaved": "Your area is saved",
+  "homeChange": "Change",
+  "homeChooseAnotherArea": "Choose another area",
+  "homeDismiss": "Dismiss",
+  "homeCloseSearch": "Close search",
+  "homeYourLocation": "Your location",
+  "homeSearchSeeAll": "See all results"
 }

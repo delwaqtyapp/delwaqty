@@ -3421,5 +3421,18 @@
         "type": "int"
       }
     }
-  }
+  },
+  "homeSearchPill": "دوّر",
+  "homeSearchHint": "دوّر على أكل، ماركت…",
+  "homeSuggestRestaurants": "مطاعم قريبة منك",
+  "homeSuggestSupermarkets": "سوبر ماركت",
+  "homeSuggestFruitVeg": "فاكهة وخضار",
+  "homeAreYouIn": "هل أنت في {village}؟",
+  "homeAreaSaved": "تم حفظ منطقتك",
+  "homeChange": "تغيير",
+  "homeChooseAnotherArea": "اختيار منطقة أخرى",
+  "homeDismiss": "تجاهل",
+  "homeCloseSearch": "إغلاق البحث",
+  "homeYourLocation": "موقعك",
+  "homeSearchSeeAll": "عرض كل النتائج"
 }

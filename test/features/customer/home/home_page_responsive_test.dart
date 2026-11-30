@@ -191,7 +191,8 @@ void main() {
           )
           .toList();
       expect(heroImages, hasLength(1));
-      expect(heroImages.single.fit, BoxFit.fill);
+      // The panorama is one image painted with cover, so no strip is left.
+      expect(heroImages.single.fit, BoxFit.cover);
 
       await tester.pump(const Duration(seconds: 1));
       await tester.pump(const Duration(seconds: 1));

@@ -65,9 +65,11 @@ CREATE TRIGGER topups_guard_immutable BEFORE UPDATE ON public.merchant_commissio
 -- the 3-arg original is replaced by the 5-arg review; the DROP runs inside the
 -- same migration transaction and the ACL is reasserted right after.
 DROP FUNCTION IF EXISTS public.admin_review_commission_topup(uuid, boolean, text);
+DROP FUNCTION IF EXISTS public.admin_review_commission_topup(uuid, boolean, text, numeric, text);
 CREATE OR REPLACE FUNCTION public.admin_review_commission_topup(
   p_topup_id uuid, p_approve boolean, p_reason text DEFAULT NULL::text,
-  p_approved_amount numeric DEFAULT NULL::numeric, p_review_proof_path text DEFAULT NULL::text)
+  p_approved_amount numeric DEFAULT NULL::numeric, p_review_proof_path text DEFAULT NULL::text,
+  p_confirm_duplicate boolean DEFAULT false)
  RETURNS jsonb
  LANGUAGE plpgsql
  SECURITY DEFINER
@@ -90,6 +92,21 @@ BEGIN
     RETURN jsonb_build_object('ok', false, 'code', 'INVALID_PROOF');
   END IF;
   IF p_approve THEN
+    -- Once per top-up ID is not once per real incoming transfer: the same rail
+    -- reference can be claimed twice. Reference semantics are unknown, so this is
+    -- an EXACT-match warning only: no unique constraint, no normalization, no
+    -- auto-reject, no OCR. The owner sees the prior approved claims and must
+    -- explicitly confirm to credit anyway (manual receipt verification stands).
+    IF NULLIF(t.reference, '') IS NOT NULL AND NOT COALESCE(p_confirm_duplicate, false)
+       AND EXISTS (SELECT 1 FROM public.merchant_commission_topups p
+                   WHERE p.id <> t.id AND p.status = 'approved' AND p.reference = t.reference) THEN
+      RETURN jsonb_build_object('ok', false, 'code', 'DUPLICATE_REFERENCE', 'prior_claims',
+        (SELECT COALESCE(jsonb_agg(jsonb_build_object('id', p.id, 'merchant_id', p.merchant_id,
+            'amount', p.amount, 'approved_amount', p.approved_amount, 'reference', p.reference,
+            'reviewed_at', p.reviewed_at) ORDER BY p.reviewed_at), '[]'::jsonb)
+         FROM public.merchant_commission_topups p
+         WHERE p.id <> t.id AND p.status = 'approved' AND p.reference = t.reference));
+    END IF;
     IF p_approved_amount IS NULL OR p_approved_amount <= 0 OR p_approved_amount > t.amount
        OR round(p_approved_amount, 2) <> p_approved_amount THEN
       RETURN jsonb_build_object('ok', false, 'code', 'INVALID_AMOUNT');
@@ -123,16 +140,66 @@ BEGIN
     CASE WHEN p_approve THEN p_approved_amount END, 'status', CASE WHEN p_approve THEN 'approved' ELSE 'rejected' END);
 END;
 $function$;
-REVOKE ALL ON FUNCTION public.admin_review_commission_topup(uuid, boolean, text, numeric, text) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.admin_review_commission_topup(uuid, boolean, text, numeric, text) TO authenticated, service_role;
+REVOKE ALL ON FUNCTION public.admin_review_commission_topup(uuid, boolean, text, numeric, text, boolean) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.admin_review_commission_topup(uuid, boolean, text, numeric, text, boolean) TO authenticated, service_role;
+
+-- Storage authorization helpers. SECURITY DEFINER so storage policies never need
+-- table grants on financial tables; identity always derives from auth.uid(); the
+-- helpers read only public tables, never storage.objects (no recursion).
+CREATE OR REPLACE FUNCTION public._can_read_topup_reply(p_name text)
+ RETURNS boolean
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+BEGIN
+  IF auth.uid() IS NULL OR p_name IS NULL THEN RETURN false; END IF;
+  RETURN EXISTS (SELECT 1 FROM public.merchant_commission_topups t
+                 JOIN public.merchants m ON m.id = t.merchant_id
+                 WHERE t.review_proof_path = p_name AND m.owner_user_id = auth.uid());
+END;
+$function$;
+REVOKE ALL ON FUNCTION public._can_read_topup_reply(text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public._can_read_topup_reply(text) TO authenticated, service_role;
+
+-- A proof object is frozen the moment a top-up row references it (merchant proof
+-- on submit, owner reply on review). Replacement means a NEW object, never a mutation.
+CREATE OR REPLACE FUNCTION public._topup_proof_locked(p_name text)
+ RETURNS boolean
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+BEGIN
+  IF p_name IS NULL THEN RETURN false; END IF;
+  RETURN EXISTS (SELECT 1 FROM public.merchant_commission_topups
+                 WHERE proof_path = p_name OR review_proof_path = p_name);
+END;
+$function$;
+REVOKE ALL ON FUNCTION public._topup_proof_locked(text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public._topup_proof_locked(text) TO authenticated, service_role;
 
 -- a merchant reads only the owner reply object attached to their own top-up
 DROP POLICY IF EXISTS topup_proofs_select_review_reply ON storage.objects;
 CREATE POLICY topup_proofs_select_review_reply ON storage.objects FOR SELECT TO authenticated
-USING (bucket_id = 'topup-proofs'
-  AND EXISTS (SELECT 1 FROM public.merchant_commission_topups t
-              JOIN public.merchants m ON m.id = t.merchant_id
-              WHERE t.review_proof_path = name AND m.owner_user_id = auth.uid()));
+USING (bucket_id = 'topup-proofs' AND public._can_read_topup_reply(name));
+
+-- referenced proof objects can no longer be overwritten, updated or deleted
+DROP POLICY IF EXISTS topup_proofs_insert_self_owner ON storage.objects;
+CREATE POLICY topup_proofs_insert_self_owner ON storage.objects AS PERMISSIVE FOR INSERT TO public
+WITH CHECK ((bucket_id = 'topup-proofs'::text)
+  AND (((split_part(name, '/'::text, 1))::uuid = auth.uid()) OR _is_owner_uid(auth.uid()))
+  AND NOT public._topup_proof_locked(name));
+DROP POLICY IF EXISTS topup_proofs_update_self_owner ON storage.objects;
+CREATE POLICY topup_proofs_update_self_owner ON storage.objects AS PERMISSIVE FOR UPDATE TO public
+USING ((bucket_id = 'topup-proofs'::text)
+  AND (((split_part(name, '/'::text, 1))::uuid = auth.uid()) OR _is_owner_uid(auth.uid()))
+  AND NOT public._topup_proof_locked(name));
+DROP POLICY IF EXISTS topup_proofs_delete_self_owner ON storage.objects;
+CREATE POLICY topup_proofs_delete_self_owner ON storage.objects AS PERMISSIVE FOR DELETE TO public
+USING ((bucket_id = 'topup-proofs'::text)
+  AND (((split_part(name, '/'::text, 1))::uuid = auth.uid()) OR _is_owner_uid(auth.uid()))
+  AND NOT public._topup_proof_locked(name));
 
 -- the owner review list must show credited-versus-requested and the review trail
 CREATE OR REPLACE FUNCTION public.owner_list_commission_topups(p_status text DEFAULT 'pending'::text, p_limit integer DEFAULT 100)
@@ -145,6 +212,11 @@ BEGIN
   IF auth.uid() IS NULL OR NOT public._is_owner_uid(auth.uid()) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
   RETURN jsonb_build_object('ok', true, 'topups', COALESCE((SELECT jsonb_agg(jsonb_build_object('id', id, 'merchant_id', merchant_id,
      'merchant_name', (SELECT name FROM public.merchants m WHERE m.id = t.merchant_id), 'amount', amount, 'reference', reference,
+     'prior_claims', CASE WHEN NULLIF(t.reference, '') IS NULL THEN '[]'::jsonb ELSE
+       (SELECT COALESCE(jsonb_agg(jsonb_build_object('id', p.id, 'status', p.status, 'amount', p.amount,
+           'approved_amount', p.approved_amount, 'reviewed_at', p.reviewed_at) ORDER BY p.reviewed_at), '[]'::jsonb)
+        FROM public.merchant_commission_topups p
+        WHERE p.id <> t.id AND p.status <> 'pending' AND p.reference = t.reference) END,
      'proof_path', proof_path, 'status', status, 'created_at', created_at,
      'approved_amount', approved_amount, 'review_reason', review_reason, 'review_proof_path', review_proof_path) ORDER BY created_at DESC)
     FROM (SELECT * FROM public.merchant_commission_topups WHERE p_status IS NULL OR status = p_status ORDER BY created_at DESC

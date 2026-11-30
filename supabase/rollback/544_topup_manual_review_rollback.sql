@@ -11,8 +11,16 @@ BEGIN
   END IF;
 END $guard$;
 DROP POLICY IF EXISTS topup_proofs_select_review_reply ON storage.objects;
+DROP POLICY IF EXISTS topup_proofs_insert_self_owner ON storage.objects;
+CREATE POLICY topup_proofs_insert_self_owner ON storage.objects AS PERMISSIVE FOR INSERT TO public WITH CHECK (((bucket_id = 'topup-proofs'::text) AND (((split_part(name, '/'::text, 1))::uuid = auth.uid()) OR _is_owner_uid(auth.uid()))));
+DROP POLICY IF EXISTS topup_proofs_update_self_owner ON storage.objects;
+CREATE POLICY topup_proofs_update_self_owner ON storage.objects AS PERMISSIVE FOR UPDATE TO public USING (((bucket_id = 'topup-proofs'::text) AND (((split_part(name, '/'::text, 1))::uuid = auth.uid()) OR _is_owner_uid(auth.uid()))));
+DROP POLICY IF EXISTS topup_proofs_delete_self_owner ON storage.objects;
+CREATE POLICY topup_proofs_delete_self_owner ON storage.objects AS PERMISSIVE FOR DELETE TO public USING (((bucket_id = 'topup-proofs'::text) AND (((split_part(name, '/'::text, 1))::uuid = auth.uid()) OR _is_owner_uid(auth.uid()))));
+DROP FUNCTION IF EXISTS public._can_read_topup_reply(text);
+DROP FUNCTION IF EXISTS public._topup_proof_locked(text);
 DROP FUNCTION IF EXISTS public.merchant_list_commission_topups(uuid, integer);
-DROP FUNCTION IF EXISTS public.admin_review_commission_topup(uuid, boolean, text, numeric, text);
+DROP FUNCTION IF EXISTS public.admin_review_commission_topup(uuid, boolean, text, numeric, text, boolean);
 CREATE OR REPLACE FUNCTION public.admin_review_commission_topup(p_topup_id uuid, p_approve boolean, p_reason text DEFAULT NULL::text)
  RETURNS jsonb
  LANGUAGE plpgsql

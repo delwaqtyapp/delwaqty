@@ -12,6 +12,7 @@ import 'package:delwaqty/core/utils/bidi_text.dart';
 import 'package:delwaqty/shared/widgets/error_state.dart';
 import 'package:delwaqty/features/provider/merchant/data/direct_payments_api.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/widgets/direct_common.dart';
+import 'package:delwaqty/features/provider/merchant/presentation/widgets/pending_handoffs.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 
 /// Parses a typed amount. Accepts Arabic-Indic and Persian digits and the
@@ -51,6 +52,7 @@ class _MerchantWalletPageState extends ConsumerState<MerchantWalletPage> {
   Object? _error;
   String? _merchantId;
   final _amount = TextEditingController(), _ref = TextEditingController();
+  String? _topupKey;
 
   @override
   void initState() {
@@ -106,6 +108,9 @@ class _MerchantWalletPageState extends ConsumerState<MerchantWalletPage> {
       context.showAppSnackBar(l.walletAmountInvalid, isError: true);
       return;
     }
+    // One key per attempt: a retry after a lost response reuses it, success clears it.
+    _topupKey ??=
+        'tk-${DateTime.now().microsecondsSinceEpoch}-${amount.hashCode}';
     setState(() => _busy = true);
     try {
       await ref
@@ -114,7 +119,9 @@ class _MerchantWalletPageState extends ConsumerState<MerchantWalletPage> {
             amount,
             reference: _ref.text.trim().isEmpty ? null : _ref.text.trim(),
             merchantId: _merchantId,
+            idempotencyKey: _topupKey,
           );
+      _topupKey = null;
       _amount.clear();
       _ref.clear();
       if (mounted) {

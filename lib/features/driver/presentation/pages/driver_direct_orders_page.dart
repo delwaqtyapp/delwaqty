@@ -6,6 +6,7 @@ import 'package:delwaqty/shared/widgets/app_empty_state.dart';
 import 'package:delwaqty/features/provider/merchant/data/direct_payments_api.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/widgets/direct_order_card.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/widgets/direct_common.dart';
+import 'package:delwaqty/features/provider/merchant/presentation/widgets/pending_handoffs.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 
 class DriverDirectOrdersPage extends ConsumerStatefulWidget {
@@ -59,6 +60,7 @@ class _DriverDirectOrdersPageState
           return ListView(
             padding: const EdgeInsetsDirectional.all(AppSpacing.lg),
             children: [
+              const PendingHandoffsSection(),
               if (ids.isEmpty)
                 AppEmptyState(
                   icon: Icons.local_shipping_outlined,

@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:delwaqty/features/provider/merchant/data/direct_payments_api.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/pages/merchant_direct_methods_page.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/pages/merchant_wallet_page.dart';
+import 'package:delwaqty/features/provider/merchant/presentation/widgets/pending_handoffs.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/widgets/direct_order_card.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/widgets/order_transfer_flow.dart';
@@ -204,6 +205,45 @@ void main() {
       find.textContaining('Send the amount to the platform'),
       findsNothing,
     );
+  testWidgets('handoff confirm needs the dialog and sends the order id', (
+    tester,
+  ) async {
+    final calls = <String>[];
+    final api = DirectPaymentsApi(
+      call: (name, params) async {
+        calls.add(name);
+        if (name == 'my_pending_handoffs') {
+          return {
+            'ok': true,
+            'items': [
+              {
+                'order_id': 'o-1',
+                'order_ref': 'ABCD1234',
+                'amount': 20,
+                'state': 'pending',
+                'role': 'driver',
+                'my_confirmed': false,
+              },
+            ],
+          };
+        }
+        if (name == 'confirm_handoff') expect(params['p_order_id'], 'o-1');
+        return {'ok': true};
+      },
+    );
+    await tester.pumpWidget(
+      directTestApp(const PendingHandoffsSection(), api, locale: 'en'),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('ABCD1234'), findsOneWidget);
+    await tester.tap(
+      find.widgetWithText(FilledButton, 'I received the delivery fee'),
+    );
+    await tester.pumpAndSettle();
+    expect(calls, isNot(contains('confirm_handoff')));
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(calls, isNot(contains('confirm_handoff')));
   });
   test('wallet amount parsing', () {
     expect(parseWalletAmount('٢٠٠'), 200);

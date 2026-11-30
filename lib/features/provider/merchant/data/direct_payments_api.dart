@@ -141,6 +141,27 @@ class PlatformAccount {
     identifier: (row['account_identifier'] as String? ?? '').trim(),
   );
   final String method, name, identifier;
+class PendingHandoff {
+  const PendingHandoff({
+    required this.orderId,
+    required this.orderRef,
+    required this.amount,
+    required this.state,
+    required this.isDriver,
+    required this.myConfirmed,
+  });
+  factory PendingHandoff.fromJson(Map<String, dynamic> row) => PendingHandoff(
+    orderId: row['order_id'] as String,
+    orderRef: row['order_ref'] as String,
+    amount: row['amount'] as num,
+    state: row['state'] as String,
+    isDriver: row['role'] == 'driver',
+    myConfirmed: row['my_confirmed'] == true,
+  );
+  final String orderId, orderRef, state;
+  final num amount;
+  final bool isDriver, myConfirmed;
+  bool get hasComplaint => state == 'complaint';
 }
 
 typedef DirectRpc = Future<Object?> Function(
@@ -279,17 +300,29 @@ class DirectPaymentsApi {
         await _rpc('merchant_wallet_status', {'p_merchant_id': merchantId}),
       );
 
+  /// [idempotencyKey] makes a retry after a lost response return the first request.
   Future<void> requestTopup(
     num amount, {
     String? reference,
     String? merchantId,
+    String? idempotencyKey,
   }) async {
     await _rpc('merchant_request_commission_topup', {
       'p_amount': amount,
       'p_reference': reference,
       'p_proof_path': null,
       'p_merchant_id': merchantId,
+      'p_idempotency_key': idempotencyKey,
     });
+  }
+
+  Future<List<PendingHandoff>> pendingHandoffs() async {
+    final row = await _rpc('my_pending_handoffs', {});
+    return (row['items'] as List)
+        .map(
+          (e) => PendingHandoff.fromJson(Map<String, dynamic>.from(e as Map)),
+        )
+        .toList(growable: false);
   }
 
   Future<void> confirmHandoff(String orderId) async {

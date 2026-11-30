@@ -44,6 +44,7 @@ class _CommerceDiscoveryPageState extends ConsumerState<CommerceDiscoveryPage> {
   String? _lastQueryType;
   final _searchController = TextEditingController();
   String _searchQuery = '';
+  bool _openNowOnly = false;
 
   static const List<Set<MerchantType>> _typeFamilies = [
     {
@@ -109,9 +110,13 @@ class _CommerceDiscoveryPageState extends ConsumerState<CommerceDiscoveryPage> {
 
   List<Merchant> _filterMerchants(
     List<Merchant> merchants,
-    MerchantType? selectedType,
-  ) {
-    final bySearch = merchants.where(_matchesSearch).toList();
+    MerchantType? selectedType, {
+    bool openOnly = false,
+  }) {
+    final bySearch = merchants
+        .where(_matchesSearch)
+        .where((m) => !openOnly || m.isOpenNow)
+        .toList();
     if (selectedType == null) return bySearch;
     final exact = bySearch.where((m) => m.type == selectedType).toList();
     if (exact.isNotEmpty) return exact;
@@ -386,10 +391,24 @@ class _CommerceDiscoveryPageState extends ConsumerState<CommerceDiscoveryPage> {
                 ),
               ),
               const SizedBox(height: 8),
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: FilterChip(
+                  key: const Key('openNowFilterChip'),
+                  label: Text(l10n.openNow),
+                  selected: _openNowOnly,
+                  onSelected: (v) => setState(() => _openNowOnly = v),
+                ),
+              ),
+              const SizedBox(height: 8),
 
               merchantsAsync.when(
                 data: (merchants) {
-                  final filtered = _filterMerchants(merchants, selectedType);
+                  final filtered = _filterMerchants(
+                    merchants,
+                    selectedType,
+                    openOnly: _openNowOnly,
+                  );
 
                   if (filtered.isEmpty) {
                     return Padding(

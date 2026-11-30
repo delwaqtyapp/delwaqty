@@ -1,5 +1,7 @@
 import 'package:delwaqty/features/provider/merchant/presentation/providers/merchant_providers.dart';
+import 'package:delwaqty/features/provider/merchant/data/topup_key_store.dart';
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -52,7 +54,6 @@ class _MerchantWalletPageState extends ConsumerState<MerchantWalletPage> {
   Object? _error;
   String? _merchantId;
   final _amount = TextEditingController(), _ref = TextEditingController();
-  String? _topupKey, _topupKeyFor;
 
   @override
   void initState() {
@@ -108,27 +109,24 @@ class _MerchantWalletPageState extends ConsumerState<MerchantWalletPage> {
       context.showAppSnackBar(l.walletAmountInvalid, isError: true);
       return;
     }
-    // One key per attempt. A retry of the same amount and reference after a
-    // lost response reuses it; any change gets a new key. Success clears it.
     final reference = _ref.text.trim().isEmpty ? null : _ref.text.trim();
-    final fingerprint = '$amount|${reference ?? ''}';
-    if (_topupKey == null || _topupKeyFor != fingerprint) {
-      _topupKey =
-          'tk-${DateTime.now().microsecondsSinceEpoch}-${amount.hashCode}';
-      _topupKeyFor = fingerprint;
-    }
     setState(() => _busy = true);
     try {
+      // The key outlives the page and the app: same amount and reference after
+      // a lost response, a restart or leaving the page reuses it; a change or a
+      // success gets a new one.
+      final store = TopupKeyStore(await SharedPreferences.getInstance());
+      final scope = _merchantId ?? '';
+      final key = await store.keyFor(scope, amount, reference);
       await ref
           .read(directPaymentsApiProvider)
           .requestTopup(
             amount,
             reference: reference,
             merchantId: _merchantId,
-            idempotencyKey: _topupKey,
+            idempotencyKey: key,
           );
-      _topupKey = null;
-      _topupKeyFor = null;
+      await store.clear(scope);
       _amount.clear();
       _ref.clear();
       if (mounted) {

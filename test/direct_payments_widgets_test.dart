@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/services.dart';
 import 'package:delwaqty/core/theme/app_theme.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:delwaqty/features/provider/merchant/data/direct_payments_api.dart';
+import 'package:delwaqty/features/provider/merchant/data/topup_key_store.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/pages/merchant_direct_methods_page.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/pages/merchant_wallet_page.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/widgets/pending_handoffs.dart';
@@ -35,6 +37,7 @@ Widget directTestApp(
 );
 
 void main() {
+  setUp(() => SharedPreferences.setMockInitialValues({}));
   testWidgets('methods load, disable switch on request, show server refusal', (
     tester,
   ) async {
@@ -252,6 +255,7 @@ void main() {
     tester.view.physicalSize = const Size(800, 1600);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
+    SharedPreferences.setMockInitialValues({});
     final keys = <Object?>[];
     final api = DirectPaymentsApi(
       call: (name, params) async {
@@ -300,6 +304,33 @@ void main() {
     expect(keys[0], keys[1]);
     expect(keys[2], isNot(keys[0]));
   });
+  test(
+    'top-up key survives restart for the same request, expires, and clears',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      var t = DateTime(2026, 11, 30, 22);
+      final a = TopupKeyStore(
+        await SharedPreferences.getInstance(),
+        now: () => t,
+      );
+      final k1 = await a.keyFor('m', 100, 'ref');
+      // New store instance = app restart.
+      final b = TopupKeyStore(
+        await SharedPreferences.getInstance(),
+        now: () => t,
+      );
+      expect(await b.keyFor('m', 100, 'ref'), k1);
+      expect(await b.keyFor('m', 200, 'ref'), isNot(k1));
+      final k3 = await b.keyFor('m', 100, 'ref');
+      expect(k3, isNot(k1)); // replaced by the 200 attempt
+      t = t.add(const Duration(hours: 25));
+      expect(await b.keyFor('m', 100, 'ref'), isNot(k3));
+      await b.clear('m');
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getString('topup_key_m'), isNull);
+      expect(k1.length, inInclusiveRange(8, 64));
+    },
+  );
   test('wallet amount parsing', () {
     expect(parseWalletAmount('٢٠٠'), 200);
     expect(parseWalletAmount('150,5'), 150.5);

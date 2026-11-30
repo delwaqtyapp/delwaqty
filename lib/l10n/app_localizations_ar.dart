@@ -9718,4 +9718,45 @@ class AppLocalizationsAr extends AppLocalizations {
     );
     return '$_temp0';
   }
+
+  @override
+  String get homeSearchPill => 'دوّر';
+
+  @override
+  String get homeSearchHint => 'دوّر على أكل، ماركت…';
+
+  @override
+  String get homeSuggestRestaurants => 'مطاعم قريبة منك';
+
+  @override
+  String get homeSuggestSupermarkets => 'سوبر ماركت';
+
+  @override
+  String get homeSuggestFruitVeg => 'فاكهة وخضار';
+
+  @override
+  String homeAreYouIn(String village) {
+    return 'هل أنت في $village؟';
+  }
+
+  @override
+  String get homeAreaSaved => 'تم حفظ منطقتك';
+
+  @override
+  String get homeChange => 'تغيير';
+
+  @override
+  String get homeChooseAnotherArea => 'اختيار منطقة أخرى';
+
+  @override
+  String get homeDismiss => 'تجاهل';
+
+  @override
+  String get homeCloseSearch => 'إغلاق البحث';
+
+  @override
+  String get homeYourLocation => 'موقعك';
+
+  @override
+  String get homeSearchSeeAll => 'عرض كل النتائج';
 }

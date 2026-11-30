@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:delwaqty/services/supabase/supabase_service.dart';
 import 'package:delwaqty/features/_shared/regions/domain/entities/region.dart';
 import 'package:delwaqty/features/_shared/regions/domain/entities/geo_entity.dart';
@@ -48,10 +49,28 @@ final regionSearchProvider = FutureProvider.family<List<Region>, String>((
   return ref.watch(regionRepositoryProvider).searchRegions(q);
 });
 
-final currentUserRegionProvider = FutureProvider<UserRegionPreference?>((ref) {
+/// Device key for the area a guest confirmed (no account to store it on).
+const guestRegionPrefsKey = 'home_area_confirmed_region_v1';
+
+/// The region the app uses for this person: the account preference when signed
+/// in, or the area a guest confirmed on this device. Everything that watches
+/// this provider follows the confirmed area.
+final currentUserRegionProvider = FutureProvider<UserRegionPreference?>((
+  ref,
+) async {
   final authState = ref.watch(authStateProvider);
   final user = authState is AuthAuthenticated ? authState.user : null;
-  if (user == null) return Future.value();
+  if (user == null) {
+    final prefs = await SharedPreferences.getInstance();
+    final id = prefs.getString(guestRegionPrefsKey);
+    if (id == null || id.isEmpty) return null;
+    return UserRegionPreference(
+      userId: 'guest',
+      regionId: id,
+      source: RegionPreferenceSource.verified,
+      updatedAt: DateTime.now(),
+    );
+  }
   return ref.watch(regionRepositoryProvider).getUserRegion(user.id);
 });
 
@@ -70,7 +89,12 @@ final selectRegionProvider =
         final authState = ref.read(authStateProvider);
         final user = authState is AuthAuthenticated ? authState.user : null;
         if (user == null) {
-          throw const RegionException('Not authenticated');
+          // A guest has no account: the choice stays on this device and no
+          // server write happens.
+          final prefs = await SharedPreferences.getInstance();
+          await prefs.setString(guestRegionPrefsKey, region.id);
+          ref.invalidate(currentUserRegionProvider);
+          return;
         }
         await ref
             .read(regionRepositoryProvider)

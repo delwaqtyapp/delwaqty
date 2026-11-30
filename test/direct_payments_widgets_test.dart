@@ -1,0 +1,374 @@
+import 'package:flutter/material.dart';
+import 'package:delwaqty/core/theme/app_theme.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:delwaqty/features/provider/merchant/data/direct_payments_api.dart';
+import 'package:delwaqty/features/provider/merchant/presentation/pages/merchant_direct_methods_page.dart';
+import 'package:delwaqty/features/provider/merchant/presentation/pages/merchant_direct_dues_page.dart';
+import 'package:delwaqty/l10n/app_localizations.dart';
+import 'package:delwaqty/features/provider/merchant/presentation/widgets/direct_order_card.dart';
+import 'package:delwaqty/features/provider/merchant/presentation/widgets/order_transfer_flow.dart';
+
+Widget directTestApp(
+  Widget home,
+  DirectPaymentsApi api, {
+  String locale = 'ar',
+  bool dark = false,
+  double scale = 1,
+}) => ProviderScope(
+  overrides: [directPaymentsApiProvider.overrideWithValue(api)],
+  child: MaterialApp(
+    debugShowCheckedModeBanner: false,
+    locale: Locale(locale),
+    supportedLocales: AppLocalizations.supportedLocales,
+    localizationsDelegates: AppLocalizations.localizationsDelegates,
+    theme: dark ? AppTheme.darkTheme() : AppTheme.lightTheme(),
+    builder: (context, child) => MediaQuery(
+      data: MediaQuery.of(context)
+          .copyWith(textScaler: TextScaler.linear(scale)),
+      child: child!,
+    ),
+    home: home,
+  ),
+);
+
+void main() {
+  testWidgets('methods load, disable switch on request, show server refusal', (
+    tester,
+  ) async {
+    final api = DirectPaymentsApi(
+      call: (name, params) async {
+        if (name == 'merchant_set_direct_enabled')
+          return {'ok': false, 'code': 'NOT_LIVE'};
+        return {
+          'ok': true,
+          'direct_enabled': false,
+          'methods': [
+            {
+              'id': 'method',
+              'kind': 'instapay',
+              'payee_masked': '•••XXX',
+              'label': null,
+            },
+          ],
+        };
+      },
+    );
+    await tester.pumpWidget(
+      directTestApp(
+        const MerchantDirectMethodsPage(merchantId: 'selected-store'),
+        api,
+        locale: 'en',
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('InstaPay'), findsOneWidget);
+    await tester.tap(find.byType(SwitchListTile));
+    await tester.pumpAndSettle();
+    expect(
+      find.text(
+        'Direct transfers are not available yet. Your payment methods are saved.',
+      ),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+  });
+  testWidgets('dues require explicit confirmation before mark RPC', (
+    tester,
+  ) async {
+    var marks = 0;
+    final api = DirectPaymentsApi(
+      call: (name, params) async {
+        if (name == 'merchant_mark_fee_due_paid') {
+          marks++;
+          return {'ok': true};
+        }
+        return {
+          'ok': true,
+          'dues': [
+            {
+              'order_id': 'order',
+              'order_ref': 'TEST',
+              'amount': 20,
+              'currency': 'EGP',
+              'status': 'open',
+              'due_at': '2026-12-01T00:00:00+02:00',
+            },
+          ],
+        };
+      },
+    );
+    await tester.pumpWidget(
+      directTestApp(
+        const MerchantDirectDuesPage(merchantId: 'selected-store'),
+        api,
+        locale: 'en',
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('I paid the platform'));
+    await tester.pumpAndSettle();
+    expect(marks, 0);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(marks, 0);
+    expect(tester.takeException(), isNull);
+  });
+  testWidgets('customer quote acceptance sends the displayed quote and total', (
+    t,
+  ) async {
+    Map<String, dynamic>? accepted;
+    final api = DirectPaymentsApi(
+      call: (name, params) async {
+        if (name == 'respond_direct_quote') {
+          accepted = params;
+          return {'ok': true};
+        }
+        return {
+          'ok': true,
+          'direct': true,
+          'state': 'awaiting_quote',
+          'quote_id': 'quote',
+          'quote_total': 120,
+          'server_now': DateTime.now().toUtc().toIso8601String(),
+          'open_quote': {
+            'fee': 25,
+            'status': 'driver_accepted',
+            'expires_at': DateTime.now()
+                .toUtc()
+                .add(const Duration(minutes: 5))
+                .toIso8601String(),
+          },
+        };
+      },
+    );
+    await t.pumpWidget(
+      directTestApp(
+        const Scaffold(
+          body: SingleChildScrollView(
+            child: DirectOrderCard(
+              orderId: 'order',
+              actor: DirectActor.customer,
+            ),
+          ),
+        ),
+        api,
+        locale: 'en',
+      ),
+    );
+    await t.pumpAndSettle();
+    await t.tap(
+      find.widgetWithText(FilledButton, 'Accept delivery fee and total'),
+    );
+    await t.pumpAndSettle();
+    expect(accepted, isNull);
+    await t.tap(find.text('Confirm'));
+    await t.pumpAndSettle();
+    expect(accepted, {
+      'p_order_id': 'order',
+      'p_actor': 'customer',
+      'p_accept': true,
+      'p_quote_id': 'quote',
+      'p_expected_fee': 25,
+      'p_expected_total': 120,
+    });
+    await t.pumpWidget(const SizedBox());
+  });
+  testWidgets('expired quote cannot be accepted', (t) async {
+    final api = DirectPaymentsApi(
+      call: (_, _) async => {
+        'ok': true,
+        'direct': true,
+        'state': 'awaiting_quote',
+        'quote_id': 'quote',
+        'quote_total': 120,
+        'server_now': DateTime.now().toUtc().toIso8601String(),
+        'open_quote': {
+          'fee': 25,
+          'status': 'driver_accepted',
+          'expires_at': '2020-01-01T00:00:00Z',
+        },
+      },
+    );
+    await t.pumpWidget(
+      directTestApp(
+        const Scaffold(
+          body: DirectOrderCard(orderId: 'order', actor: DirectActor.customer),
+        ),
+        api,
+        locale: 'en',
+      ),
+    );
+    await t.pumpAndSettle();
+    final button = t.widget<FilledButton>(
+      find.widgetWithText(FilledButton, 'Accept delivery fee and total'),
+    );
+    expect(button.onPressed, isNull);
+    await t.pumpWidget(const SizedBox());
+  });
+  testWidgets('failed transfer context fails closed, hides legacy form', (
+    t,
+  ) async {
+    final api = DirectPaymentsApi(
+      call: (_, _) async => {'ok': false, 'code': 'NOT_FOUND'},
+    );
+    await t.pumpWidget(
+      directTestApp(
+        const Scaffold(
+          body: OrderTransferFlow(
+            orderId: 'order',
+            actor: DirectActor.customer,
+            legacy: Text('legacy-test'),
+          ),
+        ),
+        api,
+        locale: 'en',
+      ),
+    );
+    await t.pumpAndSettle();
+    expect(find.text('legacy-test'), findsNothing);
+    expect(find.text('Retry'), findsOneWidget);
+  });
+  testWidgets('cancelled paid order shows merchant refund without payee read', (
+    t,
+  ) async {
+    final api = DirectPaymentsApi(
+      call: (name, _) async {
+        expect(name, 'direct_payment_context');
+        return {
+          'ok': true,
+          'direct': true,
+          'state': 'cancelled',
+          'refund_by_merchant': true,
+        };
+      },
+    );
+    await t.pumpWidget(
+      directTestApp(
+        const Scaffold(
+          body: DirectOrderCard(orderId: 'order', actor: DirectActor.customer),
+        ),
+        api,
+        locale: 'en',
+      ),
+    );
+    await t.pumpAndSettle();
+    expect(
+      find.textContaining('contact the store for a direct refund'),
+      findsOneWidget,
+    );
+    await t.pumpWidget(const SizedBox());
+  });
+  testWidgets(
+    'cancel reload clears payee and transfer action without manual refresh',
+    (t) async {
+      var cancelled = false;
+      final api = DirectPaymentsApi(
+        call: (name, _) async {
+          if (name == 'direct_payment_payee')
+            return {
+              'ok': true,
+              'kind': 'instapay',
+              'payee': 'PAYEE_PLACEHOLDER',
+              'total': 120,
+              'delivery_fee': 25,
+            };
+          return {
+            'ok': true,
+            'direct': true,
+            'state': cancelled ? 'cancelled' : 'awaiting_payment',
+            'refund_by_merchant': false,
+          };
+        },
+      );
+      Widget app(String status) => directTestApp(
+        Scaffold(
+          body: OrderTransferFlow(
+            orderId: 'order',
+            actor: DirectActor.customer,
+            revision: status,
+            legacy: const Text('legacy'),
+          ),
+        ),
+        api,
+        locale: 'en',
+      );
+      await t.pumpWidget(app('confirmed'));
+      await t.pumpAndSettle();
+      expect(find.textContaining('PAYEE_PLACEHOLDER'), findsOneWidget);
+      cancelled = true;
+      await t.pumpWidget(app('cancelled'));
+      await t.pumpAndSettle();
+      expect(find.textContaining('PAYEE_PLACEHOLDER'), findsNothing);
+      expect(
+        find.widgetWithText(FilledButton, 'I transferred the full amount'),
+        findsNothing,
+      );
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+  testWidgets(
+    'selected store scopes list, enable and dues for multi-store owner',
+    (t) async {
+      final calls = <String>[];
+      final api = DirectPaymentsApi(
+        call: (name, params) async {
+          calls.add(name);
+          if ([
+            'merchant_list_payment_methods',
+            'merchant_set_direct_enabled',
+            'merchant_list_fee_dues',
+          ].contains(name))
+            expect(params['p_merchant_id'], 'store-B');
+          if (name == 'merchant_list_fee_dues')
+            return {
+              'ok': true,
+              'dues': [
+                {
+                  'order_id': 'test',
+                  'order_ref': 'TEST',
+                  'amount': 20,
+                  'currency': 'EGP',
+                  'status': 'open',
+                  'due_at': '2026-12-01T00:00:00+02:00',
+                },
+              ],
+            };
+          return {
+            'ok': true,
+            'direct_enabled': false,
+            'methods': [
+              {
+                'id': 'test',
+                'kind': 'wallet',
+                'payee_masked': '•••XXX',
+                'label': null,
+              },
+            ],
+          };
+        },
+      );
+      await t.pumpWidget(
+        directTestApp(
+          const MerchantDirectMethodsPage(merchantId: 'store-B'),
+          api,
+          locale: 'en',
+        ),
+      );
+      await t.pumpAndSettle();
+      await t.tap(find.byType(SwitchListTile));
+      await t.pumpAndSettle();
+      expect(calls, contains('merchant_set_direct_enabled'));
+      await t.pumpWidget(
+        directTestApp(
+          const MerchantDirectDuesPage(merchantId: 'store-B'),
+          api,
+          locale: 'en',
+        ),
+      );
+      await t.pumpAndSettle();
+      expect(calls, contains('merchant_list_fee_dues'));
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+}

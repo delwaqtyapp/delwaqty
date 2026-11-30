@@ -1,3 +1,5 @@
+import 'package:delwaqty/features/provider/merchant/presentation/widgets/direct_order_card.dart';
+import 'package:delwaqty/features/provider/merchant/presentation/widgets/order_transfer_flow.dart';
 import 'package:flutter/material.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart'
     show TrackedSnackBar;
@@ -20,8 +22,11 @@ Future<void> showMerchantOrderPaymentsSheet(
     expand: false,
     initialChildSize: 0.75,
     maxChildSize: 0.95,
-    builder: (ctx, scroll) =>
-        MerchantOrderPaymentsSheet(orderId: orderId, controller: scroll),
+    builder: (ctx, scroll) => OrderTransferFlow(
+      orderId: orderId,
+      actor: DirectActor.merchant,
+      legacy: MerchantOrderPaymentsSheet(orderId: orderId, controller: scroll),
+    ),
   ),
 );
 

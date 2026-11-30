@@ -10244,4 +10244,247 @@ class AppLocalizationsEn extends AppLocalizations {
     );
     return '$_temp0';
   }
+
+  @override
+  String get directTitle => 'Direct transfer';
+
+  @override
+  String get directMethods => 'Customer payment methods';
+
+  @override
+  String get directEnable => 'Accept direct transfers';
+
+  @override
+  String get directExplain =>
+      'Customers pay your store directly. You owe the platform the full delivery fee, settled monthly after owner confirmation. These are not balance top-up details.';
+
+  @override
+  String get directAdd => 'Add payment method';
+
+  @override
+  String get directPayee => 'Receiving number or InstaPay address';
+
+  @override
+  String get directLabel => 'Label (optional)';
+
+  @override
+  String get directWallet => 'Mobile wallet';
+
+  @override
+  String get directInsta => 'InstaPay';
+
+  @override
+  String get directEmpty => 'No payment methods yet';
+
+  @override
+  String get directEmptyHelp =>
+      'Add up to 3 methods, then turn on direct transfers when the platform makes them available.';
+
+  @override
+  String get directError =>
+      'This action could not be completed. Refresh and try again.';
+
+  @override
+  String get directNotLive =>
+      'Direct transfers are not available yet. Your payment methods are saved.';
+
+  @override
+  String get directNeedMethod => 'Add a payment method first.';
+
+  @override
+  String get directInvalid =>
+      'Check the details. Use 3–80 Latin letters, numbers, spaces or @ . _ + - for the receiving address.';
+
+  @override
+  String get directLimit => 'You can save up to 3 payment methods.';
+
+  @override
+  String get directRate => 'Too many changes. Try again later.';
+
+  @override
+  String get directDuplicate => 'This payment method is already saved.';
+
+  @override
+  String get directSaved => 'Saved';
+
+  @override
+  String get directRemove => 'Remove payment method?';
+
+  @override
+  String get directRemoveHelp =>
+      'Existing orders keep their original receiving details.';
+
+  @override
+  String get directDues => 'Delivery fees owed';
+
+  @override
+  String get directDuesHelp =>
+      'Full delivery fees for completed direct-transfer orders. Marking a payment does not settle it until the owner confirms. Latest 200 entries.';
+
+  @override
+  String get directDuesEmpty => 'No delivery fees owed yet';
+
+  @override
+  String get directDueOpen => 'Payment due';
+
+  @override
+  String get directDueMarked => 'Waiting for owner confirmation';
+
+  @override
+  String get directDueSettled => 'Settled';
+
+  @override
+  String get directDueWaived => 'Waived';
+
+  @override
+  String get directDisputed => 'Owner review';
+
+  @override
+  String get directDueDate => 'Due date';
+
+  @override
+  String get directMarkDue => 'I paid the platform';
+
+  @override
+  String get directMarkDueConfirm =>
+      'Confirm only after you have paid the platform. The owner will verify the transfer.';
+
+  @override
+  String get directAwaitQuote => 'Waiting for a delivery fee';
+
+  @override
+  String get directAwaitDriver => 'Waiting for the driver to accept';
+
+  @override
+  String get directAcceptTotal => 'Accept delivery fee and total';
+
+  @override
+  String get directPay => 'Transfer to the store';
+
+  @override
+  String get directMarkPaid => 'I transferred the full amount';
+
+  @override
+  String get directMarkPaidHelp =>
+      'Only confirm after the transfer succeeds in your payment app. This does not make a transfer for you.';
+
+  @override
+  String get directPaidMarked =>
+      'Transfer reported. Waiting for the store to confirm receipt.';
+
+  @override
+  String get directConfirmed => 'The store confirmed receipt';
+
+  @override
+  String get directClosed => 'Closed without confirmed payment';
+
+  @override
+  String get directCancelledPaid =>
+      'Order cancelled. If you transferred any amount, contact the store for a direct refund.';
+
+  @override
+  String get directFee => 'Delivery fee';
+
+  @override
+  String get directPropose => 'Propose delivery fee';
+
+  @override
+  String get directReceived => 'I received the full amount';
+
+  @override
+  String get directNotReceived => 'Payment not received';
+
+  @override
+  String get directNotReceivedHelp =>
+      'This opens a dispute for the owner. It does not apply a penalty.';
+
+  @override
+  String get directQuoteExpiry => 'Offer expires';
+
+  @override
+  String get directConfirmDeadline => 'Receipt confirmation deadline';
+
+  @override
+  String get directExpired =>
+      'The offer expired or changed. Refresh before continuing.';
+
+  @override
+  String get directDecline => 'Decline offer';
+
+  @override
+  String get directAcceptFee => 'Accept delivery fee';
+
+  @override
+  String get directInactive => 'No direct-transfer flow for this order';
+
+  @override
+  String get directUnknown =>
+      'Payment status unavailable. Refresh before taking action.';
+
+  @override
+  String get directNoOffers => 'No direct-transfer orders waiting';
+
+  @override
+  String get directDriverQueue => 'Store delivery fee offers';
+
+  @override
+  String get directReceivedHelp =>
+      'Confirm only after the full transfer appears in your own account. A customer report is not proof of receipt.';
+
+  @override
+  String get directAcceptHelp =>
+      'This locks the displayed delivery fee and total. Transfer only after accepting.';
+
+  @override
+  String get directDriverHelp =>
+      'Accepting fixes this delivery fee. The merchant owes the platform the full delivery fee on direct-transfer orders.';
+
+  @override
+  String get directFeeInvalid =>
+      'Enter a non-negative amount with up to 2 decimals. The server checks the owner limits.';
+
+  @override
+  String get directWaiting => 'Waiting for the next step';
+
+  @override
+  String get directCancelled =>
+      'Direct transfer closed because the order was cancelled.';
+
+  @override
+  String get directFeeBounds =>
+      'The delivery fee is outside the owner limits. Ask support for the allowed range.';
+
+  @override
+  String get directNoDriver =>
+      'A driver must be assigned before proposing a fee.';
+
+  @override
+  String get directLimitsMissing =>
+      'The owner has not set delivery fee limits yet.';
+
+  @override
+  String directExpiresIn(String time) {
+    return 'Expires in $time min';
+  }
+
+  @override
+  String directDeadlineIn(String time) {
+    return 'Confirm receipt within $time h';
+  }
+
+  @override
+  String get directTimeExpired => 'Expired. Refresh for the latest status.';
+
+  @override
+  String get directDriverOffer => 'The store offers this delivery fee';
+
+  @override
+  String get directDuesShort => 'Fees owed';
+
+  @override
+  String get directCustomerExplain =>
+      'You pay the store directly after accepting the delivery fee and total. No money is transferred automatically.';
+
+  @override
+  String get directOffersShort => 'Delivery offers';
 }

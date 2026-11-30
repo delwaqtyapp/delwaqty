@@ -1,3 +1,5 @@
+import 'package:delwaqty/features/provider/merchant/presentation/widgets/direct_order_card.dart';
+import 'package:delwaqty/features/provider/merchant/presentation/widgets/order_transfer_flow.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart'
     show TrackedSnackBar;
 import 'package:delwaqty/shared/widgets/readable_fit_text.dart';
@@ -81,10 +83,15 @@ class _OrderTrackingPageState extends ConsumerState<OrderTrackingPage>
                 _TimelineSection(order: order, pulseAnimation: _pulseAnimation),
                 const SizedBox(height: 24),
                 _OrderDetailsCard(order: order),
-                CustomerOrderPaymentsCard(
+                OrderTransferFlow(
                   orderId: order.id,
-                  merchantId: order.merchantId,
-                  closed: order.status == OrderStatus.cancelled,
+                  actor: DirectActor.customer,
+                  revision: order.status,
+                  legacy: CustomerOrderPaymentsCard(
+                    orderId: order.id,
+                    merchantId: order.merchantId,
+                    closed: order.status == OrderStatus.cancelled,
+                  ),
                 ),
                 RefundRequestSection(order: order),
                 CancelOrderButton(

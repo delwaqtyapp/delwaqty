@@ -1,3 +1,4 @@
+import 'package:delwaqty/features/driver/presentation/pages/driver_direct_orders_page.dart';
 import 'package:delwaqty/features/driver/presentation/pages/driver_delivery_hub_page.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -82,6 +83,12 @@ class DriverModule extends FeatureModule {
       routes: [
         GoRoute(
           path: '/driver',
+          routes: [
+            GoRoute(
+              path: 'direct-orders',
+              builder: (context, state) => const DriverDirectOrdersPage(),
+            ),
+          ],
           builder: (context, state) => const DriverDashboardPage(),
         ),
       ],

@@ -19159,6 +19159,438 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{count, plural, one{1 item was left out: it is not available or needs choices on its own page.} other{{count} items were left out: they are not available or need choices on their own page.}}'**
   String orderAgainSomeUnavailable(int count);
+
+  /// No description provided for @directTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Direct transfer'**
+  String get directTitle;
+
+  /// No description provided for @directMethods.
+  ///
+  /// In en, this message translates to:
+  /// **'Customer payment methods'**
+  String get directMethods;
+
+  /// No description provided for @directEnable.
+  ///
+  /// In en, this message translates to:
+  /// **'Accept direct transfers'**
+  String get directEnable;
+
+  /// No description provided for @directExplain.
+  ///
+  /// In en, this message translates to:
+  /// **'Customers pay your store directly. You owe the platform the full delivery fee, settled monthly after owner confirmation. These are not balance top-up details.'**
+  String get directExplain;
+
+  /// No description provided for @directAdd.
+  ///
+  /// In en, this message translates to:
+  /// **'Add payment method'**
+  String get directAdd;
+
+  /// No description provided for @directPayee.
+  ///
+  /// In en, this message translates to:
+  /// **'Receiving number or InstaPay address'**
+  String get directPayee;
+
+  /// No description provided for @directLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Label (optional)'**
+  String get directLabel;
+
+  /// No description provided for @directWallet.
+  ///
+  /// In en, this message translates to:
+  /// **'Mobile wallet'**
+  String get directWallet;
+
+  /// No description provided for @directInsta.
+  ///
+  /// In en, this message translates to:
+  /// **'InstaPay'**
+  String get directInsta;
+
+  /// No description provided for @directEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No payment methods yet'**
+  String get directEmpty;
+
+  /// No description provided for @directEmptyHelp.
+  ///
+  /// In en, this message translates to:
+  /// **'Add up to 3 methods, then turn on direct transfers when the platform makes them available.'**
+  String get directEmptyHelp;
+
+  /// No description provided for @directError.
+  ///
+  /// In en, this message translates to:
+  /// **'This action could not be completed. Refresh and try again.'**
+  String get directError;
+
+  /// No description provided for @directNotLive.
+  ///
+  /// In en, this message translates to:
+  /// **'Direct transfers are not available yet. Your payment methods are saved.'**
+  String get directNotLive;
+
+  /// No description provided for @directNeedMethod.
+  ///
+  /// In en, this message translates to:
+  /// **'Add a payment method first.'**
+  String get directNeedMethod;
+
+  /// No description provided for @directInvalid.
+  ///
+  /// In en, this message translates to:
+  /// **'Check the details. Use 3–80 Latin letters, numbers, spaces or @ . _ + - for the receiving address.'**
+  String get directInvalid;
+
+  /// No description provided for @directLimit.
+  ///
+  /// In en, this message translates to:
+  /// **'You can save up to 3 payment methods.'**
+  String get directLimit;
+
+  /// No description provided for @directRate.
+  ///
+  /// In en, this message translates to:
+  /// **'Too many changes. Try again later.'**
+  String get directRate;
+
+  /// No description provided for @directDuplicate.
+  ///
+  /// In en, this message translates to:
+  /// **'This payment method is already saved.'**
+  String get directDuplicate;
+
+  /// No description provided for @directSaved.
+  ///
+  /// In en, this message translates to:
+  /// **'Saved'**
+  String get directSaved;
+
+  /// No description provided for @directRemove.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove payment method?'**
+  String get directRemove;
+
+  /// No description provided for @directRemoveHelp.
+  ///
+  /// In en, this message translates to:
+  /// **'Existing orders keep their original receiving details.'**
+  String get directRemoveHelp;
+
+  /// No description provided for @directDues.
+  ///
+  /// In en, this message translates to:
+  /// **'Delivery fees owed'**
+  String get directDues;
+
+  /// No description provided for @directDuesHelp.
+  ///
+  /// In en, this message translates to:
+  /// **'Full delivery fees for completed direct-transfer orders. Marking a payment does not settle it until the owner confirms. Latest 200 entries.'**
+  String get directDuesHelp;
+
+  /// No description provided for @directDuesEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No delivery fees owed yet'**
+  String get directDuesEmpty;
+
+  /// No description provided for @directDueOpen.
+  ///
+  /// In en, this message translates to:
+  /// **'Payment due'**
+  String get directDueOpen;
+
+  /// No description provided for @directDueMarked.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for owner confirmation'**
+  String get directDueMarked;
+
+  /// No description provided for @directDueSettled.
+  ///
+  /// In en, this message translates to:
+  /// **'Settled'**
+  String get directDueSettled;
+
+  /// No description provided for @directDueWaived.
+  ///
+  /// In en, this message translates to:
+  /// **'Waived'**
+  String get directDueWaived;
+
+  /// No description provided for @directDisputed.
+  ///
+  /// In en, this message translates to:
+  /// **'Owner review'**
+  String get directDisputed;
+
+  /// No description provided for @directDueDate.
+  ///
+  /// In en, this message translates to:
+  /// **'Due date'**
+  String get directDueDate;
+
+  /// No description provided for @directMarkDue.
+  ///
+  /// In en, this message translates to:
+  /// **'I paid the platform'**
+  String get directMarkDue;
+
+  /// No description provided for @directMarkDueConfirm.
+  ///
+  /// In en, this message translates to:
+  /// **'Confirm only after you have paid the platform. The owner will verify the transfer.'**
+  String get directMarkDueConfirm;
+
+  /// No description provided for @directAwaitQuote.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for a delivery fee'**
+  String get directAwaitQuote;
+
+  /// No description provided for @directAwaitDriver.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for the driver to accept'**
+  String get directAwaitDriver;
+
+  /// No description provided for @directAcceptTotal.
+  ///
+  /// In en, this message translates to:
+  /// **'Accept delivery fee and total'**
+  String get directAcceptTotal;
+
+  /// No description provided for @directPay.
+  ///
+  /// In en, this message translates to:
+  /// **'Transfer to the store'**
+  String get directPay;
+
+  /// No description provided for @directMarkPaid.
+  ///
+  /// In en, this message translates to:
+  /// **'I transferred the full amount'**
+  String get directMarkPaid;
+
+  /// No description provided for @directMarkPaidHelp.
+  ///
+  /// In en, this message translates to:
+  /// **'Only confirm after the transfer succeeds in your payment app. This does not make a transfer for you.'**
+  String get directMarkPaidHelp;
+
+  /// No description provided for @directPaidMarked.
+  ///
+  /// In en, this message translates to:
+  /// **'Transfer reported. Waiting for the store to confirm receipt.'**
+  String get directPaidMarked;
+
+  /// No description provided for @directConfirmed.
+  ///
+  /// In en, this message translates to:
+  /// **'The store confirmed receipt'**
+  String get directConfirmed;
+
+  /// No description provided for @directClosed.
+  ///
+  /// In en, this message translates to:
+  /// **'Closed without confirmed payment'**
+  String get directClosed;
+
+  /// No description provided for @directCancelledPaid.
+  ///
+  /// In en, this message translates to:
+  /// **'Order cancelled. If you transferred any amount, contact the store for a direct refund.'**
+  String get directCancelledPaid;
+
+  /// No description provided for @directFee.
+  ///
+  /// In en, this message translates to:
+  /// **'Delivery fee'**
+  String get directFee;
+
+  /// No description provided for @directPropose.
+  ///
+  /// In en, this message translates to:
+  /// **'Propose delivery fee'**
+  String get directPropose;
+
+  /// No description provided for @directReceived.
+  ///
+  /// In en, this message translates to:
+  /// **'I received the full amount'**
+  String get directReceived;
+
+  /// No description provided for @directNotReceived.
+  ///
+  /// In en, this message translates to:
+  /// **'Payment not received'**
+  String get directNotReceived;
+
+  /// No description provided for @directNotReceivedHelp.
+  ///
+  /// In en, this message translates to:
+  /// **'This opens a dispute for the owner. It does not apply a penalty.'**
+  String get directNotReceivedHelp;
+
+  /// No description provided for @directQuoteExpiry.
+  ///
+  /// In en, this message translates to:
+  /// **'Offer expires'**
+  String get directQuoteExpiry;
+
+  /// No description provided for @directConfirmDeadline.
+  ///
+  /// In en, this message translates to:
+  /// **'Receipt confirmation deadline'**
+  String get directConfirmDeadline;
+
+  /// No description provided for @directExpired.
+  ///
+  /// In en, this message translates to:
+  /// **'The offer expired or changed. Refresh before continuing.'**
+  String get directExpired;
+
+  /// No description provided for @directDecline.
+  ///
+  /// In en, this message translates to:
+  /// **'Decline offer'**
+  String get directDecline;
+
+  /// No description provided for @directAcceptFee.
+  ///
+  /// In en, this message translates to:
+  /// **'Accept delivery fee'**
+  String get directAcceptFee;
+
+  /// No description provided for @directInactive.
+  ///
+  /// In en, this message translates to:
+  /// **'No direct-transfer flow for this order'**
+  String get directInactive;
+
+  /// No description provided for @directUnknown.
+  ///
+  /// In en, this message translates to:
+  /// **'Payment status unavailable. Refresh before taking action.'**
+  String get directUnknown;
+
+  /// No description provided for @directNoOffers.
+  ///
+  /// In en, this message translates to:
+  /// **'No direct-transfer orders waiting'**
+  String get directNoOffers;
+
+  /// No description provided for @directDriverQueue.
+  ///
+  /// In en, this message translates to:
+  /// **'Store delivery fee offers'**
+  String get directDriverQueue;
+
+  /// No description provided for @directReceivedHelp.
+  ///
+  /// In en, this message translates to:
+  /// **'Confirm only after the full transfer appears in your own account. A customer report is not proof of receipt.'**
+  String get directReceivedHelp;
+
+  /// No description provided for @directAcceptHelp.
+  ///
+  /// In en, this message translates to:
+  /// **'This locks the displayed delivery fee and total. Transfer only after accepting.'**
+  String get directAcceptHelp;
+
+  /// No description provided for @directDriverHelp.
+  ///
+  /// In en, this message translates to:
+  /// **'Accepting fixes this delivery fee. The merchant owes the platform the full delivery fee on direct-transfer orders.'**
+  String get directDriverHelp;
+
+  /// No description provided for @directFeeInvalid.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a non-negative amount with up to 2 decimals. The server checks the owner limits.'**
+  String get directFeeInvalid;
+
+  /// No description provided for @directWaiting.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for the next step'**
+  String get directWaiting;
+
+  /// No description provided for @directCancelled.
+  ///
+  /// In en, this message translates to:
+  /// **'Direct transfer closed because the order was cancelled.'**
+  String get directCancelled;
+
+  /// No description provided for @directFeeBounds.
+  ///
+  /// In en, this message translates to:
+  /// **'The delivery fee is outside the owner limits. Ask support for the allowed range.'**
+  String get directFeeBounds;
+
+  /// No description provided for @directNoDriver.
+  ///
+  /// In en, this message translates to:
+  /// **'A driver must be assigned before proposing a fee.'**
+  String get directNoDriver;
+
+  /// No description provided for @directLimitsMissing.
+  ///
+  /// In en, this message translates to:
+  /// **'The owner has not set delivery fee limits yet.'**
+  String get directLimitsMissing;
+
+  /// No description provided for @directExpiresIn.
+  ///
+  /// In en, this message translates to:
+  /// **'Expires in {time} min'**
+  String directExpiresIn(String time);
+
+  /// No description provided for @directDeadlineIn.
+  ///
+  /// In en, this message translates to:
+  /// **'Confirm receipt within {time} h'**
+  String directDeadlineIn(String time);
+
+  /// No description provided for @directTimeExpired.
+  ///
+  /// In en, this message translates to:
+  /// **'Expired. Refresh for the latest status.'**
+  String get directTimeExpired;
+
+  /// No description provided for @directDriverOffer.
+  ///
+  /// In en, this message translates to:
+  /// **'The store offers this delivery fee'**
+  String get directDriverOffer;
+
+  /// No description provided for @directDuesShort.
+  ///
+  /// In en, this message translates to:
+  /// **'Fees owed'**
+  String get directDuesShort;
+
+  /// No description provided for @directCustomerExplain.
+  ///
+  /// In en, this message translates to:
+  /// **'You pay the store directly after accepting the delivery fee and total. No money is transferred automatically.'**
+  String get directCustomerExplain;
+
+  /// No description provided for @directOffersShort.
+  ///
+  /// In en, this message translates to:
+  /// **'Delivery offers'**
+  String get directOffersShort;
 }
 
 class _AppLocalizationsDelegate

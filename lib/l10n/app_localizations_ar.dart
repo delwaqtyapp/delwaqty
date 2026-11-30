@@ -10156,4 +10156,240 @@ class AppLocalizationsAr extends AppLocalizations {
     );
     return '$_temp0';
   }
+
+  @override
+  String get directTitle => 'التحويل المباشر';
+
+  @override
+  String get directMethods => 'طرق دفع العملاء';
+
+  @override
+  String get directEnable => 'استقبال تحويلات مباشرة';
+
+  @override
+  String get directExplain =>
+      'العميل بيحوّل لمتجرك مباشرة. رسوم التوصيل كاملة مستحقة للمنصة وبتتسوى شهريًا بعد تأكيد المالك. دي مش بيانات شحن الرصيد.';
+
+  @override
+  String get directAdd => 'إضافة طريقة دفع';
+
+  @override
+  String get directPayee => 'رقم الاستقبال أو عنوان إنستاباي';
+
+  @override
+  String get directLabel => 'اسم توضيحي (اختياري)';
+
+  @override
+  String get directWallet => 'محفظة موبايل';
+
+  @override
+  String get directInsta => 'إنستاباي';
+
+  @override
+  String get directEmpty => 'لسه مفيش طرق دفع';
+
+  @override
+  String get directEmptyHelp =>
+      'ضيف لحد ٣ طرق، وبعدها فعّل التحويل المباشر لما المنصة تتيحه.';
+
+  @override
+  String get directError => 'مقدرناش نكمل الخطوة دي. حدّث وجرب تاني.';
+
+  @override
+  String get directNotLive => 'التحويل المباشر لسه مش متاح. طرق الدفع محفوظة.';
+
+  @override
+  String get directNeedMethod => 'ضيف طريقة دفع الأول.';
+
+  @override
+  String get directInvalid =>
+      'راجع البيانات. عنوان الاستقبال من ٣ لـ٨٠ حرف لاتيني أو رقم أو مسافة أو @ . _ + -';
+
+  @override
+  String get directLimit => 'تقدر تحفظ لحد ٣ طرق دفع.';
+
+  @override
+  String get directRate => 'تعديلات كتير في وقت قصير. جرّب بعد شوية.';
+
+  @override
+  String get directDuplicate => 'طريقة الدفع دي محفوظة بالفعل.';
+
+  @override
+  String get directSaved => 'اتحفظ';
+
+  @override
+  String get directRemove => 'إزالة طريقة الدفع؟';
+
+  @override
+  String get directRemoveHelp =>
+      'الطلبات الحالية بتحتفظ ببيانات الاستقبال الأصلية.';
+
+  @override
+  String get directDues => 'رسوم التوصيل المستحقة';
+
+  @override
+  String get directDuesHelp =>
+      'رسوم التوصيل كاملة للطلبات المكتملة بالتحويل المباشر. تسجيل الدفع مش تسوية نهائية إلا بعد تأكيد المالك. آخر 200 عملية.';
+
+  @override
+  String get directDuesEmpty => 'لسه مفيش رسوم مستحقة';
+
+  @override
+  String get directDueOpen => 'مستحق الدفع';
+
+  @override
+  String get directDueMarked => 'في انتظار تأكيد المالك';
+
+  @override
+  String get directDueSettled => 'تمت التسوية';
+
+  @override
+  String get directDueWaived => 'تم الإعفاء';
+
+  @override
+  String get directDisputed => 'مراجعة المالك';
+
+  @override
+  String get directDueDate => 'تاريخ الاستحقاق';
+
+  @override
+  String get directMarkDue => 'دفعت للمنصة';
+
+  @override
+  String get directMarkDueConfirm =>
+      'أكد بس بعد ما تدفع للمنصة. المالك هيراجع التحويل.';
+
+  @override
+  String get directAwaitQuote => 'في انتظار تحديد رسوم التوصيل';
+
+  @override
+  String get directAwaitDriver => 'في انتظار موافقة السائق';
+
+  @override
+  String get directAcceptTotal => 'الموافقة على رسوم التوصيل والإجمالي';
+
+  @override
+  String get directPay => 'حوّل للمتجر';
+
+  @override
+  String get directMarkPaid => 'حوّلت المبلغ بالكامل';
+
+  @override
+  String get directMarkPaidHelp =>
+      'أكد بس بعد نجاح التحويل في تطبيق الدفع. الزر ده مش بيحوّل فلوس نيابة عنك.';
+
+  @override
+  String get directPaidMarked =>
+      'تم تسجيل التحويل. في انتظار تأكيد المتجر للاستلام.';
+
+  @override
+  String get directConfirmed => 'المتجر أكد استلام المبلغ';
+
+  @override
+  String get directClosed => 'اتقفل بدون تأكيد الدفع';
+
+  @override
+  String get directCancelledPaid =>
+      'الطلب اتلغى. لو حوّلت أي مبلغ، تواصل مع المتجر لاسترداده مباشرة.';
+
+  @override
+  String get directFee => 'رسوم التوصيل';
+
+  @override
+  String get directPropose => 'اقتراح رسوم التوصيل';
+
+  @override
+  String get directReceived => 'استلمت المبلغ بالكامل';
+
+  @override
+  String get directNotReceived => 'المبلغ موصلش';
+
+  @override
+  String get directNotReceivedHelp =>
+      'ده بيفتح نزاع يراجعه المالك، من غير تطبيق عقوبة.';
+
+  @override
+  String get directQuoteExpiry => 'العرض ينتهي';
+
+  @override
+  String get directConfirmDeadline => 'آخر موعد لتأكيد الاستلام';
+
+  @override
+  String get directExpired => 'العرض انتهى أو اتغير. حدّث قبل ما تكمل.';
+
+  @override
+  String get directDecline => 'رفض العرض';
+
+  @override
+  String get directAcceptFee => 'الموافقة على رسوم التوصيل';
+
+  @override
+  String get directInactive => 'مفيش تحويل مباشر للطلب ده';
+
+  @override
+  String get directUnknown => 'حالة الدفع مش متاحة. حدّث قبل أي خطوة.';
+
+  @override
+  String get directNoOffers => 'مفيش طلبات تحويل مباشر منتظرة';
+
+  @override
+  String get directDriverQueue => 'عروض رسوم توصيل المتاجر';
+
+  @override
+  String get directReceivedHelp =>
+      'أكد بس بعد ما التحويل بالكامل يظهر في حسابك. بلاغ العميل مش إثبات استلام.';
+
+  @override
+  String get directAcceptHelp =>
+      'ده بيثبّت رسوم التوصيل والإجمالي المعروضين. حوّل بس بعد الموافقة.';
+
+  @override
+  String get directDriverHelp =>
+      'الموافقة بتثبّت رسوم التوصيل دي. المتجر عليه رسوم التوصيل كاملة للمنصة في طلبات التحويل المباشر.';
+
+  @override
+  String get directFeeInvalid =>
+      'اكتب مبلغ صفر أو أكتر، لحد رقمين بعد العلامة. الخادم بيراجع حدود المالك.';
+
+  @override
+  String get directWaiting => 'في انتظار الخطوة الجاية';
+
+  @override
+  String get directCancelled => 'التحويل المباشر اتقفل بسبب إلغاء الطلب.';
+
+  @override
+  String get directFeeBounds =>
+      'رسوم التوصيل خارج حدود المالك. راجع الدعم لمعرفة النطاق المتاح.';
+
+  @override
+  String get directNoDriver => 'لازم سائق يتحدد قبل اقتراح رسوم التوصيل.';
+
+  @override
+  String get directLimitsMissing => 'المالك لسه محددش حدود رسوم التوصيل.';
+
+  @override
+  String directExpiresIn(String time) {
+    return 'ينتهي خلال $time دقيقة';
+  }
+
+  @override
+  String directDeadlineIn(String time) {
+    return 'تأكيد الاستلام خلال $time ساعة';
+  }
+
+  @override
+  String get directTimeExpired => 'انتهت المدة. حدّث لمعرفة الحالة الحالية.';
+
+  @override
+  String get directDriverOffer => 'المتجر عارض رسوم التوصيل دي';
+
+  @override
+  String get directDuesShort => 'المستحقات';
+
+  @override
+  String get directCustomerExplain =>
+      'هتحوّل للمتجر مباشرة بعد موافقتك على رسوم التوصيل والإجمالي. مفيش تحويل تلقائي.';
+
+  @override
+  String get directOffersShort => 'عروض التوصيل';
 }

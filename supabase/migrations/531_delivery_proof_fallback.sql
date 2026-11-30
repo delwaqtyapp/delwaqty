@@ -8,7 +8,7 @@
 --     captain finishes with a door photo + reason when the customer is
 --     absent or the code fails. Not blocking, always flagged.
 --  3. private bucket delivery-proofs, path <ride_id>/<driver_user_id>/<file>.
---     Only the assigned captain can upload; the captain's own region admin,
+--     Only the assigned captain can upload; the delivery customer's region admin,
 --     owner, and the ride's customer can read.
 --  4. admin_get_delivery_proof(ride): method, reason, verified_at, photo path
 --     for scoped admins (dispute view).
@@ -40,6 +40,11 @@ BEGIN
        OR (TG_OP = 'UPDATE' AND (NEW.proof_method IS DISTINCT FROM OLD.proof_method
           OR NEW.no_code_reason IS DISTINCT FROM OLD.no_code_reason))) THEN
     RAISE EXCEPTION 'proof fields are set by the server only';
+  END IF;
+  IF TG_OP = 'UPDATE' AND current_user IN ('authenticated','anon')
+     AND OLD.proof_method = 'photo_no_code'
+     AND NEW.delivery_proof_url IS DISTINCT FROM OLD.delivery_proof_url THEN
+    RAISE EXCEPTION 'recorded delivery evidence is immutable';
   END IF;
   IF TG_OP = 'UPDATE' AND NEW.status = 'completed' AND OLD.status IS DISTINCT FROM 'completed'
      AND NEW.proof_method IS NULL AND NEW.service_type IS DISTINCT FROM 'ride'

@@ -17,6 +17,7 @@ BEGIN
  INSERT INTO public.admin_management(admin_id,supervisor_id,is_active) VALUES(a,ow,true),(b,ow,true);
  INSERT INTO public.regions(id,code,type,name_ar,name_en) VALUES(rg,rg::text,'area','Fixture','Fixture'),(rg2,rg2::text,'area','Other','Other');
  UPDATE public.users SET region_id=rg WHERE id=c;
+ UPDATE public.users SET region_id=rg2 WHERE id=du;
  INSERT INTO public.admin_region_assignments(admin_id,region_id,scope) VALUES(a,rg,'self'),(b,rg2,'self');
  INSERT INTO public.drivers(id,user_id,full_name,is_active,is_verified,verification_status)
  VALUES(dr,du,'Proof driver',true,true,'verified'),(drx,dx,'Other driver',true,true,'verified');
@@ -82,6 +83,12 @@ BEGIN
  PERFORM set_config('request.jwt.claim.sub',a::text,true);
  v:=public.admin_get_delivery_proof(r);
  IF v->>'photo_path' IS DISTINCT FROM p THEN RAISE EXCEPTION 'regional proof read';END IF;
+ PERFORM set_config('request.jwt.claim.sub',ow::text,true);
+ BEGIN UPDATE public.rides SET delivery_proof_url=NULL WHERE id=r;RAISE EXCEPTION 'admin cleared evidence';
+ EXCEPTION WHEN OTHERS THEN IF SQLERRM<>'recorded delivery evidence is immutable' THEN RAISE;END IF;END;
+ BEGIN UPDATE public.rides SET delivery_proof_url='changed/fixture.jpg' WHERE id=r;RAISE EXCEPTION 'admin replaced evidence';
+ EXCEPTION WHEN OTHERS THEN IF SQLERRM<>'recorded delivery evidence is immutable' THEN RAISE;END IF;END;
+ PERFORM set_config('request.jwt.claim.sub',a::text,true);
  SELECT count(*) INTO n FROM storage.objects WHERE bucket_id='delivery-proofs' AND name=p;
  IF n<>1 THEN RAISE EXCEPTION 'regional storage read';END IF;
  PERFORM set_config('request.jwt.claim.sub',b::text,true);

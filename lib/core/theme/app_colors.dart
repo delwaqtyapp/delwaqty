@@ -118,6 +118,9 @@ abstract final class AppColors {
   /// Warning state color for light theme.
   static const Color warningLight = Color(0xFFF57C00);
 
+  /// Warning text on a light tinted warning surface (4.5:1+ on the 14% tint).
+  static const Color warningTextLight = Color(0xFF8A5A00);
+
   /// Warning state color for dark theme.
   static const Color warningDark = Color(0xFFFFB74D);
 

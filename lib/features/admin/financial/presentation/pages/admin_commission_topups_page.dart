@@ -11,6 +11,7 @@ import 'package:delwaqty/shared/widgets/premium_empty_state.dart';
 import 'package:delwaqty/shared/widgets/design/premium_card.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
+import 'package:delwaqty/core/theme/app_text_styles.dart';
 import 'package:delwaqty/features/admin/financial/domain/entities/admin_financial_entities.dart';
 import 'package:delwaqty/features/admin/financial/presentation/providers/admin_financial_providers.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
@@ -190,9 +191,8 @@ class _AdminCommissionTopupsPageState
                         l10n.commissionTopupPriorClaims(
                           item.priorClaims.length,
                         ),
-                        style: TextStyle(
+                        style: AppTextStyles.bodySmall.copyWith(
                           color: Theme.of(ctx).colorScheme.error,
-                          fontSize: 12,
                         ),
                       ),
                     ),
@@ -303,7 +303,7 @@ class _AdminCommissionTopupsPageState
             if ((item.reference ?? '').isNotEmpty)
               Text(
                 l10n.commissionTopupConfirmRef(item.reference!),
-                style: const TextStyle(fontSize: 12),
+                style: AppTextStyles.bodySmall,
               ),
             const SizedBox(height: AppSpacing.sm),
             Text(
@@ -504,18 +504,17 @@ class _AdminCommissionTopupsPageState
                                   if ((item.reference ?? '').isNotEmpty)
                                     Text(
                                       item.reference!,
-                                      style: const TextStyle(fontSize: 12),
+                                      style: AppTextStyles.bodySmall,
                                     ),
                                   if (item.priorClaims.isNotEmpty)
                                     Text(
                                       l10n.commissionTopupPriorClaims(
                                         item.priorClaims.length,
                                       ),
-                                      style: TextStyle(
+                                      style: AppTextStyles.bodySmall.copyWith(
                                         color: Theme.of(context)
                                             .colorScheme
                                             .error,
-                                        fontSize: 12,
                                       ),
                                     ),
                                   if (item.status == 'approved' &&
@@ -532,7 +531,7 @@ class _AdminCommissionTopupsPageState
                                       l10n.commissionTopupReasonLine(
                                         item.reviewReason!,
                                       ),
-                                      style: const TextStyle(fontSize: 12),
+                                      style: AppTextStyles.bodySmall,
                                     ),
                                   OverflowBar(
                                     spacing: AppSpacing.sm,
@@ -609,7 +608,7 @@ class _StatusBadge extends StatelessWidget {
       'rejected' => Theme.of(context).colorScheme.error,
       // Darker than AppColors.warningLight: F57C00 on its own 14% tint is
       // under 4.5:1; 8A5A00 passes on light surfaces.
-      _ => dark ? AppColors.warningDark : const Color(0xFF8A5A00),
+      _ => dark ? AppColors.warningDark : AppColors.warningTextLight,
     };
     return Container(
       padding: const EdgeInsetsDirectional.symmetric(
@@ -618,14 +617,13 @@ class _StatusBadge extends StatelessWidget {
       ),
       decoration: BoxDecoration(
         color: color.withValues(alpha: 0.14),
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(AppSpacing.d20),
         border: Border.all(color: color.withValues(alpha: 0.35)),
       ),
       child: Text(
         label,
-        style: TextStyle(
+        style: AppTextStyles.bodySmall.copyWith(
           color: color,
-          fontSize: 12,
           fontWeight: FontWeight.w600,
         ),
       ),

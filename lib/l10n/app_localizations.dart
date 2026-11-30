@@ -18493,6 +18493,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'See all results'**
   String get homeSearchSeeAll;
+
+  /// No description provided for @checkoutPinHint.
+  ///
+  /// In en, this message translates to:
+  /// **'The delivery pin stays at the map point. Tap the map to move it.'**
+  String get checkoutPinHint;
 }
 
 class _AppLocalizationsDelegate

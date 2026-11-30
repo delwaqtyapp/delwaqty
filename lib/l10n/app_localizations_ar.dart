@@ -9759,4 +9759,8 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get homeSearchSeeAll => 'عرض كل النتائج';
+
+  @override
+  String get checkoutPinHint =>
+      'يبقى دبوس التوصيل عند نقطة الخريطة. اضغط على الخريطة لتحريكه.';
 }

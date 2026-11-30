@@ -36,6 +36,9 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
   // Saved-address label shown as a "Label - address" prefix in the field;
   // kept so the order carries the plain address only.
   String _addressLabel = '';
+  // The pin was set while the field read [_pinText]; a big edit drops it.
+  UserLocation? _pinSeen;
+  String _pinText = '';
 
   @override
   void initState() {
@@ -195,6 +198,10 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
 
   @override
   Widget build(BuildContext context) {
+    if (!identical(_pinSeen, _deliveryLocation)) {
+      _pinSeen = _deliveryLocation;
+      _pinText = _addressController.text;
+    }
     final l10n = AppLocalizations.of(context);
     final colorScheme = context.colorScheme;
     final textTheme = context.textTheme;
@@ -301,6 +308,12 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
                   delay: const Duration(milliseconds: 100),
                   child: TextField(
                     controller: _addressController,
+                    onChanged: (v) {
+                      if (_deliveryLocation != null &&
+                          addressEditDropsPin(_pinText, v)) {
+                        setState(() => _deliveryLocation = null);
+                      }
+                    },
                     decoration: InputDecoration(
                       hintText: l10n.selectDeliveryAddress,
                       prefixIcon: const Icon(Icons.location_on_outlined),
@@ -313,6 +326,16 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
                     ),
                   ),
                 ),
+                if (_deliveryLocation != null)
+                  Padding(
+                    padding: const EdgeInsetsDirectional.only(top: 6),
+                    child: Text(
+                      l10n.checkoutPinHint,
+                      style: context.textTheme.bodySmall?.copyWith(
+                        color: context.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
                 if (savedAddresses != null && savedAddresses.isNotEmpty)
                   SavedAddressChipStrip(
                     addresses: savedAddresses,
@@ -590,7 +613,10 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
                             ),
                           if (checkoutContactPhone(ref.watch(authStateProvider))
                               case final phone?)
-                            _SummaryRow(label: l10n.phoneNumber, value: phone),
+                            _SummaryRow(
+                              label: l10n.phoneNumber,
+                              value: '\u2066$phone\u2069',
+                            ),
                           Divider(color: colorScheme.outlineVariant),
                           _SummaryRow(
                             label: l10n.total,
@@ -676,9 +702,7 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
         discount: cart.discount,
         total: cart.total,
         deliveryAddress: plainDeliveryAddress(address, _addressLabel),
-        specialInstructions: _noteController.text.trim().isEmpty
-            ? null
-            : _noteController.text.trim(),
+        specialInstructions: orderNoteOrNull(_noteController.text),
         deliveryLatitude: _deliveryLocation!.latitude,
         deliveryLongitude: _deliveryLocation!.longitude,
         paymentMethod: _paymentMethod,
@@ -955,6 +979,39 @@ String plainDeliveryAddress(String fieldText, String label) {
     if (rest.isNotEmpty) return rest;
   }
   return text;
+}
+
+/// Edit distance above which the typed address no longer matches the map
+/// pin, so the pin is dropped and the customer must pick the point again.
+const int kPinDropEditDistance = 12;
+
+/// True when [current] differs from the text the pin was set with by more
+/// than [kPinDropEditDistance] characters (Levenshtein).
+bool addressEditDropsPin(String pinText, String current) {
+  final a = pinText.trim();
+  final b = current.trim();
+  if ((a.length - b.length).abs() > kPinDropEditDistance) return true;
+  var prev = List<int>.generate(b.length + 1, (i) => i);
+  for (var i = 1; i <= a.length; i++) {
+    final cur = List<int>.filled(b.length + 1, 0)..[0] = i;
+    for (var j = 1; j <= b.length; j++) {
+      final cost = a.codeUnitAt(i - 1) == b.codeUnitAt(j - 1) ? 0 : 1;
+      final best = [
+        prev[j] + 1,
+        cur[j - 1] + 1,
+        prev[j - 1] + cost,
+      ].reduce((x, y) => x < y ? x : y);
+      cur[j] = best;
+    }
+    prev = cur;
+  }
+  return prev[b.length] > kPinDropEditDistance;
+}
+
+/// The order note as sent: trimmed, or null when empty.
+String? orderNoteOrNull(String text) {
+  final t = text.trim();
+  return t.isEmpty ? null : t;
 }
 
 /// Merchant's typical delivery time in minutes (public view, 449). Null when

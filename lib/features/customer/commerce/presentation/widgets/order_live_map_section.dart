@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:delwaqty/core/utils/bidi_text.dart';
 import 'package:delwaqty/features/customer/delivery/data/datasources/remote/delivery_trip_tracking_source.dart';
 import 'package:delwaqty/features/customer/delivery/presentation/providers/delivery_providers.dart';
 import 'package:delwaqty/features/customer/ride/domain/entities/ride.dart';
@@ -64,13 +65,13 @@ class OrderLiveMapSection extends ConsumerWidget {
                       children: [
                         Text(
                           ride.driverName?.isNotEmpty == true
-                              ? ride.driverName!
+                              ? isolateLtr(ride.driverName!)
                               : l10n.driver,
                           style: theme.textTheme.titleSmall,
                         ),
                         if (ride.estimatedMinutes != null)
                           Text(
-                            '~${ride.estimatedMinutes} min',
+                            l10n.estimatedDeliveryTime(ride.estimatedMinutes!),
                             style: theme.textTheme.bodySmall,
                           ),
                       ],

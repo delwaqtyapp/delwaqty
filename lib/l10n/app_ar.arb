@@ -3434,5 +3434,6 @@
   "homeDismiss": "تجاهل",
   "homeCloseSearch": "إغلاق البحث",
   "homeYourLocation": "موقعك",
-  "homeSearchSeeAll": "عرض كل النتائج"
+  "homeSearchSeeAll": "عرض كل النتائج",
+  "checkoutPinHint": "يبقى دبوس التوصيل عند نقطة الخريطة. اضغط على الخريطة لتحريكه."
 }

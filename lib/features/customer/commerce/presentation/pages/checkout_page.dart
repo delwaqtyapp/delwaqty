@@ -588,9 +588,7 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
                               label: l10n.estimatedDelivery,
                               value: l10n.estimatedDeliveryTime(eta),
                             ),
-                          if (checkoutContactPhone(
-                                ref.watch(authStateProvider),
-                              )
+                          if (checkoutContactPhone(ref.watch(authStateProvider))
                               case final phone?)
                             _SummaryRow(label: l10n.phoneNumber, value: phone),
                           Divider(color: colorScheme.outlineVariant),

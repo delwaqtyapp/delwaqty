@@ -19753,6 +19753,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Take a photo and choose a reason to enable completion.'**
   String get podDisabledHint;
+
+  /// No description provided for @adminOwnerOnly.
+  ///
+  /// In en, this message translates to:
+  /// **'Only the account owner can do this for now.'**
+  String get adminOwnerOnly;
 }
 
 class _AppLocalizationsDelegate

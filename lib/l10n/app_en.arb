@@ -3753,5 +3753,6 @@
   "podCameraDenied": "Allow camera access in your device settings, then try again.",
   "podWrongState": "This delivery is no longer in progress. Go back and refresh.",
   "podNotAssigned": "This delivery is not assigned to you. Go back and refresh.",
-  "podDisabledHint": "Take a photo and choose a reason to enable completion."
+  "podDisabledHint": "Take a photo and choose a reason to enable completion.",
+  "adminOwnerOnly": "Only the account owner can do this for now."
 }

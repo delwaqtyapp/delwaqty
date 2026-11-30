@@ -3074,9 +3074,9 @@ class _MemberAdminRoleAndPermissionsSectionState
       );
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showTrackedSnackBar(SnackBar(content: Text(appErrorText(context, e))));
+      ScaffoldMessenger.of(context).showTrackedSnackBar(
+        SnackBar(content: Text(adminActionErrorText(context, e))),
+      );
     } finally {
       if (mounted) {
         setState(() => _isUpdatingRole = false);
@@ -3133,9 +3133,9 @@ class _MemberAdminRoleAndPermissionsSectionState
       );
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showTrackedSnackBar(SnackBar(content: Text(appErrorText(context, e))));
+      ScaffoldMessenger.of(context).showTrackedSnackBar(
+        SnackBar(content: Text(adminActionErrorText(context, e))),
+      );
     } finally {
       if (mounted) {
         setState(() => _isUpdatingRegion = false);
@@ -3194,9 +3194,9 @@ class _MemberAdminRoleAndPermissionsSectionState
       );
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showTrackedSnackBar(SnackBar(content: Text(appErrorText(context, e))));
+      ScaffoldMessenger.of(context).showTrackedSnackBar(
+        SnackBar(content: Text(adminActionErrorText(context, e))),
+      );
     } finally {
       if (mounted) {
         setState(() => _togglingPermission = null);

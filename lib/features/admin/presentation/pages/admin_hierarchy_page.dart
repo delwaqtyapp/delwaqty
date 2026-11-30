@@ -533,7 +533,7 @@ class _AdminHierarchyPageState extends ConsumerState<AdminHierarchyPage> {
       } catch (e) {
         if (mounted) {
           ScaffoldMessenger.of(context).showTrackedSnackBar(
-            SnackBar(content: Text(appErrorText(context, e))),
+            SnackBar(content: Text(adminActionErrorText(context, e))),
           );
         }
       }
@@ -604,7 +604,7 @@ class _AdminHierarchyPageState extends ConsumerState<AdminHierarchyPage> {
       } catch (e) {
         if (mounted) {
           ScaffoldMessenger.of(context).showTrackedSnackBar(
-            SnackBar(content: Text(appErrorText(context, e))),
+            SnackBar(content: Text(adminActionErrorText(context, e))),
           );
         }
       }
@@ -644,7 +644,7 @@ class _AdminHierarchyPageState extends ConsumerState<AdminHierarchyPage> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showTrackedSnackBar(
-          SnackBar(content: Text(appErrorText(context, e))),
+          SnackBar(content: Text(adminActionErrorText(context, e))),
         );
       }
     }

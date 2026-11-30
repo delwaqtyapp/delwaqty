@@ -1153,14 +1153,18 @@ class _AssignAdminFromMembersSheetState
                   'grant_admin_permission',
                   params: {'p_admin_id': memberId, 'p_permission': code},
                 );
-              } catch (_) {}
+              } catch (e) {
+                if (isAdminOwnerOnlyError(e)) rethrow;
+              }
             } else if (!isSelected && wasGranted) {
               try {
                 await client.rpc(
                   'revoke_admin_permission',
                   params: {'p_admin_id': memberId, 'p_permission': code},
                 );
-              } catch (_) {}
+              } catch (e) {
+                if (isAdminOwnerOnlyError(e)) rethrow;
+              }
             }
           }
         }
@@ -1178,9 +1182,9 @@ class _AssignAdminFromMembersSheetState
       Navigator.of(context).pop();
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showTrackedSnackBar(SnackBar(content: Text(appErrorText(context, e))));
+      ScaffoldMessenger.of(context).showTrackedSnackBar(
+        SnackBar(content: Text(adminActionErrorText(context, e))),
+      );
     } finally {
       if (mounted) {
         setState(() => _isSaving = false);

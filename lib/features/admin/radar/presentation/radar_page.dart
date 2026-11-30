@@ -292,12 +292,13 @@ class _SignalCard extends StatelessWidget {
           ],
           if (problem) ...[
             const SizedBox(height: AppSpacing.d8),
-            Text(
-              l10n.problemRadarWhere(signal.where),
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
+            if (radarWhereLabel(l10n, signal.where) case final where?)
+              Text(
+                l10n.problemRadarWhere(where),
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
               ),
-            ),
             if (action.isNotEmpty) ...[
               const SizedBox(height: AppSpacing.d4),
               Text(

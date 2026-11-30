@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:delwaqty/features/admin/financial/presentation/providers/admin_financial_providers.dart';
 import 'package:delwaqty/features/admin/radar/data/radar_api.dart';
+import 'package:delwaqty/features/admin/radar/presentation/radar_common.dart';
 import 'package:delwaqty/features/admin/radar/presentation/radar_page.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 
@@ -22,6 +23,20 @@ Widget _app({required bool owner, required RadarOverview overview}) {
 }
 
 void main() {
+  test('age label: minutes under 60, hours under 48h, else days', () async {
+    final en = await AppLocalizations.delegate.load(const Locale('en'));
+    final ar = await AppLocalizations.delegate.load(const Locale('ar'));
+    expect(radarAgeLabel(en, 42), '42 minutes');
+    expect(radarAgeLabel(en, 60), '1 hour');
+    expect(radarAgeLabel(en, 47 * 60), '47 hours');
+    expect(radarAgeLabel(en, 14372), '9 days');
+    expect(radarAgeLabel(ar, 120), 'ساعتان');
+    expect(radarAgeLabel(ar, 3 * 24 * 60), '3 أيام');
+    expect(radarStatusLabel(ar, 'pending'), 'قيد الانتظار');
+    expect(radarStatusLabel(en, 'weird'), 'weird');
+    expect(radarWhereLabel(ar, 'unknown / place'), isNull);
+  });
+
   test('overview parses levels, class, trend and thresholds', () {
     final o = RadarOverview.fromJson({
       'overall_level': 'red',

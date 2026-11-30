@@ -9939,9 +9939,122 @@ class AppLocalizationsAr extends AppLocalizations {
   }
 
   @override
-  String problemRadarAgeMinutes(int minutes) {
-    return '$minutes د';
+  String get problemRadarDetailsTitle => 'التفاصيل';
+
+  @override
+  String problemRadarAgeMinutes(int n) {
+    String _temp0 = intl.Intl.pluralLogic(
+      n,
+      locale: localeName,
+      other: '$n دقيقة',
+      many: '$n دقيقة',
+      few: '$n دقائق',
+      two: 'دقيقتان',
+      one: 'دقيقة',
+    );
+    return '$_temp0';
   }
+
+  @override
+  String problemRadarAgeHours(int n) {
+    String _temp0 = intl.Intl.pluralLogic(
+      n,
+      locale: localeName,
+      other: '$n ساعة',
+      many: '$n ساعة',
+      few: '$n ساعات',
+      two: 'ساعتان',
+      one: 'ساعة',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String problemRadarAgeDays(int n) {
+    String _temp0 = intl.Intl.pluralLogic(
+      n,
+      locale: localeName,
+      other: '$n يوم',
+      many: '$n يومًا',
+      few: '$n أيام',
+      two: 'يومان',
+      one: 'يوم',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get problemRadarStatusPending => 'قيد الانتظار';
+
+  @override
+  String get problemRadarStatusConfirmed => 'تم التأكيد';
+
+  @override
+  String get problemRadarStatusPreparing => 'قيد التجهيز';
+
+  @override
+  String get problemRadarStatusReady => 'جاهز';
+
+  @override
+  String get problemRadarStatusDelivering => 'في الطريق';
+
+  @override
+  String get problemRadarStatusDelivered => 'تم التوصيل';
+
+  @override
+  String get problemRadarStatusFailed => 'فشل';
+
+  @override
+  String get problemRadarStatusSent => 'تم الإرسال';
+
+  @override
+  String get problemRadarStatusLocked => 'مقفل';
+
+  @override
+  String get problemRadarStatusExpired => 'منتهي';
+
+  @override
+  String get problemRadarStatusWithinAllowance => 'ضمن المسموح';
+
+  @override
+  String get problemRadarStatusOverAllowance => 'فوق المسموح';
+
+  @override
+  String get problemRadarWhereMerchantConfirm =>
+      'الطلبات: بانتظار تأكيد التاجر';
+
+  @override
+  String get problemRadarWhereDispatch => 'التوزيع: البحث عن مندوب';
+
+  @override
+  String get problemRadarWhereRedispatch => 'التوزيع: إعادة الإرسال';
+
+  @override
+  String get problemRadarWherePreparing => 'الطلبات: قيد التجهيز';
+
+  @override
+  String get problemRadarWhereInTransit => 'التوصيل: في الطريق';
+
+  @override
+  String get problemRadarWhereCashCollection => 'التوصيل: تحصيل النقدية';
+
+  @override
+  String get problemRadarWhereTopupReview => 'المحفظة: مراجعة الشحن';
+
+  @override
+  String get problemRadarWhereDriverDelay => 'التوصيل: تأخر المندوب';
+
+  @override
+  String get problemRadarWherePush => 'الإشعارات: الإشعارات الفورية';
+
+  @override
+  String get problemRadarWherePayment => 'إتمام الطلب: الدفع';
+
+  @override
+  String get problemRadarWhereVerifyOtp => 'الدخول: التحقق من الرمز';
+
+  @override
+  String get problemRadarWhereOtpSent => 'الدخول: إرسال الرمز';
 
   @override
   String get problemRadarNoRows => 'لا يوجد شيء لعرضه لهذه الإشارة.';

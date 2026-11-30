@@ -21,7 +21,7 @@ class RadarDrilldownPage extends ConsumerWidget {
     final rows = ref.watch(radarDrilldownProvider(signal));
     return Scaffold(
       appBar: AppBar(
-        title: Text(radarSignalName(l10n, signal)),
+        title: Text(l10n.problemRadarDetailsTitle),
         actions: [
           IconButton(
             tooltip: l10n.refresh,
@@ -46,10 +46,16 @@ class RadarDrilldownPage extends ConsumerWidget {
                 child: ListView.separated(
                   physics: const AlwaysScrollableScrollPhysics(),
                   padding: const EdgeInsetsDirectional.all(AppSpacing.d16),
-                  itemCount: list.length,
+                  itemCount: list.length + 1,
                   separatorBuilder: (_, _) =>
                       const SizedBox(height: AppSpacing.d8),
-                  itemBuilder: (_, i) => _RowCard(row: list[i]),
+                  itemBuilder: (_, i) => i == 0
+                      ? Text(
+                          radarSignalName(l10n, signal),
+                          style: Theme.of(context).textTheme.titleLarge
+                              ?.copyWith(fontWeight: FontWeight.w700),
+                        )
+                      : _RowCard(row: list[i - 1]),
                 ),
               ),
       ),
@@ -69,11 +75,14 @@ class _RowCard extends StatelessWidget {
       if ((row.firstName ?? '').isNotEmpty) row.firstName!,
       if ((row.phoneTail ?? '').isNotEmpty) '\u2066•••${row.phoneTail}\u2069',
     ].join('  ');
-    final details = [
-      if ((row.merchantName ?? '').isNotEmpty) row.merchantName!,
-      if (who.isNotEmpty) who,
-      if ((row.status ?? '').isNotEmpty) row.status!,
-      if ((row.code ?? '').isNotEmpty) row.code!,
+    final details = <(IconData, String)>[
+      if ((row.merchantName ?? '').isNotEmpty)
+        (Icons.storefront_rounded, row.merchantName!),
+      if (who.isNotEmpty) (Icons.person_rounded, who),
+      if ((row.status ?? '').isNotEmpty)
+        (Icons.flag_rounded, radarStatusLabel(l10n, row.status!)),
+      if ((row.code ?? '').isNotEmpty)
+        (Icons.tag_rounded, '\u2066${row.code!}\u2069'),
     ];
     return PremiumCard(
       pressAnimation: false,
@@ -88,11 +97,18 @@ class _RowCard extends StatelessWidget {
           ),
           for (final d in details) ...[
             const SizedBox(height: AppSpacing.d4),
-            Text(d, style: theme.textTheme.bodyMedium),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(d.$1, size: 16, color: theme.colorScheme.onSurfaceVariant),
+                const SizedBox(width: AppSpacing.d8),
+                Expanded(child: Text(d.$2, style: theme.textTheme.bodyMedium)),
+              ],
+            ),
           ],
           const SizedBox(height: AppSpacing.d8),
           RadarPill(
-            label: l10n.problemRadarAgeMinutes(row.ageMinutes),
+            label: radarAgeLabel(l10n, row.ageMinutes),
             color: theme.colorScheme.primary,
             icon: Icons.schedule_rounded,
           ),

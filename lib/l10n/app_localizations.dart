@@ -18824,11 +18824,173 @@ abstract class AppLocalizations {
   /// **'{delta} vs previous period'**
   String problemRadarTrend(String delta);
 
+  /// No description provided for @problemRadarDetailsTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Details'**
+  String get problemRadarDetailsTitle;
+
   /// No description provided for @problemRadarAgeMinutes.
   ///
   /// In en, this message translates to:
-  /// **'{minutes} min'**
-  String problemRadarAgeMinutes(int minutes);
+  /// **'{n, plural, =1{1 minute} other{{n} minutes}}'**
+  String problemRadarAgeMinutes(int n);
+
+  /// No description provided for @problemRadarAgeHours.
+  ///
+  /// In en, this message translates to:
+  /// **'{n, plural, =1{1 hour} other{{n} hours}}'**
+  String problemRadarAgeHours(int n);
+
+  /// No description provided for @problemRadarAgeDays.
+  ///
+  /// In en, this message translates to:
+  /// **'{n, plural, =1{1 day} other{{n} days}}'**
+  String problemRadarAgeDays(int n);
+
+  /// No description provided for @problemRadarStatusPending.
+  ///
+  /// In en, this message translates to:
+  /// **'Pending'**
+  String get problemRadarStatusPending;
+
+  /// No description provided for @problemRadarStatusConfirmed.
+  ///
+  /// In en, this message translates to:
+  /// **'Confirmed'**
+  String get problemRadarStatusConfirmed;
+
+  /// No description provided for @problemRadarStatusPreparing.
+  ///
+  /// In en, this message translates to:
+  /// **'Preparing'**
+  String get problemRadarStatusPreparing;
+
+  /// No description provided for @problemRadarStatusReady.
+  ///
+  /// In en, this message translates to:
+  /// **'Ready'**
+  String get problemRadarStatusReady;
+
+  /// No description provided for @problemRadarStatusDelivering.
+  ///
+  /// In en, this message translates to:
+  /// **'On the way'**
+  String get problemRadarStatusDelivering;
+
+  /// No description provided for @problemRadarStatusDelivered.
+  ///
+  /// In en, this message translates to:
+  /// **'Delivered'**
+  String get problemRadarStatusDelivered;
+
+  /// No description provided for @problemRadarStatusFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Failed'**
+  String get problemRadarStatusFailed;
+
+  /// No description provided for @problemRadarStatusSent.
+  ///
+  /// In en, this message translates to:
+  /// **'Sent'**
+  String get problemRadarStatusSent;
+
+  /// No description provided for @problemRadarStatusLocked.
+  ///
+  /// In en, this message translates to:
+  /// **'Locked'**
+  String get problemRadarStatusLocked;
+
+  /// No description provided for @problemRadarStatusExpired.
+  ///
+  /// In en, this message translates to:
+  /// **'Expired'**
+  String get problemRadarStatusExpired;
+
+  /// No description provided for @problemRadarStatusWithinAllowance.
+  ///
+  /// In en, this message translates to:
+  /// **'Within allowance'**
+  String get problemRadarStatusWithinAllowance;
+
+  /// No description provided for @problemRadarStatusOverAllowance.
+  ///
+  /// In en, this message translates to:
+  /// **'Over allowance'**
+  String get problemRadarStatusOverAllowance;
+
+  /// No description provided for @problemRadarWhereMerchantConfirm.
+  ///
+  /// In en, this message translates to:
+  /// **'Orders: waiting for the merchant to confirm'**
+  String get problemRadarWhereMerchantConfirm;
+
+  /// No description provided for @problemRadarWhereDispatch.
+  ///
+  /// In en, this message translates to:
+  /// **'Dispatch: finding a driver'**
+  String get problemRadarWhereDispatch;
+
+  /// No description provided for @problemRadarWhereRedispatch.
+  ///
+  /// In en, this message translates to:
+  /// **'Dispatch: sending again'**
+  String get problemRadarWhereRedispatch;
+
+  /// No description provided for @problemRadarWherePreparing.
+  ///
+  /// In en, this message translates to:
+  /// **'Orders: preparing'**
+  String get problemRadarWherePreparing;
+
+  /// No description provided for @problemRadarWhereInTransit.
+  ///
+  /// In en, this message translates to:
+  /// **'Delivery: on the way'**
+  String get problemRadarWhereInTransit;
+
+  /// No description provided for @problemRadarWhereCashCollection.
+  ///
+  /// In en, this message translates to:
+  /// **'Delivery: cash collection'**
+  String get problemRadarWhereCashCollection;
+
+  /// No description provided for @problemRadarWhereTopupReview.
+  ///
+  /// In en, this message translates to:
+  /// **'Wallet: top-up review'**
+  String get problemRadarWhereTopupReview;
+
+  /// No description provided for @problemRadarWhereDriverDelay.
+  ///
+  /// In en, this message translates to:
+  /// **'Delivery: driver delay'**
+  String get problemRadarWhereDriverDelay;
+
+  /// No description provided for @problemRadarWherePush.
+  ///
+  /// In en, this message translates to:
+  /// **'Notifications: push'**
+  String get problemRadarWherePush;
+
+  /// No description provided for @problemRadarWherePayment.
+  ///
+  /// In en, this message translates to:
+  /// **'Checkout: payment'**
+  String get problemRadarWherePayment;
+
+  /// No description provided for @problemRadarWhereVerifyOtp.
+  ///
+  /// In en, this message translates to:
+  /// **'Login: code check'**
+  String get problemRadarWhereVerifyOtp;
+
+  /// No description provided for @problemRadarWhereOtpSent.
+  ///
+  /// In en, this message translates to:
+  /// **'Login: code sent'**
+  String get problemRadarWhereOtpSent;
 
   /// No description provided for @problemRadarNoRows.
   ///

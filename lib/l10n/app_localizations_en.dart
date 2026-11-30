@@ -10037,9 +10037,113 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String problemRadarAgeMinutes(int minutes) {
-    return '$minutes min';
+  String get problemRadarDetailsTitle => 'Details';
+
+  @override
+  String problemRadarAgeMinutes(int n) {
+    String _temp0 = intl.Intl.pluralLogic(
+      n,
+      locale: localeName,
+      other: '$n minutes',
+      one: '1 minute',
+    );
+    return '$_temp0';
   }
+
+  @override
+  String problemRadarAgeHours(int n) {
+    String _temp0 = intl.Intl.pluralLogic(
+      n,
+      locale: localeName,
+      other: '$n hours',
+      one: '1 hour',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String problemRadarAgeDays(int n) {
+    String _temp0 = intl.Intl.pluralLogic(
+      n,
+      locale: localeName,
+      other: '$n days',
+      one: '1 day',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get problemRadarStatusPending => 'Pending';
+
+  @override
+  String get problemRadarStatusConfirmed => 'Confirmed';
+
+  @override
+  String get problemRadarStatusPreparing => 'Preparing';
+
+  @override
+  String get problemRadarStatusReady => 'Ready';
+
+  @override
+  String get problemRadarStatusDelivering => 'On the way';
+
+  @override
+  String get problemRadarStatusDelivered => 'Delivered';
+
+  @override
+  String get problemRadarStatusFailed => 'Failed';
+
+  @override
+  String get problemRadarStatusSent => 'Sent';
+
+  @override
+  String get problemRadarStatusLocked => 'Locked';
+
+  @override
+  String get problemRadarStatusExpired => 'Expired';
+
+  @override
+  String get problemRadarStatusWithinAllowance => 'Within allowance';
+
+  @override
+  String get problemRadarStatusOverAllowance => 'Over allowance';
+
+  @override
+  String get problemRadarWhereMerchantConfirm =>
+      'Orders: waiting for the merchant to confirm';
+
+  @override
+  String get problemRadarWhereDispatch => 'Dispatch: finding a driver';
+
+  @override
+  String get problemRadarWhereRedispatch => 'Dispatch: sending again';
+
+  @override
+  String get problemRadarWherePreparing => 'Orders: preparing';
+
+  @override
+  String get problemRadarWhereInTransit => 'Delivery: on the way';
+
+  @override
+  String get problemRadarWhereCashCollection => 'Delivery: cash collection';
+
+  @override
+  String get problemRadarWhereTopupReview => 'Wallet: top-up review';
+
+  @override
+  String get problemRadarWhereDriverDelay => 'Delivery: driver delay';
+
+  @override
+  String get problemRadarWherePush => 'Notifications: push';
+
+  @override
+  String get problemRadarWherePayment => 'Checkout: payment';
+
+  @override
+  String get problemRadarWhereVerifyOtp => 'Login: code check';
+
+  @override
+  String get problemRadarWhereOtpSent => 'Login: code sent';
 
   @override
   String get problemRadarNoRows => 'Nothing to show for this signal.';

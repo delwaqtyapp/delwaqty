@@ -52,6 +52,51 @@ String radarSignalName(AppLocalizations l10n, String key) => switch (key) {
   _ => key,
 };
 
+/// A known order, request or push status in the user's language. An unknown
+/// value falls back to the raw text.
+String radarStatusLabel(AppLocalizations l10n, String s) => switch (s) {
+  'pending' => l10n.problemRadarStatusPending,
+  'confirmed' => l10n.problemRadarStatusConfirmed,
+  'preparing' => l10n.problemRadarStatusPreparing,
+  'ready' => l10n.problemRadarStatusReady,
+  'delivering' => l10n.problemRadarStatusDelivering,
+  'delivered' => l10n.problemRadarStatusDelivered,
+  'failed' => l10n.problemRadarStatusFailed,
+  'sent' => l10n.problemRadarStatusSent,
+  'locked' => l10n.problemRadarStatusLocked,
+  'expired' => l10n.problemRadarStatusExpired,
+  'within_allowance' => l10n.problemRadarStatusWithinAllowance,
+  'over_allowance' => l10n.problemRadarStatusOverAllowance,
+  _ => s,
+};
+
+/// The place of a signal in the user's language, or null when the server text
+/// is not one we have a translation for (the card then hides the line).
+String? radarWhereLabel(AppLocalizations l10n, String where) => switch (where) {
+  'orders / merchant confirm' => l10n.problemRadarWhereMerchantConfirm,
+  'dispatch / order_dispatch' => l10n.problemRadarWhereDispatch,
+  'dispatch / redispatch' => l10n.problemRadarWhereRedispatch,
+  'orders / preparing' => l10n.problemRadarWherePreparing,
+  'delivery / in transit' => l10n.problemRadarWhereInTransit,
+  'delivery / cash collection' => l10n.problemRadarWhereCashCollection,
+  'wallet / topup review' => l10n.problemRadarWhereTopupReview,
+  'delivery / driver delay' => l10n.problemRadarWhereDriverDelay,
+  'notifications / push' => l10n.problemRadarWherePush,
+  'checkout / payment' => l10n.problemRadarWherePayment,
+  'login / verify_otp' => l10n.problemRadarWhereVerifyOtp,
+  'login / otp_sent' => l10n.problemRadarWhereOtpSent,
+  _ => null,
+};
+
+/// Under 60 minutes: minutes. Under 48 hours: hours. Otherwise days.
+String radarAgeLabel(AppLocalizations l10n, int minutes) {
+  if (minutes < 60)
+    return l10n.problemRadarAgeMinutes(minutes < 0 ? 0 : minutes);
+  final hours = minutes ~/ 60;
+  if (hours < 48) return l10n.problemRadarAgeHours(hours);
+  return l10n.problemRadarAgeDays(hours ~/ 24);
+}
+
 /// A small label chip: icon plus text on a tinted pill.
 class RadarPill extends StatelessWidget {
   const RadarPill({

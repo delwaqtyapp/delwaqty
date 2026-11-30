@@ -10726,6 +10726,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String get handoffReasonShort => 'At least 3 characters.';
 
   @override
+  String handoffShopLabel(String shop) {
+    return 'Shop: $shop';
+  }
+
+  @override
   String get walletAmountInvalid =>
       'Enter an amount above zero, such as 200 or 150.50.';
 

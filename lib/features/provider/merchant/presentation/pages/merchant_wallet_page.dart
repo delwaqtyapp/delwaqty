@@ -54,6 +54,7 @@ class _MerchantWalletPageState extends ConsumerState<MerchantWalletPage> {
   Object? _error;
   String? _merchantId;
   final _amount = TextEditingController(), _ref = TextEditingController();
+  final _handoffsKey = GlobalKey<PendingHandoffsSectionState>();
 
   @override
   void initState() {
@@ -94,6 +95,8 @@ class _MerchantWalletPageState extends ConsumerState<MerchantWalletPage> {
           _accounts = accounts;
         });
       }
+      // A wallet refresh refreshes the handoffs on the same page too.
+      _handoffsKey.currentState?.reload();
     } catch (e) {
       if (mounted) setState(() => _error = e);
     } finally {
@@ -114,28 +117,30 @@ class _MerchantWalletPageState extends ConsumerState<MerchantWalletPage> {
     try {
       // The key outlives the page and the app: same amount and reference after
       // a lost response, a restart or leaving the page reuses it; a change or a
-      // success gets a new one.
+      // success gets a new one. One slot per user and shop: a changed input
+      // overwrites the stored key, so only the latest unfinished request is
+      // recoverable (not full deduplication).
+      // Capture the initiating identity once: the whole lifecycle (key slot,
+      // clearing, completion) belongs to it, even if the account changes
+      // mid-request.
       final api = ref.read(directPaymentsApiProvider);
+      final uid = api.currentUserId;
       final store = TopupKeyStore(await SharedPreferences.getInstance());
-      final key = await store.keyFor(
-        api.currentUserId,
-        _merchantId,
-        amount,
-        reference,
-      );
+      final key = await store.keyFor(uid, _merchantId, amount, reference);
       await api.requestTopup(
         amount,
         reference: reference,
         merchantId: _merchantId,
         idempotencyKey: key,
       );
-      await store.clear(api.currentUserId, _merchantId);
+      await store.clear(uid, _merchantId);
+      // Another signed-in account now owns the screen: the initiator's key is
+      // cleared, but no completion is applied to a wallet that is not theirs.
+      if (!mounted || api.currentUserId != uid) return;
       _amount.clear();
       _ref.clear();
-      if (mounted) {
-        context.showAppSnackBar(l.walletTopupSent);
-        await _load();
-      }
+      context.showAppSnackBar(l.walletTopupSent);
+      await _load();
     } catch (e) {
       if (mounted) {
         context.showAppSnackBar(
@@ -262,7 +267,10 @@ class _MerchantWalletPageState extends ConsumerState<MerchantWalletPage> {
                     ),
                   ),
                   const SizedBox(height: AppSpacing.lg),
-                  const PendingHandoffsSection(),
+                  PendingHandoffsSection(
+                    key: _handoffsKey,
+                    merchantId: _merchantId,
+                  ),
                   if (_accounts.isEmpty)
                     Padding(
                       padding: const EdgeInsetsDirectional.only(

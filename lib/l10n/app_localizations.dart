@@ -20018,6 +20018,12 @@ abstract class AppLocalizations {
   /// **'At least 3 characters.'**
   String get handoffReasonShort;
 
+  /// No description provided for @handoffShopLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Shop: {shop}'**
+  String handoffShopLabel(String shop);
+
   /// No description provided for @walletAmountInvalid.
   ///
   /// In en, this message translates to:

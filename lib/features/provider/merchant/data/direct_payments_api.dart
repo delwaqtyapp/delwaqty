@@ -151,6 +151,8 @@ class PendingHandoff {
     required this.state,
     required this.isDriver,
     required this.myConfirmed,
+    this.merchantId,
+    this.merchantName,
   });
   factory PendingHandoff.fromJson(Map<String, dynamic> row) => PendingHandoff(
     orderId: row['order_id'] as String,
@@ -159,10 +161,16 @@ class PendingHandoff {
     state: row['state'] as String,
     isDriver: row['role'] == 'driver',
     myConfirmed: row['my_confirmed'] == true,
+    merchantId: row['merchant_id'] as String?,
+    merchantName: (row['merchant_name'] as String?)?.trim(),
   );
   final String orderId, orderRef, state;
   final num amount;
   final bool isDriver, myConfirmed;
+
+  /// Which shop the handoff belongs to; null only while the server predates
+  /// the shop-context field. A shop-scoped list hides unattributed rows.
+  final String? merchantId, merchantName;
   bool get hasComplaint => state == 'complaint';
 }
 

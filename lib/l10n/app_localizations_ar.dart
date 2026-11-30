@@ -10620,6 +10620,11 @@ class AppLocalizationsAr extends AppLocalizations {
   String get handoffReasonShort => 'اكتب 3 حروف على الأقل.';
 
   @override
+  String handoffShopLabel(String shop) {
+    return 'المتجر: $shop';
+  }
+
+  @override
   String get walletAmountInvalid => 'اكتب مبلغ أكبر من صفر، زي 200 أو 150.50.';
 
   @override

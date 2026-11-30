@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:delwaqty/core/utils/bidi_text.dart';
@@ -18,14 +19,18 @@ String handoffErrorText(AppLocalizations l, Object? error) => switch (error) {
 /// Open delivery-fee handoffs for the signed-in driver or merchant: confirm the
 /// money changed hands, or (driver only, before confirming) report a problem.
 /// Shows nothing when there are none, and a retry line when loading failed.
+/// When [merchantId] is given (a shop's wallet page) only that shop's handoffs
+/// are shown, so one shop's page never implies another shop's obligation;
+/// otherwise every handoff is labeled with its shop when the server names it.
 class PendingHandoffsSection extends ConsumerStatefulWidget {
-  const PendingHandoffsSection({super.key});
+  const PendingHandoffsSection({super.key, this.merchantId});
+  final String? merchantId;
   @override
   ConsumerState<PendingHandoffsSection> createState() =>
-      _PendingHandoffsSectionState();
+      PendingHandoffsSectionState();
 }
 
-class _PendingHandoffsSectionState
+class PendingHandoffsSectionState
     extends ConsumerState<PendingHandoffsSection> {
   List<PendingHandoff> _items = const [];
   bool _busy = false, _failed = false;
@@ -34,6 +39,9 @@ class _PendingHandoffsSectionState
     super.initState();
     _load();
   }
+
+  /// Public so a parent page refreshing its own data refreshes these too.
+  Future<void> reload() => _load();
 
   Future<void> _load() async {
     try {
@@ -47,6 +55,14 @@ class _PendingHandoffsSectionState
     } catch (_) {
       if (mounted) setState(() => _failed = true);
     }
+  }
+
+  /// The rows this page may show. A shop-scoped page hides rows the server
+  /// attributes to another shop or cannot attribute yet.
+  List<PendingHandoff> get _shown {
+    final scope = widget.merchantId;
+    if (scope == null || scope.isEmpty) return _items;
+    return _items.where((e) => e.merchantId == scope).toList(growable: false);
   }
 
   Future<void> _run(Future<void> Function() action, String done) async {
@@ -68,11 +84,15 @@ class _PendingHandoffsSectionState
     }
   }
 
+  /// Order reference and amount, one line, always rendered left-to-right.
+  String _detail(AppLocalizations l, PendingHandoff h) =>
+      '${h.orderRef} · ${l.amountWithCurrency(h.amount.toStringAsFixed(2), l.currencySymbol)}';
+
   Future<void> _complain(PendingHandoff h) async {
     final l = AppLocalizations.of(context);
     final reason = await showDialog<String>(
       context: context,
-      builder: (_) => const _ComplaintDialog(),
+      builder: (_) => _ComplaintDialog(detail: _detail(l, h)),
     );
     if (reason == null || !mounted) return;
     await _run(
@@ -95,12 +115,16 @@ class _PendingHandoffsSectionState
         ),
       );
     }
-    if (_items.isEmpty) return const SizedBox.shrink();
+    final shown = _shown;
+    if (shown.isEmpty) return const SizedBox.shrink();
     final theme = Theme.of(context);
+    final warn = theme.brightness == Brightness.dark
+        ? AppColors.warningDark
+        : AppColors.warningLight;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        for (final h in _items)
+        for (final h in shown)
           Card(
             margin: const EdgeInsetsDirectional.only(bottom: AppSpacing.md),
             shape: RoundedRectangleBorder(
@@ -116,6 +140,9 @@ class _PendingHandoffsSectionState
                     isolateLtr(h.orderRef),
                     style: theme.textTheme.titleMedium,
                   ),
+                  if ((widget.merchantId == null || widget.merchantId!.isEmpty) &&
+                      (h.merchantName?.isNotEmpty ?? false))
+                    Text(l.handoffShopLabel(h.merchantName!)),
                   Text(
                     isolateLtr(
                       l.amountWithCurrency(
@@ -128,9 +155,7 @@ class _PendingHandoffsSectionState
                   if (h.hasComplaint)
                     Text(
                       l.handoffUnderReview,
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        color: theme.colorScheme.error,
-                      ),
+                      style: theme.textTheme.bodyMedium?.copyWith(color: warn),
                     )
                   else if (h.myConfirmed)
                     Text(l.handoffWaitingOther)
@@ -162,6 +187,7 @@ class _PendingHandoffsSectionState
                                         ? l.handoffConfirmDriver
                                         : l.handoffConfirm,
                                     l.handoffConfirmBody,
+                                    detail: _detail(l, h),
                                   ) ||
                                   !mounted) {
                                 return;
@@ -199,9 +225,11 @@ class _PendingHandoffsSectionState
 }
 
 /// Owns its controller for the whole dialog lifetime, keeps itself open and
-/// shows an inline message while the reason is too short.
+/// shows an inline message while the reason is too short. [detail] names the
+/// order the report is about (reference and amount), rendered left-to-right.
 class _ComplaintDialog extends StatefulWidget {
-  const _ComplaintDialog();
+  const _ComplaintDialog({this.detail});
+  final String? detail;
   @override
   State<_ComplaintDialog> createState() => _ComplaintDialogState();
 }
@@ -230,24 +258,38 @@ class _ComplaintDialogState extends State<_ComplaintDialog> {
     final l = AppLocalizations.of(context);
     return AlertDialog(
       title: Text(l.handoffComplain),
-      content: TextField(
-        controller: _controller,
-        maxLength: 300,
-        maxLines: 3,
-        buildCounter: (
-          _, {
-          required currentLength,
-          required isFocused,
-          maxLength,
-        }) => null,
-        onChanged: (_) {
-          if (_tooShort) setState(() => _tooShort = false);
-        },
-        decoration: InputDecoration(
-          hintText: l.handoffReasonHint,
-          errorText: _tooShort ? l.handoffReasonShort : null,
-          errorMaxLines: 3,
-        ),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (widget.detail != null && widget.detail!.isNotEmpty)
+            Padding(
+              padding: const EdgeInsetsDirectional.only(bottom: AppSpacing.md),
+              child: Text(
+                isolateLtr(widget.detail!),
+                style: Theme.of(context).textTheme.titleSmall,
+              ),
+            ),
+          TextField(
+            controller: _controller,
+            maxLength: 300,
+            maxLines: 3,
+            buildCounter: (
+              _, {
+              required currentLength,
+              required isFocused,
+              maxLength,
+            }) => null,
+            onChanged: (_) {
+              if (_tooShort) setState(() => _tooShort = false);
+            },
+            decoration: InputDecoration(
+              hintText: l.handoffReasonHint,
+              errorText: _tooShort ? l.handoffReasonShort : null,
+              errorMaxLines: 3,
+            ),
+          ),
+        ],
       ),
       actions: [
         TextButton(

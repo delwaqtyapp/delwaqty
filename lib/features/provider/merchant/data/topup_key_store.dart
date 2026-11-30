@@ -16,7 +16,9 @@ class TopupKeyStoreException implements Exception {
 /// Stores only a SHA-256 of the amount and reference, never the values. Keys
 /// are scoped by signed-in user and shop, and kept (not erased) on sign-out so
 /// an uncertain request stays recoverable for the same user; they expire after
-/// 24 hours.
+/// 24 hours. One slot per user and shop: a changed amount or reference
+/// overwrites the stored key, so only the most recent unfinished request is
+/// recoverable. This is not full deduplication.
 class TopupKeyStore {
   TopupKeyStore(this._prefs, {DateTime Function()? now})
     : _now = now ?? DateTime.now;

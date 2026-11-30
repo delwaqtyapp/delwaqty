@@ -78,5 +78,10 @@ void main() {
     await tester.enterText(find.byKey(const Key('dailyTargetField')), '250.5');
     await tester.pump();
     expect(save().onPressed, isNotNull);
+    await tester.tap(find.byKey(const Key('dailyTargetSave')));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.byKey(const Key('dailyTargetField')), findsNothing);
+    expect(tester.takeException(), isNull);
   });
 }

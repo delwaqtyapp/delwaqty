@@ -129,52 +129,10 @@ class DailyTargetCard extends ConsumerWidget {
     WidgetRef ref,
     double? current,
   ) async {
-    final l10n = AppLocalizations.of(context);
-    final controller = TextEditingController(
-      text: current == null ? '' : formatEgp(current),
-    );
     final result = await showDialog<double?>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setState) {
-          final v = double.tryParse(
-            controller.text.trim().replaceAll(',', '.'),
-          );
-          final valid = v != null && v > 0 && v <= 100000;
-          return AlertDialog(
-            title: Text(l10n.dailyTargetEdit),
-            content: TextField(
-              key: const Key('dailyTargetField'),
-              controller: controller,
-              autofocus: true,
-              keyboardType: const TextInputType.numberWithOptions(
-                decimal: true,
-              ),
-              onChanged: (_) => setState(() {}),
-              decoration: InputDecoration(suffixText: l10n.currencySymbol),
-            ),
-            actions: [
-              if (current != null)
-                TextButton(
-                  key: const Key('dailyTargetClear'),
-                  onPressed: () => Navigator.pop(ctx, -1.0),
-                  child: Text(l10n.clear),
-                ),
-              TextButton(
-                onPressed: () => Navigator.pop(ctx),
-                child: Text(l10n.cancel),
-              ),
-              FilledButton(
-                key: const Key('dailyTargetSave'),
-                onPressed: valid ? () => Navigator.pop(ctx, v) : null,
-                child: Text(l10n.save),
-              ),
-            ],
-          );
-        },
-      ),
+      builder: (_) => _TargetDialog(current: current),
     );
-    controller.dispose();
     if (result == null) return;
     final prefs = await SharedPreferences.getInstance();
     if (result < 0) {
@@ -183,5 +141,63 @@ class DailyTargetCard extends ConsumerWidget {
       await prefs.setDouble(_targetKey(driverId), result);
     }
     ref.invalidate(dailyTargetProvider(driverId));
+  }
+}
+
+/// Owns its controller so it is disposed with the dialog, after the exit
+/// animation, never while the field is still on screen.
+class _TargetDialog extends StatefulWidget {
+  const _TargetDialog({required this.current});
+
+  final double? current;
+
+  @override
+  State<_TargetDialog> createState() => _TargetDialogState();
+}
+
+class _TargetDialogState extends State<_TargetDialog> {
+  late final TextEditingController _controller = TextEditingController(
+    text: widget.current == null ? '' : formatEgp(widget.current!),
+  );
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final v = double.tryParse(_controller.text.trim().replaceAll(',', '.'));
+    final valid = v != null && v > 0 && v <= 100000;
+    return AlertDialog(
+      title: Text(l10n.dailyTargetEdit),
+      content: TextField(
+        key: const Key('dailyTargetField'),
+        controller: _controller,
+        autofocus: true,
+        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+        onChanged: (_) => setState(() {}),
+        decoration: InputDecoration(suffixText: l10n.currencySymbol),
+      ),
+      actions: [
+        if (widget.current != null)
+          TextButton(
+            key: const Key('dailyTargetClear'),
+            onPressed: () => Navigator.pop(context, -1.0),
+            child: Text(l10n.clear),
+          ),
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: Text(l10n.cancel),
+        ),
+        FilledButton(
+          key: const Key('dailyTargetSave'),
+          onPressed: valid ? () => Navigator.pop(context, v) : null,
+          child: Text(l10n.save),
+        ),
+      ],
+    );
   }
 }

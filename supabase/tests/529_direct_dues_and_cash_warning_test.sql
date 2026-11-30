@@ -1,5 +1,4 @@
--- Run after 528 and 529. Fixtures roll back. Dues: one per order, only after delivery AND confirmed
--- transfer (either order of events), right parties only, owner resolves disputes. Sweep: a
+-- Run after 528 and 529 (and 533). Fixtures roll back. Owner dispute resolution. Sweep: a
 -- paid_marked row past its deadline becomes a dispute. SPEC-17: 79% silent, 80% one notice, no
 -- repeat inside 24h, reset below the level and alert again.
 BEGIN;
@@ -27,57 +26,7 @@ BEGIN
     VALUES (o1, mer, 'instapay', 'fixture-payee', 'confirmed', 20, 70), (o2, mer, 'instapay', 'fixture-payee', 'awaiting_payment', 20, 70),
            (o3, mer, 'instapay', 'fixture-payee', 'paid_marked', 20, 70);
 
-  -- delivered after confirmed -> one due; delivered before confirmed -> due appears on confirm
-  UPDATE public.orders SET status = 'delivered' WHERE id IN (o1, o2);
-  IF (SELECT count(*) FROM public.merchant_fee_dues WHERE order_id = o1) <> 1 THEN RAISE EXCEPTION 'no due for o1'; END IF;
-  IF EXISTS (SELECT 1 FROM public.merchant_fee_dues WHERE order_id = o2) THEN RAISE EXCEPTION 'due before confirmation'; END IF;
-  UPDATE public.order_direct_payments SET state = 'confirmed' WHERE order_id = o2;
-  IF (SELECT amount FROM public.merchant_fee_dues WHERE order_id = o2) <> 20 THEN RAISE EXCEPTION 'due after confirm'; END IF;
-  UPDATE public.orders SET updated_at = now() WHERE id = o1;
-  UPDATE public.order_direct_payments SET state = 'confirmed' WHERE order_id = o1;
-  IF (SELECT count(*) FROM public.merchant_fee_dues WHERE order_id = o1) <> 1 THEN RAISE EXCEPTION 'duplicate due'; END IF;
-
-  -- tables closed; parties
-  PERFORM set_config('request.jwt.claim.sub', mo::text, true); PERFORM set_config('role','authenticated',true);
-  BEGIN PERFORM count(*) FROM public.merchant_fee_dues; RAISE EXCEPTION 'client read dues';
-  EXCEPTION WHEN insufficient_privilege THEN NULL; END;
-  IF jsonb_array_length(public.merchant_list_fee_dues()->'dues') <> 2 THEN RAISE EXCEPTION 'merchant list'; END IF;
-  PERFORM set_config('request.jwt.claim.sub', mo2::text, true);
-  IF public.merchant_mark_fee_due_paid(o1)->>'code' <> 'NOT_FOUND' THEN RAISE EXCEPTION 'foreign merchant marked'; END IF;
-  PERFORM set_config('request.jwt.claim.sub', du::text, true);
-  IF public.merchant_mark_fee_due_paid(o1)->>'code' <> 'NOT_FOUND' THEN RAISE EXCEPTION 'driver marked as merchant'; END IF;
-  PERFORM set_config('request.jwt.claim.sub', mo::text, true);
-  IF NOT (public.merchant_mark_fee_due_paid(o1)->>'ok')::boolean THEN RAISE EXCEPTION 'mark'; END IF;
-  IF NOT (public.merchant_mark_fee_due_paid(o1)->>'already')::boolean THEN RAISE EXCEPTION 'mark replay'; END IF;
-  PERFORM set_config('request.jwt.claim.sub', du::text, true);
-  PERFORM set_config('request.jwt.claim.sub', ow::text, true);
-  IF NOT (public.owner_resolve_fee_due(o1, 'settled')->>'ok')::boolean THEN RAISE EXCEPTION 'settle'; END IF;
-  IF public.owner_resolve_fee_due(o1, 'settled')->>'code' <> 'INVALID_STATE' THEN RAISE EXCEPTION 'resolve replay'; END IF;
-  -- o2: merchant marks, a driver cannot resolve, the owner can
-  PERFORM set_config('request.jwt.claim.sub', mo::text, true);
-  PERFORM public.merchant_mark_fee_due_paid(o2);
-  PERFORM set_config('request.jwt.claim.sub', du::text, true);
-  BEGIN PERFORM public.owner_resolve_fee_due(o2, 'settled'); RAISE EXCEPTION 'driver resolved';
-  EXCEPTION WHEN OTHERS THEN IF SQLERRM <> 'FORBIDDEN' THEN RAISE; END IF; END;
-  PERFORM set_config('request.jwt.claim.sub', ow::text, true);
-  IF (public.owner_resolve_fee_due(o2, 'waived')->>'status') <> 'waived' THEN RAISE EXCEPTION 'owner resolve'; END IF;
-  PERFORM set_config('role','none',true);
-
-  -- monthly due date: first instant of next month, Cairo time
-  IF (SELECT due_at FROM public.merchant_fee_dues WHERE order_id = o2) <> ((date_trunc('month', now() AT TIME ZONE 'Africa/Cairo') + interval '1 month') AT TIME ZONE 'Africa/Cairo') THEN
-    RAISE EXCEPTION 'due_at is not the monthly settlement date';
-  END IF;
-  -- reconcile: a confirmed delivered order that lost its due gets it back; overdue tells the owner once
-  DELETE FROM public.merchant_fee_dues WHERE order_id = o1;
-  PERFORM public._direct_payment_sweep();
-  IF NOT EXISTS (SELECT 1 FROM public.merchant_fee_dues WHERE order_id = o1 AND status = 'open') THEN RAISE EXCEPTION 'reconcile did not restore the due'; END IF;
-  UPDATE public.merchant_fee_dues SET due_at = now() - interval '1 hour' WHERE order_id = o1;
-  PERFORM public._direct_payment_sweep();
-  PERFORM public._direct_payment_sweep();
-  SELECT count(*) INTO n FROM public.notifications WHERE user_id = ow AND type = 'fee_due_overdue' AND data->>'order_id' = o1::text;
-  IF n <> 1 THEN RAISE EXCEPTION 'overdue notice count %', n; END IF;
-  -- delivery after owner-confirm and confirm after delivery both end with exactly one due
-  IF (SELECT count(*) FROM public.merchant_fee_dues WHERE order_id IN (o1, o2)) <> 2 THEN RAISE EXCEPTION 'due count'; END IF;
+  -- 533 retired the monthly dues model; the dues assertions moved to 533_merchant_commission_wallet_test.sql.
   -- cash_warn_at is not client-writable
   PERFORM set_config('request.jwt.claim.sub', du::text, true); PERFORM set_config('role','authenticated',true);
   BEGIN

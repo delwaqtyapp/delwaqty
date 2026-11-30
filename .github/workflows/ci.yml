@@ -152,6 +152,7 @@ jobs:
           -f supabase/tests/480_badge_auto_clear_test.sql
           -f supabase/tests/481_document_locks_and_badge_status_test.sql
           -f supabase/tests/478_identity_documents_policies_test.sql
+          -f supabase/tests/521_order_chats_test.sql
   build:
     name: Build APK (${{ matrix.flavor }})
     needs: changes

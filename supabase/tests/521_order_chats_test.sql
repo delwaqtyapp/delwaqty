@@ -16,6 +16,7 @@ DECLARE
   v jsonb;
   v_txt text;
   v_n integer;
+  dr2 uuid := gen_random_uuid();
   v_blocked boolean;
 BEGIN
   INSERT INTO auth.users(id,email) VALUES
@@ -40,6 +41,24 @@ BEGIN
   droom := public.order_chat_open_delivery(oid);
   IF mroom IS NULL OR droom IS NULL OR mroom = droom THEN RAISE EXCEPTION 'rooms not opened'; END IF;
 
+  -- driver reassignment: old driver loses the room, new driver gets it, then back
+  PERFORM set_config('role','none',true);
+  INSERT INTO auth.users(id,email) VALUES (dr2, dr2::text||'@example.invalid');
+  INSERT INTO public.users(id,email) VALUES (dr2, dr2::text||'@example.invalid') ON CONFLICT(id) DO NOTHING;
+  INSERT INTO public.drivers(id, user_id, full_name, status, is_verified, is_active, accepts_deliveries, current_latitude, current_longitude)
+    VALUES (dr2, dr2, 'Fixture Driver 2', 'online', true, true, true, 30, 31);
+  UPDATE public.rides SET driver_id = dr2 WHERE id = rid;
+  IF (SELECT participant_ids FROM public.chat_rooms WHERE id = droom) @> ARRAY[du] THEN RAISE EXCEPTION 'old driver kept the delivery room'; END IF;
+  IF NOT ((SELECT participant_ids FROM public.chat_rooms WHERE id = droom) @> ARRAY[dr2]) THEN RAISE EXCEPTION 'new driver not in the delivery room'; END IF;
+  IF NOT ((SELECT participant_ids FROM public.chat_rooms WHERE id = droom) @> ARRAY[cu]) THEN RAISE EXCEPTION 'customer lost the delivery room'; END IF;
+  IF (SELECT participant_ids FROM public.chat_rooms WHERE id = mroom) @> ARRAY[du] THEN RAISE EXCEPTION 'driver in merchant room'; END IF;
+  PERFORM set_config('request.jwt.claim.sub', dr2::text, true);
+  PERFORM set_config('role','authenticated',true);
+  IF public.order_chat_open_delivery(oid) IS DISTINCT FROM droom THEN RAISE EXCEPTION 'new driver cannot open the delivery room'; END IF;
+  PERFORM set_config('role','none',true);
+  UPDATE public.rides SET driver_id = du WHERE id = rid;
+  IF (SELECT participant_ids FROM public.chat_rooms WHERE id = droom) @> ARRAY[dr2] THEN RAISE EXCEPTION 'second driver kept the room'; END IF;
+
   -- stranger cannot open
   PERFORM set_config('role','none',true);
   PERFORM set_config('request.jwt.claim.sub', ot::text, true);
@@ -50,6 +69,15 @@ BEGIN
   v_blocked := false;
   BEGIN PERFORM public.order_chat_close(mroom); EXCEPTION WHEN OTHERS THEN v_blocked := true; END;
   IF NOT v_blocked THEN RAISE EXCEPTION 'stranger closed a chat'; END IF;
+
+  -- customer cannot close, reopen or re-staff the room by a direct UPDATE
+  PERFORM set_config('role','none',true);
+  PERFORM set_config('request.jwt.claim.sub', cu::text, true);
+  PERFORM set_config('role','authenticated',true);
+  UPDATE public.chat_rooms SET status = 'closed', closed_at = now(), is_active = false, participant_ids = ARRAY[cu] WHERE id = mroom;
+  PERFORM set_config('role','none',true);
+  IF (SELECT status || is_active::text || array_length(participant_ids,1) FROM public.chat_rooms WHERE id = mroom) IS DISTINCT FROM 'opentrue2' THEN RAISE EXCEPTION 'customer closed or re-staffed the room by UPDATE'; END IF;
+  IF has_function_privilege('authenticated', 'public._order_chat_expired(uuid)', 'EXECUTE') THEN RAISE EXCEPTION '_order_chat_expired still granted'; END IF;
 
   -- customer cannot close, cannot forge close columns
   PERFORM set_config('role','none',true);
@@ -146,6 +174,16 @@ BEGIN
   UPDATE public.chat_rooms SET is_active = true, status = 'open', closed_at = NULL, closed_reason = NULL, created_at = now() WHERE id = mroom;
   UPDATE public.orders SET status = 'delivered' WHERE id = oid;
   IF public._order_chat_close_reason(mroom) IS NOT NULL THEN RAISE EXCEPTION 'delivered unrated closed early'; END IF;
+  -- rating the chat itself closes it (owner rule: rate each chat, then it closes)
+  PERFORM set_config('request.jwt.claim.sub', cu::text, true);
+  PERFORM set_config('role','authenticated',true);
+  v := public.order_chat_rate(mroom, 5, 'good');
+  IF NOT (v->>'ok')::boolean THEN RAISE EXCEPTION 'rate after delivery failed: %', v; END IF;
+  PERFORM set_config('role','none',true);
+  IF (SELECT closed_reason FROM public.chat_rooms WHERE id = mroom) IS DISTINCT FROM 'delivered_and_rated' THEN RAISE EXCEPTION 'rating did not close the chat'; END IF;
+  UPDATE public.chat_rooms SET is_active = true, status = 'open', closed_at = NULL, closed_reason = NULL WHERE id = mroom;
+  DELETE FROM public.chat_ratings WHERE room_id = mroom;
+  IF public._order_chat_close_reason(mroom) IS NOT NULL THEN RAISE EXCEPTION 'unrated chat due after rating removed'; END IF;
   INSERT INTO public.reviews(user_id, merchant_id, order_id, rating) VALUES (cu, mid, oid, 5);
   IF public._order_chat_close_reason(mroom) IS DISTINCT FROM 'delivered_and_rated' THEN RAISE EXCEPTION 'delivered+rated not due'; END IF;
   UPDATE public.chat_rooms SET is_active = true, status = 'open', closed_at = NULL, closed_reason = NULL WHERE id = mroom;

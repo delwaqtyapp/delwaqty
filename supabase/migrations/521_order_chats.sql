@@ -25,17 +25,27 @@ CREATE UNIQUE INDEX IF NOT EXISTS chat_rooms_one_order_room_per_kind
 -- ------------------------------------------------------- internal helpers
 CREATE OR REPLACE FUNCTION public._order_chat_rated(p_order_id uuid, p_kind text)
  RETURNS boolean
- LANGUAGE sql
+ LANGUAGE plpgsql
  STABLE SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
 AS $function$
-  SELECT CASE WHEN p_kind = 'delivery' THEN
+BEGIN
+  RETURN
+  -- Rated = the existing order review / delivery rating, or this chat's own rating (order_chat_rate).
+  (CASE WHEN p_kind = 'delivery' THEN
            EXISTS (SELECT 1 FROM public.rides r JOIN public.orders o ON o.id = r.order_id
                     WHERE r.order_id = p_order_id AND r.rider_id = o.user_id AND r.rating IS NOT NULL)
          ELSE
            EXISTS (SELECT 1 FROM public.reviews rv JOIN public.orders o ON o.id = rv.order_id
                     WHERE rv.order_id = p_order_id AND rv.user_id = o.user_id AND rv.rating IS NOT NULL)
-         END;
+         END)
+         OR EXISTS (SELECT 1 FROM public.chat_ratings cr
+                      JOIN public.chat_rooms cm ON cm.id = cr.room_id AND cm.room_type = 'order'
+                      JOIN public.orders o ON o.id = cm.order_id
+                     WHERE cm.order_id = p_order_id
+                       AND COALESCE(cm.order_chat_kind, 'merchant') = p_kind
+                       AND cr.rater_id = o.user_id);
+END;
 $function$;
 
 -- NULL = the room is not due to close. Otherwise the reason it is (or was) closed.
@@ -141,6 +151,13 @@ BEGIN
   NEW.order_chat_kind := OLD.order_chat_kind;
   NEW.closed_by := OLD.closed_by;
   NEW.closed_reason := OLD.closed_reason;
+  -- Order rooms: a client cannot close, reopen or re-staff the room by a direct UPDATE.
+  IF OLD.room_type = 'order' THEN
+    NEW.status := OLD.status;
+    NEW.closed_at := OLD.closed_at;
+    NEW.is_active := OLD.is_active;
+    NEW.participant_ids := OLD.participant_ids;
+  END IF;
   RETURN NEW;
 END;
 $function$;
@@ -257,6 +274,16 @@ BEGIN
     FROM public.chat_rooms
    WHERE room_type = 'order' AND order_id = p_order_id AND order_chat_kind = 'delivery';
   IF FOUND THEN
+    -- Driver reassignment: any earlier driver of this order leaves the room, the current one joins.
+    IF NOT (v_driver_user = ANY (v_parts))
+       OR EXISTS (SELECT 1 FROM unnest(v_parts) x JOIN public.drivers d2 ON d2.user_id = x
+                   WHERE x <> v_driver_user AND x <> o.user_id) THEN
+      v_parts := ARRAY(
+        SELECT DISTINCT x FROM unnest(v_parts || v_driver_user) AS x
+         WHERE x = v_driver_user OR x = o.user_id
+            OR NOT EXISTS (SELECT 1 FROM public.drivers d3 WHERE d3.user_id = x));
+      UPDATE public.chat_rooms SET participant_ids = v_parts, updated_at = now() WHERE id = v_room;
+    END IF;
     IF NOT (v_uid = ANY (v_parts)) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
     v_reason := public._order_chat_close_reason(v_room);
     IF v_reason IS NOT NULL THEN
@@ -415,6 +442,10 @@ BEGIN
     VALUES (p_room_id, v_uid, public._order_chat_counterpart(p_room_id), p_stars,
             NULLIF(btrim(left(COALESCE(p_comment, ''), 1000)), ''))
   ON CONFLICT (room_id, rater_id) DO UPDATE SET stars = EXCLUDED.stars, comment = EXCLUDED.comment;
+  -- Owner rule: rate each chat, then it closes.
+  IF o.status = 'delivered' AND rm.is_active AND rm.status <> 'closed' THEN
+    PERFORM public._order_chat_close_now(p_room_id, 'delivered_and_rated', NULL);
+  END IF;
   RETURN jsonb_build_object('ok', true);
 END;
 $function$;
@@ -478,6 +509,41 @@ BEGIN
   RETURN v_id;
 END;
 $function$;
+
+-- -------------------------------------------------- driver reassignment
+-- When the ride behind an order gets another driver (or none), the delivery room swaps
+-- the old driver for the new one: the old driver loses the room and the customer phone,
+-- the new driver gets it, the history stays.
+CREATE OR REPLACE FUNCTION public._order_chat_sync_driver()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_old uuid;
+  v_new uuid;
+BEGIN
+  IF NEW.order_id IS NULL OR OLD.driver_id IS NOT DISTINCT FROM NEW.driver_id THEN RETURN NEW; END IF;
+  SELECT d.user_id INTO v_old FROM public.drivers d WHERE d.id = OLD.driver_id;
+  SELECT d.user_id INTO v_new FROM public.drivers d WHERE d.id = NEW.driver_id;
+  UPDATE public.chat_rooms c
+     SET participant_ids = (
+           SELECT COALESCE(array_agg(DISTINCT x), '{}')
+             FROM unnest(array_remove(c.participant_ids, v_old) || COALESCE(ARRAY[v_new], '{}')) AS x),
+         updated_at = now()
+   WHERE c.room_type = 'order' AND c.order_id = NEW.order_id AND c.order_chat_kind = 'delivery';
+  RETURN NEW;
+END;
+$function$;
+REVOKE ALL ON FUNCTION public._order_chat_sync_driver() FROM PUBLIC, anon, authenticated;
+DROP TRIGGER IF EXISTS rides_sync_order_chat_driver ON public.rides;
+CREATE TRIGGER rides_sync_order_chat_driver AFTER UPDATE OF driver_id ON public.rides
+  FOR EACH ROW WHEN (OLD.driver_id IS DISTINCT FROM NEW.driver_id AND NEW.order_id IS NOT NULL)
+  EXECUTE FUNCTION public._order_chat_sync_driver();
+
+-- The 30-day expiry helper is superseded by the close rules above; no client may call it.
+REVOKE ALL ON FUNCTION public._order_chat_expired(uuid) FROM PUBLIC, anon, authenticated;
 
 -- Existing bodies changed (live pre-images are in the rollback file).
 CREATE OR REPLACE FUNCTION public.close_support_chat(p_room_id uuid)

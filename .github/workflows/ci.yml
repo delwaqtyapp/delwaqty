@@ -173,6 +173,7 @@ jobs:
           -f supabase/tests/work_request_inbox_555_regression.sql
           -f supabase/tests/user_roles_554_regression.sql
           -f supabase/tests/589_cashier_money_owner_only_and_rides_admin_select_test.sql
+          -f supabase/tests/587_sweep_grants_and_review_view_test.sql
           -f supabase/tests/delete_user_data_583_regression.sql
           -f supabase/tests/admin_create_notification_584_regression.sql
           -f supabase/tests/financial_helpers_561_regression.sql

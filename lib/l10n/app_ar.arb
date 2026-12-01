@@ -2873,6 +2873,7 @@
   "@merchantPriceHelper": {
     "description": "Merchant product form: what the price includes"
   },
+  "merchantPriceHelperLive": "ده السعر اللي العميل بيدفعه. العمولة {rate}% بتتخصم بعد تسليم الطلب، يعني لو السعر 100 بتستلم {net}.",
   "merchantDeliveryFeeHelper": "رسوم التوصيل بتتضاف على فاتورة العميل.",
   "@merchantDeliveryFeeHelper": {
     "description": "Merchant storefront: delivery fee helper"

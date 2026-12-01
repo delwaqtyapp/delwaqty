@@ -8327,6 +8327,11 @@ class AppLocalizationsEn extends AppLocalizations {
       'This is the price the customer pays. The platform commission is deducted from it after the order is delivered, so you receive the price minus the commission.';
 
   @override
+  String merchantPriceHelperLive(String rate, String net) {
+    return 'This is the price the customer pays. The commission is $rate%, deducted after delivery: for a price of 100 you receive $net.';
+  }
+
+  @override
   String get merchantDeliveryFeeHelper =>
       'The delivery fee is added to the customer bill.';
 

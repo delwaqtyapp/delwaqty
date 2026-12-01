@@ -2947,6 +2947,8 @@
   "@merchantPriceHelper": {
     "description": "Merchant product form: what the price includes"
   },
+  "merchantPriceHelperLive": "This is the price the customer pays. The commission is {rate}%, deducted after delivery: for a price of 100 you receive {net}.",
+  "@merchantPriceHelperLive": {"description": "Merchant product form: price helper with the live commission rate and a net example for 100", "placeholders": {"rate": {"type": "String"}, "net": {"type": "String"}}},
   "merchantDeliveryFeeHelper": "The delivery fee is added to the customer bill.",
   "@merchantDeliveryFeeHelper": {
     "description": "Merchant storefront: delivery fee helper"

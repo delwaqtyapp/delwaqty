@@ -8255,6 +8255,11 @@ class AppLocalizationsAr extends AppLocalizations {
       'ده السعر اللي العميل بيدفعه. العمولة بتتخصم منه بعد تسليم الطلب، وانت بتستلم السعر ناقص العمولة.';
 
   @override
+  String merchantPriceHelperLive(String rate, String net) {
+    return 'ده السعر اللي العميل بيدفعه. العمولة $rate% بتتخصم بعد تسليم الطلب، يعني لو السعر 100 بتستلم $net.';
+  }
+
+  @override
   String get merchantDeliveryFeeHelper =>
       'رسوم التوصيل بتتضاف على فاتورة العميل.';
 

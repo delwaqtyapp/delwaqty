@@ -206,29 +206,35 @@ class _HeaderRow extends StatelessWidget {
         alignment: Alignment.topCenter,
         child: SizedBox(
           height: button,
-          child: Row(
-            children: [
-              const FloatingNotificationCircleButton(
-                size: button,
-                iconSize: AppSpacing.d16,
-                overDarkHero: true,
-              ),
-              const SizedBox(width: AppSpacing.d8),
-              const FloatingMessagesCircleButton(
-                size: button,
-                iconSize: AppSpacing.d16,
-                overDarkHero: true,
-              ),
-              Expanded(
-                child: Center(child: _Lockup(l10n: l10n)),
-              ),
-              const SizedBox(width: button + AppSpacing.d8),
-              const FloatingMenuCircleButton(
-                size: button,
-                iconSize: AppSpacing.d16,
-                overDarkHero: true,
-              ),
-            ],
+          // The button row keeps one physical order in both languages (bell
+          // and messages on the left, menu on the right), as it was before
+          // the top-area rebuild dropped this wrapper.
+          child: Directionality(
+            textDirection: TextDirection.ltr,
+            child: Row(
+              children: [
+                const FloatingNotificationCircleButton(
+                  size: button,
+                  iconSize: AppSpacing.d16,
+                  overDarkHero: true,
+                ),
+                const SizedBox(width: AppSpacing.d8),
+                const FloatingMessagesCircleButton(
+                  size: button,
+                  iconSize: AppSpacing.d16,
+                  overDarkHero: true,
+                ),
+                Expanded(
+                  child: Center(child: _Lockup(l10n: l10n)),
+                ),
+                const SizedBox(width: button + AppSpacing.d8),
+                const FloatingMenuCircleButton(
+                  size: button,
+                  iconSize: AppSpacing.d16,
+                  overDarkHero: true,
+                ),
+              ],
+            ),
           ),
         ),
       ),

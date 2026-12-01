@@ -181,6 +181,7 @@ jobs:
           -f supabase/tests/delete_user_data_583_regression.sql
           -f supabase/tests/admin_create_notification_584_regression.sql
           -f supabase/tests/financial_helpers_561_regression.sql
+          -f supabase/tests/593_profile_photos_owner_write_test.sql
           -f supabase/tests/receiving_accounts_562_regression.sql
           -f supabase/tests/product_inventory_563_regression.sql
           -f supabase/tests/platform_public_config_564_regression.sql

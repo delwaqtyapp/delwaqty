@@ -5186,7 +5186,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get commissionNewRate => 'New rate (%)';
 
   @override
-  String get commissionRateHint => 'Rate between 0 and 100';
+  String get commissionRateHint => 'Rate between 0 and 50';
 
   @override
   String get commissionSave => 'Save rate';
@@ -5199,6 +5199,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get commissionEffectiveFrom => 'Effective from';
+
+  @override
+  String commissionScheduled(String rate, String date) {
+    return 'Scheduled: $rate% from $date';
+  }
 
   @override
   String get commissionNoExpiry => 'No expiry';

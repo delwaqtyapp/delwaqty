@@ -9923,7 +9923,7 @@ abstract class AppLocalizations {
   /// No description provided for @commissionRateHint.
   ///
   /// In en, this message translates to:
-  /// **'Rate between 0 and 100'**
+  /// **'Rate between 0 and 50'**
   String get commissionRateHint;
 
   /// No description provided for @commissionSave.
@@ -9949,6 +9949,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Effective from'**
   String get commissionEffectiveFrom;
+
+  /// No description provided for @commissionScheduled.
+  ///
+  /// In en, this message translates to:
+  /// **'Scheduled: {rate}% from {date}'**
+  String commissionScheduled(String rate, String date);
 
   /// No description provided for @commissionNoExpiry.
   ///

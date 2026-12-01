@@ -38,72 +38,96 @@ class _AdminCommissionManagementPageState
     final descController = TextEditingController(
       text: currentDescription ?? '',
     );
+    var effectiveFrom = _today();
 
     final result = await showDialog<Map<String, dynamic>>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(
-          '${l10n.commissionChange}: $currentLabel',
-          textAlign: TextAlign.center,
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              '${l10n.commissionActive} %',
-              style: Theme.of(ctx).textTheme.bodySmall,
-            ),
-            TextField(
-              controller: rateController,
-              keyboardType: const TextInputType.numberWithOptions(
-                decimal: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: Text(
+            '${l10n.commissionChange}: $currentLabel',
+            textAlign: TextAlign.center,
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                '${l10n.commissionActive} %',
+                style: Theme.of(ctx).textTheme.bodySmall,
               ),
-              inputFormatters: [
-                FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,2}')),
-              ],
-              decoration: InputDecoration(
-                labelText: l10n.commissionNewRate,
-                hintText: l10n.commissionRateHint,
-                suffixText: '%',
-                border: const OutlineInputBorder(
-                  borderRadius: BorderRadius.all(Radius.circular(12)),
+              TextField(
+                controller: rateController,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                inputFormatters: [
+                  FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,2}')),
+                ],
+                decoration: InputDecoration(
+                  labelText: l10n.commissionNewRate,
+                  hintText: l10n.commissionRateHint,
+                  suffixText: '%',
+                  border: const OutlineInputBorder(
+                    borderRadius: BorderRadius.all(Radius.circular(12)),
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: descController,
-              decoration: InputDecoration(
-                labelText: l10n.description,
-                border: const OutlineInputBorder(
-                  borderRadius: BorderRadius.all(Radius.circular(12)),
+              const SizedBox(height: 12),
+              OutlinedButton.icon(
+                icon: const Icon(Icons.event_outlined, size: 18),
+                label: Text(
+                  '${l10n.commissionEffectiveFrom} ${_RuleRow.formatDate(effectiveFrom.toIso8601String())}',
                 ),
+                onPressed: () async {
+                  final picked = await showDatePicker(
+                    context: ctx,
+                    initialDate: effectiveFrom,
+                    firstDate: _today(),
+                    lastDate: _today().add(const Duration(days: 365)),
+                  );
+                  if (picked != null) {
+                    setDialogState(() => effectiveFrom = picked);
+                  }
+                },
               ),
-              maxLines: 2,
+              const SizedBox(height: 12),
+              TextField(
+                controller: descController,
+                decoration: InputDecoration(
+                  labelText: l10n.description,
+                  border: const OutlineInputBorder(
+                    borderRadius: BorderRadius.all(Radius.circular(12)),
+                  ),
+                ),
+                maxLines: 2,
+              ),
+            ],
+          ),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(20),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: Text(l10n.cancel),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(ctx).pop({
+                'rate': rateController.text,
+                'description': descController.text.trim(),
+                'from': effectiveFrom,
+              }),
+              child: Text(l10n.commissionSave),
             ),
           ],
         ),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: Text(l10n.cancel),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop({
-              'rate': rateController.text,
-              'description': descController.text.trim(),
-            }),
-            child: Text(l10n.commissionSave),
-          ),
-        ],
       ),
     );
 
     if (result == null || !mounted) return;
     final newRate = double.tryParse(result['rate'] as String);
     final description = (result['description'] as String?)?.trim();
-    if (newRate == null || newRate < 0 || newRate > 100) return;
+    if (newRate == null || newRate < 0 || newRate > 50) return;
 
     final key = '$entityType/$entityKey';
     setState(() => _savingKey = key);
@@ -115,6 +139,9 @@ class _AdminCommissionManagementPageState
           'p_entity_type': entityType,
           'p_entity_key': entityKey,
           'p_rate': newRate,
+          'p_effective_from': _RuleRow.formatDate(
+            (result['from'] as DateTime).toIso8601String(),
+          ),
           'p_description': description?.isEmpty ?? true ? null : description,
         },
       );
@@ -181,9 +208,11 @@ class _AdminCommissionManagementPageState
             );
           }
 
+          // Only live, editable boxes: merchant, driver and provider rates plus
+          // the provider category rates. Service-type rows are retired, and
+          // merchants use the single merchant rate (590).
           final groups = [
             ('account_type', l10n.commissionAccountGroup),
-            ('service_type', l10n.commissionServiceTypeGroup),
             ('service_category', l10n.commissionServiceCategoryGroup),
           ];
 
@@ -205,6 +234,78 @@ class _AdminCommissionManagementPageState
     );
   }
 
+  static const _editableAccountTypes = {'merchant', 'driver', 'provider'};
+  static const _merchantCategoryKeys = {
+    'accessories',
+    'advertising',
+    'bakery',
+    'butcher',
+    'cafe',
+    'carwash',
+    'clothing',
+    'dairy',
+    'electronics',
+    'fashion',
+    'fitness',
+    'flowers',
+    'food',
+    'fruits',
+    'furniture',
+    'gas',
+    'general',
+    'grocery',
+    'home',
+    'juice_shop',
+    'marketplace',
+    'meat',
+    'mobile',
+    'other',
+    'perfumes',
+    'petShop',
+    'restaurant',
+    'seafood',
+    'shoes',
+    'spices',
+    'supermarket',
+    'sweets',
+    'vegetables',
+  };
+
+  static DateTime _today() {
+    final n = DateTime.now();
+    return DateTime(n.year, n.month, n.day);
+  }
+
+  static DateTime? _d(Object? v) =>
+      v is String && v.isNotEmpty ? DateTime.tryParse(v) : null;
+
+  /// In force today: flagged active, started, and not ended.
+  static bool _isCurrent(Map<String, dynamic> r) {
+    if (r['is_active'] != true) return false;
+    final from = _d(r['effective_from']);
+    final to = _d(r['effective_to']);
+    final t = _today();
+    return (from == null || !from.isAfter(t)) &&
+        (to == null || !to.isBefore(t));
+  }
+
+  /// Active but starts later.
+  static bool _isPending(Map<String, dynamic> r) {
+    if (r['is_active'] != true) return false;
+    final from = _d(r['effective_from']);
+    return from != null && from.isAfter(_today());
+  }
+
+  /// Rows the admin can act on: the current rate and a scheduled change.
+  static bool _isEditable(Map<String, dynamic> r) {
+    if (!_isCurrent(r) && !_isPending(r)) return false;
+    final type = r['entity_type'];
+    final key = r['entity_key'];
+    if (type == 'account_type') return _editableAccountTypes.contains(key);
+    if (type == 'service_category') return !_merchantCategoryKeys.contains(key);
+    return false;
+  }
+
   List<Widget> _buildGroup({
     required String entityType,
     required String groupLabel,
@@ -213,7 +314,7 @@ class _AdminCommissionManagementPageState
     required AppLocalizations l10n,
   }) {
     final groupRules = rules
-        .where((r) => r['entity_type'] == entityType)
+        .where((r) => r['entity_type'] == entityType && _isEditable(r))
         .toList();
     if (groupRules.isEmpty) {
       return const [];
@@ -255,7 +356,7 @@ class _AdminCommissionManagementPageState
                               ?.copyWith(fontWeight: FontWeight.w600),
                         ),
                       ),
-                      if (entry.value.any((r) => r['is_active'] == true))
+                      if (entry.value.any(_isCurrent))
                         Container(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 8,
@@ -278,6 +379,22 @@ class _AdminCommissionManagementPageState
                   ),
                   const SizedBox(height: 8),
                   for (final rule in entry.value) _RuleRow(rule: rule),
+                  for (final rule in entry.value.where(_isPending))
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Text(
+                        l10n.commissionScheduled(
+                          (rule['rate'] as num).toStringAsFixed(2),
+                          _RuleRow.formatDate(
+                            rule['effective_from'] as String?,
+                          ),
+                        ),
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: scheme.tertiary,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
                   const SizedBox(height: 4),
                   Align(
                     alignment: AlignmentDirectional.centerEnd,
@@ -293,7 +410,7 @@ class _AdminCommissionManagementPageState
                         : TextButton.icon(
                             onPressed: () {
                               final activeRules = entry.value
-                                  .where((r) => r['is_active'] == true)
+                                  .where(_isCurrent)
                                   .toList();
                               final active = activeRules.isNotEmpty
                                   ? activeRules.first
@@ -374,9 +491,9 @@ class _RuleRow extends StatelessWidget {
             padding: const EdgeInsetsDirectional.only(start: 16),
             child: Text(
               [
-                '${l10n.commissionEffectiveFrom} ${_formatDate(effectiveFrom)}',
+                '${l10n.commissionEffectiveFrom} ${formatDate(effectiveFrom)}',
                 if (effectiveTo != null)
-                  '→ ${_formatDate(effectiveTo)}'
+                  '→ ${formatDate(effectiveTo)}'
                 else
                   l10n.commissionNoExpiry,
               ].join(' '),
@@ -389,7 +506,7 @@ class _RuleRow extends StatelessWidget {
     );
   }
 
-  String _formatDate(String? iso) {
+  static String formatDate(String? iso) {
     if (iso == null || iso.isEmpty) return '-';
     final date = DateTime.tryParse(iso);
     if (date == null) return iso;

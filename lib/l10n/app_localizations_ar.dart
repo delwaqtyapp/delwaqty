@@ -5148,7 +5148,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get commissionNewRate => 'النسبة الجديدة (%)';
 
   @override
-  String get commissionRateHint => 'نسبة بين 0 و 100';
+  String get commissionRateHint => 'نسبة بين 0 و 50';
 
   @override
   String get commissionSave => 'حفظ النسبة';
@@ -5161,6 +5161,11 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get commissionEffectiveFrom => 'سارية من';
+
+  @override
+  String commissionScheduled(String rate, String date) {
+    return 'مجدولة: $rate% من $date';
+  }
 
   @override
   String get commissionNoExpiry => 'بدون تاريخ انتهاء';

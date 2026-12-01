@@ -7213,6 +7213,12 @@ class AppLocalizationsAr extends AppLocalizations {
   String get errorForbidden => 'ليس لديك صلاحية للقيام بذلك.';
 
   @override
+  String get unsupportedImageType => 'نوع الملف ده مش مدعوم. اختار صورة';
+
+  @override
+  String get imageTooLarge => 'الصورة كبيرة أوي. لازم ميزيدش عن 5 ميجا';
+
+  @override
   String get errorNotFound => 'هذا العنصر لم يعد متاحًا.';
 
   @override

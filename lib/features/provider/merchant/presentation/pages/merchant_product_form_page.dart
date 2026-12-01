@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' show FileOptions;
+import 'package:delwaqty/core/utils/upload_content_type.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/providers/merchant_providers.dart';
 import 'package:go_router/go_router.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
@@ -104,11 +106,30 @@ class _MerchantProductFormPageState
       setState(() => _isUploadingPhoto = true);
       final bytes = await picked.readAsBytes();
       final name = picked.name.isEmpty ? 'photo.jpg' : picked.name;
+      final contentType = uploadContentType(name);
+      if (!mounted) return;
+      if (contentType == null) {
+        ScaffoldMessenger.of(context).showTrackedSnackBar(
+          SnackBar(content: Text(l10n.unsupportedImageType)),
+        );
+        return;
+      }
+      if (bytes.length > maxUploadImageBytes) {
+        ScaffoldMessenger.of(context)
+            .showTrackedSnackBar(SnackBar(content: Text(l10n.imageTooLarge)));
+        return;
+      }
       final client = ref.read(supabaseClientProvider);
       final uid = client.auth.currentUser?.id ?? 'anon';
       final path =
           '$uid/products/${DateTime.now().millisecondsSinceEpoch}_$name';
-      await client.storage.from('profile-photos').uploadBinary(path, bytes);
+      await client.storage
+          .from('profile-photos')
+          .uploadBinary(
+            path,
+            bytes,
+            fileOptions: FileOptions(contentType: contentType),
+          );
       final publicUrl = client.storage
           .from('profile-photos')
           .getPublicUrl(path);

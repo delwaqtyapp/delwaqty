@@ -7263,6 +7263,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get errorForbidden => 'You do not have permission to do that.';
 
   @override
+  String get unsupportedImageType =>
+      'This file type isn\'t supported. Choose a photo';
+
+  @override
+  String get imageTooLarge => 'The photo is too big. It must be 5 MB or less';
+
+  @override
   String get errorNotFound => 'That item is no longer available.';
 
   @override

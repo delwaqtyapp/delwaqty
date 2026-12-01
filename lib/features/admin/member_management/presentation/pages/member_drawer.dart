@@ -1,5 +1,6 @@
 import 'package:delwaqty/core/extensions/context_extensions.dart'
     show TrackedSnackBar;
+import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:delwaqty/core/utils/avatar_initial.dart';
 import 'package:flutter/material.dart';
@@ -3493,38 +3494,170 @@ class MemberAdminRoleAndPermissionsSectionState
             final canTap =
                 _togglingPermission == null &&
                 canTogglePermission(isAdmin: isAdmin, isGranted: isGranted);
-            return FilterChip(
-              label: Text(
-                _permissionLabel(code, l10n),
-                style: TextStyle(
-                  fontSize: 12,
-                  color: isGranted
-                      ? Theme.of(context).colorScheme.onPrimary
-                      : null,
-                ),
-              ),
-              selected: isGranted,
-              // White on the purple fill (the theme label colour is dark).
-              checkmarkColor: Theme.of(context).colorScheme.onPrimary,
-              avatar: isBusy
-                  ? const SizedBox(
-                      width: 14,
-                      height: 14,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : null,
-              onSelected: !canTap
-                  ? null
-                  : (_) => _togglePermission(
-                      code,
-                      isGranted,
-                      currentRole,
-                      userType,
-                    ),
+            return MemberPermissionChip(
+              label: _permissionLabel(code, l10n),
+              isGranted: isGranted,
+              isBusy: isBusy,
+              enabled: canTap,
+              onToggle: () =>
+                  _togglePermission(code, isGranted, currentRole, userType),
             );
           }).toList(),
         ),
       ],
     );
   }
+}
+
+/// One permission chip. Four visibly distinct states (review #315 v2.1):
+///  * ungranted, enabled: outlined, normal label;
+///  * ungranted, disabled: flat grey fill, dashed-feel thin outline, label at
+///    the stronger disabled colour (>= 4.5:1 against its fill);
+///  * granted, enabled: solid primary fill, white label, check;
+///  * granted, disabled (a change is in flight, or revoke is locked): the same
+///    primary hue but muted, with a lock-style border, so it never reads as
+///    "ungranted".
+class MemberPermissionChip extends StatelessWidget {
+  const MemberPermissionChip({
+    super.key,
+    required this.label,
+    required this.isGranted,
+    required this.enabled,
+    this.isBusy = false,
+    this.onToggle,
+  });
+
+  final String label;
+  final bool isGranted;
+  final bool enabled;
+  final bool isBusy;
+  final VoidCallback? onToggle;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final Color fill;
+    final Color labelColor;
+    Color onFill = Colors.white;
+    final BorderSide side;
+    if (isGranted) {
+      // White label on a fill that is darkened until white reads >= 4.5:1,
+      // in both themes (review #315 v2.2: the per-fill picker chose near-black
+      // on the light purple).
+      final solid = memberChipGrantedFill(cs.primary);
+      fill = enabled
+          ? solid
+          : memberChipGrantedFill(
+              Color.lerp(solid, AppColors.memberChipDisabledGrey, 0.3)!,
+            );
+      labelColor = Colors.white;
+      side = enabled
+          ? BorderSide(color: solid)
+          : BorderSide(color: cs.onSurface.withValues(alpha: 0.7), width: 1.5);
+    } else if (enabled) {
+      fill = Colors.transparent;
+      labelColor = cs.onSurface;
+      side = BorderSide(color: cs.outline);
+    } else {
+      fill = cs.onSurface.withValues(alpha: dark ? 0.16 : 0.08);
+      // 0.78 of onSurface on this fill stays well above 4.5:1 in both modes.
+      labelColor = cs.onSurface.withValues(alpha: 0.78);
+      side = BorderSide(color: cs.onSurface.withValues(alpha: 0.35));
+    }
+    // Not a framework-disabled chip (onSelected null): Flutter fades those
+    // to ~38% opacity whatever colours we set, which is the 2:1 contrast
+    // problem. The chip stays "enabled" for painting; taps are ignored and
+    // the semantics say disabled.
+    return LayoutBuilder(
+      builder: (context, box) {
+        // 32 = chip padding (28) + slack; granted/busy chips also carry the
+        // check or spinner slot (+28). Give the label a hard
+        // width so a long name wraps and the chip grows with it (the chip's own
+        // sizing left a 2-line label overflowing a one-line chip).
+        final maxLabel = box.maxWidth.isFinite
+            ? (box.maxWidth - (isGranted || isBusy ? 60 : 32)).clamp(
+                40.0,
+                double.infinity,
+              )
+            : double.infinity;
+        return _buildChip(
+          context,
+          cs: cs,
+          fill: fill,
+          labelColor: labelColor,
+          onFill: onFill,
+          side: side,
+          maxLabel: maxLabel,
+        );
+      },
+    );
+  }
+
+  Widget _buildChip(
+    BuildContext context, {
+    required ColorScheme cs,
+    required Color fill,
+    required Color labelColor,
+    required Color onFill,
+    required BorderSide side,
+    required double maxLabel,
+  }) {
+    return Semantics(
+      enabled: enabled,
+      child: IgnorePointer(
+        ignoring: !enabled,
+        child: FilterChip(
+          // The chip's default label is one line with a fade; permission names
+          // are long ("Admin Management"), so wrap instead of cutting.
+          label: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: maxLabel),
+            child: Text(
+              label,
+              softWrap: true,
+              maxLines: 3,
+              textWidthBasis: TextWidthBasis.longestLine,
+              overflow: TextOverflow.visible,
+              style: TextStyle(fontSize: 12, color: labelColor),
+            ),
+          ),
+          selected: isGranted,
+          showCheckmark: true,
+          checkmarkColor: onFill,
+          color: WidgetStatePropertyAll(fill),
+          side: side,
+          avatar: isBusy
+              ? SizedBox(
+                  width: 14,
+                  height: 14,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: isGranted ? onFill : null,
+                  ),
+                )
+              : null,
+          onSelected: (_) {
+            if (enabled) onToggle?.call();
+          },
+        ),
+      ),
+    );
+  }
+}
+
+/// Deepens [c] until white text reaches 4.5:1 on it. The same chip is used in
+/// light and dark mode, so the fill is derived, never hard-coded.
+@visibleForTesting
+Color memberChipGrantedFill(Color c) {
+  double contrast(Color a, Color b) {
+    final la = a.computeLuminance(), lb = b.computeLuminance();
+    final hi = la > lb ? la : lb, lo = la > lb ? lb : la;
+    return (hi + 0.05) / (lo + 0.05);
+  }
+
+  var out = c;
+  for (var i = 0; i < 20 && contrast(Colors.white, out) < 4.5; i++) {
+    out = Color.lerp(out, Colors.black, 0.08)!;
+  }
+  return out;
 }

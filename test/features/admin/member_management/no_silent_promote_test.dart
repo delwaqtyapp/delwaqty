@@ -111,11 +111,11 @@ void main() {
 
       // Every chip is ungranted here, so every chip must be disabled.
       final chips = tester
-          .widgetList<FilterChip>(find.byType(FilterChip))
+          .widgetList<MemberPermissionChip>(find.byType(MemberPermissionChip))
           .toList();
       expect(chips, isNotEmpty);
       for (final chip in chips) {
-        expect(chip.onSelected, isNull);
+        expect(chip.enabled, isFalse);
       }
 
       await tester.tap(find.byType(FilterChip).first, warnIfMissed: false);

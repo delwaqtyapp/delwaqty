@@ -1,4 +1,5 @@
 import 'package:delwaqty/core/theme/app_theme.dart';
+import 'package:delwaqty/core/theme/app_icons.dart';
 import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
 import 'package:delwaqty/features/customer/home/presentation/providers/home_area_provider.dart';
@@ -143,4 +144,21 @@ void main() {
     await _settle(tester);
     expect(tester.takeException(), isNull);
   });
+
+  for (final loc in ['ar', 'en']) {
+    testWidgets('menu button sits on the right, bell on the left ($loc)', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(360, 700);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(_app(doubtful: false, locale: loc));
+      await _settle(tester);
+      final menu = tester.getCenter(find.byIcon(AppIcons.navDrawer));
+      final bell = tester.getCenter(find.byIcon(Icons.notifications_outlined));
+      expect(menu.dx, greaterThan(180));
+      expect(bell.dx, lessThan(180));
+      expect(tester.takeException(), isNull);
+    });
+  }
 }

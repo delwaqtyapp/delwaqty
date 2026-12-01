@@ -188,6 +188,7 @@ jobs:
           -f supabase/tests/594_my_order_commission_ride_rows_test.sql
           -f supabase/tests/595_settlement_fail_loud_test.sql
           -f supabase/tests/598_coupon_value_checks_test.sql
+          -f supabase/tests/597_users_reference_guard_test.sql
           -f supabase/tests/delete_user_data_583_regression.sql
           -f supabase/tests/admin_create_notification_584_regression.sql
           -f supabase/tests/financial_helpers_561_regression.sql

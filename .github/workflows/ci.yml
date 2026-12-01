@@ -182,6 +182,7 @@ jobs:
           -f supabase/tests/523_admin_write_permissions_test.sql
           -f supabase/tests/521_order_chats_test.sql
           -f supabase/tests/525_area_admin_test.sql
+          -f supabase/tests/admin_demote_clears_grants_553_regression.sql
   build:
     name: Build APK (${{ matrix.flavor }})
     needs: changes

@@ -15560,6 +15560,12 @@ abstract class AppLocalizations {
   /// **'sec'**
   String get secondsUnit;
 
+  /// No description provided for @offerAddressAfterAccept.
+  ///
+  /// In en, this message translates to:
+  /// **'Address shown after you accept'**
+  String get offerAddressAfterAccept;
+
   /// Distance away
   ///
   /// In en, this message translates to:

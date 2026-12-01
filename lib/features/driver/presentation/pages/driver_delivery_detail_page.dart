@@ -405,7 +405,23 @@ class _DriverDeliveryDetailPageState
             ),
             data: (order) {
               if (order == null) {
-                return Center(child: Text(l10n.orderNotFound));
+                // 581: a ride that was only offered to this driver is not
+                // readable until acceptance (a push can still deep-link
+                // here), so send the driver back to the hub instead of a
+                // dead end.
+                return Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(l10n.orderNotFound),
+                      const SizedBox(height: 12),
+                      TextButton(
+                        onPressed: () => context.go('/driver/hub'),
+                        child: Text(l10n.deliveryHub),
+                      ),
+                    ],
+                  ),
+                );
               }
               final status = order.status;
               final canCancel = driverCanCancelDelivery(status);

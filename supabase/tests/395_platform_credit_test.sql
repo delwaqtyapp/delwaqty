@@ -78,7 +78,7 @@ begin
 
   -- A1. No credit: order untouched.
   r := public.create_order(t.store, jsonb_build_array(jsonb_build_object('product_id',t.product,'quantity',2)),
-        'zz-test-address', 30.001, 31.001);
+        'zz-test-address', 30.001, 31.001, 'cash', null, null, 'zz-395-k01');
   assert r->>'ok' = 'true', format('create_order failed: %s', r);
   assert (r->>'total_amount')::numeric = 65 and (r->>'platform_credit_applied')::numeric = 0,
     'A1: no credit, no discount';
@@ -106,7 +106,7 @@ begin
 
   -- A4. Credit smaller than total: 65 due -> 45.
   r := public.create_order(t.store, jsonb_build_array(jsonb_build_object('product_id',t.product,'quantity',2)),
-        'zz-test-address', 30.001, 31.001);
+        'zz-test-address', 30.001, 31.001, 'cash', null, null, 'zz-395-k02');
   assert (r->>'total_amount')::numeric = 45 and (r->>'platform_credit_applied')::numeric = 20,
     'A4: credit applied';
   o2 := (r->>'order_id')::uuid;
@@ -120,7 +120,7 @@ begin
   -- A5. Credit above goods but below total: goods 50, fee 15, gift 55 -> total 10.
   perform public._platform_credit_grant(t.c1, 55, null);
   r := public.create_order(t.store, jsonb_build_array(jsonb_build_object('product_id',t.product,'quantity',2)),
-        'zz-test-address', 30.001, 31.001);
+        'zz-test-address', 30.001, 31.001, 'cash', null, null, 'zz-395-k03');
   assert (r->>'platform_credit_applied')::numeric = 55 and (r->>'total_amount')::numeric = 10,
     'A5: credit above goods';
   assert (select balance from public.platform_credit_accounts where user_id=t.c1) = 0, 'A5: fully spent';
@@ -128,7 +128,7 @@ begin
   -- A6. Full-total credit: gift 100 vs 65 due -> total 0, remainder 35.
   perform public._platform_credit_grant(t.c1, 100, null);
   r := public.create_order(t.store, jsonb_build_array(jsonb_build_object('product_id',t.product,'quantity',2)),
-        'zz-test-address', 30.001, 31.001);
+        'zz-test-address', 30.001, 31.001, 'cash', null, null, 'zz-395-k04');
   assert (r->>'total_amount')::numeric = 0 and (r->>'platform_credit_applied')::numeric = 65,
     'A6: credit cannot exceed the order total';
   o4 := (r->>'order_id')::uuid;
@@ -136,7 +136,7 @@ begin
 
   -- A7. Remainder applies to the next order, once.
   r := public.create_order(t.store, jsonb_build_array(jsonb_build_object('product_id',t.product,'quantity',2)),
-        'zz-test-address', 30.001, 31.001);
+        'zz-test-address', 30.001, 31.001, 'cash', null, null, 'zz-395-k05');
   assert (r->>'total_amount')::numeric = 30 and (r->>'platform_credit_applied')::numeric = 35,
     'A7: remainder applies once';
   assert (select balance from public.platform_credit_accounts where user_id=t.c1) = 0, 'A7: remainder spent once';
@@ -154,7 +154,7 @@ begin
 
   -- A9. Merchant rejection restores the credit; a retry does not double it.
   r := public.create_order(t.store, jsonb_build_array(jsonb_build_object('product_id',t.product,'quantity',2)),
-        'zz-test-address', 30.001, 31.001);
+        'zz-test-address', 30.001, 31.001, 'cash', null, null, 'zz-395-k06');
   assert (r->>'platform_credit_applied')::numeric = 20, 'A9: re-applied';
   o5 := (r->>'order_id')::uuid;
   perform set_config('request.jwt.claim.sub', t.m::text, true);
@@ -187,7 +187,7 @@ begin
   perform set_config('request.jwt.claim.sub', t.c5::text, true);
   perform public._platform_credit_grant(t.c5, 20, null);
   r := public.create_order(t.store, jsonb_build_array(jsonb_build_object('product_id',t.product,'quantity',2)),
-        'zz-test-address', 30.001, 31.001, 'instapay');
+        'zz-test-address', 30.001, 31.001, 'instapay', null, null, 'zz-395-k07');
   assert (r->>'platform_credit_applied')::numeric = 20 and (r->>'total_amount')::numeric = 45,
     'B: paid order credited';
   o7 := (r->>'order_id')::uuid;
@@ -216,7 +216,7 @@ begin
   perform set_config('request.jwt.claim.sub', t.c6::text, true);
   perform public._platform_credit_grant(t.c6, 20, null);
   r := public.create_order(t.store, jsonb_build_array(jsonb_build_object('product_id',t.product,'quantity',2)),
-        'zz-test-address', 30.001, 31.001, 'cash', 'ZZ-GIFT-10');
+        'zz-test-address', 30.001, 31.001, 'cash', 'ZZ-GIFT-10', null, 'zz-395-k08');
   assert r->>'ok' = 'true', format('C: coupon order failed: %s', r);
   assert (r->>'discount')::numeric = 10 and (r->>'platform_credit_applied')::numeric = 20
      and (r->>'total_amount')::numeric = 35, 'C: coupon and gift stack';
@@ -226,7 +226,7 @@ begin
   perform set_config('request.jwt.claim.sub', t.c2::text, true);
   perform public._platform_credit_grant(t.c2, 15, null);
   r := public.create_order(t.store, jsonb_build_array(jsonb_build_object('product_id',t.product,'quantity',2)),
-        'zz-test-address', 30.001, 31.001);
+        'zz-test-address', 30.001, 31.001, 'cash', null, null, 'zz-395-k09');
   assert (r->>'platform_credit_applied')::numeric = 15 and (r->>'total_amount')::numeric = 50,
     'D: credited cash order';
   o1 := (r->>'order_id')::uuid;
@@ -293,7 +293,7 @@ begin
   values (t.d1,'goods', v_amt - v_out - 5, 'platform', now() + interval '1 day');
   perform set_config('request.jwt.claim.sub', t.c2::text, true);
   r := public.create_order(t.store, jsonb_build_array(jsonb_build_object('product_id',t.product,'quantity',1)),
-        'zz-test-address', 30.001, 31.001);
+        'zz-test-address', 30.001, 31.001, 'cash', null, null, 'zz-395-k10');
   assert r->>'ok' = 'true', format('D-ceiling: order failed: %s', r);
   o3 := (r->>'order_id')::uuid;
   perform set_config('request.jwt.claim.sub', t.m::text, true);
@@ -315,7 +315,7 @@ begin
   perform set_config('request.jwt.claim.sub', t.c3::text, true);
   perform public._platform_credit_grant(t.c3, 15, null);
   r := public.create_order(t.store2, jsonb_build_array(jsonb_build_object('product_id',t.product2,'quantity',2)),
-        'zz-test-address', 30.001, 31.001);
+        'zz-test-address', 30.001, 31.001, 'cash', null, null, 'zz-395-k11');
   assert (r->>'platform_credit_applied')::numeric = 15 and (r->>'total_amount')::numeric = 50,
     'E: credited cash order (direct)';
   o2 := (r->>'order_id')::uuid;
@@ -375,7 +375,7 @@ begin
   perform set_config('request.jwt.claim.sub', t.c7::text, true);
   perform public._platform_credit_grant(t.c7, 65, null);
   r := public.create_order(t.store, jsonb_build_array(jsonb_build_object('product_id',t.product,'quantity',2)),
-        'zz-test-address', 30.001, 31.001);
+        'zz-test-address', 30.001, 31.001, 'cash', null, null, 'zz-395-k12');
   assert (r->>'platform_credit_applied')::numeric = 65 and (r->>'total_amount')::numeric = 0,
     'H1: full-total credit';
   o1 := (r->>'order_id')::uuid;
@@ -419,7 +419,7 @@ begin
   perform set_config('request.jwt.claim.sub', t.c8::text, true);
   perform public._platform_credit_grant(t.c8, 65, null);
   r := public.create_order(t.store2, jsonb_build_array(jsonb_build_object('product_id',t.product2,'quantity',2)),
-        'zz-test-address', 30.001, 31.001);
+        'zz-test-address', 30.001, 31.001, 'cash', null, null, 'zz-395-k13');
   assert (r->>'platform_credit_applied')::numeric = 65 and (r->>'total_amount')::numeric = 0,
     'H2: full-total credit (direct)';
   o2 := (r->>'order_id')::uuid;
@@ -455,7 +455,7 @@ begin
   perform set_config('request.jwt.claim.sub', t.c9::text, true);
   perform public._platform_credit_grant(t.c9, 15, null);
   r := public.create_order(t.store, jsonb_build_array(jsonb_build_object('product_id',t.product,'quantity',2)),
-        'zz-test-address', 30.001, 31.001, 'instapay');
+        'zz-test-address', 30.001, 31.001, 'instapay', null, null, 'zz-395-k14');
   assert (r->>'platform_credit_applied')::numeric = 15 and (r->>'total_amount')::numeric = 50,
     'I: non-cash credited order';
   o4 := (r->>'order_id')::uuid;
@@ -650,15 +650,15 @@ begin
 
   perform set_config('request.jwt.claim.sub', t.c8::text, true);
   r := public.create_order(t.store, jsonb_build_array(jsonb_build_object('product_id',t.product,'quantity',2)),
-        'zz-test-address', 30.001, 31.001);
+        'zz-test-address', 30.001, 31.001, 'cash', null, null, 'zz-395-k15');
   assert r->>'ok' = 'true', format('H: c8 order x failed: %s', r);
   o8x := (r->>'order_id')::uuid;
   r := public.create_order(t.store, jsonb_build_array(jsonb_build_object('product_id',t.product,'quantity',2)),
-        'zz-test-address', 30.001, 31.001);
+        'zz-test-address', 30.001, 31.001, 'cash', null, null, 'zz-395-k16');
   assert r->>'ok' = 'true', format('H: c8 order a failed: %s', r);
   o8a := (r->>'order_id')::uuid;
   r := public.create_order(t.store, jsonb_build_array(jsonb_build_object('product_id',t.product,'quantity',2)),
-        'zz-test-address', 30.001, 31.001);
+        'zz-test-address', 30.001, 31.001, 'cash', null, null, 'zz-395-k17');
   assert r->>'ok' = 'true', format('H: c8 order b failed: %s', r);
   o8b := (r->>'order_id')::uuid;
   perform set_config('request.jwt.claim.sub', t.m::text, true);
@@ -696,15 +696,15 @@ begin
 
   perform set_config('request.jwt.claim.sub', t.c9::text, true);
   r := public.create_order(t.store, jsonb_build_array(jsonb_build_object('product_id',t.product,'quantity',2)),
-        'zz-test-address', 30.001, 31.001);
+        'zz-test-address', 30.001, 31.001, 'cash', null, null, 'zz-395-k18');
   assert r->>'ok' = 'true', format('H: c9 order a failed: %s', r);
   o9a := (r->>'order_id')::uuid;
   r := public.create_order(t.store, jsonb_build_array(jsonb_build_object('product_id',t.product,'quantity',2)),
-        'zz-test-address', 30.001, 31.001);
+        'zz-test-address', 30.001, 31.001, 'cash', null, null, 'zz-395-k19');
   assert r->>'ok' = 'true', format('H: c9 order b failed: %s', r);
   o9b := (r->>'order_id')::uuid;
   r := public.create_order(t.store, jsonb_build_array(jsonb_build_object('product_id',t.product,'quantity',2)),
-        'zz-test-address', 30.001, 31.001);
+        'zz-test-address', 30.001, 31.001, 'cash', null, null, 'zz-395-k20');
   assert r->>'ok' = 'true', format('H: c9 order c failed: %s', r);
   o9c := (r->>'order_id')::uuid;
   perform set_config('request.jwt.claim.sub', t.m::text, true);

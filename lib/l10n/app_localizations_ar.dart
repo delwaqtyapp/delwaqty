@@ -8143,6 +8143,9 @@ class AppLocalizationsAr extends AppLocalizations {
   String get secondsUnit => 'ثانية';
 
   @override
+  String get offerAddressAfterAccept => 'العنوان بيظهر بعد القبول';
+
+  @override
   String kmAway(Object km) {
     return 'على بُعد $km كم';
   }

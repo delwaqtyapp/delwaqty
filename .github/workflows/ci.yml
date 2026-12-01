@@ -175,6 +175,18 @@ jobs:
           -f supabase/tests/product_inventory_563_regression.sql
           -f supabase/tests/platform_public_config_564_regression.sql
           -f supabase/tests/fk_covering_indexes_565_regression.sql
+          -f supabase/tests/create_order_key_566_regression.sql
+          -f supabase/tests/submit_order_payment_567_regression.sql
+          -f supabase/tests/reject_settlement_audit_568_regression.sql
+          -f supabase/tests/merchant_settlement_model_569_regression.sql
+          -f supabase/tests/driver_confirm_lockout_570_regression.sql
+          -f supabase/tests/role_change_extra_roles_572_regression.sql
+          -f supabase/tests/role_change_row_lock_573_regression.sql
+          -f supabase/tests/user_active_role_check_574_regression.sql
+          -f supabase/tests/revoke_validates_permission_575_regression.sql
+          -f supabase/tests/deliveries_offer_masking_577_regression.sql
+          -f supabase/tests/customer_id_verification_578_regression.sql
+          -f supabase/tests/offered_ride_lockdown_581_regression.sql
           -f supabase/tests/admin_review_payout_557_regression.sql
           -f supabase/tests/wallet_topup_558_regression.sql
           -f supabase/tests/wallet_pay_559_regression.sql
@@ -194,7 +206,16 @@ jobs:
           -f supabase/tests/523_admin_write_permissions_test.sql
           -f supabase/tests/521_order_chats_test.sql
           -f supabase/tests/525_area_admin_test.sql
-          -f supabase/tests/admin_demote_clears_grants_553_regression.sql
+          -f supabase/tests/admin_demote_clears_grants_553_regression.sql 2>&1 | tee "$RUNNER_TEMP/pgtap.log"
+        shell: bash
+      - name: Fail on any pgTAP "not ok"
+        run: |
+          # psql exits 0 even when a pgTAP assertion fails, so read the log.
+          if grep -nE '^[[:space:]]*(not ok|# Looks like you (failed|planned))' "$RUNNER_TEMP/pgtap.log"; then
+            echo "::error::pgTAP reported failing assertions (see lines above)"
+            exit 1
+          fi
+          grep -cE '^[[:space:]]*ok ' "$RUNNER_TEMP/pgtap.log" | xargs echo "pgTAP ok lines:" || true
   build:
     name: Build APK (${{ matrix.flavor }})
     needs: changes

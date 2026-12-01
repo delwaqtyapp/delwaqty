@@ -58,5 +58,5 @@ begin
   end if;
   return NEW;
 end;
-$function$
+$function$;
 DROP FUNCTION IF EXISTS public._own_asset_ref(text, uuid);

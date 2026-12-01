@@ -102,24 +102,33 @@ class IdVerificationCard extends StatelessWidget {
                         color: cs.onSurfaceVariant,
                       ),
                     ),
+                    const SizedBox(height: 4),
+                    // The pill lives under the text, not beside it: at 320 dp
+                    // with text scale 2 a side pill squeezes the name to one
+                    // letter per line (#312).
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: AlignmentDirectional.centerStart,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: color.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: Text(
+                          idVerificationStatusLabel(l10n, status),
+                          style: Theme.of(context).textTheme.labelSmall
+                              ?.copyWith(
+                                color: color,
+                                fontWeight: FontWeight.w800,
+                              ),
+                        ),
+                      ),
+                    ),
                   ],
-                ),
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 4,
-                ),
-                decoration: BoxDecoration(
-                  color: color.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: Text(
-                  idVerificationStatusLabel(l10n, status),
-                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                    color: color,
-                    fontWeight: FontWeight.w800,
-                  ),
                 ),
               ),
               const SizedBox(width: AppSpacing.xs),
@@ -337,7 +346,7 @@ class _IdVerificationDetailSheetState
           Text(label, style: Theme.of(context).textTheme.bodySmall),
           Text(
             value,
-            textDirection: ltr ? TextDirection.ltr : null,
+            textDirection: ltr ? ui.TextDirection.ltr : null,
             style: Theme.of(
               context,
             ).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),

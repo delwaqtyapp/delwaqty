@@ -298,10 +298,6 @@ class _IdVerificationSheetState extends ConsumerState<IdVerificationSheet> {
           onPressed: _photo == null || _busy ? null : _submit,
           style: FilledButton.styleFrom(
             minimumSize: const Size.fromHeight(52),
-            textStyle: const TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.w700,
-            ),
           ),
           child: _busy
               ? const SizedBox(
@@ -411,24 +407,34 @@ class IdVerificationStatusTile extends ConsumerWidget {
           color: cs.onSurface,
         ),
       ),
-      subtitle: Text(
-        subtitle,
-        style: context.textTheme.bodySmall?.copyWith(
-          color: cs.onSurfaceVariant,
-        ),
-      ),
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
+      // At 320 dp with text scale 2 the pill cannot share a row with the
+      // title (#312), so it sits under the subtitle instead.
+      subtitle: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          IdVerificationStatusPill(status: status),
-          if (tappable)
-            Icon(
+          Text(
+            subtitle,
+            style: context.textTheme.bodySmall?.copyWith(
+              color: cs.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: 4),
+          // Scale down rather than overflow when the label outgrows the
+          // tile at large text scale (75 px right overflow, profile test).
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: AlignmentDirectional.centerStart,
+            child: IdVerificationStatusPill(status: status),
+          ),
+        ],
+      ),
+      trailing: tappable
+          ? Icon(
               Icons.chevron_right_rounded,
               size: 20,
               color: cs.onSurfaceVariant.withValues(alpha: 0.7),
-            ),
-        ],
-      ),
+            )
+          : null,
       onTap: tappable ? () => IdVerificationSheet.show(context) : null,
     );
   }

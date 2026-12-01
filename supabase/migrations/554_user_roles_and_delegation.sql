@@ -38,7 +38,9 @@
 --     through the 477 triggers as well.
 --   Owner-only set (when unsure: owner-only): FINANCIAL_*, PLATFORM_REVENUE,
 --   VERIFICATION_GRANT, MEMBER_BAN, MEMBER_DELETE, ADMIN_*, SETTINGS_EDIT,
---   OFFER_APPROVE, OFFER_PUBLISH, ORDER_CANCEL, EMERGENCY_AUDIO.
+--   OFFER_APPROVE, OFFER_PUBLISH, ORDER_CANCEL, EMERGENCY_AUDIO, MEMBER_MODERATE,
+--   MEMBER_VIEW_DOCUMENTS, MEMBER_VIEW_LOCATION, MEMBER_VIEW_CHAT_HISTORY,
+--   AUDIT_LOG_VIEW.
 --
 -- Pre-image md5 (pg_get_functiondef) on prod, read-only, 2026-12-01 (security):
 --   d479670dc4a7846106f0a34aac53f825  grant_admin_permission(uuid,text)
@@ -150,7 +152,9 @@ AS $function$
       OR p_permission IN (
            'PLATFORM_REVENUE', 'VERIFICATION_GRANT', 'MEMBER_BAN',
            'MEMBER_DELETE', 'SETTINGS_EDIT', 'OFFER_APPROVE',
-           'OFFER_PUBLISH', 'ORDER_CANCEL', 'EMERGENCY_AUDIO'
+           'OFFER_PUBLISH', 'ORDER_CANCEL', 'EMERGENCY_AUDIO',
+           'MEMBER_MODERATE', 'MEMBER_VIEW_DOCUMENTS', 'MEMBER_VIEW_LOCATION',
+           'MEMBER_VIEW_CHAT_HISTORY', 'AUDIT_LOG_VIEW'
          );
 $function$;
 REVOKE ALL ON FUNCTION public._owner_only_permission(text) FROM PUBLIC, anon, authenticated;
@@ -200,8 +204,9 @@ BEGIN
   IF NOT FOUND THEN
     RAISE EXCEPTION 'User not found';
   END IF;
-  IF v_primary IN ('owner','admin') THEN
-    RAISE EXCEPTION 'Owner and admin accounts cannot hold extra app roles';
+  -- allowlist, not a denylist: only these primary roles may take extra roles
+  IF v_primary IS NULL OR v_primary NOT IN ('customer','merchant','driver','provider','delivery') THEN
+    RAISE EXCEPTION 'This account type cannot hold extra app roles';
   END IF;
   IF v_primary = p_role THEN
     RAISE EXCEPTION 'Already the primary role';
@@ -264,8 +269,11 @@ CREATE OR REPLACE FUNCTION public.my_roles()
 AS $function$
   SELECT CASE WHEN auth.uid() IS NULL THEN NULL ELSE jsonb_build_object(
     'primary', (SELECT u.role FROM public.users u WHERE u.id = auth.uid()),
-    'extra', COALESCE((SELECT jsonb_agg(r.role ORDER BY r.role)
-                         FROM public.user_roles r WHERE r.user_id = auth.uid()),
+    'extra', COALESCE((SELECT jsonb_agg(DISTINCT r.role ORDER BY r.role)
+                         FROM public.user_roles r
+                        WHERE r.user_id = auth.uid()
+                          AND r.role IS DISTINCT FROM
+                              (SELECT u.role FROM public.users u WHERE u.id = auth.uid())),
                       '[]'::jsonb),
     'active', (SELECT a.role FROM public.user_active_role a WHERE a.user_id = auth.uid())
   ) END;

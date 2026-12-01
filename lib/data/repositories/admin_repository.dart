@@ -654,7 +654,11 @@ class AdminRepository implements admin.AdminRepository {
         query = query.or('id.ilike.%$search%');
       }
 
-      if (status != null && status.isNotEmpty) {
+      if (status == 'active') {
+        // In progress = every status except delivered and cancelled
+        // (matches admin_order_status_counts / AdminOrderCounts.active).
+        query = query.not('status', 'in', '(delivered,cancelled)');
+      } else if (status != null && status.isNotEmpty) {
         query = query.eq('status', status);
       }
 

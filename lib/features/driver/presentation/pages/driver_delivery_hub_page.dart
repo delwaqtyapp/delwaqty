@@ -794,7 +794,10 @@ class _DeliveryOfferSheetState extends State<_DeliveryOfferSheet>
             _OfferRouteRow(
               dotColor: AppColors.successLight,
               label: l10n.pickupLabel,
-              address: '${offer.pickupAddress}',
+              address: offerAddressText(
+                offer.pickupAddress,
+                l10n.offerAddressAfterAccept,
+              ),
               meta:
                   l10n.kmAway(offer.pickupDistanceKm.toStringAsFixed(1)) +
                   ' · ' +
@@ -804,7 +807,10 @@ class _DeliveryOfferSheetState extends State<_DeliveryOfferSheet>
             _OfferRouteRow(
               dotColor: AppColors.warningLight,
               label: l10n.dropoffLabel,
-              address: '${offer.dropoffAddress}',
+              address: offerAddressText(
+                offer.dropoffAddress,
+                l10n.offerAddressAfterAccept,
+              ),
               meta: l10n.kmAway(offer.distanceKm.toStringAsFixed(1)),
             ),
             const SizedBox(height: 20),
@@ -877,7 +883,7 @@ class _OfferRouteRow extends StatelessWidget {
               ),
               Text(
                 address,
-                maxLines: 1,
+                maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: theme.textTheme.bodyMedium?.copyWith(
                   fontWeight: FontWeight.w600,
@@ -1152,3 +1158,9 @@ class _OfflineHubHint extends StatelessWidget {
     );
   }
 }
+
+/// 581: before acceptance the server returns only the area of an address, and
+/// an empty string when there is no separable area. Show the fallback label
+/// instead of a blank line.
+String offerAddressText(String address, String fallback) =>
+    address.trim().isEmpty ? fallback : address;

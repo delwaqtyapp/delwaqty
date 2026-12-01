@@ -2817,6 +2817,7 @@
   "pickupLabel": "Pickup",
   "dropoffLabel": "Dropoff",
   "secondsUnit": "sec",
+  "offerAddressAfterAccept": "Address shown after you accept",
   "kmAway": "{km} km away",
   "@kmAway": {
     "description": "Distance away",

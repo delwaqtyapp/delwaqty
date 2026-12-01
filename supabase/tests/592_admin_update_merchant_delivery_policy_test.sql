@@ -43,7 +43,7 @@ END $$;
 RESET ROLE;
 DO $$ DECLARE t record; BEGIN
   SELECT * INTO t FROM t592;
-  ASSERT (SELECT delivery_fee||'/'||min_order||'/'||delivery_time_min FROM public.merchants WHERE id=t.m_id)='20/50/45', '592: valid change not applied (or refused change leaked)';
+  ASSERT EXISTS (SELECT 1 FROM public.merchants WHERE id=t.m_id AND delivery_fee=20 AND min_order=50 AND delivery_time_min=45), '592: valid change not applied (or refused change leaked)';
   ASSERT (SELECT count(*) FROM public.audit_log WHERE action='MERCHANT_DELIVERY_POLICY_UPDATE' AND resource_id=t.m_id::text AND actor=t.owner_id AND (before->>'delivery_fee')::numeric=15 AND (after->>'delivery_fee')::numeric=20)=1, '592: audit row missing';
   ASSERT NOT has_function_privilege('anon','public.admin_update_merchant_delivery_policy(uuid,numeric,numeric,integer,text)','execute'), '592: anon can execute';
 END $$;

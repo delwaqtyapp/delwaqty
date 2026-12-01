@@ -66,7 +66,11 @@ Failure handleException(Object error) {
       ),
       CacheException(:final message) => Failure.cache(message: message),
       NetworkException(:final message) => Failure.network(message: message),
-      AuthException(:final message) => Failure.auth(message: message),
+      AuthException(:final message) => Failure.auth(
+        message: message.toLowerCase() == 'invalid login credentials'
+            ? kInvalidCredentialsText
+            : message,
+      ),
       TimeoutException(:final message) => Failure.network(message: message),
       RateLimitException(:final message, :final retryAfter) => Failure.server(
         message: retryAfter != null

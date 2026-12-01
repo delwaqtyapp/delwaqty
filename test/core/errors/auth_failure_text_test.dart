@@ -69,7 +69,7 @@ void main() {
     expect(
       handleException(const AuthException(message: 'Invalid login credentials'))
           .message,
-      'Invalid login credentials',
+      kInvalidCredentialsText,
     );
   });
 

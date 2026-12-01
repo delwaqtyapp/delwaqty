@@ -17375,7 +17375,7 @@ abstract class AppLocalizations {
   /// No description provided for @authInvalidCredentials.
   ///
   /// In en, this message translates to:
-  /// **'Wrong username or password.'**
+  /// **'Wrong login details or password.'**
   String get authInvalidCredentials;
 
   /// No description provided for @authTooManyAttempts.

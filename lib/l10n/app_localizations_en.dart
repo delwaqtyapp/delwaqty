@@ -9218,7 +9218,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get authSessionExpired => 'Your session ended. Please sign in again.';
 
   @override
-  String get authInvalidCredentials => 'Wrong username or password.';
+  String get authInvalidCredentials => 'Wrong login details or password.';
 
   @override
   String get authTooManyAttempts =>

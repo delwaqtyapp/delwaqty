@@ -9,6 +9,7 @@ import 'package:delwaqty/data/datasources/local/biometric_auth_store.dart';
 import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
 import 'package:delwaqty/features/_shared/device_lock/device_lock_provider.dart';
+import 'package:delwaqty/core/errors/error_handler.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
 
@@ -92,9 +93,11 @@ class _DeviceUnlockPageState extends ConsumerState<DeviceUnlockPage> {
       final next = ref.read(authStateProvider);
       if (!mounted) return;
       if (next is AuthError) {
-        final isBadCredentials = next.message.toLowerCase().contains(
-          'invalid login credentials',
-        );
+        // handleException maps Supabase's text to kInvalidCredentialsText.
+        final lowered = next.message.toLowerCase();
+        final isBadCredentials =
+            lowered.contains('invalid login credentials') ||
+            next.message == kInvalidCredentialsText;
         if (isBadCredentials) {
           await store.clearForUser(userId);
         }

@@ -9131,7 +9131,8 @@ class AppLocalizationsAr extends AppLocalizations {
   String get authSessionExpired => 'انتهت الجلسة. سجّل دخولك من جديد.';
 
   @override
-  String get authInvalidCredentials => 'اسم المستخدم أو كلمة المرور غير صحيحة';
+  String get authInvalidCredentials =>
+      'بيانات الدخول أو كلمة المرور غير صحيحة.';
 
   @override
   String get authTooManyAttempts => 'محاولات كتير. حاول تاني بعد شوية.';

@@ -21225,7 +21225,7 @@ abstract class AppLocalizations {
   /// No description provided for @idVerificationPrivacy.
   ///
   /// In en, this message translates to:
-  /// **'Only the Delwaqty team can see the photo'**
+  /// **'Only the admin team can see the photo'**
   String get idVerificationPrivacy;
 
   /// No description provided for @idVerificationSubmit.

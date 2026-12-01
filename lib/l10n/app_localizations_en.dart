@@ -11416,8 +11416,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get idVerificationRetakePhoto => 'Retake the photo';
 
   @override
-  String get idVerificationPrivacy =>
-      'Only the Delwaqty team can see the photo';
+  String get idVerificationPrivacy => 'Only the admin team can see the photo';
 
   @override
   String get idVerificationSubmit => 'Send request';

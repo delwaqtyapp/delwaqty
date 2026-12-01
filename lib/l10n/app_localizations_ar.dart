@@ -11303,7 +11303,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get idVerificationRetakePhoto => 'صوّر تاني';
 
   @override
-  String get idVerificationPrivacy => 'الصورة بتتشاف بس من إدارة دلوقتي';
+  String get idVerificationPrivacy => 'الصورة بتظهر للإدارة بس';
 
   @override
   String get idVerificationSubmit => 'إرسال الطلب';

@@ -203,7 +203,7 @@ class _IdVerificationSheetState extends ConsumerState<IdVerificationSheet> {
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       Icon(
-                        Icons.photo_camera_outlined,
+                        Icons.photo_library_outlined,
                         size: 44,
                         color: cs.primary,
                       ),

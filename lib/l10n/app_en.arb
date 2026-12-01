@@ -4237,7 +4237,7 @@
   "idVerificationSheetIntro": "Take a photo of your national ID and your account gets verified",
   "idVerificationPickPhoto": "Photograph the ID",
   "idVerificationRetakePhoto": "Retake the photo",
-  "idVerificationPrivacy": "Only the Delwaqty team can see the photo",
+  "idVerificationPrivacy": "Only the admin team can see the photo",
   "idVerificationSubmit": "Send request",
   "idVerificationSuccessTitle": "Request received",
   "idVerificationSuccessBody": "We'll review the photo and get back to you soon",

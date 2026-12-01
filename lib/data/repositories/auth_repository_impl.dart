@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:supabase_flutter/supabase_flutter.dart' as sb;
@@ -8,6 +9,7 @@ import 'package:delwaqty/domain/enums/verification_status.dart';
 import 'package:delwaqty/domain/repositories/auth_repository.dart';
 import 'package:delwaqty/data/datasources/remote/supabase_auth_data_source.dart';
 import 'package:delwaqty/data/datasources/remote/supabase_profile_data_source.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:delwaqty/data/local/pending_signup_store.dart';
 import 'package:delwaqty/data/models/user_model.dart';
 import 'package:delwaqty/core/errors/exceptions.dart';
@@ -27,7 +29,9 @@ class AuthRepositoryImpl implements AuthRepository {
     this._profileDataSource,
     this._logger, {
     PendingSignupStore? pendingStore,
-  }) : _pending = pendingStore ?? PendingSignupStore();
+  }) : _pending = pendingStore ?? PendingSignupStore() {
+    unawaited(_pending.purgeExpired());
+  }
 
   final PendingSignupStore _pending;
   final Set<String> _flushing = {};
@@ -46,9 +50,8 @@ class AuthRepositoryImpl implements AuthRepository {
         email: email,
         password: password,
       );
-      await _flushPendingSignup(
-        response.user?.id,
-        response.user?.email ?? email,
+      unawaited(
+        flushPendingSignup(response.user?.id, response.user?.email ?? email),
       );
       return _mapAuthResponse(response);
     } on sb.AuthException catch (e) {
@@ -73,7 +76,7 @@ class AuthRepositoryImpl implements AuthRepository {
         identifier: identifier,
         password: password,
       );
-      await _flushPendingSignup(response.user?.id, response.user?.email);
+      unawaited(flushPendingSignup(response.user?.id, response.user?.email));
       return _mapAuthResponse(response);
     } on sb.AuthException catch (e) {
       _logger.e('Identifier sign in error', e);
@@ -134,7 +137,11 @@ class AuthRepositoryImpl implements AuthRepository {
           drivingLicenseBytes: drivingLicenseBytes,
           drivingLicenseFileName: drivingLicenseFileName,
         );
-      } else if (response.user != null) {
+      } else if (response.user != null &&
+          (response.user!.identities?.isNotEmpty ?? false)) {
+        // A brand-new identity only: for an email that already has an account
+        // the server answers with a user that has no identities, and nothing
+        // from this form may be kept or applied to that account.
         // Email confirmation is on: there is no session yet, so storage and
         // profile writes would be refused. Keep the picked files on this
         // device and upload them after the first signed-in session.
@@ -161,6 +168,7 @@ class AuthRepositoryImpl implements AuthRepository {
           await _pending.save(
             PendingSignup(
               email: email,
+              userId: response.user!.id,
               userType: userType.code,
               language: language,
               fullName: fullName,
@@ -184,35 +192,55 @@ class AuthRepositoryImpl implements AuthRepository {
   }
 
   /// Uploads files kept by [signUpWithEmail] when there was no session. Runs
-  /// after a signed-in session for the same email. Silent: on any failure the
-  /// pending files stay for the next sign-in.
-  Future<void> _flushPendingSignup(String? userId, String? email) async {
+  /// after a signed-in session for the same auth user. Silent: on failure the
+  /// files stay for the next sign-in (wiped after a few failed attempts or 7
+  /// days). It only fills the document and photo columns of the user's own
+  /// row; it never writes role, user type or verification status, and an
+  /// "already exists" answer from storage counts as uploaded.
+  @visibleForTesting
+  Future<void> flushPendingSignup(String? userId, String? email) async {
     if (userId == null || email == null || email.isEmpty) return;
     final key = email.trim().toLowerCase();
     if (!_flushing.add(key)) return;
     try {
       final p = await _pending.load(email);
       if (p == null) return;
-      ({String name, Uint8List bytes})? f(String slot) => p.files[slot];
-      await _persistSignUpProfile(
-        userId: userId,
-        email: email,
-        fullName: p.fullName,
-        phone: p.phone,
-        userType: UserType.fromCode(p.userType),
-        language: p.language,
-        idCardBytes: f('id_card')?.bytes,
-        idCardFileName: f('id_card')?.name,
-        profilePhotoBytes: f('profile_photo')?.bytes,
-        profilePhotoFileName: f('profile_photo')?.name,
-        tradeLicenseBytes: f('trade_license')?.bytes,
-        tradeLicenseFileName: f('trade_license')?.name,
-        drivingLicenseBytes: f('driving_license')?.bytes,
-        drivingLicenseFileName: f('driving_license')?.name,
-      );
+      if (p.userId != userId) return;
+      // Bind the record to this signup attempt: the user row must have been
+      // created when the record was saved. Otherwise it belongs to some older
+      // account, so discard it and never upload into that account's folder.
+      final row = await _profileDataSource.getProfile(userId);
+      final saved = p.createdAtMs;
+      if (saved == null ||
+          (row.createdAt.millisecondsSinceEpoch - saved).abs() >
+              const Duration(minutes: 15).inMilliseconds) {
+        await _pending.clear(email);
+        return;
+      }
+      final urls = <String, String>{};
+      Future<void> up(String slot, String folder, String column) async {
+        final f = p.files[slot];
+        if (f == null) return;
+        urls[column] = await _profileDataSource.uploadFile(
+          userId: userId,
+          folder: folder,
+          bytes: f.bytes,
+          fileName: f.name,
+          allowExisting: true,
+        );
+      }
+
+      await up('id_card', 'id_cards', 'id_card_url');
+      await up('profile_photo', 'profile_photos', 'profile_photo_url');
+      await up('trade_license', 'trade_licenses', 'trade_license_url');
+      await up('driving_license', 'driving_licenses', 'driving_license_url');
+      if (urls.isNotEmpty) {
+        await _profileDataSource.updateProfile(userId: userId, data: urls);
+      }
       await _pending.clear(email);
     } catch (e) {
       _logger.e('Pending signup upload failed; will retry at next sign in', e);
+      await _pending.recordFailure(email);
     } finally {
       _flushing.remove(key);
     }
@@ -420,6 +448,7 @@ class AuthRepositoryImpl implements AuthRepository {
   Future<void> signOut() async {
     try {
       await _dataSource.signOut();
+      unawaited(_pending.clearAll());
     } catch (e) {
       _logger.e('Sign out error', e);
       throw ServerException(message: e.toString());
@@ -503,7 +532,7 @@ class AuthRepositoryImpl implements AuthRepository {
       if (event == sb.AuthChangeEvent.signedIn && user != null) {
         // The confirmation link signs the user in without going through
         // signInWith*: upload any files kept at registration.
-        _flushPendingSignup(user.id, user.email);
+        unawaited(flushPendingSignup(user.id, user.email));
       }
       return AuthEvent(
         type: _mapEventType(event),

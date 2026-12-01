@@ -43,9 +43,14 @@ AppErrorKind classifyAppError(Object? error) {
   if (error is TimeoutException) return AppErrorKind.timeout;
   if (error is RateLimitException) return AppErrorKind.server;
   if (error is AuthException) {
-    return error.statusCode == 403
-        ? AppErrorKind.forbidden
-        : AppErrorKind.unauthenticated;
+    // Only a 401/400-style failure means "sign in again". 403 is forbidden,
+    // 429 is a server-side throttle, 422 (weak password, duplicate) is not a
+    // session problem.
+    final status = error.statusCode;
+    if (status == 403) return AppErrorKind.forbidden;
+    if (status == 429) return AppErrorKind.server;
+    if (status == 422) return AppErrorKind.unknown;
+    return AppErrorKind.unauthenticated;
   }
   if (error is ServerException || error is CacheException) {
     return AppErrorKind.server;
@@ -66,11 +71,21 @@ AppErrorKind classifyAppError(Object? error) {
     if (code == '42501') return AppErrorKind.forbidden;
     if (code == 'PGRST116') return AppErrorKind.notFound;
     if (code == 'PGRST301') return AppErrorKind.unauthenticated;
-    if (code == '23505' || code.startsWith('23')) return AppErrorKind.conflict;
+    // Only a unique violation is "something changed". Not-null (23502),
+    // foreign-key (23503) and check (23514) failures are not a refresh problem.
+    if (code == '23505') return AppErrorKind.conflict;
+    if (code.startsWith('23')) return AppErrorKind.unknown;
+    // PostgREST schema-cache errors (missing function / relationship / column)
+    // mean the server and the app disagree: a server-side issue.
+    if (code == 'PGRST202' || code == 'PGRST200' || code == 'PGRST204') {
+      return AppErrorKind.server;
+    }
     if (code == '57014' || code == '55P03' || code == '53300') {
       return AppErrorKind.timeout;
     }
-    if (code == 'PGRST' || code.startsWith('42')) return AppErrorKind.server;
+    if (code.startsWith('PGRST') || code.startsWith('42')) {
+      return AppErrorKind.server;
+    }
   }
 
   final message = _readStringField(error, 'message') ?? error.toString();
@@ -95,6 +110,12 @@ AppErrorKind classifyAppError(Object? error) {
       lowered.contains('location_unavailable') ||
       lowered.contains('stale_location')) {
     return AppErrorKind.location;
+  }
+  // Storage API failures: a missing bucket or a refused mime type is a server
+  // configuration problem, not a permission problem.
+  if (lowered.contains('bucket not found') ||
+      lowered.contains('mime type') && lowered.contains('not supported')) {
+    return AppErrorKind.server;
   }
   if (lowered.contains('row-level security') ||
       lowered.contains('permission')) {

@@ -39,7 +39,10 @@ class AuthRepositoryImpl implements AuthRepository {
       return _mapAuthResponse(response);
     } on sb.AuthException catch (e) {
       _logger.e('Auth sign in error', e);
-      throw AuthException(message: e.message);
+      throw AuthException(
+        message: e.message,
+        statusCode: int.tryParse(e.statusCode ?? ''),
+      );
     } catch (e) {
       _logger.e('Unexpected sign in error', e);
       throw ServerException(message: e.toString());
@@ -59,7 +62,10 @@ class AuthRepositoryImpl implements AuthRepository {
       return _mapAuthResponse(response);
     } on sb.AuthException catch (e) {
       _logger.e('Identifier sign in error', e);
-      throw AuthException(message: e.message);
+      throw AuthException(
+        message: e.message,
+        statusCode: int.tryParse(e.statusCode ?? ''),
+      );
     } catch (e) {
       _logger.e('Unexpected identifier sign in error', e);
       throw ServerException(message: e.toString());
@@ -117,7 +123,10 @@ class AuthRepositoryImpl implements AuthRepository {
       return _mapAuthResponse(response);
     } on sb.AuthException catch (e) {
       _logger.e('Auth sign up error', e);
-      throw AuthException(message: e.message);
+      throw AuthException(
+        message: e.message,
+        statusCode: int.tryParse(e.statusCode ?? ''),
+      );
     } catch (e) {
       _logger.e('Unexpected sign up error', e);
       throw ServerException(message: e.toString());
@@ -222,7 +231,10 @@ class AuthRepositoryImpl implements AuthRepository {
       await _dataSource.signInWithPhone(phone: phone);
     } on sb.AuthException catch (e) {
       _logger.e('Phone sign in error', e);
-      throw AuthException(message: e.message);
+      throw AuthException(
+        message: e.message,
+        statusCode: int.tryParse(e.statusCode ?? ''),
+      );
     } catch (e) {
       _logger.e('Unexpected phone sign in error', e);
       throw ServerException(message: e.toString());
@@ -239,7 +251,10 @@ class AuthRepositoryImpl implements AuthRepository {
       return _mapAuthResponse(response);
     } on sb.AuthException catch (e) {
       _logger.e('OTP verification error', e);
-      throw AuthException(message: e.message);
+      throw AuthException(
+        message: e.message,
+        statusCode: int.tryParse(e.statusCode ?? ''),
+      );
     } catch (e) {
       _logger.e('Unexpected OTP verification error', e);
       throw ServerException(message: e.toString());
@@ -261,7 +276,10 @@ class AuthRepositoryImpl implements AuthRepository {
       return const AuthResult(userId: '');
     } on sb.AuthException catch (e) {
       _logger.e('Google sign in error', e);
-      throw AuthException(message: e.message);
+      throw AuthException(
+        message: e.message,
+        statusCode: int.tryParse(e.statusCode ?? ''),
+      );
     } catch (e) {
       _logger.e('Unexpected Google sign in error', e);
       throw ServerException(message: e.toString());
@@ -283,7 +301,10 @@ class AuthRepositoryImpl implements AuthRepository {
       return const AuthResult(userId: '');
     } on sb.AuthException catch (e) {
       _logger.e('Apple sign in error', e);
-      throw AuthException(message: e.message);
+      throw AuthException(
+        message: e.message,
+        statusCode: int.tryParse(e.statusCode ?? ''),
+      );
     } catch (e) {
       _logger.e('Unexpected Apple sign in error', e);
       throw ServerException(message: e.toString());
@@ -305,7 +326,10 @@ class AuthRepositoryImpl implements AuthRepository {
       return const AuthResult(userId: '');
     } on sb.AuthException catch (e) {
       _logger.e('Facebook sign in error', e);
-      throw AuthException(message: e.message);
+      throw AuthException(
+        message: e.message,
+        statusCode: int.tryParse(e.statusCode ?? ''),
+      );
     } catch (e) {
       _logger.e('Unexpected Facebook sign in error', e);
       throw ServerException(message: e.toString());
@@ -383,7 +407,10 @@ class AuthRepositoryImpl implements AuthRepository {
       await _dataSource.refreshSession();
     } on sb.AuthException catch (e) {
       _logger.e('Session refresh failed', e);
-      throw AuthException(message: e.message);
+      throw AuthException(
+        message: e.message,
+        statusCode: int.tryParse(e.statusCode ?? ''),
+      );
     }
   }
 

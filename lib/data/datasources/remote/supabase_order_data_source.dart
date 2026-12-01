@@ -14,6 +14,17 @@ final supabaseOrderDataSourceProvider = Provider<SupabaseOrderDataSource>((
   );
 });
 
+/// The database CHECK on orders.status stores
+/// pending/confirmed/preparing/ready/delivering/delivered/cancelled, while
+/// the Dart enum spells its shipped states pickedUp and inTransit (whose
+/// .name values never appear in the database). Filtering with the raw enum
+/// name therefore matched nothing; translate back to the DB vocabulary.
+List<String> orderStatusDbValues(OrderStatus status) => switch (status) {
+  OrderStatus.inTransit => const ['delivering'],
+  OrderStatus.pickedUp => const ['picked_up'],
+  _ => [status.name],
+};
+
 class SupabaseOrderDataSource {
   SupabaseOrderDataSource(this._client, this._logger);
 
@@ -142,7 +153,7 @@ class SupabaseOrderDataSource {
           .eq('user_id', userId);
 
       if (status != null) {
-        query = query.eq('status', status.name);
+        query = query.inFilter('status', orderStatusDbValues(status));
       }
 
       final data = await query

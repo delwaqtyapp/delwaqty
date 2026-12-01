@@ -2968,7 +2968,6 @@ const List<({String role, IconData icon})> _kDrawerAdminRoles = [
   (role: 'customer', icon: Icons.person_outline_rounded),
 ];
 
-@visibleForTesting
 /// Whether a permission chip may be toggled. A non-admin member can never be
 /// granted a permission from here (promotion is its own explicit step), but a
 /// leftover grant stays revocable so it can be cleaned up after a demotion.
@@ -2976,6 +2975,7 @@ const List<({String role, IconData icon})> _kDrawerAdminRoles = [
 bool canTogglePermission({required bool isAdmin, required bool isGranted}) =>
     isAdmin || isGranted;
 
+@visibleForTesting
 class MemberAdminRoleAndPermissionsSection extends ConsumerStatefulWidget {
   const MemberAdminRoleAndPermissionsSection({
     required this.memberId,

@@ -9392,6 +9392,24 @@ abstract class AppLocalizations {
   /// **'All Egypt'**
   String get allOfEgypt;
 
+  /// No description provided for @storefrontLocationRequired.
+  ///
+  /// In en, this message translates to:
+  /// **'Set your store location on the map first, then save.'**
+  String get storefrontLocationRequired;
+
+  /// No description provided for @storefrontNoLocationBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Customers near you can\'t find your store. Set its place on the map from the Storefront page.'**
+  String get storefrontNoLocationBody;
+
+  /// No description provided for @storefrontNoLocationTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Your store has no location yet'**
+  String get storefrontNoLocationTitle;
+
   /// No description provided for @subRegionsEmpty.
   ///
   /// In en, this message translates to:

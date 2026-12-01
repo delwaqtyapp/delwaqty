@@ -443,6 +443,22 @@ class _MerchantDashboardPageState extends ConsumerState<MerchantDashboardPage> {
                 ),
               ),
               const SizedBox(height: 20),
+              // L4a: a store without coordinates is invisible to nearby
+              // customers (it arrives as 0,0). Nudge the owner to pin it.
+              if (storeData != null &&
+                  (storeData.latitude == null ||
+                      storeData.longitude == null ||
+                      (storeData.latitude == 0 && storeData.longitude == 0)))
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 20),
+                  child: AnimatedFadeIn(
+                    delay: const Duration(milliseconds: 40),
+                    child: MerchantNoLocationBanner(
+                      onTap: () =>
+                          context.push('/merchant-dashboard/storefront'),
+                    ),
+                  ),
+                ),
               AnimatedFadeIn(
                 delay: const Duration(milliseconds: 80),
                 child: Text(
@@ -1073,6 +1089,61 @@ class _StatCard extends StatelessWidget {
                     ),
                   ],
                 ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// L4a: shown on the dashboard while the merchant row has no coordinates.
+class MerchantNoLocationBanner extends StatelessWidget {
+  const MerchantNoLocationBanner({super.key, required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final cs = Theme.of(context).colorScheme;
+    return Material(
+      color: cs.errorContainer.withValues(alpha: 0.35),
+      borderRadius: BorderRadius.circular(16),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(16),
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Row(
+            children: [
+              Icon(Icons.location_off_rounded, color: cs.error, size: 28),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      l10n.storefrontNoLocationTitle,
+                      style: Theme.of(context).textTheme.titleSmall
+                          ?.copyWith(fontWeight: FontWeight.w700),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      l10n.storefrontNoLocationBody,
+                      style: Theme.of(context).textTheme.bodySmall
+                          ?.copyWith(color: cs.onSurfaceVariant),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Icon(
+                Directionality.of(context) == TextDirection.rtl
+                    ? Icons.chevron_left_rounded
+                    : Icons.chevron_right_rounded,
+                color: cs.onSurfaceVariant,
               ),
             ],
           ),

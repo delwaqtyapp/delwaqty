@@ -11,12 +11,14 @@ import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
 import 'package:delwaqty/domain/entities/user.dart';
+import 'package:delwaqty/features/_shared/roles/my_roles.dart';
 import 'package:delwaqty/domain/usecases/profile/profile_usecases.dart';
 import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
 import 'package:delwaqty/features/customer/profile/presentation/pages/edit_profile_page.dart';
 import 'package:delwaqty/features/customer/profile/presentation/widgets/avatar_picker.dart';
 import 'package:delwaqty/shared/widgets/cairo_hero.dart';
+import 'package:delwaqty/features/customer/profile/presentation/widgets/my_roles_card.dart';
 import 'package:delwaqty/features/customer/profile/presentation/widgets/profile_sections.dart';
 import 'package:delwaqty/gen/assets.gen.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
@@ -105,7 +107,10 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
                             isDriver,
                             l10n,
                           ),
-                          const SizedBox(height: 22),
+                          const SizedBox(height: 18),
+                          if (user != null)
+                            MyRolesCard(account: accountLoginLabel(user)),
+                          const SizedBox(height: 4),
                           _buildLogoutButton(context, l10n),
                         ],
                       ),

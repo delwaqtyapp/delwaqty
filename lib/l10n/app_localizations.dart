@@ -20621,6 +20621,60 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Under review'**
   String get complaintUnderReview;
+
+  /// No description provided for @myRolesTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Your accounts'**
+  String get myRolesTitle;
+
+  /// No description provided for @myRolesExplain.
+  ///
+  /// In en, this message translates to:
+  /// **'You can use Delwaqty in more than one way with the same login. To switch, open the other Delwaqty app and sign in with the same account.'**
+  String get myRolesExplain;
+
+  /// No description provided for @myRolesSignInWith.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign in with:'**
+  String get myRolesSignInWith;
+
+  /// No description provided for @myRolesMainAccount.
+  ///
+  /// In en, this message translates to:
+  /// **'This is your main account'**
+  String get myRolesMainAccount;
+
+  /// No description provided for @myRolesOpenApp.
+  ///
+  /// In en, this message translates to:
+  /// **'Open the {app} app'**
+  String myRolesOpenApp(String app);
+
+  /// No description provided for @myRolesAppCustomer.
+  ///
+  /// In en, this message translates to:
+  /// **'DelwaQty'**
+  String get myRolesAppCustomer;
+
+  /// No description provided for @myRolesAppDriver.
+  ///
+  /// In en, this message translates to:
+  /// **'DelwaQty Delivery'**
+  String get myRolesAppDriver;
+
+  /// No description provided for @myRolesAppProvider.
+  ///
+  /// In en, this message translates to:
+  /// **'DelwaQty Providers'**
+  String get myRolesAppProvider;
+
+  /// No description provided for @myRolesOpenAppStore.
+  ///
+  /// In en, this message translates to:
+  /// **'Open the {app} app. Your store dashboard is there.'**
+  String myRolesOpenAppStore(String app);
 }
 
 class _AppLocalizationsDelegate

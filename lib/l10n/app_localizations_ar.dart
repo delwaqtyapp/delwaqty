@@ -10981,4 +10981,36 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get complaintUnderReview => 'قيد المراجعة';
+
+  @override
+  String get myRolesTitle => 'حساباتك';
+
+  @override
+  String get myRolesExplain =>
+      'تقدر تستخدم دلوقتي بأكتر من نوع حساب بنفس الدخول. علشان تبدّل، افتح تطبيق دلوقتي التاني وادخل بنفس الحساب.';
+
+  @override
+  String get myRolesSignInWith => 'ادخل بالحساب ده:';
+
+  @override
+  String get myRolesMainAccount => 'ده حسابك الأساسي';
+
+  @override
+  String myRolesOpenApp(String app) {
+    return 'افتح تطبيق $app';
+  }
+
+  @override
+  String get myRolesAppCustomer => 'دلوقتي';
+
+  @override
+  String get myRolesAppDriver => 'دلوقتي دليفرى';
+
+  @override
+  String get myRolesAppProvider => 'دلوقتي مقدمى خدمات';
+
+  @override
+  String myRolesOpenAppStore(String app) {
+    return 'افتح تطبيق $app، فيه لوحة متجرك';
+  }
 }

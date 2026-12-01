@@ -3910,5 +3910,14 @@
   "complaintDecisionLabel": "قرارك للعميل",
   "complaintDecisionHint": "العميل بيشوف النص ده. ملاحظات الإدارة الداخلية بتفضل سرّية.",
   "complaintResolutionNote": "قرار الإدارة",
-  "complaintUnderReview": "قيد المراجعة"
+  "complaintUnderReview": "قيد المراجعة",
+  "myRolesTitle": "حساباتك",
+  "myRolesExplain": "تقدر تستخدم دلوقتي بأكتر من نوع حساب بنفس الدخول. علشان تبدّل، افتح تطبيق دلوقتي التاني وادخل بنفس الحساب.",
+  "myRolesSignInWith": "ادخل بالحساب ده:",
+  "myRolesMainAccount": "ده حسابك الأساسي",
+  "myRolesOpenApp": "افتح تطبيق {app}",
+  "myRolesAppCustomer": "دلوقتي",
+  "myRolesAppDriver": "دلوقتي دليفرى",
+  "myRolesAppProvider": "دلوقتي مقدمى خدمات",
+  "myRolesOpenAppStore": "افتح تطبيق {app}، فيه لوحة متجرك"
 }

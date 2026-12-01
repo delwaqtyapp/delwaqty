@@ -86,6 +86,7 @@ class ProfileSectionTile extends StatelessWidget {
     this.subtitle,
     this.onTap,
     this.badge,
+    this.showChevron = true,
   });
 
   final IconData icon;
@@ -94,6 +95,9 @@ class ProfileSectionTile extends StatelessWidget {
   final String? subtitle;
   final VoidCallback? onTap;
   final Widget? badge;
+
+  /// False for information-only rows, so nothing looks tappable.
+  final bool showChevron;
 
   @override
   Widget build(BuildContext context) {
@@ -121,11 +125,12 @@ class ProfileSectionTile extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           ?badge,
-          Icon(
-            Icons.chevron_right_rounded,
-            size: 20,
-            color: cs.onSurfaceVariant.withValues(alpha: 0.7),
-          ),
+          if (showChevron)
+            Icon(
+              Icons.chevron_right_rounded,
+              size: 20,
+              color: cs.onSurfaceVariant.withValues(alpha: 0.7),
+            ),
         ],
       ),
       onTap: onTap,

@@ -19,8 +19,9 @@ BEGIN
      AND position('COMMISSION_RATE_MISSING' in (SELECT prosrc FROM pg_proc WHERE oid = 'public._record_order_settlement(uuid)'::regprocedure)) = 0 THEN
     RAISE EXCEPTION '595 A0: _record_order_settlement changed since review';
   END IF;
-  IF NOT EXISTS (SELECT 1 FROM public.commission_rules WHERE entity_type='account_type' AND entity_key='merchant' AND is_active AND effective_from<=CURRENT_DATE AND (effective_to IS NULL OR effective_to>=CURRENT_DATE))
-     OR NOT EXISTS (SELECT 1 FROM public.commission_rules WHERE entity_type='account_type' AND entity_key='driver' AND is_active AND effective_from<=CURRENT_DATE AND (effective_to IS NULL OR effective_to>=CURRENT_DATE)) THEN
+  -- skipped on an empty table (a fresh CI database), same as 590's guard
+  IF EXISTS (SELECT 1 FROM public.commission_rules) AND (NOT EXISTS (SELECT 1 FROM public.commission_rules WHERE entity_type='account_type' AND entity_key='merchant' AND is_active AND effective_from<=CURRENT_DATE AND (effective_to IS NULL OR effective_to>=CURRENT_DATE))
+     OR NOT EXISTS (SELECT 1 FROM public.commission_rules WHERE entity_type='account_type' AND entity_key='driver' AND is_active AND effective_from<=CURRENT_DATE AND (effective_to IS NULL OR effective_to>=CURRENT_DATE))) THEN
     RAISE EXCEPTION '595 A0: no active merchant or driver account_type rate; set both before turning on fail-loud settlement';
   END IF;
 END $a0$;

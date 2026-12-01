@@ -4,6 +4,7 @@ DO $$
 DECLARE
   c uuid := gen_random_uuid(); mo uuid := gen_random_uuid(); du uuid := gen_random_uuid();
   m1 uuid := gen_random_uuid(); dr uuid := gen_random_uuid(); o1 uuid := gen_random_uuid();
+  o2 uuid := gen_random_uuid();
   msg text; st text; n integer; rr numeric;
 BEGIN
   INSERT INTO auth.users(id,email) SELECT x, x::text||'@example.invalid' FROM unnest(ARRAY[c,mo,du]) x;
@@ -16,8 +17,13 @@ BEGIN
   INSERT INTO public.orders(id, user_id, merchant_id, merchant_name, driver_id, status, payment_status, payment_method, subtotal, delivery_fee, total_amount)
     VALUES (o1, c, m1, 'Fail Loud Fixture', dr, 'delivering', 'pending', 'card', 100, 20, 120);
 
+  -- own rules, whatever the database already holds (rolled back with the rest)
+  UPDATE public.commission_rules SET is_active = false WHERE entity_type='account_type' AND entity_key IN ('merchant','driver');
+  INSERT INTO public.commission_rules(entity_type,entity_key,rate,currency,effective_from,is_active)
+    VALUES ('account_type','merchant',3,'EGP',CURRENT_DATE - 30,true), ('account_type','driver',7,'EGP',CURRENT_DATE - 30,true);
+
   -- no driver rate: delivery is refused with a clear error and the order stays open
-  UPDATE public.commission_rules SET is_active = false WHERE entity_type='account_type' AND entity_key='driver';
+  UPDATE public.commission_rules SET is_active = false WHERE entity_type='account_type' AND entity_key='driver' AND effective_from = CURRENT_DATE - 30;
   BEGIN
     UPDATE public.orders SET status = 'delivered' WHERE id = o1;
     RAISE EXCEPTION 'ZZ595a' USING ERRCODE = 'ZZ595';
@@ -32,8 +38,8 @@ BEGIN
   ASSERT NOT EXISTS (SELECT 1 FROM public.driver_earnings WHERE order_id = o1), '595: earnings written without a rate';
 
   -- driver rate back, merchant rate missing: refused for the merchant
-  UPDATE public.commission_rules SET is_active = true WHERE entity_type='account_type' AND entity_key='driver';
-  UPDATE public.commission_rules SET is_active = false WHERE entity_type='account_type' AND entity_key='merchant';
+  UPDATE public.commission_rules SET is_active = true WHERE entity_type='account_type' AND entity_key='driver' AND effective_from = CURRENT_DATE - 30;
+  UPDATE public.commission_rules SET is_active = false WHERE entity_type='account_type' AND entity_key='merchant' AND effective_from = CURRENT_DATE - 30;
   BEGIN
     UPDATE public.orders SET status = 'delivered' WHERE id = o1;
     RAISE EXCEPTION 'ZZ595b' USING ERRCODE = 'ZZ595';
@@ -46,7 +52,7 @@ BEGIN
   ASSERT st = 'delivering', '595: order moved to '||st||' without a merchant rate';
 
   -- both rates present: delivery works and the rows carry the real rates
-  UPDATE public.commission_rules SET is_active = true WHERE entity_type='account_type' AND entity_key='merchant';
+  UPDATE public.commission_rules SET is_active = true WHERE entity_type='account_type' AND entity_key='merchant' AND effective_from = CURRENT_DATE - 30;
   UPDATE public.orders SET status = 'delivered' WHERE id = o1;
   SELECT status INTO st FROM public.orders WHERE id = o1;
   ASSERT st = 'delivered', '595: delivery failed with both rates present: '||st;
@@ -54,5 +60,15 @@ BEGIN
   ASSERT rr IS NOT NULL AND rr > 0, '595: driver commission rate not recorded: '||coalesce(rr::text,'null');
   SELECT count(*) INTO n FROM public.driver_earnings WHERE order_id = o1;
   ASSERT n = 1, '595: expected one earnings row, got '||n;
+
+  -- an explicit 0% rule is a rate, not a missing one: delivery works and records 0
+  UPDATE public.commission_rules SET rate = 0 WHERE entity_type='account_type' AND entity_key='driver' AND effective_from = CURRENT_DATE - 30;
+  INSERT INTO public.orders(id, user_id, merchant_id, merchant_name, driver_id, status, payment_status, payment_method, subtotal, delivery_fee, total_amount)
+    VALUES (o2, c, m1, 'Fail Loud Fixture', dr, 'delivering', 'pending', 'card', 100, 20, 120);
+  UPDATE public.orders SET status = 'delivered' WHERE id = o2;
+  SELECT status INTO st FROM public.orders WHERE id = o2;
+  ASSERT st = 'delivered', '595: explicit 0% rule was treated as missing: '||st;
+  SELECT commission_rate INTO rr FROM public.platform_commissions WHERE reference_id = o2 AND reference_type = 'order_driver';
+  ASSERT rr = 0, '595: explicit 0% not recorded as 0: '||coalesce(rr::text,'null');
 END $$;
 ROLLBACK;

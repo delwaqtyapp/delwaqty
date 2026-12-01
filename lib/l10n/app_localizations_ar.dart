@@ -4878,17 +4878,14 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get storefrontLocationRequired =>
-      'حدد مكان محلك على الخريطة الأول، وبعدين احفظ.';
+      'حدد مكان متجرك على الخريطة الأول، وبعدين احفظ.';
 
   @override
   String get storefrontNoLocationBody =>
-      'الزباين اللي قريبة منك مش هتلاقي محلك. حدد مكانه على الخريطة من صفحة الواجهة.';
+      'الزباين القريبين منك مش هيلاقوا متجرك. حدد مكانه على الخريطة من صفحة بيانات المتجر.';
 
   @override
-  String get storefrontNoLocationTitle => 'محلك لسه مالوش مكان';
-
-  @override
-  String get storefrontSetLocation => 'حدد المكان';
+  String get storefrontNoLocationTitle => 'متجرك لسه مالوش مكان على الخريطة';
 
   @override
   String get subRegionsEmpty => 'لا توجد مناطق فرعية أسفل هذا المكان';

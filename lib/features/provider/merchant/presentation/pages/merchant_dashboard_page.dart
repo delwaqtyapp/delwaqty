@@ -453,7 +453,7 @@ class _MerchantDashboardPageState extends ConsumerState<MerchantDashboardPage> {
                   padding: const EdgeInsets.only(bottom: 20),
                   child: AnimatedFadeIn(
                     delay: const Duration(milliseconds: 40),
-                    child: _NoLocationBanner(
+                    child: MerchantNoLocationBanner(
                       onTap: () =>
                           context.push('/merchant-dashboard/storefront'),
                     ),
@@ -1099,8 +1099,8 @@ class _StatCard extends StatelessWidget {
 }
 
 /// L4a: shown on the dashboard while the merchant row has no coordinates.
-class _NoLocationBanner extends StatelessWidget {
-  const _NoLocationBanner({required this.onTap});
+class MerchantNoLocationBanner extends StatelessWidget {
+  const MerchantNoLocationBanner({super.key, required this.onTap});
 
   final VoidCallback onTap;
 
@@ -1139,7 +1139,12 @@ class _NoLocationBanner extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 8),
-              Icon(Icons.chevron_right_rounded, color: cs.onSurfaceVariant),
+              Icon(
+                Directionality.of(context) == TextDirection.rtl
+                    ? Icons.chevron_left_rounded
+                    : Icons.chevron_right_rounded,
+                color: cs.onSurfaceVariant,
+              ),
             ],
           ),
         ),

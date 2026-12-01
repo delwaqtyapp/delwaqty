@@ -9401,7 +9401,7 @@ abstract class AppLocalizations {
   /// No description provided for @storefrontNoLocationBody.
   ///
   /// In en, this message translates to:
-  /// **'Customers near you can\'t find your store. Set its place on the map from the storefront page.'**
+  /// **'Customers near you can\'t find your store. Set its place on the map from the Storefront page.'**
   String get storefrontNoLocationBody;
 
   /// No description provided for @storefrontNoLocationTitle.
@@ -9409,12 +9409,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Your store has no location yet'**
   String get storefrontNoLocationTitle;
-
-  /// No description provided for @storefrontSetLocation.
-  ///
-  /// In en, this message translates to:
-  /// **'Set location'**
-  String get storefrontSetLocation;
 
   /// No description provided for @subRegionsEmpty.
   ///

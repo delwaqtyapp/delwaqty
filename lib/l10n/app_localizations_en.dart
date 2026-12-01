@@ -4920,13 +4920,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get storefrontNoLocationBody =>
-      'Customers near you can\'t find your store. Set its place on the map from the storefront page.';
+      'Customers near you can\'t find your store. Set its place on the map from the Storefront page.';
 
   @override
   String get storefrontNoLocationTitle => 'Your store has no location yet';
-
-  @override
-  String get storefrontSetLocation => 'Set location';
 
   @override
   String get subRegionsEmpty => 'There are no sub-regions under this place';

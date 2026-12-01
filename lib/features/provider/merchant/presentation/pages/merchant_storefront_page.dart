@@ -99,6 +99,15 @@ class WorkingHoursDay {
   };
 }
 
+/// Merchants saved without a location arrive as 0,0 (in the ocean), which
+/// would open the map preview and picker there. Treat null and 0,0 alike:
+/// both mean "no coordinates", so the picker falls back to its default.
+(double?, double?) normalizedStorefrontCoordinates(double? lat, double? lng) {
+  if (lat == null || lng == null) return (null, null);
+  if (lat == 0 && lng == 0) return (null, null);
+  return (lat, lng);
+}
+
 final storefrontProvider = FutureProvider<StorefrontData>((ref) async {
   final client = ref.watch(supabaseClientProvider);
   final merchantId = await ref.watch(providerMerchantIdProvider.future);
@@ -257,8 +266,12 @@ class _MerchantStorefrontPageState
     _address.text = data.address ?? '';
     _logoUrl.text = data.logoUrl ?? '';
     _coverUrl = data.coverUrl;
-    _latitude = data.latitude;
-    _longitude = data.longitude;
+    final coords = normalizedStorefrontCoordinates(
+      data.latitude,
+      data.longitude,
+    );
+    _latitude = coords.$1;
+    _longitude = coords.$2;
     _deliveryFee.text = data.deliveryFee == null ? '' : '${data.deliveryFee}';
     _minOrder.text = data.minOrder == null ? '' : '${data.minOrder}';
     _deliveryTime.text = data.deliveryTimeMin == null

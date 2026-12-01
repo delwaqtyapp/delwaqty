@@ -3861,5 +3861,15 @@
   "walletPayeeCopy": "نسخ",
   "walletPayeeCopied": "اتنسخ",
   "walletGraceNeutral": "سدّد المبلغ اللي عليك علشان محلك يفضل مفتوح.",
-  "merchantRemoved": "التاجر اتحذف"
+  "merchantRemoved": "التاجر اتحذف",
+  "complaintDelete": "مسح الشكوى",
+  "complaintDeleteConfirmTitle": "تمسح الشكوى دي؟",
+  "complaintDeleteConfirmBody": "الشكوى وإشعاراتها هتتمسح نهائي. أي محادثة أو عقوبة مرتبطة بها هتفضل موجودة بس مش هتبقى مربوطة بالشكوى.",
+  "complaintDeleted": "الشكوى اتمسحت",
+  "complaintDeleteFailed": "معرفناش نمسح الشكوى. جرّب تاني.",
+  "complaintStatusSaved": "الحالة اتحدثت",
+  "complaintNoteAdded": "الملاحظة اتضافت",
+  "complaintDeleteNoPermission": "مفيش عندك صلاحية تمسح الشكوى دي.",
+  "complaintDecisionLabel": "قرارك للعميل",
+  "complaintDecisionHint": "العميل بيشوف النص ده. ملاحظات الإدارة الداخلية بتفضل سرّية."
 }

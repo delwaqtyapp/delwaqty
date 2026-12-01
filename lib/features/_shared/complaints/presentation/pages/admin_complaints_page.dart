@@ -128,7 +128,6 @@ class _AdminComplaintsPageState extends ConsumerState<AdminComplaintsPage> {
                 'resolved',
                 'rejected',
                 'escalated',
-                'closed',
               ]
               .map(
                 (s) => DropdownMenuItem(
@@ -181,13 +180,24 @@ class _AdminComplaintsPageState extends ConsumerState<AdminComplaintsPage> {
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
-      builder: (ctx) => _ComplaintDetailSheet(
-        complaint: complaint,
-        onStatusChanged: () => ref.invalidate(complaintsProvider),
+      builder: (ctx) => Padding(
+        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
+        child: _ComplaintDetailSheet(
+          complaint: complaint,
+          onStatusChanged: () => ref.invalidate(complaintsProvider),
+        ),
       ),
     );
   }
 }
+
+const _kComplaintStatuses = [
+  'pending',
+  'investigating',
+  'resolved',
+  'rejected',
+  'escalated',
+];
 
 String _complaintStatusLabel(AppLocalizations l10n, String status) {
   switch (status) {
@@ -305,7 +315,7 @@ class _ComplaintTile extends StatelessWidget {
             trailing: Chip(
               label: Text(
                 _complaintPriorityLabel(l10n, complaint.priority),
-                style: const TextStyle(fontSize: 10),
+                style: Theme.of(context).textTheme.labelSmall,
               ),
               backgroundColor: complaint.priority == 'urgent'
                   ? Colors.red.withValues(alpha: 0.2)
@@ -335,6 +345,107 @@ class _ComplaintDetailSheet extends ConsumerStatefulWidget {
 class _ComplaintDetailSheetState extends ConsumerState<_ComplaintDetailSheet> {
   final _noteController = TextEditingController();
   String _selectedStatus = '';
+  bool _saving = false;
+  late final TextEditingController _decisionController;
+
+  Future<void> _saveStatus(Complaint c) async {
+    if (_selectedStatus == 'escalated') {
+      await _escalateWithReason(c);
+      return;
+    }
+    final l10n = AppLocalizations.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    final nav = Navigator.of(context);
+    setState(() => _saving = true);
+    try {
+      final decision = _decisionController.text.trim();
+      final closing =
+          _selectedStatus == 'resolved' || _selectedStatus == 'rejected';
+      await ref
+          .read(complaintsRepositoryProvider)
+          .updateComplaintStatus(
+            c.id,
+            _selectedStatus,
+            resolutionNote: closing && decision.isNotEmpty ? decision : null,
+          );
+      widget.onStatusChanged();
+      messenger.showTrackedSnackBar(
+        SnackBar(content: Text(l10n.complaintStatusSaved)),
+      );
+      nav.pop();
+    } catch (_) {
+      if (mounted) setState(() => _saving = false);
+      messenger.showTrackedSnackBar(
+        SnackBar(content: Text(l10n.somethingWentWrong)),
+      );
+    }
+  }
+
+  Future<void> _addNote(Complaint c) async {
+    final text = _noteController.text.trim();
+    if (text.isEmpty) return;
+    final l10n = AppLocalizations.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _saving = true);
+    try {
+      await ref.read(complaintsRepositoryProvider).addAdminNote(c.id, text);
+      _noteController.clear();
+      widget.onStatusChanged();
+      messenger.showTrackedSnackBar(
+        SnackBar(content: Text(l10n.complaintNoteAdded)),
+      );
+    } catch (_) {
+      messenger.showTrackedSnackBar(
+        SnackBar(content: Text(l10n.somethingWentWrong)),
+      );
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _confirmDelete(Complaint c) async {
+    final l10n = AppLocalizations.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    final nav = Navigator.of(context);
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dctx) => AlertDialog(
+        title: Text(l10n.complaintDeleteConfirmTitle),
+        content: Text(l10n.complaintDeleteConfirmBody),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dctx).pop(false),
+            child: Text(l10n.cancel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dctx).pop(true),
+            child: Text(l10n.delete),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    setState(() => _saving = true);
+    try {
+      await ref.read(complaintsRepositoryProvider).deleteComplaint(c.id);
+      widget.onStatusChanged();
+      messenger.showTrackedSnackBar(
+        SnackBar(content: Text(l10n.complaintDeleted)),
+      );
+      nav.pop();
+    } catch (e) {
+      if (mounted) setState(() => _saving = false);
+      messenger.showTrackedSnackBar(
+        SnackBar(
+          content: Text(
+            e is StateError
+                ? l10n.complaintDeleteNoPermission
+                : l10n.complaintDeleteFailed,
+          ),
+        ),
+      );
+    }
+  }
 
   /// Claims the complaint for the signed-in admin.
   ///
@@ -432,11 +543,15 @@ class _ComplaintDetailSheetState extends ConsumerState<_ComplaintDetailSheet> {
   void initState() {
     super.initState();
     _selectedStatus = widget.complaint.status;
+    _decisionController = TextEditingController(
+      text: widget.complaint.resolutionNote ?? '',
+    );
   }
 
   @override
   void dispose() {
     _noteController.dispose();
+    _decisionController.dispose();
     super.dispose();
   }
 
@@ -454,17 +569,6 @@ class _ComplaintDetailSheetState extends ConsumerState<_ComplaintDetailSheet> {
           child: ListView(
             controller: scrollController,
             children: [
-              Center(
-                child: Container(
-                  width: 40,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: Colors.grey[400],
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 16),
               Text(c.subject, style: Theme.of(context).textTheme.titleLarge),
               const SizedBox(height: 8),
               Text(
@@ -472,14 +576,15 @@ class _ComplaintDetailSheetState extends ConsumerState<_ComplaintDetailSheet> {
                 style: Theme.of(context).textTheme.bodyMedium,
               ),
               const SizedBox(height: 16),
-              Row(
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
                 children: [
                   Chip(
                     label: Text(
                       '${AppLocalizations.of(context).type}: ${_complaintTypeLabel(AppLocalizations.of(context), c.complaintType)}',
                     ),
                   ),
-                  const SizedBox(width: 8),
                   Chip(
                     label: Text(
                       '${AppLocalizations.of(context).statusLabel}: ${_complaintStatusLabel(AppLocalizations.of(context), c.status)}',
@@ -489,55 +594,50 @@ class _ComplaintDetailSheetState extends ConsumerState<_ComplaintDetailSheet> {
               ),
               const SizedBox(height: 16),
               DropdownButtonFormField<String>(
-                initialValue:
-                    const [
-                      'pending',
-                      'investigating',
-                      'resolved',
-                      'rejected',
-                      'escalated',
-                      'closed',
-                    ].contains(_selectedStatus)
+                initialValue: _kComplaintStatuses.contains(_selectedStatus)
                     ? _selectedStatus
                     : null,
                 decoration: InputDecoration(
                   labelText: AppLocalizations.of(context).updateStatus,
                 ),
-                items:
-                    [
-                          'pending',
-                          'investigating',
-                          'resolved',
-                          'rejected',
-                          'escalated',
-                          'closed',
-                        ]
-                        .map(
-                          (s) => DropdownMenuItem(
-                            value: s,
-                            child: Text(
-                              _complaintStatusLabel(
-                                AppLocalizations.of(context),
-                                s,
-                              ),
-                            ),
+                items: _kComplaintStatuses
+                    .map(
+                      (s) => DropdownMenuItem(
+                        value: s,
+                        child: Text(
+                          _complaintStatusLabel(
+                            AppLocalizations.of(context),
+                            s,
                           ),
-                        )
-                        .toList(),
+                        ),
+                      ),
+                    )
+                    .toList(),
                 onChanged: (v) => setState(() => _selectedStatus = v!),
               ),
               const SizedBox(height: 12),
-              ElevatedButton(
-                onPressed: () async {
-                  if (_selectedStatus == 'escalated') {
-                    await _escalateWithReason(c);
-                    return;
-                  }
-                  final repo = ref.read(complaintsRepositoryProvider);
-                  await repo.updateComplaintStatus(c.id, _selectedStatus);
-                  widget.onStatusChanged();
-                  if (ctx.mounted) Navigator.of(ctx).pop();
-                },
+              if (_selectedStatus == 'resolved' ||
+                  _selectedStatus == 'rejected') ...[
+                TextField(
+                  controller: _decisionController,
+                  maxLines: 3,
+                  maxLength: 500,
+                  decoration: InputDecoration(
+                    alignLabelWithHint: true,
+                    labelText: AppLocalizations.of(context)
+                        .complaintDecisionLabel,
+                    helperText: AppLocalizations.of(context)
+                        .complaintDecisionHint,
+                    helperMaxLines: 2,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+              ],
+              FilledButton(
+                onPressed: _saving ? null : () => _saveStatus(c),
                 child: Text(AppLocalizations.of(context).save),
               ),
               const SizedBox(height: 8),
@@ -566,27 +666,19 @@ class _ComplaintDetailSheetState extends ConsumerState<_ComplaintDetailSheet> {
                 maxLines: 3,
               ),
               const SizedBox(height: 8),
-              ElevatedButton(
-                onPressed: () async {
-                  if (_noteController.text.trim().isEmpty) return;
-                  final repo = ref.read(complaintsRepositoryProvider);
-                  // Resolve both the messenger and the message BEFORE the
-                  // await: this is a StatelessWidget sheet, so there is no
-                  // State.mounted to check afterwards.
-                  final messenger = ScaffoldMessenger.of(context);
-                  final errorText = AppLocalizations.of(context)
-                      .somethingWentWrong;
-                  try {
-                    await repo.addAdminNote(c.id, _noteController.text.trim());
-                    _noteController.clear();
-                    widget.onStatusChanged();
-                  } catch (e) {
-                    messenger.showTrackedSnackBar(
-                      SnackBar(content: Text(errorText)),
-                    );
-                  }
-                },
+              FilledButton.tonal(
+                onPressed: _saving ? null : () => _addNote(c),
                 child: Text(AppLocalizations.of(context).addNote),
+              ),
+              const SizedBox(height: 24),
+              OutlinedButton.icon(
+                onPressed: _saving ? null : () => _confirmDelete(c),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: Theme.of(context).colorScheme.error,
+                  side: BorderSide(color: Theme.of(context).colorScheme.error),
+                ),
+                icon: const Icon(Icons.delete_outline_rounded),
+                label: Text(AppLocalizations.of(context).complaintDelete),
               ),
             ],
           ),

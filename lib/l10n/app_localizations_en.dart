@@ -10926,4 +10926,38 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get merchantRemoved => 'Merchant removed';
+
+  @override
+  String get complaintDelete => 'Delete complaint';
+
+  @override
+  String get complaintDeleteConfirmTitle => 'Delete this complaint?';
+
+  @override
+  String get complaintDeleteConfirmBody =>
+      'The complaint and its notifications will be removed for good. A linked chat or sanction stays, but is no longer linked to it.';
+
+  @override
+  String get complaintDeleted => 'Complaint deleted';
+
+  @override
+  String get complaintDeleteFailed =>
+      'Could not delete the complaint. Please try again.';
+
+  @override
+  String get complaintStatusSaved => 'Status updated';
+
+  @override
+  String get complaintNoteAdded => 'Note added';
+
+  @override
+  String get complaintDeleteNoPermission =>
+      'You do not have permission to delete this complaint.';
+
+  @override
+  String get complaintDecisionLabel => 'Decision for the customer';
+
+  @override
+  String get complaintDecisionHint =>
+      'The customer sees this text. Internal admin notes stay private.';
 }

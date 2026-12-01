@@ -4005,5 +4005,15 @@
   "walletPayeeCopy": "Copy",
   "walletPayeeCopied": "Copied",
   "walletGraceNeutral": "Pay the amount you owe to keep your shop open.",
-  "merchantRemoved": "Merchant removed"
+  "merchantRemoved": "Merchant removed",
+  "complaintDelete": "Delete complaint",
+  "complaintDeleteConfirmTitle": "Delete this complaint?",
+  "complaintDeleteConfirmBody": "The complaint and its notifications will be removed for good. A linked chat or sanction stays, but is no longer linked to it.",
+  "complaintDeleted": "Complaint deleted",
+  "complaintDeleteFailed": "Could not delete the complaint. Please try again.",
+  "complaintStatusSaved": "Status updated",
+  "complaintNoteAdded": "Note added",
+  "complaintDeleteNoPermission": "You do not have permission to delete this complaint.",
+  "complaintDecisionLabel": "Decision for the customer",
+  "complaintDecisionHint": "The customer sees this text. Internal admin notes stay private."
 }

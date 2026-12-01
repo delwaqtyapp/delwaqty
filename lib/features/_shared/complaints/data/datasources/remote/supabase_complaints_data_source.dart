@@ -59,7 +59,15 @@ class SupabaseComplaintsDataSource {
       updates['resolved_at'] = DateTime.now().toIso8601String();
     }
     if (resolutionNote != null) updates['resolution_note'] = resolutionNote;
-    await _client.from('complaints').update(updates).eq('id', id);
+    final rows = await _client
+        .from('complaints')
+        .update(updates)
+        .eq('id', id)
+        .select('id');
+    // RLS refuses silently (0 rows, no error): surface it.
+    if (rows.isEmpty) {
+      throw StateError('complaint not updated');
+    }
     return getComplaintById(id);
   }
 
@@ -81,6 +89,14 @@ class SupabaseComplaintsDataSource {
   }
 
   Future<void> deleteComplaint(String id) async {
-    await _client.from('complaints').delete().eq('id', id);
+    final rows = await _client
+        .from('complaints')
+        .delete()
+        .eq('id', id)
+        .select('id');
+    // RLS refuses silently (0 rows, no error): treat it as a failure.
+    if (rows.isEmpty) {
+      throw StateError('complaint not deleted');
+    }
   }
 }

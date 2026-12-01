@@ -20327,6 +20327,66 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Merchant removed'**
   String get merchantRemoved;
+
+  /// No description provided for @complaintDelete.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete complaint'**
+  String get complaintDelete;
+
+  /// No description provided for @complaintDeleteConfirmTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete this complaint?'**
+  String get complaintDeleteConfirmTitle;
+
+  /// No description provided for @complaintDeleteConfirmBody.
+  ///
+  /// In en, this message translates to:
+  /// **'The complaint and its notifications will be removed for good. A linked chat or sanction stays, but is no longer linked to it.'**
+  String get complaintDeleteConfirmBody;
+
+  /// No description provided for @complaintDeleted.
+  ///
+  /// In en, this message translates to:
+  /// **'Complaint deleted'**
+  String get complaintDeleted;
+
+  /// No description provided for @complaintDeleteFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not delete the complaint. Please try again.'**
+  String get complaintDeleteFailed;
+
+  /// No description provided for @complaintStatusSaved.
+  ///
+  /// In en, this message translates to:
+  /// **'Status updated'**
+  String get complaintStatusSaved;
+
+  /// No description provided for @complaintNoteAdded.
+  ///
+  /// In en, this message translates to:
+  /// **'Note added'**
+  String get complaintNoteAdded;
+
+  /// No description provided for @complaintDeleteNoPermission.
+  ///
+  /// In en, this message translates to:
+  /// **'You do not have permission to delete this complaint.'**
+  String get complaintDeleteNoPermission;
+
+  /// No description provided for @complaintDecisionLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Decision for the customer'**
+  String get complaintDecisionLabel;
+
+  /// No description provided for @complaintDecisionHint.
+  ///
+  /// In en, this message translates to:
+  /// **'The customer sees this text. Internal admin notes stay private.'**
+  String get complaintDecisionHint;
 }
 
 class _AppLocalizationsDelegate

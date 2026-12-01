@@ -1,10 +1,14 @@
 import 'package:delwaqty/core/theme/app_colors.dart';
+import 'package:delwaqty/core/theme/app_spacing.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:delwaqty/features/admin/admin_shell.dart';
+import 'package:delwaqty/features/admin/financial/presentation/providers/admin_financial_providers.dart';
+import 'package:delwaqty/features/admin/presentation/providers/work_request_providers.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/shared/widgets/design/premium_card.dart';
+import 'package:delwaqty/shared/widgets/count_badge.dart';
 
 class AdminQuickActionsPage extends ConsumerStatefulWidget {
   const AdminQuickActionsPage({super.key});
@@ -297,6 +301,7 @@ class _AdminQuickActionsPageState extends ConsumerState<AdminQuickActionsPage> {
                 : ListView(
                     padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
                     children: [
+                      if (_query.isEmpty) const UrgentInboxSection(),
                       for (int g = 0; g < filtered.length; g++) ...[
                         Padding(
                           padding: const EdgeInsetsDirectional.only(
@@ -390,6 +395,154 @@ class _ActionTile extends StatelessWidget {
                 maxLines: 2,
                 textAlign: TextAlign.center,
                 overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.labelSmall
+                    ?.copyWith(fontWeight: FontWeight.w600, height: 1.2),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Live urgent inbox (PR2): one box per kind of incoming application with
+/// its pending count, refreshed every 20 s by
+/// pendingWorkRequestCountsProvider; the push notification covers the
+/// instant case. Tapping a box opens the Applications page.
+class UrgentInboxSection extends ConsumerWidget {
+  const UrgentInboxSection({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context);
+    final cs = Theme.of(context).colorScheme;
+    // Owner-only while the 555 gate is owner-only (#985): non-owner admins
+    // get no urgent inbox, tile or badge.
+    final isOwner = ref.watch(adminIsOwnerProvider).value ?? false;
+    if (!isOwner) return const SizedBox.shrink();
+    final counts =
+        ref.watch(pendingWorkRequestCountsProvider).asData?.value ??
+        const <String, int>{};
+    final boxes = <(String, String, IconData, Color)>[
+      (
+        'merchant',
+        l10n.workRequestTypeMerchant,
+        Icons.storefront_rounded,
+        AppColors.brandPurple,
+      ),
+      (
+        'provider',
+        l10n.workRequestTypeProvider,
+        Icons.home_repair_service_rounded,
+        AppColors.brandTeal,
+      ),
+      (
+        'driver',
+        l10n.workRequestTypeDriver,
+        Icons.delivery_dining_rounded,
+        AppColors.warningLight,
+      ),
+    ];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsetsDirectional.only(
+            top: 18,
+            start: 4,
+            bottom: 10,
+          ),
+          child: Text(
+            l10n.adminUrgentInbox,
+            style: Theme.of(context).textTheme.titleSmall?.copyWith(
+              fontWeight: FontWeight.w800,
+              color: cs.onSurfaceVariant,
+            ),
+          ),
+        ),
+        PremiumCard(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 14),
+          child: LayoutBuilder(
+            builder: (context, c) {
+              final w = c.maxWidth / 4;
+              return Wrap(
+                children: [
+                  for (final (type, label, icon, color) in boxes)
+                    SizedBox(
+                      width: w,
+                      child: _UrgentBox(
+                        label: label,
+                        icon: icon,
+                        color: color,
+                        count: counts[type] ?? 0,
+                        onTap: () =>
+                            context.push('/admin/work-requests?type=$type'),
+                      ),
+                    ),
+                ],
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _UrgentBox extends StatelessWidget {
+  const _UrgentBox({
+    required this.label,
+    required this.icon,
+    required this.color,
+    required this.count,
+    required this.onTap,
+  });
+
+  final String label;
+  final IconData icon;
+  final Color color;
+  final int count;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      label: label,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 6),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Badge(
+                isLabelVisible: count > 0,
+                label: CountBadge(count: count),
+                backgroundColor: Colors.transparent,
+                child: Container(
+                  width: 48,
+                  height: 48,
+                  decoration: BoxDecoration(
+                    color: color.withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
+                  ),
+                  child: Icon(icon, color: color, size: 24),
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                label,
+                maxLines: 2,
+                textAlign: TextAlign.center,
+                overflow: TextOverflow.ellipsis,
+                // Capped scale: at large text scales an uncapped label
+                // breaks mid-word inside the narrow box (#312 review).
+                textScaler: TextScaler.linear(
+                  MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.25),
+                ),
                 style: Theme.of(context).textTheme.labelSmall
                     ?.copyWith(fontWeight: FontWeight.w600, height: 1.2),
               ),

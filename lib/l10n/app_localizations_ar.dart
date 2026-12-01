@@ -9066,7 +9066,55 @@ class AppLocalizationsAr extends AppLocalizations {
   String get workRequestsEmpty => 'مفيش طلبات معلقة';
 
   @override
+  String get workRequestsEmptyApproved => 'مفيش طلبات مقبولة';
+
+  @override
+  String get workRequestsEmptyRejected => 'مفيش طلبات مرفوضة';
+
+  @override
+  String get workRequestsEmptyAll => 'مفيش طلبات لسه';
+
+  @override
   String get workRequestsOwnerOnly => 'مراجعة الطلبات للمالك فقط';
+
+  @override
+  String get workRequestDetails => 'تفاصيل الطلب';
+
+  @override
+  String get workRequestViewDetails => 'عرض التفاصيل';
+
+  @override
+  String get workRequestSubmittedAt => 'تاريخ التقديم';
+
+  @override
+  String get workRequestsTitleShort => 'طلبات العمل';
+
+  @override
+  String get workRequestFilterType => 'النوع';
+
+  @override
+  String get workRequestRejectTitle => 'رفض الطلب';
+
+  @override
+  String get workRequestReasonRequired => 'سبب الرفض مطلوب';
+
+  @override
+  String get workRequestNoDocuments => 'مفيش مستندات مرفقة';
+
+  @override
+  String get workRequestTypeAreaAdmin => 'مسؤول منطقة';
+
+  @override
+  String get workRequestFieldFullName => 'الاسم الكامل';
+
+  @override
+  String get workRequestFieldService => 'الخدمة';
+
+  @override
+  String get workRequestDocuments => 'المستندات';
+
+  @override
+  String get adminUrgentInbox => 'محتاج تدخلك دلوقتي';
 
   @override
   String get workRequestTypeMerchant => 'تاجر';

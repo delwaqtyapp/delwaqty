@@ -328,16 +328,23 @@ jobs:
               sys.exit(1)
           print('Release config gate OK:', sys.argv[1])
           PYEOF
+      # The repo is public: artifacts are downloadable by any signed-in GitHub
+      # user. Nothing is uploaded from pull requests. The signed release APKs
+      # are uploaded ONLY on a push to master, because the development
+      # publisher (tool/publish_development.py) downloads the *-release-*
+      # artifacts of the master run it is given; short retention keeps the
+      # exposure window small.
       - name: Upload debug APK
+        if: github.event_name == 'push'
         uses: actions/upload-artifact@v4
         with:
           name: delwaqty-${{ matrix.flavor }}-debug-${{ github.run_number }}
           path: build/app/outputs/flutter-apk/app-${{ matrix.flavor }}-debug.apk
-          retention-days: 14
+          retention-days: 3
       - name: Upload release APK
-        if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+        if: github.event_name == 'push'
         uses: actions/upload-artifact@v4
         with:
           name: delwaqty-${{ matrix.flavor }}-release-${{ github.run_number }}
           path: build/app/outputs/flutter-apk/app-${{ matrix.flavor }}-release.apk
-          retention-days: 90
+          retention-days: 3

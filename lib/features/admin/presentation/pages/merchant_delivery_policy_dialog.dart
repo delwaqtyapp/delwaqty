@@ -86,9 +86,7 @@ Future<void> showMerchantDeliveryPolicyDialog(
               TextField(
                 controller: minutes,
                 keyboardType: TextInputType.number,
-                decoration: InputDecoration(
-                  labelText: l10n.deliveryTimeMinutes,
-                ),
+                decoration: InputDecoration(labelText: l10n.deliveryTime),
               ),
               TextField(
                 controller: reason,

@@ -25,6 +25,26 @@ List<String> orderStatusDbValues(OrderStatus status) => switch (status) {
   _ => [status.name],
 };
 
+/// Maps a stored orders.status value onto the Dart enum. Fail-closed: an
+/// unrecognized value becomes OrderStatus.preparing (not cancellable,
+/// no refund/rating/delivered styling), never pending - mapping an
+/// unknown status to pending would wrongly offer the customer a Cancel
+/// button for an order the merchant may already be preparing.
+OrderStatus parseOrderStatus(String status) {
+  const dbToEnum = <String, OrderStatus>{
+    'pending': OrderStatus.pending,
+    'confirmed': OrderStatus.confirmed,
+    'preparing': OrderStatus.preparing,
+    'ready': OrderStatus.ready,
+    'delivering': OrderStatus.inTransit,
+    'picked_up': OrderStatus.pickedUp,
+    'in_transit': OrderStatus.inTransit,
+    'delivered': OrderStatus.delivered,
+    'cancelled': OrderStatus.cancelled,
+  };
+  return dbToEnum[status] ?? OrderStatus.preparing;
+}
+
 class SupabaseOrderDataSource {
   SupabaseOrderDataSource(this._client, this._logger);
 
@@ -105,28 +125,13 @@ class SupabaseOrderDataSource {
   }
 
   OrderStatus _parseStatus(String status) {
-    // The database CHECK on orders.status allows:
-    //   pending, confirmed, preparing, ready, delivering, delivered, cancelled
-    // The Dart enum also has pickedUp ('picked_up') and inTransit
-    // ('in_transit'), which the DB never stores. Map the DB vocabulary
-    // onto the enum so a shipped order is not displayed as "pending".
-    const dbToEnum = <String, OrderStatus>{
-      'pending': OrderStatus.pending,
-      'confirmed': OrderStatus.confirmed,
-      'preparing': OrderStatus.preparing,
-      'ready': OrderStatus.ready,
-      'delivering': OrderStatus.inTransit,
-      'picked_up': OrderStatus.pickedUp,
-      'in_transit': OrderStatus.inTransit,
-      'delivered': OrderStatus.delivered,
-      'cancelled': OrderStatus.cancelled,
-    };
-    final mapped = dbToEnum[status];
-    if (mapped != null) return mapped;
-    return OrderStatus.values.firstWhere(
-      (s) => s.name == status,
-      orElse: () => OrderStatus.pending,
-    );
+    final parsed = parseOrderStatus(status);
+    // 'preparing' is the only known value that maps to preparing, so a
+    // preparing result for anything else means the fallback fired.
+    if (parsed == OrderStatus.preparing && status != 'preparing') {
+      _logger.w('unknown order status "$status", failing closed to preparing');
+    }
+    return parsed;
   }
 
   PaymentStatus _parsePaymentStatus(String status) {

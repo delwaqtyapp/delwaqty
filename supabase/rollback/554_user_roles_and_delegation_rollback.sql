@@ -1,0 +1,59 @@
+-- Rollback of 554. Restores the owner-only 534 wrappers for
+-- grant_admin_permission(uuid,text) / revoke_admin_permission(uuid,text) and
+-- removes the multi-role objects. Refuses while any extra role exists, so no
+-- user silently loses a role: revoke them with owner_revoke_user_role first.
+-- Grants written through the 3-argument functions keep their region_id; the
+-- old 2-argument functions ignore it.
+DO $r$
+BEGIN
+  IF to_regclass('public.user_roles') IS NOT NULL
+     AND EXISTS (SELECT 1 FROM public.user_roles) THEN
+    RAISE EXCEPTION '554 rollback aborted: user_roles still has rows - revoke them first';
+  END IF;
+END
+$r$;
+
+DROP FUNCTION IF EXISTS public.grant_admin_permission(uuid, text, uuid);
+DROP FUNCTION IF EXISTS public.revoke_admin_permission(uuid, text, uuid);
+
+CREATE FUNCTION public.grant_admin_permission(p_admin_id uuid, p_permission text)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+BEGIN
+  IF auth.uid() IS NULL OR NOT public._is_owner_uid(auth.uid()) THEN
+    RAISE EXCEPTION 'forbidden: owner only' USING ERRCODE = '42501';
+  END IF;
+  PERFORM public._legacy_grant_admin_permission(p_admin_id => p_admin_id, p_permission => p_permission);
+END;
+$function$;
+REVOKE ALL ON FUNCTION public.grant_admin_permission(uuid, text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.grant_admin_permission(uuid, text) TO authenticated, service_role;
+
+CREATE FUNCTION public.revoke_admin_permission(p_admin_id uuid, p_permission text)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+BEGIN
+  IF auth.uid() IS NULL OR NOT public._is_owner_uid(auth.uid()) THEN
+    RAISE EXCEPTION 'forbidden: owner only' USING ERRCODE = '42501';
+  END IF;
+  PERFORM public._legacy_revoke_admin_permission(p_admin_id => p_admin_id, p_permission => p_permission);
+END;
+$function$;
+REVOKE ALL ON FUNCTION public.revoke_admin_permission(uuid, text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.revoke_admin_permission(uuid, text) TO authenticated, service_role;
+
+DROP FUNCTION IF EXISTS public.set_active_app_role(text);
+DROP FUNCTION IF EXISTS public.my_roles();
+DROP FUNCTION IF EXISTS public.owner_revoke_user_role(uuid, text, text);
+DROP FUNCTION IF EXISTS public.owner_grant_user_role(uuid, text, text);
+DROP FUNCTION IF EXISTS public._region_within(uuid, uuid);
+DROP FUNCTION IF EXISTS public._owner_only_permission(text);
+DROP TABLE IF EXISTS public.user_active_role;
+DROP TABLE IF EXISTS public.user_roles;
+UPDATE public.platform_settings SET feature_flags = feature_flags - 'multi_role_enabled';

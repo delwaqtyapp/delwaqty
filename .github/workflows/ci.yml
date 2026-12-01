@@ -176,6 +176,7 @@ jobs:
           -f supabase/tests/587_sweep_grants_and_review_view_test.sql
           -f supabase/tests/588_sweep_grants_destructive_test.sql
           -f supabase/tests/590_commission_single_source_test.sql
+          -f supabase/tests/590_commission_region_scope_test.sql
           -f supabase/tests/delete_user_data_583_regression.sql
           -f supabase/tests/admin_create_notification_584_regression.sql
           -f supabase/tests/financial_helpers_561_regression.sql

@@ -23,6 +23,13 @@ BEGIN
   IF (SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.set_commission_rate(text,text,numeric,date,text)'::regprocedure) <> '9f149a5f92d96f2a5d2c758a65a3afaf' THEN
     RAISE EXCEPTION '590 A0: set_commission_rate changed since review';
   END IF;
+  -- settlement falls back to 0% when a rate is missing: both defaults must exist today
+  IF NOT EXISTS (SELECT 1 FROM public.commission_rules c WHERE c.entity_type='account_type' AND c.entity_key='merchant'
+       AND c.is_active AND c.effective_from <= CURRENT_DATE AND (c.effective_to IS NULL OR c.effective_to >= CURRENT_DATE))
+     OR NOT EXISTS (SELECT 1 FROM public.commission_rules c WHERE c.entity_type='account_type' AND c.entity_key='driver'
+       AND c.is_active AND c.effective_from <= CURRENT_DATE AND (c.effective_to IS NULL OR c.effective_to >= CURRENT_DATE)) THEN
+    RAISE EXCEPTION '590 A0: no active merchant or driver account_type commission rule';
+  END IF;
   -- the rows we retire must equal the merchant default today
   IF EXISTS (
     SELECT 1 FROM public.commission_rules c
@@ -145,14 +152,17 @@ BEGIN
     RAISE EXCEPTION 'Merchant rates are set on the merchant account type';
   END IF;
 
-  -- Regional scope: a per-account override may only target a user whose region is within the
-  -- caller's authorized scope. Global rules are platform-wide.
+  -- Regional scope: a per-account override must target a member whose region resolves (merchant store
+  -- location, else member region preference, else users.region_id) and lies in the caller's write
+  -- scope. A region-scoped admin is refused when the region cannot be resolved; owner and country
+  -- admins pass (_admin_write_scope). Global rules are platform-wide.
   IF p_entity_type = 'account' THEN
-    SELECT urp.region_id INTO v_region
-      FROM public.user_region_preferences urp
-     WHERE urp.user_id = p_entity_key::uuid
-     LIMIT 1;
-    IF v_region IS NOT NULL AND NOT public._region_in_scope(auth.uid(), v_region) THEN
+    v_region := COALESCE(
+      (SELECT public._merchant_region_id(m.id) FROM public.merchants m
+        WHERE m.owner_user_id = p_entity_key::uuid ORDER BY m.created_at LIMIT 1),
+      public._member_region_id(p_entity_key::uuid),
+      (SELECT u.region_id FROM public.users u WHERE u.id = p_entity_key::uuid));
+    IF NOT public._admin_write_scope(v_region) THEN
       RAISE EXCEPTION 'Outside authorized region';
     END IF;
   END IF;

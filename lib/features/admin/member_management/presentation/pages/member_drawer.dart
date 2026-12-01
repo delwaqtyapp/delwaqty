@@ -3541,16 +3541,18 @@ class MemberPermissionChip extends StatelessWidget {
     Color onFill = Colors.white;
     final BorderSide side;
     if (isGranted) {
+      // White label on a fill that is darkened until white reads >= 4.5:1,
+      // in both themes (review #315 v2.2: the per-fill picker chose near-black
+      // on the light purple).
+      final solid = memberChipGrantedFill(cs.primary);
       fill = enabled
-          ? memberChipGrantedFill(cs.primary, dark)
-          : Color.alphaBlend(
-              cs.primary.withValues(alpha: dark ? 0.6 : 0.88),
-              cs.surface,
+          ? solid
+          : memberChipGrantedFill(
+              Color.lerp(solid, const Color(0xFF8A8799), 0.3)!,
             );
-      onFill = memberChipOnColor(fill);
-      labelColor = onFill;
+      labelColor = Colors.white;
       side = enabled
-          ? BorderSide(color: cs.primary)
+          ? BorderSide(color: solid)
           : BorderSide(color: cs.onSurface.withValues(alpha: 0.7), width: 1.5);
     } else if (enabled) {
       fill = Colors.transparent;
@@ -3566,14 +3568,57 @@ class MemberPermissionChip extends StatelessWidget {
     // to ~38% opacity whatever colours we set, which is the 2:1 contrast
     // problem. The chip stays "enabled" for painting; taps are ignored and
     // the semantics say disabled.
+    return LayoutBuilder(
+      builder: (context, box) {
+        // 32 = chip padding (28) + slack; granted/busy chips also carry the
+        // check or spinner slot (+28). Give the label a hard
+        // width so a long name wraps and the chip grows with it (the chip's own
+        // sizing left a 2-line label overflowing a one-line chip).
+        final maxLabel = box.maxWidth.isFinite
+            ? (box.maxWidth - (isGranted || isBusy ? 60 : 32)).clamp(
+                40.0,
+                double.infinity,
+              )
+            : double.infinity;
+        return _buildChip(
+          context,
+          cs: cs,
+          fill: fill,
+          labelColor: labelColor,
+          onFill: onFill,
+          side: side,
+          maxLabel: maxLabel,
+        );
+      },
+    );
+  }
+
+  Widget _buildChip(
+    BuildContext context, {
+    required ColorScheme cs,
+    required Color fill,
+    required Color labelColor,
+    required Color onFill,
+    required BorderSide side,
+    required double maxLabel,
+  }) {
     return Semantics(
       enabled: enabled,
       child: IgnorePointer(
         ignoring: !enabled,
         child: FilterChip(
-          label: Text(label),
-          labelStyle: WidgetStateTextStyle.resolveWith(
-            (_) => TextStyle(fontSize: 12, color: labelColor),
+          // The chip's default label is one line with a fade; permission names
+          // are long ("Admin Management"), so wrap instead of cutting.
+          label: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: maxLabel),
+            child: Text(
+              label,
+              softWrap: true,
+              maxLines: 3,
+              textWidthBasis: TextWidthBasis.longestLine,
+              overflow: TextOverflow.visible,
+              style: TextStyle(fontSize: 12, color: labelColor),
+            ),
           ),
           selected: isGranted,
           showCheckmark: true,
@@ -3599,23 +3644,19 @@ class MemberPermissionChip extends StatelessWidget {
   }
 }
 
-/// White or near-black, whichever reads better on [fill] (the light scheme's
-/// onPrimary is dark and the dark scheme's white only reaches 4.2:1 on the
-/// violet, so neither is safe to hard-code).
+/// Deepens [c] until white text reaches 4.5:1 on it. The same chip is used in
+/// light and dark mode, so the fill is derived, never hard-coded.
 @visibleForTesting
-Color memberChipOnColor(Color fill) {
-  const dark = Color(0xFF14121C);
-  double c(Color a, Color b) {
+Color memberChipGrantedFill(Color c) {
+  double contrast(Color a, Color b) {
     final la = a.computeLuminance(), lb = b.computeLuminance();
     final hi = la > lb ? la : lb, lo = la > lb ? lb : la;
     return (hi + 0.05) / (lo + 0.05);
   }
 
-  return c(Colors.white, fill) >= c(dark, fill) ? Colors.white : dark;
+  var out = c;
+  for (var i = 0; i < 20 && contrast(Colors.white, out) < 4.5; i++) {
+    out = Color.lerp(out, Colors.black, 0.08)!;
+  }
+  return out;
 }
-
-/// Solid fill of an enabled granted chip: the brand colour, deepened a little
-/// in dark mode so white text reaches 4.5:1 on it.
-@visibleForTesting
-Color memberChipGrantedFill(Color primary, bool dark) =>
-    dark ? Color.lerp(primary, Colors.black, 0.25)! : primary;

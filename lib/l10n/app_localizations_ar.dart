@@ -152,6 +152,26 @@ class AppLocalizationsAr extends AppLocalizations {
   String get save => 'حفظ';
 
   @override
+  String get merchantDeliveryPolicyTitle => 'شروط التوصيل';
+
+  @override
+  String get merchantDeliveryPolicySaved => 'اتحدّثت شروط التوصيل';
+
+  @override
+  String get merchantDeliveryPolicyFailed => 'معرفناش نحدّث شروط التوصيل';
+
+  @override
+  String merchantDeliveryPolicyRange(String min, String max) {
+    return 'من $min لـ $max';
+  }
+
+  @override
+  String get merchantDeliveryPolicyMinutes => 'دقيقة';
+
+  @override
+  String get merchantDeliveryPolicyReasonOptional => 'اختياري';
+
+  @override
   String get cancel => 'إلغاء';
 
   @override

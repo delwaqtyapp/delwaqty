@@ -10,6 +10,7 @@ import 'package:delwaqty/shared/widgets/animated_fade_in.dart';
 import 'package:delwaqty/shared/widgets/premium_empty_state.dart';
 import 'package:delwaqty/shared/widgets/app_loader.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/pages/cashier_license_page.dart';
+import 'package:delwaqty/features/admin/presentation/pages/merchant_delivery_policy_dialog.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
 
@@ -179,6 +180,14 @@ class _AdminMerchantsPageState extends ConsumerState<AdminMerchantsPage> {
                             ),
                           ),
                         ),
+                        onDeliveryPolicy: () async {
+                          await showMerchantDeliveryPolicyDialog(
+                            context,
+                            ref,
+                            merchant,
+                          );
+                          ref.invalidate(adminMerchantsProvider);
+                        },
                         onDeleteMerchant: () =>
                             _confirmDeleteMerchant(context, ref, merchant),
                       ),
@@ -451,6 +460,7 @@ class _MerchantTile extends StatelessWidget {
     required this.onStatusChanged,
     required this.onManageProducts,
     required this.onCashierLicense,
+    required this.onDeliveryPolicy,
     required this.onDeleteMerchant,
   });
 
@@ -459,6 +469,7 @@ class _MerchantTile extends StatelessWidget {
   final Function(String) onStatusChanged;
   final VoidCallback onManageProducts;
   final VoidCallback onCashierLicense;
+  final VoidCallback onDeliveryPolicy;
   final VoidCallback onDeleteMerchant;
 
   @override
@@ -529,6 +540,8 @@ class _MerchantTile extends StatelessWidget {
                         onManageProducts();
                       } else if (value == '__cashier') {
                         onCashierLicense();
+                      } else if (value == '__delivery') {
+                        onDeliveryPolicy();
                       } else if (value == '__delete') {
                         onDeleteMerchant();
                       } else {
@@ -559,6 +572,10 @@ class _MerchantTile extends StatelessWidget {
                       PopupMenuItem(
                         value: '__cashier',
                         child: Text(l10n.cashierLicenseTitle),
+                      ),
+                      PopupMenuItem(
+                        value: '__delivery',
+                        child: Text(l10n.merchantDeliveryPolicyTitle),
                       ),
                       PopupMenuItem(
                         value: '__delete',

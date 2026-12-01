@@ -153,6 +153,26 @@ class AppLocalizationsEn extends AppLocalizations {
   String get save => 'Save';
 
   @override
+  String get merchantDeliveryPolicyTitle => 'Delivery terms';
+
+  @override
+  String get merchantDeliveryPolicySaved => 'Delivery terms updated';
+
+  @override
+  String get merchantDeliveryPolicyFailed => 'Could not update delivery terms';
+
+  @override
+  String merchantDeliveryPolicyRange(String min, String max) {
+    return 'Enter $min to $max';
+  }
+
+  @override
+  String get merchantDeliveryPolicyMinutes => 'min';
+
+  @override
+  String get merchantDeliveryPolicyReasonOptional => 'Optional';
+
+  @override
   String get cancel => 'Cancel';
 
   @override

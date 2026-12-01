@@ -1,3 +1,8 @@
+-- Original ACLs restored below (from migrations; security's live pre-image supersedes if it differs):
+--   search_merchants_ar(text,int), search_products_ar(text,int): EXECUTE to authenticated, postgres, service_role
+--     (baseline 000; PUBLIC revoked; anon had none).
+--   _user_verified_badge(uuid): anon, authenticated, service_role (477). service_provider_effective_pricing(uuid):
+--     authenticated and anon (397). is_admin(uuid): anon already revoked by 413, so this rollback does not touch it.
 -- Rollback for 588 (restores the pre-588 grants/policies; 587 additive objects stay).
 DO $$
 DECLARE r regprocedure;
@@ -10,8 +15,7 @@ BEGIN
   END LOOP;
   FOR r IN SELECT p.oid::regprocedure FROM pg_proc p
             WHERE p.pronamespace = 'public'::regnamespace
-              AND (p.proname IN ('_user_verified_badge', 'service_provider_effective_pricing')
-                    OR (p.proname = 'is_admin' AND p.pronargs = 1))
+              AND p.proname IN ('_user_verified_badge', 'service_provider_effective_pricing')
   LOOP
     EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO anon', r);
   END LOOP;

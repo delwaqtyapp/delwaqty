@@ -57,7 +57,13 @@ begin
   perform public.is_admin();
   begin perform public.is_admin(gen_random_uuid()); assert false, 'anon is_admin(uuid)';
   exception when insufficient_privilege then null; end;
-  -- guest SELECT must return rows or empty, never an error, wherever anon holds a table grant
+  -- fire every function guest policies call, directly (does not depend on seeded rows): no error allowed
+  perform public._provider_is_owner(gen_random_uuid());
+  perform public._storage_doc_admin_scope(gen_random_uuid(), 'ORDER_VIEW');
+  perform public._merchant_is_active(gen_random_uuid());
+  perform public.is_merchant_owner(gen_random_uuid());
+  perform public._owns_merchant_row(gen_random_uuid());
+  -- guest SELECT must return rows or empty, never an error, wherever anon holds a table grant (smoke only; the direct calls above are the real check)
   declare t text;
   begin
     foreach t in array array['regions','categories','service_categories','service_providers','platform_settings',

@@ -3,9 +3,22 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
+import 'package:delwaqty/features/_shared/auth/data/saved_session_store.dart';
 import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
+
+/// Whether this phone holds a fingerprint-locked saved session for the
+/// signed-in account (the server flag is no longer the source of truth).
+final _fingerprintOnProvider = FutureProvider.autoDispose<bool>((ref) async {
+  final user = ref.watch(authStateProvider).whenOrNull(authenticated: (u) => u);
+  if (user == null) return false;
+  try {
+    return await ref.read(savedSessionStoreProvider).isSaved(user.id);
+  } catch (_) {
+    return false;
+  }
+});
 
 class PrivacySecurityPage extends ConsumerWidget {
   const PrivacySecurityPage({super.key});
@@ -14,12 +27,7 @@ class PrivacySecurityPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
     final cs = context.colorScheme;
-    final authState = ref.watch(authStateProvider);
-    final isBiometricEnabled =
-        authState.whenOrNull(
-          authenticated: (user) => user.isBiometricEnabled,
-        ) ??
-        false;
+    final isBiometricEnabled = ref.watch(_fingerprintOnProvider).value ?? false;
 
     return Scaffold(
       appBar: AppBar(
@@ -53,7 +61,10 @@ class PrivacySecurityPage extends ConsumerWidget {
                   label: isBiometricEnabled ? l10n.active : l10n.inactive,
                   isActive: isBiometricEnabled,
                 ),
-                onTap: () => context.push('/settings/fingerprint-login'),
+                onTap: () async {
+                  await context.push('/settings/fingerprint-login');
+                  ref.invalidate(_fingerprintOnProvider);
+                },
               ),
               _buildDivider(cs),
               _buildNavTile(

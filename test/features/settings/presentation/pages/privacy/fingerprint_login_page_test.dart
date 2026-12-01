@@ -17,7 +17,10 @@ class _FakeAuthNotifier extends AuthStateNotifier {
 }
 
 class _Store extends SavedSessionStore {
-  _Store({this.isOn = false, this.canUse = true});
+  _Store({this.isOn = false, this.canUse = true, this.others = const []});
+  List<SavedLoginAccount> others;
+  final pending = <String>[];
+  UnlockResult unlockResult = const UnlockResult(UnlockStatus.ok, 'tok-b');
   bool isOn;
   bool canUse;
   final saved = <String>[];
@@ -28,7 +31,22 @@ class _Store extends SavedSessionStore {
   @override
   Future<bool> isSaved(String userId) async => isOn;
   @override
-  Future<List<SavedLoginAccount>> accounts() async => const [];
+  Future<List<SavedLoginAccount>> accounts() async => [
+    if (isOn)
+      const SavedLoginAccount(userId: 'user-123', label: '+201001112233'),
+    ...others,
+  ];
+
+  @override
+  Future<UnlockResult> unlock(
+    String userId, {
+    required String promptMessage,
+    String? cancelText,
+  }) async => unlockResult;
+
+  @override
+  Future<void> addPendingRevoke(String userId, String refreshToken) async =>
+      pending.add('$userId|$refreshToken');
   @override
   Future<bool> save({
     required String userId,
@@ -47,11 +65,21 @@ class _Store extends SavedSessionStore {
   @override
   Future<void> remove(String userId) async {
     removed.add(userId);
-    isOn = false;
+    if (userId == 'user-123') isOn = false;
+    others = others.where((a) => a.userId != userId).toList();
   }
 }
 
 class _Service extends SavedSessionService {
+  _Service({this.revokeOk = true});
+  final bool revokeOk;
+  final revoked = <String>[];
+  @override
+  Future<bool> revokeRemote(String refreshToken) async {
+    revoked.add(refreshToken);
+    return revokeOk;
+  }
+
   @override
   String? get currentRefreshToken => 'rt-1';
   @override
@@ -69,10 +97,10 @@ final baseUser = User(
   createdAt: DateTime(2024, 1, 15),
 );
 
-Widget _app(_Store store) => ProviderScope(
+Widget _app(_Store store, [_Service? svc]) => ProviderScope(
   overrides: [
     savedSessionStoreProvider.overrideWithValue(store),
-    savedSessionServiceProvider.overrideWithValue(_Service()),
+    savedSessionServiceProvider.overrideWithValue(svc ?? _Service()),
     authStateProvider.overrideWith(_FakeAuthNotifier.new),
   ],
   child: const MaterialApp(
@@ -181,5 +209,52 @@ void main() {
     await tester.pumpAndSettle();
     expect(store.removed, isEmpty);
     expect(_on(tester), isTrue);
+  });
+
+  const other = SavedLoginAccount(userId: 'user-b', label: 'ops-admin');
+
+  testWidgets('one other saved account is listed and removing it revokes the '
+      'token on the server first', (tester) async {
+    final store = _Store(others: [other]);
+    final svc = _Service();
+    await tester.pumpWidget(_app(store, svc));
+    await tester.pumpAndSettle();
+    expect(find.text('ops-admin'), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.delete_outline_rounded));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Delete').last);
+    await tester.pumpAndSettle();
+    expect(svc.revoked, ['tok-b']);
+    expect(store.pending, isEmpty);
+    expect(store.removed, ['user-b']);
+    expect(find.text('ops-admin'), findsNothing);
+  });
+
+  testWidgets('offline removal queues the revoke and still removes', (
+    tester,
+  ) async {
+    final store = _Store(others: [other]);
+    await tester.pumpWidget(_app(store, _Service(revokeOk: false)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.delete_outline_rounded));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Delete').last);
+    await tester.pumpAndSettle();
+    expect(store.pending, ['user-b|tok-b']);
+    expect(store.removed, ['user-b']);
+  });
+
+  testWidgets('a canceled fingerprint prompt removes nothing', (tester) async {
+    final store = _Store(others: [other])
+      ..unlockResult = const UnlockResult(UnlockStatus.canceled);
+    final svc = _Service();
+    await tester.pumpWidget(_app(store, svc));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.delete_outline_rounded));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Delete').last);
+    await tester.pumpAndSettle();
+    expect(svc.revoked, isEmpty);
+    expect(store.removed, isEmpty);
   });
 }

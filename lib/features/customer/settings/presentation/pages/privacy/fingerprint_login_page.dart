@@ -28,6 +28,10 @@ class _FingerprintLoginPageState extends ConsumerState<FingerprintLoginPage> {
   String? _userId;
   List<SavedLoginAccount> _accounts = [];
 
+  /// Saved accounts other than the signed-in one (that one has the switch).
+  List<SavedLoginAccount> get _others =>
+      _accounts.where((a) => a.userId != _userId).toList();
+
   @override
   void initState() {
     super.initState();
@@ -148,18 +152,46 @@ class _FingerprintLoginPageState extends ConsumerState<FingerprintLoginPage> {
     await _removeAccount(account);
   }
 
+  /// Same order as the sign-in screen: the saved token is revoked on the
+  /// server first (queued when offline), then the phone copy is deleted.
   Future<void> _removeAccount(SavedLoginAccount account) async {
     final l10n = AppLocalizations.of(context);
-    if (!await _confirmOwner(l10n.deviceLockReason)) {
-      _toast(l10n.deviceLockFailed);
-      return;
+    final store = ref.read(savedSessionStoreProvider);
+    var pending = false;
+    var notRevoked = account.needsSignIn;
+    if (!account.needsSignIn) {
+      final res = await store.unlock(
+        account.userId,
+        promptMessage: l10n.biometricReason,
+      );
+      if (!mounted) return;
+      if (res.status == UnlockStatus.canceled) return;
+      final token = res.refreshToken;
+      if (res.status == UnlockStatus.ok && token != null) {
+        final revoked = await ref
+            .read(savedSessionServiceProvider)
+            .revokeRemote(token);
+        if (!revoked) {
+          await store.addPendingRevoke(account.userId, token);
+          pending = true;
+        }
+      } else {
+        notRevoked = true;
+      }
     }
     try {
-      await ref.read(savedSessionStoreProvider).remove(account.userId);
-      _toast(l10n.fingerprintDisabled);
+      await store.remove(account.userId);
     } catch (_) {
       _toast(l10n.somethingWentWrong);
+      return;
     }
+    _toast(
+      notRevoked
+          ? l10n.accountRemovedNotRevoked
+          : pending
+          ? l10n.accountRemovedPendingRevoke
+          : l10n.accountRemoved,
+    );
     await _load();
   }
 
@@ -284,10 +316,10 @@ class _FingerprintLoginPageState extends ConsumerState<FingerprintLoginPage> {
               onChanged: _busy ? null : _toggle,
             ),
           ]),
-          if (_accounts.length > 1) ...[
+          if (_others.isNotEmpty) ...[
             const SizedBox(height: 20),
             _buildSection(context, l10n.savedAccounts, [
-              for (var i = 0; i < _accounts.length; i++) ...[
+              for (var i = 0; i < _others.length; i++) ...[
                 if (i > 0)
                   Divider(
                     height: 1,
@@ -309,8 +341,8 @@ class _FingerprintLoginPageState extends ConsumerState<FingerprintLoginPage> {
                     ),
                     alignment: Alignment.center,
                     child: Text(
-                      _accounts[i].label.isNotEmpty
-                          ? _accounts[i].label[0].toUpperCase()
+                      _others[i].label.isNotEmpty
+                          ? _others[i].label[0].toUpperCase()
                           : '?',
                       style: context.textTheme.titleSmall?.copyWith(
                         color: cs.primary,
@@ -319,7 +351,7 @@ class _FingerprintLoginPageState extends ConsumerState<FingerprintLoginPage> {
                     ),
                   ),
                   title: Text(
-                    _accounts[i].label,
+                    _others[i].label,
                     style: context.textTheme.bodyMedium?.copyWith(
                       fontWeight: FontWeight.w600,
                     ),
@@ -330,7 +362,7 @@ class _FingerprintLoginPageState extends ConsumerState<FingerprintLoginPage> {
                       Icons.delete_outline_rounded,
                       color: AppColors.errorLight,
                     ),
-                    onPressed: () => _confirmRemove(_accounts[i]),
+                    onPressed: () => _confirmRemove(_others[i]),
                   ),
                 ),
               ],

@@ -188,6 +188,13 @@ class MerchantModule extends FeatureModule {
       onTap: (ctx, _) => ctx.push('/merchant-dashboard/reviews'),
     ),
     DrawerEntry(
+      id: 'provider-settings',
+      label: (ctx) => AppLocalizations.of(ctx).settings,
+      icon: Icons.settings_outlined,
+      position: DrawerPosition.settings,
+      onTap: (ctx, _) => ctx.push('/settings/privacy-security'),
+    ),
+    DrawerEntry(
       id: 'provider-support',
       label: (ctx) => AppLocalizations.of(ctx).support,
       icon: Icons.support_agent_rounded,

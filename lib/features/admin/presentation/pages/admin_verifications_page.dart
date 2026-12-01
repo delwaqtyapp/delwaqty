@@ -739,7 +739,6 @@ Future<String> _resolvedDocumentThumbUrl(String stored) {
   return cachedIdentityDocumentUrl(Supabase.instance.client, stored);
 }
 
-
 class _DocumentThumb extends StatelessWidget {
   const _DocumentThumb({
     required this.label,

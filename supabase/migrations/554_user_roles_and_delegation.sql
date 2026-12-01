@@ -315,6 +315,7 @@ AS $function$
 DECLARE
   v_actor uuid := auth.uid();
   v_owner boolean;
+  v_rows integer;
 BEGIN
   IF v_actor IS NULL OR NOT public._is_active_admin_uid(v_actor) THEN
     RAISE EXCEPTION 'Not authorized' USING ERRCODE = '42501';
@@ -363,6 +364,21 @@ BEGIN
   INSERT INTO public.admin_permission_grants (admin_id, permission, granted_by, region_id)
   VALUES (p_admin_id, p_permission, v_actor, p_region_id)
   ON CONFLICT DO NOTHING;
+  GET DIAGNOSTICS v_rows = ROW_COUNT;
+  IF v_rows = 0 THEN
+    -- Nothing was written. The baseline PK (admin_id, permission) ignores
+    -- region, so a row for another region (or an unscoped one) blocks this
+    -- insert. Never report success for a grant that did not land.
+    IF EXISTS (
+      SELECT 1 FROM public.admin_permission_grants g
+       WHERE g.admin_id = p_admin_id AND g.permission = p_permission
+         AND g.region_id IS NOT DISTINCT FROM p_region_id
+    ) THEN
+      RETURN;  -- the exact grant already exists: idempotent, no audit
+    END IF;
+    RAISE EXCEPTION 'A grant of this permission already exists for this admin in a different scope; revoke it first'
+      USING ERRCODE = '23505';
+  END IF;
 
   PERFORM public.write_audit(
     'ADMIN_PERMISSION_GRANTED', 'admin_permission_grants', p_admin_id::text,

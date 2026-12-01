@@ -181,6 +181,32 @@ BEGIN
   PERFORM pg_temp.as_user(c1);
   PERFORM pg_temp.must_fail(format('SELECT public.grant_admin_permission(%L,%L,%L)', a2, 'MEMBER_VIEW', r1), 'customer');
 
+  -- a grant that cannot land must never look like success (baseline PK is
+  -- (admin_id, permission); another scope's row may block the insert)
+  PERFORM pg_temp.as_user(o);
+  SELECT count(*) INTO n FROM public.audit_log WHERE action = 'ADMIN_PERMISSION_GRANTED';
+  PERFORM public.grant_admin_permission(a2, 'MEMBER_VIEW', r1c);   -- exact repeat: no-op, no audit
+  IF (SELECT count(*) FROM public.audit_log WHERE action = 'ADMIN_PERMISSION_GRANTED') <> n THEN
+    RAISE EXCEPTION 'idempotent repeat must not audit';
+  END IF;
+  DECLARE ok boolean; BEGIN
+    ok := true;
+    BEGIN PERFORM public.grant_admin_permission(a2, 'MEMBER_VIEW');   -- unscoped row beside the r1c row
+    EXCEPTION WHEN OTHERS THEN ok := false; END;
+    IF ok AND NOT EXISTS (SELECT 1 FROM public.admin_permission_grants WHERE admin_id = a2 AND permission = 'MEMBER_VIEW' AND region_id IS NULL) THEN
+      RAISE EXCEPTION 'unscoped grant returned success but wrote nothing';
+    END IF;
+    ok := true;
+    BEGIN PERFORM public.grant_admin_permission(a2, 'MEMBER_VIEW', r2);   -- same permission, second region
+    EXCEPTION WHEN OTHERS THEN ok := false; END;
+    IF ok AND NOT EXISTS (SELECT 1 FROM public.admin_permission_grants WHERE admin_id = a2 AND permission = 'MEMBER_VIEW' AND region_id = r2) THEN
+      RAISE EXCEPTION 'second-region grant returned success but wrote nothing';
+    END IF;
+  END;
+  -- put a1/the state back for the revoke checks below
+  DELETE FROM public.admin_permission_grants WHERE admin_id = a2 AND permission = 'MEMBER_VIEW' AND (region_id IS NULL OR region_id = r2);
+  PERFORM pg_temp.as_user(a1);
+
   -- single revoke leaves the others untouched
   PERFORM pg_temp.as_user(a1);
   PERFORM public.revoke_admin_permission(a2, 'MEMBER_VIEW');

@@ -36,7 +36,7 @@ BEGIN
   IF NOT (public.set_my_busy(30)->>'ok')::boolean THEN RAISE EXCEPTION 'set_my_busy failed'; END IF;
   PERFORM set_config('request.jwt.claim.sub', c::text, true);
   BEGIN PERFORM public.create_order(mer, jsonb_build_array(jsonb_build_object('product_id', pr, 'quantity', 1)),
-          'Test address', 30.0, 31.0, 'cash', null, null, null); v_err := NULL;
+          'Test address', 30.0, 31.0, 'cash', null, null, 'zz-526-k01'); v_err := NULL;
   EXCEPTION WHEN OTHERS THEN v_err := SQLERRM; END;
   IF v_err IS DISTINCT FROM 'MERCHANT_BUSY' THEN RAISE EXCEPTION 'expected MERCHANT_BUSY, got %', v_err; END IF;
   IF (SELECT busy_until FROM public.merchants_public WHERE id = mer) IS NULL THEN RAISE EXCEPTION 'view hides busy_until'; END IF;

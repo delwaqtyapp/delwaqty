@@ -92,7 +92,7 @@ begin
   -- keeps the old manual-flag-only behavior (covered by the 390 suite).
   perform set_config('request.jwt.claim.sub',t.customer_id::text,true);
   begin
-    perform public.create_order(t.store2,jsonb_build_array(jsonb_build_object('product_id',t.product3,'quantity',1)),'zz-test-address',0.001,0.001);
+    perform public.create_order(t.store2,jsonb_build_array(jsonb_build_object('product_id',t.product3,'quantity',1)),'zz-test-address',0.001,0.001, 'cash', null, null, 'zz-398-k01');
     raise exception 'TEST_FAIL_ALLCLOSED_ACCEPTED';
   exception when others then if sqlerrm<>'MERCHANT_CLOSED' then raise; end if; end;
   r := public.create_order(t.store3,jsonb_build_array(jsonb_build_object('product_id',t.product3,'quantity',1)),'zz-test-address',0.001,0.001,'cash',null,null,'zz-test-398-order');
@@ -112,7 +112,7 @@ begin
   end;
   update public.merchants set is_open=false where id=m;
   begin
-    perform public.create_order(m,jsonb_build_array(jsonb_build_object('product_id',sched_store,'quantity',1)),'zz-test-address',0.001,0.001);
+    perform public.create_order(m,jsonb_build_array(jsonb_build_object('product_id',sched_store,'quantity',1)),'zz-test-address',0.001,0.001, 'cash', null, null, 'zz-398-k02');
     raise exception 'TEST_FAIL_NOSCHED_CLOSED_ACCEPTED';
   exception when others then if sqlerrm<>'MERCHANT_CLOSED' then raise; end if; end;
 

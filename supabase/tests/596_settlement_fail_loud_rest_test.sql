@@ -37,7 +37,7 @@ BEGIN
   INSERT INTO public.service_providers(id,user_id,name,category_type)
     VALUES (sp1,p1,'Synthetic provider','plumbing');
   INSERT INTO public.service_bookings(id,user_id,provider_id,provider_name,category_type,status,scheduled_date,scheduled_time,address,estimated_price)
-    VALUES (b1,c,sp1,'Synthetic provider','plumbing','confirmed',CURRENT_DATE,'18:00','Synthetic address',200);
+    VALUES (b1,c,sp1,'Synthetic provider','plumbing','inProgress',CURRENT_DATE,'18:00','Synthetic address',200);
 
   PERFORM set_config('request.jwt.claim.sub', p1::text, true);
   PERFORM set_config('role','authenticated',true);
@@ -48,7 +48,7 @@ BEGIN
   PERFORM set_config('role','none',true);
   ASSERT v_err = 'COMMISSION_RATE_MISSING provider' AND v_state = 'P0001',
     '596A: completion without a rule did not raise fail-loud: ' || COALESCE(v_err,'<no error>') || ' ' || COALESCE(v_state,'');
-  ASSERT (SELECT status FROM public.service_bookings WHERE id = b1) = 'confirmed',
+  ASSERT (SELECT status FROM public.service_bookings WHERE id = b1) = 'inProgress',
     '596A: status changed despite the raise';
   ASSERT NOT EXISTS (SELECT 1 FROM public.platform_commissions
                       WHERE reference_type='service_booking' AND reference_id=b1),
@@ -60,7 +60,7 @@ BEGIN
   INSERT INTO public.service_providers(id,user_id,name,category_type)
     VALUES (sp2,p2,'Synthetic provider 2','plumbing');
   INSERT INTO public.service_bookings(id,user_id,provider_id,provider_name,category_type,status,scheduled_date,scheduled_time,address,estimated_price)
-    VALUES (b2,c,sp2,'Synthetic provider 2','plumbing','confirmed',CURRENT_DATE,'18:00','Synthetic address',200);
+    VALUES (b2,c,sp2,'Synthetic provider 2','plumbing','inProgress',CURRENT_DATE,'18:00','Synthetic address',200);
   INSERT INTO public.commission_rules(entity_type,entity_key,rate,currency,effective_from,is_active,description)
     VALUES ('account', p2::text, 0, 'EGP', date '2026-01-01', true, '596 test explicit zero');
 

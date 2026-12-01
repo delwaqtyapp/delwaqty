@@ -24,13 +24,21 @@ void main() {
 
   test('42501 stays forbidden, PGRST301 stays unauthenticated', () {
     expect(classifyAppError(_Pg('42501', 'x')), AppErrorKind.forbidden);
-    expect(classifyAppError(_Pg('PGRST301', 'x')), AppErrorKind.unauthenticated);
+    expect(
+      classifyAppError(_Pg('PGRST301', 'x')),
+      AppErrorKind.unauthenticated,
+    );
   });
 
   test('storage bucket-not-found and mime refusal are server issues', () {
-    expect(classifyAppError(Exception('Bucket not found')), AppErrorKind.server);
     expect(
-      classifyAppError(Exception('mime type application/octet-stream is not supported')),
+      classifyAppError(Exception('Bucket not found')),
+      AppErrorKind.server,
+    );
+    expect(
+      classifyAppError(
+        Exception('mime type application/octet-stream is not supported'),
+      ),
       AppErrorKind.server,
     );
   });
@@ -43,10 +51,25 @@ void main() {
   });
 
   test('auth status codes', () {
-    expect(classifyAppError(const AuthException(message: 'a', statusCode: 403)), AppErrorKind.forbidden);
-    expect(classifyAppError(const AuthException(message: 'a', statusCode: 429)), AppErrorKind.server);
-    expect(classifyAppError(const AuthException(message: 'a', statusCode: 422)), AppErrorKind.unknown);
-    expect(classifyAppError(const AuthException(message: 'a', statusCode: 400)), AppErrorKind.unauthenticated);
-    expect(classifyAppError(const AuthException(message: 'a')), AppErrorKind.unauthenticated);
+    expect(
+      classifyAppError(const AuthException(message: 'a', statusCode: 403)),
+      AppErrorKind.forbidden,
+    );
+    expect(
+      classifyAppError(const AuthException(message: 'a', statusCode: 429)),
+      AppErrorKind.server,
+    );
+    expect(
+      classifyAppError(const AuthException(message: 'a', statusCode: 422)),
+      AppErrorKind.unknown,
+    );
+    expect(
+      classifyAppError(const AuthException(message: 'a', statusCode: 400)),
+      AppErrorKind.unauthenticated,
+    );
+    expect(
+      classifyAppError(const AuthException(message: 'a')),
+      AppErrorKind.unauthenticated,
+    );
   });
 }

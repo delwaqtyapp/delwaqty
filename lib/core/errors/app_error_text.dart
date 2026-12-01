@@ -114,7 +114,7 @@ AppErrorKind classifyAppError(Object? error) {
   // Storage API failures: a missing bucket or a refused mime type is a server
   // configuration problem, not a permission problem.
   if (lowered.contains('bucket not found') ||
-      lowered.contains('mime type') && lowered.contains('not supported')) {
+      (lowered.contains('mime type') && lowered.contains('not supported'))) {
     return AppErrorKind.server;
   }
   if (lowered.contains('row-level security') ||

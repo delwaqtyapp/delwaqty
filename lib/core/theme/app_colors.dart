@@ -152,6 +152,10 @@ abstract final class AppColors {
   /// Dimmed surface for dark theme.
   static const Color surfaceDimDark = Color(0xFF141218);
 
+  /// Neutral grey a granted member-permission chip fill is lerped toward when
+  /// the chip is disabled (member management drawer).
+  static const Color memberChipDisabledGrey = Color(0xFF8A8799);
+
   /// Bright surface for light theme.
   static const Color surfaceBrightLight = Color(0xFFFFFBFE);
 

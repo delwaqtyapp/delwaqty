@@ -1,5 +1,6 @@
 import 'package:delwaqty/core/extensions/context_extensions.dart'
     show TrackedSnackBar;
+import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:delwaqty/core/utils/avatar_initial.dart';
 import 'package:flutter/material.dart';
@@ -3548,7 +3549,7 @@ class MemberPermissionChip extends StatelessWidget {
       fill = enabled
           ? solid
           : memberChipGrantedFill(
-              Color.lerp(solid, const Color(0xFF8A8799), 0.3)!,
+              Color.lerp(solid, AppColors.memberChipDisabledGrey, 0.3)!,
             );
       labelColor = Colors.white;
       side = enabled

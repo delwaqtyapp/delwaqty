@@ -217,11 +217,10 @@ class SupabaseDeliveryDataSource {
           for (final req in offered) {
             final expiresAt = DateTime.parse(req['expires_at'] as String);
             if (expiresAt.isBefore(DateTime.now())) continue;
-            final rideRow = await _client
-                .from('rides')
-                .select()
-                .eq('id', req['ride_id'] as String)
-                .maybeSingle();
+            // 581: the rides base row is closed to a driver who was only
+            // offered the ride. This RPC returns the offer-safe fields only
+            // (area-level dropoff, rounded coordinates, no recipient data).
+            final rideRow = await _fetchOfferRide(req['ride_id'] as String);
             if (rideRow == null) continue;
             if (rideRow['status'] != 'searching') continue;
             if (!isSupportedDeliveryServiceType(
@@ -233,6 +232,16 @@ class SupabaseDeliveryDataSource {
           }
           return offers;
         });
+  }
+
+  Future<Map<String, dynamic>?> _fetchOfferRide(String rideId) async {
+    final res = await _client.rpc(
+      'get_delivery_offer_ride',
+      params: {'p_ride_id': rideId},
+    );
+    final rows = res is List ? res : (res == null ? const [] : [res]);
+    if (rows.isEmpty) return null;
+    return Map<String, dynamic>.from(rows.first as Map);
   }
 
   // ── Lifecycle ──

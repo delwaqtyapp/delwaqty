@@ -235,13 +235,26 @@ class SupabaseDeliveryDataSource {
   }
 
   Future<Map<String, dynamic>?> _fetchOfferRide(String rideId) async {
-    final res = await _client.rpc(
-      'get_delivery_offer_ride',
-      params: {'p_ride_id': rideId},
-    );
-    final rows = res is List ? res : (res == null ? const [] : [res]);
-    if (rows.isEmpty) return null;
-    return Map<String, dynamic>.from(rows.first as Map);
+    try {
+      final res = await _client.rpc(
+        'get_delivery_offer_ride',
+        params: {'p_ride_id': rideId},
+      );
+      final rows = res is List ? res : (res == null ? const [] : [res]);
+      if (rows.isEmpty) return null;
+      return Map<String, dynamic>.from(rows.first as Map);
+    } on PostgrestException catch (e) {
+      // Rollout safety: before migration 581 is applied the RPC does not exist
+      // (PGRST202 / 42883). Fall back to the pre-581 base-row read so offers
+      // keep showing. After 581 the RPC exists and this branch never runs.
+      if (e.code != 'PGRST202' && e.code != '42883') rethrow;
+      final row = await _client
+          .from('rides')
+          .select()
+          .eq('id', rideId)
+          .maybeSingle();
+      return row == null ? null : Map<String, dynamic>.from(row);
+    }
   }
 
   // ── Lifecycle ──

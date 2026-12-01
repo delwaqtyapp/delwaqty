@@ -2868,6 +2868,22 @@
   "@barcodeUniqueHint": {
     "description": "Product form: barcodeUniqueHint"
   },
+  "merchantPriceHelper": "ده السعر اللي العميل بيدفعه. العمولة بتتخصم منه بعد تسليم الطلب، وانت بتستلم السعر ناقص العمولة.",
+  "@merchantPriceHelper": {
+    "description": "Merchant product form: what the price includes"
+  },
+  "merchantDeliveryFeeHelper": "رسوم التوصيل بتتضاف على فاتورة العميل. في الطلبات اللي بتتدفع مباشرة للمحل، السائق بيعرض سعر والعميل بيوافق عليه.",
+  "@merchantDeliveryFeeHelper": {
+    "description": "Merchant storefront: delivery fee helper"
+  },
+  "merchantMinOrderHelper": "أقل قيمة طلب المحل بيقبلها.",
+  "@merchantMinOrderHelper": {
+    "description": "Merchant storefront: min order helper"
+  },
+  "merchantDeliveryTimeHelper": "الوقت المتوقع للتوصيل بالدقيقة، بيظهر للعميل.",
+  "@merchantDeliveryTimeHelper": {
+    "description": "Merchant storefront: delivery time helper"
+  },
   "barcodeScanToFill": "امسح لملء الحقل",
   "@barcodeScanToFill": {
     "description": "Product form: barcodeScanToFill"

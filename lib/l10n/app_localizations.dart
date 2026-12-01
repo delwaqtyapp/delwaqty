@@ -15740,6 +15740,30 @@ abstract class AppLocalizations {
   /// **'One barcode per product in this store'**
   String get barcodeUniqueHint;
 
+  /// Merchant product form: what the price includes
+  ///
+  /// In en, this message translates to:
+  /// **'This is the price the customer pays. The platform commission is deducted from it after the order is delivered, so you receive the price minus the commission.'**
+  String get merchantPriceHelper;
+
+  /// Merchant storefront: delivery fee helper
+  ///
+  /// In en, this message translates to:
+  /// **'The delivery fee is added to the customer bill. For orders paid directly to the shop, the driver offers a price and the customer accepts it.'**
+  String get merchantDeliveryFeeHelper;
+
+  /// Merchant storefront: min order helper
+  ///
+  /// In en, this message translates to:
+  /// **'The lowest order value the shop accepts.'**
+  String get merchantMinOrderHelper;
+
+  /// Merchant storefront: delivery time helper
+  ///
+  /// In en, this message translates to:
+  /// **'Expected delivery time in minutes, shown to the customer.'**
+  String get merchantDeliveryTimeHelper;
+
   /// Product form: barcodeScanToFill
   ///
   /// In en, this message translates to:

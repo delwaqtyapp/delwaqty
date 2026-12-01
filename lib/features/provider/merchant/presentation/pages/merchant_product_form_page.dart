@@ -340,6 +340,8 @@ class _MerchantProductFormPageState
               controller: _priceController,
               decoration: InputDecoration(
                 labelText: l10n.price,
+                helperText: l10n.merchantPriceHelper,
+                helperMaxLines: 3,
                 hintText: '0.00',
                 prefixText: '${l10n.currencySymbol} ',
                 border: const OutlineInputBorder(),

@@ -2941,6 +2941,22 @@
   "@barcodeUniqueHint": {
     "description": "Product form: barcodeUniqueHint"
   },
+  "merchantPriceHelper": "This is the price the customer pays. The platform commission is deducted from it after the order is delivered, so you receive the price minus the commission.",
+  "@merchantPriceHelper": {
+    "description": "Merchant product form: what the price includes"
+  },
+  "merchantDeliveryFeeHelper": "The delivery fee is added to the customer bill. For orders paid directly to the shop, the driver offers a price and the customer accepts it.",
+  "@merchantDeliveryFeeHelper": {
+    "description": "Merchant storefront: delivery fee helper"
+  },
+  "merchantMinOrderHelper": "The lowest order value the shop accepts.",
+  "@merchantMinOrderHelper": {
+    "description": "Merchant storefront: min order helper"
+  },
+  "merchantDeliveryTimeHelper": "Expected delivery time in minutes, shown to the customer.",
+  "@merchantDeliveryTimeHelper": {
+    "description": "Merchant storefront: delivery time helper"
+  },
   "barcodeScanToFill": "Scan to fill",
   "@barcodeScanToFill": {
     "description": "Product form: barcodeScanToFill"

@@ -8246,6 +8246,21 @@ class AppLocalizationsAr extends AppLocalizations {
   String get barcodeUniqueHint => 'باركود واحد لكل منتج في هذا المحل';
 
   @override
+  String get merchantPriceHelper =>
+      'ده السعر اللي العميل بيدفعه. العمولة بتتخصم منه بعد تسليم الطلب، وانت بتستلم السعر ناقص العمولة.';
+
+  @override
+  String get merchantDeliveryFeeHelper =>
+      'رسوم التوصيل بتتضاف على فاتورة العميل. في الطلبات اللي بتتدفع مباشرة للمحل، السائق بيعرض سعر والعميل بيوافق عليه.';
+
+  @override
+  String get merchantMinOrderHelper => 'أقل قيمة طلب المحل بيقبلها.';
+
+  @override
+  String get merchantDeliveryTimeHelper =>
+      'الوقت المتوقع للتوصيل بالدقيقة، بيظهر للعميل.';
+
+  @override
   String get barcodeScanToFill => 'امسح لملء الحقل';
 
   @override

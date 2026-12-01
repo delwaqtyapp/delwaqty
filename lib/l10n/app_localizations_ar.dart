@@ -6129,6 +6129,10 @@ class AppLocalizationsAr extends AppLocalizations {
       'بيانات الحساب المحفوظة غير صحيحة، سجّل الدخول بكلمة المرور';
 
   @override
+  String get deviceUnlockSignOutFailed =>
+      'معرفناش نسجّل خروجك من التليفون ده. اتأكد من النت وجرّب تاني.';
+
+  @override
   String get adminMgmtList => 'إدارة المشرفين';
 
   @override

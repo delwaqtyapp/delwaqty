@@ -16,6 +16,8 @@ class DeviceLockState {
   /// fingerprint lock must be passed before the app opens.
   final bool hasDeviceAccount;
 
+  bool get isLocked => hasDeviceAccount && !unlocked;
+
   DeviceLockState copyWith({bool? unlocked, bool? hasDeviceAccount}) {
     return DeviceLockState(
       unlocked: unlocked ?? this.unlocked,
@@ -84,4 +86,19 @@ class DeviceLockNotifier extends Notifier<DeviceLockState> {
   void markUnlocked() {
     state = state.copyWith(unlocked: true);
   }
+}
+
+/// Router gate shared by every app. While the lock is on, EVERY location
+/// except the unlock page goes to the unlock page, auth routes included: a
+/// locked phone that lands on /login before [DeviceLockNotifier.init] ran
+/// must still end on the unlock page. Returns null when the gate does not
+/// apply. The only way off the page is a passed fingerprint or "Use another
+/// account", both of which mark the gate unlocked first.
+String? deviceLockRedirect({
+  required bool isWeb,
+  required DeviceLockState lock,
+  required String location,
+}) {
+  if (isWeb || !lock.isLocked) return null;
+  return location == '/device-unlock' ? null : '/device-unlock';
 }

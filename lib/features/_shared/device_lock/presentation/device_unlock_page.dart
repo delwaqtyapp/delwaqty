@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import 'package:local_auth/local_auth.dart';
 import 'package:delwaqty/core/config/app_mode_provider.dart';
 import 'package:delwaqty/features/_shared/auth/data/saved_session_store.dart';
+import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
 import 'package:delwaqty/features/_shared/device_lock/device_lock_provider.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
@@ -62,7 +63,14 @@ class _DeviceUnlockPageState extends ConsumerState<DeviceUnlockPage> {
         return;
       }
       ref.read(deviceLockProvider.notifier).markUnlocked();
-      final target = ref.read(isAdminAppProvider)
+      // The restored session is still being checked at cold start. Wait for
+      // it, so the next screen is the right one and no login flash shows.
+      await _awaitAuthResolved();
+      if (!mounted) return;
+      final signedIn = ref.read(authStateProvider) is AuthAuthenticated;
+      final target = !signedIn
+          ? '/login'
+          : ref.read(isAdminAppProvider)
           ? '/admin'
           : postAuthRoute(ref.read(appFlavorProvider));
       context.go(target);
@@ -84,16 +92,47 @@ class _DeviceUnlockPageState extends ConsumerState<DeviceUnlockPage> {
     }
   }
 
+  Future<void> _awaitAuthResolved() async {
+    bool resolved(AuthState a) => a is! AuthInitial && a is! AuthLoading;
+    if (resolved(ref.read(authStateProvider))) return;
+    final done = Completer<void>();
+    final sub = ref.listenManual<AuthState>(authStateProvider, (_, next) {
+      if (resolved(next) && !done.isCompleted) done.complete();
+    });
+    try {
+      await done.future.timeout(const Duration(seconds: 8));
+    } catch (_) {
+    } finally {
+      sub.close();
+    }
+  }
+
   /// Signs out on this phone (the saved account and its fingerprint login
-  /// stay) and opens the sign-in screen. The session is gone, so the lock has
-  /// nothing left to protect.
+  /// stay) and opens the sign-in screen. The gate opens ONLY when the phone
+  /// really has no session left. If the sign-out did not clear it (storage
+  /// unreadable, offline), the lock stays and the member sees why.
   Future<void> _useAnotherAccount() async {
     if (_isAuthenticating) return;
-    setState(() => _isAuthenticating = true);
+    final l10n = AppLocalizations.of(context);
+    setState(() {
+      _isAuthenticating = true;
+      _error = null;
+    });
     try {
       await ref.read(authStateProvider.notifier).signOut();
     } catch (_) {}
     if (!mounted) return;
+    ref.invalidate(persistedSessionUserIdProvider);
+    final stillSignedIn =
+        ref.read(persistedSessionUserIdProvider) != null ||
+        ref.read(authStateProvider) is AuthAuthenticated;
+    if (stillSignedIn) {
+      setState(() {
+        _isAuthenticating = false;
+        _error = l10n.deviceUnlockSignOutFailed;
+      });
+      return;
+    }
     ref.read(deviceLockProvider.notifier).markUnlocked();
     context.go('/login');
   }

@@ -72,11 +72,12 @@ final adminGoRouterProvider = Provider<GoRouter>((ref) {
       final lock = ref.read(deviceLockProvider);
       // App Lock is a device-credential gate; it does not apply to web
       // sessions (B01: the gate was locking admin web users out).
-      if (!kIsWeb && lock.hasDeviceAccount && !lock.unlocked) {
-        if (state.matchedLocation != '/device-unlock' && !isAuthRoute) {
-          return '/device-unlock';
-        }
-        return null;
+      if (!kIsWeb && lock.isLocked) {
+        return deviceLockRedirect(
+          isWeb: kIsWeb,
+          lock: lock,
+          location: state.matchedLocation,
+        );
       }
 
       if (!isAuth && !isAuthRoute) return '/login';

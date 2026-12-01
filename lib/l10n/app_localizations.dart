@@ -11792,6 +11792,12 @@ abstract class AppLocalizations {
   /// **'Saved credentials are invalid, sign in with your password'**
   String get deviceUnlockStale;
 
+  /// No description provided for @deviceUnlockSignOutFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not sign out on this phone. Check your connection and try again.'**
+  String get deviceUnlockSignOutFailed;
+
   /// No description provided for @adminMgmtList.
   ///
   /// In en, this message translates to:

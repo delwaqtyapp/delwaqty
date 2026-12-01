@@ -68,6 +68,10 @@ class _LoginPageState extends ConsumerState<LoginPage>
 
   bool _postLoginHandled = false;
 
+  /// True only after the member pressed a sign-in on this page. A session the
+  /// app restored by itself must never open the app lock (#958).
+  bool _userSignIn = false;
+
   late final AnimationController _shakeController;
   late final Animation<double> _shakeAnimation;
   late final AnimationController _fadeController;
@@ -165,6 +169,7 @@ class _LoginPageState extends ConsumerState<LoginPage>
       return;
     }
     _postLoginHandled = false;
+    _userSignIn = true;
     unawaited(
       ref
           .read(authStateProvider.notifier)
@@ -312,6 +317,7 @@ class _LoginPageState extends ConsumerState<LoginPage>
       unawaited(_signInWithSession(a));
     } else if (a.google) {
       _postLoginHandled = false;
+      _userSignIn = true;
       unawaited(ref.read(authStateProvider.notifier).signInWithGoogle());
     } else {
       _showForm(prefill: a.label);
@@ -371,6 +377,7 @@ class _LoginPageState extends ConsumerState<LoginPage>
     switch (res.status) {
       case UnlockStatus.ok:
         _postLoginHandled = false;
+        _userSignIn = true;
         final ok = await ref
             .read(authStateProvider.notifier)
             .signInWithSavedSession(
@@ -591,7 +598,8 @@ class _LoginPageState extends ConsumerState<LoginPage>
           final deviceLockNotifier = ref.read(deviceLockProvider.notifier);
           await _handlePostLoginSave();
           if (!mounted) return;
-          deviceLockNotifier.markUnlocked();
+          // Only a sign-in the member started here opens the gate.
+          if (_userSignIn) deviceLockNotifier.markUnlocked();
         },
         guest: () => context.go(postAuthRoute(ref.read(appFlavorProvider))),
         error: (msg) {
@@ -723,7 +731,12 @@ class _LoginPageState extends ConsumerState<LoginPage>
           ),
           onPressed: isLoading
               ? null
-              : () => ref.read(authStateProvider.notifier).signInWithGoogle(),
+              : () {
+                  _userSignIn = true;
+                  unawaited(
+                    ref.read(authStateProvider.notifier).signInWithGoogle(),
+                  );
+                },
         ),
         if (facebookOn) ...[
           const SizedBox(height: 10),
@@ -736,8 +749,12 @@ class _LoginPageState extends ConsumerState<LoginPage>
             ),
             onPressed: isLoading
                 ? null
-                : () =>
+                : () {
+                    _userSignIn = true;
+                    unawaited(
                       ref.read(authStateProvider.notifier).signInWithFacebook(),
+                    );
+                  },
           ),
         ],
       ],

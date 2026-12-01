@@ -14,6 +14,7 @@ import 'package:delwaqty/domain/enums/user_type.dart';
 import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/pages/login_page.dart';
+import 'package:delwaqty/features/_shared/device_lock/device_lock_provider.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/shared/widgets/auth/auth_kit.dart';
 
@@ -167,6 +168,12 @@ class _FakeSessionService extends SavedSessionService {
     revoked.add(refreshToken);
     return true;
   }
+}
+
+class _LockedNotifier extends DeviceLockNotifier {
+  @override
+  DeviceLockState build() =>
+      const DeviceLockState(unlocked: false, hasDeviceAccount: true);
 }
 
 class _RejectingNotifier extends _OkAuthNotifier {
@@ -390,6 +397,66 @@ void main() {
         await tester.pumpAndSettle();
         expect(tester.widget<Switch>(find.byType(Switch)).value, isTrue);
         expect(prefsService.getBool(key: 'save_account_off_v1'), isFalse);
+        await done(tester);
+      });
+
+      testWidgets('a session restored by the app never opens the app lock', (
+        tester,
+      ) async {
+        tall(tester);
+        final sessions = _FakeSessionStore(const []);
+        await tester.pumpWidget(
+          _buildTestApp(
+            store: store,
+            prefsService: prefsService,
+            flavor: flavor,
+            notifier: _OkAuthNotifier.new,
+            extra: [
+              ...overrides(sessions),
+              deviceLockProvider.overrideWith(_LockedNotifier.new),
+            ],
+          ),
+        );
+        await tester.pumpAndSettle();
+        final container = ProviderScope.containerOf(
+          tester.element(find.byType(LoginPage)),
+        );
+        expect(container.read(deviceLockProvider).isLocked, isTrue);
+        (container.read(authStateProvider.notifier) as _OkAuthNotifier)
+            .forceAuthenticated();
+        await tester.pumpAndSettle();
+        expect(container.read(deviceLockProvider).isLocked, isTrue);
+        await done(tester);
+      });
+
+      testWidgets('a sign-in the member pressed here opens the app lock', (
+        tester,
+      ) async {
+        tall(tester);
+        final sessions = _FakeSessionStore(const []);
+        await tester.pumpWidget(
+          _buildTestApp(
+            store: store,
+            prefsService: prefsService,
+            flavor: flavor,
+            notifier: _OkAuthNotifier.new,
+            extra: [
+              ...overrides(sessions),
+              deviceLockProvider.overrideWith(_LockedNotifier.new),
+            ],
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byType(TextFormField).at(0), 'ops');
+        await tester.enterText(find.byType(TextFormField).at(1), 'pw-12345');
+        await tester.tap(find.text('Sign In').first);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Not now'));
+        await tester.pumpAndSettle();
+        final container = ProviderScope.containerOf(
+          tester.element(find.byType(LoginPage)),
+        );
+        expect(container.read(deviceLockProvider).isLocked, isFalse);
         await done(tester);
       });
 

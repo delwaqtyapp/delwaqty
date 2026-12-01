@@ -6169,6 +6169,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'Saved credentials are invalid, sign in with your password';
 
   @override
+  String get deviceUnlockSignOutFailed =>
+      'Could not sign out on this phone. Check your connection and try again.';
+
+  @override
   String get adminMgmtList => 'Admin Management';
 
   @override

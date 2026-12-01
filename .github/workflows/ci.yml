@@ -185,6 +185,7 @@ jobs:
           -f supabase/tests/user_active_role_check_574_regression.sql
           -f supabase/tests/revoke_validates_permission_575_regression.sql
           -f supabase/tests/deliveries_offer_masking_577_regression.sql
+          -f supabase/tests/customer_id_verification_578_regression.sql
           -f supabase/tests/admin_review_payout_557_regression.sql
           -f supabase/tests/wallet_topup_558_regression.sql
           -f supabase/tests/wallet_pay_559_regression.sql

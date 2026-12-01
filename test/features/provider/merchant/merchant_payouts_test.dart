@@ -1,5 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:delwaqty/features/provider/merchant/data/merchant_payouts_api.dart';
+import 'package:delwaqty/l10n/app_localizations_ar.dart';
+import 'package:delwaqty/l10n/app_localizations_en.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/pages/merchant_payouts_page.dart';
 
 void main() {
@@ -64,5 +66,27 @@ void main() {
       'AMBIGUOUS_MERCHANT',
     );
     expect(payoutErrorKey(Exception('x')), '');
+  });
+
+  group('payoutErrorText FORBIDDEN', () {
+    final forbidden = PayoutException('FORBIDDEN');
+    test('EN and AR give a neutral missing-permission message', () {
+      final en = AppLocalizationsEn();
+      final ar = AppLocalizationsAr();
+      expect(payoutErrorText(en, forbidden), en.payoutErrorForbidden);
+      expect(payoutErrorText(ar, forbidden), ar.payoutErrorForbidden);
+      expect(en.payoutErrorForbidden, contains('permission'));
+      expect(ar.payoutErrorForbidden, contains('صلاحية'));
+      expect(payoutErrorText(en, forbidden), isNot(en.payoutErrorGeneric));
+      expect(payoutErrorText(ar, forbidden), isNot(ar.payoutErrorGeneric));
+    });
+    test('other codes keep their messages', () {
+      final en = AppLocalizationsEn();
+      expect(
+        payoutErrorText(en, PayoutException('PENDING_EXISTS')),
+        en.payoutErrorPending,
+      );
+      expect(payoutErrorText(en, Exception('x')), en.payoutErrorGeneric);
+    });
   });
 }

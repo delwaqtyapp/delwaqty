@@ -154,7 +154,7 @@ class _AdminPayoutRequestsPageState extends State<AdminPayoutRequestsPage> {
           : _error != null
           ? AdminErrorState(
               message: _error is PayoutException
-                  ? l10n.payoutErrorGeneric
+                  ? payoutErrorText(l10n, _error!)
                   : appErrorText(context, _error),
               onRetry: _load,
             )

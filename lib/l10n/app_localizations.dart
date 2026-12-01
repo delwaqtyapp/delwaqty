@@ -16982,6 +16982,12 @@ abstract class AppLocalizations {
   /// **'Could not complete the payout action. Try again.'**
   String get payoutErrorGeneric;
 
+  /// No description provided for @payoutErrorForbidden.
+  ///
+  /// In en, this message translates to:
+  /// **'You don\'t have permission to do this.'**
+  String get payoutErrorForbidden;
+
   /// No description provided for @adminPayoutRequests.
   ///
   /// In en, this message translates to:

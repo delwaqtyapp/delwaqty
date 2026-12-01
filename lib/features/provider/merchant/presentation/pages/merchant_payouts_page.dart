@@ -12,6 +12,7 @@ String payoutErrorText(AppLocalizations l10n, Object e) =>
       'AMBIGUOUS_MERCHANT' ||
       'NO_MERCHANT' => l10n.payoutErrorMerchantUnsupported,
       'INVALID_AMOUNT' => l10n.payoutErrorAmount,
+      'FORBIDDEN' => l10n.payoutErrorForbidden,
       _ => l10n.payoutErrorGeneric,
     };
 

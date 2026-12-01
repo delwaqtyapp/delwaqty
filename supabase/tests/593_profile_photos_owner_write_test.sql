@@ -13,6 +13,15 @@ DO $$ DECLARE t record; BEGIN
   PERFORM set_config('request.jwt.claims',json_build_object('sub',t.u1,'role','authenticated')::text,true);
   INSERT INTO storage.objects(bucket_id,name) VALUES ('profile-photos', t.u1::text||'/storefront/logo.png');
   INSERT INTO storage.objects(bucket_id,name) VALUES ('profile-photos', t.u1::text||'/products/p.png');
+  -- owner INSERT ... RETURNING works, and the owner can update and delete their own file (checked by count)
+  DECLARE v_n int; v_name text; BEGIN
+    INSERT INTO storage.objects(bucket_id,name) VALUES ('profile-photos', t.u1::text||'/storefront/ret.png') RETURNING name INTO v_name;
+    ASSERT v_name = t.u1::text||'/storefront/ret.png', '593: INSERT RETURNING failed';
+    UPDATE storage.objects SET name = t.u1::text||'/storefront/ret2.png' WHERE bucket_id='profile-photos' AND name = v_name;
+    GET DIAGNOSTICS v_n = ROW_COUNT; ASSERT v_n = 1, '593: owner update touched '||v_n;
+    DELETE FROM storage.objects WHERE bucket_id='profile-photos' AND name = t.u1::text||'/storefront/ret2.png';
+    GET DIAGNOSTICS v_n = ROW_COUNT; ASSERT v_n = 1, '593: owner delete removed '||v_n;
+  END;
   BEGIN INSERT INTO storage.objects(bucket_id,name) VALUES ('profile-photos', t.u2::text||'/storefront/logo.png'); RAISE EXCEPTION 'ZZ593a' USING ERRCODE='ZZ593';
   EXCEPTION WHEN insufficient_privilege THEN NULL; WHEN raise_exception THEN IF SQLERRM LIKE 'ZZ593%' THEN RAISE; END IF; END;
   BEGIN INSERT INTO storage.objects(bucket_id,name) VALUES ('profile-photos', 'loose.png'); RAISE EXCEPTION 'ZZ593b' USING ERRCODE='ZZ593';
@@ -20,8 +29,12 @@ DO $$ DECLARE t record; BEGIN
   -- another user's file is neither updatable nor deletable
   PERFORM set_config('request.jwt.claim.sub',t.u2::text,true);
   PERFORM set_config('request.jwt.claims',json_build_object('sub',t.u2,'role','authenticated')::text,true);
-  DELETE FROM storage.objects WHERE bucket_id='profile-photos' AND name = t.u1::text||'/storefront/logo.png';
-  UPDATE storage.objects SET name = t.u1::text||'/storefront/x.png' WHERE bucket_id='profile-photos' AND name = t.u1::text||'/products/p.png';
+    DECLARE v_n int; BEGIN
+    UPDATE storage.objects SET name = t.u1::text||'/storefront/x.png' WHERE bucket_id='profile-photos' AND name = t.u1::text||'/products/p.png';
+    GET DIAGNOSTICS v_n = ROW_COUNT; ASSERT v_n = 0, '593: another user updated a file';
+    DELETE FROM storage.objects WHERE bucket_id='profile-photos' AND name = t.u1::text||'/products/p.png';
+    GET DIAGNOSTICS v_n = ROW_COUNT; ASSERT v_n = 0, '593: another user deleted a file';
+  END;
 END $$;
 RESET ROLE;
 DO $$ DECLARE t record; BEGIN

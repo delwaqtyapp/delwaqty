@@ -374,6 +374,30 @@ abstract class AppLocalizations {
   /// **'Save'**
   String get save;
 
+  /// No description provided for @merchantDeliveryPolicyTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Delivery terms'**
+  String get merchantDeliveryPolicyTitle;
+
+  /// No description provided for @merchantDeliveryPolicyInvalid.
+  ///
+  /// In en, this message translates to:
+  /// **'Check the values: fee 0-500, minimum order 0-10000, time 5-240 minutes.'**
+  String get merchantDeliveryPolicyInvalid;
+
+  /// No description provided for @merchantDeliveryPolicySaved.
+  ///
+  /// In en, this message translates to:
+  /// **'Delivery terms updated'**
+  String get merchantDeliveryPolicySaved;
+
+  /// No description provided for @merchantDeliveryPolicyFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not update delivery terms'**
+  String get merchantDeliveryPolicyFailed;
+
   /// No description provided for @cancel.
   ///
   /// In en, this message translates to:

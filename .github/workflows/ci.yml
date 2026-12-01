@@ -170,6 +170,7 @@ jobs:
           -f supabase/tests/admin_lockdown_534_regression.sql
           -f supabase/tests/work_request_inbox_555_regression.sql
           -f supabase/tests/user_roles_554_regression.sql
+          -f supabase/tests/delete_user_data_583_regression.sql
           -f supabase/tests/financial_helpers_561_regression.sql
           -f supabase/tests/receiving_accounts_562_regression.sql
           -f supabase/tests/product_inventory_563_regression.sql

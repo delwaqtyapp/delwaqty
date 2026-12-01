@@ -72,7 +72,7 @@ void main() {
           adminDetailProvider.overrideWith((ref, id) async => null),
           adminPermissionsProvider.overrideWith(
             (ref, id) async => <String, dynamic>{
-              'grants': <String>['USERS_VIEW'],
+              'grants': <String>['MEMBER_VIEW'],
             },
           ),
         ],
@@ -116,7 +116,7 @@ void main() {
     await tester.tap(find.byIcon(Icons.admin_panel_settings_rounded));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
-    expect(find.byType(FilterChip), findsWidgets);
+    expect(find.byType(Switch), findsWidgets);
   }
 
   final variants = <String, ({Locale locale, bool dark})>{

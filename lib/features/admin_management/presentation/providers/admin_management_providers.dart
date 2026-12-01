@@ -132,21 +132,31 @@ class AdminActionNotifier extends AsyncNotifier<void> {
     required String id,
     required String adminId,
     required String permission,
+    String? regionId,
   }) => _run(
     id,
     () => ref
         .read(adminManagementRepositoryProvider)
-        .grantPermission(adminId: adminId, permission: permission),
+        .grantPermission(
+          adminId: adminId,
+          permission: permission,
+          regionId: regionId,
+        ),
   );
 
   Future<void> revokePermission({
     required String id,
     required String adminId,
     required String permission,
+    String? regionId,
   }) => _run(
     id,
     () => ref
         .read(adminManagementRepositoryProvider)
-        .revokePermission(adminId: adminId, permission: permission),
+        .revokePermission(
+          adminId: adminId,
+          permission: permission,
+          regionId: regionId,
+        ),
   );
 }

@@ -11013,4 +11013,251 @@ class AppLocalizationsAr extends AppLocalizations {
   String myRolesOpenAppStore(String app) {
     return 'افتح تطبيق $app، فيه لوحة متجرك';
   }
+
+  @override
+  String get permMemberView => 'شوف الأعضاء';
+
+  @override
+  String get permMemberViewTimeline => 'شوف سجل العضو';
+
+  @override
+  String get permMemberViewComplaints => 'شوف شكاوى العضو';
+
+  @override
+  String get permMemberViewDocuments => 'شوف مستندات العضو';
+
+  @override
+  String get permMemberViewLocation => 'شوف مكان العضو';
+
+  @override
+  String get permMemberViewChatHistory => 'اقرا محادثات العضو';
+
+  @override
+  String get permMemberWarn => 'وجّه إنذار للأعضاء';
+
+  @override
+  String get permMemberRestrict => 'قيّد حساب العضو';
+
+  @override
+  String get permMemberSuspend => 'أوقف حساب العضو';
+
+  @override
+  String get permMemberModerate => 'راجع طلبات الأعضاء';
+
+  @override
+  String get permMemberBan => 'احظر الأعضاء';
+
+  @override
+  String get permMemberDelete => 'احذف حسابات الأعضاء';
+
+  @override
+  String get permOrderView => 'شوف الطلبات';
+
+  @override
+  String get permOrderManage => 'إدارة الطلبات';
+
+  @override
+  String get permOrderDispatch => 'وزّع الطلبات على السواقين';
+
+  @override
+  String get permOrderCancel => 'الغي الطلبات';
+
+  @override
+  String get permMerchantView => 'شوف التجار';
+
+  @override
+  String get permMerchantEdit => 'عدّل بيانات التجار';
+
+  @override
+  String get permMerchantApprove => 'وافق على التجار';
+
+  @override
+  String get permMerchantSuspend => 'أوقف التجار';
+
+  @override
+  String get permDriverView => 'شوف السواقين';
+
+  @override
+  String get permDriverApprove => 'وافق على السواقين';
+
+  @override
+  String get permDriverVerify => 'وثّق السواقين';
+
+  @override
+  String get permDriverSuspend => 'أوقف السواقين';
+
+  @override
+  String get permOfferCreate => 'اعمل عروض';
+
+  @override
+  String get permOfferReview => 'راجع العروض';
+
+  @override
+  String get permOfferApprove => 'وافق على العروض';
+
+  @override
+  String get permOfferPublish => 'انشر العروض';
+
+  @override
+  String get permFinancialView => 'شوف شاشات الفلوس';
+
+  @override
+  String get permFinancialSettlementApprove => 'وافق على التسويات';
+
+  @override
+  String get permFinancialTopupApprove => 'وافق على الشحن';
+
+  @override
+  String get permFinancialWalletManage => 'إدارة المحافظ';
+
+  @override
+  String get permFinancialCollect => 'تحصيل الفلوس';
+
+  @override
+  String get permPlatformRevenue => 'شوف أرباح المنصة';
+
+  @override
+  String get permEscalationView => 'شوف الحالات المصعّدة';
+
+  @override
+  String get permEscalationResolve => 'احسم الحالات المصعّدة';
+
+  @override
+  String get permEmergencyView => 'شوف الطوارئ';
+
+  @override
+  String get permEmergencyAudio => 'اسمع تسجيلات الطوارئ';
+
+  @override
+  String get permAdminCreate => 'اعمل أدمن جديد';
+
+  @override
+  String get permAdminAssign => 'عيّن الأدمن';
+
+  @override
+  String get permAdminRoleAssign => 'غيّر أدوار الأدمن';
+
+  @override
+  String get permAdminRegionAssign => 'حدد مناطق الأدمن';
+
+  @override
+  String get permAdminSupervisorAssign => 'حدد مين مسؤول عن الأدمن';
+
+  @override
+  String get permAdminSuspend => 'أوقف الأدمن';
+
+  @override
+  String get permAnalyticsView => 'شوف التقارير';
+
+  @override
+  String get permAuditLogView => 'شوف سجل النشاط';
+
+  @override
+  String get permSettingsView => 'شوف الإعدادات';
+
+  @override
+  String get permSettingsEdit => 'غيّر الإعدادات';
+
+  @override
+  String get permVerificationGrant => 'اديّ علامة التوثيق';
+
+  @override
+  String get permGroupMembers => 'الأعضاء';
+
+  @override
+  String get permGroupOrders => 'الطلبات';
+
+  @override
+  String get permGroupMerchants => 'التجار';
+
+  @override
+  String get permGroupDrivers => 'السواقين';
+
+  @override
+  String get permGroupOffers => 'العروض';
+
+  @override
+  String get permGroupFinance => 'الفلوس';
+
+  @override
+  String get permGroupSupport => 'الدعم والطوارئ';
+
+  @override
+  String get permGroupAdmins => 'الأدمن';
+
+  @override
+  String get permGroupPlatform => 'التقارير والإعدادات';
+
+  @override
+  String permGroupCount(int granted, int total) {
+    return '$granted من $total شغّالة';
+  }
+
+  @override
+  String get permOwnerOnlyHint =>
+      'في صلاحيات (الفلوس والحظر والحذف وإدارة الأدمن وغيرها) صاحب الحساب بس هو اللي يغيّرها.';
+
+  @override
+  String get permNeedAreaFirst => 'حدد منطقة الأدمن الأول وجرب تاني.';
+
+  @override
+  String get permNothingToRevoke =>
+      'مش هتقدر تشيل الصلاحية دي. صاحب الحساب هو اللي حطها أو هي برة منطقتك.';
+
+  @override
+  String get permNotHeld => 'تقدر تدّي بس الصلاحيات اللي معاك أنت.';
+
+  @override
+  String get permAreaOutOfScope => 'المنطقة دي برة منطقتك.';
+
+  @override
+  String get permNotYourAdmin => 'الأدمن ده مش تابع ليك.';
+
+  @override
+  String permPartialFail(int count, String names) {
+    return 'الدور اتحفظ، بس $count من تغييرات الصلاحيات ماتمتش: $names.';
+  }
+
+  @override
+  String permGroupCountLocked(int granted, int total, int locked) {
+    return '$granted من $total شغّالة · $locked لصاحب الحساب بس';
+  }
+
+  @override
+  String get permStateOn => 'شغّال';
+
+  @override
+  String get permStateOff => 'مش شغّال';
+
+  @override
+  String get permStateOwnerOnly => 'لصاحب الحساب بس';
+
+  @override
+  String get permLockedReason => 'صاحب الحساب بس هو اللي يغيّر الصلاحية دي.';
+
+  @override
+  String get permSearchEmpty => 'مفيش صلاحية تطابق بحثك.';
+
+  @override
+  String get permConfirmTitle => 'تدّي الصلاحية دي؟';
+
+  @override
+  String permConfirmBody(String name) {
+    return '\"$name\" بتدّي وصول للفلوس أو لإدارة أدمن تانيين. متأكد؟';
+  }
+
+  @override
+  String get permConfirmYes => 'أيوه، اديها';
+
+  @override
+  String permGroupAllLocked(int locked) {
+    return '$locked لصاحب الحساب بس';
+  }
+
+  @override
+  String get permDifferentScope =>
+      'الصلاحية دي موجودة للأدمن ده في منطقة تانية. شيلها من هناك الأول.';
+
+  @override
+  String get permStateOnOwnerOnly => 'شغّال · لصاحب الحساب بس';
 }

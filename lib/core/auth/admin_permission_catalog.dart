@@ -1,0 +1,131 @@
+/// The admin permission vocabulary, as the SERVER defines it.
+///
+/// Source of truth: `_valid_permission` (supabase/migrations/477_verified_badge.sql)
+/// and `_owner_only_permission` (554). The UI may only ever send a code from
+/// this list. test/core/auth/admin_permission_catalog_test.dart pins the list
+/// against those SQL files so the two cannot drift apart again (the old
+/// member-drawer chips sent codes the server rejects as "Unknown permission").
+///
+/// Everything here is UI state. The server enforces who may grant what.
+library;
+
+/// Groups shown in the permission picker, in display order.
+enum AdminPermissionGroup {
+  members,
+  orders,
+  merchants,
+  drivers,
+  offers,
+  finance,
+  support,
+  admins,
+  platform,
+}
+
+const Map<AdminPermissionGroup, List<String>> kAdminPermissionGroups = {
+  AdminPermissionGroup.members: [
+    'MEMBER_VIEW',
+    'MEMBER_VIEW_TIMELINE',
+    'MEMBER_VIEW_COMPLAINTS',
+    'MEMBER_VIEW_DOCUMENTS',
+    'MEMBER_VIEW_LOCATION',
+    'MEMBER_VIEW_CHAT_HISTORY',
+    'MEMBER_WARN',
+    'MEMBER_RESTRICT',
+    'MEMBER_SUSPEND',
+    'MEMBER_MODERATE',
+    'MEMBER_BAN',
+    'MEMBER_DELETE',
+  ],
+  AdminPermissionGroup.orders: [
+    'ORDER_VIEW',
+    'ORDER_MANAGE',
+    'ORDER_DISPATCH',
+    'ORDER_CANCEL',
+  ],
+  AdminPermissionGroup.merchants: [
+    'MERCHANT_VIEW',
+    'MERCHANT_EDIT',
+    'MERCHANT_APPROVE',
+    'MERCHANT_SUSPEND',
+  ],
+  AdminPermissionGroup.drivers: [
+    'DRIVER_VIEW',
+    'DRIVER_APPROVE',
+    'DRIVER_VERIFY',
+    'DRIVER_SUSPEND',
+  ],
+  AdminPermissionGroup.offers: [
+    'OFFER_CREATE',
+    'OFFER_REVIEW',
+    'OFFER_APPROVE',
+    'OFFER_PUBLISH',
+  ],
+  AdminPermissionGroup.finance: [
+    'FINANCIAL_VIEW',
+    'FINANCIAL_SETTLEMENT_APPROVE',
+    'FINANCIAL_TOPUP_APPROVE',
+    'FINANCIAL_WALLET_MANAGE',
+    'FINANCIAL_COLLECT',
+    'PLATFORM_REVENUE',
+  ],
+  AdminPermissionGroup.support: [
+    'ESCALATION_VIEW',
+    'ESCALATION_RESOLVE',
+    'EMERGENCY_VIEW',
+    'EMERGENCY_AUDIO',
+  ],
+  AdminPermissionGroup.admins: [
+    'ADMIN_CREATE',
+    'ADMIN_ASSIGN',
+    'ADMIN_ROLE_ASSIGN',
+    'ADMIN_REGION_ASSIGN',
+    'ADMIN_SUPERVISOR_ASSIGN',
+    'ADMIN_SUSPEND',
+  ],
+  AdminPermissionGroup.platform: [
+    'ANALYTICS_VIEW',
+    'AUDIT_LOG_VIEW',
+    'SETTINGS_VIEW',
+    'SETTINGS_EDIT',
+    'VERIFICATION_GRANT',
+  ],
+};
+
+/// Every code the client may send, in display order.
+final List<String> kAdminPermissionCodes = [
+  for (final codes in kAdminPermissionGroups.values) ...codes,
+];
+
+/// Client copy of the server's `_owner_only_permission` (554): only the owner
+/// may grant or revoke these. Used to disable the chips for delegates; the
+/// server decides. When unsure, a code is owner-only.
+bool isOwnerOnlyPermission(String code) =>
+    code.startsWith('FINANCIAL_') ||
+    code.startsWith('ADMIN_') ||
+    const {
+      'PLATFORM_REVENUE',
+      'VERIFICATION_GRANT',
+      'MEMBER_BAN',
+      'MEMBER_DELETE',
+      'SETTINGS_EDIT',
+      'OFFER_APPROVE',
+      'OFFER_PUBLISH',
+      'ORDER_CANCEL',
+      'EMERGENCY_AUDIO',
+      'MEMBER_MODERATE',
+      'MEMBER_VIEW_DOCUMENTS',
+      'MEMBER_VIEW_LOCATION',
+      'MEMBER_VIEW_CHAT_HISTORY',
+      'AUDIT_LOG_VIEW',
+    }.contains(code);
+
+/// What [granted] a given actor can offer to revoke: the owner anything, a
+/// delegate nothing that is owner-only (the server refuses those). Whether a
+/// row is inside the delegate's area is only known to the server, which says
+/// so in plain words.
+List<String> revocablePermissions(
+  Iterable<String> granted, {
+  required bool isOwner,
+}) =>
+    granted.where((p) => isOwner || !isOwnerOnlyPermission(p)).toSet().toList();

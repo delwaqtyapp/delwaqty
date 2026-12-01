@@ -1,0 +1,75 @@
+import 'package:delwaqty/core/auth/admin_permission_catalog.dart';
+import 'package:delwaqty/l10n/app_localizations.dart';
+
+/// Plain-language label for a server permission code (EN/AR through l10n).
+String adminPermissionLabel(AppLocalizations l10n, String code) {
+  return switch (code) {
+    'MEMBER_VIEW' => l10n.permMemberView,
+    'MEMBER_VIEW_TIMELINE' => l10n.permMemberViewTimeline,
+    'MEMBER_VIEW_COMPLAINTS' => l10n.permMemberViewComplaints,
+    'MEMBER_VIEW_DOCUMENTS' => l10n.permMemberViewDocuments,
+    'MEMBER_VIEW_LOCATION' => l10n.permMemberViewLocation,
+    'MEMBER_VIEW_CHAT_HISTORY' => l10n.permMemberViewChatHistory,
+    'MEMBER_WARN' => l10n.permMemberWarn,
+    'MEMBER_RESTRICT' => l10n.permMemberRestrict,
+    'MEMBER_SUSPEND' => l10n.permMemberSuspend,
+    'MEMBER_MODERATE' => l10n.permMemberModerate,
+    'MEMBER_BAN' => l10n.permMemberBan,
+    'MEMBER_DELETE' => l10n.permMemberDelete,
+    'ORDER_VIEW' => l10n.permOrderView,
+    'ORDER_MANAGE' => l10n.permOrderManage,
+    'ORDER_DISPATCH' => l10n.permOrderDispatch,
+    'ORDER_CANCEL' => l10n.permOrderCancel,
+    'MERCHANT_VIEW' => l10n.permMerchantView,
+    'MERCHANT_EDIT' => l10n.permMerchantEdit,
+    'MERCHANT_APPROVE' => l10n.permMerchantApprove,
+    'MERCHANT_SUSPEND' => l10n.permMerchantSuspend,
+    'DRIVER_VIEW' => l10n.permDriverView,
+    'DRIVER_APPROVE' => l10n.permDriverApprove,
+    'DRIVER_VERIFY' => l10n.permDriverVerify,
+    'DRIVER_SUSPEND' => l10n.permDriverSuspend,
+    'OFFER_CREATE' => l10n.permOfferCreate,
+    'OFFER_REVIEW' => l10n.permOfferReview,
+    'OFFER_APPROVE' => l10n.permOfferApprove,
+    'OFFER_PUBLISH' => l10n.permOfferPublish,
+    'FINANCIAL_VIEW' => l10n.permFinancialView,
+    'FINANCIAL_SETTLEMENT_APPROVE' => l10n.permFinancialSettlementApprove,
+    'FINANCIAL_TOPUP_APPROVE' => l10n.permFinancialTopupApprove,
+    'FINANCIAL_WALLET_MANAGE' => l10n.permFinancialWalletManage,
+    'FINANCIAL_COLLECT' => l10n.permFinancialCollect,
+    'PLATFORM_REVENUE' => l10n.permPlatformRevenue,
+    'ESCALATION_VIEW' => l10n.permEscalationView,
+    'ESCALATION_RESOLVE' => l10n.permEscalationResolve,
+    'EMERGENCY_VIEW' => l10n.permEmergencyView,
+    'EMERGENCY_AUDIO' => l10n.permEmergencyAudio,
+    'ADMIN_CREATE' => l10n.permAdminCreate,
+    'ADMIN_ASSIGN' => l10n.permAdminAssign,
+    'ADMIN_ROLE_ASSIGN' => l10n.permAdminRoleAssign,
+    'ADMIN_REGION_ASSIGN' => l10n.permAdminRegionAssign,
+    'ADMIN_SUPERVISOR_ASSIGN' => l10n.permAdminSupervisorAssign,
+    'ADMIN_SUSPEND' => l10n.permAdminSuspend,
+    'ANALYTICS_VIEW' => l10n.permAnalyticsView,
+    'AUDIT_LOG_VIEW' => l10n.permAuditLogView,
+    'SETTINGS_VIEW' => l10n.permSettingsView,
+    'SETTINGS_EDIT' => l10n.permSettingsEdit,
+    'VERIFICATION_GRANT' => l10n.permVerificationGrant,
+    _ => code,
+  };
+}
+
+String adminPermissionGroupLabel(
+  AppLocalizations l10n,
+  AdminPermissionGroup g,
+) {
+  return switch (g) {
+    AdminPermissionGroup.members => l10n.permGroupMembers,
+    AdminPermissionGroup.orders => l10n.permGroupOrders,
+    AdminPermissionGroup.merchants => l10n.permGroupMerchants,
+    AdminPermissionGroup.drivers => l10n.permGroupDrivers,
+    AdminPermissionGroup.offers => l10n.permGroupOffers,
+    AdminPermissionGroup.finance => l10n.permGroupFinance,
+    AdminPermissionGroup.support => l10n.permGroupSupport,
+    AdminPermissionGroup.admins => l10n.permGroupAdmins,
+    AdminPermissionGroup.platform => l10n.permGroupPlatform,
+  };
+}

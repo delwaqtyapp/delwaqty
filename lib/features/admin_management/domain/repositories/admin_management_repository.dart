@@ -37,11 +37,13 @@ abstract class AdminManagementRepository {
   Future<void> grantPermission({
     required String adminId,
     required String permission,
+    String? regionId,
   });
 
   Future<void> revokePermission({
     required String adminId,
     required String permission,
+    String? regionId,
   });
 
   Future<Map<String, dynamic>> createAdmin({

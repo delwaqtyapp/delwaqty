@@ -20,6 +20,7 @@ import 'package:delwaqty/shared/widgets/stat_card.dart';
 import 'package:delwaqty/services/supabase/supabase_service.dart';
 import 'package:delwaqty/shared/widgets/animated_feedback.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
+import 'package:delwaqty/core/theme/app_spacing.dart';
 
 class MemberDrawer extends ConsumerWidget {
   const MemberDrawer({super.key, required this.memberId, this.onDismiss});
@@ -103,7 +104,7 @@ class MemberDrawer extends ConsumerWidget {
             ),
             SliverToBoxAdapter(child: _DocumentsSection(profile: adapted)),
             SliverToBoxAdapter(
-              child: _MemberAdminRoleAndPermissionsSection(
+              child: MemberAdminRoleAndPermissionsSection(
                 memberId: memberId,
                 profile: adapted,
               ),
@@ -2967,8 +2968,9 @@ const List<({String role, IconData icon})> _kDrawerAdminRoles = [
   (role: 'customer', icon: Icons.person_outline_rounded),
 ];
 
-class _MemberAdminRoleAndPermissionsSection extends ConsumerStatefulWidget {
-  const _MemberAdminRoleAndPermissionsSection({
+@visibleForTesting
+class MemberAdminRoleAndPermissionsSection extends ConsumerStatefulWidget {
+  const MemberAdminRoleAndPermissionsSection({
     required this.memberId,
     required this.profile,
   });
@@ -2977,12 +2979,12 @@ class _MemberAdminRoleAndPermissionsSection extends ConsumerStatefulWidget {
   final Map<String, dynamic> profile;
 
   @override
-  ConsumerState<_MemberAdminRoleAndPermissionsSection> createState() =>
-      _MemberAdminRoleAndPermissionsSectionState();
+  ConsumerState<MemberAdminRoleAndPermissionsSection> createState() =>
+      MemberAdminRoleAndPermissionsSectionState();
 }
 
-class _MemberAdminRoleAndPermissionsSectionState
-    extends ConsumerState<_MemberAdminRoleAndPermissionsSection> {
+class MemberAdminRoleAndPermissionsSectionState
+    extends ConsumerState<MemberAdminRoleAndPermissionsSection> {
   bool _isUpdatingRole = false;
   bool _isUpdatingRegion = false;
   String? _togglingPermission;
@@ -2992,7 +2994,7 @@ class _MemberAdminRoleAndPermissionsSectionState
 
   @override
   void didUpdateWidget(
-    covariant _MemberAdminRoleAndPermissionsSection oldWidget,
+    covariant MemberAdminRoleAndPermissionsSection oldWidget,
   ) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.memberId != widget.memberId) {
@@ -3153,17 +3155,17 @@ class _MemberAdminRoleAndPermissionsSectionState
     setState(() => _togglingPermission = permissionCode);
     try {
       final client = ref.read(supabaseClientProvider);
-      if (!_isAdminRole(currentRole, userType)) {
-        final basic = widget.profile['basic'] as Map<String, dynamic>? ?? {};
-        final email = (basic['email'] as String?)?.trim() ?? '';
-        final identifier = email.isNotEmpty ? email : widget.memberId;
-        await client.rpc(
-          'assign_admin_role',
-          params: {'p_email': identifier, 'p_role': 'admin'},
+      // Never promote as a side effect of a permission toggle. Making an
+      // account an admin is its own explicit step (role chips, step 1).
+      // Revoking stays allowed for a non-admin member: it only narrows
+      // access, and it is how leftover grants get cleaned up after a
+      // demotion.
+      if (!currentlyGranted && !_isAdminRole(currentRole, userType)) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showTrackedSnackBar(
+          SnackBar(content: Text(l10n.permissionNeedsAdminRoleFirst)),
         );
-        if (mounted) {
-          setState(() => _localRoleOverride = 'admin');
-        }
+        return;
       }
 
       if (currentlyGranted) {
@@ -3410,31 +3412,83 @@ class _MemberAdminRoleAndPermissionsSectionState
     required String? userType,
     required AppLocalizations l10n,
   }) {
-    return Wrap(
-      spacing: 6,
-      runSpacing: 6,
-      children: _kDrawerGranularPermissionCodes.map((code) {
-        final isGranted = granted.contains(code);
-        final isBusy = _togglingPermission == code;
-        return FilterChip(
-          label: Text(
-            _permissionLabel(code, l10n),
-            style: const TextStyle(fontSize: 12),
+    final isAdmin = _isAdminRole(currentRole, userType);
+    final cs = Theme.of(context).colorScheme;
+    final hintStyle = Theme.of(context).textTheme.bodySmall;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (!isAdmin) ...[
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.d12,
+              vertical: AppSpacing.d8,
+            ),
+            decoration: BoxDecoration(
+              color: cs.primary.withValues(alpha: 0.06),
+              borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(top: 1),
+                  child: Icon(
+                    Icons.info_outline_rounded,
+                    size: AppSpacing.d16,
+                    color: cs.primary,
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.d8),
+                Expanded(
+                  child: Text(
+                    l10n.permissionGrantNeedsAdminRoleHint,
+                    style: hintStyle,
+                  ),
+                ),
+              ],
+            ),
           ),
-          selected: isGranted,
-          avatar: isBusy
-              ? const SizedBox(
-                  width: 14,
-                  height: 14,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : null,
-          onSelected: _togglingPermission != null
-              ? null
-              : (_) =>
-                    _togglePermission(code, isGranted, currentRole, userType),
-        );
-      }).toList(),
+          const SizedBox(height: AppSpacing.d8),
+        ],
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          children: _kDrawerGranularPermissionCodes.map((code) {
+            final isGranted = granted.contains(code);
+            final isBusy = _togglingPermission == code;
+            // A non-admin member can never be granted a permission here, so
+            // those chips are visibly disabled up front. Chips for already
+            // granted permissions stay tappable so leftover grants can be
+            // revoked.
+            final canTap =
+                _togglingPermission == null && (isAdmin || isGranted);
+            return FilterChip(
+              label: Text(
+                _permissionLabel(code, l10n),
+                style: const TextStyle(fontSize: 12),
+              ),
+              selected: isGranted,
+              avatar: isBusy
+                  ? const SizedBox(
+                      width: 14,
+                      height: 14,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : null,
+              onSelected: !canTap
+                  ? null
+                  : (_) => _togglePermission(
+                      code,
+                      isGranted,
+                      currentRole,
+                      userType,
+                    ),
+            );
+          }).toList(),
+        ),
+      ],
     );
   }
 }

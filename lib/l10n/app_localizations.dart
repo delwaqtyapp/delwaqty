@@ -11594,6 +11594,18 @@ abstract class AppLocalizations {
   /// **'Grant Permission'**
   String get grantPermission;
 
+  /// No description provided for @permissionNeedsAdminRoleFirst.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose an admin role first (step 1). Permissions are not granted to a non-admin member automatically.'**
+  String get permissionNeedsAdminRoleFirst;
+
+  /// No description provided for @permissionGrantNeedsAdminRoleHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Granting a new permission needs an admin role first (step 1). Permissions already granted can still be revoked.'**
+  String get permissionGrantNeedsAdminRoleHint;
+
   /// No description provided for @permissionDelegation.
   ///
   /// In en, this message translates to:

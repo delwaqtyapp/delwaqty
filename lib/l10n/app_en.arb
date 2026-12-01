@@ -4015,5 +4015,7 @@
   "complaintNoteAdded": "Note added",
   "complaintDeleteNoPermission": "You do not have permission to delete this complaint.",
   "complaintDecisionLabel": "Decision for the customer",
-  "complaintDecisionHint": "The customer sees this text. Internal admin notes stay private."
+  "complaintDecisionHint": "The customer sees this text. Internal admin notes stay private.",
+  "complaintResolutionNote": "Resolution",
+  "complaintUnderReview": "Under review"
 }

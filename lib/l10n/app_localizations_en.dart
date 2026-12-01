@@ -10960,4 +10960,10 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get complaintDecisionHint =>
       'The customer sees this text. Internal admin notes stay private.';
+
+  @override
+  String get complaintResolutionNote => 'Resolution';
+
+  @override
+  String get complaintUnderReview => 'Under review';
 }

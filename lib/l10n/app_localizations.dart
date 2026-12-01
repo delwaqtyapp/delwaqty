@@ -20387,6 +20387,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The customer sees this text. Internal admin notes stay private.'**
   String get complaintDecisionHint;
+
+  /// No description provided for @complaintResolutionNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Resolution'**
+  String get complaintResolutionNote;
+
+  /// No description provided for @complaintUnderReview.
+  ///
+  /// In en, this message translates to:
+  /// **'Under review'**
+  String get complaintUnderReview;
 }
 
 class _AppLocalizationsDelegate

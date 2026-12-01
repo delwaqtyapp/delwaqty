@@ -64,18 +64,12 @@ class _MyComplaintsPageState extends ConsumerState<MyComplaintsPage> {
                       leading: Container(
                         padding: const EdgeInsets.all(8),
                         decoration: BoxDecoration(
-                          color: c.status == 'resolved'
-                              ? Colors.green.withValues(alpha: 0.15)
-                              : Colors.orange.withValues(alpha: 0.15),
+                          color: _statusColor(c.status).withValues(alpha: 0.15),
                           borderRadius: BorderRadius.circular(10),
                         ),
                         child: Icon(
-                          c.status == 'resolved'
-                              ? Icons.check_circle
-                              : Icons.pending,
-                          color: c.status == 'resolved'
-                              ? Colors.green
-                              : Colors.orange,
+                          _statusIcon(c.status),
+                          color: _statusColor(c.status),
                         ),
                       ),
                       title: Text(
@@ -99,16 +93,45 @@ class _MyComplaintsPageState extends ConsumerState<MyComplaintsPage> {
     );
   }
 
+  // The DB statuses are pending, investigating, escalated, resolved and
+  // rejected. The old switch matched 'in_progress', which never exists, so
+  // investigating, escalated and rejected complaints all read "Pending".
   String _statusLabel(AppLocalizations l10n, String status) {
     switch (status) {
       case 'resolved':
         return l10n.resolved;
+      case 'rejected':
+        return l10n.rejected;
+      // Escalation is an internal step: customers see it as under review.
+      case 'escalated':
+        return l10n.complaintUnderReview;
+      case 'investigating':
       case 'in_progress':
         return l10n.inProgress;
-      case 'closed':
-        return l10n.closed;
       default:
         return l10n.pending;
+    }
+  }
+
+  Color _statusColor(String status) {
+    switch (status) {
+      case 'resolved':
+        return Colors.green;
+      case 'rejected':
+        return Colors.red;
+      default:
+        return Colors.orange;
+    }
+  }
+
+  IconData _statusIcon(String status) {
+    switch (status) {
+      case 'resolved':
+        return Icons.check_circle;
+      case 'rejected':
+        return Icons.cancel;
+      default:
+        return Icons.pending;
     }
   }
 
@@ -142,6 +165,19 @@ class _MyComplaintsPageState extends ConsumerState<MyComplaintsPage> {
                 Text(_statusLabel(l10n, complaint.status)),
               ],
             ),
+            if ((complaint.resolutionNote as String?)?.trim().isNotEmpty ??
+                false) ...[
+              const SizedBox(height: 16),
+              Text(
+                l10n.complaintResolutionNote,
+                style: Theme.of(ctx).textTheme.labelLarge,
+              ),
+              const SizedBox(height: 4),
+              Text(
+                (complaint.resolutionNote as String).trim(),
+                style: Theme.of(ctx).textTheme.bodyMedium,
+              ),
+            ],
             const SizedBox(height: 16),
             SizedBox(
               width: double.infinity,

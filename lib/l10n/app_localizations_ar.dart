@@ -10852,4 +10852,10 @@ class AppLocalizationsAr extends AppLocalizations {
   @override
   String get complaintDecisionHint =>
       'العميل بيشوف النص ده. ملاحظات الإدارة الداخلية بتفضل سرّية.';
+
+  @override
+  String get complaintResolutionNote => 'قرار الإدارة';
+
+  @override
+  String get complaintUnderReview => 'قيد المراجعة';
 }

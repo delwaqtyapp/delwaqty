@@ -2756,6 +2756,7 @@
   "pickupLabel": "الاستلام",
   "dropoffLabel": "التسليم",
   "secondsUnit": "ثانية",
+  "offerAddressAfterAccept": "العنوان بيظهر بعد القبول",
   "kmAway": "على بُعد {km} كم",
   "@kmAway": {
     "description": "Distance away",

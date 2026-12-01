@@ -8213,6 +8213,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get secondsUnit => 'sec';
 
   @override
+  String get offerAddressAfterAccept => 'Address shown after you accept';
+
+  @override
   String kmAway(Object km) {
     return '$km km away';
   }

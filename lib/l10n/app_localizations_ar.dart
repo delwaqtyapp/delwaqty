@@ -9743,6 +9743,21 @@ class AppLocalizationsAr extends AppLocalizations {
   String get homeSearchHint => 'دوّر على أكل، ماركت…';
 
   @override
+  String get homeSearchExamplePizza => 'بيتزا';
+
+  @override
+  String get homeSearchExampleBurger => 'برجر';
+
+  @override
+  String get homeSearchExampleKoshari => 'كشري';
+
+  @override
+  String get homeLocationCollapse => 'إخفاء الموقع';
+
+  @override
+  String get homeLocationShow => 'اعرض موقعي';
+
+  @override
   String get homeSuggestRestaurants => 'مطاعم قريبة منك';
 
   @override

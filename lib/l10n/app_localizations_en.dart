@@ -9837,6 +9837,21 @@ class AppLocalizationsEn extends AppLocalizations {
   String get homeSearchHint => 'Search food, markets...';
 
   @override
+  String get homeSearchExamplePizza => 'Pizza';
+
+  @override
+  String get homeSearchExampleBurger => 'Burger';
+
+  @override
+  String get homeSearchExampleKoshari => 'Koshari';
+
+  @override
+  String get homeLocationCollapse => 'Hide location';
+
+  @override
+  String get homeLocationShow => 'Show my location';
+
+  @override
   String get homeSuggestRestaurants => 'Restaurants near you';
 
   @override

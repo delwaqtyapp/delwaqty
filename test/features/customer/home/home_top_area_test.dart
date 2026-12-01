@@ -6,6 +6,7 @@ import 'package:delwaqty/features/customer/home/presentation/providers/home_area
 import 'package:delwaqty/features/customer/home/presentation/widgets/home_top_area.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -15,7 +16,11 @@ class _GuestAuth extends AuthStateNotifier {
   AuthState build() => const AuthState.guest();
 }
 
-Widget _app({required bool doubtful, String locale = 'en'}) {
+Widget _app({
+  required bool doubtful,
+  String locale = 'en',
+  bool autoDetected = false,
+}) {
   return ProviderScope(
     overrides: [
       authStateProvider.overrideWith(_GuestAuth.new),
@@ -30,6 +35,7 @@ Widget _app({required bool doubtful, String locale = 'en'}) {
           governorateAr: 'دمياط',
           governorateEn: 'Damietta',
           doubtful: doubtful && !done,
+          autoDetected: autoDetected,
         );
       }),
     ],
@@ -52,10 +58,115 @@ Future<void> _settle(WidgetTester tester) async {
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
+  String shown(WidgetTester tester) => tester
+      .widget<Text>(find.byKey(const ValueKey('home-search-current')).last)
+      .data!;
+
+  testWidgets('search is an icon; its popup rotates the examples', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_app(doubtful: false));
+    await _settle(tester);
+    expect(find.text('Search'), findsNothing);
+    await tester.tap(find.byIcon(Icons.search_rounded));
+    await _settle(tester);
+    // Previous and next examples show faded around the current one.
+    expect(find.text('Pizza'), findsOneWidget);
+    expect(find.text('Koshari'), findsOneWidget);
+    expect(find.text('Burger'), findsOneWidget);
+    final seen = <String>[shown(tester)];
+    for (var i = 0; i < 4; i++) {
+      await tester.pump(const Duration(milliseconds: 2600));
+      await tester.pump(const Duration(milliseconds: 400));
+      seen.add(shown(tester));
+    }
+    // One example per tick, wrapping after three.
+    expect(seen, ['Pizza', 'Burger', 'Koshari', 'Pizza', 'Burger']);
+    await tester.tap(find.byTooltip('Close search'));
+    await _settle(tester);
+  });
+
+  testWidgets('the rotation stops while the field has text', (tester) async {
+    await tester.pumpWidget(_app(doubtful: false));
+    await _settle(tester);
+    await tester.tap(find.byIcon(Icons.search_rounded));
+    await _settle(tester);
+    expect(shown(tester), 'Pizza');
+    await tester.enterText(find.byType(TextField), 'x');
+    await tester.pump(const Duration(milliseconds: 5300));
+    await tester.enterText(find.byType(TextField), '');
+    await _settle(tester);
+    expect(shown(tester), 'Pizza');
+  });
+
+  testWidgets('the rotation does not run under reduced motion', (tester) async {
+    await tester.pumpWidget(
+      MediaQuery(
+        data: const MediaQueryData(disableAnimations: true),
+        child: _app(doubtful: false),
+      ),
+    );
+    await _settle(tester);
+    await tester.tap(find.byIcon(Icons.search_rounded));
+    await _settle(tester);
+    expect(shown(tester), 'Pizza');
+    await tester.pump(const Duration(milliseconds: 5300));
+    expect(shown(tester), 'Pizza');
+  });
+
+  testWidgets('first auto-detected fix opens the chip once, then it folds '
+      'after 7 s and stays collapsed', (tester) async {
+    await tester.pumpWidget(_app(doubtful: false, autoDetected: true));
+    await _settle(tester);
+    expect(find.text('Manshiyat El-Sheikh'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 6));
+    expect(find.text('Manshiyat El-Sheikh'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 2));
+    await _settle(tester);
+    expect(find.text('Manshiyat El-Sheikh'), findsNothing);
+    // A rebuild does not open it again.
+    await tester.pumpWidget(_app(doubtful: false, autoDetected: true));
+    await _settle(tester);
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('Manshiyat El-Sheikh'), findsNothing);
+  });
+
+  testWidgets('a saved (not auto-detected) area never opens by itself', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_app(doubtful: false));
+    await _settle(tester);
+    expect(find.text('Manshiyat El-Sheikh'), findsNothing);
+  });
+
+  testWidgets('touching the chip restarts the 7 s timer; the collapse icon '
+      'folds it at once', (tester) async {
+    await tester.pumpWidget(_app(doubtful: false));
+    await _settle(tester);
+    await tester.tap(find.byIcon(Icons.location_on_rounded));
+    await _settle(tester);
+    await tester.pump(const Duration(seconds: 5));
+    // Tapping the name opens the panel (timer paused while it is up).
+    await tester.tap(find.text('Manshiyat El-Sheikh'));
+    await _settle(tester);
+    await tester.pump(const Duration(seconds: 9));
+    expect(find.text('Kafr Saad \u2022 Damietta'), findsOneWidget);
+    await tester.tap(find.byTooltip('Close search'));
+    await _settle(tester);
+    expect(find.text('Manshiyat El-Sheikh'), findsOneWidget);
+    await tester.tap(find.bySemanticsLabel('Hide location').first);
+    await _settle(tester);
+    expect(find.text('Manshiyat El-Sheikh'), findsNothing);
+  });
+
   testWidgets('confident area: chip shows the village, no confirm card', (
     tester,
   ) async {
     await tester.pumpWidget(_app(doubtful: false));
+    await _settle(tester);
+    // Collapsed by default: icons only.
+    expect(find.text('Manshiyat El-Sheikh'), findsNothing);
+    await tester.tap(find.byIcon(Icons.location_on_rounded));
     await _settle(tester);
     expect(find.text('Manshiyat El-Sheikh'), findsOneWidget);
     expect(find.text('Are you in Manshiyat El-Sheikh?'), findsNothing);
@@ -104,7 +215,7 @@ void main() {
     await tester.pumpWidget(_app(doubtful: true));
     await _settle(tester);
 
-    await tester.tap(find.text('Search'));
+    await tester.tap(find.byIcon(Icons.search_rounded));
     await _settle(tester);
     expect(find.text('Restaurants near you'), findsOneWidget);
     expect(find.text('Supermarkets'), findsOneWidget);
@@ -114,6 +225,8 @@ void main() {
 
     await tester.tap(find.byTooltip('Close search'));
     await _settle(tester);
+    await tester.tap(find.byIcon(Icons.location_on_rounded));
+    await _settle(tester);
     await tester.tap(find.text('Manshiyat El-Sheikh'));
     await _settle(tester);
     expect(find.text('Kafr Saad \u2022 Damietta'), findsOneWidget);
@@ -121,6 +234,27 @@ void main() {
     expect(find.text('Restaurants near you'), findsNothing);
     // The card folds into the panel: the question appears once, in the panel.
     expect(find.text('Are you in Manshiyat El-Sheikh?'), findsOneWidget);
+  });
+
+  testWidgets('at 2x text the confirm question wraps in full', (tester) async {
+    tester.view.physicalSize = const Size(320, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MediaQuery(
+        data: const MediaQueryData(
+          size: Size(320, 900),
+          textScaler: TextScaler.linear(2),
+        ),
+        child: _app(doubtful: true, locale: 'ar'),
+      ),
+    );
+    await _settle(tester);
+    final q = find.text('هل أنت في منشية الشيخ عبد الرحمن؟');
+    expect(q, findsOneWidget);
+    final box = tester.renderObject<RenderParagraph>(q);
+    expect(box.didExceedMaxLines, isFalse);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('Arabic at 320dp and 1.5x text does not overflow', (
@@ -140,7 +274,7 @@ void main() {
     );
     await _settle(tester);
     expect(find.text('هل أنت في منشية الشيخ عبد الرحمن؟'), findsOneWidget);
-    await tester.tap(find.text('دوّر'));
+    await tester.tap(find.byIcon(Icons.search_rounded));
     await _settle(tester);
     expect(tester.takeException(), isNull);
   });

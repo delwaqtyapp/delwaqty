@@ -20,13 +20,28 @@ import 'package:delwaqty/shared/widgets/home_hero.dart';
 /// Height of the panorama band, status bar included (about 15% of a phone).
 const double kHomeHeroHeight = 124;
 
-/// The control row (search pill + location chip).
+/// Minimum height of a row in the popups and of the location pill.
 const double _controlHeight = 44;
 
-/// How far the control row overlaps the end of the panorama fade.
-const double _controlOverlap = 30;
+/// The search and location circles in the hero are 44dp (tap target).
+const double _iconButtonSize = 44;
 
-const double _pillWidth = 92;
+/// Width of the speech-bubble popups under the hero (the approved mockup).
+const double _bubbleWidth = 288;
+
+/// Padding between the screen edge and the hero circles.
+const double _heroEdge = AppSpacing.d12;
+
+/// Where the bubble pointers sit, measured from the end edge of the bubble
+/// column (screen padding d16): pin circle center and search circle center.
+const double _pointerEndPin = 10;
+const double _pointerEndSearch = 62;
+
+/// The location chip folds back by itself after this long without a touch.
+const Duration _chipAutoCollapse = Duration(seconds: 7);
+
+/// How often the search placeholder rotates to the next example.
+const Duration _placeholderEvery = Duration(milliseconds: 2600);
 const double _confirmCardHeight = 64;
 
 enum _Open { none, search, location }
@@ -48,13 +63,67 @@ class _HomeTopAreaState extends ConsumerState<HomeTopArea> {
   bool _savedStrip = false;
   Timer? _savedTimer;
 
+  /// The location chip shows the area name only while expanded. It starts
+  /// collapsed, opens by itself once for the first auto-detected fix, and
+  /// folds back after [_chipAutoCollapse] of no interaction.
+  bool _chipExpanded = false;
+  bool _cardUp = false;
+  bool _autoOpenQueued = false;
+  Timer? _collapseTimer;
+
   @override
   void dispose() {
     _savedTimer?.cancel();
+    _collapseTimer?.cancel();
     super.dispose();
   }
 
-  void _set(_Open next) => setState(() => _open = next);
+  void _set(_Open next) {
+    setState(() => _open = next);
+    _armCollapse();
+  }
+
+  /// No auto-collapse while a panel or the "are you here?" card is up.
+  bool get _collapsePaused => _open != _Open.none || _cardUp;
+
+  void _armCollapse() {
+    _collapseTimer?.cancel();
+    if (!_chipExpanded) return;
+    _collapseTimer = Timer(_chipAutoCollapse, () {
+      if (!mounted || !_chipExpanded) return;
+      if (_collapsePaused) {
+        _armCollapse();
+        return;
+      }
+      setState(() => _chipExpanded = false);
+    });
+  }
+
+  void _expandChip() {
+    setState(() => _chipExpanded = true);
+    _armCollapse();
+  }
+
+  void _collapseChip() {
+    _collapseTimer?.cancel();
+    setState(() {
+      _chipExpanded = false;
+      if (_open == _Open.location) _open = _Open.none;
+    });
+  }
+
+  /// First auto-detected fix of the session: show the area once, then stay
+  /// collapsed.
+  void _maybeAutoOpen(HomeArea? area, bool ar) {
+    if (area == null || !area.autoDetected || area.name(ar: ar) == null) return;
+    if (_autoOpenQueued || ref.read(homeLocationAutoOpenedProvider)) return;
+    _autoOpenQueued = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      ref.read(homeLocationAutoOpenedProvider.notifier).markDone();
+      _expandChip();
+    });
+  }
 
   Future<void> _yes(HomeArea area) async {
     final ok = await confirmHomeArea(ref, area);
@@ -86,9 +155,15 @@ class _HomeTopAreaState extends ConsumerState<HomeTopArea> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final topInset = MediaQuery.paddingOf(context).top;
+    // Button row (8 + 36), gap 8, circles row 44, bottom gap 12.
     final heroH = math.max(
       kHomeHeroHeight,
-      topInset + _controlHeight + AppSpacing.d28,
+      topInset +
+          AppSpacing.d8 +
+          AppSpacing.d36 +
+          AppSpacing.d8 +
+          _iconButtonSize +
+          AppSpacing.d12,
     );
     final areaAsync = ref.watch(homeAreaProvider);
     final area = areaAsync.asData?.value;
@@ -99,6 +174,8 @@ class _HomeTopAreaState extends ConsumerState<HomeTopArea> {
         !done &&
         area.name(ar: true) != null &&
         _open != _Open.location;
+    _cardUp = showCard;
+    _maybeAutoOpen(area, Directionality.of(context) == TextDirection.rtl);
 
     return Stack(
       clipBehavior: Clip.none,
@@ -113,16 +190,49 @@ class _HomeTopAreaState extends ConsumerState<HomeTopArea> {
             children: [
               HomeHeroBackdrop(height: heroH),
               _HeaderRow(topInset: topInset, l10n: l10n),
+              PositionedDirectional(
+                start: _heroEdge,
+                end: _heroEdge,
+                bottom: AppSpacing.d12,
+                height: _iconButtonSize,
+                child: Align(
+                  alignment: AlignmentDirectional.centerEnd,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      FloatingGlassCircleButton(
+                        overDarkHero: true,
+                        size: _iconButtonSize,
+                        iconSize: AppSpacing.d24,
+                        tooltip: l10n.homeSearchPill,
+                        onTap: () => _set(
+                          _open == _Open.search ? _Open.none : _Open.search,
+                        ),
+                        child: const Icon(Icons.search_rounded),
+                      ),
+                      const SizedBox(width: AppSpacing.d8),
+                      FloatingGlassCircleButton(
+                        overDarkHero: true,
+                        size: _iconButtonSize,
+                        iconSize: AppSpacing.d24,
+                        tooltip: _chipExpanded
+                            ? l10n.homeLocationCollapse
+                            : l10n.homeLocationShow,
+                        onTap: _chipExpanded ? _collapseChip : _expandChip,
+                        child: const Icon(Icons.location_on_rounded),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
             ],
           ),
         ),
         Column(
           children: [
-            SizedBox(height: heroH - _controlOverlap),
+            SizedBox(height: heroH + AppSpacing.d4),
             Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: AppSpacing.screenHorizontalPadding,
-              ),
+              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.d16),
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 600),
                 child: AnimatedSize(
@@ -133,20 +243,28 @@ class _HomeTopAreaState extends ConsumerState<HomeTopArea> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       if (_open == _Open.search)
-                        _SearchPanel(
-                          key: const ValueKey('home-search-panel'),
-                          onClose: () => _set(_Open.none),
+                        _Bubble(
+                          pointerEnd: _pointerEndSearch,
+                          child: _SearchPanel(
+                            key: const ValueKey('home-search-panel'),
+                            onClose: () => _set(_Open.none),
+                          ),
                         )
-                      else
-                        _ControlRow(
-                          area: area,
-                          loading: areaAsync.isLoading,
-                          locationOpen: _open == _Open.location,
-                          onSearch: () => _set(_Open.search),
-                          onLocation: () => _set(
-                            _open == _Open.location
-                                ? _Open.none
-                                : _Open.location,
+                      else if (_chipExpanded)
+                        _Bubble(
+                          pointerEnd: _pointerEndPin,
+                          pointerColor: Theme.of(context).colorScheme.primary,
+                          fitContent: true,
+                          child: _LocationPill(
+                            area: area,
+                            loading: areaAsync.isLoading,
+                            locationOpen: _open == _Open.location,
+                            onCollapse: _collapseChip,
+                            onLocation: () => _set(
+                              _open == _Open.location
+                                  ? _Open.none
+                                  : _Open.location,
+                            ),
                           ),
                         ),
                       if (_open == _Open.location && area != null) ...[
@@ -316,19 +434,105 @@ BoxDecoration _surfaceDecoration(BuildContext context, {double radius = 14}) {
   );
 }
 
-class _ControlRow extends StatelessWidget {
-  const _ControlRow({
+/// A speech bubble under the hero: a small pointer toward a hero circle, then
+/// the card. Aligned to the end edge, at most [_bubbleWidth] wide.
+class _Bubble extends StatelessWidget {
+  const _Bubble({
+    required this.pointerEnd,
+    required this.child,
+    this.pointerColor,
+    this.fitContent = false,
+  });
+
+  final double pointerEnd;
+  final Widget child;
+  final Color? pointerColor;
+  final bool fitContent;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final pointer = Padding(
+      padding: EdgeInsetsDirectional.only(end: pointerEnd),
+      child: Align(
+        alignment: AlignmentDirectional.centerEnd,
+        child: CustomPaint(
+          size: const Size(AppSpacing.d16, AppSpacing.d8),
+          painter: _PointerPainter(
+            fill: pointerColor ?? cs.surface,
+            stroke: pointerColor == null ? cs.outlineVariant : null,
+          ),
+        ),
+      ),
+    );
+    final body = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [pointer, child],
+    );
+    return Align(
+      alignment: AlignmentDirectional.centerEnd,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: _bubbleWidth),
+        child: fitContent ? IntrinsicWidth(child: body) : body,
+      ),
+    );
+  }
+}
+
+class _PointerPainter extends CustomPainter {
+  const _PointerPainter({required this.fill, this.stroke});
+
+  final Color fill;
+  final Color? stroke;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+    final path = Path()
+      ..moveTo(0, h + 1)
+      ..lineTo(0, h)
+      ..lineTo(w / 2, 0)
+      ..lineTo(w, h)
+      ..lineTo(w, h + 1)
+      ..close();
+    canvas.drawPath(path, Paint()..color = fill);
+    final line = stroke;
+    if (line != null) {
+      canvas.drawPath(
+        Path()
+          ..moveTo(0, h)
+          ..lineTo(w / 2, 0)
+          ..lineTo(w, h),
+        Paint()
+          ..color = line
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_PointerPainter old) =>
+      old.fill != fill || old.stroke != stroke;
+}
+
+/// The expanded location: a filled pill with the area name and a white
+/// circle that folds it back.
+class _LocationPill extends StatelessWidget {
+  const _LocationPill({
     required this.area,
     required this.loading,
     required this.locationOpen,
-    required this.onSearch,
+    required this.onCollapse,
     required this.onLocation,
   });
 
   final HomeArea? area;
   final bool loading;
   final bool locationOpen;
-  final VoidCallback onSearch;
+  final VoidCallback onCollapse;
   final VoidCallback onLocation;
 
   @override
@@ -341,97 +545,81 @@ class _ControlRow extends StatelessWidget {
         name ??
         (loading ? l10n.searchingForLocation : l10n.locationUnavailable);
 
-    return ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: _controlHeight),
-      child: IntrinsicHeight(
+    return Material(
+      color: cs.primary,
+      borderRadius: BorderRadius.circular(AppSpacing.d24),
+      clipBehavior: Clip.antiAlias,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: _controlHeight),
         child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            SizedBox(
-              width: _pillWidth,
-              child: Semantics(
-                button: true,
-                label: l10n.homeSearchPill,
-                child: InkWell(
-                  borderRadius: AppSpacing.borderRadiusLg,
-                  onTap: onSearch,
-                  child: Ink(
-                    decoration: _surfaceDecoration(context),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: AppSpacing.d12,
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(
-                          Icons.search_rounded,
-                          size: AppSpacing.d20,
-                          color: cs.onSurfaceVariant,
-                        ),
-                        const SizedBox(width: AppSpacing.d4),
-                        Expanded(
-                          child: FittedBox(
-                            fit: BoxFit.scaleDown,
-                            alignment: AlignmentDirectional.centerStart,
-                            child: Text(
-                              l10n.homeSearchPill,
-                              maxLines: 1,
-                              style: AppTextStyles.labelLarge.copyWith(
-                                color: cs.onSurfaceVariant,
-                                letterSpacing: 0,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(width: AppSpacing.d8),
             Expanded(
               child: Semantics(
                 button: true,
                 expanded: locationOpen,
                 label: label,
+                excludeSemantics: true,
                 child: InkWell(
-                  borderRadius: AppSpacing.borderRadiusLg,
                   onTap: onLocation,
-                  child: Ink(
-                    decoration: _surfaceDecoration(context),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: AppSpacing.d12,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(
+                      minHeight: _controlHeight,
                     ),
-                    child: Row(
-                      children: [
-                        Icon(
-                          Icons.location_on_rounded,
-                          size: AppSpacing.d20,
-                          color: cs.primary,
-                        ),
-                        const SizedBox(width: AppSpacing.d4),
-                        Expanded(
-                          child: Text(
-                            label,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: AppTextStyles.labelLarge.copyWith(
-                              color: cs.onSurface,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: 0,
+                    child: Padding(
+                      padding: const EdgeInsetsDirectional.only(
+                        start: AppSpacing.d12,
+                        end: AppSpacing.d8,
+                        top: AppSpacing.d8,
+                        bottom: AppSpacing.d8,
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.location_on_rounded,
+                            size: AppSpacing.d20,
+                            color: cs.onPrimary,
+                          ),
+                          const SizedBox(width: AppSpacing.d8),
+                          Expanded(
+                            child: Text(
+                              label,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppTextStyles.labelLarge.copyWith(
+                                color: cs.onPrimary,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: 0,
+                              ),
                             ),
                           ),
-                        ),
-                        Icon(
-                          locationOpen
-                              ? Icons.expand_less_rounded
-                              : (ar
-                                    ? Icons.chevron_left_rounded
-                                    : Icons.chevron_right_rounded),
-                          size: AppSpacing.d20,
-                          color: cs.onSurfaceVariant,
-                        ),
-                      ],
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            Semantics(
+              button: true,
+              label: l10n.homeLocationCollapse,
+              child: InkWell(
+                onTap: onCollapse,
+                child: SizedBox(
+                  width: _iconButtonSize,
+                  height: _iconButtonSize,
+                  child: Center(
+                    child: Container(
+                      width: AppSpacing.d32,
+                      height: AppSpacing.d32,
+                      decoration: BoxDecoration(
+                        color: cs.onPrimary,
+                        shape: BoxShape.circle,
+                      ),
+                      child: Icon(
+                        Icons.expand_less_rounded,
+                        size: AppSpacing.d20,
+                        color: cs.primary,
+                      ),
                     ),
                   ),
                 ),
@@ -465,6 +653,64 @@ class _ConfirmCard extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     final ar = Directionality.of(context) == TextDirection.rtl;
     final village = area.name(ar: ar) ?? '';
+    // From about 1.3x the question gets the full width (it wraps freely) and
+    // the answers move to their own row, so the place name is always readable
+    // right where the user must tap Yes.
+    final large = MediaQuery.textScalerOf(context).scale(14) > 18;
+
+    final logo = ClipOval(
+      child: Image.asset(
+        'assets/egypt/delwaqty_logo_mark.webp',
+        width: AppSpacing.d32,
+        height: AppSpacing.d32,
+        fit: BoxFit.cover,
+        excludeFromSemantics: true,
+        errorBuilder: (_, _, _) =>
+            const SizedBox(width: AppSpacing.d32, height: AppSpacing.d32),
+      ),
+    );
+    final question = Text(
+      l10n.homeAreYouIn(village),
+      style: AppTextStyles.labelLarge.copyWith(
+        color: cs.onSurface,
+        fontWeight: FontWeight.w700,
+        letterSpacing: 0,
+      ),
+    );
+    final yes = SizedBox(
+      height: AppSpacing.d36,
+      child: FilledButton(
+        onPressed: onYes,
+        style: FilledButton.styleFrom(
+          minimumSize: const Size(AppSpacing.d48, AppSpacing.d36),
+          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.d8),
+          tapTargetSize: MaterialTapTargetSize.padded,
+        ),
+        child: Text(
+          l10n.yes,
+          maxLines: 1,
+          style: Theme.of(context).textTheme.labelLarge?.copyWith(
+            color: cs.onPrimary,
+            fontWeight: FontWeight.w700,
+            letterSpacing: 0,
+          ),
+        ),
+      ),
+    );
+    final close = IconButton(
+      onPressed: onDismiss,
+      tooltip: l10n.homeDismiss,
+      constraints: const BoxConstraints(
+        minWidth: AppSpacing.d44,
+        minHeight: AppSpacing.d44,
+      ),
+      icon: Icon(
+        Icons.close_rounded,
+        size: AppSpacing.d20,
+        color: cs.onSurfaceVariant,
+      ),
+    );
+
     return ConstrainedBox(
       constraints: const BoxConstraints(minHeight: _confirmCardHeight),
       child: Ink(
@@ -475,72 +721,39 @@ class _ConfirmCard extends StatelessWidget {
           AppSpacing.d8,
           AppSpacing.d8,
         ),
-        child: Row(
-          children: [
-            ClipOval(
-              child: Image.asset(
-                'assets/egypt/delwaqty_logo_mark.webp',
-                width: AppSpacing.d32,
-                height: AppSpacing.d32,
-                fit: BoxFit.cover,
-                excludeFromSemantics: true,
-                errorBuilder: (_, _, _) => const SizedBox(
-                  width: AppSpacing.d32,
-                  height: AppSpacing.d32,
-                ),
-              ),
-            ),
-            const SizedBox(width: AppSpacing.d8),
-            Expanded(
-              child: Text(
-                l10n.homeAreYouIn(village),
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: AppTextStyles.labelLarge.copyWith(
-                  color: cs.onSurface,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: 0,
-                ),
-              ),
-            ),
-            const SizedBox(width: AppSpacing.d8),
-            SizedBox(
-              height: AppSpacing.d36,
-              child: FilledButton(
-                onPressed: onYes,
-                style: FilledButton.styleFrom(
-                  minimumSize: const Size(AppSpacing.d48, AppSpacing.d36),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: AppSpacing.d8,
+        child: large
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      logo,
+                      const SizedBox(width: AppSpacing.d8),
+                      Expanded(child: question),
+                    ],
                   ),
-                  tapTargetSize: MaterialTapTargetSize.padded,
-                ),
-                child: Text(
-                  l10n.yes,
-                  maxLines: 1,
-                  style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                    color: cs.onPrimary,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 0,
+                  const SizedBox(height: AppSpacing.d4),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      yes,
+                      const SizedBox(width: AppSpacing.d8),
+                      close,
+                    ],
                   ),
-                ),
+                ],
+              )
+            : Row(
+                children: [
+                  logo,
+                  const SizedBox(width: AppSpacing.d8),
+                  Expanded(child: question),
+                  const SizedBox(width: AppSpacing.d8),
+                  yes,
+                  close,
+                ],
               ),
-            ),
-            IconButton(
-              onPressed: onDismiss,
-              tooltip: l10n.homeDismiss,
-              constraints: const BoxConstraints(
-                minWidth: AppSpacing.d44,
-                minHeight: AppSpacing.d44,
-              ),
-              icon: Icon(
-                Icons.close_rounded,
-                size: AppSpacing.d20,
-                color: cs.onSurfaceVariant,
-              ),
-            ),
-          ],
-        ),
       ),
     );
   }
@@ -804,15 +1017,42 @@ class _SearchPanelState extends ConsumerState<_SearchPanel> {
   final TextEditingController _controller = TextEditingController();
   final FocusNode _focus = FocusNode();
   String _query = '';
+  int _example = 0;
+  Timer? _rotate;
+  bool _still = false;
+
+  /// The examples rotate only while the field is empty and motion is allowed.
+  void _syncRotation() {
+    final should = !_still && _query.isEmpty;
+    if (!should) {
+      _rotate?.cancel();
+      _rotate = null;
+    } else {
+      _rotate ??= Timer.periodic(_placeholderEvery, (_) {
+        if (mounted) setState(() => _example = (_example + 1) % 3);
+      });
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _still = MediaQuery.disableAnimationsOf(context);
+    _syncRotation();
+  }
 
   @override
   void dispose() {
+    _rotate?.cancel();
     _controller.dispose();
     _focus.dispose();
     super.dispose();
   }
 
-  void _setQuery(String v) => setState(() => _query = v);
+  void _setQuery(String v) {
+    setState(() => _query = v);
+    _syncRotation();
+  }
 
   void _go(String route, {Object? extra}) {
     widget.onClose();
@@ -826,6 +1066,11 @@ class _SearchPanelState extends ConsumerState<_SearchPanel> {
     final ar = Directionality.of(context) == TextDirection.rtl;
     final q = _query.trim().toLowerCase();
 
+    final examples = [
+      l10n.homeSearchExamplePizza,
+      l10n.homeSearchExampleBurger,
+      l10n.homeSearchExampleKoshari,
+    ];
     final suggestions = [
       l10n.homeSuggestRestaurants,
       l10n.homeSuggestSupermarkets,
@@ -854,30 +1099,49 @@ class _SearchPanelState extends ConsumerState<_SearchPanel> {
                   ),
                 ),
                 Expanded(
-                  child: TextField(
-                    controller: _controller,
-                    focusNode: _focus,
-                    autofocus: true,
-                    textInputAction: TextInputAction.search,
-                    style: AppTextStyles.bodyMedium.copyWith(
-                      color: cs.onSurface,
-                      fontWeight: FontWeight.w600,
-                      letterSpacing: 0,
-                    ),
-                    decoration: InputDecoration(
-                      hintText: l10n.homeSearchHint,
-                      hintStyle: AppTextStyles.bodyMedium.copyWith(
-                        color: cs.onSurfaceVariant,
-                        letterSpacing: 0,
+                  child: Stack(
+                    alignment: AlignmentDirectional.centerStart,
+                    children: [
+                      if (q.isEmpty)
+                        IgnorePointer(
+                          child: Semantics(
+                            label: l10n.homeSearchHint,
+                            excludeSemantics: true,
+                            child: _ExampleWheel(
+                              examples: examples,
+                              index: _example,
+                              still: _still,
+                            ),
+                          ),
+                        )
+                      else
+                        const SizedBox(height: _controlHeight),
+                      Positioned.fill(
+                        child: TextField(
+                          controller: _controller,
+                          focusNode: _focus,
+                          autofocus: true,
+                          expands: true,
+                          maxLines: null,
+                          textAlignVertical: TextAlignVertical.center,
+                          textInputAction: TextInputAction.search,
+                          style: AppTextStyles.bodyMedium.copyWith(
+                            color: cs.onSurface,
+                            fontWeight: FontWeight.w600,
+                            letterSpacing: 0,
+                          ),
+                          decoration: const InputDecoration(
+                            border: InputBorder.none,
+                            enabledBorder: InputBorder.none,
+                            focusedBorder: InputBorder.none,
+                            filled: false,
+                            isDense: true,
+                          ),
+                          onChanged: _setQuery,
+                          onSubmitted: (_) => _go('/search'),
+                        ),
                       ),
-                      border: InputBorder.none,
-                      enabledBorder: InputBorder.none,
-                      focusedBorder: InputBorder.none,
-                      filled: false,
-                      isDense: true,
-                    ),
-                    onChanged: _setQuery,
-                    onSubmitted: (_) => _go('/search'),
+                    ],
                   ),
                 ),
                 IconButton(
@@ -909,6 +1173,136 @@ class _SearchPanelState extends ConsumerState<_SearchPanel> {
             _Results(query: q, ar: ar, go: _go),
         ],
       ),
+    );
+  }
+}
+
+/// The rotating placeholder: previous example faded above, the current one
+/// bold with a blinking caret, the next one faded below. Static under
+/// reduce-motion.
+class _ExampleWheel extends StatelessWidget {
+  const _ExampleWheel({
+    required this.examples,
+    required this.index,
+    required this.still,
+  });
+
+  final List<String> examples;
+  final int index;
+  final bool still;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final n = examples.length;
+    final faded = AppTextStyles.labelLarge.copyWith(
+      color: cs.onSurfaceVariant.withValues(alpha: 0.6),
+      letterSpacing: 0,
+    );
+    return AnimatedSwitcher(
+      duration: still ? Duration.zero : const Duration(milliseconds: 350),
+      transitionBuilder: (child, animation) => FadeTransition(
+        opacity: animation,
+        child: SlideTransition(
+          position: Tween<Offset>(
+            begin: const Offset(0, 0.25),
+            end: Offset.zero,
+          ).animate(animation),
+          child: child,
+        ),
+      ),
+      child: Column(
+        key: ValueKey(index),
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            examples[(index + n - 1) % n],
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: faded,
+          ),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Flexible(
+                child: Text(
+                  examples[index],
+                  key: const ValueKey('home-search-current'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTextStyles.titleMedium.copyWith(
+                    color: cs.primary,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0,
+                  ),
+                ),
+              ),
+              const SizedBox(width: AppSpacing.d4),
+              _Caret(color: cs.primary, still: still),
+            ],
+          ),
+          Text(
+            examples[(index + 1) % n],
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: faded,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Caret extends StatefulWidget {
+  const _Caret({required this.color, required this.still});
+
+  final Color color;
+  final bool still;
+
+  @override
+  State<_Caret> createState() => _CaretState();
+}
+
+class _CaretState extends State<_Caret> {
+  Timer? _blink;
+  bool _on = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _sync();
+  }
+
+  @override
+  void didUpdateWidget(_Caret old) {
+    super.didUpdateWidget(old);
+    _sync();
+  }
+
+  void _sync() {
+    if (widget.still) {
+      _blink?.cancel();
+      _blink = null;
+      _on = true;
+    } else {
+      _blink ??= Timer.periodic(const Duration(milliseconds: 530), (_) {
+        if (mounted) setState(() => _on = !_on);
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _blink?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Opacity(
+      opacity: _on ? 1 : 0,
+      child: Container(width: 2, height: AppSpacing.d20, color: widget.color),
     );
   }
 }

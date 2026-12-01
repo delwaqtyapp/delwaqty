@@ -3493,34 +3493,13 @@ class MemberAdminRoleAndPermissionsSectionState
             final canTap =
                 _togglingPermission == null &&
                 canTogglePermission(isAdmin: isAdmin, isGranted: isGranted);
-            return FilterChip(
-              label: Text(
-                _permissionLabel(code, l10n),
-                style: TextStyle(
-                  fontSize: 12,
-                  color: isGranted
-                      ? Theme.of(context).colorScheme.onPrimary
-                      : null,
-                ),
-              ),
-              selected: isGranted,
-              // White on the purple fill (the theme label colour is dark).
-              checkmarkColor: Theme.of(context).colorScheme.onPrimary,
-              avatar: isBusy
-                  ? const SizedBox(
-                      width: 14,
-                      height: 14,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : null,
-              onSelected: !canTap
-                  ? null
-                  : (_) => _togglePermission(
-                      code,
-                      isGranted,
-                      currentRole,
-                      userType,
-                    ),
+            return MemberPermissionChip(
+              label: _permissionLabel(code, l10n),
+              isGranted: isGranted,
+              isBusy: isBusy,
+              enabled: canTap,
+              onToggle: () =>
+                  _togglePermission(code, isGranted, currentRole, userType),
             );
           }).toList(),
         ),
@@ -3528,3 +3507,115 @@ class MemberAdminRoleAndPermissionsSectionState
     );
   }
 }
+
+/// One permission chip. Four visibly distinct states (review #315 v2.1):
+///  * ungranted, enabled: outlined, normal label;
+///  * ungranted, disabled: flat grey fill, dashed-feel thin outline, label at
+///    the stronger disabled colour (>= 4.5:1 against its fill);
+///  * granted, enabled: solid primary fill, white label, check;
+///  * granted, disabled (a change is in flight, or revoke is locked): the same
+///    primary hue but muted, with a lock-style border, so it never reads as
+///    "ungranted".
+class MemberPermissionChip extends StatelessWidget {
+  const MemberPermissionChip({
+    super.key,
+    required this.label,
+    required this.isGranted,
+    required this.enabled,
+    this.isBusy = false,
+    this.onToggle,
+  });
+
+  final String label;
+  final bool isGranted;
+  final bool enabled;
+  final bool isBusy;
+  final VoidCallback? onToggle;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final Color fill;
+    final Color labelColor;
+    Color onFill = Colors.white;
+    final BorderSide side;
+    if (isGranted) {
+      fill = enabled
+          ? memberChipGrantedFill(cs.primary, dark)
+          : Color.alphaBlend(
+              cs.primary.withValues(alpha: dark ? 0.6 : 0.88),
+              cs.surface,
+            );
+      onFill = memberChipOnColor(fill);
+      labelColor = onFill;
+      side = enabled
+          ? BorderSide(color: cs.primary)
+          : BorderSide(color: cs.onSurface.withValues(alpha: 0.7), width: 1.5);
+    } else if (enabled) {
+      fill = Colors.transparent;
+      labelColor = cs.onSurface;
+      side = BorderSide(color: cs.outline);
+    } else {
+      fill = cs.onSurface.withValues(alpha: dark ? 0.16 : 0.08);
+      // 0.78 of onSurface on this fill stays well above 4.5:1 in both modes.
+      labelColor = cs.onSurface.withValues(alpha: 0.78);
+      side = BorderSide(color: cs.onSurface.withValues(alpha: 0.35));
+    }
+    // Not a framework-disabled chip (onSelected null): Flutter fades those
+    // to ~38% opacity whatever colours we set, which is the 2:1 contrast
+    // problem. The chip stays "enabled" for painting; taps are ignored and
+    // the semantics say disabled.
+    return Semantics(
+      enabled: enabled,
+      child: IgnorePointer(
+        ignoring: !enabled,
+        child: FilterChip(
+          label: Text(label),
+          labelStyle: WidgetStateTextStyle.resolveWith(
+            (_) => TextStyle(fontSize: 12, color: labelColor),
+          ),
+          selected: isGranted,
+          showCheckmark: true,
+          checkmarkColor: onFill,
+          color: WidgetStatePropertyAll(fill),
+          side: side,
+          avatar: isBusy
+              ? SizedBox(
+                  width: 14,
+                  height: 14,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: isGranted ? onFill : null,
+                  ),
+                )
+              : null,
+          onSelected: (_) {
+            if (enabled) onToggle?.call();
+          },
+        ),
+      ),
+    );
+  }
+}
+
+/// White or near-black, whichever reads better on [fill] (the light scheme's
+/// onPrimary is dark and the dark scheme's white only reaches 4.2:1 on the
+/// violet, so neither is safe to hard-code).
+@visibleForTesting
+Color memberChipOnColor(Color fill) {
+  const dark = Color(0xFF14121C);
+  double c(Color a, Color b) {
+    final la = a.computeLuminance(), lb = b.computeLuminance();
+    final hi = la > lb ? la : lb, lo = la > lb ? lb : la;
+    return (hi + 0.05) / (lo + 0.05);
+  }
+
+  return c(Colors.white, fill) >= c(dark, fill) ? Colors.white : dark;
+}
+
+/// Solid fill of an enabled granted chip: the brand colour, deepened a little
+/// in dark mode so white text reaches 4.5:1 on it.
+@visibleForTesting
+Color memberChipGrantedFill(Color primary, bool dark) =>
+    dark ? Color.lerp(primary, Colors.black, 0.25)! : primary;

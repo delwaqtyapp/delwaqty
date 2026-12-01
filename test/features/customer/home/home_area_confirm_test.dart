@@ -264,10 +264,30 @@ void guestPickerTests() {
     addTearDown(c.dispose);
     final before = await c.read(homeAreaProvider.future);
     expect(before?.regionId, 'r1');
+    expect(before?.autoDetected, isFalse);
     c.read(homeMapPickProvider.notifier).picked();
     final after = await c.read(homeAreaProvider.future);
     expect(after?.regionId, 'r2');
     expect(after?.doubtful, isFalse);
+    // A point the user picked is never "auto-detected": the header chip
+    // must not pop open for it.
+    expect(after?.autoDetected, isFalse);
+  });
+
+  testWidgets('a GPS-resolved area (no map pick) is auto-detected', (t) async {
+    SharedPreferences.setMockInitialValues({});
+    final c = ProviderContainer(
+      overrides: [
+        authStateProvider.overrideWith(_Guest.new),
+        regionRepositoryProvider.overrideWithValue(_PointRepo()),
+        regionByIdProvider.overrideWith((ref, id) async => _region),
+        userLocationProvider.overrideWith(_Loc.new),
+      ],
+    );
+    addTearDown(c.dispose);
+    final area = await c.read(homeAreaProvider.future);
+    expect(area?.autoDetected, isTrue);
+    expect(area?.doubtful, isTrue);
   });
 
   testWidgets('guest can change the area through the shared picker, no server '

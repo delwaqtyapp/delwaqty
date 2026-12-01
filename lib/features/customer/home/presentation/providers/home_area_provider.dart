@@ -71,9 +71,6 @@ class HomeArea {
   }
 }
 
-/// True for this session once the user picked a point on the map: the picked
-/// point (the session location) then wins over the stored confirmed area, and
-/// it is never flagged doubtful because the user chose it on purpose.
 /// Set once the header has opened its location chip by itself for the first
 /// auto-detected fix of this app session. It never opens by itself again.
 class HomeLocationAutoOpenedNotifier extends Notifier<bool> {
@@ -88,6 +85,9 @@ final homeLocationAutoOpenedProvider =
       HomeLocationAutoOpenedNotifier.new,
     );
 
+/// True for this session once the user picked a point on the map: the picked
+/// point (the session location) then wins over the stored confirmed area, and
+/// it is never flagged doubtful because the user chose it on purpose.
 class HomeMapPickNotifier extends Notifier<bool> {
   @override
   bool build() => false;
@@ -179,10 +179,10 @@ final homeAreaProvider = FutureProvider<HomeArea?>((ref) async {
       governorateAr: res.governorateNameAr ?? base?.governorateAr,
       governorateEn: res.governorateNameEn ?? base?.governorateEn,
       doubtful: !mapPick && res.confidence == GeoConfidence.approx,
-      autoDetected: true,
+      autoDetected: !mapPick,
     );
   }
-  return HomeArea(address: location.detailedAddress, autoDetected: true);
+  return HomeArea(address: location.detailedAddress, autoDetected: !mapPick);
 });
 
 /// Whether the doubtful-location card is gone for good for this person

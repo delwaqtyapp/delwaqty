@@ -287,7 +287,9 @@ class _SanctionDetailSheetState extends ConsumerState<_SanctionDetailSheet> {
       } catch (e) {
         if (mounted) {
           ScaffoldMessenger.of(context).showTrackedSnackBar(
-            SnackBar(content: Text(l10n.failedToRevoke(e))),
+            SnackBar(
+              content: Text(l10n.failedToRevoke(appErrorText(context, e))),
+            ),
           );
         }
       } finally {

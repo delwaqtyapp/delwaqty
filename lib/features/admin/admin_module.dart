@@ -12,6 +12,7 @@ import 'package:delwaqty/features/admin/presentation/pages/admin_reviews_moderat
 import 'package:delwaqty/features/admin/presentation/pages/admin_orders_page.dart';
 import 'package:delwaqty/features/admin/presentation/pages/admin_settings_page.dart';
 import 'package:delwaqty/features/admin/presentation/pages/admin_settings_menu_page.dart';
+import 'package:delwaqty/features/customer/settings/presentation/pages/privacy/fingerprint_login_page.dart';
 import 'package:delwaqty/features/admin/support_chat/presentation/pages/chat_permissions_page.dart';
 import 'package:delwaqty/features/admin/presentation/pages/admin_drivers_page.dart';
 import 'package:delwaqty/features/admin/presentation/pages/admin_audit_log_page.dart';
@@ -148,6 +149,13 @@ class AdminModule extends FeatureModule {
           path: 'settings',
           pageBuilder: (context, state) =>
               _adminPage(const AdminSettingsMenuPage()),
+          routes: [
+            GoRoute(
+              path: 'fingerprint-login',
+              pageBuilder: (context, state) =>
+                  _adminPage(const FingerprintLoginPage(), showFab: false),
+            ),
+          ],
         ),
         GoRoute(
           path: 'categories',

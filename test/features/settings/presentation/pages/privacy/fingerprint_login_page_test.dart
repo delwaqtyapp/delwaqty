@@ -3,13 +3,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mocktail/mocktail.dart';
-import 'package:delwaqty/data/datasources/local/biometric_auth_store.dart';
 import 'package:delwaqty/domain/entities/user.dart';
-import 'package:delwaqty/domain/repositories/auth_repository.dart';
-import 'package:delwaqty/domain/repositories/user_repository.dart';
-import 'package:delwaqty/domain/usecases/auth/auth_usecases.dart';
-import 'package:delwaqty/domain/usecases/user/get_user.dart';
+import 'package:delwaqty/features/_shared/auth/data/saved_session_service.dart';
+import 'package:delwaqty/features/_shared/auth/data/saved_session_store.dart';
 import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
 import 'package:delwaqty/features/customer/settings/presentation/pages/privacy/fingerprint_login_page.dart';
@@ -20,14 +16,51 @@ class _FakeAuthNotifier extends AuthStateNotifier {
   AuthState build() => AuthState.authenticated(user: authUser);
 }
 
-class MockAuthRepository extends Mock implements AuthRepository {}
+class _Store extends SavedSessionStore {
+  _Store({this.isOn = false, this.canUse = true});
+  bool isOn;
+  bool canUse;
+  final saved = <String>[];
+  final removed = <String>[];
+  String? lastLabel;
+  @override
+  Future<bool> available() async => canUse;
+  @override
+  Future<bool> isSaved(String userId) async => isOn;
+  @override
+  Future<List<SavedLoginAccount>> accounts() async => const [];
+  @override
+  Future<bool> save({
+    required String userId,
+    required String label,
+    required String refreshToken,
+    String? promptMessage,
+    String? name,
+    bool google = false,
+  }) async {
+    saved.add('$userId|$refreshToken');
+    lastLabel = label;
+    isOn = true;
+    return true;
+  }
 
-class MockUserRepository extends Mock implements UserRepository {}
+  @override
+  Future<void> remove(String userId) async {
+    removed.add(userId);
+    isOn = false;
+  }
+}
+
+class _Service extends SavedSessionService {
+  @override
+  String? get currentRefreshToken => 'rt-1';
+  @override
+  String? get currentName => null;
+  @override
+  bool get currentIsGoogle => false;
+}
 
 late User authUser;
-late MockAuthRepository mockAuthRepo;
-late MockUserRepository mockUserRepo;
-late BiometricAuthStore store;
 
 final baseUser = User(
   id: 'user-123',
@@ -36,175 +69,117 @@ final baseUser = User(
   createdAt: DateTime(2024, 1, 15),
 );
 
-Widget _buildTestApp() {
-  return ProviderScope(
-    overrides: [
-      biometricAuthStoreProvider.overrideWithValue(store),
-      authStateProvider.overrideWith(_FakeAuthNotifier.new),
-      authRepositoryProvider.overrideWithValue(mockAuthRepo),
-      userRepositoryProvider.overrideWithValue(mockUserRepo),
-    ],
-    child: const MaterialApp(
-      localizationsDelegates: AppLocalizations.localizationsDelegates,
-      supportedLocales: AppLocalizations.supportedLocales,
-      locale: Locale('en'),
-      home: FingerprintLoginPage(),
-    ),
+Widget _app(_Store store) => ProviderScope(
+  overrides: [
+    savedSessionStoreProvider.overrideWithValue(store),
+    savedSessionServiceProvider.overrideWithValue(_Service()),
+    authStateProvider.overrideWith(_FakeAuthNotifier.new),
+  ],
+  child: const MaterialApp(
+    localizationsDelegates: AppLocalizations.localizationsDelegates,
+    supportedLocales: AppLocalizations.supportedLocales,
+    locale: Locale('en'),
+    home: FingerprintLoginPage(),
+  ),
+);
+
+void _mockLocalAuth(WidgetTester tester, {required bool ok}) {
+  const channel = MethodChannel('plugins.flutter.io/local_auth');
+  TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+      .setMockMethodCallHandler(channel, (call) async {
+        switch (call.method) {
+          case 'authenticate':
+            return ok;
+          case 'isDeviceSupported':
+          case 'canCheckBiometrics':
+            return true;
+          case 'getAvailableBiometrics':
+            return <String>['fingerprint'];
+          default:
+            return null;
+        }
+      });
+  addTearDown(
+    () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, null),
   );
 }
+
+bool _on(WidgetTester t) =>
+    t.widget<SwitchListTile>(find.byType(SwitchListTile)).value;
 
 void main() {
   setUp(() {
     authUser = baseUser;
-    mockAuthRepo = MockAuthRepository();
-    mockUserRepo = MockUserRepository();
-    store = BiometricAuthStore(const FlutterSecureStorage());
     FlutterSecureStorage.setMockInitialValues(<String, String>{});
-    when(
-      () => mockAuthRepo.updateBiometricEnabled(
-        userId: any(named: 'userId'),
-        enabled: any(named: 'enabled'),
-      ),
-    ).thenAnswer((_) async {});
-    when(() => mockUserRepo.getCurrentUser()).thenAnswer((_) async => authUser);
   });
 
-  testWidgets('shows fingerprint switch disabled when not saved', (
+  testWidgets('switch is off when no session is saved', (tester) async {
+    await tester.pumpWidget(_app(_Store()));
+    await tester.pumpAndSettle();
+    expect(_on(tester), isFalse);
+  });
+
+  testWidgets('switch is on when this phone holds a saved session', (
     tester,
   ) async {
-    await tester.pumpWidget(_buildTestApp());
+    await tester.pumpWidget(_app(_Store(isOn: true)));
     await tester.pumpAndSettle();
-
-    final switchTile = tester.widget<SwitchListTile>(
-      find.byType(SwitchListTile),
-    );
-    expect(switchTile.value, isFalse);
+    expect(_on(tester), isTrue);
   });
 
-  testWidgets('shows fingerprint switch enabled when biometric saved', (
-    tester,
-  ) async {
-    authUser = baseUser.copyWith(isBiometricEnabled: true);
-    await store.saveCredentials(
-      userId: 'user-123',
-      identifier: '+201001112233',
-      password: 'secret123',
-    );
-    await tester.pumpWidget(_buildTestApp());
+  testWidgets('turning on saves the session token with the phone identifier, '
+      'no password prompt', (tester) async {
+    final store = _Store();
+    await tester.pumpWidget(_app(store));
     await tester.pumpAndSettle();
-
-    final switchTile = tester.widget<SwitchListTile>(
-      find.byType(SwitchListTile),
-    );
-    expect(switchTile.value, isTrue);
-  });
-
-  testWidgets('toggling off disables fingerprint login', (tester) async {
-    authUser = baseUser.copyWith(isBiometricEnabled: true);
-    await store.saveCredentials(
-      userId: 'user-123',
-      identifier: '+201001112233',
-      password: 'secret123',
-    );
-    await tester.pumpWidget(_buildTestApp());
-    await tester.pumpAndSettle();
-
     await tester.tap(find.byType(SwitchListTile));
     await tester.pumpAndSettle();
-
-    final switchTile = tester.widget<SwitchListTile>(
-      find.byType(SwitchListTile),
-    );
-    expect(switchTile.value, isFalse);
-    expect(await store.activeCredentials(), isNull);
-    expect(find.text('Fingerprint login disabled'), findsOneWidget);
+    expect(store.saved, ['user-123|rt-1']);
+    expect(store.lastLabel, '+201001112233');
+    expect(find.byType(TextFormField), findsNothing);
+    expect(_on(tester), isTrue);
   });
 
-  testWidgets('toggling on when biometric unavailable shows message', (
+  testWidgets('turning on when the phone cannot use it shows the message', (
     tester,
   ) async {
-    await tester.pumpWidget(_buildTestApp());
+    final store = _Store(canUse: false);
+    await tester.pumpWidget(_app(store));
     await tester.pumpAndSettle();
-
     await tester.tap(find.byType(SwitchListTile));
     await tester.pumpAndSettle();
-
-    final switchTile = tester.widget<SwitchListTile>(
-      find.byType(SwitchListTile),
-    );
-    expect(switchTile.value, isFalse);
+    expect(store.saved, isEmpty);
+    expect(_on(tester), isFalse);
     expect(
       find.text('Biometric authentication is not available on this device'),
       findsOneWidget,
     );
   });
 
-  testWidgets(
-    'settings enroll stores the phone login identifier, never the account email (441)',
-    (tester) async {
-      const channel = MethodChannel('plugins.flutter.io/local_auth');
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(channel, (call) async {
-            switch (call.method) {
-              case 'canCheckBiometrics':
-              case 'isDeviceSupported':
-                return true;
-              case 'getAvailableBiometrics':
-                return <String>['fingerprint'];
-              case 'authenticate':
-                return true;
-              default:
-                return null;
-            }
-          });
-      addTearDown(
-        () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-            .setMockMethodCallHandler(channel, null),
-      );
+  testWidgets('turning off needs the phone lock, then removes the session', (
+    tester,
+  ) async {
+    _mockLocalAuth(tester, ok: true);
+    final store = _Store(isOn: true);
+    await tester.pumpWidget(_app(store));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(SwitchListTile));
+    await tester.pumpAndSettle();
+    expect(store.removed, ['user-123']);
+    expect(_on(tester), isFalse);
+  });
 
-      await tester.pumpWidget(_buildTestApp());
-      await tester.pumpAndSettle();
-
-      await tester.tap(find.byType(SwitchListTile));
-      await tester.pumpAndSettle();
-
-      // Password prompt: enter the account password and confirm.
-      await tester.enterText(find.byType(TextFormField), 'secret123');
-      await tester.tap(find.text('Confirm'));
-      await tester.pumpAndSettle();
-
-      final stored = await store.credentialsFor('user-123');
-      expect(stored, isNotNull);
-      expect(stored!.identifier, '+201001112233');
-      expect(stored.identifier.contains('@'), isFalse);
-      expect(stored.password, 'secret123');
-      expect(
-        tester.widget<SwitchListTile>(find.byType(SwitchListTile)).value,
-        isTrue,
-      );
-    },
-  );
-
-  testWidgets(
-    'a legacy email-keyed stored credential is discarded, not replayed (441)',
-    (tester) async {
-      const storage = FlutterSecureStorage();
-      await storage.write(
-        key: 'auth_biometric_user-123',
-        value: '{"email":"phone_201001112233@delwaqty.app","password":"secret123","userId":"user-123"}',
-      );
-      await storage.write(key: 'auth_biometric_active_user', value: 'user-123');
-      await storage.write(key: 'auth_biometric_index', value: '["user-123"]');
-
-      await tester.pumpWidget(_buildTestApp());
-      await tester.pumpAndSettle();
-
-      // Discarded on read: the switch is off and the entry is gone.
-      expect(await store.credentialsFor('user-123'), isNull);
-      expect(
-        tester.widget<SwitchListTile>(find.byType(SwitchListTile)).value,
-        isFalse,
-      );
-    },
-  );
+  testWidgets('turning off is refused when the phone lock fails', (
+    tester,
+  ) async {
+    _mockLocalAuth(tester, ok: false);
+    final store = _Store(isOn: true);
+    await tester.pumpWidget(_app(store));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(SwitchListTile));
+    await tester.pumpAndSettle();
+    expect(store.removed, isEmpty);
+    expect(_on(tester), isTrue);
+  });
 }

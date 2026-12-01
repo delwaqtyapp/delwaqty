@@ -6,7 +6,8 @@ import 'package:local_auth/local_auth.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'package:delwaqty/core/utils/validators.dart';
-import 'package:delwaqty/data/datasources/local/biometric_auth_store.dart';
+import 'package:delwaqty/data/datasources/local/biometric_auth_store.dart'
+    show biometricLoginIdentifier;
 import 'package:delwaqty/features/_shared/auth/data/saved_session_service.dart';
 import 'package:delwaqty/features/_shared/auth/data/saved_session_store.dart';
 import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
@@ -15,13 +16,11 @@ import 'package:delwaqty/l10n/app_localizations.dart';
 
 /// Edit Profile > Login and security.
 ///
-/// * Show the password saved ON THIS DEVICE (the fingerprint-login store).
-///   The server never has a readable password, so this only works when the
-///   user turned on fingerprint login here. Shown only after the phone's own
-///   lock (fingerprint or screen lock) confirms it is the owner.
+/// * Turn fingerprint sign-in on or off for this phone (a locked session, no
+///   stored password).
 /// * Set or change the login password (useful after Google/Facebook signup)
 ///   behind the same device-lock check, so a borrowed unlocked phone cannot
-///   take over the account. Also refreshes the device-saved copy.
+///   take over the account.
 class LoginSecuritySection extends ConsumerStatefulWidget {
   const LoginSecuritySection({
     super.key,
@@ -132,42 +131,6 @@ class _LoginSecuritySectionState extends ConsumerState<LoginSecuritySection> {
         .showTrackedSnackBar(SnackBar(content: Text(text)));
   }
 
-  Future<void> _showSaved() async {
-    if (_busy) return;
-    final l10n = AppLocalizations.of(context);
-    setState(() => _busy = true);
-    try {
-      if (!await _confirm(l10n.deviceLockReason)) {
-        _toast(l10n.deviceLockFailed);
-        return;
-      }
-      final creds = await ref
-          .read(biometricAuthStoreProvider)
-          .credentialsFor(widget.userId);
-      if (!mounted) return;
-      await showDialog<void>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: Text(l10n.savedPasswordTitle),
-          content: creds == null
-              ? Text(l10n.noSavedPassword)
-              : SelectableText(
-                  creds.password,
-                  textDirection: TextDirection.ltr,
-                ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: Text(l10n.ok),
-            ),
-          ],
-        ),
-      );
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
   Future<void> _setPassword() async {
     if (_busy) return;
     final l10n = AppLocalizations.of(context);
@@ -181,15 +144,6 @@ class _LoginSecuritySectionState extends ConsumerState<LoginSecuritySection> {
       final password = await _askNewPassword(l10n);
       if (password == null) return;
       await ref.read(savedSessionServiceProvider).setPassword(password);
-      final store = ref.read(biometricAuthStoreProvider);
-      final existing = await store.credentialsFor(widget.userId);
-      if (existing != null) {
-        await store.saveCredentials(
-          userId: widget.userId,
-          identifier: existing.identifier,
-          password: password,
-        );
-      }
       _toast(l10n.loginPasswordSaved);
     } catch (_) {
       _toast(l10n.somethingWentWrong);
@@ -330,11 +284,6 @@ class _LoginSecuritySectionState extends ConsumerState<LoginSecuritySection> {
             value: _fpOn,
             onChanged: _busy ? null : _toggleFingerprint,
           ),
-        ListTile(
-          leading: const Icon(Icons.visibility_outlined),
-          title: Text(l10n.showSavedPassword),
-          onTap: _busy ? null : _showSaved,
-        ),
         ListTile(
           leading: const Icon(Icons.alternate_email_rounded),
           title: Text(l10n.changeEmail),

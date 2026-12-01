@@ -211,7 +211,7 @@ void main() {
         expectConfirmation(
           'lib/features/customer/settings/presentation/pages/privacy/'
               'fingerprint_login_page.dart',
-          '_removeCredential(',
+          '_removeAccount(',
         );
       },
     );

@@ -50,46 +50,17 @@ class _Sessions extends SavedSessionStore {
 void main() {
   setUp(() => FlutterSecureStorage.setMockInitialValues(<String, String>{}));
 
-  testWidgets('the saved password is hidden unless the device lock passes', (
-    tester,
-  ) async {
+  testWidgets('no screen shows a stored password any more', (tester) async {
     final store = BiometricAuthStore(const FlutterSecureStorage());
     await store.saveCredentials(
       userId: 'user-1',
       identifier: 'person@example.com',
       password: 'TestOnlySecret123',
     );
-    final reasons = <String>[];
-    await tester.pumpWidget(_host(false, reasons));
-    await tester.tap(find.text('Show my saved password'));
+    await tester.pumpWidget(_host(true, <String>[]));
     await tester.pumpAndSettle();
-    expect(reasons, hasLength(1));
+    expect(find.text('Show my saved password'), findsNothing);
     expect(find.text('TestOnlySecret123'), findsNothing);
-    expect(find.text('Saved password'), findsNothing);
-  });
-
-  testWidgets('after the device lock the saved password is shown', (
-    tester,
-  ) async {
-    final store = BiometricAuthStore(const FlutterSecureStorage());
-    await store.saveCredentials(
-      userId: 'user-1',
-      identifier: 'person@example.com',
-      password: 'TestOnlySecret123',
-    );
-    await tester.pumpWidget(_host(true, <String>[]));
-    await tester.tap(find.text('Show my saved password'));
-    await tester.pumpAndSettle();
-    expect(find.text('TestOnlySecret123'), findsOneWidget);
-  });
-
-  testWidgets('with nothing saved the user is told so, not shown a blank', (
-    tester,
-  ) async {
-    await tester.pumpWidget(_host(true, <String>[]));
-    await tester.tap(find.text('Show my saved password'));
-    await tester.pumpAndSettle();
-    expect(find.textContaining('No password is saved'), findsOneWidget);
   });
 
   testWidgets('setting a password asks the device lock first', (tester) async {

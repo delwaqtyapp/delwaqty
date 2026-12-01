@@ -151,8 +151,15 @@ class _AdminWorkRequestsPageState extends ConsumerState<AdminWorkRequestsPage> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final isOwner = ref.watch(adminIsOwnerProvider).value ?? false;
-    final async = ref.watch(workRequestsProvider(_status));
-    final idAsync = ref.watch(idVerificationsProvider(_status));
+    // Each RPC is watched only on the tab that needs it: the tabs use
+    // different status vocabularies and neither call should fire for the
+    // other tab.
+    final async = _tab == 'applications'
+        ? ref.watch(workRequestsProvider(_status))
+        : null;
+    final idAsync = _tab == 'id-verifications'
+        ? ref.watch(idVerificationsProvider(_status))
+        : null;
 
     return Scaffold(
       appBar: AppBar(
@@ -203,7 +210,13 @@ class _AdminWorkRequestsPageState extends ConsumerState<AdminWorkRequestsPage> {
                         ChoiceChip(
                           label: Text(label),
                           selected: _tab == value,
-                          onSelected: (_) => setState(() => _tab = value),
+                          onSelected: (_) => setState(() {
+                            _tab = value;
+                            // The tabs use different status vocabularies
+                            // (approved/cancelled vs verified): a foreign
+                            // status must never reach the other tab's RPC.
+                            _status = 'pending';
+                          }),
                         ),
                     ],
                   ),
@@ -292,7 +305,7 @@ class _AdminWorkRequestsPageState extends ConsumerState<AdminWorkRequestsPage> {
                   ),
                 if (_tab == 'id-verifications')
                   Expanded(
-                    child: idAsync.when(
+                    child: idAsync!.when(
                       loading: () => const Center(child: AppLoaderCircular()),
                       error: (e, _) => Center(
                         child: PremiumEmptyState(
@@ -349,7 +362,7 @@ class _AdminWorkRequestsPageState extends ConsumerState<AdminWorkRequestsPage> {
                   )
                 else
                   Expanded(
-                    child: async.when(
+                    child: async!.when(
                       loading: () => const Center(child: AppLoaderCircular()),
                       error: (e, _) => Center(
                         child: PremiumEmptyState(

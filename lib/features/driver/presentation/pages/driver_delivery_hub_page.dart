@@ -144,7 +144,6 @@ class OfferFlowGate {
 }
 
 class _DeliveryHubBodyState extends ConsumerState<_DeliveryHubBody> {
-  bool _offerShowing = false;
   final OfferFlowGate _offerGate = OfferFlowGate();
   String? _pushedDeliveryId;
 
@@ -275,7 +274,7 @@ class _DeliveryHubBodyState extends ConsumerState<_DeliveryHubBody> {
           if (online)
             AnimatedFadeIn(
               delay: const Duration(milliseconds: 200),
-              child: _RadarPulseWidget(paused: _offerShowing),
+              child: _RadarPulseWidget(paused: _offerGate.isBusy),
             )
           else
             AnimatedFadeIn(
@@ -291,7 +290,6 @@ class _DeliveryHubBodyState extends ConsumerState<_DeliveryHubBody> {
   }
 
   Future<void> _presentOffer(RideOffer offer) async {
-    _offerShowing = true;
     unawaited(HapticFeedback.mediumImpact());
     final messenger = ScaffoldMessenger.of(context);
     final l10n = AppLocalizations.of(context);
@@ -306,10 +304,7 @@ class _DeliveryHubBodyState extends ConsumerState<_DeliveryHubBody> {
       isScrollControlled: true,
       builder: (_) => _DeliveryOfferSheet(offer: offer),
     );
-    if (!mounted) {
-      _offerShowing = false;
-      return;
-    }
+    if (!mounted) return;
     if (accepted == true) {
       try {
         await ref
@@ -343,9 +338,19 @@ class _DeliveryHubBodyState extends ConsumerState<_DeliveryHubBody> {
         SnackBar(content: Text(l10n.offerTimedOut)),
       );
     }
-    // Held true for the whole flow (sheet + accept/reject call) so the gate
-    // keeps out a second offer while an action is still in flight.
-    _offerShowing = false;
+    // The offers stream does not re-emit while the gate is busy, so an
+    // offer that arrived during this flow would never be shown. Once the
+    // flow ends, present the pending head of the stream when it is a
+    // different offer than the one just handled. Deferred one turn so the
+    // gate has released (its run is what we are inside).
+    final pending =
+        ref.read(deliveryOffersProvider(_driverId)).value ??
+        const <RideOffer>[];
+    if (mounted && pending.isNotEmpty && pending.first.rideId != offer.rideId) {
+      unawaited(
+        Future(() => _offerGate.run(() => _presentOffer(pending.first))),
+      );
+    }
   }
 
   void _showCapabilitiesSheet(BuildContext context, WidgetRef ref) {

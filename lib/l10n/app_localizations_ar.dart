@@ -10820,4 +10820,36 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get merchantRemoved => 'التاجر اتحذف';
+
+  @override
+  String get complaintDelete => 'مسح الشكوى';
+
+  @override
+  String get complaintDeleteConfirmTitle => 'تمسح الشكوى دي؟';
+
+  @override
+  String get complaintDeleteConfirmBody =>
+      'الشكوى وإشعاراتها هتتمسح نهائي. أي محادثة أو عقوبة مرتبطة بها هتفضل موجودة بس مش هتبقى مربوطة بالشكوى.';
+
+  @override
+  String get complaintDeleted => 'الشكوى اتمسحت';
+
+  @override
+  String get complaintDeleteFailed => 'معرفناش نمسح الشكوى. جرّب تاني.';
+
+  @override
+  String get complaintStatusSaved => 'الحالة اتحدثت';
+
+  @override
+  String get complaintNoteAdded => 'الملاحظة اتضافت';
+
+  @override
+  String get complaintDeleteNoPermission => 'مفيش عندك صلاحية تمسح الشكوى دي.';
+
+  @override
+  String get complaintDecisionLabel => 'قرارك للعميل';
+
+  @override
+  String get complaintDecisionHint =>
+      'العميل بيشوف النص ده. ملاحظات الإدارة الداخلية بتفضل سرّية.';
 }

@@ -13,7 +13,7 @@ class SupabaseServiceReviewDataSource {
     String? providerId,
   }) async {
     var query = _client
-        .from('service_reviews')
+        .from('service_reviews_public')
         .select()
         .eq('category_type', categoryType);
     if (providerId != null) {

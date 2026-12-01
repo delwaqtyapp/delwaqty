@@ -8263,6 +8263,17 @@ class AppLocalizationsAr extends AppLocalizations {
   }
 
   @override
+  String get merchantOrderGoods => 'سعر البضاعة';
+
+  @override
+  String merchantOrderCommission(String rate) {
+    return 'العمولة ($rate%)';
+  }
+
+  @override
+  String get merchantOrderNet => 'اللي بتستلمه';
+
+  @override
   String get merchantDeliveryFeeHelper =>
       'رسوم التوصيل بتتضاف على فاتورة العميل.';
 

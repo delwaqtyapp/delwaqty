@@ -9773,7 +9773,7 @@ abstract class AppLocalizations {
   /// No description provided for @adminCommissionManagement.
   ///
   /// In en, this message translates to:
-  /// **'Commission Management'**
+  /// **'Commissions'**
   String get adminCommissionManagement;
 
   /// No description provided for @adminCommissionManagementDesc.
@@ -15763,6 +15763,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'This is the price the customer pays. The commission is {rate}%, deducted after delivery: for a price of 100 you receive {net}.'**
   String merchantPriceHelperLive(String rate, String net);
+
+  /// No description provided for @merchantOrderGoods.
+  ///
+  /// In en, this message translates to:
+  /// **'Goods'**
+  String get merchantOrderGoods;
+
+  /// No description provided for @merchantOrderCommission.
+  ///
+  /// In en, this message translates to:
+  /// **'Commission ({rate}%)'**
+  String merchantOrderCommission(String rate);
+
+  /// No description provided for @merchantOrderNet.
+  ///
+  /// In en, this message translates to:
+  /// **'You receive'**
+  String get merchantOrderNet;
 
   /// Merchant storefront: delivery fee helper
   ///

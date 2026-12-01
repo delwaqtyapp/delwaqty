@@ -5107,7 +5107,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get adminCommissions => 'Commissions';
 
   @override
-  String get adminCommissionManagement => 'Commission Management';
+  String get adminCommissionManagement => 'Commissions';
 
   @override
   String get adminCommissionManagementDesc =>
@@ -8333,6 +8333,17 @@ class AppLocalizationsEn extends AppLocalizations {
   String merchantPriceHelperLive(String rate, String net) {
     return 'This is the price the customer pays. The commission is $rate%, deducted after delivery: for a price of 100 you receive $net.';
   }
+
+  @override
+  String get merchantOrderGoods => 'Goods';
+
+  @override
+  String merchantOrderCommission(String rate) {
+    return 'Commission ($rate%)';
+  }
+
+  @override
+  String get merchantOrderNet => 'You receive';
 
   @override
   String get merchantDeliveryFeeHelper =>

@@ -114,9 +114,13 @@ class _ServiceProvidersPageState extends ConsumerState<ServiceProvidersPage> {
                   originLon: uLng,
                   radiusKm: radius,
                 );
+                // Strict filter (#947): on services a radius pill means
+                // exactly that radius, no widening. No-coordinate places
+                // stay at the end. Widening is home-nearby only.
                 final visible = [
                   for (final e in placement.entries)
-                    (e as ProviderDiscoveryEntry).provider,
+                    if ((placement.distanceKm[discoveryKey(e)] ?? 0) <= radius)
+                      (e as ProviderDiscoveryEntry).provider,
                 ];
                 if (visible.isEmpty) {
                   return PremiumEmptyState(
@@ -126,23 +130,12 @@ class _ServiceProvidersPageState extends ConsumerState<ServiceProvidersPage> {
                     message: l10n.noProvidersNearby,
                   );
                 }
-                final note = placement.widened;
                 return ListView.separated(
                   padding: const EdgeInsets.all(16),
-                  itemCount: visible.length + (note ? 1 : 0),
+                  itemCount: visible.length,
                   separatorBuilder: (_, _) => const SizedBox(height: 12),
                   itemBuilder: (context, index) {
-                    if (note && index == 0) {
-                      return Text(
-                        l10n.homeNearbyWidened,
-                        key: const ValueKey('services-nearby-widened'),
-                        style: AppTextStyles.labelMedium.copyWith(
-                          color: Theme.of(context).colorScheme.onSurfaceVariant,
-                          letterSpacing: 0,
-                        ),
-                      );
-                    }
-                    final provider = visible[index - (note ? 1 : 0)];
+                    final provider = visible[index];
                     final dist =
                         placement.distanceKm['p:${provider.id}'] ??
                         double.infinity;

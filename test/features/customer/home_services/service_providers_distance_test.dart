@@ -72,33 +72,34 @@ Future<void> _pump(
 }
 
 void main() {
-  testWidgets('fewer than three inside the radius: nearest shown with the '
-      'widen note and real distances', (tester) async {
+  testWidgets('strict radius: only providers inside it, even when that is '
+      'fewer than three, with real distances and no widening', (tester) async {
     await _pump(tester, [
       _p('a', 0.01), // 1.1 km
       _p('b', 0.02), // 2.2 km
       _p('far', 0.3), // 33 km
     ]);
-    expect(
-      find.byKey(const ValueKey('services-nearby-widened')),
-      findsOneWidget,
-    );
+    expect(find.text('Provider a'), findsOneWidget);
     expect(find.text('1.1 km'), findsOneWidget);
-    expect(find.text('Provider far'), findsOneWidget);
+    expect(find.text('Provider b'), findsOneWidget);
+    expect(find.text('Provider far'), findsNothing);
   });
 
-  testWidgets('three inside the radius: no note, the far one is hidden', (
+  testWidgets('tapping a smaller radius pill narrows strictly, never widens', (
     tester,
   ) async {
     await _pump(tester, [
-      _p('a', 0.01),
-      _p('b', 0.02),
-      _p('c', 0.05),
-      _p('far', 0.3),
+      _p('a', 0.01), // 1.1 km
+      _p('b', 0.02), // 2.2 km
+      _p('c', 0.05), // 5.6 km
     ]);
-    expect(find.byKey(const ValueKey('services-nearby-widened')), findsNothing);
-    expect(find.text('Provider far'), findsNothing);
+    await tester.tap(find.text('5 km'));
+    for (var i = 0; i < 4; i++) {
+      await tester.pump(const Duration(milliseconds: 300));
+    }
     expect(find.text('Provider a'), findsOneWidget);
+    expect(find.text('Provider b'), findsOneWidget);
+    expect(find.text('Provider c'), findsNothing);
   });
 
   testWidgets('the platform radius is used by default and offered as a pill', (
@@ -109,7 +110,6 @@ void main() {
       _p('b', 0.02),
       _p('d', 0.3), // 33 km, inside a 40 km radius
     ], radius: 40);
-    expect(find.byKey(const ValueKey('services-nearby-widened')), findsNothing);
     expect(find.text('Provider d'), findsOneWidget);
     expect(find.text('40 km'), findsOneWidget);
   });

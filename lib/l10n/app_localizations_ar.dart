@@ -4951,6 +4951,12 @@ class AppLocalizationsAr extends AppLocalizations {
   String get adminDrivers => 'السائقون';
 
   @override
+  String get permOrdersView => 'عرض الطلبات';
+
+  @override
+  String get permOrdersManage => 'إدارة الطلبات';
+
+  @override
   String get adminOrdersPage => 'الطلبات';
 
   @override

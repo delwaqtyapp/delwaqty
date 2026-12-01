@@ -834,7 +834,7 @@ class _MemberTileWidget extends StatelessWidget {
       'merchant' => l10n.merchant,
       'admin' => l10n.roleAdmin,
       'owner' => l10n.ownerFullAccess,
-      'super_admin' => l10n.adminRole,
+      'super_admin' => l10n.superAdmin,
       'country_admin' => l10n.countryAdmin,
       'governorate_admin' => l10n.governorateAdmin,
       'center_admin' => l10n.centerAdmin,
@@ -1006,8 +1006,8 @@ class _AssignAdminFromMembersSheetState
     return switch (code) {
       'USERS_VIEW' => l10n.adminMembers,
       'USERS_MODERATE' => l10n.sanctions,
-      'ORDERS_VIEW' => l10n.orders,
-      'ORDERS_MANAGE' => l10n.adminOrdersPage,
+      'ORDERS_VIEW' => l10n.permOrdersView,
+      'ORDERS_MANAGE' => l10n.permOrdersManage,
       'FINANCE_VIEW' => l10n.adminFinancialCenter,
       'FINANCE_APPROVE' => l10n.settlements,
       'PROVIDERS_VERIFY' => l10n.adminVerifications,
@@ -1227,12 +1227,12 @@ class _AssignAdminFromMembersSheetState
   String _roleBadgeText(String? role, AppLocalizations l10n) {
     return switch (role) {
       'owner' => l10n.ownerFullAccess,
-      'super_admin' => l10n.adminRole,
+      'super_admin' => l10n.superAdmin,
       'country_admin' => l10n.countryAdmin,
       'governorate_admin' => l10n.governorateAdmin,
       'center_admin' => l10n.centerAdmin,
       'village_admin' => l10n.villageAdmin,
-      'admin' => l10n.adminRole,
+      'admin' => l10n.roleAdmin,
       'driver' => l10n.driver,
       'merchant' => l10n.merchant,
       'provider' => l10n.chatOriginProvider,
@@ -1507,7 +1507,12 @@ class _AssignAdminFromMembersSheetState
                   size: 16,
                   color: selected ? cs.onPrimary : const Color(0xFF5B3DF0),
                 ),
-                label: Text(_roleBadgeText(item.role, l10n)),
+                label: Text(
+                  _roleBadgeText(item.role, l10n),
+                  textScaler: TextScaler.linear(
+                    MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.25),
+                  ),
+                ),
                 selected: selected,
                 selectedColor: const Color(0xFF5B3DF0),
                 labelStyle: TextStyle(
@@ -1515,7 +1520,12 @@ class _AssignAdminFromMembersSheetState
                   fontWeight: selected ? FontWeight.bold : FontWeight.w500,
                 ),
                 onSelected: (_) {
-                  setState(() => _selectedRole = item.role);
+                  setState(() {
+                    _selectedRole = item.role;
+                    // Permissions only apply to admin roles; a hidden stale
+                    // selection must not ride along with a customer role.
+                    if (item.role == 'customer') _selectedPermissions.clear();
+                  });
                 },
               );
             }).toList(),
@@ -1603,7 +1613,11 @@ class _AssignAdminFromMembersSheetState
                 children: _kGranularPlatformPermissionCodes.map((code) {
                   final isSelected = _selectedPermissions.contains(code);
                   return FilterChip(
-                    label: Text(_permissionLabel(code, l10n)),
+                    label: Text(
+                      _permissionLabel(code, l10n),
+                      style: isSelected ? TextStyle(color: cs.onPrimary) : null,
+                    ),
+                    checkmarkColor: cs.onPrimary,
                     selected: isSelected,
                     onSelected: (val) {
                       setState(() {

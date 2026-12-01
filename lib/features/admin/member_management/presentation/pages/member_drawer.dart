@@ -2969,6 +2969,13 @@ const List<({String role, IconData icon})> _kDrawerAdminRoles = [
 ];
 
 @visibleForTesting
+/// Whether a permission chip may be toggled. A non-admin member can never be
+/// granted a permission from here (promotion is its own explicit step), but a
+/// leftover grant stays revocable so it can be cleaned up after a demotion.
+@visibleForTesting
+bool canTogglePermission({required bool isAdmin, required bool isGranted}) =>
+    isAdmin || isGranted;
+
 class MemberAdminRoleAndPermissionsSection extends ConsumerStatefulWidget {
   const MemberAdminRoleAndPermissionsSection({
     required this.memberId,
@@ -3007,12 +3014,12 @@ class MemberAdminRoleAndPermissionsSectionState
   String _roleLabel(String role, AppLocalizations l10n) {
     return switch (role) {
       'owner' => l10n.ownerFullAccess,
-      'super_admin' => l10n.adminRole,
+      'super_admin' => l10n.superAdmin,
       'country_admin' => l10n.countryAdmin,
       'governorate_admin' => l10n.governorateAdmin,
       'center_admin' => l10n.centerAdmin,
       'village_admin' => l10n.villageAdmin,
-      'admin' => l10n.adminRole,
+      'admin' => l10n.roleAdmin,
       'driver' => l10n.driver,
       'merchant' => l10n.merchant,
       'provider' => l10n.chatOriginProvider,
@@ -3024,8 +3031,8 @@ class MemberAdminRoleAndPermissionsSectionState
     return switch (code) {
       'USERS_VIEW' => l10n.adminMembers,
       'USERS_MODERATE' => l10n.sanctions,
-      'ORDERS_VIEW' => l10n.orders,
-      'ORDERS_MANAGE' => l10n.adminOrdersPage,
+      'ORDERS_VIEW' => l10n.permOrdersView,
+      'ORDERS_MANAGE' => l10n.permOrdersManage,
       'FINANCE_VIEW' => l10n.adminFinancialCenter,
       'FINANCE_APPROVE' => l10n.settlements,
       'PROVIDERS_VERIFY' => l10n.adminVerifications,
@@ -3160,7 +3167,10 @@ class MemberAdminRoleAndPermissionsSectionState
       // Revoking stays allowed for a non-admin member: it only narrows
       // access, and it is how leftover grants get cleaned up after a
       // demotion.
-      if (!currentlyGranted && !_isAdminRole(currentRole, userType)) {
+      if (!canTogglePermission(
+        isAdmin: _isAdminRole(currentRole, userType),
+        isGranted: currentlyGranted,
+      )) {
         if (!mounted) return;
         ScaffoldMessenger.of(context).showTrackedSnackBar(
           SnackBar(content: Text(l10n.permissionNeedsAdminRoleFirst)),
@@ -3261,7 +3271,15 @@ class MemberAdminRoleAndPermissionsSectionState
           size: 20,
           color: Color(0xFF5B3DF0),
         ),
-        title: Text(l10n.permissionDelegation),
+        title: Text(
+          l10n.permissionDelegation,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          // Title stays on one line between the icon and the chevron:
+          // large text scales are not applied to it (the subtitle and the
+          // body below still scale).
+          textScaler: TextScaler.noScaling,
+        ),
         subtitle: Text(
           '${l10n.adminRole}: ${_roleLabel(currentRole, l10n)}${regionLabel != null ? ' • $regionLabel' : ''}',
           style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
@@ -3301,7 +3319,17 @@ class MemberAdminRoleAndPermissionsSectionState
                     size: 15,
                     color: selected ? Colors.white : const Color(0xFF5B3DF0),
                   ),
-                  label: Text(_roleLabel(item.role, l10n)),
+                  label: Text(
+                    _roleLabel(item.role, l10n),
+                    // Chip labels never wrap and fade out when too long.
+                    // Cap the text scale so "Governorate Admin" fits a
+                    // 320dp row at large scales (same cap as the tiles).
+                    textScaler: TextScaler.linear(
+                      MediaQuery.textScalerOf(context)
+                          .scale(1)
+                          .clamp(1.0, 1.25),
+                    ),
+                  ),
                   selected: selected,
                   selectedColor: const Color(0xFF5B3DF0),
                   labelStyle: TextStyle(
@@ -3463,13 +3491,21 @@ class MemberAdminRoleAndPermissionsSectionState
             // granted permissions stay tappable so leftover grants can be
             // revoked.
             final canTap =
-                _togglingPermission == null && (isAdmin || isGranted);
+                _togglingPermission == null &&
+                canTogglePermission(isAdmin: isAdmin, isGranted: isGranted);
             return FilterChip(
               label: Text(
                 _permissionLabel(code, l10n),
-                style: const TextStyle(fontSize: 12),
+                style: TextStyle(
+                  fontSize: 12,
+                  color: isGranted
+                      ? Theme.of(context).colorScheme.onPrimary
+                      : null,
+                ),
               ),
               selected: isGranted,
+              // White on the purple fill (the theme label colour is dark).
+              checkmarkColor: Theme.of(context).colorScheme.onPrimary,
               avatar: isBusy
                   ? const SizedBox(
                       width: 14,

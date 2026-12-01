@@ -4989,6 +4989,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get adminDrivers => 'Drivers';
 
   @override
+  String get permOrdersView => 'View orders';
+
+  @override
+  String get permOrdersManage => 'Manage orders';
+
+  @override
   String get adminOrdersPage => 'Orders';
 
   @override

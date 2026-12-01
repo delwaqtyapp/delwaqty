@@ -56,7 +56,7 @@ BEGIN
   PERFORM public.set_my_busy(60);
   IF (SELECT status FROM public.orders WHERE id = (v_res->>'order_id')::uuid) <> 'pending' THEN RAISE EXCEPTION 'in-flight order changed'; END IF;
   IF NOT (public.set_my_busy(0)->>'ok')::boolean THEN RAISE EXCEPTION 'clear failed'; END IF;
-  IF (SELECT busy_until FROM public.merchants WHERE id = mer) IS NOT NULL THEN RAISE EXCEPTION 'clear did not clear'; END IF;
+  IF (SELECT busy_until FROM public.merchants_public WHERE id = mer) IS NOT NULL THEN RAISE EXCEPTION 'clear did not clear'; END IF;
 
   -- rate limit: 10 sets per hour
   FOR v_n IN 1..9 LOOP PERFORM public.set_my_busy(15); END LOOP;

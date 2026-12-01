@@ -171,6 +171,7 @@ class SupabaseProfileDataSource {
     required String folder,
     required Uint8List bytes,
     required String fileName,
+    bool allowExisting = false,
   }) async {
     try {
       final isPrivate = _privateDocumentFolders.contains(folder);
@@ -188,13 +189,26 @@ class SupabaseProfileDataSource {
       // Both buckets are owner-scoped: the first path segment is the uid.
       final path = '$userId/${folder.split('/').last}/$fileName';
 
-      await _client.storage
-          .from(bucket)
-          .uploadBinary(
-            path,
-            bytes,
-            fileOptions: FileOptions(contentType: contentType),
-          );
+      try {
+        await _client.storage
+            .from(bucket)
+            .uploadBinary(
+              path,
+              bytes,
+              fileOptions: FileOptions(
+                contentType: contentType,
+                upsert: allowExisting,
+              ),
+            );
+      } on StorageException catch (e) {
+        // A retry after a half-finished earlier upload: the file is already
+        // there, so treat it as done.
+        final exists =
+            e.statusCode == '409' ||
+            e.message.toLowerCase().contains('already exists') ||
+            e.message.toLowerCase().contains('duplicate');
+        if (!(allowExisting && exists)) rethrow;
+      }
 
       if (!isPrivate) {
         return _client.storage.from(bucket).getPublicUrl(path);

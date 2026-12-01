@@ -56,7 +56,7 @@
   "merchantDeliveryPolicyTitle": "شروط التوصيل",
   "merchantDeliveryPolicySaved": "اتحدّثت شروط التوصيل",
   "merchantDeliveryPolicyFailed": "معرفناش نحدّث شروط التوصيل",
-  "merchantDeliveryPolicyRange": "اكتب من {min} لحد {max}",
+  "merchantDeliveryPolicyRange": "من {min} لـ {max}",
   "merchantDeliveryPolicyMinutes": "دقيقة",
   "merchantDeliveryPolicyReasonOptional": "اختياري",
   "cancel": "إلغاء",

@@ -111,7 +111,7 @@ class _PolicyDialogState extends State<_PolicyDialog> {
     String? helper,
     TextInputType? keyboard,
   }) => Padding(
-    padding: const EdgeInsets.only(top: 16),
+    padding: const EdgeInsets.only(top: 24),
     child: TextField(
       controller: c,
       keyboardType: keyboard,

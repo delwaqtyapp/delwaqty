@@ -162,7 +162,7 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String merchantDeliveryPolicyRange(String min, String max) {
-    return 'اكتب من $min لحد $max';
+    return 'من $min لـ $max';
   }
 
   @override

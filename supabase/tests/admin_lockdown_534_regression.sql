@@ -18,8 +18,8 @@ DECLARE
     $q$SELECT public.assign_admin_region('x@example.invalid','x','descendants')$q$,
     $q$SELECT public.admin_assign_region_by_id('x@example.invalid','%A%'::uuid,'descendants')$q$,
     $q$SELECT public.create_admin_account('%T%'::uuid,null,null,'descendants')$q$,
-    $q$SELECT public.grant_admin_permission('%T%'::uuid,'MEMBER_VIEW')$q$,
-    $q$SELECT public.revoke_admin_permission('%T%'::uuid,'MEMBER_VIEW')$q$,
+    -- 554: grant/revoke_admin_permission are no longer owner-only wrappers;
+    -- their delegation gates are covered by user_roles_554_regression.sql.
     $q$SELECT public.change_admin_supervisor('%T%'::uuid,'%A%'::uuid,null)$q$,
     $q$SELECT public.deactivate_admin('%T%'::uuid,null)$q$,
     $q$SELECT public.reactivate_admin('%T%'::uuid,null)$q$,

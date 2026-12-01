@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:supabase_flutter/supabase_flutter.dart' as sb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:delwaqty/core/utils/public_config.dart';
 import 'package:delwaqty/domain/enums/user_type.dart';
 import 'package:delwaqty/domain/enums/verification_status.dart';
 import 'package:delwaqty/domain/repositories/auth_repository.dart';
@@ -192,16 +193,11 @@ class AuthRepositoryImpl implements AuthRepository {
         : VerificationStatus.approved;
     if (userType == UserType.merchant || userType == UserType.provider) {
       var requireDocs = false;
-      try {
-        final row = await sb.Supabase.instance.client
-            .from('platform_public_config')
-            .select('require_provider_documents')
-            .eq('id', 'default')
-            .maybeSingle();
-        requireDocs = (row?['require_provider_documents'] as bool?) ?? false;
-      } catch (_) {
-        requireDocs = false;
-      }
+      final raw = await readPublicConfigValue(
+        sb.Supabase.instance.client,
+        'require_provider_documents',
+      );
+      requireDocs = (raw as bool?) ?? false;
       if (!requireDocs) {
         verificationStatus = VerificationStatus.approved;
       }

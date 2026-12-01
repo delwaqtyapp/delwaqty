@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:delwaqty/core/utils/public_config.dart';
 import 'package:delwaqty/features/customer/home/domain/home_domain.dart';
 import 'package:delwaqty/features/customer/location/presentation/providers/location_provider.dart';
 
@@ -140,17 +141,12 @@ DiscoveryPlacement placeByDistance({
 /// platform_settings), 15 km when it cannot be read (a server without the view
 /// or column answers an error). A value that is not a positive number also falls back.
 final discoveryRadiusKmProvider = FutureProvider<double>((ref) async {
-  try {
-    final row = await Supabase.instance.client
-        .from('platform_public_config')
-        .select('discovery_radius_km')
-        .eq('id', 'default')
-        .maybeSingle();
-    final v = (row?['discovery_radius_km'] as num?)?.toDouble();
-    return (v != null && v > 0) ? v : kDefaultDiscoveryRadiusKm;
-  } catch (_) {
-    return kDefaultDiscoveryRadiusKm;
-  }
+  final raw = await readPublicConfigValue(
+    Supabase.instance.client,
+    'discovery_radius_km',
+  );
+  final v = (raw as num?)?.toDouble();
+  return (v != null && v > 0) ? v : kDefaultDiscoveryRadiusKm;
 });
 
 /// How long the nearby list waits for a location before showing the plain

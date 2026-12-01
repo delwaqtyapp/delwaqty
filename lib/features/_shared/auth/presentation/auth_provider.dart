@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart'
     show AuthException, AuthRetryableFetchException, SignOutScope, Supabase;
+import 'package:delwaqty/core/utils/public_config.dart';
 import 'package:delwaqty/features/_shared/auth/data/saved_session_service.dart';
 import 'package:delwaqty/features/_shared/auth/data/saved_session_store.dart';
 import 'package:delwaqty/services/supabase/logout_guard_client.dart';
@@ -19,16 +20,11 @@ import 'package:delwaqty/services/logger/app_logger.dart';
 import 'package:delwaqty/services/push_notification/push_notification_service.dart';
 
 final requireProviderDocumentsProvider = FutureProvider<bool>((ref) async {
-  try {
-    final row = await Supabase.instance.client
-        .from('platform_public_config')
-        .select('require_provider_documents')
-        .eq('id', 'default')
-        .maybeSingle();
-    return (row?['require_provider_documents'] as bool?) ?? false;
-  } catch (_) {
-    return false;
-  }
+  final raw = await readPublicConfigValue(
+    Supabase.instance.client,
+    'require_provider_documents',
+  );
+  return (raw as bool?) ?? false;
 });
 
 /// Which signup/login buttons the server currently offers

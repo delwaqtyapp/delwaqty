@@ -31,6 +31,14 @@ void main() {
     final fetch = body('_fetchOfferRide(String rideId)', '// ── Lifecycle');
     expect(fetch.contains("'get_delivery_offer_ride'"), isTrue);
     expect(fetch.contains("'p_ride_id'"), isTrue);
-    expect(fetch.contains(".from('rides')"), isFalse);
+    // The base-row read exists only as the pre-581 rollout fallback: after the
+    // RPC call and inside the PGRST202 / 42883 (function missing) branch.
+    final rpcAt = fetch.indexOf("'get_delivery_offer_ride'");
+    final ridesAt = fetch.indexOf(".from('rides')");
+    final guardAt = fetch.indexOf("e.code != 'PGRST202'");
+    expect(ridesAt, greaterThan(rpcAt));
+    expect(guardAt, greaterThan(rpcAt));
+    expect(ridesAt, greaterThan(guardAt));
+    expect(fetch.contains("'42883'"), isTrue);
   });
 }

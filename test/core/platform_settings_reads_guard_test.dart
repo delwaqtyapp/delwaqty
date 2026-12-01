@@ -10,6 +10,9 @@ void main() {
     final allowed = <String>[
       'lib/features/admin/',
       'lib/data/repositories/admin_repository.dart',
+      // F11 rollout fallback: tries the 564 view first and reads the base
+      // table only when the view does not exist yet (before 564 is applied).
+      'lib/core/utils/public_config.dart',
     ];
     final offenders = <String>[];
     for (final e in Directory('lib').listSync(recursive: true)) {
@@ -34,11 +37,19 @@ void main() {
       'lib/features/_shared/auth/presentation/auth_provider.dart',
       'lib/features/customer/home/domain/discovery_distance.dart',
     ]) {
+      final src = File(p).readAsStringSync();
       expect(
-        File(p).readAsStringSync(),
-        contains("'platform_public_config'"),
+        src.contains("'platform_public_config'") ||
+            src.contains('readPublicConfigValue('),
+        isTrue,
         reason: p,
       );
     }
+    final helper = File('lib/core/utils/public_config.dart').readAsStringSync();
+    expect(
+      helper.indexOf("'platform_public_config'"),
+      lessThan(helper.indexOf("'platform_settings'")),
+      reason: 'the view is tried before the base-table fallback',
+    );
   });
 }

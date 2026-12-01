@@ -6130,7 +6130,7 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get deviceUnlockSignOutFailed =>
-      'معرفناش نسجّل خروجك من التليفون ده. اتأكد من النت وجرّب تاني.';
+      'معرفناش نسجّل خروجك من التليفون ده. جرّب تاني، ولو فضل كده اقفل التطبيق وافتحه.';
 
   @override
   String get adminMgmtList => 'إدارة المشرفين';

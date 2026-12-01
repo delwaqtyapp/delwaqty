@@ -11795,7 +11795,7 @@ abstract class AppLocalizations {
   /// No description provided for @deviceUnlockSignOutFailed.
   ///
   /// In en, this message translates to:
-  /// **'Could not sign out on this phone. Check your connection and try again.'**
+  /// **'Could not sign out on this phone. Try again, or close and reopen the app.'**
   String get deviceUnlockSignOutFailed;
 
   /// No description provided for @adminMgmtList.

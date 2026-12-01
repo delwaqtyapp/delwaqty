@@ -6170,7 +6170,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get deviceUnlockSignOutFailed =>
-      'Could not sign out on this phone. Check your connection and try again.';
+      'Could not sign out on this phone. Try again, or close and reopen the app.';
 
   @override
   String get adminMgmtList => 'Admin Management';

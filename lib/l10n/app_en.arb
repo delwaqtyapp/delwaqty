@@ -1989,7 +1989,7 @@
   "deviceUnlockLockedOut": "Too many device attempts, use your password",
   "deviceUnlockNotEnrolled": "No biometric or device credential enrolled",
   "deviceUnlockStale": "Saved credentials are invalid, sign in with your password",
-  "deviceUnlockSignOutFailed": "Could not sign out on this phone. Check your connection and try again.",
+  "deviceUnlockSignOutFailed": "Could not sign out on this phone. Try again, or close and reopen the app.",
   "adminMgmtList": "Admin Management",
   "adminMgmtRefresh": "Refresh",
   "adminMgmtCreate": "Create Admin",

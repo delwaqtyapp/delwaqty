@@ -62,11 +62,12 @@ class _DeviceUnlockPageState extends ConsumerState<DeviceUnlockPage> {
         setState(() => _isAuthenticating = false);
         return;
       }
-      ref.read(deviceLockProvider.notifier).markUnlocked();
       // The restored session is still being checked at cold start. Wait for
-      // it, so the next screen is the right one and no login flash shows.
+      // it with the lock still on, so the gate opens only when the next
+      // screen is known and no login flash shows.
       await _awaitAuthResolved();
       if (!mounted) return;
+      ref.read(deviceLockProvider.notifier).markUnlocked();
       final signedIn = ref.read(authStateProvider) is AuthAuthenticated;
       final target = !signedIn
           ? '/login'

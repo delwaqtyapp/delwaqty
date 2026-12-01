@@ -66,8 +66,27 @@ enum ProviderCategory {
       case 'fashion':
       case 'flowers':
       case 'bakery':
+      case 'sweets':
+      case 'advertising':
       case 'general':
       case 'retail':
+      // is_cashier_type goods merchants (483): same retail surfaces.
+      case 'juice_shop':
+      case 'fruits':
+      case 'vegetables':
+      case 'butcher':
+      case 'meat':
+      case 'seafood':
+      case 'dairy':
+      case 'spices':
+      case 'mobile':
+      case 'clothing':
+      case 'shoes':
+      case 'accessories':
+      case 'perfumes':
+      case 'petshop': // merchants_type_check spells it 'petShop'
+      case 'furniture':
+      case 'home':
         return ProviderCategory.retail;
       case 'teacher':
       case 'teachers':

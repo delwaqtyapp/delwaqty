@@ -1,4 +1,5 @@
 import 'package:delwaqty/features/customer/home_services/domain/entities/service_category.dart';
+import 'package:delwaqty/features/customer/work_with_us/presentation/work_with_us_options.dart';
 import 'package:delwaqty/features/provider/capability/domain/provider_capability.dart';
 import 'package:delwaqty/features/provider/capability/domain/provider_profile.dart';
 import 'package:delwaqty/features/provider/capability/presentation/providers/provider_capability_providers.dart';
@@ -185,6 +186,101 @@ void main() {
       );
       expect(dropdown.initialValue, 'yoga_studio');
       expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('work-with-us merchant services resolve (ShowMasr 2-tab bug)', () {
+    test('every merchant service a customer can request resolves to a real category', () {
+      for (final raw in workServicesFor(WorkAccountType.merchant)) {
+        expect(
+          ProviderCategory.normalize(raw),
+          isNot(ProviderCategory.unknown),
+          reason:
+              'merchant service $raw fell to unknown (dashboard + money only)',
+        );
+      }
+    });
+
+    test('every merchants_type_check value resolves (gas/carwash/fitness excluded)', () {
+      // The full merchants_type_check list (483). gas, carwash and fitness
+      // are intentionally unmapped pending their own decision.
+      const checkList = [
+        'food',
+        'restaurant',
+        'grocery',
+        'supermarket',
+        'electronics',
+        'fashion',
+        'flowers',
+        'bakery',
+        'general',
+        'fruits',
+        'meat',
+        'seafood',
+        'sweets',
+        'clothing',
+        'shoes',
+        'mobile',
+        'furniture',
+        'home',
+        'cafe',
+        'petShop',
+        'fitness',
+        'gas',
+        'carwash',
+        'perfumes',
+        'spices',
+        'dairy',
+        'accessories',
+        'butcher',
+        'vegetables',
+        'service',
+        'home_services',
+        'plumbing',
+        'electrical',
+        'cleaning',
+        'handyman',
+        'carpentry',
+        'ac_maintenance',
+        'painting',
+        'pest_control',
+        'appliance_repair',
+        'doctor',
+        'clinic',
+        'other',
+        'juice_shop',
+        'advertising',
+      ];
+      const excluded = {'gas', 'carwash', 'fitness'};
+      for (final raw in checkList) {
+        if (excluded.contains(raw)) continue;
+        expect(
+          ProviderCategory.normalize(raw),
+          isNot(ProviderCategory.unknown),
+          reason:
+              'merchants type $raw fell to unknown (dashboard + money only)',
+        );
+      }
+    });
+
+    test('sweets and advertising are retail merchants with full tabs', () {
+      for (final raw in ['sweets', 'advertising']) {
+        final c = ProviderCategory.normalize(raw);
+        expect(c, ProviderCategory.retail, reason: raw);
+        expect(ProviderProfile.familyOf(c), ProviderFamily.retail, reason: raw);
+        final profile = ProviderProfile.forCategory(c);
+        expect(
+          profile.tabs,
+          containsAll([
+            ProviderTabIds.dashboard,
+            ProviderTabIds.orders,
+            ProviderTabIds.products,
+            ProviderTabIds.cashier,
+            ProviderTabIds.financial,
+          ]),
+          reason: raw,
+        );
+      }
     });
   });
 }

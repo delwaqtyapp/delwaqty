@@ -105,8 +105,9 @@ abstract final class AppTheme {
           shape: const RoundedRectangleBorder(
             borderRadius: AppSpacing.borderRadiusButton,
           ),
-          textStyle: AppTextStyles.labelLarge.copyWith(
+          textStyle: baseTextTheme.labelLarge?.copyWith(
             fontWeight: FontWeight.w700,
+            fontFamily: resolvedFamily,
           ),
         ),
       ),
@@ -120,6 +121,9 @@ abstract final class AppTheme {
           shape: const RoundedRectangleBorder(
             borderRadius: AppSpacing.borderRadiusButton,
           ),
+          textStyle: baseTextTheme.labelLarge?.copyWith(
+            fontFamily: resolvedFamily,
+          ),
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
@@ -132,12 +136,18 @@ abstract final class AppTheme {
             borderRadius: AppSpacing.borderRadiusButton,
           ),
           side: BorderSide(color: colorScheme.outlineVariant, width: 1.2),
+          textStyle: baseTextTheme.labelLarge?.copyWith(
+            fontFamily: resolvedFamily,
+          ),
         ),
       ),
       textButtonTheme: TextButtonThemeData(
         style: TextButton.styleFrom(
           shape: const RoundedRectangleBorder(
             borderRadius: AppSpacing.borderRadiusButton,
+          ),
+          textStyle: baseTextTheme.labelLarge?.copyWith(
+            fontFamily: resolvedFamily,
           ),
         ),
       ),
@@ -184,7 +194,10 @@ abstract final class AppTheme {
             BorderSide(color: colorScheme.outlineVariant),
           ),
           textStyle: WidgetStatePropertyAll(
-            AppTextStyles.labelLarge.copyWith(fontWeight: FontWeight.w600),
+            baseTextTheme.labelLarge?.copyWith(
+              fontWeight: FontWeight.w600,
+              fontFamily: resolvedFamily,
+            ),
           ),
         ),
       ),

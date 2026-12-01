@@ -13,12 +13,12 @@ BEGIN
 
   -- retired rows: nothing reads service_type, merchant categories are shadowed
   ASSERT NOT EXISTS (SELECT 1 FROM public.commission_rules WHERE is_active AND entity_type='service_type'), '590: service_type row still active';
-  ASSERT NOT EXISTS (SELECT 1 FROM public.commission_rules WHERE is_active AND entity_type='service_category' AND entity_key IN ('restaurant','grocery','marketplace','pharmacy','bakery','cafe')), '590: merchant category row still active';
+  ASSERT NOT EXISTS (SELECT 1 FROM public.commission_rules WHERE is_active AND entity_type='service_category' AND entity_key IN ('restaurant','grocery','marketplace','juice_shop','bakery','cafe','advertising')), '590: merchant category row still active';
 
   -- merchants ignore categories; others keep them
   INSERT INTO public.commission_rules(entity_type,entity_key,rate,currency,effective_from,is_active) VALUES ('service_category','zz590',11,'EGP',CURRENT_DATE,true);
   ASSERT public.get_commission_rate('provider','zz590',NULL) = 11, '590: provider category rate lost';
-  ASSERT public.get_commission_rate('merchant','pharmacy',NULL) IS NOT DISTINCT FROM public.get_commission_rate('merchant',NULL,NULL), '590: pharmacy merchant uses a category rate';
+  ASSERT public.get_commission_rate('merchant','juice_shop',NULL) IS NOT DISTINCT FROM public.get_commission_rate('merchant',NULL,NULL), '590: juice_shop merchant uses a category rate';
   ASSERT public.get_commission_rate('merchant','zz590',NULL) IS NOT DISTINCT FROM public.get_commission_rate('merchant',NULL,NULL), '590: merchant still uses a category rate';
 
   -- admin edit as owner
@@ -31,7 +31,7 @@ BEGIN
   EXCEPTION WHEN raise_exception THEN IF SQLERRM LIKE 'ZZ590%' THEN RAISE; END IF; END;
   BEGIN PERFORM public.set_commission_rate('service_category','restaurant',5); RAISE EXCEPTION 'ZZ590c' USING ERRCODE='ZZ590';
   EXCEPTION WHEN raise_exception THEN IF SQLERRM LIKE 'ZZ590%' THEN RAISE; END IF; END;
-  BEGIN PERFORM public.set_commission_rate('service_category','pharmacy',5); RAISE EXCEPTION 'ZZ590f' USING ERRCODE='ZZ590';
+  BEGIN PERFORM public.set_commission_rate('service_category','juice_shop',5); RAISE EXCEPTION 'ZZ590f' USING ERRCODE='ZZ590';
   EXCEPTION WHEN raise_exception THEN IF SQLERRM LIKE 'ZZ590%' THEN RAISE; END IF; END;
   PERFORM public.set_commission_rate('service_category','plumbing',7);
   BEGIN PERFORM public.set_commission_rate('account', x::text, 5, CURRENT_DATE - 1); RAISE EXCEPTION 'ZZ590d' USING ERRCODE='ZZ590';

@@ -26,7 +26,7 @@ BEGIN
   -- the rows we retire must equal the merchant default today
   IF EXISTS (
     SELECT 1 FROM public.commission_rules c
-     WHERE c.entity_type = 'service_category' AND c.entity_key = ANY(ARRAY['accessories','bakery','butcher','cafe','carwash','clothing','dairy','electronics','fashion','fitness','flowers','food','fruits','furniture','gas','general','grocery','home','marketplace','meat','mobile','other','perfumes','petShop','pharmacy','restaurant','seafood','shoes','spices','supermarket','sweets','vegetables']::text[])
+     WHERE c.entity_type = 'service_category' AND c.entity_key = ANY(ARRAY['accessories','advertising','bakery','butcher','cafe','carwash','clothing','dairy','electronics','fashion','fitness','flowers','food','fruits','furniture','gas','general','grocery','home','juice_shop','marketplace','meat','mobile','other','perfumes','petShop','restaurant','seafood','shoes','spices','supermarket','sweets','vegetables']::text[])
        AND c.is_active AND c.effective_from <= CURRENT_DATE AND (c.effective_to IS NULL OR c.effective_to >= CURRENT_DATE)
        AND c.rate IS DISTINCT FROM (
          SELECT m.rate FROM public.commission_rules m
@@ -109,7 +109,7 @@ UPDATE public.commission_rules
        updated_at = now()
  WHERE is_active
    AND (entity_type = 'service_type'
-        OR (entity_type = 'service_category' AND entity_key = ANY(ARRAY['accessories','bakery','butcher','cafe','carwash','clothing','dairy','electronics','fashion','fitness','flowers','food','fruits','furniture','gas','general','grocery','home','marketplace','meat','mobile','other','perfumes','petShop','pharmacy','restaurant','seafood','shoes','spices','supermarket','sweets','vegetables']::text[])));
+        OR (entity_type = 'service_category' AND entity_key = ANY(ARRAY['accessories','advertising','bakery','butcher','cafe','carwash','clothing','dairy','electronics','fashion','fitness','flowers','food','fruits','furniture','gas','general','grocery','home','juice_shop','marketplace','meat','mobile','other','perfumes','petShop','restaurant','seafood','shoes','spices','supermarket','sweets','vegetables']::text[])));
 
 -- 3. the admin edit RPC
 CREATE OR REPLACE FUNCTION public.set_commission_rate(p_entity_type text, p_entity_key text, p_rate numeric, p_effective_from date DEFAULT CURRENT_DATE, p_description text DEFAULT NULL::text)
@@ -141,7 +141,7 @@ BEGIN
   IF p_entity_type = 'account_type' AND p_entity_key NOT IN ('merchant', 'driver', 'provider', 'customer', 'admin') THEN
     RAISE EXCEPTION 'Invalid account type';
   END IF;
-  IF p_entity_type = 'service_category' AND p_entity_key = ANY(ARRAY['accessories','bakery','butcher','cafe','carwash','clothing','dairy','electronics','fashion','fitness','flowers','food','fruits','furniture','gas','general','grocery','home','marketplace','meat','mobile','other','perfumes','petShop','pharmacy','restaurant','seafood','shoes','spices','supermarket','sweets','vegetables']::text[]) THEN
+  IF p_entity_type = 'service_category' AND p_entity_key = ANY(ARRAY['accessories','advertising','bakery','butcher','cafe','carwash','clothing','dairy','electronics','fashion','fitness','flowers','food','fruits','furniture','gas','general','grocery','home','juice_shop','marketplace','meat','mobile','other','perfumes','petShop','restaurant','seafood','shoes','spices','supermarket','sweets','vegetables']::text[]) THEN
     RAISE EXCEPTION 'Merchant rates are set on the merchant account type';
   END IF;
 

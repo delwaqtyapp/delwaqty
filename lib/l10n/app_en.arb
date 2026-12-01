@@ -1815,6 +1815,8 @@
   "refunds": "Refunds",
   "earningsCommissionsSection": "Earnings & Commissions",
   "noEarningsData": "No earnings data",
+  "driverNetEarningsRecent": "Net earnings (recent trips)",
+  "@driverNetEarningsRecent": {"description": "Driver financial center: net of the most recent trip earnings (last 30 rows)"},
   "grossEarnings": "Gross Earnings",
   "commissionRate": "Commission rate",
   "netEarnings": "Net Earnings",

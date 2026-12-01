@@ -77,4 +77,41 @@ void main() {
       findsOneWidget,
     );
   });
+
+  testWidgets('change dialog rejects an out-of-range rate with a message', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(900, 4000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          commissionRulesProvider.overrideWith(
+            (ref) async => {
+              'rules': [_rule('account_type', 'merchant', 3)],
+            },
+          ),
+        ],
+        child: const MaterialApp(
+          localizationsDelegates: [
+            AppLocalizations.delegate,
+            GlobalMaterialLocalizations.delegate,
+            GlobalWidgetsLocalizations.delegate,
+            GlobalCupertinoLocalizations.delegate,
+          ],
+          supportedLocales: [Locale('en')],
+          home: AdminCommissionManagementPage(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Change rate'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).first, '60');
+    await tester.tap(find.text('Save rate'));
+    await tester.pumpAndSettle();
+    expect(find.text('Rate between 0 and 50'), findsWidgets);
+    expect(find.byType(AlertDialog), findsOneWidget);
+  });
 }

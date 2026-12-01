@@ -349,9 +349,7 @@ class _MerchantProductFormPageState
                   if (rate == null) return l10n.merchantPriceHelper;
                   return l10n.merchantPriceHelperLive(
                     formatRatePercent(rate),
-                    netAfterCommission(100, rate).toStringAsFixed(
-                      netAfterCommission(100, rate) % 1 == 0 ? 0 : 2,
-                    ),
+                    '${netAfterCommission(100, rate).toStringAsFixed(netAfterCommission(100, rate) % 1 == 0 ? 0 : 2)} ${l10n.currencySymbol}',
                   );
                 }(),
                 helperMaxLines: 3,

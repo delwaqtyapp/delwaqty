@@ -5566,6 +5566,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get noEarningsData => 'No earnings data';
 
   @override
+  String get driverNetEarningsRecent => 'Net earnings (recent trips)';
+
+  @override
   String get grossEarnings => 'Gross Earnings';
 
   @override

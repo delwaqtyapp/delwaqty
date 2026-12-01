@@ -39,6 +39,7 @@ class _AdminCommissionManagementPageState
       text: currentDescription ?? '',
     );
     var effectiveFrom = _today();
+    String? rateError;
 
     final result = await showDialog<Map<String, dynamic>>(
       context: context,
@@ -51,10 +52,7 @@ class _AdminCommissionManagementPageState
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(
-                '${l10n.commissionActive} %',
-                style: Theme.of(ctx).textTheme.bodySmall,
-              ),
+              const SizedBox(height: 4),
               TextField(
                 controller: rateController,
                 keyboardType: const TextInputType.numberWithOptions(
@@ -65,6 +63,7 @@ class _AdminCommissionManagementPageState
                 ],
                 decoration: InputDecoration(
                   labelText: l10n.commissionNewRate,
+                  errorText: rateError,
                   hintText: l10n.commissionRateHint,
                   suffixText: '%',
                   border: const OutlineInputBorder(
@@ -112,11 +111,18 @@ class _AdminCommissionManagementPageState
               child: Text(l10n.cancel),
             ),
             FilledButton(
-              onPressed: () => Navigator.of(ctx).pop({
-                'rate': rateController.text,
-                'description': descController.text.trim(),
-                'from': effectiveFrom,
-              }),
+              onPressed: () {
+                final parsed = double.tryParse(rateController.text.trim());
+                if (parsed == null || parsed < 0 || parsed > 50) {
+                  setDialogState(() => rateError = l10n.commissionRateHint);
+                  return;
+                }
+                Navigator.of(ctx).pop({
+                  'rate': rateController.text,
+                  'description': descController.text.trim(),
+                  'from': effectiveFrom,
+                });
+              },
               child: Text(l10n.commissionSave),
             ),
           ],
@@ -378,7 +384,8 @@ class _AdminCommissionManagementPageState
                     ],
                   ),
                   const SizedBox(height: 8),
-                  for (final rule in entry.value) _RuleRow(rule: rule),
+                  for (final rule in entry.value.where(_isCurrent))
+                    _RuleRow(rule: rule),
                   for (final rule in entry.value.where(_isPending))
                     Padding(
                       padding: const EdgeInsets.only(top: 4),

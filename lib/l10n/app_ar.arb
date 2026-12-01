@@ -1798,6 +1798,7 @@
   "refunds": "المرتجعات",
   "earningsCommissionsSection": "المكاسب والعمولات",
   "noEarningsData": "لا توجد بيانات مكاسب",
+  "driverNetEarningsRecent": "صافي مكاسب آخر الرحلات",
   "grossEarnings": "إجمالي المكاسب الخام",
   "commissionRate": "نسبة العمولة",
   "netEarnings": "صافي المكاسب",

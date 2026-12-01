@@ -10670,6 +10670,12 @@ abstract class AppLocalizations {
   /// **'No earnings data'**
   String get noEarningsData;
 
+  /// Driver financial center: net of the most recent trip earnings (last 30 rows)
+  ///
+  /// In en, this message translates to:
+  /// **'Net earnings (recent trips)'**
+  String get driverNetEarningsRecent;
+
   /// No description provided for @grossEarnings.
   ///
   /// In en, this message translates to:

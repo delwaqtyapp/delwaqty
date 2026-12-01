@@ -175,7 +175,7 @@ class DriverFinancialCenterPage extends ConsumerWidget {
                 return Column(
                   children: [
                     _StatCard(
-                      title: l10n.netEarnings,
+                      title: l10n.driverNetEarningsRecent,
                       value: '${net.toStringAsFixed(2)} $symbol',
                     ),
                   ],

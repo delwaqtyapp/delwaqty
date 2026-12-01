@@ -5528,6 +5528,9 @@ class AppLocalizationsAr extends AppLocalizations {
   String get noEarningsData => 'لا توجد بيانات مكاسب';
 
   @override
+  String get driverNetEarningsRecent => 'صافي مكاسب آخر الرحلات';
+
+  @override
   String get grossEarnings => 'إجمالي المكاسب الخام';
 
   @override

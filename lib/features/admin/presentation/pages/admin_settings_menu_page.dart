@@ -485,6 +485,13 @@ class _AdminSettingsMenuPageState extends ConsumerState<AdminSettingsMenuPage> {
           onTap: () => context.go('/admin/profile'),
         ),
         _SectionTile(
+          icon: Icons.fingerprint_rounded,
+          color: AppColors.brandViolet,
+          title: l10n.fingerprintLogin,
+          subtitle: l10n.fingerprintLoginDescription,
+          onTap: () => context.push('/admin/settings/fingerprint-login'),
+        ),
+        _SectionTile(
           icon: Icons.info_outline_rounded,
           color: AppColors.brandViolet,
           title: l10n.about,

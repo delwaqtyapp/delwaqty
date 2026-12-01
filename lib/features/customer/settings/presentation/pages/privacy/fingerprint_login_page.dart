@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:local_auth/local_auth.dart';
-import 'package:supabase_flutter/supabase_flutter.dart' as supabase;
 import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
-import 'package:delwaqty/core/utils/validators.dart';
 import 'package:delwaqty/data/datasources/local/biometric_auth_store.dart';
+import 'package:delwaqty/features/_shared/auth/data/saved_session_service.dart';
+import 'package:delwaqty/features/_shared/auth/data/saved_session_store.dart';
 import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
@@ -21,12 +21,16 @@ class FingerprintLoginPage extends ConsumerStatefulWidget {
 
 class _FingerprintLoginPageState extends ConsumerState<FingerprintLoginPage> {
   final LocalAuthentication _localAuth = LocalAuthentication();
-  bool _biometricAvailable = false;
+  bool _available = false;
   bool _enabled = false;
+  bool _busy = false;
   String? _loginIdentifier;
   String? _userId;
-  bool _hasPassword = true;
-  List<BiometricCredentials> _allCredentials = [];
+  List<SavedLoginAccount> _accounts = [];
+
+  /// Saved accounts other than the signed-in one (that one has the switch).
+  List<SavedLoginAccount> get _others =>
+      _accounts.where((a) => a.userId != _userId).toList();
 
   @override
   void initState() {
@@ -35,8 +39,9 @@ class _FingerprintLoginPageState extends ConsumerState<FingerprintLoginPage> {
   }
 
   Future<void> _init() async {
-    final authState = ref.read(authStateProvider);
-    final user = authState.whenOrNull(authenticated: (user) => user);
+    final user = ref
+        .read(authStateProvider)
+        .whenOrNull(authenticated: (u) => u);
     if (user != null && mounted) {
       setState(() {
         _userId = user.id;
@@ -45,218 +50,149 @@ class _FingerprintLoginPageState extends ConsumerState<FingerprintLoginPage> {
           username: user.username,
           email: user.email,
         );
-        _hasPassword = _accountHasPassword();
       });
     }
-    await _loadStatus();
-    await _loadAllCredentials();
-    try {
-      final canCheck = await _localAuth.canCheckBiometrics;
-      if (mounted) setState(() => _biometricAvailable = canCheck);
-    } catch (_) {}
+    await _load();
   }
 
-  /// Google/Facebook-only accounts have no password, so there is nothing for
-  /// fingerprint login to replay. Unknown provider data counts as "has one".
-  bool _accountHasPassword() {
+  /// The switch is on when this phone holds a fingerprint-locked saved
+  /// session for the signed-in account. No password is ever stored.
+  Future<void> _load() async {
     try {
-      final meta =
-          supabase.Supabase.instance.client.auth.currentUser?.appMetadata;
-      final providers = meta?['providers'];
-      if (providers is List && providers.isNotEmpty) {
-        return providers.contains('email');
+      final store = ref.read(savedSessionStoreProvider);
+      final available = await store.available();
+      final accounts = await store.accounts();
+      final id = _userId;
+      final on = id != null && await store.isSaved(id);
+      if (mounted) {
+        setState(() {
+          _available = available;
+          _enabled = on;
+          _accounts = accounts;
+        });
       }
     } catch (_) {}
-    return true;
   }
 
-  Future<void> _loadStatus() async {
-    final authState = ref.read(authStateProvider);
-    final enabled =
-        authState.whenOrNull(
-          authenticated: (user) => user.isBiometricEnabled,
-        ) ??
-        false;
-    if (mounted) setState(() => _enabled = enabled);
+  void _toast(String text) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showTrackedSnackBar(
+      SnackBar(content: Text(text), behavior: SnackBarBehavior.floating),
+    );
   }
 
-  Future<void> _loadAllCredentials() async {
-    final store = ref.read(biometricAuthStoreProvider);
-    final userIds = await store.allUserIds();
-    final creds = <BiometricCredentials>[];
-    for (final uid in userIds) {
-      final c = await store.credentialsFor(uid);
-      if (c != null) creds.add(c);
+  /// Phone fingerprint or screen lock: whatever the owner set up.
+  Future<bool> _confirmOwner(String reason) async {
+    try {
+      return await _localAuth.authenticate(localizedReason: reason);
+    } catch (_) {
+      return false;
     }
-    if (mounted) setState(() => _allCredentials = creds);
   }
 
   Future<void> _toggle(bool value) async {
+    if (_busy) return;
     final l10n = AppLocalizations.of(context);
-    final messenger = ScaffoldMessenger.of(context);
     final userId = _userId;
     if (userId == null || userId.isEmpty) return;
-    if (value) {
-      if (!_biometricAvailable) {
-        messenger.showTrackedSnackBar(
-          SnackBar(
-            content: Text(l10n.biometricNotAvailable),
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
-        return;
-      }
-      if (!_hasPassword) {
-        messenger.showTrackedSnackBar(
-          SnackBar(
-            content: Text(l10n.biometricNeedsPassword),
-            behavior: SnackBarBehavior.floating,
-            duration: const Duration(seconds: 6),
-          ),
-        );
-        return;
-      }
-      final identifier = _loginIdentifier;
-      if (identifier == null || identifier.isEmpty) {
-        messenger.showTrackedSnackBar(
-          SnackBar(
-            content: Text(l10n.biometricNeedsIdentifier),
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
-        return;
-      }
-      final store = ref.read(biometricAuthStoreProvider);
-      final existing = await store.credentialsFor(userId);
-      if (existing == null) {
-        final password = await _promptPassword();
-        if (password == null) return;
-        await store.saveCredentials(
+    setState(() => _busy = true);
+    try {
+      final store = ref.read(savedSessionStoreProvider);
+      final svc = ref.read(savedSessionServiceProvider);
+      if (value) {
+        if (!_available) {
+          _toast(l10n.biometricNotAvailable);
+          return;
+        }
+        final token = svc.currentRefreshToken;
+        final label = _loginIdentifier;
+        if (token == null || label == null || label.isEmpty) {
+          _toast(l10n.somethingWentWrong);
+          return;
+        }
+        final ok = await store.save(
           userId: userId,
-          identifier: identifier,
-          password: password,
+          label: label,
+          refreshToken: token,
+          promptMessage: l10n.biometricReason,
+          name: svc.currentName,
+          google: svc.currentIsGoogle,
         );
-      }
-      await ref
-          .read(authStateProvider.notifier)
-          .updateBiometricEnabled(enabled: true);
-      if (mounted) {
-        setState(() => _enabled = true);
-        messenger.showTrackedSnackBar(
-          SnackBar(
-            content: Text(l10n.fingerprintEnabled),
-            behavior: SnackBarBehavior.floating,
-          ),
+        _toast(
+          ok
+              ? l10n.savedAccountStaysSignedIn
+              : l10n.fingerprintSavedAccountsOff,
         );
+      } else {
+        if (!await _confirmOwner(l10n.deviceLockReason)) {
+          _toast(l10n.deviceLockFailed);
+          return;
+        }
+        await store.remove(userId);
+        _toast(l10n.fingerprintDisabled);
       }
-      await _loadAllCredentials();
-    } else {
-      final store = ref.read(biometricAuthStoreProvider);
-      await store.clearForUser(userId);
-      await ref
-          .read(authStateProvider.notifier)
-          .updateBiometricEnabled(enabled: false);
-      if (mounted) {
-        setState(() => _enabled = false);
-        messenger.showTrackedSnackBar(
-          SnackBar(
-            content: Text(l10n.fingerprintDisabled),
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
-      }
-      await _loadAllCredentials();
+      await _load();
+    } catch (_) {
+      _toast(l10n.somethingWentWrong);
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
   }
 
-  Future<String?> _promptPassword() async {
-    final l10n = AppLocalizations.of(context);
-    final passwordController = TextEditingController();
-    final formKey = GlobalKey<FormState>();
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: Text(l10n.enableFingerprint),
-        content: Form(
-          key: formKey,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(l10n.enterPasswordForFingerprint),
-              const SizedBox(height: 12),
-              TextFormField(
-                controller: passwordController,
-                obscureText: true,
-                decoration: InputDecoration(
-                  labelText: l10n.password,
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                ),
-                validator: (v) => AppValidators.password(v),
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: Text(l10n.cancel),
-          ),
-          FilledButton(
-            onPressed: () {
-              if (formKey.currentState!.validate()) {
-                Navigator.pop(context, true);
-              }
-            },
-            child: Text(l10n.confirm),
-          ),
-        ],
-      ),
-    );
-    final password = passwordController.text;
-    // Deliberately NOT disposed here: the dialog's exit animation still
-    // builds the field for a few frames after pop, and disposing the
-    // controller immediately races it (used-after-disposed). The
-    // controller is tiny and this dialog is rare, so it is left for GC.
-    return confirmed == true && password.isNotEmpty ? password : null;
-  }
-
-  Future<void> _confirmRemoveCredential(BiometricCredentials cred) async {
+  Future<void> _confirmRemove(SavedLoginAccount account) async {
     final l10n = AppLocalizations.of(context);
     final confirmed = await ConfirmDialog.show(
       context,
       title: l10n.delete,
-      message: l10n.removeSavedAccountConfirm(cred.identifier),
+      message: l10n.removeSavedAccountConfirm(account.label),
       confirmLabel: l10n.delete,
       isDestructive: true,
     );
     if (!confirmed || !mounted) return;
-    await _removeCredential(cred);
+    await _removeAccount(account);
   }
 
-  Future<void> _removeCredential(BiometricCredentials cred) async {
+  /// Same order as the sign-in screen: the saved token is revoked on the
+  /// server first (queued when offline), then the phone copy is deleted.
+  Future<void> _removeAccount(SavedLoginAccount account) async {
     final l10n = AppLocalizations.of(context);
-    final messenger = ScaffoldMessenger.of(context);
-    final store = ref.read(biometricAuthStoreProvider);
-    await store.clearForUser(cred.userId);
-    if (cred.userId == _userId) {
-      await ref
-          .read(authStateProvider.notifier)
-          .updateBiometricEnabled(enabled: false);
-      if (mounted) setState(() => _enabled = false);
-    }
-    await _loadAllCredentials();
-    if (mounted) {
-      messenger.showTrackedSnackBar(
-        SnackBar(
-          content: Text(l10n.fingerprintDisabled),
-          behavior: SnackBarBehavior.floating,
-        ),
+    final store = ref.read(savedSessionStoreProvider);
+    var pending = false;
+    var notRevoked = account.needsSignIn;
+    if (!account.needsSignIn) {
+      final res = await store.unlock(
+        account.userId,
+        promptMessage: l10n.biometricReason,
       );
+      if (!mounted) return;
+      if (res.status == UnlockStatus.canceled) return;
+      final token = res.refreshToken;
+      if (res.status == UnlockStatus.ok && token != null) {
+        final revoked = await ref
+            .read(savedSessionServiceProvider)
+            .revokeRemote(token);
+        if (!revoked) {
+          await store.addPendingRevoke(account.userId, token);
+          pending = true;
+        }
+      } else {
+        notRevoked = true;
+      }
     }
+    try {
+      await store.remove(account.userId);
+    } catch (_) {
+      _toast(l10n.somethingWentWrong);
+      return;
+    }
+    _toast(
+      notRevoked
+          ? l10n.accountRemovedNotRevoked
+          : pending
+          ? l10n.accountRemovedPendingRevoke
+          : l10n.accountRemoved,
+    );
+    await _load();
   }
 
   @override
@@ -347,19 +283,23 @@ class _FingerprintLoginPageState extends ConsumerState<FingerprintLoginPage> {
                 horizontal: 14,
                 vertical: 6,
               ),
-              secondary: Container(
-                width: 38,
-                height: 38,
-                decoration: BoxDecoration(
-                  color: cs.primary.withValues(alpha: 0.10),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Icon(
-                  Icons.fingerprint_rounded,
-                  color: cs.primary,
-                  size: 20,
-                ),
-              ),
+              // Large text: the icon gives its width to the title so words
+              // never break mid-word.
+              secondary: MediaQuery.textScalerOf(context).scale(1) > 1.3
+                  ? null
+                  : Container(
+                      width: 38,
+                      height: 38,
+                      decoration: BoxDecoration(
+                        color: cs.primary.withValues(alpha: 0.10),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Icon(
+                        Icons.fingerprint_rounded,
+                        color: cs.primary,
+                        size: 20,
+                      ),
+                    ),
               title: Text(
                 l10n.fingerprintLogin,
                 style: context.textTheme.bodyMedium?.copyWith(
@@ -373,13 +313,13 @@ class _FingerprintLoginPageState extends ConsumerState<FingerprintLoginPage> {
                 ),
               ),
               value: _enabled,
-              onChanged: _toggle,
+              onChanged: _busy ? null : _toggle,
             ),
           ]),
-          if (_allCredentials.length > 1) ...[
+          if (_others.isNotEmpty) ...[
             const SizedBox(height: 20),
             _buildSection(context, l10n.savedAccounts, [
-              for (var i = 0; i < _allCredentials.length; i++) ...[
+              for (var i = 0; i < _others.length; i++) ...[
                 if (i > 0)
                   Divider(
                     height: 1,
@@ -401,8 +341,8 @@ class _FingerprintLoginPageState extends ConsumerState<FingerprintLoginPage> {
                     ),
                     alignment: Alignment.center,
                     child: Text(
-                      _allCredentials[i].identifier.isNotEmpty
-                          ? _allCredentials[i].identifier[0].toUpperCase()
+                      _others[i].label.isNotEmpty
+                          ? _others[i].label[0].toUpperCase()
                           : '?',
                       style: context.textTheme.titleSmall?.copyWith(
                         color: cs.primary,
@@ -411,7 +351,7 @@ class _FingerprintLoginPageState extends ConsumerState<FingerprintLoginPage> {
                     ),
                   ),
                   title: Text(
-                    _allCredentials[i].identifier,
+                    _others[i].label,
                     style: context.textTheme.bodyMedium?.copyWith(
                       fontWeight: FontWeight.w600,
                     ),
@@ -422,8 +362,7 @@ class _FingerprintLoginPageState extends ConsumerState<FingerprintLoginPage> {
                       Icons.delete_outline_rounded,
                       color: AppColors.errorLight,
                     ),
-                    onPressed: () =>
-                        _confirmRemoveCredential(_allCredentials[i]),
+                    onPressed: () => _confirmRemove(_others[i]),
                   ),
                 ),
               ],

@@ -6,11 +6,15 @@
 -- approximate distance. delivery_address is cut to the area (district, city) by
 -- _offer_area_only, and the fare/merchant/pickup fields are untouched.
 --
--- Unmasked for: the rider, the merchant owner or an admin
--- (is_merchant_owner), active merchant staff (is_active_staff, covers the
--- cashier side), and everyone once the ride leaves 'searching' (acceptance
--- moves it to 'matched'). The driver app's offer sheet reads ride_requests +
--- the rides base table, not this view, so it is unchanged by design.
+-- Unmasked for: the rider, an admin, and everyone once the ride leaves
+-- 'searching' (acceptance moves it to 'matched'). The view is
+-- security_invoker and rides has no SELECT policy for the merchant owner or
+-- staff, so those roles currently get ZERO rows through the view at any ride
+-- status: the is_merchant_owner / is_active_staff unmask branches are inert
+-- until such a policy exists (deliberate; do not read this comment as owner
+-- or staff seeing unmasked data today). The driver app's offer sheet reads
+-- ride_requests + the rides base table, not this view, so it is unchanged by
+-- design.
 --
 -- Method: the view is dropped and recreated (556 did the same; CREATE OR
 -- REPLACE cannot change the CASE expressions in place without type drift).

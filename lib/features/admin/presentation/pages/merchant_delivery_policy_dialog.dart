@@ -47,102 +47,125 @@ String _initial(Object? v) {
   return '';
 }
 
+class _PolicyDialog extends StatefulWidget {
+  const _PolicyDialog({required this.merchant});
+  final Map<String, dynamic> merchant;
+
+  @override
+  State<_PolicyDialog> createState() => _PolicyDialogState();
+}
+
+class _PolicyDialogState extends State<_PolicyDialog> {
+  late final fee = TextEditingController(
+    text: _initial(widget.merchant['delivery_fee']),
+  );
+  late final minOrder = TextEditingController(
+    text: _initial(widget.merchant['min_order']),
+  );
+  late final minutes = TextEditingController(
+    text: _initial(widget.merchant['delivery_time_min']),
+  );
+  final reason = TextEditingController();
+  String? error;
+
+  @override
+  void dispose() {
+    fee.dispose();
+    minOrder.dispose();
+    minutes.dispose();
+    reason.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    return AlertDialog(
+      title: Text(l10n.merchantDeliveryPolicyTitle),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: fee,
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
+              decoration: InputDecoration(labelText: l10n.deliveryFee),
+            ),
+            TextField(
+              controller: minOrder,
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
+              decoration: InputDecoration(labelText: l10n.minimumOrder),
+            ),
+            TextField(
+              controller: minutes,
+              keyboardType: TextInputType.number,
+              decoration: InputDecoration(labelText: l10n.deliveryTime),
+            ),
+            TextField(
+              controller: reason,
+              decoration: InputDecoration(labelText: l10n.reason),
+            ),
+            if (error != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(
+                  error!,
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
+              ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: Text(l10n.cancel),
+        ),
+        FilledButton(
+          onPressed: () {
+            final p = parseDeliveryPolicy(
+              fee: fee.text,
+              minOrder: minOrder.text,
+              minutes: minutes.text,
+            );
+            if (p == null) {
+              setState(() => error = l10n.merchantDeliveryPolicyInvalid);
+              return;
+            }
+            final note = reason.text.trim();
+            Navigator.pop(context, <String, Object>{
+              ...p,
+              if (note.isNotEmpty) 'p_reason': note,
+            });
+          },
+          child: Text(l10n.save),
+        ),
+      ],
+    );
+  }
+}
+
 Future<void> showMerchantDeliveryPolicyDialog(
   BuildContext context,
   WidgetRef ref,
   Map<String, dynamic> merchant,
 ) async {
   final l10n = AppLocalizations.of(context);
-  final fee = TextEditingController(text: _initial(merchant['delivery_fee']));
-  final minOrder = TextEditingController(text: _initial(merchant['min_order']));
-  final minutes = TextEditingController(
-    text: _initial(merchant['delivery_time_min']),
-  );
-  final reason = TextEditingController();
-  String? error;
   final params = await showDialog<Map<String, Object>>(
     context: context,
-    builder: (ctx) => StatefulBuilder(
-      builder: (ctx, setState) => AlertDialog(
-        title: Text(l10n.merchantDeliveryPolicyTitle),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: fee,
-                keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true,
-                ),
-                decoration: InputDecoration(labelText: l10n.deliveryFee),
-              ),
-              TextField(
-                controller: minOrder,
-                keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true,
-                ),
-                decoration: InputDecoration(labelText: l10n.minimumOrder),
-              ),
-              TextField(
-                controller: minutes,
-                keyboardType: TextInputType.number,
-                decoration: InputDecoration(labelText: l10n.deliveryTime),
-              ),
-              TextField(
-                controller: reason,
-                decoration: InputDecoration(labelText: l10n.reason),
-              ),
-              if (error != null)
-                Padding(
-                  padding: const EdgeInsets.only(top: 8),
-                  child: Text(
-                    error!,
-                    style: TextStyle(color: Theme.of(ctx).colorScheme.error),
-                  ),
-                ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: Text(l10n.cancel),
-          ),
-          FilledButton(
-            onPressed: () {
-              final p = parseDeliveryPolicy(
-                fee: fee.text,
-                minOrder: minOrder.text,
-                minutes: minutes.text,
-              );
-              if (p == null) {
-                setState(() => error = l10n.merchantDeliveryPolicyInvalid);
-                return;
-              }
-              Navigator.pop(ctx, p);
-            },
-            child: Text(l10n.save),
-          ),
-        ],
-      ),
-    ),
+    builder: (_) => _PolicyDialog(merchant: merchant),
   );
-  final note = reason.text.trim();
-  fee.dispose();
-  minOrder.dispose();
-  minutes.dispose();
-  reason.dispose();
   if (params == null || !context.mounted) return;
   try {
     await ref
         .read(supabaseClientProvider)
         .rpc(
           'admin_update_merchant_delivery_policy',
-          params: {
-            'p_merchant_id': merchant['id'],
-            ...params,
-            if (note.isNotEmpty) 'p_reason': note,
-          },
+          params: {'p_merchant_id': merchant['id'], ...params},
         );
     if (context.mounted) {
       ScaffoldMessenger.of(context).showTrackedSnackBar(

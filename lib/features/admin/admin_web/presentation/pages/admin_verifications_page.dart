@@ -281,22 +281,16 @@ class _VerificationCard extends StatelessWidget {
         children: [
           Row(
             children: [
+              // Provider profile photos are identity-documents paths now
+              // (S8): resolve before showing, and fall back to the name
+              // initial while loading or on any error (#1076).
               CircleAvatar(
                 radius: 28,
                 backgroundColor: AppColors.brandPurple.withValues(alpha: 0.1),
-                backgroundImage: profilePhotoUrl != null
-                    ? NetworkImage(profilePhotoUrl)
-                    : null,
-                child: profilePhotoUrl == null
-                    ? Text(
-                        safeInitial(name),
-                        style: const TextStyle(
-                          fontSize: 20,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.brandPurple,
-                        ),
-                      )
-                    : null,
+                child: _RequestAvatarImage(
+                  storedValue: profilePhotoUrl as String?,
+                  name: name as String,
+                ),
               ),
               const SizedBox(width: 20),
               Expanded(
@@ -467,5 +461,47 @@ class _VerificationCard extends StatelessWidget {
     } finally {
       _webDocumentDialogOpen = false;
     }
+  }
+}
+
+/// The request card avatar: resolves the stored value (legacy public URL or
+/// identity-documents path) through the cached resolver and shows the name
+/// initial while loading or on error.
+class _RequestAvatarImage extends StatelessWidget {
+  const _RequestAvatarImage({required this.storedValue, required this.name});
+
+  final String? storedValue;
+  final String name;
+
+  @override
+  Widget build(BuildContext context) {
+    const initialStyle = TextStyle(
+      fontSize: 20,
+      fontWeight: FontWeight.w700,
+      color: AppColors.brandPurple,
+    );
+    final stored = storedValue;
+    if (stored == null || stored.isEmpty) {
+      return Text(safeInitial(name), style: initialStyle);
+    }
+    return ClipOval(
+      child: FutureBuilder<String>(
+        future: cachedIdentityDocumentUrl(Supabase.instance.client, stored),
+        builder: (context, snapshot) {
+          final resolved = snapshot.data;
+          if (resolved == null) {
+            return Center(child: Text(safeInitial(name), style: initialStyle));
+          }
+          return Image.network(
+            resolved,
+            width: 56,
+            height: 56,
+            fit: BoxFit.cover,
+            errorBuilder: (_, _, _) =>
+                Center(child: Text(safeInitial(name), style: initialStyle)),
+          );
+        },
+      ),
+    );
   }
 }

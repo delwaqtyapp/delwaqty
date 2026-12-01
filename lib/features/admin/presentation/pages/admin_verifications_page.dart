@@ -732,16 +732,13 @@ class _VerificationDocsSection extends ConsumerWidget {
   }
 }
 
-// Thumbnail URLs are resolved once per stored value and cached, so rebuilding
-// the grid does not mint a new signed URL every frame.
-final Map<String, Future<String>> _documentThumbUrlCache = {};
-
+// Thumbnail URLs are resolved once per stored value and cached (240s, failed
+// signs evicted), so rebuilding the grid does not mint a new signed URL every
+// frame.
 Future<String> _resolvedDocumentThumbUrl(String stored) {
-  return _documentThumbUrlCache.putIfAbsent(
-    stored,
-    () => resolveIdentityDocumentUrl(Supabase.instance.client, stored),
-  );
+  return cachedIdentityDocumentUrl(Supabase.instance.client, stored);
 }
+
 
 class _DocumentThumb extends StatelessWidget {
   const _DocumentThumb({
@@ -774,6 +771,16 @@ class _DocumentThumb extends StatelessWidget {
                 builder: (context, snapshot) {
                   final resolved = snapshot.data;
                   if (resolved == null) {
+                    if (snapshot.hasError) {
+                      return SizedBox(
+                        height: 110,
+                        width: double.infinity,
+                        child: Icon(
+                          Icons.broken_image_outlined,
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                        ),
+                      );
+                    }
                     return const SizedBox(
                       height: 110,
                       width: double.infinity,

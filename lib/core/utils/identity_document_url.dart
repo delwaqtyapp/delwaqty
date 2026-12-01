@@ -37,3 +37,37 @@ Future<String> resolveIdentityDocumentValue(
   }
   return sign(storedValue, identityDocumentSignedUrlSeconds);
 }
+
+class _UrlCacheEntry {
+  const _UrlCacheEntry(this.future, this.createdAt);
+
+  final Future<String> future;
+  final DateTime createdAt;
+}
+
+final Map<String, _UrlCacheEntry> _urlCache = {};
+
+/// [resolveIdentityDocumentUrl] with a session cache (#1075): one sign per
+/// stored value, entries re-signed after 240 seconds (the signed URL itself
+/// lives 300), and a failed sign is evicted at once so the next call retries
+/// instead of caching a broken image forever.
+Future<String> cachedIdentityDocumentUrl(
+  SupabaseClient client,
+  String storedValue,
+) {
+  final now = DateTime.now();
+  final cached = _urlCache[storedValue];
+  if (cached != null &&
+      now.difference(cached.createdAt) < const Duration(seconds: 240)) {
+    return cached.future;
+  }
+  final future = resolveIdentityDocumentUrl(client, storedValue).then(
+    (value) => value,
+    onError: (Object error) {
+      _urlCache.remove(storedValue);
+      throw error;
+    },
+  );
+  _urlCache[storedValue] = _UrlCacheEntry(future, now);
+  return future;
+}

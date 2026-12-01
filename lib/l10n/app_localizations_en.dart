@@ -9002,6 +9002,9 @@ class AppLocalizationsEn extends AppLocalizations {
       'Could not complete the payout action. Try again.';
 
   @override
+  String get payoutErrorForbidden => 'You don\'t have permission to do this.';
+
+  @override
   String get adminPayoutRequests => 'Payout requests';
 
   @override

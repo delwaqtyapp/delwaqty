@@ -8920,6 +8920,9 @@ class AppLocalizationsAr extends AppLocalizations {
   String get payoutErrorGeneric => 'تعذر إتمام العملية. حاول مرة أخرى.';
 
   @override
+  String get payoutErrorForbidden => 'مش معاك صلاحية للعملية دي.';
+
+  @override
   String get adminPayoutRequests => 'طلبات السحب';
 
   @override

@@ -1,7 +1,8 @@
 import 'package:delwaqty/core/extensions/context_extensions.dart'
-    show TrackedSnackBar;
+    show ContextExtensions, TrackedSnackBar;
 import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:delwaqty/core/utils/avatar_initial.dart';
+import 'package:delwaqty/core/utils/identity_document_url.dart';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
@@ -233,6 +234,10 @@ class _AdminVerificationsWebPageState extends State<AdminVerificationsWebPage> {
   }
 }
 
+// One document dialog at a time across the page: a double tap must not stack
+// two dialogs.
+bool _webDocumentDialogOpen = false;
+
 class _VerificationCard extends StatelessWidget {
   const _VerificationCard({
     required this.request,
@@ -276,22 +281,16 @@ class _VerificationCard extends StatelessWidget {
         children: [
           Row(
             children: [
+              // Provider profile photos are identity-documents paths now
+              // (S8): resolve before showing, and fall back to the name
+              // initial while loading or on any error (#1076).
               CircleAvatar(
                 radius: 28,
                 backgroundColor: AppColors.brandPurple.withValues(alpha: 0.1),
-                backgroundImage: profilePhotoUrl != null
-                    ? NetworkImage(profilePhotoUrl)
-                    : null,
-                child: profilePhotoUrl == null
-                    ? Text(
-                        safeInitial(name),
-                        style: const TextStyle(
-                          fontSize: 20,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.brandPurple,
-                        ),
-                      )
-                    : null,
+                child: _RequestAvatarImage(
+                  storedValue: profilePhotoUrl as String?,
+                  name: name as String,
+                ),
               ),
               const SizedBox(width: 20),
               Expanded(
@@ -428,21 +427,80 @@ class _VerificationCard extends StatelessWidget {
     _ => const Color(0xFF4A90D9),
   };
 
-  void _showDocument(BuildContext context, String url) {
-    showDialog(
-      context: context,
-      builder: (context) => Dialog(
-        child: InteractiveViewer(
-          maxScale: 5,
-          child: Image.network(
-            url,
-            fit: BoxFit.contain,
-            errorBuilder: (_, _, _) => const Padding(
-              padding: EdgeInsets.all(24),
-              child: Icon(Icons.broken_image_outlined, size: 48),
+  Future<void> _showDocument(BuildContext context, String url) async {
+    if (_webDocumentDialogOpen) return;
+    _webDocumentDialogOpen = true;
+    try {
+      // Legacy rows hold a public URL; new rows hold an identity-documents
+      // storage path that must be signed on demand (S8).
+      final resolved = await resolveIdentityDocumentUrl(
+        Supabase.instance.client,
+        url,
+      );
+      if (!context.mounted) return;
+      await showDialog(
+        context: context,
+        builder: (context) => Dialog(
+          child: InteractiveViewer(
+            maxScale: 5,
+            child: Image.network(
+              resolved,
+              fit: BoxFit.contain,
+              errorBuilder: (_, _, _) => const Padding(
+                padding: EdgeInsets.all(24),
+                child: Icon(Icons.broken_image_outlined, size: 48),
+              ),
             ),
           ),
         ),
+      );
+    } catch (e) {
+      if (context.mounted) {
+        context.showAppSnackBar(appErrorText(context, e), isError: true);
+      }
+    } finally {
+      _webDocumentDialogOpen = false;
+    }
+  }
+}
+
+/// The request card avatar: resolves the stored value (legacy public URL or
+/// identity-documents path) through the cached resolver and shows the name
+/// initial while loading or on error.
+class _RequestAvatarImage extends StatelessWidget {
+  const _RequestAvatarImage({required this.storedValue, required this.name});
+
+  final String? storedValue;
+  final String name;
+
+  @override
+  Widget build(BuildContext context) {
+    const initialStyle = TextStyle(
+      fontSize: 20,
+      fontWeight: FontWeight.w700,
+      color: AppColors.brandPurple,
+    );
+    final stored = storedValue;
+    if (stored == null || stored.isEmpty) {
+      return Text(safeInitial(name), style: initialStyle);
+    }
+    return ClipOval(
+      child: FutureBuilder<String>(
+        future: cachedIdentityDocumentUrl(Supabase.instance.client, stored),
+        builder: (context, snapshot) {
+          final resolved = snapshot.data;
+          if (resolved == null) {
+            return Center(child: Text(safeInitial(name), style: initialStyle));
+          }
+          return Image.network(
+            resolved,
+            width: 56,
+            height: 56,
+            fit: BoxFit.cover,
+            errorBuilder: (_, _, _) =>
+                Center(child: Text(safeInitial(name), style: initialStyle)),
+          );
+        },
       ),
     );
   }

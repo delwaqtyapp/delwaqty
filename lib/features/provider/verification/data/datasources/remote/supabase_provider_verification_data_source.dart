@@ -3,11 +3,6 @@ import 'dart:typed_data';
 
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-/// Signed-URL lifetime for private identity documents: long enough for the
-/// admin verification console to open the file, short enough that a leaked
-/// link expires on its own.
-const int _signedUrlSeconds = 3600;
-
 class ProviderVerificationDataSource {
   ProviderVerificationDataSource(this._client);
 
@@ -57,9 +52,11 @@ class ProviderVerificationDataSource {
   ///
   /// This used to write into the PUBLIC `profiles` bucket through
   /// `getPublicUrl`, which made every provider's identity document a
-  /// world-readable link. Identity documents now live in the private
+  /// world-readable link. Identity documents live in the private
   /// `identity-documents` bucket (migration 103) under an owner-scoped
-  /// path, and are referenced with a short-lived signed URL.
+  /// path, and the PATH is what gets stored: a signed URL would die an
+  /// hour after upload, so viewers mint one on demand
+  /// (resolveIdentityDocumentUrl).
   Future<String> uploadDoc(String name, Uint8List bytes) async {
     final uid = _client.auth.currentUser?.id;
     if (uid == null) {
@@ -77,9 +74,6 @@ class ProviderVerificationDataSource {
             contentType: 'image/jpeg',
           ),
         );
-    final signed = await _client.storage
-        .from(bucket)
-        .createSignedUrl(path, _signedUrlSeconds);
-    return signed;
+    return path;
   }
 }

@@ -1,8 +1,9 @@
 import 'package:delwaqty/core/extensions/context_extensions.dart'
-    show TrackedSnackBar;
+    show ContextExtensions, TrackedSnackBar;
 import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:delwaqty/core/utils/avatar_initial.dart';
+import 'package:delwaqty/core/utils/identity_document_url.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -1976,6 +1977,10 @@ class _SanctionTileState extends ConsumerState<_SanctionTile> {
   }
 }
 
+// One external document open at a time: a double tap must not fire two
+// signing calls.
+bool _memberDocumentOpening = false;
+
 class _DocumentsSection extends StatelessWidget {
   const _DocumentsSection({required this.profile});
 
@@ -2048,11 +2053,31 @@ class _DocumentsSection extends StatelessWidget {
               tooltip: l10n.openDetails,
               icon: const Icon(Icons.open_in_new_rounded, size: 16),
               onPressed: () async {
-                final url = doc['url'] as String?;
-                if (url == null || url.isEmpty) return;
-                final uri = Uri.parse(url);
-                if (await canLaunchUrl(uri)) {
-                  await launchUrl(uri, mode: LaunchMode.externalApplication);
+                if (_memberDocumentOpening) return;
+                _memberDocumentOpening = true;
+                try {
+                  final stored = doc['url'] as String?;
+                  if (stored == null || stored.isEmpty) return;
+                  // Legacy rows hold a public URL; new rows hold an
+                  // identity-documents storage path to sign on demand (S8).
+                  final url = await resolveIdentityDocumentUrl(
+                    Supabase.instance.client,
+                    stored,
+                  );
+                  if (!context.mounted) return;
+                  final uri = Uri.parse(url);
+                  if (await canLaunchUrl(uri)) {
+                    await launchUrl(uri, mode: LaunchMode.externalApplication);
+                  }
+                } catch (e) {
+                  if (context.mounted) {
+                    context.showAppSnackBar(
+                      appErrorText(context, e),
+                      isError: true,
+                    );
+                  }
+                } finally {
+                  _memberDocumentOpening = false;
                 }
               },
               visualDensity: VisualDensity.compact,

@@ -105,11 +105,13 @@ class UploadDocumentUseCase {
     required String userId,
     required List<int> bytes,
     required String fileName,
+    String folder = 'documents',
   }) {
     return _repository.uploadDocument(
       userId: userId,
       bytes: bytes,
       fileName: fileName,
+      folder: folder,
     );
   }
 }

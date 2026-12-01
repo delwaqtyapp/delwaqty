@@ -2347,6 +2347,8 @@
   "errorTimeout": "The request took too long. Please try again.",
   "errorUnauthenticated": "Your session has expired. Please sign in again.",
   "errorForbidden": "You do not have permission to do that.",
+  "unsupportedImageType": "This file type isn't supported. Choose a photo",
+  "imageTooLarge": "The photo is too big. It must be 5 MB or less",
   "errorNotFound": "That item is no longer available.",
   "errorConflict": "Something changed while you were working. Refresh and try again.",
   "errorServerIssue": "A server error occurred. Please try again shortly.",

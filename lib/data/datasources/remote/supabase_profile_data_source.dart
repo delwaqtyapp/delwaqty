@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:delwaqty/services/supabase/supabase_service.dart';
+import 'package:delwaqty/core/utils/upload_content_type.dart';
 import 'package:delwaqty/services/logger/app_logger.dart';
 import 'package:delwaqty/data/models/user_model.dart';
 
@@ -175,10 +176,26 @@ class SupabaseProfileDataSource {
     try {
       final isPrivate = _privateDocumentFolders.contains(folder);
       final bucket = isPrivate ? _privateBucket : _publicBucket;
+      // uploadBinary defaults to application/octet-stream, which the bucket
+      // mime lists refuse: send the contentType explicitly. The public bucket
+      // is image-only with a 5 MB cap; identity-documents also accepts PDFs.
+      final contentType = uploadContentType(fileName, allowPdf: isPrivate);
+      if (contentType == null) {
+        throw ArgumentError.value(fileName, 'fileName', 'unsupported type');
+      }
+      if (!isPrivate && bytes.length > maxUploadImageBytes) {
+        throw ArgumentError.value(bytes.length, 'bytes', 'image over 5 MB');
+      }
       // Both buckets are owner-scoped: the first path segment is the uid.
       final path = '$userId/${folder.split('/').last}/$fileName';
 
-      await _client.storage.from(bucket).uploadBinary(path, bytes);
+      await _client.storage
+          .from(bucket)
+          .uploadBinary(
+            path,
+            bytes,
+            fileOptions: FileOptions(contentType: contentType),
+          );
 
       if (!isPrivate) {
         return _client.storage.from(bucket).getPublicUrl(path);

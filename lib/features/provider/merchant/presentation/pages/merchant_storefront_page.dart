@@ -5,10 +5,12 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:supabase_flutter/supabase_flutter.dart' show PostgrestException;
+import 'package:supabase_flutter/supabase_flutter.dart'
+    show FileOptions, PostgrestException;
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
+import 'package:delwaqty/core/utils/upload_content_type.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/features/customer/location/presentation/providers/location_provider.dart';
 import 'package:delwaqty/features/customer/location/presentation/widgets/smart_map_picker_sheet.dart';
@@ -284,6 +286,7 @@ class _MerchantStorefrontPageState
 
   Future<void> _pickAndUploadPhoto({required bool isLogo}) async {
     if (_uploadingLogo || _uploadingCover) return;
+    final l10n = AppLocalizations.of(context);
     try {
       final picker = ImagePicker();
       final picked = await picker.pickImage(
@@ -300,11 +303,30 @@ class _MerchantStorefrontPageState
       });
       final bytes = await picked.readAsBytes();
       final name = picked.name.isEmpty ? 'photo.jpg' : picked.name;
+      final contentType = uploadContentType(name);
+      if (!mounted) return;
+      if (contentType == null) {
+        ScaffoldMessenger.of(context).showTrackedSnackBar(
+          SnackBar(content: Text(l10n.unsupportedImageType)),
+        );
+        return;
+      }
+      if (bytes.length > maxUploadImageBytes) {
+        ScaffoldMessenger.of(context)
+            .showTrackedSnackBar(SnackBar(content: Text(l10n.imageTooLarge)));
+        return;
+      }
       final client = ref.read(supabaseClientProvider);
       final uid = client.auth.currentUser?.id ?? 'anon';
       final path =
           '$uid/storefront/${DateTime.now().millisecondsSinceEpoch}_$name';
-      await client.storage.from('profile-photos').uploadBinary(path, bytes);
+      await client.storage
+          .from('profile-photos')
+          .uploadBinary(
+            path,
+            bytes,
+            fileOptions: FileOptions(contentType: contentType),
+          );
       final publicUrl = client.storage
           .from('profile-photos')
           .getPublicUrl(path);

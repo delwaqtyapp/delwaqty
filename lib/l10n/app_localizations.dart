@@ -13874,6 +13874,18 @@ abstract class AppLocalizations {
   /// **'You do not have permission to do that.'**
   String get errorForbidden;
 
+  /// No description provided for @unsupportedImageType.
+  ///
+  /// In en, this message translates to:
+  /// **'This file type isn\'t supported. Choose a photo'**
+  String get unsupportedImageType;
+
+  /// No description provided for @imageTooLarge.
+  ///
+  /// In en, this message translates to:
+  /// **'The photo is too big. It must be 5 MB or less'**
+  String get imageTooLarge;
+
   /// No description provided for @errorNotFound.
   ///
   /// In en, this message translates to:

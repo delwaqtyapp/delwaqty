@@ -40,18 +40,18 @@ BEGIN
   ASSERT public._offer_area_only('Only Street')='', '577: no-comma address leaked';
   RESET ROLE;
 
-  -- the merchant owner and active staff (cashier side) see everything
+  -- the merchant owner and active staff see 0 rows through the view:
+  -- security_invoker and rides has no SELECT policy for them (documented
+  -- reality, defect 1059 decision: no new policy)
   PERFORM set_config('request.jwt.claim.sub', ow::text, true);
   PERFORM set_config('request.jwt.claims', json_build_object('sub',ow,'role','authenticated')::text, true);
   SET LOCAL ROLE authenticated;
-  SELECT * INTO rec FROM public.deliveries WHERE id=r;
-  ASSERT rec.customer_name='Recip Name' AND rec.customer_phone='01000000002' AND rec.notes='call 01999999999' AND rec.delivery_address='12 Some St, Maadi, Cairo', '577: owner masked';
+  ASSERT (SELECT count(*) FROM public.deliveries WHERE id=r) = 0, '577: owner unexpectedly saw the offered row';
   RESET ROLE;
   PERFORM set_config('request.jwt.claim.sub', st::text, true);
   PERFORM set_config('request.jwt.claims', json_build_object('sub',st,'role','authenticated')::text, true);
   SET LOCAL ROLE authenticated;
-  SELECT * INTO rec FROM public.deliveries WHERE id=r;
-  ASSERT rec.customer_name='Recip Name', '577: staff masked';
+  ASSERT (SELECT count(*) FROM public.deliveries WHERE id=r) = 0, '577: staff unexpectedly saw the offered row';
   RESET ROLE;
 
   -- once accepted (matched), the driver sees everything

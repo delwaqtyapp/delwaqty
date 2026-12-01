@@ -80,6 +80,15 @@ jobs:
           cache: true
       - name: Install dependencies
         run: flutter pub get
+      # pdfium_dart downloads a ~5 MB PDFium binary from GitHub releases in its
+      # build hook; that download flaked 4 times in one day and failed the whole
+      # Test job. The hook skips the download when the file already exists in
+      # its shared output dir, so cache that dir (keyed on the lockfile).
+      - name: Cache PDFium binary
+        uses: actions/cache@v4
+        with:
+          path: .dart_tool/hooks_runner/shared/pdfium_dart
+          key: pdfium-${{ runner.os }}-${{ hashFiles('pubspec.lock') }}
       - name: Generate code
         run: dart run build_runner build --delete-conflicting-outputs
       - uses: actions/setup-node@v4

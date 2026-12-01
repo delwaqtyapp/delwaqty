@@ -108,6 +108,9 @@ Source: `lib/core/theme/app_animation.dart`.
   direction-aware icons. A hardcoded `Icons.chevron_right` is a bug.
 - Numbers and prices stay LTR inside RTL text (the bidi algorithm handles
   this when you don't wrap them in direction overrides).
+- One deliberate exception: the customer home header icon row is pinned LTR in
+  both languages (physical positions: menu always on the right, bell and
+  messages on the left). Do not mirror it; `home_top_area_test.dart` guards it.
 
 ## Copy (ar-EG voice)
 

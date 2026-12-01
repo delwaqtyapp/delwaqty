@@ -136,13 +136,13 @@ DiscoveryPlacement placeByDistance({
   );
 }
 
-/// The discovery radius from platform_settings, 15 km when it cannot be read
-/// (guests cannot read the table, and a server without the column answers an
-/// error). A value that is not a positive number also falls back.
+/// The discovery radius from platform_public_config (the narrow public view of
+/// platform_settings), 15 km when it cannot be read (a server without the view
+/// or column answers an error). A value that is not a positive number also falls back.
 final discoveryRadiusKmProvider = FutureProvider<double>((ref) async {
   try {
     final row = await Supabase.instance.client
-        .from('platform_settings')
+        .from('platform_public_config')
         .select('discovery_radius_km')
         .eq('id', 'default')
         .maybeSingle();

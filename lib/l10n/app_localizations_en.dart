@@ -11090,4 +11090,36 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get complaintUnderReview => 'Under review';
+
+  @override
+  String get myRolesTitle => 'Your accounts';
+
+  @override
+  String get myRolesExplain =>
+      'You can use Delwaqty in more than one way with the same login. To switch, open the other Delwaqty app and sign in with the same account.';
+
+  @override
+  String get myRolesSignInWith => 'Sign in with:';
+
+  @override
+  String get myRolesMainAccount => 'This is your main account';
+
+  @override
+  String myRolesOpenApp(String app) {
+    return 'Open the $app app';
+  }
+
+  @override
+  String get myRolesAppCustomer => 'DelwaQty';
+
+  @override
+  String get myRolesAppDriver => 'DelwaQty Delivery';
+
+  @override
+  String get myRolesAppProvider => 'DelwaQty Providers';
+
+  @override
+  String myRolesOpenAppStore(String app) {
+    return 'Open the $app app. Your store dashboard is there.';
+  }
 }

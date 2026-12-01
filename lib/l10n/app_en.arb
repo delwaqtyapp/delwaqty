@@ -4056,5 +4056,16 @@
   "complaintDecisionLabel": "Decision for the customer",
   "complaintDecisionHint": "The customer sees this text. Internal admin notes stay private.",
   "complaintResolutionNote": "Resolution",
-  "complaintUnderReview": "Under review"
+  "complaintUnderReview": "Under review",
+  "myRolesTitle": "Your accounts",
+  "myRolesExplain": "You can use Delwaqty in more than one way with the same login. To switch, open the other Delwaqty app and sign in with the same account.",
+  "myRolesSignInWith": "Sign in with:",
+  "myRolesMainAccount": "This is your main account",
+  "myRolesOpenApp": "Open the {app} app",
+  "@myRolesOpenApp": {"placeholders": {"app": {"type": "String"}}},
+  "myRolesAppCustomer": "DelwaQty",
+  "myRolesAppDriver": "DelwaQty Delivery",
+  "myRolesAppProvider": "DelwaQty Providers",
+  "myRolesOpenAppStore": "Open the {app} app. Your store dashboard is there.",
+  "@myRolesOpenAppStore": {"placeholders": {"app": {"type": "String"}}}
 }

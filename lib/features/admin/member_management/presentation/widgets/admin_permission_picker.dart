@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'package:delwaqty/core/auth/admin_permission_catalog.dart';
 import 'package:delwaqty/core/auth/admin_permission_labels.dart';
+import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 
 /// Groups where turning a permission ON asks "are you sure?" first and where
@@ -276,9 +277,7 @@ class _AdminPermissionPickerState extends State<AdminPermissionPicker> {
         label: '$label, $state',
         child: InkWell(
           onTap: locked
-              ? () => ScaffoldMessenger.of(
-                  context,
-                ).showSnackBar(SnackBar(content: Text(l10n.permLockedReason)))
+              ? () => context.showAppSnackBar(l10n.permLockedReason)
               : enabled
               ? () => _change(group, code, !isOn)
               : null,

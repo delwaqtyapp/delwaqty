@@ -6027,6 +6027,14 @@ class AppLocalizationsAr extends AppLocalizations {
   String get grantPermission => 'منح صلاحية';
 
   @override
+  String get permissionNeedsAdminRoleFirst =>
+      'اختار دور إداري الأول (الخطوة 1). الصلاحيات مش بتتمنح لعضو غير إداري أوتوماتيك.';
+
+  @override
+  String get permissionGrantNeedsAdminRoleHint =>
+      'إضافة صلاحية جديدة محتاجة دور إداري الأول (الخطوة 1). الصلاحيات الموجودة تقدر تشيلها.';
+
+  @override
   String get permissionDelegation => 'تفويض الصلاحيات';
 
   @override

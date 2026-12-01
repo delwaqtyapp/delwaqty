@@ -6066,6 +6066,14 @@ class AppLocalizationsEn extends AppLocalizations {
   String get grantPermission => 'Grant Permission';
 
   @override
+  String get permissionNeedsAdminRoleFirst =>
+      'Choose an admin role first (step 1). Permissions are not granted to a non-admin member automatically.';
+
+  @override
+  String get permissionGrantNeedsAdminRoleHint =>
+      'Granting a new permission needs an admin role first (step 1). Permissions already granted can still be revoked.';
+
+  @override
   String get permissionDelegation => 'Permission Delegation';
 
   @override

@@ -1954,6 +1954,8 @@
   "assignSubAdmin": "تعيين مسؤول فرعي",
   "revokePermission": "إلغاء صلاحية",
   "grantPermission": "منح صلاحية",
+  "permissionNeedsAdminRoleFirst": "اختار دور إداري الأول (الخطوة 1). الصلاحيات مش بتتمنح لعضو غير إداري أوتوماتيك.",
+  "permissionGrantNeedsAdminRoleHint": "إضافة صلاحية جديدة محتاجة دور إداري الأول (الخطوة 1). الصلاحيات الموجودة تقدر تشيلها.",
   "permissionDelegation": "تفويض الصلاحيات",
   "deletionApprovalPending": "موافقة الحذف معلقة",
   "approveDeletion": "الموافقة على الحذف",

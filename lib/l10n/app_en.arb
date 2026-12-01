@@ -1956,6 +1956,8 @@
   "assignSubAdmin": "Assign Sub-Admin",
   "revokePermission": "Revoke Permission",
   "grantPermission": "Grant Permission",
+  "permissionNeedsAdminRoleFirst": "Choose an admin role first (step 1). Permissions are not granted to a non-admin member automatically.",
+  "permissionGrantNeedsAdminRoleHint": "Granting a new permission needs an admin role first (step 1). Permissions already granted can still be revoked.",
   "permissionDelegation": "Permission Delegation",
   "deletionApprovalPending": "Deletion Approval Pending",
   "approveDeletion": "Approve Deletion",

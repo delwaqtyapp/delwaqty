@@ -106,7 +106,11 @@ BEGIN
   -- ── pos_create_sale: merchant-scoped replay + per-merchant index ─
   v_md5 := (SELECT md5(pg_get_functiondef(p.oid)) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
             WHERE n.nspname='public' AND p.proname='pos_create_sale');
-  ASSERT v_md5 IN ('ca32bc89277d6777be2ac66f0c3a8683','0004abb4841688095ae1a2ae58ebb488'),
+  -- pre-589 values kept for history; post-589 (owner-only replace) are the CI/prod pair;
+  -- a2835534... is the 596 fail-loud body (security-pinned, same in CI and prod).
+  ASSERT v_md5 IN ('ca32bc89277d6777be2ac66f0c3a8683','0004abb4841688095ae1a2ae58ebb488',
+                   '3a6565de07253f945fcbc73f91f6225c','ef12af6f0503b10d4496b2f0da8de8c3',
+                   'a2835534ddb6b1d20eb660a010defadb'),
     '424: pos body at unexpected md5 '||v_md5;
   -- per-merchant index proof: the SAME key under TWO merchants must both
   -- insert (the dropped global constraint would 23505 the second)

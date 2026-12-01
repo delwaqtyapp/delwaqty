@@ -303,6 +303,11 @@ BEGIN
   PERFORM public.revoke_admin_permission(a4, 'OFFER_CREATE', r2);
   SELECT count(*) INTO n FROM public.admin_permission_grants WHERE admin_id = a4 AND permission = 'OFFER_CREATE' AND region_id IS NULL;
   IF n <> 1 THEN RAISE EXCEPTION 'the unscoped row must survive a scoped revoke'; END IF;
+  -- the dead legacy grant function no longer names the PK either
+  PERFORM public._legacy_grant_admin_permission(a3, 'MEMBER_VIEW');
+  PERFORM public._legacy_grant_admin_permission(a3, 'MEMBER_VIEW');
+  SELECT count(*) INTO n FROM public.admin_permission_grants WHERE admin_id = a3 AND permission = 'MEMBER_VIEW';
+  IF n <> 1 THEN RAISE EXCEPTION 'legacy grant repeat must not duplicate, got %', n; END IF;
   -- the owner promote path (named the old PK in ON CONFLICT) still works with rows in place
   PERFORM public.admin_promote_and_configure_member(a4, 'admin', NULL, ARRAY['OFFER_CREATE','MEMBER_VIEW']);
   SELECT count(*) INTO n FROM public.admin_permission_grants WHERE admin_id = a4 AND permission = 'OFFER_CREATE';

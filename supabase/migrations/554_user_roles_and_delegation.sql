@@ -88,9 +88,9 @@ BEGIN
      <> 'b95440bb4c711468c613de6d58d2fe21' THEN
     RAISE EXCEPTION '554 aborted: is_supervisor_of pre-image md5 mismatch';
   END IF;
-  -- the promote function this migration redefines (new pin: TODO from security)
+  -- the promote function this migration redefines (pin from security, matches migration 361)
   IF md5(pg_get_functiondef('public._legacy_admin_promote_and_configure_member(uuid,text,uuid,text[])'::regprocedure))
-     <> 'TODO_MD5_LEGACY_PROMOTE' THEN
+     <> '69c63b2b190eceb1a7492ccb9cab657c' THEN
     RAISE EXCEPTION '554 aborted: _legacy_admin_promote_and_configure_member pre-image md5 mismatch';
   END IF;
   -- the PK to drop must be exactly (admin_id, permission) and uni_admin_perm must exist
@@ -382,6 +382,53 @@ BEGIN
 END;
 $function$;
 REVOKE ALL ON FUNCTION public._legacy_admin_promote_and_configure_member(uuid, text, uuid, text[]) FROM PUBLIC, anon, authenticated;
+
+-- The dead legacy grant function names the PK too; same one-line change so it
+-- is not a trap if anyone re-enables it. Still revoked from authenticated.
+CREATE OR REPLACE FUNCTION public._legacy_grant_admin_permission(p_admin_id uuid, p_permission text)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+BEGIN
+  IF NOT public._is_active_admin_uid(auth.uid()) THEN
+    RAISE EXCEPTION 'Not authorized';
+  END IF;
+  IF NOT public._valid_permission(p_permission) THEN
+    RAISE EXCEPTION 'Unknown permission';
+  END IF;
+  IF p_admin_id = auth.uid() THEN
+    RAISE EXCEPTION 'Cannot grant a permission to yourself';
+  END IF;
+  -- grantor must possess the permission (or be owner); target must be an admin
+  -- under the grantor's branch
+  IF NOT public._is_owner_uid(auth.uid()) THEN
+    IF NOT public.has_permission(p_permission) THEN
+      RAISE EXCEPTION 'You do not hold this permission';
+    END IF;
+    IF NOT public.is_supervisor_of(auth.uid(), p_admin_id) THEN
+      RAISE EXCEPTION 'Not authorized for this admin';
+    END IF;
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM public.admin_management m
+    JOIN public.users u ON u.id = m.admin_id
+    WHERE m.admin_id = p_admin_id AND m.is_active AND u.role = 'admin'
+  ) THEN
+    RAISE EXCEPTION 'Not an active admin';
+  END IF;
+
+  INSERT INTO public.admin_permission_grants (admin_id, permission, granted_by)
+  VALUES (p_admin_id, p_permission, auth.uid())
+  ON CONFLICT DO NOTHING;  -- 554: no (admin_id, permission) PK to name any more
+
+  PERFORM public.write_audit(
+    'ADMIN_PERMISSION_GRANTED', 'admin_permission_grants', p_admin_id::text,
+    jsonb_build_object('permission', p_permission));
+END;
+$function$;
+REVOKE ALL ON FUNCTION public._legacy_grant_admin_permission(uuid, text) FROM PUBLIC, anon, authenticated;
 
 -- --------------------------------------------- single-permission delegation --
 

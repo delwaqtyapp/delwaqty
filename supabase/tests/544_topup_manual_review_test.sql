@@ -61,14 +61,21 @@ BEGIN
   -- submitted proof is frozen immediately: no update, delete or upsert overwrite
   UPDATE storage.objects SET metadata = '{"x":1}' WHERE name = mo::text || '/proof1.jpg';
   GET DIAGNOSTICS n = ROW_COUNT; IF n <> 0 THEN RAISE EXCEPTION 'referenced proof updated'; END IF;
+  -- Let storage.protect_delete step aside so row security is what is tested.
+  PERFORM set_config('storage.allow_delete_query', 'true', true);
   DELETE FROM storage.objects WHERE name = mo::text || '/proof1.jpg';
   GET DIAGNOSTICS n = ROW_COUNT; IF n <> 0 THEN RAISE EXCEPTION 'referenced proof deleted'; END IF;
-  BEGIN
-    INSERT INTO storage.objects (bucket_id, name) VALUES ('topup-proofs', mo::text || '/proof1.jpg')
-      ON CONFLICT (bucket_id, name) DO UPDATE SET metadata = '{"y":1}';
-    RAISE EXCEPTION 'referenced proof overwritten by upsert';
-  EXCEPTION WHEN insufficient_privilege THEN NULL;
-  END;
+  -- upsert shape without ON CONFLICT: the CI storage.objects has no
+  -- (bucket_id, name) unique constraint (42P10). Insert-if-absent then
+  -- update; both must no-op on the frozen referenced proof.
+  INSERT INTO storage.objects (bucket_id, name)
+  SELECT 'topup-proofs', mo::text || '/proof1.jpg'
+  WHERE NOT EXISTS (SELECT 1 FROM storage.objects
+                    WHERE bucket_id = 'topup-proofs' AND name = mo::text || '/proof1.jpg');
+  GET DIAGNOSTICS n = ROW_COUNT; IF n <> 0 THEN RAISE EXCEPTION 'referenced proof overwritten by insert'; END IF;
+  UPDATE storage.objects SET metadata = '{"y":1}'
+  WHERE bucket_id = 'topup-proofs' AND name = mo::text || '/proof1.jpg';
+  GET DIAGNOSTICS n = ROW_COUNT; IF n <> 0 THEN RAISE EXCEPTION 'referenced proof overwritten by update'; END IF;
   IF (SELECT metadata FROM storage.objects WHERE name = mo::text || '/proof1.jpg') IS NOT NULL
      AND (SELECT metadata->>'x' FROM storage.objects WHERE name = mo::text || '/proof1.jpg') = '1' THEN
     RAISE EXCEPTION 'referenced proof metadata changed'; END IF;
@@ -97,6 +104,7 @@ BEGIN
   -- referenced owner reply is frozen for the owner too
   UPDATE storage.objects SET metadata = '{"z":1}' WHERE name = ow::text || '/reply1.jpg';
   GET DIAGNOSTICS n = ROW_COUNT; IF n <> 0 THEN RAISE EXCEPTION 'referenced reply updated by owner'; END IF;
+  PERFORM set_config('storage.allow_delete_query', 'true', true);
   DELETE FROM storage.objects WHERE name = ow::text || '/reply1.jpg';
   GET DIAGNOSTICS n = ROW_COUNT; IF n <> 0 THEN RAISE EXCEPTION 'referenced reply deleted by owner'; END IF;
   PERFORM set_config('role','none',true);

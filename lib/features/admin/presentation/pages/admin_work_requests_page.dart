@@ -195,7 +195,10 @@ class _AdminWorkRequestsPageState extends ConsumerState<AdminWorkRequestsPage> {
                     children: [
                       for (final (value, label) in [
                         ('applications', l10n.workRequestsTabApplications),
-                        ('id-verifications', l10n.workRequestsTabIdVerifications),
+                        (
+                          'id-verifications',
+                          l10n.workRequestsTabIdVerifications,
+                        ),
                       ])
                         ChoiceChip(
                           label: Text(label),
@@ -224,20 +227,21 @@ class _AdminWorkRequestsPageState extends ConsumerState<AdminWorkRequestsPage> {
                         spacing: AppSpacing.sm,
                         runSpacing: AppSpacing.sm,
                         children: [
-                          for (final (value, label) in _tab == 'id-verifications'
-                              ? [
-                                  ('pending', l10n.idVerificationPending),
-                                  ('verified', l10n.idVerificationVerified),
-                                  ('rejected', l10n.idVerificationRejected),
-                                  ('all', l10n.all),
-                                ]
-                              : [
-                                  ('pending', l10n.pending),
-                                  ('approved', l10n.approved),
-                                  ('rejected', l10n.rejected),
-                                  ('cancelled', l10n.cancelled),
-                                  ('all', l10n.all),
-                                ])
+                          for (final (value, label)
+                              in _tab == 'id-verifications'
+                                  ? [
+                                      ('pending', l10n.idVerificationPending),
+                                      ('verified', l10n.idVerificationVerified),
+                                      ('rejected', l10n.idVerificationRejected),
+                                      ('all', l10n.all),
+                                    ]
+                                  : [
+                                      ('pending', l10n.pending),
+                                      ('approved', l10n.approved),
+                                      ('rejected', l10n.rejected),
+                                      ('cancelled', l10n.cancelled),
+                                      ('all', l10n.all),
+                                    ])
                             ChoiceChip(
                               label: Text(label),
                               selected: _status == value,
@@ -250,41 +254,42 @@ class _AdminWorkRequestsPageState extends ConsumerState<AdminWorkRequestsPage> {
                   ),
                 ),
                 if (_tab == 'applications')
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(
-                    AppSpacing.lg,
-                    AppSpacing.sm,
-                    AppSpacing.lg,
-                    0,
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(
+                      AppSpacing.lg,
+                      AppSpacing.sm,
+                      AppSpacing.lg,
+                      0,
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          l10n.workRequestFilterType,
+                          style: Theme.of(context).textTheme.labelSmall,
+                        ),
+                        const SizedBox(height: AppSpacing.xs),
+                        Wrap(
+                          spacing: AppSpacing.sm,
+                          runSpacing: AppSpacing.sm,
+                          children: [
+                            for (final (value, label) in [
+                              ('all', l10n.all),
+                              ('merchant', l10n.workRequestTypeMerchant),
+                              ('provider', l10n.workRequestTypeProvider),
+                              ('driver', l10n.workRequestTypeDriver),
+                            ])
+                              ChoiceChip(
+                                label: Text(label),
+                                selected: _type == value,
+                                onSelected: (_) =>
+                                    setState(() => _type = value),
+                              ),
+                          ],
+                        ),
+                      ],
+                    ),
                   ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        l10n.workRequestFilterType,
-                        style: Theme.of(context).textTheme.labelSmall,
-                      ),
-                      const SizedBox(height: AppSpacing.xs),
-                      Wrap(
-                        spacing: AppSpacing.sm,
-                        runSpacing: AppSpacing.sm,
-                        children: [
-                          for (final (value, label) in [
-                            ('all', l10n.all),
-                            ('merchant', l10n.workRequestTypeMerchant),
-                            ('provider', l10n.workRequestTypeProvider),
-                            ('driver', l10n.workRequestTypeDriver),
-                          ])
-                            ChoiceChip(
-                              label: Text(label),
-                              selected: _type == value,
-                              onSelected: (_) => setState(() => _type = value),
-                            ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
                 if (_tab == 'id-verifications')
                   Expanded(
                     child: idAsync.when(
@@ -343,72 +348,75 @@ class _AdminWorkRequestsPageState extends ConsumerState<AdminWorkRequestsPage> {
                     ),
                   )
                 else
-                Expanded(
-                  child: async.when(
-                    loading: () => const Center(child: AppLoaderCircular()),
-                    error: (e, _) => Center(
-                      child: PremiumEmptyState(
-                        art: GenieKind.error,
-                        icon: Icons.error_outline_rounded,
-                        title: l10n.error,
-                        message: appErrorText(context, e),
-                        actionLabel: l10n.retry,
-                        onAction: () =>
-                            ref.invalidate(workRequestsProvider(_status)),
+                  Expanded(
+                    child: async.when(
+                      loading: () => const Center(child: AppLoaderCircular()),
+                      error: (e, _) => Center(
+                        child: PremiumEmptyState(
+                          art: GenieKind.error,
+                          icon: Icons.error_outline_rounded,
+                          title: l10n.error,
+                          message: appErrorText(context, e),
+                          actionLabel: l10n.retry,
+                          onAction: () =>
+                              ref.invalidate(workRequestsProvider(_status)),
+                        ),
                       ),
-                    ),
-                    data: (rows) {
-                      final list = _type == 'all'
-                          ? rows
-                          : rows
-                                .where(
-                                  (r) => r['account_type']?.toString() == _type,
-                                )
-                                .toList();
-                      if (list.isEmpty) {
-                        return PremiumEmptyState(
-                          art: GenieKind.verifyPending,
-                          icon: Icons.work_outline_rounded,
-                          title: l10n.adminWorkRequests,
-                          message: switch (_status) {
-                            'approved' => l10n.workRequestsEmptyApproved,
-                            'rejected' => l10n.workRequestsEmptyRejected,
-                            'all' => l10n.workRequestsEmptyAll,
-                            _ => l10n.workRequestsEmpty,
-                          },
-                        );
-                      }
-                      return RefreshIndicator(
-                        onRefresh: () async {
-                          ref.invalidate(workRequestsProvider(_status));
-                          await ref.read(workRequestsProvider(_status).future);
-                        },
-                        child: ListView.builder(
-                          padding: const EdgeInsets.all(AppSpacing.lg),
-                          itemCount: list.length,
-                          itemBuilder: (context, index) {
-                            final r = list[index];
-                            final id = r['id']?.toString() ?? '';
-                            return AnimatedFadeIn(
-                              delay: Duration(milliseconds: 100 + index * 60),
-                              child: Padding(
-                                padding: const EdgeInsets.only(
-                                  bottom: AppSpacing.md,
-                                ),
-                                child: _WorkRequestCard(
-                                  request: r,
-                                  onViewDetails: id.isEmpty
-                                      ? null
-                                      : () => _openDetail(id),
-                                ),
-                              ),
+                      data: (rows) {
+                        final list = _type == 'all'
+                            ? rows
+                            : rows
+                                  .where(
+                                    (r) =>
+                                        r['account_type']?.toString() == _type,
+                                  )
+                                  .toList();
+                        if (list.isEmpty) {
+                          return PremiumEmptyState(
+                            art: GenieKind.verifyPending,
+                            icon: Icons.work_outline_rounded,
+                            title: l10n.adminWorkRequests,
+                            message: switch (_status) {
+                              'approved' => l10n.workRequestsEmptyApproved,
+                              'rejected' => l10n.workRequestsEmptyRejected,
+                              'all' => l10n.workRequestsEmptyAll,
+                              _ => l10n.workRequestsEmpty,
+                            },
+                          );
+                        }
+                        return RefreshIndicator(
+                          onRefresh: () async {
+                            ref.invalidate(workRequestsProvider(_status));
+                            await ref.read(
+                              workRequestsProvider(_status).future,
                             );
                           },
-                        ),
-                      );
-                    },
+                          child: ListView.builder(
+                            padding: const EdgeInsets.all(AppSpacing.lg),
+                            itemCount: list.length,
+                            itemBuilder: (context, index) {
+                              final r = list[index];
+                              final id = r['id']?.toString() ?? '';
+                              return AnimatedFadeIn(
+                                delay: Duration(milliseconds: 100 + index * 60),
+                                child: Padding(
+                                  padding: const EdgeInsets.only(
+                                    bottom: AppSpacing.md,
+                                  ),
+                                  child: _WorkRequestCard(
+                                    request: r,
+                                    onViewDetails: id.isEmpty
+                                        ? null
+                                        : () => _openDetail(id),
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                        );
+                      },
+                    ),
                   ),
-                ),
               ],
             ),
     );

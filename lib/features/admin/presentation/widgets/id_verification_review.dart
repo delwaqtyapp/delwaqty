@@ -71,10 +71,7 @@ class IdVerificationCard extends StatelessWidget {
                   color: cs.primary.withValues(alpha: 0.10),
                   shape: BoxShape.circle,
                 ),
-                child: Icon(
-                  Icons.person_outline_rounded,
-                  color: cs.primary,
-                ),
+                child: Icon(Icons.person_outline_rounded, color: cs.primary),
               ),
               const SizedBox(width: AppSpacing.md),
               Expanded(
@@ -83,24 +80,21 @@ class IdVerificationCard extends StatelessWidget {
                   children: [
                     Text(
                       row['full_name']?.toString() ?? '',
-                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                        fontWeight: FontWeight.w800,
-                      ),
+                      style: Theme.of(context).textTheme.bodyMedium
+                          ?.copyWith(fontWeight: FontWeight.w800),
                     ),
                     if ((row['phone']?.toString() ?? '').isNotEmpty)
                       Text(
                         row['phone'].toString(),
                         textDirection: ui.TextDirection.ltr,
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: cs.onSurfaceVariant,
-                        ),
+                        style: Theme.of(context).textTheme.bodySmall
+                            ?.copyWith(color: cs.onSurfaceVariant),
                       ),
                     Text(
                       _formatSubmitted(row['created_at']?.toString()),
                       textDirection: ui.TextDirection.ltr,
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: cs.onSurfaceVariant,
-                      ),
+                      style: Theme.of(context).textTheme.bodySmall
+                          ?.copyWith(color: cs.onSurfaceVariant),
                     ),
                     const SizedBox(height: 4),
                     // The pill lives under the text, not beside it: at 320 dp
@@ -207,7 +201,9 @@ class _IdVerificationDetailSheetState
                   maxLines: 3,
                   decoration: InputDecoration(
                     hintText: l10n.idVerificationRejectReasonHint,
-                    errorText: showHint ? l10n.idVerificationRejectReasonHint : null,
+                    errorText: showHint
+                        ? l10n.idVerificationRejectReasonHint
+                        : null,
                   ),
                 ),
                 const SizedBox(height: AppSpacing.xs),
@@ -347,9 +343,8 @@ class _IdVerificationDetailSheetState
           Text(
             value,
             textDirection: ltr ? ui.TextDirection.ltr : null,
-            style: Theme.of(
-              context,
-            ).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
+            style: Theme.of(context).textTheme.bodyMedium
+                ?.copyWith(fontWeight: FontWeight.w600),
           ),
         ],
       ),
@@ -361,7 +356,9 @@ class _IdVerificationDetailSheetState
     final l10n = AppLocalizations.of(context);
     final cs = Theme.of(context).colorScheme;
     final isOwner = ref.watch(adminIsOwnerProvider).value ?? false;
-    final async = ref.watch(idVerificationDetailProvider(widget.verificationId));
+    final async = ref.watch(
+      idVerificationDetailProvider(widget.verificationId),
+    );
 
     return async.when(
       loading: () => const Center(child: AppLoaderCircular()),
@@ -393,9 +390,8 @@ class _IdVerificationDetailSheetState
           children: [
             Text(
               l10n.workRequestsTabIdVerifications,
-              style: Theme.of(
-                context,
-              ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
+              style: Theme.of(context).textTheme.titleLarge
+                  ?.copyWith(fontWeight: FontWeight.w800),
             ),
             const SizedBox(height: AppSpacing.xs),
             Text(
@@ -431,7 +427,8 @@ class _IdVerificationDetailSheetState
                     IconButton(
                       tooltip: l10n.viewDocument,
                       icon: const Icon(Icons.visibility_outlined),
-                      onPressed: () => _viewDocument(path, l10n.workRequestIdCard),
+                      onPressed: () =>
+                          _viewDocument(path, l10n.workRequestIdCard),
                     ),
                   IconButton(
                     tooltip: l10n.downloadImage,

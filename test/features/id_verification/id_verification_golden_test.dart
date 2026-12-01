@@ -38,7 +38,8 @@ final _idDetail = <String, dynamic>{
   'user_id': '55555555-5555-5555-5555-555555555555',
   'full_name': 'Ahmed Mahmoud',
   'phone': '+201012345678',
-  'id_card_path': '55555555-5555-5555-5555-555555555555/verification/1_idcard.jpg',
+  'id_card_path':
+      '55555555-5555-5555-5555-555555555555/verification/1_idcard.jpg',
   'status': 'pending',
   'rejection_reason': null,
   'created_at': '2026-12-01T05:13:00Z',
@@ -196,9 +197,7 @@ void main() {
         setGoldenViewport(tester, size: const Size(320, 700));
         await tester.pumpWidget(
           _wrap(
-            Scaffold(
-              body: IdVerificationSheet(pickImage: () async => null),
-            ),
+            Scaffold(body: IdVerificationSheet(pickImage: () async => null)),
             locale,
             dark: dark,
           ),
@@ -249,9 +248,7 @@ void main() {
     }
   }
 
-  testWidgets('status item opens the sheet only when tappable', (
-    tester,
-  ) async {
+  testWidgets('status item opens the sheet only when tappable', (tester) async {
     setGoldenViewport(tester, size: const Size(390, 844));
     Future<void> pumpWith(IdVerificationRecord record) => tester.pumpWidget(
       _wrap(
@@ -284,12 +281,73 @@ void main() {
     var picks = 0;
     // 1x1 transparent PNG, so Image.memory can decode the preview.
     final png = Uint8List.fromList(const [
-      0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D,
-      0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
-      0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4, 0x89, 0x00, 0x00, 0x00,
-      0x0D, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x62, 0x00, 0x01, 0x00, 0x00,
-      0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00, 0x00, 0x00, 0x00, 0x49,
-      0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+      0x89,
+      0x50,
+      0x4E,
+      0x47,
+      0x0D,
+      0x0A,
+      0x1A,
+      0x0A,
+      0x00,
+      0x00,
+      0x00,
+      0x0D,
+      0x49,
+      0x48,
+      0x44,
+      0x52,
+      0x00,
+      0x00,
+      0x00,
+      0x01,
+      0x00,
+      0x00,
+      0x00,
+      0x01,
+      0x08,
+      0x06,
+      0x00,
+      0x00,
+      0x00,
+      0x1F,
+      0x15,
+      0xC4,
+      0x89,
+      0x00,
+      0x00,
+      0x00,
+      0x0D,
+      0x49,
+      0x44,
+      0x41,
+      0x54,
+      0x78,
+      0x9C,
+      0x62,
+      0x00,
+      0x01,
+      0x00,
+      0x00,
+      0x05,
+      0x00,
+      0x01,
+      0x0D,
+      0x0A,
+      0x2D,
+      0xB4,
+      0x00,
+      0x00,
+      0x00,
+      0x00,
+      0x49,
+      0x45,
+      0x4E,
+      0x44,
+      0xAE,
+      0x42,
+      0x60,
+      0x82,
     ]);
     await tester.pumpWidget(
       _wrap(

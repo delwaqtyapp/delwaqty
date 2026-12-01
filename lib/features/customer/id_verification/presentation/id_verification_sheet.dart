@@ -73,10 +73,7 @@ class _IdVerificationSheetState extends ConsumerState<IdVerificationSheet> {
     final repo = ref.read(idVerificationRepositoryProvider);
     String? path;
     try {
-      path = await repo.uploadIdCard(
-        bytes: photo.bytes,
-        fileName: photo.name,
-      );
+      path = await repo.uploadIdCard(bytes: photo.bytes, fileName: photo.name);
       await repo.submit(path);
     } on IdVerificationException catch (e) {
       if (path != null) await repo.removeDocument(path);
@@ -136,11 +133,7 @@ class _IdVerificationSheetState extends ConsumerState<IdVerificationSheet> {
             color: Colors.green.withValues(alpha: 0.12),
             shape: BoxShape.circle,
           ),
-          child: const Icon(
-            Icons.check_rounded,
-            color: Colors.green,
-            size: 44,
-          ),
+          child: const Icon(Icons.check_rounded, color: Colors.green, size: 44),
         ),
         const SizedBox(height: AppSpacing.md),
         Text(
@@ -296,9 +289,7 @@ class _IdVerificationSheetState extends ConsumerState<IdVerificationSheet> {
         const SizedBox(height: AppSpacing.lg),
         FilledButton(
           onPressed: _photo == null || _busy ? null : _submit,
-          style: FilledButton.styleFrom(
-            minimumSize: const Size.fromHeight(52),
-          ),
+          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
           child: _busy
               ? const SizedBox(
                   width: 22,
@@ -394,11 +385,7 @@ class IdVerificationStatusTile extends ConsumerWidget {
           borderRadius: BorderRadius.circular(12),
           border: Border.all(color: cs.primary.withValues(alpha: 0.16)),
         ),
-        child: Icon(
-          Icons.badge_outlined,
-          size: 20,
-          color: cs.primary,
-        ),
+        child: Icon(Icons.badge_outlined, size: 20, color: cs.primary),
       ),
       title: Text(
         l10n.idVerificationTitle,

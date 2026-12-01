@@ -5,7 +5,7 @@
 --  1. get_commission_rate: merchants ignore service_category rows, so the single account_type 'merchant'
 --     row (admin box) wins for every merchant type. A per-account override still wins first.
 --  2. The dead rows are retired (is_active=false, marker '[590]' in description): all service_type rows
---     (nothing ever read them) and the merchant category rows restaurant/grocery/marketplace. The migration
+--     (nothing ever read them) and every merchant-type category row (all merchants.type values except the home-service ones providers use, plus marketplace). The migration
 --     aborts if one of those category rates differs from the merchant default, so no rate changes silently.
 --  0. unique index on (entity_type, entity_key, effective_from) where active, so a scheduled change can coexist.
 --  3. set_commission_rate: bounds 0-50, entity types account / account_type / service_category only, no
@@ -26,7 +26,7 @@ BEGIN
   -- the rows we retire must equal the merchant default today
   IF EXISTS (
     SELECT 1 FROM public.commission_rules c
-     WHERE c.entity_type = 'service_category' AND c.entity_key IN ('restaurant','grocery','marketplace')
+     WHERE c.entity_type = 'service_category' AND c.entity_key = ANY(ARRAY['accessories','bakery','butcher','cafe','carwash','clothing','dairy','electronics','fashion','fitness','flowers','food','fruits','furniture','gas','general','grocery','home','marketplace','meat','mobile','other','perfumes','petShop','pharmacy','restaurant','seafood','shoes','spices','supermarket','sweets','vegetables']::text[])
        AND c.is_active AND c.effective_from <= CURRENT_DATE AND (c.effective_to IS NULL OR c.effective_to >= CURRENT_DATE)
        AND c.rate IS DISTINCT FROM (
          SELECT m.rate FROM public.commission_rules m
@@ -103,12 +103,13 @@ $function$;
 -- 2. retire the rows nothing reads or that would now be shadowed
 UPDATE public.commission_rules
    SET is_active = false,
-       effective_to = LEAST(COALESCE(effective_to, CURRENT_DATE), CURRENT_DATE),
+       effective_to = CASE WHEN effective_from > CURRENT_DATE THEN effective_to
+                           ELSE LEAST(COALESCE(effective_to, CURRENT_DATE), CURRENT_DATE) END,
        description = COALESCE(description, '') || ' [590]',
        updated_at = now()
  WHERE is_active
    AND (entity_type = 'service_type'
-        OR (entity_type = 'service_category' AND entity_key IN ('restaurant','grocery','marketplace')));
+        OR (entity_type = 'service_category' AND entity_key = ANY(ARRAY['accessories','bakery','butcher','cafe','carwash','clothing','dairy','electronics','fashion','fitness','flowers','food','fruits','furniture','gas','general','grocery','home','marketplace','meat','mobile','other','perfumes','petShop','pharmacy','restaurant','seafood','shoes','spices','supermarket','sweets','vegetables']::text[])));
 
 -- 3. the admin edit RPC
 CREATE OR REPLACE FUNCTION public.set_commission_rate(p_entity_type text, p_entity_key text, p_rate numeric, p_effective_from date DEFAULT CURRENT_DATE, p_description text DEFAULT NULL::text)
@@ -140,7 +141,7 @@ BEGIN
   IF p_entity_type = 'account_type' AND p_entity_key NOT IN ('merchant', 'driver', 'provider', 'customer', 'admin') THEN
     RAISE EXCEPTION 'Invalid account type';
   END IF;
-  IF p_entity_type = 'service_category' AND p_entity_key IN ('restaurant', 'grocery', 'marketplace') THEN
+  IF p_entity_type = 'service_category' AND p_entity_key = ANY(ARRAY['accessories','bakery','butcher','cafe','carwash','clothing','dairy','electronics','fashion','fitness','flowers','food','fruits','furniture','gas','general','grocery','home','marketplace','meat','mobile','other','perfumes','petShop','pharmacy','restaurant','seafood','shoes','spices','supermarket','sweets','vegetables']::text[]) THEN
     RAISE EXCEPTION 'Merchant rates are set on the merchant account type';
   END IF;
 

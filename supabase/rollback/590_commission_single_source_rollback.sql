@@ -1,11 +1,18 @@
 -- Rollback for 590: restore the pre-590 function bodies and re-activate the retired rows.
 -- (Pre-590 set_commission_rate with a future date leaves a gap; restore only if the new one misbehaves.)
+-- superseded rows that are still flagged active would collide with the retired ones
+UPDATE public.commission_rules SET is_active = false WHERE is_active AND effective_to IS NOT NULL AND effective_to < CURRENT_DATE;
 UPDATE public.commission_rules
    SET is_active = true, effective_to = NULL,
        description = NULLIF(btrim(replace(description, ' [590]', '')), ''), updated_at = now()
  WHERE description LIKE '% [590]';
 -- pending future rows must go before the old one-active-per-entity index can return
 UPDATE public.commission_rules SET is_active = false WHERE is_active AND effective_from > CURRENT_DATE;
+-- keep only the newest active row per entity so the old unique index can be rebuilt
+UPDATE public.commission_rules c SET is_active = false
+ WHERE c.is_active AND EXISTS (SELECT 1 FROM public.commission_rules n
+        WHERE n.is_active AND n.entity_type = c.entity_type AND n.entity_key = c.entity_key
+          AND (n.effective_from, n.created_at, n.id) > (c.effective_from, c.created_at, c.id));
 DROP INDEX IF EXISTS public.commission_rules_one_active_per_start_idx;
 CREATE UNIQUE INDEX IF NOT EXISTS commission_rules_one_active_idx ON public.commission_rules (entity_type, entity_key) WHERE is_active = true;
 DROP FUNCTION IF EXISTS public.my_commission_rate(text);

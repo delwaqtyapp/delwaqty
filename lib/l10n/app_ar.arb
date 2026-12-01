@@ -1673,11 +1673,12 @@
   "commissionServiceCategoryGroup": "فئات الخدمات",
   "commissionChange": "تغيير النسبة",
   "commissionNewRate": "النسبة الجديدة (%)",
-  "commissionRateHint": "نسبة بين 0 و 100",
+  "commissionRateHint": "نسبة بين 0 و 50",
   "commissionSave": "حفظ النسبة",
   "commissionRateUpdated": "تم تحديث نسبة العمولة",
   "commissionRateFailed": "فشل تحديث نسبة العمولة",
   "commissionEffectiveFrom": "سارية من",
+  "commissionScheduled": "مجدولة: {rate}% من {date}",
   "commissionNoExpiry": "بدون تاريخ انتهاء",
   "commissionActive": "نشطة",
   "commissionHistory": "السجل",
@@ -1797,6 +1798,7 @@
   "refunds": "المرتجعات",
   "earningsCommissionsSection": "المكاسب والعمولات",
   "noEarningsData": "لا توجد بيانات مكاسب",
+  "driverNetEarningsRecent": "صافي مكاسب آخر الرحلات",
   "grossEarnings": "إجمالي المكاسب الخام",
   "commissionRate": "نسبة العمولة",
   "netEarnings": "صافي المكاسب",
@@ -2872,6 +2874,7 @@
   "@merchantPriceHelper": {
     "description": "Merchant product form: what the price includes"
   },
+  "merchantPriceHelperLive": "ده السعر اللي العميل بيدفعه. العمولة {rate}% بتتخصم بعد تسليم الطلب، يعني لو السعر 100 بتستلم {net}.",
   "merchantDeliveryFeeHelper": "رسوم التوصيل بتتضاف على فاتورة العميل.",
   "@merchantDeliveryFeeHelper": {
     "description": "Merchant storefront: delivery fee helper"

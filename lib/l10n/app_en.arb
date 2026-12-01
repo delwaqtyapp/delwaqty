@@ -1689,11 +1689,13 @@
   "commissionServiceCategoryGroup": "Service Categories",
   "commissionChange": "Change rate",
   "commissionNewRate": "New rate (%)",
-  "commissionRateHint": "Rate between 0 and 100",
+  "commissionRateHint": "Rate between 0 and 50",
   "commissionSave": "Save rate",
   "commissionRateUpdated": "Commission rate updated",
   "commissionRateFailed": "Failed to update commission rate",
   "commissionEffectiveFrom": "Effective from",
+  "commissionScheduled": "Scheduled: {rate}% from {date}",
+  "@commissionScheduled": {"placeholders": {"rate": {"type": "String"}, "date": {"type": "String"}}},
   "commissionNoExpiry": "No expiry",
   "commissionActive": "Active",
   "commissionHistory": "History",
@@ -1813,6 +1815,8 @@
   "refunds": "Refunds",
   "earningsCommissionsSection": "Earnings & Commissions",
   "noEarningsData": "No earnings data",
+  "driverNetEarningsRecent": "Net earnings (recent trips)",
+  "@driverNetEarningsRecent": {"description": "Driver financial center: net of the most recent trip earnings (last 30 rows)"},
   "grossEarnings": "Gross Earnings",
   "commissionRate": "Commission rate",
   "netEarnings": "Net Earnings",
@@ -2945,6 +2949,8 @@
   "@merchantPriceHelper": {
     "description": "Merchant product form: what the price includes"
   },
+  "merchantPriceHelperLive": "This is the price the customer pays. The commission is {rate}%, deducted after delivery: for a price of 100 you receive {net}.",
+  "@merchantPriceHelperLive": {"description": "Merchant product form: price helper with the live commission rate and a net example for 100", "placeholders": {"rate": {"type": "String"}, "net": {"type": "String"}}},
   "merchantDeliveryFeeHelper": "The delivery fee is added to the customer bill.",
   "@merchantDeliveryFeeHelper": {
     "description": "Merchant storefront: delivery fee helper"

@@ -165,26 +165,17 @@ class DriverFinancialCenterPage extends ConsumerWidget {
             ),
             earnings.when(
               data: (list) {
-                final gross = list.fold<double>(0, (sum, e) => sum + e.amount);
-                final rate = summary.maybeWhen(
-                  data: (s) => s.commissionRate,
-                  orElse: () => 0.0,
-                );
-                final commission = gross * rate / 100;
-                final net = gross - commission;
+                // Trip earning rows are stored net of commission (settlement
+                // deducts it before the row is written), so the sum is already
+                // the driver's net. Never subtract the rate again. Bonus, tip and
+                // withdrawal rows are not trip earnings and never carry commission.
+                final net = list
+                    .where((e) => e.type == 'trip')
+                    .fold<double>(0, (sum, e) => sum + e.amount);
                 return Column(
                   children: [
                     _StatCard(
-                      title: l10n.grossEarnings,
-                      value: '${gross.toStringAsFixed(2)} $symbol',
-                    ),
-                    _StatCard(
-                      title: l10n.commission,
-                      value:
-                          '${commission.toStringAsFixed(2)} $symbol (${rate.toStringAsFixed(1)}%)',
-                    ),
-                    _StatCard(
-                      title: l10n.netEarnings,
+                      title: l10n.driverNetEarningsRecent,
                       value: '${net.toStringAsFixed(2)} $symbol',
                     ),
                   ],

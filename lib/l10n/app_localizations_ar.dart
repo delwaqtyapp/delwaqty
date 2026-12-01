@@ -5148,7 +5148,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get commissionNewRate => 'النسبة الجديدة (%)';
 
   @override
-  String get commissionRateHint => 'نسبة بين 0 و 100';
+  String get commissionRateHint => 'نسبة بين 0 و 50';
 
   @override
   String get commissionSave => 'حفظ النسبة';
@@ -5161,6 +5161,11 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get commissionEffectiveFrom => 'سارية من';
+
+  @override
+  String commissionScheduled(String rate, String date) {
+    return 'مجدولة: $rate% من $date';
+  }
 
   @override
   String get commissionNoExpiry => 'بدون تاريخ انتهاء';
@@ -5521,6 +5526,9 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get noEarningsData => 'لا توجد بيانات مكاسب';
+
+  @override
+  String get driverNetEarningsRecent => 'صافي مكاسب آخر الرحلات';
 
   @override
   String get grossEarnings => 'إجمالي المكاسب الخام';
@@ -8248,6 +8256,11 @@ class AppLocalizationsAr extends AppLocalizations {
   @override
   String get merchantPriceHelper =>
       'ده السعر اللي العميل بيدفعه. العمولة بتتخصم منه بعد تسليم الطلب، وانت بتستلم السعر ناقص العمولة.';
+
+  @override
+  String merchantPriceHelperLive(String rate, String net) {
+    return 'ده السعر اللي العميل بيدفعه. العمولة $rate% بتتخصم بعد تسليم الطلب، يعني لو السعر 100 بتستلم $net.';
+  }
 
   @override
   String get merchantDeliveryFeeHelper =>

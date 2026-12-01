@@ -4,6 +4,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' show FileOptions;
 import 'package:delwaqty/core/utils/upload_content_type.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/providers/merchant_providers.dart';
+import 'package:delwaqty/features/provider/merchant/presentation/providers/my_commission_rate_provider.dart';
 import 'package:go_router/go_router.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart';
@@ -340,7 +341,17 @@ class _MerchantProductFormPageState
               controller: _priceController,
               decoration: InputDecoration(
                 labelText: l10n.price,
-                helperText: l10n.merchantPriceHelper,
+                helperText: () {
+                  final rate = ref
+                      .watch(myCommissionRateProvider('merchant'))
+                      .asData
+                      ?.value;
+                  if (rate == null) return l10n.merchantPriceHelper;
+                  return l10n.merchantPriceHelperLive(
+                    formatRatePercent(rate),
+                    '${netAfterCommission(100, rate).toStringAsFixed(netAfterCommission(100, rate) % 1 == 0 ? 0 : 2)} ${l10n.currencySymbol}',
+                  );
+                }(),
                 helperMaxLines: 3,
                 hintText: '0.00',
                 prefixText: '${l10n.currencySymbol} ',

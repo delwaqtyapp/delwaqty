@@ -9923,7 +9923,7 @@ abstract class AppLocalizations {
   /// No description provided for @commissionRateHint.
   ///
   /// In en, this message translates to:
-  /// **'Rate between 0 and 100'**
+  /// **'Rate between 0 and 50'**
   String get commissionRateHint;
 
   /// No description provided for @commissionSave.
@@ -9949,6 +9949,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Effective from'**
   String get commissionEffectiveFrom;
+
+  /// No description provided for @commissionScheduled.
+  ///
+  /// In en, this message translates to:
+  /// **'Scheduled: {rate}% from {date}'**
+  String commissionScheduled(String rate, String date);
 
   /// No description provided for @commissionNoExpiry.
   ///
@@ -10663,6 +10669,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'No earnings data'**
   String get noEarningsData;
+
+  /// Driver financial center: net of the most recent trip earnings (last 30 rows)
+  ///
+  /// In en, this message translates to:
+  /// **'Net earnings (recent trips)'**
+  String get driverNetEarningsRecent;
 
   /// No description provided for @grossEarnings.
   ///
@@ -15745,6 +15757,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'This is the price the customer pays. The platform commission is deducted from it after the order is delivered, so you receive the price minus the commission.'**
   String get merchantPriceHelper;
+
+  /// Merchant product form: price helper with the live commission rate and a net example for 100
+  ///
+  /// In en, this message translates to:
+  /// **'This is the price the customer pays. The commission is {rate}%, deducted after delivery: for a price of 100 you receive {net}.'**
+  String merchantPriceHelperLive(String rate, String net);
 
   /// Merchant storefront: delivery fee helper
   ///

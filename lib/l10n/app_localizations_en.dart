@@ -5186,7 +5186,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get commissionNewRate => 'New rate (%)';
 
   @override
-  String get commissionRateHint => 'Rate between 0 and 100';
+  String get commissionRateHint => 'Rate between 0 and 50';
 
   @override
   String get commissionSave => 'Save rate';
@@ -5199,6 +5199,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get commissionEffectiveFrom => 'Effective from';
+
+  @override
+  String commissionScheduled(String rate, String date) {
+    return 'Scheduled: $rate% from $date';
+  }
 
   @override
   String get commissionNoExpiry => 'No expiry';
@@ -5559,6 +5564,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get noEarningsData => 'No earnings data';
+
+  @override
+  String get driverNetEarningsRecent => 'Net earnings (recent trips)';
 
   @override
   String get grossEarnings => 'Gross Earnings';
@@ -8320,6 +8328,11 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get merchantPriceHelper =>
       'This is the price the customer pays. The platform commission is deducted from it after the order is delivered, so you receive the price minus the commission.';
+
+  @override
+  String merchantPriceHelperLive(String rate, String net) {
+    return 'This is the price the customer pays. The commission is $rate%, deducted after delivery: for a price of 100 you receive $net.';
+  }
 
   @override
   String get merchantDeliveryFeeHelper =>

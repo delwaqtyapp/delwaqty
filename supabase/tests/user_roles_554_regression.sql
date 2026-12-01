@@ -273,6 +273,43 @@ BEGIN
   PERFORM public.revoke_admin_permission(a2, 'OFFER_REVIEW');
   SELECT count(*) INTO n FROM public.admin_permission_grants WHERE admin_id = a2 AND permission = 'OFFER_REVIEW';
   IF n <> 0 THEN RAISE EXCEPTION 'owner revoke should remove the unscoped row'; END IF;
+  -- ===================== C. one row per (admin, permission, scope) =====================
+  -- the baseline PK (admin_id, permission) is gone
+  IF EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'public.admin_permission_grants'::regclass
+              AND conname = 'admin_permission_grants_pkey') THEN
+    RAISE EXCEPTION 'admin_permission_grants_pkey must be dropped by 554';
+  END IF;
+  PERFORM pg_temp.as_user(o);
+  -- same permission, two regions: both land
+  PERFORM public.grant_admin_permission(a4, 'OFFER_CREATE', r1);
+  PERFORM public.grant_admin_permission(a4, 'OFFER_CREATE', r2);
+  SELECT count(*) INTO n FROM public.admin_permission_grants WHERE admin_id = a4 AND permission = 'OFFER_CREATE';
+  IF n <> 2 THEN RAISE EXCEPTION 'two region rows must land, got %', n; END IF;
+  -- an unscoped owner row beside the region rows
+  PERFORM public.grant_admin_permission(a4, 'OFFER_CREATE');
+  SELECT count(*) INTO n FROM public.admin_permission_grants WHERE admin_id = a4 AND permission = 'OFFER_CREATE';
+  IF n <> 3 THEN RAISE EXCEPTION 'unscoped row must coexist with region rows, got %', n; END IF;
+  -- an exact repeat adds nothing
+  PERFORM public.grant_admin_permission(a4, 'OFFER_CREATE', r2);
+  SELECT count(*) INTO n FROM public.admin_permission_grants WHERE admin_id = a4 AND permission = 'OFFER_CREATE';
+  IF n <> 3 THEN RAISE EXCEPTION 'exact repeat must not add a row, got %', n; END IF;
+  -- revoking one scope leaves the others
+  PERFORM public.revoke_admin_permission(a4, 'OFFER_CREATE', r1);
+  SELECT count(*) INTO n FROM public.admin_permission_grants WHERE admin_id = a4 AND permission = 'OFFER_CREATE';
+  IF n <> 2 THEN RAISE EXCEPTION 'revoking r1 must leave 2 rows, got %', n; END IF;
+  IF EXISTS (SELECT 1 FROM public.admin_permission_grants WHERE admin_id = a4 AND permission = 'OFFER_CREATE' AND region_id = r1) THEN
+    RAISE EXCEPTION 'the r1 row should be gone';
+  END IF;
+  PERFORM public.revoke_admin_permission(a4, 'OFFER_CREATE', r2);
+  SELECT count(*) INTO n FROM public.admin_permission_grants WHERE admin_id = a4 AND permission = 'OFFER_CREATE' AND region_id IS NULL;
+  IF n <> 1 THEN RAISE EXCEPTION 'the unscoped row must survive a scoped revoke'; END IF;
+  -- the owner promote path (named the old PK in ON CONFLICT) still works with rows in place
+  PERFORM public.admin_promote_and_configure_member(a4, 'admin', NULL, ARRAY['OFFER_CREATE','MEMBER_VIEW']);
+  SELECT count(*) INTO n FROM public.admin_permission_grants WHERE admin_id = a4 AND permission = 'OFFER_CREATE';
+  IF n <> 1 THEN RAISE EXCEPTION 'promote must not duplicate an existing grant, got %', n; END IF;
+  SELECT count(*) INTO n FROM public.admin_permission_grants WHERE admin_id = a4 AND permission = 'MEMBER_VIEW';
+  IF n <> 1 THEN RAISE EXCEPTION 'promote must add a missing grant, got %', n; END IF;
+
   SELECT count(*) INTO n FROM public.audit_log WHERE action IN ('ADMIN_PERMISSION_GRANTED','ADMIN_PERMISSION_REVOKED');
   IF n < 5 THEN RAISE EXCEPTION 'grants and revokes must be audited, got %', n; END IF;
 END

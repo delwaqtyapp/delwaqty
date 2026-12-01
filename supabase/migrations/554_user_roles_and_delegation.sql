@@ -88,6 +88,23 @@ BEGIN
      <> 'b95440bb4c711468c613de6d58d2fe21' THEN
     RAISE EXCEPTION '554 aborted: is_supervisor_of pre-image md5 mismatch';
   END IF;
+  -- the promote function this migration redefines (new pin: TODO from security)
+  IF md5(pg_get_functiondef('public._legacy_admin_promote_and_configure_member(uuid,text,uuid,text[])'::regprocedure))
+     <> 'TODO_MD5_LEGACY_PROMOTE' THEN
+    RAISE EXCEPTION '554 aborted: _legacy_admin_promote_and_configure_member pre-image md5 mismatch';
+  END IF;
+  -- the PK to drop must be exactly (admin_id, permission) and uni_admin_perm must exist
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint c
+     WHERE c.conrelid = 'public.admin_permission_grants'::regclass
+       AND c.conname = 'admin_permission_grants_pkey' AND c.contype = 'p'
+       AND pg_get_constraintdef(c.oid) = 'PRIMARY KEY (admin_id, permission)'
+  ) THEN
+    RAISE EXCEPTION '554 aborted: admin_permission_grants_pkey is not PRIMARY KEY (admin_id, permission)';
+  END IF;
+  IF to_regclass('public.uni_admin_perm') IS NULL THEN
+    RAISE EXCEPTION '554 aborted: uni_admin_perm index is missing';
+  END IF;
   IF to_regclass('public.user_roles') IS NOT NULL
      OR to_regclass('public.user_active_role') IS NOT NULL THEN
     RAISE EXCEPTION '554 aborted: user_roles / user_active_role already exist';
@@ -310,6 +327,61 @@ END;
 $function$;
 REVOKE ALL ON FUNCTION public.set_active_app_role(text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.set_active_app_role(text) TO authenticated, service_role;
+
+-- ------------------------------------------- one row per (admin, permission, scope) --
+-- The baseline PK (admin_id, permission) ignores region, so the same permission
+-- could never be granted in two regions, nor an unscoped owner row beside a
+-- region row. uni_admin_perm (admin_id, permission, COALESCE(region_id, nil))
+-- takes over as the uniqueness rule. Anything that named the old PK as an
+-- ON CONFLICT target breaks; the only live one is the legacy promote function.
+ALTER TABLE public.admin_permission_grants DROP CONSTRAINT admin_permission_grants_pkey;
+
+CREATE OR REPLACE FUNCTION public._legacy_admin_promote_and_configure_member(p_member_id uuid, p_role text, p_region_id uuid DEFAULT NULL::uuid, p_permissions text[] DEFAULT NULL::text[])
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_perm text;
+BEGIN
+  IF NOT public._is_country_admin_uid(auth.uid()) THEN
+    RAISE EXCEPTION 'Not authorized';
+  END IF;
+
+  PERFORM public.assign_admin_role(p_member_id::text, p_role, 'Configured from Member Operations Center');
+
+  IF p_region_id IS NOT NULL AND p_role NOT IN ('customer', 'driver', 'merchant', 'provider', 'delivery') THEN
+    PERFORM public.admin_assign_region_by_id(p_member_id::text, p_region_id, 'descendants');
+  END IF;
+
+  IF p_permissions IS NOT NULL AND p_role NOT IN ('customer', 'driver', 'merchant', 'provider', 'delivery') THEN
+    DELETE FROM public.admin_permission_grants
+     WHERE admin_id = p_member_id
+       AND NOT (permission = ANY(p_permissions));
+
+    FOREACH v_perm IN ARRAY p_permissions LOOP
+      IF public._valid_permission(v_perm) THEN
+        -- 554: the (admin_id, permission) PK is gone, so there is no conflict
+        -- target to name; skip when the admin already has any row for it.
+        INSERT INTO public.admin_permission_grants (admin_id, permission, granted_by)
+        SELECT p_member_id, v_perm, auth.uid()
+         WHERE NOT EXISTS (SELECT 1 FROM public.admin_permission_grants g
+                            WHERE g.admin_id = p_member_id AND g.permission = v_perm)
+        ON CONFLICT DO NOTHING;
+      END IF;
+    END LOOP;
+  END IF;
+
+  RETURN jsonb_build_object(
+    'ok', true,
+    'member_id', p_member_id,
+    'role', p_role,
+    'region_id', p_region_id
+  );
+END;
+$function$;
+REVOKE ALL ON FUNCTION public._legacy_admin_promote_and_configure_member(uuid, text, uuid, text[]) FROM PUBLIC, anon, authenticated;
 
 -- --------------------------------------------- single-permission delegation --
 

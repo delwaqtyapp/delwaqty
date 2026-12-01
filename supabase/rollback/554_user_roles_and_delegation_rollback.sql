@@ -13,6 +13,63 @@ BEGIN
 END
 $r$;
 
+-- Restore the baseline PK (admin_id, permission) only when no admin holds the same
+-- permission in more than one scope; otherwise abort so no grant is lost silently.
+DO $pk$
+BEGIN
+  IF EXISTS (SELECT 1 FROM public.admin_permission_grants
+              GROUP BY admin_id, permission HAVING count(*) > 1) THEN
+    RAISE EXCEPTION '554 rollback aborted: an admin holds one permission in several scopes - revoke the extra scoped rows first';
+  END IF;
+END
+$pk$;
+ALTER TABLE public.admin_permission_grants
+  ADD CONSTRAINT admin_permission_grants_pkey PRIMARY KEY (admin_id, permission);
+
+-- Restore the 361 body of the legacy promote function (its ON CONFLICT names the PK).
+CREATE OR REPLACE FUNCTION public._legacy_admin_promote_and_configure_member(p_member_id uuid, p_role text, p_region_id uuid DEFAULT NULL::uuid, p_permissions text[] DEFAULT NULL::text[])
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_perm text;
+BEGIN
+  IF NOT public._is_country_admin_uid(auth.uid()) THEN
+    RAISE EXCEPTION 'Not authorized';
+  END IF;
+
+  PERFORM public.assign_admin_role(p_member_id::text, p_role, 'Configured from Member Operations Center');
+
+  IF p_region_id IS NOT NULL AND p_role NOT IN ('customer', 'driver', 'merchant', 'provider', 'delivery') THEN
+    PERFORM public.admin_assign_region_by_id(p_member_id::text, p_region_id, 'descendants');
+  END IF;
+
+  IF p_permissions IS NOT NULL AND p_role NOT IN ('customer', 'driver', 'merchant', 'provider', 'delivery') THEN
+    DELETE FROM public.admin_permission_grants
+     WHERE admin_id = p_member_id
+       AND NOT (permission = ANY(p_permissions));
+
+    FOREACH v_perm IN ARRAY p_permissions LOOP
+      IF public._valid_permission(v_perm) THEN
+        INSERT INTO public.admin_permission_grants (admin_id, permission, granted_by)
+        VALUES (p_member_id, v_perm, auth.uid())
+        ON CONFLICT (admin_id, permission) DO NOTHING;
+      END IF;
+    END LOOP;
+  END IF;
+
+  RETURN jsonb_build_object(
+    'ok', true,
+    'member_id', p_member_id,
+    'role', p_role,
+    'region_id', p_region_id
+  );
+END;
+$function$;
+REVOKE ALL ON FUNCTION public._legacy_admin_promote_and_configure_member(uuid, text, uuid, text[]) FROM PUBLIC, anon, authenticated;
+
 DROP FUNCTION IF EXISTS public.grant_admin_permission(uuid, text, uuid);
 DROP FUNCTION IF EXISTS public.revoke_admin_permission(uuid, text, uuid);
 

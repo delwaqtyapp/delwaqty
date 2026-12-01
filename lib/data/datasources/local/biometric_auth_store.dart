@@ -232,3 +232,23 @@ Future<void> wipeLegacySavedCredentialsOnce(SharedPreferences prefs) async {
     await prefs.setBool(_legacyWipeFlag, true);
   } catch (_) {}
 }
+
+/// SharedPreferences key holding the first legacy identifier found at startup,
+/// so the login form can prefill it once after the stored password is gone.
+const String legacyPrefillSlot = 'legacy_prefill_identifier_v1';
+
+/// Startup migration (every app): the stored-password sign-in is gone, so any
+/// password still in secure storage is deleted before a lock screen can use
+/// it. The first identifier is kept for the login form. Never throws.
+Future<void> migrateLegacyPasswordsAtStartup(SharedPreferences prefs) async {
+  try {
+    final store = BiometricAuthStore(const FlutterSecureStorage());
+    final ids = await store.savedIdentifiers();
+    final had = ids.isNotEmpty || await store.hasAnyCredentials();
+    if (!had) return;
+    if (ids.isNotEmpty) await prefs.setString(legacyPrefillSlot, ids.first);
+    await store.clearAll();
+    await prefs.remove('saved_accounts');
+    await prefs.remove('save_account_declined_v1');
+  } catch (_) {}
+}

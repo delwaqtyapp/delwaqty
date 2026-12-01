@@ -74,9 +74,6 @@ class _ConfirmResendAuthNotifier extends AuthStateNotifier {
   }
 }
 
-/// The password-based saved accounts below are the flow of the non-customer
-/// apps; the customer app uses fingerprint-locked session tokens (see the
-/// "customer saved sessions" group).
 Widget _buildTestApp({
   required BiometricAuthStore store,
   required SharedPreferencesService prefsService,
@@ -172,6 +169,14 @@ class _FakeSessionService extends SavedSessionService {
   }
 }
 
+class _RejectingNotifier extends _OkAuthNotifier {
+  @override
+  Future<SavedSignIn> signInWithSavedSession({
+    required String userId,
+    required String refreshToken,
+  }) async => SavedSignIn.rejected;
+}
+
 class _SessionAuthNotifier extends _OkAuthNotifier {
   String? adopted;
 
@@ -217,247 +222,6 @@ void main() {
   }
 
   testWidgets(
-    'fingerprint button tells the user to sign in once when nothing is saved',
-    (tester) async {
-      await store.saveCredentials(
-        userId: 'user-1',
-        identifier: '01001112233',
-        password: 'secret',
-      );
-      await store.clearForUser('user-1');
-
-      await tester.pumpWidget(
-        _buildTestApp(store: store, prefsService: prefsService),
-      );
-      await tester.pumpAndSettle();
-
-      expect(find.byIcon(Icons.fingerprint_rounded), findsOneWidget);
-      await tester.tap(find.byIcon(Icons.fingerprint_rounded));
-      await tester.pumpAndSettle();
-      expect(find.textContaining('Sign in once first'), findsOneWidget);
-    },
-  );
-
-  Future<void> signInWith(WidgetTester tester, String id, String pw) async {
-    await tester.enterText(
-      find.widgetWithText(TextFormField, 'Mobile, username or email'),
-      id,
-    );
-    if (pw.isNotEmpty) {
-      await tester.enterText(
-        find.widgetWithText(TextFormField, 'Password'),
-        pw,
-      );
-    }
-  }
-
-  void mockLocalAuth({required bool supported}) {
-    const channel = MethodChannel('plugins.flutter.io/local_auth');
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(channel, (call) async {
-          switch (call.method) {
-            case 'isDeviceSupported':
-              return supported;
-            case 'canCheckBiometrics':
-              return false;
-            case 'getAvailableBiometrics':
-              return <String>[];
-            case 'authenticate':
-              return true;
-            default:
-              return null;
-          }
-        });
-    addTearDown(
-      () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(channel, null),
-    );
-  }
-
-  testWidgets('accepting the save dialog stores the account', (tester) async {
-    await tester.pumpWidget(
-      _buildTestApp(
-        store: store,
-        prefsService: prefsService,
-        notifier: _OkAuthNotifier.new,
-      ),
-    );
-    await tester.pumpAndSettle();
-    await signInWith(tester, 'a@b.com', 'pw-12345');
-    await tester.tap(find.text('Sign In'));
-    await tester.pumpAndSettle();
-    expect(find.text('Save this account on this device?'), findsOneWidget);
-    await tester.tap(find.text('Save account'));
-    await tester.pumpAndSettle();
-    final creds = await store.credentialsForIdentifier('a@b.com');
-    expect(creds?.password, 'pw-12345');
-  });
-
-  testWidgets('declining the save dialog stores nothing', (tester) async {
-    await tester.pumpWidget(
-      _buildTestApp(
-        store: store,
-        prefsService: prefsService,
-        notifier: _OkAuthNotifier.new,
-      ),
-    );
-    await tester.pumpAndSettle();
-    await signInWith(tester, 'a@b.com', 'pw-12345');
-    await tester.tap(find.text('Sign In'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('No thanks'));
-    await tester.pumpAndSettle();
-    expect(await store.hasAnyCredentials(), isFalse);
-    expect(await store.savedIdentifiers(), isEmpty);
-  });
-
-  testWidgets('a saved account is refreshed in place without a dialog', (
-    tester,
-  ) async {
-    await store.saveCredentials(
-      userId: 'u1',
-      identifier: 'a@b.com',
-      password: 'old-pass-1',
-    );
-    await tester.pumpWidget(
-      _buildTestApp(
-        store: store,
-        prefsService: prefsService,
-        notifier: _OkAuthNotifier.new,
-      ),
-    );
-    await tester.pumpAndSettle();
-    await signInWith(tester, 'a@b.com', 'new-pass-2');
-    await tester.tap(find.text('Sign In'));
-    await tester.pumpAndSettle();
-    expect(find.text('Save this account on this device?'), findsNothing);
-    expect((await store.credentialsFor('u1'))?.password, 'new-pass-2');
-  });
-
-  testWidgets(
-    'a non-password sign-in never asks to save, even with text in the field',
-    (tester) async {
-      await tester.pumpWidget(
-        _buildTestApp(
-          store: store,
-          prefsService: prefsService,
-          notifier: _OkAuthNotifier.new,
-        ),
-      );
-      await tester.pumpAndSettle();
-      await signInWith(tester, 'a@b.com', 'typed-but-unused');
-      (ProviderScope.containerOf(tester.element(find.byType(LoginPage))).read(
-        authStateProvider.notifier,
-      ) as _OkAuthNotifier).forceAuthenticated();
-      await tester.pumpAndSettle();
-      expect(find.text('Save this account on this device?'), findsNothing);
-      expect(await store.hasAnyCredentials(), isFalse);
-    },
-  );
-
-  testWidgets('a sign-in without a password leaves saved entries untouched', (
-    tester,
-  ) async {
-    await store.saveCredentials(
-      userId: 'u1',
-      identifier: 'a@b.com',
-      password: 'keep-me-1',
-    );
-    await tester.pumpWidget(
-      _buildTestApp(
-        store: store,
-        prefsService: prefsService,
-        notifier: _OkAuthNotifier.new,
-      ),
-    );
-    await tester.pumpAndSettle();
-    await signInWith(tester, 'a@b.com', '');
-    (ProviderScope.containerOf(
-      tester.element(find.byType(LoginPage)),
-    ).read(authStateProvider.notifier) as _OkAuthNotifier).forceAuthenticated();
-    await tester.pumpAndSettle();
-    expect(find.text('Save this account on this device?'), findsNothing);
-    expect((await store.credentialsFor('u1'))?.password, 'keep-me-1');
-  });
-
-  testWidgets('without a device lock a tap only fills the identifier', (
-    tester,
-  ) async {
-    mockLocalAuth(supported: false);
-    await store.saveCredentials(
-      userId: 'u1',
-      identifier: 'sayed.m',
-      password: 'pw-12345',
-    );
-    await tester.pumpWidget(
-      _buildTestApp(
-        store: store,
-        prefsService: prefsService,
-        notifier: _RecordingAuthNotifier.new,
-      ),
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(find.byIcon(Icons.people_alt_rounded));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('sayed.m').last);
-    await tester.pumpAndSettle();
-    final notifier = ProviderScope.containerOf(
-      tester.element(find.byType(LoginPage)),
-    ).read(authStateProvider.notifier) as _RecordingAuthNotifier;
-    expect(notifier.lastEmail, isNull);
-    expect(find.text('sayed.m'), findsOneWidget);
-  });
-
-  testWidgets('removing a saved account deletes its secure entry', (
-    tester,
-  ) async {
-    await store.saveCredentials(
-      userId: 'u1',
-      identifier: 'sayed.m',
-      password: 'pw-12345',
-    );
-    await tester.pumpWidget(
-      _buildTestApp(store: store, prefsService: prefsService),
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(find.byIcon(Icons.people_alt_rounded));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byIcon(Icons.close_rounded));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Delete'));
-    await tester.pumpAndSettle();
-    expect(await store.hasAnyCredentials(), isFalse);
-    expect(find.byIcon(Icons.people_alt_rounded), findsNothing);
-  });
-
-  testWidgets('no saved-accounts button when nothing is saved', (tester) async {
-    await tester.pumpWidget(
-      _buildTestApp(store: store, prefsService: prefsService),
-    );
-    await tester.pumpAndSettle();
-    expect(find.byIcon(Icons.people_alt_rounded), findsNothing);
-  });
-
-  testWidgets('saved accounts button opens a popup listing identifiers only', (
-    tester,
-  ) async {
-    await store.saveCredentials(
-      userId: 'user-1',
-      identifier: '01001112233',
-      password: 'secret-pass',
-    );
-    await tester.pumpWidget(
-      _buildTestApp(store: store, prefsService: prefsService),
-    );
-    await tester.pumpAndSettle();
-
-    await tester.tap(find.byIcon(Icons.people_alt_rounded));
-    await tester.pumpAndSettle();
-    expect(find.text('01001112233'), findsOneWidget);
-    expect(find.textContaining('secret-pass'), findsNothing);
-  });
-
-  testWidgets(
     'offers a resend-activation dialog when sign-in says the email is not confirmed',
     (tester) async {
       await tester.pumpWidget(
@@ -498,105 +262,179 @@ void main() {
     },
   );
 
-  testWidgets(
-    'biometric login replays the stored login identifier, never an email (441)',
-    (tester) async {
-      const channel = MethodChannel('plugins.flutter.io/local_auth');
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(channel, (call) async {
-            switch (call.method) {
-              case 'canCheckBiometrics':
-              case 'isDeviceSupported':
-                return true;
-              case 'getAvailableBiometrics':
-                return <String>['fingerprint'];
-              case 'authenticate':
-                return true;
-              default:
-                return null;
-            }
-          });
-      addTearDown(
-        () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-            .setMockMethodCallHandler(channel, null),
-      );
+  for (final flavor in [
+    AppFlavor.admin,
+    AppFlavor.driver,
+    AppFlavor.provider,
+  ]) {
+    group('saved sessions (${flavor.name})', () {
+      void tall(WidgetTester tester) {
+        tester.view.physicalSize = const Size(800, 2600);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+      }
 
-      await store.saveCredentials(
-        userId: 'user-1',
-        identifier: '01001112233',
-        password: 'secret',
-      );
+      Future<void> done(WidgetTester tester) async {
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump(const Duration(seconds: 10));
+      }
 
-      await tester.pumpWidget(
-        _buildTestApp(
-          store: store,
-          prefsService: prefsService,
-          notifier: _RecordingAuthNotifier.new,
-        ),
-      );
-      await tester.pumpAndSettle();
+      List<dynamic> overrides(_FakeSessionStore s, [_FakeSessionService? v]) =>
+          [
+            savedSessionStoreProvider.overrideWithValue(s),
+            savedSessionServiceProvider.overrideWithValue(
+              v ?? _FakeSessionService(),
+            ),
+          ];
 
-      expect(find.byIcon(Icons.fingerprint_rounded), findsOneWidget);
-      await tester.tap(find.byIcon(Icons.fingerprint_rounded));
-      await tester.pumpAndSettle();
+      testWidgets('returning user sees the saved-account card and the '
+          'fingerprint opens once on launch', (tester) async {
+        tall(tester);
+        final sessions = _FakeSessionStore([
+          const SavedLoginAccount(userId: 'u1', label: 'ops', name: 'Omar'),
+        ]);
+        final notifier = _SessionAuthNotifier();
+        await tester.pumpWidget(
+          _buildTestApp(
+            store: store,
+            prefsService: prefsService,
+            flavor: flavor,
+            notifier: () => notifier,
+            extra: overrides(sessions),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Welcome back,'), findsOneWidget);
+        expect(find.text('Omar'), findsOneWidget);
+        expect(sessions.unlocks, 1);
+        expect(notifier.adopted, 'u1|rt-1');
+        await done(tester);
+      });
 
-      final notifier = ProviderScope.containerOf(
-        tester.element(find.byType(LoginPage)),
-      ).read(authStateProvider.notifier) as _RecordingAuthNotifier;
-      expect(notifier.lastEmail, '01001112233');
-      expect(notifier.lastPassword, 'secret');
-    },
-  );
+      testWidgets('a rejected token falls back to the form with the account '
+          'filled', (tester) async {
+        tall(tester);
+        final sessions = _FakeSessionStore([
+          const SavedLoginAccount(userId: 'u1', label: 'ops'),
+        ]);
+        final notifier = _RejectingNotifier();
+        await tester.pumpWidget(
+          _buildTestApp(
+            store: store,
+            prefsService: prefsService,
+            flavor: flavor,
+            notifier: () => notifier,
+            extra: overrides(sessions),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Welcome back,'), findsNothing);
+        expect(find.text('ops'), findsOneWidget);
+        expect(find.text('Sign In'), findsWidgets);
+        await done(tester);
+      });
 
-  testWidgets('biometric login ignores a legacy email-keyed credential (441)', (
-    tester,
-  ) async {
-    const channel = MethodChannel('plugins.flutter.io/local_auth');
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(channel, (call) async {
-          switch (call.method) {
-            case 'canCheckBiometrics':
-            case 'isDeviceSupported':
-              return true;
-            case 'getAvailableBiometrics':
-              return <String>['fingerprint'];
-            case 'authenticate':
-              return true;
-            default:
-              return null;
-          }
-        });
-    addTearDown(
-      () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(channel, null),
-    );
+      testWidgets('first successful sign-in offers to save, and yes stores '
+          'a token entry (never a password)', (tester) async {
+        tall(tester);
+        final sessions = _FakeSessionStore(const []);
+        await tester.pumpWidget(
+          _buildTestApp(
+            store: store,
+            prefsService: prefsService,
+            flavor: flavor,
+            notifier: _OkAuthNotifier.new,
+            extra: overrides(sessions),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byType(TextFormField).at(0), 'ops');
+        await tester.enterText(find.byType(TextFormField).at(1), 'pw-12345');
+        await tester.tap(find.text('Sign In').first);
+        await tester.pumpAndSettle();
+        expect(find.text('Turn on fingerprint login?'), findsOneWidget);
+        await tester.tap(find.text('Yes, turn on'));
+        await tester.pumpAndSettle();
+        expect(sessions.saved.single, 'u1|a@b.com');
+        expect(await store.hasAnyCredentials(), isFalse);
+        await done(tester);
+      });
 
-    const storage = FlutterSecureStorage();
-    await storage.write(
-      key: 'auth_biometric_user-1',
-      value: '{"email":"phone_201001112233@delwaqty.app","password":"secret","userId":"user-1"}',
-    );
-    await storage.write(key: 'auth_biometric_active_user', value: 'user-1');
-    await storage.write(key: 'auth_biometric_index', value: '["user-1"]');
+      testWidgets('not now switches the save control off, and it can be '
+          'switched back on from the form', (tester) async {
+        tall(tester);
+        final sessions = _FakeSessionStore(const []);
+        await tester.pumpWidget(
+          _buildTestApp(
+            store: store,
+            prefsService: prefsService,
+            flavor: flavor,
+            notifier: _OkAuthNotifier.new,
+            extra: overrides(sessions),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.widget<Switch>(find.byType(Switch)).value, isTrue);
+        await tester.enterText(find.byType(TextFormField).at(0), 'ops');
+        await tester.enterText(find.byType(TextFormField).at(1), 'pw-12345');
+        await tester.tap(find.text('Sign In').first);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Not now'));
+        await tester.pumpAndSettle();
+        expect(find.textContaining('Fingerprint save is off'), findsOneWidget);
+        expect(sessions.saved, isEmpty);
+        expect(prefsService.getBool(key: 'save_account_off_v1'), isTrue);
+        expect(tester.widget<Switch>(find.byType(Switch)).value, isFalse);
+        await tester.tap(find.byType(Switch));
+        await tester.pumpAndSettle();
+        expect(tester.widget<Switch>(find.byType(Switch)).value, isTrue);
+        expect(prefsService.getBool(key: 'save_account_off_v1'), isFalse);
+        await done(tester);
+      });
 
-    await tester.pumpWidget(
-      _buildTestApp(
-        store: store,
-        prefsService: prefsService,
-        notifier: _RecordingAuthNotifier.new,
-      ),
-    );
-    await tester.pumpAndSettle();
+      testWidgets('legacy stored passwords are wiped and the identifier is '
+          'prefilled', (tester) async {
+        tall(tester);
+        await store.saveCredentials(
+          userId: 'old',
+          identifier: '01001112233',
+          password: 'secret',
+        );
+        final sessions = _FakeSessionStore(const []);
+        await tester.pumpWidget(
+          _buildTestApp(
+            store: store,
+            prefsService: prefsService,
+            flavor: flavor,
+            extra: overrides(sessions),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(await store.hasAnyCredentials(), isFalse);
+        expect(find.text('01001112233'), findsOneWidget);
+        await done(tester);
+      });
 
-    // The only stored credential is email-keyed: discarded on read,
-    // so no fingerprint sign-in happens.
-    await tester.tap(find.byIcon(Icons.fingerprint_rounded));
-    await tester.pumpAndSettle();
-    final notifier = ProviderScope.containerOf(
-      tester.element(find.byType(LoginPage)),
-    ).read(authStateProvider.notifier) as _RecordingAuthNotifier;
-    expect(notifier.lastEmail, isNull);
-  });
+      testWidgets('fingerprint button tells the user to sign in once when '
+          'nothing is saved', (tester) async {
+        tall(tester);
+        await tester.pumpWidget(
+          _buildTestApp(
+            store: store,
+            prefsService: prefsService,
+            flavor: flavor,
+            extra: overrides(_FakeSessionStore(const [])),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byIcon(Icons.fingerprint_rounded).last);
+        await tester.pumpAndSettle();
+        expect(find.textContaining('Sign in once first'), findsOneWidget);
+        await done(tester);
+      });
+    });
+  }
 
   group('customer saved sessions', () {
     setUp(() {
@@ -608,6 +446,36 @@ void main() {
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
     }
+
+    testWidgets('customer legacy stored password is wiped and the identifier '
+        'prefilled', (tester) async {
+      tall(tester);
+      await store.saveCredentials(
+        userId: 'old',
+        identifier: '01001112233',
+        password: 'secret',
+      );
+      await tester.pumpWidget(
+        _buildTestApp(
+          store: store,
+          prefsService: prefsService,
+          flavor: AppFlavor.customer,
+          extra: [
+            savedSessionStoreProvider.overrideWithValue(
+              _FakeSessionStore(const []),
+            ),
+            savedSessionServiceProvider.overrideWithValue(
+              _FakeSessionService(),
+            ),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(await store.hasAnyCredentials(), isFalse);
+      expect(find.text('01001112233'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 10));
+    });
 
     testWidgets(
       'returning user sees the welcome card; fingerprint opens on launch',
@@ -814,4 +682,22 @@ void wipeTests() {
     await wipeLegacySavedCredentialsOnce(prefs);
     expect(await store.hasAnyCredentials(), isTrue);
   });
+
+  test(
+    'startup migration deletes stored passwords and keeps the identifier',
+    () async {
+      FlutterSecureStorage.setMockInitialValues(<String, String>{});
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      final prefs = await SharedPreferences.getInstance();
+      final store = BiometricAuthStore(const FlutterSecureStorage());
+      await store.saveCredentials(userId: 'u', identifier: 'a', password: 'p');
+
+      await migrateLegacyPasswordsAtStartup(prefs);
+      expect(await store.hasAnyCredentials(), isFalse);
+      expect(prefs.getString(legacyPrefillSlot), 'a');
+
+      await migrateLegacyPasswordsAtStartup(prefs);
+      expect(prefs.getString(legacyPrefillSlot), 'a');
+    },
+  );
 }

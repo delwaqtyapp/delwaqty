@@ -18146,6 +18146,12 @@ abstract class AppLocalizations {
   /// **'Sign in with your password'**
   String get savedAccountNeedsPassword;
 
+  /// No description provided for @saveAccountOffNotice.
+  ///
+  /// In en, this message translates to:
+  /// **'Fingerprint save is off on this phone. Turn it back on from the switch on the sign-in form.'**
+  String get saveAccountOffNotice;
+
   /// No description provided for @chooseSavedAccount.
   ///
   /// In en, this message translates to:
@@ -18157,6 +18163,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Your login is kept encrypted on this phone and opened with your fingerprint. When you log out, this account stays signed in on this phone until you remove it.'**
   String get saveAccountPromptMessageV2;
+
+  /// No description provided for @saveAccountSwitchLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Save this account (fingerprint sign-in)'**
+  String get saveAccountSwitchLabel;
 
   /// No description provided for @savedAccountStaysSignedIn.
   ///

@@ -4,7 +4,6 @@ import 'dart:typed_data';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart'
     show AuthException, AuthRetryableFetchException, SignOutScope, Supabase;
-import 'package:delwaqty/core/config/app_mode_provider.dart';
 import 'package:delwaqty/features/_shared/auth/data/saved_session_service.dart';
 import 'package:delwaqty/features/_shared/auth/data/saved_session_store.dart';
 import 'package:delwaqty/services/supabase/logout_guard_client.dart';
@@ -132,12 +131,9 @@ class AuthStateNotifier extends Notifier<AuthState> {
     }
   }
 
-  bool get _savesSessions => ref.read(appFlavorProvider) == AppFlavor.customer;
-
   /// Silent re-save of the rotated refresh token of a saved account (public
   /// key encryption, no fingerprint prompt). No-op for unsaved accounts.
   Future<void> _rotateSavedToken() async {
-    if (!_savesSessions) return;
     try {
       final svc = ref.read(savedSessionServiceProvider);
       final id = svc.currentUserId;
@@ -391,21 +387,19 @@ class AuthStateNotifier extends Notifier<AuthState> {
         final pushService = ref.read(pushNotificationServiceProvider);
         await pushService.deactivateTokensOnLogout();
       } catch (_) {}
-      // A saved customer account stays signed in on the server so the
+      // A saved account stays signed in on the server so the
       // fingerprint login keeps working; everything else revokes as before.
       var keep = false;
-      if (_savesSessions) {
-        try {
-          final svc = ref.read(savedSessionServiceProvider);
-          final id = svc.currentUserId;
-          final token = svc.currentRefreshToken;
-          final store = ref.read(savedSessionStoreProvider);
-          if (id != null && token != null && await store.isSaved(id)) {
-            await store.rotate(id, token);
-            keep = true;
-          }
-        } catch (_) {}
-      }
+      try {
+        final svc = ref.read(savedSessionServiceProvider);
+        final id = svc.currentUserId;
+        final token = svc.currentRefreshToken;
+        final store = ref.read(savedSessionStoreProvider);
+        if (id != null && token != null && await store.isSaved(id)) {
+          await store.rotate(id, token);
+          keep = true;
+        }
+      } catch (_) {}
       LogoutGuardClient.keepServerSession = keep;
       try {
         await _signOutUseCase();

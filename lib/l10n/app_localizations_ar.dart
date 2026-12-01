@@ -9544,11 +9544,18 @@ class AppLocalizationsAr extends AppLocalizations {
   String get savedAccountNeedsPassword => 'سجّل الدخول بكلمة المرور';
 
   @override
+  String get saveAccountOffNotice =>
+      'حفظ الحساب بالبصمة مقفول على التليفون ده. تقدر تفعّله تاني من الزرار في شاشة الدخول.';
+
+  @override
   String get chooseSavedAccount => 'اختر حسابًا';
 
   @override
   String get saveAccountPromptMessageV2 =>
       'بيانات دخولك تتحفظ مشفّرة على التليفون وتتفتح ببصمتك. لما تسجّل خروج، الحساب بيفضل مسجّل على التليفون ده لحد ما تمسحه.';
+
+  @override
+  String get saveAccountSwitchLabel => 'احفظ الحساب (دخول بالبصمة)';
 
   @override
   String get savedAccountStaysSignedIn =>

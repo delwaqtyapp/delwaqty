@@ -60,6 +60,11 @@ class _ServiceProvidersPageState extends ConsumerState<ServiceProvidersPage> {
 
   static String _cityKey(String? c) => (c ?? '').trim().toLowerCase();
 
+  /// The pill bars grow with text scale so labels are not clipped; 48dp is
+  /// the scale-1 height.
+  static double _pillBarHeight(BuildContext context) =>
+      48 * MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 2.5);
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
@@ -169,7 +174,7 @@ class _ServiceProvidersPageState extends ConsumerState<ServiceProvidersPage> {
         .where((t) => t != ServiceCategoryType.other)
         .toList();
     return SizedBox(
-      height: 48,
+      height: _pillBarHeight(context),
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
@@ -203,7 +208,7 @@ class _ServiceProvidersPageState extends ConsumerState<ServiceProvidersPage> {
     String label(double r) =>
         '${r == r.roundToDouble() ? r.round() : r} ${l10n.km}';
     return SizedBox(
-      height: 48,
+      height: _pillBarHeight(context),
       child: SingleChildScrollView(
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
@@ -239,7 +244,7 @@ class _ServiceProvidersPageState extends ConsumerState<ServiceProvidersPage> {
     }
     if (names.length < 2) return const SizedBox.shrink();
     return SizedBox(
-      height: 48,
+      height: _pillBarHeight(context),
       child: ListView(
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),

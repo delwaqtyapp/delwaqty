@@ -390,6 +390,10 @@ BEGIN
   END IF;
 END $$;
 -- reached only when the postconditions passed
+-- re-pin products to the restored (pre-556) surface so the 471 pin check passes again
+INSERT INTO public.cashier_policy_pins(table_name, pin)
+VALUES ('products', public._cashier_policy_set_md5('products'))
+ON CONFLICT (table_name) DO UPDATE SET pin = EXCLUDED.pin, pinned_at = now();
 DROP TABLE IF EXISTS public._556_revoked_grants;
 DROP TABLE IF EXISTS public._556_view_snapshot;
 

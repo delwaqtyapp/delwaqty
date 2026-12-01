@@ -357,9 +357,19 @@ REVOKE SELECT ON public.service_providers FROM anon, authenticated;
 GRANT SELECT (id) ON public.merchants TO authenticated;
 GRANT SELECT (id) ON public.products TO authenticated;
 
+-- Re-pin the one 471-pinned table whose access surface changed here
+-- (products: SELECT revoked, id-only keep-list). A pin update is a
+-- deliberate, reviewed act; without it cashier_policy_pin_drift()
+-- reports products forever (471 test).
+INSERT INTO public.cashier_policy_pins(table_name, pin)
+VALUES ('products', public._cashier_policy_set_md5('products'))
+ON CONFLICT (table_name) DO UPDATE SET pin = EXCLUDED.pin, pinned_at = now();
+
 -- ─── postchecks ──────────────────────────────────────────────────────
 DO $$
 BEGIN
+  ASSERT NOT EXISTS (SELECT 1 FROM public.cashier_policy_pin_drift()),
+    '556: a 471 policy pin drifted (re-pin missing or incomplete)';
   -- table-level SELECT gone (relacl scan; has_table_privilege would stay
   -- true because of the keep-list column grants)
   ASSERT NOT EXISTS (

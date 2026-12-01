@@ -735,6 +735,7 @@ class _MerchantStorefrontPageState
                       child: _field(
                         _deliveryFee,
                         l10n.deliveryFee,
+                        helper: l10n.merchantDeliveryFeeHelper,
                         readOnly: true,
                         keyboard: const TextInputType.numberWithOptions(
                           decimal: true,
@@ -746,6 +747,7 @@ class _MerchantStorefrontPageState
                       child: _field(
                         _minOrder,
                         l10n.minimumOrder,
+                        helper: l10n.merchantMinOrderHelper,
                         readOnly: true,
                         keyboard: const TextInputType.numberWithOptions(
                           decimal: true,
@@ -757,8 +759,16 @@ class _MerchantStorefrontPageState
                 _field(
                   _deliveryTime,
                   l10n.deliveryTimeMinutes,
+                  helper: l10n.merchantDeliveryTimeHelper,
                   readOnly: true,
                   keyboard: TextInputType.number,
+                ),
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: Text(
+                    l10n.merchantDeliveryPolicyNote,
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
                 ),
                 const SizedBox(height: 16),
                 Row(
@@ -838,6 +848,7 @@ class _MerchantStorefrontPageState
     int maxLines = 1,
     TextInputType? keyboard,
     bool readOnly = false,
+    String? helper,
   }) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
@@ -848,6 +859,8 @@ class _MerchantStorefrontPageState
         readOnly: readOnly,
         decoration: InputDecoration(
           labelText: label,
+          helperText: helper,
+          helperMaxLines: 6,
           border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
         ),
         validator: required

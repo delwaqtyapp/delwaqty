@@ -2941,6 +2941,26 @@
   "@barcodeUniqueHint": {
     "description": "Product form: barcodeUniqueHint"
   },
+  "merchantPriceHelper": "This is the price the customer pays. The platform commission is deducted from it after the order is delivered, so you receive the price minus the commission.",
+  "@merchantPriceHelper": {
+    "description": "Merchant product form: what the price includes"
+  },
+  "merchantDeliveryFeeHelper": "The delivery fee is added to the customer bill.",
+  "@merchantDeliveryFeeHelper": {
+    "description": "Merchant storefront: delivery fee helper"
+  },
+  "merchantMinOrderHelper": "The lowest order value the shop accepts.",
+  "@merchantMinOrderHelper": {
+    "description": "Merchant storefront: min order helper"
+  },
+  "merchantDeliveryTimeHelper": "Expected delivery time in minutes, shown to the customer.",
+  "@merchantDeliveryTimeHelper": {
+    "description": "Merchant storefront: delivery time helper"
+  },
+  "merchantDeliveryPolicyNote": "These values are set by the Delwaqty team. Contact support to change them.",
+  "@merchantDeliveryPolicyNote": {
+    "description": "Merchant storefront: note that delivery policy is set by the team"
+  },
   "barcodeScanToFill": "Scan to fill",
   "@barcodeScanToFill": {
     "description": "Product form: barcodeScanToFill"

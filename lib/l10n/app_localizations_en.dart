@@ -8318,6 +8318,26 @@ class AppLocalizationsEn extends AppLocalizations {
   String get barcodeUniqueHint => 'One barcode per product in this store';
 
   @override
+  String get merchantPriceHelper =>
+      'This is the price the customer pays. The platform commission is deducted from it after the order is delivered, so you receive the price minus the commission.';
+
+  @override
+  String get merchantDeliveryFeeHelper =>
+      'The delivery fee is added to the customer bill.';
+
+  @override
+  String get merchantMinOrderHelper =>
+      'The lowest order value the shop accepts.';
+
+  @override
+  String get merchantDeliveryTimeHelper =>
+      'Expected delivery time in minutes, shown to the customer.';
+
+  @override
+  String get merchantDeliveryPolicyNote =>
+      'These values are set by the Delwaqty team. Contact support to change them.';
+
+  @override
   String get barcodeScanToFill => 'Scan to fill';
 
   @override

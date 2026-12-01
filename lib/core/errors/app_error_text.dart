@@ -227,7 +227,9 @@ AuthFailureKind classifyAuthFailure(String? message) {
       m.toLowerCase().contains('timed out')) {
     return AuthFailureKind.timeout;
   }
-  if (m == kServerFailureText) return AuthFailureKind.server;
+  if (m == kServerFailureText || m == kSignInUnavailableText) {
+    return AuthFailureKind.server;
+  }
   if (m == kSessionFailureText) return AuthFailureKind.session;
   return AuthFailureKind.other;
 }

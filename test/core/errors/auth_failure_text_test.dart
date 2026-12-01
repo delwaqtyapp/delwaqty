@@ -86,6 +86,11 @@ void main() {
       expect(authFailureText(l, kTimeoutFailureText), l.errorTimeout);
       expect(authFailureText(l, kServerFailureText), l.errorServerIssue);
       expect(authFailureText(l, kSessionFailureText), l.authSessionExpired);
+      expect(authFailureText(l, kSignInUnavailableText), l.errorServerIssue);
+      expect(
+        classifyAuthFailure(kSignInUnavailableText),
+        AuthFailureKind.server,
+      );
       expect(
         authFailureText(l, 'Invalid login credentials'),
         'Invalid login credentials',

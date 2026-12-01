@@ -7,6 +7,10 @@ const String kNetworkFailureText =
     'لا يوجد اتصال بالإنترنت. يرجى التحقق من الشبكة.';
 const String kTimeoutFailureText = 'انتهت مهلة الطلب. يرجى المحاولة مرة أخرى.';
 const String kServerFailureText = 'خطأ في الخادم. يرجى المحاولة لاحقاً.';
+
+/// Thrown by the auth data source for any transport or malformed-response failure
+/// of the username sign-in path. English by design (data layer); the UI maps it.
+const String kSignInUnavailableText = 'Sign in is temporarily unavailable.';
 const String kSessionFailureText = 'انتهت الجلسة. يرجى تسجيل الدخول مرة أخرى.';
 
 /// True when [text] is a transport/library exception string that must never be

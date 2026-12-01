@@ -379,12 +379,7 @@ class _RescueDispatchCardState extends ConsumerState<_RescueDispatchCard> {
       context.showAppSnackBar(AppLocalizations.of(context).driverSearchRetried);
     } catch (e) {
       if (!mounted) return;
-      context.showAppSnackBar(
-        e is PostgrestException
-            ? e.message
-            : AppLocalizations.of(context).somethingWentWrong,
-        isError: true,
-      );
+      context.showAppSnackBar(appErrorText(context, e), isError: true);
     } finally {
       if (mounted) setState(() => _busy = false);
     }

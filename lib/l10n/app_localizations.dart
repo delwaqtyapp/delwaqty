@@ -21267,7 +21267,7 @@ abstract class AppLocalizations {
   /// No description provided for @idVerificationUnsupportedType.
   ///
   /// In en, this message translates to:
-  /// **'This file type isn\'t supported. Choose a photo or a PDF'**
+  /// **'This file type isn\'t supported. Choose a photo'**
   String get idVerificationUnsupportedType;
 
   /// No description provided for @idVerificationTooLarge.

@@ -4025,7 +4025,7 @@
   "idVerificationAlreadyPending": "عندك طلب تحت المراجعة بالفعل",
   "idVerificationAlreadyVerified": "حسابك موثّق بالفعل",
   "idVerificationSubmitFailed": "الطلب ماوصلش. جرّب تاني",
-  "idVerificationUnsupportedType": "نوع الملف ده مش مدعوم. اختار صورة أو PDF",
+  "idVerificationUnsupportedType": "نوع الملف ده مش مدعوم. اختار صورة",
   "idVerificationTooLarge": "الملف كبير أوي. لازم ميزيدش عن 10 ميجا",
   "workRequestsTabApplications": "طلبات الشغل",
   "workRequestsTabIdVerifications": "توثيق الحساب",

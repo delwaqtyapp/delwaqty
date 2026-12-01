@@ -11442,7 +11442,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get idVerificationUnsupportedType =>
-      'This file type isn\'t supported. Choose a photo or a PDF';
+      'This file type isn\'t supported. Choose a photo';
 
   @override
   String get idVerificationTooLarge =>

@@ -11325,7 +11325,7 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get idVerificationUnsupportedType =>
-      'نوع الملف ده مش مدعوم. اختار صورة أو PDF';
+      'نوع الملف ده مش مدعوم. اختار صورة';
 
   @override
   String get idVerificationTooLarge => 'الملف كبير أوي. لازم ميزيدش عن 10 ميجا';

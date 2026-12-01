@@ -2872,17 +2872,21 @@
   "@merchantPriceHelper": {
     "description": "Merchant product form: what the price includes"
   },
-  "merchantDeliveryFeeHelper": "رسوم التوصيل بتتضاف على فاتورة العميل. في الطلبات اللي بتتدفع مباشرة للمحل، السائق بيعرض سعر والعميل بيوافق عليه.",
+  "merchantDeliveryFeeHelper": "رسوم التوصيل بتتضاف على فاتورة العميل.",
   "@merchantDeliveryFeeHelper": {
     "description": "Merchant storefront: delivery fee helper"
   },
-  "merchantMinOrderHelper": "أقل قيمة طلب المحل بيقبلها.",
+  "merchantMinOrderHelper": "أقل قيمة طلب المتجر بيقبلها.",
   "@merchantMinOrderHelper": {
     "description": "Merchant storefront: min order helper"
   },
   "merchantDeliveryTimeHelper": "الوقت المتوقع للتوصيل بالدقيقة، بيظهر للعميل.",
   "@merchantDeliveryTimeHelper": {
     "description": "Merchant storefront: delivery time helper"
+  },
+  "merchantDeliveryPolicyNote": "الأرقام دي بيضبطها فريق دلوقتي. للتعديل كلّم الدعم.",
+  "@merchantDeliveryPolicyNote": {
+    "description": "Merchant storefront: note that delivery policy is set by the team"
   },
   "barcodeScanToFill": "امسح لملء الحقل",
   "@barcodeScanToFill": {

@@ -763,6 +763,13 @@ class _MerchantStorefrontPageState
                   readOnly: true,
                   keyboard: TextInputType.number,
                 ),
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: Text(
+                    l10n.merchantDeliveryPolicyNote,
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ),
                 const SizedBox(height: 16),
                 Row(
                   children: [

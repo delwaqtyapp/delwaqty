@@ -15749,7 +15749,7 @@ abstract class AppLocalizations {
   /// Merchant storefront: delivery fee helper
   ///
   /// In en, this message translates to:
-  /// **'The delivery fee is added to the customer bill. For orders paid directly to the shop, the driver offers a price and the customer accepts it.'**
+  /// **'The delivery fee is added to the customer bill.'**
   String get merchantDeliveryFeeHelper;
 
   /// Merchant storefront: min order helper
@@ -15763,6 +15763,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Expected delivery time in minutes, shown to the customer.'**
   String get merchantDeliveryTimeHelper;
+
+  /// Merchant storefront: note that delivery policy is set by the team
+  ///
+  /// In en, this message translates to:
+  /// **'These values are set by the Delwaqty team. Contact support to change them.'**
+  String get merchantDeliveryPolicyNote;
 
   /// Product form: barcodeScanToFill
   ///

@@ -2945,7 +2945,7 @@
   "@merchantPriceHelper": {
     "description": "Merchant product form: what the price includes"
   },
-  "merchantDeliveryFeeHelper": "The delivery fee is added to the customer bill. For orders paid directly to the shop, the driver offers a price and the customer accepts it.",
+  "merchantDeliveryFeeHelper": "The delivery fee is added to the customer bill.",
   "@merchantDeliveryFeeHelper": {
     "description": "Merchant storefront: delivery fee helper"
   },
@@ -2956,6 +2956,10 @@
   "merchantDeliveryTimeHelper": "Expected delivery time in minutes, shown to the customer.",
   "@merchantDeliveryTimeHelper": {
     "description": "Merchant storefront: delivery time helper"
+  },
+  "merchantDeliveryPolicyNote": "These values are set by the Delwaqty team. Contact support to change them.",
+  "@merchantDeliveryPolicyNote": {
+    "description": "Merchant storefront: note that delivery policy is set by the team"
   },
   "barcodeScanToFill": "Scan to fill",
   "@barcodeScanToFill": {

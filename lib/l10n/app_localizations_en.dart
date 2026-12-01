@@ -8323,7 +8323,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get merchantDeliveryFeeHelper =>
-      'The delivery fee is added to the customer bill. For orders paid directly to the shop, the driver offers a price and the customer accepts it.';
+      'The delivery fee is added to the customer bill.';
 
   @override
   String get merchantMinOrderHelper =>
@@ -8332,6 +8332,10 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get merchantDeliveryTimeHelper =>
       'Expected delivery time in minutes, shown to the customer.';
+
+  @override
+  String get merchantDeliveryPolicyNote =>
+      'These values are set by the Delwaqty team. Contact support to change them.';
 
   @override
   String get barcodeScanToFill => 'Scan to fill';

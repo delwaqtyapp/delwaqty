@@ -8251,14 +8251,18 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get merchantDeliveryFeeHelper =>
-      'رسوم التوصيل بتتضاف على فاتورة العميل. في الطلبات اللي بتتدفع مباشرة للمحل، السائق بيعرض سعر والعميل بيوافق عليه.';
+      'رسوم التوصيل بتتضاف على فاتورة العميل.';
 
   @override
-  String get merchantMinOrderHelper => 'أقل قيمة طلب المحل بيقبلها.';
+  String get merchantMinOrderHelper => 'أقل قيمة طلب المتجر بيقبلها.';
 
   @override
   String get merchantDeliveryTimeHelper =>
       'الوقت المتوقع للتوصيل بالدقيقة، بيظهر للعميل.';
+
+  @override
+  String get merchantDeliveryPolicyNote =>
+      'الأرقام دي بيضبطها فريق دلوقتي. للتعديل كلّم الدعم.';
 
   @override
   String get barcodeScanToFill => 'امسح لملء الحقل';

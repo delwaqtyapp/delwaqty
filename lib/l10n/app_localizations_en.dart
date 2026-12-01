@@ -1054,7 +1054,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get homeNearbyWidened =>
-      'Nothing close by, so these are the nearest places.';
+      'Not many places close by, so these are the nearest.';
 
   @override
   String get checkYourEmail => 'Check Your Email';

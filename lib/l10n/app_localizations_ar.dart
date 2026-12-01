@@ -1044,7 +1044,8 @@ class AppLocalizationsAr extends AppLocalizations {
   }
 
   @override
-  String get homeNearbyWidened => 'مفيش حاجة قريبة منك، فدي أقرب الأماكن.';
+  String get homeNearbyWidened =>
+      'مفيش أماكن كتير قريبة منك، فدي أقرب الأماكن.';
 
   @override
   String get checkYourEmail => 'تحقق من بريدك الإلكتروني';

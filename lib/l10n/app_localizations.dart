@@ -2093,7 +2093,7 @@ abstract class AppLocalizations {
   /// No description provided for @homeNearbyWidened.
   ///
   /// In en, this message translates to:
-  /// **'Nothing close by, so these are the nearest places.'**
+  /// **'Not many places close by, so these are the nearest.'**
   String get homeNearbyWidened;
 
   /// No description provided for @checkYourEmail.

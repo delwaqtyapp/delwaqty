@@ -1,8 +1,12 @@
+import 'dart:async';
+
 import 'package:delwaqty/features/customer/commerce/domain/entities/merchant.dart';
 import 'package:delwaqty/features/customer/home/domain/discovery_distance.dart';
 import 'package:delwaqty/features/customer/home/domain/home_domain.dart';
 import 'package:delwaqty/features/customer/home_services/domain/entities/service_category.dart';
 import 'package:delwaqty/features/customer/home_services/domain/entities/service_provider.dart';
+import 'package:delwaqty/features/customer/location/presentation/providers/location_provider.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 // Origin: central Cairo. One degree of latitude is about 111 km.
@@ -45,6 +49,7 @@ DiscoveryPlacement _place(List<DiscoveryEntry> e, {double radius = 15}) =>
     );
 
 void main() {
+  placementTests();
   test('haversine: one degree of latitude is about 111 km, zero is zero', () {
     expect(haversineKm(30, 31, 31, 31), closeTo(111.2, 0.3));
     expect(haversineKm(30, 31, 30, 31), 0);
@@ -150,4 +155,67 @@ void main() {
       expect(formatDistance(27.4).meters, isFalse);
     },
   );
+}
+
+class _NeverLocation extends UserLocationNotifier {
+  @override
+  Future<UserLocation?> build() => Completer<UserLocation?>().future;
+}
+
+class _FixedLocation extends UserLocationNotifier {
+  @override
+  Future<UserLocation?> build() async =>
+      const UserLocation(latitude: _lat, longitude: _lon, detailedAddress: 'x');
+}
+
+ProviderContainer _container(UserLocationNotifier Function() loc) {
+  final c = ProviderContainer(
+    overrides: [
+      userLocationProvider.overrideWith(loc),
+      discoveryBaseEntriesProvider.overrideWith(
+        (ref) async => [_m('far', 1), _m('a', 0.01), _m('b', 0.02)],
+      ),
+      discoveryRadiusKmProvider.overrideWith((ref) async => 15),
+      discoveryLocationWaitProvider.overrideWithValue(
+        const Duration(milliseconds: 50),
+      ),
+    ],
+  );
+  addTearDown(c.dispose);
+  return c;
+}
+
+void placementTests() {
+  test('a location that never completes shows the plain list after the '
+      'wait, not a long spinner', () async {
+    final c = _container(_NeverLocation.new);
+    final p = await c.read(discoveryPlacementProvider.future);
+    expect(_ids(p), ['m:far', 'm:a', 'm:b']);
+    expect(p.distanceKm, isEmpty);
+    expect(p.widened, isFalse);
+  });
+
+  test('a known location places the list', () async {
+    final c = _container(_FixedLocation.new);
+    final p = await c.read(discoveryPlacementProvider.future);
+    expect(_ids(p).first, 'm:a');
+    expect(p.distanceKm['m:far'], closeTo(111.2, 0.3));
+  });
+
+  test('a point written to the shared location provider (map pick) '
+      're-places the list', () async {
+    final c = _container(_NeverLocation.new);
+    final sub = c.listen(discoveryPlacementProvider, (_, _) {});
+    addTearDown(sub.close);
+    await c.read(discoveryPlacementProvider.future);
+    await c
+        .read(userLocationProvider.notifier)
+        .setCustomCoordinates(
+          latitude: _lat + 1,
+          longitude: _lon,
+          addressOverride: 'picked',
+        );
+    final p = await c.read(discoveryPlacementProvider.future);
+    expect(_ids(p).first, 'm:far');
+  });
 }

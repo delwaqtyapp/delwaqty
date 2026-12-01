@@ -1586,7 +1586,7 @@ class _HomeDiscoveryListCard extends StatelessWidget {
                               color: AppColors.brandPurple,
                               fontWeight: FontWeight.w600,
                             ),
-                            maxLines: 1,
+                            maxLines: 3,
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),

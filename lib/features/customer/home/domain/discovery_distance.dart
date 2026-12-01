@@ -153,16 +153,39 @@ final discoveryRadiusKmProvider = FutureProvider<double>((ref) async {
   }
 });
 
+/// How long the nearby list waits for a location before showing the plain
+/// list. The location request can show the permission prompt and run up to
+/// [locationRequestCap]; the list must not sit behind that.
+final discoveryLocationWaitProvider = Provider<Duration>(
+  (_) => const Duration(seconds: 3),
+);
+
 /// The discovery list placed around the user (radius, widening, distances).
-/// With no known position it is the plain list.
+/// With no known position it is the plain list. Watching the location state
+/// re-places the list as soon as a fix (or a map-picked point, which writes
+/// the same provider the header reads) arrives after the wait.
 final discoveryPlacementProvider = FutureProvider<DiscoveryPlacement>((
   ref,
 ) async {
   final base = await ref.watch(discoveryBaseEntriesProvider.future);
-  final location = await ref
-      .watch(userLocationProvider.future)
-      .catchError((Object _) => null);
   final radius = await ref.watch(discoveryRadiusKmProvider.future);
+  final locState = ref.read(userLocationProvider);
+  final UserLocation? location;
+  if (locState.hasValue) {
+    location = locState.value;
+  } else if (locState.hasError) {
+    location = null;
+  } else {
+    location = await withDeadline<UserLocation?>(
+      ref.read(userLocationProvider.future),
+      ref.read(discoveryLocationWaitProvider),
+      null,
+    );
+  }
+  // Subscribed after the wait on purpose: a fix arriving during the wait is
+  // already in [location], and one arriving later re-places the list. Watching
+  // before the await would invalidate this build mid-flight.
+  ref.watch(userLocationProvider);
   return placeByDistance(
     entries: base,
     originLat: location?.latitude,

@@ -215,7 +215,9 @@ class _HomeTopAreaState extends ConsumerState<HomeTopArea> {
                         overDarkHero: true,
                         size: _iconButtonSize,
                         iconSize: AppSpacing.d24,
-                        tooltip: l10n.homeLocationShow,
+                        tooltip: _chipExpanded
+                            ? l10n.homeLocationCollapse
+                            : l10n.homeLocationShow,
                         onTap: _chipExpanded ? _collapseChip : _expandChip,
                         child: const Icon(Icons.location_on_rounded),
                       ),
@@ -567,6 +569,8 @@ class _LocationPill extends StatelessWidget {
                       padding: const EdgeInsetsDirectional.only(
                         start: AppSpacing.d12,
                         end: AppSpacing.d8,
+                        top: AppSpacing.d8,
+                        bottom: AppSpacing.d8,
                       ),
                       child: Row(
                         children: [

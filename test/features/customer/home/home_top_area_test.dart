@@ -154,7 +154,7 @@ void main() {
     await tester.tap(find.byTooltip('Close search'));
     await _settle(tester);
     expect(find.text('Manshiyat El-Sheikh'), findsOneWidget);
-    await tester.tap(find.bySemanticsLabel('Hide location'));
+    await tester.tap(find.bySemanticsLabel('Hide location').first);
     await _settle(tester);
     expect(find.text('Manshiyat El-Sheikh'), findsNothing);
   });

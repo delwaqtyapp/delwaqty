@@ -3,8 +3,10 @@
 --   them at another user's file or at any external URL that every viewer's app then fetches), and
 --   active_provider_category (bypassed the switch_active_provider_profile approval gate).
 -- Rule: the five reference columns may only be set to NULL/empty, to a path that starts with the caller's own
--- uid folder, or to a Supabase public-storage URL whose bucket folder is the caller's uid. Unchanged values
--- (legacy http URLs) always pass because the check runs only when the value changes.
+-- uid folder, or to a storage URL on this project's host (bttnlkmwhorjamzemwda.supabase.co, the only host the
+-- client is configured with) whose bucket folder is the caller's uid. Traversal/separator tricks ('..', '//',
+-- backslash) are refused in both shapes. Unchanged values (legacy http URLs) always pass because the check
+-- runs only when the value changes.
 -- active_provider_category: direct writes by authenticated/anon are refused. Definer RPCs run as the function
 -- owner (current_user not authenticated), same as every other guard in this function, so they keep working.
 -- Client check (grep of lib/): no client writes active_provider_category; id_card_url/profile_photo_url are
@@ -17,7 +19,7 @@ BEGIN
   IF md5((SELECT prosrc FROM pg_proc WHERE oid = 'public.users_guard_account_fields()'::regprocedure))
        <> 'fd10c287129e13f4fa9d137301387bb1'
      AND position('597:' in (SELECT prosrc FROM pg_proc WHERE oid = 'public.users_guard_account_fields()'::regprocedure)) = 0 THEN
-    RAISE EXCEPTION '595 A0: users_guard_account_fields changed since review';
+    RAISE EXCEPTION '597 A0: users_guard_account_fields changed since review';
   END IF;
 END $a0$;
 
@@ -27,11 +29,25 @@ CREATE OR REPLACE FUNCTION public._own_asset_ref(p_ref text, p_uid uuid)
  IMMUTABLE
  SET search_path TO 'public', 'pg_temp'
 AS $f$
+  -- NULL/empty always pass (clearing a reference is fine). Two accepted shapes, both
+  -- refused when they carry traversal or separator tricks ('..', '//', backslash):
+  --  * a storage path '<uid>/<folder>/<file>' (private buckets store the path);
+  --  * THIS project's storage URL (public or sign) whose bucket folder is the uid.
+  --    The host is pinned: a URL on any other host is not our storage. End-anchored,
+  --    so signed-URL query strings (?token=...) are refused - clients store paths or
+  --    public URLs and sign on demand for viewing, never store signed URLs.
   SELECT p_uid IS NOT NULL AND (
     p_ref IS NULL
     OR btrim(p_ref) = ''
-    OR p_ref LIKE p_uid::text || '/%'
-    OR p_ref ~ ('^https://[A-Za-z0-9.-]+/storage/v1/object/(public|sign)/[A-Za-z0-9_-]+/(avatars/)?' || p_uid::text || '/[^?#]+')
+    OR (
+      position('..' in p_ref) = 0 AND position('//' in p_ref) = 0 AND position(chr(92) in p_ref) = 0
+      AND p_ref LIKE p_uid::text || '/%'
+    )
+    OR (
+      position('..' in p_ref) = 0 AND position(chr(92) in p_ref) = 0
+      AND position('//' in substr(p_ref, 9)) = 0
+      AND p_ref ~ ('^https://bttnlkmwhorjamzemwda\.supabase\.co/storage/v1/object/(public|sign)/[A-Za-z0-9_-]+/(avatars/)?' || p_uid::text || '/[^?#]+$')
+    )
   );
 $f$;
 REVOKE ALL ON FUNCTION public._own_asset_ref(text, uuid) FROM PUBLIC, anon;

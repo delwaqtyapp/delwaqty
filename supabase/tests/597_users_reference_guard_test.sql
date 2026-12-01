@@ -20,8 +20,8 @@ BEGIN
   UPDATE public.users SET id_card_url = u1::text || '/documents/1_idcard.jpg' WHERE id = u1;
   UPDATE public.users SET trade_license_url = u1::text || '/documents/tl.pdf' WHERE id = u1;
   UPDATE public.users SET driving_license_url = u1::text || '/documents/dl.pdf' WHERE id = u1;
-  UPDATE public.users SET profile_photo_url = 'https://p.supabase.co/storage/v1/object/public/profile-photos/' || u1::text || '/profile_photos/a.jpg' WHERE id = u1;
-  UPDATE public.users SET avatar_url = 'https://p.supabase.co/storage/v1/object/public/profiles/avatars/' || u1::text || '/a.jpg' WHERE id = u1;
+  UPDATE public.users SET profile_photo_url = 'https://bttnlkmwhorjamzemwda.supabase.co/storage/v1/object/public/profile-photos/' || u1::text || '/profile_photos/a.jpg' WHERE id = u1;
+  UPDATE public.users SET avatar_url = 'https://bttnlkmwhorjamzemwda.supabase.co/storage/v1/object/public/profiles/avatars/' || u1::text || '/a.jpg' WHERE id = u1;
   -- clearing to NULL passes; an untouched legacy value does not block other edits
   UPDATE public.users SET full_name = 'Z597 Name' WHERE id = u1;
   UPDATE public.users SET avatar_url = NULL WHERE id = u1;
@@ -40,15 +40,49 @@ BEGIN
 
   -- a storage URL whose folder is another user's uid: refused
   v_ok := false;
-  BEGIN UPDATE public.users SET profile_photo_url = 'https://p.supabase.co/storage/v1/object/public/profile-photos/' || u2::text || '/a.jpg' WHERE id = u1;
+  BEGIN UPDATE public.users SET profile_photo_url = 'https://bttnlkmwhorjamzemwda.supabase.co/storage/v1/object/public/profile-photos/' || u2::text || '/a.jpg' WHERE id = u1;
   EXCEPTION WHEN OTHERS THEN IF SQLERRM LIKE '%your own upload%' THEN v_ok := true; END IF; END;
   ASSERT v_ok, '597: foreign profile_photo_url accepted';
 
   -- an avatars-pathed URL under another user's uid: refused
   v_ok := false;
-  BEGIN UPDATE public.users SET avatar_url = 'https://p.supabase.co/storage/v1/object/public/profiles/avatars/' || u2::text || '/a.jpg' WHERE id = u1;
+  BEGIN UPDATE public.users SET avatar_url = 'https://bttnlkmwhorjamzemwda.supabase.co/storage/v1/object/public/profiles/avatars/' || u2::text || '/a.jpg' WHERE id = u1;
   EXCEPTION WHEN OTHERS THEN IF SQLERRM LIKE '%your own upload%' THEN v_ok := true; END IF; END;
   ASSERT v_ok, '597: foreign avatars URL accepted';
+
+  -- an external HOST carrying the caller's own uid folder: refused (host is pinned)
+  v_ok := false;
+  BEGIN UPDATE public.users SET profile_photo_url = 'https://evil.example.invalid/storage/v1/object/public/profile-photos/' || u1::text || '/pixel.png' WHERE id = u1;
+  EXCEPTION WHEN OTHERS THEN IF SQLERRM LIKE '%your own upload%' THEN v_ok := true; END IF; END;
+  ASSERT v_ok, '597: external-host URL with own uid accepted';
+
+  -- a signed URL (?token=...): refused (clients sign on demand, never store signed URLs)
+  v_ok := false;
+  BEGIN UPDATE public.users SET id_card_url = 'https://bttnlkmwhorjamzemwda.supabase.co/storage/v1/object/sign/identity-documents/' || u1::text || '/documents/x.pdf?token=abc' WHERE id = u1;
+  EXCEPTION WHEN OTHERS THEN IF SQLERRM LIKE '%your own upload%' THEN v_ok := true; END IF; END;
+  ASSERT v_ok, '597: signed URL with token accepted';
+
+  -- traversal / separator tricks in the path form: refused
+  v_ok := false;
+  BEGIN UPDATE public.users SET id_card_url = u1::text || '/../' || u2::text || '/documents/x.pdf' WHERE id = u1;
+  EXCEPTION WHEN OTHERS THEN IF SQLERRM LIKE '%your own upload%' THEN v_ok := true; END IF; END;
+  ASSERT v_ok, '597: dot-dot path accepted';
+
+  v_ok := false;
+  BEGIN UPDATE public.users SET id_card_url = u1::text || '//documents/x.pdf' WHERE id = u1;
+  EXCEPTION WHEN OTHERS THEN IF SQLERRM LIKE '%your own upload%' THEN v_ok := true; END IF; END;
+  ASSERT v_ok, '597: double-slash path accepted';
+
+  v_ok := false;
+  BEGIN UPDATE public.users SET id_card_url = u1::text || '/documents\x.pdf' WHERE id = u1;
+  EXCEPTION WHEN OTHERS THEN IF SQLERRM LIKE '%your own upload%' THEN v_ok := true; END IF; END;
+  ASSERT v_ok, '597: backslash path accepted';
+
+  -- traversal in the URL form: refused
+  v_ok := false;
+  BEGIN UPDATE public.users SET profile_photo_url = 'https://bttnlkmwhorjamzemwda.supabase.co/storage/v1/object/public/profile-photos/' || u1::text || '/../' || u2::text || '/a.jpg' WHERE id = u1;
+  EXCEPTION WHEN OTHERS THEN IF SQLERRM LIKE '%your own upload%' THEN v_ok := true; END IF; END;
+  ASSERT v_ok, '597: dot-dot URL accepted';
 
   -- direct active_provider_category write: refused
   v_ok := false;

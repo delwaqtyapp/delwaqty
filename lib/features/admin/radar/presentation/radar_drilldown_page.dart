@@ -86,6 +86,7 @@ class _RowCard extends StatelessWidget {
     ];
     return PremiumCard(
       pressAnimation: false,
+      padding: const EdgeInsetsDirectional.all(AppSpacing.d16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

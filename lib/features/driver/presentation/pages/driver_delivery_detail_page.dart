@@ -33,6 +33,13 @@ import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/services/maps/maps_service.dart';
 import 'package:delwaqty/shared/widgets/shimmer_loading.dart';
 
+/// The driver may cancel only while the delivery is still theirs to act on.
+/// Once it is delivered (proof submitted) or completed, cancel is support's
+/// job; showing it there offered a destructive action that the server would
+/// rightly refuse.
+bool driverCanCancelDelivery(String status) =>
+    status != 'delivered' && status != 'completed' && status != 'cancelled';
+
 class DriverDeliveryDetailPage extends ConsumerStatefulWidget {
   const DriverDeliveryDetailPage({super.key, required this.id});
 
@@ -401,7 +408,7 @@ class _DriverDeliveryDetailPageState
                 return Center(child: Text(l10n.orderNotFound));
               }
               final status = order.status;
-              final canCancel = status != 'completed' && status != 'cancelled';
+              final canCancel = driverCanCancelDelivery(status);
               final customerPhone = _resolveCustomerPhone(order);
               final pickupLatLng = LatLng(
                 order.pickupLatitude,

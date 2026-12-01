@@ -173,6 +173,7 @@ jobs:
           -f supabase/tests/financial_helpers_561_regression.sql
           -f supabase/tests/receiving_accounts_562_regression.sql
           -f supabase/tests/product_inventory_563_regression.sql
+          -f supabase/tests/platform_public_config_564_regression.sql
           -f supabase/tests/admin_review_payout_557_regression.sql
           -f supabase/tests/wallet_topup_558_regression.sql
           -f supabase/tests/wallet_pay_559_regression.sql

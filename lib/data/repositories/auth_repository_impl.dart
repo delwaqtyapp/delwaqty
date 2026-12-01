@@ -185,7 +185,7 @@ class AuthRepositoryImpl implements AuthRepository {
       var requireDocs = false;
       try {
         final row = await sb.Supabase.instance.client
-            .from('platform_settings')
+            .from('platform_public_config')
             .select('require_provider_documents')
             .eq('id', 'default')
             .maybeSingle();

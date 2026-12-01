@@ -21,7 +21,7 @@ import 'package:delwaqty/services/push_notification/push_notification_service.da
 final requireProviderDocumentsProvider = FutureProvider<bool>((ref) async {
   try {
     final row = await Supabase.instance.client
-        .from('platform_settings')
+        .from('platform_public_config')
         .select('require_provider_documents')
         .eq('id', 'default')
         .maybeSingle();

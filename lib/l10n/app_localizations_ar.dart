@@ -9551,6 +9551,9 @@ class AppLocalizationsAr extends AppLocalizations {
       'بيانات دخولك تتحفظ مشفّرة على التليفون وتتفتح ببصمتك. لما تسجّل خروج، الحساب بيفضل مسجّل على التليفون ده لحد ما تمسحه.';
 
   @override
+  String get saveAccountSwitchLabel => 'احفظ الحساب (دخول بالبصمة)';
+
+  @override
   String get savedAccountStaysSignedIn =>
       'الحساب ده هيفضل مسجّل على التليفون ده. امسحه من الحسابات المحفوظة عشان تسجّل خروجه.';
 

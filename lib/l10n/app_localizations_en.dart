@@ -9647,6 +9647,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'Your login is kept encrypted on this phone and opened with your fingerprint. When you log out, this account stays signed in on this phone until you remove it.';
 
   @override
+  String get saveAccountSwitchLabel =>
+      'Save this account (fingerprint sign-in)';
+
+  @override
   String get savedAccountStaysSignedIn =>
       'This account stays signed in on this phone. Remove it from the saved accounts to sign it out.';
 

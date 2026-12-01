@@ -3396,6 +3396,7 @@
   "savedAccountNeedsPassword": "سجّل الدخول بكلمة المرور",
   "chooseSavedAccount": "اختر حسابًا",
   "saveAccountPromptMessageV2": "بيانات دخولك تتحفظ مشفّرة على التليفون وتتفتح ببصمتك. لما تسجّل خروج، الحساب بيفضل مسجّل على التليفون ده لحد ما تمسحه.",
+  "saveAccountSwitchLabel": "احفظ الحساب (دخول بالبصمة)",
   "savedAccountStaysSignedIn": "الحساب ده هيفضل مسجّل على التليفون ده. امسحه من الحسابات المحفوظة عشان تسجّل خروجه.",
   "accountRemovedPendingRevoke": "اتمسح من التليفون. هيتسجّل خروجه من السيرفر أول ما ترجع أونلاين.",
   "fingerprintSavedAccountsOff": "الحسابات المحفوظة محتاجة بصمة مضبوطة على التليفون.",

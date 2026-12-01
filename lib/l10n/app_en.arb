@@ -3508,6 +3508,7 @@
   "savedAccountNeedsPassword": "Sign in with your password",
   "chooseSavedAccount": "Choose an account",
   "saveAccountPromptMessageV2": "Your login is kept encrypted on this phone and opened with your fingerprint. When you log out, this account stays signed in on this phone until you remove it.",
+  "saveAccountSwitchLabel": "Save this account (fingerprint sign-in)",
   "savedAccountStaysSignedIn": "This account stays signed in on this phone. Remove it from the saved accounts to sign it out.",
   "accountRemovedPendingRevoke": "Removed from this phone. It will be signed out on the server when you are back online.",
   "fingerprintSavedAccountsOff": "Saved accounts need a fingerprint set up on this phone.",

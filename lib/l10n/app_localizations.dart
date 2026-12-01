@@ -18158,6 +18158,12 @@ abstract class AppLocalizations {
   /// **'Your login is kept encrypted on this phone and opened with your fingerprint. When you log out, this account stays signed in on this phone until you remove it.'**
   String get saveAccountPromptMessageV2;
 
+  /// No description provided for @saveAccountSwitchLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Save this account (fingerprint sign-in)'**
+  String get saveAccountSwitchLabel;
+
   /// No description provided for @savedAccountStaysSignedIn.
   ///
   /// In en, this message translates to:

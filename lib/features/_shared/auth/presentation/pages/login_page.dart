@@ -1,12 +1,10 @@
 import 'package:delwaqty/core/router/post_auth_route.dart';
 
-import 'dart:convert';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:local_auth/local_auth.dart';
 import 'package:delwaqty/core/config/app_mode_provider.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart';
@@ -15,16 +13,13 @@ import 'package:delwaqty/core/utils/validators.dart';
 import 'package:delwaqty/data/datasources/local/biometric_auth_store.dart';
 import 'package:delwaqty/data/datasources/local/shared_preferences_service.dart';
 import 'package:delwaqty/core/platform/secure_screen.dart';
-import 'package:delwaqty/domain/entities/user.dart';
 import 'package:delwaqty/features/_shared/auth/data/saved_session_service.dart';
 import 'package:delwaqty/features/_shared/auth/data/saved_session_store.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/widgets/saved_account_card.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/widgets/set_password_sheet.dart';
 import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
-import 'package:delwaqty/features/_shared/auth/domain/saved_account.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/recovery_state.dart';
-import 'package:delwaqty/features/_shared/auth/presentation/widgets/saved_accounts_popup.dart';
 import 'package:delwaqty/features/_shared/device_lock/device_lock_provider.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/shared/widgets/auth/auth_kit.dart';
@@ -45,14 +40,17 @@ class _LoginPageState extends ConsumerState<LoginPage>
   final _passwordController = TextEditingController();
   final _passwordFocusNode = FocusNode();
   bool _obscurePassword = true;
-  bool _biometricAvailable = false;
-  List<SavedAccount> _savedAccounts = const [];
 
-  /// Customer app only: accounts saved with a fingerprint-locked token.
+  /// Accounts saved with a fingerprint-locked token (every app).
   List<SavedLoginAccount> _sessions = const [];
   bool get _isCustomer => ref.read(appFlavorProvider) == AppFlavor.customer;
 
-  /// Returning-user card state (customer app). "Use password instead", "Add
+  /// "Save this account" switch on the form. Turned off by "Not now" on the
+  /// enrollment sheet or by the switch itself; always reversible from the form.
+  static const _saveOffKey = 'save_account_off_v1';
+  bool _saveOff = false;
+
+  /// Returning-user card state. "Use password instead", "Add
   /// another account" or three failed fingerprint tries show the form.
   bool _forceForm = false;
   String? _activeId;
@@ -67,16 +65,10 @@ class _LoginPageState extends ConsumerState<LoginPage>
     );
   }
 
-  bool get _showCard => _isCustomer && _active != null && !_forceForm;
+  bool get _showCard => _active != null && !_forceForm;
 
   bool _postLoginHandled = false;
-  bool _askedSaveThisLogin = false;
 
-  /// True only while a password sign-in started on this page is in flight.
-  /// Google and other sign-ins never set it, so they never reach the save.
-  bool _passwordSignInPending = false;
-  String? _pendingBiometricUserId;
-  final LocalAuthentication _localAuth = LocalAuthentication();
   late final AnimationController _shakeController;
   late final Animation<double> _shakeAnimation;
   late final AnimationController _fadeController;
@@ -85,7 +77,8 @@ class _LoginPageState extends ConsumerState<LoginPage>
   void initState() {
     super.initState();
     _showPasswordChangedNotice();
-    _loadSavedAccounts().then((_) => _checkBiometric());
+    _saveOff = ref.read(sharedPreferencesProvider).getBool(key: _saveOffKey);
+    unawaited(_loadSavedAccounts());
     _shakeController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 500),
@@ -110,30 +103,34 @@ class _LoginPageState extends ConsumerState<LoginPage>
     super.dispose();
   }
 
-  /// Saved accounts are the identifiers kept in secure storage. Only the
-  /// label entries are read here, never a password.
+  /// Saved accounts are tokens locked behind the fingerprint; the list holds
+  /// labels only. Old stored-password entries (admin, driver, provider) are
+  /// wiped here and the first identifier is put in the form, so the next
+  /// password sign-in offers the token-based save.
   Future<void> _loadSavedAccounts() async {
     try {
-      final ids = await ref.read(biometricAuthStoreProvider).savedIdentifiers();
-      if (_isCustomer) {
-        final store = ref.read(savedSessionStoreProvider);
-        final sessions = await store.accounts();
-        if (mounted) setState(() => _sessions = sessions);
-        _maybeAutoPrompt();
-        unawaited(SecureScreen.set(sessions.isNotEmpty || ids.isNotEmpty));
-        unawaited(_retryPendingRevokes());
-        // Old password-based entries stay usable until the next login
-        // upgrades them to a token entry.
-        final known = sessions.map((a) => a.label.toLowerCase()).toSet();
-        ids.removeWhere((id) => known.contains(id.toLowerCase()));
-      }
-      if (mounted) {
-        setState(
-          () =>
-              _savedAccounts = [for (final id in ids) SavedAccount(email: id)],
-        );
-      }
+      if (!_isCustomer) await _migrateLegacyPasswords();
+      final store = ref.read(savedSessionStoreProvider);
+      final sessions = await store.accounts();
+      if (mounted) setState(() => _sessions = sessions);
+      _maybeAutoPrompt();
+      unawaited(SecureScreen.set(sessions.isNotEmpty));
+      unawaited(_retryPendingRevokes());
     } catch (_) {}
+  }
+
+  Future<void> _migrateLegacyPasswords() async {
+    final legacy = ref.read(biometricAuthStoreProvider);
+    final ids = await legacy.savedIdentifiers();
+    final had = ids.isNotEmpty || await legacy.hasAnyCredentials();
+    if (!had) return;
+    await legacy.clearAll();
+    final prefs = ref.read(sharedPreferencesProvider);
+    await prefs.remove(key: 'saved_accounts');
+    await prefs.remove(key: 'save_account_declined_v1');
+    if (mounted && ids.isNotEmpty && _emailController.text.isEmpty) {
+      _emailController.text = ids.first;
+    }
   }
 
   /// The fingerprint sheet opens once on launch for the card's account.
@@ -154,20 +151,6 @@ class _LoginPageState extends ConsumerState<LoginPage>
     });
   }
 
-  Future<void> _checkBiometric() async {
-    try {
-      final canCheck = await _localAuth.canCheckBiometrics;
-      final hasCreds =
-          _sessions.isNotEmpty ||
-          await ref.read(biometricAuthStoreProvider).hasAnyCredentials();
-      if (mounted) {
-        setState(() {
-          _biometricAvailable = canCheck && hasCreds;
-        });
-      }
-    } catch (_) {}
-  }
-
   void _onLogin() async {
     // Retry (snackbar action) and the button can both land here: never start a
     // second sign-in while one is pending.
@@ -177,8 +160,6 @@ class _LoginPageState extends ConsumerState<LoginPage>
       return;
     }
     _postLoginHandled = false;
-    _askedSaveThisLogin = false;
-    _passwordSignInPending = true;
     unawaited(
       ref
           .read(authStateProvider.notifier)
@@ -231,52 +212,14 @@ class _LoginPageState extends ConsumerState<LoginPage>
 
   /// Saving is opt-in. A account already in secure storage keeps its entry
   /// (the password is refreshed in place); otherwise the user is asked once.
-  Future<void> _handlePostLoginSave() async {
-    if (_isCustomer) return _handleSessionSave();
-    final viaPassword = _passwordSignInPending;
-    _passwordSignInPending = false;
-    if (!viaPassword) return;
-    final identifier = _emailController.text.trim();
-    final biometricStore = ref.read(biometricAuthStoreProvider);
-    try {
-      final user = ref
-          .read(authStateProvider)
-          .whenOrNull(authenticated: (u) => u);
-      // Google / other non-password sign-ins have no password: leave any
-      // saved entry untouched and never ask.
-      if (user == null ||
-          identifier.isEmpty ||
-          _passwordController.text.isEmpty) {
-        return;
-      }
-      final alreadySaved = await biometricStore.credentialsFor(user.id) != null;
-      var save = alreadySaved;
-      if (!alreadySaved && !_wasDeclined(identifier) && mounted) {
-        _askedSaveThisLogin = true;
-        save = await _askSaveAccount() ?? false;
-        if (!save) await _rememberDecline(identifier);
-      }
-      if (!save) return;
-      await biometricStore.saveCredentials(
-        userId: user.id,
-        identifier: identifier,
-        password: _passwordController.text,
-      );
-      if (!alreadySaved && mounted) {
-        context.showAppSnackBar(AppLocalizations.of(context).accountSaved);
-      }
-      if (mounted) setState(() => _biometricAvailable = true);
-      await _loadSavedAccounts();
-    } catch (_) {}
-  }
+  Future<void> _handlePostLoginSave() => _handleSessionSave();
 
-  /// Customer app: after ANY successful login (password, Google or a saved
+  /// After ANY successful login (password, Google or a saved
   /// account) offer "Set a password" to password-less accounts, then ask once
   /// to save the account. The saved entry holds a refresh token, never a
   /// password.
   Future<void> _handleSessionSave() async {
     final typed = _emailController.text.trim();
-    _passwordSignInPending = false;
     try {
       final user = ref
           .read(authStateProvider)
@@ -288,7 +231,6 @@ class _LoginPageState extends ConsumerState<LoginPage>
       if (await store.isSaved(user.id)) return;
       final svc = ref.read(savedSessionServiceProvider);
       if (svc.needsPassword && mounted) {
-        _askedSaveThisLogin = true;
         final set = await showSetPasswordSheet(context, ref);
         if (set && mounted) {
           context.showAppSnackBar(
@@ -305,12 +247,11 @@ class _LoginPageState extends ConsumerState<LoginPage>
           typed;
       final token = svc.currentRefreshToken;
       if (label.isEmpty || token == null || !mounted) return;
-      if (_wasDeclined(label)) return;
+      if (_saveOff) return;
       if (!await store.available()) return;
-      _askedSaveThisLogin = true;
       final save = await _askSaveAccount() ?? false;
       if (!save) {
-        await _rememberDecline(label);
+        await _setSaveOff(true);
         return;
       }
       if (!mounted) return;
@@ -331,7 +272,6 @@ class _LoginPageState extends ConsumerState<LoginPage>
         context.showAppSnackBar(l10n.fingerprintSavedAccountsOff);
       }
       await _loadSavedAccounts();
-      await _checkBiometric();
     } catch (_) {}
   }
 
@@ -541,7 +481,6 @@ class _LoginPageState extends ConsumerState<LoginPage>
     }
     await store.remove(account.userId);
     await _loadSavedAccounts();
-    await _checkBiometric();
     if (mounted) {
       context.showAppSnackBar(
         notRevoked
@@ -553,34 +492,18 @@ class _LoginPageState extends ConsumerState<LoginPage>
     }
   }
 
-  static const _declinedKey = 'save_account_declined_v1';
-
-  bool _wasDeclined(String identifier) {
+  Future<void> _setSaveOff(bool off) async {
+    if (mounted) setState(() => _saveOff = off);
     try {
-      final raw = ref
+      await ref
           .read(sharedPreferencesProvider)
-          .getString(key: _declinedKey);
-      if (raw == null) return false;
-      return (jsonDecode(raw) as List).contains(identifier.toLowerCase());
-    } catch (_) {
-      return false;
-    }
-  }
-
-  Future<void> _rememberDecline(String identifier) async {
-    try {
-      final prefs = ref.read(sharedPreferencesProvider);
-      final raw = prefs.getString(key: _declinedKey);
-      final list = raw == null ? <dynamic>[] : (jsonDecode(raw) as List);
-      final id = identifier.toLowerCase();
-      if (!list.contains(id)) list.add(id);
-      await prefs.saveString(key: _declinedKey, value: jsonEncode(list));
+          .saveBool(key: _saveOffKey, value: off);
     } catch (_) {}
   }
 
   Future<bool?> _askSaveAccount() {
     final l10n = AppLocalizations.of(context);
-    if (_isCustomer) {
+    {
       return showModalBottomSheet<bool>(
         context: context,
         showDragHandle: true,
@@ -630,225 +553,6 @@ class _LoginPageState extends ConsumerState<LoginPage>
         ),
       );
     }
-    return showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: Text(l10n.saveAccountPromptTitle),
-        content: Text(l10n.saveAccountPromptMessage),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: Text(l10n.saveAccountNoThanks),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: Text(l10n.saveAccount),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Future<void> _openSavedAccounts(BuildContext buttonContext) async {
-    final box = buttonContext.findRenderObject() as RenderBox;
-    final origin = box.localToGlobal(Offset.zero);
-    final choice = await showSavedAccountsPopup(
-      context: context,
-      anchor: origin & box.size,
-      accounts: _savedAccounts,
-    );
-    if (choice == null || !mounted) return;
-    if (choice.remove) {
-      await _confirmRemoveAccount(choice.account);
-    } else {
-      await _signInWithSavedAccount(choice.account);
-    }
-  }
-
-  /// Tap on a saved account: device unlock first, then sign in with the
-  /// password held in secure storage. Without a device lock, only the
-  /// identifier is filled.
-  Future<void> _signInWithSavedAccount(SavedAccount account) async {
-    final l10n = AppLocalizations.of(context);
-    final store = ref.read(biometricAuthStoreProvider);
-    final creds = await store.credentialsForIdentifier(account.email);
-    if (!mounted) return;
-    void fillOnly() {
-      if (!mounted) return;
-      setState(() => _emailController.text = account.email);
-      _passwordFocusNode.requestFocus();
-    }
-
-    if (creds == null) {
-      fillOnly();
-      return;
-    }
-    try {
-      if (!await _localAuth.isDeviceSupported()) {
-        fillOnly();
-        return;
-      }
-      final ok = await _localAuth.authenticate(
-        localizedReason: l10n.biometricReason,
-      );
-      if (!ok || !mounted) return;
-      _emailController.text = creds.identifier;
-      _passwordController.text = creds.password;
-      _postLoginHandled = false;
-      _pendingBiometricUserId = creds.userId;
-      _passwordSignInPending = true;
-      unawaited(
-        ref
-            .read(authStateProvider.notifier)
-            .signIn(email: creds.identifier, password: creds.password),
-      );
-    } on Exception {
-      if (mounted) context.showAppSnackBar(l10n.biometricFailed);
-    }
-  }
-
-  Future<void> _handlePostLoginNavigation(User user) async {
-    if (!mounted) return;
-    // One dialog per login: skip the fingerprint offer right after the
-    // save-account question.
-    if (_biometricAvailable &&
-        !user.isBiometricEnabled &&
-        !_askedSaveThisLogin) {
-      await _offerBiometricEnrollment(user);
-    }
-  }
-
-  Future<void> _offerBiometricEnrollment(User user) async {
-    final l10n = AppLocalizations.of(context);
-    final messenger = ScaffoldMessenger.of(context);
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: Text(l10n.enableBiometricPromptTitle),
-        content: Text(l10n.enableBiometricPromptMessage),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: Text(l10n.enableBiometricLater),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: Text(l10n.enableBiometricConfirm),
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true || !mounted) return;
-    unawaited(
-      ref
-          .read(authStateProvider.notifier)
-          .updateBiometricEnabled(enabled: true)
-          .catchError((_) {}),
-    );
-    if (mounted) {
-      messenger.showTrackedSnackBar(
-        SnackBar(
-          content: Text(l10n.fingerprintEnabled),
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
-    }
-  }
-
-  Future<void> _authenticateWithBiometric() async {
-    if (_isCustomer && _sessions.isNotEmpty) return _fingerprintSessions();
-    final l10n = AppLocalizations.of(context);
-    final store = ref.read(biometricAuthStoreProvider);
-
-    final email = _emailController.text.trim();
-    BiometricCredentials? credentials;
-    if (email.isNotEmpty) {
-      credentials = await store.credentialsForIdentifier(email);
-    }
-    credentials ??= await store.activeCredentials();
-    credentials ??= await _pickCredentialsFromAll();
-
-    if (credentials == null) {
-      if (mounted) context.showAppSnackBar(l10n.biometricSignInFirst);
-      return;
-    }
-    try {
-      var didAuth = false;
-      try {
-        didAuth = await _localAuth.authenticate(
-          localizedReason: l10n.biometricReason,
-          biometricOnly: true,
-        );
-      } on Exception {
-        didAuth = await _localAuth.authenticate(
-          localizedReason: l10n.biometricReason,
-        );
-      }
-      if (!didAuth || !mounted) return;
-      _emailController.text = credentials.identifier;
-      _passwordController.text = credentials.password;
-      _postLoginHandled = false;
-      _pendingBiometricUserId = credentials.userId;
-      _passwordSignInPending = true;
-      unawaited(
-        ref
-            .read(authStateProvider.notifier)
-            .signIn(
-              email: credentials.identifier,
-              password: credentials.password,
-            ),
-      );
-    } on Exception catch (e) {
-      if (!mounted) return;
-      final isNotEnrolled =
-          e.toString().contains('noAvailableEnrollment') ||
-          e.toString().contains('NotEnrolled');
-      final message = isNotEnrolled
-          ? l10n.biometricNotEnrolled
-          : l10n.biometricFailed;
-      context.showAppSnackBar(message);
-    }
-  }
-
-  Future<BiometricCredentials?> _pickCredentialsFromAll() async {
-    final store = ref.read(biometricAuthStoreProvider);
-    final userIds = await store.allUserIds();
-    for (final uid in userIds) {
-      final creds = await store.credentialsFor(uid);
-      if (creds != null) return creds;
-    }
-    return null;
-  }
-
-  Future<void> _confirmRemoveAccount(SavedAccount account) async {
-    final l10n = AppLocalizations.of(context);
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: Text(l10n.removeAccount),
-        content: Text(l10n.removeSavedAccountConfirm(account.email)),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: Text(l10n.cancel),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: Text(l10n.delete),
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true || !mounted) return;
-    final store = ref.read(biometricAuthStoreProvider);
-    final creds = await store.credentialsForIdentifier(account.email);
-    if (creds != null) await store.clearForUser(creds.userId);
-    await _loadSavedAccounts();
-    await _checkBiometric();
-    if (mounted) context.showAppSnackBar(l10n.accountRemoved);
   }
 
   /// After a successful password reset the app restarts its scope on the
@@ -871,29 +575,18 @@ class _LoginPageState extends ConsumerState<LoginPage>
 
     ref.listen<AuthState>(authStateProvider, (prev, next) {
       next.whenOrNull(
-        authenticated: (user) async {
+        authenticated: (_) async {
           if (_postLoginHandled) return;
           _postLoginHandled = true;
-          _pendingBiometricUserId = null;
           final deviceLockNotifier = ref.read(deviceLockProvider.notifier);
           await _handlePostLoginSave();
           if (!mounted) return;
           deviceLockNotifier.markUnlocked();
-          await _handlePostLoginNavigation(user);
         },
         guest: () => context.go(postAuthRoute(ref.read(appFlavorProvider))),
         error: (msg) {
           _postLoginHandled = false;
-          _passwordSignInPending = false;
-          final pendingBiometricUserId = _pendingBiometricUserId;
-          _pendingBiometricUserId = null;
-          if (pendingBiometricUserId != null) {
-            ref
-                .read(authStateProvider.notifier)
-                .invalidateBiometricCredentials(userId: pendingBiometricUserId);
-            _checkBiometric();
-            context.showAppSnackBar(l10n.biometricStaleCredentials);
-          } else if (_isConfirmationRequiredError(msg)) {
+          if (_isConfirmationRequiredError(msg)) {
             _offerConfirmationResend();
           } else {
             final kind = classifyAuthFailure(msg);
@@ -982,20 +675,6 @@ class _LoginPageState extends ConsumerState<LoginPage>
               ),
             ),
           ),
-          // Overlay in the empty corner opposite the back button: takes no
-          // layout space and moves nothing in the login form.
-          if (_savedAccounts.isNotEmpty && !_isCustomer)
-            PositionedDirectional(
-              top: 4,
-              end: 20,
-              child: Builder(
-                builder: (btnContext) => _SavedAccountsButton(
-                  onPressed: isLoading
-                      ? null
-                      : () => _openSavedAccounts(btnContext),
-                ),
-              ),
-            ),
         ],
       ),
     );
@@ -1093,7 +772,8 @@ class _LoginPageState extends ConsumerState<LoginPage>
               onTap: () => context.push('/forgot-password'),
             ),
           ),
-          const SizedBox(height: 14),
+          _buildSaveSwitch(l10n),
+          const SizedBox(height: 8),
           Row(
             children: [
               Expanded(
@@ -1106,11 +786,51 @@ class _LoginPageState extends ConsumerState<LoginPage>
               ),
               const SizedBox(width: 12),
               _BiometricIconButton(
-                onPressed: isLoading ? null : _authenticateWithBiometric,
+                onPressed: isLoading ? null : _fingerprintSessions,
               ),
             ],
           ),
         ],
+      ),
+    );
+  }
+
+  /// Always visible on the form so saving an account is never a one-time,
+  /// forgotten choice: on means the next successful sign-in offers (or keeps)
+  /// the fingerprint-locked save, off means it never asks.
+  Widget _buildSaveSwitch(AppLocalizations l10n) {
+    return Semantics(
+      container: true,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: () => unawaited(_setSaveOff(!_saveOff)),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 48),
+          child: Row(
+            children: [
+              Icon(
+                Icons.fingerprint_rounded,
+                size: 22,
+                color: AuthTone.of(context).title,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  l10n.saveAccountSwitchLabel,
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                    color: AuthTone.of(context).title,
+                  ),
+                ),
+              ),
+              Switch(
+                value: !_saveOff,
+                onChanged: (v) => unawaited(_setSaveOff(!v)),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -1172,40 +892,6 @@ class _BiometricIconButton extends StatelessWidget {
             Icons.fingerprint_rounded,
             color: Colors.white,
             size: 34,
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// Small round button beside sign-in that opens the saved accounts popup.
-class _SavedAccountsButton extends StatelessWidget {
-  const _SavedAccountsButton({required this.onPressed});
-
-  final VoidCallback? onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    return Tooltip(
-      message: AppLocalizations.of(context).savedAccounts,
-      child: GestureDetector(
-        onTap: onPressed,
-        behavior: HitTestBehavior.opaque,
-        // 4dp transparent ring: 44dp tap target, same 36dp look.
-        child: Padding(
-          padding: const EdgeInsets.all(4),
-          child: Container(
-            padding: const EdgeInsets.all(9),
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.8),
-              borderRadius: BorderRadius.circular(14),
-            ),
-            child: const Icon(
-              Icons.people_alt_rounded,
-              color: AuthKit.ink,
-              size: 18,
-            ),
           ),
         ),
       ),

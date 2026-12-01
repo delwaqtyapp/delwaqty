@@ -29,3 +29,37 @@ BEGIN
     RAISE EXCEPTION '584 postcheck failed';
   END IF;
 END $$;
+
+-- 584 (b): the 484 Arabic trigger (_notifications_localize_ar) only knew the
+-- old body with the supervisor UUID; after the patch above its regexp no
+-- longer matches, so Arabic members would get the English body. Map the exact
+-- new body to Arabic WITHOUT the UUID; the old regexp branch stays for old
+-- rows. Same in-place anchor rules: anchor exactly once, marker guard,
+-- re-runnable no-op (#1063).
+
+DO $$
+DECLARE
+  v_def text;
+  v_anchor constant text := $A$      m := regexp_match(v_b, '^You now have admin access\. Your supervisor is (.*)$');$A$;
+  v_replacement constant text := $R$      IF v_b = 'You now have admin access.' THEN NEW.body := 'بقى عندك صلاحية مسؤول.'; END IF; /* 584 */
+      m := regexp_match(v_b, '^You now have admin access\. Your supervisor is (.*)$');$R$;
+BEGIN
+  IF to_regprocedure('public._notifications_localize_ar()') IS NULL THEN
+    RAISE EXCEPTION '584 aborted: _notifications_localize_ar missing';
+  END IF;
+  v_def := pg_get_functiondef(to_regprocedure('public._notifications_localize_ar()'));
+  IF position('/* 584 */' in v_def) > 0 THEN
+    RETURN; -- already applied
+  END IF;
+  IF (length(v_def) - length(replace(v_def, v_anchor, ''))) / length(v_anchor) <> 1 THEN
+    RAISE EXCEPTION '584 aborted: localization anchor not found exactly once in _notifications_localize_ar - reconcile drift before patching';
+  END IF;
+  EXECUTE replace(v_def, v_anchor, v_replacement);
+  -- postcheck: marker in, anchor line still present exactly once (kept for old rows)
+  v_def := pg_get_functiondef(to_regprocedure('public._notifications_localize_ar()'));
+  IF position('/* 584 */' in v_def) = 0
+     OR (length(v_def) - length(replace(v_def, v_anchor, ''))) / length(v_anchor) <> 1 THEN
+    RAISE EXCEPTION '584 postcheck failed on _notifications_localize_ar';
+  END IF;
+END $$;
+

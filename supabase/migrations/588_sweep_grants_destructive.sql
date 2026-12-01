@@ -7,9 +7,11 @@
 -- T4 is a SUBSET on purpose: _merchant_is_active, is_merchant_owner, _owns_merchant_row
 --    stay anon-executable (anon-visible policies on branches/offers/reviews call them;
 --    the customer app has a guest mode, 449 granted them deliberately).
--- Known side effect: provider_documents has an ALL policy TO public that calls
--- _provider_is_owner(); anon still holds a table grant there, so an anon SELECT now
--- errors (permission denied for function) instead of returning 0 rows. No client use.
+-- _provider_is_owner (provider_documents, service_bookings policies TO public; anon keeps SELECT
+--    grants there) and _storage_doc_admin_scope (storage policies) stay anon-executable: revoking
+--    would turn anon SELECTs on those tables into errors instead of empty results.
+-- is_admin: only the supplied-identity is_admin(uuid) overload is revoked from anon. The zero-arg
+--    public.is_admin() stays anon-executable (413 grants it on purpose; many public-role policies call it).
 
 -- T1: SECURITY DEFINER search RPCs return whole merchants/products rows (bypass RLS and the
 --     column guards). No client caller. Keep service_role.
@@ -43,8 +45,8 @@ DECLARE r regprocedure;
 BEGIN
   FOR r IN SELECT p.oid::regprocedure FROM pg_proc p
             WHERE p.pronamespace = 'public'::regnamespace
-              AND p.proname IN ('_provider_is_owner', '_storage_doc_admin_scope', '_user_verified_badge',
-                                'is_admin', 'service_provider_effective_pricing')
+              AND (p.proname IN ('_user_verified_badge', 'service_provider_effective_pricing')
+                   OR (p.proname = 'is_admin' AND p.pronargs = 1))
   LOOP
     EXECUTE format('REVOKE EXECUTE ON FUNCTION %s FROM PUBLIC, anon', r);
     EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO authenticated, service_role', r);

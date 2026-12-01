@@ -10,8 +10,8 @@ BEGIN
   END LOOP;
   FOR r IN SELECT p.oid::regprocedure FROM pg_proc p
             WHERE p.pronamespace = 'public'::regnamespace
-              AND p.proname IN ('_provider_is_owner', '_storage_doc_admin_scope', '_user_verified_badge',
-                                'is_admin', 'service_provider_effective_pricing')
+              AND (p.proname IN ('_user_verified_badge', 'service_provider_effective_pricing')
+                    OR (p.proname = 'is_admin' AND p.pronargs = 1))
   LOOP
     EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO anon', r);
   END LOOP;

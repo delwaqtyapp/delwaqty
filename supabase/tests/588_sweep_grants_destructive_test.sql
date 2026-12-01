@@ -10,12 +10,12 @@ begin
     assert has_function_privilege('service_role', r, 'execute'), 'T1 service_role lost '||r;
   end loop;
   -- T4 revoked set
-  for r in select p.oid::regprocedure from pg_proc p where p.pronamespace='public'::regnamespace and p.proname in ('_provider_is_owner','_storage_doc_admin_scope','_user_verified_badge','is_admin','service_provider_effective_pricing') loop
+  for r in select p.oid::regprocedure from pg_proc p where p.pronamespace='public'::regnamespace and (p.proname in ('_user_verified_badge','service_provider_effective_pricing') or (p.proname='is_admin' and p.pronargs=1)) loop
     assert not has_function_privilege('anon', r, 'execute'), 'T4 anon executes '||r;
     assert has_function_privilege('authenticated', r, 'execute'), 'T4 authenticated lost '||r;
   end loop;
   -- T4 kept on purpose (guest browsing policies)
-  for r in select p.oid::regprocedure from pg_proc p where p.pronamespace='public'::regnamespace and p.proname in ('_merchant_is_active','is_merchant_owner','_owns_merchant_row','auth_methods','request_whatsapp_otp','whatsapp_otp_status','campaign_published_for_storage') loop
+  for r in select p.oid::regprocedure from pg_proc p where p.pronamespace='public'::regnamespace and p.proname in ('_merchant_is_active','is_merchant_owner','_owns_merchant_row','_provider_is_owner','_storage_doc_admin_scope','auth_methods','request_whatsapp_otp','whatsapp_otp_status','campaign_published_for_storage') loop
     assert has_function_privilege('anon', r, 'execute'), 'anon must keep '||r;
   end loop;
   -- T3a
@@ -53,7 +53,21 @@ begin
   select count(*) into n from public.service_reviews_public; assert n >= 2, 'anon view empty';
   begin perform 1 from public.service_reviews limit 1; assert false, 'anon read base table';
   exception when insufficient_privilege then null; end;
-  begin perform public.is_admin(); assert false, 'anon is_admin';
+  -- zero-arg is_admin() stays callable by anon (413/418); guest policy evaluation must not error
+  perform public.is_admin();
+  begin perform public.is_admin(gen_random_uuid()); assert false, 'anon is_admin(uuid)';
+  exception when insufficient_privilege then null; end;
+  -- guest SELECT must return rows or empty, never an error, wherever anon holds a table grant
+  declare t text;
+  begin
+    foreach t in array array['regions','categories','service_categories','service_providers','platform_settings',
+        'service_providers_with_effective_pricing','provider_documents','service_bookings','branches','merchants'] loop
+      if to_regclass('public.'||t) is not null and has_table_privilege('anon','public.'||t,'select') then
+        execute format('select 1 from public.%I limit 1', t);
+      end if;
+    end loop;
+  end;
+  begin perform 1 from public.restaurant_settings limit 1; assert false, 'anon read restaurant_settings';
   exception when insufficient_privilege then null; end;
   reset role;
 

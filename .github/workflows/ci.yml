@@ -176,6 +176,7 @@ jobs:
           -f supabase/tests/platform_public_config_564_regression.sql
           -f supabase/tests/fk_covering_indexes_565_regression.sql
           -f supabase/tests/create_order_key_566_regression.sql
+          -f supabase/tests/submit_order_payment_567_regression.sql
           -f supabase/tests/admin_review_payout_557_regression.sql
           -f supabase/tests/wallet_topup_558_regression.sql
           -f supabase/tests/wallet_pay_559_regression.sql

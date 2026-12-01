@@ -8,6 +8,7 @@ import 'package:delwaqty/domain/enums/verification_status.dart';
 import 'package:delwaqty/domain/repositories/auth_repository.dart';
 import 'package:delwaqty/data/datasources/remote/supabase_auth_data_source.dart';
 import 'package:delwaqty/data/datasources/remote/supabase_profile_data_source.dart';
+import 'package:delwaqty/data/local/pending_signup_store.dart';
 import 'package:delwaqty/data/models/user_model.dart';
 import 'package:delwaqty/core/errors/exceptions.dart';
 import 'package:delwaqty/services/logger/app_logger.dart';
@@ -21,7 +22,15 @@ final authRepositoryImplProvider = Provider<AuthRepositoryImpl>((ref) {
 });
 
 class AuthRepositoryImpl implements AuthRepository {
-  AuthRepositoryImpl(this._dataSource, this._profileDataSource, this._logger);
+  AuthRepositoryImpl(
+    this._dataSource,
+    this._profileDataSource,
+    this._logger, {
+    PendingSignupStore? pendingStore,
+  }) : _pending = pendingStore ?? PendingSignupStore();
+
+  final PendingSignupStore _pending;
+  final Set<String> _flushing = {};
 
   final SupabaseAuthDataSource _dataSource;
   final SupabaseProfileDataSource _profileDataSource;
@@ -36,6 +45,10 @@ class AuthRepositoryImpl implements AuthRepository {
       final response = await _dataSource.signInWithEmail(
         email: email,
         password: password,
+      );
+      await _flushPendingSignup(
+        response.user?.id,
+        response.user?.email ?? email,
       );
       return _mapAuthResponse(response);
     } on sb.AuthException catch (e) {
@@ -60,6 +73,7 @@ class AuthRepositoryImpl implements AuthRepository {
         identifier: identifier,
         password: password,
       );
+      await _flushPendingSignup(response.user?.id, response.user?.email);
       return _mapAuthResponse(response);
     } on sb.AuthException catch (e) {
       _logger.e('Identifier sign in error', e);
@@ -120,6 +134,41 @@ class AuthRepositoryImpl implements AuthRepository {
           drivingLicenseBytes: drivingLicenseBytes,
           drivingLicenseFileName: drivingLicenseFileName,
         );
+      } else if (response.user != null) {
+        // Email confirmation is on: there is no session yet, so storage and
+        // profile writes would be refused. Keep the picked files on this
+        // device and upload them after the first signed-in session.
+        final files = <String, ({String name, Uint8List bytes})>{
+          if (idCardBytes != null && idCardFileName != null)
+            'id_card': (name: idCardFileName, bytes: idCardBytes),
+          if (profilePhotoBytes != null && profilePhotoFileName != null)
+            'profile_photo': (
+              name: profilePhotoFileName,
+              bytes: profilePhotoBytes,
+            ),
+          if (tradeLicenseBytes != null && tradeLicenseFileName != null)
+            'trade_license': (
+              name: tradeLicenseFileName,
+              bytes: tradeLicenseBytes,
+            ),
+          if (drivingLicenseBytes != null && drivingLicenseFileName != null)
+            'driving_license': (
+              name: drivingLicenseFileName,
+              bytes: drivingLicenseBytes,
+            ),
+        };
+        if (files.isNotEmpty) {
+          await _pending.save(
+            PendingSignup(
+              email: email,
+              userType: userType.code,
+              language: language,
+              fullName: fullName,
+              phone: phone,
+              files: files,
+            ),
+          );
+        }
       }
       return _mapAuthResponse(response);
     } on sb.AuthException catch (e) {
@@ -131,6 +180,41 @@ class AuthRepositoryImpl implements AuthRepository {
     } catch (e) {
       _logger.e('Unexpected sign up error', e);
       throw ServerException(message: e.toString());
+    }
+  }
+
+  /// Uploads files kept by [signUpWithEmail] when there was no session. Runs
+  /// after a signed-in session for the same email. Silent: on any failure the
+  /// pending files stay for the next sign-in.
+  Future<void> _flushPendingSignup(String? userId, String? email) async {
+    if (userId == null || email == null || email.isEmpty) return;
+    final key = email.trim().toLowerCase();
+    if (!_flushing.add(key)) return;
+    try {
+      final p = await _pending.load(email);
+      if (p == null) return;
+      ({String name, Uint8List bytes})? f(String slot) => p.files[slot];
+      await _persistSignUpProfile(
+        userId: userId,
+        email: email,
+        fullName: p.fullName,
+        phone: p.phone,
+        userType: UserType.fromCode(p.userType),
+        language: p.language,
+        idCardBytes: f('id_card')?.bytes,
+        idCardFileName: f('id_card')?.name,
+        profilePhotoBytes: f('profile_photo')?.bytes,
+        profilePhotoFileName: f('profile_photo')?.name,
+        tradeLicenseBytes: f('trade_license')?.bytes,
+        tradeLicenseFileName: f('trade_license')?.name,
+        drivingLicenseBytes: f('driving_license')?.bytes,
+        drivingLicenseFileName: f('driving_license')?.name,
+      );
+      await _pending.clear(email);
+    } catch (e) {
+      _logger.e('Pending signup upload failed; will retry at next sign in', e);
+    } finally {
+      _flushing.remove(key);
     }
   }
 
@@ -416,6 +500,11 @@ class AuthRepositoryImpl implements AuthRepository {
       final event = state.event;
       final session = state.session;
       final user = session?.user;
+      if (event == sb.AuthChangeEvent.signedIn && user != null) {
+        // The confirmation link signs the user in without going through
+        // signInWith*: upload any files kept at registration.
+        _flushPendingSignup(user.id, user.email);
+      }
       return AuthEvent(
         type: _mapEventType(event),
         userId: user?.id,

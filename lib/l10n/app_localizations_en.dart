@@ -1043,6 +1043,20 @@ class AppLocalizationsEn extends AppLocalizations {
       'No merchants found nearby. Try expanding your search.';
 
   @override
+  String homeDistanceKm(String km) {
+    return '$km km';
+  }
+
+  @override
+  String homeDistanceMeters(String m) {
+    return '$m m';
+  }
+
+  @override
+  String get homeNearbyWidened =>
+      'Nothing close by, so these are the nearest places.';
+
+  @override
   String get checkYourEmail => 'Check Your Email';
 
   @override

@@ -23,6 +23,7 @@ import 'package:delwaqty/shared/widgets/premium_empty_state.dart';
 import 'package:delwaqty/shared/widgets/shimmer_loading.dart';
 import 'package:delwaqty/shared/widgets/design/premium_card.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
+import 'package:delwaqty/features/customer/home/domain/discovery_distance.dart';
 import 'package:delwaqty/features/customer/home/domain/home_domain.dart';
 import 'package:delwaqty/features/customer/home/presentation/widgets/category_visuals.dart';
 import 'package:delwaqty/features/customer/home/domain/entities/platform_category.dart';
@@ -860,6 +861,16 @@ class _DiscoveryContent extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final entriesAsync = ref.watch(discoveryEntriesProvider);
     final mode = ref.watch(discoveryModeProvider);
+    final placement = ref.watch(discoveryPlacementProvider).asData?.value;
+    final l10n = AppLocalizations.of(context);
+    String? distanceOf(DiscoveryEntry e) {
+      final km = placement?.distanceKm[discoveryKey(e)];
+      if (km == null) return null;
+      final d = formatDistance(km);
+      return d.meters
+          ? l10n.homeDistanceMeters(d.value)
+          : l10n.homeDistanceKm(d.value);
+    }
 
     return AnimatedSwitcher(
       duration: const Duration(milliseconds: 300),
@@ -921,13 +932,32 @@ class _DiscoveryContent extends ConsumerWidget {
           return Column(
             key: ValueKey('entries_${mode.name}_${entries.length}'),
             children: [
+              if (mode == DiscoveryMode.nearby && (placement?.widened ?? false))
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
+                  child: Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: Text(
+                      l10n.homeNearbyWidened,
+                      key: const ValueKey('home-nearby-widened'),
+                      style: AppTextStyles.labelMedium.copyWith(
+                        color: context.colorScheme.onSurfaceVariant,
+                        letterSpacing: 0,
+                      ),
+                    ),
+                  ),
+                ),
               for (var i = 0; i < entries.length; i++)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
                   child: _PlayfulServiceCardReveal(
                     key: ValueKey('card_${mode.name}_$i'),
                     index: i,
-                    child: _buildEntryCard(context, entries[i]),
+                    child: _buildEntryCard(
+                      context,
+                      entries[i],
+                      distanceOf(entries[i]),
+                    ),
                   ),
                 ),
             ],
@@ -937,7 +967,11 @@ class _DiscoveryContent extends ConsumerWidget {
     );
   }
 
-  Widget _buildEntryCard(BuildContext context, DiscoveryEntry entry) {
+  Widget _buildEntryCard(
+    BuildContext context,
+    DiscoveryEntry entry,
+    String? distance,
+  ) {
     if (entry is MerchantDiscoveryEntry) {
       final merchant = entry.merchant;
       return _HomeDiscoveryListCard(
@@ -955,13 +989,16 @@ class _DiscoveryContent extends ConsumerWidget {
             : AppLocalizations.of(context).closed,
         rating: merchant.rating,
         ratingCount: merchant.ratingCount,
-        subtitle: merchant.deliveryAvailable && (merchant.deliveryFee ?? 0) > 0
-            ? '${(merchant.deliveryFee ?? 0).toStringAsFixed(0)} ${AppLocalizations.of(context).currencySymbol}'
-            : merchant.deliveryAvailable
-            ? AppLocalizations.of(context).freeDelivery
-            : merchant.estimatedDeliveryMinutes != null
-            ? '${merchant.estimatedDeliveryMinutes} ${AppLocalizations.of(context).minutesShort}'
-            : null,
+        subtitle: _joinSubtitle(
+          distance,
+          merchant.deliveryAvailable && (merchant.deliveryFee ?? 0) > 0
+              ? '${(merchant.deliveryFee ?? 0).toStringAsFixed(0)} ${AppLocalizations.of(context).currencySymbol}'
+              : merchant.deliveryAvailable
+              ? AppLocalizations.of(context).freeDelivery
+              : merchant.estimatedDeliveryMinutes != null
+              ? '${merchant.estimatedDeliveryMinutes} ${AppLocalizations.of(context).minutesShort}'
+              : null,
+        ),
         favoriteId: merchant.id,
         onTap: () => context.push('/market/merchant/${merchant.id}'),
       );
@@ -983,9 +1020,12 @@ class _DiscoveryContent extends ConsumerWidget {
             : AppLocalizations.of(context).unavailable,
         rating: provider.rating,
         ratingCount: provider.ratingCount,
-        subtitle: provider.hourlyRate != null
-            ? '${provider.hourlyRate!.toStringAsFixed(0)} ${AppLocalizations.of(context).currencySymbol}${AppLocalizations.of(context).perHour}'
-            : null,
+        subtitle: _joinSubtitle(
+          distance,
+          provider.hourlyRate != null
+              ? '${provider.hourlyRate!.toStringAsFixed(0)} ${AppLocalizations.of(context).currencySymbol}${AppLocalizations.of(context).perHour}'
+              : null,
+        ),
         onTap: () => context.push(
           '/home-services/category/${provider.categoryType.name}',
           extra: provider,
@@ -994,6 +1034,13 @@ class _DiscoveryContent extends ConsumerWidget {
     }
     return const SizedBox.shrink();
   }
+}
+
+/// "4.2 km · 15 EGP": the distance first, then the price or time line.
+String? _joinSubtitle(String? distance, String? rest) {
+  if (distance == null) return rest;
+  if (rest == null) return distance;
+  return '$distance \u2022 $rest';
 }
 
 class _PromoCarousel extends ConsumerStatefulWidget {

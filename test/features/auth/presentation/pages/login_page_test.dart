@@ -15,6 +15,7 @@ import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/pages/login_page.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
+import 'package:delwaqty/shared/widgets/auth/auth_kit.dart';
 
 class _FakeAuthNotifier extends AuthStateNotifier {
   @override
@@ -197,6 +198,23 @@ void main() {
       await SharedPreferences.getInstance(),
     );
   });
+
+  for (final flavor in AppFlavor.values) {
+    testWidgets(
+      'login has no back button when it is the root (${flavor.name})',
+      (tester) async {
+        await tester.pumpWidget(
+          _buildTestApp(
+            store: store,
+            prefsService: prefsService,
+            flavor: flavor,
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byType(AuthBackButton), findsNothing);
+      },
+    );
+  }
 
   testWidgets(
     'fingerprint button tells the user to sign in once when nothing is saved',

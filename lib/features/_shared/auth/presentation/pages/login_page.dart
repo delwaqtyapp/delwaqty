@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:local_auth/local_auth.dart';
 import 'package:delwaqty/core/config/app_mode_provider.dart';
+import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/core/utils/validators.dart';
@@ -168,6 +169,9 @@ class _LoginPageState extends ConsumerState<LoginPage>
   }
 
   void _onLogin() async {
+    // Retry (snackbar action) and the button can both land here: never start a
+    // second sign-in while one is pending.
+    if (ref.read(authStateProvider) is AuthLoading) return;
     if (!_formKey.currentState!.validate()) {
       _shakeController.forward(from: 0);
       return;
@@ -892,7 +896,17 @@ class _LoginPageState extends ConsumerState<LoginPage>
           } else if (_isConfirmationRequiredError(msg)) {
             _offerConfirmationResend();
           } else {
-            context.showAppSnackBar(msg);
+            final kind = classifyAuthFailure(msg);
+            final canRetry =
+                kind == AuthFailureKind.network ||
+                kind == AuthFailureKind.timeout ||
+                kind == AuthFailureKind.server;
+            context.showAppSnackBar(
+              authFailureText(l10n, msg),
+              isError: kind != AuthFailureKind.other,
+              actionLabel: canRetry ? l10n.retry : null,
+              onAction: canRetry ? _onLogin : null,
+            );
           }
         },
       );

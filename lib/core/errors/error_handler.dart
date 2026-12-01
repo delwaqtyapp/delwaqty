@@ -1,7 +1,57 @@
 import 'package:delwaqty/core/errors/failures.dart';
 import 'package:delwaqty/core/errors/exceptions.dart';
 
+/// Fixed failure texts. The UI maps these back to localized strings (see
+/// `authFailureText`), so the Arabic here is only a last-resort fallback.
+const String kNetworkFailureText =
+    'لا يوجد اتصال بالإنترنت. يرجى التحقق من الشبكة.';
+const String kTimeoutFailureText = 'انتهت مهلة الطلب. يرجى المحاولة مرة أخرى.';
+const String kServerFailureText = 'خطأ في الخادم. يرجى المحاولة لاحقاً.';
+const String kSessionFailureText = 'انتهت الجلسة. يرجى تسجيل الدخول مرة أخرى.';
+
+/// True when [text] is a transport/library exception string that must never be
+/// shown to a person (host names, errno, request URIs, exception class names).
+bool looksLikeRawTransportError(String text) {
+  final t = text.toLowerCase();
+  return t.contains('socketexception') ||
+      t.contains('clientexception') ||
+      t.contains('handshakeexception') ||
+      t.contains('failed host lookup') ||
+      t.contains('errno =') ||
+      t.contains('connection refused') ||
+      t.contains('connection reset') ||
+      t.contains('network is unreachable') ||
+      t.contains('connection closed') ||
+      t.contains('xmlhttprequest') ||
+      t.contains('retryablefetch');
+}
+
+bool _looksLikeRawTimeout(String text) {
+  final t = text.toLowerCase();
+  return t.contains('timeoutexception') ||
+      t.contains('timed out') ||
+      t.contains('future not completed');
+}
+
+bool _looksLikeBadRefreshToken(String text) {
+  final t = text.toLowerCase();
+  return t.contains('refresh_token_not_found') ||
+      t.contains('refresh_token_already_used') ||
+      t.contains('invalid refresh token') ||
+      t.contains('refresh token not found');
+}
+
 Failure handleException(Object error) {
+  final raw = error is AppException ? error.message : error.toString();
+  if (looksLikeRawTransportError(raw)) {
+    return const Failure.network(message: kNetworkFailureText);
+  }
+  if (_looksLikeRawTimeout(raw)) {
+    return const Failure.network(message: kTimeoutFailureText);
+  }
+  if (_looksLikeBadRefreshToken(raw)) {
+    return const Failure.auth(message: kSessionFailureText);
+  }
   if (error is AppException) {
     return switch (error) {
       ServerException(:final message, :final statusCode) => Failure.server(
@@ -26,26 +76,22 @@ Failure handleException(Object error) {
   if (message.contains('SocketException') ||
       message.contains('Connection refused') ||
       message.contains('Network is unreachable')) {
-    return const Failure.network(
-      message: 'لا يوجد اتصال بالإنترنت. يرجى التحقق من الشبكة.',
-    );
+    return const Failure.network(message: kNetworkFailureText);
   }
   if (message.contains('TimeoutException') || message.contains('Timed out')) {
-    return const Failure.network(
-      message: 'انتهت مهلة الطلب. يرجى المحاولة مرة أخرى.',
-    );
+    return const Failure.network(message: kTimeoutFailureText);
   }
 
   return const Failure.unexpected(message: 'حدث خطأ غير متوقع.');
 }
 
 String _friendlyMessage(String message, int? statusCode) {
-  if (statusCode == 401) return 'انتهت الجلسة. يرجى تسجيل الدخول مرة أخرى.';
+  if (statusCode == 401) return kSessionFailureText;
   if (statusCode == 403) return 'ليس لديك صلاحية لتنفيذ هذا الإجراء.';
   if (statusCode == 404) return 'المورد غير موجود.';
   if (statusCode == 429) return 'طلبات كثيرة جداً. يرجى الانتظار قليلاً.';
   if (statusCode != null && statusCode >= 500) {
-    return 'خطأ في الخادم. يرجى المحاولة لاحقاً.';
+    return kServerFailureText;
   }
   return message;
 }

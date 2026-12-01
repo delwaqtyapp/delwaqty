@@ -9215,6 +9215,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get authHaveAccount => 'Already have an account?';
 
   @override
+  String get authSessionExpired => 'Your session ended. Please sign in again.';
+
+  @override
   String get authSignupFailed =>
       'We could not create your account right now. Please try again later.';
 

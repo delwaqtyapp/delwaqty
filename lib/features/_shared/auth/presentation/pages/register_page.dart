@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:delwaqty/core/config/app_mode_provider.dart';
+import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:delwaqty/core/router/post_auth_route.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
@@ -104,8 +105,12 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
             ),
           );
         },
-        error: (message) =>
-            context.showAppSnackBar(signupErrorText(l10n, message)),
+        error: (message) => context.showAppSnackBar(
+          classifyAuthFailure(message) == AuthFailureKind.other
+              ? signupErrorText(l10n, message)
+              : authFailureText(l10n, message),
+          isError: true,
+        ),
       );
     });
 

@@ -9128,6 +9128,9 @@ class AppLocalizationsAr extends AppLocalizations {
   String get authHaveAccount => 'لديك حساب بالفعل؟';
 
   @override
+  String get authSessionExpired => 'انتهت الجلسة. سجّل دخولك من جديد.';
+
+  @override
   String get authSignupFailed => 'تعذر إنشاء حسابك الآن. حاول مرة أخرى لاحقًا.';
 
   @override

@@ -1,3 +1,4 @@
+import 'package:delwaqty/core/errors/error_handler.dart';
 import 'package:delwaqty/core/errors/exceptions.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:flutter/widgets.dart';
@@ -74,7 +75,9 @@ AppErrorKind classifyAppError(Object? error) {
 
   final message = _readStringField(error, 'message') ?? error.toString();
   final lowered = message.toLowerCase();
-  if (lowered.contains('failed to fetch') ||
+  if (lowered.contains('failed host lookup') ||
+      lowered.contains('clientexception') ||
+      lowered.contains('failed to fetch') ||
       lowered.contains('network') ||
       lowered.contains('connection') ||
       lowered.contains('socket')) {
@@ -209,3 +212,41 @@ String adminActionErrorMessage(AppLocalizations l10n, Object? error) =>
 
 String adminActionErrorText(BuildContext context, Object? error) =>
     adminActionErrorMessage(AppLocalizations.of(context), error);
+
+/// How a sign-in failure message should be shown, and whether a retry makes
+/// sense for it.
+enum AuthFailureKind { network, timeout, server, session, other }
+
+AuthFailureKind classifyAuthFailure(String? message) {
+  final m = message ?? '';
+  if (m == kNetworkFailureText || looksLikeRawTransportError(m)) {
+    return AuthFailureKind.network;
+  }
+  if (m == kTimeoutFailureText ||
+      m.toLowerCase().contains('timeoutexception') ||
+      m.toLowerCase().contains('timed out')) {
+    return AuthFailureKind.timeout;
+  }
+  if (m == kServerFailureText) return AuthFailureKind.server;
+  if (m == kSessionFailureText) return AuthFailureKind.session;
+  return AuthFailureKind.other;
+}
+
+/// Localized text for a message carried by `AuthState.error`. Network, timeout,
+/// server and expired-session failures become short sentences in the app
+/// language; the technical detail stays in the log. Other (already friendly)
+/// messages pass through unchanged.
+String authFailureText(AppLocalizations l10n, String? message) {
+  switch (classifyAuthFailure(message)) {
+    case AuthFailureKind.network:
+      return l10n.noConnection;
+    case AuthFailureKind.timeout:
+      return l10n.errorTimeout;
+    case AuthFailureKind.server:
+      return l10n.errorServerIssue;
+    case AuthFailureKind.session:
+      return l10n.authSessionExpired;
+    case AuthFailureKind.other:
+      return message ?? l10n.tryAgain;
+  }
+}

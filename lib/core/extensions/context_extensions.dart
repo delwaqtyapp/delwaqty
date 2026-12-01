@@ -20,10 +20,25 @@ extension ContextExtensions on BuildContext {
 
   Locale get currentLocale => Localizations.localeOf(this);
 
-  void showAppSnackBar(String message, {bool isError = false}) {
+  void showAppSnackBar(
+    String message, {
+    bool isError = false,
+    String? actionLabel,
+    VoidCallback? onAction,
+  }) {
     ScaffoldMessenger.of(this).showTrackedSnackBar(
       SnackBar(
         content: Text(message),
+        duration: (actionLabel != null && onAction != null)
+            ? const Duration(seconds: 8)
+            : const Duration(seconds: 4),
+        action: (actionLabel != null && onAction != null)
+            ? SnackBarAction(
+                label: actionLabel,
+                textColor: colorScheme.onError,
+                onPressed: onAction,
+              )
+            : null,
         backgroundColor: isError ? colorScheme.error : null,
         behavior: SnackBarBehavior.floating,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),

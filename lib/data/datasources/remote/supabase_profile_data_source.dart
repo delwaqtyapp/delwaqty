@@ -262,6 +262,12 @@ class SupabaseProfileDataSource {
 
     fetch();
 
+    // Migration 421 removed `users` from the supabase_realtime publication, so
+    // the stream below only delivers its initial snapshot. Re-read the row on a
+    // slow timer so verification, avatar and name changes still show up
+    // without a restart.
+    final refetch = Timer.periodic(const Duration(seconds: 30), (_) => fetch());
+
     final subscription = _client
         .from(_tableName)
         .stream(primaryKey: ['id'])
@@ -273,6 +279,7 @@ class SupabaseProfileDataSource {
         });
 
     controller.onCancel = () {
+      refetch.cancel();
       subscription.cancel();
       if (!controller.isClosed) {
         controller.close();

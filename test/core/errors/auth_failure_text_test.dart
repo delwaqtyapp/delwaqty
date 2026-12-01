@@ -88,6 +88,11 @@ void main() {
       expect(authFailureText(l, kSessionFailureText), l.authSessionExpired);
       expect(authFailureText(l, kSignInUnavailableText), l.errorServerIssue);
       expect(
+        authFailureText(l, kInvalidCredentialsText),
+        l.authInvalidCredentials,
+      );
+      expect(authFailureText(l, kTooManyAttemptsText), l.authTooManyAttempts);
+      expect(
         classifyAuthFailure(kSignInUnavailableText),
         AuthFailureKind.server,
       );

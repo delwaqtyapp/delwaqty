@@ -3342,6 +3342,8 @@
   "authTermsRequired": "You need to accept the terms to continue.",
   "authHaveAccount": "Already have an account?",
   "authSessionExpired": "Your session ended. Please sign in again.",
+  "authInvalidCredentials": "Wrong username or password.",
+  "authTooManyAttempts": "Too many attempts. Please try again in a little while.",
   "authSignupFailed": "We could not create your account right now. Please try again later.",
   "authApplicantHint": "New here? Create a customer account first, then tap \"Work with us\" in your profile to apply.",
   "resetPasswordTitle": "Set a new password",

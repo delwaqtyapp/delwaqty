@@ -11,6 +11,9 @@ const String kServerFailureText = 'خطأ في الخادم. يرجى المحا
 /// Thrown by the auth data source for any transport or malformed-response failure
 /// of the username sign-in path. English by design (data layer); the UI maps it.
 const String kSignInUnavailableText = 'Sign in is temporarily unavailable.';
+const String kInvalidCredentialsText = 'Invalid username or password.';
+const String kTooManyAttemptsText =
+    'Too many attempts. Please try again later.';
 const String kSessionFailureText = 'انتهت الجلسة. يرجى تسجيل الدخول مرة أخرى.';
 
 /// True when [text] is a transport/library exception string that must never be

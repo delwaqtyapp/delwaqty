@@ -92,10 +92,10 @@ class SupabaseAuthDataSource {
           code == 'invalid_credentials' ||
           e.status == 400 ||
           code == 'bad_request') {
-        throw const AuthException('Invalid username or password.');
+        throw const AuthException(kInvalidCredentialsText);
       }
       if (e.status == 429 || code == 'too_many_attempts') {
-        throw const AuthException('Too many attempts. Please try again later.');
+        throw const AuthException(kTooManyAttemptsText);
       }
       throw const AuthException(kSignInUnavailableText);
     } on AuthException {

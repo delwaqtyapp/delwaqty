@@ -17372,6 +17372,18 @@ abstract class AppLocalizations {
   /// **'Your session ended. Please sign in again.'**
   String get authSessionExpired;
 
+  /// No description provided for @authInvalidCredentials.
+  ///
+  /// In en, this message translates to:
+  /// **'Wrong username or password.'**
+  String get authInvalidCredentials;
+
+  /// No description provided for @authTooManyAttempts.
+  ///
+  /// In en, this message translates to:
+  /// **'Too many attempts. Please try again in a little while.'**
+  String get authTooManyAttempts;
+
   /// No description provided for @authSignupFailed.
   ///
   /// In en, this message translates to:

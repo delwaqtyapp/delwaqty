@@ -9218,6 +9218,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get authSessionExpired => 'Your session ended. Please sign in again.';
 
   @override
+  String get authInvalidCredentials => 'Wrong username or password.';
+
+  @override
+  String get authTooManyAttempts =>
+      'Too many attempts. Please try again in a little while.';
+
+  @override
   String get authSignupFailed =>
       'We could not create your account right now. Please try again later.';
 

@@ -709,8 +709,10 @@ class OrderCommissionLines extends ConsumerWidget {
               ),
             ),
           ),
+          // Isolate as LTR so a leading minus stays in front of the number
+          // in RTL instead of jumping behind it.
           Text(
-            value,
+            '\u2066$value\u2069',
             style: theme.textTheme.bodySmall?.copyWith(
               fontWeight: bold ? FontWeight.bold : null,
             ),

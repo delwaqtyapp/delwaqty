@@ -2884,7 +2884,7 @@
   "@merchantDeliveryTimeHelper": {
     "description": "Merchant storefront: delivery time helper"
   },
-  "merchantDeliveryPolicyNote": "الأرقام دي بيضبطها فريق دلوقتي. للتعديل كلّم الدعم.",
+  "merchantDeliveryPolicyNote": "الأرقام دي بتضبطها إدارة تطبيق دلوقتي. للتعديل كلّم الدعم.",
   "@merchantDeliveryPolicyNote": {
     "description": "Merchant storefront: note that delivery policy is set by the team"
   },

@@ -8262,7 +8262,7 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get merchantDeliveryPolicyNote =>
-      'الأرقام دي بيضبطها فريق دلوقتي. للتعديل كلّم الدعم.';
+      'الأرقام دي بتضبطها إدارة تطبيق دلوقتي. للتعديل كلّم الدعم.';
 
   @override
   String get barcodeScanToFill => 'امسح لملء الحقل';

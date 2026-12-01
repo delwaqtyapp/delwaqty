@@ -57,7 +57,7 @@ BEGIN
   SELECT count(*) INTO n FROM public.commission_rules WHERE entity_type='account' AND entity_key=m::text AND is_active;
   ASSERT n = 2, '590: expected current + pending rule, got '||n;
   UPDATE public.commission_rules SET effective_from = CURRENT_DATE - 1 WHERE entity_type='account' AND entity_key=m::text AND rate=8;
-  UPDATE public.commission_rules SET effective_to = CURRENT_DATE - 2 WHERE entity_type='account' AND entity_key=m::text AND rate=4.5;
+  UPDATE public.commission_rules SET effective_from = CURRENT_DATE - 5, effective_to = CURRENT_DATE - 2 WHERE entity_type='account' AND entity_key=m::text AND rate=4.5;
   ASSERT public.get_commission_rate('merchant','restaurant',m) = 8, '590: scheduled rate did not take over';
 
   -- own-rate read: merchant and driver see their own value, a stranger sees none

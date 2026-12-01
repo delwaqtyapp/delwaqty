@@ -41,13 +41,14 @@ BEGIN
 
   PERFORM set_config('request.jwt.claim.sub', p1::text, true);
   PERFORM set_config('role','authenticated',true);
-  v_err := NULL; v_state := NULL;
+  v_err := NULL; v_state := NULL; a := NULL;
   BEGIN
-    PERFORM public.update_service_booking_status(b1, 'completed');
+    a := public.update_service_booking_status(b1, 'completed');
   EXCEPTION WHEN OTHERS THEN v_err := SQLERRM; v_state := SQLSTATE; END;
   PERFORM set_config('role','none',true);
   ASSERT v_err = 'COMMISSION_RATE_MISSING provider' AND v_state = 'P0001',
-    '596A: completion without a rule did not raise fail-loud: ' || COALESCE(v_err,'<no error>') || ' ' || COALESCE(v_state,'');
+    '596A: completion without a rule did not raise fail-loud: err=' || COALESCE(v_err,'<no error>')
+      || ' state=' || COALESCE(v_state,'') || ' ret=' || COALESCE(a::text,'<null>');
   ASSERT (SELECT status FROM public.service_bookings WHERE id = b1) = 'inProgress',
     '596A: status changed despite the raise';
   ASSERT NOT EXISTS (SELECT 1 FROM public.platform_commissions

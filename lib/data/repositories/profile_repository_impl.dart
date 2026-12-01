@@ -102,11 +102,12 @@ class ProfileRepositoryImpl implements ProfileRepository {
     required String userId,
     required List<int> bytes,
     required String fileName,
+    String folder = 'documents',
   }) async {
     try {
       return await _dataSource.uploadFile(
         userId: userId,
-        folder: 'documents',
+        folder: folder,
         bytes: Uint8List.fromList(bytes),
         fileName: fileName,
       );

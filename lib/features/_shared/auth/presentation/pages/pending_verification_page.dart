@@ -129,10 +129,14 @@ class _PendingVerificationPageState
         bytes: idCardBytes,
         fileName: _idCardFile!.name,
       );
+      // The ID card lands in the private identity-documents bucket (the
+      // default 'documents' folder is in the private set); the profile photo
+      // is a public asset and goes to profile_photos.
       final profilePhotoUrl = await uploadDocument(
         userId: user.id,
         bytes: profilePhotoBytes,
         fileName: _profilePhotoFile!.name,
+        folder: 'profile_photos',
       );
       if (_isReapply) {
         await ref.read(reapplyVerificationUseCaseProvider)(

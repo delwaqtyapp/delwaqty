@@ -173,6 +173,7 @@ class _FakeProfileRepository implements ProfileRepository {
     required String userId,
     required List<int> bytes,
     required String fileName,
+    String folder = 'documents',
   }) async => throw UnimplementedError();
 
   @override

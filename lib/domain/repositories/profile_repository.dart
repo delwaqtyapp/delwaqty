@@ -25,6 +25,7 @@ abstract class ProfileRepository {
     required String userId,
     required List<int> bytes,
     required String fileName,
+    String folder = 'documents',
   });
   Future<void> reapplyVerification({
     required String userId,

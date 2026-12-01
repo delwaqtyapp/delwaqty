@@ -8,11 +8,6 @@ import 'package:delwaqty/core/utils/upload_content_type.dart';
 import 'package:delwaqty/services/logger/app_logger.dart';
 import 'package:delwaqty/data/models/user_model.dart';
 
-/// Signed-URL lifetime for private identity documents: long enough for the
-/// admin verification console to open the file, short enough that a leaked
-/// link expires on its own.
-const int _signedUrlSeconds = 3600;
-
 final supabaseProfileDataSourceProvider = Provider<SupabaseProfileDataSource>((
   ref,
 ) {
@@ -151,15 +146,19 @@ class SupabaseProfileDataSource {
   }
 
   /// Folders that hold legally sensitive identity documents. They MUST go to
-  /// the private `identity-documents` bucket (migration 103) and are served
-  /// through short-lived signed URLs, never `getPublicUrl`. Uploading them to
-  /// the public `profiles` bucket made every national ID card, trade licence
-  /// and driving licence readable by anyone holding the URL.
+  /// the private `identity-documents` bucket (migration 103) and are stored as
+  /// paths; viewers mint short-lived signed URLs on demand, never
+  /// `getPublicUrl`. Uploading them to a public bucket made every national ID
+  /// card, trade licence and driving licence readable by anyone holding the URL.
   static const Set<String> _privateDocumentFolders = {
     'id_cards',
     'trade_licenses',
     'driving_licenses',
     'verification',
+    // 'documents' is the folder uploadDocument uses (pending-verification ID
+    // card). It used to fall through to the PUBLIC profile-photos bucket
+    // (storage audit S8); identity documents never belong there.
+    'documents',
   };
 
   static const String _publicBucket = 'profile-photos';
@@ -201,20 +200,15 @@ class SupabaseProfileDataSource {
         return _client.storage.from(bucket).getPublicUrl(path);
       }
 
-      return await _signedUrl(bucket, path);
+      // Private uploads return the storage PATH, not a URL: anything else
+      // (public or signed) stored in the database either stays readable
+      // forever or expires. Viewers sign the path on demand
+      // (resolveIdentityDocumentUrl).
+      return path;
     } catch (e, stack) {
       _logger.e('Failed to upload file to $folder for $userId', e, stack);
       rethrow;
     }
-  }
-
-  /// Signed URL for a private object. Signature lasts long enough for the
-  /// admin verification console to open it, without making it permanent.
-  Future<String> _signedUrl(String bucket, String path) async {
-    final signed = await _client.storage
-        .from(bucket)
-        .createSignedUrl(path, _signedUrlSeconds);
-    return signed;
   }
 
   Future<void> deleteProfile(String userId) async {

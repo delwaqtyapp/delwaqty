@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
+import 'package:delwaqty/core/utils/identity_document_url.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:delwaqty/domain/enums/user_type.dart';
 import 'package:delwaqty/services/admin/admin_providers.dart';
@@ -43,6 +44,7 @@ class AdminVerificationsPage extends ConsumerStatefulWidget {
 class _AdminVerificationsPageState
     extends ConsumerState<AdminVerificationsPage> {
   String? _processingUserId;
+  bool _viewingDocument = false;
 
   Future<void> _decide(
     VerificationRequest request, {
@@ -129,55 +131,75 @@ class _AdminVerificationsPageState
     return (reason == null || reason.isEmpty) ? null : reason;
   }
 
-  void _showDocument({required String url, required String label}) {
+  Future<void> _showDocument({
+    required String url,
+    required String label,
+  }) async {
+    if (_viewingDocument) return;
+    _viewingDocument = true;
     final l10n = AppLocalizations.of(context);
-    showDialog(
-      context: context,
-      builder: (context) => Dialog(
-        backgroundColor: Colors.transparent,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Align(
-              alignment: AlignmentDirectional.topEnd,
-              child: IconButton(
-                tooltip: l10n.close,
-                icon: const Icon(Icons.close_rounded, color: Colors.white),
-                onPressed: () => Navigator.of(context).pop(),
+    try {
+      // Legacy rows hold a public URL; new rows hold an identity-documents
+      // storage path that must be signed on demand (S8).
+      final resolved = await resolveIdentityDocumentUrl(
+        Supabase.instance.client,
+        url,
+      );
+      if (!mounted) return;
+      await showDialog(
+        context: context,
+        builder: (context) => Dialog(
+          backgroundColor: Colors.transparent,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Align(
+                alignment: AlignmentDirectional.topEnd,
+                child: IconButton(
+                  tooltip: l10n.close,
+                  icon: const Icon(Icons.close_rounded, color: Colors.white),
+                  onPressed: () => Navigator.of(context).pop(),
+                ),
               ),
-            ),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(16),
-              child: InteractiveViewer(
-                maxScale: 5,
-                child: Image.network(
-                  url,
-                  fit: BoxFit.contain,
-                  loadingBuilder: (context, child, progress) {
-                    if (progress == null) return child;
-                    return const SizedBox(
+              ClipRRect(
+                borderRadius: BorderRadius.circular(16),
+                child: InteractiveViewer(
+                  maxScale: 5,
+                  child: Image.network(
+                    resolved,
+                    fit: BoxFit.contain,
+                    loadingBuilder: (context, child, progress) {
+                      if (progress == null) return child;
+                      return const SizedBox(
+                        width: 240,
+                        height: 320,
+                        child: Center(child: CircularProgressIndicator()),
+                      );
+                    },
+                    errorBuilder: (context, error, stack) => Container(
                       width: 240,
                       height: 320,
-                      child: Center(child: CircularProgressIndicator()),
-                    );
-                  },
-                  errorBuilder: (context, error, stack) => Container(
-                    width: 240,
-                    height: 320,
-                    color: Colors.black54,
-                    alignment: Alignment.center,
-                    child: Text(
-                      label,
-                      style: const TextStyle(color: Colors.white),
+                      color: Colors.black54,
+                      alignment: Alignment.center,
+                      child: Text(
+                        label,
+                        style: const TextStyle(color: Colors.white),
+                      ),
                     ),
                   ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
-      ),
-    );
+      );
+    } catch (e) {
+      if (mounted) {
+        context.showAppSnackBar(appErrorText(context, e), isError: true);
+      }
+    } finally {
+      _viewingDocument = false;
+    }
   }
 
   Future<void> _decideMultiService(
@@ -710,6 +732,17 @@ class _VerificationDocsSection extends ConsumerWidget {
   }
 }
 
+// Thumbnail URLs are resolved once per stored value and cached, so rebuilding
+// the grid does not mint a new signed URL every frame.
+final Map<String, Future<String>> _documentThumbUrlCache = {};
+
+Future<String> _resolvedDocumentThumbUrl(String stored) {
+  return _documentThumbUrlCache.putIfAbsent(
+    stored,
+    () => resolveIdentityDocumentUrl(Supabase.instance.client, stored),
+  );
+}
+
 class _DocumentThumb extends StatelessWidget {
   const _DocumentThumb({
     required this.label,
@@ -734,27 +767,42 @@ class _DocumentThumb extends StatelessWidget {
           children: [
             ClipRRect(
               borderRadius: BorderRadius.circular(14),
-              child: Image.network(
-                url,
-                height: 110,
-                width: double.infinity,
-                fit: BoxFit.cover,
-                loadingBuilder: (context, child, progress) {
-                  if (progress == null) return child;
-                  return const SizedBox(
+              child: FutureBuilder<String>(
+                // New rows store an identity-documents path, legacy rows a
+                // public URL; resolve (and cache) before showing (S8, #1067).
+                future: _resolvedDocumentThumbUrl(url),
+                builder: (context, snapshot) {
+                  final resolved = snapshot.data;
+                  if (resolved == null) {
+                    return const SizedBox(
+                      height: 110,
+                      width: double.infinity,
+                      child: Center(child: CircularProgressIndicator()),
+                    );
+                  }
+                  return Image.network(
+                    resolved,
                     height: 110,
                     width: double.infinity,
-                    child: Center(child: CircularProgressIndicator()),
+                    fit: BoxFit.cover,
+                    loadingBuilder: (context, child, progress) {
+                      if (progress == null) return child;
+                      return const SizedBox(
+                        height: 110,
+                        width: double.infinity,
+                        child: Center(child: CircularProgressIndicator()),
+                      );
+                    },
+                    errorBuilder: (context, error, stack) => SizedBox(
+                      height: 110,
+                      width: double.infinity,
+                      child: Icon(
+                        Icons.broken_image_outlined,
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                    ),
                   );
                 },
-                errorBuilder: (context, error, stack) => SizedBox(
-                  height: 110,
-                  width: double.infinity,
-                  child: Icon(
-                    Icons.broken_image_outlined,
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  ),
-                ),
               ),
             ),
             Positioned.fill(

@@ -144,8 +144,11 @@ class OfferFlowGate {
 }
 
 class _DeliveryHubBodyState extends ConsumerState<_DeliveryHubBody> {
-  bool _offerShowing = false;
   final OfferFlowGate _offerGate = OfferFlowGate();
+  // Ride ids whose offer flow already ran this session; the drain skips
+  // them so a rejected or timed-out offer still in the stream is not
+  // shown again.
+  final Set<String> _handledOfferRideIds = <String>{};
   String? _pushedDeliveryId;
 
   String get _driverId => widget.profile.id;
@@ -275,7 +278,7 @@ class _DeliveryHubBodyState extends ConsumerState<_DeliveryHubBody> {
           if (online)
             AnimatedFadeIn(
               delay: const Duration(milliseconds: 200),
-              child: _RadarPulseWidget(paused: _offerShowing),
+              child: _RadarPulseWidget(paused: _offerGate.isBusy),
             )
           else
             AnimatedFadeIn(
@@ -291,7 +294,6 @@ class _DeliveryHubBodyState extends ConsumerState<_DeliveryHubBody> {
   }
 
   Future<void> _presentOffer(RideOffer offer) async {
-    _offerShowing = true;
     unawaited(HapticFeedback.mediumImpact());
     final messenger = ScaffoldMessenger.of(context);
     final l10n = AppLocalizations.of(context);
@@ -306,10 +308,7 @@ class _DeliveryHubBodyState extends ConsumerState<_DeliveryHubBody> {
       isScrollControlled: true,
       builder: (_) => _DeliveryOfferSheet(offer: offer),
     );
-    if (!mounted) {
-      _offerShowing = false;
-      return;
-    }
+    if (!mounted) return;
     if (accepted == true) {
       try {
         await ref
@@ -343,9 +342,28 @@ class _DeliveryHubBodyState extends ConsumerState<_DeliveryHubBody> {
         SnackBar(content: Text(l10n.offerTimedOut)),
       );
     }
-    // Held true for the whole flow (sheet + accept/reject call) so the gate
-    // keeps out a second offer while an action is still in flight.
-    _offerShowing = false;
+    _handledOfferRideIds.add(offer.rideId);
+    // The offers stream does not re-emit while the gate is busy, so an
+    // offer that arrived during this flow would never be shown. Once the
+    // flow ends, present the first pending offer this session has not
+    // handled yet. Skipped when the offer was accepted: the driver is on
+    // the way to the active delivery. Deferred one turn so the gate has
+    // released (its run is what we are inside).
+    if (accepted == true) return;
+    final pending =
+        ref.read(deliveryOffersProvider(_driverId)).value ??
+        const <RideOffer>[];
+    final next = pending
+        .where((o) => !_handledOfferRideIds.contains(o.rideId))
+        .firstOrNull;
+    if (next != null) {
+      unawaited(
+        Future(() {
+          if (!mounted) return;
+          unawaited(_offerGate.run(() => _presentOffer(next)));
+        }),
+      );
+    }
   }
 
   void _showCapabilitiesSheet(BuildContext context, WidgetRef ref) {

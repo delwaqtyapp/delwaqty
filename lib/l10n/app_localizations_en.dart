@@ -11384,4 +11384,94 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get permStateOnOwnerOnly => 'On · owner only';
+
+  @override
+  String get idVerificationTitle => 'ID verification';
+
+  @override
+  String get idVerificationNone => 'Not submitted';
+
+  @override
+  String get idVerificationNoneSubtitle =>
+      'Take a photo of your ID and send it';
+
+  @override
+  String get idVerificationPending => 'Under review';
+
+  @override
+  String get idVerificationPendingSubtitle => 'We\'re reviewing your request';
+
+  @override
+  String get idVerificationVerified => 'Verified';
+
+  @override
+  String get idVerificationVerifiedSubtitle => 'Your account is verified';
+
+  @override
+  String get idVerificationRejected => 'Rejected';
+
+  @override
+  String idVerificationRejectedReason(String reason) {
+    return 'Rejected: $reason';
+  }
+
+  @override
+  String get idVerificationSheetIntro =>
+      'Take a photo of your national ID and your account gets verified';
+
+  @override
+  String get idVerificationPickPhoto => 'Photograph the ID';
+
+  @override
+  String get idVerificationRetakePhoto => 'Retake the photo';
+
+  @override
+  String get idVerificationPrivacy => 'Only the admin team can see the photo';
+
+  @override
+  String get idVerificationSubmit => 'Send request';
+
+  @override
+  String get idVerificationSuccessTitle => 'Request received';
+
+  @override
+  String get idVerificationSuccessBody =>
+      'We\'ll review the photo and get back to you soon';
+
+  @override
+  String get idVerificationAlreadyPending =>
+      'You already have a request under review';
+
+  @override
+  String get idVerificationAlreadyVerified =>
+      'Your account is already verified';
+
+  @override
+  String get idVerificationSubmitFailed =>
+      'The request didn\'t go through. Try again';
+
+  @override
+  String get idVerificationUnsupportedType =>
+      'This file type isn\'t supported. Choose a photo';
+
+  @override
+  String get idVerificationTooLarge =>
+      'The file is too big. It must be 10 MB or less';
+
+  @override
+  String get workRequestsTabApplications => 'Applications';
+
+  @override
+  String get workRequestsTabIdVerifications => 'ID verification';
+
+  @override
+  String get idVerificationsEmpty => 'No verification requests here';
+
+  @override
+  String get idVerificationRejectReasonHint =>
+      'Write the rejection reason here';
+
+  @override
+  String get idVerificationReasonShownToCustomer =>
+      'The customer will see this reason';
 }

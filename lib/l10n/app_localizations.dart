@@ -21167,6 +21167,162 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'On · owner only'**
   String get permStateOnOwnerOnly;
+
+  /// No description provided for @idVerificationTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'ID verification'**
+  String get idVerificationTitle;
+
+  /// No description provided for @idVerificationNone.
+  ///
+  /// In en, this message translates to:
+  /// **'Not submitted'**
+  String get idVerificationNone;
+
+  /// No description provided for @idVerificationNoneSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Take a photo of your ID and send it'**
+  String get idVerificationNoneSubtitle;
+
+  /// No description provided for @idVerificationPending.
+  ///
+  /// In en, this message translates to:
+  /// **'Under review'**
+  String get idVerificationPending;
+
+  /// No description provided for @idVerificationPendingSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'We\'re reviewing your request'**
+  String get idVerificationPendingSubtitle;
+
+  /// No description provided for @idVerificationVerified.
+  ///
+  /// In en, this message translates to:
+  /// **'Verified'**
+  String get idVerificationVerified;
+
+  /// No description provided for @idVerificationVerifiedSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Your account is verified'**
+  String get idVerificationVerifiedSubtitle;
+
+  /// No description provided for @idVerificationRejected.
+  ///
+  /// In en, this message translates to:
+  /// **'Rejected'**
+  String get idVerificationRejected;
+
+  /// No description provided for @idVerificationRejectedReason.
+  ///
+  /// In en, this message translates to:
+  /// **'Rejected: {reason}'**
+  String idVerificationRejectedReason(String reason);
+
+  /// No description provided for @idVerificationSheetIntro.
+  ///
+  /// In en, this message translates to:
+  /// **'Take a photo of your national ID and your account gets verified'**
+  String get idVerificationSheetIntro;
+
+  /// No description provided for @idVerificationPickPhoto.
+  ///
+  /// In en, this message translates to:
+  /// **'Photograph the ID'**
+  String get idVerificationPickPhoto;
+
+  /// No description provided for @idVerificationRetakePhoto.
+  ///
+  /// In en, this message translates to:
+  /// **'Retake the photo'**
+  String get idVerificationRetakePhoto;
+
+  /// No description provided for @idVerificationPrivacy.
+  ///
+  /// In en, this message translates to:
+  /// **'Only the admin team can see the photo'**
+  String get idVerificationPrivacy;
+
+  /// No description provided for @idVerificationSubmit.
+  ///
+  /// In en, this message translates to:
+  /// **'Send request'**
+  String get idVerificationSubmit;
+
+  /// No description provided for @idVerificationSuccessTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Request received'**
+  String get idVerificationSuccessTitle;
+
+  /// No description provided for @idVerificationSuccessBody.
+  ///
+  /// In en, this message translates to:
+  /// **'We\'ll review the photo and get back to you soon'**
+  String get idVerificationSuccessBody;
+
+  /// No description provided for @idVerificationAlreadyPending.
+  ///
+  /// In en, this message translates to:
+  /// **'You already have a request under review'**
+  String get idVerificationAlreadyPending;
+
+  /// No description provided for @idVerificationAlreadyVerified.
+  ///
+  /// In en, this message translates to:
+  /// **'Your account is already verified'**
+  String get idVerificationAlreadyVerified;
+
+  /// No description provided for @idVerificationSubmitFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'The request didn\'t go through. Try again'**
+  String get idVerificationSubmitFailed;
+
+  /// No description provided for @idVerificationUnsupportedType.
+  ///
+  /// In en, this message translates to:
+  /// **'This file type isn\'t supported. Choose a photo'**
+  String get idVerificationUnsupportedType;
+
+  /// No description provided for @idVerificationTooLarge.
+  ///
+  /// In en, this message translates to:
+  /// **'The file is too big. It must be 10 MB or less'**
+  String get idVerificationTooLarge;
+
+  /// No description provided for @workRequestsTabApplications.
+  ///
+  /// In en, this message translates to:
+  /// **'Applications'**
+  String get workRequestsTabApplications;
+
+  /// No description provided for @workRequestsTabIdVerifications.
+  ///
+  /// In en, this message translates to:
+  /// **'ID verification'**
+  String get workRequestsTabIdVerifications;
+
+  /// No description provided for @idVerificationsEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No verification requests here'**
+  String get idVerificationsEmpty;
+
+  /// No description provided for @idVerificationRejectReasonHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Write the rejection reason here'**
+  String get idVerificationRejectReasonHint;
+
+  /// No description provided for @idVerificationReasonShownToCustomer.
+  ///
+  /// In en, this message translates to:
+  /// **'The customer will see this reason'**
+  String get idVerificationReasonShownToCustomer;
 }
 
 class _AppLocalizationsDelegate

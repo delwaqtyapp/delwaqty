@@ -11272,4 +11272,85 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get permStateOnOwnerOnly => 'شغّال · لصاحب الحساب بس';
+
+  @override
+  String get idVerificationTitle => 'توثيق الحساب بالبطاقة';
+
+  @override
+  String get idVerificationNone => 'لسه متقدمش';
+
+  @override
+  String get idVerificationNoneSubtitle => 'صوّر البطاقة وقدّمها';
+
+  @override
+  String get idVerificationPending => 'تحت المراجعة';
+
+  @override
+  String get idVerificationPendingSubtitle => 'بنراجع طلبك دلوقتي';
+
+  @override
+  String get idVerificationVerified => 'موثّق';
+
+  @override
+  String get idVerificationVerifiedSubtitle => 'حسابك موثّق';
+
+  @override
+  String get idVerificationRejected => 'اترفض';
+
+  @override
+  String idVerificationRejectedReason(String reason) {
+    return 'اترفض: $reason';
+  }
+
+  @override
+  String get idVerificationSheetIntro => 'صوّر البطاقة الشخصية وحسابك هيتوثّق';
+
+  @override
+  String get idVerificationPickPhoto => 'صوّر البطاقة';
+
+  @override
+  String get idVerificationRetakePhoto => 'صوّر تاني';
+
+  @override
+  String get idVerificationPrivacy => 'الصورة بتظهر للإدارة بس';
+
+  @override
+  String get idVerificationSubmit => 'إرسال الطلب';
+
+  @override
+  String get idVerificationSuccessTitle => 'طلبك وصل';
+
+  @override
+  String get idVerificationSuccessBody => 'هنراجع الصورة ونرد عليك قريب';
+
+  @override
+  String get idVerificationAlreadyPending => 'عندك طلب تحت المراجعة بالفعل';
+
+  @override
+  String get idVerificationAlreadyVerified => 'حسابك موثّق بالفعل';
+
+  @override
+  String get idVerificationSubmitFailed => 'الطلب ماوصلش. جرّب تاني';
+
+  @override
+  String get idVerificationUnsupportedType =>
+      'نوع الملف ده مش مدعوم. اختار صورة';
+
+  @override
+  String get idVerificationTooLarge => 'الملف كبير أوي. لازم ميزيدش عن 10 ميجا';
+
+  @override
+  String get workRequestsTabApplications => 'طلبات الشغل';
+
+  @override
+  String get workRequestsTabIdVerifications => 'توثيق الحساب';
+
+  @override
+  String get idVerificationsEmpty => 'مفيش طلبات توثيق هنا';
+
+  @override
+  String get idVerificationRejectReasonHint => 'اكتب سبب الرفض هنا';
+
+  @override
+  String get idVerificationReasonShownToCustomer => 'السبب هيظهر للعميل';
 }

@@ -19,6 +19,7 @@ DO $$ DECLARE t record; BEGIN
     ASSERT v_name = t.u1::text||'/storefront/ret.png', '593: INSERT RETURNING failed';
     UPDATE storage.objects SET name = t.u1::text||'/storefront/ret2.png' WHERE bucket_id='profile-photos' AND name = v_name;
     GET DIAGNOSTICS v_n = ROW_COUNT; ASSERT v_n = 1, '593: owner update touched '||v_n;
+    PERFORM set_config('storage.allow_delete_query','true',true);
     DELETE FROM storage.objects WHERE bucket_id='profile-photos' AND name = t.u1::text||'/storefront/ret2.png';
     GET DIAGNOSTICS v_n = ROW_COUNT; ASSERT v_n = 1, '593: owner delete removed '||v_n;
   END;
@@ -32,6 +33,7 @@ DO $$ DECLARE t record; BEGIN
     DECLARE v_n int; BEGIN
     UPDATE storage.objects SET name = t.u1::text||'/storefront/x.png' WHERE bucket_id='profile-photos' AND name = t.u1::text||'/products/p.png';
     GET DIAGNOSTICS v_n = ROW_COUNT; ASSERT v_n = 0, '593: another user updated a file';
+    PERFORM set_config('storage.allow_delete_query','true',true);
     DELETE FROM storage.objects WHERE bucket_id='profile-photos' AND name = t.u1::text||'/products/p.png';
     GET DIAGNOSTICS v_n = ROW_COUNT; ASSERT v_n = 0, '593: another user deleted a file';
   END;

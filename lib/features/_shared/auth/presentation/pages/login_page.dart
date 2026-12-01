@@ -920,13 +920,10 @@ class _LoginPageState extends ConsumerState<LoginPage>
                 curve: Curves.easeOut,
               ),
               child: AuthColumn(
-                onBack: () {
-                  if (context.canPop()) {
-                    context.pop();
-                  } else {
-                    context.go('/welcome');
-                  }
-                },
+                // Only when there is a screen to go back to (the customer
+                // welcome page pushes login). When login is the root (admin,
+                // driver, provider, or a redirect), there is no back button.
+                onBack: Navigator.canPop(context) ? () => context.pop() : null,
                 children: [
                   const SizedBox(height: 4),
                   const AuthLogo(height: 210),

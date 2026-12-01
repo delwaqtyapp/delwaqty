@@ -9160,7 +9160,55 @@ class AppLocalizationsEn extends AppLocalizations {
   String get workRequestsEmpty => 'No pending work requests';
 
   @override
+  String get workRequestsEmptyApproved => 'No approved applications';
+
+  @override
+  String get workRequestsEmptyRejected => 'No rejected applications';
+
+  @override
+  String get workRequestsEmptyAll => 'No applications yet';
+
+  @override
   String get workRequestsOwnerOnly => 'Only the owner can review work requests';
+
+  @override
+  String get workRequestDetails => 'Application details';
+
+  @override
+  String get workRequestViewDetails => 'View details';
+
+  @override
+  String get workRequestSubmittedAt => 'Submitted';
+
+  @override
+  String get workRequestsTitleShort => 'Applications';
+
+  @override
+  String get workRequestFilterType => 'Type';
+
+  @override
+  String get workRequestRejectTitle => 'Reject application';
+
+  @override
+  String get workRequestReasonRequired => 'Rejection reason required';
+
+  @override
+  String get workRequestNoDocuments => 'No documents attached';
+
+  @override
+  String get workRequestTypeAreaAdmin => 'Area admin';
+
+  @override
+  String get workRequestFieldFullName => 'Full name';
+
+  @override
+  String get workRequestFieldService => 'Service';
+
+  @override
+  String get workRequestDocuments => 'Documents';
+
+  @override
+  String get adminUrgentInbox => 'Needs attention now';
 
   @override
   String get workRequestTypeMerchant => 'Merchant';

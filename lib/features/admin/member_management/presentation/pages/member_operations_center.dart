@@ -3,7 +3,9 @@ import 'package:delwaqty/core/theme/app_spacing.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart'
     show TrackedSnackBar;
 
+import 'package:delwaqty/features/admin/financial/presentation/providers/admin_financial_providers.dart';
 import 'package:delwaqty/shared/widgets/genie_art.dart';
+import 'package:delwaqty/shared/widgets/work_requests_pending_badge.dart';
 
 import 'dart:async';
 
@@ -112,55 +114,64 @@ class _MemberOperationsCenterState
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
               children: [
-                _MemberQuickAction(
+                MemberQuickActionTile(
                   icon: Icons.admin_panel_settings_rounded,
                   label: l10n.assignSubAdmin,
                   color: AppColors.brandPurple,
                   onTap: () => _showAssignAdminFromMembersSheet(context),
                 ),
-                _MemberQuickAction(
+                MemberQuickActionTile(
                   icon: Icons.verified_user_rounded,
                   label: l10n.adminVerifications,
                   color: AppColors.successLight,
                   onTap: () => context.push('/admin/verifications'),
                 ),
-                _MemberQuickAction(
+                // Owner-only while the 555 gate is owner-only (#985)
+                if (ref.watch(adminIsOwnerProvider).value ?? false)
+                  MemberQuickActionTile(
+                    icon: Icons.work_outline_rounded,
+                    label: l10n.workRequestsTitleShort,
+                    color: AppColors.brandTeal,
+                    badge: const WorkRequestsPendingBadge(),
+                    onTap: () => context.push('/admin/work-requests'),
+                  ),
+                MemberQuickActionTile(
                   icon: Icons.fact_check_rounded,
                   label: l10n.adminApprovals,
                   color: AppColors.brandBlue,
                   onTap: () => context.push('/admin/approvals'),
                 ),
-                _MemberQuickAction(
+                MemberQuickActionTile(
                   icon: Icons.person_remove_rounded,
                   label: l10n.pendingDeletions,
                   color: AppColors.errorLight,
                   onTap: () => context.push('/admin/pending-deletions'),
                 ),
-                _MemberQuickAction(
+                MemberQuickActionTile(
                   icon: Icons.gavel_rounded,
                   label: l10n.sanctions,
                   color: AppColors.warningLight,
                   onTap: () => context.push('/admin/sanctions'),
                 ),
-                _MemberQuickAction(
+                MemberQuickActionTile(
                   icon: Icons.warning_amber_rounded,
                   label: l10n.complaints,
                   color: AppColors.errorLight,
                   onTap: () => context.push('/admin/complaints'),
                 ),
-                _MemberQuickAction(
+                MemberQuickActionTile(
                   icon: Icons.map_rounded,
                   label: l10n.liveTracking,
                   color: AppColors.brandTeal,
                   onTap: () => context.push('/admin/live-tracking'),
                 ),
-                _MemberQuickAction(
+                MemberQuickActionTile(
                   icon: Icons.priority_high_rounded,
                   label: l10n.adminEscalations,
                   color: AppColors.brandViolet,
                   onTap: () => context.push('/admin/escalations'),
                 ),
-                _MemberQuickAction(
+                MemberQuickActionTile(
                   icon: Icons.gpp_maybe_rounded,
                   label: l10n.tamperAlertsTitle,
                   color: Theme.of(context).colorScheme.tertiary,
@@ -833,22 +844,26 @@ class _MemberTileWidget extends StatelessWidget {
   }
 }
 
-class _MemberQuickAction extends StatelessWidget {
-  const _MemberQuickAction({
+class MemberQuickActionTile extends StatelessWidget {
+  const MemberQuickActionTile({
     required this.icon,
     required this.label,
     required this.color,
     required this.onTap,
+    this.badge,
   });
 
   final IconData icon;
   final String label;
   final Color color;
   final VoidCallback onTap;
+  final Widget? badge;
 
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
+    final cs = Theme.of(context).colorScheme;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
     return Semantics(
       container: true,
@@ -866,28 +881,40 @@ class _MemberQuickAction extends StatelessWidget {
             vertical: AppSpacing.sm,
           ),
           decoration: BoxDecoration(
-            color: Colors.white,
+            color: cs.surfaceContainerLowest,
             borderRadius: BorderRadius.circular(AppSpacing.radiusXl),
-            border: Border.all(color: AppColors.brandLavender),
+            border: Border.all(
+              color: isDark ? cs.outlineVariant : AppColors.brandLavender,
+            ),
           ),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Container(
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [
-                      Color.lerp(color, Colors.black, 0.25)!,
-                      Color.lerp(color, Colors.black, 0.1)!,
-                    ],
-                    begin: AlignmentDirectional.topStart,
-                    end: AlignmentDirectional.bottomEnd,
+              Badge(
+                isLabelVisible: badge != null,
+                backgroundColor: Colors.transparent,
+                label: badge,
+                // Physical top-right (not directional) with an outward
+                // offset: the pill hangs off the corner and never covers
+                // the icon glyph in either locale.
+                alignment: Alignment.topRight,
+                offset: const Offset(10, -6),
+                child: Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      colors: [
+                        Color.lerp(color, Colors.black, 0.25)!,
+                        Color.lerp(color, Colors.black, 0.1)!,
+                      ],
+                      begin: AlignmentDirectional.topStart,
+                      end: AlignmentDirectional.bottomEnd,
+                    ),
+                    borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
                   ),
-                  borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
+                  child: Icon(icon, size: 20, color: Colors.white),
                 ),
-                child: Icon(icon, size: 20, color: Colors.white),
               ),
               const SizedBox(height: AppSpacing.xs),
               SizedBox(
@@ -897,8 +924,13 @@ class _MemberQuickAction extends StatelessWidget {
                   maxLines: 2,
                   textAlign: TextAlign.center,
                   overflow: TextOverflow.ellipsis,
+                  // Capped scale: uncapped, "Applications" breaks mid-word
+                  // inside the 88dp tile at scale 2 (#312 review).
+                  textScaler: TextScaler.linear(
+                    MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.25),
+                  ),
                   style: t.labelSmall?.copyWith(
-                    color: AppColors.textPrimary,
+                    color: isDark ? cs.onSurface : AppColors.textPrimary,
                     fontWeight: FontWeight.w600,
                   ),
                 ),

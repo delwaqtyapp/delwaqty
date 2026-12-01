@@ -234,8 +234,12 @@ class AdminModule extends FeatureModule {
         ),
         GoRoute(
           path: 'work-requests',
-          pageBuilder: (context, state) =>
-              _adminPage(const AdminWorkRequestsPage()),
+          pageBuilder: (context, state) => _adminPage(
+            AdminWorkRequestsPage(
+              focusId: state.uri.queryParameters['id'],
+              focusType: state.uri.queryParameters['type'],
+            ),
+          ),
         ),
         GoRoute(
           path: 'commissions',

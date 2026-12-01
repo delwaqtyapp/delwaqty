@@ -17252,11 +17252,107 @@ abstract class AppLocalizations {
   /// **'No pending work requests'**
   String get workRequestsEmpty;
 
+  /// No description provided for @workRequestsEmptyApproved.
+  ///
+  /// In en, this message translates to:
+  /// **'No approved applications'**
+  String get workRequestsEmptyApproved;
+
+  /// No description provided for @workRequestsEmptyRejected.
+  ///
+  /// In en, this message translates to:
+  /// **'No rejected applications'**
+  String get workRequestsEmptyRejected;
+
+  /// No description provided for @workRequestsEmptyAll.
+  ///
+  /// In en, this message translates to:
+  /// **'No applications yet'**
+  String get workRequestsEmptyAll;
+
   /// No description provided for @workRequestsOwnerOnly.
   ///
   /// In en, this message translates to:
   /// **'Only the owner can review work requests'**
   String get workRequestsOwnerOnly;
+
+  /// No description provided for @workRequestDetails.
+  ///
+  /// In en, this message translates to:
+  /// **'Application details'**
+  String get workRequestDetails;
+
+  /// No description provided for @workRequestViewDetails.
+  ///
+  /// In en, this message translates to:
+  /// **'View details'**
+  String get workRequestViewDetails;
+
+  /// No description provided for @workRequestSubmittedAt.
+  ///
+  /// In en, this message translates to:
+  /// **'Submitted'**
+  String get workRequestSubmittedAt;
+
+  /// No description provided for @workRequestsTitleShort.
+  ///
+  /// In en, this message translates to:
+  /// **'Applications'**
+  String get workRequestsTitleShort;
+
+  /// No description provided for @workRequestFilterType.
+  ///
+  /// In en, this message translates to:
+  /// **'Type'**
+  String get workRequestFilterType;
+
+  /// No description provided for @workRequestRejectTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Reject application'**
+  String get workRequestRejectTitle;
+
+  /// No description provided for @workRequestReasonRequired.
+  ///
+  /// In en, this message translates to:
+  /// **'Rejection reason required'**
+  String get workRequestReasonRequired;
+
+  /// No description provided for @workRequestNoDocuments.
+  ///
+  /// In en, this message translates to:
+  /// **'No documents attached'**
+  String get workRequestNoDocuments;
+
+  /// No description provided for @workRequestTypeAreaAdmin.
+  ///
+  /// In en, this message translates to:
+  /// **'Area admin'**
+  String get workRequestTypeAreaAdmin;
+
+  /// No description provided for @workRequestFieldFullName.
+  ///
+  /// In en, this message translates to:
+  /// **'Full name'**
+  String get workRequestFieldFullName;
+
+  /// No description provided for @workRequestFieldService.
+  ///
+  /// In en, this message translates to:
+  /// **'Service'**
+  String get workRequestFieldService;
+
+  /// No description provided for @workRequestDocuments.
+  ///
+  /// In en, this message translates to:
+  /// **'Documents'**
+  String get workRequestDocuments;
+
+  /// No description provided for @adminUrgentInbox.
+  ///
+  /// In en, this message translates to:
+  /// **'Needs attention now'**
+  String get adminUrgentInbox;
 
   /// No description provided for @workRequestTypeMerchant.
   ///

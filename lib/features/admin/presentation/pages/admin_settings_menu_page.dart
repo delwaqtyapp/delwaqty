@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:delwaqty/shared/widgets/count_badge.dart';
+import 'package:delwaqty/shared/widgets/work_requests_pending_badge.dart';
 import 'package:delwaqty/shared/widgets/support_unread_badge.dart';
 import 'package:delwaqty/services/admin/admin_providers.dart';
 import 'package:delwaqty/core/config/app_mode_provider.dart';
@@ -409,6 +410,19 @@ class _AdminSettingsMenuPageState extends ConsumerState<AdminSettingsMenuPage> {
           color: AppColors.warningLight,
           title: l10n.adminMembersSection,
           onTap: () => context.go('/admin/members'),
+        ),
+        // Owner-only while the 555 gate is owner-only (#985)
+        Consumer(
+          builder: (context, ref, _) =>
+              (ref.watch(adminIsOwnerProvider).value ?? false)
+              ? _SectionTile(
+                  icon: Icons.work_outline_rounded,
+                  color: AppColors.brandTeal,
+                  title: l10n.adminWorkRequests,
+                  badge: const WorkRequestsPendingBadge(),
+                  onTap: () => context.go('/admin/work-requests'),
+                )
+              : const SizedBox.shrink(),
         ),
         _SectionTile(
           icon: Icons.support_agent_rounded,

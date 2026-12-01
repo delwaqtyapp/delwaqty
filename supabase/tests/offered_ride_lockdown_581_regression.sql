@@ -9,7 +9,7 @@ BEGIN
   INSERT INTO auth.users(id,email) VALUES (rider,rider::text||'@x.invalid'),(dr_u,dr_u::text||'@x.invalid'),(ot_u,ot_u::text||'@x.invalid');
   INSERT INTO public.drivers(id,user_id,full_name) VALUES (dr,dr_u,'f581');
   INSERT INTO public.rides(id,rider_id,ride_type,status,fare,recipient_name,recipient_phone,pickup_latitude,pickup_longitude,pickup_address,dropoff_latitude,dropoff_longitude,dropoff_address,dropoff_notes)
-    VALUES (r,rider,'delivery','searching',25,'Recip','01000000002',30.55555555,31.66666666,'3 Pick St, Nasr City, Cairo',30.12345678,31.23456789,'12 Some St, Maadi, Cairo','call 01999999999');
+    VALUES (r,rider,'motorcycle','searching',25,'Recip','01000000002',30.55555555,31.66666666,'3 Pick St, Nasr City, Cairo',30.12345678,31.23456789,'12 Some St, Maadi, Cairo','call 01999999999');
   INSERT INTO public.ride_requests(ride_id, driver_id, status, offered_at, expires_at) VALUES (r, dr, 'offered', now(), now() + interval '1 minute');
 
   PERFORM set_config('request.jwt.claim.sub', dr_u::text, true);

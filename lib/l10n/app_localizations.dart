@@ -9536,6 +9536,18 @@ abstract class AppLocalizations {
   /// **'Drivers'**
   String get adminDrivers;
 
+  /// No description provided for @permOrdersView.
+  ///
+  /// In en, this message translates to:
+  /// **'View orders'**
+  String get permOrdersView;
+
+  /// No description provided for @permOrdersManage.
+  ///
+  /// In en, this message translates to:
+  /// **'Manage orders'**
+  String get permOrdersManage;
+
   /// No description provided for @adminOrdersPage.
   ///
   /// In en, this message translates to:

@@ -1613,6 +1613,8 @@
   "adminUsersPage": "Users",
   "adminMerchants": "Merchants",
   "adminDrivers": "Drivers",
+  "permOrdersView": "View orders",
+  "permOrdersManage": "Manage orders",
   "adminOrdersPage": "Orders",
   "adminDeliveries": "Deliveries",
   "adminEscalations": "Escalations",

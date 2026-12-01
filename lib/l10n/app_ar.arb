@@ -1609,6 +1609,8 @@
   "adminUsersPage": "المستخدمون",
   "adminMerchants": "التجار",
   "adminDrivers": "السائقون",
+  "permOrdersView": "عرض الطلبات",
+  "permOrdersManage": "إدارة الطلبات",
   "adminOrdersPage": "الطلبات",
   "adminDeliveries": "التوصيلات",
   "adminEscalations": "التصعيدات",

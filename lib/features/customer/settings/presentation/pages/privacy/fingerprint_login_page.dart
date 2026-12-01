@@ -251,19 +251,23 @@ class _FingerprintLoginPageState extends ConsumerState<FingerprintLoginPage> {
                 horizontal: 14,
                 vertical: 6,
               ),
-              secondary: Container(
-                width: 38,
-                height: 38,
-                decoration: BoxDecoration(
-                  color: cs.primary.withValues(alpha: 0.10),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Icon(
-                  Icons.fingerprint_rounded,
-                  color: cs.primary,
-                  size: 20,
-                ),
-              ),
+              // Large text: the icon gives its width to the title so words
+              // never break mid-word.
+              secondary: MediaQuery.textScalerOf(context).scale(1) > 1.3
+                  ? null
+                  : Container(
+                      width: 38,
+                      height: 38,
+                      decoration: BoxDecoration(
+                        color: cs.primary.withValues(alpha: 0.10),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Icon(
+                        Icons.fingerprint_rounded,
+                        color: cs.primary,
+                        size: 20,
+                      ),
+                    ),
               title: Text(
                 l10n.fingerprintLogin,
                 style: context.textTheme.bodyMedium?.copyWith(

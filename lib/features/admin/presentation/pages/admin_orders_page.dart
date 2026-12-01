@@ -14,6 +14,10 @@ import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
 
+/// Filter value for the In progress card and tab: every status except
+/// delivered and cancelled, the same definition AdminOrderCounts.active uses.
+const kAdminOrdersActive = 'active';
+
 class AdminOrdersPage extends ConsumerStatefulWidget {
   const AdminOrdersPage({super.key});
 
@@ -66,6 +70,8 @@ class _AdminOrdersPageState extends ConsumerState<AdminOrdersPage> {
             ),
             child: _OrderCountCards(
               counts: ref.watch(adminOrderCountsProvider),
+              selected: _status,
+              onSelect: (v) => setState(() => _status = v),
               l10n: l10n,
               onRetry: () => ref.invalidate(adminOrderCountsProvider),
             ),
@@ -221,6 +227,7 @@ class _AdminOrdersPageState extends ConsumerState<AdminOrdersPage> {
               children: [
                 for (final e in <(String?, String)>[
                   (null, l10n.all),
+                  (kAdminOrdersActive, l10n.inProgress),
                   ('pending', l10n.pending),
                   ('delivering', l10n.inTransit),
                   ('delivered', l10n.delivered),
@@ -439,7 +446,10 @@ class _OrderTile extends StatelessWidget {
                 children: [
                   Expanded(
                     child: Text(
-                      '$customerName • $merchantName',
+                      [
+                        customerName,
+                        merchantName,
+                      ].where((p) => p.isNotEmpty).join(' • '),
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -823,7 +833,7 @@ double _textScale(BuildContext context) {
   return k < 1 ? 1 : k;
 }
 
-class _OrderStatusChip extends StatelessWidget {
+class _OrderStatusChip extends StatefulWidget {
   const _OrderStatusChip({
     required this.label,
     required this.selected,
@@ -835,7 +845,38 @@ class _OrderStatusChip extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
+  State<_OrderStatusChip> createState() => _OrderStatusChipState();
+}
+
+class _OrderStatusChipState extends State<_OrderStatusChip> {
+  @override
+  void didUpdateWidget(_OrderStatusChip old) {
+    super.didUpdateWidget(old);
+    if (widget.selected && !old.selected) _reveal();
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.selected) _reveal();
+  }
+
+  void _reveal() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      Scrollable.ensureVisible(
+        context,
+        duration: const Duration(milliseconds: 200),
+        alignment: 0.5,
+      );
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final label = widget.label;
+    final selected = widget.selected;
+    final onTap = widget.onTap;
     return Semantics(
       button: true,
       selected: selected,
@@ -914,9 +955,14 @@ List<String> adminOrderActions(
 class _OrderCountCards extends StatelessWidget {
   const _OrderCountCards({
     required this.counts,
+    required this.selected,
+    required this.onSelect,
     required this.l10n,
     required this.onRetry,
   });
+
+  final String? selected;
+  final ValueChanged<String?> onSelect;
 
   final AsyncValue<AdminOrderCounts> counts;
   final AppLocalizations l10n;
@@ -926,40 +972,55 @@ class _OrderCountCards extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = counts.value;
     String v(int? n) => n == null ? '\u2014' : '$n';
-    Widget card(String value, String label, Color color) => Expanded(
-      child: Container(
-        padding: const EdgeInsets.symmetric(
-          horizontal: AppSpacing.md,
-          vertical: AppSpacing.md,
-        ),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(AppSpacing.radiusXl),
-          border: Border.all(color: AppColors.brandLavender),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: AlignmentDirectional.centerStart,
-              child: Text(
-                value,
-                style: Theme.of(context).textTheme.headlineSmall
-                    ?.copyWith(color: color, fontWeight: FontWeight.w800),
+    Widget card(String value, String label, Color color, String? filter) =>
+        Expanded(
+          child: Semantics(
+            button: true,
+            selected: selected == filter,
+            child: InkWell(
+              borderRadius: BorderRadius.circular(AppSpacing.radiusXl),
+              onTap: () => onSelect(filter),
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppSpacing.md,
+                  vertical: AppSpacing.md,
+                ),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(AppSpacing.radiusXl),
+                  border: Border.all(
+                    color: selected == filter ? color : AppColors.brandLavender,
+                    width: selected == filter ? 2 : 1,
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: AlignmentDirectional.centerStart,
+                      child: Text(
+                        value,
+                        style: Theme.of(context).textTheme.headlineSmall
+                            ?.copyWith(
+                              color: color,
+                              fontWeight: FontWeight.w800,
+                            ),
+                      ),
+                    ),
+                    Text(
+                      label,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.labelMedium
+                          ?.copyWith(color: AppColors.textMuted),
+                    ),
+                  ],
+                ),
               ),
             ),
-            Text(
-              label,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: Theme.of(context).textTheme.labelMedium
-                  ?.copyWith(color: AppColors.textMuted),
-            ),
-          ],
-        ),
-      ),
-    );
+          ),
+        );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -976,11 +1037,21 @@ class _OrderCountCards extends StatelessWidget {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              card(v(c?.total), l10n.totalOrders, AppColors.textPrimary),
+              card(v(c?.total), l10n.totalOrders, AppColors.textPrimary, null),
               const SizedBox(width: AppSpacing.sm),
-              card(v(c?.active), l10n.inProgress, AppColors.warningLight),
+              card(
+                v(c?.active),
+                l10n.inProgress,
+                AppColors.warningLight,
+                kAdminOrdersActive,
+              ),
               const SizedBox(width: AppSpacing.sm),
-              card(v(c?.cancelled), l10n.cancelled, AppColors.errorLight),
+              card(
+                v(c?.cancelled),
+                l10n.cancelled,
+                AppColors.errorLight,
+                'cancelled',
+              ),
             ],
           ),
         ),

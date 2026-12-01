@@ -8,6 +8,8 @@ UPDATE public.commission_rules
  WHERE description LIKE '% [590]';
 -- pending future rows must go before the old one-active-per-entity index can return
 UPDATE public.commission_rules SET is_active = false WHERE is_active AND effective_from > CURRENT_DATE;
+-- the old function has no end-date gap handling: rules that were ended for a pending change run on again
+UPDATE public.commission_rules SET effective_to = NULL, updated_at = now() WHERE is_active AND effective_to IS NOT NULL AND effective_to >= CURRENT_DATE;
 -- keep only the newest active row per entity so the old unique index can be rebuilt
 UPDATE public.commission_rules c SET is_active = false
  WHERE c.is_active AND EXISTS (SELECT 1 FROM public.commission_rules n

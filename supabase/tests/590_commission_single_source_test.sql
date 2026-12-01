@@ -18,6 +18,8 @@ BEGIN
   -- merchants ignore categories; others keep them
   INSERT INTO public.commission_rules(entity_type,entity_key,rate,currency,effective_from,is_active) VALUES ('service_category','zz590',11,'EGP',CURRENT_DATE,true);
   ASSERT public.get_commission_rate('provider','zz590',NULL) = 11, '590: provider category rate lost';
+  INSERT INTO public.commission_rules(entity_type,entity_key,rate,currency,effective_from,is_active) VALUES ('service_category','juice_shop',13,'EGP',CURRENT_DATE,true);
+  ASSERT public.get_commission_rate('provider','juice_shop',NULL) = 13, '590: fixture category row not read';
   ASSERT public.get_commission_rate('merchant','juice_shop',NULL) IS NOT DISTINCT FROM public.get_commission_rate('merchant',NULL,NULL), '590: juice_shop merchant uses a category rate';
   ASSERT public.get_commission_rate('merchant','zz590',NULL) IS NOT DISTINCT FROM public.get_commission_rate('merchant',NULL,NULL), '590: merchant still uses a category rate';
 

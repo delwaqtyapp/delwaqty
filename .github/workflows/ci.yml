@@ -139,11 +139,11 @@ jobs:
           -c "create extension if not exists pgtap;"
           -f supabase/tests/vendor/supabase_test_helpers_0_0_6.sql
       - name: Seed default commission rules
-        # Production has one open-ended rule each (merchant 3, driver 7); settlement now refuses to run without them.
+        # Production has one open-ended rule each (merchant 3, driver 7, provider 7); settlement now refuses to run without them.
         run: >-
           psql "postgresql://postgres:postgres@localhost:54322/postgres"
           -v ON_ERROR_STOP=1
-          -c "insert into public.commission_rules(entity_type,entity_key,rate,currency,effective_from,is_active) select 'account_type','merchant',3,'EGP',date '2026-01-01',true where not exists (select 1 from public.commission_rules where entity_type='account_type' and entity_key='merchant' and is_active) union all select 'account_type','driver',7,'EGP',date '2026-01-01',true where not exists (select 1 from public.commission_rules where entity_type='account_type' and entity_key='driver' and is_active);"
+          -c "insert into public.commission_rules(entity_type,entity_key,rate,currency,effective_from,is_active) select 'account_type','merchant',3,'EGP',date '2026-01-01',true where not exists (select 1 from public.commission_rules where entity_type='account_type' and entity_key='merchant' and is_active) union all select 'account_type','driver',7,'EGP',date '2026-01-01',true where not exists (select 1 from public.commission_rules where entity_type='account_type' and entity_key='driver' and is_active) union all select 'account_type','provider',7,'EGP',date '2026-01-01',true where not exists (select 1 from public.commission_rules where entity_type='account_type' and entity_key='provider' and is_active);"
       - name: Run negative RLS tests
         run: >-
           psql "postgresql://postgres:postgres@localhost:54322/postgres"
@@ -189,6 +189,7 @@ jobs:
           -f supabase/tests/595_settlement_fail_loud_test.sql
           -f supabase/tests/598_coupon_value_checks_test.sql
           -f supabase/tests/597_users_reference_guard_test.sql
+          -f supabase/tests/596_settlement_fail_loud_rest_test.sql
           -f supabase/tests/delete_user_data_583_regression.sql
           -f supabase/tests/admin_create_notification_584_regression.sql
           -f supabase/tests/financial_helpers_561_regression.sql

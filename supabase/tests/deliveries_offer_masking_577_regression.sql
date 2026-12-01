@@ -3,7 +3,7 @@ BEGIN;
 DO $$
 DECLARE
   rider uuid := gen_random_uuid(); dr_u uuid := gen_random_uuid(); ow uuid := gen_random_uuid(); st uuid := gen_random_uuid();
-  dr uuid := gen_random_uuid(); m uuid := gen_random_uuid(); r uuid := gen_random_uuid();
+  dr uuid := gen_random_uuid(); m uuid := gen_random_uuid(); r uuid := gen_random_uuid(); o uuid := gen_random_uuid();
   rec record;
 BEGIN
   INSERT INTO auth.users(id,email) VALUES (rider,rider::text||'@x.invalid'),(dr_u,dr_u::text||'@x.invalid'),(ow,ow::text||'@x.invalid'),(st,st::text||'@x.invalid');
@@ -11,8 +11,11 @@ BEGIN
   INSERT INTO public.merchants(id,owner_user_id,name,address,status) VALUES (m,ow,'M','Cairo','active');
   INSERT INTO public.merchant_staff(merchant_id,user_id,is_active,username,full_name,role) VALUES (m,st,true,'st_'||left(st::text,8),'Staff One','branch_manager');
   INSERT INTO public.drivers(id,user_id,full_name) VALUES (dr,dr_u,'f577');
-  INSERT INTO public.rides(id,rider_id,ride_type,status,fare,merchant_id,recipient_name,recipient_phone,pickup_latitude,pickup_longitude,dropoff_latitude,dropoff_longitude,dropoff_address,pickup_address,dropoff_notes)
-    VALUES (r,rider,'delivery','searching',25,m,'Recip Name','01000000002',30.05,31.23,30.12345678,31.23456789,'12 Some St, Maadi, Cairo','Shop St','call 01999999999');
+  INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,payment_method,subtotal,total_amount,delivery_fee,delivery_latitude,delivery_longitude)
+    VALUES (o,rider,m,dr,'delivering','unpaid','cash',100,120,20,30.12345678,31.23456789);
+  INSERT INTO public.rides(id,rider_id,driver_id,order_id,ride_type,status,fare,merchant_id,recipient_name,recipient_phone,pickup_latitude,pickup_longitude,dropoff_latitude,dropoff_longitude,dropoff_address,pickup_address,dropoff_notes)
+    VALUES (r,rider,dr,o,'motorcycle','searching',25,m,'Recip Name','01000000002',30.05,31.23,30.12345678,31.23456789,'12 Some St, Maadi, Cairo','Shop St','call 01999999999');
+  ASSERT (SELECT count(*) FROM public.deliveries WHERE id=r) = 1, '577: view returned no row for the fixture ride';
 
   -- the rider sees everything
   PERFORM set_config('request.jwt.claim.sub', rider::text, true);

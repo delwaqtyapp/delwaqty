@@ -1034,6 +1034,20 @@ class AppLocalizationsAr extends AppLocalizations {
       'لم يتم العثور على متاجر قريبة. حاول توسيع نطاق البحث.';
 
   @override
+  String homeDistanceKm(String km) {
+    return '$km كم';
+  }
+
+  @override
+  String homeDistanceMeters(String m) {
+    return '$m م';
+  }
+
+  @override
+  String get homeNearbyWidened =>
+      'مفيش أماكن كتير قريبة منك، فدي أقرب الأماكن.';
+
+  @override
   String get checkYourEmail => 'تحقق من بريدك الإلكتروني';
 
   @override

@@ -2078,6 +2078,24 @@ abstract class AppLocalizations {
   /// **'No merchants found nearby. Try expanding your search.'**
   String get nearbyEmptyHint;
 
+  /// No description provided for @homeDistanceKm.
+  ///
+  /// In en, this message translates to:
+  /// **'{km} km'**
+  String homeDistanceKm(String km);
+
+  /// No description provided for @homeDistanceMeters.
+  ///
+  /// In en, this message translates to:
+  /// **'{m} m'**
+  String homeDistanceMeters(String m);
+
+  /// No description provided for @homeNearbyWidened.
+  ///
+  /// In en, this message translates to:
+  /// **'Not many places close by, so these are the nearest.'**
+  String get homeNearbyWidened;
+
   /// No description provided for @checkYourEmail.
   ///
   /// In en, this message translates to:

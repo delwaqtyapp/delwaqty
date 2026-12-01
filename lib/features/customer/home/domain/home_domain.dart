@@ -8,6 +8,7 @@ import 'package:delwaqty/features/customer/home_services/domain/entities/service
 import 'package:delwaqty/features/customer/home_services/domain/entities/service_category.dart';
 import 'package:delwaqty/data/repositories/category_repository_impl.dart';
 import 'package:delwaqty/data/repositories/cached_service_booking_repository.dart';
+import 'package:delwaqty/features/customer/home/domain/discovery_distance.dart';
 
 final nearbyMerchantsProvider = FutureProvider<List<Merchant>>((ref) async {
   final repo = ref.watch(merchantRepositoryProvider);
@@ -89,22 +90,13 @@ Future<List<DiscoveryEntry>> favoriteMerchantEntries({
   ];
 }
 
-final discoveryEntriesProvider = FutureProvider<List<DiscoveryEntry>>((
+/// Every merchant and booking provider the discovery list can show, before
+/// any mode filter or distance rule.
+final discoveryBaseEntriesProvider = FutureProvider<List<DiscoveryEntry>>((
   ref,
 ) async {
-  final mode = ref.watch(discoveryModeProvider);
   final repo = ref.watch(merchantRepositoryProvider);
   final serviceRepo = ref.watch(cachedServiceBookingRepositoryProvider);
-
-  if (mode == DiscoveryMode.favorites) {
-    return favoriteMerchantEntries(
-      favorites: await ref
-          .watch(favoriteRepositoryProvider)
-          .getFavorites(type: FavoriteType.merchant),
-      loadMerchant: repo.getMerchantById,
-    );
-  }
-
   final merchantsFuture = repo.getMerchants(limit: 50);
   final providersFuture = serviceRepo.getProviders();
   final merchants = await merchantsFuture;
@@ -119,12 +111,32 @@ final discoveryEntriesProvider = FutureProvider<List<DiscoveryEntry>>((
           _bookingRank(a.categoryType).compareTo(_bookingRank(b.categoryType)),
     );
   entries.addAll([for (final p in sortedProviders) ProviderDiscoveryEntry(p)]);
+  return entries;
+});
+
+final discoveryEntriesProvider = FutureProvider<List<DiscoveryEntry>>((
+  ref,
+) async {
+  final mode = ref.watch(discoveryModeProvider);
+
+  if (mode == DiscoveryMode.favorites) {
+    final repo = ref.watch(merchantRepositoryProvider);
+    return favoriteMerchantEntries(
+      favorites: await ref
+          .watch(favoriteRepositoryProvider)
+          .getFavorites(type: FavoriteType.merchant),
+      loadMerchant: repo.getMerchantById,
+    );
+  }
+
+  final entries = [...await ref.watch(discoveryBaseEntriesProvider.future)];
 
   switch (mode) {
     case DiscoveryMode.favorites:
       return const <DiscoveryEntry>[]; // handled above
     case DiscoveryMode.nearby:
-      return entries;
+      // Inside the radius first, nearest first; see placeByDistance.
+      return (await ref.watch(discoveryPlacementProvider.future)).entries;
     case DiscoveryMode.recommended:
       final rated = entries.where((e) {
         if (e is MerchantDiscoveryEntry) return e.merchant.rating >= 4.0;

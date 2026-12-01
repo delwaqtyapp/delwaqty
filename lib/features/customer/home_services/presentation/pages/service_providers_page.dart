@@ -1,11 +1,11 @@
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
 import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/core/theme/app_text_styles.dart';
+import 'package:delwaqty/features/customer/home/domain/discovery_distance.dart';
+import 'package:delwaqty/features/customer/home/domain/home_domain.dart';
 import 'package:delwaqty/features/customer/home/presentation/widgets/category_visuals.dart';
 import 'package:delwaqty/features/customer/home_services/domain/entities/service_category.dart';
 import 'package:delwaqty/features/customer/home_services/domain/entities/service_provider.dart';
@@ -40,7 +40,12 @@ class ServiceProvidersPage extends ConsumerStatefulWidget {
 class _ServiceProvidersPageState extends ConsumerState<ServiceProvidersPage> {
   late ServiceCategoryType _type =
       widget.initialType ?? ServiceCategoryType.plumbing;
-  double _radiusKm = 10;
+
+  /// null: use the platform discovery radius (default 15 km).
+  double? _radiusKm;
+
+  /// null: all cities.
+  String? _city;
 
   static const _radiusOptions = <double>[5, 10, 15, 25];
 
@@ -53,21 +58,7 @@ class _ServiceProvidersPageState extends ConsumerState<ServiceProvidersPage> {
     }
   }
 
-  double _distanceKm(ServiceProvider p, double? uLat, double? uLng) {
-    if (uLat == null || uLng == null) return 0;
-    if (p.latitude == null || p.longitude == null) return double.infinity;
-    const r = 6371.0;
-    final dLat = _toRad(p.latitude! - uLat);
-    final dLng = _toRad(p.longitude! - uLng);
-    final a =
-        math.pow(math.sin(dLat / 2), 2) +
-        math.cos(_toRad(uLat)) *
-            math.cos(_toRad(p.latitude!)) *
-            math.pow(math.sin(dLng / 2), 2);
-    return 2 * r * math.asin(math.sqrt(a));
-  }
-
-  double _toRad(double deg) => deg * math.pi / 180;
+  static String _cityKey(String? c) => (c ?? '').trim().toLowerCase();
 
   @override
   Widget build(BuildContext context) {
@@ -76,6 +67,10 @@ class _ServiceProvidersPageState extends ConsumerState<ServiceProvidersPage> {
     final uLat = location?.latitude;
     final uLng = location?.longitude;
     final providersAsync = ref.watch(_providersForTypeProvider(_type));
+    final platformRadius =
+        ref.watch(discoveryRadiusKmProvider).asData?.value ??
+        kDefaultDiscoveryRadiusKm;
+    final radius = _radiusKm ?? platformRadius;
 
     return Scaffold(
       appBar: AppBar(
@@ -85,7 +80,9 @@ class _ServiceProvidersPageState extends ConsumerState<ServiceProvidersPage> {
       body: Column(
         children: [
           _buildCategoryBar(l10n),
-          _buildRadiusBar(l10n),
+          _buildRadiusBar(l10n, radius, platformRadius),
+          if (providersAsync.asData != null)
+            _buildCityBar(l10n, providersAsync.asData!.value),
           Expanded(
             child: providersAsync.when(
               loading: () => ListView.separated(
@@ -103,38 +100,24 @@ class _ServiceProvidersPageState extends ConsumerState<ServiceProvidersPage> {
                 onAction: () =>
                     ref.invalidate(_providersForTypeProvider(_type)),
               ),
-              data: (providers) {
-                final withCoords =
-                    providers
-                        .where(
-                          (p) =>
-                              p.latitude != null &&
-                              p.longitude != null &&
-                              _distanceKm(p, uLat, uLng) <= _radiusKm,
-                        )
-                        .toList()
-                      ..sort(
-                        (a, b) => _distanceKm(
-                          a,
-                          uLat,
-                          uLng,
-                        ).compareTo(_distanceKm(b, uLat, uLng)),
-                      );
-                final withoutCoords = providers
-                    .where((p) => p.latitude == null || p.longitude == null)
-                    .toList();
-                final visible =
-                    (withCoords.isEmpty &&
-                        withoutCoords.isEmpty &&
-                        providers.isNotEmpty)
-                    ? (List<ServiceProvider>.from(providers)..sort(
-                        (a, b) => _distanceKm(
-                          a,
-                          uLat,
-                          uLng,
-                        ).compareTo(_distanceKm(b, uLat, uLng)),
-                      ))
-                    : [...withCoords, ...withoutCoords];
+              data: (all) {
+                // A chosen city narrows the list first; the distance rules
+                // (radius, widening, no-coordinate places last) then apply.
+                final providers = _city == null
+                    ? all
+                    : all.where((p) => _cityKey(p.city) == _city).toList();
+                final placement = placeByDistance(
+                  entries: [
+                    for (final p in providers) ProviderDiscoveryEntry(p),
+                  ],
+                  originLat: uLat,
+                  originLon: uLng,
+                  radiusKm: radius,
+                );
+                final visible = [
+                  for (final e in placement.entries)
+                    (e as ProviderDiscoveryEntry).provider,
+                ];
                 if (visible.isEmpty) {
                   return PremiumEmptyState(
                     art: GenieKind.trackSearching,
@@ -143,13 +126,26 @@ class _ServiceProvidersPageState extends ConsumerState<ServiceProvidersPage> {
                     message: l10n.noProvidersNearby,
                   );
                 }
+                final note = placement.widened;
                 return ListView.separated(
                   padding: const EdgeInsets.all(16),
-                  itemCount: visible.length,
+                  itemCount: visible.length + (note ? 1 : 0),
                   separatorBuilder: (_, _) => const SizedBox(height: 12),
                   itemBuilder: (context, index) {
-                    final provider = visible[index];
-                    final dist = _distanceKm(provider, uLat, uLng);
+                    if (note && index == 0) {
+                      return Text(
+                        l10n.homeNearbyWidened,
+                        key: const ValueKey('services-nearby-widened'),
+                        style: AppTextStyles.labelMedium.copyWith(
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                          letterSpacing: 0,
+                        ),
+                      );
+                    }
+                    final provider = visible[index - (note ? 1 : 0)];
+                    final dist =
+                        placement.distanceKm['p:${provider.id}'] ??
+                        double.infinity;
                     return AnimatedFadeIn(
                       delay: Duration(milliseconds: index * 50),
                       child: _ProviderCard(
@@ -193,7 +189,10 @@ class _ServiceProvidersPageState extends ConsumerState<ServiceProvidersPage> {
             icon: _categoryIcon(type),
             label: serviceTypeLabel(type, l10n),
             isSelected: selected,
-            onTap: () => setState(() => _type = type),
+            onTap: () => setState(() {
+              _type = type;
+              _city = null;
+            }),
             colorScheme: Theme.of(context).colorScheme,
           );
         },
@@ -201,7 +200,15 @@ class _ServiceProvidersPageState extends ConsumerState<ServiceProvidersPage> {
     );
   }
 
-  Widget _buildRadiusBar(AppLocalizations l10n) {
+  Widget _buildRadiusBar(
+    AppLocalizations l10n,
+    double radius,
+    double platformRadius,
+  ) {
+    final options = <double>{..._radiusOptions, platformRadius}.toList()
+      ..sort();
+    String label(double r) =>
+        '${r == r.roundToDouble() ? r.round() : r} ${l10n.km}';
     return SizedBox(
       height: 48,
       child: SingleChildScrollView(
@@ -211,13 +218,13 @@ class _ServiceProvidersPageState extends ConsumerState<ServiceProvidersPage> {
           children: [
             Text(l10n.searchRadius, style: AppTextStyles.labelLarge),
             const SizedBox(width: 10),
-            for (final r in _radiusOptions) ...[
+            for (final r in options) ...[
               NavPillButton(
-                icon: r == _radiusKm
+                icon: r == radius
                     ? Icons.my_location_rounded
                     : Icons.circle_outlined,
-                label: '$r ${l10n.km}',
-                isSelected: _radiusKm == r,
+                label: label(r),
+                isSelected: radius == r,
                 onTap: () => setState(() => _radiusKm = r),
                 colorScheme: Theme.of(context).colorScheme,
               ),
@@ -225,6 +232,43 @@ class _ServiceProvidersPageState extends ConsumerState<ServiceProvidersPage> {
             ],
           ],
         ),
+      ),
+    );
+  }
+
+  /// "All" plus one pill per city the loaded providers are in. Hidden when
+  /// there is nothing to choose between.
+  Widget _buildCityBar(AppLocalizations l10n, List<ServiceProvider> all) {
+    final names = <String, String>{};
+    for (final p in all) {
+      final k = _cityKey(p.city);
+      if (k.isNotEmpty) names.putIfAbsent(k, () => p.city!.trim());
+    }
+    if (names.length < 2) return const SizedBox.shrink();
+    return SizedBox(
+      height: 48,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+        children: [
+          NavPillButton(
+            icon: Icons.public_rounded,
+            label: l10n.all,
+            isSelected: _city == null,
+            onTap: () => setState(() => _city = null),
+            colorScheme: Theme.of(context).colorScheme,
+          ),
+          for (final e in names.entries) ...[
+            const SizedBox(width: 6),
+            NavPillButton(
+              icon: Icons.location_city_rounded,
+              label: e.value,
+              isSelected: _city == e.key,
+              onTap: () => setState(() => _city = e.key),
+              colorScheme: Theme.of(context).colorScheme,
+            ),
+          ],
+        ],
       ),
     );
   }
@@ -248,6 +292,14 @@ class _ServiceProvidersPageState extends ConsumerState<ServiceProvidersPage> {
     ServiceCategoryType.barber => Icons.content_cut_rounded,
     ServiceCategoryType.other => Icons.home_repair_service_rounded,
   };
+}
+
+String _distanceText(BuildContext context, double km) {
+  final l10n = AppLocalizations.of(context);
+  final d = formatDistance(km);
+  return d.meters
+      ? l10n.homeDistanceMeters(d.value)
+      : l10n.homeDistanceKm(d.value);
 }
 
 class _ProviderCard extends StatelessWidget {
@@ -349,7 +401,7 @@ class _ProviderCard extends StatelessWidget {
                           ),
                           const SizedBox(width: 2),
                           Text(
-                            '${distanceKm.toStringAsFixed(1)} ${AppLocalizations.of(context).km}',
+                            _distanceText(context, distanceKm),
                             style: theme.textTheme.bodySmall?.copyWith(
                               color: cs.onSurfaceVariant,
                             ),

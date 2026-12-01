@@ -3603,8 +3603,17 @@ class MemberPermissionChip extends StatelessWidget {
     required BorderSide side,
     required double maxLabel,
   }) {
+    // The chip itself stays "enabled" for painting, so its own semantics would
+    // still advertise a tap action to screen readers. Replace them: one node
+    // with the label, selected state, and a tap action only when enabled.
     return Semantics(
+      container: true,
+      excludeSemantics: true,
+      label: label,
+      button: true,
       enabled: enabled,
+      selected: isGranted,
+      onTap: enabled && onToggle != null ? onToggle : null,
       child: IgnorePointer(
         ignoring: !enabled,
         child: FilterChip(

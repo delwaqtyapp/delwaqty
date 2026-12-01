@@ -284,4 +284,48 @@ void main() {
     // Value is null => indeterminate => the framework repeats the animation.
     expect(tester.widget<CircularProgressIndicator>(spinner).value, isNull);
   });
+
+  testWidgets('screen readers: no tap action on a disabled chip', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    var taps = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Column(
+            children: [
+              MemberPermissionChip(
+                key: const ValueKey('on'),
+                label: 'Orders',
+                isGranted: true,
+                enabled: true,
+                onToggle: () => taps++,
+              ),
+              const MemberPermissionChip(
+                key: ValueKey('off'),
+                label: 'Sanctions',
+                isGranted: false,
+                enabled: false,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    final on = tester.getSemantics(find.bySemanticsLabel('Orders'));
+    final off = tester.getSemantics(find.bySemanticsLabel('Sanctions'));
+    expect(on.getSemanticsData().hasAction(SemanticsAction.tap), isTrue);
+    expect(on.getSemanticsData().hasFlag(SemanticsFlag.isSelected), isTrue);
+    expect(on.getSemanticsData().label, 'Orders');
+    expect(off.getSemanticsData().hasAction(SemanticsAction.tap), isFalse);
+    expect(off.getSemanticsData().hasFlag(SemanticsFlag.isEnabled), isFalse);
+    expect(off.getSemanticsData().label, 'Sanctions');
+    tester.binding.pipelineOwner.semanticsOwner!.performAction(
+      on.id,
+      SemanticsAction.tap,
+    );
+    expect(taps, 1);
+    handle.dispose();
+  });
 }

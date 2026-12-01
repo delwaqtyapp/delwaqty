@@ -3341,6 +3341,7 @@
   "authTermsLink": "Terms and Conditions",
   "authTermsRequired": "You need to accept the terms to continue.",
   "authHaveAccount": "Already have an account?",
+  "authSessionExpired": "Your session ended. Please sign in again.",
   "authSignupFailed": "We could not create your account right now. Please try again later.",
   "authApplicantHint": "New here? Create a customer account first, then tap \"Work with us\" in your profile to apply.",
   "resetPasswordTitle": "Set a new password",

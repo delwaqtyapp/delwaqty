@@ -17366,6 +17366,12 @@ abstract class AppLocalizations {
   /// **'Already have an account?'**
   String get authHaveAccount;
 
+  /// No description provided for @authSessionExpired.
+  ///
+  /// In en, this message translates to:
+  /// **'Your session ended. Please sign in again.'**
+  String get authSessionExpired;
+
   /// No description provided for @authSignupFailed.
   ///
   /// In en, this message translates to:

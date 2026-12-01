@@ -380,12 +380,6 @@ abstract class AppLocalizations {
   /// **'Delivery terms'**
   String get merchantDeliveryPolicyTitle;
 
-  /// No description provided for @merchantDeliveryPolicyInvalid.
-  ///
-  /// In en, this message translates to:
-  /// **'Check the values: fee 0-500, minimum order 0-10000, time 5-240 minutes.'**
-  String get merchantDeliveryPolicyInvalid;
-
   /// No description provided for @merchantDeliveryPolicySaved.
   ///
   /// In en, this message translates to:
@@ -397,6 +391,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Could not update delivery terms'**
   String get merchantDeliveryPolicyFailed;
+
+  /// No description provided for @merchantDeliveryPolicyRange.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter {min} to {max}'**
+  String merchantDeliveryPolicyRange(String min, String max);
+
+  /// No description provided for @merchantDeliveryPolicyMinutes.
+  ///
+  /// In en, this message translates to:
+  /// **'min'**
+  String get merchantDeliveryPolicyMinutes;
+
+  /// No description provided for @merchantDeliveryPolicyReasonOptional.
+  ///
+  /// In en, this message translates to:
+  /// **'Optional'**
+  String get merchantDeliveryPolicyReasonOptional;
 
   /// No description provided for @cancel.
   ///

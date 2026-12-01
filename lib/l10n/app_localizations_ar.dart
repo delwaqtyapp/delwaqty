@@ -155,14 +155,21 @@ class AppLocalizationsAr extends AppLocalizations {
   String get merchantDeliveryPolicyTitle => 'شروط التوصيل';
 
   @override
-  String get merchantDeliveryPolicyInvalid =>
-      'راجع القيم: الرسوم 0-500، الحد الأدنى 0-10000، الوقت 5-240 دقيقة.';
-
-  @override
   String get merchantDeliveryPolicySaved => 'اتحدّثت شروط التوصيل';
 
   @override
   String get merchantDeliveryPolicyFailed => 'معرفناش نحدّث شروط التوصيل';
+
+  @override
+  String merchantDeliveryPolicyRange(String min, String max) {
+    return 'اكتب من $min لحد $max';
+  }
+
+  @override
+  String get merchantDeliveryPolicyMinutes => 'دقيقة';
+
+  @override
+  String get merchantDeliveryPolicyReasonOptional => 'اختياري';
 
   @override
   String get cancel => 'إلغاء';

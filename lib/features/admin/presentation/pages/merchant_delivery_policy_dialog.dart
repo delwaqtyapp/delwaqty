@@ -40,6 +40,32 @@ Map<String, Object>? parseDeliveryPolicy({
   return out.isEmpty ? null : out;
 }
 
+/// Which of the three fields hold a value that the RPC would refuse. Blank is
+/// fine (unchanged). At least one field must be filled: that is checked by the
+/// caller through [parseDeliveryPolicy].
+({bool fee, bool minOrder, bool minutes}) deliveryPolicyBadFields({
+  required String fee,
+  required String minOrder,
+  required String minutes,
+}) {
+  bool bad(String v, double lo, double hi, {bool whole = false}) {
+    if (v.trim().isEmpty) return false;
+    final n = whole ? int.tryParse(v.trim()) : double.tryParse(v.trim());
+    return n == null || n < lo || n > hi;
+  }
+
+  return (
+    fee: bad(fee, 0, kMaxDeliveryFee),
+    minOrder: bad(minOrder, 0, kMaxMinOrder),
+    minutes: bad(
+      minutes,
+      kMinDeliveryMinutes.toDouble(),
+      kMaxDeliveryMinutes.toDouble(),
+      whole: true,
+    ),
+  );
+}
+
 String _initial(Object? v) {
   if (v is num) {
     return v == v.roundToDouble() ? v.toInt().toString() : v.toString();
@@ -66,7 +92,7 @@ class _PolicyDialogState extends State<_PolicyDialog> {
     text: _initial(widget.merchant['delivery_time_min']),
   );
   final reason = TextEditingController();
-  String? error;
+  ({bool fee, bool minOrder, bool minutes})? bad;
 
   @override
   void dispose() {
@@ -77,48 +103,75 @@ class _PolicyDialogState extends State<_PolicyDialog> {
     super.dispose();
   }
 
+  Widget _field(
+    TextEditingController c,
+    String label, {
+    String? suffix,
+    String? error,
+    String? helper,
+    TextInputType? keyboard,
+  }) => Padding(
+    padding: const EdgeInsets.only(top: 16),
+    child: TextField(
+      controller: c,
+      keyboardType: keyboard,
+      decoration: InputDecoration(
+        labelText: label,
+        suffixText: suffix,
+        errorText: error,
+        helperText: helper,
+        errorMaxLines: 3,
+        contentPadding: const EdgeInsetsDirectional.fromSTEB(16, 22, 16, 14),
+      ),
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+    const money = TextInputType.numberWithOptions(decimal: true);
     return AlertDialog(
       title: Text(l10n.merchantDeliveryPolicyTitle),
-      content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: fee,
-              keyboardType: const TextInputType.numberWithOptions(
-                decimal: true,
-              ),
-              decoration: InputDecoration(labelText: l10n.deliveryFee),
-            ),
-            TextField(
-              controller: minOrder,
-              keyboardType: const TextInputType.numberWithOptions(
-                decimal: true,
-              ),
-              decoration: InputDecoration(labelText: l10n.minimumOrder),
-            ),
-            TextField(
-              controller: minutes,
-              keyboardType: TextInputType.number,
-              decoration: InputDecoration(labelText: l10n.deliveryTime),
-            ),
-            TextField(
-              controller: reason,
-              decoration: InputDecoration(labelText: l10n.reason),
-            ),
-            if (error != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Text(
-                  error!,
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
-                ),
-              ),
-          ],
-        ),
+      scrollable: true,
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _field(
+            fee,
+            l10n.deliveryFee,
+            suffix: l10n.currencySymbol,
+            keyboard: money,
+            error: bad?.fee == true
+                ? l10n.merchantDeliveryPolicyRange('0', '500')
+                : null,
+          ),
+          _field(
+            minOrder,
+            l10n.minimumOrder,
+            suffix: l10n.currencySymbol,
+            keyboard: money,
+            error: bad?.minOrder == true
+                ? l10n.merchantDeliveryPolicyRange('0', '10000')
+                : null,
+          ),
+          _field(
+            minutes,
+            l10n.deliveryTime,
+            suffix: l10n.merchantDeliveryPolicyMinutes,
+            keyboard: TextInputType.number,
+            error: bad?.minutes == true
+                ? l10n.merchantDeliveryPolicyRange(
+                    '$kMinDeliveryMinutes',
+                    '$kMaxDeliveryMinutes',
+                  )
+                : null,
+          ),
+          _field(
+            reason,
+            l10n.reason,
+            helper: l10n.merchantDeliveryPolicyReasonOptional,
+          ),
+        ],
       ),
       actions: [
         TextButton(
@@ -127,13 +180,18 @@ class _PolicyDialogState extends State<_PolicyDialog> {
         ),
         FilledButton(
           onPressed: () {
+            final b = deliveryPolicyBadFields(
+              fee: fee.text,
+              minOrder: minOrder.text,
+              minutes: minutes.text,
+            );
             final p = parseDeliveryPolicy(
               fee: fee.text,
               minOrder: minOrder.text,
               minutes: minutes.text,
             );
-            if (p == null) {
-              setState(() => error = l10n.merchantDeliveryPolicyInvalid);
+            if (b.fee || b.minOrder || b.minutes || p == null) {
+              setState(() => bad = b);
               return;
             }
             final note = reason.text.trim();

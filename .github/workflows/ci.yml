@@ -215,7 +215,7 @@ jobs:
             echo "::error::pgTAP reported failing assertions (see lines above)"
             exit 1
           fi
-          grep -cE '^[[:space:]]*ok ' "$RUNNER_TEMP/pgtap.log" | xargs echo "pgTAP ok lines:"
+          grep -cE '^[[:space:]]*ok ' "$RUNNER_TEMP/pgtap.log" | xargs echo "pgTAP ok lines:" || true
   build:
     name: Build APK (${{ matrix.flavor }})
     needs: changes

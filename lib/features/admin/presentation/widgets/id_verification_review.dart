@@ -58,7 +58,7 @@ class IdVerificationCard extends StatelessWidget {
     final color = idVerificationStatusColor(cs, status);
     return PremiumCard(
       child: InkWell(
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(AppSpacing.radiusXl),
         onTap: onViewDetails,
         child: Padding(
           padding: const EdgeInsets.all(AppSpacing.lg),
@@ -110,7 +110,7 @@ class IdVerificationCard extends StatelessWidget {
                         ),
                         decoration: BoxDecoration(
                           color: color.withValues(alpha: 0.12),
-                          borderRadius: BorderRadius.circular(20),
+                          borderRadius: BorderRadius.circular(AppSpacing.d20),
                         ),
                         child: Text(
                           idVerificationStatusLabel(l10n, status),

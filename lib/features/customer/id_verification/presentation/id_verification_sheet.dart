@@ -177,12 +177,12 @@ class _IdVerificationSheetState extends ConsumerState<IdVerificationSheet> {
         ),
         const SizedBox(height: AppSpacing.lg),
         InkWell(
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(AppSpacing.radiusXl),
           onTap: _busy ? null : _pick,
           child: Container(
             height: 180,
             decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(16),
+              borderRadius: BorderRadius.circular(AppSpacing.radiusXl),
               border: Border.all(
                 color: cs.primary.withValues(alpha: 0.5),
                 style: BorderStyle.solid,
@@ -242,7 +242,9 @@ class _IdVerificationSheetState extends ConsumerState<IdVerificationSheet> {
                             ),
                             decoration: BoxDecoration(
                               color: Colors.black54,
-                              borderRadius: BorderRadius.circular(20),
+                              borderRadius: BorderRadius.circular(
+                                AppSpacing.d20,
+                              ),
                             ),
                             child: Text(
                               l10n.idVerificationRetakePhoto,
@@ -326,7 +328,7 @@ class IdVerificationStatusPill extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
       decoration: BoxDecoration(
         color: color.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(AppSpacing.d20),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -382,7 +384,7 @@ class IdVerificationStatusTile extends ConsumerWidget {
         height: 38,
         decoration: BoxDecoration(
           color: cs.primary.withValues(alpha: 0.10),
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
           border: Border.all(color: cs.primary.withValues(alpha: 0.16)),
         ),
         child: Icon(Icons.badge_outlined, size: 20, color: cs.primary),

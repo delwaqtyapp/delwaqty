@@ -3506,6 +3506,7 @@
   "adminNavMore": "More",
   "savedAccountsTitle": "Saved accounts",
   "savedAccountNeedsPassword": "Sign in with your password",
+  "saveAccountOffNotice": "Fingerprint save is off on this phone. Turn it back on from the switch on the sign-in form.",
   "chooseSavedAccount": "Choose an account",
   "saveAccountPromptMessageV2": "Your login is kept encrypted on this phone and opened with your fingerprint. When you log out, this account stays signed in on this phone until you remove it.",
   "saveAccountSwitchLabel": "Save this account (fingerprint sign-in)",

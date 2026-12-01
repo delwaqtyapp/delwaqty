@@ -18146,6 +18146,12 @@ abstract class AppLocalizations {
   /// **'Sign in with your password'**
   String get savedAccountNeedsPassword;
 
+  /// No description provided for @saveAccountOffNotice.
+  ///
+  /// In en, this message translates to:
+  /// **'Fingerprint save is off on this phone. Turn it back on from the switch on the sign-in form.'**
+  String get saveAccountOffNotice;
+
   /// No description provided for @chooseSavedAccount.
   ///
   /// In en, this message translates to:

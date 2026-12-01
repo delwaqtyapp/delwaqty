@@ -43,7 +43,6 @@ class _LoginPageState extends ConsumerState<LoginPage>
 
   /// Accounts saved with a fingerprint-locked token (every app).
   List<SavedLoginAccount> _sessions = const [];
-  bool get _isCustomer => ref.read(appFlavorProvider) == AppFlavor.customer;
 
   /// "Save this account" switch on the form. Turned off by "Not now" on the
   /// enrollment sheet or by the switch itself; always reversible from the form.
@@ -109,7 +108,9 @@ class _LoginPageState extends ConsumerState<LoginPage>
   /// password sign-in offers the token-based save.
   Future<void> _loadSavedAccounts() async {
     try {
-      if (!_isCustomer) await _migrateLegacyPasswords();
+      await _migrateLegacyPasswords();
+    } catch (_) {}
+    try {
       final store = ref.read(savedSessionStoreProvider);
       final sessions = await store.accounts();
       if (mounted) setState(() => _sessions = sessions);
@@ -121,16 +122,20 @@ class _LoginPageState extends ConsumerState<LoginPage>
 
   Future<void> _migrateLegacyPasswords() async {
     final legacy = ref.read(biometricAuthStoreProvider);
+    final prefs = ref.read(sharedPreferencesProvider);
     final ids = await legacy.savedIdentifiers();
     final had = ids.isNotEmpty || await legacy.hasAnyCredentials();
-    if (!had) return;
-    await legacy.clearAll();
-    final prefs = ref.read(sharedPreferencesProvider);
-    await prefs.remove(key: 'saved_accounts');
-    await prefs.remove(key: 'save_account_declined_v1');
-    if (mounted && ids.isNotEmpty && _emailController.text.isEmpty) {
-      _emailController.text = ids.first;
+    String? first = ids.isEmpty ? null : ids.first;
+    if (had) {
+      await legacy.clearAll();
+      await prefs.remove(key: 'saved_accounts');
+      await prefs.remove(key: 'save_account_declined_v1');
     }
+    // The startup migration may already have wiped; it left the identifier.
+    first ??= prefs.getString(key: legacyPrefillSlot);
+    if (first == null) return;
+    await prefs.remove(key: legacyPrefillSlot);
+    if (mounted && _emailController.text.isEmpty) _emailController.text = first;
   }
 
   /// The fingerprint sheet opens once on launch for the card's account.
@@ -252,6 +257,11 @@ class _LoginPageState extends ConsumerState<LoginPage>
       final save = await _askSaveAccount() ?? false;
       if (!save) {
         await _setSaveOff(true);
+        if (mounted) {
+          context.showAppSnackBar(
+            AppLocalizations.of(context).saveAccountOffNotice,
+          );
+        }
         return;
       }
       if (!mounted) return;
@@ -799,8 +809,7 @@ class _LoginPageState extends ConsumerState<LoginPage>
   /// forgotten choice: on means the next successful sign-in offers (or keeps)
   /// the fingerprint-locked save, off means it never asks.
   Widget _buildSaveSwitch(AppLocalizations l10n) {
-    return Semantics(
-      container: true,
+    return MergeSemantics(
       child: InkWell(
         borderRadius: BorderRadius.circular(12),
         onTap: () => unawaited(_setSaveOff(!_saveOff)),

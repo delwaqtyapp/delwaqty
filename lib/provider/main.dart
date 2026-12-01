@@ -93,6 +93,7 @@ void main() async {
     final sharedPreferences = await SharedPreferences.getInstance();
     sharedPrefsService = SharedPreferencesService(sharedPreferences);
     await wipeLegacySavedCredentialsOnce(sharedPreferences);
+    await migrateLegacyPasswordsAtStartup(sharedPreferences);
     AuthKit.init(sharedPreferences);
 
     await Hive.initFlutter();

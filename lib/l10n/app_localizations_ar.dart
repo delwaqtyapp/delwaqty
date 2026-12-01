@@ -9544,6 +9544,10 @@ class AppLocalizationsAr extends AppLocalizations {
   String get savedAccountNeedsPassword => 'سجّل الدخول بكلمة المرور';
 
   @override
+  String get saveAccountOffNotice =>
+      'حفظ الحساب بالبصمة مقفول على التليفون ده. تقدر تفعّله تاني من الزرار في شاشة الدخول.';
+
+  @override
   String get chooseSavedAccount => 'اختر حسابًا';
 
   @override

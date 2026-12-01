@@ -382,6 +382,7 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(find.text('Not now'));
         await tester.pumpAndSettle();
+        expect(find.textContaining('Fingerprint save is off'), findsOneWidget);
         expect(sessions.saved, isEmpty);
         expect(prefsService.getBool(key: 'save_account_off_v1'), isTrue);
         expect(tester.widget<Switch>(find.byType(Switch)).value, isFalse);
@@ -445,6 +446,36 @@ void main() {
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
     }
+
+    testWidgets('customer legacy stored password is wiped and the identifier '
+        'prefilled', (tester) async {
+      tall(tester);
+      await store.saveCredentials(
+        userId: 'old',
+        identifier: '01001112233',
+        password: 'secret',
+      );
+      await tester.pumpWidget(
+        _buildTestApp(
+          store: store,
+          prefsService: prefsService,
+          flavor: AppFlavor.customer,
+          extra: [
+            savedSessionStoreProvider.overrideWithValue(
+              _FakeSessionStore(const []),
+            ),
+            savedSessionServiceProvider.overrideWithValue(
+              _FakeSessionService(),
+            ),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(await store.hasAnyCredentials(), isFalse);
+      expect(find.text('01001112233'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 10));
+    });
 
     testWidgets(
       'returning user sees the welcome card; fingerprint opens on launch',
@@ -651,4 +682,22 @@ void wipeTests() {
     await wipeLegacySavedCredentialsOnce(prefs);
     expect(await store.hasAnyCredentials(), isTrue);
   });
+
+  test(
+    'startup migration deletes stored passwords and keeps the identifier',
+    () async {
+      FlutterSecureStorage.setMockInitialValues(<String, String>{});
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      final prefs = await SharedPreferences.getInstance();
+      final store = BiometricAuthStore(const FlutterSecureStorage());
+      await store.saveCredentials(userId: 'u', identifier: 'a', password: 'p');
+
+      await migrateLegacyPasswordsAtStartup(prefs);
+      expect(await store.hasAnyCredentials(), isFalse);
+      expect(prefs.getString(legacyPrefillSlot), 'a');
+
+      await migrateLegacyPasswordsAtStartup(prefs);
+      expect(prefs.getString(legacyPrefillSlot), 'a');
+    },
+  );
 }

@@ -9640,6 +9640,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get savedAccountNeedsPassword => 'Sign in with your password';
 
   @override
+  String get saveAccountOffNotice =>
+      'Fingerprint save is off on this phone. Turn it back on from the switch on the sign-in form.';
+
+  @override
   String get chooseSavedAccount => 'Choose an account';
 
   @override

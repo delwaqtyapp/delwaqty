@@ -179,6 +179,7 @@ jobs:
           -f supabase/tests/590_commission_region_scope_test.sql
           -f supabase/tests/591_revoke_legacy_money_surface_test.sql
           -f supabase/tests/592_admin_update_merchant_delivery_policy_test.sql
+          -f supabase/tests/594_my_order_commission_ride_rows_test.sql
           -f supabase/tests/delete_user_data_583_regression.sql
           -f supabase/tests/admin_create_notification_584_regression.sql
           -f supabase/tests/financial_helpers_561_regression.sql

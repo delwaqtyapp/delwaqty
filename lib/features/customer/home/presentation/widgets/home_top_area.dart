@@ -26,7 +26,14 @@ const double _controlHeight = 44;
 /// How far the control row overlaps the end of the panorama fade.
 const double _controlOverlap = 30;
 
-const double _pillWidth = 92;
+/// The collapsed search and location controls are 44dp squares (tap target).
+const double _iconButtonSize = 44;
+
+/// The location chip folds back by itself after this long without a touch.
+const Duration _chipAutoCollapse = Duration(seconds: 7);
+
+/// How often the search placeholder rotates to the next example.
+const Duration _placeholderEvery = Duration(milliseconds: 2600);
 const double _confirmCardHeight = 64;
 
 enum _Open { none, search, location }
@@ -48,13 +55,67 @@ class _HomeTopAreaState extends ConsumerState<HomeTopArea> {
   bool _savedStrip = false;
   Timer? _savedTimer;
 
+  /// The location chip shows the area name only while expanded. It starts
+  /// collapsed, opens by itself once for the first auto-detected fix, and
+  /// folds back after [_chipAutoCollapse] of no interaction.
+  bool _chipExpanded = false;
+  bool _cardUp = false;
+  bool _autoOpenQueued = false;
+  Timer? _collapseTimer;
+
   @override
   void dispose() {
     _savedTimer?.cancel();
+    _collapseTimer?.cancel();
     super.dispose();
   }
 
-  void _set(_Open next) => setState(() => _open = next);
+  void _set(_Open next) {
+    setState(() => _open = next);
+    _armCollapse();
+  }
+
+  /// No auto-collapse while a panel or the "are you here?" card is up.
+  bool get _collapsePaused => _open != _Open.none || _cardUp;
+
+  void _armCollapse() {
+    _collapseTimer?.cancel();
+    if (!_chipExpanded) return;
+    _collapseTimer = Timer(_chipAutoCollapse, () {
+      if (!mounted || !_chipExpanded) return;
+      if (_collapsePaused) {
+        _armCollapse();
+        return;
+      }
+      setState(() => _chipExpanded = false);
+    });
+  }
+
+  void _expandChip() {
+    setState(() => _chipExpanded = true);
+    _armCollapse();
+  }
+
+  void _collapseChip() {
+    _collapseTimer?.cancel();
+    setState(() {
+      _chipExpanded = false;
+      if (_open == _Open.location) _open = _Open.none;
+    });
+  }
+
+  /// First auto-detected fix of the session: show the area once, then stay
+  /// collapsed.
+  void _maybeAutoOpen(HomeArea? area, bool ar) {
+    if (area == null || !area.autoDetected || area.name(ar: ar) == null) return;
+    if (_autoOpenQueued || ref.read(homeLocationAutoOpenedProvider)) return;
+    _autoOpenQueued = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      ref.read(homeLocationAutoOpenedProvider.notifier).markDone();
+      _expandChip();
+    });
+  }
 
   Future<void> _yes(HomeArea area) async {
     final ok = await confirmHomeArea(ref, area);
@@ -99,6 +160,8 @@ class _HomeTopAreaState extends ConsumerState<HomeTopArea> {
         !done &&
         area.name(ar: true) != null &&
         _open != _Open.location;
+    _cardUp = showCard;
+    _maybeAutoOpen(area, Directionality.of(context) == TextDirection.rtl);
 
     return Stack(
       clipBehavior: Clip.none,
@@ -142,7 +205,10 @@ class _HomeTopAreaState extends ConsumerState<HomeTopArea> {
                           area: area,
                           loading: areaAsync.isLoading,
                           locationOpen: _open == _Open.location,
+                          expanded: _chipExpanded,
                           onSearch: () => _set(_Open.search),
+                          onExpand: _expandChip,
+                          onCollapse: _collapseChip,
                           onLocation: () => _set(
                             _open == _Open.location
                                 ? _Open.none
@@ -321,14 +387,20 @@ class _ControlRow extends StatelessWidget {
     required this.area,
     required this.loading,
     required this.locationOpen,
+    required this.expanded,
     required this.onSearch,
+    required this.onExpand,
+    required this.onCollapse,
     required this.onLocation,
   });
 
   final HomeArea? area;
   final bool loading;
   final bool locationOpen;
+  final bool expanded;
   final VoidCallback onSearch;
+  final VoidCallback onExpand;
+  final VoidCallback onCollapse;
   final VoidCallback onLocation;
 
   @override
@@ -343,101 +415,122 @@ class _ControlRow extends StatelessWidget {
 
     return ConstrainedBox(
       constraints: const BoxConstraints(minHeight: _controlHeight),
-      child: IntrinsicHeight(
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            SizedBox(
-              width: _pillWidth,
-              child: Semantics(
-                button: true,
-                label: l10n.homeSearchPill,
-                child: InkWell(
-                  borderRadius: AppSpacing.borderRadiusLg,
-                  onTap: onSearch,
-                  child: Ink(
-                    decoration: _surfaceDecoration(context),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: AppSpacing.d12,
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(
-                          Icons.search_rounded,
-                          size: AppSpacing.d20,
-                          color: cs.onSurfaceVariant,
-                        ),
-                        const SizedBox(width: AppSpacing.d4),
-                        Expanded(
-                          child: FittedBox(
-                            fit: BoxFit.scaleDown,
-                            alignment: AlignmentDirectional.centerStart,
-                            child: Text(
-                              l10n.homeSearchPill,
-                              maxLines: 1,
-                              style: AppTextStyles.labelLarge.copyWith(
-                                color: cs.onSurfaceVariant,
-                                letterSpacing: 0,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(width: AppSpacing.d8),
+      child: Row(
+        children: [
+          _IconControl(
+            icon: Icons.search_rounded,
+            iconColor: cs.onSurfaceVariant,
+            label: l10n.homeSearchPill,
+            onTap: onSearch,
+          ),
+          const SizedBox(width: AppSpacing.d8),
+          if (!expanded)
+            _IconControl(
+              icon: Icons.location_on_rounded,
+              iconColor: cs.primary,
+              label: l10n.homeLocationShow,
+              onTap: onExpand,
+            )
+          else
             Expanded(
-              child: Semantics(
-                button: true,
-                expanded: locationOpen,
-                label: label,
-                child: InkWell(
-                  borderRadius: AppSpacing.borderRadiusLg,
-                  onTap: onLocation,
-                  child: Ink(
-                    decoration: _surfaceDecoration(context),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: AppSpacing.d12,
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(
-                          Icons.location_on_rounded,
-                          size: AppSpacing.d20,
-                          color: cs.primary,
-                        ),
-                        const SizedBox(width: AppSpacing.d4),
-                        Expanded(
-                          child: Text(
-                            label,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: AppTextStyles.labelLarge.copyWith(
-                              color: cs.onSurface,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: 0,
+              child: Ink(
+                height: _iconButtonSize,
+                decoration: _surfaceDecoration(context),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Semantics(
+                        button: true,
+                        expanded: locationOpen,
+                        label: label,
+                        child: InkWell(
+                          borderRadius: AppSpacing.borderRadiusLg,
+                          onTap: onLocation,
+                          child: Padding(
+                            padding: const EdgeInsetsDirectional.only(
+                              start: AppSpacing.d12,
+                            ),
+                            child: Row(
+                              children: [
+                                Icon(
+                                  Icons.location_on_rounded,
+                                  size: AppSpacing.d20,
+                                  color: cs.primary,
+                                ),
+                                const SizedBox(width: AppSpacing.d4),
+                                Expanded(
+                                  child: Text(
+                                    label,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: AppTextStyles.labelLarge.copyWith(
+                                      color: cs.onSurface,
+                                      fontWeight: FontWeight.w700,
+                                      letterSpacing: 0,
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                         ),
-                        Icon(
-                          locationOpen
-                              ? Icons.expand_less_rounded
-                              : (ar
-                                    ? Icons.chevron_left_rounded
-                                    : Icons.chevron_right_rounded),
-                          size: AppSpacing.d20,
-                          color: cs.onSurfaceVariant,
-                        ),
-                      ],
+                      ),
                     ),
-                  ),
+                    Semantics(
+                      button: true,
+                      label: l10n.homeLocationCollapse,
+                      child: InkWell(
+                        borderRadius: AppSpacing.borderRadiusLg,
+                        onTap: onCollapse,
+                        child: SizedBox(
+                          width: _iconButtonSize,
+                          height: _iconButtonSize,
+                          child: Icon(
+                            Icons.expand_less_rounded,
+                            size: AppSpacing.d20,
+                            color: cs.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),
-          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// A 44dp square icon button on the header surface.
+class _IconControl extends StatelessWidget {
+  const _IconControl({
+    required this.icon,
+    required this.iconColor,
+    required this.label,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final Color iconColor;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      label: label,
+      excludeSemantics: true,
+      child: InkWell(
+        borderRadius: AppSpacing.borderRadiusLg,
+        onTap: onTap,
+        child: Ink(
+          width: _iconButtonSize,
+          height: _iconButtonSize,
+          decoration: _surfaceDecoration(context),
+          child: Icon(icon, size: AppSpacing.d24, color: iconColor),
         ),
       ),
     );
@@ -804,9 +897,20 @@ class _SearchPanelState extends ConsumerState<_SearchPanel> {
   final TextEditingController _controller = TextEditingController();
   final FocusNode _focus = FocusNode();
   String _query = '';
+  int _example = 0;
+  Timer? _rotate;
+
+  @override
+  void initState() {
+    super.initState();
+    _rotate = Timer.periodic(_placeholderEvery, (_) {
+      if (mounted) setState(() => _example = (_example + 1) % 3);
+    });
+  }
 
   @override
   void dispose() {
+    _rotate?.cancel();
     _controller.dispose();
     _focus.dispose();
     super.dispose();
@@ -826,6 +930,11 @@ class _SearchPanelState extends ConsumerState<_SearchPanel> {
     final ar = Directionality.of(context) == TextDirection.rtl;
     final q = _query.trim().toLowerCase();
 
+    final examples = [
+      l10n.homeSearchExamplePizza,
+      l10n.homeSearchExampleBurger,
+      l10n.homeSearchExampleKoshari,
+    ];
     final suggestions = [
       l10n.homeSuggestRestaurants,
       l10n.homeSuggestSupermarkets,
@@ -865,10 +974,27 @@ class _SearchPanelState extends ConsumerState<_SearchPanel> {
                       letterSpacing: 0,
                     ),
                     decoration: InputDecoration(
-                      hintText: l10n.homeSearchHint,
-                      hintStyle: AppTextStyles.bodyMedium.copyWith(
-                        color: cs.onSurfaceVariant,
-                        letterSpacing: 0,
+                      hint: Semantics(
+                        label: l10n.homeSearchHint,
+                        excludeSemantics: true,
+                        child: AnimatedSwitcher(
+                          duration: MediaQuery.disableAnimationsOf(context)
+                              ? Duration.zero
+                              : const Duration(milliseconds: 350),
+                          child: Align(
+                            key: ValueKey(_example),
+                            alignment: AlignmentDirectional.centerStart,
+                            child: Text(
+                              examples[_example],
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppTextStyles.bodyMedium.copyWith(
+                                color: cs.onSurfaceVariant,
+                                letterSpacing: 0,
+                              ),
+                            ),
+                          ),
+                        ),
                       ),
                       border: InputBorder.none,
                       enabledBorder: InputBorder.none,

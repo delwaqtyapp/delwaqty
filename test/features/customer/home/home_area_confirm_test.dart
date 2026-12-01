@@ -210,6 +210,9 @@ void main() {
     );
     expect(x.width, greaterThanOrEqualTo(44));
     expect(x.height, greaterThanOrEqualTo(44));
+    // The chip is collapsed by default: open it, then open the panel.
+    await t.tap(find.byIcon(Icons.location_on_rounded).first);
+    await _settle(t);
     await t.tap(find.text('كفر سعد').first);
     await _settle(t);
     expect(find.text('هل أنت في كفر سعد؟'), findsOneWidget);

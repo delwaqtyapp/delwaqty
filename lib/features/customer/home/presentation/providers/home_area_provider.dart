@@ -31,6 +31,7 @@ class HomeArea {
     this.governorateEn,
     this.address,
     this.doubtful = false,
+    this.autoDetected = false,
   });
 
   final String? regionId;
@@ -46,6 +47,10 @@ class HomeArea {
 
   /// True only for an APPROX spatial match (nearest village, not contained).
   final bool doubtful;
+
+  /// True when the area comes from the GPS fix, not from a region the user
+  /// confirmed. The header opens its location chip once for these.
+  final bool autoDetected;
 
   String? name({required bool ar}) {
     final n = ar ? nameAr : (nameEn ?? nameAr);
@@ -69,6 +74,20 @@ class HomeArea {
 /// True for this session once the user picked a point on the map: the picked
 /// point (the session location) then wins over the stored confirmed area, and
 /// it is never flagged doubtful because the user chose it on purpose.
+/// Set once the header has opened its location chip by itself for the first
+/// auto-detected fix of this app session. It never opens by itself again.
+class HomeLocationAutoOpenedNotifier extends Notifier<bool> {
+  @override
+  bool build() => false;
+
+  void markDone() => state = true;
+}
+
+final homeLocationAutoOpenedProvider =
+    NotifierProvider<HomeLocationAutoOpenedNotifier, bool>(
+      HomeLocationAutoOpenedNotifier.new,
+    );
+
 class HomeMapPickNotifier extends Notifier<bool> {
   @override
   bool build() => false;
@@ -160,9 +179,10 @@ final homeAreaProvider = FutureProvider<HomeArea?>((ref) async {
       governorateAr: res.governorateNameAr ?? base?.governorateAr,
       governorateEn: res.governorateNameEn ?? base?.governorateEn,
       doubtful: !mapPick && res.confidence == GeoConfidence.approx,
+      autoDetected: true,
     );
   }
-  return HomeArea(address: location.detailedAddress);
+  return HomeArea(address: location.detailedAddress, autoDetected: true);
 });
 
 /// Whether the doubtful-location card is gone for good for this person

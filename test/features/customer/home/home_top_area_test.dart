@@ -15,7 +15,11 @@ class _GuestAuth extends AuthStateNotifier {
   AuthState build() => const AuthState.guest();
 }
 
-Widget _app({required bool doubtful, String locale = 'en'}) {
+Widget _app({
+  required bool doubtful,
+  String locale = 'en',
+  bool autoDetected = false,
+}) {
   return ProviderScope(
     overrides: [
       authStateProvider.overrideWith(_GuestAuth.new),
@@ -30,6 +34,7 @@ Widget _app({required bool doubtful, String locale = 'en'}) {
           governorateAr: 'دمياط',
           governorateEn: 'Damietta',
           doubtful: doubtful && !done,
+          autoDetected: autoDetected,
         );
       }),
     ],
@@ -52,10 +57,88 @@ Future<void> _settle(WidgetTester tester) async {
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
+  testWidgets('search is an icon; its popup rotates the examples', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_app(doubtful: false));
+    await _settle(tester);
+    expect(find.text('Search'), findsNothing);
+    await tester.tap(find.byIcon(Icons.search_rounded));
+    await _settle(tester);
+    String shown() {
+      final hits = [
+        for (final e in ['Pizza', 'Burger', 'Koshari'])
+          if (find.text(e).evaluate().isNotEmpty) e,
+      ];
+      expect(hits, hasLength(1));
+      return hits.single;
+    }
+
+    final seen = <String>[shown()];
+    for (var i = 0; i < 4; i++) {
+      await tester.pump(const Duration(milliseconds: 2600));
+      await tester.pump(const Duration(milliseconds: 400));
+      seen.add(shown());
+    }
+    // One example per tick, wrapping after three.
+    expect(seen, ['Pizza', 'Burger', 'Koshari', 'Pizza', 'Burger']);
+    await tester.tap(find.byTooltip('Close search'));
+    await _settle(tester);
+  });
+
+  testWidgets('first auto-detected fix opens the chip once, then it folds '
+      'after 7 s and stays collapsed', (tester) async {
+    await tester.pumpWidget(_app(doubtful: false, autoDetected: true));
+    await _settle(tester);
+    expect(find.text('Manshiyat El-Sheikh'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 6));
+    expect(find.text('Manshiyat El-Sheikh'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 2));
+    await _settle(tester);
+    expect(find.text('Manshiyat El-Sheikh'), findsNothing);
+    // A rebuild does not open it again.
+    await tester.pumpWidget(_app(doubtful: false, autoDetected: true));
+    await _settle(tester);
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('Manshiyat El-Sheikh'), findsNothing);
+  });
+
+  testWidgets('a saved (not auto-detected) area never opens by itself', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_app(doubtful: false));
+    await _settle(tester);
+    expect(find.text('Manshiyat El-Sheikh'), findsNothing);
+  });
+
+  testWidgets('touching the chip restarts the 7 s timer; the collapse icon '
+      'folds it at once', (tester) async {
+    await tester.pumpWidget(_app(doubtful: false));
+    await _settle(tester);
+    await tester.tap(find.byIcon(Icons.location_on_rounded));
+    await _settle(tester);
+    await tester.pump(const Duration(seconds: 5));
+    // Tapping the name opens the panel (timer paused while it is up).
+    await tester.tap(find.text('Manshiyat El-Sheikh'));
+    await _settle(tester);
+    await tester.pump(const Duration(seconds: 9));
+    expect(find.text('Kafr Saad \u2022 Damietta'), findsOneWidget);
+    await tester.tap(find.byTooltip('Close search'));
+    await _settle(tester);
+    expect(find.text('Manshiyat El-Sheikh'), findsOneWidget);
+    await tester.tap(find.bySemanticsLabel('Hide location'));
+    await _settle(tester);
+    expect(find.text('Manshiyat El-Sheikh'), findsNothing);
+  });
+
   testWidgets('confident area: chip shows the village, no confirm card', (
     tester,
   ) async {
     await tester.pumpWidget(_app(doubtful: false));
+    await _settle(tester);
+    // Collapsed by default: icons only.
+    expect(find.text('Manshiyat El-Sheikh'), findsNothing);
+    await tester.tap(find.byIcon(Icons.location_on_rounded));
     await _settle(tester);
     expect(find.text('Manshiyat El-Sheikh'), findsOneWidget);
     expect(find.text('Are you in Manshiyat El-Sheikh?'), findsNothing);
@@ -104,7 +187,7 @@ void main() {
     await tester.pumpWidget(_app(doubtful: true));
     await _settle(tester);
 
-    await tester.tap(find.text('Search'));
+    await tester.tap(find.byIcon(Icons.search_rounded));
     await _settle(tester);
     expect(find.text('Restaurants near you'), findsOneWidget);
     expect(find.text('Supermarkets'), findsOneWidget);
@@ -113,6 +196,8 @@ void main() {
     expect(find.text('Are you in Manshiyat El-Sheikh?'), findsOneWidget);
 
     await tester.tap(find.byTooltip('Close search'));
+    await _settle(tester);
+    await tester.tap(find.byIcon(Icons.location_on_rounded));
     await _settle(tester);
     await tester.tap(find.text('Manshiyat El-Sheikh'));
     await _settle(tester);
@@ -140,7 +225,7 @@ void main() {
     );
     await _settle(tester);
     expect(find.text('هل أنت في منشية الشيخ عبد الرحمن؟'), findsOneWidget);
-    await tester.tap(find.text('دوّر'));
+    await tester.tap(find.byIcon(Icons.search_rounded));
     await _settle(tester);
     expect(tester.takeException(), isNull);
   });

@@ -29,7 +29,14 @@ class IdVerificationRecord {
   static const none = IdVerificationRecord(status: IdVerificationStatus.none);
 }
 
-enum IdVerificationFailure { alreadyPending, alreadyVerified, upload, other }
+enum IdVerificationFailure {
+  alreadyPending,
+  alreadyVerified,
+  unsupportedType,
+  tooLarge,
+  upload,
+  other,
+}
 
 class IdVerificationException implements Exception {
   const IdVerificationException(this.failure);
@@ -62,9 +69,30 @@ class IdVerificationRepository {
     );
   }
 
+  /// Client-side size cap, matching the identity-documents bucket limit.
+  static const int maxIdCardBytes = 10 * 1024 * 1024;
+
+  /// The content type the bucket accepts for [fileName], or null when the
+  /// extension is not an allowed type (jpeg/png/webp/pdf). uploadBinary
+  /// defaults to application/octet-stream, which the bucket refuses, so the
+  /// content type must always be sent explicitly.
+  static String? idCardContentType(String fileName) {
+    final dot = fileName.lastIndexOf('.');
+    if (dot < 0 || fileName.length - dot > 6) return null;
+    return switch (fileName.substring(dot).toLowerCase()) {
+      '.jpg' || '.jpeg' => 'image/jpeg',
+      '.png' => 'image/png',
+      '.webp' => 'image/webp',
+      '.pdf' => 'application/pdf',
+      _ => null,
+    };
+  }
+
   /// Uploads the ID photo into the member's own folder of the private
   /// bucket and returns its storage path. The server refuses any path that
   /// is not `<uid>/verification/...` (578), so keep the two in sync.
+  /// Non-image/PDF types and files over [maxIdCardBytes] are rejected here,
+  /// before any network call.
   Future<String> uploadIdCard({
     required Uint8List bytes,
     required String fileName,
@@ -73,17 +101,30 @@ class IdVerificationRepository {
     if (uid == null) {
       throw const IdVerificationException(IdVerificationFailure.other);
     }
+    final contentType = idCardContentType(fileName);
+    if (contentType == null) {
+      throw const IdVerificationException(
+        IdVerificationFailure.unsupportedType,
+      );
+    }
+    if (bytes.length > maxIdCardBytes) {
+      throw const IdVerificationException(IdVerificationFailure.tooLarge);
+    }
     final dot = fileName.lastIndexOf('.');
-    final ext = dot >= 0 && fileName.length - dot <= 6
-        ? fileName
-              .substring(dot)
-              .toLowerCase()
-              .replaceAll(RegExp(r'[^a-z0-9.]'), '')
-        : '.jpg';
+    final ext = fileName
+        .substring(dot)
+        .toLowerCase()
+        .replaceAll(RegExp(r'[^a-z0-9.]'), '');
     final path =
         '$uid/verification/${DateTime.now().millisecondsSinceEpoch}_idcard$ext';
     try {
-      await _client.storage.from(_bucket).uploadBinary(path, bytes);
+      await _client.storage
+          .from(_bucket)
+          .uploadBinary(
+            path,
+            bytes,
+            fileOptions: FileOptions(contentType: contentType),
+          );
     } catch (_) {
       throw const IdVerificationException(IdVerificationFailure.upload);
     }

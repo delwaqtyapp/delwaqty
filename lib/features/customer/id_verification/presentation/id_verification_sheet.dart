@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -5,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 
 import 'package:delwaqty/core/extensions/context_extensions.dart';
+import 'package:delwaqty/core/platform/secure_screen.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
 import 'package:delwaqty/features/customer/id_verification/data/id_verification_repository.dart';
 import 'package:delwaqty/features/customer/id_verification/presentation/id_verification_providers.dart';
@@ -37,29 +40,56 @@ class IdVerificationSheet extends ConsumerStatefulWidget {
 }
 
 class _IdVerificationSheetState extends ConsumerState<IdVerificationSheet> {
-  ({Uint8List bytes, String name})? _photo;
+  ({Uint8List bytes, String name, String? tempPath})? _photo;
   bool _busy = false;
   bool _done = false;
   String? _error;
 
+  // The sheet shows a national ID photo: block screenshots and the
+  // recent-apps preview while it is open.
+  @override
+  void initState() {
+    super.initState();
+    unawaited(SecureScreen.set(true));
+  }
+
+  @override
+  void dispose() {
+    unawaited(SecureScreen.set(false));
+    super.dispose();
+  }
+
   Future<void> _pick() async {
     final custom = widget.pickImage;
-    ({Uint8List bytes, String name})? picked;
+    ({Uint8List bytes, String name, String? tempPath})? picked;
     if (custom != null) {
-      picked = await custom();
+      final c = await custom();
+      if (c != null) picked = (bytes: c.bytes, name: c.name, tempPath: null);
     } else {
       final f = await ImagePicker().pickImage(
         source: ImageSource.gallery,
         maxWidth: 1800,
         imageQuality: 85,
       );
-      if (f != null) picked = (bytes: await f.readAsBytes(), name: f.name);
+      if (f != null) {
+        picked = (bytes: await f.readAsBytes(), name: f.name, tempPath: f.path);
+      }
     }
     if (picked == null || !mounted) return;
     setState(() {
       _photo = picked;
       _error = null;
     });
+  }
+
+  /// The picker leaves a copy of the photo in the app cache; remove it once
+  /// the upload has run so the ID photo does not linger on disk.
+  Future<void> _deleteTempCopy(String? tempPath) async {
+    if (tempPath == null) return;
+    try {
+      final f = File(tempPath);
+      if (await f.exists()) await f.delete();
+    } catch (_) {}
   }
 
   Future<void> _submit() async {
@@ -73,7 +103,14 @@ class _IdVerificationSheetState extends ConsumerState<IdVerificationSheet> {
     final repo = ref.read(idVerificationRepositoryProvider);
     String? path;
     try {
-      path = await repo.uploadIdCard(bytes: photo.bytes, fileName: photo.name);
+      try {
+        path = await repo.uploadIdCard(
+          bytes: photo.bytes,
+          fileName: photo.name,
+        );
+      } finally {
+        await _deleteTempCopy(photo.tempPath);
+      }
       await repo.submit(path);
     } on IdVerificationException catch (e) {
       if (path != null) await repo.removeDocument(path);
@@ -85,6 +122,9 @@ class _IdVerificationSheetState extends ConsumerState<IdVerificationSheet> {
             l10n.idVerificationAlreadyPending,
           IdVerificationFailure.alreadyVerified =>
             l10n.idVerificationAlreadyVerified,
+          IdVerificationFailure.unsupportedType =>
+            l10n.idVerificationUnsupportedType,
+          IdVerificationFailure.tooLarge => l10n.idVerificationTooLarge,
           _ => l10n.idVerificationSubmitFailed,
         };
       });

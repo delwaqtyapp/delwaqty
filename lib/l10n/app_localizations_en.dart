@@ -11441,6 +11441,14 @@ class AppLocalizationsEn extends AppLocalizations {
       'The request didn\'t go through. Try again';
 
   @override
+  String get idVerificationUnsupportedType =>
+      'This file type isn\'t supported. Choose a photo or a PDF';
+
+  @override
+  String get idVerificationTooLarge =>
+      'The file is too big. It must be 10 MB or less';
+
+  @override
   String get workRequestsTabApplications => 'Applications';
 
   @override

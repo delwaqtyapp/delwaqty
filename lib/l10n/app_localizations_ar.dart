@@ -11324,6 +11324,13 @@ class AppLocalizationsAr extends AppLocalizations {
   String get idVerificationSubmitFailed => 'الطلب ماوصلش. جرّب تاني';
 
   @override
+  String get idVerificationUnsupportedType =>
+      'نوع الملف ده مش مدعوم. اختار صورة أو PDF';
+
+  @override
+  String get idVerificationTooLarge => 'الملف كبير أوي. لازم ميزيدش عن 10 ميجا';
+
+  @override
   String get workRequestsTabApplications => 'طلبات الشغل';
 
   @override

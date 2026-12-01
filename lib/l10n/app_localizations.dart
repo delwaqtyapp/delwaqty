@@ -21264,6 +21264,18 @@ abstract class AppLocalizations {
   /// **'The request didn\'t go through. Try again'**
   String get idVerificationSubmitFailed;
 
+  /// No description provided for @idVerificationUnsupportedType.
+  ///
+  /// In en, this message translates to:
+  /// **'This file type isn\'t supported. Choose a photo or a PDF'**
+  String get idVerificationUnsupportedType;
+
+  /// No description provided for @idVerificationTooLarge.
+  ///
+  /// In en, this message translates to:
+  /// **'The file is too big. It must be 10 MB or less'**
+  String get idVerificationTooLarge;
+
   /// No description provided for @workRequestsTabApplications.
   ///
   /// In en, this message translates to:

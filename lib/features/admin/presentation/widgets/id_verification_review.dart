@@ -1,15 +1,14 @@
-import 'dart:io';
+import 'dart:async';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
-import 'package:path_provider/path_provider.dart';
-import 'package:share_plus/share_plus.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart';
+import 'package:delwaqty/core/platform/secure_screen.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
 import 'package:delwaqty/features/admin/financial/presentation/providers/admin_financial_providers.dart';
 import 'package:delwaqty/features/admin/presentation/providers/id_verification_providers.dart';
@@ -159,6 +158,20 @@ class IdVerificationDetailSheet extends ConsumerStatefulWidget {
 class _IdVerificationDetailSheetState
     extends ConsumerState<IdVerificationDetailSheet> {
   bool _busy = false;
+
+  // The sheet shows a customer's national ID photo: block screenshots and
+  // the recent-apps preview while it is open.
+  @override
+  void initState() {
+    super.initState();
+    unawaited(SecureScreen.set(true));
+  }
+
+  @override
+  void dispose() {
+    unawaited(SecureScreen.set(false));
+    super.dispose();
+  }
 
   static final _imageExt = RegExp(
     r'\.(jpe?g|png|webp|gif|heic)$',
@@ -311,27 +324,6 @@ class _IdVerificationDetailSheetState
     }
   }
 
-  Future<void> _downloadDocument(String path, String label) async {
-    File? file;
-    try {
-      final bytes = await Supabase.instance.client.storage
-          .from('identity-documents')
-          .download(path);
-      final dir = await getTemporaryDirectory();
-      file = File('${dir.path}/${path.split('/').last}');
-      await file.writeAsBytes(bytes, flush: true);
-      await Share.shareXFiles([XFile(file.path)], subject: label);
-    } catch (e) {
-      if (mounted) {
-        context.showAppSnackBar(appErrorText(context, e), isError: true);
-      }
-    } finally {
-      try {
-        if (file != null && await file.exists()) await file.delete();
-      } catch (_) {}
-    }
-  }
-
   Widget _field(String label, String? value, {bool ltr = false}) {
     if (value == null || value.isEmpty) return const SizedBox.shrink();
     return Padding(
@@ -430,12 +422,6 @@ class _IdVerificationDetailSheetState
                       onPressed: () =>
                           _viewDocument(path, l10n.workRequestIdCard),
                     ),
-                  IconButton(
-                    tooltip: l10n.downloadImage,
-                    icon: const Icon(Icons.download_rounded),
-                    onPressed: () =>
-                        _downloadDocument(path, l10n.workRequestIdCard),
-                  ),
                 ],
               ),
             if (isOwner && status == 'pending') ...[

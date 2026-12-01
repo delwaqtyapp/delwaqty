@@ -4244,6 +4244,8 @@
   "idVerificationAlreadyPending": "You already have a request under review",
   "idVerificationAlreadyVerified": "Your account is already verified",
   "idVerificationSubmitFailed": "The request didn't go through. Try again",
+  "idVerificationUnsupportedType": "This file type isn't supported. Choose a photo or a PDF",
+  "idVerificationTooLarge": "The file is too big. It must be 10 MB or less",
   "workRequestsTabApplications": "Applications",
   "workRequestsTabIdVerifications": "ID verification",
   "idVerificationsEmpty": "No verification requests here",

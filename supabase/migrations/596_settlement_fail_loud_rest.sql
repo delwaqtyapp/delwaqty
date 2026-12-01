@@ -2,8 +2,20 @@
 --  * update_service_booking_status: RAISE 'COMMISSION_RATE_MISSING provider' (the status change rolls back with it).
 --  * pos_create_sale: RAISE 'COMMISSION_RATE_MISSING merchant' (the sale rolls back).
 --  * cashier_sync_push: does NOT raise (an offline sale already happened at the till). It skips the commission row,
---    flags the op ('commission_missing': true) and lists the sale ids in a top-level 'commission_missing' array.
+--    flags the op ('commission_missing': true), lists the sale ids in a top-level 'commission_missing' array and
+--    writes an audit_log row (action COMMISSION_MISSING, resource pos_sale, resource_id = sale id) per flagged sale.
 --    Each op already runs in its own subtransaction, so nothing else in the batch is affected.
+--    A flagged sale is never backfilled automatically (replays are deduped on the idempotency key). Manual backfill
+--    once the rule is fixed, per sale id (from the push result or audit_log):
+--      INSERT INTO public.platform_commissions
+--        (member_id, reference_type, reference_id, gross_amount, commission_rate,
+--         commission_amount, net_amount, currency, status)
+--      SELECT m.owner_user_id, 'pos_sale', s.id, s.total_amount, <rate>,
+--             public.calculate_commission(s.total_amount, <rate>),
+--             s.total_amount - public.calculate_commission(s.total_amount, <rate>), 'EGP', 'computed'
+--      FROM public.pos_sales s JOIN public.merchants m ON m.id = s.merchant_id
+--      WHERE s.id = '<sale uuid>'
+--      ON CONFLICT (reference_type, reference_id) DO NOTHING;
 -- An explicit 0% rule is a rate (get_commission_rate returns NULL only when no rule matches).
 -- Companion of 595 (delivery settlement). Pins: md5(prosrc) of each live body; a drifted function aborts the migration.
 -- Re-runnable. No top-level BEGIN/COMMIT.
@@ -542,8 +554,17 @@ BEGIN
         v_rate_missing := (v_rate IS NULL);
         IF v_rate_missing THEN
           -- No rule: do not fail the sale (it already happened at the till) and do not record 0%.
-          -- The sale is listed in the result so the gap is visible.
+          -- The sale is listed in the result and audit-logged so the gap is visible and fixable.
           v_missing := v_missing || to_jsonb(v_sale_id);
+          INSERT INTO public.audit_log (actor, actor_role, scope, action, resource, resource_id, after, reason)
+          VALUES (v_uid,
+                  COALESCE((SELECT u.role FROM public.users u WHERE u.id = v_uid), 'unknown'),
+                  'GLOBAL',
+                  'COMMISSION_MISSING',
+                  'pos_sale',
+                  v_sale_id::text,
+                  jsonb_build_object('merchant_id', p_merchant_id, 'total', v_total),
+                  'no active commission rule matched; commission row skipped, backfill manually (see migration 596 header)');
         ELSIF v_rate > 0 THEN
           INSERT INTO public.platform_commissions
             (member_id, reference_type, reference_id, gross_amount, commission_rate,

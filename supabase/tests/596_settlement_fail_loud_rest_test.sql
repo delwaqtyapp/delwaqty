@@ -143,6 +143,9 @@ BEGIN
   ASSERT NOT EXISTS (SELECT 1 FROM public.platform_commissions
                       WHERE reference_type='pos_sale' AND reference_id=v_sid),
     '596E: commission row recorded despite missing rule';
+  ASSERT EXISTS (SELECT 1 FROM public.audit_log
+                  WHERE action='COMMISSION_MISSING' AND resource='pos_sale' AND resource_id=v_sid::text),
+    '596E: no audit_log row for the flagged sale';
 
   -- ── F: cashier_sync_push with a rule records the commission, flags nothing ──
   INSERT INTO auth.users(id,email) VALUES (u3,u3::text||'@x.i');

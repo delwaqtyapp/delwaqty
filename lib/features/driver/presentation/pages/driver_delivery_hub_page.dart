@@ -122,8 +122,30 @@ class _DeliveryHubBody extends ConsumerStatefulWidget {
   ConsumerState<_DeliveryHubBody> createState() => _DeliveryHubBodyState();
 }
 
+/// Serializes the offer flow: while one run (sheet plus the accept/reject
+/// call) is in flight, later runs are skipped, so a second offer arriving
+/// from the stream never races the accept of the first.
+class OfferFlowGate {
+  bool _busy = false;
+
+  bool get isBusy => _busy;
+
+  /// Runs [action] unless a previous run is still in flight; returns null
+  /// when skipped. The gate always releases, including on error.
+  Future<T?> run<T>(Future<T> Function() action) async {
+    if (_busy) return null;
+    _busy = true;
+    try {
+      return await action();
+    } finally {
+      _busy = false;
+    }
+  }
+}
+
 class _DeliveryHubBodyState extends ConsumerState<_DeliveryHubBody> {
   bool _offerShowing = false;
+  final OfferFlowGate _offerGate = OfferFlowGate();
   String? _pushedDeliveryId;
 
   String get _driverId => widget.profile.id;
@@ -169,8 +191,8 @@ class _DeliveryHubBodyState extends ConsumerState<_DeliveryHubBody> {
         deliveryOffersProvider(_driverId),
         (prev, next) {
           final offers = next.value ?? const [];
-          if (offers.isNotEmpty && !_offerShowing) {
-            _presentOffer(offers.first);
+          if (offers.isNotEmpty && !_offerGate.isBusy) {
+            unawaited(_offerGate.run(() => _presentOffer(offers.first)));
           }
         },
       );
@@ -284,8 +306,10 @@ class _DeliveryHubBodyState extends ConsumerState<_DeliveryHubBody> {
       isScrollControlled: true,
       builder: (_) => _DeliveryOfferSheet(offer: offer),
     );
-    _offerShowing = false;
-    if (!mounted) return;
+    if (!mounted) {
+      _offerShowing = false;
+      return;
+    }
     if (accepted == true) {
       try {
         await ref
@@ -306,6 +330,11 @@ class _DeliveryHubBodyState extends ConsumerState<_DeliveryHubBody> {
             .rejectDeliveryRequest(offer.rideId, offer.driverId);
       } catch (e) {
         debugPrint('Failed to reject delivery request: $e');
+        // A reject that never lands leaves the offer open server-side;
+        // tell the driver instead of failing silently.
+        messenger.showTrackedSnackBar(
+          SnackBar(content: Text(l10n.somethingWentWrong)),
+        );
       }
     } else {
       // Batch 17 #2: the countdown expired (non-dismissible sheet pops null).
@@ -314,6 +343,9 @@ class _DeliveryHubBodyState extends ConsumerState<_DeliveryHubBody> {
         SnackBar(content: Text(l10n.offerTimedOut)),
       );
     }
+    // Held true for the whole flow (sheet + accept/reject call) so the gate
+    // keeps out a second offer while an action is still in flight.
+    _offerShowing = false;
   }
 
   void _showCapabilitiesSheet(BuildContext context, WidgetRef ref) {

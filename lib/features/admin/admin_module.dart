@@ -238,6 +238,7 @@ class AdminModule extends FeatureModule {
             AdminWorkRequestsPage(
               focusId: state.uri.queryParameters['id'],
               focusType: state.uri.queryParameters['type'],
+              focusTab: state.uri.queryParameters['tab'],
             ),
           ),
         ),

@@ -15,6 +15,7 @@ import 'package:delwaqty/features/_shared/roles/my_roles.dart';
 import 'package:delwaqty/domain/usecases/profile/profile_usecases.dart';
 import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
+import 'package:delwaqty/features/customer/id_verification/presentation/id_verification_sheet.dart';
 import 'package:delwaqty/features/customer/profile/presentation/pages/edit_profile_page.dart';
 import 'package:delwaqty/features/customer/profile/presentation/widgets/avatar_picker.dart';
 import 'package:delwaqty/shared/widgets/cairo_hero.dart';
@@ -455,6 +456,10 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
     final primary = context.colorScheme.primary;
     return ProfileSectionCard(
       children: [
+        // 578 client half: optional account verification by national ID
+        // photo. Customers only; providers and drivers verify through the
+        // work-with-us applications instead.
+        if (!isProvider && !isDriver) const IdVerificationStatusTile(),
         ProfileSectionTile(
           icon: Icons.lock_outline_rounded,
           color: primary,

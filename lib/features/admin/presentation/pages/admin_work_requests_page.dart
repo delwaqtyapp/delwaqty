@@ -15,7 +15,9 @@ import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
 import 'package:delwaqty/features/admin/admin_shell.dart';
 import 'package:delwaqty/features/admin/financial/presentation/providers/admin_financial_providers.dart';
+import 'package:delwaqty/features/admin/presentation/providers/id_verification_providers.dart';
 import 'package:delwaqty/features/admin/presentation/providers/work_request_providers.dart';
+import 'package:delwaqty/features/admin/presentation/widgets/id_verification_review.dart';
 import 'package:delwaqty/features/customer/work_with_us/presentation/work_with_us_options.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/shared/widgets/animated_fade_in.dart';
@@ -33,7 +35,12 @@ import 'package:delwaqty/shared/widgets/premium_empty_state.dart';
 /// (quick-actions urgent boxes, Members tile, Settings tile) render for
 /// them. decide_work_request stays owner-only server-side.
 class AdminWorkRequestsPage extends ConsumerStatefulWidget {
-  const AdminWorkRequestsPage({super.key, this.focusId, this.focusType});
+  const AdminWorkRequestsPage({
+    super.key,
+    this.focusId,
+    this.focusType,
+    this.focusTab,
+  });
 
   /// Set by the router from ?id= (push-notification deep link): the detail
   /// sheet for that application opens as soon as the page builds, whatever
@@ -43,6 +50,11 @@ class AdminWorkRequestsPage extends ConsumerStatefulWidget {
   /// Set by the router from ?type= (urgent-box deep link): preselects the
   /// type filter.
   final String? focusType;
+
+  /// Set by the router from ?tab= (578 verification-notification deep link):
+  /// 'id-verifications' opens the customer ID-verification inbox instead of
+  /// the work-request applications.
+  final String? focusTab;
 
   @override
   ConsumerState<AdminWorkRequestsPage> createState() =>
@@ -54,6 +66,7 @@ class _AdminWorkRequestsPageState extends ConsumerState<AdminWorkRequestsPage> {
 
   String _status = 'pending';
   String _type = 'all';
+  String _tab = 'applications';
   bool _focusHandled = false;
 
   @override
@@ -61,13 +74,46 @@ class _AdminWorkRequestsPageState extends ConsumerState<AdminWorkRequestsPage> {
     super.initState();
     final t = widget.focusType;
     if (t != null && _types.contains(t)) _type = t;
+    if (widget.focusTab == 'id-verifications') _tab = 'id-verifications';
     final focus = widget.focusId;
     if (focus != null && focus.isNotEmpty) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted || _focusHandled) return;
         _focusHandled = true;
-        _openDetail(focus);
+        if (_tab == 'id-verifications') {
+          _openIdDetail(focus);
+        } else {
+          _openDetail(focus);
+        }
       });
+    }
+  }
+
+  Future<void> _openIdDetail(String id) async {
+    final decided = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (sheetContext) => DraggableScrollableSheet(
+        expand: false,
+        initialChildSize: 0.85,
+        minChildSize: 0.5,
+        maxChildSize: 0.95,
+        builder: (_, scrollController) => IdVerificationDetailSheet(
+          verificationId: id,
+          scrollController: scrollController,
+          onDecided: () {
+            ref.invalidate(idVerificationsProvider);
+            ref.invalidate(idVerificationDetailProvider(id));
+          },
+        ),
+      ),
+    );
+    if (decided != null && mounted) {
+      final l10n = AppLocalizations.of(context);
+      context.showAppSnackBar(
+        decided ? l10n.approvalSuccessful : l10n.rejectionSuccessful,
+      );
     }
   }
 
@@ -106,6 +152,7 @@ class _AdminWorkRequestsPageState extends ConsumerState<AdminWorkRequestsPage> {
     final l10n = AppLocalizations.of(context);
     final isOwner = ref.watch(adminIsOwnerProvider).value ?? false;
     final async = ref.watch(workRequestsProvider(_status));
+    final idAsync = ref.watch(idVerificationsProvider(_status));
 
     return Scaffold(
       appBar: AppBar(
@@ -142,6 +189,29 @@ class _AdminWorkRequestsPageState extends ConsumerState<AdminWorkRequestsPage> {
                     AppSpacing.lg,
                     0,
                   ),
+                  child: Wrap(
+                    spacing: AppSpacing.sm,
+                    runSpacing: AppSpacing.sm,
+                    children: [
+                      for (final (value, label) in [
+                        ('applications', l10n.workRequestsTabApplications),
+                        ('id-verifications', l10n.workRequestsTabIdVerifications),
+                      ])
+                        ChoiceChip(
+                          label: Text(label),
+                          selected: _tab == value,
+                          onSelected: (_) => setState(() => _tab = value),
+                        ),
+                    ],
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    AppSpacing.lg,
+                    AppSpacing.sm,
+                    AppSpacing.lg,
+                    0,
+                  ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -154,13 +224,20 @@ class _AdminWorkRequestsPageState extends ConsumerState<AdminWorkRequestsPage> {
                         spacing: AppSpacing.sm,
                         runSpacing: AppSpacing.sm,
                         children: [
-                          for (final (value, label) in [
-                            ('pending', l10n.pending),
-                            ('approved', l10n.approved),
-                            ('rejected', l10n.rejected),
-                            ('cancelled', l10n.cancelled),
-                            ('all', l10n.all),
-                          ])
+                          for (final (value, label) in _tab == 'id-verifications'
+                              ? [
+                                  ('pending', l10n.idVerificationPending),
+                                  ('verified', l10n.idVerificationVerified),
+                                  ('rejected', l10n.idVerificationRejected),
+                                  ('all', l10n.all),
+                                ]
+                              : [
+                                  ('pending', l10n.pending),
+                                  ('approved', l10n.approved),
+                                  ('rejected', l10n.rejected),
+                                  ('cancelled', l10n.cancelled),
+                                  ('all', l10n.all),
+                                ])
                             ChoiceChip(
                               label: Text(label),
                               selected: _status == value,
@@ -172,6 +249,7 @@ class _AdminWorkRequestsPageState extends ConsumerState<AdminWorkRequestsPage> {
                     ],
                   ),
                 ),
+                if (_tab == 'applications')
                 Padding(
                   padding: const EdgeInsets.fromLTRB(
                     AppSpacing.lg,
@@ -207,6 +285,64 @@ class _AdminWorkRequestsPageState extends ConsumerState<AdminWorkRequestsPage> {
                     ],
                   ),
                 ),
+                if (_tab == 'id-verifications')
+                  Expanded(
+                    child: idAsync.when(
+                      loading: () => const Center(child: AppLoaderCircular()),
+                      error: (e, _) => Center(
+                        child: PremiumEmptyState(
+                          art: GenieKind.error,
+                          icon: Icons.error_outline_rounded,
+                          title: l10n.error,
+                          message: appErrorText(context, e),
+                          actionLabel: l10n.retry,
+                          onAction: () =>
+                              ref.invalidate(idVerificationsProvider(_status)),
+                        ),
+                      ),
+                      data: (list) {
+                        if (list.isEmpty) {
+                          return PremiumEmptyState(
+                            art: GenieKind.verifyPending,
+                            icon: Icons.badge_outlined,
+                            title: l10n.workRequestsTabIdVerifications,
+                            message: l10n.idVerificationsEmpty,
+                          );
+                        }
+                        return RefreshIndicator(
+                          onRefresh: () async {
+                            ref.invalidate(idVerificationsProvider(_status));
+                            await ref.read(
+                              idVerificationsProvider(_status).future,
+                            );
+                          },
+                          child: ListView.builder(
+                            padding: const EdgeInsets.all(AppSpacing.lg),
+                            itemCount: list.length,
+                            itemBuilder: (context, index) {
+                              final r = list[index];
+                              final id = r['id']?.toString() ?? '';
+                              return AnimatedFadeIn(
+                                delay: Duration(milliseconds: 100 + index * 60),
+                                child: Padding(
+                                  padding: const EdgeInsets.only(
+                                    bottom: AppSpacing.md,
+                                  ),
+                                  child: IdVerificationCard(
+                                    row: r,
+                                    onViewDetails: id.isEmpty
+                                        ? null
+                                        : () => _openIdDetail(id),
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                        );
+                      },
+                    ),
+                  )
+                else
                 Expanded(
                   child: async.when(
                     loading: () => const Center(child: AppLoaderCircular()),

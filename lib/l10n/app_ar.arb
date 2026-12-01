@@ -3998,5 +3998,36 @@
   "permConfirmYes": "أيوه، اديها",
   "permGroupAllLocked": "{locked} لصاحب الحساب بس",
   "permDifferentScope": "الصلاحية دي موجودة للأدمن ده في منطقة تانية. شيلها من هناك الأول.",
-  "permStateOnOwnerOnly": "شغّال · لصاحب الحساب بس"
+  "permStateOnOwnerOnly": "شغّال · لصاحب الحساب بس",
+  "idVerificationTitle": "توثيق الحساب بالبطاقة",
+  "idVerificationNone": "لسه متقدمش",
+  "idVerificationNoneSubtitle": "صوّر البطاقة وقدّمها",
+  "idVerificationPending": "تحت المراجعة",
+  "idVerificationPendingSubtitle": "بنراجع طلبك دلوقتي",
+  "idVerificationVerified": "موثّق",
+  "idVerificationVerifiedSubtitle": "حسابك موثّق",
+  "idVerificationRejected": "اترفض",
+  "idVerificationRejectedReason": "اترفض: {reason}",
+  "@idVerificationRejectedReason": {
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "idVerificationSheetIntro": "صوّر البطاقة الشخصية وحسابك هيتوثّق",
+  "idVerificationPickPhoto": "صوّر البطاقة",
+  "idVerificationRetakePhoto": "صوّر تاني",
+  "idVerificationPrivacy": "الصورة بتتشاف بس من إدارة دلوقتي",
+  "idVerificationSubmit": "إرسال الطلب",
+  "idVerificationSuccessTitle": "طلبك وصل",
+  "idVerificationSuccessBody": "هنراجع الصورة ونرد عليك قريب",
+  "idVerificationAlreadyPending": "عندك طلب تحت المراجعة بالفعل",
+  "idVerificationAlreadyVerified": "حسابك موثّق بالفعل",
+  "idVerificationSubmitFailed": "الطلب ماوصلش. جرّب تاني",
+  "workRequestsTabApplications": "طلبات الشغل",
+  "workRequestsTabIdVerifications": "توثيق الحساب",
+  "idVerificationsEmpty": "مفيش طلبات توثيق هنا",
+  "idVerificationRejectReasonHint": "اكتب سبب الرفض هنا",
+  "idVerificationReasonShownToCustomer": "السبب هيظهر للعميل"
 }

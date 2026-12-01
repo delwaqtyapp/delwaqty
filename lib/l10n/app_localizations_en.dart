@@ -4915,6 +4915,20 @@ class AppLocalizationsEn extends AppLocalizations {
   String get allOfEgypt => 'All Egypt';
 
   @override
+  String get storefrontLocationRequired =>
+      'Set your store location on the map first, then save.';
+
+  @override
+  String get storefrontNoLocationBody =>
+      'Customers near you can\'t find your store. Set its place on the map from the storefront page.';
+
+  @override
+  String get storefrontNoLocationTitle => 'Your store has no location yet';
+
+  @override
+  String get storefrontSetLocation => 'Set location';
+
+  @override
   String get subRegionsEmpty => 'There are no sub-regions under this place';
 
   @override

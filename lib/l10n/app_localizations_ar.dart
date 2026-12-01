@@ -4877,6 +4877,20 @@ class AppLocalizationsAr extends AppLocalizations {
   String get allOfEgypt => 'كل مصر';
 
   @override
+  String get storefrontLocationRequired =>
+      'حدد مكان محلك على الخريطة الأول، وبعدين احفظ.';
+
+  @override
+  String get storefrontNoLocationBody =>
+      'الزباين اللي قريبة منك مش هتلاقي محلك. حدد مكانه على الخريطة من صفحة الواجهة.';
+
+  @override
+  String get storefrontNoLocationTitle => 'محلك لسه مالوش مكان';
+
+  @override
+  String get storefrontSetLocation => 'حدد المكان';
+
+  @override
   String get subRegionsEmpty => 'لا توجد مناطق فرعية أسفل هذا المكان';
 
   @override

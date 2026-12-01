@@ -400,6 +400,18 @@ class _MerchantStorefrontPageState
   Future<void> _save() async {
     final l10n = AppLocalizations.of(context);
     if (!(_formKey.currentState?.validate() ?? false)) return;
+    // L4a: a store without coordinates is invisible to nearby customers
+    // (it arrives as 0,0). First save must pin the location on the map.
+    final hasLocation =
+        _latitude != null &&
+        _longitude != null &&
+        (_latitude != 0 || _longitude != 0);
+    if (!hasLocation) {
+      ScaffoldMessenger.of(context).showTrackedSnackBar(
+        SnackBar(content: Text(l10n.storefrontLocationRequired)),
+      );
+      return;
+    }
     setState(() => _saving = true);
     try {
       await ref

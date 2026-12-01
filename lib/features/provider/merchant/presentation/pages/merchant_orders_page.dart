@@ -7,6 +7,7 @@ import 'dart:async';
 
 import 'package:delwaqty/shared/widgets/delivery_handoff_button.dart';
 import 'package:delwaqty/core/utils/rpc_result.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/material.dart';
 import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -15,6 +16,7 @@ import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/providers/merchant_providers.dart';
+import 'package:delwaqty/features/provider/merchant/presentation/providers/my_commission_rate_provider.dart';
 import 'package:delwaqty/features/provider/merchant/merchant_module.dart';
 import 'package:delwaqty/features/admin/support_chat/presentation/open_order_chat.dart';
 import 'package:delwaqty/features/provider/merchant/domain/entities/merchant_order.dart';
@@ -575,6 +577,8 @@ class _OrderCard extends StatelessWidget {
                   ),
                 ),
               ),
+              if (order.status == 'delivered')
+                OrderCommissionLines(orderId: order.id),
               const SizedBox(height: 8),
               Wrap(
                 alignment: WrapAlignment.end,
@@ -674,6 +678,61 @@ class _OrderCard extends StatelessWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Goods, commission and net for a delivered order, from the settlement
+/// record. Hidden until the order is settled or if the read is unavailable.
+@visibleForTesting
+class OrderCommissionLines extends ConsumerWidget {
+  const OrderCommissionLines({required this.orderId});
+  final String orderId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = ref.watch(myOrderCommissionProvider(orderId)).asData?.value;
+    if (c == null) return const SizedBox.shrink();
+    final l10n = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    final sym = l10n.currencySymbol;
+    Widget row(String label, String value, {bool bold = false}) => Padding(
+      padding: const EdgeInsets.only(top: 2),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              label,
+              style: theme.textTheme.bodySmall?.copyWith(
+                fontWeight: bold ? FontWeight.bold : null,
+              ),
+            ),
+          ),
+          Text(
+            value,
+            style: theme.textTheme.bodySmall?.copyWith(
+              fontWeight: bold ? FontWeight.bold : null,
+            ),
+          ),
+        ],
+      ),
+    );
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Column(
+        children: [
+          row(l10n.merchantOrderGoods, '${c.gross.toStringAsFixed(2)} $sym'),
+          row(
+            l10n.merchantOrderCommission(formatRatePercent(c.rate)),
+            '-${c.commission.toStringAsFixed(2)} $sym',
+          ),
+          row(
+            l10n.merchantOrderNet,
+            '${c.net.toStringAsFixed(2)} $sym',
+            bold: true,
+          ),
+        ],
       ),
     );
   }

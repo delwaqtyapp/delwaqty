@@ -1,4 +1,4 @@
--- Restores the 590 body of my_order_commission (order and order_driver rows only).
+-- Restores the 590 body of my_order_commission verbatim (order and order_driver rows only).
 CREATE OR REPLACE FUNCTION public.my_order_commission(p_order_id uuid)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -18,8 +18,10 @@ BEGIN
              'commission', pc.commission_amount, 'net', pc.net_amount, 'currency', pc.currency)
            ORDER BY pc.reference_type)
       FROM public.platform_commissions pc
-     WHERE pc.member_id = v_uid
-       AND pc.reference_id = p_order_id
+     WHERE pc.reference_id = p_order_id
+       AND pc.member_id = v_uid
        AND pc.reference_type IN ('order', 'order_driver')), '[]'::jsonb);
 END;
 $function$;
+REVOKE ALL ON FUNCTION public.my_order_commission(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.my_order_commission(uuid) TO authenticated, service_role;

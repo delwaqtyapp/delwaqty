@@ -239,7 +239,10 @@ AuthFailureKind classifyAuthFailure(String? message) {
     return AuthFailureKind.server;
   }
   if (m == kSessionFailureText) return AuthFailureKind.session;
-  if (m == kInvalidCredentialsText) return AuthFailureKind.invalidCredentials;
+  if (m == kInvalidCredentialsText ||
+      m.toLowerCase() == 'invalid login credentials') {
+    return AuthFailureKind.invalidCredentials;
+  }
   if (m == kTooManyAttemptsText) return AuthFailureKind.tooManyAttempts;
   return AuthFailureKind.other;
 }

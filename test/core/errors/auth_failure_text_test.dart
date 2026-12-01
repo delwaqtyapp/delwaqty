@@ -98,7 +98,7 @@ void main() {
       );
       expect(
         authFailureText(l, 'Invalid login credentials'),
-        'Invalid login credentials',
+        l.authInvalidCredentials,
       );
     }
   });

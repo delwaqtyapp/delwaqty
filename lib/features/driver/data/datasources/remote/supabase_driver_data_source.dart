@@ -40,7 +40,11 @@ class SupabaseDriverDataSource {
       currentLongitude: (row['current_longitude'] as num?)?.toDouble(),
       // drivers has `earnings_balance`; `total_earnings` exists only as a
       // key inside RPC JSON payloads, never as a column, so the dashboard
-      // always rendered EGP 0.
+      // always rendered EGP 0. The old counter stays on purpose: the
+      // ledger figure (driver_dashboard_stats 'balance') is net of
+      // withdrawals and must never feed totalEarnings, and nothing renders
+      // totalEarnings today, so no server change is worth the risk (owner
+      // decision on 571/583).
       totalEarnings: (row['earnings_balance'] as num?)?.toDouble() ?? 0.0,
       totalDeliveries: row['total_deliveries'] as int? ?? 0,
       rating: (row['rating'] as num?)?.toDouble() ?? 4.5,

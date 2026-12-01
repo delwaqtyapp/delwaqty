@@ -179,6 +179,7 @@ jobs:
           -f supabase/tests/submit_order_payment_567_regression.sql
           -f supabase/tests/reject_settlement_audit_568_regression.sql
           -f supabase/tests/merchant_settlement_model_569_regression.sql
+          -f supabase/tests/driver_confirm_lockout_570_regression.sql
           -f supabase/tests/admin_review_payout_557_regression.sql
           -f supabase/tests/wallet_topup_558_regression.sql
           -f supabase/tests/wallet_pay_559_regression.sql

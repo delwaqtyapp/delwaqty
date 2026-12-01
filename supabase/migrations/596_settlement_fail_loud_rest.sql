@@ -26,7 +26,10 @@ BEGIN
      AND position('commission_missing' in (SELECT prosrc FROM pg_proc WHERE oid = 'public.update_service_booking_status(uuid,text,numeric)'::regprocedure)) = 0 THEN
     RAISE EXCEPTION '596 A0: update_service_booking_status changed since review';
   END IF;
-  IF md5((SELECT prosrc FROM pg_proc WHERE oid = 'public.pos_create_sale(uuid,jsonb,numeric,text,text,text,text)'::regprocedure)) <> '43433460b0bc9fb013dc459fe425844b'
+  -- Two accepted pre-images, byte-verified: prod's live body (424b body + 589's owner-only replace)
+  -- and CI's (the supabase CLI skips 424b_prod_backports.sql - a version prefix must be numeric - so
+  -- CI carries the 400 body + 589's replace). Both converge to the same 596 body below.
+  IF md5((SELECT prosrc FROM pg_proc WHERE oid = 'public.pos_create_sale(uuid,jsonb,numeric,text,text,text,text)'::regprocedure)) NOT IN ('43433460b0bc9fb013dc459fe425844b','e8bf2d4bdcbebc806f6dd46635086905')
      AND position('COMMISSION_RATE_MISSING' in (SELECT prosrc FROM pg_proc WHERE oid = 'public.pos_create_sale(uuid,jsonb,numeric,text,text,text,text)'::regprocedure)) = 0
      AND position('commission_missing' in (SELECT prosrc FROM pg_proc WHERE oid = 'public.pos_create_sale(uuid,jsonb,numeric,text,text,text,text)'::regprocedure)) = 0 THEN
     RAISE EXCEPTION '596 A0: pos_create_sale changed since review';

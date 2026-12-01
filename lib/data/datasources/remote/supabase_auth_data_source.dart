@@ -2,6 +2,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:delwaqty/services/supabase/supabase_service.dart';
 import 'package:delwaqty/services/logger/app_logger.dart';
+import 'package:delwaqty/core/errors/error_handler.dart';
 import 'package:delwaqty/core/config/app_mode_provider.dart';
 
 /// OAuth return URL per flavor. The admin app owns its own scheme
@@ -74,7 +75,7 @@ class SupabaseAuthDataSource {
         _logger.e(
           'Identifier sign in malformed response, status ${res.status}',
         );
-        throw const AuthException('Sign in is temporarily unavailable.');
+        throw const AuthException(kSignInUnavailableText);
       }
       try {
         final session = await _auth.setSession(token);
@@ -82,7 +83,7 @@ class SupabaseAuthDataSource {
         return session;
       } catch (_) {
         _logger.e('Identifier sign in session adoption failed');
-        throw const AuthException('Sign in is temporarily unavailable.');
+        throw const AuthException(kSignInUnavailableText);
       }
     } on FunctionException catch (e) {
       _logger.e('Identifier sign in failed with status ${e.status}');
@@ -91,19 +92,19 @@ class SupabaseAuthDataSource {
           code == 'invalid_credentials' ||
           e.status == 400 ||
           code == 'bad_request') {
-        throw const AuthException('Invalid username or password.');
+        throw const AuthException(kInvalidCredentialsText);
       }
       if (e.status == 429 || code == 'too_many_attempts') {
-        throw const AuthException('Too many attempts. Please try again later.');
+        throw const AuthException(kTooManyAttemptsText);
       }
-      throw const AuthException('Sign in is temporarily unavailable.');
+      throw const AuthException(kSignInUnavailableText);
     } on AuthException {
       rethrow;
     } catch (e) {
       // Transport and unexpected failures: log only the safe error class,
       // never the raw exception, payload or stack.
       _logger.e('Identifier sign in ${e.runtimeType}');
-      throw const AuthException('Sign in is temporarily unavailable.');
+      throw const AuthException(kSignInUnavailableText);
     }
   }
 

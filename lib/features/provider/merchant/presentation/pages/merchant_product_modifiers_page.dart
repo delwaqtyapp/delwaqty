@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
@@ -27,7 +28,7 @@ class _MerchantProductModifiersPageState
   List<Map<String, dynamic>> _groups = [];
   Map<String, List<Map<String, dynamic>>> _options = {};
   bool _loading = true;
-  String? _error;
+  Object? _error;
 
   @override
   void initState() {
@@ -70,7 +71,7 @@ class _MerchantProductModifiersPageState
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _error = e.toString();
+        _error = e;
         _loading = false;
       });
     }
@@ -408,7 +409,7 @@ class _MerchantProductModifiersPageState
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : _error != null
-          ? Center(child: Text(_error!))
+          ? Center(child: Text(appErrorText(context, _error)))
           : _groups.isEmpty
           ? Center(child: Text(l10n.modifierEmptyGroups))
           : ListView(

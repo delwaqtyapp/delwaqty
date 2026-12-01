@@ -69,7 +69,7 @@ void main() {
     expect(
       handleException(const AuthException(message: 'Invalid login credentials'))
           .message,
-      'Invalid login credentials',
+      kInvalidCredentialsText,
     );
   });
 
@@ -86,9 +86,19 @@ void main() {
       expect(authFailureText(l, kTimeoutFailureText), l.errorTimeout);
       expect(authFailureText(l, kServerFailureText), l.errorServerIssue);
       expect(authFailureText(l, kSessionFailureText), l.authSessionExpired);
+      expect(authFailureText(l, kSignInUnavailableText), l.errorServerIssue);
+      expect(
+        authFailureText(l, kInvalidCredentialsText),
+        l.authInvalidCredentials,
+      );
+      expect(authFailureText(l, kTooManyAttemptsText), l.authTooManyAttempts);
+      expect(
+        classifyAuthFailure(kSignInUnavailableText),
+        AuthFailureKind.server,
+      );
       expect(
         authFailureText(l, 'Invalid login credentials'),
-        'Invalid login credentials',
+        l.authInvalidCredentials,
       );
     }
   });

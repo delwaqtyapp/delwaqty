@@ -215,7 +215,15 @@ String adminActionErrorText(BuildContext context, Object? error) =>
 
 /// How a sign-in failure message should be shown, and whether a retry makes
 /// sense for it.
-enum AuthFailureKind { network, timeout, server, session, other }
+enum AuthFailureKind {
+  network,
+  timeout,
+  server,
+  session,
+  invalidCredentials,
+  tooManyAttempts,
+  other,
+}
 
 AuthFailureKind classifyAuthFailure(String? message) {
   final m = message ?? '';
@@ -227,8 +235,15 @@ AuthFailureKind classifyAuthFailure(String? message) {
       m.toLowerCase().contains('timed out')) {
     return AuthFailureKind.timeout;
   }
-  if (m == kServerFailureText) return AuthFailureKind.server;
+  if (m == kServerFailureText || m == kSignInUnavailableText) {
+    return AuthFailureKind.server;
+  }
   if (m == kSessionFailureText) return AuthFailureKind.session;
+  if (m == kInvalidCredentialsText ||
+      m.toLowerCase() == 'invalid login credentials') {
+    return AuthFailureKind.invalidCredentials;
+  }
+  if (m == kTooManyAttemptsText) return AuthFailureKind.tooManyAttempts;
   return AuthFailureKind.other;
 }
 
@@ -246,6 +261,10 @@ String authFailureText(AppLocalizations l10n, String? message) {
       return l10n.errorServerIssue;
     case AuthFailureKind.session:
       return l10n.authSessionExpired;
+    case AuthFailureKind.invalidCredentials:
+      return l10n.authInvalidCredentials;
+    case AuthFailureKind.tooManyAttempts:
+      return l10n.authTooManyAttempts;
     case AuthFailureKind.other:
       return message ?? l10n.tryAgain;
   }

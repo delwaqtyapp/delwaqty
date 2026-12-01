@@ -10,7 +10,6 @@ import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'package:delwaqty/core/extensions/context_extensions.dart';
@@ -379,12 +378,7 @@ class _RescueDispatchCardState extends ConsumerState<_RescueDispatchCard> {
       context.showAppSnackBar(AppLocalizations.of(context).driverSearchRetried);
     } catch (e) {
       if (!mounted) return;
-      context.showAppSnackBar(
-        e is PostgrestException
-            ? e.message
-            : AppLocalizations.of(context).somethingWentWrong,
-        isError: true,
-      );
+      context.showAppSnackBar(appErrorText(context, e), isError: true);
     } finally {
       if (mounted) setState(() => _busy = false);
     }

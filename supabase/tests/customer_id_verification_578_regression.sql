@@ -5,7 +5,7 @@ DECLARE
   c uuid := gen_random_uuid(); o uuid := gen_random_uuid(); x uuid := gen_random_uuid();
   ad_in uuid := gen_random_uuid(); ad_out uuid := gen_random_uuid();
   rg1 uuid := gen_random_uuid(); rg2 uuid := gen_random_uuid();
-  v uuid; p text; n int; ok boolean;
+  v uuid; p text; n int; ok boolean; msg text;
 BEGIN
   INSERT INTO auth.users(id,email) VALUES (c,c::text||'@x.invalid'),(o,o::text||'@x.invalid'),(x,x::text||'@x.invalid');
   UPDATE public.users SET role='owner' WHERE id=o;
@@ -114,13 +114,17 @@ BEGIN
   SELECT count(*) INTO n FROM public.notifications WHERE user_id=c AND title='حسابك اتوثق';
   ASSERT n = 1, '578: no approve notice';
 
-  -- no resubmission after verified; the verified file stays locked
+  -- no resubmission after verified; the verified file stays locked. The
+  -- file exists, so ALREADY_VERIFIED (not FILE_NOT_FOUND) must be what fires.
+  INSERT INTO storage.objects(bucket_id, name) VALUES ('identity-documents', c::text || '/verification/id_card-3.jpg');
   PERFORM set_config('request.jwt.claim.sub', c::text, true);
   PERFORM set_config('request.jwt.claims', json_build_object('sub',c,'role','authenticated')::text, true);
   SET LOCAL ROLE authenticated;
   ok := true;
-  BEGIN PERFORM public.submit_customer_id_verification(c::text || '/verification/id_card-3.jpg'); EXCEPTION WHEN raise_exception THEN ok := false; END;
+  msg := NULL;
+  BEGIN PERFORM public.submit_customer_id_verification(c::text || '/verification/id_card-3.jpg'); EXCEPTION WHEN raise_exception THEN ok := false; msg := SQLERRM; END;
   ASSERT NOT ok, '578: resubmit after verified accepted';
+  ASSERT msg = 'ALREADY_VERIFIED', format('578: resubmit refused for the wrong reason: %s', msg);
   ASSERT public._identity_doc_locked(c::text || '/verification/id_card-2.jpg'), '578: verified file not locked';
   RESET ROLE;
   ASSERT NOT has_function_privilege('anon','public.submit_customer_id_verification(text)','EXECUTE'), '578: anon exec';

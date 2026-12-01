@@ -113,3 +113,6 @@ tools/db_functions.json
 **/bin/
 **/obj/
 test/**/failures/
+
+# Golden-test scratch output (never commit)
+test/_shots/

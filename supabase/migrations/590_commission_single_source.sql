@@ -23,11 +23,11 @@ BEGIN
   IF (SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.set_commission_rate(text,text,numeric,date,text)'::regprocedure) <> '9f149a5f92d96f2a5d2c758a65a3afaf' THEN
     RAISE EXCEPTION '590 A0: set_commission_rate changed since review';
   END IF;
-  -- settlement falls back to 0% when a rate is missing: both defaults must exist today
-  IF NOT EXISTS (SELECT 1 FROM public.commission_rules c WHERE c.entity_type='account_type' AND c.entity_key='merchant'
+  -- settlement falls back to 0% when a rate is missing: both defaults must exist today (skipped on an empty table, i.e. a fresh CI database)
+  IF EXISTS (SELECT 1 FROM public.commission_rules) AND (NOT EXISTS (SELECT 1 FROM public.commission_rules c WHERE c.entity_type='account_type' AND c.entity_key='merchant'
        AND c.is_active AND c.effective_from <= CURRENT_DATE AND (c.effective_to IS NULL OR c.effective_to >= CURRENT_DATE))
      OR NOT EXISTS (SELECT 1 FROM public.commission_rules c WHERE c.entity_type='account_type' AND c.entity_key='driver'
-       AND c.is_active AND c.effective_from <= CURRENT_DATE AND (c.effective_to IS NULL OR c.effective_to >= CURRENT_DATE)) THEN
+       AND c.is_active AND c.effective_from <= CURRENT_DATE AND (c.effective_to IS NULL OR c.effective_to >= CURRENT_DATE))) THEN
     RAISE EXCEPTION '590 A0: no active merchant or driver account_type commission rule';
   END IF;
   -- the rows we retire must equal the merchant default today

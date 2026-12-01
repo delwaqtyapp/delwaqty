@@ -222,6 +222,15 @@ jobs:
           echo "$KEYSTORE_BASE64" | base64 -d > android/keystore/release.jks
       - name: Install dependencies
         run: flutter pub get
+      # The APK jobs download the android PDFium binaries (arm, arm64, x64) in
+      # the same build hook, and the retry loop below cannot save a run when
+      # GitHub releases keeps refusing. Same shared dir as the Test job cache;
+      # separate key so the android files are not mixed with the linux host one.
+      - name: Cache PDFium android binaries
+        uses: actions/cache@v4
+        with:
+          path: .dart_tool/hooks_runner/shared/pdfium_dart
+          key: pdfium-android-${{ runner.os }}-${{ hashFiles('pubspec.lock') }}
       - name: Generate code
         run: dart run build_runner build --delete-conflicting-outputs
       - name: Build debug APK

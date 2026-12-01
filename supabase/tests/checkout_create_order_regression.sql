@@ -94,7 +94,7 @@ BEGIN
   BEGIN
     PERFORM public.create_order(mer,
       jsonb_build_array(jsonb_build_object('product_id', pr2, 'quantity', 1)),
-      'Test address', 30.0, 31.0, 'cash', null, null, null);
+      'Test address', 30.0, 31.0, 'cash', null, null, 'zz-ccor-k01');
   EXCEPTION WHEN OTHERS THEN v_blocked := true; END;
   IF NOT v_blocked THEN RAISE EXCEPTION 'unavailable product ordered'; END IF;
 
@@ -103,7 +103,7 @@ BEGIN
   BEGIN
     PERFORM public.create_order(mer,
       jsonb_build_array(jsonb_build_object('product_id', pr1, 'quantity', 11)),
-      'Test address', 30.0, 31.0, 'cash', null, null, null);
+      'Test address', 30.0, 31.0, 'cash', null, null, 'zz-ccor-k02');
   EXCEPTION WHEN OTHERS THEN v_blocked := true; END;
   IF NOT v_blocked THEN RAISE EXCEPTION 'over-stock order allowed'; END IF;
 
@@ -114,7 +114,7 @@ BEGIN
   BEGIN
     PERFORM public.create_order(gen_random_uuid(),
       jsonb_build_array(jsonb_build_object('product_id', pr1, 'quantity', 1)),
-      'Test address', 30.0, 31.0, 'cash', null, null, null);
+      'Test address', 30.0, 31.0, 'cash', null, null, 'zz-ccor-k03');
   EXCEPTION WHEN OTHERS THEN v_blocked := true; END;
   IF NOT v_blocked THEN RAISE EXCEPTION 'order to unknown merchant allowed'; END IF;
 

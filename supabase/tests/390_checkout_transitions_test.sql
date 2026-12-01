@@ -14,12 +14,12 @@ do $$ declare t record; r jsonb; begin
  perform set_config('request.jwt.claim.sub',t.c::text,true);
  update public.merchants set status='suspended' where id=t.store;
  begin
-  perform public.create_order(t.store,jsonb_build_array(jsonb_build_object('product_id',t.product,'quantity',1)),'zz-test-address',0.001,0.001);
+  perform public.create_order(t.store,jsonb_build_array(jsonb_build_object('product_id',t.product,'quantity',1)),'zz-test-address',0.001,0.001, 'cash', null, null, 'zz-390-k01');
   raise exception 'TEST_FAIL_SUSPENDED_STORE_ACCEPTED';
  exception when others then if sqlerrm<>'MERCHANT_UNAVAILABLE' then raise; end if; end;
  update public.merchants set status='active',is_open=false where id=t.store;
  begin
-  perform public.create_order(t.store,jsonb_build_array(jsonb_build_object('product_id',t.product,'quantity',1)),'zz-test-address',0.001,0.001);
+  perform public.create_order(t.store,jsonb_build_array(jsonb_build_object('product_id',t.product,'quantity',1)),'zz-test-address',0.001,0.001, 'cash', null, null, 'zz-390-k02');
   raise exception 'TEST_FAIL_CLOSED_STORE_ACCEPTED';
  exception when others then if sqlerrm<>'MERCHANT_CLOSED' then raise; end if; end;
  update public.merchants set is_open=true where id=t.store;

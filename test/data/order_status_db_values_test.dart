@@ -43,7 +43,7 @@ void main() {
     test('fails closed: an unknown status is not pending/cancellable', () {
       for (final unknown in ['out_for_delivery', 'refunded', '', 'PENDING']) {
         final parsed = parseOrderStatus(unknown);
-        expect(parsed, OrderStatus.delivered, reason: unknown);
+        expect(parsed, OrderStatus.preparing, reason: unknown);
         expect(canCustomerCancel(parsed), isFalse, reason: unknown);
       }
     });

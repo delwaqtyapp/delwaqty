@@ -26,10 +26,10 @@ List<String> orderStatusDbValues(OrderStatus status) => switch (status) {
 };
 
 /// Maps a stored orders.status value onto the Dart enum. Fail-closed: an
-/// unrecognized value becomes OrderStatus.delivered (terminal, not
-/// cancellable), never pending - mapping an unknown status to pending
-/// would wrongly offer the customer a Cancel button for an order the
-/// merchant may already be preparing.
+/// unrecognized value becomes OrderStatus.preparing (not cancellable,
+/// no refund/rating/delivered styling), never pending - mapping an
+/// unknown status to pending would wrongly offer the customer a Cancel
+/// button for an order the merchant may already be preparing.
 OrderStatus parseOrderStatus(String status) {
   const dbToEnum = <String, OrderStatus>{
     'pending': OrderStatus.pending,
@@ -42,7 +42,7 @@ OrderStatus parseOrderStatus(String status) {
     'delivered': OrderStatus.delivered,
     'cancelled': OrderStatus.cancelled,
   };
-  return dbToEnum[status] ?? OrderStatus.delivered;
+  return dbToEnum[status] ?? OrderStatus.preparing;
 }
 
 class SupabaseOrderDataSource {
@@ -126,8 +126,10 @@ class SupabaseOrderDataSource {
 
   OrderStatus _parseStatus(String status) {
     final parsed = parseOrderStatus(status);
-    if (parsed == OrderStatus.delivered && status != 'delivered') {
-      _logger.w('unknown order status "$status", failing closed to delivered');
+    // 'preparing' is the only known value that maps to preparing, so a
+    // preparing result for anything else means the fallback fired.
+    if (parsed == OrderStatus.preparing && status != 'preparing') {
+      _logger.w('unknown order status "$status", failing closed to preparing');
     }
     return parsed;
   }

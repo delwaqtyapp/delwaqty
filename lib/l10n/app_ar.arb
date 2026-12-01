@@ -1987,6 +1987,7 @@
   "deviceUnlockLockedOut": "محاولات الجهاز تجاوزت الحد، استخدم كلمة المرور",
   "deviceUnlockNotEnrolled": "لم يُسجّل أي بصمة أو رمز على الجهاز",
   "deviceUnlockStale": "بيانات الحساب المحفوظة غير صحيحة، سجّل الدخول بكلمة المرور",
+  "deviceUnlockSignOutFailed": "معرفناش نسجّل خروجك من التليفون ده. جرّب تاني، ولو فضل كده اقفل التطبيق وافتحه.",
   "adminMgmtList": "إدارة المشرفين",
   "adminMgmtRefresh": "تحديث",
   "adminMgmtCreate": "إنشاء مشرف",

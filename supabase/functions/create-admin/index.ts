@@ -55,11 +55,18 @@ Deno.serve(async (req) => {
   }
 
   // Authorize: caller must be an active admin or the owner.
-  const { data: authz, error: authzErr } = await admin.rpc(
-    "is_active_admin_uid",
+  // The prod helpers are the underscore-prefixed SECURITY DEFINER pair
+  // (_is_active_admin_uid, _is_owner_uid); the unprefixed name does not
+  // exist, which used to make every call fail closed with a 403.
+  const { data: isActiveAdmin, error: adminErr } = await admin.rpc(
+    "_is_active_admin_uid",
     { p_uid: callerId },
   );
-  if (authzErr || !authz) {
+  const { data: isOwner, error: ownerErr } = await admin.rpc(
+    "_is_owner_uid",
+    { p_uid: callerId },
+  );
+  if ((adminErr || isActiveAdmin !== true) && (ownerErr || isOwner !== true)) {
     return json(
       { error: "Admin privileges required to create admins" },
       403,

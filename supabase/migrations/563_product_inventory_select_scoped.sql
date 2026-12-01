@@ -58,3 +58,11 @@ BEGIN
            AND cmd IN ('SELECT','ALL') AND (qual = 'true' OR roles <> '{authenticated}')),
     '563: an open or non-authenticated read policy remains';
 END $$;
+
+-- ─── 471 pin: re-pin product_inventory after the policy change ─────────
+-- The SELECT policy body changed, so the 471 snapshot drifts. A pin update is
+-- a deliberate, reviewed act (556 pattern); without it
+-- cashier_policy_pin_drift() reports product_inventory forever.
+INSERT INTO public.cashier_policy_pins(table_name, pin)
+VALUES ('product_inventory', public._cashier_policy_set_md5('product_inventory'))
+ON CONFLICT (table_name) DO UPDATE SET pin = EXCLUDED.pin, pinned_at = now();

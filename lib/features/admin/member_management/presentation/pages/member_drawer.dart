@@ -13,6 +13,7 @@ import 'package:delwaqty/features/admin/presentation/providers/platform_intellig
 import 'package:delwaqty/features/admin_management/presentation/providers/admin_management_providers.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:delwaqty/features/admin/member_management/presentation/member_providers.dart';
+import 'package:delwaqty/features/admin/member_management/presentation/widgets/admin_permission_picker.dart';
 import 'package:delwaqty/features/admin/member_management/presentation/widgets/verified_badge_section.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/shared/widgets/premium_empty_state.dart';
@@ -2946,20 +2947,6 @@ Map<String, dynamic> normalizeMemberOpsProfile(Map<String, dynamic> profile) {
   };
 }
 
-const List<String> _kDrawerGranularPermissionCodes = [
-  'USERS_VIEW',
-  'USERS_MODERATE',
-  'ORDERS_VIEW',
-  'ORDERS_MANAGE',
-  'FINANCE_VIEW',
-  'FINANCE_APPROVE',
-  'PROVIDERS_VERIFY',
-  'DISPUTES_RESOLVE',
-  'CAMPAIGNS_MANAGE',
-  'ANALYTICS_VIEW',
-  'ADMINS_MANAGE',
-];
-
 const List<({String role, IconData icon})> _kDrawerAdminRoles = [
   (role: 'country_admin', icon: Icons.public_rounded),
   (role: 'governorate_admin', icon: Icons.account_balance_rounded),
@@ -3025,23 +3012,6 @@ class MemberAdminRoleAndPermissionsSectionState
       'merchant' => l10n.merchant,
       'provider' => l10n.chatOriginProvider,
       _ => l10n.customer,
-    };
-  }
-
-  String _permissionLabel(String code, AppLocalizations l10n) {
-    return switch (code) {
-      'USERS_VIEW' => l10n.adminMembers,
-      'USERS_MODERATE' => l10n.sanctions,
-      'ORDERS_VIEW' => l10n.permOrdersView,
-      'ORDERS_MANAGE' => l10n.permOrdersManage,
-      'FINANCE_VIEW' => l10n.adminFinancialCenter,
-      'FINANCE_APPROVE' => l10n.settlements,
-      'PROVIDERS_VERIFY' => l10n.adminVerifications,
-      'DISPUTES_RESOLVE' => l10n.complaints,
-      'CAMPAIGNS_MANAGE' => l10n.adminBannersTitle,
-      'ANALYTICS_VIEW' => l10n.adminAnalytics,
-      'ADMINS_MANAGE' => l10n.adminMgmtList,
-      _ => code,
     };
   }
 
@@ -3157,9 +3127,22 @@ class MemberAdminRoleAndPermissionsSectionState
     String permissionCode,
     bool currentlyGranted,
     String currentRole,
-    String? userType,
-  ) async {
+    String? userType, {
+    required bool isOwner,
+    required String? regionId,
+  }) async {
     final l10n = AppLocalizations.of(context);
+    // A delegate's grant is per area: the server needs the admin's area and
+    // checks it against both admins' scopes. Say so plainly instead of
+    // sending a call that cannot work.
+    if (!isOwner && (regionId == null || regionId.isEmpty)) {
+      ScaffoldMessenger.of(context)
+          .showTrackedSnackBar(SnackBar(content: Text(l10n.permNeedAreaFirst)));
+      return;
+    }
+    // The owner keeps today's behaviour (an unscoped grant). Revoking without
+    // an area removes the permission in every area.
+    final String? scope = isOwner ? null : regionId;
     setState(() => _togglingPermission = permissionCode);
     try {
       final client = ref.read(supabaseClientProvider);
@@ -3185,6 +3168,7 @@ class MemberAdminRoleAndPermissionsSectionState
           params: {
             'p_admin_id': widget.memberId,
             'p_permission': permissionCode,
+            'p_region_id': ?scope,
           },
         );
       } else {
@@ -3193,6 +3177,7 @@ class MemberAdminRoleAndPermissionsSectionState
           params: {
             'p_admin_id': widget.memberId,
             'p_permission': permissionCode,
+            'p_region_id': ?scope,
           },
         );
       }
@@ -3411,6 +3396,8 @@ class MemberAdminRoleAndPermissionsSectionState
               loading: () => const LinearProgressIndicator(),
               error: (_, _) => _buildPermissionChips(
                 granted: const {},
+                isOwner: isOwner,
+                regionId: regionId,
                 currentRole: currentRole,
                 userType: userType,
                 l10n: l10n,
@@ -3423,6 +3410,8 @@ class MemberAdminRoleAndPermissionsSectionState
                     <String>{};
                 return _buildPermissionChips(
                   granted: grants,
+                  isOwner: isOwner,
+                  regionId: regionId,
                   currentRole: currentRole,
                   userType: userType,
                   l10n: l10n,
@@ -3437,6 +3426,8 @@ class MemberAdminRoleAndPermissionsSectionState
 
   Widget _buildPermissionChips({
     required Set<String> granted,
+    required bool isOwner,
+    required String? regionId,
     required String currentRole,
     required String? userType,
     required AppLocalizations l10n,
@@ -3481,28 +3472,23 @@ class MemberAdminRoleAndPermissionsSectionState
           ),
           const SizedBox(height: AppSpacing.d8),
         ],
-        Wrap(
-          spacing: 6,
-          runSpacing: 6,
-          children: _kDrawerGranularPermissionCodes.map((code) {
-            final isGranted = granted.contains(code);
-            final isBusy = _togglingPermission == code;
-            // A non-admin member can never be granted a permission here, so
-            // those chips are visibly disabled up front. Chips for already
-            // granted permissions stay tappable so leftover grants can be
-            // revoked.
-            final canTap =
-                _togglingPermission == null &&
-                canTogglePermission(isAdmin: isAdmin, isGranted: isGranted);
-            return MemberPermissionChip(
-              label: _permissionLabel(code, l10n),
-              isGranted: isGranted,
-              isBusy: isBusy,
-              enabled: canTap,
-              onToggle: () =>
-                  _togglePermission(code, isGranted, currentRole, userType),
-            );
-          }).toList(),
+        AdminPermissionPicker(
+          granted: granted,
+          isOwner: isOwner,
+          busyCode: _togglingPermission,
+          // A non-admin member can never be granted a permission here, so
+          // those rows are disabled up front. Rows for already granted
+          // permissions stay usable so leftover grants can be revoked.
+          canChange: (code, isGranted) =>
+              canTogglePermission(isAdmin: isAdmin, isGranted: isGranted),
+          onChanged: (code, value) => _togglePermission(
+            code,
+            !value,
+            currentRole,
+            userType,
+            isOwner: isOwner,
+            regionId: regionId,
+          ),
         ),
       ],
     );

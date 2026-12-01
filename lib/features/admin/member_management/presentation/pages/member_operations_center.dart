@@ -18,7 +18,10 @@ import 'package:delwaqty/features/_shared/regions/presentation/widgets/region_pi
 import 'package:delwaqty/features/admin/admin_shell.dart';
 import 'package:delwaqty/features/admin/member_management/domain/entities/member.dart';
 import 'package:delwaqty/features/admin/member_management/presentation/member_providers.dart';
+import 'package:delwaqty/core/auth/admin_permission_catalog.dart';
+import 'package:delwaqty/core/auth/admin_permission_labels.dart';
 import 'package:delwaqty/features/admin/member_management/presentation/pages/member_drawer.dart';
+import 'package:delwaqty/features/admin/member_management/presentation/widgets/admin_permission_picker.dart';
 import 'package:delwaqty/features/admin_management/presentation/providers/admin_management_providers.dart';
 import 'package:delwaqty/shared/widgets/animated_feedback.dart';
 import 'package:delwaqty/shared/widgets/premium_empty_state.dart';
@@ -62,6 +65,10 @@ class _MemberOperationsCenterState
   }
 
   void _showAssignAdminFromMembersSheet(BuildContext context) {
+    // The promote RPC is owner-only on the server and replaces the member's
+    // whole permission set, so a delegate never opens this sheet, whichever
+    // button asked (AppBar action or quick-action tile).
+    if (!(ref.read(adminIsOwnerProvider).value ?? false)) return;
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -86,11 +93,12 @@ class _MemberOperationsCenterState
             : null,
         title: Text(AppLocalizations.of(context).memberOperationsCenter),
         actions: [
-          IconButton(
-            tooltip: l10n.assignSubAdmin,
-            icon: const Icon(Icons.admin_panel_settings_rounded),
-            onPressed: () => _showAssignAdminFromMembersSheet(context),
-          ),
+          if (ref.watch(adminIsOwnerProvider).value ?? false)
+            IconButton(
+              tooltip: l10n.assignSubAdmin,
+              icon: const Icon(Icons.admin_panel_settings_rounded),
+              onPressed: () => _showAssignAdminFromMembersSheet(context),
+            ),
           IconButton(
             tooltip: l10n.refresh,
             icon: const Icon(Icons.refresh_rounded),
@@ -114,12 +122,15 @@ class _MemberOperationsCenterState
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
               children: [
-                MemberQuickActionTile(
-                  icon: Icons.admin_panel_settings_rounded,
-                  label: l10n.assignSubAdmin,
-                  color: AppColors.brandPurple,
-                  onTap: () => _showAssignAdminFromMembersSheet(context),
-                ),
+                // The promote RPC is owner-only on the server (and replaces the
+                // whole permission set), so delegates never get this sheet.
+                if (ref.watch(adminIsOwnerProvider).value ?? false)
+                  MemberQuickActionTile(
+                    icon: Icons.admin_panel_settings_rounded,
+                    label: l10n.assignSubAdmin,
+                    color: AppColors.brandPurple,
+                    onTap: () => _showAssignAdminFromMembersSheet(context),
+                  ),
                 MemberQuickActionTile(
                   icon: Icons.verified_user_rounded,
                   label: l10n.adminVerifications,
@@ -943,20 +954,6 @@ class MemberQuickActionTile extends StatelessWidget {
   }
 }
 
-const List<String> _kGranularPlatformPermissionCodes = [
-  'USERS_VIEW',
-  'USERS_MODERATE',
-  'ORDERS_VIEW',
-  'ORDERS_MANAGE',
-  'FINANCE_VIEW',
-  'FINANCE_APPROVE',
-  'PROVIDERS_VERIFY',
-  'DISPUTES_RESOLVE',
-  'CAMPAIGNS_MANAGE',
-  'ANALYTICS_VIEW',
-  'ADMINS_MANAGE',
-];
-
 const List<({String role, IconData icon})> _kSelectableAdminRoles = [
   (role: 'country_admin', icon: Icons.public_rounded),
   (role: 'governorate_admin', icon: Icons.account_balance_rounded),
@@ -1002,22 +999,15 @@ class _AssignAdminFromMembersSheetState
     super.dispose();
   }
 
-  String _permissionLabel(String code, AppLocalizations l10n) {
-    return switch (code) {
-      'USERS_VIEW' => l10n.adminMembers,
-      'USERS_MODERATE' => l10n.sanctions,
-      'ORDERS_VIEW' => l10n.permOrdersView,
-      'ORDERS_MANAGE' => l10n.permOrdersManage,
-      'FINANCE_VIEW' => l10n.adminFinancialCenter,
-      'FINANCE_APPROVE' => l10n.settlements,
-      'PROVIDERS_VERIFY' => l10n.adminVerifications,
-      'DISPUTES_RESOLVE' => l10n.complaints,
-      'CAMPAIGNS_MANAGE' => l10n.adminBannersTitle,
-      'ANALYTICS_VIEW' => l10n.adminAnalytics,
-      'ADMINS_MANAGE' => l10n.adminMgmtList,
-      _ => code,
-    };
-  }
+  /// What "select all" may touch: never the money or admin groups (those are
+  /// switched on one by one, with a confirmation) and never owner-only codes
+  /// for a delegate.
+  Set<String> _bulkChoosable(bool isOwner) => {
+    for (final e in kAdminPermissionGroups.entries)
+      if (!kConfirmPermissionGroups.contains(e.key))
+        for (final c in e.value)
+          if (isOwner || !isOwnerOnlyPermission(c)) c,
+  };
 
   Future<void> _searchMembers(String query) async {
     setState(() => _isSearching = true);
@@ -1102,7 +1092,7 @@ class _AssignAdminFromMembersSheetState
             _selectedPermissions
               ..clear()
               ..addAll(
-                _kGranularPlatformPermissionCodes.where(
+                kAdminPermissionCodes.where(
                   (c) => grants.contains(c) || effective.contains(c),
                 ),
               );
@@ -1132,6 +1122,7 @@ class _AssignAdminFromMembersSheetState
 
     try {
       bool configuredViaUnifiedRpc = false;
+      final failedPermissions = <String>[];
       try {
         await client.rpc(
           'admin_promote_and_configure_member',
@@ -1176,27 +1167,33 @@ class _AssignAdminFromMembersSheetState
         }
 
         if (_selectedRole != 'customer') {
-          for (final code in _kGranularPlatformPermissionCodes) {
+          final isOwner = ref.read(adminIsOwnerProvider).value ?? false;
+          // A delegate's grant is per area; the owner's stays unscoped.
+          final String? scope = isOwner ? null : _selectedRegionId;
+          for (final code in kAdminPermissionCodes) {
             final isSelected = _selectedPermissions.contains(code);
             final wasGranted = _initialGrantedPermissions.contains(code);
-            if (isSelected && !wasGranted) {
-              try {
-                await client.rpc(
-                  'grant_admin_permission',
-                  params: {'p_admin_id': memberId, 'p_permission': code},
-                );
-              } catch (e) {
-                if (isAdminOwnerOnlyError(e)) rethrow;
-              }
-            } else if (!isSelected && wasGranted) {
-              try {
-                await client.rpc(
-                  'revoke_admin_permission',
-                  params: {'p_admin_id': memberId, 'p_permission': code},
-                );
-              } catch (e) {
-                if (isAdminOwnerOnlyError(e)) rethrow;
-              }
+            if (isSelected == wasGranted) continue;
+            if (!isOwner && (scope == null || scope.isEmpty)) {
+              failedPermissions.add(code);
+              continue;
+            }
+            try {
+              await client.rpc(
+                isSelected
+                    ? 'grant_admin_permission'
+                    : 'revoke_admin_permission',
+                params: {
+                  'p_admin_id': memberId,
+                  'p_permission': code,
+                  'p_region_id': ?scope,
+                },
+              );
+            } catch (e) {
+              if (isAdminOwnerOnlyError(e)) rethrow;
+              // Never swallow: the person saving must see what did not go
+              // through.
+              failedPermissions.add(code);
             }
           }
         }
@@ -1210,6 +1207,23 @@ class _AssignAdminFromMembersSheetState
       ref.invalidate(adminDetailProvider(memberId));
       ref.invalidate(adminPermissionsProvider(memberId));
 
+      if (failedPermissions.isNotEmpty) {
+        // The role was saved but some permission changes were not. Keep the
+        // sheet open and say which ones, instead of a success toast.
+        ScaffoldMessenger.of(context).showTrackedSnackBar(
+          SnackBar(
+            content: Text(
+              l10n.permPartialFail(
+                failedPermissions.length,
+                failedPermissions
+                    .map((c) => adminPermissionLabel(l10n, c))
+                    .join(l10n.localeName == 'ar' ? '، ' : ', '),
+              ),
+            ),
+          ),
+        );
+        return;
+      }
       showAnimatedSuccessToast(context, message: l10n.adminAssigned);
       Navigator.of(context).pop();
     } catch (e) {
@@ -1418,6 +1432,7 @@ class _AssignAdminFromMembersSheetState
     String lang,
     AppLocalizations l10n,
   ) {
+    final isOwner = ref.watch(adminIsOwnerProvider).value ?? false;
     final member = _selectedMember!;
     final name = (member['full_name'] as String?)?.trim().isNotEmpty == true
         ? member['full_name'] as String
@@ -1580,20 +1595,17 @@ class _AssignAdminFromMembersSheetState
                 ),
                 TextButton(
                   onPressed: () {
+                    final choosable = _bulkChoosable(isOwner);
                     setState(() {
-                      if (_selectedPermissions.length ==
-                          _kGranularPlatformPermissionCodes.length) {
-                        _selectedPermissions.clear();
+                      if (_selectedPermissions.containsAll(choosable)) {
+                        _selectedPermissions.removeAll(choosable);
                       } else {
-                        _selectedPermissions.addAll(
-                          _kGranularPlatformPermissionCodes,
-                        );
+                        _selectedPermissions.addAll(choosable);
                       }
                     });
                   },
                   child: Text(
-                    _selectedPermissions.length ==
-                            _kGranularPlatformPermissionCodes.length
+                    _selectedPermissions.containsAll(_bulkChoosable(isOwner))
                         ? l10n.clear
                         : l10n.allRoles,
                   ),
@@ -1607,29 +1619,16 @@ class _AssignAdminFromMembersSheetState
                 child: Center(child: CircularProgressIndicator()),
               )
             else
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: _kGranularPlatformPermissionCodes.map((code) {
-                  final isSelected = _selectedPermissions.contains(code);
-                  return FilterChip(
-                    label: Text(
-                      _permissionLabel(code, l10n),
-                      style: isSelected ? TextStyle(color: cs.onPrimary) : null,
-                    ),
-                    checkmarkColor: cs.onPrimary,
-                    selected: isSelected,
-                    onSelected: (val) {
-                      setState(() {
-                        if (val) {
-                          _selectedPermissions.add(code);
-                        } else {
-                          _selectedPermissions.remove(code);
-                        }
-                      });
-                    },
-                  );
-                }).toList(),
+              AdminPermissionPicker(
+                granted: _selectedPermissions,
+                isOwner: isOwner,
+                onChanged: (code, value) => setState(() {
+                  if (value) {
+                    _selectedPermissions.add(code);
+                  } else {
+                    _selectedPermissions.remove(code);
+                  }
+                }),
               ),
           ],
           const SizedBox(height: 24),

@@ -6,7 +6,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:delwaqty/features/_shared/regions/presentation/widgets/region_picker_sheet.dart';
+import 'package:delwaqty/features/admin/financial/presentation/providers/admin_financial_providers.dart'
+    show adminIsOwnerProvider;
 import 'package:delwaqty/l10n/app_localizations.dart';
+import 'package:delwaqty/core/auth/admin_permission_catalog.dart';
+import 'package:delwaqty/core/auth/admin_permission_labels.dart';
 import 'package:delwaqty/features/admin_management/domain/entities/admin_account.dart';
 import 'package:delwaqty/features/admin_management/presentation/providers/admin_management_providers.dart';
 
@@ -599,14 +603,33 @@ class _AdminProfilePageState extends ConsumerState<AdminManagementProfilePage> {
     );
   }
 
+  /// A delegate's grant or revoke is per area (the admin's own); the owner's
+  /// stays unscoped. Null for a delegate means the admin has no area yet.
+  String? _delegateScope(bool isOwner, AdminAccount account) {
+    if (isOwner) return null;
+    final r = account.regionId;
+    return (r == null || r.isEmpty) ? null : r;
+  }
+
   Future<void> _grantPermission(
     BuildContext context,
     AppLocalizations loc,
     AdminAccount account,
     List<String> granted,
   ) async {
-    final options = adminPermissionVocabulary
-        .where((p) => !granted.contains(p))
+    final isOwner = ref.read(adminIsOwnerProvider).value ?? false;
+    final scope = _delegateScope(isOwner, account);
+    if (!isOwner && scope == null) {
+      ScaffoldMessenger.of(context)
+          .showTrackedSnackBar(SnackBar(content: Text(loc.permNeedAreaFirst)));
+      return;
+    }
+    // Real server vocabulary only; owner-only codes are not offered to a
+    // delegate (the server refuses them anyway).
+    final options = kAdminPermissionCodes
+        .where(
+          (p) => !granted.contains(p) && (isOwner || !isOwnerOnlyPermission(p)),
+        )
         .toList();
     if (!mounted) return;
     final picked = await showDialog<String>(
@@ -620,7 +643,7 @@ class _AdminProfilePageState extends ConsumerState<AdminManagementProfilePage> {
             children: options
                 .map(
                   (p) => ListTile(
-                    title: Text(p),
+                    title: Text(adminPermissionLabel(loc, p)),
                     onTap: () => Navigator.of(ctx).pop(p),
                   ),
                 )
@@ -643,6 +666,7 @@ class _AdminProfilePageState extends ConsumerState<AdminManagementProfilePage> {
             id: account.id,
             adminId: account.id,
             permission: picked,
+            regionId: scope,
           ),
       loc.adminMgmtGrantedUpdated,
     );
@@ -654,9 +678,21 @@ class _AdminProfilePageState extends ConsumerState<AdminManagementProfilePage> {
     AdminAccount account,
     List<String> granted,
   ) async {
-    if (granted.isEmpty) {
+    final isOwnerNow = ref.read(adminIsOwnerProvider).value ?? false;
+    // A delegate can only revoke what the server lets them: owner-only codes
+    // are not offered (the server refuses them). Out-of-scope rows are
+    // refused with a plain line.
+    final revocable = revocablePermissions(granted, isOwner: isOwnerNow);
+    if (revocable.isEmpty) {
       ScaffoldMessenger.of(context)
           .showTrackedSnackBar(SnackBar(content: Text(loc.adminMgmtNoGrants)));
+      return;
+    }
+    final isOwner = ref.read(adminIsOwnerProvider).value ?? false;
+    final scope = _delegateScope(isOwner, account);
+    if (!isOwner && scope == null) {
+      ScaffoldMessenger.of(context)
+          .showTrackedSnackBar(SnackBar(content: Text(loc.permNeedAreaFirst)));
       return;
     }
     final picked = await showDialog<String>(
@@ -667,10 +703,10 @@ class _AdminProfilePageState extends ConsumerState<AdminManagementProfilePage> {
           width: double.maxFinite,
           child: ListView(
             shrinkWrap: true,
-            children: granted
+            children: revocable
                 .map(
                   (p) => ListTile(
-                    title: Text(p),
+                    title: Text(adminPermissionLabel(loc, p)),
                     onTap: () => Navigator.of(ctx).pop(p),
                   ),
                 )
@@ -693,6 +729,7 @@ class _AdminProfilePageState extends ConsumerState<AdminManagementProfilePage> {
             id: account.id,
             adminId: account.id,
             permission: picked,
+            regionId: scope,
           ),
       loc.adminMgmtGrantedUpdated,
     );

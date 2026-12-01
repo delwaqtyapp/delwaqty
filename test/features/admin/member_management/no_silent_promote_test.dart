@@ -38,11 +38,15 @@ class _CompletedRpc<T> extends Fake implements PostgrestFilterBuilder<T> {
   }) => Future<T>.value(null as T).then(onValue, onError: onError);
 }
 
-Widget _harness(_RecordingClient client, Map<String, dynamic> profile) {
+Widget _harness(
+  _RecordingClient client,
+  Map<String, dynamic> profile, {
+  bool owner = true,
+}) {
   return ProviderScope(
     overrides: [
       supabaseClientProvider.overrideWithValue(client),
-      adminIsOwnerProvider.overrideWith((ref) async => true),
+      adminIsOwnerProvider.overrideWith((ref) async => owner),
       adminDetailProvider.overrideWith((ref, id) async => null),
       adminPermissionsProvider.overrideWith(
         (ref, id) async => <String, dynamic>{
@@ -69,9 +73,15 @@ Widget _harness(_RecordingClient client, Map<String, dynamic> profile) {
 Map<String, dynamic> _profile({
   required String role,
   List<String> grants = const [],
+  String? regionId,
 }) {
   return {
-    'basic': {'role': role, 'user_type': role, 'email': 'm@example.com'},
+    'basic': {
+      'role': role,
+      'user_type': role,
+      'email': 'm@example.com',
+      'region_id': ?regionId,
+    },
     'permissions': {'can_moderate': true},
     'grants': grants,
   };
@@ -80,23 +90,29 @@ Map<String, dynamic> _profile({
 Future<void> _pumpExpanded(
   WidgetTester tester,
   _RecordingClient client,
-  Map<String, dynamic> profile,
-) async {
+  Map<String, dynamic> profile, {
+  bool owner = true,
+}) async {
   tester.view.physicalSize = const Size(900, 3000);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
 
-  await tester.pumpWidget(_harness(client, profile));
+  await tester.pumpWidget(_harness(client, profile, owner: owner));
   await tester.pump();
   await tester.pump(const Duration(milliseconds: 300));
 
   // The card starts expanded only for admins; expand it otherwise.
-  if (find.byType(FilterChip).evaluate().isEmpty) {
-    await tester.tap(find.byIcon(Icons.admin_panel_settings_rounded));
+  if (find.text('Members').evaluate().isEmpty) {
+    await tester.tap(find.byIcon(Icons.admin_panel_settings_rounded).first);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
   }
-  expect(find.byType(FilterChip), findsWidgets);
+  // Groups without a grant start closed; open Members.
+  if (find.byType(Switch).evaluate().isEmpty) {
+    await tester.tap(find.text('Members'));
+    await tester.pump();
+  }
+  expect(find.byType(Switch), findsWidgets);
 }
 
 void main() {
@@ -109,16 +125,14 @@ void main() {
 
       expect(find.textContaining('needs an admin role first'), findsOneWidget);
 
-      // Every chip is ungranted here, so every chip must be disabled.
-      final chips = tester
-          .widgetList<MemberPermissionChip>(find.byType(MemberPermissionChip))
-          .toList();
-      expect(chips, isNotEmpty);
-      for (final chip in chips) {
-        expect(chip.enabled, isFalse);
+      // Every row is ungranted here, so every switch must be disabled.
+      final switches = tester.widgetList<Switch>(find.byType(Switch)).toList();
+      expect(switches, isNotEmpty);
+      for (final sw in switches) {
+        expect(sw.onChanged, isNull);
       }
 
-      await tester.tap(find.byType(FilterChip).first, warnIfMissed: false);
+      await tester.tap(find.text('See members'), warnIfMissed: false);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
       expect(client.rpcCalls, isEmpty);
@@ -131,11 +145,11 @@ void main() {
     await _pumpExpanded(
       tester,
       client,
-      _profile(role: 'merchant', grants: const ['USERS_VIEW']),
+      _profile(role: 'merchant', grants: const ['MEMBER_VIEW']),
     );
 
     // Chip 0 is USERS_VIEW (first in _kDrawerGranularPermissionCodes).
-    await tester.tap(find.byType(FilterChip).at(0));
+    await tester.tap(find.byType(Switch).at(0));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
 
@@ -143,7 +157,7 @@ void main() {
     expect(client.rpcCalls.single.fn, 'revoke_admin_permission');
     expect(client.rpcCalls.single.params, {
       'p_admin_id': 'member-1',
-      'p_permission': 'USERS_VIEW',
+      'p_permission': 'MEMBER_VIEW',
     });
   });
 
@@ -155,14 +169,14 @@ void main() {
       await _pumpExpanded(
         tester,
         client,
-        _profile(role: 'admin', grants: const ['USERS_VIEW']),
+        _profile(role: 'admin', grants: const ['MEMBER_VIEW']),
       );
 
       // Chip 0 is the granted USERS_VIEW, chip 1 is ungranted USERS_MODERATE.
-      await tester.tap(find.byType(FilterChip).at(0));
+      await tester.tap(find.byType(Switch).at(0));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
-      await tester.tap(find.byType(FilterChip).at(1));
+      await tester.tap(find.text("See a member's history"));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
 
@@ -170,13 +184,77 @@ void main() {
       expect(client.rpcCalls[0].fn, 'revoke_admin_permission');
       expect(client.rpcCalls[0].params, {
         'p_admin_id': 'member-1',
-        'p_permission': 'USERS_VIEW',
+        'p_permission': 'MEMBER_VIEW',
       });
       expect(client.rpcCalls[1].fn, 'grant_admin_permission');
       expect(client.rpcCalls[1].params, {
         'p_admin_id': 'member-1',
-        'p_permission': 'USERS_MODERATE',
+        'p_permission': 'MEMBER_VIEW_TIMELINE',
       });
     },
   );
+
+  testWidgets('delegate: grant and revoke carry the admin\'s area', (
+    tester,
+  ) async {
+    final client = _RecordingClient();
+    await _pumpExpanded(
+      tester,
+      client,
+      _profile(
+        role: 'admin',
+        grants: const ['MEMBER_VIEW'],
+        regionId: 'region-9',
+      ),
+      owner: false,
+    );
+    await tester.tap(find.text('See members'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.text("See a member's history"));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(client.rpcCalls, hasLength(2));
+    expect(client.rpcCalls[0].fn, 'revoke_admin_permission');
+    expect(client.rpcCalls[0].params, {
+      'p_admin_id': 'member-1',
+      'p_permission': 'MEMBER_VIEW',
+      'p_region_id': 'region-9',
+    });
+    expect(client.rpcCalls[1].fn, 'grant_admin_permission');
+    expect(client.rpcCalls[1].params, {
+      'p_admin_id': 'member-1',
+      'p_permission': 'MEMBER_VIEW_TIMELINE',
+      'p_region_id': 'region-9',
+    });
+  });
+
+  testWidgets('delegate with no area: no call, plain message', (tester) async {
+    final client = _RecordingClient();
+    await _pumpExpanded(tester, client, _profile(role: 'admin'), owner: false);
+    await tester.tap(find.text("See a member's history"));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(client.rpcCalls, isEmpty);
+    expect(
+      find.text("Choose this admin's area first, then try again."),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('owner calls stay unscoped (no p_region_id)', (tester) async {
+    final client = _RecordingClient();
+    await _pumpExpanded(
+      tester,
+      client,
+      _profile(role: 'admin', regionId: 'region-9'),
+    );
+    await tester.tap(find.text('See members'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(client.rpcCalls.single.params, {
+      'p_admin_id': 'member-1',
+      'p_permission': 'MEMBER_VIEW',
+    });
+  });
 }

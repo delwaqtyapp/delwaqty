@@ -11122,4 +11122,253 @@ class AppLocalizationsEn extends AppLocalizations {
   String myRolesOpenAppStore(String app) {
     return 'Open the $app app. Your store dashboard is there.';
   }
+
+  @override
+  String get permMemberView => 'See members';
+
+  @override
+  String get permMemberViewTimeline => 'See a member\'s history';
+
+  @override
+  String get permMemberViewComplaints => 'See a member\'s complaints';
+
+  @override
+  String get permMemberViewDocuments => 'See a member\'s documents';
+
+  @override
+  String get permMemberViewLocation => 'See a member\'s location';
+
+  @override
+  String get permMemberViewChatHistory => 'Read a member\'s chats';
+
+  @override
+  String get permMemberWarn => 'Warn members';
+
+  @override
+  String get permMemberRestrict => 'Restrict members';
+
+  @override
+  String get permMemberSuspend => 'Suspend members';
+
+  @override
+  String get permMemberModerate => 'Review member requests';
+
+  @override
+  String get permMemberBan => 'Ban members';
+
+  @override
+  String get permMemberDelete => 'Delete members';
+
+  @override
+  String get permOrderView => 'See orders';
+
+  @override
+  String get permOrderManage => 'Manage orders';
+
+  @override
+  String get permOrderDispatch => 'Send orders to drivers';
+
+  @override
+  String get permOrderCancel => 'Cancel orders';
+
+  @override
+  String get permMerchantView => 'See merchants';
+
+  @override
+  String get permMerchantEdit => 'Edit merchants';
+
+  @override
+  String get permMerchantApprove => 'Approve merchants';
+
+  @override
+  String get permMerchantSuspend => 'Suspend merchants';
+
+  @override
+  String get permDriverView => 'See drivers';
+
+  @override
+  String get permDriverApprove => 'Approve drivers';
+
+  @override
+  String get permDriverVerify => 'Verify drivers';
+
+  @override
+  String get permDriverSuspend => 'Suspend drivers';
+
+  @override
+  String get permOfferCreate => 'Create offers';
+
+  @override
+  String get permOfferReview => 'Review offers';
+
+  @override
+  String get permOfferApprove => 'Approve offers';
+
+  @override
+  String get permOfferPublish => 'Publish offers';
+
+  @override
+  String get permFinancialView => 'See the money screens';
+
+  @override
+  String get permFinancialSettlementApprove => 'Approve settlements';
+
+  @override
+  String get permFinancialTopupApprove => 'Approve top-ups';
+
+  @override
+  String get permFinancialWalletManage => 'Manage wallets';
+
+  @override
+  String get permFinancialCollect => 'Collect cash';
+
+  @override
+  String get permPlatformRevenue => 'See platform revenue';
+
+  @override
+  String get permEscalationView => 'See escalated cases';
+
+  @override
+  String get permEscalationResolve => 'Resolve escalated cases';
+
+  @override
+  String get permEmergencyView => 'See emergencies';
+
+  @override
+  String get permEmergencyAudio => 'Listen to emergency audio';
+
+  @override
+  String get permAdminCreate => 'Create admins';
+
+  @override
+  String get permAdminAssign => 'Assign admins';
+
+  @override
+  String get permAdminRoleAssign => 'Change admin roles';
+
+  @override
+  String get permAdminRegionAssign => 'Set admin areas';
+
+  @override
+  String get permAdminSupervisorAssign => 'Set who an admin reports to';
+
+  @override
+  String get permAdminSuspend => 'Suspend admins';
+
+  @override
+  String get permAnalyticsView => 'See reports';
+
+  @override
+  String get permAuditLogView => 'See the activity log';
+
+  @override
+  String get permSettingsView => 'See settings';
+
+  @override
+  String get permSettingsEdit => 'Change settings';
+
+  @override
+  String get permVerificationGrant => 'Give the verified badge';
+
+  @override
+  String get permGroupMembers => 'Members';
+
+  @override
+  String get permGroupOrders => 'Orders';
+
+  @override
+  String get permGroupMerchants => 'Merchants';
+
+  @override
+  String get permGroupDrivers => 'Drivers';
+
+  @override
+  String get permGroupOffers => 'Offers';
+
+  @override
+  String get permGroupFinance => 'Money';
+
+  @override
+  String get permGroupSupport => 'Support and emergencies';
+
+  @override
+  String get permGroupAdmins => 'Admins';
+
+  @override
+  String get permGroupPlatform => 'Reports and settings';
+
+  @override
+  String permGroupCount(int granted, int total) {
+    return '$granted of $total on';
+  }
+
+  @override
+  String get permOwnerOnlyHint =>
+      'Some permissions (money, bans, deleting, admin management and others) can only be changed by the account owner.';
+
+  @override
+  String get permNeedAreaFirst =>
+      'Choose this admin\'s area first, then try again.';
+
+  @override
+  String get permNothingToRevoke =>
+      'You can\'t remove this permission. The owner set it, or it is outside your area.';
+
+  @override
+  String get permNotHeld => 'You can only give permissions you have yourself.';
+
+  @override
+  String get permAreaOutOfScope => 'That area is outside your area.';
+
+  @override
+  String get permNotYourAdmin => 'This admin is not under you.';
+
+  @override
+  String permPartialFail(int count, String names) {
+    return 'The role was saved, but $count permission changes did not go through: $names.';
+  }
+
+  @override
+  String permGroupCountLocked(int granted, int total, int locked) {
+    return '$granted of $total on · $locked owner only';
+  }
+
+  @override
+  String get permStateOn => 'On';
+
+  @override
+  String get permStateOff => 'Off';
+
+  @override
+  String get permStateOwnerOnly => 'Owner only';
+
+  @override
+  String get permLockedReason =>
+      'Only the account owner can change this permission.';
+
+  @override
+  String get permSearchEmpty => 'No permission matches your search.';
+
+  @override
+  String get permConfirmTitle => 'Give this permission?';
+
+  @override
+  String permConfirmBody(String name) {
+    return '\"$name\" gives access to money or to managing other admins. Are you sure?';
+  }
+
+  @override
+  String get permConfirmYes => 'Yes, give it';
+
+  @override
+  String permGroupAllLocked(int locked) {
+    return '$locked owner only';
+  }
+
+  @override
+  String get permDifferentScope =>
+      'This permission already exists for this admin in a different area. Remove it there first.';
+
+  @override
+  String get permStateOnOwnerOnly => 'On · owner only';
 }

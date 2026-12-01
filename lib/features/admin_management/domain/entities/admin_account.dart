@@ -5,36 +5,6 @@ part 'admin_account.g.dart';
 
 enum AdminScope { self, descendants, unknown }
 
-/// Canonical permission vocabulary (mirrors _valid_permission in 034).
-const List<String> adminPermissionVocabulary = [
-  'ADMIN_CREATE',
-  'ADMIN_ASSIGN',
-  'ADMIN_ROLE_ASSIGN',
-  'ADMIN_REGION_ASSIGN',
-  'ADMIN_SUPERVISOR_ASSIGN',
-  'ADMIN_SUSPEND',
-  'MEMBER_VIEW',
-  'MEMBER_VIEW_LOCATION',
-  'MEMBER_VIEW_CHAT_HISTORY',
-  'MEMBER_VIEW_COMPLAINTS',
-  'MEMBER_VIEW_TIMELINE',
-  'MEMBER_VIEW_DOCUMENTS',
-  'MEMBER_MODERATE',
-  'MEMBER_WARN',
-  'MEMBER_RESTRICT',
-  'MEMBER_SUSPEND',
-  'MEMBER_BAN',
-  'MEMBER_DELETE',
-  'EMERGENCY_VIEW',
-  'EMERGENCY_AUDIO',
-  'OFFER_CREATE',
-  'OFFER_REVIEW',
-  'OFFER_APPROVE',
-  'OFFER_PUBLISH',
-  // Owner-only to assign; lets an admin grant the verified badge.
-  'VERIFICATION_GRANT',
-];
-
 /// Canonical admin identity sourced from the modern contract
 /// (users + admin_management + admin_region_assignments).
 /// Never uses the legacy admin_users table.

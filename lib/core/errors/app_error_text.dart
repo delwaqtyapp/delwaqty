@@ -116,6 +116,8 @@ dynamic _readStringField(Object? error, String name) {
 
 /// Localized, user-safe text for [error]. Never contains the raw exception.
 String appErrorMessage(AppLocalizations l10n, Object? error) {
+  final delegation = _delegationErrorText(l10n, error);
+  if (delegation != null) return delegation;
   switch (classifyAppError(error)) {
     case AppErrorKind.network:
       return l10n.noConnection;
@@ -205,10 +207,29 @@ bool isAdminOwnerOnlyError(Object? error) {
 }
 
 /// Text for a failed admin management action: a clear owner-only message, else the normal mapping.
-String adminActionErrorMessage(AppLocalizations l10n, Object? error) =>
-    isAdminOwnerOnlyError(error)
-    ? l10n.adminOwnerOnly
-    : appErrorMessage(l10n, error);
+String adminActionErrorMessage(AppLocalizations l10n, Object? error) {
+  if (isAdminOwnerOnlyError(error)) return l10n.adminOwnerOnly;
+  return appErrorMessage(l10n, error);
+}
+
+/// Permission-delegation refusals (migration 554) arrive as 42501 or P0001, so
+/// they are matched by their message text, before the generic mapping would
+/// turn them into "not allowed" or "something went wrong".
+String? _delegationErrorText(AppLocalizations l10n, Object? error) {
+  final raw = (_readStringField(error, 'message') ?? error.toString())
+      .toLowerCase();
+  if (raw.contains('different scope')) return l10n.permDifferentScope;
+  if (raw.contains('a region is required')) return l10n.permNeedAreaFirst;
+  if (raw.contains('nothing to revoke in your scope')) {
+    return l10n.permNothingToRevoke;
+  }
+  if (raw.contains('you do not hold this permission')) return l10n.permNotHeld;
+  if (raw.contains('region is outside scope')) return l10n.permAreaOutOfScope;
+  if (raw.contains('not authorized for this admin')) {
+    return l10n.permNotYourAdmin;
+  }
+  return null;
+}
 
 String adminActionErrorText(BuildContext context, Object? error) =>
     adminActionErrorMessage(AppLocalizations.of(context), error);

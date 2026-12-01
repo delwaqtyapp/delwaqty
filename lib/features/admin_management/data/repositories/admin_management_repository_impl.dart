@@ -59,13 +59,23 @@ class AdminManagementRepositoryImpl implements AdminManagementRepository {
   Future<void> grantPermission({
     required String adminId,
     required String permission,
-  }) => _dataSource.grantPermission(adminId: adminId, permission: permission);
+    String? regionId,
+  }) => _dataSource.grantPermission(
+    adminId: adminId,
+    permission: permission,
+    regionId: regionId,
+  );
 
   @override
   Future<void> revokePermission({
     required String adminId,
     required String permission,
-  }) => _dataSource.revokePermission(adminId: adminId, permission: permission);
+    String? regionId,
+  }) => _dataSource.revokePermission(
+    adminId: adminId,
+    permission: permission,
+    regionId: regionId,
+  );
 
   @override
   Future<Map<String, dynamic>> createAdmin({

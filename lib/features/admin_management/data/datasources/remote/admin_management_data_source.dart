@@ -109,20 +109,30 @@ class AdminManagementDataSource {
   Future<void> grantPermission({
     required String adminId,
     required String permission,
+    String? regionId,
   }) async {
     await _client.rpc(
       'grant_admin_permission',
-      params: {'p_admin_id': adminId, 'p_permission': permission},
+      params: {
+        'p_admin_id': adminId,
+        'p_permission': permission,
+        'p_region_id': ?regionId,
+      },
     );
   }
 
   Future<void> revokePermission({
     required String adminId,
     required String permission,
+    String? regionId,
   }) async {
     await _client.rpc(
       'revoke_admin_permission',
-      params: {'p_admin_id': adminId, 'p_permission': permission},
+      params: {
+        'p_admin_id': adminId,
+        'p_permission': permission,
+        'p_region_id': ?regionId,
+      },
     );
   }
 

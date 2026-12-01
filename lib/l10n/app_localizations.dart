@@ -20675,6 +20675,474 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Open the {app} app. Your store dashboard is there.'**
   String myRolesOpenAppStore(String app);
+
+  /// No description provided for @permMemberView.
+  ///
+  /// In en, this message translates to:
+  /// **'See members'**
+  String get permMemberView;
+
+  /// No description provided for @permMemberViewTimeline.
+  ///
+  /// In en, this message translates to:
+  /// **'See a member\'s history'**
+  String get permMemberViewTimeline;
+
+  /// No description provided for @permMemberViewComplaints.
+  ///
+  /// In en, this message translates to:
+  /// **'See a member\'s complaints'**
+  String get permMemberViewComplaints;
+
+  /// No description provided for @permMemberViewDocuments.
+  ///
+  /// In en, this message translates to:
+  /// **'See a member\'s documents'**
+  String get permMemberViewDocuments;
+
+  /// No description provided for @permMemberViewLocation.
+  ///
+  /// In en, this message translates to:
+  /// **'See a member\'s location'**
+  String get permMemberViewLocation;
+
+  /// No description provided for @permMemberViewChatHistory.
+  ///
+  /// In en, this message translates to:
+  /// **'Read a member\'s chats'**
+  String get permMemberViewChatHistory;
+
+  /// No description provided for @permMemberWarn.
+  ///
+  /// In en, this message translates to:
+  /// **'Warn members'**
+  String get permMemberWarn;
+
+  /// No description provided for @permMemberRestrict.
+  ///
+  /// In en, this message translates to:
+  /// **'Restrict members'**
+  String get permMemberRestrict;
+
+  /// No description provided for @permMemberSuspend.
+  ///
+  /// In en, this message translates to:
+  /// **'Suspend members'**
+  String get permMemberSuspend;
+
+  /// No description provided for @permMemberModerate.
+  ///
+  /// In en, this message translates to:
+  /// **'Review member requests'**
+  String get permMemberModerate;
+
+  /// No description provided for @permMemberBan.
+  ///
+  /// In en, this message translates to:
+  /// **'Ban members'**
+  String get permMemberBan;
+
+  /// No description provided for @permMemberDelete.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete members'**
+  String get permMemberDelete;
+
+  /// No description provided for @permOrderView.
+  ///
+  /// In en, this message translates to:
+  /// **'See orders'**
+  String get permOrderView;
+
+  /// No description provided for @permOrderManage.
+  ///
+  /// In en, this message translates to:
+  /// **'Manage orders'**
+  String get permOrderManage;
+
+  /// No description provided for @permOrderDispatch.
+  ///
+  /// In en, this message translates to:
+  /// **'Send orders to drivers'**
+  String get permOrderDispatch;
+
+  /// No description provided for @permOrderCancel.
+  ///
+  /// In en, this message translates to:
+  /// **'Cancel orders'**
+  String get permOrderCancel;
+
+  /// No description provided for @permMerchantView.
+  ///
+  /// In en, this message translates to:
+  /// **'See merchants'**
+  String get permMerchantView;
+
+  /// No description provided for @permMerchantEdit.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit merchants'**
+  String get permMerchantEdit;
+
+  /// No description provided for @permMerchantApprove.
+  ///
+  /// In en, this message translates to:
+  /// **'Approve merchants'**
+  String get permMerchantApprove;
+
+  /// No description provided for @permMerchantSuspend.
+  ///
+  /// In en, this message translates to:
+  /// **'Suspend merchants'**
+  String get permMerchantSuspend;
+
+  /// No description provided for @permDriverView.
+  ///
+  /// In en, this message translates to:
+  /// **'See drivers'**
+  String get permDriverView;
+
+  /// No description provided for @permDriverApprove.
+  ///
+  /// In en, this message translates to:
+  /// **'Approve drivers'**
+  String get permDriverApprove;
+
+  /// No description provided for @permDriverVerify.
+  ///
+  /// In en, this message translates to:
+  /// **'Verify drivers'**
+  String get permDriverVerify;
+
+  /// No description provided for @permDriverSuspend.
+  ///
+  /// In en, this message translates to:
+  /// **'Suspend drivers'**
+  String get permDriverSuspend;
+
+  /// No description provided for @permOfferCreate.
+  ///
+  /// In en, this message translates to:
+  /// **'Create offers'**
+  String get permOfferCreate;
+
+  /// No description provided for @permOfferReview.
+  ///
+  /// In en, this message translates to:
+  /// **'Review offers'**
+  String get permOfferReview;
+
+  /// No description provided for @permOfferApprove.
+  ///
+  /// In en, this message translates to:
+  /// **'Approve offers'**
+  String get permOfferApprove;
+
+  /// No description provided for @permOfferPublish.
+  ///
+  /// In en, this message translates to:
+  /// **'Publish offers'**
+  String get permOfferPublish;
+
+  /// No description provided for @permFinancialView.
+  ///
+  /// In en, this message translates to:
+  /// **'See the money screens'**
+  String get permFinancialView;
+
+  /// No description provided for @permFinancialSettlementApprove.
+  ///
+  /// In en, this message translates to:
+  /// **'Approve settlements'**
+  String get permFinancialSettlementApprove;
+
+  /// No description provided for @permFinancialTopupApprove.
+  ///
+  /// In en, this message translates to:
+  /// **'Approve top-ups'**
+  String get permFinancialTopupApprove;
+
+  /// No description provided for @permFinancialWalletManage.
+  ///
+  /// In en, this message translates to:
+  /// **'Manage wallets'**
+  String get permFinancialWalletManage;
+
+  /// No description provided for @permFinancialCollect.
+  ///
+  /// In en, this message translates to:
+  /// **'Collect cash'**
+  String get permFinancialCollect;
+
+  /// No description provided for @permPlatformRevenue.
+  ///
+  /// In en, this message translates to:
+  /// **'See platform revenue'**
+  String get permPlatformRevenue;
+
+  /// No description provided for @permEscalationView.
+  ///
+  /// In en, this message translates to:
+  /// **'See escalated cases'**
+  String get permEscalationView;
+
+  /// No description provided for @permEscalationResolve.
+  ///
+  /// In en, this message translates to:
+  /// **'Resolve escalated cases'**
+  String get permEscalationResolve;
+
+  /// No description provided for @permEmergencyView.
+  ///
+  /// In en, this message translates to:
+  /// **'See emergencies'**
+  String get permEmergencyView;
+
+  /// No description provided for @permEmergencyAudio.
+  ///
+  /// In en, this message translates to:
+  /// **'Listen to emergency audio'**
+  String get permEmergencyAudio;
+
+  /// No description provided for @permAdminCreate.
+  ///
+  /// In en, this message translates to:
+  /// **'Create admins'**
+  String get permAdminCreate;
+
+  /// No description provided for @permAdminAssign.
+  ///
+  /// In en, this message translates to:
+  /// **'Assign admins'**
+  String get permAdminAssign;
+
+  /// No description provided for @permAdminRoleAssign.
+  ///
+  /// In en, this message translates to:
+  /// **'Change admin roles'**
+  String get permAdminRoleAssign;
+
+  /// No description provided for @permAdminRegionAssign.
+  ///
+  /// In en, this message translates to:
+  /// **'Set admin areas'**
+  String get permAdminRegionAssign;
+
+  /// No description provided for @permAdminSupervisorAssign.
+  ///
+  /// In en, this message translates to:
+  /// **'Set who an admin reports to'**
+  String get permAdminSupervisorAssign;
+
+  /// No description provided for @permAdminSuspend.
+  ///
+  /// In en, this message translates to:
+  /// **'Suspend admins'**
+  String get permAdminSuspend;
+
+  /// No description provided for @permAnalyticsView.
+  ///
+  /// In en, this message translates to:
+  /// **'See reports'**
+  String get permAnalyticsView;
+
+  /// No description provided for @permAuditLogView.
+  ///
+  /// In en, this message translates to:
+  /// **'See the activity log'**
+  String get permAuditLogView;
+
+  /// No description provided for @permSettingsView.
+  ///
+  /// In en, this message translates to:
+  /// **'See settings'**
+  String get permSettingsView;
+
+  /// No description provided for @permSettingsEdit.
+  ///
+  /// In en, this message translates to:
+  /// **'Change settings'**
+  String get permSettingsEdit;
+
+  /// No description provided for @permVerificationGrant.
+  ///
+  /// In en, this message translates to:
+  /// **'Give the verified badge'**
+  String get permVerificationGrant;
+
+  /// No description provided for @permGroupMembers.
+  ///
+  /// In en, this message translates to:
+  /// **'Members'**
+  String get permGroupMembers;
+
+  /// No description provided for @permGroupOrders.
+  ///
+  /// In en, this message translates to:
+  /// **'Orders'**
+  String get permGroupOrders;
+
+  /// No description provided for @permGroupMerchants.
+  ///
+  /// In en, this message translates to:
+  /// **'Merchants'**
+  String get permGroupMerchants;
+
+  /// No description provided for @permGroupDrivers.
+  ///
+  /// In en, this message translates to:
+  /// **'Drivers'**
+  String get permGroupDrivers;
+
+  /// No description provided for @permGroupOffers.
+  ///
+  /// In en, this message translates to:
+  /// **'Offers'**
+  String get permGroupOffers;
+
+  /// No description provided for @permGroupFinance.
+  ///
+  /// In en, this message translates to:
+  /// **'Money'**
+  String get permGroupFinance;
+
+  /// No description provided for @permGroupSupport.
+  ///
+  /// In en, this message translates to:
+  /// **'Support and emergencies'**
+  String get permGroupSupport;
+
+  /// No description provided for @permGroupAdmins.
+  ///
+  /// In en, this message translates to:
+  /// **'Admins'**
+  String get permGroupAdmins;
+
+  /// No description provided for @permGroupPlatform.
+  ///
+  /// In en, this message translates to:
+  /// **'Reports and settings'**
+  String get permGroupPlatform;
+
+  /// No description provided for @permGroupCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{granted} of {total} on'**
+  String permGroupCount(int granted, int total);
+
+  /// No description provided for @permOwnerOnlyHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Some permissions (money, bans, deleting, admin management and others) can only be changed by the account owner.'**
+  String get permOwnerOnlyHint;
+
+  /// No description provided for @permNeedAreaFirst.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose this admin\'s area first, then try again.'**
+  String get permNeedAreaFirst;
+
+  /// No description provided for @permNothingToRevoke.
+  ///
+  /// In en, this message translates to:
+  /// **'You can\'t remove this permission. The owner set it, or it is outside your area.'**
+  String get permNothingToRevoke;
+
+  /// No description provided for @permNotHeld.
+  ///
+  /// In en, this message translates to:
+  /// **'You can only give permissions you have yourself.'**
+  String get permNotHeld;
+
+  /// No description provided for @permAreaOutOfScope.
+  ///
+  /// In en, this message translates to:
+  /// **'That area is outside your area.'**
+  String get permAreaOutOfScope;
+
+  /// No description provided for @permNotYourAdmin.
+  ///
+  /// In en, this message translates to:
+  /// **'This admin is not under you.'**
+  String get permNotYourAdmin;
+
+  /// No description provided for @permPartialFail.
+  ///
+  /// In en, this message translates to:
+  /// **'The role was saved, but {count} permission changes did not go through: {names}.'**
+  String permPartialFail(int count, String names);
+
+  /// No description provided for @permGroupCountLocked.
+  ///
+  /// In en, this message translates to:
+  /// **'{granted} of {total} on · {locked} owner only'**
+  String permGroupCountLocked(int granted, int total, int locked);
+
+  /// No description provided for @permStateOn.
+  ///
+  /// In en, this message translates to:
+  /// **'On'**
+  String get permStateOn;
+
+  /// No description provided for @permStateOff.
+  ///
+  /// In en, this message translates to:
+  /// **'Off'**
+  String get permStateOff;
+
+  /// No description provided for @permStateOwnerOnly.
+  ///
+  /// In en, this message translates to:
+  /// **'Owner only'**
+  String get permStateOwnerOnly;
+
+  /// No description provided for @permLockedReason.
+  ///
+  /// In en, this message translates to:
+  /// **'Only the account owner can change this permission.'**
+  String get permLockedReason;
+
+  /// No description provided for @permSearchEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No permission matches your search.'**
+  String get permSearchEmpty;
+
+  /// No description provided for @permConfirmTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Give this permission?'**
+  String get permConfirmTitle;
+
+  /// No description provided for @permConfirmBody.
+  ///
+  /// In en, this message translates to:
+  /// **'\"{name}\" gives access to money or to managing other admins. Are you sure?'**
+  String permConfirmBody(String name);
+
+  /// No description provided for @permConfirmYes.
+  ///
+  /// In en, this message translates to:
+  /// **'Yes, give it'**
+  String get permConfirmYes;
+
+  /// No description provided for @permGroupAllLocked.
+  ///
+  /// In en, this message translates to:
+  /// **'{locked} owner only'**
+  String permGroupAllLocked(int locked);
+
+  /// No description provided for @permDifferentScope.
+  ///
+  /// In en, this message translates to:
+  /// **'This permission already exists for this admin in a different area. Remove it there first.'**
+  String get permDifferentScope;
+
+  /// No description provided for @permStateOnOwnerOnly.
+  ///
+  /// In en, this message translates to:
+  /// **'On · owner only'**
+  String get permStateOnOwnerOnly;
 }
 
 class _AppLocalizationsDelegate

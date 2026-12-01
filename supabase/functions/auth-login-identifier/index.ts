@@ -57,8 +57,9 @@
 // Secrets: SUPABASE_URL / SUPABASE_ANON_KEY / SUPABASE_SERVICE_ROLE_KEY
 // are provided by the runtime. Nothing else.
 //
-// Deploy: supabase functions deploy auth-login-identifier --no-verify-jwt
-// (--no-verify-jwt: at login time the caller has no session yet.)
+// Deploy: supabase functions deploy auth-login-identifier
+// (verify_jwt stays ON, see supabase/config.toml: the app calls it with the
+// anon key as bearer token, which is a valid JWT, so no session is needed.)
 
 import { createClient } from "npm:@supabase/supabase-js@2.39.0";
 

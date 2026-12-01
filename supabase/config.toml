@@ -37,3 +37,10 @@ verify_jwt = false
 # Explicit: staff management is a privileged surface; JWT verification ON.
 [functions.merchant-staff-admin]
 verify_jwt = true
+
+# Pre-login identifier sign-in is called with the anon key as the bearer token
+# (a valid JWT, so the gateway check passes without a user session). JWT
+# verification stays ON, matching the live deployment; pinned here so a repo
+# redeploy cannot flip it.
+[functions.auth-login-identifier]
+verify_jwt = true

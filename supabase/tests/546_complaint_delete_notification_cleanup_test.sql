@@ -11,6 +11,9 @@ BEGIN
  INSERT INTO public.users(id,email,full_name,role) VALUES
   (c,c::text||'@example.invalid','Fixture User','customer'),
   (a,a::text||'@example.invalid','Fixture Owner','owner') ON CONFLICT(id) DO NOTHING;
+ -- the auth.users insert already created both profiles as customers (signup trigger), so
+ -- ON CONFLICT DO NOTHING above left the owner as a customer: make the role real.
+ UPDATE public.users SET role='owner' WHERE id=a;
  INSERT INTO public.complaints(complainant_id, complaint_type, subject, description)
   VALUES (c,'driver','fixture one','x') RETURNING id INTO k;
  INSERT INTO public.complaints(complainant_id, complaint_type, subject, description)

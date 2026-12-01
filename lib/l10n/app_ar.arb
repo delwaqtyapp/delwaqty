@@ -3871,5 +3871,7 @@
   "complaintNoteAdded": "الملاحظة اتضافت",
   "complaintDeleteNoPermission": "مفيش عندك صلاحية تمسح الشكوى دي.",
   "complaintDecisionLabel": "قرارك للعميل",
-  "complaintDecisionHint": "العميل بيشوف النص ده. ملاحظات الإدارة الداخلية بتفضل سرّية."
+  "complaintDecisionHint": "العميل بيشوف النص ده. ملاحظات الإدارة الداخلية بتفضل سرّية.",
+  "complaintResolutionNote": "قرار الإدارة",
+  "complaintUnderReview": "قيد المراجعة"
 }

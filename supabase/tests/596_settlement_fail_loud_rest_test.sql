@@ -37,10 +37,16 @@ BEGIN
   INSERT INTO public.service_providers(id,user_id,name,category_type)
     VALUES (sp1,p1,'Synthetic provider','plumbing');
   INSERT INTO public.service_bookings(id,user_id,provider_id,provider_name,category_type,status,scheduled_date,scheduled_time,address,estimated_price)
-    VALUES (b1,c,sp1,'Synthetic provider','plumbing','inProgress',CURRENT_DATE,'18:00','Synthetic address',200);
+    VALUES (b1,c,sp1,'Synthetic provider','plumbing','pending',CURRENT_DATE,'18:00','Synthetic address',200);
 
   PERFORM set_config('request.jwt.claim.sub', p1::text, true);
   PERFORM set_config('role','authenticated',true);
+  -- trg_service_bookings_normalize_insert forces new bookings to 'pending'; step
+  -- through the provider matrix (pending -> confirmed -> inProgress) first.
+  a := public.update_service_booking_status(b1, 'confirmed');
+  ASSERT (a->>'ok')::boolean IS TRUE, '596A setup: confirm failed: ' || a::text;
+  a := public.update_service_booking_status(b1, 'inProgress');
+  ASSERT (a->>'ok')::boolean IS TRUE, '596A setup: start failed: ' || a::text;
   v_err := NULL; v_state := NULL; a := NULL;
   BEGIN
     a := public.update_service_booking_status(b1, 'completed');
@@ -61,12 +67,16 @@ BEGIN
   INSERT INTO public.service_providers(id,user_id,name,category_type)
     VALUES (sp2,p2,'Synthetic provider 2','plumbing');
   INSERT INTO public.service_bookings(id,user_id,provider_id,provider_name,category_type,status,scheduled_date,scheduled_time,address,estimated_price)
-    VALUES (b2,c,sp2,'Synthetic provider 2','plumbing','inProgress',CURRENT_DATE,'18:00','Synthetic address',200);
+    VALUES (b2,c,sp2,'Synthetic provider 2','plumbing','pending',CURRENT_DATE,'18:00','Synthetic address',200);
   INSERT INTO public.commission_rules(entity_type,entity_key,rate,currency,effective_from,is_active,description)
     VALUES ('account', p2::text, 0, 'EGP', date '2026-01-01', true, '596 test explicit zero');
 
   PERFORM set_config('request.jwt.claim.sub', p2::text, true);
   PERFORM set_config('role','authenticated',true);
+  a := public.update_service_booking_status(b2, 'confirmed');
+  ASSERT (a->>'ok')::boolean IS TRUE, '596B setup: confirm failed: ' || a::text;
+  a := public.update_service_booking_status(b2, 'inProgress');
+  ASSERT (a->>'ok')::boolean IS TRUE, '596B setup: start failed: ' || a::text;
   a := public.update_service_booking_status(b2, 'completed');
   PERFORM set_config('role','none',true);
   ASSERT (a->>'ok')::boolean IS TRUE, '596B: completion with explicit 0% rule failed: ' || a::text;

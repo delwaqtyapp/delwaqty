@@ -145,6 +145,10 @@ class OfferFlowGate {
 
 class _DeliveryHubBodyState extends ConsumerState<_DeliveryHubBody> {
   final OfferFlowGate _offerGate = OfferFlowGate();
+  // Ride ids whose offer flow already ran this session; the drain skips
+  // them so a rejected or timed-out offer still in the stream is not
+  // shown again.
+  final Set<String> _handledOfferRideIds = <String>{};
   String? _pushedDeliveryId;
 
   String get _driverId => widget.profile.id;
@@ -338,17 +342,26 @@ class _DeliveryHubBodyState extends ConsumerState<_DeliveryHubBody> {
         SnackBar(content: Text(l10n.offerTimedOut)),
       );
     }
+    _handledOfferRideIds.add(offer.rideId);
     // The offers stream does not re-emit while the gate is busy, so an
     // offer that arrived during this flow would never be shown. Once the
-    // flow ends, present the pending head of the stream when it is a
-    // different offer than the one just handled. Deferred one turn so the
-    // gate has released (its run is what we are inside).
+    // flow ends, present the first pending offer this session has not
+    // handled yet. Skipped when the offer was accepted: the driver is on
+    // the way to the active delivery. Deferred one turn so the gate has
+    // released (its run is what we are inside).
+    if (accepted == true) return;
     final pending =
         ref.read(deliveryOffersProvider(_driverId)).value ??
         const <RideOffer>[];
-    if (mounted && pending.isNotEmpty && pending.first.rideId != offer.rideId) {
+    final next = pending
+        .where((o) => !_handledOfferRideIds.contains(o.rideId))
+        .firstOrNull;
+    if (next != null) {
       unawaited(
-        Future(() => _offerGate.run(() => _presentOffer(pending.first))),
+        Future(() {
+          if (!mounted) return;
+          unawaited(_offerGate.run(() => _presentOffer(next)));
+        }),
       );
     }
   }

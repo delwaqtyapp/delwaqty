@@ -80,8 +80,8 @@ BEGIN
   INSERT INTO public.financial_receiving_accounts(method, display_name, account_identifier, is_active)
     VALUES ('other','zz601 active','ACC-601-SECRET',true);
   INSERT INTO public.wallet_funding_requests(id,user_id,amount,method,reference,status)
-    VALUES (fr1,c1,75,'bank','601-H3-self','pending'),
-           (fr2,c1,75,'bank','601-H3-ok','pending');
+    VALUES (fr1,c1,75,'instapay','601-H3-self','pending'),
+           (fr2,c1,75,'instapay','601-H3-ok','pending');
 
   PERFORM set_config('role','authenticated',true);
 

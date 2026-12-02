@@ -12,7 +12,9 @@ import 'package:delwaqty/shared/widgets/premium_empty_state.dart';
 
 /// Admin queue for merchant payout requests. Approving debits the merchant
 /// ledger (admin_review_payout re-checks the balance under lock). The server
-/// enforces the admin scope; payout RPCs are platform-global.
+/// enforces the admin scope; payout RPCs are region-scoped (610 M2) — a
+/// non-owner admin only sees and approves payouts for merchants in regions
+/// inside their own scope.
 class AdminPayoutRequestsPage extends StatefulWidget {
   const AdminPayoutRequestsPage({super.key});
 

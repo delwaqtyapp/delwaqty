@@ -2013,6 +2013,39 @@
   "adminMgmtAll": "الكل",
   "adminMgmtRoleOwner": "مالك",
   "adminMgmtRoleAdmin": "مشرف",
+  "adminMgmtRoleCountryAdmin": "مشرف دولة",
+  "adminMgmtRoleGovernorateAdmin": "مشرف محافظة",
+  "adminMgmtRoleCenterAdmin": "مشرف مركز",
+  "adminMgmtRoleVillageAdmin": "مشرف قرية",
+  "adminMgmtVerificationGrantOwnerOnly": "هذا المشرف يحمل صلاحية منح التحقق. المالك فقط يمكنه تخفيض رتبته أو تعطيل حسابه.",
+  "adminMgmtPermSearch": "ابحث في الصلاحيات...",
+  "adminOwnerCheckFailed": "تعذّر التحقق مما إذا كنت المالك. لا تُعرض الصلاحيات الخاصة بالمالك حتى ينجح التحقق من المالك؛ أما الإجراءات الأخرى فيتم التحقق منها عند محاولتك تنفيذها.",
+  "adminPromoteRegionRequired": "اختر منطقة أولاً — المشرف بدون منطقة يكون بلا نطاق.",
+  "adminPromotePermsLoadFailed": "تعذّر تحميل الصلاحيات الحالية. حاول مرة أخرى قبل الحفظ.",
+  "adminForbiddenTitle": "غير مسموح",
+  "adminForbiddenBody": "ليست لديك صلاحية لفتح هذا القسم.",
+  "adminMgmtListCapHint": "بنعرض أول 200 أدمن. استخدم البحث عشان توصل للباقي.",
+  "adminWalletConfirmTitle": "تأكيد التحويل",
+  "adminWalletLookupFirst": "ابحث عن صاحب الحساب أولاً، ثم أكّد.",
+  "adminWalletConfirmBody": "تطبيق {amount} على محفظة {holder}؟ سيصبح الرصيد الجديد {balance}.",
+  "@adminWalletConfirmBody": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      },
+      "holder": {
+        "type": "String"
+      },
+      "balance": {
+        "type": "String"
+      }
+    }
+  },
+  "adminWalletInsufficientBalance": "هذا الخصم أكبر من الرصيد الحالي، لذا سيتم رفضه.",
+  "adminWalletLookupForbidden": "المالك فقط يمكنه البحث عن أصحاب المحافظ.",
+  "adminWalletAccountNotFound": "لا يوجد حساب بهذا المعرّف.",
+  "memberRestoreSuccess": "تمت استعادة الحساب",
+  "memberRestoreFailed": "تعذّرت استعادة الحساب",
   "adminMgmtStatusActive": "نشط",
   "adminMgmtStatusInactive": "غير نشط",
   "adminMgmtSortCreated": "الأحدث",
@@ -2648,6 +2681,8 @@
   "askPickupHandoff": "اطلب كود الاستلام من التاجر أو المرسل عند استلام الطلب فعليًا.",
   "adminUsersPageSubtitle": "كل الحسابات المسجلة على المنصة",
   "adminUsersSearchHint": "ابحث بالاسم أو البريد أو الهاتف...",
+  "adminUsersListForbidden": "لا تملك صلاحية عرض قائمة المستخدمين.",
+  "adminUsersInvalidRole": "تصفية الدور غير معروفة.",
   "joinedDate": "انضم في",
   "posCashier": "الكاشير (نقطة البيع)",
   "posCompleteSale": "إتمام البيع",

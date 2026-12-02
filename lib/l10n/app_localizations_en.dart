@@ -6256,6 +6256,77 @@ class AppLocalizationsEn extends AppLocalizations {
   String get adminMgmtRoleAdmin => 'Admin';
 
   @override
+  String get adminMgmtRoleCountryAdmin => 'Country admin';
+
+  @override
+  String get adminMgmtRoleGovernorateAdmin => 'Governorate admin';
+
+  @override
+  String get adminMgmtRoleCenterAdmin => 'Center admin';
+
+  @override
+  String get adminMgmtRoleVillageAdmin => 'Village admin';
+
+  @override
+  String get adminMgmtVerificationGrantOwnerOnly =>
+      'This admin holds the verification grant. Only the owner can demote or deactivate them.';
+
+  @override
+  String get adminMgmtPermSearch => 'Search permissions...';
+
+  @override
+  String get adminOwnerCheckFailed =>
+      'Could not verify whether you are the owner. Owner-only permissions are not offered until the owner check succeeds; other actions are checked when you try them.';
+
+  @override
+  String get adminPromoteRegionRequired =>
+      'Choose a region first — an admin without a region is unscoped.';
+
+  @override
+  String get adminPromotePermsLoadFailed =>
+      'Could not load the current permissions. Try again before saving.';
+
+  @override
+  String get adminForbiddenTitle => 'Not allowed';
+
+  @override
+  String get adminForbiddenBody =>
+      'You don\'t have permission to open this section.';
+
+  @override
+  String get adminMgmtListCapHint =>
+      'Showing the first 200 admins. Use search to find others.';
+
+  @override
+  String get adminWalletConfirmTitle => 'Confirm transfer';
+
+  @override
+  String get adminWalletLookupFirst =>
+      'Look up the account holder first, then confirm.';
+
+  @override
+  String adminWalletConfirmBody(String amount, String holder, String balance) {
+    return 'Apply $amount to the wallet of $holder? The new balance will be $balance.';
+  }
+
+  @override
+  String get adminWalletInsufficientBalance =>
+      'This debit is larger than the current balance, so it would be rejected.';
+
+  @override
+  String get adminWalletLookupForbidden =>
+      'Only the owner can look up wallet holders.';
+
+  @override
+  String get adminWalletAccountNotFound => 'No account was found for this ID.';
+
+  @override
+  String get memberRestoreSuccess => 'Account restored';
+
+  @override
+  String get memberRestoreFailed => 'Could not restore the account';
+
+  @override
   String get adminMgmtStatusActive => 'Active';
 
   @override
@@ -8109,6 +8180,13 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get adminUsersSearchHint => 'Search by name, email, or phone...';
+
+  @override
+  String get adminUsersListForbidden =>
+      'You don\'t have permission to list users.';
+
+  @override
+  String get adminUsersInvalidRole => 'Unknown role filter.';
 
   @override
   String get joinedDate => 'Joined';

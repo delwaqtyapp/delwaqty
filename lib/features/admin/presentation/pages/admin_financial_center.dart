@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:delwaqty/features/admin/admin_shell.dart';
+import 'package:delwaqty/features/admin_management/presentation/providers/admin_management_providers.dart'
+    show myAdminPermissionsProvider;
 import 'package:delwaqty/features/admin/presentation/providers/platform_intelligence_providers.dart';
 import 'package:delwaqty/features/admin/financial/presentation/providers/admin_financial_providers.dart';
 import 'package:delwaqty/shared/widgets/animated_fade_in.dart';
@@ -14,6 +16,7 @@ import 'package:delwaqty/shared/widgets/design/premium_card.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
+import 'package:delwaqty/core/theme/app_text_styles.dart';
 import 'package:delwaqty/features/admin/presentation/widgets/admin_finance_sections.dart';
 import 'package:delwaqty/features/admin/presentation/widgets/admin_home_hero.dart'
     show adminPendingTopupCountProvider;
@@ -203,12 +206,20 @@ class AdminFinancialCenter extends ConsumerWidget {
                     color: AppColors.warningLight,
                     onTap: () => context.push('/admin/refund-requests'),
                   ),
-                  FinanceTool(
-                    icon: Icons.payments_rounded,
-                    label: l10n.adminPayoutRequests,
-                    color: AppColors.successLight,
-                    onTap: () => context.push('/admin/payout-requests'),
-                  ),
+                  // The payout RPCs need FINANCIAL_SETTLEMENT_APPROVE (owner
+                  // passes), so the tile is hidden from admins without it.
+                  if ((ref.watch(adminIsOwnerProvider).value ?? false) ||
+                      (ref
+                              .watch(myAdminPermissionsProvider)
+                              .value
+                              ?.contains('FINANCIAL_SETTLEMENT_APPROVE') ??
+                          false))
+                    FinanceTool(
+                      icon: Icons.payments_rounded,
+                      label: l10n.adminPayoutRequests,
+                      color: AppColors.successLight,
+                      onTap: () => context.push('/admin/payout-requests'),
+                    ),
                   FinanceTool(
                     icon: Icons.call_made_rounded,
                     label: l10n.pendingWithdrawals,
@@ -287,6 +298,10 @@ class AdminFinancialCenter extends ConsumerWidget {
     final formKey = GlobalKey<FormState>();
     var submitting = false;
     var resultMsg = '';
+    // F28: the holder looked up for the typed account id. Confirm is
+    // blocked until this is set, and it clears whenever the id changes.
+    Map<String, dynamic>? holder;
+    var lookingUp = false;
 
     await showDialog<void>(
       context: context,
@@ -305,7 +320,67 @@ class AdminFinancialCenter extends ConsumerWidget {
                     validator: (v) => (v == null || v.trim().isEmpty)
                         ? l10n.accountIdRequired
                         : null,
+                    onChanged: (_) {
+                      if (holder != null) setState(() => holder = null);
+                    },
                   ),
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: TextButton.icon(
+                      icon: lookingUp
+                          ? const SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.search, size: 18),
+                      label: Text(l10n.search),
+                      onPressed: lookingUp
+                          ? null
+                          : () async {
+                              final id = idController.text.trim();
+                              if (id.isEmpty) return;
+                              setState(() {
+                                lookingUp = true;
+                                resultMsg = '';
+                              });
+                              try {
+                                final res = await ref
+                                    .read(adminFinancialRepositoryProvider)
+                                    .lookupWalletHolder(id);
+                                if (!ctx.mounted) return;
+                                setState(() {
+                                  lookingUp = false;
+                                  if ((res['ok'] as bool? ?? false) == true) {
+                                    holder = res;
+                                  } else {
+                                    resultMsg = _walletLookupError(
+                                      l10n,
+                                      res['code'] as String?,
+                                    );
+                                  }
+                                });
+                              } catch (e) {
+                                if (!ctx.mounted) return;
+                                setState(() {
+                                  lookingUp = false;
+                                  resultMsg = appErrorText(context, e);
+                                });
+                              }
+                            },
+                    ),
+                  ),
+                  if (holder == null)
+                    Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: Text(
+                        l10n.adminWalletLookupFirst,
+                        style: AppTextStyles.bodySmall.copyWith(
+                          color: Theme.of(ctx).colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                  if (holder != null) _walletHolderCard(ctx, l10n, holder!),
                   TextFormField(
                     controller: amountController,
                     decoration: InputDecoration(
@@ -353,15 +428,46 @@ class AdminFinancialCenter extends ConsumerWidget {
                   ? null
                   : () async {
                       if (!formKey.currentState!.validate()) return;
+                      // F28: no holder, no transfer -- and the second
+                      // confirmation restates holder + amount + the
+                      // balance the transfer leaves behind.
+                      if (holder == null) {
+                        setState(() => resultMsg = l10n.adminWalletLookupFirst);
+                        return;
+                      }
+                      final amount = double.parse(amountController.text.trim());
+                      final currentBalance =
+                          (holder!['balance'] as num?)?.toDouble() ?? 0;
+                      // The server does NOT floor debits at zero:
+                      // wallet_adjust rejects a debit that would take the
+                      // balance below zero (INSUFFICIENT_BALANCE, no
+                      // write). Say so before the confirm dialog instead
+                      // of showing a new balance that can never happen.
+                      if (currentBalance + amount < 0) {
+                        setState(
+                          () => resultMsg = l10n.adminWalletInsufficientBalance,
+                        );
+                        return;
+                      }
+                      final confirmed = await _confirmWalletTransfer(
+                        ctx,
+                        l10n,
+                        holderName:
+                            '${holder!['full_name'] ?? holder!['email'] ?? ''}',
+                        amountText: financeMoney(l10n, amount),
+                        newBalanceText: financeMoney(
+                          l10n,
+                          currentBalance + amount,
+                        ),
+                      );
+                      if (!confirmed || !ctx.mounted) return;
                       setState(() => submitting = true);
                       try {
                         final res = await ref
                             .read(adminFinancialRepositoryProvider)
                             .walletAdjust(
                               accountId: idController.text.trim(),
-                              amount: double.parse(
-                                amountController.text.trim(),
-                              ),
+                              amount: amount,
                               note: noteController.text.trim(),
                             );
                         if ((res['ok'] as bool? ?? false) == true) {
@@ -379,9 +485,10 @@ class AdminFinancialCenter extends ConsumerWidget {
                         } else {
                           setState(() {
                             submitting = false;
-                            resultMsg = l10n.adjustWalletFailed(
-                              (res['code'] as String?) ?? l10n.error,
-                            );
+                            final code = res['code'] as String?;
+                            resultMsg = code == 'INSUFFICIENT_BALANCE'
+                                ? l10n.adminWalletInsufficientBalance
+                                : l10n.adjustWalletFailed(code ?? l10n.error);
                           });
                         }
                       } catch (e) {
@@ -417,6 +524,9 @@ class AdminFinancialCenter extends ConsumerWidget {
     final formKey = GlobalKey<FormState>();
     var submitting = false;
     var resultMsg = '';
+    // F28: see _showAdjustWalletDialog -- same holder-lookup gate.
+    Map<String, dynamic>? holder;
+    var lookingUp = false;
 
     await showDialog<void>(
       context: context,
@@ -450,7 +560,67 @@ class AdminFinancialCenter extends ConsumerWidget {
                     validator: (v) => (v == null || v.trim().isEmpty)
                         ? l10n.accountIdRequired
                         : null,
+                    onChanged: (_) {
+                      if (holder != null) setState(() => holder = null);
+                    },
                   ),
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: TextButton.icon(
+                      icon: lookingUp
+                          ? const SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.search, size: 18),
+                      label: Text(l10n.search),
+                      onPressed: lookingUp
+                          ? null
+                          : () async {
+                              final id = idController.text.trim();
+                              if (id.isEmpty) return;
+                              setState(() {
+                                lookingUp = true;
+                                resultMsg = '';
+                              });
+                              try {
+                                final res = await ref
+                                    .read(adminFinancialRepositoryProvider)
+                                    .lookupWalletHolder(id);
+                                if (!ctx.mounted) return;
+                                setState(() {
+                                  lookingUp = false;
+                                  if ((res['ok'] as bool? ?? false) == true) {
+                                    holder = res;
+                                  } else {
+                                    resultMsg = _walletLookupError(
+                                      l10n,
+                                      res['code'] as String?,
+                                    );
+                                  }
+                                });
+                              } catch (e) {
+                                if (!ctx.mounted) return;
+                                setState(() {
+                                  lookingUp = false;
+                                  resultMsg = appErrorText(context, e);
+                                });
+                              }
+                            },
+                    ),
+                  ),
+                  if (holder == null)
+                    Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: Text(
+                        l10n.adminWalletLookupFirst,
+                        style: AppTextStyles.bodySmall.copyWith(
+                          color: Theme.of(ctx).colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                  if (holder != null) _walletHolderCard(ctx, l10n, holder!),
                   TextFormField(
                     controller: amountController,
                     decoration: InputDecoration(labelText: l10n.amount),
@@ -491,6 +661,27 @@ class AdminFinancialCenter extends ConsumerWidget {
                   ? null
                   : () async {
                       if (!formKey.currentState!.validate()) return;
+                      // F28: same holder gate + second confirmation as
+                      // the adjust dialog.
+                      if (holder == null) {
+                        setState(() => resultMsg = l10n.adminWalletLookupFirst);
+                        return;
+                      }
+                      final amount = double.parse(amountController.text.trim());
+                      final currentBalance =
+                          (holder!['balance'] as num?)?.toDouble() ?? 0;
+                      final confirmed = await _confirmWalletTransfer(
+                        ctx,
+                        l10n,
+                        holderName:
+                            '${holder!['full_name'] ?? holder!['email'] ?? ''}',
+                        amountText: financeMoney(l10n, amount),
+                        newBalanceText: financeMoney(
+                          l10n,
+                          currentBalance + amount,
+                        ),
+                      );
+                      if (!confirmed || !ctx.mounted) return;
                       setState(() => submitting = true);
                       try {
                         final res = await ref
@@ -498,9 +689,7 @@ class AdminFinancialCenter extends ConsumerWidget {
                             .adminDirectTopup(
                               accountType: accountType,
                               accountId: idController.text.trim(),
-                              amount: double.parse(
-                                amountController.text.trim(),
-                              ),
+                              amount: amount,
                               note: noteController.text.trim().isEmpty
                                   ? null
                                   : noteController.text.trim(),
@@ -515,9 +704,10 @@ class AdminFinancialCenter extends ConsumerWidget {
                         } else {
                           setState(() {
                             submitting = false;
-                            resultMsg = l10n.directTopupFailed(
-                              (res['code'] as String?) ?? l10n.error,
-                            );
+                            final code = res['code'] as String?;
+                            resultMsg = code == 'INSUFFICIENT_BALANCE'
+                                ? l10n.adminWalletInsufficientBalance
+                                : l10n.directTopupFailed(code ?? l10n.error);
                           });
                         }
                       } catch (e) {
@@ -540,4 +730,113 @@ class AdminFinancialCenter extends ConsumerWidget {
       ),
     );
   }
+}
+
+/// F28: the holder card for the wallet adjust / direct top-up dialogs --
+/// who the typed account id belongs to, and what is in the wallet now.
+Widget _walletHolderCard(
+  BuildContext context,
+  AppLocalizations l10n,
+  Map<String, dynamic> holder,
+) {
+  final balance = (holder['balance'] as num?)?.toDouble() ?? 0;
+  return Card(
+    margin: const EdgeInsets.only(top: 12),
+    child: Padding(
+      padding: const EdgeInsets.all(12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _holderRow(context, l10n.fullName, '${holder['full_name'] ?? ''}'),
+          _holderRow(
+            context,
+            l10n.adminMgmtEmail,
+            '${holder['email'] ?? ''}',
+            ltr: true,
+          ),
+          _holderRow(
+            context,
+            l10n.phone,
+            '${holder['phone'] ?? ''}',
+            ltr: true,
+          ),
+          _holderRow(context, l10n.balance, financeMoney(l10n, balance)),
+          _holderRow(context, l10n.adminRole, '${holder['role'] ?? ''}'),
+        ],
+      ),
+    ),
+  );
+}
+
+Widget _holderRow(
+  BuildContext context,
+  String label,
+  String value, {
+  bool ltr = false,
+}) => Padding(
+  padding: const EdgeInsets.symmetric(vertical: 3),
+  child: Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Text(
+        label,
+        style: Theme.of(context).textTheme.bodySmall
+            ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
+      ),
+      // Email and phone are always left-to-right text, even in Arabic.
+      if (ltr)
+        SizedBox(
+          width: double.infinity,
+          child: Text(
+            value,
+            textDirection: TextDirection.ltr,
+            textAlign: TextAlign.left,
+          ),
+        )
+      else
+        Text(value),
+    ],
+  ),
+);
+
+/// F28: server lookup codes are not user-facing; map the known ones to
+/// localized strings. Anything unknown falls back to the generic error.
+String _walletLookupError(AppLocalizations l10n, String? code) {
+  return switch (code) {
+    'FORBIDDEN_OWNER_ONLY' => l10n.adminWalletLookupForbidden,
+    'ACCOUNT_NOT_FOUND' => l10n.adminWalletAccountNotFound,
+    _ => l10n.error,
+  };
+}
+
+/// F28: the second confirmation. Restates the holder, the signed
+/// amount and the balance the transfer leaves behind, so a mistyped
+/// account id or amount gets one more chance to be caught.
+Future<bool> _confirmWalletTransfer(
+  BuildContext context,
+  AppLocalizations l10n, {
+  required String holderName,
+  required String amountText,
+  required String newBalanceText,
+}) async {
+  final confirmed = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: Text(l10n.adminWalletConfirmTitle),
+      content: Text(
+        l10n.adminWalletConfirmBody(amountText, holderName, newBalanceText),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(ctx).pop(false),
+          child: Text(l10n.cancel),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(ctx).pop(true),
+          child: Text(l10n.confirm),
+        ),
+      ],
+    ),
+  );
+  return confirmed ?? false;
 }

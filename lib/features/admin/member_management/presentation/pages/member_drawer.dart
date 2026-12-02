@@ -2370,9 +2370,27 @@ class _AdminActionsSectionState extends ConsumerState<_AdminActionsSection> {
     try {
       final client = ref.read(supabaseClientProvider);
       if (actionKey == 'restore_account') {
-        ScaffoldMessenger.of(context).showTrackedSnackBar(
-          SnackBar(content: Text(l10n.restorationUnsupported)),
+        // F20: the button used to show "unsupported" and do nothing.
+        // restore_user revokes the member's sanctions and restores the
+        // account (server: MEMBER_MODERATE + region, reason required,
+        // only for restricted/suspended members). The jsonb result
+        // must be checked -- a false success is a failed restore.
+        final res = await client.rpc(
+          'restore_user',
+          params: {'p_user_id': widget.memberId, 'p_reason': reason.trim()},
         );
+        final ok = res is Map && res['success'] == true;
+        if (!mounted) return;
+        if (ok) {
+          ref.invalidate(memberOpsProfileProvider(widget.memberId));
+          ref.invalidate(memberOpsProvider);
+          ref.invalidate(memberOpsCountProvider);
+          showAnimatedSuccessToast(context, message: l10n.memberRestoreSuccess);
+        } else {
+          ScaffoldMessenger.of(context).showTrackedSnackBar(
+            SnackBar(content: Text(l10n.memberRestoreFailed)),
+          );
+        }
         return;
       }
       final sanctionType = actionKey == 'suspend_account'

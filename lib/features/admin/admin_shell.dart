@@ -11,7 +11,11 @@ import 'package:delwaqty/core/module/feature_module.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/core/theme/app_icons.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
+import 'package:delwaqty/features/admin/financial/presentation/providers/admin_financial_providers.dart'
+    show adminIsOwnerProvider;
 import 'package:delwaqty/features/admin/floating_sidebar/sidebar_theme.dart';
+import 'package:delwaqty/features/admin_management/presentation/providers/admin_management_providers.dart'
+    show myAdminPermissionsProvider;
 import 'package:delwaqty/gen/assets.gen.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/shared/widgets/floating_glass_buttons.dart';
@@ -22,11 +26,34 @@ class _AdminNavItem {
     required this.path,
     required this.icon,
     required this.label,
+    this.permission,
   });
 
   final String path;
   final IconData icon;
   final String Function(AppLocalizations) label;
+
+  /// F24: the permission code the viewer must hold to see this entry.
+  /// Null means open to every admin. The owner always passes (the
+  /// RPC's owner set doesn't list FINANCIAL_VIEW, so the owner check
+  /// is OR-ed in by the caller).
+  final String? permission;
+}
+
+/// F24: whether a nav item is shown for the current viewer. While the
+/// permissions are still loading (or the read failed) the item stays
+/// visible: the drawer is navigation only and the route guard
+/// (AdminPermissionGate) is the enforcement.
+bool _navItemVisible(
+  _AdminNavItem item,
+  bool permissionsLoaded,
+  bool isOwner,
+  Set<String> codes,
+) {
+  final p = item.permission;
+  if (p == null) return true;
+  if (!permissionsLoaded) return true;
+  return isOwner || codes.contains(p);
 }
 
 class _AdminNavGroup {
@@ -143,31 +170,37 @@ final List<_AdminNavGroup> _adminGroups = [
       _AdminNavItem(
         path: '/admin/financial-center',
         icon: Icons.account_balance_rounded,
+        permission: 'FINANCIAL_VIEW',
         label: (l) => l.adminFinancialCenter,
       ),
       _AdminNavItem(
         path: '/admin/topup-requests',
         icon: Icons.swap_horiz_rounded,
+        permission: 'FINANCIAL_VIEW',
         label: (l) => l.pendingTopups,
       ),
       _AdminNavItem(
         path: '/admin/settlements',
         icon: Icons.payments_rounded,
+        permission: 'FINANCIAL_VIEW',
         label: (l) => l.settlements,
       ),
       _AdminNavItem(
         path: '/admin/collections',
         icon: Icons.receipt_long_rounded,
+        permission: 'FINANCIAL_VIEW',
         label: (l) => l.regionalCollections,
       ),
       _AdminNavItem(
         path: '/admin/commissions',
         icon: Icons.percent_rounded,
+        permission: 'FINANCIAL_VIEW',
         label: (l) => l.adminCommissions,
       ),
       _AdminNavItem(
         path: '/admin/transaction-ledger',
         icon: Icons.menu_book_rounded,
+        permission: 'FINANCIAL_VIEW',
         label: (l) => l.adminTransactionLedger,
       ),
     ],
@@ -239,22 +272,30 @@ class AdminShellScope extends InheritedWidget {
 }
 
 /// Converts [_adminGroups] into [DrawerEntry] items for [GlassSideMenuController].
-List<DrawerEntry> buildAdminDrawerEntries(BuildContext context) {
+/// F24: permission-gated entries are hidden for viewers who may not
+/// open them (the caller passes the already-read permission state).
+List<DrawerEntry> buildAdminDrawerEntries(
+  BuildContext context, {
+  bool permissionsLoaded = false,
+  bool isOwner = false,
+  Set<String> codes = const {},
+}) {
   return [
     for (final group in _adminGroups)
       for (final item in group.items)
-        DrawerEntry(
-          id: 'admin-${item.path}',
-          label: (ctx) => item.label(AppLocalizations.of(ctx)),
-          icon: item.icon,
-          position:
-              item.path == '/admin/settings' ||
-                  item.path == '/admin/platform-config' ||
-                  item.path == '/admin/profile'
-              ? DrawerPosition.settings
-              : DrawerPosition.body,
-          onTap: (ctx, _) => ctx.go(item.path),
-        ),
+        if (_navItemVisible(item, permissionsLoaded, isOwner, codes))
+          DrawerEntry(
+            id: 'admin-${item.path}',
+            label: (ctx) => item.label(AppLocalizations.of(ctx)),
+            icon: item.icon,
+            position:
+                item.path == '/admin/settings' ||
+                    item.path == '/admin/platform-config' ||
+                    item.path == '/admin/profile'
+                ? DrawerPosition.settings
+                : DrawerPosition.body,
+            onTap: (ctx, _) => ctx.go(item.path),
+          ),
   ];
 }
 
@@ -276,11 +317,18 @@ class _AdminMenuButtonState extends ConsumerState<AdminMenuButton> {
     final anchor = box == null
         ? null
         : box.localToGlobal(Offset.zero) & box.size;
+    final ownerAsync = ref.read(adminIsOwnerProvider);
+    final permsAsync = ref.read(myAdminPermissionsProvider);
     GlassSideMenuController.open(
       context,
       ref,
       anchor: anchor,
-      drawerEntries: buildAdminDrawerEntries(context),
+      drawerEntries: buildAdminDrawerEntries(
+        context,
+        permissionsLoaded: permsAsync.hasValue,
+        isOwner: ownerAsync.value ?? false,
+        codes: permsAsync.value ?? const <String>{},
+      ),
     );
   }
 
@@ -698,6 +746,13 @@ class _AdminSidebar extends ConsumerWidget {
     final sth =
         Theme.of(context).extension<SidebarTheme>() ?? SidebarTheme.light;
     final path = GoRouterState.of(context).matchedLocation;
+    // F24: hide permission-gated entries (empty groups hide too).
+    final permsAsync = ref.watch(myAdminPermissionsProvider);
+    final isOwner = ref.watch(adminIsOwnerProvider).value ?? false;
+    final codes = permsAsync.value ?? const <String>{};
+    final loaded = permsAsync.hasValue;
+    bool visible(_AdminNavItem item) =>
+        _navItemVisible(item, loaded, isOwner, codes);
 
     return Container(
       width: 256,
@@ -728,16 +783,18 @@ class _AdminSidebar extends ConsumerWidget {
               key: const Key('adminSidebarScroll'),
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
               children: [
-                for (final group in _adminGroups) ...[
-                  _AdminSectionLabel(label: group.label(l10n), sth: sth),
-                  for (final item in group.items)
-                    _PremiumNavTile(
-                      item: item,
-                      isActive: path == item.path,
-                      sth: sth,
-                      onTap: () => onNavigate(item.path),
-                    ),
-                ],
+                for (final group in _adminGroups)
+                  if (group.items.any(visible)) ...[
+                    _AdminSectionLabel(label: group.label(l10n), sth: sth),
+                    for (final item in group.items)
+                      if (visible(item))
+                        _PremiumNavTile(
+                          item: item,
+                          isActive: path == item.path,
+                          sth: sth,
+                          onTap: () => onNavigate(item.path),
+                        ),
+                  ],
               ],
             ),
           ),
@@ -1073,12 +1130,21 @@ class _AdminDrawerState extends ConsumerState<_AdminDrawer> {
         Theme.of(context).extension<SidebarTheme>() ?? SidebarTheme.light;
     final currentPath = GoRouterState.of(context).matchedLocation;
     final trimmed = _query.trim().toLowerCase();
+    // F24: hide permission-gated entries (empty groups hide too).
+    final permsAsync = ref.watch(myAdminPermissionsProvider);
+    final isOwner = ref.watch(adminIsOwnerProvider).value ?? false;
+    final codes = permsAsync.value ?? const <String>{};
+    final loaded = permsAsync.hasValue;
+    bool visible(_AdminNavItem item) =>
+        _navItemVisible(item, loaded, isOwner, codes);
 
     final List<Widget> navTiles = [];
     if (trimmed.isEmpty) {
       for (final group in _adminGroups) {
+        final items = group.items.where(visible).toList();
+        if (items.isEmpty) continue;
         navTiles.add(_AdminSectionLabel(label: group.label(l10n), sth: sth));
-        for (final item in group.items) {
+        for (final item in items) {
           navTiles.add(
             _PremiumNavTile(
               item: item,
@@ -1093,7 +1159,10 @@ class _AdminDrawerState extends ConsumerState<_AdminDrawer> {
       var foundCount = 0;
       for (final group in _adminGroups) {
         final matches = group.items
-            .where((i) => i.label(l10n).toLowerCase().contains(trimmed))
+            .where(
+              (i) =>
+                  visible(i) && i.label(l10n).toLowerCase().contains(trimmed),
+            )
             .toList();
         if (matches.isNotEmpty) {
           navTiles.add(_AdminSectionLabel(label: group.label(l10n), sth: sth));

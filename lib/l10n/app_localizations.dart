@@ -11948,6 +11948,126 @@ abstract class AppLocalizations {
   /// **'Admin'**
   String get adminMgmtRoleAdmin;
 
+  /// No description provided for @adminMgmtRoleCountryAdmin.
+  ///
+  /// In en, this message translates to:
+  /// **'Country admin'**
+  String get adminMgmtRoleCountryAdmin;
+
+  /// No description provided for @adminMgmtRoleGovernorateAdmin.
+  ///
+  /// In en, this message translates to:
+  /// **'Governorate admin'**
+  String get adminMgmtRoleGovernorateAdmin;
+
+  /// No description provided for @adminMgmtRoleCenterAdmin.
+  ///
+  /// In en, this message translates to:
+  /// **'Center admin'**
+  String get adminMgmtRoleCenterAdmin;
+
+  /// No description provided for @adminMgmtRoleVillageAdmin.
+  ///
+  /// In en, this message translates to:
+  /// **'Village admin'**
+  String get adminMgmtRoleVillageAdmin;
+
+  /// No description provided for @adminMgmtVerificationGrantOwnerOnly.
+  ///
+  /// In en, this message translates to:
+  /// **'This admin holds the verification grant. Only the owner can demote or deactivate them.'**
+  String get adminMgmtVerificationGrantOwnerOnly;
+
+  /// No description provided for @adminMgmtPermSearch.
+  ///
+  /// In en, this message translates to:
+  /// **'Search permissions...'**
+  String get adminMgmtPermSearch;
+
+  /// No description provided for @adminOwnerCheckFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not verify whether you are the owner. Owner-only permissions are not offered until the owner check succeeds; other actions are checked when you try them.'**
+  String get adminOwnerCheckFailed;
+
+  /// No description provided for @adminPromoteRegionRequired.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a region first — an admin without a region is unscoped.'**
+  String get adminPromoteRegionRequired;
+
+  /// No description provided for @adminPromotePermsLoadFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not load the current permissions. Try again before saving.'**
+  String get adminPromotePermsLoadFailed;
+
+  /// No description provided for @adminForbiddenTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Not allowed'**
+  String get adminForbiddenTitle;
+
+  /// No description provided for @adminForbiddenBody.
+  ///
+  /// In en, this message translates to:
+  /// **'You don\'t have permission to open this section.'**
+  String get adminForbiddenBody;
+
+  /// No description provided for @adminMgmtListCapHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Showing the first 200 admins. Use search to find others.'**
+  String get adminMgmtListCapHint;
+
+  /// No description provided for @adminWalletConfirmTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Confirm transfer'**
+  String get adminWalletConfirmTitle;
+
+  /// No description provided for @adminWalletLookupFirst.
+  ///
+  /// In en, this message translates to:
+  /// **'Look up the account holder first, then confirm.'**
+  String get adminWalletLookupFirst;
+
+  /// No description provided for @adminWalletConfirmBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Apply {amount} to the wallet of {holder}? The new balance will be {balance}.'**
+  String adminWalletConfirmBody(String amount, String holder, String balance);
+
+  /// No description provided for @adminWalletInsufficientBalance.
+  ///
+  /// In en, this message translates to:
+  /// **'This debit is larger than the current balance, so it would be rejected.'**
+  String get adminWalletInsufficientBalance;
+
+  /// No description provided for @adminWalletLookupForbidden.
+  ///
+  /// In en, this message translates to:
+  /// **'Only the owner can look up wallet holders.'**
+  String get adminWalletLookupForbidden;
+
+  /// No description provided for @adminWalletAccountNotFound.
+  ///
+  /// In en, this message translates to:
+  /// **'No account was found for this ID.'**
+  String get adminWalletAccountNotFound;
+
+  /// No description provided for @memberRestoreSuccess.
+  ///
+  /// In en, this message translates to:
+  /// **'Account restored'**
+  String get memberRestoreSuccess;
+
+  /// No description provided for @memberRestoreFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not restore the account'**
+  String get memberRestoreFailed;
+
   /// No description provided for @adminMgmtStatusActive.
   ///
   /// In en, this message translates to:
@@ -15397,6 +15517,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Search by name, email, or phone...'**
   String get adminUsersSearchHint;
+
+  /// No description provided for @adminUsersListForbidden.
+  ///
+  /// In en, this message translates to:
+  /// **'You don\'t have permission to list users.'**
+  String get adminUsersListForbidden;
+
+  /// No description provided for @adminUsersInvalidRole.
+  ///
+  /// In en, this message translates to:
+  /// **'Unknown role filter.'**
+  String get adminUsersInvalidRole;
 
   /// No description provided for @joinedDate.
   ///

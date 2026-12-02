@@ -6216,6 +6216,75 @@ class AppLocalizationsAr extends AppLocalizations {
   String get adminMgmtRoleAdmin => 'مشرف';
 
   @override
+  String get adminMgmtRoleCountryAdmin => 'مشرف دولة';
+
+  @override
+  String get adminMgmtRoleGovernorateAdmin => 'مشرف محافظة';
+
+  @override
+  String get adminMgmtRoleCenterAdmin => 'مشرف مركز';
+
+  @override
+  String get adminMgmtRoleVillageAdmin => 'مشرف قرية';
+
+  @override
+  String get adminMgmtVerificationGrantOwnerOnly =>
+      'هذا المشرف يحمل صلاحية منح التحقق. المالك فقط يمكنه تخفيض رتبته أو تعطيل حسابه.';
+
+  @override
+  String get adminMgmtPermSearch => 'ابحث في الصلاحيات...';
+
+  @override
+  String get adminOwnerCheckFailed =>
+      'تعذّر التحقق مما إذا كنت المالك. لا تُعرض الصلاحيات الخاصة بالمالك حتى ينجح التحقق من المالك؛ أما الإجراءات الأخرى فيتم التحقق منها عند محاولتك تنفيذها.';
+
+  @override
+  String get adminPromoteRegionRequired =>
+      'اختر منطقة أولاً — المشرف بدون منطقة يكون بلا نطاق.';
+
+  @override
+  String get adminPromotePermsLoadFailed =>
+      'تعذّر تحميل الصلاحيات الحالية. حاول مرة أخرى قبل الحفظ.';
+
+  @override
+  String get adminForbiddenTitle => 'غير مسموح';
+
+  @override
+  String get adminForbiddenBody => 'ليست لديك صلاحية لفتح هذا القسم.';
+
+  @override
+  String get adminMgmtListCapHint =>
+      'بنعرض أول 200 أدمن. استخدم البحث عشان توصل للباقي.';
+
+  @override
+  String get adminWalletConfirmTitle => 'تأكيد التحويل';
+
+  @override
+  String get adminWalletLookupFirst => 'ابحث عن صاحب الحساب أولاً، ثم أكّد.';
+
+  @override
+  String adminWalletConfirmBody(String amount, String holder, String balance) {
+    return 'تطبيق $amount على محفظة $holder؟ سيصبح الرصيد الجديد $balance.';
+  }
+
+  @override
+  String get adminWalletInsufficientBalance =>
+      'هذا الخصم أكبر من الرصيد الحالي، لذا سيتم رفضه.';
+
+  @override
+  String get adminWalletLookupForbidden =>
+      'المالك فقط يمكنه البحث عن أصحاب المحافظ.';
+
+  @override
+  String get adminWalletAccountNotFound => 'لا يوجد حساب بهذا المعرّف.';
+
+  @override
+  String get memberRestoreSuccess => 'تمت استعادة الحساب';
+
+  @override
+  String get memberRestoreFailed => 'تعذّرت استعادة الحساب';
+
+  @override
   String get adminMgmtStatusActive => 'نشط';
 
   @override
@@ -8043,6 +8112,12 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get adminUsersSearchHint => 'ابحث بالاسم أو البريد أو الهاتف...';
+
+  @override
+  String get adminUsersListForbidden => 'لا تملك صلاحية عرض قائمة المستخدمين.';
+
+  @override
+  String get adminUsersInvalidRole => 'تصفية الدور غير معروفة.';
 
   @override
   String get joinedDate => 'انضم في';

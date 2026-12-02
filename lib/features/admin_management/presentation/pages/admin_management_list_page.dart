@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart'
     show TrackedSnackBar;
@@ -5,9 +7,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:delwaqty/features/_shared/regions/presentation/widgets/region_picker_sheet.dart';
+import 'package:delwaqty/features/admin/domain/entities/admin_models.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/features/admin_management/domain/entities/admin_account.dart';
 import 'package:delwaqty/features/admin_management/presentation/providers/admin_management_providers.dart';
+import 'package:delwaqty/features/admin_management/presentation/widgets/admin_role_label.dart';
 
 class AdminManagementListPage extends ConsumerStatefulWidget {
   const AdminManagementListPage({super.key});
@@ -20,30 +24,57 @@ class AdminManagementListPage extends ConsumerStatefulWidget {
 class _AdminManagementListPageState
     extends ConsumerState<AdminManagementListPage> {
   final _searchCtrl = TextEditingController();
-  String? _roleFilter;
+  AdminRole? _roleFilter;
   String? _statusFilter;
   String? _regionFilter;
   String _sort = 'createdAt';
   int _page = 0;
   static const int _pageSize = 20;
 
+  // L5: the search runs on the server (610 get_all_admins p_search).
+  // Typing only restarts the debounce; the provider query changes once
+  // the user pauses, so one keystroke burst is one RPC.
+  Timer? _searchDebounce;
+  String _debouncedQuery = '';
+
   @override
   void dispose() {
+    _searchDebounce?.cancel();
     _searchCtrl.dispose();
     super.dispose();
   }
 
+  void _onSearchChanged(String value) {
+    _searchDebounce?.cancel();
+    _searchDebounce = Timer(const Duration(milliseconds: 400), () {
+      if (!mounted) return;
+      setState(() {
+        _debouncedQuery = value.trim();
+        _page = 0;
+      });
+    });
+  }
+
   List<AdminAccount> _applyFilters(List<AdminAccount> all) {
-    final q = _searchCtrl.text.trim().toLowerCase();
     final list = all.where((a) {
-      if (_roleFilter != null && a.role != _roleFilter) return false;
+      // M7: compare the mapped role, not the raw db string -- the server
+      // returns super_admin / country_admin / ... and fromDb folds
+      // super_admin into owner.
+      if (_roleFilter != null && AdminRole.fromDb(a.role) != _roleFilter) {
+        return false;
+      }
       if (_statusFilter == 'active' && !a.isActive) return false;
       if (_statusFilter == 'inactive' && a.isActive) return false;
       if (_regionFilter != null && a.regionName != _regionFilter) return false;
-      if (q.isNotEmpty) {
-        final hay = '${a.fullName ?? ''} ${a.email} ${a.regionName ?? ''}'
-            .toLowerCase();
-        if (!hay.contains(q)) return false;
+      // The text query is server-side once debounced; the client-side
+      // haystack only applies while the query is empty (full list).
+      if (_debouncedQuery.isEmpty) {
+        final q = _searchCtrl.text.trim().toLowerCase();
+        if (q.isNotEmpty) {
+          final hay = '${a.fullName ?? ''} ${a.email} ${a.regionName ?? ''}'
+              .toLowerCase();
+          if (!hay.contains(q)) return false;
+        }
       }
       return true;
     }).toList();
@@ -70,14 +101,19 @@ class _AdminManagementListPageState
   @override
   Widget build(BuildContext context) {
     final loc = AppLocalizations.of(context);
-    final asyncAdmins = ref.watch(adminsListProvider);
-    final regions = asyncAdmins.maybeWhen(
-      data: (list) => {
-        for (final a in list)
-          if (a.regionName != null) a.regionName!,
-      }.toList(),
-      orElse: () => <String>[],
-    );
+    // L5: rows come from the debounced server search; the region filter
+    // options still come from the full roster so searching never hides
+    // a region.
+    final asyncAdmins = ref.watch(adminsSearchProvider(_debouncedQuery));
+    final regions = ref
+        .watch(adminsListProvider)
+        .maybeWhen(
+          data: (list) => {
+            for (final a in list)
+              if (a.regionName != null) a.regionName!,
+          }.toList(),
+          orElse: () => <String>[],
+        );
 
     return Scaffold(
       appBar: AppBar(
@@ -86,7 +122,10 @@ class _AdminManagementListPageState
           IconButton(
             icon: const Icon(Icons.refresh),
             tooltip: loc.adminMgmtRefresh,
-            onPressed: () => ref.invalidate(adminsListProvider),
+            onPressed: () {
+              ref.invalidate(adminsListProvider);
+              ref.invalidate(adminsSearchProvider);
+            },
           ),
           IconButton(
             icon: const Icon(Icons.person_add),
@@ -121,14 +160,14 @@ class _AdminManagementListPageState
                           prefixIcon: const Icon(Icons.search),
                           border: const OutlineInputBorder(),
                         ),
-                        onChanged: (_) => setState(() {}),
+                        onChanged: _onSearchChanged,
                       ),
                     ),
                     // Bounded, expanded dropdowns so the filter row wraps
                     // cleanly on narrow screens.
                     SizedBox(
                       width: dropWidth,
-                      child: DropdownButtonFormField<String?>(
+                      child: DropdownButtonFormField<AdminRole?>(
                         initialValue: _roleFilter,
                         isExpanded: true,
                         decoration: const InputDecoration(
@@ -138,14 +177,13 @@ class _AdminManagementListPageState
                         hint: Text(loc.adminMgmtFilterRole),
                         items: [
                           DropdownMenuItem(child: Text(loc.adminMgmtAll)),
-                          DropdownMenuItem(
-                            value: 'owner',
-                            child: Text(loc.adminMgmtRoleOwner),
-                          ),
-                          DropdownMenuItem(
-                            value: 'admin',
-                            child: Text(loc.adminMgmtRoleAdmin),
-                          ),
+                          // M7: the full server vocabulary, not just
+                          // owner/admin.
+                          for (final role in AdminRole.values)
+                            DropdownMenuItem(
+                              value: role,
+                              child: Text(adminRoleLabel(loc, role.toDb())),
+                            ),
                         ],
                         onChanged: (v) => setState(() => _roleFilter = v),
                       ),
@@ -239,6 +277,14 @@ class _AdminManagementListPageState
                 final pageItems = filtered.sublist(start, end);
                 return Column(
                   children: [
+                    if (all.length >= 200)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                        child: Text(
+                          loc.adminMgmtListCapHint,
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                      ),
                     Expanded(
                       child: ListView.separated(
                         padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -297,11 +343,7 @@ class _AdminRow extends StatelessWidget {
             .take(2)
             .join()
             .toUpperCase();
-    final roleLabel = account.role == 'owner'
-        ? loc.adminMgmtRoleOwner
-        : account.role == 'admin'
-        ? loc.adminMgmtRoleAdmin
-        : account.role;
+    final roleLabel = adminRoleLabel(loc, account.role);
     // Name keeps the full width; role/status chips move to their own
     // wrapped line under the subtitle.
     return ListTile(

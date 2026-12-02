@@ -57,6 +57,10 @@ BEGIN
   INSERT INTO public.admin_region_assignments(admin_id,region_id,scope,created_by) VALUES
     (cg,root,'descendants',o),(ca,root,'descendants',o),
     (ra,child,'descendants',o),(mu2,root,'descendants',o),(du2,root,'descendants',o);
+  -- 610 M2: payout review is region-scoped and a merchant whose region cannot
+  -- be resolved fails closed, so the fixture merchants' owners get a region.
+  INSERT INTO public.user_region_preferences(user_id,region_id,source) VALUES
+    (mu2,root,'manual'),(mo,root,'manual');
   INSERT INTO public.admin_permission_grants(admin_id,permission,granted_by) VALUES
     (cg,'FINANCIAL_SETTLEMENT_APPROVE',o),
     (ra,'FINANCIAL_SETTLEMENT_APPROVE',o),
@@ -267,8 +271,14 @@ BEGIN
   IF bal <> 100 THEN RAISE EXCEPTION '601 H4: retry credited again, balance %', bal; END IF;
   j2 := public._wallet_credit(c1, 26, '601 credit', 'qa', ref);
   IF j2->>'code' <> 'IDEMPOTENCY_CONFLICT' THEN RAISE EXCEPTION '601 H4: same reference, other amount must conflict, got %', j2; END IF;
-  j2 := public._wallet_credit(c1, 10, '601 refund', 'refund', ref);
-  IF (j2->>'ok')::boolean IS NOT TRUE THEN RAISE EXCEPTION '601 H4: other reference_type must credit, got %', j2; END IF;
+  -- Migration 610 makes _wallet_credit write user_id, so the 558 unique index
+  -- (user_id, type, reference_id) now covers its rows. The earlier promise
+  -- that one reference id may be credited under two reference_types was
+  -- dropped on purpose: each credit type uses its own reference id (cancel
+  -- refund = order id, refund review = request id). A different credit uses
+  -- a fresh reference id; a retry of the same (type, id) stays a duplicate.
+  j2 := public._wallet_credit(c1, 10, '601 refund', 'refund', gen_random_uuid());
+  IF (j2->>'ok')::boolean IS NOT TRUE THEN RAISE EXCEPTION '601 H4: a credit with a fresh reference id must credit, got %', j2; END IF;
   SELECT balance INTO bal FROM public.wallets WHERE user_id = c1;
   IF bal <> 110 THEN RAISE EXCEPTION '601 H4: balance after refund-type credit should be 110, got %', bal; END IF;
   PERFORM set_config('delwaqty.wallet_credit_internal', 'off', true);

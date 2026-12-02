@@ -748,17 +748,32 @@ Widget _walletHolderCard(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           _holderRow(context, l10n.fullName, '${holder['full_name'] ?? ''}'),
-          _holderRow(context, l10n.adminMgmtEmail, '${holder['email'] ?? ''}'),
-          _holderRow(context, l10n.phone, '${holder['phone'] ?? ''}'),
-          _holderRow(context, l10n.adminRole, '${holder['role'] ?? ''}'),
+          _holderRow(
+            context,
+            l10n.adminMgmtEmail,
+            '${holder['email'] ?? ''}',
+            ltr: true,
+          ),
+          _holderRow(
+            context,
+            l10n.phone,
+            '${holder['phone'] ?? ''}',
+            ltr: true,
+          ),
           _holderRow(context, l10n.balance, financeMoney(l10n, balance)),
+          _holderRow(context, l10n.adminRole, '${holder['role'] ?? ''}'),
         ],
       ),
     ),
   );
 }
 
-Widget _holderRow(BuildContext context, String label, String value) => Padding(
+Widget _holderRow(
+  BuildContext context,
+  String label,
+  String value, {
+  bool ltr = false,
+}) => Padding(
   padding: const EdgeInsets.symmetric(vertical: 3),
   child: Column(
     crossAxisAlignment: CrossAxisAlignment.start,
@@ -770,7 +785,18 @@ Widget _holderRow(BuildContext context, String label, String value) => Padding(
           color: Theme.of(context).colorScheme.onSurfaceVariant,
         ),
       ),
-      Text(value),
+      // Email and phone are always left-to-right text, even in Arabic.
+      if (ltr)
+        SizedBox(
+          width: double.infinity,
+          child: Text(
+            value,
+            textDirection: TextDirection.ltr,
+            textAlign: TextAlign.left,
+          ),
+        )
+      else
+        Text(value),
     ],
   ),
 );

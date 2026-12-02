@@ -228,8 +228,8 @@ BEGIN
   j := public._wallet_credit(c1, 25, '601 direct', 'qa', gen_random_uuid());
   IF j->>'code' <> 'FORBIDDEN_INTERNAL_ONLY' THEN
     RAISE EXCEPTION '601 H4: direct _wallet_credit must be internal-only, got %', j; END IF;
-  -- the way a trusted caller (cancel / refund review / delay apology) calls
-  -- it: set the transaction-local flag, then the credit works, dedupes on
+  -- the way a trusted caller (cancel / refund review) calls it: set the
+  -- transaction-local flag, then the credit works, dedupes on
   -- (wallet, reference), conflicts on a different amount, and still allows
   -- a different reference_type for the same reference id (a cancel refund
   -- and a delay apology for one order are different money)

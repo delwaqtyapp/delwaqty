@@ -3,6 +3,18 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:delwaqty/data/repositories/admin_repository.dart';
 import 'package:delwaqty/features/admin/domain/entities/admin_models.dart';
 
+/// Thrown by AdminService read methods when the load fails. Callers must
+/// show an error state: returning an empty list / empty map here used to
+/// render a plausible-looking "no data" screen and hide real outages (F33).
+/// Write methods still return false / a result object on failure, because
+/// their callers already show a failure snackbar for that.
+class AdminServiceException implements Exception {
+  const AdminServiceException(this.message);
+  final String message;
+  @override
+  String toString() => 'AdminServiceException: $message';
+}
+
 class AdminService {
   AdminService(this._repository);
 
@@ -17,12 +29,20 @@ class AdminService {
     return _repository.getDashboardMetrics();
   }
 
-  Future<List<AdminActivityLog>> getRecentActivity({int limit = 20}) async {
+  Future<List<AdminActivityLog>> getRecentActivity({
+    int limit = 20,
+    int offset = 0,
+    String? search,
+  }) async {
     try {
-      return await _repository.getRecentActivity(limit: limit);
+      return await _repository.getRecentActivity(
+        limit: limit,
+        offset: offset,
+        search: search,
+      );
     } catch (e) {
       debugPrint('AdminService.getRecentActivity error: $e');
-      return [];
+      throw AdminServiceException(e.toString());
     }
   }
 
@@ -33,7 +53,7 @@ class AdminService {
       return await _repository.getUsers(search: search);
     } catch (e) {
       debugPrint('AdminService.getUsers error: $e');
-      return [];
+      throw AdminServiceException(e.toString());
     }
   }
 
@@ -76,7 +96,7 @@ class AdminService {
       return await _repository.getMerchants(search: search, status: status);
     } catch (e) {
       debugPrint('AdminService.getMerchants error: $e');
-      return [];
+      throw AdminServiceException(e.toString());
     }
   }
 
@@ -99,7 +119,7 @@ class AdminService {
       return await _repository.getMerchantProducts(merchantId);
     } catch (e) {
       debugPrint('AdminService.getMerchantProducts error: $e');
-      return [];
+      throw AdminServiceException(e.toString());
     }
   }
 
@@ -110,7 +130,7 @@ class AdminService {
       return await _repository.getRecentMerchantReviews(limit: limit);
     } catch (e) {
       debugPrint('AdminService.getRecentMerchantReviews error: $e');
-      return [];
+      throw AdminServiceException(e.toString());
     }
   }
 
@@ -121,7 +141,7 @@ class AdminService {
       return await _repository.getRecentServiceReviews(limit: limit);
     } catch (e) {
       debugPrint('AdminService.getRecentServiceReviews error: $e');
-      return [];
+      throw AdminServiceException(e.toString());
     }
   }
 
@@ -192,7 +212,7 @@ class AdminService {
       );
     } catch (e) {
       debugPrint('AdminService.getOrders error: $e');
-      return [];
+      throw AdminServiceException(e.toString());
     }
   }
 
@@ -218,7 +238,7 @@ class AdminService {
       return await _repository.getSettings();
     } catch (e) {
       debugPrint('AdminService.getSettings error: $e');
-      return {};
+      throw AdminServiceException(e.toString());
     }
   }
 
@@ -239,19 +259,26 @@ class AdminService {
       return await _repository.getActiveDrivers();
     } catch (e) {
       debugPrint('AdminService.getActiveDrivers error: $e');
-      return [];
+      throw AdminServiceException(e.toString());
     }
   }
 
   Future<List<DriverModel>> getAllDrivers({
     String? search,
     String? status,
+    int limit = 50,
+    int offset = 0,
   }) async {
     try {
-      return await _repository.getAllDrivers(search: search, status: status);
+      return await _repository.getAllDrivers(
+        search: search,
+        status: status,
+        limit: limit,
+        offset: offset,
+      );
     } catch (e) {
       debugPrint('AdminService.getAllDrivers error: $e');
-      return [];
+      throw AdminServiceException(e.toString());
     }
   }
 
@@ -294,17 +321,27 @@ class AdminService {
       return await _repository.getRecentDeliveries(serviceType: serviceType);
     } catch (e) {
       debugPrint('AdminService.getRecentDeliveries error: $e');
-      return [];
+      throw AdminServiceException(e.toString());
     }
   }
 
-  Future<bool> updateDeliveryStatus(String deliveryId, String status) async {
+  /// Never throws. ok is true only when the RPC says so; otherwise [code]
+  /// is the RPC code (or ERROR when the call itself failed).
+  Future<DeliveryStatusResult> updateDeliveryStatus(
+    String deliveryId,
+    String status, {
+    String? reason,
+  }) async {
     try {
-      await _repository.updateDeliveryStatus(deliveryId, status);
-      return true;
+      final res = await _repository.updateDeliveryStatus(
+        deliveryId,
+        status,
+        reason: reason,
+      );
+      return DeliveryStatusResult.fromRpc(res);
     } catch (e) {
       debugPrint('AdminService.updateDeliveryStatus error: $e');
-      return false;
+      return const DeliveryStatusResult(ok: false, code: 'ERROR');
     }
   }
 
@@ -315,7 +352,7 @@ class AdminService {
       return await _repository.getRevenueChart(days: days);
     } catch (e) {
       debugPrint('AdminService.getRevenueChart error: $e');
-      return [];
+      throw AdminServiceException(e.toString());
     }
   }
 
@@ -324,7 +361,7 @@ class AdminService {
       return await _repository.getPeakHours();
     } catch (e) {
       debugPrint('AdminService.getPeakHours error: $e');
-      return [];
+      throw AdminServiceException(e.toString());
     }
   }
 
@@ -333,7 +370,7 @@ class AdminService {
       return await _repository.getTopMerchants(limit: limit);
     } catch (e) {
       debugPrint('AdminService.getTopMerchants error: $e');
-      return [];
+      throw AdminServiceException(e.toString());
     }
   }
 
@@ -344,7 +381,7 @@ class AdminService {
       return await _repository.getDriverPerformance(limit: limit);
     } catch (e) {
       debugPrint('AdminService.getDriverPerformance error: $e');
-      return [];
+      throw AdminServiceException(e.toString());
     }
   }
 
@@ -356,7 +393,7 @@ class AdminService {
       return await _repository.getAnalytics(from: from, to: to);
     } catch (e) {
       debugPrint('AdminService.getAnalytics error: $e');
-      return {};
+      throw AdminServiceException(e.toString());
     }
   }
 
@@ -367,7 +404,7 @@ class AdminService {
       return await _repository.getVerificationRequests();
     } catch (e) {
       debugPrint('AdminService.getVerificationRequests error: $e');
-      return [];
+      throw AdminServiceException(e.toString());
     }
   }
 
@@ -376,7 +413,7 @@ class AdminService {
       return await _repository.getVerificationDocuments(userId);
     } catch (e) {
       debugPrint('AdminService.getVerificationDocuments error: $e');
-      return const VerificationDocuments();
+      throw AdminServiceException(e.toString());
     }
   }
 
@@ -403,6 +440,10 @@ class AdminService {
     }
   }
 }
+
+/// Outcome of the admin_update_delivery_status RPC (602). Same shape as
+/// the order result: {ok, code, status}.
+typedef DeliveryStatusResult = OrderStatusResult;
 
 /// Outcome of the update_order_status RPC.
 class OrderStatusResult {

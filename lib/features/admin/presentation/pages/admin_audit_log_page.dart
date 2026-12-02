@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -24,11 +26,26 @@ class AdminAuditLogPage extends ConsumerStatefulWidget {
 
 class _AdminAuditLogPageState extends ConsumerState<AdminAuditLogPage> {
   String _filter = '';
+  // Page size, not a fixed cap: grows by 20 on every load-more tap and the
+  // repository ranges [offset, offset + limit) server-side (F38).
+  int _limit = 20;
+  Timer? _debounce;
+
+  AdminAuditQuery get _query => AdminAuditQuery(
+    search: _filter.trim().isEmpty ? null : _filter.trim(),
+    limit: _limit,
+  );
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final logsAsync = ref.watch(recentActivityProvider);
+    final logsAsync = ref.watch(recentActivityProvider(_query));
 
     return Scaffold(
       appBar: AppBar(
@@ -37,7 +54,7 @@ class _AdminAuditLogPageState extends ConsumerState<AdminAuditLogPage> {
           IconButton(
             tooltip: l10n.refresh,
             icon: const Icon(Icons.refresh_rounded),
-            onPressed: () => ref.invalidate(recentActivityProvider),
+            onPressed: () => ref.invalidate(recentActivityProvider(_query)),
           ),
         ],
       ),
@@ -49,7 +66,7 @@ class _AdminAuditLogPageState extends ConsumerState<AdminAuditLogPage> {
           title: l10n.error,
           message: l10n.failedToLoad,
           actionLabel: l10n.retry,
-          onAction: () => ref.invalidate(recentActivityProvider),
+          onAction: () => ref.invalidate(recentActivityProvider(_query)),
         ),
         data: (logs) {
           if (logs.isEmpty) {
@@ -61,23 +78,25 @@ class _AdminAuditLogPageState extends ConsumerState<AdminAuditLogPage> {
             );
           }
 
-          final query = _filter.trim().toLowerCase();
-          final filtered = query.isEmpty
-              ? logs
-              : logs
-                    .where(
-                      (l) =>
-                          l.action.toLowerCase().contains(query) ||
-                          l.resource.toLowerCase().contains(query),
-                    )
-                    .toList(growable: false);
-
+          // Search already ran server-side (F38); the list below is the
+          // server page. A load failure reaches the error branch above
+          // now that AdminService rethrows instead of returning [] (F33),
+          // so an empty list really means no entries.
+          final hasMore = logs.length >= _limit;
           return Column(
             children: [
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
                 child: TextField(
-                  onChanged: (v) => setState(() => _filter = v),
+                  onChanged: (v) {
+                    _debounce?.cancel();
+                    _debounce = Timer(const Duration(milliseconds: 400), () {
+                      setState(() {
+                        _filter = v;
+                        _limit = 20;
+                      });
+                    });
+                  },
                   decoration: InputDecoration(
                     hintText: l10n.searchAudit,
                     prefixIcon: const Icon(Icons.search),
@@ -89,20 +108,26 @@ class _AdminAuditLogPageState extends ConsumerState<AdminAuditLogPage> {
                 ),
               ),
               Expanded(
-                child: filtered.isEmpty
-                    ? Center(child: Text(l10n.noResults))
-                    : RefreshIndicator(
-                        onRefresh: () async =>
-                            ref.invalidate(recentActivityProvider),
-                        child: ListView.separated(
-                          physics: const AlwaysScrollableScrollPhysics(),
-                          padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
-                          itemCount: filtered.length,
-                          separatorBuilder: (_, _) => const SizedBox(height: 6),
-                          itemBuilder: (context, index) =>
-                              _LogTile(log: filtered[index]),
-                        ),
-                      ),
+                child: RefreshIndicator(
+                  onRefresh: () async =>
+                      ref.invalidate(recentActivityProvider(_query)),
+                  child: ListView.separated(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+                    itemCount: logs.length + (hasMore ? 1 : 0),
+                    separatorBuilder: (_, _) => const SizedBox(height: 6),
+                    itemBuilder: (context, index) {
+                      if (index >= logs.length) {
+                        return FilledButton.tonalIcon(
+                          onPressed: () => setState(() => _limit += 20),
+                          icon: const Icon(Icons.expand_more_rounded),
+                          label: Text(l10n.loadMore),
+                        );
+                      }
+                      return _LogTile(log: logs[index]);
+                    },
+                  ),
+                ),
               ),
             ],
           );

@@ -403,7 +403,7 @@ void main() {
         tester,
         const AdminAuditLogPage(),
         overrides: [
-          recentActivityProvider.overrideWith(
+          recentActivityProvider(const AdminAuditQuery()).overrideWith(
             (ref) async => [
               AdminActivityLog(
                 id: 'log1',

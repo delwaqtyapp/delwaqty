@@ -1,3 +1,5 @@
+import 'package:delwaqty/core/extensions/context_extensions.dart'
+    show TrackedSnackBar;
 import 'package:delwaqty/features/_shared/delivery_proof/delivery_proof_card.dart';
 import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter/material.dart';
@@ -11,25 +13,29 @@ import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/features/admin/admin_shell.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
 
-final _adminDeliveriesProvider = FutureProvider<List<Map<String, dynamic>>>((
-  ref,
-) async {
-  final adminService = ref.read(adminServiceProvider);
-  final deliveries = await adminService.getRecentDeliveries();
-  return deliveries
-      .map(
-        (d) => {
-          'id': d.id,
-          'service_type': d.serviceType,
-          'status': d.status,
-          'sender_name': d.senderName ?? '',
-          'receiver_name': d.receiverName ?? '',
-          'items_description': d.itemDescription ?? '',
-          'created_at': d.createdAt.toIso8601String(),
-        },
-      )
-      .toList();
-});
+final _adminDeliveriesProvider =
+    FutureProvider.family<List<Map<String, dynamic>>, String?>((
+      ref,
+      serviceType,
+    ) async {
+      final adminService = ref.read(adminServiceProvider);
+      final deliveries = await adminService.getRecentDeliveries(
+        serviceType: serviceType,
+      );
+      return deliveries
+          .map(
+            (d) => {
+              'id': d.id,
+              'service_type': d.serviceType,
+              'status': d.status,
+              'sender_name': d.senderName ?? '',
+              'receiver_name': d.receiverName ?? '',
+              'items_description': d.itemDescription ?? '',
+              'created_at': d.createdAt.toIso8601String(),
+            },
+          )
+          .toList();
+    });
 
 class AdminDeliveriesPage extends ConsumerStatefulWidget {
   const AdminDeliveriesPage({super.key});
@@ -46,7 +52,9 @@ class _AdminDeliveriesPageState extends ConsumerState<AdminDeliveriesPage> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final cs = Theme.of(context).colorScheme;
-    final deliveriesAsync = ref.watch(_adminDeliveriesProvider);
+    final deliveriesAsync = ref.watch(
+      _adminDeliveriesProvider(_serviceFilter.isEmpty ? null : _serviceFilter),
+    );
 
     return Scaffold(
       appBar: AppBar(
@@ -58,7 +66,11 @@ class _AdminDeliveriesPageState extends ConsumerState<AdminDeliveriesPage> {
           IconButton(
             tooltip: l10n.refresh,
             icon: const Icon(Icons.refresh_rounded),
-            onPressed: () => ref.invalidate(_adminDeliveriesProvider),
+            onPressed: () => ref.invalidate(
+              _adminDeliveriesProvider(
+                _serviceFilter.isEmpty ? null : _serviceFilter,
+              ),
+            ),
           ),
         ],
       ),
@@ -119,15 +131,16 @@ class _AdminDeliveriesPageState extends ConsumerState<AdminDeliveriesPage> {
                   title: l10n.error,
                   message: l10n.errorLoading,
                   actionLabel: l10n.retry,
-                  onAction: () => ref.invalidate(_adminDeliveriesProvider),
+                  onAction: () => ref.invalidate(
+                    _adminDeliveriesProvider(
+                      _serviceFilter.isEmpty ? null : _serviceFilter,
+                    ),
+                  ),
                 ),
               ),
               data: (deliveries) {
-                final filtered = _serviceFilter.isEmpty
-                    ? deliveries
-                    : deliveries
-                          .where((d) => d['service_type'] == _serviceFilter)
-                          .toList();
+                // Already filtered server-side by the provider (F10/F12).
+                final filtered = deliveries;
 
                 if (filtered.isEmpty) {
                   return PremiumEmptyState(
@@ -154,12 +167,41 @@ class _AdminDeliveriesPageState extends ConsumerState<AdminDeliveriesPage> {
                           cs: cs,
                           l10n: l10n,
                           onStatusChanged: (status) async {
-                            final adminService = ref.read(adminServiceProvider);
-                            await adminService.updateDeliveryStatus(
-                              delivery['id'] as String,
+                            // Every change through this path needs a reason
+                            // (602): the dialog collects it and refuses an
+                            // empty one; the server returns a coded refusal
+                            // for anything it does not allow.
+                            final reason = await showAdminDeliveryStatusDialog(
+                              context,
+                              l10n,
                               status,
                             );
-                            ref.invalidate(_adminDeliveriesProvider);
+                            if (reason == null) return;
+                            if (!context.mounted) return;
+                            final adminService = ref.read(adminServiceProvider);
+                            final res = await adminService.updateDeliveryStatus(
+                              delivery['id'] as String,
+                              status,
+                              reason: reason,
+                            );
+                            ref.invalidate(
+                              _adminDeliveriesProvider(
+                                _serviceFilter.isEmpty ? null : _serviceFilter,
+                              ),
+                            );
+                            if (!context.mounted) return;
+                            ScaffoldMessenger.of(context).showTrackedSnackBar(
+                              SnackBar(
+                                content: Text(
+                                  res.ok
+                                      ? l10n.updatedSuccessfully
+                                      : adminDeliveryStatusMessage(
+                                          res.code,
+                                          l10n,
+                                        ),
+                                ),
+                              ),
+                            );
                           },
                         ),
                       ),
@@ -263,24 +305,16 @@ class _DeliveryGlassTile extends StatelessWidget {
         : (delivery['id'] as String? ?? '');
 
     final statusColor = switch (status) {
-      'pending' => const Color(0xFFFF9500),
-      'confirmed' => const Color(0xFF007AFF),
-      'picked_up' => const Color(0xFF5AC8FA),
-      'in_transit' => const Color(0xFF5856D6),
-      'delivered' => const Color(0xFF34C759),
+      'searching' => const Color(0xFFFF9500),
+      'matched' => const Color(0xFF007AFF),
+      'arrived' => const Color(0xFF5AC8FA),
+      'inTrip' => const Color(0xFF5856D6),
+      'completed' => const Color(0xFF34C759),
       'cancelled' => const Color(0xFFFF3B30),
       _ => const Color(0xFF8E8E93),
     };
 
-    final statusLabel = switch (status) {
-      'pending' => l10n.pending,
-      'confirmed' => l10n.confirmed,
-      'picked_up' => l10n.pickedUp,
-      'in_transit' => l10n.inTransit,
-      'delivered' => l10n.delivered,
-      'cancelled' => l10n.cancelled,
-      _ => status,
-    };
+    final statusLabel = adminDeliveryStatusLabel(status, l10n);
 
     final icon = switch (serviceType) {
       'food' => Icons.restaurant_rounded,
@@ -403,6 +437,9 @@ class _DeliveryGlassTile extends StatelessWidget {
               ],
             ),
           ],
+          // Proof of delivery is only reachable once the ride is
+          // completed (rides.status); delivery_status 'delivered' is the
+          // synced display value of the same state.
           if (status == 'completed')
             TextButton(
               onPressed: () => showDialog<void>(
@@ -467,34 +504,16 @@ class _DeliveryGlassTile extends StatelessWidget {
                   ),
                 ),
                 itemBuilder: (context) => [
-                  if (status != 'confirmed')
+                  for (final target in adminDeliveryActions(status))
                     PopupMenuItem(
-                      value: 'confirmed',
-                      child: Text(l10n.confirm),
-                    ),
-                  if (status != 'picked_up')
-                    PopupMenuItem(
-                      value: 'picked_up',
-                      child: Text(l10n.markPickedUp),
-                    ),
-                  if (status != 'in_transit')
-                    PopupMenuItem(
-                      value: 'in_transit',
-                      child: Text(l10n.markInTransit),
-                    ),
-                  if (status != 'delivered')
-                    PopupMenuItem(
-                      value: 'delivered',
-                      child: Text(l10n.markDelivered),
-                    ),
-                  if (status != 'cancelled')
-                    PopupMenuItem(
-                      value: 'cancelled',
+                      value: target,
                       child: Text(
-                        l10n.cancel,
-                        style: TextStyle(
-                          color: Theme.of(context).colorScheme.error,
-                        ),
+                        _deliveryActionLabel(target, l10n),
+                        style: target == 'cancelled'
+                            ? TextStyle(
+                                color: Theme.of(context).colorScheme.error,
+                              )
+                            : null,
                       ),
                     ),
                 ],
@@ -519,5 +538,156 @@ String _serviceTypeLabel(AppLocalizations l10n, String serviceType) {
       return l10n.delivery;
     default:
       return serviceType.replaceAll('_', ' ');
+  }
+}
+
+/// Delivery status vocabulary is `rides.status` (searching / matched /
+/// arrived / inTrip / completed / cancelled) — NOT the `delivery_status`
+/// enum the old menu used. `delivery_status` is synced from `rides.status`
+/// by the DB trigger (inTrip -> in_transit, completed -> delivered).
+@visibleForTesting
+String adminDeliveryStatusLabel(String status, AppLocalizations l10n) =>
+    switch (status) {
+      'searching' => l10n.pending,
+      'matched' => l10n.confirmed,
+      'arrived' => l10n.arrived,
+      'inTrip' => l10n.inTransit,
+      'completed' => l10n.delivered,
+      'cancelled' => l10n.cancelled,
+      _ => status,
+    };
+
+/// Legal next states for a delivery, mirroring migration 602
+/// (admin_update_delivery_status). Terminal deliveries offer none.
+@visibleForTesting
+List<String> adminDeliveryActions(String status) => switch (status) {
+  'searching' => const ['matched', 'cancelled'],
+  'matched' => const ['arrived', 'cancelled'],
+  'arrived' => const ['inTrip', 'cancelled'],
+  'inTrip' => const ['completed'],
+  _ => const [],
+};
+
+String _deliveryActionLabel(String target, AppLocalizations l10n) =>
+    switch (target) {
+      'matched' => l10n.confirm,
+      'arrived' => l10n.arrived,
+      'inTrip' => l10n.markInTransit,
+      'completed' => l10n.markDelivered,
+      'cancelled' => l10n.cancel,
+      _ => target,
+    };
+
+/// Localized text for an admin_update_delivery_status result code.
+@visibleForTesting
+String adminDeliveryStatusMessage(String code, AppLocalizations l10n) =>
+    switch (code) {
+      'UNAUTHENTICATED' => l10n.adminOrderMsgUnauthenticated,
+      'NOT_FOUND' => l10n.adminOrderMsgNotFound,
+      'FORBIDDEN' => l10n.adminOrderMsgForbidden,
+      'INVALID_STATUS' => l10n.adminOrderMsgInvalidStatus,
+      'TERMINAL_STATE' => l10n.adminOrderMsgTerminal,
+      'INVALID_TRANSITION' => l10n.adminOrderMsgInvalidTransition,
+      'DRIVER_REQUIRED' => l10n.adminOrderMsgDriverRequired,
+      'MISSING_REASON' => l10n.adminOrderMsgReasonRequired,
+      'LINKED_TO_ORDER' => l10n.adminDeliveryMsgLinkedToOrder,
+      'NOT_A_DELIVERY' => l10n.adminDeliveryMsgNotDelivery,
+      'PROOF_REQUIRED' => l10n.adminDeliveryMsgProofRequired,
+      'PAYMENT_SETTLED' => l10n.adminDeliveryMsgPaymentSettled,
+      'IN_CUSTODY' => l10n.adminDeliveryMsgInCustody,
+      _ => l10n.somethingWentWrong,
+    };
+
+/// Ask for the reason behind a delivery status change, then confirm.
+/// Every change through this path needs a non-empty reason (migration
+/// 602 rejects the call without one), so the dialog returns the trimmed
+/// reason, or null when the admin dismisses it. Terminal moves
+/// (delivered / cancelled) cannot be undone, hence the extra warning.
+@visibleForTesting
+Future<String?> showAdminDeliveryStatusDialog(
+  BuildContext context,
+  AppLocalizations l10n,
+  String status,
+) {
+  return showDialog<String>(
+    context: context,
+    builder: (_) => _DeliveryStatusDialog(status: status, l10n: l10n),
+  );
+}
+
+/// Owns its reason controller so it is disposed with the dialog's own
+/// state, after the exit animation, not right after the route pops.
+class _DeliveryStatusDialog extends StatefulWidget {
+  const _DeliveryStatusDialog({required this.status, required this.l10n});
+
+  final String status;
+  final AppLocalizations l10n;
+
+  @override
+  State<_DeliveryStatusDialog> createState() => _DeliveryStatusDialogState();
+}
+
+class _DeliveryStatusDialogState extends State<_DeliveryStatusDialog> {
+  final _controller = TextEditingController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = widget.l10n;
+    final status = widget.status;
+    final reason = _controller.text.trim();
+    return AlertDialog(
+      title: Text(
+        status == 'cancelled'
+            ? l10n.adminDeliveryCancelTitle
+            : _deliveryActionLabel(status, l10n),
+      ),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (status == 'completed' || status == 'cancelled')
+            Text(l10n.areYouSure),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _controller,
+            decoration: InputDecoration(
+              labelText: l10n.reason,
+              hintText: l10n.enterReason,
+            ),
+            onChanged: (_) => setState(() {}),
+          ),
+        ],
+      ),
+      // Same layout for every status: confirm on top, back below, both
+      // full width, so it holds at any width or text scale.
+      actions: [
+        Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            FilledButton(
+              onPressed: reason.isEmpty
+                  ? null
+                  : () => Navigator.of(context).pop(reason),
+              child: Text(
+                status == 'cancelled'
+                    ? l10n.adminDeliveryCancelTitle
+                    : l10n.confirm,
+              ),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: Text(l10n.back),
+            ),
+          ],
+        ),
+      ],
+    );
   }
 }

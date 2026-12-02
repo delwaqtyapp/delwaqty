@@ -27,6 +27,9 @@ class AdminOrdersPage extends ConsumerStatefulWidget {
 
 class _AdminOrdersPageState extends ConsumerState<AdminOrdersPage> {
   String? _status;
+  // Page size, not a fixed cap: grows by 50 on every load-more tap and the
+  // repository ranges [0, limit) server-side (F6).
+  int _limit = 50;
 
   @override
   Widget build(BuildContext context) {
@@ -35,6 +38,7 @@ class _AdminOrdersPageState extends ConsumerState<AdminOrdersPage> {
     final query = AdminOrdersQuery(
       search: search.trim().isEmpty ? null : search.trim(),
       status: _status,
+      limit: _limit,
     );
     final ordersAsync = ref.watch(adminOrdersProvider(query));
     final canManage =
@@ -172,6 +176,27 @@ class _AdminOrdersPageState extends ConsumerState<AdminOrdersPage> {
                                 Navigator.pop(ctx);
                               },
                             ),
+                            for (final e in <(String, String)>[
+                              ('confirmed', l10n.confirmed),
+                              ('preparing', l10n.preparing),
+                              ('ready', l10n.ready),
+                            ])
+                              ListTile(
+                                leading: const Icon(
+                                  Icons.hourglass_top_rounded,
+                                ),
+                                title: Text(e.$2),
+                                trailing: _status == e.$1
+                                    ? const Icon(Icons.check_rounded)
+                                    : null,
+                                onTap: () {
+                                  setState(() {
+                                    _status = e.$1;
+                                    _limit = 50;
+                                  });
+                                  Navigator.pop(ctx);
+                                },
+                              ),
                             ListTile(
                               leading: const Icon(
                                 Icons.local_shipping_outlined,
@@ -229,6 +254,9 @@ class _AdminOrdersPageState extends ConsumerState<AdminOrdersPage> {
                   (null, l10n.all),
                   (kAdminOrdersActive, l10n.inProgress),
                   ('pending', l10n.pending),
+                  ('confirmed', l10n.confirmed),
+                  ('preparing', l10n.preparing),
+                  ('ready', l10n.ready),
                   ('delivering', l10n.inTransit),
                   ('delivered', l10n.delivered),
                   ('cancelled', l10n.cancelled),
@@ -236,7 +264,10 @@ class _AdminOrdersPageState extends ConsumerState<AdminOrdersPage> {
                   _OrderStatusChip(
                     label: e.$2,
                     selected: _status == e.$1,
-                    onTap: () => setState(() => _status = e.$1),
+                    onTap: () => setState(() {
+                      _status = e.$1;
+                      _limit = 50;
+                    }),
                   ),
               ],
             ),
@@ -264,48 +295,69 @@ class _AdminOrdersPageState extends ConsumerState<AdminOrdersPage> {
                     message: l10n.noOrdersFound,
                   );
                 }
-                return ListView.builder(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  itemCount: orders.length,
-                  itemBuilder: (context, index) {
-                    final order = orders[index];
-                    return AnimatedFadeIn(
-                      delay: Duration(milliseconds: index * 50),
-                      child: _OrderTile(
-                        order: order,
-                        l10n: l10n,
-                        canManage: canManage,
-                        canCancel: canCancel,
-                        onStatusChanged: (status) async {
-                          // Cancelling refunds and releases stock: confirm first.
-                          if (status == 'cancelled' &&
-                              !await showAdminCancelOrderDialog(
-                                context,
-                                l10n,
-                              )) {
-                            return;
-                          }
-                          if (!context.mounted) return;
-                          final adminService = ref.read(adminServiceProvider);
-                          final res = await adminService.updateOrderStatus(
-                            order['id'] as String,
-                            status,
-                          );
-                          // Refresh either way: a failure can mean the order
-                          // changed under us.
-                          ref.invalidate(adminOrdersProvider(query));
-                          ref.invalidate(adminOrderCountsProvider);
-                          if (!context.mounted) return;
-                          context.showAppSnackBar(
-                            res.ok
-                                ? l10n.adminOrderStatusUpdated
-                                : adminOrderStatusMessage(res.code, l10n),
-                            isError: !res.ok,
+                // A full page means there may be more orders server-side;
+                // a short page means this is all of them.
+                final hasMore = orders.length >= _limit;
+                return Column(
+                  children: [
+                    Expanded(
+                      child: ListView.builder(
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        itemCount: orders.length,
+                        itemBuilder: (context, index) {
+                          final order = orders[index];
+                          return AnimatedFadeIn(
+                            delay: Duration(milliseconds: index * 50),
+                            child: _OrderTile(
+                              order: order,
+                              l10n: l10n,
+                              canManage: canManage,
+                              canCancel: canCancel,
+                              onStatusChanged: (status) async {
+                                // Cancelling refunds and releases stock: confirm first.
+                                if (status == 'cancelled' &&
+                                    !await showAdminCancelOrderDialog(
+                                      context,
+                                      l10n,
+                                    )) {
+                                  return;
+                                }
+                                if (!context.mounted) return;
+                                final adminService = ref.read(
+                                  adminServiceProvider,
+                                );
+                                final res = await adminService
+                                    .updateOrderStatus(
+                                      order['id'] as String,
+                                      status,
+                                    );
+                                // Refresh either way: a failure can mean the order
+                                // changed under us.
+                                ref.invalidate(adminOrdersProvider(query));
+                                ref.invalidate(adminOrderCountsProvider);
+                                if (!context.mounted) return;
+                                context.showAppSnackBar(
+                                  res.ok
+                                      ? l10n.adminOrderStatusUpdated
+                                      : adminOrderStatusMessage(res.code, l10n),
+                                  isError: !res.ok,
+                                );
+                              },
+                            ),
                           );
                         },
                       ),
-                    );
-                  },
+                    ),
+                    if (hasMore)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+                        child: FilledButton.tonalIcon(
+                          onPressed: () => setState(() => _limit += 50),
+                          icon: const Icon(Icons.expand_more_rounded),
+                          label: Text(l10n.loadMore),
+                        ),
+                      ),
+                  ],
                 );
               },
             ),

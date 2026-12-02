@@ -1185,10 +1185,10 @@ class AppLocalizationsAr extends AppLocalizations {
   String get noOrdersFoundHint => 'ستظهر الطلبات الجديدة هنا';
 
   @override
-  String get markInTransit => 'تعيين كـجاري التوصيل';
+  String get markInTransit => 'بدء التوصيل';
 
   @override
-  String get markDelivered => 'تعيين كـتم التوصيل';
+  String get markDelivered => 'تأكيد التوصيل';
 
   @override
   String get cancelOrder => 'إلغاء الطلب';
@@ -3272,7 +3272,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get updateStatus => 'تحديث الحالة';
 
   @override
-  String get markPickedUp => 'تعيين كـتم الاستلام';
+  String get markPickedUp => 'تأكيد الاستلام';
 
   @override
   String get revenueOverview => 'نظرة عامة على الإيرادات';
@@ -9919,6 +9919,31 @@ class AppLocalizationsAr extends AppLocalizations {
   @override
   String get adminOrderMsgAssignedFlow =>
       'هذا الطلب يُدار من خلال التوصيل المرتبط به.';
+
+  @override
+  String get adminDeliveryCancelTitle => 'إلغاء التوصيل';
+
+  @override
+  String get adminOrderMsgReasonRequired => 'اكتب السبب الأول.';
+
+  @override
+  String get adminDeliveryMsgLinkedToOrder =>
+      'التوصيل ده تابع لطلب. غيّره من الطلب نفسه.';
+
+  @override
+  String get adminDeliveryMsgNotDelivery => 'ده مش توصيل.';
+
+  @override
+  String get adminDeliveryMsgProofRequired =>
+      'لازم صورة إثبات التسليم أو تحصيل الكاش الأول.';
+
+  @override
+  String get adminDeliveryMsgPaymentSettled =>
+      'التوصيل ده مدفوع بالفعل. الغيه من الطلب علشان يتردله المبلغ.';
+
+  @override
+  String get adminDeliveryMsgInCustody =>
+      'البضاعة مع السائق. ده بلاغ مش إلغاء.';
 
   @override
   String get adminOrderMsgNotCancellable => 'لا يمكن إلغاء هذا الطلب بعد الآن.';

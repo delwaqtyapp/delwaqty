@@ -92,6 +92,8 @@ class AdminRepository implements admin.AdminRepository {
   Future<List<DriverModel>> getAllDrivers({
     String? search,
     String? status,
+    int limit = 50,
+    int offset = 0,
   }) async {
     try {
       var query = _supabase.from('drivers').select();
@@ -121,7 +123,9 @@ class AdminRepository implements admin.AdminRepository {
         }
       }
 
-      final response = await query.order('created_at', ascending: false);
+      final response = await query
+          .order('created_at', ascending: false)
+          .range(offset, offset + limit - 1);
       return (response as List)
           .map((e) => _mapToDriverModel(Map<String, dynamic>.from(e as Map)))
           .toList();
@@ -387,13 +391,19 @@ class AdminRepository implements admin.AdminRepository {
   // ─── Recent Activity ──────────────────────────────────────
 
   @override
-  Future<List<AdminActivityLog>> getRecentActivity({int limit = 20}) async {
+  Future<List<AdminActivityLog>> getRecentActivity({
+    int limit = 20,
+    int offset = 0,
+    String? search,
+  }) async {
     try {
-      final response = await _supabase
-          .from('activity_logs')
-          .select()
+      var query = _supabase.from('activity_logs').select();
+      if (search != null && search.isNotEmpty) {
+        query = query.or('action.ilike.%$search%,resource.ilike.%$search%');
+      }
+      final response = await query
           .order('timestamp', ascending: false)
-          .limit(limit);
+          .range(offset, offset + limit - 1);
 
       return (response as List).map((json) {
         return AdminActivityLog(
@@ -661,7 +671,13 @@ class AdminRepository implements admin.AdminRepository {
       ''');
 
       if (search != null && search.isNotEmpty) {
-        query = query.or('id.ilike.%$search%');
+        // Order id, customer name and customer email. Merchant name cannot
+        // be filtered here: merchant names resolve through the region-scoped
+        // contacts RPC after the fetch, and the merchants table is not
+        // directly selectable (450 territory).
+        query = query.or(
+          'id.ilike.%$search%,users.full_name.ilike.%$search%,users.email.ilike.%$search%',
+        );
       }
 
       if (status == 'active') {
@@ -823,12 +839,25 @@ class AdminRepository implements admin.AdminRepository {
   }
 
   @override
-  Future<void> updateDeliveryStatus(String deliveryId, String status) async {
+  Future<Map<String, dynamic>> updateDeliveryStatus(
+    String deliveryId,
+    String status, {
+    String? reason,
+  }) async {
     try {
-      await _supabase
-          .from('rides')
-          .update({'status': status})
-          .eq('id', deliveryId);
+      // 602: the RPC owns authorization, the transition chain, region scope
+      // and audit. It reports failures as {ok:false, code} — returned raw
+      // (like updateOrderStatus) so the service can surface the exact code
+      // instead of a generic error.
+      final res = await _supabase.rpc(
+        'admin_update_delivery_status',
+        params: {
+          'p_delivery_id': deliveryId,
+          'p_status': status,
+          'p_reason': reason,
+        },
+      );
+      return Map<String, dynamic>.from(res as Map);
     } catch (e) {
       throw AdminException('Failed to update delivery status: $e');
     }

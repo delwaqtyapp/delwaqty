@@ -15,9 +15,16 @@ class SupabaseLocationDataSource {
         .eq('user_id', userId)
         .order('recorded_at', ascending: false)
         .limit(limit);
-    return rows.map((r) => LocationUpdate.fromJson(r)).toList();
+    return rows
+        .map((r) => LocationUpdate.tryFromJson(r))
+        .whereType<LocationUpdate>()
+        .toList();
   }
 
+  /// Latest ping per driver, most recent first. Previously this returned
+  /// one row per ping (the same driver once per ping), filtered to
+  /// is_moving only (an online driver waiting at a restaurant was
+  /// invisible), with no limit (F2). Malformed rows are skipped, not fatal.
   Future<List<LocationUpdate>> getActiveDrivers() async {
     final sixHoursAgo = DateTime.now()
         .subtract(const Duration(hours: 6))
@@ -26,9 +33,16 @@ class SupabaseLocationDataSource {
         .from('location_updates')
         .select()
         .gte('recorded_at', sixHoursAgo)
-        .eq('is_moving', true)
-        .order('recorded_at', ascending: false);
-    return rows.map((r) => LocationUpdate.fromJson(r)).toList();
+        .order('recorded_at', ascending: false)
+        .limit(200);
+    final seen = <String>{};
+    final latest = <LocationUpdate>[];
+    for (final row in rows) {
+      final update = LocationUpdate.tryFromJson(row);
+      if (update == null || !seen.add(update.userId)) continue;
+      latest.add(update);
+    }
+    return latest;
   }
 
   Future<LocationUpdate?> getLatestLocation(String userId) async {
@@ -39,7 +53,7 @@ class SupabaseLocationDataSource {
         .order('recorded_at', ascending: false)
         .limit(1);
     if (rows.isEmpty) return null;
-    return LocationUpdate.fromJson(rows.first);
+    return LocationUpdate.tryFromJson(rows.first);
   }
 
   Future<void> upsertLocation(LocationUpdate location) async {
@@ -51,7 +65,12 @@ class SupabaseLocationDataSource {
         .from('location_updates')
         .stream(primaryKey: ['id'])
         .eq('user_id', userId)
-        .map((rows) => rows.map((r) => LocationUpdate.fromJson(r)).toList())
+        .map(
+          (rows) => rows
+              .map((r) => LocationUpdate.tryFromJson(r))
+              .whereType<LocationUpdate>()
+              .toList(),
+        )
         .expand((list) => list);
   }
 }

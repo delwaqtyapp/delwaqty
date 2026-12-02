@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -18,6 +20,24 @@ class AdminLiveTrackingPage extends ConsumerStatefulWidget {
 }
 
 class _AdminLiveTrackingPageState extends ConsumerState<AdminLiveTrackingPage> {
+  // Live tracking used to be a one-shot load: the admin had to tap refresh
+  // to see anything move (F2). Re-fetch every 30s while the page is open.
+  Timer? _refreshTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    _refreshTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (mounted) ref.invalidate(activeDriversLocationProvider);
+    });
+  }
+
+  @override
+  void dispose() {
+    _refreshTimer?.cancel();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
@@ -56,43 +76,11 @@ class _AdminLiveTrackingPageState extends ConsumerState<AdminLiveTrackingPage> {
           return Column(
             children: [
               Padding(
-                padding: const EdgeInsets.all(12),
-                child: GlassCard(
-                  child: SizedBox(
-                    height: 300,
-                    child: Center(
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          const GenieArt(
-                            kind: GenieKind.trackSearching,
-                            size: 64,
-                            artSize: 89,
-                          ),
-                          const SizedBox(height: 12),
-                          Text(
-                            l10n.mapView,
-                            style: Theme.of(context).textTheme.titleMedium,
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            '${drivers.length} ${l10n.activeDrivers}',
-                            style: Theme.of(context).textTheme.bodySmall
-                                ?.copyWith(color: cs.onSurfaceVariant),
-                          ),
-                          const SizedBox(height: 12),
-                          Text(
-                            '${l10n.mapApiKeyRequired} (Google Maps / Mapbox)',
-                            style: Theme.of(context).textTheme.bodySmall
-                                ?.copyWith(
-                                  color: cs.error,
-                                  fontStyle: FontStyle.italic,
-                                ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
+                padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
+                child: Text(
+                  '${drivers.length} ${l10n.activeDrivers}',
+                  style: Theme.of(context).textTheme.titleSmall
+                      ?.copyWith(fontWeight: FontWeight.bold),
                 ),
               ),
               Padding(
@@ -122,9 +110,15 @@ class _AdminLiveTrackingPageState extends ConsumerState<AdminLiveTrackingPage> {
                               ),
                               child: const Icon(Icons.local_shipping_rounded),
                             ),
-                            title: Text(d.userId.substring(0, 8), maxLines: 1),
+                            title: Text(
+                              d.userId.length > 8
+                                  ? d.userId.substring(0, 8)
+                                  : d.userId,
+                              maxLines: 1,
+                            ),
                             subtitle: Text(
-                              '${d.latitude.toStringAsFixed(4)}, ${d.longitude.toStringAsFixed(4)}',
+                              '${d.latitude.toStringAsFixed(4)}, ${d.longitude.toStringAsFixed(4)}'
+                              ' · ${_lastSeen(d.recordedAt)}',
                             ),
                             trailing: Column(
                               mainAxisAlignment: MainAxisAlignment.center,
@@ -159,4 +153,11 @@ class _AdminLiveTrackingPageState extends ConsumerState<AdminLiveTrackingPage> {
       ),
     );
   }
+}
+
+String _lastSeen(DateTime recordedAt) {
+  final t = recordedAt.toLocal();
+  final hh = t.hour.toString().padLeft(2, '0');
+  final mm = t.minute.toString().padLeft(2, '0');
+  return '$hh:$mm';
 }

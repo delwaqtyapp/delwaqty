@@ -3,6 +3,7 @@ import 'package:delwaqty/core/extensions/context_extensions.dart'
 import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
+import 'package:delwaqty/features/admin/domain/entities/admin_models.dart';
 import 'package:delwaqty/features/admin/presentation/widgets/driver_document_review_dialog.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:flutter/material.dart';
@@ -15,33 +16,6 @@ import 'package:delwaqty/shared/widgets/app_loader.dart';
 import 'package:delwaqty/features/admin/admin_shell.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 
-final _adminDriversProvider = FutureProvider<List<Map<String, dynamic>>>((
-  ref,
-) async {
-  final drivers = await Supabase.instance.client
-      .from('drivers')
-      .select()
-      .order('created_at', ascending: false);
-  return drivers
-      .map(
-        (d) => {
-          'id': d['id'],
-          'name': d['full_name'] ?? '',
-          'phone': d['phone'] ?? '',
-          'is_active': d['is_active'] ?? false,
-          'is_online': d['is_online'] ?? false,
-          'verification_status': d['verification_status'] ?? 'pending',
-          'rating': d['rating'] ?? 0,
-          'trips_count': d['total_trips'] ?? 0,
-          'vehicle': {
-            'model': d['vehicle_type'] ?? '',
-            'plate': d['vehicle_plate'] ?? '',
-          },
-        },
-      )
-      .toList();
-});
-
 class AdminDriversPage extends ConsumerStatefulWidget {
   const AdminDriversPage({super.key});
 
@@ -51,7 +25,9 @@ class AdminDriversPage extends ConsumerStatefulWidget {
 
 class _AdminDriversPageState extends ConsumerState<AdminDriversPage> {
   final _searchController = TextEditingController();
-  String _searchQuery = '';
+  // Page size, not a fixed cap: grows by 50 on every load-more tap and the
+  // repository ranges [0, limit) server-side (F13).
+  int _limit = 50;
 
   Future<void> _reviewDriver(String driverId) async {
     final l10n = AppLocalizations.of(context);
@@ -80,7 +56,7 @@ class _AdminDriversPageState extends ConsumerState<AdminDriversPage> {
       final ok = await ref
           .read(adminServiceProvider)
           .verifyDriver(driverId: driverId, isVerified: true);
-      ref.invalidate(_adminDriversProvider);
+      ref.invalidate(allDriversProvider(_currentQuery()));
       messenger.showTrackedSnackBar(
         SnackBar(
           content: Text(
@@ -97,6 +73,13 @@ class _AdminDriversPageState extends ConsumerState<AdminDriversPage> {
     }
   }
 
+  AdminDriversQuery _currentQuery() => AdminDriversQuery(
+    search: ref.read(adminDriversSearchProvider).trim().isEmpty
+        ? null
+        : ref.read(adminDriversSearchProvider).trim(),
+    limit: _limit,
+  );
+
   @override
   void dispose() {
     _searchController.dispose();
@@ -107,24 +90,25 @@ class _AdminDriversPageState extends ConsumerState<AdminDriversPage> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final cs = Theme.of(context).colorScheme;
-    final driversAsync = ref.watch(_adminDriversProvider);
-    final drivers =
-        driversAsync.asData?.value ?? const <Map<String, dynamic>>[];
+    final search = ref.watch(adminDriversSearchProvider);
+    final driversAsync = ref.watch(
+      allDriversProvider(
+        AdminDriversQuery(
+          search: search.trim().isEmpty ? null : search.trim(),
+          limit: _limit,
+        ),
+      ),
+    );
+    // Stats are over the loaded page only: the full table is no longer
+    // downloaded, so a global total cannot be derived here (F13).
+    final drivers = driversAsync.asData?.value ?? const <DriverModel>[];
     final totalDrivers = drivers.length;
-    final activeDrivers = drivers
-        .where((d) => (d['is_active'] as bool?) ?? false)
-        .length;
-    final pendingDrivers = drivers
-        .where((d) => (d['verification_status'] as String?) == 'pending')
-        .length;
-    final ratedDrivers = drivers
-        .where((d) => ((d['rating'] as num?) ?? 0) > 0)
-        .toList();
+    final activeDrivers = drivers.where((d) => d.isActive).length;
+    final pendingDrivers = drivers.where((d) => !d.isVerified).length;
+    final ratedDrivers = drivers.where((d) => d.rating > 0).toList();
     final avgRating = ratedDrivers.isEmpty
         ? '--'
-        : (ratedDrivers
-                      .map((d) => (d['rating'] as num).toDouble())
-                      .reduce((a, b) => a + b) /
+        : (ratedDrivers.map((d) => d.rating).reduce((a, b) => a + b) /
                   ratedDrivers.length)
               .toStringAsFixed(1);
 
@@ -138,7 +122,8 @@ class _AdminDriversPageState extends ConsumerState<AdminDriversPage> {
           IconButton(
             tooltip: l10n.refresh,
             icon: const Icon(Icons.refresh_rounded),
-            onPressed: () => ref.invalidate(_adminDriversProvider),
+            onPressed: () =>
+                ref.invalidate(allDriversProvider(_currentQuery())),
           ),
         ],
       ),
@@ -199,7 +184,8 @@ class _AdminDriversPageState extends ConsumerState<AdminDriversPage> {
                 contentPadding: const EdgeInsets.symmetric(vertical: 12),
               ),
               onChanged: (value) {
-                setState(() => _searchQuery = value.toLowerCase());
+                setState(() => _limit = 50);
+                ref.read(adminDriversSearchProvider.notifier).update(value);
               },
             ),
           ),
@@ -214,19 +200,14 @@ class _AdminDriversPageState extends ConsumerState<AdminDriversPage> {
                   title: l10n.error,
                   message: l10n.errorLoading,
                   actionLabel: l10n.retry,
-                  onAction: () => ref.invalidate(_adminDriversProvider),
+                  onAction: () =>
+                      ref.invalidate(allDriversProvider(_currentQuery())),
                 ),
               ),
               data: (drivers) {
-                final filtered = drivers.where((d) {
-                  if (_searchQuery.isEmpty) return true;
-                  final name = (d['name'] as String? ?? '').toLowerCase();
-                  final phone = (d['phone'] as String? ?? '').toLowerCase();
-                  return name.contains(_searchQuery) ||
-                      phone.contains(_searchQuery);
-                }).toList();
-
-                if (filtered.isEmpty) {
+                // Search already ran server-side; no client-side filter
+                // over a downloaded table any more (F13).
+                if (drivers.isEmpty) {
                   return PremiumEmptyState(
                     art: GenieKind.captainHub,
                     icon: Icons.person_off_outlined,
@@ -235,72 +216,115 @@ class _AdminDriversPageState extends ConsumerState<AdminDriversPage> {
                   );
                 }
 
-                return ListView.builder(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  itemCount: filtered.length,
-                  itemBuilder: (context, index) {
-                    final driver = filtered[index];
-                    return AnimatedFadeIn(
-                      delay: Duration(milliseconds: index * 50),
-                      child: Padding(
-                        padding: const EdgeInsets.only(bottom: 8),
-                        child: AdminDriverGlassTile(
-                          driver: driver,
-                          cs: cs,
-                          l10n: l10n,
-                          onVerify: () => _reviewDriver(driver['id'] as String),
-                          onSuspend: () async {
-                            final l10n = AppLocalizations.of(context);
-                            final messenger = ScaffoldMessenger.of(context);
-                            final confirmed = await showDialog<bool>(
-                              context: context,
-                              builder: (ctx) => AlertDialog(
-                                title: Text(l10n.areYouSure),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(20),
-                                ),
-                                content: Text(
-                                  l10n.suspendDriverBody(
-                                    driver['name'] as String? ?? '',
-                                  ),
-                                ),
-                                actions: [
-                                  TextButton(
-                                    onPressed: () =>
-                                        Navigator.of(ctx).pop(false),
-                                    child: Text(l10n.cancel),
-                                  ),
-                                  FilledButton(
-                                    onPressed: () =>
-                                        Navigator.of(ctx).pop(true),
-                                    child: Text(l10n.suspend),
-                                  ),
-                                ],
-                              ),
-                            );
-                            if (confirmed != true || !context.mounted) return;
+                final hasMore = drivers.length >= _limit;
+                return Column(
+                  children: [
+                    Expanded(
+                      child: ListView.builder(
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        itemCount: drivers.length,
+                        itemBuilder: (context, index) {
+                          final model = drivers[index];
+                          // The tile still takes the legacy map shape;
+                          // 'rejected' collapses to 'pending' here (F15,
+                          // unchanged): DriverModel only carries isVerified.
+                          final driver = <String, dynamic>{
+                            'id': model.id,
+                            'name': model.fullName,
+                            'phone': model.phone ?? '',
+                            'is_active': model.isActive,
+                            'is_online': model.isAvailable,
+                            'verification_status': model.isVerified
+                                ? 'verified'
+                                : 'pending',
+                            'rating': model.rating,
+                            'trips_count': model.totalTrips,
+                            'vehicle': {
+                              'model': model.vehicleType ?? '',
+                              'plate': model.vehiclePlate ?? '',
+                            },
+                          };
+                          return AnimatedFadeIn(
+                            delay: Duration(milliseconds: index * 50),
+                            child: Padding(
+                              padding: const EdgeInsets.only(bottom: 8),
+                              child: AdminDriverGlassTile(
+                                driver: driver,
+                                cs: cs,
+                                l10n: l10n,
+                                onVerify: () =>
+                                    _reviewDriver(driver['id'] as String),
+                                onSuspend: () async {
+                                  final l10n = AppLocalizations.of(context);
+                                  final messenger = ScaffoldMessenger.of(
+                                    context,
+                                  );
+                                  final confirmed = await showDialog<bool>(
+                                    context: context,
+                                    builder: (ctx) => AlertDialog(
+                                      title: Text(l10n.areYouSure),
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(20),
+                                      ),
+                                      content: Text(
+                                        l10n.suspendDriverBody(
+                                          driver['name'] as String? ?? '',
+                                        ),
+                                      ),
+                                      actions: [
+                                        TextButton(
+                                          onPressed: () =>
+                                              Navigator.of(ctx).pop(false),
+                                          child: Text(l10n.cancel),
+                                        ),
+                                        FilledButton(
+                                          onPressed: () =>
+                                              Navigator.of(ctx).pop(true),
+                                          child: Text(l10n.suspend),
+                                        ),
+                                      ],
+                                    ),
+                                  );
+                                  if (confirmed != true || !context.mounted)
+                                    return;
 
-                            final adminService = ref.read(adminServiceProvider);
-                            final ok = await adminService
-                                .updateDriverOnlineStatus(
-                                  driverId: driver['id'] as String,
-                                  isActive: false,
-                                );
-                            ref.invalidate(_adminDriversProvider);
-                            messenger.showTrackedSnackBar(
-                              SnackBar(
-                                content: Text(
-                                  ok
-                                      ? l10n.updatedSuccessfully
-                                      : l10n.somethingWentWrong,
-                                ),
+                                  final adminService = ref.read(
+                                    adminServiceProvider,
+                                  );
+                                  final ok = await adminService
+                                      .updateDriverOnlineStatus(
+                                        driverId: driver['id'] as String,
+                                        isActive: false,
+                                      );
+                                  ref.invalidate(
+                                    allDriversProvider(_currentQuery()),
+                                  );
+                                  messenger.showTrackedSnackBar(
+                                    SnackBar(
+                                      content: Text(
+                                        ok
+                                            ? l10n.updatedSuccessfully
+                                            : l10n.somethingWentWrong,
+                                      ),
+                                    ),
+                                  );
+                                },
                               ),
-                            );
-                          },
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                    if (hasMore)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+                        child: FilledButton.tonalIcon(
+                          onPressed: () => setState(() => _limit += 50),
+                          icon: const Icon(Icons.expand_more_rounded),
+                          label: Text(l10n.loadMore),
                         ),
                       ),
-                    );
-                  },
+                  ],
                 );
               },
             ),

@@ -18,6 +18,17 @@ void main() {
     expect(c.today, 7);
   });
 
+  test('counts: an unknown status counts in total, not in active', () {
+    final c = AdminOrderCounts.fromRows([
+      {'status': 'mystery_status', 'total': 4, 'today': 1},
+      {'status': 'pending', 'total': 1, 'today': 0},
+    ]);
+    expect(c.total, 5);
+    expect(c.active, 1);
+    expect(c.cancelled, 0);
+    expect(c.today, 1);
+  });
+
   test('counts: empty rows are zeros', () {
     final c = AdminOrderCounts.fromRows(const []);
     expect([c.total, c.active, c.cancelled, c.today], [0, 0, 0, 0]);

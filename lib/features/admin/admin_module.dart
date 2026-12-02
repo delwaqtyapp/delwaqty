@@ -53,6 +53,7 @@ import 'package:delwaqty/features/admin/financial/presentation/pages/admin_grace
 import 'package:delwaqty/features/admin/financial/presentation/pages/admin_receiving_wallets_page.dart';
 import 'package:delwaqty/features/admin/financial/presentation/pages/admin_owner_dashboard_page.dart';
 import 'package:delwaqty/features/admin/financial/presentation/pages/admin_payout_requests_page.dart';
+import 'package:delwaqty/features/admin/financial/presentation/pages/admin_withdrawal_requests_page.dart';
 import 'package:delwaqty/features/admin/financial/presentation/pages/admin_refund_requests_page.dart';
 import 'package:delwaqty/features/admin/presentation/pages/admin_categories_management_page.dart';
 import 'package:delwaqty/features/admin/presentation/pages/admin_campaigns_page.dart';
@@ -411,6 +412,11 @@ class AdminModule extends FeatureModule {
           path: 'payout-requests',
           pageBuilder: (context, state) =>
               _adminPage(const AdminPayoutRequestsPage()),
+        ),
+        GoRoute(
+          path: 'withdrawal-requests',
+          pageBuilder: (context, state) =>
+              _adminPage(const AdminWithdrawalRequestsPage()),
         ),
         GoRoute(
           path: 'refund-requests',

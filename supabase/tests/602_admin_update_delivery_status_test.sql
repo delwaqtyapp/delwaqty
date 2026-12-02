@@ -80,8 +80,11 @@ DO $$ DECLARE t record; r jsonb; BEGIN
   r := public.admin_update_delivery_status(t.r2, 'cancelled', '   ');
   ASSERT (r->>'ok')::boolean IS FALSE AND r->>'code' = 'MISSING_REASON', '602: cancel without reason accepted';
   -- order-linked rides are refused for completed / cancelled
+  -- inTrip hits IN_CUSTODY first, so reach the linked check from 'arrived'
+  UPDATE public.rides SET status = 'arrived' WHERE id = t.r4;
   r := public.admin_update_delivery_status(t.r4, 'cancelled', 'zz602 linked');
   ASSERT (r->>'ok')::boolean IS FALSE AND r->>'code' = 'LINKED_TO_ORDER', '602: linked cancel accepted';
+  UPDATE public.rides SET status = 'inTrip' WHERE id = t.r4;
   r := public.admin_update_delivery_status(t.r4, 'completed', 'zz602 linked');
   ASSERT (r->>'ok')::boolean IS FALSE AND r->>'code' = 'LINKED_TO_ORDER', '602: linked complete accepted';
   -- a paid ride cannot be cancelled here (no refund path): refused, unchanged

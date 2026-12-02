@@ -5,8 +5,15 @@
 -- the caller, so it holds for the owner, scoped admins and service_role alike.
 -- Owner only: admins, merchants and every other shop keep the license rules.
 -- cashier_license_check returns NULL (entitled) for an owner shop;
--- _cashier_has_pro returns true so pro-gated extras work there too. The
--- signed-in-caller guard in both functions is unchanged.
+-- _cashier_has_pro and _cashier_entitlement_ok (the staff/device path via
+-- _cashier_actor) return true so pro-gated extras and staff sessions work
+-- there too. The signed-in-caller guard in cashier_license_check/_cashier_has_pro
+-- is unchanged. Every other license path was checked: cashier_license_gate and
+-- the 378 RLS policies delegate to these functions; cashier_license_issue /
+-- cashier_license_validate / cashier_device_link manage or validate presented
+-- license keys, not shop eligibility; _cashier_license_fill_short_code is a
+-- uniqueness helper; no edge function or client gate reads cashier_licenses
+-- for entitlement (the client page only lists the shop's own licenses).
 -- Owner request via WhatsApp 2026-12-02 (to be reconfirmed by owner).
 -- Precondition pins both live bodies (md5 of prosrc), so drift aborts the
 -- migration. Re-runnable. No top-level BEGIN/COMMIT.
@@ -21,6 +28,11 @@ BEGIN
        <> '659909114d4f43855ca09d21ba438f46'
      AND position('600:' in (SELECT prosrc FROM pg_proc WHERE oid = 'public._cashier_has_pro(uuid)'::regprocedure)) = 0 THEN
     RAISE EXCEPTION '600 A0: _cashier_has_pro changed since review';
+  END IF;
+  IF md5((SELECT prosrc FROM pg_proc WHERE oid = 'public._cashier_entitlement_ok(uuid)'::regprocedure))
+       <> '2dc8e1cdf819c6e4db0ee657f824d98e'
+     AND position('600:' in (SELECT prosrc FROM pg_proc WHERE oid = 'public._cashier_entitlement_ok(uuid)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '600 A0: _cashier_entitlement_ok changed since review';
   END IF;
 END $a0$;
 
@@ -114,4 +126,29 @@ AS $function$
       AND l.expires_at + (COALESCE(l.grace_days,0) || ' days')::interval > now()
     )  )
   ));
+$function$;
+
+CREATE OR REPLACE FUNCTION public._cashier_entitlement_ok(p_merchant_id uuid)
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+  -- 600: a shop whose owner is a platform-owner user passes entitlement
+  -- without a license row (owner request via WhatsApp 2026-12-02, to be
+  -- reconfirmed by owner). This is the staff/device path (via _cashier_actor):
+  -- without it an owner shop's own staff would still be paywalled.
+  SELECT EXISTS (
+    SELECT 1 FROM public.merchants m
+    WHERE m.id = p_merchant_id AND public._is_owner_uid(m.owner_user_id)
+  ) OR EXISTS (
+    SELECT 1 FROM public.cashier_licenses l
+     WHERE l.merchant_id = p_merchant_id AND (
+       (l.status IN ('issued','active')
+        AND (l.expires_at IS NULL
+             OR l.expires_at + (COALESCE(l.grace_days,0) || ' days')::interval > now()))
+       OR (l.status = 'expired'
+           AND l.expires_at IS NOT NULL
+           AND l.expires_at <= now()
+           AND l.expires_at + (COALESCE(l.grace_days,0) || ' days')::interval > now())))
 $function$;

@@ -73,3 +73,22 @@ AS $function$
   );
 $function$
 ;
+
+CREATE OR REPLACE FUNCTION public._cashier_entitlement_ok(p_merchant_id uuid)
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+  SELECT EXISTS (
+    SELECT 1 FROM public.cashier_licenses l
+     WHERE l.merchant_id = p_merchant_id AND (
+       (l.status IN ('issued','active')
+        AND (l.expires_at IS NULL
+             OR l.expires_at + (COALESCE(l.grace_days,0) || ' days')::interval > now()))
+       OR (l.status = 'expired'
+           AND l.expires_at IS NOT NULL
+           AND l.expires_at <= now()
+           AND l.expires_at + (COALESCE(l.grace_days,0) || ' days')::interval > now())))
+$function$
+;

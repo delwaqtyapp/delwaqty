@@ -63,5 +63,12 @@ BEGIN
     VALUES (mm,'6000-0000-0001','core','active',0);
   ASSERT public.cashier_license_check(mm) IS NULL, '600G: licensed merchant not entitled';
   ASSERT public.cashier_license_check(mo) IS NULL, '600G: owner shop regressed';
+
+  -- 600H (#1150): the staff/device path (_cashier_actor gates on
+  -- _cashier_entitlement_ok) honors the same exemption.
+  ASSERT public._cashier_entitlement_ok(mo) IS TRUE, '600H: owner shop staff path paywalled';
+  ASSERT public._cashier_entitlement_ok(ma) IS FALSE, '600H: admin shop staff path widened';
+  DELETE FROM public.cashier_licenses WHERE merchant_id = mm;
+  ASSERT public._cashier_entitlement_ok(mm) IS FALSE, '600H: merchant shop staff path changed';
 END $$;
 ROLLBACK;

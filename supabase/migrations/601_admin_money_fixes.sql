@@ -81,8 +81,6 @@
 -- Tests: supabase/tests/601_admin_money_fixes_test.sql (add to the pgTAP
 -- list in .github/workflows/ci.yml).
 
-BEGIN;
-
 -- Pre-image guards: every redefined function must still be the body this
 -- migration was written against. A drift aborts the apply loudly instead
 -- of silently redefining a different function.
@@ -1295,7 +1293,5 @@ BEGIN
   END IF;
 END
 $zz$;
-
-COMMIT;
 
 NOTIFY pgrst, 'reload schema';

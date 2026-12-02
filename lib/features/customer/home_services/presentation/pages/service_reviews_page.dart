@@ -270,7 +270,8 @@ class _MyReviewCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
-    final eligibilityAsync = ref.watch(
+    // Watched so the first tap on the button already has the answer.
+    ref.watch(
       serviceReviewEligibilityProvider((
         categoryType: categoryType,
         providerId: providerId,
@@ -317,10 +318,24 @@ class _MyReviewCard extends ConsumerWidget {
             SizedBox(
               width: double.infinity,
               child: FilledButton.icon(
-                onPressed: () {
+                onPressed: () async {
                   // An existing review is edited in place; a new one needs a
                   // completed booking (the server enforces the same rule).
-                  final eligible = eligibilityAsync.value ?? true;
+                  // Await the probe so a first tap before the watch resolved
+                  // still gets the real answer; on a lookup failure the server
+                  // still enforces the rule.
+                  bool eligible;
+                  try {
+                    eligible = await ref.read(
+                      serviceReviewEligibilityProvider((
+                        categoryType: categoryType,
+                        providerId: providerId,
+                      )).future,
+                    );
+                  } catch (_) {
+                    eligible = true;
+                  }
+                  if (!context.mounted) return;
                   if (!eligible && myReview == null) {
                     showDialog<void>(
                       context: context,

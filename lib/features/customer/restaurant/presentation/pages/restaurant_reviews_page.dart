@@ -172,6 +172,8 @@ class _RestaurantReviewsPageState extends ConsumerState<RestaurantReviewsPage> {
       restaurantReviewsProvider(widget.merchantId),
     );
     final summaryAsync = ref.watch(_summaryProvider(widget.merchantId));
+    // Watched so the first tap on the write button already has the answer.
+    ref.watch(merchantReviewEligibilityProvider(widget.merchantId));
 
     return Scaffold(
       appBar: AppBar(title: Text(l10n.reviews)),
@@ -244,10 +246,18 @@ class _RestaurantReviewsPageState extends ConsumerState<RestaurantReviewsPage> {
     );
   }
 
-  void _onWriteReviewPressed(BuildContext context) {
-    final eligibility = ref
-        .read(merchantReviewEligibilityProvider(widget.merchantId))
-        .value;
+  Future<void> _onWriteReviewPressed(BuildContext context) async {
+    // Await the probes so even a first tap before the watch resolved gets the
+    // real answer; on a lookup failure the server still enforces the rule.
+    MerchantReviewEligibility? eligibility;
+    try {
+      eligibility = await ref.read(
+        merchantReviewEligibilityProvider(widget.merchantId).future,
+      );
+    } catch (_) {
+      eligibility = null;
+    }
+    if (!context.mounted) return;
     final l10n = AppLocalizations.of(context);
     switch (eligibility) {
       case MerchantReviewEligibility.noDeliveredOrder:

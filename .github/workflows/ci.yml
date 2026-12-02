@@ -196,6 +196,7 @@ jobs:
           -f supabase/tests/597_users_reference_guard_test.sql
           -f supabase/tests/596_settlement_fail_loud_rest_test.sql
           -f supabase/tests/601_admin_money_fixes_test.sql
+          -f supabase/tests/605_admin_list_withdrawal_requests_test.sql
           -f supabase/tests/delete_user_data_583_regression.sql
           -f supabase/tests/admin_create_notification_584_regression.sql
           -f supabase/tests/financial_helpers_561_regression.sql

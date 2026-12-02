@@ -302,6 +302,15 @@ class AdminFinancialRepositoryImpl implements AdminFinancialRepository {
   }
 
   @override
+  Future<Map<String, dynamic>> lookupWalletHolder(String accountId) async {
+    try {
+      return await _source.lookupWalletHolder(accountId);
+    } catch (e) {
+      throw ServerException(message: e.toString());
+    }
+  }
+
+  @override
   @override
   Future<Map<String, dynamic>> walletAdjust({
     required String accountId,

@@ -32,6 +32,15 @@ class MemberOpsListNotifier extends StateNotifier<List<Member>> {
 
   Object? lastError;
 
+  /// F19: false once a page comes back short -- the server has no more
+  /// rows for the current filters. (The count RPC is unfiltered, so
+  /// "showing X of Y" would be wrong under filters; page fullness is
+  /// the honest signal.)
+  bool hasMore = true;
+
+  /// F19: true while a load-more page is in flight.
+  bool isLoadingMore = false;
+
   void refresh() => _load();
 
   void setFilters(Map<String, dynamic> newFilters) {
@@ -39,7 +48,40 @@ class MemberOpsListNotifier extends StateNotifier<List<Member>> {
     _load();
   }
 
+  /// F19: append the next page instead of replacing the list. The
+  /// offset is the raw loaded count (the panel filters for display
+  /// afterwards, so a filtered length would skip rows).
+  Future<void> loadMore() async {
+    if (isLoadingMore || !hasMore) return;
+    isLoadingMore = true;
+    state = [...state];
+    try {
+      final repo = ref.read(memberRepositoryProvider);
+      final next = await repo.memberOpsList(
+        search: _filters['search'] as String?,
+        role: _filters['role'] as String?,
+        userType: _filters['userType'] as String?,
+        accountStatus: _filters['accountStatus'] as String?,
+        verificationStatus: _filters['verificationStatus'] as String?,
+        serviceCategory: _filters['serviceCategory'] as String?,
+        sanctionStatus: _filters['sanctionStatus'] as String?,
+        sort: _filters['sort'] as String?,
+        offset: state.length,
+        limit: _filters['limit'] as int,
+      );
+      lastError = null;
+      hasMore = next.length >= (_filters['limit'] as int);
+      state = [...state, ...next];
+    } catch (e) {
+      lastError = e;
+      state = [...state];
+    } finally {
+      isLoadingMore = false;
+    }
+  }
+
   Future<void> _load() async {
+    hasMore = true;
     try {
       final repo = ref.read(memberRepositoryProvider);
       final result = await repo.memberOpsList(
@@ -55,6 +97,7 @@ class MemberOpsListNotifier extends StateNotifier<List<Member>> {
         limit: _filters['limit'] as int,
       );
       lastError = null;
+      hasMore = result.length >= (_filters['limit'] as int);
       state = result;
     } catch (e) {
       lastError = e;

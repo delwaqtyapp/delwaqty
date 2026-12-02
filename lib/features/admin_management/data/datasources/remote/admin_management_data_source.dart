@@ -10,8 +10,16 @@ class AdminManagementDataSource {
 
   final SupabaseClient _client;
 
-  Future<List<AdminAccount>> fetchAdmins() async {
-    final res = await _client.rpc('get_all_admins');
+  /// L5: [search] runs the server-side search (610 get_all_admins
+  /// p_search) instead of downloading the full roster to filter in
+  /// Dart. Null/empty means the unfiltered list.
+  Future<List<AdminAccount>> fetchAdmins({String? search}) async {
+    final res = await _client.rpc(
+      'get_all_admins',
+      params: search == null || search.trim().isEmpty
+          ? null
+          : {'p_search': search.trim()},
+    );
     if (res == null) return [];
     final list = (res as List).cast<Map<String, dynamic>>();
     return list.map(AdminAccount.fromRpc).toList();

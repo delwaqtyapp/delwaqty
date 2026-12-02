@@ -6,7 +6,8 @@ import '../entities/admin_account.dart';
 /// assign_admin_role / assign_admin_region / change_admin_supervisor /
 /// deactivate_admin / reactivate_admin / create-admin Edge Function).
 abstract class AdminManagementRepository {
-  Future<List<AdminAccount>> fetchAdmins();
+  /// L5: server-side search; null/empty [search] is the full list.
+  Future<List<AdminAccount>> fetchAdmins({String? search});
 
   Future<Map<String, dynamic>> fetchPermissions(String adminId);
 

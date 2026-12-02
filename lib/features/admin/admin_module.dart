@@ -38,6 +38,7 @@ import 'package:delwaqty/features/admin/support_chat/presentation/pages/support_
 import 'package:delwaqty/features/admin/member_management/presentation/pages/member_operations_center.dart';
 import 'package:delwaqty/features/admin/member_management/presentation/pages/member_detail_page.dart';
 import 'package:delwaqty/features/admin/admin_shell.dart';
+import 'package:delwaqty/features/admin/presentation/widgets/admin_permission_gate.dart';
 import 'package:delwaqty/features/admin/presentation/pages/admin_commission_management_page.dart';
 import 'package:delwaqty/features/admin/presentation/pages/admin_provider_pricing_page.dart';
 import 'package:delwaqty/features/admin/presentation/pages/admin_approvals_center_page.dart';
@@ -62,7 +63,28 @@ import 'package:delwaqty/features/admin/radar/presentation/radar_rules_page.dart
 import 'package:delwaqty/features/admin/radar/presentation/radar_drilldown_page.dart';
 
 /// Smooth page transition for the admin module: quick fade + subtle rise.
-Page<void> _adminPage(Widget page, {bool showFab = true, String? keySuffix}) {
+///
+/// F24: [requiredPermission] / [ownerOnly] wrap the page in an
+/// [AdminPermissionGate]. Only the sensitive clusters are gated --
+/// financial pages on FINANCIAL_VIEW, platform-config on
+/// SETTINGS_VIEW, the owner dashboard on the owner -- because the
+/// server default matrix already grants every active admin the read
+/// codes for orders, members, merchants, drivers, analytics and audit
+/// log, so gating those would hide nothing.
+Page<void> _adminPage(
+  Widget page, {
+  bool showFab = true,
+  String? keySuffix,
+  String? requiredPermission,
+  bool ownerOnly = false,
+}) {
+  final gated = (requiredPermission == null && !ownerOnly)
+      ? page
+      : AdminPermissionGate(
+          requiredPermission: requiredPermission,
+          ownerOnly: ownerOnly,
+          child: page,
+        );
   return CustomTransitionPage<void>(
     key: ValueKey('${page.runtimeType}-$keySuffix'),
     transitionDuration: const Duration(milliseconds: 320),
@@ -81,7 +103,7 @@ Page<void> _adminPage(Widget page, {bool showFab = true, String? keySuffix}) {
         child: SlideTransition(position: slide, child: child),
       );
     },
-    child: AdminShell(showFab: showFab, child: page),
+    child: AdminShell(showFab: showFab, child: gated),
   );
 }
 
@@ -175,8 +197,10 @@ class AdminModule extends FeatureModule {
         ),
         GoRoute(
           path: 'platform-config',
-          pageBuilder: (context, state) =>
-              _adminPage(const AdminSettingsPage()),
+          pageBuilder: (context, state) => _adminPage(
+            const AdminSettingsPage(),
+            requiredPermission: 'SETTINGS_VIEW',
+          ),
         ),
         GoRoute(
           path: 'chat-permissions',
@@ -245,8 +269,10 @@ class AdminModule extends FeatureModule {
         ),
         GoRoute(
           path: 'commissions',
-          pageBuilder: (context, state) =>
-              _adminPage(const AdminCommissionManagementPage()),
+          pageBuilder: (context, state) => _adminPage(
+            const AdminCommissionManagementPage(),
+            requiredPermission: 'FINANCIAL_VIEW',
+          ),
         ),
         GoRoute(
           path: 'provider-pricing',
@@ -306,38 +332,52 @@ class AdminModule extends FeatureModule {
         ),
         GoRoute(
           path: 'financial-center',
-          pageBuilder: (context, state) =>
-              _adminPage(const AdminFinancialCenter()),
+          pageBuilder: (context, state) => _adminPage(
+            const AdminFinancialCenter(),
+            requiredPermission: 'FINANCIAL_VIEW',
+          ),
         ),
         GoRoute(
           path: 'topup-requests',
-          pageBuilder: (context, state) =>
-              _adminPage(const AdminTopupRequestsPage()),
+          pageBuilder: (context, state) => _adminPage(
+            const AdminTopupRequestsPage(),
+            requiredPermission: 'FINANCIAL_VIEW',
+          ),
         ),
         GoRoute(
           path: 'commission-topups',
-          pageBuilder: (context, state) =>
-              _adminPage(const AdminCommissionTopupsPage()),
+          pageBuilder: (context, state) => _adminPage(
+            const AdminCommissionTopupsPage(),
+            requiredPermission: 'FINANCIAL_VIEW',
+          ),
         ),
         GoRoute(
           path: 'collections',
-          pageBuilder: (context, state) =>
-              _adminPage(const AdminCollectionsPage()),
+          pageBuilder: (context, state) => _adminPage(
+            const AdminCollectionsPage(),
+            requiredPermission: 'FINANCIAL_VIEW',
+          ),
         ),
         GoRoute(
           path: 'settlements',
-          pageBuilder: (context, state) =>
-              _adminPage(const AdminSettlementsPage()),
+          pageBuilder: (context, state) => _adminPage(
+            const AdminSettlementsPage(),
+            requiredPermission: 'FINANCIAL_VIEW',
+          ),
         ),
         GoRoute(
           path: 'grace-management',
-          pageBuilder: (context, state) =>
-              _adminPage(const AdminGraceManagementPage()),
+          pageBuilder: (context, state) => _adminPage(
+            const AdminGraceManagementPage(),
+            requiredPermission: 'FINANCIAL_VIEW',
+          ),
         ),
         GoRoute(
           path: 'receiving-wallets',
-          pageBuilder: (context, state) =>
-              _adminPage(const AdminReceivingWalletsPage()),
+          pageBuilder: (context, state) => _adminPage(
+            const AdminReceivingWalletsPage(),
+            requiredPermission: 'FINANCIAL_VIEW',
+          ),
         ),
         GoRoute(
           path: 'radar',
@@ -362,7 +402,7 @@ class AdminModule extends FeatureModule {
         GoRoute(
           path: 'owner-dashboard',
           pageBuilder: (context, state) =>
-              _adminPage(const AdminOwnerDashboardPage()),
+              _adminPage(const AdminOwnerDashboardPage(), ownerOnly: true),
         ),
         GoRoute(
           path: 'delivery-intelligence',
@@ -386,8 +426,10 @@ class AdminModule extends FeatureModule {
         ),
         GoRoute(
           path: 'transaction-ledger',
-          pageBuilder: (context, state) =>
-              _adminPage(const AdminTransactionLedgerPage()),
+          pageBuilder: (context, state) => _adminPage(
+            const AdminTransactionLedgerPage(),
+            requiredPermission: 'FINANCIAL_VIEW',
+          ),
         ),
         GoRoute(
           path: 'service-performance',
@@ -410,8 +452,10 @@ class AdminModule extends FeatureModule {
         ),
         GoRoute(
           path: 'payout-requests',
-          pageBuilder: (context, state) =>
-              _adminPage(const AdminPayoutRequestsPage()),
+          pageBuilder: (context, state) => _adminPage(
+            const AdminPayoutRequestsPage(),
+            requiredPermission: 'FINANCIAL_VIEW',
+          ),
         ),
         GoRoute(
           path: 'withdrawal-requests',
@@ -420,8 +464,10 @@ class AdminModule extends FeatureModule {
         ),
         GoRoute(
           path: 'refund-requests',
-          pageBuilder: (context, state) =>
-              _adminPage(const AdminRefundRequestsPage()),
+          pageBuilder: (context, state) => _adminPage(
+            const AdminRefundRequestsPage(),
+            requiredPermission: 'FINANCIAL_VIEW',
+          ),
         ),
         GoRoute(
           path: 'pending-deletions',

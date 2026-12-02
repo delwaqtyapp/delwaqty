@@ -113,7 +113,7 @@ class MerchantPayoutsApi {
     );
   }
 
-  /// Admin queue (platform-global; the server checks the admin scope).
+  /// Admin queue (region-scoped, 610 M2; the server checks the admin scope).
   Future<List<Map<String, dynamic>>> adminList({
     String status = 'pending',
   }) async {

@@ -8,7 +8,8 @@ class AdminManagementRepositoryImpl implements AdminManagementRepository {
   final AdminManagementDataSource _dataSource;
 
   @override
-  Future<List<AdminAccount>> fetchAdmins() => _dataSource.fetchAdmins();
+  Future<List<AdminAccount>> fetchAdmins({String? search}) =>
+      _dataSource.fetchAdmins(search: search);
 
   @override
   Future<Map<String, dynamic>> fetchPermissions(String adminId) =>

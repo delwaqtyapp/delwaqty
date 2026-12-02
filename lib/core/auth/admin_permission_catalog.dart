@@ -130,3 +130,30 @@ List<String> revocablePermissions(
   required bool isOwner,
 }) =>
     granted.where((p) => isOwner || !isOwnerOnlyPermission(p)).toSet().toList();
+
+/// L1: groups [effective] permission codes by catalog group for the
+/// profile page, filtered by [query] against the code or its [labelOf]
+/// label. Codes outside the catalog (future codes the client does not
+/// know yet) come back in [ungrouped] instead of being dropped.
+({Map<AdminPermissionGroup, List<String>> grouped, List<String> ungrouped})
+groupEffectivePermissions(
+  List<String> effective,
+  String query, {
+  required String Function(String code) labelOf,
+}) {
+  final q = query.trim().toLowerCase();
+  bool matches(String code) =>
+      q.isEmpty ||
+      labelOf(code).toLowerCase().contains(q) ||
+      code.toLowerCase().contains(q);
+  final shown = effective.where(matches).toList();
+  final grouped = <AdminPermissionGroup, List<String>>{};
+  for (final entry in kAdminPermissionGroups.entries) {
+    final codes = entry.value.where(shown.contains).toList();
+    if (codes.isNotEmpty) grouped[entry.key] = codes;
+  }
+  final ungrouped = shown
+      .where((c) => !kAdminPermissionCodes.contains(c))
+      .toList();
+  return (grouped: grouped, ungrouped: ungrouped);
+}

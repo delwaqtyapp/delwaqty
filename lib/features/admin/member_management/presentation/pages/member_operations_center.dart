@@ -1,5 +1,6 @@
 import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
+import 'package:delwaqty/core/theme/app_text_styles.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart'
     show TrackedSnackBar;
 
@@ -566,21 +567,61 @@ class _MemberListPanelState extends ConsumerState<_MemberListPanel> {
                   message: l10n.tryAdjustingSearch,
                 );
               }
-              return ListView.builder(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 4,
-                ),
-                itemCount: members.length,
-                itemBuilder: (context, index) {
-                  final member = members[index];
-                  final isSelected = widget.selectedMemberId == member.id;
-                  return _MemberTileWidget(
-                    member: member,
-                    isSelected: isSelected,
-                    onTap: () => widget.onSelectMember(member.id),
-                  );
-                },
+              // F19: the list used to stop at 25 rows with no way to
+              // see the rest. The button appends the next server page.
+              return Column(
+                children: [
+                  Expanded(
+                    child: ListView.builder(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 4,
+                      ),
+                      itemCount: members.length,
+                      itemBuilder: (context, index) {
+                        final member = members[index];
+                        final isSelected = widget.selectedMemberId == member.id;
+                        return _MemberTileWidget(
+                          member: member,
+                          isSelected: isSelected,
+                          onTap: () => widget.onSelectMember(member.id),
+                        );
+                      },
+                    ),
+                  ),
+                  if (notifier.hasMore)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      child: OutlinedButton(
+                        onPressed: notifier.isLoadingMore
+                            ? null
+                            : () => notifier.loadMore(),
+                        child: notifier.isLoadingMore
+                            ? const SizedBox(
+                                width: 16,
+                                height: 16,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : Text(l10n.loadMore),
+                      ),
+                    ),
+                  // F19: a load-more failure used to be silent once the
+                  // list was non-empty -- the button just stayed, with
+                  // no feedback. Say so; the button above retries.
+                  if (notifier.lastError != null)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Text(
+                        appErrorText(context, notifier.lastError),
+                        style: AppTextStyles.bodySmall.copyWith(
+                          color: Theme.of(context).colorScheme.error,
+                        ),
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
+                ],
               );
             },
           ),
@@ -978,6 +1019,10 @@ class _AssignAdminFromMembersSheetState
   bool _isSearching = false;
   bool _isLoadingPermissions = false;
   bool _isSaving = false;
+  // F21: the permissions load failed for a member who already holds an
+  // admin role. Saving then would wipe their grants through the
+  // replace-set RPC, so the save stays blocked until the load succeeds.
+  bool _permissionsLoadFailed = false;
   List<Map<String, dynamic>> _searchResults = const [];
   Map<String, dynamic>? _selectedMember;
   String _selectedRole = 'village_admin';
@@ -1064,6 +1109,7 @@ class _AssignAdminFromMembersSheetState
       _selectedPermissions.clear();
       _initialGrantedPermissions.clear();
       _isLoadingPermissions = true;
+      _permissionsLoadFailed = false;
     });
 
     if (memberId.isEmpty) {
@@ -1071,6 +1117,25 @@ class _AssignAdminFromMembersSheetState
       return;
     }
 
+    await _loadPermissions(
+      memberId,
+      currentRole,
+      member['user_type'] as String?,
+    );
+  }
+
+  /// Loads the member's current grants. Split out of [_pickMember] so
+  /// the warning below can retry without resetting the role/region
+  /// the user already picked.
+  Future<void> _loadPermissions(
+    String memberId,
+    String currentRole,
+    String? userType,
+  ) async {
+    setState(() {
+      _isLoadingPermissions = true;
+      _permissionsLoadFailed = false;
+    });
     try {
       final client = Supabase.instance.client;
       final res = await client.rpc(
@@ -1100,7 +1165,16 @@ class _AssignAdminFromMembersSheetState
         }
       }
     } catch (_) {
-      // Member may not be an admin yet; start with empty permissions.
+      // F21: a failed load used to silently leave the permission sets
+      // empty, and the save would then wipe the member's grants
+      // through the replace-set RPC. Only dangerous for a member who
+      // already holds an admin role -- a plain customer legitimately
+      // starts empty.
+      if (mounted) {
+        setState(() {
+          _permissionsLoadFailed = _isAdminRoleOrType(currentRole, userType);
+        });
+      }
     } finally {
       if (mounted) {
         setState(() => _isLoadingPermissions = false);
@@ -1116,6 +1190,24 @@ class _AssignAdminFromMembersSheetState
     final email = (member['email'] as String?)?.trim() ?? '';
     final identifier = email.isNotEmpty ? email : memberId;
     if (memberId.isEmpty) return;
+    // F21: never save on a failed permissions load -- the replace-set
+    // RPC would delete grants that are not in the (empty) list.
+    if (_isLoadingPermissions) return;
+    if (_permissionsLoadFailed) {
+      ScaffoldMessenger.of(context).showTrackedSnackBar(
+        SnackBar(content: Text(l10n.adminPromotePermsLoadFailed)),
+      );
+      return;
+    }
+    // F21: an admin role without a region is unscoped (the server
+    // treats a NULL region as "everywhere"). Require the region.
+    if (_selectedRole != 'customer' &&
+        (_selectedRegionId == null || _selectedRegionId!.isEmpty)) {
+      ScaffoldMessenger.of(context).showTrackedSnackBar(
+        SnackBar(content: Text(l10n.adminPromoteRegionRequired)),
+      );
+      return;
+    }
 
     setState(() => _isSaving = true);
     final client = Supabase.instance.client;
@@ -1583,6 +1675,31 @@ class _AssignAdminFromMembersSheetState
                         : l10n.adminMgmtSelectRegion),
               ),
             ),
+            // F21: the region is required for an admin role -- say so
+            // before the save, not after a failed one.
+            if (_selectedRegionId == null)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Icon(
+                      Icons.warning_amber_rounded,
+                      size: 18,
+                      color: Colors.amber,
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        l10n.adminPromoteRegionRequired,
+                        style: AppTextStyles.bodySmall.copyWith(
+                          color: cs.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             const SizedBox(height: 18),
             Row(
               children: [
@@ -1617,6 +1734,33 @@ class _AssignAdminFromMembersSheetState
               const Padding(
                 padding: EdgeInsets.symmetric(vertical: 16),
                 child: Center(child: CircularProgressIndicator()),
+              )
+            else if (_permissionsLoadFailed)
+              // F21: the current grants are unknown -- show the failure
+              // and a retry instead of an empty picker that would wipe
+              // them on save.
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Icon(
+                      Icons.warning_amber_rounded,
+                      size: 18,
+                      color: Colors.amber,
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(child: Text(l10n.adminPromotePermsLoadFailed)),
+                    TextButton(
+                      onPressed: () => _loadPermissions(
+                        member['id'] as String? ?? '',
+                        currentRole,
+                        member['user_type'] as String?,
+                      ),
+                      child: Text(l10n.retryLabel),
+                    ),
+                  ],
+                ),
               )
             else
               AdminPermissionPicker(

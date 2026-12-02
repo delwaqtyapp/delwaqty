@@ -1,4 +1,6 @@
 import 'package:delwaqty/core/errors/app_error_text.dart';
+import 'package:delwaqty/core/theme/app_colors.dart';
+import 'package:delwaqty/core/theme/app_spacing.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart'
     show TrackedSnackBar;
 import 'package:flutter/material.dart';
@@ -7,12 +9,13 @@ import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:delwaqty/features/_shared/regions/presentation/widgets/region_picker_sheet.dart';
 import 'package:delwaqty/features/admin/financial/presentation/providers/admin_financial_providers.dart'
-    show adminIsOwnerProvider;
+    show adminIsOwnerProvider, adminOwnerCheckFailedProvider;
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/core/auth/admin_permission_catalog.dart';
 import 'package:delwaqty/core/auth/admin_permission_labels.dart';
 import 'package:delwaqty/features/admin_management/domain/entities/admin_account.dart';
 import 'package:delwaqty/features/admin_management/presentation/providers/admin_management_providers.dart';
+import 'package:delwaqty/features/admin_management/presentation/widgets/admin_role_label.dart';
 
 class AdminManagementProfilePage extends ConsumerStatefulWidget {
   const AdminManagementProfilePage({required this.adminId, super.key});
@@ -25,16 +28,20 @@ class AdminManagementProfilePage extends ConsumerStatefulWidget {
 }
 
 class _AdminProfilePageState extends ConsumerState<AdminManagementProfilePage> {
+  // L1: permission search state (grouped chips below filter live).
+  final _permSearchCtrl = TextEditingController();
+  String _permQuery = '';
+
+  @override
+  void dispose() {
+    _permSearchCtrl.dispose();
+    super.dispose();
+  }
+
   bool get _isSelf {
     final me = Supabase.instance.client.auth.currentUser?.id;
     return me == widget.adminId;
   }
-
-  String _roleLabel(AppLocalizations loc, String role) => switch (role) {
-    'owner' => loc.adminMgmtRoleOwner,
-    'admin' => loc.adminMgmtRoleAdmin,
-    _ => role,
-  };
 
   Future<void> _runWithSnack(Future<void> Function() action, String ok) async {
     final loc = AppLocalizations.of(context);
@@ -92,6 +99,19 @@ class _AdminProfilePageState extends ConsumerState<AdminManagementProfilePage> {
     final detail = ref.watch(adminDetailProvider(widget.adminId));
     final perms = ref.watch(adminPermissionsProvider(widget.adminId));
     final audit = ref.watch(adminAuditProvider(widget.adminId));
+    // L3: the owner check fails closed to false; the banner below tells
+    // the viewer the check itself failed. Owner-only permissions are
+    // not offered in the grant/revoke dialogs until the check succeeds;
+    // the other buttons stay visible and the server decides on attempt.
+    final viewerIsOwner = ref.watch(adminIsOwnerProvider).value ?? false;
+    final ownerCheckFailed = ref.watch(adminOwnerCheckFailedProvider);
+    // M3: a VERIFICATION_GRANT holder can only be moved by the owner.
+    final holdsVerification = perms.maybeWhen(
+      data: (p) => (p['effective'] as List? ?? const [])
+          .map((e) => e.toString())
+          .contains('VERIFICATION_GRANT'),
+      orElse: () => false,
+    );
 
     return Scaffold(
       appBar: AppBar(
@@ -123,6 +143,16 @@ class _AdminProfilePageState extends ConsumerState<AdminManagementProfilePage> {
                 return ListView(
                   padding: const EdgeInsets.all(16),
                   children: [
+                    if (ownerCheckFailed)
+                      _warningBanner(
+                        Icons.warning_amber,
+                        loc.adminOwnerCheckFailed,
+                      ),
+                    if (holdsVerification && !viewerIsOwner)
+                      _warningBanner(
+                        Icons.lock,
+                        loc.adminMgmtVerificationGrantOwnerOnly,
+                      ),
                     _section(loc.adminMgmtIdentity, [
                       _row(
                         loc.adminMgmtFullName,
@@ -148,7 +178,7 @@ class _AdminProfilePageState extends ConsumerState<AdminManagementProfilePage> {
                     _section(loc.adminMgmtRole, [
                       _row(
                         loc.adminMgmtRoleLabel,
-                        _roleLabel(loc, account.role),
+                        adminRoleLabel(loc, account.role),
                       ),
                       if (canManage)
                         Align(
@@ -201,7 +231,6 @@ class _AdminProfilePageState extends ConsumerState<AdminManagementProfilePage> {
                         ),
                     ]),
                     _section(loc.adminMgmtPermissions, [
-                      Text(loc.adminMgmtEffective),
                       perms.when(
                         loading: () => const LinearProgressIndicator(),
                         error: (e, _) => Text(loc.adminMgmtFailed),
@@ -216,31 +245,9 @@ class _AdminProfilePageState extends ConsumerState<AdminManagementProfilePage> {
                           return Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Wrap(
-                                spacing: 6,
-                                children: effective
-                                    .map(
-                                      (x) => Chip(
-                                        label: Text(x),
-                                        visualDensity: VisualDensity.compact,
-                                      ),
-                                    )
-                                    .toList(),
-                              ),
-                              const SizedBox(height: 8),
-                              Text(loc.adminMgmtGranted),
-                              Wrap(
-                                spacing: 6,
-                                children: granted
-                                    .map(
-                                      (x) => Chip(
-                                        label: Text(x),
-                                        visualDensity: VisualDensity.compact,
-                                        backgroundColor: Colors.blue.shade50,
-                                      ),
-                                    )
-                                    .toList(),
-                              ),
+                              // L1: grouped, labelled, searchable -- the
+                              // old view was raw codes as bare chips.
+                              _permissionGroups(loc, effective, granted),
                               if (canManage)
                                 Row(
                                   children: [
@@ -357,6 +364,158 @@ class _AdminProfilePageState extends ConsumerState<AdminManagementProfilePage> {
     );
   }
 
+  Widget _warningBanner(IconData icon, String text) {
+    // Dark-aware warning tint, same pattern as the _StatusBadge in the
+    // commission top-ups page: the amber shades were light-only (a
+    // near-white fill in dark mode). The text color is the darker
+    // warningTextLight on light surfaces, which passes 4.5:1 on the tint.
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final color = dark ? AppColors.warningDark : AppColors.warningTextLight;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.14),
+        border: Border.all(color: color.withValues(alpha: 0.35)),
+        borderRadius: AppSpacing.borderRadiusMd,
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, size: 20, color: color),
+          const SizedBox(width: 8),
+          Expanded(child: Text(text)),
+        ],
+      ),
+    );
+  }
+
+  /// L1: effective permissions grouped by catalog group with plain
+  /// labels, a lock on owner-only codes, per-group counts, and a live
+  /// search. Explicitly granted codes keep the blue tint; the rest are
+  /// inherited from the default matrix. Codes outside the catalog
+  /// (future codes) are shown trailing under the Effective header.
+  Widget _permissionGroups(
+    AppLocalizations loc,
+    List<String> effective,
+    List<String> granted,
+  ) {
+    final grantedSet = granted.toSet();
+    final (:grouped, :ungrouped) = groupEffectivePermissions(
+      effective,
+      _permQuery,
+      labelOf: (c) => adminPermissionLabel(loc, c),
+    );
+    // Granted-chip tint: the old Colors.blue.shade50 was light-only.
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final grantedTint = (dark ? AppColors.infoDark : AppColors.infoLight)
+        .withValues(alpha: 0.14);
+    final sections = <Widget>[
+      TextField(
+        controller: _permSearchCtrl,
+        decoration: InputDecoration(
+          hintText: loc.adminMgmtPermSearch,
+          prefixIcon: const Icon(Icons.search),
+          border: const OutlineInputBorder(),
+          isDense: true,
+        ),
+        onChanged: (v) => setState(() => _permQuery = v),
+      ),
+      // Legend: a blue chip means explicitly granted; the rest are
+      // inherited from the default matrix.
+      Padding(
+        padding: const EdgeInsets.only(top: 8),
+        child: Chip(
+          label: Text(loc.adminMgmtGranted),
+          visualDensity: VisualDensity.compact,
+          backgroundColor: grantedTint,
+        ),
+      ),
+    ];
+    for (final entry in grouped.entries) {
+      sections.add(
+        Padding(
+          padding: const EdgeInsets.only(top: 12, bottom: 4),
+          child: Text(
+            '${adminPermissionGroupLabel(loc, entry.key)} (${entry.value.length})',
+            style: const TextStyle(fontWeight: FontWeight.w600),
+          ),
+        ),
+      );
+      sections.add(
+        Wrap(
+          spacing: 6,
+          runSpacing: 4,
+          children: entry.value
+              .map(
+                (c) => _permissionChip(
+                  loc,
+                  c,
+                  grantedSet.contains(c),
+                  grantedTint,
+                ),
+              )
+              .toList(),
+        ),
+      );
+    }
+    if (ungrouped.isNotEmpty) {
+      sections.add(
+        Padding(
+          padding: const EdgeInsets.only(top: 12, bottom: 4),
+          child: Text(
+            '${loc.adminMgmtEffective} (${ungrouped.length})',
+            style: const TextStyle(fontWeight: FontWeight.w600),
+          ),
+        ),
+      );
+      sections.add(
+        Wrap(
+          spacing: 6,
+          runSpacing: 4,
+          children: ungrouped
+              .map(
+                (c) => _permissionChip(
+                  loc,
+                  c,
+                  grantedSet.contains(c),
+                  grantedTint,
+                ),
+              )
+              .toList(),
+        ),
+      );
+    }
+    if (grouped.isEmpty && ungrouped.isEmpty) {
+      sections.add(
+        Padding(
+          padding: const EdgeInsets.only(top: 12),
+          child: Text(loc.noResults),
+        ),
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: sections,
+    );
+  }
+
+  Widget _permissionChip(
+    AppLocalizations loc,
+    String code,
+    bool granted,
+    Color grantedTint,
+  ) {
+    return Chip(
+      label: Text(adminPermissionLabel(loc, code)),
+      avatar: isOwnerOnlyPermission(code)
+          ? const Icon(Icons.lock, size: 14)
+          : null,
+      visualDensity: VisualDensity.compact,
+      backgroundColor: granted ? grantedTint : null,
+    );
+  }
+
   Widget _section(String title, List<Widget> children) {
     return Card(
       margin: const EdgeInsets.only(bottom: 12),
@@ -383,7 +542,12 @@ class _AdminProfilePageState extends ConsumerState<AdminManagementProfilePage> {
       children: [
         Expanded(
           flex: 2,
-          child: Text(label, style: const TextStyle(color: Colors.grey)),
+          child: Text(
+            label,
+            style: TextStyle(
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
         ),
         // Emails wrap cleanly after the '@' instead of mid-word.
         Expanded(flex: 3, child: Text(value.replaceAll('@', '@\u200B'))),
@@ -476,8 +640,11 @@ class _AdminProfilePageState extends ConsumerState<AdminManagementProfilePage> {
     final reason = await _askReason(context, loc);
     if (reason == null) return;
     final admins = await ref.read(adminsListProvider.future);
+    // L4: deactivated admins are not offered -- the server refuses
+    // them anyway (_admin_exec_supervisor checks the new supervisor
+    // is active), so offering them only produces a failed save.
     final candidates = admins
-        .where((a) => a.id != account.id && a.role != 'owner')
+        .where((a) => a.id != account.id && a.role != 'owner' && a.isActive)
         .toList();
     if (!context.mounted) return;
     final picked = await showDialog<String>(

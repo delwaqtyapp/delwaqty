@@ -70,9 +70,17 @@ final adminReceivingWalletsProvider =
           .listAdminReceivingWallets();
     });
 
+/// L3: true when the latest [adminIsOwnerProvider] read failed. The
+/// provider still fails closed to false, but callers can now tell
+/// "checked, not the owner" apart from "could not check" and warn.
+/// Owner-only permissions stay hidden from the grant/revoke lists
+/// until the check succeeds, by design (server enforcement stands).
+final adminOwnerCheckFailedProvider = StateProvider<bool>((ref) => false);
+
 final adminIsOwnerProvider = FutureProvider<bool>((ref) async {
   final uid = Supabase.instance.client.auth.currentUser?.id;
   if (uid == null) return false;
+  ref.read(adminOwnerCheckFailedProvider.notifier).state = false;
   try {
     final res = await Supabase.instance.client
         .from('users')
@@ -81,6 +89,7 @@ final adminIsOwnerProvider = FutureProvider<bool>((ref) async {
         .maybeSingle();
     return (res?['role'] as String?) == 'owner';
   } catch (_) {
+    ref.read(adminOwnerCheckFailedProvider.notifier).state = true;
     return false;
   }
 });

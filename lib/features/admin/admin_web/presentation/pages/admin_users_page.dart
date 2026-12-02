@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -21,64 +23,98 @@ class AdminUsersWebPage extends StatefulWidget {
 class _AdminUsersWebPageState extends State<AdminUsersWebPage> {
   final _searchCtrl = TextEditingController();
   String _roleFilter = 'all';
-  late Future<List<Map<String, dynamic>>> _future;
+  String _search = '';
+  Timer? _searchDebounce;
+
+  // F39: server-side search / filter / pagination (610
+  // admin_list_users). The page used to download up to 1000 users'
+  // email+phone and filter in Dart; now it pages 50 at a time.
+  static const _pageSize = 50;
+  List<Map<String, dynamic>> _users = [];
+  int _total = 0;
+  bool _loading = true;
+  bool _loadingMore = false;
+  Object? _error;
 
   static const _roles = ['all', 'customer', 'merchant', 'driver', 'admin'];
+
+  bool get _hasMore => _users.length < _total;
 
   @override
   void initState() {
     super.initState();
-    _future = _load();
+    _loadUsers(reset: true);
   }
 
   @override
   void dispose() {
+    _searchDebounce?.cancel();
     _searchCtrl.dispose();
     super.dispose();
   }
 
-  Future<List<Map<String, dynamic>>> _load() async {
-    final rows = await Supabase.instance.client
-        .from('users')
-        .select(
-          'id, email, full_name, phone, role, role_key, user_type, '
-          'account_status, verification_status, created_at',
-        )
-        .order('created_at', ascending: false)
-        .limit(1000);
-    return (rows as List).cast<Map<String, dynamic>>();
-  }
-
-  void _refresh() => setState(() => _future = _load());
-
-  String _displayRole(Map<String, dynamic> u) {
-    final role = (u['role'] ?? u['user_type'] ?? '').toString();
-    final roleKey = (u['role_key'] ?? '').toString();
-    if (roleKey == 'owner') return 'owner';
-    if (role.isEmpty) return 'customer';
-    return role;
-  }
-
-  List<Map<String, dynamic>> _applyFilters(List<Map<String, dynamic>> users) {
-    final q = _searchCtrl.text.trim().toLowerCase();
-    return users.where((u) {
-      final role = _displayRole(u);
-      final isAdminTier =
-          role == 'admin' || role == 'owner' || role == 'supervisor';
-      if (_roleFilter == 'admin') {
-        if (!isAdminTier) return false;
-      } else if (_roleFilter != 'all' && role != _roleFilter) {
-        return false;
+  Future<void> _loadUsers({required bool reset}) async {
+    if (reset) {
+      setState(() {
+        _loading = true;
+        _error = null;
+        _users = [];
+        _total = 0;
+      });
+    } else {
+      setState(() => _loadingMore = true);
+    }
+    try {
+      final res = await Supabase.instance.client.rpc(
+        'admin_list_users',
+        params: {
+          if (_search.isNotEmpty) 'p_search': _search,
+          // The Admin chip means the whole admin tier; the RPC's
+          // 'admin_tier' value matches it server-side.
+          if (_roleFilter != 'all')
+            'p_role': _roleFilter == 'admin' ? 'admin_tier' : _roleFilter,
+          'p_limit': _pageSize,
+          'p_offset': reset ? 0 : _users.length,
+        },
+      );
+      if (!mounted) return;
+      final map = res is Map ? Map<String, dynamic>.from(res) : {};
+      if ((map['ok'] as bool? ?? false) != true) {
+        setState(() {
+          _loading = false;
+          _loadingMore = false;
+          _error = (map['code'] as String?) ?? 'error';
+        });
+        return;
       }
-      if (q.isEmpty) return true;
-      final hay = [
-        u['full_name'],
-        u['name'],
-        u['email'],
-        u['phone'],
-      ].whereType<String>().join(' ').toLowerCase();
-      return hay.contains(q);
-    }).toList();
+      final rows = ((map['users'] as List?) ?? const [])
+          .map((e) => Map<String, dynamic>.from(e as Map))
+          .toList();
+      setState(() {
+        _loading = false;
+        _loadingMore = false;
+        _total = (map['total'] as num?)?.toInt() ?? 0;
+        _users = reset ? rows : [..._users, ...rows];
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _loadingMore = false;
+        _error = e;
+      });
+    }
+  }
+
+  void _refresh() => _loadUsers(reset: true);
+
+  void _onSearchChanged(String value) {
+    _searchDebounce?.cancel();
+    _searchDebounce = Timer(const Duration(milliseconds: 400), () {
+      if (!mounted) return;
+      setState(() => _search = value.trim());
+      _loadUsers(reset: true);
+    });
   }
 
   @override
@@ -103,7 +139,7 @@ class _AdminUsersWebPageState extends State<AdminUsersWebPage> {
               Expanded(
                 child: TextField(
                   controller: _searchCtrl,
-                  onChanged: (_) => setState(() {}),
+                  onChanged: _onSearchChanged,
                   decoration: InputDecoration(
                     hintText: l10n.adminUsersSearchHint,
                     prefixIcon: const Icon(Icons.search_rounded),
@@ -132,19 +168,21 @@ class _AdminUsersWebPageState extends State<AdminUsersWebPage> {
                 ChoiceChip(
                   label: Text(_roleLabel(l10n, r)),
                   selected: _roleFilter == r,
-                  onSelected: (_) => setState(() => _roleFilter = r),
+                  onSelected: (_) {
+                    setState(() => _roleFilter = r);
+                    _loadUsers(reset: true);
+                  },
                 ),
             ],
           ),
           const SizedBox(height: 20),
           Expanded(
-            child: FutureBuilder<List<Map<String, dynamic>>>(
-              future: _future,
-              builder: (context, snap) {
-                if (snap.connectionState != ConnectionState.done) {
+            child: Builder(
+              builder: (context) {
+                if (_loading) {
                   return AdminLoadingState(label: l10n.adminLoadingLiveStats);
                 }
-                if (snap.hasError) {
+                if (_error != null) {
                   // Scrollable so a tall error state never overflows
                   // vertically on small screens.
                   return LayoutBuilder(
@@ -155,27 +193,49 @@ class _AdminUsersWebPageState extends State<AdminUsersWebPage> {
                           minHeight: constraints.maxHeight,
                         ),
                         child: AdminErrorState(
-                          message: appErrorText(context, snap.error!),
+                          message: _error is String
+                              ? _userListError(l10n, _error! as String)
+                              : appErrorText(context, _error!),
                           onRetry: _refresh,
                         ),
                       ),
                     ),
                   );
                 }
-                final users = _applyFilters(snap.data ?? const []);
-                if (users.isEmpty) {
+                if (_users.isEmpty) {
                   return Center(child: Text(l10n.noResults));
                 }
                 return RefreshIndicator(
-                  onRefresh: () async {
-                    _refresh();
-                    await _future;
-                  },
-                  child: ListView.separated(
-                    itemCount: users.length,
-                    separatorBuilder: (_, _) => const Divider(height: 1),
-                    itemBuilder: (context, i) =>
-                        _UserRow(user: users[i], l10n: l10n),
+                  onRefresh: () => _loadUsers(reset: true),
+                  child: Column(
+                    children: [
+                      Expanded(
+                        child: ListView.separated(
+                          itemCount: _users.length,
+                          separatorBuilder: (_, _) => const Divider(height: 1),
+                          itemBuilder: (context, i) =>
+                              _UserRow(user: _users[i], l10n: l10n),
+                        ),
+                      ),
+                      if (_hasMore)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 8),
+                          child: OutlinedButton(
+                            onPressed: _loadingMore
+                                ? null
+                                : () => _loadUsers(reset: false),
+                            child: _loadingMore
+                                ? const SizedBox(
+                                    width: 16,
+                                    height: 16,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                    ),
+                                  )
+                                : Text(l10n.loadMore),
+                          ),
+                        ),
+                    ],
                   ),
                 );
               },
@@ -294,4 +354,15 @@ class _Chip extends StatelessWidget {
       ),
     );
   }
+}
+
+/// F39: server list codes are not user-facing; map the known ones to
+/// localized strings. Anything unknown is shown as-is (a code is still
+/// more useful than a blank error).
+String _userListError(AppLocalizations l10n, String code) {
+  return switch (code) {
+    'FORBIDDEN' => l10n.adminUsersListForbidden,
+    'INVALID_ROLE' => l10n.adminUsersInvalidRole,
+    _ => code,
+  };
 }

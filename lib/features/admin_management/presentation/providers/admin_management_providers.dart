@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../domain/entities/admin_account.dart';
 import '../../domain/repositories/admin_management_repository.dart';
@@ -20,6 +21,33 @@ final adminManagementRepositoryProvider = Provider<AdminManagementRepository>((
 /// All admins (extended identity contract). Refresh to pick up changes.
 final adminsListProvider = FutureProvider<List<AdminAccount>>((ref) async {
   return ref.watch(adminManagementRepositoryProvider).fetchAdmins();
+});
+
+/// L5: server-searched admins. An empty query is the full list, so the
+/// list page watches this one provider and debounces the query itself.
+final adminsSearchProvider = FutureProvider.family<List<AdminAccount>, String>((
+  ref,
+  query,
+) async {
+  return ref
+      .watch(adminManagementRepositoryProvider)
+      .fetchAdmins(search: query.isEmpty ? null : query);
+});
+
+/// F24: the current user's effective permission codes, via the existing
+/// get_admin_permissions RPC (self-read is allowed). Note the owner is
+/// NOT in this set for FINANCIAL_VIEW / SETTINGS_VIEW -- the RPC's
+/// owner set (v_all) doesn't list them -- so gates must OR in
+/// adminIsOwnerProvider separately. The server still enforces every
+/// mutation; this is navigation only.
+final myAdminPermissionsProvider = FutureProvider<Set<String>>((ref) async {
+  final uid = Supabase.instance.client.auth.currentUser?.id;
+  if (uid == null) return const {};
+  final perms = await ref.watch(adminPermissionsProvider(uid).future);
+  final effective = (perms['effective'] as List? ?? const []).map(
+    (e) => e.toString(),
+  );
+  return effective.toSet();
 });
 
 /// Single admin resolved from the list by id.

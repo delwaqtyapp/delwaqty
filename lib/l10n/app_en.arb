@@ -2030,6 +2030,38 @@
   "adminMgmtAll": "All",
   "adminMgmtRoleOwner": "Owner",
   "adminMgmtRoleAdmin": "Admin",
+  "adminMgmtRoleCountryAdmin": "Country admin",
+  "adminMgmtRoleGovernorateAdmin": "Governorate admin",
+  "adminMgmtRoleCenterAdmin": "Center admin",
+  "adminMgmtRoleVillageAdmin": "Village admin",
+  "adminMgmtVerificationGrantOwnerOnly": "This admin holds the verification grant. Only the owner can demote or deactivate them.",
+  "adminMgmtPermSearch": "Search permissions...",
+  "adminOwnerCheckFailed": "Could not verify whether you are the owner. Owner-only permissions are not offered until the owner check succeeds; other actions are checked when you try them.",
+  "adminPromoteRegionRequired": "Choose a region first — an admin without a region is unscoped.",
+  "adminPromotePermsLoadFailed": "Could not load the current permissions. Try again before saving.",
+  "adminForbiddenTitle": "Not allowed",
+  "adminForbiddenBody": "You don't have permission to open this section.",
+  "adminWalletConfirmTitle": "Confirm transfer",
+  "adminWalletLookupFirst": "Look up the account holder first, then confirm.",
+  "adminWalletConfirmBody": "Send {amount} to {holder}? The new balance will be {balance}.",
+  "@adminWalletConfirmBody": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      },
+      "holder": {
+        "type": "String"
+      },
+      "balance": {
+        "type": "String"
+      }
+    }
+  },
+  "adminWalletInsufficientBalance": "This debit is larger than the current balance, so it would be rejected.",
+  "adminWalletLookupForbidden": "Only the owner can look up wallet holders.",
+  "adminWalletAccountNotFound": "No account was found for this ID.",
+  "memberRestoreSuccess": "Account restored",
+  "memberRestoreFailed": "Could not restore the account",
   "adminMgmtStatusActive": "Active",
   "adminMgmtStatusInactive": "Inactive",
   "adminMgmtSortCreated": "Newest",
@@ -2724,6 +2756,8 @@
   "askPickupHandoff": "Ask the merchant or sender for their code when collecting the items.",
   "adminUsersPageSubtitle": "Every registered account on the platform",
   "adminUsersSearchHint": "Search by name, email, or phone...",
+  "adminUsersListForbidden": "You don't have permission to list users.",
+  "adminUsersInvalidRole": "Unknown role filter.",
   "joinedDate": "Joined",
   "posCashier": "Cashier (POS)",
   "posCompleteSale": "Complete Sale",

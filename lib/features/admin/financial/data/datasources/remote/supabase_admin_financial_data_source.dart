@@ -320,6 +320,20 @@ class AdminFinancialDataSource {
     return Map<String, dynamic>.from(res as Map);
   }
 
+  /// F28 (610): owner-only wallet holder lookup -- who owns this
+  /// account id, and what is in the wallet right now. The adjust and
+  /// direct top-up dialogs show this before the operator confirms, so
+  /// a mistyped id shows the wrong holder instead of silently moving
+  /// someone else's money.
+  Future<Map<String, dynamic>> lookupWalletHolder(String accountId) async {
+    final res = await _client.rpc(
+      'admin_lookup_wallet_holder',
+      params: {'p_account_id': accountId},
+    );
+    if (res == null) return {};
+    return Map<String, dynamic>.from(res as Map);
+  }
+
   /// Owner-only signed wallet adjustment (migration 131). Negative amounts
   /// debit; the server floors at zero and writes a ledger + audit row.
   Future<Map<String, dynamic>> walletAdjust({

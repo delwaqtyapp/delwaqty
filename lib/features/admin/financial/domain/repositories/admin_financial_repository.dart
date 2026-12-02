@@ -70,6 +70,9 @@ abstract class AdminFinancialRepository {
   Future<Map<String, dynamic>> platformCollectionAudit();
   Future<Map<String, dynamic>> platformSettlementAudit();
 
+  /// F28 (610): owner-only wallet holder lookup (identity + balance).
+  Future<Map<String, dynamic>> lookupWalletHolder(String accountId);
+
   /// Owner-only signed wallet adjustment (+/-, mandatory note).
   Future<Map<String, dynamic>> walletAdjust({
     required String accountId,

@@ -4290,5 +4290,9 @@
   "workRequestsTabIdVerifications": "ID verification",
   "idVerificationsEmpty": "No verification requests here",
   "idVerificationRejectReasonHint": "Write the rejection reason here",
-  "idVerificationReasonShownToCustomer": "The customer will see this reason"
+  "idVerificationReasonShownToCustomer": "The customer will see this reason",
+  "driverNotOperational": "Your account cannot make deliveries right now. Contact support.",
+  "@driverNotOperational": {
+    "description": "Shown to a captain whose account is suspended or deactivated when a delivery-lifecycle RPC returns driver_not_operational."
+  }
 }

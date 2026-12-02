@@ -11416,4 +11416,8 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get idVerificationReasonShownToCustomer => 'السبب هيظهر للعميل';
+
+  @override
+  String get driverNotOperational =>
+      'حسابك لا يمكنه إتمام التسليم حالياً. تواصل مع الدعم.';
 }

@@ -139,6 +139,8 @@ dynamic _readStringField(Object? error, String name) {
 String appErrorMessage(AppLocalizations l10n, Object? error) {
   final delegation = _delegationErrorText(l10n, error);
   if (delegation != null) return delegation;
+  final driverLifecycle = _driverLifecycleErrorText(l10n, error);
+  if (driverLifecycle != null) return driverLifecycle;
   switch (classifyAppError(error)) {
     case AppErrorKind.network:
       return l10n.noConnection;
@@ -236,6 +238,19 @@ String adminActionErrorMessage(AppLocalizations l10n, Object? error) {
 /// Permission-delegation refusals (migration 554) arrive as 42501 or P0001, so
 /// they are matched by their message text, before the generic mapping would
 /// turn them into "not allowed" or "something went wrong".
+/// Delivery-lifecycle RPCs (driver_arrive, start_trip, complete_delivery,
+/// complete_delivery_no_code) reject a suspended or deactivated captain with
+/// the machine reason driver_not_operational; give the captain a sentence
+/// instead of the generic "something went wrong".
+String? _driverLifecycleErrorText(AppLocalizations l10n, Object? error) {
+  final raw = (_readStringField(error, 'message') ?? error.toString())
+      .toLowerCase();
+  if (raw.contains('driver_not_operational')) {
+    return l10n.driverNotOperational;
+  }
+  return null;
+}
+
 String? _delegationErrorText(AppLocalizations l10n, Object? error) {
   final raw = (_readStringField(error, 'message') ?? error.toString())
       .toLowerCase();

@@ -210,14 +210,19 @@ BEGIN
   END IF;
   v_m := round(COALESCE(o.subtotal, 0) * v_m_rate / 100, 2);
   PERFORM public._mwallet_post(o.merchant_id, 'commission', -v_m, p_order_id, 'order delivered', NULL);
+  -- 616 N4: rows are written as 'settled' (fulfilled_at = now()), never
+  -- 'computed': the commission was debited from the merchant wallet just
+  -- above, and the merchant already paid the driver directly, so
+  -- finalize_driver_earnings (which pays out every 'computed', unlinked row
+  -- by member_id) must not see these rows or the driver is paid twice.
   -- 616 N4: direct orders must also appear in platform_commissions /
   -- my_order_commission, like settlement-written orders. _record_order_settlement
   -- returns early for direct orders, so this is the only place the row lands.
   INSERT INTO public.platform_commissions
     (member_id, reference_type, reference_id, gross_amount, commission_rate,
-     commission_amount, net_amount, currency, status)
+     commission_amount, net_amount, currency, status, fulfilled_at)
   VALUES (v_merchant_owner, 'order', p_order_id, COALESCE(o.subtotal, 0), v_m_rate,
-          v_m, COALESCE(o.subtotal, 0) - v_m, 'EGP', 'computed')
+          v_m, COALESCE(o.subtotal, 0) - v_m, 'EGP', 'settled', now())
   ON CONFLICT (reference_type, reference_id) DO NOTHING;
   IF o.driver_id IS NOT NULL THEN
     SELECT q.fee INTO v_base FROM public.order_delivery_quotes q WHERE q.order_id = p_order_id AND q.status = 'accepted';
@@ -233,9 +238,9 @@ BEGIN
     -- 'order_driver' row (gross = delivery fee / accepted quote).
     INSERT INTO public.platform_commissions
       (member_id, reference_type, reference_id, gross_amount, commission_rate,
-       commission_amount, net_amount, currency, status)
+       commission_amount, net_amount, currency, status, fulfilled_at)
     VALUES (v_driver_uid, 'order_driver', p_order_id, v_base, v_d_rate,
-            v_d, v_base - v_d, 'EGP', 'computed')
+            v_d, v_base - v_d, 'EGP', 'settled', now())
     ON CONFLICT (reference_type, reference_id) DO NOTHING;
   END IF;
 END;

@@ -184,7 +184,9 @@ class MerchantPayoutsApi {
       ),
     );
     return (map['requests'] as List<dynamic>)
-        .map((e) => WithdrawalRequest.fromRow(Map<String, dynamic>.from(e as Map)))
+        .map(
+          (e) => WithdrawalRequest.fromRow(Map<String, dynamic>.from(e as Map)),
+        )
         .toList();
   }
 

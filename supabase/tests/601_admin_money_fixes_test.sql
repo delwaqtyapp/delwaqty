@@ -76,9 +76,9 @@ BEGIN
     (d2,du2,'601 d2','approved',true,true,true,ARRAY['parcel']::text[],15,20);
   INSERT INTO public.driver_earnings(driver_id,type,amount,description) VALUES
     (d1,'trip',500,'601 fixture'),(d2,'trip',100,'601 fixture');
-  DELETE FROM public.financial_receiving_accounts WHERE method = 'zz601';
+  DELETE FROM public.financial_receiving_accounts WHERE method = 'other';
   INSERT INTO public.financial_receiving_accounts(method, display_name, account_identifier, is_active)
-    VALUES ('zz601','zz601 active','ACC-601-SECRET',true);
+    VALUES ('other','zz601 active','ACC-601-SECRET',true);
   INSERT INTO public.wallet_funding_requests(id,user_id,amount,method,reference,status)
     VALUES (fr1,c1,75,'bank','601-H3-self','pending'),
            (fr2,c1,75,'bank','601-H3-ok','pending');
@@ -164,7 +164,7 @@ BEGIN
   SELECT count(*) INTO n FROM public.financial_receiving_accounts;
   IF n <> 0 THEN RAISE EXCEPTION '601 H2: plain user still reads receiving accounts, saw %', n; END IF;
   PERFORM pg_temp.as_user(fa);
-  SELECT count(*) INTO n FROM public.financial_receiving_accounts WHERE method = 'zz601';
+  SELECT count(*) INTO n FROM public.financial_receiving_accounts WHERE method = 'other';
   IF n <> 1 THEN RAISE EXCEPTION '601 H2: permission holder lost table access, saw %', n; END IF;
   RESET ROLE;
   PERFORM set_config('role','authenticated',true);

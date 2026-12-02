@@ -17,7 +17,10 @@ import re
 import subprocess
 import tempfile
 
-REPO = 'delwaqtyapp/delwaqty'
+# Release assets live in the PUBLIC builds repo (owner direction 2026-12-02):
+# cashiers read them anonymously, which a private code repo would break. The
+# publish step authenticates with GH_TOKEN = a token scoped to that repo only.
+REPO = 'delwaqtyapp/delwaqty-builds'
 TAG = 'development'
 CHANNELS = ('cashier-net8', 'cashier-net48')
 NOTES = 'تحديث الكاشير'

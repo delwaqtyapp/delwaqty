@@ -11,7 +11,7 @@ concurrency:
   group: delwaqty-development-publisher
   cancel-in-progress: false
 permissions:
-  contents: write
+  contents: read
   actions: read
 jobs:
   publish:
@@ -31,5 +31,8 @@ jobs:
       - name: Publish signed, verified APKs
         env:
           GH_TOKEN: ${{ github.token }}
+          # Scoped to delwaqtyapp/delwaqty-builds only; the workflow token
+          # cannot write another repo's releases.
+          RELEASES_TOKEN: ${{ secrets.BUILDS_RELEASE_TOKEN }}
           CI_RUN: ${{ inputs.ci_run }}
         run: python3 tool/publish_development.py "$CI_RUN"

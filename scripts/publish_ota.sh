@@ -84,19 +84,27 @@ for flavor in "${!FLAVORS[@]}"; do
   scripts/slim_apk.sh "$SRC" "$SRC"
 done
 
-# ── 3. Create GitHub release (overwrite if the tag already exists) ──
+# ── 3. Create GitHub release (upload-replace, never delete+recreate) ──
+# Releases live in the PUBLIC builds repo (owner direction 2026-12-02): the
+# code repo is private and installed apps read releases anonymously. GH_TOKEN
+# must be a token scoped to that repo only. Deleting the tag would open a
+# window where no release exists for clients, so an existing tag is edited
+# and each asset replaced atomically with --clobber instead.
+GH_REPO="delwaqtyapp/delwaqty-builds"
 echo ""
 echo "── Publishing to GitHub Releases ──────────────"
-if gh release view "$TAG" >/dev/null 2>&1; then
-  gh release delete "$TAG" --yes >/dev/null 2>&1 || true
+if gh release view "$TAG" --repo "$GH_REPO" >/dev/null 2>&1; then
+  gh release edit "$TAG" --repo "$GH_REPO" --latest --title "Delwaqty $TAG" \
+    --notes "OTA build $NEW_VERSION for customer / admin / driver / provider." >/dev/null
+else
+  gh release create "$TAG" --repo "$GH_REPO" --title "Delwaqty $TAG" --latest \
+    --notes "OTA build $NEW_VERSION for customer / admin / driver / provider."
 fi
-gh release create "$TAG" --title "Delwaqty $TAG" --latest \
-  --notes "OTA build $NEW_VERSION for customer / admin / driver / provider."
 
 for flavor in "${!RENAMES[@]}"; do
   TMP_APK="/data/data/com.termux/files/usr/tmp/opencode/${RENAMES[$flavor]}.apk"
   cp "build/app/outputs/flutter-apk/app-${flavor}-debug.apk" "$TMP_APK"
-  gh release upload "$TAG" "$TMP_APK" --clobber >/dev/null
+  gh release upload "$TAG" "$TMP_APK" --repo "$GH_REPO" --clobber >/dev/null
   echo "  uploaded ${RENAMES[$flavor]}.apk"
 done
 # ── 4. Update ota/versions.json ───────────────────────────────────
@@ -119,7 +127,7 @@ PYEOF
 # Upload the OTA manifest as a release asset too — served via the immutable
 # per-tag URL /releases/download/<tag>/versions.json which the apps fetch via
 # the GitHub API "latest tag" lookup (no raw-file or redirect cache delay).
-gh release upload "$TAG" "ota/versions.json" --clobber >/dev/null
+gh release upload "$TAG" "ota/versions.json" --repo "$GH_REPO" --clobber >/dev/null
 echo "  uploaded versions.json"
 
 echo ""

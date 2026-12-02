@@ -22,7 +22,7 @@ BEGIN
     (r1,c,drs,'courier','motorcycle','matched','pending','cash',30,0,0,0.001,0.001),
     (r2,c,drs,'courier','motorcycle','arrived','pending','cash',30,0,0,0.001,0.001),
     (r3,c,drs,'courier','motorcycle','inTrip','pending','cash',30,0,0,0.001,0.001),
-    (r4,c,du,'courier','motorcycle','inTrip','pending','cash',30,0,0,0.001,0.001),
+    (r4,c,dr,'courier','motorcycle','inTrip','pending','cash',30,0,0,0.001,0.001),
     (r5,c,dri,'courier','motorcycle','matched','pending','cash',30,0,0,0.001,0.001),
     (r6,c,drs,'courier','motorcycle','inTrip','pending','cash',30,0,0,0.001,0.001);
 

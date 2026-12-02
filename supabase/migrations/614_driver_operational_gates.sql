@@ -7,6 +7,9 @@
 -- via _record_delivery_earnings. Each RPC now requires
 -- _driver_operational(p_driver_id) right after the ownership check, before
 -- any ride-state read (no state oracle for suspended captains).
+-- Only 'suspended' and 'banned' accounts are blocked (the set create_order
+-- blocks); 'restricted' and 'deactivated' accounts are deliberately not
+-- blocked (decision 2026-12-02).
 -- complete_delivery_for_driver delegates to the gated 5-arg function, so it
 -- needs no change. complete_delivery(p_order_id) is the retired owner-only
 -- surface (LEGACY_RETIRED for non-owners) and is unchanged.

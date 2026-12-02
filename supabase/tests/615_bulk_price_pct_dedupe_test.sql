@@ -25,8 +25,10 @@ BEGIN
   PERFORM set_config('role','none',true);
   SELECT price INTO v_price FROM public.products WHERE id=p1;
   ASSERT v_price = 110, '615A price: ' || v_price;
-  SELECT count(*) INTO n FROM public.pos_price_history WHERE merchant_id=m AND client_op_id=op1;
-  ASSERT n = 2, '615A history rows: ' || n;
+  SELECT count(*) INTO n FROM public.pos_price_history WHERE merchant_id=m AND client_op_id=op1 AND product_id IS NOT NULL;
+  ASSERT n = 2, '615A: history rows must equal the product count, got: ' || n;
+  SELECT count(*) INTO n FROM public.pos_price_history WHERE merchant_id=m AND client_op_id=op1 AND product_id IS NULL;
+  ASSERT n = 1, '615A marker rows: ' || n;
 
   -- 615B: a resend of the same op id reports duplicate and does not compound.
   PERFORM set_config('role','authenticated',true);
@@ -35,8 +37,10 @@ BEGIN
   PERFORM set_config('role','none',true);
   SELECT price INTO v_price FROM public.products WHERE id=p1;
   ASSERT v_price = 110, '615B compounded: ' || v_price;
-  SELECT count(*) INTO n FROM public.pos_price_history WHERE merchant_id=m AND client_op_id=op1;
+  SELECT count(*) INTO n FROM public.pos_price_history WHERE merchant_id=m AND client_op_id=op1 AND product_id IS NOT NULL;
   ASSERT n = 2, '615B history grew: ' || n;
+  SELECT count(*) INTO n FROM public.pos_price_history WHERE merchant_id=m AND client_op_id=op1 AND product_id IS NULL;
+  ASSERT n = 1, '615B marker duplicated: ' || n;
 
   -- 615C: a new op id applies again.
   PERFORM set_config('role','authenticated',true);

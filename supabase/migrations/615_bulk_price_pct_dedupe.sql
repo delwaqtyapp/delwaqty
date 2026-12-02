@@ -2,11 +2,13 @@
 -- bulk_price_pct op had no client_op_id dedupe: unlike the other op types
 -- (which dedupe on (merchant_id, client_op_id) or idempotency_key), a resent
 -- bulk raise compounded - two deliveries of the same op applied the
--- percentage twice to every available product. The history rows now carry
--- the op id under a partial unique index, and the op reports
--- ok:true duplicate:true and skips the price UPDATE when the marker already
--- exists, the same shape the sale op uses. The unique index makes a
--- concurrent resend fail closed.
+-- percentage twice to every available product. Each op now writes one marker
+-- row (product_id NULL) under a partial unique index on
+-- (merchant_id, client_op_id) before touching prices; a repeat op conflicts
+-- on the marker, reports ok:true duplicate:true (the shape the sale op uses)
+-- and skips the price UPDATE. The index makes a concurrent resend fail
+-- closed, and because only marker rows are indexed, every per-product
+-- history row (stamped with the same op id) survives.
 -- The function body is the live prod definition with only this change.
 -- Signature, SECURITY DEFINER, search_path and existing grants are unchanged
 -- (CREATE OR REPLACE keeps the ACL). Precondition pins the live body by
@@ -23,7 +25,8 @@ END $a0$;
 
 ALTER TABLE public.pos_price_history ADD COLUMN IF NOT EXISTS client_op_id uuid;
 CREATE UNIQUE INDEX IF NOT EXISTS pos_price_history_client_op_uq
-  ON public.pos_price_history (merchant_id, client_op_id) WHERE client_op_id IS NOT NULL;
+  ON public.pos_price_history (merchant_id, client_op_id)
+  WHERE client_op_id IS NOT NULL AND product_id IS NULL;
 
 CREATE OR REPLACE FUNCTION public.cashier_sync_push(p_merchant_id uuid, p_ops jsonb)
  RETURNS jsonb
@@ -375,21 +378,26 @@ BEGIN
         v_results := v_results || jsonb_build_object('op_id', v_op_id, 'ok', true);
       WHEN 'bulk_price_pct' THEN
         v_pct := (v_op->'payload'->>'pct')::numeric;
-        -- 615: dedupe on the client op id. The history rows carry it and the
-        -- partial unique index makes a concurrent resend fail closed: zero
-        -- inserted rows with the marker present means this op already ran,
-        -- so the price UPDATE is skipped instead of compounding the raise.
-        -- A NULL op id never conflicts, matching the other op types.
+        -- 615: dedupe on the client op id. One marker row (product_id NULL)
+        -- per (merchant, op) sits under the partial unique index, so a resent
+        -- or concurrently-delivered op conflicts on the marker and is
+        -- reported duplicate without touching prices. The per-product history
+        -- rows keep the op id too; the index only covers marker rows, so no
+        -- history row is lost. A NULL op id never dedupes, matching the
+        -- other op types.
+        IF v_op_id IS NOT NULL THEN
+          INSERT INTO public.pos_price_history (merchant_id, product_id, old_price, new_price, source, changed_by, client_op_id)
+          VALUES (p_merchant_id, NULL, NULL, 0, 'bulk_pct', v_uid, v_op_id)
+          ON CONFLICT (merchant_id, client_op_id) WHERE client_op_id IS NOT NULL AND product_id IS NULL DO NOTHING;
+          GET DIAGNOSTICS v_inserted = ROW_COUNT;
+          IF v_inserted = 0 THEN
+            v_results := v_results || jsonb_build_object('op_id', v_op_id, 'ok', true, 'duplicate', true);
+            CONTINUE;
+          END IF;
+        END IF;
         INSERT INTO public.pos_price_history (merchant_id, product_id, old_price, new_price, source, changed_by, client_op_id)
         SELECT p_merchant_id, id, price, round(price * (1 + v_pct / 100), 2), 'bulk_pct', v_uid, v_op_id
-          FROM public.products WHERE merchant_id = p_merchant_id AND is_available
-        ON CONFLICT (merchant_id, client_op_id) WHERE client_op_id IS NOT NULL DO NOTHING;
-        GET DIAGNOSTICS v_inserted = ROW_COUNT;
-        IF v_inserted = 0 AND EXISTS (SELECT 1 FROM public.pos_price_history
-                                       WHERE merchant_id = p_merchant_id AND client_op_id = v_op_id) THEN
-          v_results := v_results || jsonb_build_object('op_id', v_op_id, 'ok', true, 'duplicate', true);
-          CONTINUE;
-        END IF;
+          FROM public.products WHERE merchant_id = p_merchant_id AND is_available;
         UPDATE public.products
            SET price = round(price * (1 + v_pct / 100), 2), updated_at = now()
          WHERE merchant_id = p_merchant_id AND is_available;

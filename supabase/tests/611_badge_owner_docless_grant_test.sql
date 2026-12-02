@@ -72,8 +72,11 @@ BEGIN
     '611C: doc-less owner grant not audited with the bypass marker';
 
   -- 611D: the status the drawer reads: badge granted, still not eligible,
-  -- missing documents still listed.
+  -- missing documents still listed. get_verified_badge_status requires an
+  -- active-admin uid (481), so call it as the owner (role stays postgres).
+  PERFORM set_config('request.jwt.claim.sub', o::text, true);
   v_s := public.get_verified_badge_status(d6);
+  PERFORM set_config('request.jwt.claim.sub', '', true);
   ASSERT (v_s->>'badge')::boolean IS TRUE, '611D: badge flag not reflected: ' || v_s::text;
   ASSERT (v_s->>'eligible')::boolean IS NOT TRUE, '611D: doc-less member must not read eligible: ' || v_s::text;
   ASSERT v_s->'missing_documents' @> '["driving_license","id_card"]'::jsonb

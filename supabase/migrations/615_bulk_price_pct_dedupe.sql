@@ -28,6 +28,13 @@ CREATE UNIQUE INDEX IF NOT EXISTS pos_price_history_client_op_uq
   ON public.pos_price_history (merchant_id, client_op_id)
   WHERE client_op_id IS NOT NULL AND product_id IS NULL;
 
+-- 471 pin: the new column changes pos_price_history's column-privilege
+-- surface, so the 471 snapshot drifts. Re-pin deliberately (556/563
+-- pattern); without it cashier_policy_pin_drift() reports the table forever.
+INSERT INTO public.cashier_policy_pins(table_name, pin)
+VALUES ('pos_price_history', public._cashier_policy_set_md5('pos_price_history'))
+ON CONFLICT (table_name) DO UPDATE SET pin = EXCLUDED.pin, pinned_at = now();
+
 CREATE OR REPLACE FUNCTION public.cashier_sync_push(p_merchant_id uuid, p_ops jsonb)
  RETURNS jsonb
  LANGUAGE plpgsql

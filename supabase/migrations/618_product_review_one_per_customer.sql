@@ -33,10 +33,15 @@ CREATE UNIQUE INDEX IF NOT EXISTS reviews_one_per_user_product
   WHERE product_id IS NOT NULL;
 
 DO $post618$
+DECLARE
+  v_def text;
 BEGIN
-  ASSERT EXISTS (
-    SELECT 1 FROM pg_indexes
-     WHERE schemaname = 'public' AND indexname = 'reviews_one_per_user_product'),
-    '618: reviews_one_per_user_product was not created';
+  SELECT indexdef INTO v_def FROM pg_indexes
+   WHERE schemaname = 'public' AND indexname = 'reviews_one_per_user_product';
+  ASSERT v_def IS NOT NULL, '618: reviews_one_per_user_product was not created';
+  ASSERT v_def LIKE 'CREATE UNIQUE INDEX%'
+     AND v_def LIKE '%(user_id, product_id)%'
+     AND v_def LIKE '%WHERE (product_id IS NOT NULL)%',
+    '618: reviews_one_per_user_product has the wrong definition: ' || v_def;
 END
 $post618$;

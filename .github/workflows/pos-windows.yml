@@ -356,8 +356,11 @@ jobs:
     if: ${{ github.event.inputs.publish == 'true' }}
     needs: build-cashier
     runs-on: ubuntu-latest
+    # BUILDS_RELEASE_TOKEN is an Environment secret restricted to master and
+    # carries the release write; the workflow token needs nothing.
+    environment: builds-release
     permissions:
-      contents: write # gh release upload only
+      contents: read
     steps:
       - name: Refuse to publish from anywhere but master
         run: |

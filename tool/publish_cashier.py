@@ -17,16 +17,19 @@ import re
 import subprocess
 import tempfile
 
-# Release assets live in the PUBLIC builds repo (owner direction 2026-12-02):
-# cashiers read them anonymously, which a private code repo would break. The
-# publish step authenticates with GH_TOKEN = a token scoped to that repo only.
+# Release assets live in the PUBLIC builds repo: cashiers read them
+# anonymously, which a private code repo would break. The publish step
+# authenticates with GH_TOKEN = a token scoped to that repo only.
 REPO = 'delwaqtyapp/delwaqty-builds'
+# The workflow identity stays the CODE repo: GITHUB_WORKFLOW_REF names the
+# repository the workflow runs in, which is not where releases are kept.
+CODE_REPO = 'delwaqtyapp/delwaqty'
 TAG = 'development'
 CHANNELS = ('cashier-net8', 'cashier-net48')
 NOTES = 'تحديث الكاشير'
 # The workflow must run from the default branch; the publisher code is the
 # master commit that started the run, never the built ref.
-WORKFLOW = f'{REPO}/.github/workflows/pos-windows.yml@refs/heads/master'
+WORKFLOW = f'{CODE_REPO}/.github/workflows/pos-windows.yml@refs/heads/master'
 MAX_INSTALLER_BYTES = 500 * 1024 * 1024
 SHA_RE = re.compile(r'[0-9a-f]{40}')
 # Immutable, version- and runtime-specific installer names. The release asset

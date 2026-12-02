@@ -16,11 +16,11 @@ import subprocess
 import tempfile
 
 REPO = 'delwaqtyapp/delwaqty'
-# Release assets live in the PUBLIC builds repo (owner direction 2026-12-02):
-# installed apps and cashiers read them anonymously, which a private code
-# repo would break. Release reads/writes go there through RELEASES_TOKEN (a
-# token with contents:write on the builds repo); code-repo reads keep the
-# workflow token.
+# Release assets live in the PUBLIC builds repo: installed apps and
+# cashiers read them anonymously, which a private code repo would break.
+# Release reads/writes go there through RELEASES_TOKEN (a token with
+# contents:write on the builds repo); code-repo reads keep the workflow
+# token.
 RELEASE_REPO = 'delwaqtyapp/delwaqty-builds'
 SIGNER = 'ad4e2f47be742f3c08bd5e97223b3e7fcc366ad958691995e6dbd52a4a77dc55'
 FLAVORS = ('customer', 'admin', 'driver', 'provider')

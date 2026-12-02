@@ -116,6 +116,12 @@ class CashierPublisherSafetyTest(unittest.TestCase):
             with self.assertRaises(SystemExit):  # missing file fails closed
                 cashier.check_provenance(temp, 12)
 
+    def test_workflow_identity_is_code_repo_releases_are_builds_repo(self):
+        # GITHUB_WORKFLOW_REF names the repo the workflow runs in. Releases
+        # live elsewhere; mixing the two makes every publish refuse.
+        self.assertTrue(cashier.WORKFLOW.startswith('delwaqtyapp/delwaqty/'))
+        self.assertEqual(cashier.REPO, 'delwaqtyapp/delwaqty-builds')
+
     def test_publisher_requires_default_branch_and_pinned_master_code(self):
         self.assertTrue(cashier.WORKFLOW.endswith('@refs/heads/master'))
         source = Path(cashier.__file__).read_text(encoding='utf-8')

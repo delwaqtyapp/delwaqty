@@ -1,13 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:delwaqty/core/module/feature_module.dart';
-import 'package:delwaqty/features/customer/delivery/presentation/pages/direct_delivery_page.dart';
 import 'package:delwaqty/features/customer/delivery/presentation/pages/delivery_tracking_page.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 
-class DirectDeliveryModule extends FeatureModule {
+class DeliveryTrackingModule extends FeatureModule {
   @override
-  String get id => 'direct_delivery';
+  String get id => 'delivery_tracking';
 
   @override
   String name(BuildContext context) =>
@@ -32,24 +31,7 @@ class DirectDeliveryModule extends FeatureModule {
   List<String> get dependsOn => [];
 
   @override
-  List<DrawerEntry> get drawerEntries => [
-    DrawerEntry(
-      id: 'direct-delivery',
-      label: (ctx) => AppLocalizations.of(ctx).directDelivery,
-      icon: Icons.moped_rounded,
-      onTap: (ctx, ref) {
-        ctx.push('/direct-delivery');
-      },
-    ),
-  ];
-
-  @override
   List<RouteBase> get standaloneRoutes => [
-    GoRoute(
-      path: '/direct-delivery',
-      name: 'direct-delivery',
-      builder: (context, state) => const DirectDeliveryPage(),
-    ),
     GoRoute(
       path: '/delivery-tracking/:deliveryId',
       name: 'delivery_tracking',

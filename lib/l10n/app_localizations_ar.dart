@@ -260,7 +260,7 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get onboardingDesc1 =>
-      'اطلب الطعام، احجز الخدمات، تسوق أونلاين، واحصل على أي شيء بالوصول. كل ما تحتاجه، في متناول يدك.';
+      'اطلب الطعام، احجز الخدمات، وتسوق أونلاين من المتاجر القريبة منك. كل ما تحتاجه، في متناول يدك.';
 
   @override
   String get onboardingTitle2 => 'اطلب الطعام';
@@ -2910,15 +2910,6 @@ class AppLocalizationsAr extends AppLocalizations {
   String get directDelivery => 'دليفرى';
 
   @override
-  String get directDeliveryDesc => 'اطلب توصيل مباشر لأي طلب';
-
-  @override
-  String get directDeliveryTitle => 'توصيل مباشر';
-
-  @override
-  String get directDeliverySubtitle => 'الدليفرى هيروح يجيب طلبك من أي مكان';
-
-  @override
   String get whereToDeliver => 'وين المطلوب توصيله؟';
 
   @override
@@ -2955,36 +2946,6 @@ class AppLocalizationsAr extends AppLocalizations {
   String get saveNumber => 'حفظ الرقم';
 
   @override
-  String get directDeliveryErrAddress => 'أدخل عنوان التوصيل أو اخترْه';
-
-  @override
-  String get directDeliveryErrPhone => 'أدخل رقم هاتفك';
-
-  @override
-  String get directDeliveryErrPhoneInvalid =>
-      'أدخل رقم موبايل مصري صحيح (01 ثم 9 أرقام)';
-
-  @override
-  String get directDeliveryErrNothing =>
-      'أضف منتجاً واحداً على الأقل أو اكتب وصف طلبك';
-
-  @override
-  String get directDeliveryErrQuantity => 'الكمية يجب أن تكون 1 أو أكثر';
-
-  @override
-  String get directDeliveryPickAddress => 'أي عنوان تقصد؟';
-
-  @override
-  String get directDeliverySavedAddresses => 'العناوين المحفوظة';
-
-  @override
-  String get directDeliveryEstimateNote =>
-      'تقدير حسب المسافة بين موقعك ونقطة التسليم. قد يختلف السعر النهائي.';
-
-  @override
-  String get directDeliveryEstimateLabel => 'تكلفة التوصيل التقديرية';
-
-  @override
   String get numberSaved => 'تم حفظ الرقم';
 
   @override
@@ -2998,9 +2959,6 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get itemQuantity => 'العدد';
-
-  @override
-  String get purchaseApproval => 'الموافقة على الشراء';
 
   @override
   String get approvePurchase => 'موافقة على الشراء';
@@ -3030,20 +2988,10 @@ class AppLocalizationsAr extends AppLocalizations {
   String get noPreviousOrders => 'لا توجد طلبات سابقة';
 
   @override
-  String get purchaseStarted => 'بدأ السائق الشراء';
-
-  @override
-  String get purchaseStartedDescription => 'السائق بدأ يشتري الأغراض بتاعتك';
-
-  @override
   String get priceListReceived => 'استلام قائمة الأسعار';
 
   @override
   String get priceListDescription => 'راجع التكاليف ووافق عليها';
-
-  @override
-  String get approveBeforePurchase =>
-      'لازم توافق على الشراء قبل ما السائق يشتري';
 
   @override
   String get orderItems => 'أغراض الطلب';
@@ -4330,9 +4278,6 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get startSupportChatDescription => 'ابدأ محادثة مع فريق الدعم.';
-
-  @override
-  String get orderDirectly => 'اطلب طلبك مباشرة';
 
   @override
   String get editProfile => 'تعديل الملف الشخصي';
@@ -8809,13 +8754,6 @@ class AppLocalizationsAr extends AppLocalizations {
   @override
   String get customerTourStep1Body =>
       'مطاعم وماركت وخدمات منزلية وأكتر، كله من الشاشة الرئيسية قدامك.';
-
-  @override
-  String get customerTourStep2Title => 'اطلب أي حاجة';
-
-  @override
-  String get customerTourStep2Body =>
-      'محتاج حاجة من أي محل؟ اكتب اللي عايزه وأقرب كابتن هيشتريه ويوصله لحد عندك.';
 
   @override
   String get customerTourStep3Title => 'تابع طلبك لحظة بلحظة';

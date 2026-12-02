@@ -38,7 +38,7 @@ void registerAllModules() {
     ProfileModule(),
     OrdersModule(),
     WalletModule(),
-    DirectDeliveryModule(),
+    DeliveryTrackingModule(),
     ComplaintsModule(),
     SuggestionsModule(),
     RewardsModule(),

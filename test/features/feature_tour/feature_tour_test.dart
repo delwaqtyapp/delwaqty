@@ -85,7 +85,7 @@ void main() {
       final l10n = lookupAppLocalizations(locale);
       final customer = buildCustomerTourSteps(l10n);
       final merchant = buildMerchantProductGuideSteps(l10n);
-      expect(customer, hasLength(5));
+      expect(customer, hasLength(4));
       expect(merchant, hasLength(5));
       for (final step in [...customer, ...merchant]) {
         expect(step.title, isNotEmpty);
@@ -312,7 +312,7 @@ void gateAndLayoutTests() {
 
     setUpAll(loadCairo);
 
-    testWidgets('Arabic RTL 320x640 @1.6 scale: all 10 slides fit', (
+    testWidgets('Arabic RTL 320x640 @1.6 scale: all 9 slides fit', (
       tester,
     ) async {
       tester.view.physicalSize = const Size(320, 640);
@@ -344,7 +344,7 @@ void gateAndLayoutTests() {
           Directionality.of(tester.element(find.byType(FeatureTourPage))),
           TextDirection.rtl,
         );
-        for (var i = 0; i < 5; i++) {
+        for (var i = 0; i < entry.value(l10n).length; i++) {
           expect(
             tester.takeException(),
             isNull,
@@ -358,7 +358,7 @@ void gateAndLayoutTests() {
               ),
             );
           }
-          if (i < 4) {
+          if (i < entry.value(l10n).length - 1) {
             await tester.tap(find.text('التالي'));
             await tester.pumpAndSettle();
           }
@@ -390,9 +390,9 @@ void gateAndLayoutTests() {
         ),
       );
       await tester.pumpAndSettle();
-      for (var i = 0; i < 5; i++) {
+      for (var i = 0; i < buildCustomerTourSteps(l10n).length; i++) {
         expect(tester.takeException(), isNull, reason: 'slide ${i + 1}');
-        if (i < 4) {
+        if (i < buildCustomerTourSteps(l10n).length - 1) {
           await tester.tap(find.text('Next'));
           await tester.pumpAndSettle();
         }

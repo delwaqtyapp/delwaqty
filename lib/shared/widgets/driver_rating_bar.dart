@@ -4,7 +4,7 @@ import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 
 /// The platform's stars+comment driver rating control: five stars, a
-/// written comment field and a submit button. Used by the direct-delivery
+/// written comment field and a submit button. Used by the delivery
 /// tracking page and the commerce order tracking page (migration 392), so
 /// the customer always sees the same rating UI for the delivery driver.
 class DriverRatingBar extends StatelessWidget {

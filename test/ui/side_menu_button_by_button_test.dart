@@ -40,7 +40,6 @@ const _standaloneTargets = <String, String>{
   'services': '/services',
   'wallet': '/wallet',
   'notifications': '/notifications',
-  'direct-delivery': '/direct-delivery',
 };
 
 /// Targets that live INSIDE the shell (buildBranch): the real page builds, so

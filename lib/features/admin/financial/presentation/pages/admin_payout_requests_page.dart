@@ -64,15 +64,14 @@ class _AdminPayoutRequestsPageState extends State<AdminPayoutRequestsPage> {
     }
   }
 
-  String _filterLabel(AppLocalizations l10n, String status) =>
-      switch (status) {
-        'approved' => l10n.approved,
-        'paid' => l10n.paid,
-        'rejected' => l10n.rejected,
-        'reversed' => l10n.payoutStatusReversed,
-        'all' => l10n.all,
-        _ => l10n.pending,
-      };
+  String _filterLabel(AppLocalizations l10n, String status) => switch (status) {
+    'approved' => l10n.approved,
+    'paid' => l10n.paid,
+    'rejected' => l10n.rejected,
+    'reversed' => l10n.payoutStatusReversed,
+    'all' => l10n.all,
+    _ => l10n.pending,
+  };
 
   Future<void> _approve(Map<String, dynamic> row) async {
     final l10n = AppLocalizations.of(context);
@@ -202,9 +201,7 @@ class _AdminPayoutRequestsPageState extends State<AdminPayoutRequestsPage> {
           controller: note,
           maxLength: 500,
           maxLines: 3,
-          decoration: InputDecoration(
-            hintText: l10n.adminPayoutReverseHint,
-          ),
+          decoration: InputDecoration(hintText: l10n.adminPayoutReverseHint),
         ),
         actions: [
           TextButton(
@@ -321,15 +318,16 @@ class _AdminPayoutRequestsPageState extends State<AdminPayoutRequestsPage> {
                                   children: [
                                     Text(
                                       '${(r['merchant_name'] as String?) ?? ''} - ${(r['amount'] as num).toStringAsFixed(2)}',
-                                      style: Theme.of(
-                                        context,
-                                      ).textTheme.titleSmall,
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .titleSmall,
                                     ),
                                     const SizedBox(height: 4),
                                     Text(
                                       '${l10n.balance}: ${(r['merchant_balance'] as num).toStringAsFixed(2)} · ${payoutStatusLabel(l10n, status)}',
                                     ),
-                                    if (reason != null && reason.isNotEmpty) ...[
+                                    if (reason != null &&
+                                        reason.isNotEmpty) ...[
                                       const SizedBox(height: 4),
                                       Text(
                                         reason,
@@ -337,9 +335,9 @@ class _AdminPayoutRequestsPageState extends State<AdminPayoutRequestsPage> {
                                             .textTheme
                                             .bodySmall
                                             ?.copyWith(
-                                              color: Theme.of(
-                                                context,
-                                              ).colorScheme.error,
+                                              color: Theme.of(context)
+                                                  .colorScheme
+                                                  .error,
                                             ),
                                       ),
                                     ],

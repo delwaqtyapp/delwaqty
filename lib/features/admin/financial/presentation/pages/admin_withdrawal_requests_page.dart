@@ -32,13 +32,7 @@ class _AdminWithdrawalRequestsPageState
   Object? _error;
   String _status = 'pending';
 
-  static const _filters = [
-    'pending',
-    'approved',
-    'paid',
-    'rejected',
-    'all',
-  ];
+  static const _filters = ['pending', 'approved', 'paid', 'rejected', 'all'];
 
   @override
   void initState() {
@@ -69,14 +63,13 @@ class _AdminWithdrawalRequestsPageState
     }
   }
 
-  String _filterLabel(AppLocalizations l10n, String status) =>
-      switch (status) {
-        'approved' => l10n.approved,
-        'paid' => l10n.paid,
-        'rejected' => l10n.rejected,
-        'all' => l10n.all,
-        _ => l10n.pending,
-      };
+  String _filterLabel(AppLocalizations l10n, String status) => switch (status) {
+    'approved' => l10n.approved,
+    'paid' => l10n.paid,
+    'rejected' => l10n.rejected,
+    'all' => l10n.all,
+    _ => l10n.pending,
+  };
 
   Future<void> _approve(WithdrawalRequest row) async {
     final l10n = AppLocalizations.of(context);
@@ -114,9 +107,7 @@ class _AdminWithdrawalRequestsPageState
           controller: note,
           maxLength: 500,
           maxLines: 3,
-          decoration: InputDecoration(
-            hintText: l10n.adminWithdrawalRejectHint,
-          ),
+          decoration: InputDecoration(hintText: l10n.adminWithdrawalRejectHint),
         ),
         actions: [
           TextButton(
@@ -153,9 +144,7 @@ class _AdminWithdrawalRequestsPageState
       );
       if (!mounted) return;
       context.showAppSnackBar(
-        approve
-            ? l10n.adminWithdrawalApproved
-            : l10n.adminWithdrawalRejected,
+        approve ? l10n.adminWithdrawalApproved : l10n.adminWithdrawalRejected,
       );
       await _load();
     } catch (e) {
@@ -269,9 +258,7 @@ class _AdminWithdrawalRequestsPageState
                                   leading: const Icon(
                                     Icons.info_outline_rounded,
                                   ),
-                                  title: Text(
-                                    l10n.adminWithdrawalManualNote,
-                                  ),
+                                  title: Text(l10n.adminWithdrawalManualNote),
                                 ),
                               );
                             }
@@ -285,9 +272,9 @@ class _AdminWithdrawalRequestsPageState
                                   children: [
                                     Text(
                                       '${r.driverName ?? r.driverId} - ${r.amount.toStringAsFixed(2)}',
-                                      style: Theme.of(
-                                        context,
-                                      ).textTheme.titleSmall,
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .titleSmall,
                                     ),
                                     const SizedBox(height: 4),
                                     Text(
@@ -302,9 +289,9 @@ class _AdminWithdrawalRequestsPageState
                                             .textTheme
                                             .bodySmall
                                             ?.copyWith(
-                                              color: Theme.of(
-                                                context,
-                                              ).colorScheme.error,
+                                              color: Theme.of(context)
+                                                  .colorScheme
+                                                  .error,
                                             ),
                                       ),
                                     ],

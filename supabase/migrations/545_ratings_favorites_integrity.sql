@@ -1,4 +1,4 @@
--- 545: ratings and favorites integrity (owner direction 2026-12-01).
+-- 545: ratings and favorites integrity (2026-12-01).
 -- Verified live on prod before writing (read-only): reviews 0 rows, service_reviews 0 rows,
 -- favorites 0 rows. Identity freeze triggers (459) already exist and are NOT touched.
 -- Gaps closed here:

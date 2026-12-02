@@ -1,4 +1,4 @@
--- 547: complaint KPI counts and status set (owner direction 2026-12-01).
+-- 547: complaint KPI counts and status set (2026-12-01).
 -- Live finding: the admin home complaints badge counted status NOT IN ('resolved','closed'),
 -- so rejected (and dismissed) complaints stayed "open" and 'closed' is not even an allowed status.
 --  1. platform_kpi_summary, platform_complaint_summary, platform_operational_alerts: open and

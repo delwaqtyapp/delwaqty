@@ -45,6 +45,15 @@ void main() {
       expect(isDuplicateReviewError(wrapped), isTrue);
     });
 
+    test('ignores a 23505 from outside the review flows', () {
+      const unrelated = ServerException(
+        message:
+            'PostgrestException(message: duplicate key value violates unique '
+            'constraint "orders_number_key", code: 23505, details: ..., hint: null)',
+      );
+      expect(isDuplicateReviewError(unrelated), isFalse);
+    });
+
     test('does not match a 42501 eligibility failure', () {
       expect(isDuplicateReviewError(pg('42501')), isFalse);
       expect(

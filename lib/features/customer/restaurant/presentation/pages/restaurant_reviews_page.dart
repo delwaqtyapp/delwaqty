@@ -687,7 +687,14 @@ class _WriteReviewSheetState extends ConsumerState<_WriteReviewSheet> {
     } catch (e) {
       if (mounted) {
         final l10n = AppLocalizations.of(context);
-        final message = isReviewNotEligibleError(e)
+        // Show the eligibility message only when the probe agrees, so an
+        // unrelated 42501 (some other permission refusal) stays generic.
+        final eligibility = ref
+            .read(merchantReviewEligibilityProvider(widget.merchantId))
+            .value;
+        final message =
+            isReviewNotEligibleError(e) &&
+                eligibility == MerchantReviewEligibility.noDeliveredOrder
             ? l10n.reviewNeedsDeliveredOrder
             : isDuplicateReviewError(e)
             ? l10n.reviewAlreadyRatedStore

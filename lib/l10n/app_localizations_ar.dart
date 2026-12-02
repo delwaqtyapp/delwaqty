@@ -1521,7 +1521,7 @@ class AppLocalizationsAr extends AppLocalizations {
       'تقدر تقيّم المتجر بعد ما يوصلك أول طلب منه.';
 
   @override
-  String get reviewAlreadyRatedStore => 'انت قيّمت المتجر ده قبل كده.';
+  String get reviewAlreadyRatedStore => 'إنت قيّمت المتجر ده قبل كده.';
 
   @override
   String get serviceReviewNeedsCompletedBooking =>

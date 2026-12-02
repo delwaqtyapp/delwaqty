@@ -557,9 +557,17 @@ class _WriteServiceReviewSheetState
     } catch (e) {
       if (mounted) {
         final l10n = AppLocalizations.of(context);
+        final scope = (
+          categoryType: widget.categoryType,
+          providerId: widget.providerId,
+        );
+        // Show the eligibility message only when the probe agrees, so an
+        // unrelated 42501 (some other permission refusal) stays generic.
+        final eligible =
+            ref.read(serviceReviewEligibilityProvider(scope)).value ?? true;
         AppSnackbar.error(
           context,
-          message: isReviewNotEligibleError(e)
+          message: isReviewNotEligibleError(e) && !eligible
               ? l10n.serviceReviewNeedsCompletedBooking
               : l10n.error,
         );

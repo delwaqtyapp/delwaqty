@@ -2174,7 +2174,11 @@ class _AdminActionsSectionState extends ConsumerState<_AdminActionsSection> {
               ),
               onTap: () => _editProfile(),
             ),
-          if (canDecideVerification)
+          // 599: the RPC rejects a second decision, so offer the action
+          // only while the verification is decidable (pending / rejected).
+          if (canDecideVerification &&
+              (basic['verification_status'] == 'pending' ||
+                  basic['verification_status'] == 'rejected'))
             ListTile(
               dense: true,
               contentPadding: EdgeInsets.zero,

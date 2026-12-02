@@ -4,13 +4,16 @@
 -- users-table document flow (id_card_url / driving_license_url /
 -- trade_license_url reviewed via decide_user_verification), so every member
 -- reported every required document missing.
--- Now a required document is satisfied by ANY of:
+-- Now a required document is satisfied by EITHER of:
 --   * the approved work_request path with the file still in storage (477, kept);
 --   * the member's own users-table document column being non-empty
---     (commercial_register has no users column: work_request path only);
---   * verification_status = 'approved' (the member's documents were already
---     reviewed and approved through the users flow).
--- And, per the owner (2026-12-02): when the PLATFORM OWNER grants the badge,
+--     (commercial_register has no users column: work_request path only).
+-- verification_status = 'approved' alone does NOT satisfy the document check
+-- (review #1140/#1141): an approved member with no document columns and no
+-- work_request files still reports missing documents, which keeps the owner
+-- bypass below reachable and audited.
+-- And, per the owner (owner request via WhatsApp 2026-12-02, to be
+-- reconfirmed by owner): when the PLATFORM OWNER grants the badge,
 -- missing documents do not block the grant. Owner only - other admins keep the
 -- document check. A doc-less owner grant records
 -- granted_without_documents_by_owner in its audit details.
@@ -38,8 +41,9 @@ CREATE OR REPLACE FUNCTION public._badge_missing_docs(p_user_id uuid)
 AS $function$
   -- 599: a required document is satisfied by the approved work_request path
   -- with the file still in storage (477), OR by the member's own users-table
-  -- document column (commercial_register has none), OR by an approved
-  -- verification_status (documents already reviewed through the users flow).
+  -- document column (commercial_register has none). An approved
+  -- verification_status alone does not satisfy a required document
+  -- (review #1140/#1141).
   WITH u AS (SELECT id, role, verification_status,
                     id_card_url, driving_license_url, trade_license_url
                FROM public.users WHERE id = p_user_id),
@@ -48,8 +52,7 @@ AS $function$
   SELECT coalesce(array_agg(r.doc_key ORDER BY r.doc_key), '{}'::text[])
     FROM u
     JOIN public.document_requirements r ON r.account_type = u.role AND r.required_for_badge
-   WHERE u.verification_status IS DISTINCT FROM 'approved'
-     AND NOT (CASE r.doc_key
+   WHERE NOT (CASE r.doc_key
                 WHEN 'id_card' THEN btrim(coalesce(u.id_card_url, '')) <> ''
                 WHEN 'driving_license' THEN btrim(coalesce(u.driving_license_url, '')) <> ''
                 WHEN 'trade_license' THEN btrim(coalesce(u.trade_license_url, '')) <> ''

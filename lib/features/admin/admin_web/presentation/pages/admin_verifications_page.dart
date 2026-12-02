@@ -57,8 +57,24 @@ class _AdminVerificationsWebPageState extends State<AdminVerificationsWebPage> {
     }
   }
 
+  // 599: the RPC rejects a second decision, so a row that was decided
+  // elsewhere since the list loaded is dropped instead of erroring.
+  bool _alreadyDecided(String userId) {
+    for (final r in _requests) {
+      if (r['id'] == userId) {
+        final s = r['verification_status'];
+        return s != 'pending' && s != 'rejected';
+      }
+    }
+    return false;
+  }
+
   Future<void> _approve(String userId) async {
     final l10n = AppLocalizations.of(context);
+    if (_alreadyDecided(userId)) {
+      setState(() => _requests.removeWhere((r) => r['id'] == userId));
+      return;
+    }
     final confirmed = await ConfirmDialog.show(
       context,
       title: l10n.adminVerifications,
@@ -131,6 +147,10 @@ class _AdminVerificationsWebPageState extends State<AdminVerificationsWebPage> {
 
   Future<void> _reject(String userId) async {
     final l10n = AppLocalizations.of(context);
+    if (_alreadyDecided(userId)) {
+      setState(() => _requests.removeWhere((r) => r['id'] == userId));
+      return;
+    }
     final reason = await _promptRejectReason(context);
     if (reason == null || !mounted) return;
     setState(() => _processingId = userId);

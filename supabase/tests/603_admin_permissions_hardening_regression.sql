@@ -334,7 +334,7 @@ BEGIN
   IF NOT has_function_privilege('authenticated','public.admin_remove_region_assignment(uuid,uuid)','EXECUTE') THEN
     RAISE EXCEPTION '603 I: admin_remove_region_assignment must be callable by authenticated';
   END IF;
-  IF NOT has_function_privilege('authenticated','public.get_all_admins()','EXECUTE') THEN
+  IF NOT has_function_privilege('authenticated','public.get_all_admins(text,integer)','EXECUTE') THEN
     RAISE EXCEPTION '603 I: get_all_admins must stay callable by authenticated';
   END IF;
 END

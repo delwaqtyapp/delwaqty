@@ -106,16 +106,24 @@ BEGIN
   PERFORM pg_temp.as_user(cg);
   j := public.admin_review_withdrawal(w1, true, '601 approve');
   IF (j->>'ok')::boolean IS NOT TRUE THEN RAISE EXCEPTION '601 H1: approve failed: %', j; END IF;
+  -- Withdrawal rows are owner-visible only (withdrawals_owner_select): read
+  -- them back as the driver, or RLS hides the row and the check below is
+  -- vacuous (NULL <> 'approved' is NULL, never true).
+  PERFORM pg_temp.as_user(du);
   IF (SELECT status FROM public.withdrawal_requests WHERE id = w1) <> 'approved' THEN
     RAISE EXCEPTION '601 H1: not approved'; END IF;
   SELECT earnings_balance INTO bal FROM public.drivers WHERE id = d1;
   IF bal <> 400 THEN RAISE EXCEPTION '601 H1: approve must not move money, balance %', bal; END IF;
   -- double review is refused
+  PERFORM pg_temp.as_user(cg);
   j := public.admin_review_withdrawal(w1, true, NULL);
   IF j->>'code' <> 'INVALID_STATE' THEN RAISE EXCEPTION '601 H1: double review allowed, got %', j; END IF;
   -- mark paid: only from approved, no ledger change
   j := public.admin_mark_withdrawal_paid(w1, '601 bank sent');
   IF (j->>'ok')::boolean IS NOT TRUE THEN RAISE EXCEPTION '601 H1: mark paid failed: %', j; END IF;
+  -- Same RLS read-back as above: as the reviewing admin the row is hidden,
+  -- so both SELECTs return NULL and NULL IS DISTINCT FROM cg is true.
+  PERFORM pg_temp.as_user(du);
   IF (SELECT status FROM public.withdrawal_requests WHERE id = w1) <> 'paid'
      OR (SELECT paid_by FROM public.withdrawal_requests WHERE id = w1) IS DISTINCT FROM cg THEN
     RAISE EXCEPTION '601 H1: not paid / paid_by not recorded'; END IF;
@@ -132,6 +140,11 @@ BEGIN
   IF j->>'code' <> 'NOTE_REQUIRED' THEN RAISE EXCEPTION '601 H1: reject without reason must need a note, got %', j; END IF;
   j := public.admin_review_withdrawal(w2, false, 'bank details wrong');
   IF (j->>'ok')::boolean IS NOT TRUE THEN RAISE EXCEPTION '601 H1: reject failed: %', j; END IF;
+  -- Withdrawal rows and driver_earnings rows are owner-visible only
+  -- (withdrawals_owner_select, "earnings owner read"): read them back as
+  -- the driver, or the rejection check is vacuous and the earnings count
+  -- comes back 0 instead of 1.
+  PERFORM pg_temp.as_user(du);
   IF (SELECT status FROM public.withdrawal_requests WHERE id = w2) <> 'rejected'
      OR (SELECT rejection_reason FROM public.withdrawal_requests WHERE id = w2) <> 'bank details wrong' THEN
     RAISE EXCEPTION '601 H1: rejection not recorded'; END IF;
@@ -141,6 +154,7 @@ BEGIN
     WHERE driver_id = d1 AND type = 'withdrawal' AND amount = 50;
   IF n <> 1 THEN RAISE EXCEPTION '601 H1: compensating +50 row missing, got %', n; END IF;
   -- a rejected request cannot be marked paid
+  PERFORM pg_temp.as_user(cg);
   j := public.admin_mark_withdrawal_paid(w2, NULL);
   IF j->>'code' <> 'INVALID_STATE' THEN RAISE EXCEPTION '601 H1: rejected request marked paid, got %', j; END IF;
 
@@ -201,6 +215,12 @@ BEGIN
   IF (j->>'ok')::boolean IS NOT TRUE THEN RAISE EXCEPTION '601 H3: approval failed: %', j; END IF;
   IF (j->>'new_balance')::numeric <> 75 THEN RAISE EXCEPTION '601 H3: new_balance wrong, got %', j; END IF;
   tx := (j->>'transaction_id')::uuid;
+  -- The wallet, its ledger and the funding request are owner-visible only
+  -- ("Users can view own wallet", wallet_transactions_select_own,
+  -- "Users can view own funding requests"): read them back as the request
+  -- owner c1, or as the approver fa the rows are hidden — the ledger EXISTS
+  -- fails and processed_at IS NULL trips the check below.
+  PERFORM pg_temp.as_user(c1);
   SELECT balance INTO bal FROM public.wallets WHERE user_id = c1;
   IF bal <> 75 THEN RAISE EXCEPTION '601 H3: wallet not credited, balance %', bal; END IF;
   IF NOT EXISTS (SELECT 1 FROM public.wallet_transactions
@@ -213,6 +233,7 @@ BEGIN
      OR (SELECT processed_at FROM public.wallet_funding_requests WHERE id = fr2) IS NULL THEN
     RAISE EXCEPTION '601 H3: request not marked processed'; END IF;
   -- a second approval is refused
+  PERFORM pg_temp.as_user(fa);
   j := public.approve_wallet_funding_request(fr2);
   IF j->>'code' <> 'INVALID_STATUS' THEN RAISE EXCEPTION '601 H3: double approval allowed, got %', j; END IF;
 

@@ -70,22 +70,30 @@ class SupabaseReservationDataSource {
   Future<Reservation> createReservation(Reservation reservation) async {
     final userId = _userId;
     if (userId == null) throw Exception('User not authenticated');
-    final data = await _client
-        .from('reservations')
-        .insert({
-          'user_id': userId,
-          'merchant_id': reservation.merchantId,
-          'branch_id': reservation.branchId,
-          'party_size': reservation.partySize,
-          'reservation_time': reservation.reservationTime.toIso8601String(),
-          'special_requests': reservation.specialRequests,
-          'table_number': reservation.tableNumber,
-          'duration_minutes': reservation.durationMinutes,
-          'status': reservation.status.name,
-        })
-        .select()
-        .single();
-    return _fromRow(data);
+    // 604: creation goes through the create_reservation RPC only. Direct
+    // INSERT into reservations is revoked from authenticated. The RPC binds
+    // the reservation to auth.uid(), ignores the client-supplied status and
+    // tableNumber (status is always 'pending'; there is no restaurant_tables
+    // inventory anywhere in the repo, so no real table can be assigned and
+    // the server stores NULL instead of the fabricated 'T..' labels),
+    // checks the slot server-side, and dedupes on the idempotency key.
+    final res = await _client.rpc(
+      'create_reservation',
+      params: {
+        'p_merchant_id': reservation.merchantId,
+        'p_reservation_time': reservation.reservationTime.toIso8601String(),
+        'p_party_size': reservation.partySize,
+        'p_special_requests': reservation.specialRequests,
+        'p_branch_id': reservation.branchId,
+        'p_idempotency_key':
+            '${userId}_${reservation.merchantId}_${DateTime.now().microsecondsSinceEpoch}',
+      },
+    );
+    final map = res as Map<String, dynamic>;
+    if (map['ok'] != true) {
+      throw Exception('create_reservation: ${map['code']}');
+    }
+    return _fromRow(Map<String, dynamic>.from(map['reservation'] as Map));
   }
 
   Future<Reservation> updateReservation(

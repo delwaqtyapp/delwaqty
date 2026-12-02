@@ -32,14 +32,28 @@ BEGIN
   IF (SELECT merchant_commission_pct FROM public.merchant_wallet_settings) <> 3 OR (SELECT delivery_commission_pct FROM public.merchant_wallet_settings) <> 5 THEN RAISE EXCEPTION 'default pct'; END IF;
   IF (SELECT grace_hours FROM public.merchant_wallet_limits WHERE region_id IS NULL) <> 12 OR (SELECT debt_cap FROM public.merchant_wallet_limits WHERE region_id IS NULL) <> 500 THEN RAISE EXCEPTION 'default limits'; END IF;
 
-  -- delivery posts commission once: 3% of 50 = 1.50, 5% of 20 = 1.00; pickup-style o2 (fee 0) posts goods commission only
+  -- 604 (ADR-140): _direct_commission_post now reads rates from
+  -- commission_rules (single source, fail-loud) and debits only on
+  -- 'confirmed' — seed the deterministic rules this file's math pins
+  -- (merchant 3, driver 7, the same values CI's seed step and the 600
+  -- test use), so the file does not depend on ambient DB state.
+  -- Rolled back with the rest.
+  UPDATE public.commission_rules SET is_active = false WHERE entity_type = 'account_type' AND entity_key IN ('merchant', 'driver');
+  INSERT INTO public.commission_rules(entity_type, entity_key, rate, currency, effective_from, is_active)
+    VALUES ('account_type', 'merchant', 3, 'EGP', CURRENT_DATE - 30, true), ('account_type', 'driver', 7, 'EGP', CURRENT_DATE - 30, true);
+
+  -- delivery posts commission once (604: single-source rates, confirmed-only).
+  -- o1 confirmed: merchant 3% of 50 = 1.50, driver 7% of 20 = 1.40.
+  -- o2 awaiting_payment: posts nothing until its payment is confirmed.
   UPDATE public.orders SET status = 'delivered' WHERE id IN (o1, o2);
   UPDATE public.orders SET updated_at = now() WHERE id = o1;
   SELECT balance INTO b FROM public.merchant_commission_accounts WHERE merchant_id = m1;
-  IF b <> -(1.50 + 1.00 + 3.00 + 0.00) THEN RAISE EXCEPTION 'balance after two deliveries: %', b; END IF;
+  IF b <> -(1.50 + 1.40) THEN RAISE EXCEPTION 'balance after two deliveries: %', b; END IF;
   IF (SELECT count(*) FROM public.merchant_commission_ledger WHERE order_id = o1) <> 2 THEN RAISE EXCEPTION 'o1 entries'; END IF;
-  IF (SELECT count(*) FROM public.merchant_commission_ledger WHERE order_id = o2) <> 1 THEN RAISE EXCEPTION 'o2 entries'; END IF;
+  IF (SELECT count(*) FROM public.merchant_commission_ledger WHERE order_id = o2) <> 0 THEN RAISE EXCEPTION 'o2 entries'; END IF;
   -- Driver credit guard: direct orders get no driver_earnings and no platform_commissions; the non-direct control does.
+  -- (604 writes no platform_commissions rows — that is 600 N4 on a separate
+  -- branch — so the no-platform-rows assertion still holds here.)
   IF EXISTS (SELECT 1 FROM public.driver_earnings WHERE order_id IN (o1, o2)) THEN RAISE EXCEPTION 'driver credited on direct order'; END IF;
   IF EXISTS (SELECT 1 FROM public.platform_commissions WHERE reference_id IN (o1, o2)) THEN RAISE EXCEPTION 'platform commission on direct order'; END IF;
   IF EXISTS (SELECT 1 FROM public.driver_obligations WHERE order_id IN (o1, o2)) THEN RAISE EXCEPTION 'obligation on direct order'; END IF;
@@ -55,12 +69,18 @@ BEGIN
   UPDATE public.order_direct_payments SET state = 'closed_unpaid' WHERE order_id = o2;
   UPDATE public.order_direct_payments SET state = 'cancelled' WHERE order_id = o2;
   SELECT balance INTO b FROM public.merchant_commission_accounts WHERE merchant_id = m1;
-  IF b <> -(1.50 + 1.00) THEN RAISE EXCEPTION 'balance after reversal: %', b; END IF;
+  -- 604: o2 never posted (awaiting_payment), so cancelling it reverses
+  -- nothing and the balance is unchanged from -2.90.
+  IF b <> -(1.50 + 1.40) THEN RAISE EXCEPTION 'balance after reversal: %', b; END IF;
   -- a delivered order whose payment is confirmed later posts at confirm (disputed first)
   UPDATE public.order_direct_payments SET state = 'disputed' WHERE order_id = o3;
   UPDATE public.orders SET status = 'delivered' WHERE id = o3;
+  -- 604: disputed is not 'confirmed', so nothing posts at delivery (the
+  -- 533 body posted here because disputed was neither cancelled nor
+  -- closed_unpaid). The confirm — and the post — happens below, before
+  -- the owner reversal that needs posted rows.
   IF EXISTS (SELECT 1 FROM public.merchant_commission_ledger WHERE order_id = o3 AND kind = 'commission') THEN
-    NULL; -- disputed is not cancelled or closed_unpaid, so it posts at delivery (B3)
+    RAISE EXCEPTION 'disputed order posted before confirm';
   END IF;
 
   -- tables closed to clients; append-only ledger
@@ -182,6 +202,10 @@ BEGIN
   IF jsonb_array_length(public.admin_list_handoff_followups()->'items') < 1 THEN RAISE EXCEPTION 'followups'; END IF;
   IF NOT (public.owner_resolve_handoff(o3, 'settled by phone')->>'ok')::boolean THEN RAISE EXCEPTION 'resolve handoff'; END IF;
   PERFORM set_config('role','none',true);
+  -- 604 confirmed-only: o3 posted nothing while disputed, so confirm its
+  -- payment now — the trigger posts merchant 3% of 40 = 1.20 + driver 7%
+  -- of 10 = 0.70 — and the owner reversal below has rows to reverse.
+  UPDATE public.order_direct_payments SET state = 'confirmed' WHERE order_id = o3;
   SELECT balance INTO b FROM public.merchant_commission_accounts WHERE merchant_id = m1;
   PERFORM set_config('role','authenticated',true);
   PERFORM public.owner_reverse_direct_commission(o3, 'fixture reversal');

@@ -49,12 +49,13 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
   final _picker = ImagePicker();
   final _recorder = AudioRecorder();
   Timer? _typingDebounce;
+  DateTime? _lastTypingSentAt;
+  bool _typingSent = false;
+  bool _initialScrollDone = false;
   bool _isRecording = false;
   bool _isSendingMedia = false;
   String? _lastHandledCallMsgId;
   bool _callSheetOpen = false;
-  BuildContext? _callSheetContext;
-  String? _activeCallMessageId;
 
   @override
   void initState() {
@@ -117,6 +118,12 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
     _scrollController.dispose();
     _recorder.dispose();
     super.dispose();
+  }
+
+  bool _nearBottom() {
+    if (!_scrollController.hasClients) return true;
+    final p = _scrollController.position;
+    return p.maxScrollExtent - p.pixels < 200;
   }
 
   void _scrollToBottom() {
@@ -245,17 +252,26 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
     final user = _currentUser();
     if (user == null) return Future.value();
     final repo = ref.read(chatRepositoryProvider);
-    final t = repo.setTyping(
-      roomId: widget.roomId,
-      userId: user.id,
-      isTyping: true,
-    );
-    _typingDebounce = Timer(const Duration(milliseconds: 1200), () {
+    // Send "typing" at most once every 3 seconds, not on every keystroke.
+    final now = DateTime.now();
+    final last = _lastTypingSentAt;
+    Future<void> t = Future.value();
+    if (!_typingSent || last == null || now.difference(last).inSeconds >= 3) {
+      _typingSent = true;
+      _lastTypingSentAt = now;
+      t = repo
+          .setTyping(roomId: widget.roomId, userId: user.id, isTyping: true)
+          .catchError((Object _) {});
+    }
+    _typingDebounce = Timer(const Duration(milliseconds: 2000), () {
       final users2 = _currentUser();
-      if (users2 == null) return;
+      if (users2 == null || !_typingSent) return;
+      _typingSent = false;
+      _lastTypingSentAt = null;
       ref
           .read(chatRepositoryProvider)
-          .setTyping(roomId: widget.roomId, userId: users2.id, isTyping: false);
+          .setTyping(roomId: widget.roomId, userId: users2.id, isTyping: false)
+          .catchError((Object _) {});
     });
     return t;
   }
@@ -274,16 +290,13 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
         roomLiveAsync.asData?.value.isActive ??
         roomAsync.asData?.value.isActive ??
         true;
-    final peerTyping = ref.watch(chatPeerTypingProvider(widget.roomId));
     final permissionsAsync = ref.watch(chatPermissionsProvider);
     final permissions = permissionsAsync.asData?.value ?? <String, dynamic>{};
-    final callEnabled = permissions['chat_calls_enabled'] as bool? ?? true;
     final voiceEnabled = permissions['chat_voice_enabled'] as bool? ?? true;
     final mediaEnabled = permissions['chat_media_enabled'] as bool? ?? true;
 
     ref.listen(chatMessagesProvider(widget.roomId), (prev, next) {
       next.whenData((msgs) {
-        _scrollToBottom();
         if (msgs.isNotEmpty) {
           final msg = msgs.last;
           final prevMsgs = prev?.asData?.value;
@@ -292,8 +305,10 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
               prevMsgs.length != msgs.length ||
               (prevMsgs.isNotEmpty && prevMsgs.last.id != msg.id);
           if (isNew) {
+            // Follow new messages only when the reader is already near the
+            // bottom or wrote the message; never on a plain refresh.
+            if (msg.senderId == user?.id || _nearBottom()) _scrollToBottom();
             _handleIncomingCall(msg, user?.id);
-            _closeOutgoingCallOnAnswer(msg, user?.id);
             if (user != null && msg.senderId != user.id && !msg.isRead) {
               unawaited(
                 ref.read(chatRepositoryProvider).markAsRead(widget.roomId),
@@ -349,7 +364,7 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
         ),
         actions: [
           // Order chats hide phones once closed (521).
-          if (!isOrderRoom ||
+          if (isOrderRoom &&
               (isRoomActive &&
                   ref
                           .watch(
@@ -371,12 +386,6 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
               icon: const Icon(Icons.lock_outline_rounded),
               tooltip: l10n.orderChatClose,
               onPressed: _confirmCloseOrderChat,
-            ),
-          if (isRoomActive && callEnabled)
-            IconButton(
-              icon: const Icon(Icons.call_rounded),
-              tooltip: l10n.voiceCall,
-              onPressed: () => _sendCallMessage(),
             ),
           if (isAdminPanel)
             IconButton(
@@ -463,25 +472,13 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
           ),
 
           // Typing indicator above input
-          if (isRoomActive && (peerTyping.asData?.value ?? false))
-            Padding(
-              padding: const EdgeInsets.only(top: 6),
-              child: Text(
-                l10n.someoneIsTyping,
-                style: TextStyle(
-                  fontSize: 12,
-                  fontStyle: FontStyle.italic,
-                  color: cs.primary,
-                ),
-              ),
-            ),
+          if (isRoomActive) _PeerTypingLabel(roomId: widget.roomId),
 
           if (isRoomActive)
             _buildInputArea(
               cs,
               l10n,
               user,
-              callEnabled: callEnabled,
               voiceEnabled: voiceEnabled,
               mediaEnabled: mediaEnabled,
             ),
@@ -550,7 +547,16 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
             ),
           );
         }
-        WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToBottom());
+        if (!_initialScrollDone) {
+          _initialScrollDone = true;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (_scrollController.hasClients) {
+              _scrollController.jumpTo(
+                _scrollController.position.maxScrollExtent,
+              );
+            }
+          });
+        }
         return ListView.builder(
           controller: _scrollController,
           padding: const EdgeInsets.all(12),
@@ -1108,7 +1114,6 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
     ColorScheme cs,
     AppLocalizations l10n,
     User? user, {
-    required bool callEnabled,
     required bool voiceEnabled,
     required bool mediaEnabled,
   }) {
@@ -1138,12 +1143,8 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
             ),
           Row(
             children: [
-              if (mediaEnabled || callEnabled) ...[
-                _attachMenu(
-                  l10n,
-                  callEnabled: callEnabled,
-                  mediaEnabled: mediaEnabled,
-                ),
+              if (mediaEnabled) ...[
+                _attachMenu(l10n, mediaEnabled: mediaEnabled),
                 const SizedBox(width: 4),
               ],
               Expanded(
@@ -1179,11 +1180,7 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
     );
   }
 
-  Widget _attachMenu(
-    AppLocalizations l10n, {
-    required bool callEnabled,
-    required bool mediaEnabled,
-  }) {
+  Widget _attachMenu(AppLocalizations l10n, {required bool mediaEnabled}) {
     final cs = Theme.of(context).colorScheme;
     return PopupMenuButton<String>(
       icon: Icon(Icons.add_circle_outline_rounded, color: cs.primary),
@@ -1195,9 +1192,6 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
             break;
           case 'video':
             await _pickAndSendVideo();
-            break;
-          case 'call':
-            await _sendCallMessage();
             break;
         }
       },
@@ -1224,17 +1218,6 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
             ),
           ),
         ],
-        if (callEnabled)
-          PopupMenuItem(
-            value: 'call',
-            child: Row(
-              children: [
-                Icon(Icons.call_outlined, color: cs.primary),
-                const SizedBox(width: 8),
-                Text(l10n.voiceCall),
-              ],
-            ),
-          ),
       ],
     );
   }
@@ -1420,148 +1403,6 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
     } finally {
       if (mounted) setState(() => _isSendingMedia = false);
     }
-  }
-
-  Future<void> _sendCallMessage() async {
-    final authState = ref.read(authStateProvider);
-    final user = authState is AuthAuthenticated ? authState.user : null;
-    if (user == null) return;
-    if (!_isRoomActive() && mounted) {
-      final l10n = AppLocalizations.of(context);
-      ScaffoldMessenger.of(context)
-          .showTrackedSnackBar(SnackBar(content: Text(l10n.chatClosed)));
-      return;
-    }
-    final l10n = AppLocalizations.of(context);
-    final isAdminOrOwner = _sessionIsAdminPanel();
-    final senderType = _selfSenderType();
-    final message = ChatMessage(
-      id: '',
-      roomId: widget.roomId,
-      senderId: user.id,
-      senderType: senderType,
-      message: l10n.voiceCallRequest,
-      messageType: 'call',
-      isFromAdmin: isAdminOrOwner,
-      createdAt: DateTime.now(),
-      metaData: {
-        'call_type': 'voice',
-        'status': 'ringing',
-        'requested_by': user.id,
-        'requested_at': DateTime.now().toIso8601String(),
-        'sender_name': _resolveCurrentUserName(user),
-        'sender_role': senderType,
-      },
-    );
-    final repo = ref.read(chatRepositoryProvider);
-    try {
-      final sent = await repo.sendMessage(message);
-      _scrollToBottom();
-      await _openOutgoingCallSheet(sent.id);
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showTrackedSnackBar(
-          SnackBar(content: Text(orderChatErrorText(context, e))),
-        );
-      }
-    }
-  }
-
-  // Caller sheet: shows "calling..." until the peer answers/declines/hangs up,
-  // then closes automatically (driven by the live message stream).
-  Future<void> _openOutgoingCallSheet(String callMessageId) async {
-    if (!mounted || _callSheetOpen) return;
-    _callSheetOpen = true;
-    _activeCallMessageId = callMessageId;
-    final l10n = AppLocalizations.of(context);
-    final cs = Theme.of(context).colorScheme;
-    final navCtx = context;
-    await showModalBottomSheet<void>(
-      context: navCtx,
-      isDismissible: false,
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      builder: (sheetContext) {
-        _callSheetContext = sheetContext;
-        return Padding(
-          padding: EdgeInsets.only(
-            left: 24,
-            right: 24,
-            top: 24,
-            bottom: MediaQuery.of(sheetContext).viewInsets.bottom + 24,
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const SizedBox(
-                width: 48,
-                height: 48,
-                child: CircularProgressIndicator(strokeWidth: 3),
-              ),
-              const SizedBox(height: 12),
-              Icon(Icons.phone_in_talk_rounded, size: 56, color: cs.primary),
-              const SizedBox(height: 12),
-              Text(
-                l10n.callingLabel,
-                style: const TextStyle(
-                  fontSize: 20,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              const SizedBox(height: 24),
-              FilledButton.icon(
-                style: FilledButton.styleFrom(
-                  backgroundColor: cs.error,
-                  foregroundColor: cs.onError,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 20,
-                    vertical: 12,
-                  ),
-                ),
-                icon: const Icon(Icons.call_end_rounded),
-                label: Text(l10n.endCall),
-                onPressed: () async {
-                  final repo = ref.read(chatRepositoryProvider);
-                  await repo.setCallStatus(
-                    messageId: callMessageId,
-                    status: 'ended',
-                    responderId: _currentUser()?.id,
-                    responderType: _selfSenderType(),
-                  );
-                  if (sheetContext.mounted) Navigator.of(sheetContext).pop();
-                  _callSheetOpen = false;
-                  _activeCallMessageId = null;
-                },
-              ),
-            ],
-          ),
-        );
-      },
-    ).whenComplete(() {
-      _callSheetOpen = false;
-      _activeCallMessageId = null;
-    });
-  }
-
-  // Auto-close the caller sheet the instant the peer flips the call to any
-  // terminal state (accepted / declined / ended) via a live stream event.
-  void _closeOutgoingCallOnAnswer(ChatMessage msg, String? meId) {
-    final isCall =
-        msg.messageType == 'call' || (msg.metaData?['call_type'] != null);
-    if (!isCall) return;
-    if (msg.id != _activeCallMessageId) return;
-    final status = (msg.metaData?['status'] as String?) ?? 'ringing';
-    if (status == 'ringing') return;
-    final sheetCtx = _callSheetContext;
-    if (sheetCtx != null && sheetCtx.mounted) {
-      Navigator.of(sheetCtx).pop();
-    }
-    _callSheetOpen = false;
-    _activeCallMessageId = null;
-    _lastHandledCallMsgId = msg.id;
-    _scrollToBottom();
   }
 
   void _sendMessage(User? user) async {
@@ -1767,5 +1608,31 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
       );
       _scrollToBottom();
     } catch (_) {}
+  }
+}
+
+/// Peer typing label. Watches the typing stream on its own so a typing event
+/// rebuilds only this label and not the whole room page.
+class _PeerTypingLabel extends ConsumerWidget {
+  const _PeerTypingLabel({required this.roomId});
+
+  final String roomId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final typing = ref.watch(chatPeerTypingProvider(roomId)).asData?.value;
+    if (typing != true) return const SizedBox.shrink();
+    final cs = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Text(
+        AppLocalizations.of(context).someoneIsTyping,
+        style: TextStyle(
+          fontSize: 12,
+          fontStyle: FontStyle.italic,
+          color: cs.primary,
+        ),
+      ),
+    );
   }
 }

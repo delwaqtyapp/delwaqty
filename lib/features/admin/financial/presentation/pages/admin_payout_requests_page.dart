@@ -91,8 +91,14 @@ class _AdminPayoutRequestsPageState extends State<AdminPayoutRequestsPage> {
             child: Text(l10n.cancel),
           ),
           FilledButton(
+            style: FilledButton.styleFrom(
+              foregroundColor: Theme.of(ctx).colorScheme.onPrimary,
+            ),
             onPressed: () => Navigator.of(ctx).pop(true),
-            child: Text(l10n.approve),
+            child: Text(
+              l10n.approve,
+              style: TextStyle(color: Theme.of(ctx).colorScheme.onPrimary),
+            ),
           ),
         ],
       ),
@@ -120,12 +126,19 @@ class _AdminPayoutRequestsPageState extends State<AdminPayoutRequestsPage> {
             child: Text(l10n.cancel),
           ),
           FilledButton(
+            style: FilledButton.styleFrom(
+              foregroundColor: Theme.of(ctx).colorScheme.onPrimary,
+            ),
             onPressed: () => Navigator.of(ctx).pop(note.text.trim()),
-            child: Text(l10n.reject),
+            child: Text(
+              l10n.reject,
+              style: TextStyle(color: Theme.of(ctx).colorScheme.onPrimary),
+            ),
           ),
         ],
       ),
     );
+    note.dispose();
     if (text == null || !mounted) return;
     if (text.isEmpty) {
       context.showAppSnackBar(l10n.adminRefundNoteRequired, isError: true);
@@ -176,8 +189,14 @@ class _AdminPayoutRequestsPageState extends State<AdminPayoutRequestsPage> {
             child: Text(l10n.cancel),
           ),
           FilledButton(
+            style: FilledButton.styleFrom(
+              foregroundColor: Theme.of(ctx).colorScheme.onPrimary,
+            ),
             onPressed: () => Navigator.of(ctx).pop(true),
-            child: Text(l10n.adminPayoutMarkPaid),
+            child: Text(
+              l10n.adminPayoutMarkPaid,
+              style: TextStyle(color: Theme.of(ctx).colorScheme.onPrimary),
+            ),
           ),
         ],
       ),
@@ -220,15 +239,26 @@ class _AdminPayoutRequestsPageState extends State<AdminPayoutRequestsPage> {
             // The server requires a reason; keep confirm disabled until one
             // is typed.
             FilledButton(
+              style: FilledButton.styleFrom(
+                foregroundColor: Theme.of(ctx).colorScheme.onPrimary,
+              ),
               onPressed: note.text.trim().isEmpty
                   ? null
                   : () => Navigator.of(ctx).pop(note.text.trim()),
-              child: Text(l10n.adminPayoutReverse),
+              child: Text(
+                l10n.adminPayoutReverse,
+                style: TextStyle(
+                  color: note.text.trim().isEmpty
+                      ? null
+                      : Theme.of(ctx).colorScheme.onPrimary,
+                ),
+              ),
             ),
           ],
         ),
       ),
     );
+    note.dispose();
     if (text == null || !mounted) return;
     if (text.isEmpty) {
       context.showAppSnackBar(l10n.adminRefundNoteRequired, isError: true);

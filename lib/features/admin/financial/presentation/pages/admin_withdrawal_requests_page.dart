@@ -87,8 +87,14 @@ class _AdminWithdrawalRequestsPageState
             child: Text(l10n.cancel),
           ),
           FilledButton(
+            style: FilledButton.styleFrom(
+              foregroundColor: Theme.of(ctx).colorScheme.onPrimary,
+            ),
             onPressed: () => Navigator.of(ctx).pop(true),
-            child: Text(l10n.approve),
+            child: Text(
+              l10n.approve,
+              style: TextStyle(color: Theme.of(ctx).colorScheme.onPrimary),
+            ),
           ),
         ],
       ),
@@ -122,15 +128,26 @@ class _AdminWithdrawalRequestsPageState
             // The server requires a reason; keep confirm disabled until one
             // is typed.
             FilledButton(
+              style: FilledButton.styleFrom(
+                foregroundColor: Theme.of(ctx).colorScheme.onPrimary,
+              ),
               onPressed: note.text.trim().isEmpty
                   ? null
                   : () => Navigator.of(ctx).pop(note.text.trim()),
-              child: Text(l10n.reject),
+              child: Text(
+                l10n.reject,
+                style: TextStyle(
+                  color: note.text.trim().isEmpty
+                      ? null
+                      : Theme.of(ctx).colorScheme.onPrimary,
+                ),
+              ),
             ),
           ],
         ),
       ),
     );
+    note.dispose();
     if (text == null || !mounted) return;
     if (text.isEmpty) {
       context.showAppSnackBar(l10n.adminRefundNoteRequired, isError: true);
@@ -181,8 +198,14 @@ class _AdminWithdrawalRequestsPageState
             child: Text(l10n.cancel),
           ),
           FilledButton(
+            style: FilledButton.styleFrom(
+              foregroundColor: Theme.of(ctx).colorScheme.onPrimary,
+            ),
             onPressed: () => Navigator.of(ctx).pop(true),
-            child: Text(l10n.adminWithdrawalMarkPaid),
+            child: Text(
+              l10n.adminWithdrawalMarkPaid,
+              style: TextStyle(color: Theme.of(ctx).colorScheme.onPrimary),
+            ),
           ),
         ],
       ),
@@ -295,7 +318,7 @@ class _AdminWithdrawalRequestsPageState
                               ),
                               const SizedBox(height: 4),
                               Text(
-                                '${l10n.withdrawalMethod}: ${r.method ?? '—'} · ${payoutStatusLabel(l10n, r.status)} · ${r.createdAt.toIso8601String().substring(0, 10)}',
+                                '${l10n.withdrawalMethod}: \u2068${_methodLabel(l10n, r.method)}\u2069 · ${payoutStatusLabel(l10n, r.status)} · ${r.createdAt.toIso8601String().substring(0, 10)}',
                               ),
                               if (r.rejectionReason != null &&
                                   r.rejectionReason!.isNotEmpty) ...[
@@ -351,5 +374,24 @@ class _AdminWithdrawalRequestsPageState
         ],
       ),
     );
+  }
+
+  String _methodLabel(AppLocalizations l10n, String? method) {
+    switch (method) {
+      case 'bank_transfer':
+      case 'Bank Transfer':
+        return l10n.paymentBankTransfer;
+      case 'instapay':
+      case 'InstaPay':
+        return l10n.paymentInstapay;
+      case 'vodafone_cash':
+      case 'Vodafone Cash':
+        return l10n.paymentVodafoneCash;
+      case 'cash':
+      case 'Cash':
+        return l10n.paymentCash;
+      default:
+        return method ?? '—';
+    }
   }
 }

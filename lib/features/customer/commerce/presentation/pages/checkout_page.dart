@@ -1,3 +1,6 @@
+import 'dart:convert';
+
+import 'package:crypto/crypto.dart';
 import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:delwaqty/features/customer/commerce/presentation/providers/cart_providers.dart';
 import 'package:flutter/material.dart';
@@ -32,6 +35,22 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
   final _couponController = TextEditingController();
   bool _isPlacing = false;
   bool _addressPrefilled = false;
+  // Idempotency key is 'checkout-<cart id>-<sha256 of the order content>':
+  // the cart is persisted in SharedPreferences and its id survives a
+  // page/app-process death, so a retry after a lost response replays the
+  // first order instead of creating a second one (second stock decrement,
+  // second coupon redemption). A per-attempt key kept only in page state
+  // died with the page and broke exactly that replay — do not reintroduce
+  // it here.
+  // The content hash covers items, delivery address and coupon (see
+  // _idempotencyKeyFor): if the cart changed after a lost response, the
+  // key changes too, so the retry places a NEW order for the new content
+  // instead of replaying the first order — or, once 608's
+  // _assert_idempotency_match lands, hanging on IDEMPOTENCY_MISMATCH
+  // under the old cart-only key. Correction to the earlier comment: 608
+  // contains no Dart content-hash key, and 608 lands BEFORE 609 in merge
+  // order — it only adds the server-side replay comparison. This key is
+  // the client-side half of that fix.
   final _noteController = TextEditingController();
   // Saved-address label shown as a "Label - address" prefix in the field;
   // kept so the order carries the plain address only.
@@ -670,6 +689,38 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
     );
   }
 
+  /// Content-hash idempotency key for this checkout attempt: the cart id
+  /// plus the sha256 of the order content (items, delivery address,
+  /// payment method, note, coupon). The cart id alone makes a retry after
+  /// a lost response replay the first order; the hash makes a CHANGED
+  /// checkout a new key, so it places a new order instead of replaying
+  /// (or mismatching) the first. Item lines are sorted so the key does
+  /// not depend on cart order.
+  String _idempotencyKeyFor(commerce.Cart cart, String address) {
+    final lines = cart.items.map((item) {
+      final modifiers = [...item.modifierOptionIds]..sort();
+      return [
+        item.productId,
+        item.quantity,
+        item.unitPrice,
+        item.variantName ?? '',
+        modifiers.join(','),
+        item.specialInstructions ?? '',
+      ].join('|');
+    }).toList()..sort();
+    final content = [
+      ...lines,
+      'address:$address',
+      'lat:${_deliveryLocation?.latitude}',
+      'lng:${_deliveryLocation?.longitude}',
+      'payment:$_paymentMethod',
+      'note:${orderNoteOrNull(_noteController.text) ?? ''}',
+      'coupon:${cart.couponCode ?? ''}',
+    ].join('\n');
+    final hash = sha256.convert(utf8.encode(content)).toString();
+    return 'checkout-${cart.id}-$hash';
+  }
+
   Future<void> _placeOrder(commerce.Cart cart) async {
     final l10n = AppLocalizations.of(context);
     final cs = context.colorScheme;
@@ -707,7 +758,10 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
         deliveryLongitude: _deliveryLocation!.longitude,
         paymentMethod: _paymentMethod,
         couponCode: cart.couponCode,
-        idempotencyKey: 'checkout-${cart.id}',
+        idempotencyKey: _idempotencyKeyFor(
+          cart,
+          plainDeliveryAddress(address, _addressLabel),
+        ),
       );
 
       await ref.read(cartProvider.notifier).clear();

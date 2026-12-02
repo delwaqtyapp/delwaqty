@@ -55,6 +55,21 @@ class ServiceReviewRepositoryImpl implements ServiceReviewRepository {
   }
 
   @override
+  Future<bool> hasCompletedBooking(
+    String categoryType, {
+    String? providerId,
+  }) async {
+    try {
+      return await _dataSource.hasCompletedBooking(
+        categoryType,
+        providerId: providerId,
+      );
+    } catch (e) {
+      throw ServerException(message: 'hasCompletedBooking failed: $e');
+    }
+  }
+
+  @override
   Future<void> submitServiceReview({
     required String userId,
     required String userName,
@@ -103,6 +118,18 @@ final serviceReviewSummaryProvider =
       (ref, scope) => ref
           .watch(serviceReviewRepositoryProvider)
           .getServiceRatingSummary(
+            scope.categoryType,
+            providerId: scope.providerId,
+          ),
+    );
+
+/// Whether the current user may write a review in this scope: the server
+/// requires a completed booking, so the UI explains the rule up front.
+final serviceReviewEligibilityProvider =
+    FutureProvider.family<bool, ServiceReviewScope>(
+      (ref, scope) => ref
+          .watch(serviceReviewRepositoryProvider)
+          .hasCompletedBooking(
             scope.categoryType,
             providerId: scope.providerId,
           ),

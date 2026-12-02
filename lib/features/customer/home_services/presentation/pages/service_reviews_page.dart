@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
+import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/features/customer/home/presentation/widgets/category_visuals.dart';
 import 'package:delwaqty/features/customer/home_services/domain/entities/service_category.dart';
 import 'package:delwaqty/features/customer/home_services/domain/entities/service_review.dart';
@@ -269,6 +270,12 @@ class _MyReviewCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
+    final eligibilityAsync = ref.watch(
+      serviceReviewEligibilityProvider((
+        categoryType: categoryType,
+        providerId: providerId,
+      )),
+    );
 
     return Card(
       elevation: 0,
@@ -310,21 +317,44 @@ class _MyReviewCard extends ConsumerWidget {
             SizedBox(
               width: double.infinity,
               child: FilledButton.icon(
-                onPressed: () => showModalBottomSheet<void>(
-                  context: context,
-                  useRootNavigator: true,
-                  isScrollControlled: true,
-                  backgroundColor: theme.colorScheme.surface,
-                  shape: const RoundedRectangleBorder(
-                    borderRadius: BorderRadius.vertical(
-                      top: Radius.circular(20),
+                onPressed: () {
+                  // An existing review is edited in place; a new one needs a
+                  // completed booking (the server enforces the same rule).
+                  final eligible = eligibilityAsync.value ?? true;
+                  if (!eligible && myReview == null) {
+                    showDialog<void>(
+                      context: context,
+                      builder: (context) => AlertDialog(
+                        content: Text(
+                          AppLocalizations.of(context)
+                              .serviceReviewNeedsCompletedBooking,
+                        ),
+                        actions: [
+                          TextButton(
+                            onPressed: () => Navigator.pop(context),
+                            child: Text(AppLocalizations.of(context).ok),
+                          ),
+                        ],
+                      ),
+                    );
+                    return;
+                  }
+                  showModalBottomSheet<void>(
+                    context: context,
+                    useRootNavigator: true,
+                    isScrollControlled: true,
+                    backgroundColor: theme.colorScheme.surface,
+                    shape: const RoundedRectangleBorder(
+                      borderRadius: BorderRadius.vertical(
+                        top: Radius.circular(20),
+                      ),
                     ),
-                  ),
-                  builder: (_) => _WriteServiceReviewSheet(
-                    categoryType: categoryType,
-                    providerId: providerId,
-                  ),
-                ),
+                    builder: (_) => _WriteServiceReviewSheet(
+                      categoryType: categoryType,
+                      providerId: providerId,
+                    ),
+                  );
+                },
                 icon: Icon(
                   myReview != null
                       ? Icons.edit_rounded
@@ -511,7 +541,13 @@ class _WriteServiceReviewSheetState
       }
     } catch (e) {
       if (mounted) {
-        AppSnackbar.error(context, message: AppLocalizations.of(context).error);
+        final l10n = AppLocalizations.of(context);
+        AppSnackbar.error(
+          context,
+          message: isReviewNotEligibleError(e)
+              ? l10n.serviceReviewNeedsCompletedBooking
+              : l10n.error,
+        );
       }
     } finally {
       if (mounted) setState(() => _isSubmitting = false);

@@ -222,6 +222,17 @@ String appErrorText(BuildContext context, Object? error) =>
 /// The technical text, for logs only. Never render this in the UI.
 String appErrorDetail(Object? error) => error?.toString() ?? '';
 
+/// True when the server refused a review INSERT because the reviewer is not
+/// eligible (SQLSTATE 42501): a store review needs a delivered order at that
+/// merchant and a service review needs a completed booking (migration 545
+/// policies). Repositories wrap the PostgREST error as text, so the carried
+/// code is matched as well as a raw exception.
+bool isReviewNotEligibleError(Object? error) {
+  if (_readStringField(error, 'code') == '42501') return true;
+  final text = _readStringField(error, 'message') ?? error.toString();
+  return text.contains('code: 42501');
+}
+
 /// True when the server refused an admin management call because only the owner may do it
 /// (migration 534 wrappers raise 'forbidden: owner only', SQLSTATE 42501).
 bool isAdminOwnerOnlyError(Object? error) {

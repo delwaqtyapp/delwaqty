@@ -436,6 +436,12 @@ class _FakeReviewRepository implements ReviewRepository {
   );
 
   @override
+  Future<bool> hasDeliveredOrderForMerchant(String merchantId) async => true;
+
+  @override
+  Future<bool> hasOrderlessMerchantReview(String merchantId) async => false;
+
+  @override
   Future<List<Review>> getMerchantReviews(
     String merchantId, {
     int? limit,

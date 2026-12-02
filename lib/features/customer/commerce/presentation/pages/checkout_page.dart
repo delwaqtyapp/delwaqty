@@ -691,10 +691,11 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
 
   /// Content-hash idempotency key for this checkout attempt: the cart id
   /// plus the sha256 of the order content (items, delivery address,
-  /// coupon). The cart id alone makes a retry after a lost response replay
-  /// the first order; the hash makes a CHANGED cart a new key, so it
-  /// places a new order instead of replaying (or mismatching) the first.
-  /// Item lines are sorted so the key does not depend on cart order.
+  /// payment method, note, coupon). The cart id alone makes a retry after
+  /// a lost response replay the first order; the hash makes a CHANGED
+  /// checkout a new key, so it places a new order instead of replaying
+  /// (or mismatching) the first. Item lines are sorted so the key does
+  /// not depend on cart order.
   String _idempotencyKeyFor(commerce.Cart cart, String address) {
     final lines = cart.items.map((item) {
       final modifiers = [...item.modifierOptionIds]..sort();
@@ -706,13 +707,14 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
         modifiers.join(','),
         item.specialInstructions ?? '',
       ].join('|');
-    }).toList()
-      ..sort();
+    }).toList()..sort();
     final content = [
       ...lines,
       'address:$address',
       'lat:${_deliveryLocation?.latitude}',
       'lng:${_deliveryLocation?.longitude}',
+      'payment:$_paymentMethod',
+      'note:${orderNoteOrNull(_noteController.text) ?? ''}',
       'coupon:${cart.couponCode ?? ''}',
     ].join('\n');
     final hash = sha256.convert(utf8.encode(content)).toString();
@@ -746,6 +748,10 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
         merchantId: cart.merchantId,
         merchantName: cart.merchantName,
         items: cart.items,
+        subtotal: cart.subtotal,
+        deliveryFee: cart.deliveryFee,
+        discount: cart.discount,
+        total: cart.total,
         deliveryAddress: plainDeliveryAddress(address, _addressLabel),
         specialInstructions: orderNoteOrNull(_noteController.text),
         deliveryLatitude: _deliveryLocation!.latitude,

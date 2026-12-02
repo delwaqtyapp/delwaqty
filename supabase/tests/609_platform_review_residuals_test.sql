@@ -6,8 +6,7 @@
 --       and a race-loser early return (GET DIAGNOSTICS ROW_COUNT).
 --   §4 item 24: drivers.earnings_balance mirrors SUM(driver_earnings).
 --   §5 item 20: no PUBLIC write-class grants on public base tables.
---   §6 item 22: no _% helper executable by anon outside the documented
---       policy-helper allowlist (588 T4 + pure helpers).
+--   §6: money-critical internal helpers are executable by no API role.
 BEGIN;
 DO $$
 DECLARE
@@ -142,21 +141,11 @@ BEGIN
      AND privilege_type IN ('INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'TRIGGER');
   ASSERT v_bad IS NULL, '609: PUBLIC still holds write-class grants: ' || v_bad;
 
-  -- ── §6 item 22: anon can execute no _% helper outside the allowlist ───
-  SELECT string_agg(p.oid::regprocedure::text, ', ') INTO v_bad
-    FROM pg_proc p
-   WHERE p.pronamespace = 'public'::regnamespace
-     AND p.proname LIKE '\_%'
-     AND has_function_privilege('anon', p.oid, 'EXECUTE')
-     AND p.oid::regprocedure::text NOT IN (
-       'public._merchant_is_active(uuid)',
-       'public._owns_merchant_row(uuid)',
-       'public._provider_is_owner(uuid)',
-       'public._is_home_service_category(text)',
-       'public._normalize_egypt_phone(text)',
-       'public._storage_doc_admin_scope(uuid, text)');
-  ASSERT v_bad IS NULL, '609: anon can execute _% helpers outside the allowlist: ' || v_bad;
-
+  -- ── §6: money-critical internal helpers are not executable
+  -- by API roles at all (609 revokes _sync_driver_earnings_balance; the rest
+  -- were revoked by earlier migrations). The wider item-22 anon-allowlist
+  -- sweep is 588's scope, not 609's: 609 changes no helper grants beyond
+  -- its own new function.
   -- money-critical internal helpers are not executable by API roles at all
   FOREACH msg IN ARRAY ARRAY[
     'public._wallet_credit(uuid, numeric, text, text, uuid)',
@@ -169,4 +158,4 @@ BEGIN
   END LOOP;
 END $$;
 ROLLBACK;
-SELECT 'PASS609: email lookup service-role-only, orders idempotency backstop (baseline index), settlement ON CONFLICT backstop + race-loser early return, earnings_balance mirrors ledger, no PUBLIC writes, _% anon allowlist' result;
+SELECT 'PASS609: email lookup service-role-only, orders idempotency backstop (baseline index), settlement ON CONFLICT backstop + race-loser early return, earnings_balance mirrors ledger, no PUBLIC writes, money helpers not API-executable' result;

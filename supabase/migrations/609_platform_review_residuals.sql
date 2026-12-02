@@ -43,15 +43,15 @@
 --   Item 20 -- 448/449 sweeps revoked from anon/authenticated, not PUBLIC;
 --             a PUBLIC write grant would survive them and the 448 test §6
 --             (grantee='anon') would not see it. Revoke write-class
---             privileges FROM PUBLIC on every public base table. (The §6
---             test rewrite ships with this change.)
+--             privileges FROM PUBLIC on every public base table. Coverage:
+--             the 609 pgTAP test §5 asserts no PUBLIC write-class grants
+--             remain.
 --
 -- Method: in-place patches (566/567 style) for the two 595 function bodies,
 -- so every other line of the prod body stays as it is. A0 requires each
 -- anchor exactly once and the patch absent, AND pins each function's live
--- md5(prosrc) (review note 1182, pins supplied by the security team
--- 2026-12-02); a drifted body aborts the apply loudly instead of being
--- patched blindly.
+-- md5(prosrc) (review note 1182); a drifted body aborts the apply loudly
+-- instead of being patched blindly.
 -- No top-level BEGIN/COMMIT here: migration_txn_lint requires it, and the
 -- applier already wraps this file in one transaction, so the apply stays
 -- abort-whole.
@@ -217,7 +217,12 @@ BEGIN
   -- earnings write. SECURITY DEFINER as postgres, so the
   -- drivers_guard_sensitive_fields trigger (authenticated/anon only) does
   -- not block the maintenance update.
+  -- Lock the drivers row FIRST (review note 1206): two concurrent earnings
+  -- writes for the same driver serialize on that row lock, so the second
+  -- trigger's SUM sees the first write's committed row and cannot store a
+  -- stale total. The SUM itself runs in its own statement after the lock.
   IF TG_OP = 'DELETE' THEN
+    PERFORM 1 FROM public.drivers WHERE id = OLD.driver_id FOR UPDATE;
     UPDATE public.drivers d
        SET earnings_balance = (SELECT COALESCE(SUM(e.amount), 0)
                                  FROM public.driver_earnings e
@@ -225,12 +230,14 @@ BEGIN
      WHERE d.id = OLD.driver_id;
     RETURN OLD;
   END IF;
+  PERFORM 1 FROM public.drivers WHERE id = NEW.driver_id FOR UPDATE;
   UPDATE public.drivers d
      SET earnings_balance = (SELECT COALESCE(SUM(e.amount), 0)
                                FROM public.driver_earnings e
                               WHERE e.driver_id = NEW.driver_id)
    WHERE d.id = NEW.driver_id;
   IF TG_OP = 'UPDATE' AND OLD.driver_id IS DISTINCT FROM NEW.driver_id THEN
+    PERFORM 1 FROM public.drivers WHERE id = OLD.driver_id FOR UPDATE;
     UPDATE public.drivers d
        SET earnings_balance = (SELECT COALESCE(SUM(e.amount), 0)
                                  FROM public.driver_earnings e

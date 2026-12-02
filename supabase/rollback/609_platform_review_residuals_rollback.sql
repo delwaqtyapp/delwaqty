@@ -56,19 +56,26 @@ END $do$;
 DROP TRIGGER IF EXISTS trg_sync_driver_earnings_balance ON public.driver_earnings;
 DROP FUNCTION IF EXISTS public._sync_driver_earnings_balance();
 
--- §4 rollback: restore the balances 609 resynced, from the backup table.
+-- §4 rollback: recompute the balances 609 resynced from the ledger instead
+-- of restoring the backup blindly (review note 1209): if any earnings row
+-- changed between apply and rollback, the backed-up value is stale, while
+-- SUM(driver_earnings.amount) is by definition the correct balance once
+-- the maintenance trigger is gone (pre-609 drift excluded: the backup
+-- table stays as the audit record of what 609 changed at apply time).
 -- Runs after the trigger drop (and under the applier role, like 609's own
 -- UPDATE — the drivers_guard_sensitive_fields trigger only blocks
 -- authenticated/anon non-admin writers). The backup table is kept.
 DO $rb609s4$
 BEGIN
   IF to_regclass('public.drivers_earnings_balance_609_backup') IS NULL THEN
-    RAISE EXCEPTION '609 rollback: public.drivers_earnings_balance_609_backup is missing; cannot restore resynced balances';
+    RAISE EXCEPTION '609 rollback: public.drivers_earnings_balance_609_backup is missing; cannot verify which balances 609 resynced';
   END IF;
 END $rb609s4$;
 
 UPDATE public.drivers d
-   SET earnings_balance = b.old_earnings_balance
+   SET earnings_balance = (SELECT COALESCE(SUM(e.amount), 0)
+                             FROM public.driver_earnings e
+                            WHERE e.driver_id = d.id)
   FROM public.drivers_earnings_balance_609_backup b
  WHERE b.driver_id = d.id;
 

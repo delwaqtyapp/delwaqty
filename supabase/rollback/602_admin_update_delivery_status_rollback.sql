@@ -15,8 +15,7 @@
 -- The admin deliveries page in the #387 branch calls this RPC, so rolling
 -- the database back without reverting the app leaves that page failing
 -- until the page is reverted too.
-
-BEGIN;
+-- No BEGIN/COMMIT: the applier owns the transaction.
 
 -- Precondition 1: 602 must actually be applied. Fail loudly instead of
 -- silently succeeding on a database that never had it (or had it rolled
@@ -50,7 +49,5 @@ DROP FUNCTION public.admin_update_delivery_status(uuid, text, text);
 ALTER TABLE public.rides DROP CONSTRAINT IF EXISTS rides_cancelled_by_check;
 ALTER TABLE public.rides ADD CONSTRAINT rides_cancelled_by_check
   CHECK ((cancelled_by = ANY (ARRAY['rider'::text, 'driver'::text, 'system'::text])));
-
-COMMIT;
 
 NOTIFY pgrst, 'reload schema';

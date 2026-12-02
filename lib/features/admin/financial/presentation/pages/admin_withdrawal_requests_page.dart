@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:delwaqty/features/admin/financial/presentation/widgets/admin_action_buttons.dart';
+import 'package:delwaqty/features/admin/financial/presentation/widgets/admin_reason_dialog.dart';
 import 'package:delwaqty/features/admin/presentation/widgets/admin_states.dart';
 import 'package:delwaqty/features/provider/merchant/data/merchant_payouts_api.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/pages/merchant_payouts_page.dart';
@@ -105,49 +106,15 @@ class _AdminWithdrawalRequestsPageState
 
   Future<void> _reject(WithdrawalRequest row) async {
     final l10n = AppLocalizations.of(context);
-    final note = TextEditingController();
     final text = await showDialog<String>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          title: Text(l10n.reject),
-          content: TextField(
-            controller: note,
-            maxLength: 500,
-            maxLines: 3,
-            onChanged: (_) => setDialogState(() {}),
-            decoration: InputDecoration(
-              hintText: l10n.adminWithdrawalRejectHint,
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: Text(l10n.cancel),
-            ),
-            // The server requires a reason; keep confirm disabled until one
-            // is typed.
-            FilledButton(
-              style: FilledButton.styleFrom(
-                foregroundColor: Theme.of(ctx).colorScheme.onPrimary,
-              ),
-              onPressed: note.text.trim().isEmpty
-                  ? null
-                  : () => Navigator.of(ctx).pop(note.text.trim()),
-              child: Text(
-                l10n.reject,
-                style: TextStyle(
-                  color: note.text.trim().isEmpty
-                      ? null
-                      : Theme.of(ctx).colorScheme.onPrimary,
-                ),
-              ),
-            ),
-          ],
-        ),
+      builder: (ctx) => AdminReasonDialog(
+        title: l10n.reject,
+        hint: l10n.adminWithdrawalRejectHint,
+        confirmLabel: l10n.reject,
+        cancelLabel: l10n.cancel,
       ),
     );
-    note.dispose();
     if (text == null || !mounted) return;
     if (text.isEmpty) {
       context.showAppSnackBar(l10n.adminRefundNoteRequired, isError: true);

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:delwaqty/features/admin/financial/presentation/widgets/admin_action_buttons.dart';
+import 'package:delwaqty/features/admin/financial/presentation/widgets/admin_reason_dialog.dart';
 import 'package:delwaqty/features/admin/presentation/widgets/admin_states.dart';
 import 'package:delwaqty/features/provider/merchant/data/merchant_payouts_api.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/pages/merchant_payouts_page.dart';
@@ -109,36 +110,15 @@ class _AdminPayoutRequestsPageState extends State<AdminPayoutRequestsPage> {
 
   Future<void> _reject(Map<String, dynamic> row) async {
     final l10n = AppLocalizations.of(context);
-    final note = TextEditingController();
     final text = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(l10n.reject),
-        content: TextField(
-          controller: note,
-          maxLength: 500,
-          maxLines: 3,
-          decoration: InputDecoration(hintText: l10n.adminRefundRejectHint),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: Text(l10n.cancel),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              foregroundColor: Theme.of(ctx).colorScheme.onPrimary,
-            ),
-            onPressed: () => Navigator.of(ctx).pop(note.text.trim()),
-            child: Text(
-              l10n.reject,
-              style: TextStyle(color: Theme.of(ctx).colorScheme.onPrimary),
-            ),
-          ),
-        ],
+      builder: (ctx) => AdminReasonDialog(
+        title: l10n.adminPayoutReverse,
+        hint: l10n.adminPayoutReverseHint,
+        confirmLabel: l10n.adminPayoutReverse,
+        cancelLabel: l10n.cancel,
       ),
     );
-    note.dispose();
     if (text == null || !mounted) return;
     if (text.isEmpty) {
       context.showAppSnackBar(l10n.adminRefundNoteRequired, isError: true);

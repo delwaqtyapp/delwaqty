@@ -2031,3 +2031,9 @@ GRANT SELECT ON public.whatsapp_otp_verifications TO authenticated;
 GRANT TRIGGER ON public.whatsapp_otp_verifications TO authenticated;
 GRANT UPDATE ON public.whatsapp_otp_verifications TO authenticated;
 
+-- Re-pin the two 471-pinned tables to the restored policies (617 re-pinned
+-- them). Run only after the policies above were restored.
+INSERT INTO public.cashier_policy_pins(table_name, pin)
+VALUES ('reservations', public._cashier_policy_set_md5('reservations')),
+       ('product_inventory', public._cashier_policy_set_md5('product_inventory'))
+ON CONFLICT (table_name) DO UPDATE SET pin = EXCLUDED.pin, pinned_at = now();

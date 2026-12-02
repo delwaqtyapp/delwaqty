@@ -839,4 +839,21 @@ $function$;
 REVOKE ALL ON FUNCTION public.set_stock_absolute(uuid, int, int) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.set_stock_absolute(uuid, int, int) TO authenticated;
 
+-- ── 471 pin: re-pin the two pinned tables whose policies changed above ──
+-- reservations and product_inventory policies are rewritten in this file
+-- (scoped-admin helper), which changes their pinned snapshot. A pin update
+-- is a deliberate, reviewed act (556/604 pattern); without it
+-- cashier_policy_pin_drift() reports both tables and the 471 pgTAP test
+-- fails at '471 r'.
+INSERT INTO public.cashier_policy_pins(table_name, pin)
+VALUES ('reservations', public._cashier_policy_set_md5('reservations')),
+       ('product_inventory', public._cashier_policy_set_md5('product_inventory'))
+ON CONFLICT (table_name) DO UPDATE SET pin = EXCLUDED.pin, pinned_at = now();
+
+DO $$
+BEGIN
+  ASSERT NOT EXISTS (SELECT 1 FROM public.cashier_policy_pin_drift()),
+    '617: a 471 policy pin drifted (re-pin missing or incomplete)';
+END $$;
+
 NOTIFY pgrst, 'reload schema';

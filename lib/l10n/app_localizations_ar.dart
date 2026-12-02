@@ -6253,6 +6253,10 @@ class AppLocalizationsAr extends AppLocalizations {
   String get adminForbiddenBody => 'ليست لديك صلاحية لفتح هذا القسم.';
 
   @override
+  String get adminMgmtListCapHint =>
+      'بنعرض أول 200 أدمن. استخدم البحث عشان توصل للباقي.';
+
+  @override
   String get adminWalletConfirmTitle => 'تأكيد التحويل';
 
   @override
@@ -6260,7 +6264,7 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String adminWalletConfirmBody(String amount, String holder, String balance) {
-    return 'إرسال $amount إلى $holder؟ سيصبح الرصيد الجديد $balance.';
+    return 'تطبيق $amount على محفظة $holder؟ سيصبح الرصيد الجديد $balance.';
   }
 
   @override

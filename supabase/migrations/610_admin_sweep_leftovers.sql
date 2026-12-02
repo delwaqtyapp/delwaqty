@@ -33,17 +33,8 @@
 --       and the row always exists at that point, so gating the audit +
 --       notify on FOUND after the SELECT would fire on every repeat
 --       grant.
---   L2: a delegate assigned a region with scope 'self' could not grant a
---       permission in any narrower sub-region: grant_admin_permission
---       gated the actor on _region_in_scope (exact-match for 'self')
---       while the grant-hold check treats a region as covering its
---       descendants (_region_within). The actor-side check now also
---       accepts the region the actor's explicit grant covers. Deliberate
---       semantic (ADR-144): the grant row, not the posting, defines where
---       a delegate may delegate; the supervisor check and the
---       target-side scope check are unchanged. revoke_admin_permission
---       gets the symmetric treatment so a delegate can revoke what they
---       can grant.
+--   L2: not changed. grant/revoke_admin_permission keep the 554 assignment
+--       check on the actor side; only L9 (revoke audit) is added.
 --   L9: revoke_admin_permission with p_region_id NULL wipes every
 --       in-scope row in one call (ADR-138 keeps that meaning) but the
 --       audit recorded only the requested region (NULL) and a row count.
@@ -78,9 +69,7 @@
 --       request_id)), so no live collision; the delay-apology caller was
 --       removed by 395. Future _wallet_credit callers must keep using a
 --       distinct reference_id per credit type -- reference_type is NOT in
---       the 558 index. Historical rows are backfilled where the resolved
---       (user, type, reference) is unambiguous; ambiguous duplicates stay
---       NULL and are counted in a NOTICE.
+--       the 558 index. Historical rows are not touched (the ledger is append-only).
 --   resolve_topup_receivers: returned full account/wallet numbers to any
 --       authenticated user. Customers need the full number to send the
 --       top-up (the wallet top-up page displays and copies it), so the
@@ -387,7 +376,7 @@ BEGIN
 END
 $m610_exec_deactivate$;
 
--- ----------------- L2 + L9: grant/revoke_admin_permission -----------
+-- ----------------- L9: grant/revoke_admin_permission -----------
 -- Full redefinitions of the 554 bodies (fingerprint-guarded above by
 -- the presence of the 3-arg overloads; the bodies below are the 554 text
 -- plus the 610 changes only).
@@ -436,21 +425,7 @@ BEGIN
     IF NOT public.is_supervisor_of(v_actor, p_admin_id) THEN
       RAISE EXCEPTION 'Not authorized for this admin' USING ERRCODE = '42501';
     END IF;
-    -- 610 L2: the actor-side scope check used to demand the actor's
-    -- region ASSIGNMENT cover p_region_id. An admin assigned a region
-    -- with scope 'self' therefore could not grant in any narrower
-    -- sub-region, even though the explicit grant they hold covers it
-    -- (_region_within treats a region as covering its descendants).
-    -- The grant itself is the authority to delegate, so the assignment
-    -- check now also accepts a held grant covering p_region_id. The
-    -- supervisor check above and the target-side scope check below are
-    -- unchanged, and the hold check after them still has to pass.
-    IF NOT (public._region_in_scope(v_actor, p_region_id)
-            OR EXISTS (
-              SELECT 1 FROM public.admin_permission_grants g
-               WHERE g.admin_id = v_actor AND g.permission = p_permission
-                 AND (g.region_id IS NULL OR public._region_within(g.region_id, p_region_id))
-            ))
+    IF NOT public._region_in_scope(v_actor, p_region_id)
        OR NOT public._region_in_scope(p_admin_id, p_region_id) THEN
       RAISE EXCEPTION 'Region is outside scope' USING ERRCODE = '42501';
     END IF;
@@ -531,27 +506,16 @@ BEGIN
     END IF;
   END IF;
 
-  -- 610 L2 (symmetric with the grant fix): a delegate assigned a region
-  -- with scope 'self' could not revoke a grant sitting in a narrower
-  -- sub-region either. A row is revocable when it is in the actor's
-  -- assignment scope OR inside a region the actor holds this permission
-  -- for. 610 L9: capture the (permission, region) pairs actually deleted
+  -- 610 L9: capture the (permission, region) pairs actually deleted
   -- so the audit does not just say "region NULL, N rows" when NULL meant
-  -- "all in scope" (ADR-138 keeps that meaning). The 'grants' array has
-  -- the same shape as M9's audit, so the pgTAP test pins the row by it.
+  -- "all in scope" (ADR-138 keeps that meaning).
   WITH deleted AS (
     DELETE FROM public.admin_permission_grants g
      WHERE g.admin_id = p_admin_id
        AND g.permission = p_permission
        AND (p_region_id IS NULL OR g.region_id = p_region_id)
        AND (v_owner
-            OR (g.region_id IS NOT NULL
-                AND (public._region_in_scope(v_actor, g.region_id)
-                     OR EXISTS (
-                       SELECT 1 FROM public.admin_permission_grants h
-                        WHERE h.admin_id = v_actor AND h.permission = p_permission
-                          AND (h.region_id IS NULL OR public._region_within(h.region_id, g.region_id))
-                     ))))
+            OR (g.region_id IS NOT NULL AND public._region_in_scope(v_actor, g.region_id)))
      RETURNING g.permission, g.region_id
   )
   SELECT count(*), array_agg(DISTINCT region_id ORDER BY region_id),
@@ -1027,73 +991,27 @@ BEGIN
 END
 $m610_wallet_credit$;
 
--- Backfill user_id on historical ledger rows that were written without
--- it (all _wallet_credit / wallet_adjust / admin_direct_topup rows before
--- 610). Only unambiguous rows are backfilled: a row is skipped when
--- another row would share its (user_id, type, reference_id) afterwards,
--- so the backfill can never trip the 558 unique index. Skipped rows stay
--- NULL (still outside the partial index) and are counted in a NOTICE for
--- the follow-up cleanup; new rows are always written with user_id.
-DO $m610_wallet_backfill$
-DECLARE
-  v_updated int := 0;
-  v_n int;
-  v_skipped int;
-BEGIN
-  -- Rows WITH a reference: backfill only when the resulting
-  -- (user_id, type, reference_id) key is unique across both the rows
-  -- that already carry a user_id and the rows being backfilled, so the
-  -- update can never trip the 558 unique index.
-  WITH resolved AS (
-    SELECT t.id, w.user_id AS new_user_id, t.type, t.reference_id
-      FROM public.wallet_transactions t
-      JOIN public.wallets w ON w.id = t.wallet_id
-     WHERE t.user_id IS NULL AND w.user_id IS NOT NULL
-       AND t.reference_id IS NOT NULL
-  ), keys AS (
-    SELECT user_id, type, reference_id FROM public.wallet_transactions
-     WHERE user_id IS NOT NULL AND reference_id IS NOT NULL
-    UNION ALL
-    SELECT new_user_id, type, reference_id FROM resolved
-  ), dupes AS (
-    SELECT user_id, type, reference_id FROM keys
-     GROUP BY user_id, type, reference_id HAVING count(*) > 1
-  )
-  UPDATE public.wallet_transactions t
-     SET user_id = r.new_user_id
-    FROM resolved r
-   WHERE t.id = r.id
-     AND NOT EXISTS (
-       SELECT 1 FROM dupes d
-        WHERE d.user_id = r.new_user_id
-          AND d.type = r.type
-          AND d.reference_id IS NOT DISTINCT FROM r.reference_id
-     );
-  GET DIAGNOSTICS v_n = ROW_COUNT;
-  v_updated := v_updated + v_n;
-  -- Rows WITHOUT a reference cannot collide under the 558 partial index
-  -- (it only covers reference_id IS NOT NULL): backfill unconditionally.
-  UPDATE public.wallet_transactions t
-     SET user_id = w.user_id
-    FROM public.wallets w
-   WHERE t.user_id IS NULL AND t.wallet_id = w.id AND w.user_id IS NOT NULL
-     AND t.reference_id IS NULL;
-  GET DIAGNOSTICS v_n = ROW_COUNT;
-  v_updated := v_updated + v_n;
-  SELECT count(*) INTO v_skipped
-    FROM public.wallet_transactions t
-   WHERE t.user_id IS NULL AND t.wallet_id IS NOT NULL
-     AND EXISTS (SELECT 1 FROM public.wallets w WHERE w.id = t.wallet_id AND w.user_id IS NOT NULL);
-  RAISE NOTICE '610 M4: backfilled user_id on % ledger rows, skipped % ambiguous rows', v_updated, v_skipped;
-END
-$m610_wallet_backfill$;
+-- No backfill of historical ledger rows: wallet_transactions is
+-- append-only (trigger 410 aborts any update of an existing row, which
+-- would include rows with a NULL user_id). New rows carry user_id from
+-- here on and are covered by the 558 partial unique index; historical
+-- rows stay as written.
 
 -- ----------------- Part 2: resolve_topup_receivers role gate --------
--- Full redefinition of the baseline body (fingerprint-guarded).
+-- Full redefinition of the live body (md5-pinned).
+--
+-- APPLY PRE-CHECK (read-only, M2 payout region scope; no behaviour change):
+--   SELECT count(*) FROM public.merchants m
+--    WHERE EXISTS (SELECT 1 FROM public.merchant_payout_requests r WHERE r.merchant_id = m.id)
+--      AND public._member_region_id(m.owner_user_id) IS NULL;
+-- Those merchants' payouts are visible/reviewable to the owner only
+-- (REGION_UNKNOWN) until the owner has a region preference.
 DO $g610_receivers_fp$
 BEGIN
-  IF position('account_number' in
-      pg_get_functiondef('public.resolve_topup_receivers()'::regprocedure)) = 0 THEN
+  -- pinned to the live body (md5 of prosrc, checked read-only on prod)
+  IF (SELECT md5(p.prosrc) FROM pg_proc p
+       WHERE p.oid = 'public.resolve_topup_receivers()'::regprocedure)
+     <> '821033b331e0b4a3e1f29f8b84f360e6' THEN
     RAISE EXCEPTION '610 aborted: resolve_topup_receivers body is not the baseline version - re-pin';
   END IF;
 END
@@ -1243,7 +1161,8 @@ BEGIN
      AND (v_pat IS NULL
           OR COALESCE(u.full_name, '') ILIKE v_pat ESCAPE '\'
           OR COALESCE(u.email, '') ILIKE v_pat ESCAPE '\'
-          OR COALESCE(u.phone, '') ILIKE v_pat ESCAPE '\');
+          OR COALESCE(u.phone, '') ILIKE v_pat ESCAPE '\')
+     AND public._admin_member_scope(u.id);
   SELECT COALESCE(jsonb_agg(to_jsonb(x) ORDER BY x.created_at DESC), '[]'::jsonb)
     INTO v_rows
     FROM (
@@ -1259,6 +1178,7 @@ BEGIN
               OR COALESCE(u.full_name, '') ILIKE v_pat ESCAPE '\'
               OR COALESCE(u.email, '') ILIKE v_pat ESCAPE '\'
               OR COALESCE(u.phone, '') ILIKE v_pat ESCAPE '\')
+         AND public._admin_member_scope(u.id)
        ORDER BY u.created_at DESC
       LIMIT least(greatest(coalesce(p_limit, 50), 1), 100)
      OFFSET greatest(coalesce(p_offset, 0), 0)
@@ -1300,7 +1220,7 @@ BEGIN
       pg_get_functiondef('public._admin_exec_deactivate(uuid,uuid,text)'::regprocedure)) > 0 THEN
     RAISE EXCEPTION '610: L6 random idempotency key remains';
   END IF;
-  -- L9/L2: revoke records the regions and grants it deleted.
+  -- L9: revoke records the regions and grants it deleted.
   IF position('''regions''' in
       pg_get_functiondef('public.revoke_admin_permission(uuid,text,uuid)'::regprocedure)) = 0 THEN
     RAISE EXCEPTION '610: L9 regions missing from revoke audit';

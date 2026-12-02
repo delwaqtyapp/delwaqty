@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:delwaqty/features/admin/admin_shell.dart';
+import 'package:delwaqty/features/admin_management/presentation/providers/admin_management_providers.dart'
+    show myAdminPermissionsProvider;
 import 'package:delwaqty/features/admin/presentation/providers/platform_intelligence_providers.dart';
 import 'package:delwaqty/features/admin/financial/presentation/providers/admin_financial_providers.dart';
 import 'package:delwaqty/shared/widgets/animated_fade_in.dart';
@@ -204,12 +206,20 @@ class AdminFinancialCenter extends ConsumerWidget {
                     color: AppColors.warningLight,
                     onTap: () => context.push('/admin/refund-requests'),
                   ),
-                  FinanceTool(
-                    icon: Icons.payments_rounded,
-                    label: l10n.adminPayoutRequests,
-                    color: AppColors.successLight,
-                    onTap: () => context.push('/admin/payout-requests'),
-                  ),
+                  // The payout RPCs need FINANCIAL_SETTLEMENT_APPROVE (owner
+                  // passes), so the tile is hidden from admins without it.
+                  if ((ref.watch(adminIsOwnerProvider).value ?? false) ||
+                      (ref
+                              .watch(myAdminPermissionsProvider)
+                              .value
+                              ?.contains('FINANCIAL_SETTLEMENT_APPROVE') ??
+                          false))
+                    FinanceTool(
+                      icon: Icons.payments_rounded,
+                      label: l10n.adminPayoutRequests,
+                      color: AppColors.successLight,
+                      onTap: () => context.push('/admin/payout-requests'),
+                    ),
                   FinanceTool(
                     icon: Icons.call_made_rounded,
                     label: l10n.pendingWithdrawals,

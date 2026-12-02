@@ -2024,9 +2024,10 @@
   "adminPromotePermsLoadFailed": "تعذّر تحميل الصلاحيات الحالية. حاول مرة أخرى قبل الحفظ.",
   "adminForbiddenTitle": "غير مسموح",
   "adminForbiddenBody": "ليست لديك صلاحية لفتح هذا القسم.",
+  "adminMgmtListCapHint": "بنعرض أول 200 أدمن. استخدم البحث عشان توصل للباقي.",
   "adminWalletConfirmTitle": "تأكيد التحويل",
   "adminWalletLookupFirst": "ابحث عن صاحب الحساب أولاً، ثم أكّد.",
-  "adminWalletConfirmBody": "إرسال {amount} إلى {holder}؟ سيصبح الرصيد الجديد {balance}.",
+  "adminWalletConfirmBody": "تطبيق {amount} على محفظة {holder}؟ سيصبح الرصيد الجديد {balance}.",
   "@adminWalletConfirmBody": {
     "placeholders": {
       "amount": {

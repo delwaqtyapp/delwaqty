@@ -277,6 +277,14 @@ class _AdminManagementListPageState
                 final pageItems = filtered.sublist(start, end);
                 return Column(
                   children: [
+                    if (all.length >= 200)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                        child: Text(
+                          loc.adminMgmtListCapHint,
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                      ),
                     Expanded(
                       child: ListView.separated(
                         padding: const EdgeInsets.symmetric(horizontal: 12),

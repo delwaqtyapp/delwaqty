@@ -6294,6 +6294,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'You don\'t have permission to open this section.';
 
   @override
+  String get adminMgmtListCapHint =>
+      'Showing the first 200 admins. Use search to find others.';
+
+  @override
   String get adminWalletConfirmTitle => 'Confirm transfer';
 
   @override
@@ -6302,7 +6306,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String adminWalletConfirmBody(String amount, String holder, String balance) {
-    return 'Send $amount to $holder? The new balance will be $balance.';
+    return 'Apply $amount to the wallet of $holder? The new balance will be $balance.';
   }
 
   @override

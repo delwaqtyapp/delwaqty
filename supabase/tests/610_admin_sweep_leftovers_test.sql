@@ -3,9 +3,8 @@
 --   A. M3: a non-owner demote/deactivate of a VERIFICATION_GRANT holder
 --      fails fast with a named 'forbidden: owner only' 42501 (not the
 --      generic 42501 the 477 delete trigger used to produce);
---   B. L2: a delegate assigned a region with scope 'self' can grant in a
---      narrower sub-region it holds a grant for (and still cannot grant
---      outside it); revoke is symmetric;
+--   B. L2 unchanged: a delegate with scope 'self' cannot grant in a
+--      narrower sub-region;
 --   C. L9: a NULL-region revoke audits the regions it actually deleted;
 --   D. L10: the owner can SELECT user_active_role rows; a non-owner
 --      non-self admin sees none;
@@ -146,21 +145,11 @@ BEGIN
     WHERE admin_id = a2 AND permission = 'VERIFICATION_GRANT';
   IF n <> 1 THEN RAISE EXCEPTION '610 M3: the VERIFICATION_GRANT row must survive, got %', n; END IF;
 
-  -- ===================== B. L2: sub-region grant from a 'self' scope =====================
+  -- ===================== B. L2 not changed: 'self' scope stays exact =====================
   PERFORM pg_temp.as_user(a1);
-  PERFORM public.grant_admin_permission(a2, 'ORDER_VIEW', r1c);
-  SELECT count(*) INTO n FROM public.admin_permission_grants
-    WHERE admin_id = a2 AND permission = 'ORDER_VIEW' AND region_id = r1c;
-  IF n <> 1 THEN RAISE EXCEPTION '610 L2: the sub-region grant must land, got %', n; END IF;
-  -- still cannot grant outside what the delegate holds.
   PERFORM pg_temp.must_fail(
-    format('SELECT public.grant_admin_permission(%L,%L,%L)', a2, 'ORDER_VIEW', r2),
-    'delegate grant outside held scope');
-  -- revoke is symmetric: the same delegate can take the sub-region grant back.
-  PERFORM public.revoke_admin_permission(a2, 'ORDER_VIEW', r1c);
-  SELECT count(*) INTO n FROM public.admin_permission_grants
-    WHERE admin_id = a2 AND permission = 'ORDER_VIEW' AND region_id = r1c;
-  IF n <> 0 THEN RAISE EXCEPTION '610 L2: the sub-region revoke must remove the row'; END IF;
+    format('SELECT public.grant_admin_permission(%L,%L,%L)', a2, 'ORDER_VIEW', r1c),
+    'self-scope delegate must not grant in a sub-region');
 
   -- ===================== C. L9: NULL-region revoke audits regions =====================
   PERFORM pg_temp.as_user(o);
@@ -336,7 +325,25 @@ BEGIN
   IF j->>'code' <> 'FORBIDDEN_OWNER_ONLY' THEN RAISE EXCEPTION '610 F28: a non-owner lookup must be FORBIDDEN_OWNER_ONLY, got %', j; END IF;
 
   -- ===================== J. F39: admin users list =====================
+  -- member scope: a regional admin (a1, r1 'self') sees only users in
+  -- scope, and the total matches the rows; the owner sees everyone.
   PERFORM pg_temp.as_user(a1);
+  SET LOCAL ROLE authenticated;
+  j := public.admin_list_users('m2-610', NULL, 50, 0);
+  IF (j->>'total')::int <> 0 OR jsonb_array_length(j->'users') <> 0 THEN
+    RAISE EXCEPTION '610 F39: a regional admin must not list an out-of-scope user (m2, r2), got %', j;
+  END IF;
+  j := public.admin_list_users('m1-610', NULL, 50, 0);
+  IF (j->>'total')::int <> 1 OR jsonb_array_length(j->'users') <> 1 THEN
+    RAISE EXCEPTION '610 F39: a regional admin must list an in-scope user (m1, r1), got %', j;
+  END IF;
+  RESET ROLE;
+  PERFORM pg_temp.as_user(o);
+  SET LOCAL ROLE authenticated;
+  j := public.admin_list_users('m2-610', NULL, 50, 0);
+  IF (j->>'total')::int <> 1 THEN RAISE EXCEPTION '610 F39: the owner must list m2, got %', j; END IF;
+  RESET ROLE;
+  PERFORM pg_temp.as_user(o);
   SET LOCAL ROLE authenticated;
   j := public.admin_list_users('610', NULL, 50, 0);
   IF j->>'ok' <> 'true' THEN RAISE EXCEPTION '610 F39: admin list must succeed, got %', j; END IF;

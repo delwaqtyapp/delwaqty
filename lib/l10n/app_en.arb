@@ -2041,9 +2041,10 @@
   "adminPromotePermsLoadFailed": "Could not load the current permissions. Try again before saving.",
   "adminForbiddenTitle": "Not allowed",
   "adminForbiddenBody": "You don't have permission to open this section.",
+  "adminMgmtListCapHint": "Showing the first 200 admins. Use search to find others.",
   "adminWalletConfirmTitle": "Confirm transfer",
   "adminWalletLookupFirst": "Look up the account holder first, then confirm.",
-  "adminWalletConfirmBody": "Send {amount} to {holder}? The new balance will be {balance}.",
+  "adminWalletConfirmBody": "Apply {amount} to the wallet of {holder}? The new balance will be {balance}.",
   "@adminWalletConfirmBody": {
     "placeholders": {
       "amount": {

@@ -12014,6 +12014,12 @@ abstract class AppLocalizations {
   /// **'You don\'t have permission to open this section.'**
   String get adminForbiddenBody;
 
+  /// No description provided for @adminMgmtListCapHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Showing the first 200 admins. Use search to find others.'**
+  String get adminMgmtListCapHint;
+
   /// No description provided for @adminWalletConfirmTitle.
   ///
   /// In en, this message translates to:
@@ -12029,7 +12035,7 @@ abstract class AppLocalizations {
   /// No description provided for @adminWalletConfirmBody.
   ///
   /// In en, this message translates to:
-  /// **'Send {amount} to {holder}? The new balance will be {balance}.'**
+  /// **'Apply {amount} to the wallet of {holder}? The new balance will be {balance}.'**
   String adminWalletConfirmBody(String amount, String holder, String balance);
 
   /// No description provided for @adminWalletInsufficientBalance.

@@ -2,8 +2,8 @@
 -- Restores the pre-610 bodies of the fully redefined functions verbatim
 -- (554 grant/revoke, 601 payout functions, baseline resolve_topup_receivers,
 -- 603 get_all_admins 0-arg) and reverses the 610 anchor patches with
--- replace(). The 610 M4 flag seed and the user_id backfill are NOT undone:
--- the seed only fills a missing default and the backfill is a data fix.
+-- replace(). The 610 M4 flag seed is NOT undone: it only fills a missing
+-- default.
 -- The 603 (M1/M2) patches on _admin_exec_deactivate are NOT undone either;
 -- this rollback restores 610's view of the post-603 bodies.
 -- Safe to re-run (guards are idempotent checks, not exceptions).
@@ -259,7 +259,7 @@ END
 $r610_wallet_credit$;
 
 -- ------------------------------------------------ restore redefined --
--- grant/revoke: the 554 bodies verbatim (pre-L2/L9).
+-- grant/revoke: the 554 bodies verbatim (pre-L9).
 CREATE OR REPLACE FUNCTION public.grant_admin_permission(p_admin_id uuid, p_permission text, p_region_id uuid DEFAULT NULL::uuid)
  RETURNS void
  LANGUAGE plpgsql

@@ -454,7 +454,7 @@ class AdminModule extends FeatureModule {
           path: 'payout-requests',
           pageBuilder: (context, state) => _adminPage(
             const AdminPayoutRequestsPage(),
-            requiredPermission: 'FINANCIAL_VIEW',
+            requiredPermission: 'FINANCIAL_SETTLEMENT_APPROVE',
           ),
         ),
         GoRoute(

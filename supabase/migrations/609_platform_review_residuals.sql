@@ -113,7 +113,7 @@ BEGIN
     RAISE EXCEPTION '609 A0: _record_delivery_earnings is not SECURITY DEFINER';
   END IF;
   -- 609 A0 pin (review note 1182): live md5(prosrc) of this function,
-  -- supplied by the security team 2026-12-02. The patch fails loudly if
+  -- recorded 2026-12-02. The patch fails loudly if
   -- the live body has drifted from the pinned one — re-pin from the live
   -- body before applying; never guess a value.
   IF md5((SELECT prosrc FROM pg_proc WHERE oid = v_oid)) <> 'dc9b4459dccf9ca54d3181af8ab5994d' THEN
@@ -168,7 +168,7 @@ BEGIN
     RAISE EXCEPTION '609 A0: _record_order_settlement is not SECURITY DEFINER';
   END IF;
   -- 609 A0 pin (review note 1182): live md5(prosrc) of this function,
-  -- supplied by the security team 2026-12-02. The patch fails loudly if
+  -- recorded 2026-12-02. The patch fails loudly if
   -- the live body has drifted from the pinned one — re-pin from the live
   -- body before applying; never guess a value.
   IF md5((SELECT prosrc FROM pg_proc WHERE oid = v_oid)) <> '597ed8e1686b2ec19f637489352a11de' THEN

@@ -74,7 +74,7 @@ BEGIN
   -- N3: platform_commission_for_reference must be the known 500 body
   -- ('EGP') or already dropped. Migration 500 changed only the currency
   -- literal (SAR -> EGP, 2 lines, same length; baseline md5(prosrc)
-  -- 5034c51e…, 500 md5(prosrc) aaa1b5ca…). Per owner decision 2026-12-02:
+  -- 5034c51e…, 500 md5(prosrc) aaa1b5ca…).
   -- EGP only — the app has not launched in Saudi Arabia, so a 'SAR' body
   -- is no longer accepted and must be re-reviewed, not silently passed.
   SELECT prosrc INTO v_src FROM pg_proc
@@ -265,7 +265,7 @@ BEGIN
   END IF;
 END $guard$;
 
--- EGP only (owner decision 2026-12-02): the app has not launched in Saudi
+-- EGP only: the app has not launched in Saudi
 -- Arabia, so no 'SAR' anywhere. The baseline stamped currency DEFAULT
 -- 'SAR' on every money table; a writer that omits currency would silently
 -- record SAR rows. Flip the defaults to 'EGP' (writers already pass EGP

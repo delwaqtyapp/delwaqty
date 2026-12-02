@@ -32,17 +32,27 @@
 --     _wallet_credit had no caller check at all; grants were the only
 --     defense. wallet_refund is DROPPED (no live caller in the repo or the
 --     apps; 218 had already revoked it from API roles). _wallet_credit is
---     now internal-only behind a transaction-local flag set by its three
---     trusted callers (cancel / refund review / delay apology, redefined
---     here with one added line each, 410 pattern), with a reference-based
---     dedupe check under the wallet lock and a partial unique index as
---     backstop. NOTE: a current_user gate would be a no-op here because
---     this function is SECURITY DEFINER (current_user is always the owner).
+--     now internal-only behind a transaction-local flag set by its two
+--     trusted callers (cancel / refund review, redefined here with one
+--     added line each, 410 pattern), with a reference-based dedupe check
+--     under the wallet lock and a partial unique index as backstop. NOTE:
+--     a current_user gate would be a no-op here because this function is
+--     SECURITY DEFINER (current_user is always the owner).
 --     _wallet_credit still does not write user_id (M4/M7): writing it
 --     would make a cancel refund and a delay apology for the same order
 --     collide on the 558 (user_id, type, reference_id) index, since both
 --     write type 'credit' for the same reference_id. That needs the shared
 --     index to change and is left for security review, not this migration.
+--     NOTE (601 fix): delay apology is NOT a third caller any more. 395
+--     moved the delay apology to platform credit (_platform_credit_grant),
+--     so the live _driver_delay_redispatch (395 body, prosrc md5
+--     c88409195d625c16b5329893a66d35ab) never calls _wallet_credit. An
+--     earlier draft of this migration redefined it from the stale
+--     000_baseline body (prosrc md5 8291c0ada175c0a33bc3a509223a6bc0);
+--     applying that would have silently regressed 395's monthly-cap
+--     platform-credit apology. 601 therefore does not touch
+--     _driver_delay_redispatch at all, and the rollback does not
+--     restore it either.
 -- H7  wallet_topup / wallet_pay wrote different ledger types per overload
 --     for the same money movement ('topup' vs 'credit', 'payment' vs
 --     'debit'), so the (user_id, type, reference_id) unique index never
@@ -127,11 +137,6 @@ BEGIN
        WHERE oid = 'public.wallet_pay(uuid,numeric,text,text,uuid)'::regprocedure)
      <> '8097b3c87024846dc8f1a81a1229f33a' THEN
     RAISE EXCEPTION '601 aborted: wallet_pay(uuid,...) pre-image md5 mismatch - re-pin from prod';
-  END IF;
-  IF (SELECT md5(prosrc) FROM pg_proc
-       WHERE oid = 'public._driver_delay_redispatch(uuid,text,text)'::regprocedure)
-     <> '8291c0ada175c0a33bc3a509223a6bc0' THEN
-    RAISE EXCEPTION '601 aborted: _driver_delay_redispatch pre-image md5 mismatch - re-pin from prod';
   END IF;
   IF (SELECT md5(prosrc) FROM pg_proc
        WHERE oid = 'public._finalize_order_cancel(uuid,text,text,boolean,boolean,boolean,text)'::regprocedure)
@@ -532,7 +537,7 @@ declare
 begin
   PERFORM set_config('delwaqty.ledger_write', 'on', true);
   -- 601 (H4): _wallet_credit is internal-only. It runs only inside a trusted
-  -- caller (cancel / refund review / delay apology) that sets the
+  -- caller (cancel / refund review) that sets the
   -- delwaqty.wallet_credit_internal flag for its own transaction. A direct
   -- RPC call cannot set that flag (PostgREST runs one statement per
   -- transaction), so a future grant regression can no longer mint money.
@@ -572,187 +577,6 @@ begin
   values (v_wallet_id, 'credit', p_amount, p_reference_type, p_reference_id, p_description, v_after)
   returning id into v_tx_id;
   return jsonb_build_object('ok', true, 'code', 'OK', 'wallet_id', v_wallet_id, 'new_balance', v_after, 'transaction_id', v_tx_id);
-end;
-$function$
-;
-
--- 601 (H4): the three trusted _wallet_credit callers set the internal
--- flag for their own transaction (one added line each, 410 pattern).
--- Bodies are otherwise byte-identical to the pinned pre-images.
-CREATE OR REPLACE FUNCTION public._driver_delay_redispatch(p_ride_id uuid, p_reason text, p_reported_by text)
- RETURNS jsonb
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO 'public'
-AS $function$
-declare
-  v_ride public.rides%rowtype;
-  v_driver_id uuid;
-  v_driver_uid uuid;
-  v_count int;
-  v_within boolean;
-  v_cfg public.platform_settings%rowtype;
-  v_allowance int;
-  v_apology numeric;
-  v_dispatch jsonb;
-  v_offered boolean;
-  v_customer uuid;
-  v_merchant_uid uuid;
-  v_short text;
-  v_prior_apologies int;
-  v_reason text;
-begin
-  select * into v_ride from public.rides where id = p_ride_id for update;
-  if not found then
-    return jsonb_build_object('ok', false, 'code', 'RIDE_NOT_FOUND');
-  end if;
-  -- Goods already picked up: custody path (report_delivery_incident), not delay.
-  if v_ride.status not in ('matched', 'arrived') then
-    return jsonb_build_object('ok', false, 'code', 'INVALID_STATE', 'status', v_ride.status);
-  end if;
-  if v_ride.driver_id is null then
-    return jsonb_build_object('ok', false, 'code', 'NO_DRIVER');
-  end if;
-  v_driver_id := v_ride.driver_id;
-  select user_id into v_driver_uid from public.drivers where id = v_driver_id;
-  v_reason := coalesce(nullif(trim(p_reason), ''), 'عطل فني');
-  v_short := right(coalesce(v_ride.order_id::text, p_ride_id::text), 6);
-
-  select * into v_cfg from public._settlement_settings();
-  v_allowance := greatest(coalesce(v_cfg.driver_delay_monthly_allowance, 3), 0);
-  -- 188: the compensation is a GIFT of 7% of the order value (owner spec
-  -- 2026-11-21), platform-funded, replacing the flat-EGP credit; the old
-  -- delay_apology_discount_egp setting is deprecated and ignored.
-  v_apology := round(coalesce((select o.total_amount from public.orders o
-                                where o.id = v_ride.order_id), 0)
-                     * greatest(coalesce(v_cfg.delay_apology_percent, 7), 0) / 100.0, 2);
-
-  -- Monthly allowance (calendar month, UTC).
-  select count(*) + 1 into v_count
-    from public.driver_delay_events
-   where driver_id = v_driver_id
-     and created_at >= date_trunc('month', now() at time zone 'Africa/Cairo') at time zone 'Africa/Cairo';
-  v_within := v_count <= v_allowance;
-
-  -- Release the driver and re-offer (mirrors the 146 driver-cancel redispatch).
-  update public.ride_requests set status = 'cancelled', responded_at = now()
-   where ride_id = p_ride_id and driver_id = v_driver_id and status = 'accepted';
-  update public.ride_requests set status = 'expired', responded_at = now()
-   where ride_id = p_ride_id and status = 'offered';
-  update public.driver_locations set ride_id = null where ride_id = p_ride_id;
-  update public.rides
-     set status = 'searching', driver_id = null,
-         cancellation_reason = 'driver_delay: ' || v_reason,
-         cancelled_by = 'driver'
-   where id = p_ride_id;
-  insert into public.trip_events (ride_id, event_type, actor)
-  values (p_ride_id, 'driver_delay_redispatch', 'driver');
-
-  v_dispatch := public._dispatch_delivery_internal(p_ride_id, 25.0, 15);
-  v_offered := coalesce((v_dispatch->>'success')::boolean, false);
-
-  update public.orders
-     set driver_id = null,
-         dispatch_status = case when v_offered then 'OFFERED' else 'PENDING_DISPATCH' end,
-         updated_at = now()
-   where id = v_ride.order_id
-     and status not in ('cancelled', 'delivered');
-
-  -- One apology credit per order, even across repeated delay events.
-  select count(*) into v_prior_apologies
-    from public.driver_delay_events
-   where order_id is not null
-     and order_id = v_ride.order_id
-     and apology_amount > 0;
-
-  insert into public.driver_delay_events
-    (ride_id, order_id, driver_id, reported_by, reason,
-     within_allowance, monthly_count, apology_amount)
-  values
-    (p_ride_id, v_ride.order_id, v_driver_id, p_reported_by, v_reason,
-     v_within, v_count,
-     case when v_prior_apologies = 0 then v_apology else 0 end);
-
-  -- Customer apology: wallet credit funded from the platform ops share of
-  -- the order (see header) + Egyptian-Arabic apology naming the breakdown.
-  if v_ride.order_id is not null and v_prior_apologies = 0 then
-    select user_id into v_customer from public.orders where id = v_ride.order_id;
-    if v_customer is not null then
-      if v_apology > 0 then
-        PERFORM set_config('delwaqty.wallet_credit_internal', 'on', true);
-        perform public._wallet_credit(
-          p_user_id := v_customer,
-          p_amount := v_apology,
-          p_description := 'Delay apology credit for order ' || v_ride.order_id::text,
-          p_reference_type := 'delay_apology',
-          p_reference_id := v_ride.order_id
-        );
-      end if;
-      insert into public.notifications (user_id, title, body, type, data, send_push)
-      values (v_customer,
-              'نعتذر عن التأخير 🙏',
-              'طلبك رقم ' || v_short || ' اتأخر بسبب عطل فني عند الكابتن السابق. المطعم ملوش أي ذنب، والموضوع مش مقصود مننا. كابتن تاني في الطريق لطلبك دلوقتي' ||
-                case when v_apology > 0
-                     then '، وأضفنا ' || trim(to_char(v_apology, 'FM999990.##')) || ' جنيه (٧٪ من قيمة طلبك) هدية مننا في محفظتك تقديرًا لصبرك وصبر المطعم 🎁'
-                     else '.' end,
-              'order',
-              jsonb_build_object('order_id', v_ride.order_id, 'event', 'driver_delay_apology',
-                                 'apology_amount', v_apology),
-              true);
-    end if;
-  end if;
-
-  -- The late driver is excused: no deduction either way. Beyond the monthly
-  -- allowance the event is flagged for ops (no automatic penalty - owner to
-  -- decide the consequence).
-  if v_driver_uid is not null then
-    insert into public.notifications (user_id, title, body, type, data, send_push)
-    values (v_driver_uid,
-            'تم إعفاؤك من الطلب',
-            'سجلنا تأخيرك عن استلام الطلب رقم ' || v_short || ' (' || v_reason || '). تم إعفاؤك من الطلب بدون أي خصم' ||
-              case when v_within
-                   then ' - سماحية رقم ' || v_count || ' من ' || v_allowance || ' هذا الشهر.'
-                   else '، لكن ده تأخيرك رقم ' || v_count || ' هذا الشهر وفوق السماحية (' || v_allowance || ')، وهيتراجع من فريق العمليات.' end,
-            'order',
-            jsonb_build_object('ride_id', p_ride_id, 'event', 'driver_delay_excused',
-                               'within_allowance', v_within, 'monthly_count', v_count),
-            true);
-  end if;
-
-  if not v_within then
-    insert into public.complaints
-      (order_id, ride_id, complainant_id, respondent_id, reporter_id,
-       complaint_type, category, subject, description, status, priority)
-    values
-      (v_ride.order_id, p_ride_id, v_driver_uid, v_driver_uid, v_driver_uid,
-       'driver', 'delay_allowance_exceeded',
-       'تجاوز سماحية التأخير الشهرية',
-       'الكابتن تجاوز سماحية التأخير الشهرية (' || v_count || ' من ' || v_allowance ||
-         ') على الطلب رقم ' || v_short || '. السبب المسجل: ' || v_reason || '.',
-       'pending', 'high');
-  end if;
-
-  -- Merchant heads-up: the order is moving to another captain.
-  if v_ride.merchant_id is not null then
-    select owner_user_id into v_merchant_uid from public.merchants where id = v_ride.merchant_id;
-    if v_merchant_uid is not null then
-      insert into public.notifications (user_id, title, body, type, data, send_push)
-      values (v_merchant_uid,
-              'إعادة توزيع الطلب على كابتن آخر',
-              'الكابتن السابق اتأخر عن استلام الطلب رقم ' || v_short || ' (' || v_reason || ') وتم إعفاؤه. الطلب معروض دلوقتي على كباتن آخرين.',
-              'order',
-              jsonb_build_object('order_id', v_ride.order_id, 'event', 'driver_delay_redispatch'),
-              true);
-    end if;
-  end if;
-
-  return jsonb_build_object(
-    'ok', true,
-    'status', 'redispatching',
-    'offered', v_offered,
-    'within_allowance', v_within,
-    'monthly_count', v_count,
-    'apology_amount', case when v_prior_apologies = 0 then v_apology else 0 end);
 end;
 $function$
 ;
@@ -1438,12 +1262,14 @@ BEGIN
      OR has_function_privilege('authenticated', 'public._wallet_credit(uuid,numeric,text,text,uuid)', 'EXECUTE') THEN
     RAISE EXCEPTION '601: _wallet_credit still executable by anon/authenticated';
   END IF;
-  -- H4: the internal flag gate is in the body, and the three callers set it.
+  -- H4: the internal flag gate is in the body, and the two callers set it.
+  -- (Delay apology is not a caller: 395 moved it to platform credit, so
+  -- _driver_delay_redispatch never calls _wallet_credit; see the H4 NOTE
+  -- in the header. It is deliberately not checked here.)
   IF position('delwaqty.wallet_credit_internal' in (SELECT prosrc FROM pg_proc WHERE oid = 'public._wallet_credit(uuid,numeric,text,text,uuid)'::regprocedure)) = 0 THEN
     RAISE EXCEPTION '601: _wallet_credit has no internal flag gate';
   END IF;
-  IF position('delwaqty.wallet_credit_internal' in (SELECT prosrc FROM pg_proc WHERE oid = 'public._driver_delay_redispatch(uuid,text,text)'::regprocedure)) = 0
-     OR position('delwaqty.wallet_credit_internal' in (SELECT prosrc FROM pg_proc WHERE oid = 'public._finalize_order_cancel(uuid,text,text,boolean,boolean,boolean,text)'::regprocedure)) = 0
+  IF position('delwaqty.wallet_credit_internal' in (SELECT prosrc FROM pg_proc WHERE oid = 'public._finalize_order_cancel(uuid,text,text,boolean,boolean,boolean,text)'::regprocedure)) = 0
      OR position('delwaqty.wallet_credit_internal' in (SELECT prosrc FROM pg_proc WHERE oid = 'public.admin_review_refund(uuid,boolean,text,numeric)'::regprocedure)) = 0 THEN
     RAISE EXCEPTION '601: a trusted _wallet_credit caller does not set the internal flag';
   END IF;

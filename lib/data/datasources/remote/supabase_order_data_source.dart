@@ -59,13 +59,26 @@ class SupabaseOrderDataSource {
 
   /// Throws [FormatException] when a required id is missing; list readers
   /// skip such rows via [parseListSafely] instead of failing the whole
-  /// list (Area A finding 25). Nullable numerics/dates default safely.
+  /// list (Area A finding 25). total_amount and created_at are required too.
   Order _fromRow(
     Map<String, dynamic> row, [
     List<Map<String, dynamic>>? items,
   ]) {
     final id = safeId(row, 'id');
     if (id == null) throw const FormatException('order row has no id');
+    // total_amount and created_at drive money display and ordering; a row
+    // without them is malformed, not a free order placed at the epoch.
+    final rawTotal = row['total_amount'];
+    final hasTotal =
+        rawTotal is num ||
+        (rawTotal is String && double.tryParse(rawTotal) != null);
+    if (!hasTotal) {
+      throw const FormatException('order row has no total_amount');
+    }
+    final createdAt = safeDateTime(row, 'created_at');
+    if (createdAt == null) {
+      throw const FormatException('order row has no created_at');
+    }
     final orderItems = parseListSafely<OrderItem>(
       items ?? const [],
       (i) {
@@ -118,9 +131,7 @@ class SupabaseOrderDataSource {
       deliveredAt: safeDateTime(row, 'delivered_at'),
       cancelledAt: safeDateTime(row, 'cancelled_at'),
       cancellationReason: row['cancelled_reason'] as String?,
-      createdAt:
-          safeDateTime(row, 'created_at') ??
-          DateTime.fromMillisecondsSinceEpoch(0),
+      createdAt: createdAt,
       updatedAt: safeDateTime(row, 'updated_at'),
     );
   }

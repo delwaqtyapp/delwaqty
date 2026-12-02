@@ -1832,9 +1832,9 @@
   "driverTripNetEarnings": "Trip earnings (net)",
   "@driverTripNetEarnings": {"description": "Driver financial center: trip rows only, net of commission (excludes bonus, tips and adjustments); the total card is the honest net figure"},
   "driverEarningsAdjustments": "Adjustments (corrections)",
-  "@driverEarningsAdjustments": {"description": "Driver financial center: correction rows (type 'adjustment', migration 608); shown only when non-zero"},
+  "@driverEarningsAdjustments": {"description": "Driver financial center: correction rows (type 'adjustment', migration 617); shown only when non-zero"},
   "driverTotalEarnings": "Total earnings",
-  "@driverTotalEarnings": {"description": "Driver financial center: trip + bonus + tips + adjustments over all rows (migration 608)"},
+  "@driverTotalEarnings": {"description": "Driver financial center: trip + bonus + tips + adjustments over all rows (migration 617)"},
   "grossEarnings": "Gross Earnings",
   "commissionRate": "Commission rate",
   "netEarnings": "Net Earnings",
@@ -2873,7 +2873,7 @@
   },
   "checkoutIdempotencyMismatch": "Your order changed while it was being placed. Please review your cart and try again.",
   "@checkoutIdempotencyMismatch": {
-    "description": "Checkout RPC error mapping (IDEMPOTENCY_MISMATCH, migration 608)"
+    "description": "Checkout RPC error mapping (IDEMPOTENCY_MISMATCH, migration 617)"
   },
   "acceptRideWithFare": "Accept ride · {fare}",
   "@acceptRideWithFare": {

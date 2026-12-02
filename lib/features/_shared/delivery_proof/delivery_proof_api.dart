@@ -135,7 +135,7 @@ class DeliveryProofApi {
       );
     } catch (e) {
       // The raise rolls the delivery back; report it out-of-band
-      // (migration 608) without delaying the error.
+      // (migration 617) without delaying the error.
       if (isCommissionRateMissingError(e)) {
         unawaited(
           reportCommissionRateMissing(
@@ -151,7 +151,7 @@ class DeliveryProofApi {
     final result = Map<String, dynamic>.from(raw as Map);
     if (result['success'] != true) {
       // A {success:false, reason} refusal is the same server raise in
-      // band: report it like the RPC-throw path (migration 608), without
+      // band: report it like the RPC-throw path (migration 617), without
       // delaying the error the caller is about to see.
       final reason = result['reason'] as String? ?? 'UNKNOWN';
       if (isCommissionRateMissingError(reason)) {

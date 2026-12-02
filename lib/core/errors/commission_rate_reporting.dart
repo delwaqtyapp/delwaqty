@@ -1,7 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-/// Out-of-band commission-rate alerting (Area A finding 8, migration 608).
+/// Out-of-band commission-rate alerting (Area A finding 8, migration 617).
 ///
 /// The server raises COMMISSION_RATE_MISSING and the completion/sale rolls
 /// back with it, so the alert row cannot be written by the same call. The

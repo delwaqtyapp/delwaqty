@@ -1,4 +1,4 @@
--- 608 pgTAP: Area A discovery fixes 8-25 (SQL half).
+-- 617 pgTAP: Area A discovery fixes 8-25 (SQL half).
 -- STAGING ONLY. Rolls everything back. Follows the 406 test conventions:
 -- temp fixture table, auth.users rows, SET LOCAL ROLE authenticated +
 -- request.jwt.claim.sub to act as each user.
@@ -10,7 +10,7 @@
 -- commission_rate_watch view (security_invoker) and the unrevoked helpers
 -- had.
 BEGIN;
-CREATE TEMP TABLE t608 AS SELECT gen_random_uuid() AS owner_id,
+CREATE TEMP TABLE t617 AS SELECT gen_random_uuid() AS owner_id,
   gen_random_uuid() AS staff_id, gen_random_uuid() AS customer_id,
   gen_random_uuid() AS merchant_id, gen_random_uuid() AS other_merchant_id,
   gen_random_uuid() AS driver_id, gen_random_uuid() AS country_admin_id,
@@ -18,72 +18,81 @@ CREATE TEMP TABLE t608 AS SELECT gen_random_uuid() AS owner_id,
   gen_random_uuid() AS product_id, gen_random_uuid() AS reservation_id,
   gen_random_uuid() AS inventory_id, gen_random_uuid() AS ride_id;
 INSERT INTO auth.users(id, email, raw_user_meta_data)
-  SELECT owner_id, 'zz608-owner@example.invalid', '{"user_type":"merchant"}'::jsonb FROM t608
-  UNION ALL SELECT staff_id, 'zz608-staff@example.invalid', '{"user_type":"admin"}'::jsonb FROM t608
-  UNION ALL SELECT customer_id, 'zz608-customer@example.invalid', '{"user_type":"customer"}'::jsonb FROM t608
-  UNION ALL SELECT country_admin_id, 'zz608-country-admin@example.invalid', '{"user_type":"admin"}'::jsonb FROM t608
-  UNION ALL SELECT region_admin_id, 'zz608-region-admin@example.invalid', '{"user_type":"admin"}'::jsonb FROM t608;
+  SELECT owner_id, 'zz617-owner@example.invalid', '{"user_type":"merchant"}'::jsonb FROM t617
+  UNION ALL SELECT staff_id, 'zz617-staff@example.invalid', '{"user_type":"admin"}'::jsonb FROM t617
+  UNION ALL SELECT customer_id, 'zz617-customer@example.invalid', '{"user_type":"customer"}'::jsonb FROM t617
+  UNION ALL SELECT country_admin_id, 'zz617-country-admin@example.invalid', '{"user_type":"admin"}'::jsonb FROM t617
+  UNION ALL SELECT region_admin_id, 'zz617-region-admin@example.invalid', '{"user_type":"admin"}'::jsonb FROM t617;
 UPDATE public.users u SET role = a.raw_user_meta_data->>'user_type',
   user_type = a.raw_user_meta_data->>'user_type', verification_status = 'approved'
-  FROM auth.users a WHERE a.id = u.id AND a.email LIKE 'zz608-%@example.invalid';
+  FROM auth.users a WHERE a.id = u.id AND a.email LIKE 'zz617-%@example.invalid';
 -- Staff user gets the admin role (no store must be auto-created for them).
-UPDATE public.users SET role = 'admin' WHERE id = (SELECT staff_id FROM t608);
+UPDATE public.users SET role = 'admin' WHERE id = (SELECT staff_id FROM t617);
 -- Country admin: active admin + descendants assignment on a root region.
-UPDATE public.users SET role = 'admin' WHERE id = (SELECT country_admin_id FROM t608);
+UPDATE public.users SET role = 'admin' WHERE id = (SELECT country_admin_id FROM t617);
 -- Region admin: active admin + scope 'self' on the root region that
 -- _ops_scope_region(NULL) returns (the earliest root region by created_at
 -- — NOT necessarily the region_root fixture below, on a staging DB that
 -- already has older root regions; the subselect pins the assignment to
 -- exactly the region the NULL-region path resolves to).
-UPDATE public.users SET role = 'admin' WHERE id = (SELECT region_admin_id FROM t608);
+UPDATE public.users SET role = 'admin' WHERE id = (SELECT region_admin_id FROM t617);
 INSERT INTO public.regions(id, code, type, name_ar, name_en)
-  SELECT region_root, 'ZZ608R', 'country', '608 root', 'zz608 root' FROM t608;
+  SELECT region_root, 'ZZ617R', 'country', '617 root', 'zz617 root' FROM t617;
 INSERT INTO public.admin_management(admin_id, supervisor_id, is_active)
-  SELECT country_admin_id, owner_id, true FROM t608
-  UNION ALL SELECT region_admin_id, owner_id, true FROM t608;
+  SELECT country_admin_id, owner_id, true FROM t617
+  UNION ALL SELECT region_admin_id, owner_id, true FROM t617;
 INSERT INTO public.admin_region_assignments(admin_id, region_id, scope)
-  SELECT country_admin_id, region_root, 'descendants' FROM t608
+  SELECT country_admin_id, region_root, 'descendants' FROM t617
   UNION ALL SELECT region_admin_id,
     (SELECT r.id FROM public.regions r
       WHERE r.parent_region_id IS NULL ORDER BY r.created_at LIMIT 1),
-    'self' FROM t608;
+    'self' FROM t617;
 INSERT INTO public.merchants(id, owner_user_id, name, email, type, status, is_open,
   delivery_fee, min_order, delivery_time_min, rating)
-  SELECT merchant_id, owner_id, 'zz608 store', 'zz608-owner@example.invalid',
-    'restaurant', 'active', true, 15, 0, 30, 5.0 FROM t608;
+  SELECT merchant_id, owner_id, 'zz617 store', 'zz617-owner@example.invalid',
+    'restaurant', 'active', true, 15, 0, 30, 5.0 FROM t617;
 INSERT INTO public.merchants(id, owner_user_id, name, email, type, status, is_open,
   delivery_fee, min_order, delivery_time_min, rating)
-  SELECT other_merchant_id, owner_id, 'zz608 second store', 'zz608-owner@example.invalid',
-    'restaurant', 'active', true, 15, 0, 30, 5.0 FROM t608;
+  SELECT other_merchant_id, owner_id, 'zz617 second store', 'zz617-owner@example.invalid',
+    'restaurant', 'active', true, 15, 0, 30, 5.0 FROM t617;
 INSERT INTO public.drivers(id, user_id, full_name, is_verified, is_online)
-  SELECT driver_id, owner_id, 'zz608 driver', true, true FROM t608;
+  SELECT driver_id, owner_id, 'zz617 driver', true, true FROM t617;
 -- Item 9: one priced, available product with NULL stock (no decrement path).
 INSERT INTO public.products(id, merchant_id, name, price, stock_quantity, is_available)
-  SELECT product_id, merchant_id, 'zz608 product', 50, NULL, true FROM t608;
+  SELECT product_id, merchant_id, 'zz617 product', 50, NULL, true FROM t617;
 -- Item 12b: a reservation owned by the merchant owner (not the customer),
 -- and an inventory row for the fixture product.
 INSERT INTO public.reservations(id, user_id, merchant_id, party_size, reservation_time, status)
-  SELECT reservation_id, owner_id, merchant_id, 2, now() + interval '1 day', 'pending' FROM t608;
+  SELECT reservation_id, owner_id, merchant_id, 2, now() + interval '1 day', 'pending' FROM t617;
 -- the products insert trigger already created an inventory row; replace it so the fixture id is the real one
-DELETE FROM public.product_inventory WHERE product_id IN (SELECT product_id FROM t608);
+DELETE FROM public.product_inventory WHERE product_id IN (SELECT product_id FROM t617);
 INSERT INTO public.product_inventory(id, product_id, merchant_id, stock_quantity, reserved_quantity,
   low_stock_threshold, is_in_stock)
-  SELECT inventory_id, product_id, merchant_id, 10, 0, 2, true FROM t608;
-GRANT SELECT ON t608 TO authenticated;
+  SELECT inventory_id, product_id, merchant_id, 10, 0, 2, true FROM t617;
+GRANT SELECT ON t617 TO authenticated;
 
 -- 8: report RPC inserts once per kind+reference+day; admin SELECT sees it.
 -- The two reports run as the customer; the count is asserted as the table
 -- owner (superuser) because the RLS policy admits country admins only.
 SET LOCAL ROLE authenticated;
 DO $$ DECLARE t record; BEGIN
-  SELECT * INTO t FROM t608;
+  SELECT * INTO t FROM t617;
+  -- A non-party (the customer) and an unknown id are both refused.
   PERFORM set_config('request.jwt.claim.sub', t.customer_id::text, true);
-  PERFORM public.report_commission_rate_missing('merchant', 'order', t.merchant_id, 'merchant');
-  PERFORM public.report_commission_rate_missing('merchant', 'order', t.merchant_id, 'merchant');
+  ASSERT public.report_commission_rate_missing('merchant', 'merchant', t.merchant_id, 'merchant')->>'code' = 'INVALID_REFERENCE',
+    '8: a non-party report must be refused';
+  PERFORM set_config('request.jwt.claim.sub', t.owner_id::text, true);
+  ASSERT public.report_commission_rate_missing('merchant', 'merchant', gen_random_uuid(), 'merchant')->>'code' = 'INVALID_REFERENCE',
+    '8: an unknown reference must be refused';
+  ASSERT public.report_commission_rate_missing('merchant', 'bogus', t.merchant_id, 'merchant')->>'code' = 'INVALID_REFERENCE',
+    '8: an unknown reference type must be refused';
+  -- The merchant owner is a party to their own store.
+  PERFORM public.report_commission_rate_missing('merchant', 'merchant', t.merchant_id, 'merchant');
+  PERFORM public.report_commission_rate_missing('merchant', 'merchant', t.merchant_id, 'merchant');
 END $$;
 RESET ROLE;
 DO $$ DECLARE t record; BEGIN
-  SELECT * INTO t FROM t608;
+  SELECT * INTO t FROM t617;
   ASSERT (SELECT count(*) FROM public.commission_rate_missing_events
            WHERE kind = 'merchant' AND reference_id = t.merchant_id) = 1,
     '8: duplicate same-day report must collapse to one row';
@@ -92,7 +101,7 @@ END $$;
 -- sees none (RLS), which is also why the count above cannot run as them.
 SET LOCAL ROLE authenticated;
 DO $$ DECLARE t record; BEGIN
-  SELECT * INTO t FROM t608;
+  SELECT * INTO t FROM t617;
   PERFORM set_config('request.jwt.claim.sub', t.country_admin_id::text, true);
   ASSERT (SELECT count(*) FROM public.commission_rate_missing_events
            WHERE kind = 'merchant' AND reference_id = t.merchant_id) = 1,
@@ -112,7 +121,7 @@ RESET ROLE;
 -- a plain customer gets zero rows, not an error.
 SET LOCAL ROLE authenticated;
 DO $$ DECLARE t record; v int; BEGIN
-  SELECT * INTO t FROM t608;
+  SELECT * INTO t FROM t617;
   PERFORM set_config('request.jwt.claim.sub', t.country_admin_id::text, true);
   SELECT count(*) INTO v FROM public.commission_rate_watch;
   ASSERT v >= 3, '8: country admin must see the missing-rule rows, got ' || v;
@@ -128,36 +137,36 @@ RESET ROLE;
 -- new order. Duplicate identical lines replay cleanly (no GROUP BY collapse).
 SET LOCAL ROLE authenticated;
 DO $$ DECLARE t record; v jsonb; o1 uuid; o2 uuid; msg text; items jsonb; BEGIN
-  SELECT * INTO t FROM t608;
+  SELECT * INTO t FROM t617;
   PERFORM set_config('request.jwt.claim.sub', t.customer_id::text, true);
   items := jsonb_build_array(jsonb_build_object('product_id', t.product_id, 'quantity', 2));
-  v := public.create_order(t.merchant_id, items, 'zz608 street', 30.0, 31.0, 'cash', NULL, NULL, 'zz608-key-1');
+  v := public.create_order(t.merchant_id, items, 'zz617 street', 30.0, 31.0, 'cash', NULL, NULL, 'zz617-key-1');
   ASSERT (v->>'ok')::boolean, '9: first create must succeed: ' || v::text;
   o1 := (v->>'order_id')::uuid;
   ASSERT (v->>'idempotent_replay')::boolean IS FALSE, '9: first create is not a replay';
-  v := public.create_order(t.merchant_id, items, 'zz608 street', 30.0, 31.0, 'cash', NULL, NULL, 'zz608-key-1');
+  v := public.create_order(t.merchant_id, items, 'zz617 street', 30.0, 31.0, 'cash', NULL, NULL, 'zz617-key-1');
   ASSERT (v->>'ok')::boolean AND (v->>'order_id')::uuid = o1 AND (v->>'idempotent_replay')::boolean,
     '9: same key + same cart must replay to the same order';
   -- Edited cart, same key: quantity 2 -> 3.
   BEGIN
     PERFORM public.create_order(t.merchant_id,
       jsonb_build_array(jsonb_build_object('product_id', t.product_id, 'quantity', 3)),
-      'zz608 street', 30.0, 31.0, 'cash', NULL, NULL, 'zz608-key-1');
-    RAISE EXCEPTION 'ZZ608 edited replay accepted' USING ERRCODE = 'ZZ608';
+      'zz617 street', 30.0, 31.0, 'cash', NULL, NULL, 'zz617-key-1');
+    RAISE EXCEPTION 'ZZ617 edited replay accepted' USING ERRCODE = 'ZZ617';
   EXCEPTION WHEN raise_exception THEN
     GET STACKED DIAGNOSTICS msg = MESSAGE_TEXT;
     ASSERT msg LIKE 'IDEMPOTENCY_MISMATCH%', '9: edited cart must raise IDEMPOTENCY_MISMATCH, got ' || msg;
   END;
   -- Same key, different merchant.
   BEGIN
-    PERFORM public.create_order(t.other_merchant_id, items, 'zz608 street', 30.0, 31.0, 'cash', NULL, NULL, 'zz608-key-1');
-    RAISE EXCEPTION 'ZZ608 merchant-swap replay accepted' USING ERRCODE = 'ZZ608';
+    PERFORM public.create_order(t.other_merchant_id, items, 'zz617 street', 30.0, 31.0, 'cash', NULL, NULL, 'zz617-key-1');
+    RAISE EXCEPTION 'ZZ617 merchant-swap replay accepted' USING ERRCODE = 'ZZ617';
   EXCEPTION WHEN raise_exception THEN
     GET STACKED DIAGNOSTICS msg = MESSAGE_TEXT;
     ASSERT msg LIKE 'IDEMPOTENCY_MISMATCH%', '9: merchant swap must raise IDEMPOTENCY_MISMATCH, got ' || msg;
   END;
   -- Different key, same cart: a new order.
-  v := public.create_order(t.merchant_id, items, 'zz608 street', 30.0, 31.0, 'cash', NULL, NULL, 'zz608-key-2');
+  v := public.create_order(t.merchant_id, items, 'zz617 street', 30.0, 31.0, 'cash', NULL, NULL, 'zz617-key-2');
   ASSERT (v->>'ok')::boolean, '9: different key must create: ' || v::text;
   o2 := (v->>'order_id')::uuid;
   ASSERT o2 <> o1, '9: different key must create a new order, not replay';
@@ -166,14 +175,14 @@ DO $$ DECLARE t record; v jsonb; o1 uuid; o2 uuid; msg text; items jsonb; BEGIN
     jsonb_build_array(
       jsonb_build_object('product_id', t.product_id, 'quantity', 1),
       jsonb_build_object('product_id', t.product_id, 'quantity', 1)),
-    'zz608 street', 30.0, 31.0, 'cash', NULL, NULL, 'zz608-key-3');
+    'zz617 street', 30.0, 31.0, 'cash', NULL, NULL, 'zz617-key-3');
   ASSERT (v->>'ok')::boolean, '9: duplicate-lines create must succeed: ' || v::text;
   o1 := (v->>'order_id')::uuid;
   v := public.create_order(t.merchant_id,
     jsonb_build_array(
       jsonb_build_object('product_id', t.product_id, 'quantity', 1),
       jsonb_build_object('product_id', t.product_id, 'quantity', 1)),
-    'zz608 street', 30.0, 31.0, 'cash', NULL, NULL, 'zz608-key-3');
+    'zz617 street', 30.0, 31.0, 'cash', NULL, NULL, 'zz617-key-3');
   ASSERT (v->>'ok')::boolean AND (v->>'order_id')::uuid = o1 AND (v->>'idempotent_replay')::boolean,
     '9: duplicate identical lines must replay, not falsely mismatch';
 END $$;
@@ -182,7 +191,7 @@ RESET ROLE;
 -- 11: staff gets NULL and no new merchant row; owner resolves their store.
 SET LOCAL ROLE authenticated;
 DO $$ DECLARE t record; BEGIN
-  SELECT * INTO t FROM t608;
+  SELECT * INTO t FROM t617;
   PERFORM set_config('request.jwt.claim.sub', t.staff_id::text, true);
   ASSERT public.resolve_my_merchant() IS NULL, '11: staff must not auto-create a store';
   ASSERT NOT EXISTS (SELECT 1 FROM public.merchants WHERE owner_user_id = t.staff_id),
@@ -195,7 +204,7 @@ RESET ROLE;
 -- 12: regional-admin pass-through is gone from is_merchant_owner itself;
 -- the explicit helper preserves the scoped-admin path for RPCs.
 DO $$ DECLARE t record; BEGIN
-  SELECT * INTO t FROM t608;
+  SELECT * INTO t FROM t617;
   PERFORM set_config('request.jwt.claim.sub', t.customer_id::text, true);
   ASSERT public.is_merchant_owner(t.merchant_id) IS FALSE,
     '12: non-owner must not be a merchant owner';
@@ -216,7 +225,7 @@ END $$;
 -- JWT claim switched — the same pattern as the 12 block.
 SET LOCAL ROLE authenticated;
 DO $$ DECLARE t record; BEGIN
-  SELECT * INTO t FROM t608;
+  SELECT * INTO t FROM t617;
   PERFORM set_config('request.jwt.claim.sub', t.country_admin_id::text, true);
   ASSERT public.is_merchant_owner(t.merchant_id) IS FALSE,
     '12: country admin must not be a merchant owner';
@@ -232,7 +241,7 @@ RESET ROLE;
 -- admitted admin gets LICENSE_REQUIRED; the customer is refused at the
 -- gate with 'Not authorized'.
 DO $$ DECLARE t record; v text; BEGIN
-  SELECT * INTO t FROM t608;
+  SELECT * INTO t FROM t617;
   PERFORM set_config('request.jwt.claim.sub', t.country_admin_id::text, true);
   v := public.cashier_license_check(t.merchant_id);
   ASSERT v = 'LICENSE_REQUIRED',
@@ -240,7 +249,7 @@ DO $$ DECLARE t record; v text; BEGIN
   PERFORM set_config('request.jwt.claim.sub', t.customer_id::text, true);
   BEGIN
     PERFORM public.cashier_license_check(t.merchant_id);
-    RAISE EXCEPTION 'ZZ608 customer admitted to license check' USING ERRCODE = 'ZZ608';
+    RAISE EXCEPTION 'ZZ617 customer admitted to license check' USING ERRCODE = 'ZZ617';
   EXCEPTION WHEN raise_exception THEN
     GET STACKED DIAGNOSTICS v = MESSAGE_TEXT;
     ASSERT v = 'Not authorized', '12b: customer must get Not authorized, got ' || v;
@@ -256,10 +265,10 @@ INSERT INTO public.rides(id, merchant_id, order_id, driver_id,
   pickup_latitude, pickup_longitude, dropoff_latitude, dropoff_longitude,
   status, service_type)
   SELECT ride_id, merchant_id,
-    (SELECT id FROM public.orders WHERE merchant_id = t608.merchant_id LIMIT 1),
-    driver_id, 30.05, 31.23, 30.06, 31.24, 'searching', 'courier' FROM t608;
+    (SELECT id FROM public.orders WHERE merchant_id = t617.merchant_id LIMIT 1),
+    driver_id, 30.05, 31.23, 30.06, 31.24, 'searching', 'courier' FROM t617;
 INSERT INTO public.cashier_licenses(merchant_id, license_key, short_code, plan, status)
-  SELECT merchant_id, 'ZZ608KEY', '608123456789', 'core_monthly', 'issued' FROM t608;
+  SELECT merchant_id, 'ZZ617KEY', '617123456789', 'core_monthly', 'issued' FROM t617;
 
 -- 12d: region-scoped admin (scope 'self' on the root region) is denied by
 -- is_merchant_owner but admitted via _merchant_owner_or_scoped_admin, and
@@ -270,7 +279,7 @@ INSERT INTO public.cashier_licenses(merchant_id, license_key, short_code, plan, 
 -- — see 12b-license / 12d-license, run as the table owner.
 SET LOCAL ROLE authenticated;
 DO $$ DECLARE t record; v jsonb; v_msg text; v_oid uuid; v_n int; BEGIN
-  SELECT * INTO t FROM t608;
+  SELECT * INTO t FROM t617;
   PERFORM set_config('request.jwt.claim.sub', t.region_admin_id::text, true);
   ASSERT public.is_merchant_owner(t.merchant_id) IS FALSE,
     '12d: region admin must not be a merchant owner';
@@ -280,11 +289,11 @@ DO $$ DECLARE t record; v jsonb; v_msg text; v_oid uuid; v_n int; BEGIN
   -- does not activate it); the region admin validates it (activates it
   -- for the fixture device).
   PERFORM set_config('request.jwt.claim.sub', t.customer_id::text, true);
-  v := public.cashier_license_validate('608123456789', 'zz608-device');
+  v := public.cashier_license_validate('617123456789', 'zz617-device');
   ASSERT (v->>'ok')::boolean IS FALSE AND v->>'reason' = 'NOT_AUTHORIZED',
     '12d: customer must get NOT_AUTHORIZED on the license, got ' || v::text;
   PERFORM set_config('request.jwt.claim.sub', t.region_admin_id::text, true);
-  v := public.cashier_license_validate('608123456789', 'zz608-device');
+  v := public.cashier_license_validate('617123456789', 'zz617-device');
   ASSERT (v->>'ok')::boolean AND v->>'merchant_id' = t.merchant_id::text,
     '12d: region admin must validate the license, got ' || v::text;
   -- delivery: the merchant-deliveries call returns the fixture ride; its
@@ -315,7 +324,7 @@ DO $$ DECLARE t record; v jsonb; v_msg text; v_oid uuid; v_n int; BEGIN
     '12d: customer must be forbidden at the dispatch gate, got ' || v::text;
   BEGIN
     PERFORM public.merchant_order_contacts(t.merchant_id);
-    RAISE EXCEPTION 'ZZ608 customer read order contacts' USING ERRCODE = 'ZZ608';
+    RAISE EXCEPTION 'ZZ617 customer read order contacts' USING ERRCODE = 'ZZ617';
   EXCEPTION WHEN raise_exception THEN
     GET STACKED DIAGNOSTICS v_msg = MESSAGE_TEXT;
     ASSERT v_msg = 'Not authorized', '12d: customer must get Not authorized, got ' || v_msg;
@@ -328,7 +337,7 @@ RESET ROLE;
 -- NULL (eligible, no code to report); the customer is refused at the gate.
 -- Table owner again (419 EXECUTE revoke for authenticated).
 DO $$ DECLARE t record; v text; BEGIN
-  SELECT * INTO t FROM t608;
+  SELECT * INTO t FROM t617;
   PERFORM set_config('request.jwt.claim.sub', t.region_admin_id::text, true);
   v := public.cashier_license_check(t.merchant_id);
   ASSERT v IS NULL,
@@ -336,19 +345,19 @@ DO $$ DECLARE t record; v text; BEGIN
   PERFORM set_config('request.jwt.claim.sub', t.customer_id::text, true);
   BEGIN
     PERFORM public.cashier_license_check(t.merchant_id);
-    RAISE EXCEPTION 'ZZ608 customer admitted to license check' USING ERRCODE = 'ZZ608';
+    RAISE EXCEPTION 'ZZ617 customer admitted to license check' USING ERRCODE = 'ZZ617';
   EXCEPTION WHEN raise_exception THEN
     GET STACKED DIAGNOSTICS v = MESSAGE_TEXT;
     ASSERT v = 'Not authorized', '12d: customer must get Not authorized, got ' || v;
   END;
 END $$;
 
--- 12c: scoped admin policies (12b in migration 608). A country admin can
+-- 12c: scoped admin policies (12b in migration 617). A country admin can
 -- read/update the merchant's reservation and write the merchant's
 -- inventory; the customer sees neither row and cannot write inventory.
 SET LOCAL ROLE authenticated;
 DO $$ DECLARE t record; BEGIN
-  SELECT * INTO t FROM t608;
+  SELECT * INTO t FROM t617;
   PERFORM set_config('request.jwt.claim.sub', t.country_admin_id::text, true);
   ASSERT (SELECT count(*) FROM public.reservations WHERE id = t.reservation_id) = 1,
     '12c: country admin must read the merchant reservation';
@@ -362,7 +371,7 @@ DO $$ DECLARE t record; BEGIN
   -- the ADR-143 NULL-region decision: the fixture merchant has no
   -- coordinates, so _merchant_region_id is NULL and the policies pass
   -- ONLY because they route through _ops_scope_region (NULL -> root
-  -- region), exactly as the pre-608 is_merchant_owner pass-through did.
+  -- region), exactly as the pre-617 is_merchant_owner pass-through did.
   -- A direct _admin_write_scope(_merchant_region_id(...)) call would deny
   -- this admin (356: NULL region denies region admins).
   PERFORM set_config('request.jwt.claim.sub', t.region_admin_id::text, true);
@@ -381,8 +390,8 @@ DO $$ DECLARE t record; BEGIN
     '12c: customer must not read the merchant reservation';
   BEGIN
     INSERT INTO public.product_inventory(product_id, merchant_id, stock_quantity)
-      SELECT t.product_id, t.merchant_id, 5 FROM t608;
-    RAISE EXCEPTION 'ZZ608 customer inventory insert accepted' USING ERRCODE = 'ZZ608';
+      SELECT t.product_id, t.merchant_id, 5 FROM t617;
+    RAISE EXCEPTION 'ZZ617 customer inventory insert accepted' USING ERRCODE = 'ZZ617';
   EXCEPTION WHEN insufficient_privilege THEN
     -- RLS WITH CHECK refusal: expected.
     NULL;
@@ -390,7 +399,7 @@ DO $$ DECLARE t record; BEGIN
 END $$;
 RESET ROLE;
 DO $$ DECLARE t record; BEGIN
-  SELECT * INTO t FROM t608;
+  SELECT * INTO t FROM t617;
   ASSERT (SELECT status FROM public.reservations WHERE id = t.reservation_id) = 'confirmed',
     '12c: reservation update must have landed';
   ASSERT (SELECT party_size FROM public.reservations WHERE id = t.reservation_id) = 4,
@@ -404,7 +413,7 @@ END $$;
 -- 13: 0/1/2-store owners; explicit store must be owned.
 SET LOCAL ROLE authenticated;
 DO $$ DECLARE t record; v jsonb; BEGIN
-  SELECT * INTO t FROM t608;
+  SELECT * INTO t FROM t617;
   PERFORM set_config('request.jwt.claim.sub', t.customer_id::text, true);
   v := public.get_my_merchant_ledger();
   ASSERT v->>'code' = 'NO_MERCHANT', '13: zero-store owner gets NO_MERCHANT';
@@ -414,7 +423,7 @@ DO $$ DECLARE t record; v jsonb; BEGIN
   v := public.get_my_merchant_ledger(t.merchant_id);
   ASSERT (v->>'ok')::boolean AND (v->>'merchant_id')::uuid = t.merchant_id,
     '13: explicit owned store returns its ledger';
-  ASSERT (v->>'merchant_name') = 'zz608 store',
+  ASSERT (v->>'merchant_name') = 'zz617 store',
     '13: ledger must name the store it belongs to';
   v := public.get_my_merchant_ledger(gen_random_uuid());
   ASSERT v->>'code' = 'NOT_OWNER', '13: unowned store id gets NOT_OWNER';
@@ -425,14 +434,14 @@ RESET ROLE;
 -- An adjustment row counts toward the total; a withdrawal counts toward
 -- neither the total nor the count (it is money out, reported separately).
 INSERT INTO public.driver_earnings(driver_id, type, amount, currency)
-  SELECT driver_id, 'trip', 100, 'EGP' FROM t608
-  UNION ALL SELECT driver_id, 'trip', 50, 'EGP' FROM t608
-  UNION ALL SELECT driver_id, 'bonus', 10, 'EGP' FROM t608
-  UNION ALL SELECT driver_id, 'adjustment', -5, 'EGP' FROM t608
-  UNION ALL SELECT driver_id, 'withdrawal', 30, 'EGP' FROM t608;
+  SELECT driver_id, 'trip', 100, 'EGP' FROM t617
+  UNION ALL SELECT driver_id, 'trip', 50, 'EGP' FROM t617
+  UNION ALL SELECT driver_id, 'bonus', 10, 'EGP' FROM t617
+  UNION ALL SELECT driver_id, 'adjustment', -5, 'EGP' FROM t617
+  UNION ALL SELECT driver_id, 'withdrawal', 30, 'EGP' FROM t617;
 SET LOCAL ROLE authenticated;
 DO $$ DECLARE t record; v jsonb; BEGIN
-  SELECT * INTO t FROM t608;
+  SELECT * INTO t FROM t617;
   PERFORM set_config('request.jwt.claim.sub', t.customer_id::text, true);
   v := public.get_driver_earnings_summary(t.driver_id);
   ASSERT v->>'code' = 'FORBIDDEN', '14: non-owner must be forbidden';
@@ -450,24 +459,24 @@ RESET ROLE;
 -- 16: manage_offer is owner-only; a non-owner create is refused.
 SET LOCAL ROLE authenticated;
 DO $$ DECLARE t record; v jsonb; BEGIN
-  SELECT * INTO t FROM t608;
+  SELECT * INTO t FROM t617;
   PERFORM set_config('request.jwt.claim.sub', t.customer_id::text, true);
   v := public.manage_offer('create', jsonb_build_object(
-    'merchant_id', t.merchant_id, 'title', 'zz608', 'discount_type', 'percentage',
+    'merchant_id', t.merchant_id, 'title', 'zz617', 'discount_type', 'percentage',
     'discount_value', 10, 'minimum_order', 0));
   ASSERT v->>'code' = 'FORBIDDEN', '16: non-owner cannot create an offer';
   PERFORM set_config('request.jwt.claim.sub', t.owner_id::text, true);
   v := public.manage_offer('create', jsonb_build_object(
-    'merchant_id', t.merchant_id, 'title', 'zz608', 'discount_type', 'percentage',
+    'merchant_id', t.merchant_id, 'title', 'zz617', 'discount_type', 'percentage',
     'discount_value', 10, 'minimum_order', 0));
   ASSERT (v->>'ok')::boolean, '16: owner creates via RPC';
-  ASSERT (SELECT count(*) FROM public.offers WHERE merchant_id = t.merchant_id AND title = 'zz608') = 1,
+  ASSERT (SELECT count(*) FROM public.offers WHERE merchant_id = t.merchant_id AND title = 'zz617') = 1,
     '16: offer row exists';
 END $$;
 RESET ROLE;
 
 -- 17: broad grants are gone from the sensitive zero-policy tables.
--- All 38 tables from migration 608's DO $do17$ list (not just the 4 the
+-- All 38 tables from migration 617's DO $do17$ list (not just the 4 the
 -- first version checked): a table missing from the revoke list would be
 -- caught here, because the list is the same one the migration uses.
 DO $$ DECLARE
@@ -518,10 +527,10 @@ END $$;
 
 -- 19: atomic stock delta updates both tables; absolute set is consistent.
 INSERT INTO public.products(id, merchant_id, name, price, stock_quantity, is_available)
-  SELECT gen_random_uuid(), merchant_id, 'zz608 product', 50, 0, false FROM t608;
+  SELECT gen_random_uuid(), merchant_id, 'zz617 product', 50, 0, false FROM t617;
 SET LOCAL ROLE authenticated;
 DO $$ DECLARE t record; v jsonb; v_pid uuid; BEGIN
-  SELECT * INTO t FROM t608;
+  SELECT * INTO t FROM t617;
   SELECT id INTO v_pid FROM public.products WHERE merchant_id = t.merchant_id LIMIT 1;
   PERFORM set_config('request.jwt.claim.sub', t.customer_id::text, true);
   v := public.adjust_stock(v_pid, 5);
@@ -540,5 +549,5 @@ DO $$ DECLARE t record; v jsonb; v_pid uuid; BEGIN
 END $$;
 RESET ROLE;
 
-SELECT 'PASS608: commission alerting + watch view as authenticated, replay guard, staff gate, owner-only + scoped-admin helper/policies (country + region admin, NULL-region -> root pin), rewritten RPCs across cashier/delivery/POS, ledger with store name, earnings summary with adjustments, manage_offer, 38-table grant revokes, plate drop, stock RPCs' result;
+SELECT 'PASS617: commission alerting + watch view as authenticated, replay guard, staff gate, owner-only + scoped-admin helper/policies (country + region admin, NULL-region -> root pin), rewritten RPCs across cashier/delivery/POS, ledger with store name, earnings summary with adjustments, manage_offer, 38-table grant revokes, plate drop, stock RPCs' result;
 ROLLBACK;

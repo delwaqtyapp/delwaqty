@@ -34,7 +34,7 @@ abstract class Coupon with _$Coupon {
     double? minimumOrder,
     double? maximumDiscount,
     String? merchantId,
-    // NOTE (608): branch/product/category scope columns do not exist in
+    // NOTE (617): branch/product/category scope columns do not exist in
     // the coupons table and the server enforces merchant scope only (526
     // COUPON_WRONG_MERCHANT). These dead fields were removed; adding real
     // scope is a schema feature, not a client fix.

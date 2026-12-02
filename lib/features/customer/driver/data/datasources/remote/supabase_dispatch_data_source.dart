@@ -93,7 +93,7 @@ class SupabaseDispatchDataSource {
     );
   }
 
-  /// Server-side totals over ALL rows (migration 608,
+  /// Server-side totals over ALL rows (migration 617,
   /// get_driver_earnings_summary). The paginated [getEarnings] list must
   /// never be summed client-side: it is capped and unfiltered by type.
   Future<DriverEarningsSummary> getEarningsSummary(String driverId) async {

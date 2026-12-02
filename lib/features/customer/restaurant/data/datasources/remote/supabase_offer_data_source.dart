@@ -135,7 +135,7 @@ class SupabaseOfferDataSource {
     'expires_at': offer.expiresAt?.toIso8601String(),
   };
 
-  /// All writes go through the owner-only manage_offer RPC (migration 608,
+  /// All writes go through the owner-only manage_offer RPC (migration 617,
   /// Area A finding 16). No direct table writes: the old code wrote offers
   /// straight from the customer-feature data source.
   Future<Offer> _manageOffer(String action, Offer offer) async {

@@ -169,7 +169,7 @@ class _MerchantPosPageState extends ConsumerState<MerchantPosPage> {
         );
       } catch (e) {
         // The raise rolls the sale back; report it out-of-band
-        // (migration 608) without delaying the error. The sale has no id
+        // (migration 617) without delaying the error. The sale has no id
         // (it never committed), so the merchant is the reference.
         if (isCommissionRateMissingError(e)) {
           unawaited(

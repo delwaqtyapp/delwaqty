@@ -428,7 +428,7 @@ class _MerchantReservationsPageState
       if (res is Map && res['ok'] != true) {
         final reason = res['reason'] as String?;
         // The raise rolls the transition back; report it out-of-band
-        // (migration 608) without delaying the error.
+        // (migration 617) without delaying the error.
         if (isCommissionRateMissingError(reason)) {
           unawaited(
             reportCommissionRateMissing(
@@ -456,7 +456,7 @@ class _MerchantReservationsPageState
       }
     } catch (e) {
       // The raise rolls the transition back; report it out-of-band
-      // (migration 608) without delaying the error.
+      // (migration 617) without delaying the error.
       final c = client;
       if (c != null && isCommissionRateMissingError(e)) {
         unawaited(

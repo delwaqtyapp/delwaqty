@@ -1,16 +1,22 @@
--- Rollback for 608: restores the function bodies, policies, grants and view
--- that existed before 608 and removes the objects 608 added. The bodies are
--- the pre-608 definitions taken from a database built with every migration
--- up to 607 applied (apply order 604 -> 606 -> 607 -> 608); if another
--- migration changed one of these functions after 608 ran, re-capture that
--- function from the live database before running this file.
--- The two tables 608 created (commission_rate_missing_events,
--- commission_rate_watch) are kept: dropping them would delete recorded rows.
--- With their policy removed below they are unreadable by clients.
+-- Rollback for 617: restores the function bodies, policies, grants and view
+-- that existed before 617 and removes the objects 617 added.
+-- Pre-images: taken from a database with every migration through 616
+-- applied (sorted order, 617 last), so the bodies include 609-616 changes
+-- (610 gates, 612 owner exemption, 613 order permission gates, 614 driver
+-- gates, 615 cashier sync). Each restored function is guarded: it is
+-- replaced only if the live body is still byte-identical to the one 617
+-- left (md5 of prosrc); a function changed after 617 is skipped with a
+-- NOTICE and must be reviewed by hand. Anything applied after 617 means
+-- this file must be re-generated against that state first.
+-- Table grants removed by 617 item 17 are re-granted as they were in that
+-- pre-617 database; check them against live before running.
+-- The table commission_rate_missing_events is kept: dropping it would
+-- delete recorded rows. With its policy removed below it is unreadable by
+-- clients.
 DO $r$
 BEGIN
   IF to_regprocedure('public._merchant_owner_or_scoped_admin(uuid)') IS NULL THEN
-    RAISE EXCEPTION '608 rollback: 608 not applied';
+    RAISE EXCEPTION '617 rollback: 617 not applied';
   END IF;
 END $r$;
 
@@ -20,11 +26,12 @@ DROP POLICY IF EXISTS reservations_update_scoped_admin ON public.reservations;
 DROP POLICY IF EXISTS inventory_insert_scoped_admin ON public.product_inventory;
 DROP POLICY IF EXISTS inventory_update_scoped_admin ON public.product_inventory;
 DROP POLICY IF EXISTS inventory_delete_scoped_admin ON public.product_inventory;
-DROP POLICY IF EXISTS rides_select_scoped_admin ON public.rides;
-CREATE POLICY rides_select_scoped_admin ON public.rides AS PERMISSIVE FOR SELECT TO authenticated USING ((admin_has_permission('ORDER_VIEW'::text) AND _admin_write_scope(_ride_region(id)))) ;
 
-
-CREATE OR REPLACE FUNCTION public._cashier_has_pro(p_merchant_id uuid)
+DO $rb$
+BEGIN
+  IF to_regprocedure('public._cashier_has_pro(uuid)') IS NOT NULL
+     AND md5((SELECT prosrc FROM pg_proc WHERE oid = to_regprocedure('public._cashier_has_pro(uuid)'))) = '3055fd838023b874ae85081bf8f4f68d' THEN
+    EXECUTE $rbbody$CREATE OR REPLACE FUNCTION public._cashier_has_pro(p_merchant_id uuid)
  RETURNS boolean
  LANGUAGE sql
  STABLE SECURITY DEFINER
@@ -35,7 +42,15 @@ AS $function$
   -- callers get false instead of a license-eligibility oracle. service_role
   -- and definer RPC callers carry no uid and pass through.
   SELECT (auth.uid() IS NULL OR public.is_merchant_owner(p_merchant_id))
-     AND EXISTS (
+     AND (
+    -- 612: a shop whose owner is a platform-owner user gets pro without a
+    -- license row (owner request via WhatsApp 2026-12-02, to be reconfirmed
+    -- by owner). Owner-role users only.
+    EXISTS (
+      SELECT 1 FROM public.merchants m
+      WHERE m.id = p_merchant_id AND public._is_owner_uid(m.owner_user_id)
+    )
+    OR EXISTS (
     SELECT 1 FROM public.cashier_licenses l
     WHERE l.merchant_id = p_merchant_id
       AND l.pro
@@ -51,10 +66,18 @@ AS $function$
       AND l.expires_at <= now()
       AND l.expires_at + (COALESCE(l.grace_days,0) || ' days')::interval > now()
     )  )
-  );
-$function$;
+  ));
+$function$$rbbody$;
+  ELSE
+    RAISE NOTICE '617 rollback: public._cashier_has_pro(uuid) changed after 617 (or is missing); not restored';
+  END IF;
+END $rb$;
 
-CREATE OR REPLACE FUNCTION public._resolve_owned_merchant(p_merchant_id uuid)
+DO $rb$
+BEGIN
+  IF to_regprocedure('public._resolve_owned_merchant(uuid)') IS NOT NULL
+     AND md5((SELECT prosrc FROM pg_proc WHERE oid = to_regprocedure('public._resolve_owned_merchant(uuid)'))) = '9fefe97cc7bb92166c76aa54159b4ae5' THEN
+    EXECUTE $rbbody$CREATE OR REPLACE FUNCTION public._resolve_owned_merchant(p_merchant_id uuid)
  RETURNS merchants
  LANGUAGE plpgsql
  STABLE SECURITY DEFINER
@@ -84,9 +107,17 @@ BEGIN
   SELECT * INTO v_m FROM public.merchants WHERE owner_user_id = v_caller;
   RETURN v_m;
 END;
-$function$;
+$function$$rbbody$;
+  ELSE
+    RAISE NOTICE '617 rollback: public._resolve_owned_merchant(uuid) changed after 617 (or is missing); not restored';
+  END IF;
+END $rb$;
 
-CREATE OR REPLACE FUNCTION public.cashier_license_check(p_merchant_id uuid)
+DO $rb$
+BEGIN
+  IF to_regprocedure('public.cashier_license_check(uuid)') IS NOT NULL
+     AND md5((SELECT prosrc FROM pg_proc WHERE oid = to_regprocedure('public.cashier_license_check(uuid)'))) = 'f4ebee055cf02efeed5743f0df01a95b' THEN
+    EXECUTE $rbbody$CREATE OR REPLACE FUNCTION public.cashier_license_check(p_merchant_id uuid)
  RETURNS text
  LANGUAGE plpgsql
  STABLE SECURITY DEFINER
@@ -106,6 +137,16 @@ BEGIN
   -- and pass through.
   IF auth.uid() IS NOT NULL AND NOT public.is_merchant_owner(p_merchant_id) THEN
     RAISE EXCEPTION 'Not authorized';
+  END IF;
+  -- 612: a shop whose owner is a platform-owner user is exempt from cashier
+  -- licensing entirely (owner request via WhatsApp 2026-12-02, to be
+  -- reconfirmed by owner). Keyed on the shop's owner_user_id, not the
+  -- caller; owner-role users only, no widening for admins or merchants.
+  IF EXISTS (
+    SELECT 1 FROM public.merchants m
+    WHERE m.id = p_merchant_id AND public._is_owner_uid(m.owner_user_id)
+  ) THEN
+    RETURN NULL;
   END IF;
   RETURN (
     SELECT CASE
@@ -128,9 +169,17 @@ BEGIN
     END
   );
 END;
-$function$;
+$function$$rbbody$;
+  ELSE
+    RAISE NOTICE '617 rollback: public.cashier_license_check(uuid) changed after 617 (or is missing); not restored';
+  END IF;
+END $rb$;
 
-CREATE OR REPLACE FUNCTION public.cashier_license_issue(p_merchant_id uuid, p_plan text, p_days integer DEFAULT NULL::integer, p_pro boolean DEFAULT NULL::boolean)
+DO $rb$
+BEGIN
+  IF to_regprocedure('public.cashier_license_issue(uuid,text,integer,boolean)') IS NOT NULL
+     AND md5((SELECT prosrc FROM pg_proc WHERE oid = to_regprocedure('public.cashier_license_issue(uuid,text,integer,boolean)'))) = '94f9c980ae1f371da66db8b67a7ad58a' THEN
+    EXECUTE $rbbody$CREATE OR REPLACE FUNCTION public.cashier_license_issue(p_merchant_id uuid, p_plan text, p_days integer DEFAULT NULL::integer, p_pro boolean DEFAULT NULL::boolean)
  RETURNS jsonb
  LANGUAGE plpgsql
  SECURITY DEFINER
@@ -193,9 +242,17 @@ BEGIN
                             'short_code', v_code,
                             'plan', p_plan, 'pro', v_pro, 'expires_at', v_expires);
 END;
-$function$;
+$function$$rbbody$;
+  ELSE
+    RAISE NOTICE '617 rollback: public.cashier_license_issue(uuid,text,integer,boolean) changed after 617 (or is missing); not restored';
+  END IF;
+END $rb$;
 
-CREATE OR REPLACE FUNCTION public.cashier_license_validate(p_license_key text, p_device_id text)
+DO $rb$
+BEGIN
+  IF to_regprocedure('public.cashier_license_validate(text,text)') IS NOT NULL
+     AND md5((SELECT prosrc FROM pg_proc WHERE oid = to_regprocedure('public.cashier_license_validate(text,text)'))) = '269bb7626342c4cf1247cf8ea59187fd' THEN
+    EXECUTE $rbbody$CREATE OR REPLACE FUNCTION public.cashier_license_validate(p_license_key text, p_device_id text)
  RETURNS jsonb
  LANGUAGE plpgsql
  SECURITY DEFINER
@@ -247,9 +304,17 @@ BEGIN
   RETURN jsonb_build_object('ok', true, 'plan', v_l.plan, 'pro', v_l.pro, 'status', 'active',
     'expires_at', v_l.expires_at, 'merchant_id', v_l.merchant_id);
 END;
-$function$;
+$function$$rbbody$;
+  ELSE
+    RAISE NOTICE '617 rollback: public.cashier_license_validate(text,text) changed after 617 (or is missing); not restored';
+  END IF;
+END $rb$;
 
-CREATE OR REPLACE FUNCTION public.create_order(p_merchant_id uuid, p_items jsonb, p_delivery_address text DEFAULT NULL::text, p_delivery_latitude numeric DEFAULT NULL::numeric, p_delivery_longitude numeric DEFAULT NULL::numeric, p_payment_method text DEFAULT 'cash'::text, p_coupon_code text DEFAULT NULL::text, p_special_instructions text DEFAULT NULL::text, p_idempotency_key text DEFAULT NULL::text)
+DO $rb$
+BEGIN
+  IF to_regprocedure('public.create_order(uuid,jsonb,text,numeric,numeric,text,text,text,text)') IS NOT NULL
+     AND md5((SELECT prosrc FROM pg_proc WHERE oid = to_regprocedure('public.create_order(uuid,jsonb,text,numeric,numeric,text,text,text,text)'))) = '8f1ec5be4dc406853f475e1c72fdb0d0' THEN
+    EXECUTE $rbbody$CREATE OR REPLACE FUNCTION public.create_order(p_merchant_id uuid, p_items jsonb, p_delivery_address text DEFAULT NULL::text, p_delivery_latitude numeric DEFAULT NULL::numeric, p_delivery_longitude numeric DEFAULT NULL::numeric, p_payment_method text DEFAULT 'cash'::text, p_coupon_code text DEFAULT NULL::text, p_special_instructions text DEFAULT NULL::text, p_idempotency_key text DEFAULT NULL::text)
  RETURNS jsonb
  LANGUAGE plpgsql
  SECURITY DEFINER
@@ -522,9 +587,17 @@ begin
     'idempotent_replay', false
   );
 end;
-$function$;
+$function$$rbbody$;
+  ELSE
+    RAISE NOTICE '617 rollback: public.create_order(uuid,jsonb,text,numeric,numeric,text,text,text,text) changed after 617 (or is missing); not restored';
+  END IF;
+END $rb$;
 
-CREATE OR REPLACE FUNCTION public.delivery_handoff_code(p_stage text, p_ride_id uuid DEFAULT NULL::uuid, p_order_id uuid DEFAULT NULL::uuid)
+DO $rb$
+BEGIN
+  IF to_regprocedure('public.delivery_handoff_code(text,uuid,uuid)') IS NOT NULL
+     AND md5((SELECT prosrc FROM pg_proc WHERE oid = to_regprocedure('public.delivery_handoff_code(text,uuid,uuid)'))) = '39805329cd563367ce1186ebc0cbadce' THEN
+    EXECUTE $rbbody$CREATE OR REPLACE FUNCTION public.delivery_handoff_code(p_stage text, p_ride_id uuid DEFAULT NULL::uuid, p_order_id uuid DEFAULT NULL::uuid)
  RETURNS jsonb
  LANGUAGE plpgsql
  SECURITY DEFINER
@@ -547,9 +620,17 @@ BEGIN
   UPDATE delivery_handoff_challenges SET code=public._new_delivery_handoff_code(),expires_at=now()+interval '24 hours',attempts=0,locked_until=NULL WHERE ride_id=r.id AND stage=p_stage RETURNING * INTO c;
  END IF;
  RETURN jsonb_build_object('ok',true,'code',c.code,'stage',p_stage,'locked_until',c.locked_until);
-END; $function$;
+END; $function$$rbbody$;
+  ELSE
+    RAISE NOTICE '617 rollback: public.delivery_handoff_code(text,uuid,uuid) changed after 617 (or is missing); not restored';
+  END IF;
+END $rb$;
 
-CREATE OR REPLACE FUNCTION public.dispatch_delivery(p_ride_id uuid, p_radius_km numeric DEFAULT 10, p_limit integer DEFAULT 5)
+DO $rb$
+BEGIN
+  IF to_regprocedure('public.dispatch_delivery(uuid,numeric,integer)') IS NOT NULL
+     AND md5((SELECT prosrc FROM pg_proc WHERE oid = to_regprocedure('public.dispatch_delivery(uuid,numeric,integer)'))) = '2be7498c904450736a752fd0aa108ff4' THEN
+    EXECUTE $rbbody$CREATE OR REPLACE FUNCTION public.dispatch_delivery(p_ride_id uuid, p_radius_km numeric DEFAULT 10, p_limit integer DEFAULT 5)
  RETURNS jsonb
  LANGUAGE plpgsql
  SECURITY DEFINER
@@ -572,9 +653,17 @@ BEGIN
   END IF;
   RETURN public._dispatch_delivery_internal(p_ride_id, p_radius_km, p_limit);
 END;
-$function$;
+$function$$rbbody$;
+  ELSE
+    RAISE NOTICE '617 rollback: public.dispatch_delivery(uuid,numeric,integer) changed after 617 (or is missing); not restored';
+  END IF;
+END $rb$;
 
-CREATE OR REPLACE FUNCTION public.get_merchant_deliveries(p_merchant_id uuid, p_status text DEFAULT NULL::text)
+DO $rb$
+BEGIN
+  IF to_regprocedure('public.get_merchant_deliveries(uuid,text)') IS NOT NULL
+     AND md5((SELECT prosrc FROM pg_proc WHERE oid = to_regprocedure('public.get_merchant_deliveries(uuid,text)'))) = '25105bce00b88d8f14aabf55a485a194' THEN
+    EXECUTE $rbbody$CREATE OR REPLACE FUNCTION public.get_merchant_deliveries(p_merchant_id uuid, p_status text DEFAULT NULL::text)
  RETURNS SETOF rides
  LANGUAGE sql
  SECURITY DEFINER
@@ -590,9 +679,17 @@ AS $function$
     ) OR public.is_merchant_owner(p_merchant_id))
   ORDER BY created_at DESC
   LIMIT 50;
-$function$;
+$function$$rbbody$;
+  ELSE
+    RAISE NOTICE '617 rollback: public.get_merchant_deliveries(uuid,text) changed after 617 (or is missing); not restored';
+  END IF;
+END $rb$;
 
-CREATE OR REPLACE FUNCTION public.is_merchant_owner(merchant_uuid uuid)
+DO $rb$
+BEGIN
+  IF to_regprocedure('public.is_merchant_owner(uuid)') IS NOT NULL
+     AND md5((SELECT prosrc FROM pg_proc WHERE oid = to_regprocedure('public.is_merchant_owner(uuid)'))) = '9c6c6db1d3546a5011e5a626d1fea1be' THEN
+    EXECUTE $rbbody$CREATE OR REPLACE FUNCTION public.is_merchant_owner(merchant_uuid uuid)
  RETURNS boolean
  LANGUAGE sql
  STABLE SECURITY DEFINER
@@ -605,9 +702,17 @@ AS $function$
        AND (m.owner_user_id = auth.uid() OR m.id = auth.uid())
   ) OR public._admin_write_scope(
          public._ops_scope_region(public._merchant_region_id(merchant_uuid)));
-$function$;
+$function$$rbbody$;
+  ELSE
+    RAISE NOTICE '617 rollback: public.is_merchant_owner(uuid) changed after 617 (or is missing); not restored';
+  END IF;
+END $rb$;
 
-CREATE OR REPLACE FUNCTION public.merchant_dispatch_order_driver(p_order_id uuid)
+DO $rb$
+BEGIN
+  IF to_regprocedure('public.merchant_dispatch_order_driver(uuid)') IS NOT NULL
+     AND md5((SELECT prosrc FROM pg_proc WHERE oid = to_regprocedure('public.merchant_dispatch_order_driver(uuid)'))) = '58df1aef7f787b1208990ce5767d8797' THEN
+    EXECUTE $rbbody$CREATE OR REPLACE FUNCTION public.merchant_dispatch_order_driver(p_order_id uuid)
  RETURNS jsonb
  LANGUAGE plpgsql
  SECURITY DEFINER
@@ -624,6 +729,7 @@ DECLARE
   v_dropoff_lng double precision;
   v_items_summary text;
   v_dispatch jsonb;
+  v_owner boolean;
 BEGIN
   IF auth.uid() IS NULL THEN
     RAISE EXCEPTION 'Not authenticated';
@@ -637,7 +743,15 @@ BEGIN
     RAISE EXCEPTION 'Order not found';
   END IF;
 
-  IF NOT public.is_merchant_owner(v_order.merchant_id) THEN
+  -- 613: the admin path inside is_merchant_owner() (regional write scope)
+  -- now also needs ORDER_DISPATCH. The real merchant owner path is
+  -- unchanged.
+  v_owner := EXISTS (
+    SELECT 1 FROM public.merchants m
+     WHERE m.id = v_order.merchant_id AND m.owner_user_id = auth.uid());
+  IF NOT v_owner
+     AND NOT (public._admin_write_scope(public._ops_scope_region(public._merchant_region_id(v_order.merchant_id)))
+              AND public.admin_has_permission('ORDER_DISPATCH')) THEN
     RAISE EXCEPTION 'Not authorized to dispatch this order';
   END IF;
 
@@ -774,9 +888,17 @@ BEGIN
     'dispatch_status', CASE WHEN (v_dispatch->>'success')::boolean THEN 'OFFERED' ELSE 'PENDING_DISPATCH' END
   );
 END;
-$function$;
+$function$$rbbody$;
+  ELSE
+    RAISE NOTICE '617 rollback: public.merchant_dispatch_order_driver(uuid) changed after 617 (or is missing); not restored';
+  END IF;
+END $rb$;
 
-CREATE OR REPLACE FUNCTION public.merchant_order_contacts(p_merchant_id uuid)
+DO $rb$
+BEGIN
+  IF to_regprocedure('public.merchant_order_contacts(uuid)') IS NOT NULL
+     AND md5((SELECT prosrc FROM pg_proc WHERE oid = to_regprocedure('public.merchant_order_contacts(uuid)'))) = 'fb6fe58cf0666e7ab8af45255e33f077' THEN
+    EXECUTE $rbbody$CREATE OR REPLACE FUNCTION public.merchant_order_contacts(p_merchant_id uuid)
  RETURNS TABLE(order_id uuid, full_name text, phone text)
  LANGUAGE plpgsql
  STABLE SECURITY DEFINER
@@ -800,9 +922,17 @@ BEGIN
   JOIN public.users u ON u.id = o.user_id
   WHERE o.merchant_id = p_merchant_id;
 END;
-$function$;
+$function$$rbbody$;
+  ELSE
+    RAISE NOTICE '617 rollback: public.merchant_order_contacts(uuid) changed after 617 (or is missing); not restored';
+  END IF;
+END $rb$;
 
-CREATE OR REPLACE FUNCTION public.merchant_ready_for_dispatch(p_ride_id uuid, p_merchant_id uuid)
+DO $rb$
+BEGIN
+  IF to_regprocedure('public.merchant_ready_for_dispatch(uuid,uuid)') IS NOT NULL
+     AND md5((SELECT prosrc FROM pg_proc WHERE oid = to_regprocedure('public.merchant_ready_for_dispatch(uuid,uuid)'))) = 'e73e7e9be8dddfe5e6d10f8b738b7501' THEN
+    EXECUTE $rbbody$CREATE OR REPLACE FUNCTION public.merchant_ready_for_dispatch(p_ride_id uuid, p_merchant_id uuid)
  RETURNS jsonb
  LANGUAGE plpgsql
  SECURITY DEFINER
@@ -829,9 +959,17 @@ BEGIN
   -- The merchant confirms the order is ready; dispatch engine takes over
   RETURN jsonb_build_object('success', true, 'ride_id', p_ride_id);
 END;
-$function$;
+$function$$rbbody$;
+  ELSE
+    RAISE NOTICE '617 rollback: public.merchant_ready_for_dispatch(uuid,uuid) changed after 617 (or is missing); not restored';
+  END IF;
+END $rb$;
 
-CREATE OR REPLACE FUNCTION public.merchant_reject_order(p_order_id uuid, p_reason text DEFAULT NULL::text)
+DO $rb$
+BEGIN
+  IF to_regprocedure('public.merchant_reject_order(uuid,text)') IS NOT NULL
+     AND md5((SELECT prosrc FROM pg_proc WHERE oid = to_regprocedure('public.merchant_reject_order(uuid,text)'))) = 'c9e926b384f64f46beb653ddcad2349e' THEN
+    EXECUTE $rbbody$CREATE OR REPLACE FUNCTION public.merchant_reject_order(p_order_id uuid, p_reason text DEFAULT NULL::text)
  RETURNS jsonb
  LANGUAGE plpgsql
  SECURITY DEFINER
@@ -841,6 +979,7 @@ declare
   v_uid uuid := auth.uid();
   v_order public.orders%rowtype;
   v_short text;
+  v_owner boolean;
 begin
   if v_uid is null then
     return jsonb_build_object('ok', false, 'code', 'UNAUTHENTICATED');
@@ -849,7 +988,15 @@ begin
   if not found then
     return jsonb_build_object('ok', false, 'code', 'NOT_FOUND');
   end if;
-  if not public.is_merchant_owner(v_order.merchant_id) then
+  -- 613: the admin path inside is_merchant_owner() (regional write scope)
+  -- now also needs ORDER_CANCEL, matching cancel_order (503). The real
+  -- merchant owner path is unchanged.
+  v_owner := EXISTS (
+    SELECT 1 FROM public.merchants m
+     WHERE m.id = v_order.merchant_id AND m.owner_user_id = v_uid);
+  if not v_owner
+     and not (public._admin_write_scope(public._ops_scope_region(public._merchant_region_id(v_order.merchant_id)))
+              and public.admin_has_permission('ORDER_CANCEL')) then
     return jsonb_build_object('ok', false, 'code', 'FORBIDDEN');
   end if;
   if v_order.status <> 'pending' then
@@ -876,9 +1023,17 @@ begin
           true);
   return jsonb_build_object('ok', true, 'code', 'OK', 'status', 'cancelled');
 end;
-$function$;
+$function$$rbbody$;
+  ELSE
+    RAISE NOTICE '617 rollback: public.merchant_reject_order(uuid,text) changed after 617 (or is missing); not restored';
+  END IF;
+END $rb$;
 
-CREATE OR REPLACE FUNCTION public.order_has_linked_delivery(p_order_id uuid)
+DO $rb$
+BEGIN
+  IF to_regprocedure('public.order_has_linked_delivery(uuid)') IS NOT NULL
+     AND md5((SELECT prosrc FROM pg_proc WHERE oid = to_regprocedure('public.order_has_linked_delivery(uuid)'))) = 'd412fc6d0863053421e85ea595a7117f' THEN
+    EXECUTE $rbbody$CREATE OR REPLACE FUNCTION public.order_has_linked_delivery(p_order_id uuid)
  RETURNS boolean
  LANGUAGE sql
  STABLE SECURITY DEFINER
@@ -888,9 +1043,17 @@ AS $function$
     where o.id=p_order_id and auth.uid() is not null
       and (public.is_merchant_owner(o.merchant_id)
         or public._admin_write_scope(public._ops_scope_region(public._merchant_region_id(o.merchant_id)))));
-$function$;
+$function$$rbbody$;
+  ELSE
+    RAISE NOTICE '617 rollback: public.order_has_linked_delivery(uuid) changed after 617 (or is missing); not restored';
+  END IF;
+END $rb$;
 
-CREATE OR REPLACE FUNCTION public.orders_guard_sensitive()
+DO $rb$
+BEGIN
+  IF to_regprocedure('public.orders_guard_sensitive()') IS NOT NULL
+     AND md5((SELECT prosrc FROM pg_proc WHERE oid = to_regprocedure('public.orders_guard_sensitive()'))) = '490bbe1a6dd09ea2e1511325ea0a28f7' THEN
+    EXECUTE $rbbody$CREATE OR REPLACE FUNCTION public.orders_guard_sensitive()
  RETURNS trigger
  LANGUAGE plpgsql
 AS $function$
@@ -949,9 +1112,17 @@ begin
 
   return new;
 end;
-$function$;
+$function$$rbbody$;
+  ELSE
+    RAISE NOTICE '617 rollback: public.orders_guard_sensitive() changed after 617 (or is missing); not restored';
+  END IF;
+END $rb$;
 
-CREATE OR REPLACE FUNCTION public.redispatch_delayed_order(p_ride_id uuid, p_reason text DEFAULT NULL::text)
+DO $rb$
+BEGIN
+  IF to_regprocedure('public.redispatch_delayed_order(uuid,text)') IS NOT NULL
+     AND md5((SELECT prosrc FROM pg_proc WHERE oid = to_regprocedure('public.redispatch_delayed_order(uuid,text)'))) = '56c20fbb168c185e4f0f9763f09b6fa1' THEN
+    EXECUTE $rbbody$CREATE OR REPLACE FUNCTION public.redispatch_delayed_order(p_ride_id uuid, p_reason text DEFAULT NULL::text)
  RETURNS jsonb
  LANGUAGE plpgsql
  SECURITY DEFINER
@@ -974,9 +1145,17 @@ begin
   end if;
   return public._driver_delay_redispatch(p_ride_id, p_reason, 'merchant');
 end;
-$function$;
+$function$$rbbody$;
+  ELSE
+    RAISE NOTICE '617 rollback: public.redispatch_delayed_order(uuid,text) changed after 617 (or is missing); not restored';
+  END IF;
+END $rb$;
 
-CREATE OR REPLACE FUNCTION public.reservations_guard_customer_updates()
+DO $rb$
+BEGIN
+  IF to_regprocedure('public.reservations_guard_customer_updates()') IS NOT NULL
+     AND md5((SELECT prosrc FROM pg_proc WHERE oid = to_regprocedure('public.reservations_guard_customer_updates()'))) = '136f3530df00ec08559a84ea05bc19ed' THEN
+    EXECUTE $rbbody$CREATE OR REPLACE FUNCTION public.reservations_guard_customer_updates()
  RETURNS trigger
  LANGUAGE plpgsql
  SET search_path TO 'public'
@@ -999,9 +1178,17 @@ BEGIN
   END IF;
   RETURN NEW;
 END;
-$function$;
+$function$$rbbody$;
+  ELSE
+    RAISE NOTICE '617 rollback: public.reservations_guard_customer_updates() changed after 617 (or is missing); not restored';
+  END IF;
+END $rb$;
 
-CREATE OR REPLACE FUNCTION public.resolve_my_merchant()
+DO $rb$
+BEGIN
+  IF to_regprocedure('public.resolve_my_merchant()') IS NOT NULL
+     AND md5((SELECT prosrc FROM pg_proc WHERE oid = to_regprocedure('public.resolve_my_merchant()'))) = '9186fcf6a4404e6c19397738f8b5b5d4' THEN
+    EXECUTE $rbbody$CREATE OR REPLACE FUNCTION public.resolve_my_merchant()
  RETURNS uuid
  LANGUAGE plpgsql
  SECURITY DEFINER
@@ -1103,9 +1290,17 @@ begin
 
   return null;
 end;
-$function$;
+$function$$rbbody$;
+  ELSE
+    RAISE NOTICE '617 rollback: public.resolve_my_merchant() changed after 617 (or is missing); not restored';
+  END IF;
+END $rb$;
 
-CREATE OR REPLACE FUNCTION public.shop_end_of_day_report(p_merchant_id uuid, p_day date, p_branch_id uuid DEFAULT NULL::uuid)
+DO $rb$
+BEGIN
+  IF to_regprocedure('public.shop_end_of_day_report(uuid,date,uuid)') IS NOT NULL
+     AND md5((SELECT prosrc FROM pg_proc WHERE oid = to_regprocedure('public.shop_end_of_day_report(uuid,date,uuid)'))) = 'a32fe6bb5d1c77ff5253571739d358a9' THEN
+    EXECUTE $rbbody$CREATE OR REPLACE FUNCTION public.shop_end_of_day_report(p_merchant_id uuid, p_day date, p_branch_id uuid DEFAULT NULL::uuid)
  RETURNS jsonb
  LANGUAGE plpgsql
  STABLE SECURITY DEFINER
@@ -1188,9 +1383,17 @@ BEGIN
     'merchant_id', p_merchant_id, 'day', p_day, 'branch_id', v_scope,
     'walk_in_sales', v_sales, 'app_orders', v_app_orders, 'shifts', v_shifts);
 END;
-$function$;
+$function$$rbbody$;
+  ELSE
+    RAISE NOTICE '617 rollback: public.shop_end_of_day_report(uuid,date,uuid) changed after 617 (or is missing); not restored';
+  END IF;
+END $rb$;
 
-CREATE OR REPLACE FUNCTION public.staff_admin_audit_refusal(p_merchant_id uuid, p_reason text)
+DO $rb$
+BEGIN
+  IF to_regprocedure('public.staff_admin_audit_refusal(uuid,text)') IS NOT NULL
+     AND md5((SELECT prosrc FROM pg_proc WHERE oid = to_regprocedure('public.staff_admin_audit_refusal(uuid,text)'))) = '1c45e36b81d94de0624c39b01861bf30' THEN
+    EXECUTE $rbbody$CREATE OR REPLACE FUNCTION public.staff_admin_audit_refusal(p_merchant_id uuid, p_reason text)
  RETURNS void
  LANGUAGE plpgsql
  SECURITY DEFINER
@@ -1227,9 +1430,17 @@ BEGIN
     END IF;
   END IF;
 END;
-$function$;
+$function$$rbbody$;
+  ELSE
+    RAISE NOTICE '617 rollback: public.staff_admin_audit_refusal(uuid,text) changed after 617 (or is missing); not restored';
+  END IF;
+END $rb$;
 
-CREATE OR REPLACE FUNCTION public.staff_admin_mark_password_rotated(p_staff_id uuid, p_generation uuid)
+DO $rb$
+BEGIN
+  IF to_regprocedure('public.staff_admin_mark_password_rotated(uuid,uuid)') IS NOT NULL
+     AND md5((SELECT prosrc FROM pg_proc WHERE oid = to_regprocedure('public.staff_admin_mark_password_rotated(uuid,uuid)'))) = '185e6ef96f6f9d99ed94f2013b1b41c9' THEN
+    EXECUTE $rbbody$CREATE OR REPLACE FUNCTION public.staff_admin_mark_password_rotated(p_staff_id uuid, p_generation uuid)
  RETURNS void
  LANGUAGE plpgsql
  SECURITY DEFINER
@@ -1275,9 +1486,17 @@ BEGIN
     RAISE EXCEPTION 'no pending sync operation';
   END IF;
 END;
-$function$;
+$function$$rbbody$;
+  ELSE
+    RAISE NOTICE '617 rollback: public.staff_admin_mark_password_rotated(uuid,uuid) changed after 617 (or is missing); not restored';
+  END IF;
+END $rb$;
 
-CREATE OR REPLACE FUNCTION public.staff_admin_provision_begin(p_merchant_id uuid, p_username text, p_full_name text, p_role text, p_branch_id uuid, p_phone text)
+DO $rb$
+BEGIN
+  IF to_regprocedure('public.staff_admin_provision_begin(uuid,text,text,text,uuid,text)') IS NOT NULL
+     AND md5((SELECT prosrc FROM pg_proc WHERE oid = to_regprocedure('public.staff_admin_provision_begin(uuid,text,text,text,uuid,text)'))) = '7ddfc8dc410412a988370d7c2daf81fa' THEN
+    EXECUTE $rbbody$CREATE OR REPLACE FUNCTION public.staff_admin_provision_begin(p_merchant_id uuid, p_username text, p_full_name text, p_role text, p_branch_id uuid, p_phone text)
  RETURNS jsonb
  LANGUAGE plpgsql
  SECURITY DEFINER
@@ -1346,9 +1565,17 @@ BEGIN
   RETURNING id INTO v_id;
   RETURN jsonb_build_object('provision_id', v_id, 'login_username', v_login);
 END;
-$function$;
+$function$$rbbody$;
+  ELSE
+    RAISE NOTICE '617 rollback: public.staff_admin_provision_begin(uuid,text,text,text,uuid,text) changed after 617 (or is missing); not restored';
+  END IF;
+END $rb$;
 
-CREATE OR REPLACE FUNCTION public.staff_admin_provision_complete(p_provision_id uuid, p_auth_user_id uuid)
+DO $rb$
+BEGIN
+  IF to_regprocedure('public.staff_admin_provision_complete(uuid,uuid)') IS NOT NULL
+     AND md5((SELECT prosrc FROM pg_proc WHERE oid = to_regprocedure('public.staff_admin_provision_complete(uuid,uuid)'))) = '95f9f5fda03bb2d239c0d6deca1bef8f' THEN
+    EXECUTE $rbbody$CREATE OR REPLACE FUNCTION public.staff_admin_provision_complete(p_provision_id uuid, p_auth_user_id uuid)
  RETURNS uuid
  LANGUAGE plpgsql
  SECURITY DEFINER
@@ -1448,9 +1675,17 @@ BEGIN
           v_caller);
   RETURN v_staff_id;
 END;
-$function$;
+$function$$rbbody$;
+  ELSE
+    RAISE NOTICE '617 rollback: public.staff_admin_provision_complete(uuid,uuid) changed after 617 (or is missing); not restored';
+  END IF;
+END $rb$;
 
-CREATE OR REPLACE FUNCTION public.staff_admin_record_password_reset(p_staff_id uuid)
+DO $rb$
+BEGIN
+  IF to_regprocedure('public.staff_admin_record_password_reset(uuid)') IS NOT NULL
+     AND md5((SELECT prosrc FROM pg_proc WHERE oid = to_regprocedure('public.staff_admin_record_password_reset(uuid)'))) = '1a7af839d3e4a35dec22b813c676bfec' THEN
+    EXECUTE $rbbody$CREATE OR REPLACE FUNCTION public.staff_admin_record_password_reset(p_staff_id uuid)
  RETURNS uuid
  LANGUAGE plpgsql
  SECURITY DEFINER
@@ -1506,9 +1741,17 @@ BEGIN
           jsonb_build_object('generation', v_gen), v_caller);
   RETURN v_gen;
 END;
-$function$;
+$function$$rbbody$;
+  ELSE
+    RAISE NOTICE '617 rollback: public.staff_admin_record_password_reset(uuid) changed after 617 (or is missing); not restored';
+  END IF;
+END $rb$;
 
-CREATE OR REPLACE FUNCTION public.staff_admin_set_active(p_staff_id uuid, p_active boolean)
+DO $rb$
+BEGIN
+  IF to_regprocedure('public.staff_admin_set_active(uuid,boolean)') IS NOT NULL
+     AND md5((SELECT prosrc FROM pg_proc WHERE oid = to_regprocedure('public.staff_admin_set_active(uuid,boolean)'))) = '074076f450cc4a141d8867045a5bda9c' THEN
+    EXECUTE $rbbody$CREATE OR REPLACE FUNCTION public.staff_admin_set_active(p_staff_id uuid, p_active boolean)
  RETURNS uuid
  LANGUAGE plpgsql
  SECURITY DEFINER
@@ -1566,9 +1809,17 @@ BEGIN
   END IF;
   RETURN v_gen;
 END;
-$function$;
+$function$$rbbody$;
+  ELSE
+    RAISE NOTICE '617 rollback: public.staff_admin_set_active(uuid,boolean) changed after 617 (or is missing); not restored';
+  END IF;
+END $rb$;
 
-CREATE OR REPLACE FUNCTION public.staff_admin_sync_complete(p_staff_id uuid, p_generation uuid)
+DO $rb$
+BEGIN
+  IF to_regprocedure('public.staff_admin_sync_complete(uuid,uuid)') IS NOT NULL
+     AND md5((SELECT prosrc FROM pg_proc WHERE oid = to_regprocedure('public.staff_admin_sync_complete(uuid,uuid)'))) = 'e66dc5b1e836a32ad4074a14df4f3ce7' THEN
+    EXECUTE $rbbody$CREATE OR REPLACE FUNCTION public.staff_admin_sync_complete(p_staff_id uuid, p_generation uuid)
  RETURNS void
  LANGUAGE plpgsql
  SECURITY DEFINER
@@ -1620,9 +1871,17 @@ BEGIN
      WHERE id = p_staff_id;
   END IF;
 END;
-$function$;
+$function$$rbbody$;
+  ELSE
+    RAISE NOTICE '617 rollback: public.staff_admin_sync_complete(uuid,uuid) changed after 617 (or is missing); not restored';
+  END IF;
+END $rb$;
 
-CREATE OR REPLACE FUNCTION public.staff_admin_sync_failed(p_staff_id uuid, p_generation uuid)
+DO $rb$
+BEGIN
+  IF to_regprocedure('public.staff_admin_sync_failed(uuid,uuid)') IS NOT NULL
+     AND md5((SELECT prosrc FROM pg_proc WHERE oid = to_regprocedure('public.staff_admin_sync_failed(uuid,uuid)'))) = '8da01c82db99aff83e97e71c1c1c8755' THEN
+    EXECUTE $rbbody$CREATE OR REPLACE FUNCTION public.staff_admin_sync_failed(p_staff_id uuid, p_generation uuid)
  RETURNS void
  LANGUAGE plpgsql
  SECURITY DEFINER
@@ -1654,8 +1913,11 @@ BEGIN
           jsonb_build_object('action', 'sync', 'op', v_staff.sync_op,
                              'generation', p_generation), v_caller);
 END;
-$function$;
-
+$function$$rbbody$;
+  ELSE
+    RAISE NOTICE '617 rollback: public.staff_admin_sync_failed(uuid,uuid) changed after 617 (or is missing); not restored';
+  END IF;
+END $rb$;
 
 DROP FUNCTION IF EXISTS public.get_my_merchant_ledger(uuid);
 CREATE OR REPLACE FUNCTION public.get_my_merchant_ledger()
@@ -1691,6 +1953,7 @@ $function$;
 REVOKE ALL ON FUNCTION public.get_my_merchant_ledger() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.get_my_merchant_ledger() TO authenticated, service_role;
 
+DROP VIEW IF EXISTS public.commission_rate_watch;
 DROP FUNCTION IF EXISTS public._assert_idempotency_match(uuid,uuid,jsonb);
 DROP FUNCTION IF EXISTS public._merchant_owner_or_scoped_admin(uuid);
 DROP FUNCTION IF EXISTS public.adjust_stock(uuid,integer,integer);
@@ -1716,7 +1979,7 @@ SELECT id,
     max_weight_kg,
     is_online
    FROM drivers d
-  WHERE is_online = true AND is_verified = true;
+  WHERE ((is_online = true) AND (is_verified = true));
 ALTER VIEW public.driver_directory SET (security_invoker = true, security_barrier = true);
 REVOKE ALL ON public.driver_directory FROM anon, authenticated;
 GRANT SELECT ON public.driver_directory TO authenticated;

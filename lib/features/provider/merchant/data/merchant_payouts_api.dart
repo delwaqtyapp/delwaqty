@@ -51,7 +51,7 @@ class MerchantLedger {
   final List<LedgerEntry> entries;
 
   /// The store this ledger belongs to (get_my_merchant_ledger returns it,
-  /// migration 608): the page must show which store the balance is for.
+  /// migration 617): the page must show which store the balance is for.
   final String merchantName;
 
   factory MerchantLedger.fromResult(Map<String, dynamic> map) => MerchantLedger(

@@ -198,7 +198,6 @@ jobs:
           -f supabase/tests/606_egp_only_sweep_test.sql
           -f supabase/tests/607_commission_residuals_test.sql
           -f supabase/tests/603_admin_permissions_hardening_regression.sql
-          -f supabase/tests/608_platform_discovery_8_25_test.sql
           -f supabase/tests/609_platform_review_residuals_test.sql
           -f supabase/tests/610_admin_sweep_leftovers_test.sql
           -f supabase/tests/611_badge_owner_docless_grant_test.sql
@@ -206,6 +205,7 @@ jobs:
           -f supabase/tests/613_merchant_order_permission_gates_test.sql
           -f supabase/tests/614_driver_operational_gates_test.sql
           -f supabase/tests/615_bulk_price_pct_dedupe_test.sql
+          -f supabase/tests/617_platform_discovery_8_25_test.sql
           -f supabase/tests/597_users_reference_guard_test.sql
           -f supabase/tests/596_settlement_fail_loud_rest_test.sql
           -f supabase/tests/601_admin_money_fixes_test.sql

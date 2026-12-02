@@ -1,17 +1,21 @@
--- 608: Area A discovery findings 8-25 (platform) — SQL half.
+-- 617: Area A discovery findings 8-25 (platform) — SQL half.
 -- No top-level BEGIN/COMMIT: the applier owns the transaction.
--- Base: master a488d0bf. Migration number 608: 605 (admin money review UI),
--- 606 (EGP sweep) and 607 (commissions residuals) are taken; 609 onward are
--- taken by later migrations.
--- APPLY ORDER: 604 -> 606 -> 607 -> 608 -> 616 (this is also the sorted
--- order a fresh database such as CI uses). 608 must apply after 607: its
--- DO $do12$ loop rewrites every live function body that still calls
--- is_merchant_owner(, and its expected set (25 functions, listed at
--- DO $do12$) was derived for master with 604 and 607 applied.
+-- Base: master a488d0bf. Migration number 617: 605 to 616 are taken, 617 was
+-- free (this file was drafted as 607 and then 608 and renumbered).
+-- APPLY ORDER: 617 applies after every migration through 616 (this is also
+-- the sorted order a fresh database such as CI uses). It must not run
+-- earlier: 612 and 613 md5-pin the bodies of functions this file rewrites in
+-- DO $do12$ (cashier_license_check, _cashier_has_pro, merchant_reject_order,
+-- merchant_dispatch_order_driver), and 612 recreates policies that need the
+-- scoped-admin access this file keeps. On prod, apply the pending
+-- migrations first (as of 2026-12-02: 604, 606, 607, 609, 610, 616), then
+-- this one. DO $do12$ rewrites every live function body that still calls
+-- is_merchant_owner(; its expected set (25 functions, listed at DO $do12$)
+-- was derived for a database with every migration through 616 applied.
 -- merchant_complete_order: 607's swap turns its one is_merchant_owner( call
--- into _is_merchant_owner_only(, so by the time 608 runs the function has
--- no is_merchant_owner( call and the loop never meets it. 616 later
--- redefines merchant_complete_order with _is_merchant_owner_only( as well.
+-- into _is_merchant_owner_only(, so by the time 617 runs the function has
+-- no is_merchant_owner( call and the loop never meets it. 616 also
+-- redefines merchant_complete_order with _is_merchant_owner_only(.
 -- 604 contains no is_merchant_owner( call and redefines none of the 25. If
 -- another migration adds or removes an is_merchant_owner( caller before
 -- this one, DO $do12$ fails loudly naming the unexpected function;
@@ -19,7 +23,7 @@
 --
 -- Item 10 is covered by item 8 (same root cause); no separate code.
 -- Item 12 overlaps the commissions residuals (607): 607's one-call swap of
--- merchant_complete_order runs first, so 608's loop skips that function.
+-- merchant_complete_order runs first, so 617's loop skips that function.
 -- Item 15 needs no migration (server already enforces merchant scope).
 -- Item 17: zero policies already deny anon/authenticated, so revoking
 -- grants changes no working behaviour; it removes the live-grant hazard.
@@ -84,6 +88,33 @@ BEGIN
   END IF;
   IF p_kind NOT IN ('driver', 'merchant', 'provider') THEN
     RETURN jsonb_build_object('ok', false, 'code', 'INVALID_KIND');
+  END IF;
+  -- The reference must exist and the caller must be a party to it, so an
+  -- authenticated user cannot seed events for arbitrary ids.
+  IF NOT (CASE p_reference_type
+    WHEN 'order' THEN EXISTS (
+      SELECT 1 FROM public.orders o
+       WHERE o.id = p_reference_id
+         AND (o.user_id = auth.uid()
+              OR public._is_merchant_owner_only(o.merchant_id)
+              OR EXISTS (SELECT 1 FROM public.drivers d
+                          WHERE d.id = o.driver_id AND d.user_id = auth.uid())))
+    WHEN 'ride' THEN EXISTS (
+      SELECT 1 FROM public.rides r
+       WHERE r.id = p_reference_id
+         AND (public._is_merchant_owner_only(r.merchant_id)
+              OR EXISTS (SELECT 1 FROM public.drivers d
+                          WHERE d.id = r.driver_id AND d.user_id = auth.uid())))
+    WHEN 'service_booking' THEN EXISTS (
+      SELECT 1 FROM public.service_bookings b
+       WHERE b.id = p_reference_id
+         AND (b.user_id = auth.uid()
+              OR EXISTS (SELECT 1 FROM public.service_providers sp
+                          WHERE sp.id = b.provider_id AND sp.user_id = auth.uid())))
+    WHEN 'merchant' THEN public._is_merchant_owner_only(p_reference_id)
+    ELSE false
+  END) THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'INVALID_REFERENCE');
   END IF;
   INSERT INTO public.commission_rate_missing_events
     (kind, reference_type, reference_id, entity_key, reported_by)
@@ -208,10 +239,10 @@ DECLARE
 BEGIN
   SELECT pg_get_functiondef(p.oid) INTO v_def FROM pg_proc p
    WHERE p.pronamespace = 'public'::regnamespace AND p.proname = 'create_order';
-  IF v_def IS NULL THEN RAISE EXCEPTION '608/9: create_order not found'; END IF;
+  IF v_def IS NULL THEN RAISE EXCEPTION '617/9: create_order not found'; END IF;
   v_cnt := (length(v_def) - length(replace(v_def, v_pat, ''))) / length(v_pat);
   IF v_cnt <> 2 THEN
-    RAISE EXCEPTION '608/9: create_order has % replay returns, expected 2', v_cnt;
+    RAISE EXCEPTION '617/9: create_order has % replay returns, expected 2', v_cnt;
   END IF;
   v_new := replace(v_def, v_pat, v_rep);
   EXECUTE v_new;
@@ -231,7 +262,7 @@ DECLARE
     or v_user.role in ('merchant', 'provider')
     or v_user.user_type in ('merchant', 'provider')
   ) then$$;
-  v_rep text := $$  -- 608: staff never auto-create a store (was: active + open).
+  v_rep text := $$  -- 617: staff never auto-create a store (was: active + open).
   if v_user.id is not null and (
     v_user.role in ('merchant', 'provider')
     or v_user.user_type in ('merchant', 'provider')
@@ -239,10 +270,10 @@ DECLARE
 BEGIN
   SELECT pg_get_functiondef(p.oid) INTO v_def FROM pg_proc p
    WHERE p.pronamespace = 'public'::regnamespace AND p.proname = 'resolve_my_merchant';
-  IF v_def IS NULL THEN RAISE EXCEPTION '608/11: resolve_my_merchant not found'; END IF;
+  IF v_def IS NULL THEN RAISE EXCEPTION '617/11: resolve_my_merchant not found'; END IF;
   v_cnt := (length(v_def) - length(replace(v_def, v_pat, ''))) / length(v_pat);
   IF v_cnt <> 1 THEN
-    RAISE EXCEPTION '608/11: resolve_my_merchant insert guard changed, expected 1 got %', v_cnt;
+    RAISE EXCEPTION '617/11: resolve_my_merchant insert guard changed, expected 1 got %', v_cnt;
   END IF;
   v_new := replace(v_def, v_pat, v_rep);
   EXECUTE v_new;
@@ -349,7 +380,7 @@ BEGIN
       array_to_string(ARRAY(SELECT format_type(a, NULL)
                               FROM unnest(r.proargtypes::oid[]) AS a), ', ') || ')';
     IF NOT (v_sig = ANY(v_expected)) THEN
-      RAISE EXCEPTION '608/12: unexpected is_merchant_owner caller %, re-derive the expected list before applying', v_sig;
+      RAISE EXCEPTION '617/12: unexpected is_merchant_owner caller %, re-derive the expected list before applying', v_sig;
     END IF;
     v_def := pg_get_functiondef(r.oid);
     v_new := replace(replace(v_def, 'public.is_merchant_owner(', 'public._merchant_owner_or_scoped_admin('),
@@ -363,12 +394,12 @@ BEGIN
     END IF;
   END LOOP;
   IF array_length(v_rewritten, 1) IS DISTINCT FROM 25 THEN
-    RAISE EXCEPTION '608/12: rewrote % functions, expected 25: %',
+    RAISE EXCEPTION '617/12: rewrote % functions, expected 25: %',
       COALESCE(array_length(v_rewritten, 1), 0), v_rewritten;
   END IF;
   FOREACH v_sig IN ARRAY v_expected LOOP
     IF NOT (v_sig = ANY(v_rewritten)) THEN
-      RAISE EXCEPTION '608/12: expected function % was not rewritten', v_sig;
+      RAISE EXCEPTION '617/12: expected function % was not rewritten', v_sig;
     END IF;
   END LOOP;
   -- Post-check: no live body (other than is_merchant_owner itself, which
@@ -377,9 +408,9 @@ BEGIN
               WHERE p.pronamespace = 'public'::regnamespace
                 AND p.proname NOT IN ('is_merchant_owner', '_merchant_owner_or_scoped_admin')
                 AND p.prosrc LIKE '%is_merchant_owner(%') THEN
-    RAISE EXCEPTION '608/12: is_merchant_owner( still present after the rewrite loop';
+    RAISE EXCEPTION '617/12: is_merchant_owner( still present after the rewrite loop';
   END IF;
-  RAISE NOTICE '608/12: rewrote % functions to _merchant_owner_or_scoped_admin', array_length(v_rewritten, 1);
+  RAISE NOTICE '617/12: rewrote % functions to _merchant_owner_or_scoped_admin', array_length(v_rewritten, 1);
 END $do12$;
 
 -- Global redefine: owner only. Any later caller that needs admin access
@@ -404,23 +435,23 @@ $function$;
 --   reservations SELECT/UPDATE (merchant policies only);
 --   product_inventory INSERT/UPDATE/DELETE (merchant policies only; the
 --     563 SELECT policy already admits is_admin(), so SELECT needs nothing).
--- New policies preserve exactly the pre-608 pass-through, in the 358
+-- New policies preserve exactly the pre-617 pass-through, in the 358
 -- pattern (_admin_write_scope over the merchant's region, no permission
 -- gate — the pass-through had none either). The region goes through
--- _ops_scope_region, exactly as pre-608 is_merchant_owner did (361:30):
+-- _ops_scope_region, exactly as pre-617 is_merchant_owner did (361:30):
 -- a NULL merchant region (no coordinates) maps to the root region, so a
 -- root-region scope='self' admin keeps access for coordinate-less
 -- merchants; owner/country pass regardless. Routing the policies through
 -- _merchant_region_id directly would have denied that admin (356:60-88:
 -- _admin_write_scope returns false on a NULL region for region admins),
--- which is NOT the pre-608 behaviour — the first version of this section
+-- which is NOT the pre-617 behaviour — the first version of this section
 -- had that bug. Country admins pass via _is_country_admin_uid inside
 -- _admin_write_scope; other region-scoped admins pass when the merchant's
 -- geo-derived region is in their scope.
 -- NOT added, deliberately: product_lead_times SELECT is already readable
 -- by any authenticated user for active merchants (_merchant_is_active
 -- disjunct, 519) and its writes use _owns_merchant_row (449, owner-only,
--- untouched by this migration) — 608 changes nothing there. offers /
+-- untouched by this migration) — 617 changes nothing there. offers /
 -- products / branches merchant policies were already made owner-only by
 -- 359 with scoped admin paths (admin RPCs / "offers admin manage"), and
 -- orders keeps its "Admins can view/update any order" policies — none of
@@ -681,7 +712,7 @@ BEGIN
        AND c.relkind = 'v'
        AND c.relname <> 'driver_directory'
   ) THEN
-    RAISE EXCEPTION '608/18: a view depends on driver_directory; re-check before dropping';
+    RAISE EXCEPTION '617/18: a view depends on driver_directory; re-check before dropping';
   END IF;
 END $do18$;
 DROP VIEW IF EXISTS public.driver_directory;

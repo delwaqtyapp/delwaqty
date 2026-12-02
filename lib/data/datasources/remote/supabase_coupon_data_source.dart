@@ -15,7 +15,7 @@ class SupabaseCouponDataSource {
   SupabaseCouponDataSource(this._client);
   final SupabaseClient _client;
 
-  // 608 (item 15): branch/product/category scope columns do not exist in
+  // 617 (item 15): branch/product/category scope columns do not exist in
   // the coupons table — the server enforces merchant scope only (526
   // COUPON_WRONG_MERCHANT). No scope fields are parsed here.
   Coupon _fromRow(Map<String, dynamic> row) {

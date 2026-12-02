@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Re-derive the DO $do12$ v_expected list for migration 608 (item 12).
+"""Re-derive the DO $do12$ v_expected list for migration 617 (item 12).
 
 Method (ADR-143): replay the repo migrations in apply order and model the
-live function set, the way Postgres would see it at 608 apply time:
+live function set, the way Postgres would see it at 617 apply time:
 
 * last CREATE (OR REPLACE) FUNCTION per (name, identity-args) wins;
   CREATE matching is case-insensitive (lowercase `create or replace
@@ -16,11 +16,11 @@ live function set, the way Postgres would see it at 608 apply time:
   in file order: 589 rewrites its 8 named functions from
   `public.is_merchant_owner(` to `public._is_merchant_owner_only(`;
   607 does the same single-call swap for merchant_complete_order;
-* sibling migrations land in merge order 604 -> 600 -> 607 -> 608, so pass
+* sibling migrations land in apply order 604 -> 606 -> 607 -> 609 .. 616 -> 617, so pass
   them as --extra in that order (they live in sibling workspaces, not in
   this repo's migrations/ dir);
-* the 608 file itself is NOT an input: at DO $do12$ time the live set is
-  master + 604 + 600 + 607.
+* the 617 file itself is NOT an input: at DO $do12$ time the live set is
+  every migration through 616.
 
 The caller set is every live function whose stored body contains
 `is_merchant_owner(` (the same substring pg_proc.prosrc LIKE matches),
@@ -28,7 +28,7 @@ excluding is_merchant_owner itself and _merchant_owner_or_scoped_admin
 (the loop excludes both by name).
 
 Also re-checks the DO $do9$ / DO $do11$ count assertions: the v_pat
-strings extracted from 608 must occur exactly 2x in the live
+strings extracted from 617 must occur exactly 2x in the live
 create_order body and exactly 1x in the live resolve_my_merchant body
 (pg_get_functiondef reproduces prosrc verbatim, so a source-body count
 is the live count — provided no later migration redefines the function,
@@ -40,7 +40,7 @@ Usage:
     --extra ../delwaqty-fix-commissions/supabase/migrations/600_commission_silent_rates.sql \
     --extra ../delwaqty-night-commissions/supabase/migrations/607_commission_residuals.sql
 
-Exit code 0 only if the derived set equals 608's v_expected AND both
+Exit code 0 only if the derived set equals 617's v_expected AND both
 count assertions hold. Prints the full audit trail either way.
 """
 
@@ -51,7 +51,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 MIGRATIONS_DIR = REPO / "supabase" / "migrations"
-MIGRATION_608 = MIGRATIONS_DIR / "608_platform_discovery_8_25.sql"
+MIGRATION_617 = MIGRATIONS_DIR / "617_platform_discovery_8_25.sql"
 
 CREATE_RE = re.compile(
     r"CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+"
@@ -464,7 +464,7 @@ def migration_files() -> list[Path]:
         (p for p in MIGRATIONS_DIR.glob("*.sql")),
         key=lambda p: (int(re.match(r"(\d+)", p.name).group(1)) if re.match(r"\d+", p.name) else 10**9, p.name),
     )
-    return [p for p in files if p.name != MIGRATION_608.name]
+    return [p for p in files if p.name != MIGRATION_617.name]
 
 
 def main() -> int:
@@ -512,15 +512,15 @@ def main() -> int:
     for sig in derived:
         print(f"  {sig}  [{callers[sig]['source']}]")
 
-    # Compare against 608's v_expected.
-    m608 = MIGRATION_608.read_text(errors="replace")
+    # Compare against 617's v_expected.
+    m617 = MIGRATION_617.read_text(errors="replace")
     m = re.search(
-        r"v_expected text\[\] := ARRAY\[(.*?)\];", m608, re.DOTALL)
+        r"v_expected text\[\] := ARRAY\[(.*?)\];", m617, re.DOTALL)
     if not m:
-        print("could not parse v_expected from 608")
+        print("could not parse v_expected from 617")
         return 2
     expected = sorted(re.findall(r"'([^']+)'", m.group(1)))
-    print(f"\n608 v_expected: {len(expected)} functions")
+    print(f"\n617 v_expected: {len(expected)} functions")
     missing = [s for s in expected if s not in derived]
     extra = [s for s in derived if s not in expected]
     if missing:
@@ -540,7 +540,7 @@ def main() -> int:
                              ("do11", "resolve_my_merchant", 1)):
         pm = re.search(
             rf"DO \${tag}\$.*?v_pat text := \$\$(.*?)\$\$;",
-            m608, re.DOTALL)
+            m617, re.DOTALL)
         if not pm:
             print(f"  ${tag}: could not extract v_pat")
             ok_counts = False

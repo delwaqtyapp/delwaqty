@@ -399,7 +399,7 @@ class SupabaseDeliveryDataSource {
       );
     } catch (e) {
       // The raise rolls the delivery back; report it out-of-band
-      // (migration 608) without delaying the error.
+      // (migration 617) without delaying the error.
       if (isCommissionRateMissingError(e)) {
         unawaited(
           reportCommissionRateMissing(

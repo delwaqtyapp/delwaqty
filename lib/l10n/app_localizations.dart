@@ -10748,13 +10748,13 @@ abstract class AppLocalizations {
   /// **'Trip earnings (net)'**
   String get driverTripNetEarnings;
 
-  /// Driver financial center: correction rows (type 'adjustment', migration 608); shown only when non-zero
+  /// Driver financial center: correction rows (type 'adjustment', migration 617); shown only when non-zero
   ///
   /// In en, this message translates to:
   /// **'Adjustments (corrections)'**
   String get driverEarningsAdjustments;
 
-  /// Driver financial center: trip + bonus + tips + adjustments over all rows (migration 608)
+  /// Driver financial center: trip + bonus + tips + adjustments over all rows (migration 617)
   ///
   /// In en, this message translates to:
   /// **'Total earnings'**
@@ -15752,7 +15752,7 @@ abstract class AppLocalizations {
   /// **'The commission rate for this order isn\'t set up yet, so it can\'t be completed. Please try again later.'**
   String get checkoutCommissionRateMissing;
 
-  /// Checkout RPC error mapping (IDEMPOTENCY_MISMATCH, migration 608)
+  /// Checkout RPC error mapping (IDEMPOTENCY_MISMATCH, migration 617)
   ///
   /// In en, this message translates to:
   /// **'Your order changed while it was being placed. Please review your cart and try again.'**

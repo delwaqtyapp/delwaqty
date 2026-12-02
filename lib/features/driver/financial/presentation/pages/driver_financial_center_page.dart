@@ -166,7 +166,7 @@ class DriverFinancialCenterPage extends ConsumerWidget {
             ),
             earningsSummary.when(
               data: (s) {
-                // Server-side totals over ALL rows (migration 608): trip
+                // Server-side totals over ALL rows (migration 617): trip
                 // rows are stored net of commission, so the trip sum is
                 // already the driver's net for trips — but it is NOT the
                 // driver's net overall. The card is therefore labelled

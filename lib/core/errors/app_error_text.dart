@@ -144,7 +144,7 @@ String appErrorMessage(AppLocalizations l10n, Object? error) {
   // Server machine codes that carry their own localized sentence, wherever
   // they surface (checkout, merchant completion, driver delivery, POS,
   // service bookings): COMMISSION_RATE_MISSING (595/596) and
-  // IDEMPOTENCY_MISMATCH (608). Without this the merchant/driver flows,
+  // IDEMPOTENCY_MISMATCH (617). Without this the merchant/driver flows,
   // which render through appErrorText, would show the generic sentence.
   final serverCode = _serverCodeErrorText(l10n, error);
   if (serverCode != null) return serverCode;

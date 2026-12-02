@@ -68,7 +68,7 @@ class _MerchantPayoutsPageState extends State<MerchantPayoutsPage> {
     });
     try {
       // No store id: the server uses the caller's only store, or fails
-      // loud with MULTIPLE_MERCHANTS (migration 608). Pre-resolving via
+      // loud with MULTIPLE_MERCHANTS (migration 617). Pre-resolving via
       // resolve_my_merchant (LIMIT 1, oldest) used to pick a store silently
       // and made MULTIPLE_MERCHANTS unreachable. A full store picker is
       // still a follow-up; until then multi-store owners see the

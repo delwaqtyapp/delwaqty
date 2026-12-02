@@ -184,7 +184,7 @@ final merchantStockProvider =
 ///
 /// Both writes (the `product_inventory` ledger row and the denormalised
 /// `products` fields) happen inside one server transaction via the
-/// adjust_stock / set_stock_absolute RPCs (migration 608, Area A finding
+/// adjust_stock / set_stock_absolute RPCs (migration 617, Area A finding
 /// 19). The old code did two non-atomic client writes and computed the new
 /// level from a stale client read, so concurrent edits lost updates.
 class StockNotifier {

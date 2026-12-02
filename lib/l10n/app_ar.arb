@@ -2794,7 +2794,7 @@
   },
   "checkoutIdempotencyMismatch": "تغيّر طلبك أثناء إرساله. يُرجى مراجعة السلة والمحاولة مرة أخرى.",
   "@checkoutIdempotencyMismatch": {
-    "description": "Checkout RPC error mapping (IDEMPOTENCY_MISMATCH, migration 608)"
+    "description": "Checkout RPC error mapping (IDEMPOTENCY_MISMATCH, migration 617)"
   },
   "acceptRideWithFare": "قبول الرحلة · {fare}",
   "@acceptRideWithFare": {

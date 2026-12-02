@@ -54,7 +54,7 @@ class DriverEarning {
   final DateTime createdAt;
 }
 
-/// Server-side earnings totals (migration 608). Computed over ALL rows by
+/// Server-side earnings totals (migration 617). Computed over ALL rows by
 /// the database — never by summing a capped, paginated client list.
 class DriverEarningsSummary {
   const DriverEarningsSummary({
@@ -73,7 +73,7 @@ class DriverEarningsSummary {
   final double tips;
   final double withdrawals;
 
-  /// Correction rows (type 'adjustment', migration 608): counted in
+  /// Correction rows (type 'adjustment', migration 617): counted in
   /// [total] and [count] alongside trips/bonus/tips; withdrawals are
   /// reported separately and never counted.
   final double adjustments;

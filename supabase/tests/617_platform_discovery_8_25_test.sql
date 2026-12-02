@@ -204,12 +204,16 @@ DO $$ DECLARE t record; BEGIN
   SELECT * INTO t FROM t617;
   PERFORM set_config('request.jwt.claim.sub', t.staff_id::text, true);
   ASSERT public.resolve_my_merchant() IS NULL, '11: staff must not auto-create a store';
-  ASSERT NOT EXISTS (SELECT 1 FROM public.merchants WHERE owner_user_id = t.staff_id),
-    '11: no merchant row may exist for staff';
   PERFORM set_config('request.jwt.claim.sub', t.owner_id::text, true);
   ASSERT public.resolve_my_merchant() = t.merchant_id, '11: owner still resolves their store';
 END $$;
 RESET ROLE;
+-- Read back as the table owner: authenticated has no SELECT on merchants.
+DO $$ DECLARE t record; BEGIN
+  SELECT * INTO t FROM t617;
+  ASSERT NOT EXISTS (SELECT 1 FROM public.merchants WHERE owner_user_id = t.staff_id),
+    '11: no merchant row may exist for staff';
+END $$;
 
 -- 12: regional-admin pass-through is gone from is_merchant_owner itself;
 -- the explicit helper preserves the scoped-admin path for RPCs.
@@ -538,10 +542,16 @@ END $$;
 -- 19: atomic stock delta updates both tables; absolute set is consistent.
 INSERT INTO public.products(id, merchant_id, name, price, stock_quantity, is_available)
   SELECT gen_random_uuid(), merchant_id, 'zz617 product', 50, 0, false FROM t617;
+-- Authenticated cannot filter products by merchant_id (id-only grant), so
+-- record the product id as the table owner first.
+CREATE TEMP TABLE t617_prod AS
+  SELECT id AS pid FROM public.products
+   WHERE merchant_id = (SELECT merchant_id FROM t617) AND name = 'zz617 product';
+GRANT SELECT ON t617_prod TO authenticated;
 SET LOCAL ROLE authenticated;
 DO $$ DECLARE t record; v jsonb; v_pid uuid; BEGIN
   SELECT * INTO t FROM t617;
-  SELECT id INTO v_pid FROM public.products WHERE merchant_id = t.merchant_id LIMIT 1;
+  SELECT pid INTO v_pid FROM t617_prod;
   PERFORM set_config('request.jwt.claim.sub', t.customer_id::text, true);
   v := public.adjust_stock(v_pid, 5);
   ASSERT v->>'code' = 'FORBIDDEN', '19: non-owner cannot adjust stock';
@@ -550,6 +560,11 @@ DO $$ DECLARE t record; v jsonb; v_pid uuid; BEGIN
   ASSERT (v->>'stock_quantity')::int = 10, '19: absolute set returns 10';
   v := public.adjust_stock(v_pid, -3);
   ASSERT (v->>'stock_quantity')::int = 7, '19: delta -3 lands on 7, not a stale-client value';
+END $$;
+RESET ROLE;
+-- Read back as the table owner: authenticated has no SELECT on these columns.
+DO $$ DECLARE v_pid uuid; BEGIN
+  SELECT pid INTO v_pid FROM t617_prod;
   ASSERT (SELECT stock_quantity FROM public.product_inventory WHERE product_id = v_pid) = 7,
     '19: inventory row is 7';
   ASSERT (SELECT stock_quantity FROM public.products WHERE id = v_pid) = 7,
@@ -557,7 +572,6 @@ DO $$ DECLARE t record; v jsonb; v_pid uuid; BEGIN
   ASSERT (SELECT is_available FROM public.products WHERE id = v_pid) IS TRUE,
     '19: products availability follows the stock';
 END $$;
-RESET ROLE;
 
 SELECT 'PASS617: commission alerting + watch view as authenticated, replay guard, staff gate, owner-only + scoped-admin helper/policies (country + region admin, NULL-region -> root pin), rewritten RPCs across cashier/delivery/POS, ledger with store name, earnings summary with adjustments, manage_offer, 38-table grant revokes, plate drop, stock RPCs' result;
 ROLLBACK;

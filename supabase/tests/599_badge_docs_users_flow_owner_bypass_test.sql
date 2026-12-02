@@ -54,6 +54,7 @@ BEGIN
   ASSERT public._badge_missing_docs(m1) = '{commercial_register}'::text[],
     '599D: commercial_register has no users column: ' || public._badge_missing_docs(m1)::text;
 
+  INSERT INTO storage.buckets(id, name) VALUES ('identity-documents', 'identity-documents') ON CONFLICT DO NOTHING;
   INSERT INTO storage.objects(bucket_id, name) VALUES
     ('identity-documents', d4::text||'/id_card/1.jpg'),
     ('identity-documents', d4::text||'/driving_license/1.jpg');

@@ -57,9 +57,7 @@ void main() {
               'created_at': '2026-01-01 10:00',
             },
           ),
-          memberFinancialSummaryProvider.overrideWith(
-            (ref, id) async => null,
-          ),
+          memberFinancialSummaryProvider.overrideWith((ref, id) async => null),
           memberTimelineProvider.overrideWith(
             (ref, id) async => <Map<String, dynamic>>[],
           ),

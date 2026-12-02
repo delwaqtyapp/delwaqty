@@ -73,6 +73,12 @@ BEGIN
   EXCEPTION WHEN OTHERS THEN v_blocked := true; END;
   IF NOT v_blocked THEN RAISE EXCEPTION 'merchant rewrote subtotal'; END IF;
 
+  -- 616: merchant_complete_order now fails loud without a rate (was a silent
+  -- 3% fallback); seed the explicit 3% account_type rule it records.
+  UPDATE public.commission_rules SET is_active = false WHERE entity_type='account_type' AND entity_key='merchant';
+  INSERT INTO public.commission_rules(entity_type,entity_key,rate,currency,effective_from,is_active)
+    VALUES ('account_type','merchant',3,'EGP',CURRENT_DATE - 30,true);
+
   -- the sanctioned completion path records the commission
   SELECT public.merchant_complete_order(o) INTO v_res;
   IF NOT (v_res->>'ok')::boolean THEN

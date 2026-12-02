@@ -61,11 +61,10 @@ BEGIN
   a := public.accept_ride_request(r, d1);
   IF a->>'success' <> 'true' THEN RAISE EXCEPTION 'accept failed: %', a; END IF;
 
-  -- Legacy no-ride completion is callable but refuses real work for
-  -- non-owners; ride-linked orders keep the USE_ASSIGNED_DELIVERY_FLOW guard.
-  a := public.complete_delivery(o);
-  IF a->>'reason' IS DISTINCT FROM 'USE_ASSIGNED_DELIVERY_FLOW' THEN
-    RAISE EXCEPTION 'legacy order completion bypass allowed: %', a;
+  -- 616: legacy no-ride complete_delivery(uuid) is dropped entirely, so the
+  -- bypass it used to refuse with USE_ASSIGNED_DELIVERY_FLOW is gone too.
+  IF to_regprocedure('public.complete_delivery(uuid)') IS NOT NULL THEN
+    RAISE EXCEPTION '616: legacy order completion still exists';
   END IF;
   a := public.driver_arrive(r, d1);
   IF a->>'success' <> 'true' THEN RAISE EXCEPTION 'arrive failed: %', a; END IF;

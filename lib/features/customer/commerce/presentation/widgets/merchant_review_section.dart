@@ -18,9 +18,16 @@ bool canSubmitReview({required int rating, required bool submitting}) =>
     !submitting && rating >= 1 && rating <= 5;
 
 /// True when [e] is the database refusing a second review for the same order
-/// (unique violation, SQLSTATE 23505).
-bool isDuplicateReviewError(Object e) =>
-    e is PostgrestException && e.code == '23505';
+/// (unique violation, SQLSTATE 23505). Repositories wrap the PostgREST error
+/// as text, so the carried code is matched as well as the raw exception.
+bool isDuplicateReviewError(Object e) {
+  if (e is PostgrestException && e.code == '23505') return true;
+  // Wrapped in a repository exception: the unique-index names in the review
+  // flows all mention "review" (reviews_one_per_order, uq_service_reviews_*),
+  // so an unrelated 23505 elsewhere is not misread as a duplicate review.
+  final text = e.toString();
+  return text.contains('code: 23505') && text.contains('review');
+}
 
 /// Whether this order already has a review, so the card stays hidden on every
 /// later visit. A failed lookup counts as "no review": the server still

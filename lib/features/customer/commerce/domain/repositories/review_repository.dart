@@ -12,6 +12,16 @@ abstract interface class ReviewRepository {
     int? offset,
   });
   Future<Review?> getReviewById(String id);
+
+  /// Whether the current user has a delivered order at this merchant. The
+  /// reviews INSERT policy (migration 545) requires one; the UI asks first so
+  /// it can explain the rule instead of failing on submit.
+  Future<bool> hasDeliveredOrderForMerchant(String merchantId);
+
+  /// Whether the current user already wrote a store-level (orderless) review
+  /// for this merchant. The server allows only one per user and merchant.
+  Future<bool> hasOrderlessMerchantReview(String merchantId);
+
   Future<Review> submitReview({
     required String merchantId,
     required String userId,

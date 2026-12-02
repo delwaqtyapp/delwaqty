@@ -17,6 +17,9 @@ import 'package:delwaqty/shared/widgets/app_loader.dart';
 import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
+import 'package:delwaqty/core/errors/app_error_text.dart';
+import 'package:delwaqty/features/customer/commerce/presentation/widgets/merchant_review_section.dart'
+    show isDuplicateReviewError;
 
 class ReviewsState {
   const ReviewsState({
@@ -103,6 +106,23 @@ final restaurantReviewsProvider = AsyncNotifierProvider.autoDispose
       (merchantId) => RestaurantReviewsNotifier(merchantId),
     );
 
+/// Why the write-review button may refuse to open. The server enforces the
+/// same rules in the reviews INSERT policy (migration 545); this only lets
+/// the page explain the rule before the user types a review.
+enum MerchantReviewEligibility { allowed, noDeliveredOrder, alreadyReviewed }
+
+final merchantReviewEligibilityProvider = FutureProvider.autoDispose
+    .family<MerchantReviewEligibility, String>((ref, merchantId) async {
+      final repo = ref.watch(reviewRepositoryProvider);
+      if (await repo.hasOrderlessMerchantReview(merchantId)) {
+        return MerchantReviewEligibility.alreadyReviewed;
+      }
+      if (await repo.hasDeliveredOrderForMerchant(merchantId)) {
+        return MerchantReviewEligibility.allowed;
+      }
+      return MerchantReviewEligibility.noDeliveredOrder;
+    });
+
 final _summaryProvider = FutureProvider.family<ReviewSummary, String>((
   ref,
   merchantId,
@@ -152,6 +172,8 @@ class _RestaurantReviewsPageState extends ConsumerState<RestaurantReviewsPage> {
       restaurantReviewsProvider(widget.merchantId),
     );
     final summaryAsync = ref.watch(_summaryProvider(widget.merchantId));
+    // Watched so the first tap on the write button already has the answer.
+    ref.watch(merchantReviewEligibilityProvider(widget.merchantId));
 
     return Scaffold(
       appBar: AppBar(title: Text(l10n.reviews)),
@@ -217,9 +239,47 @@ class _RestaurantReviewsPageState extends ConsumerState<RestaurantReviewsPage> {
         ],
       ),
       floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _showWriteReviewSheet(context),
+        onPressed: () => _onWriteReviewPressed(context),
         icon: const Icon(Icons.edit_outlined),
         label: Text(l10n.writeReview),
+      ),
+    );
+  }
+
+  Future<void> _onWriteReviewPressed(BuildContext context) async {
+    // Await the probes so even a first tap before the watch resolved gets the
+    // real answer; on a lookup failure the server still enforces the rule.
+    MerchantReviewEligibility? eligibility;
+    try {
+      eligibility = await ref.read(
+        merchantReviewEligibilityProvider(widget.merchantId).future,
+      );
+    } catch (_) {
+      eligibility = null;
+    }
+    if (!context.mounted) return;
+    final l10n = AppLocalizations.of(context);
+    switch (eligibility) {
+      case MerchantReviewEligibility.noDeliveredOrder:
+        _showEligibilityDialog(context, l10n.reviewNeedsDeliveredOrder);
+      case MerchantReviewEligibility.alreadyReviewed:
+        _showEligibilityDialog(context, l10n.reviewAlreadyRatedStore);
+      case MerchantReviewEligibility.allowed || null:
+        _showWriteReviewSheet(context);
+    }
+  }
+
+  void _showEligibilityDialog(BuildContext context, String message) {
+    showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        content: Text(message),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: Text(AppLocalizations.of(context).ok),
+          ),
+        ],
       ),
     );
   }
@@ -617,6 +677,7 @@ class _WriteReviewSheetState extends ConsumerState<_WriteReviewSheet> {
       if (mounted) {
         ref.invalidate(restaurantReviewsProvider(widget.merchantId));
         ref.invalidate(_summaryProvider(widget.merchantId));
+        ref.invalidate(merchantReviewEligibilityProvider(widget.merchantId));
         AppSnackbar.success(
           context,
           message: AppLocalizations.of(context).reviewSubmitted,
@@ -625,7 +686,20 @@ class _WriteReviewSheetState extends ConsumerState<_WriteReviewSheet> {
       }
     } catch (e) {
       if (mounted) {
-        AppSnackbar.error(context, message: AppLocalizations.of(context).error);
+        final l10n = AppLocalizations.of(context);
+        // Show the eligibility message only when the probe agrees, so an
+        // unrelated 42501 (some other permission refusal) stays generic.
+        final eligibility = ref
+            .read(merchantReviewEligibilityProvider(widget.merchantId))
+            .value;
+        final message =
+            isReviewNotEligibleError(e) &&
+                eligibility == MerchantReviewEligibility.noDeliveredOrder
+            ? l10n.reviewNeedsDeliveredOrder
+            : isDuplicateReviewError(e)
+            ? l10n.reviewAlreadyRatedStore
+            : l10n.error;
+        AppSnackbar.error(context, message: message);
       }
     } finally {
       if (mounted) setState(() => _isSubmitting = false);

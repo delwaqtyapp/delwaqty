@@ -1526,6 +1526,17 @@ class AppLocalizationsEn extends AppLocalizations {
   String get reviewSubmitted => 'Review submitted! Thank you.';
 
   @override
+  String get reviewNeedsDeliveredOrder =>
+      'You can rate this store after you receive your first order from it.';
+
+  @override
+  String get reviewAlreadyRatedStore => 'You\'ve already rated this store.';
+
+  @override
+  String get serviceReviewNeedsCompletedBooking =>
+      'You can rate this service after your first booking is completed.';
+
+  @override
   String get selectBranchFirst => 'Please select a branch first';
 
   @override

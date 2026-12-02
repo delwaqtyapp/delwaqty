@@ -161,6 +161,39 @@ class SupabaseReviewDataSource {
     return _fromRow(data);
   }
 
+  /// Whether the current user has a delivered order at this merchant. The
+  /// reviews INSERT policy (migration 545) requires one before it accepts a
+  /// store review; the UI asks first so it can explain the rule instead of
+  /// failing on submit.
+  Future<bool> hasDeliveredOrderForMerchant(String merchantId) async {
+    final userId = _client.auth.currentUser?.id;
+    if (userId == null) return false;
+    final rows = await _client
+        .from('orders')
+        .select('id')
+        .eq('user_id', userId)
+        .eq('merchant_id', merchantId)
+        .eq('status', 'delivered')
+        .limit(1);
+    return rows.isNotEmpty;
+  }
+
+  /// Whether the current user already wrote a store-level (orderless) review
+  /// for this merchant. The server allows only one per user and merchant.
+  Future<bool> hasOrderlessMerchantReview(String merchantId) async {
+    final userId = _client.auth.currentUser?.id;
+    if (userId == null) return false;
+    final rows = await _client
+        .from('reviews')
+        .select('id')
+        .eq('user_id', userId)
+        .eq('merchant_id', merchantId)
+        .isFilter('order_id', null)
+        .isFilter('product_id', null)
+        .limit(1);
+    return rows.isNotEmpty;
+  }
+
   /// Merchant reply to a customer review.
   ///
   /// Deliberately separate from [updateReview]: that method writes the

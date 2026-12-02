@@ -1517,6 +1517,17 @@ class AppLocalizationsAr extends AppLocalizations {
   String get reviewSubmitted => 'تم إرسال التقييم! شكراً لك.';
 
   @override
+  String get reviewNeedsDeliveredOrder =>
+      'تقدر تقيّم المتجر بعد ما يوصلك أول طلب منه.';
+
+  @override
+  String get reviewAlreadyRatedStore => 'إنت قيّمت المتجر ده قبل كده.';
+
+  @override
+  String get serviceReviewNeedsCompletedBooking =>
+      'تقدر تقيّم الخدمة بعد ما يكتمل أول حجز ليك.';
+
+  @override
   String get selectBranchFirst => 'يرجى اختيار الفرع أولاً';
 
   @override

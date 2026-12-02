@@ -80,6 +80,29 @@ class SupabaseServiceReviewDataSource {
     return ServiceReview.fromJson(data);
   }
 
+  /// Whether the current user has a completed booking in this scope. The
+  /// service_reviews INSERT policy requires one before it accepts a review;
+  /// the UI asks first so it can explain the rule instead of failing on
+  /// submit.
+  Future<bool> hasCompletedBooking(
+    String categoryType, {
+    String? providerId,
+  }) async {
+    final userId = _client.auth.currentUser?.id;
+    if (userId == null) return false;
+    var query = _client
+        .from('service_bookings')
+        .select('id')
+        .eq('user_id', userId)
+        .eq('category_type', categoryType)
+        .eq('status', 'completed');
+    if (providerId != null) {
+      query = query.eq('provider_id', providerId);
+    }
+    final rows = await query.limit(1);
+    return rows.isNotEmpty;
+  }
+
   Future<void> submitServiceReview({
     required String userId,
     required String userName,

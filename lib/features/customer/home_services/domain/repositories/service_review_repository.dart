@@ -18,6 +18,10 @@ abstract class ServiceReviewRepository {
     String? providerId,
   });
 
+  /// Whether the current user has a completed booking in this scope. The
+  /// server requires one before it accepts a review.
+  Future<bool> hasCompletedBooking(String categoryType, {String? providerId});
+
   Future<void> submitServiceReview({
     required String userId,
     required String userName,

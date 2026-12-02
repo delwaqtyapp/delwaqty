@@ -51,6 +51,24 @@ class ReviewRepositoryImpl implements ReviewRepository {
   }
 
   @override
+  Future<bool> hasDeliveredOrderForMerchant(String merchantId) async {
+    try {
+      return await _dataSource.hasDeliveredOrderForMerchant(merchantId);
+    } catch (e) {
+      throw ServerException(message: e.toString());
+    }
+  }
+
+  @override
+  Future<bool> hasOrderlessMerchantReview(String merchantId) async {
+    try {
+      return await _dataSource.hasOrderlessMerchantReview(merchantId);
+    } catch (e) {
+      throw ServerException(message: e.toString());
+    }
+  }
+
+  @override
   Future<Review> submitReview({
     required String merchantId,
     required String userId,

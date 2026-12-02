@@ -2966,6 +2966,24 @@ abstract class AppLocalizations {
   /// **'Review submitted! Thank you.'**
   String get reviewSubmitted;
 
+  /// No description provided for @reviewNeedsDeliveredOrder.
+  ///
+  /// In en, this message translates to:
+  /// **'You can rate this store after you receive your first order from it.'**
+  String get reviewNeedsDeliveredOrder;
+
+  /// No description provided for @reviewAlreadyRatedStore.
+  ///
+  /// In en, this message translates to:
+  /// **'You\'ve already rated this store.'**
+  String get reviewAlreadyRatedStore;
+
+  /// No description provided for @serviceReviewNeedsCompletedBooking.
+  ///
+  /// In en, this message translates to:
+  /// **'You can rate this service after your first booking is completed.'**
+  String get serviceReviewNeedsCompletedBooking;
+
   /// No description provided for @selectBranchFirst.
   ///
   /// In en, this message translates to:

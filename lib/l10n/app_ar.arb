@@ -4067,7 +4067,7 @@
   "idVerificationsEmpty": "مفيش طلبات توثيق هنا",
   "idVerificationRejectReasonHint": "اكتب سبب الرفض هنا",
   "idVerificationReasonShownToCustomer": "السبب هيظهر للعميل",
-  "driverNotOperational": "حسابك لا يمكنه إتمام التسليم حالياً. تواصل مع الدعم.",
+  "driverNotOperational": "حسابك مش قادر يسلّم طلبات دلوقتي. كلّم الدعم.",
   "@driverNotOperational": {
     "description": "Shown to a captain whose account is suspended or deactivated when a delivery-lifecycle RPC returns driver_not_operational."
   }

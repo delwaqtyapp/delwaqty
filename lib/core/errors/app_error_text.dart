@@ -235,13 +235,10 @@ String adminActionErrorMessage(AppLocalizations l10n, Object? error) {
   return appErrorMessage(l10n, error);
 }
 
-/// Permission-delegation refusals (migration 554) arrive as 42501 or P0001, so
-/// they are matched by their message text, before the generic mapping would
-/// turn them into "not allowed" or "something went wrong".
 /// Delivery-lifecycle RPCs (driver_arrive, start_trip, complete_delivery,
-/// complete_delivery_no_code) reject a suspended or deactivated captain with
-/// the machine reason driver_not_operational; give the captain a sentence
-/// instead of the generic "something went wrong".
+/// complete_delivery_no_code) reject a suspended or banned captain with the
+/// machine reason driver_not_operational; give the captain a sentence instead
+/// of the generic "something went wrong".
 String? _driverLifecycleErrorText(AppLocalizations l10n, Object? error) {
   final raw = (_readStringField(error, 'message') ?? error.toString())
       .toLowerCase();
@@ -251,6 +248,9 @@ String? _driverLifecycleErrorText(AppLocalizations l10n, Object? error) {
   return null;
 }
 
+/// Permission-delegation refusals (migration 554) arrive as 42501 or P0001, so
+/// they are matched by their message text, before the generic mapping would
+/// turn them into "not allowed" or "something went wrong".
 String? _delegationErrorText(AppLocalizations l10n, Object? error) {
   final raw = (_readStringField(error, 'message') ?? error.toString())
       .toLowerCase();

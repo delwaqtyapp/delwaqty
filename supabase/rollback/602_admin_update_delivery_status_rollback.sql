@@ -9,12 +9,14 @@
 --   * rides rows whose status/timestamps the RPC moved keep their values;
 --     only the RPC entry point and the CHECK are removed.
 --   * DELIVERY_STATUS_UPDATE audit rows written by the RPC stay.
---   * Rides cancelled through the RPC carry cancelled_by='admin'; the
---     rollback relabels them to 'system' before restoring the CHECK.
+--   * Rides cancelled through the RPC carry cancelled_by='admin': the
+--     CHECK restore below refuses such rows, so the guard raises first
+--     with the count -- relabel those rows (e.g. to 'system') or keep 602.
 -- The admin deliveries page in the #387 branch calls this RPC, so rolling
 -- the database back without reverting the app leaves that page failing
 -- until the page is reverted too.
 
+BEGIN;
 
 -- Precondition 1: 602 must actually be applied. Fail loudly instead of
 -- silently succeeding on a database that never had it (or had it rolled
@@ -27,19 +29,19 @@ BEGIN
 END
 $r602_precond_fn$;
 
--- Rides cancelled through the 602 RPC carry cancelled_by='admin', which the
--- 3-value CHECK below refuses. Map them to 'system' (the closest baseline
--- value) so the CHECK can be restored; the audit_log DELIVERY_STATUS_UPDATE
--- row of each cancel keeps the admin attribution. The count is reported.
-DO $r602_relabel$
+-- Precondition 2: no rides row may carry the 'admin' value 602 admitted,
+-- or the CHECK restore below would fail with a bare constraint error.
+DO $r602_precond_admin$
 DECLARE
-  v_n integer;
+  v_admin_cancelled integer;
 BEGIN
-  UPDATE public.rides SET cancelled_by = 'system' WHERE cancelled_by = 'admin';
-  GET DIAGNOSTICS v_n = ROW_COUNT;
-  RAISE NOTICE '602 rollback: relabelled % rides row(s) cancelled_by admin -> system', v_n;
+  SELECT count(*) INTO v_admin_cancelled
+    FROM public.rides WHERE cancelled_by = 'admin';
+  IF v_admin_cancelled > 0 THEN
+    RAISE EXCEPTION '602 rollback: % rides row(s) still have cancelled_by=''admin'' -- resolve them first (relabel or keep 602)', v_admin_cancelled;
+  END IF;
 END
-$r602_relabel$;
+$r602_precond_admin$;
 
 -- Drop the function 602 added (its REVOKE/GRANT go with it).
 DROP FUNCTION public.admin_update_delivery_status(uuid, text, text);
@@ -49,5 +51,6 @@ ALTER TABLE public.rides DROP CONSTRAINT IF EXISTS rides_cancelled_by_check;
 ALTER TABLE public.rides ADD CONSTRAINT rides_cancelled_by_check
   CHECK ((cancelled_by = ANY (ARRAY['rider'::text, 'driver'::text, 'system'::text])));
 
+COMMIT;
 
 NOTIFY pgrst, 'reload schema';

@@ -22,12 +22,14 @@ BEGIN
   ASSERT n = 0, '562: anon reads receiving accounts';
   RESET ROLE;
 
-  -- plain authenticated: active rows only, no writes
+  -- plain authenticated: no rows at all (601 dropped the broad
+  -- receiving_accounts_select_active policy; identifiers are only reachable
+  -- through the masked get_active_receiving_accounts RPC)
   PERFORM set_config('request.jwt.claim.sub', b::text, true);
   PERFORM set_config('request.jwt.claims', json_build_object('sub',b,'role','authenticated')::text, true);
   SET LOCAL ROLE authenticated;
   SELECT count(*) INTO n FROM public.financial_receiving_accounts;
-  ASSERT n = 1, format('562: plain user should see 1 active row, saw %s', n);
+  ASSERT n = 0, format('601: plain user should see 0 rows, saw %s', n);
   BEGIN
     INSERT INTO public.financial_receiving_accounts(method, display_name, account_identifier) VALUES ('bank_transfer','zz562','z');
     RAISE EXCEPTION 'ZZ562 insert' USING ERRCODE='ZZ562';

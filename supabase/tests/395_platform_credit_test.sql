@@ -798,7 +798,11 @@ reset role;
 do $$ declare t record; begin
   select * into t from zz_ctx;
   perform public._platform_credit_grant(t.c4, 30, null);
+  -- 601: _wallet_credit is internal-only; this fixture seeds a balance the
+  -- way a trusted caller (delay apology) would, so set the flag it sets.
+  perform set_config('delwaqty.wallet_credit_internal', 'on', true);
   perform public._wallet_credit(t.c4, 50, 'zz topup', 'topup', null);
+  perform set_config('delwaqty.wallet_credit_internal', 'off', true);
 end $$;
 
 grant select on zz_ctx to authenticated;

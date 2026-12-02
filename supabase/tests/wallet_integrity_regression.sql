@@ -20,10 +20,12 @@ BEGIN
   PERFORM set_config('role', 'authenticated', true);
 
   -- (1) wallet_refund must not be executable by a client any more.
+  -- 601 dropped the function entirely (fail-open, no live caller); a call
+  -- that cannot even resolve is denied at least as strongly as a revoked one.
   v_denied := false;
   BEGIN
     PERFORM public.wallet_refund(u, 500, 'forgery attempt', 'refund', NULL);
-  EXCEPTION WHEN insufficient_privilege THEN
+  EXCEPTION WHEN insufficient_privilege OR undefined_function THEN
     v_denied := true;
   END;
   IF NOT v_denied THEN
@@ -84,8 +86,9 @@ BEGIN
     RAISE EXCEPTION 'wallet_pay did not debit exactly once, balance=%', v_balance_before;
   END IF;
   IF NOT EXISTS (
+    -- 601: the 4-arg wallet_pay now writes the canonical 'debit' type (was 'payment')
     SELECT 1 FROM public.wallet_transactions
-    WHERE wallet_id = v_wallet AND amount = 40 AND type = 'payment'
+    WHERE wallet_id = v_wallet AND amount = 40 AND type = 'debit'
   ) THEN
     RAISE EXCEPTION 'RPC ledger write missing after client INSERT policy drop';
   END IF;

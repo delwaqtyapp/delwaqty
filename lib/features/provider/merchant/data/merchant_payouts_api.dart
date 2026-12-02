@@ -144,6 +144,129 @@ class MerchantPayoutsApi {
       ),
     );
   }
+
+  /// 601 (M3): records that the bank transfer for an approved payout was
+  /// sent. No ledger change — the debit was inserted at approve time.
+  Future<void> adminMarkPayoutPaid({
+    required String requestId,
+    String? note,
+  }) async {
+    unwrapPayoutResult(
+      await _client.rpc(
+        'admin_mark_payout_paid',
+        params: {'p_request_id': requestId, 'p_note': note},
+      ),
+    );
+  }
+
+  /// 601 (M3): reverses an approved/paid payout and credits the amount
+  /// back to the merchant ledger. A reason is required server-side.
+  Future<void> adminReversePayout({
+    required String requestId,
+    required String reason,
+  }) async {
+    unwrapPayoutResult(
+      await _client.rpc(
+        'admin_reverse_payout',
+        params: {'p_request_id': requestId, 'p_reason': reason},
+      ),
+    );
+  }
+
+  /// Admin withdrawal queue (605). The server checks the admin scope.
+  Future<List<WithdrawalRequest>> adminListWithdrawals({
+    String status = 'pending',
+  }) async {
+    final map = unwrapPayoutResult(
+      await _client.rpc(
+        'admin_list_withdrawal_requests',
+        params: {'p_status': status},
+      ),
+    );
+    return (map['requests'] as List<dynamic>)
+        .map((e) => WithdrawalRequest.fromRow(Map<String, dynamic>.from(e as Map)))
+        .toList();
+  }
+
+  /// 601 (H1): approve authorizes the transfer; reject returns the held
+  /// amount to the driver. A reason is required server-side on reject.
+  Future<void> adminReviewWithdrawal({
+    required String requestId,
+    required bool approve,
+    String? reason,
+  }) async {
+    unwrapPayoutResult(
+      await _client.rpc(
+        'admin_review_withdrawal',
+        params: {
+          'p_request_id': requestId,
+          'p_approve': approve,
+          'p_reason': reason,
+        },
+      ),
+    );
+  }
+
+  /// 601 (H1): records that the bank transfer for an approved withdrawal
+  /// was sent. No ledger change — the amount was deducted at request time.
+  Future<void> adminMarkWithdrawalPaid({
+    required String requestId,
+    String? note,
+  }) async {
+    unwrapPayoutResult(
+      await _client.rpc(
+        'admin_mark_withdrawal_paid',
+        params: {'p_request_id': requestId, 'p_note': note},
+      ),
+    );
+  }
+}
+
+/// One row from `admin_list_withdrawal_requests` (605).
+class WithdrawalRequest {
+  const WithdrawalRequest({
+    required this.id,
+    required this.driverId,
+    required this.amount,
+    required this.status,
+    required this.createdAt,
+    this.driverName,
+    this.method,
+    this.processedAt,
+    this.reviewedBy,
+    this.rejectionReason,
+    this.paidBy,
+  });
+
+  final String id;
+  final String driverId;
+  final num amount;
+  final String status; // pending | approved | rejected | paid
+  final DateTime createdAt;
+  final String? driverName;
+  final String? method;
+  final DateTime? processedAt;
+  final String? reviewedBy;
+  final String? rejectionReason;
+  final String? paidBy;
+
+  factory WithdrawalRequest.fromRow(Map<String, dynamic> row) {
+    DateTime? parseDate(Object? v) =>
+        v == null ? null : DateTime.tryParse(v as String);
+    return WithdrawalRequest(
+      id: row['id'] as String,
+      driverId: row['driver_id'] as String,
+      amount: row['amount'] as num,
+      status: row['status'] as String,
+      createdAt: DateTime.parse(row['created_at'] as String),
+      driverName: row['driver_name'] as String?,
+      method: row['method'] as String?,
+      processedAt: parseDate(row['processed_at']),
+      reviewedBy: row['reviewed_by'] as String?,
+      rejectionReason: row['rejection_reason'] as String?,
+      paidBy: row['paid_by'] as String?,
+    );
+  }
 }
 
 String payoutErrorKey(Object e) => e is PayoutException ? e.code : '';

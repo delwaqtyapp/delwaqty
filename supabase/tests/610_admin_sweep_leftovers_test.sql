@@ -115,7 +115,7 @@ BEGIN
     (a9,'FINANCIAL_SETTLEMENT_APPROVE',r1,o);
   -- merchant regions: m1 -> r1, m2 -> r2, m3 -> none.
   INSERT INTO public.user_region_preferences(user_id,region_id,source) VALUES
-    (m1,r1,'test610'),(m2,r2,'test610');
+    (m1,r1,'manual'),(m2,r2,'manual');
   INSERT INTO public.merchants(id,name,owner_user_id) VALUES
     (merch1,'M610 One',m1),(merch2,'M610 Two',m2),(merch3,'M610 Three',m3);
   INSERT INTO public.merchant_ledger(merchant_id,entry_type,amount,currency,description,created_by) VALUES

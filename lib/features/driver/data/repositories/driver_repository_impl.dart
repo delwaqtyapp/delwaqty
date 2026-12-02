@@ -54,18 +54,6 @@ class DriverRepositoryImpl implements DriverRepository {
   }) => _dataSource.getMyDeliveries(profileId, status: status);
 
   @override
-  Future<void> acceptDelivery(String deliveryId, String profileId) =>
-      _dataSource.acceptDelivery(deliveryId, profileId);
-
-  @override
-  Future<void> rejectDelivery(String deliveryId) =>
-      _dataSource.rejectDelivery(deliveryId);
-
-  @override
-  Future<void> updateDeliveryStatus(String deliveryId, String status) =>
-      _dataSource.updateDeliveryStatus(deliveryId, status);
-
-  @override
   Future<DriverProfile> getStats(String profileId) async {
     final profile = await _dataSource.getProfile(profileId);
     if (profile == null) throw Exception('Driver profile not found');

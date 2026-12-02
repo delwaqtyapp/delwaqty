@@ -22,9 +22,10 @@ abstract interface class DriverRepository {
     String profileId, {
     String? status,
   });
-  Future<void> acceptDelivery(String deliveryId, String profileId);
-  Future<void> rejectDelivery(String deliveryId);
-  Future<void> updateDeliveryStatus(String deliveryId, String status);
+  // 604: acceptDelivery / rejectDelivery / updateDeliveryStatus deleted —
+  // see supabase_driver_data_source.dart. The driver UI uses the
+  // accept_ride_request / reject_ride_request / driver_arrive / start_trip /
+  // complete_delivery RPCs instead.
   Future<DriverProfile> getStats(String profileId);
 
   // M6: Onboarding

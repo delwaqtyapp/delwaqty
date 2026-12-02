@@ -184,7 +184,17 @@ class AdminRepository implements admin.AdminRepository {
     String? serviceType,
   }) async {
     try {
-      var query = _supabase.from('rides').select().neq('service_type', 'ride');
+      // 604: explicit columns — the star select used to return pickup_otp
+      // (and every other rides column) to any admin caller. The mapper
+      // below reads exactly these columns.
+      var query = _supabase
+          .from('rides')
+          .select(
+            'id,rider_id,driver_id,service_type,status,pickup_notes,'
+            'dropoff_notes,items_summary,weight_kg,fare,pickup_latitude,'
+            'pickup_longitude,dropoff_latitude,dropoff_longitude,created_at',
+          )
+          .neq('service_type', 'ride');
 
       if (serviceType != null && serviceType.isNotEmpty) {
         query = query.eq('service_type', serviceType);
@@ -785,7 +795,18 @@ class AdminRepository implements admin.AdminRepository {
     int offset = 0,
   }) async {
     try {
-      var query = _supabase.from('rides').select().neq('service_type', 'ride');
+      // 604: explicit columns — same pickup_otp exclusion as
+      // getRecentDeliveries above. This legacy list has no callers left in
+      // the app; the columns are the delivery-list shape plus order context.
+      var query = _supabase
+          .from('rides')
+          .select(
+            'id,rider_id,driver_id,service_type,status,pickup_notes,'
+            'dropoff_notes,items_summary,weight_kg,fare,pickup_latitude,'
+            'pickup_longitude,dropoff_latitude,dropoff_longitude,created_at,'
+            'order_id,merchant_id',
+          )
+          .neq('service_type', 'ride');
 
       if (status != null && status.isNotEmpty) {
         query = query.eq('status', status);

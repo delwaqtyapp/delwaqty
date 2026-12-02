@@ -47,7 +47,6 @@ abstract class DeliveryOrder with _$DeliveryOrder {
     String? cancellationReason,
     String? recipientName,
     String? recipientPhone,
-    String? pickupOtp,
   }) = _DeliveryOrder;
 
   factory DeliveryOrder.fromJson(Map<String, dynamic> json) =>

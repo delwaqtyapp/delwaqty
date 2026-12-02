@@ -41,6 +41,30 @@ class SupabaseDeliveryDataSource {
 
   final SupabaseClient _client;
 
+  /// Columns a client may read from rides. pickup_otp is deliberately
+  /// absent: the code is generated server-side at accept (217), never
+  /// returned to the driver (accept_ride_request withholds it), and never
+  /// verified server-side, so no client payload may carry it (604).
+  /// merchant_name / merchant_address are read by _deliveryFromRow as
+  /// nullable and are never columns of rides, so they stay out of the list
+  /// (selecting them would error); they arrive as null, as before.
+  static const _deliveryRowColumns =
+      'id,service_type,merchant_id,rider_id,driver_id,driver_name,'
+      'driver_phone,pickup_latitude,pickup_longitude,pickup_address,'
+      'pickup_notes,dropoff_latitude,dropoff_longitude,dropoff_address,'
+      'dropoff_notes,priority,status,fare,delivery_fee,currency,distance,'
+      'estimated_minutes,items_summary,weight_kg,signature_required,'
+      'otp_required,delivery_proof_url,scheduled_at,created_at,matched_at,'
+      'arrived_at,started_at,completed_at,cancelled_at,cancellation_reason,'
+      'recipient_name,recipient_phone,order_id';
+
+  /// Columns the offer fallback may read: the fields _offerFromRow needs,
+  /// plus the status / service_type guards. Same pickup_otp exclusion (604).
+  static const _offerRowColumns =
+      'id,ride_type,service_type,status,pickup_latitude,pickup_longitude,'
+      'pickup_address,dropoff_latitude,dropoff_longitude,dropoff_address,'
+      'fare,currency,distance';
+
   Map<String, dynamic> _checkRpc(dynamic data) =>
       checkedRpcResult(data, onFailure: DeliveryException.new);
 
@@ -99,7 +123,6 @@ class SupabaseDeliveryDataSource {
       cancellationReason: row['cancellation_reason'] as String?,
       recipientName: row['recipient_name'] as String?,
       recipientPhone: row['recipient_phone'] as String?,
-      pickupOtp: row['pickup_otp'] as String?,
     );
   }
 
@@ -250,7 +273,7 @@ class SupabaseDeliveryDataSource {
       if (e.code != 'PGRST202' && e.code != '42883') rethrow;
       final row = await _client
           .from('rides')
-          .select()
+          .select(_offerRowColumns)
           .eq('id', rideId)
           .maybeSingle();
       return row == null ? null : Map<String, dynamic>.from(row);
@@ -259,32 +282,33 @@ class SupabaseDeliveryDataSource {
 
   // ── Lifecycle ──
 
-  Stream<DeliveryOrder?> watchActiveDelivery(String driverId) {
-    return _client
-        .from('rides')
-        .stream(primaryKey: ['id'])
-        .eq('driver_id', driverId)
-        .map((rows) {
-          final active = rows.where((r) {
-            final s = r['status'] as String?;
-            final st = r['service_type'] as String?;
-            return (s == 'matched' || s == 'arrived' || s == 'inTrip') &&
-                isSupportedDeliveryServiceType(st);
-          }).toList();
-          if (active.isEmpty) return null;
-          active.sort(
-            (a, b) => (b['created_at'] as String).compareTo(
-              a['created_at'] as String,
-            ),
-          );
-          return _deliveryFromRow(active.first);
-        });
+  // 604: the realtime stream returned the full rides row — including
+  // pickup_otp — to the assigned driver, and a Supabase stream cannot
+  // restrict columns. So this polls the same explicit-column query as
+  // getActiveDelivery: an immediate first read, then every 5 seconds,
+  // yielding only when the delivery actually changed. Status changes
+  // surface within one poll interval instead of instantly; transient read
+  // failures keep the last known value instead of closing the stream.
+  Stream<DeliveryOrder?> watchActiveDelivery(String driverId) async* {
+    DeliveryOrder? last;
+    while (true) {
+      try {
+        final current = await getActiveDelivery(driverId);
+        if (current != last) {
+          last = current;
+          yield current;
+        }
+      } catch (_) {
+        // Transient read failure: keep the last known value, retry next tick.
+      }
+      await Future.delayed(const Duration(seconds: 5));
+    }
   }
 
   Future<DeliveryOrder?> getActiveDelivery(String driverId) async {
     final row = await _client
         .from('rides')
-        .select()
+        .select(_deliveryRowColumns)
         .eq('driver_id', driverId)
         .inFilter('service_type', supportedDeliveryServiceTypes.toList())
         .inFilter('status', ['matched', 'arrived', 'inTrip'])
@@ -324,7 +348,11 @@ class SupabaseDeliveryDataSource {
   }
 
   Future<DeliveryOrder?> getDeliveryOrderById(String id) async {
-    final row = await _client.from('rides').select().eq('id', id).maybeSingle();
+    final row = await _client
+        .from('rides')
+        .select(_deliveryRowColumns)
+        .eq('id', id)
+        .maybeSingle();
     if (row == null) return null;
     return _enrichWithOrderContact(row, _deliveryFromRow(row));
   }

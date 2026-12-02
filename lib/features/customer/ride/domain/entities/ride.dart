@@ -56,7 +56,6 @@ abstract class Ride with _$Ride {
     @Default('cash') String paymentMethod,
     @Default('pending') String paymentStatus,
     DateTime? cashCollectedAt,
-    String? pickupOtp,
     @Default('EGP') String currency,
     double? distance,
     int? estimatedMinutes,

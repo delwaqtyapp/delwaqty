@@ -501,7 +501,13 @@ class _VerificationSection extends ConsumerWidget {
                       value: rejectionReason,
                       icon: Icons.info_outline,
                     ),
-                  if (canDecideVerification) ...[
+                  // 599: a decided verification (approved) is final for this
+                  // card - the RPC rejects a second decision, so hide the
+                  // buttons instead of surfacing the error.
+                  if (canDecideVerification &&
+                      (status == 'pending' ||
+                          status == 'under_review' ||
+                          status == 'rejected')) ...[
                     const SizedBox(height: 12),
                     Row(
                       children: [

@@ -2,6 +2,7 @@ import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter/material.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart';
+import 'package:delwaqty/features/admin/financial/presentation/widgets/admin_action_buttons.dart';
 import 'package:delwaqty/features/admin/presentation/widgets/admin_states.dart';
 import 'package:delwaqty/features/provider/merchant/data/merchant_payouts_api.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/pages/merchant_payouts_page.dart';
@@ -78,7 +79,7 @@ class _AdminWithdrawalRequestsPageState
       builder: (ctx) => AlertDialog(
         title: Text(l10n.approve),
         content: Text(
-          '${l10n.adminWithdrawalApproveBody} ${row.amount.toStringAsFixed(2)}',
+          '${l10n.adminWithdrawalApproveBody} ${l10n.amountWithCurrency(row.amount.toStringAsFixed(2), l10n.currencySymbol)}',
         ),
         actions: [
           TextButton(
@@ -163,7 +164,7 @@ class _AdminWithdrawalRequestsPageState
       builder: (ctx) => AlertDialog(
         title: Text(l10n.adminWithdrawalMarkPaid),
         content: Text(
-          '${l10n.adminWithdrawalMarkPaidBody} ${row.amount.toStringAsFixed(2)}',
+          '${l10n.adminWithdrawalMarkPaidBody} ${l10n.amountWithCurrency(row.amount.toStringAsFixed(2), l10n.currencySymbol)}',
         ),
         actions: [
           TextButton(
@@ -207,141 +208,136 @@ class _AdminWithdrawalRequestsPageState
           ),
         ],
       ),
-      body: _loading
-          ? const Center(child: CircularProgressIndicator())
-          : _error != null
-          ? AdminErrorState(
-              message: _error is PayoutException
-                  ? payoutErrorText(l10n, _error!)
-                  : appErrorText(context, _error),
-              onRetry: _load,
-            )
-          : Column(
+      body: Column(
+        children: [
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+            child: Row(
               children: [
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-                  child: Row(
-                    children: [
-                      for (final s in _filters)
-                        Padding(
-                          padding: const EdgeInsets.only(right: 8),
-                          child: ChoiceChip(
-                            label: Text(_filterLabel(l10n, s)),
-                            selected: _status == s,
-                            onSelected: (_) {
-                              if (_status == s) return;
-                              setState(() => _status = s);
-                              _load();
-                            },
-                          ),
-                        ),
-                    ],
+                for (final s in _filters)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: Builder(
+                      builder: (chipContext) => ChoiceChip(
+                        label: Text(_filterLabel(l10n, s)),
+                        selected: _status == s,
+                        onSelected: (_) {
+                          if (_status == s) return;
+                          setState(() => _status = s);
+                          Scrollable.ensureVisible(
+                            chipContext,
+                            alignment: 0.5,
+                            duration: const Duration(milliseconds: 250),
+                            curve: Curves.easeOut,
+                          );
+                          _load();
+                        },
+                      ),
+                    ),
                   ),
-                ),
-                Expanded(
-                  child: _rows.isEmpty
-                      ? PremiumEmptyState(
-                          art: GenieKind.emptyWallet,
-                          icon: Icons.check_circle_outline_rounded,
-                          title: l10n.adminWithdrawalNone,
-                          message: l10n.allCaughtUp,
-                        )
-                      : ListView.builder(
-                          padding: const EdgeInsets.all(16),
-                          itemCount: _rows.length + 1,
-                          itemBuilder: (context, i) {
-                            if (i == 0) {
-                              return Card(
-                                margin: const EdgeInsets.only(bottom: 12),
-                                child: ListTile(
-                                  leading: const Icon(
-                                    Icons.info_outline_rounded,
-                                  ),
-                                  title: Text(l10n.adminWithdrawalManualNote),
-                                ),
-                              );
-                            }
-                            final r = _rows[i - 1];
-                            return Card(
-                              margin: const EdgeInsets.only(bottom: 12),
-                              child: Padding(
-                                padding: const EdgeInsets.all(16),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      '${r.driverName ?? r.driverId} - ${r.amount.toStringAsFixed(2)}',
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .titleSmall,
-                                    ),
-                                    const SizedBox(height: 4),
-                                    Text(
-                                      '${l10n.withdrawalMethod}: ${r.method ?? '—'} · ${payoutStatusLabel(l10n, r.status)} · ${r.createdAt.toIso8601String().substring(0, 10)}',
-                                    ),
-                                    if (r.rejectionReason != null &&
-                                        r.rejectionReason!.isNotEmpty) ...[
-                                      const SizedBox(height: 4),
-                                      Text(
-                                        r.rejectionReason!,
-                                        style: Theme.of(context)
-                                            .textTheme
-                                            .bodySmall
-                                            ?.copyWith(
-                                              color: Theme.of(context)
-                                                  .colorScheme
-                                                  .error,
-                                            ),
-                                      ),
-                                    ],
-                                    const SizedBox(height: 12),
-                                    if (r.status == 'pending')
-                                      Row(
-                                        children: [
-                                          Expanded(
-                                            child: OutlinedButton(
-                                              onPressed: _busy
-                                                  ? null
-                                                  : () => _approve(r),
-                                              child: Text(l10n.approve),
-                                            ),
-                                          ),
-                                          const SizedBox(width: 8),
-                                          Expanded(
-                                            child: OutlinedButton(
-                                              onPressed: _busy
-                                                  ? null
-                                                  : () => _reject(r),
-                                              child: Text(l10n.reject),
-                                            ),
-                                          ),
-                                        ],
-                                      )
-                                    else if (r.status == 'approved')
-                                      Row(
-                                        children: [
-                                          Expanded(
-                                            child: FilledButton(
-                                              onPressed: _busy
-                                                  ? null
-                                                  : () => _markPaid(r),
-                                              child: Text(
-                                                l10n.adminWithdrawalMarkPaid,
-                                              ),
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                  ],
-                                ),
-                              ),
-                            );
-                          },
-                        ),
-                ),
               ],
             ),
+          ),
+          Expanded(
+            child: _loading
+                ? const Center(child: CircularProgressIndicator())
+                : _error != null
+                ? AdminErrorState(
+                    message: _error is PayoutException
+                        ? payoutErrorText(l10n, _error!)
+                        : appErrorText(context, _error),
+                    onRetry: _load,
+                  )
+                : _rows.isEmpty
+                ? PremiumEmptyState(
+                    art: GenieKind.emptyWallet,
+                    icon: Icons.check_circle_outline_rounded,
+                    title: l10n.adminWithdrawalNone,
+                    message: l10n.allCaughtUp,
+                  )
+                : ListView.builder(
+                    padding: const EdgeInsets.all(16),
+                    itemCount: _rows.length + 1,
+                    itemBuilder: (context, i) {
+                      if (i == 0) {
+                        return Card(
+                          margin: const EdgeInsets.only(bottom: 12),
+                          child: ListTile(
+                            leading: const Icon(Icons.info_outline_rounded),
+                            title: Text(l10n.adminWithdrawalManualNote),
+                          ),
+                        );
+                      }
+                      final r = _rows[i - 1];
+                      return Card(
+                        margin: const EdgeInsets.only(bottom: 12),
+                        child: Padding(
+                          padding: const EdgeInsets.all(16),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                '${r.driverName ?? r.driverId} - ${l10n.amountWithCurrency(r.amount.toStringAsFixed(2), l10n.currencySymbol)}',
+                                style: Theme.of(context).textTheme.titleSmall,
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                '${l10n.withdrawalMethod}: ${r.method ?? '—'} · ${payoutStatusLabel(l10n, r.status)} · ${r.createdAt.toIso8601String().substring(0, 10)}',
+                              ),
+                              if (r.rejectionReason != null &&
+                                  r.rejectionReason!.isNotEmpty) ...[
+                                const SizedBox(height: 4),
+                                Text(
+                                  r.rejectionReason!,
+                                  style: Theme.of(context).textTheme.bodySmall
+                                      ?.copyWith(
+                                        color: Theme.of(context)
+                                            .colorScheme
+                                            .error,
+                                      ),
+                                ),
+                              ],
+                              const SizedBox(height: 12),
+                              if (r.status == 'pending')
+                                AdminActionButtons(
+                                  buttons: [
+                                    OutlinedButton(
+                                      onPressed: _busy
+                                          ? null
+                                          : () => _approve(r),
+                                      child: adminActionLabel(l10n.approve),
+                                    ),
+                                    OutlinedButton(
+                                      onPressed: _busy
+                                          ? null
+                                          : () => _reject(r),
+                                      child: adminActionLabel(l10n.reject),
+                                    ),
+                                  ],
+                                )
+                              else if (r.status == 'approved')
+                                AdminActionButtons(
+                                  buttons: [
+                                    FilledButton(
+                                      onPressed: _busy
+                                          ? null
+                                          : () => _markPaid(r),
+                                      child: adminActionLabel(
+                                        l10n.adminWithdrawalMarkPaid,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+          ),
+        ],
+      ),
     );
   }
 }

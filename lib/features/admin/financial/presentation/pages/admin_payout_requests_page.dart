@@ -2,6 +2,7 @@ import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter/material.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart';
+import 'package:delwaqty/features/admin/financial/presentation/widgets/admin_action_buttons.dart';
 import 'package:delwaqty/features/admin/presentation/widgets/admin_states.dart';
 import 'package:delwaqty/features/provider/merchant/data/merchant_payouts_api.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/pages/merchant_payouts_page.dart';
@@ -75,7 +76,10 @@ class _AdminPayoutRequestsPageState extends State<AdminPayoutRequestsPage> {
 
   Future<void> _approve(Map<String, dynamic> row) async {
     final l10n = AppLocalizations.of(context);
-    final amount = (row['amount'] as num).toStringAsFixed(2);
+    final amount = l10n.amountWithCurrency(
+      (row['amount'] as num).toStringAsFixed(2),
+      l10n.currencySymbol,
+    );
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -157,7 +161,10 @@ class _AdminPayoutRequestsPageState extends State<AdminPayoutRequestsPage> {
   /// 601 (M3): records that the bank transfer was sent. No ledger change.
   Future<void> _markPaid(Map<String, dynamic> row) async {
     final l10n = AppLocalizations.of(context);
-    final amount = (row['amount'] as num).toStringAsFixed(2);
+    final amount = l10n.amountWithCurrency(
+      (row['amount'] as num).toStringAsFixed(2),
+      l10n.currencySymbol,
+    );
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -249,161 +256,150 @@ class _AdminPayoutRequestsPageState extends State<AdminPayoutRequestsPage> {
           ),
         ],
       ),
-      body: _loading
-          ? const Center(child: CircularProgressIndicator())
-          : _error != null
-          ? AdminErrorState(
-              message: _error is PayoutException
-                  ? payoutErrorText(l10n, _error!)
-                  : appErrorText(context, _error),
-              onRetry: _load,
-            )
-          : Column(
+      body: Column(
+        children: [
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+            child: Row(
               children: [
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-                  child: Row(
-                    children: [
-                      for (final s in _filters)
-                        Padding(
-                          padding: const EdgeInsets.only(right: 8),
-                          child: ChoiceChip(
-                            label: Text(_filterLabel(l10n, s)),
-                            selected: _status == s,
-                            onSelected: (_) {
-                              if (_status == s) return;
-                              setState(() => _status = s);
-                              _load();
-                            },
-                          ),
-                        ),
-                    ],
+                for (final s in _filters)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: Builder(
+                      builder: (chipContext) => ChoiceChip(
+                        label: Text(_filterLabel(l10n, s)),
+                        selected: _status == s,
+                        onSelected: (_) {
+                          if (_status == s) return;
+                          setState(() => _status = s);
+                          Scrollable.ensureVisible(
+                            chipContext,
+                            alignment: 0.5,
+                            duration: const Duration(milliseconds: 250),
+                            curve: Curves.easeOut,
+                          );
+                          _load();
+                        },
+                      ),
+                    ),
                   ),
-                ),
-                Expanded(
-                  child: _rows.isEmpty
-                      ? PremiumEmptyState(
-                          art: GenieKind.emptyWallet,
-                          icon: Icons.check_circle_outline_rounded,
-                          title: _status == 'pending'
-                              ? l10n.adminPayoutNone
-                              : _filterLabel(l10n, _status),
-                          message: l10n.allCaughtUp,
-                        )
-                      : ListView.builder(
-                          padding: const EdgeInsets.all(16),
-                          itemCount: _rows.length + 1,
-                          itemBuilder: (context, i) {
-                            if (i == 0) {
-                              return Card(
-                                margin: const EdgeInsets.only(bottom: 12),
-                                child: ListTile(
-                                  leading: const Icon(
-                                    Icons.info_outline_rounded,
-                                  ),
-                                  title: Text(l10n.adminPayoutManualNote),
-                                ),
-                              );
-                            }
-                            final r = _rows[i - 1];
-                            final status = r['status'] as String? ?? 'pending';
-                            final reason = r['rejection_reason'] as String?;
-                            return Card(
-                              margin: const EdgeInsets.only(bottom: 12),
-                              child: Padding(
-                                padding: const EdgeInsets.all(16),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      '${(r['merchant_name'] as String?) ?? ''} - ${(r['amount'] as num).toStringAsFixed(2)}',
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .titleSmall,
-                                    ),
-                                    const SizedBox(height: 4),
-                                    Text(
-                                      '${l10n.balance}: ${(r['merchant_balance'] as num).toStringAsFixed(2)} · ${payoutStatusLabel(l10n, status)}',
-                                    ),
-                                    if (reason != null &&
-                                        reason.isNotEmpty) ...[
-                                      const SizedBox(height: 4),
-                                      Text(
-                                        reason,
-                                        style: Theme.of(context)
-                                            .textTheme
-                                            .bodySmall
-                                            ?.copyWith(
-                                              color: Theme.of(context)
-                                                  .colorScheme
-                                                  .error,
-                                            ),
-                                      ),
-                                    ],
-                                    const SizedBox(height: 12),
-                                    if (status == 'pending')
-                                      Row(
-                                        children: [
-                                          Expanded(
-                                            child: OutlinedButton(
-                                              onPressed: () => _approve(r),
-                                              child: Text(l10n.approve),
-                                            ),
-                                          ),
-                                          const SizedBox(width: 8),
-                                          Expanded(
-                                            child: OutlinedButton(
-                                              onPressed: () => _reject(r),
-                                              child: Text(l10n.reject),
-                                            ),
-                                          ),
-                                        ],
-                                      )
-                                    else if (status == 'approved')
-                                      Row(
-                                        children: [
-                                          Expanded(
-                                            child: FilledButton(
-                                              onPressed: () => _markPaid(r),
-                                              child: Text(
-                                                l10n.adminPayoutMarkPaid,
-                                              ),
-                                            ),
-                                          ),
-                                          const SizedBox(width: 8),
-                                          Expanded(
-                                            child: OutlinedButton(
-                                              onPressed: () => _reverse(r),
-                                              child: Text(
-                                                l10n.adminPayoutReverse,
-                                              ),
-                                            ),
-                                          ),
-                                        ],
-                                      )
-                                    else if (status == 'paid')
-                                      Row(
-                                        children: [
-                                          Expanded(
-                                            child: OutlinedButton(
-                                              onPressed: () => _reverse(r),
-                                              child: Text(
-                                                l10n.adminPayoutReverse,
-                                              ),
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                  ],
-                                ),
-                              ),
-                            );
-                          },
-                        ),
-                ),
               ],
             ),
+          ),
+          Expanded(
+            child: _loading
+                ? const Center(child: CircularProgressIndicator())
+                : _error != null
+                ? AdminErrorState(
+                    message: _error is PayoutException
+                        ? payoutErrorText(l10n, _error!)
+                        : appErrorText(context, _error),
+                    onRetry: _load,
+                  )
+                : _rows.isEmpty
+                ? PremiumEmptyState(
+                    art: GenieKind.emptyWallet,
+                    icon: Icons.check_circle_outline_rounded,
+                    title: _status == 'pending'
+                        ? l10n.adminPayoutNone
+                        : _filterLabel(l10n, _status),
+                    message: l10n.allCaughtUp,
+                  )
+                : ListView.builder(
+                    padding: const EdgeInsets.all(16),
+                    itemCount: _rows.length + 1,
+                    itemBuilder: (context, i) {
+                      if (i == 0) {
+                        return Card(
+                          margin: const EdgeInsets.only(bottom: 12),
+                          child: ListTile(
+                            leading: const Icon(Icons.info_outline_rounded),
+                            title: Text(l10n.adminPayoutManualNote),
+                          ),
+                        );
+                      }
+                      final r = _rows[i - 1];
+                      final status = r['status'] as String? ?? 'pending';
+                      final reason = r['rejection_reason'] as String?;
+                      return Card(
+                        margin: const EdgeInsets.only(bottom: 12),
+                        child: Padding(
+                          padding: const EdgeInsets.all(16),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                '${(r['merchant_name'] as String?) ?? ''} - ${l10n.amountWithCurrency((r['amount'] as num).toStringAsFixed(2), l10n.currencySymbol)}',
+                                style: Theme.of(context).textTheme.titleSmall,
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                '${l10n.balance}: ${l10n.amountWithCurrency((r['merchant_balance'] as num).toStringAsFixed(2), l10n.currencySymbol)} · ${payoutStatusLabel(l10n, status)}',
+                              ),
+                              if (reason != null && reason.isNotEmpty) ...[
+                                const SizedBox(height: 4),
+                                Text(
+                                  reason,
+                                  style: Theme.of(context).textTheme.bodySmall
+                                      ?.copyWith(
+                                        color: Theme.of(context)
+                                            .colorScheme
+                                            .error,
+                                      ),
+                                ),
+                              ],
+                              const SizedBox(height: 12),
+                              if (status == 'pending')
+                                AdminActionButtons(
+                                  buttons: [
+                                    OutlinedButton(
+                                      onPressed: () => _approve(r),
+                                      child: adminActionLabel(l10n.approve),
+                                    ),
+                                    OutlinedButton(
+                                      onPressed: () => _reject(r),
+                                      child: adminActionLabel(l10n.reject),
+                                    ),
+                                  ],
+                                )
+                              else if (status == 'approved')
+                                AdminActionButtons(
+                                  buttons: [
+                                    FilledButton(
+                                      onPressed: () => _markPaid(r),
+                                      child: adminActionLabel(
+                                        l10n.adminPayoutMarkPaid,
+                                      ),
+                                    ),
+                                    OutlinedButton(
+                                      onPressed: () => _reverse(r),
+                                      child: adminActionLabel(
+                                        l10n.adminPayoutReverse,
+                                      ),
+                                    ),
+                                  ],
+                                )
+                              else if (status == 'paid')
+                                AdminActionButtons(
+                                  buttons: [
+                                    OutlinedButton(
+                                      onPressed: () => _reverse(r),
+                                      child: adminActionLabel(
+                                        l10n.adminPayoutReverse,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+          ),
+        ],
+      ),
     );
   }
 }

@@ -97,9 +97,10 @@ final List<String> kAdminPermissionCodes = [
   for (final codes in kAdminPermissionGroups.values) ...codes,
 ];
 
-/// Client copy of the server's `_owner_only_permission` (554): only the owner
-/// may grant or revoke these. Used to disable the chips for delegates; the
-/// server decides. When unsure, a code is owner-only.
+/// Client copy of the server's `_owner_only_permission` (554, allowlisted in
+/// 603 via `_delegable_permission`): only the owner may grant or revoke
+/// these. Used to disable the chips for delegates; the server decides.
+/// When unsure, a code is owner-only.
 bool isOwnerOnlyPermission(String code) =>
     code.startsWith('FINANCIAL_') ||
     code.startsWith('ADMIN_') ||

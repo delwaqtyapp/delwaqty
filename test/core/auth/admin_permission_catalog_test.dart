@@ -51,19 +51,17 @@ void main() {
   });
 
   test('owner-only mirror covers the server _owner_only_permission', () {
-    final def = _latestDefinition('_owner_only_permission');
-    final start = def.indexOf('SELECT');
-    final end = def.indexOf(r'$function$', start);
-    final sql = def.substring(start, end);
-    final prefixes = RegExp(r"LIKE '([A-Z]+)\\_%'")
-        .allMatches(sql)
-        .map((m) => '${m.group(1)}_')
-        .toList();
-    final inList = _quoted(sql.substring(sql.indexOf('IN (')));
-    expect(prefixes, isNotEmpty);
+    // 603: the server rule is an allowlist now -- _owner_only_permission is
+    // NOT _delegable_permission, so owner-only is "not on the delegable
+    // list". The denylist body (LIKE prefixes + IN list) is gone; pin the
+    // client mirror against the allowlist instead.
+    final def = _latestDefinition('_delegable_permission');
+    final start = def.indexOf('IN (');
+    final end = def.indexOf(')', start);
+    final delegable = _quoted(def.substring(start, end));
+    expect(delegable, isNotEmpty);
     for (final code in kAdminPermissionCodes) {
-      final serverOwnerOnly =
-          prefixes.any(code.startsWith) || inList.contains(code);
+      final serverOwnerOnly = !delegable.contains(code);
       expect(
         isOwnerOnlyPermission(code),
         serverOwnerOnly,

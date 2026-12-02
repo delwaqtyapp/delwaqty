@@ -44,11 +44,17 @@ class SupabaseAdminRegionAssignmentDataSource
     required AdminRegionScope scope,
   }) async {
     try {
-      await _client.from('admin_region_assignments').upsert({
-        'admin_id': adminId,
-        'region_id': regionId,
-        'scope': scope.code,
-      }, onConflict: 'admin_id,region_id');
+      // 603: region assignments are written through the owner/supervisor
+      // RPC, not by direct table writes -- authenticated no longer holds
+      // INSERT/UPDATE/DELETE on admin_region_assignments.
+      await _client.rpc(
+        'assign_admin_region',
+        params: {
+          'p_admin_id': adminId,
+          'p_region_id': regionId,
+          'p_scope': scope.code,
+        },
+      );
     } catch (e) {
       throw AdminException('Failed to save region assignment: $e');
     }
@@ -60,11 +66,11 @@ class SupabaseAdminRegionAssignmentDataSource
     required String regionId,
   }) async {
     try {
-      await _client
-          .from('admin_region_assignments')
-          .delete()
-          .eq('admin_id', adminId)
-          .eq('region_id', regionId);
+      // 603: see upsertAssignment -- deletes go through the RPC too.
+      await _client.rpc(
+        'admin_remove_region_assignment',
+        params: {'p_admin_id': adminId, 'p_region_id': regionId},
+      );
     } catch (e) {
       throw AdminException('Failed to delete region assignment: $e');
     }

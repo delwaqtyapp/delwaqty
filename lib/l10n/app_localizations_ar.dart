@@ -260,7 +260,7 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get onboardingDesc1 =>
-      'اطلب الطعام، احجز الخدمات، تسوق أونلاين، واحصل على أي شيء بالوصول. كل ما تحتاجه، في متناول يدك.';
+      'اطلب الطعام، احجز الخدمات، وتسوق أونلاين من المحلات القريبة منك. كل ما تحتاجه، في متناول يدك.';
 
   @override
   String get onboardingTitle2 => 'اطلب الطعام';

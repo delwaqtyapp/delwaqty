@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:delwaqty/shared/widgets/genie_art.dart';
@@ -32,7 +31,6 @@ import 'package:delwaqty/data/repositories/cached_service_booking_repository.dar
 import 'package:delwaqty/features/customer/home_services/domain/entities/service_category.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/core/theme/app_text_styles.dart';
-import 'package:delwaqty/core/theme/app_elevation.dart';
 import 'package:delwaqty/features/customer/home/presentation/widgets/home_top_area.dart';
 import 'package:delwaqty/features/customer/commerce/presentation/widgets/quick_rating_gate.dart';
 import 'package:delwaqty/features/customer/work_with_us/presentation/work_approval_popup.dart';

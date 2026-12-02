@@ -261,7 +261,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get onboardingDesc1 =>
-      'Order food, book services, shop online, and get anything delivered. Everything you need, right at your fingertips.';
+      'Order food, book services and shop online from stores near you. Everything you need, right at your fingertips.';
 
   @override
   String get onboardingTitle2 => 'Order Food';

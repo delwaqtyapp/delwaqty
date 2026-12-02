@@ -587,7 +587,7 @@ abstract class AppLocalizations {
   /// No description provided for @onboardingDesc1.
   ///
   /// In en, this message translates to:
-  /// **'Order food, book services, shop online, and get anything delivered. Everything you need, right at your fingertips.'**
+  /// **'Order food, book services and shop online from stores near you. Everything you need, right at your fingertips.'**
   String get onboardingDesc1;
 
   /// No description provided for @onboardingTitle2.

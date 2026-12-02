@@ -191,6 +191,7 @@ jobs:
           -f supabase/tests/611_badge_owner_docless_grant_test.sql
           -f supabase/tests/612_cashier_platform_owner_exemption_test.sql
           -f supabase/tests/613_merchant_order_permission_gates_test.sql
+          -f supabase/tests/614_driver_operational_gates_test.sql
           -f supabase/tests/597_users_reference_guard_test.sql
           -f supabase/tests/596_settlement_fail_loud_rest_test.sql
           -f supabase/tests/delete_user_data_583_regression.sql

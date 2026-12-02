@@ -1,4 +1,4 @@
--- 546: complaint delete removes the notifications it created (owner direction 2026-12-01).
+-- 546: complaint delete removes the notifications it created (2026-12-01).
 -- Verified live on prod (read-only): complaints policies already let an in-scope admin delete
 -- (owner and country admins cover NULL-complainant rows by design of _admin_write_scope; regional
 -- admins correctly do not). Notifications about a complaint carry only data.entity_type='complaint'

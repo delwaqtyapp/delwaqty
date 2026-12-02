@@ -119,6 +119,14 @@ RESET ROLE;
 -- runs as authenticated precisely so that failure would surface here.
 -- A country admin gets rows (no active rule exists for any account type);
 -- a plain customer gets zero rows, not an error.
+-- CI seeds active rules for all three account types, so deactivate them for
+-- this block and restore them right after.
+CREATE TEMP TABLE t617_rules AS
+  SELECT id FROM public.commission_rules
+   WHERE entity_type = 'account_type' AND is_active;
+GRANT SELECT ON t617_rules TO authenticated;
+UPDATE public.commission_rules SET is_active = false
+ WHERE id IN (SELECT id FROM t617_rules);
 SET LOCAL ROLE authenticated;
 DO $$ DECLARE t record; v int; BEGIN
   SELECT * INTO t FROM t617;
@@ -130,6 +138,8 @@ DO $$ DECLARE t record; v int; BEGIN
   ASSERT v = 0, '8: non-admin must see no watch rows';
 END $$;
 RESET ROLE;
+UPDATE public.commission_rules SET is_active = true
+ WHERE id IN (SELECT id FROM t617_rules);
 
 -- 9: create_order replay compares merchant + item set (IDEMPOTENCY_MISMATCH).
 -- Same key + same cart replays to the same order; same key + edited cart

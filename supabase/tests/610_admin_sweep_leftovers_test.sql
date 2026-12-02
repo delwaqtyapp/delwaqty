@@ -127,7 +127,7 @@ BEGIN
     (req2,merch2,10,'EGP','pending',m2),
     (req3,merch3,10,'EGP','pending',m3);
   INSERT INTO public.platform_receiving_accounts(method_type,display_name,account_number,wallet_number,is_active) VALUES
-    ('wallet','T610 Wallet','012345678901','01012345678',true);
+    ('vodafone_cash','T610 Wallet','012345678901','01012345678',true);
 
   -- ===================== A. M3: fail fast, named error =====================
   PERFORM pg_temp.must_fail_msg(
@@ -243,9 +243,9 @@ BEGIN
 
   -- ===================== F. M4/M7: _wallet_credit carries user_id =====================
   PERFORM set_config('delwaqty.wallet_credit_internal', 'on', true);
-  PERFORM public._wallet_credit(c1, 25.50, 'test610', 'ref-610-1', '610 test');
+  PERFORM public._wallet_credit(c1, 25.50, '610 test', 'test610', '61061061-0610-4610-8610-610610610610'::uuid);
   SELECT user_id INTO v_text FROM public.wallet_transactions
-    WHERE reference_type = 'test610' AND reference_id = 'ref-610-1';
+    WHERE reference_type = 'test610' AND reference_id = '61061061-0610-4610-8610-610610610610'::uuid;
   IF v_text IS NULL OR v_text::uuid <> c1 THEN
     RAISE EXCEPTION '610 M4: _wallet_credit must write user_id, got %', v_text;
   END IF;
@@ -396,10 +396,10 @@ BEGIN
   END IF;
   -- L6: enable multi-role inside this transaction, grant, and check the
   -- notification key is the grant's own granted_at (not a random uuid).
+  PERFORM pg_temp.as_user(o);
   UPDATE public.platform_settings
      SET feature_flags = COALESCE(feature_flags, '{}'::jsonb) || '{"multi_role_enabled": true}'::jsonb
    WHERE id = 'default';
-  PERFORM pg_temp.as_user(o);
   PERFORM public.owner_grant_user_role(c2, 'merchant', '610 test');
   SELECT granted_at INTO v_ts FROM public.user_roles WHERE user_id = c2 AND role = 'merchant';
   IF v_ts IS NULL THEN RAISE EXCEPTION '610 L6: the grant row must exist'; END IF;

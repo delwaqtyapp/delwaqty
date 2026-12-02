@@ -56,16 +56,16 @@ void main() {
 
   group('unwrapPayoutResult', () {
     test('returns the map when ok is true', () {
-      final map = unwrapPayoutResult({
-        'ok': true,
-        'requests': [],
-      });
+      final map = unwrapPayoutResult({'ok': true, 'requests': []});
       expect(map['requests'], isEmpty);
     });
 
     test('throws PayoutException with the server code when ok is false', () {
       expect(
-        () => unwrapPayoutResult({'ok': false, 'code': 'SELF_REVIEW_NOT_ALLOWED'}),
+        () => unwrapPayoutResult({
+          'ok': false,
+          'code': 'SELF_REVIEW_NOT_ALLOWED',
+        }),
         throwsA(
           isA<PayoutException>().having(
             (e) => e.code,

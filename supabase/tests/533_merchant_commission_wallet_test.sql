@@ -51,11 +51,23 @@ BEGIN
   IF b <> -(1.50 + 1.40) THEN RAISE EXCEPTION 'balance after two deliveries: %', b; END IF;
   IF (SELECT count(*) FROM public.merchant_commission_ledger WHERE order_id = o1) <> 2 THEN RAISE EXCEPTION 'o1 entries'; END IF;
   IF (SELECT count(*) FROM public.merchant_commission_ledger WHERE order_id = o2) <> 0 THEN RAISE EXCEPTION 'o2 entries'; END IF;
-  -- Driver credit guard: direct orders get no driver_earnings and no platform_commissions; the non-direct control does.
-  -- (604 writes no platform_commissions rows — that is 600 N4 on a separate
-  -- branch — so the no-platform-rows assertion still holds here.)
+  -- Driver credit guard: direct orders get no driver_earnings; the non-direct control does.
+  -- 616 N4: a confirmed direct order DOES post platform_commissions rows
+  -- (merchant 'order' + driver 'order_driver', EGP); the unconfirmed o2 posts none.
   IF EXISTS (SELECT 1 FROM public.driver_earnings WHERE order_id IN (o1, o2)) THEN RAISE EXCEPTION 'driver credited on direct order'; END IF;
-  IF EXISTS (SELECT 1 FROM public.platform_commissions WHERE reference_id IN (o1, o2)) THEN RAISE EXCEPTION 'platform commission on direct order'; END IF;
+  IF (SELECT count(*) FROM public.platform_commissions WHERE reference_id = o1) <> 2 THEN RAISE EXCEPTION 'platform rows on confirmed direct order'; END IF;
+  IF EXISTS (SELECT 1 FROM public.platform_commissions WHERE reference_id = o2) THEN RAISE EXCEPTION 'platform commission on unconfirmed direct order'; END IF;
+  IF (SELECT commission_amount FROM public.platform_commissions WHERE reference_id = o1 AND reference_type = 'order') <> 1.50 THEN RAISE EXCEPTION 'merchant platform row'; END IF;
+  IF (SELECT commission_amount FROM public.platform_commissions WHERE reference_id = o1 AND reference_type = 'order_driver') <> 1.40 THEN RAISE EXCEPTION 'driver platform row'; END IF;
+  IF (SELECT currency FROM public.platform_commissions WHERE reference_id = o1 AND reference_type = 'order') <> 'EGP' THEN RAISE EXCEPTION 'platform row currency'; END IF;
+  -- 616 N4: the direct-order rows are 'settled' (merchant paid the driver directly and the
+  -- commission was debited from the merchant wallet); finalize_driver_earnings must not pay
+  -- the driver the delivery fee again.
+  IF EXISTS (SELECT 1 FROM public.platform_commissions WHERE reference_id = o1 AND status <> 'settled') THEN RAISE EXCEPTION 'direct-order platform row not settled'; END IF;
+  PERFORM public.finalize_driver_earnings(now() + interval '1 minute');
+  IF EXISTS (SELECT 1 FROM public.platform_settlements ps WHERE ps.payout_type = 'driver'
+             AND ps.member_id = (SELECT member_id FROM public.platform_commissions WHERE reference_id = o1 AND reference_type = 'order_driver')
+             AND ps.reference = 'driver-settlement') THEN RAISE EXCEPTION 'double payout: finalize_driver_earnings paid a direct order'; END IF;
   IF EXISTS (SELECT 1 FROM public.driver_obligations WHERE order_id IN (o1, o2)) THEN RAISE EXCEPTION 'obligation on direct order'; END IF;
   UPDATE public.orders SET status = 'delivered' WHERE id = o4;
   IF NOT EXISTS (SELECT 1 FROM public.driver_earnings WHERE order_id = o4) THEN RAISE EXCEPTION 'control order not credited'; END IF;

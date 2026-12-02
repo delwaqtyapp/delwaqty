@@ -114,8 +114,8 @@ BEGIN
  PERFORM set_config('role','authenticated',true);
  a:=public.complete_delivery(r,d,NULL::text,NULL::numeric,NULL::text);
  IF a->>'success' IS DISTINCT FROM 'false' THEN RAISE EXCEPTION 'completion without recipient code allowed'; END IF;
- a:=public.complete_delivery(o);
- IF a->>'reason' IS DISTINCT FROM 'USE_ASSIGNED_DELIVERY_FLOW' THEN RAISE EXCEPTION 'legacy order completion bypass allowed: %',a; END IF;
+ -- 616: legacy complete_delivery(uuid) is dropped; the bypass it refused with USE_ASSIGNED_DELIVERY_FLOW is gone too.
+ IF to_regprocedure('public.complete_delivery(uuid)') IS NOT NULL THEN RAISE EXCEPTION '616: legacy order completion still exists'; END IF;
  a:=public.complete_delivery(r,d,NULL::text,NULL::numeric,dropoff_code);
  PERFORM set_config('role','none',true);
  IF a->>'success' <> 'true' THEN RAISE EXCEPTION 'complete failed: %',a; END IF;

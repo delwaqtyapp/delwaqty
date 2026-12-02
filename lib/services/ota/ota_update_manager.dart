@@ -14,14 +14,16 @@ import 'dart:async';
 
 /// OTA update channel backed by GitHub Releases.
 ///
-/// The development release keeps one stable tag. Manifest requests bypass
+/// Releases live in the PUBLIC delwaqty-builds repo (the code repo is
+/// private): anonymous reads must keep working for installed apps. The
+/// development release keeps one stable tag. Manifest requests bypass
 /// caches, while each build uses new APK asset names and a verified SHA-256.
 const kOtaRepoOwner = 'delwaqtyapp';
-const kOtaRepoName = 'delwaqty';
+const kOtaRepoName = 'delwaqty-builds';
 const kOtaApiLatest =
-    'https://api.github.com/repos/delwaqtyapp/delwaqty/releases/latest';
+    'https://api.github.com/repos/delwaqtyapp/delwaqty-builds/releases/latest';
 const kOtaDownloadBaseUrl =
-    'https://github.com/delwaqtyapp/delwaqty/releases/download/';
+    'https://github.com/delwaqtyapp/delwaqty-builds/releases/download/';
 const kOtaFallbackInterval = Duration(hours: 8);
 
 class OtaChannelConfig {

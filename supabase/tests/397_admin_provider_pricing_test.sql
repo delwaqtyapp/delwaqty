@@ -86,6 +86,16 @@ select provider_e, provider_e_user, 'zz-test-397-electrician-e', 'electrical', t
 insert into public.service_providers(id, user_id, name, category_type, is_verified, is_available, latitude, longitude)
 select provider_f, provider_f_user, 'zz-test-397-plumber-f', 'plumbing', true, true, 30.0444, 31.2357 from _t397;
 
+-- CI databases have no seeded service_categories; prod has them. Seed the
+-- two categories this test prices (rolled back) so admin_set_category_pricing
+-- accepts them instead of raising invalid_category (cf. 474, same pattern).
+insert into public.service_categories(name_ar, name_en, type, is_active)
+  select 'سباكة', 'Plumbing', 'plumbing', true
+   where not exists (select 1 from public.service_categories where type = 'plumbing');
+insert into public.service_categories(name_ar, name_en, type, is_active)
+  select 'دهان', 'Painting', 'painting', true
+   where not exists (select 1 from public.service_categories where type = 'painting');
+
 -- ---------- S1. permission gates (valid arg shapes: the call must reach
 -- the auth check, never a parse error) ----------
 -- true anon role: EXECUTE revoked, permission denied.
@@ -538,7 +548,14 @@ begin
 end $test$;
 
 -- ---------- S9. direct table writes ----------
--- provider editing own row: sensitive-fields guard refuses pricing columns
+-- 556 revoked SELECT on service_providers from authenticated entirely
+-- (no id keep-list, unlike merchants/products), and an UPDATE needs
+-- SELECT on the columns its WHERE clause reads -- so every direct write
+-- below is refused at the privilege layer with 'permission denied',
+-- before RLS or the sensitive-fields trigger can run. Direct writes are
+-- refused even earlier than the trigger guard; the RPCs remain the only
+-- write path (validation via RPC is covered in S3, audit in S2).
+-- provider editing own row: refused before the trigger guard
 set local role authenticated;
 select set_config('request.jwt.claim.sub', (select provider_a_user::text from _t397), true);
 do $test$
@@ -549,18 +566,25 @@ begin
     raise exception 'expected guard refusal';
   exception when others then
     v_err := sqlerrm;
-    assert v_err like '%managed by the admin RPCs%', 'provider direct write refused, got: ' || v_err;
+    assert v_err like '%permission denied%', 'provider direct write refused, got: ' || v_err;
   end;
 end $test$;
 reset role;
 
--- customer direct update: no RLS grant, silently affects 0 rows
+-- customer direct update: refused (no longer silently 0 rows -- 556
+-- removed the SELECT the WHERE clause needs)
 set local role authenticated;
 select set_config('request.jwt.claim.sub', (select customer_id::text from _t397), true);
 do $test$
-declare v_pa uuid:=(select provider_a from _t397);
+declare v_err text; v_pa uuid:=(select provider_a from _t397);
 begin
-  update public.service_providers set hourly_rate = 999 where id = v_pa;
+  begin
+    update public.service_providers set hourly_rate = 999 where id = v_pa;
+    raise exception 'expected refusal';
+  exception when others then
+    v_err := sqlerrm;
+    assert v_err like '%permission denied%', 'customer direct write refused, got: ' || v_err;
+  end;
 end $test$;
 reset role;
 do $test$
@@ -570,20 +594,24 @@ begin
     'customer direct update changed nothing';
 end $test$;
 
--- region admin direct table write: allowed by policy, validated + audited
+-- region admin direct table write: also refused by 556 (same privilege
+-- layer). The 260 that S11/S14 depend on is set through the RPC
+-- instead, so the stored value and the audit row below are still the
+-- admin's write; direct-write validation is covered via RPC in S3.
 set local role authenticated;
 select set_config('request.jwt.claim.sub', (select region_admin_id::text from _t397), true);
 do $test$
-declare v_err text; v_pa uuid:=(select provider_a from _t397);
+declare v_err text; v_res jsonb; v_pa uuid:=(select provider_a from _t397);
 begin
-  update public.service_providers set hourly_rate = 260 where id = v_pa;
   begin
-    update public.service_providers set hourly_rate = -5 where id = v_pa;
-    raise exception 'expected invalid_hourly_rate';
+    update public.service_providers set hourly_rate = 260 where id = v_pa;
+    raise exception 'expected refusal';
   exception when others then
     v_err := sqlerrm;
-    assert v_err like '%invalid_hourly_rate%', 'direct write validated, got: ' || v_err;
+    assert v_err like '%permission denied%', 'admin direct write refused, got: ' || v_err;
   end;
+  v_res := public.admin_set_provider_pricing(v_pa, 260, null, null, '{}'::text[], 'via RPC, direct writes closed by 556');
+  assert (v_res->>'success')::boolean, 'admin RPC write ok';
 end $test$;
 reset role;
 do $test$
@@ -592,11 +620,67 @@ declare
   v_radmin uuid:=(select region_admin_id from _t397);
 begin
   assert exists(select 1 from public.service_providers where id=v_pa and hourly_rate=260),
-    'admin direct write stored';
+    'admin write stored';
   assert exists(select 1 from public.activity_logs
     where action='PROVIDER_PRICING_CHANGED' and resource_id=v_pa::text and user_id=v_radmin::text
       and (details->'new'->>'hourly_rate')::numeric = 260),
-    'admin direct write audited';
+    'admin write audited';
+end $test$;
+
+-- ---------- S9b. sensitive-fields trigger, exercised client-side ----------
+-- The S9 blocks above only prove 'permission denied': 556 revoked SELECT
+-- on service_providers, and an UPDATE whose WHERE reads table columns
+-- is refused at the privilege layer before RLS or any trigger can run.
+-- But an UPDATE with no WHERE needs no SELECT privilege (only UPDATE,
+-- which authenticated holds), so it reaches RLS -- scoped to the
+-- provider's own row by "providers can update own" -- and the BEFORE
+-- UPDATE trigger trg_service_provider_guard_sensitive, which must
+-- refuse the pricing change with its own message. The pricing guard
+-- trigger fires after it (alphabetical order), so the sensitive-fields
+-- message is the one observed.
+-- provider pricing write via the trigger path: refused by the trigger
+set local role authenticated;
+select set_config('request.jwt.claim.sub', (select provider_a_user::text from _t397), true);
+do $test$
+declare v_err text;
+begin
+  begin
+    update public.service_providers set hourly_rate = 999;
+    raise exception 'expected trigger refusal';
+  exception when others then
+    v_err := sqlerrm;
+    assert v_err like '%hourly_rate is managed by the admin RPCs%',
+      'sensitive-fields trigger refused provider pricing write, got: ' || v_err;
+  end;
+end $test$;
+reset role;
+do $test$
+declare v_pa uuid:=(select provider_a from _t397);
+begin
+  assert exists(select 1 from public.service_providers where id=v_pa and hourly_rate=260),
+    'trigger refusal changed nothing';
+end $test$;
+
+-- same client-side path, non-sensitive field: the provider CAN edit
+-- their own description -- proves the trigger allows what it should
+-- and the RLS owner-UPDATE path is genuinely reachable client-side.
+-- (description is unused elsewhere in this file; reset afterwards.)
+set local role authenticated;
+select set_config('request.jwt.claim.sub', (select provider_a_user::text from _t397), true);
+do $test$
+begin
+  update public.service_providers set description = 'zz-test-397-trigger-probe';
+end $test$;
+reset role;
+do $test$
+declare v_pa uuid:=(select provider_a from _t397);
+begin
+  assert exists(select 1 from public.service_providers where id=v_pa and description='zz-test-397-trigger-probe'),
+    'provider non-sensitive self-edit stored';
+  assert not exists(select 1 from public.service_providers
+    where id <> v_pa and description='zz-test-397-trigger-probe'),
+    'self-edit touched only the provider''s own row';
+  update public.service_providers set description = null where id=v_pa;
 end $test$;
 
 -- category table: no direct writes for authenticated at all (even an admin)
@@ -805,7 +889,12 @@ end $test$;
 reset role;
 
 -- ---------- S15. guard covers INSERT: validation + audit on create ----------
-set local role authenticated;
+-- 407 revoked INSERT on service_providers from authenticated, so a client
+-- INSERT is refused with 'permission denied' before the trigger runs.
+-- The pricing guard itself is exercised here on the server path (as
+-- postgres, with the region admin's JWT claim so the audit row still
+-- attributes the write to the admin); the client-side refusal is 407's
+-- test territory.
 select set_config('request.jwt.claim.sub', (select region_admin_id::text from _t397), true);
 do $test$
 declare
@@ -857,5 +946,5 @@ begin
 end $test$;
 
 select set_config('request.jwt.claim.sub', '', true);
-select 'PASS397: set-role matrix (owner/country/region/in+out/null/inactive/unassigned/provider/customer/anon), validation, partial+clear semantics, inheritance + fallback 150, booking floor parity, direct-write refusals + admin audit, audit sequence, self view, 205-row pagination reaching the 201st, customer view resolver parity + RLS, insert guard, category first-insert audit, provisioning' result;
+select 'PASS397: set-role matrix (owner/country/region/in+out/null/inactive/unassigned/provider/customer/anon), validation, partial+clear semantics, inheritance + fallback 150, booking floor parity, direct-write refusals + sensitive-fields trigger exercised client-side + admin audit, audit sequence, self view, 205-row pagination reaching the 201st, customer view resolver parity + RLS, insert guard, category first-insert audit, provisioning' result;
 rollback;

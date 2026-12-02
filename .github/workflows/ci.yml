@@ -37,6 +37,12 @@ jobs:
           echo "$files"
           if echo "$files" | grep -qE '^(android/|build\.yaml$|l10n\.yaml$|analysis_options\.yaml$|pubspec\.(yaml|lock)$|\.github/workflows/|assets/|tool/)'; then a=true; else a=false; fi
           if echo "$files" | grep -qE '^(supabase/|\.github/workflows/)'; then d=true; else d=false; fi
+          # 609 (review item 25): a PR changing only lib/ RPC call sites used
+          # to skip the DB gate entirely. Run pgTAP when a changed Dart file
+          # touches Supabase (rpc / table queries) as well.
+          if [ "$d" = false ] && echo "$files" | grep -qE '^lib/.*\.dart$'; then
+            if git diff "origin/$BASE_REF...HEAD" | grep -qE 'supabase|Supabase|\.rpc\(|\.from\('; then d=true; fi
+          fi
           echo "android=$a" >> "$GITHUB_OUTPUT"; echo "db=$d" >> "$GITHUB_OUTPUT"
   analyze:
     name: Analyze & Format
@@ -188,6 +194,7 @@ jobs:
           -f supabase/tests/594_my_order_commission_ride_rows_test.sql
           -f supabase/tests/595_settlement_fail_loud_test.sql
           -f supabase/tests/598_coupon_value_checks_test.sql
+          -f supabase/tests/609_platform_review_residuals_test.sql
           -f supabase/tests/611_badge_owner_docless_grant_test.sql
           -f supabase/tests/612_cashier_platform_owner_exemption_test.sql
           -f supabase/tests/613_merchant_order_permission_gates_test.sql

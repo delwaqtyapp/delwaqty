@@ -13,6 +13,6 @@ abstract interface class OfferRepository {
   Future<double> calculateDiscount(
     String offerId,
     double orderTotal,
-    List<String> productIds,
+    List<PricedOrderLine> lines,
   );
 }

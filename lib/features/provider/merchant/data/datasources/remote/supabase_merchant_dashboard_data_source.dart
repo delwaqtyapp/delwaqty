@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:delwaqty/core/errors/commission_rate_reporting.dart';
 import 'package:delwaqty/services/supabase/supabase_service.dart';
 import 'package:delwaqty/services/logger/app_logger.dart';
 import 'package:delwaqty/features/provider/merchant/domain/entities/merchant_order.dart';
@@ -207,13 +210,40 @@ class SupabaseMerchantDashboardDataSource {
       // merchant commission and is the only path the orders guard
       // trigger accepts for the 'delivered' transition.
       if (status == 'delivered') {
-        final res = await _client.rpc(
-          'merchant_complete_order',
-          params: {'p_order_id': orderId},
-        );
+        dynamic res;
+        try {
+          res = await _client.rpc(
+            'merchant_complete_order',
+            params: {'p_order_id': orderId},
+          );
+        } catch (e) {
+          // The raise rolls the completion back; report it out-of-band
+          // (migration 617) without delaying the error.
+          if (isCommissionRateMissingError(e)) {
+            unawaited(
+              reportCommissionRateMissing(
+                client: _client,
+                kind: 'merchant',
+                referenceType: 'order',
+                referenceId: orderId,
+              ),
+            );
+          }
+          rethrow;
+        }
         final ok = res is Map && res['ok'] == true;
         if (!ok) {
           final reason = res is Map ? res['reason'] : null;
+          if (isCommissionRateMissingError(reason)) {
+            unawaited(
+              reportCommissionRateMissing(
+                client: _client,
+                kind: 'merchant',
+                referenceType: 'order',
+                referenceId: orderId,
+              ),
+            );
+          }
           throw StateError('merchant_complete_order failed: $reason');
         }
         return;

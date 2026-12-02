@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'dart:typed_data';
 
+import 'package:delwaqty/core/errors/commission_rate_reporting.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -119,8 +122,9 @@ class DeliveryProofApi {
     final clean = reason.trim();
     if (clean.length < 3 || clean.length > 300)
       throw const DeliveryProofException('REASON_REQUIRED');
-    final result = Map<String, dynamic>.from(
-      await _client.rpc(
+    final dynamic raw;
+    try {
+      raw = await _client.rpc(
         'complete_delivery_no_code',
         params: {
           'p_ride_id': rideId,
@@ -128,9 +132,39 @@ class DeliveryProofApi {
           'p_photo_path': path,
           'p_reason': clean,
         },
-      ) as Map,
-    );
-    if (result['success'] != true)
-      throw DeliveryProofException(result['reason'] as String? ?? 'UNKNOWN');
+      );
+    } catch (e) {
+      // The raise rolls the delivery back; report it out-of-band
+      // (migration 617) without delaying the error.
+      if (isCommissionRateMissingError(e)) {
+        unawaited(
+          reportCommissionRateMissing(
+            client: _client,
+            kind: 'driver',
+            referenceType: 'ride',
+            referenceId: rideId,
+          ),
+        );
+      }
+      rethrow;
+    }
+    final result = Map<String, dynamic>.from(raw as Map);
+    if (result['success'] != true) {
+      // A {success:false, reason} refusal is the same server raise in
+      // band: report it like the RPC-throw path (migration 617), without
+      // delaying the error the caller is about to see.
+      final reason = result['reason'] as String? ?? 'UNKNOWN';
+      if (isCommissionRateMissingError(reason)) {
+        unawaited(
+          reportCommissionRateMissing(
+            client: _client,
+            kind: 'driver',
+            referenceType: 'ride',
+            referenceId: rideId,
+          ),
+        );
+      }
+      throw DeliveryProofException(reason);
+    }
   }
 }

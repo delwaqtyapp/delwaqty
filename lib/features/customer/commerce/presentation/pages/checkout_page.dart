@@ -45,10 +45,10 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
   // The content hash covers items, delivery address and coupon (see
   // _idempotencyKeyFor): if the cart changed after a lost response, the
   // key changes too, so the retry places a NEW order for the new content
-  // instead of replaying the first order — or, once 608's
+  // instead of replaying the first order — or, once 617's
   // _assert_idempotency_match lands, hanging on IDEMPOTENCY_MISMATCH
-  // under the old cart-only key. Correction to the earlier comment: 608
-  // contains no Dart content-hash key, and 608 lands BEFORE 609 in merge
+  // under the old cart-only key. Correction to the earlier comment: 617
+  // contains no Dart content-hash key, and 617 lands BEFORE 609 in merge
   // order — it only adds the server-side replay comparison. This key is
   // the client-side half of that fix.
   final _noteController = TextEditingController();
@@ -483,6 +483,9 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
                             );
                             if (!mounted) return;
                             if (coupon != null) {
+                              // Display-only estimate: the server reprices
+                              // the order (create_order -> redeem_coupon) and
+                              // is authoritative for the discount.
                               double discount = 0;
                               switch (coupon.type) {
                                 case CouponType.percentage:

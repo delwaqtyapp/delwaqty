@@ -1041,6 +1041,8 @@
   "improvingAccuracy": "جاري تحسين دقة الموقع...",
   "retryLocation": "إعادة المحاولة",
   "retryNow": "أعد المحاولة الآن",
+  "trackingNotFound": "تعذّر العثور على التوصيل. قد يكون قد أُلغي أو أُخفي.",
+  "trackingLoadTimeout": "ما زال تحميل التوصيل جاريًا. تحقق من اتصالك وحاول مجددًا.",
   "yesterday": "أمس",
   "arabicLanguageName": "العربية",
   "englishLanguageName": "English",
@@ -1808,6 +1810,9 @@
   "earningsCommissionsSection": "المكاسب والعمولات",
   "noEarningsData": "لا توجد بيانات مكاسب",
   "driverNetEarningsRecent": "صافي مكاسب آخر الرحلات",
+  "driverTripNetEarnings": "صافي مكاسب الرحلات",
+  "driverEarningsAdjustments": "التسويات (تصحيحات)",
+  "driverTotalEarnings": "إجمالي المكاسب",
   "grossEarnings": "إجمالي المكاسب الخام",
   "commissionRate": "نسبة العمولة",
   "netEarnings": "صافي المكاسب",
@@ -2782,6 +2787,14 @@
     "placeholders": {
       "group": {}
     }
+  },
+  "checkoutCommissionRateMissing": "لم يتم إعداد نسبة العمولة لهذا الطلب بعد، لذلك لا يمكن إتمامه. يُرجى المحاولة لاحقاً.",
+  "@checkoutCommissionRateMissing": {
+    "description": "Checkout RPC error mapping (COMMISSION_RATE_MISSING, migrations 595/596)"
+  },
+  "checkoutIdempotencyMismatch": "تغيّر طلبك أثناء إرساله. يُرجى مراجعة السلة والمحاولة مرة أخرى.",
+  "@checkoutIdempotencyMismatch": {
+    "description": "Checkout RPC error mapping (IDEMPOTENCY_MISMATCH, migration 617)"
   },
   "acceptRideWithFare": "قبول الرحلة · {fare}",
   "@acceptRideWithFare": {

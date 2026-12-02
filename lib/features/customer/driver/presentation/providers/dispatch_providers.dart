@@ -24,6 +24,10 @@ final driverEarningsProvider =
     FutureProvider.family<List<DriverEarning>, String>((ref, id) {
       return ref.watch(dispatchRepositoryProvider).getEarnings(id);
     });
+final driverEarningsSummaryProvider =
+    FutureProvider.family<DriverEarningsSummary, String>((ref, id) {
+      return ref.watch(dispatchRepositoryProvider).getEarningsSummary(id);
+    });
 final driverLivePositionProvider = StateProvider.family<Position?, String>(
   (ref, id) => null,
 );
@@ -146,21 +150,57 @@ class DriverOnlineNotifier extends StateNotifier<AsyncValue<bool>>
     }
   }
 
+  /// One transient failure used to flip the driver offline immediately
+  /// (Area A finding 20). Now transient failures retry with backoff
+  /// (3 attempts, ~5s/15s/30s) and only exhaustion goes offline. Permanent
+  /// failures (location permission denied, location services off) still go
+  /// offline at once — retrying them cannot succeed.
+  static const _renewBackoff = [
+    Duration(seconds: 5),
+    Duration(seconds: 15),
+    Duration(seconds: 30),
+  ];
+
+  bool _isPermanentPresenceFailure(Object error) =>
+      error is StateError &&
+      (error.message == 'location_permission_required' ||
+          error.message == 'location_unavailable');
+
   Future<void> _renew() async {
     if (_refreshing || !_desiredOnline || _disposed) return;
     final generation = _generation;
     _refreshing = true;
     try {
-      final position = await _ref.read(driverPositionSourceProvider).current();
-      if (!_current(generation) || !_desiredOnline) return;
-      await _repo.updateLocation(
-        _driverId,
-        position.latitude,
-        position.longitude,
-        heading: position.heading,
-        speed: position.speed,
-      );
-      if (_current(generation)) _record(position);
+      for (var attempt = 0; ; attempt++) {
+        try {
+          final position = await _ref
+              .read(driverPositionSourceProvider)
+              .current();
+          if (!_current(generation) || !_desiredOnline) return;
+          await _repo.updateLocation(
+            _driverId,
+            position.latitude,
+            position.longitude,
+            heading: position.heading,
+            speed: position.speed,
+          );
+          if (_current(generation)) _record(position);
+          return;
+        } catch (error) {
+          if (!_current(generation) || !_desiredOnline) return;
+          if (_isPermanentPresenceFailure(error)) rethrow;
+          if (attempt >= _renewBackoff.length) rethrow;
+          _ref
+              .read(loggerProvider)
+              .e(
+                'Driver presence renewal failed (attempt ${attempt + 1}/'
+                '${_renewBackoff.length + 1}), retrying',
+                error,
+              );
+          await Future.delayed(_renewBackoff[attempt]);
+          if (!_current(generation) || !_desiredOnline) return;
+        }
+      }
     } catch (error, stack) {
       if (!_current(generation)) return;
       _ref.read(loggerProvider).e('Driver presence renewal failed', error);

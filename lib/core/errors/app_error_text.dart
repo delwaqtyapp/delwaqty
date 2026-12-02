@@ -141,6 +141,13 @@ String appErrorMessage(AppLocalizations l10n, Object? error) {
   if (delegation != null) return delegation;
   final driverLifecycle = _driverLifecycleErrorText(l10n, error);
   if (driverLifecycle != null) return driverLifecycle;
+  // Server machine codes that carry their own localized sentence, wherever
+  // they surface (checkout, merchant completion, driver delivery, POS,
+  // service bookings): COMMISSION_RATE_MISSING (595/596) and
+  // IDEMPOTENCY_MISMATCH (617). Without this the merchant/driver flows,
+  // which render through appErrorText, would show the generic sentence.
+  final serverCode = _serverCodeErrorText(l10n, error);
+  if (serverCode != null) return serverCode;
   switch (classifyAppError(error)) {
     case AppErrorKind.network:
       return l10n.noConnection;
@@ -170,12 +177,16 @@ String appErrorMessage(AppLocalizations l10n, Object? error) {
 String checkoutErrorMessage(AppLocalizations l10n, Object? error) {
   final raw = (_readStringField(error, 'message') ?? error.toString());
   final match = RegExp(
-    r'(INSUFFICIENT_STOCK|PRODUCT_UNAVAILABLE|PRODUCT_NOT_FOUND|MERCHANT_NOT_FOUND|EMPTY_CART|TOO_MANY_ITEMS|INVALID_QUANTITY|BELOW_MIN_ORDER|COUPON_[A-Z_]+|MISSING_DELIVERY_LOCATION|DELIVERY_OUT_OF_ZONE|ACCOUNT_SUSPENDED|INVALID_PAYMENT_METHOD|REQUIRED_MODIFIER_MISSING|MODIFIER_MAX_EXCEEDED|WALLET_PAYMENT_NOT_AVAILABLE|CARD_PAYMENT_NOT_AVAILABLE)\b\s*([^\n]*)',
+    r'(COMMISSION_RATE_MISSING|IDEMPOTENCY_MISMATCH|INSUFFICIENT_STOCK|PRODUCT_UNAVAILABLE|PRODUCT_NOT_FOUND|MERCHANT_NOT_FOUND|EMPTY_CART|TOO_MANY_ITEMS|INVALID_QUANTITY|BELOW_MIN_ORDER|COUPON_[A-Z_]+|MISSING_DELIVERY_LOCATION|DELIVERY_OUT_OF_ZONE|ACCOUNT_SUSPENDED|INVALID_PAYMENT_METHOD|REQUIRED_MODIFIER_MISSING|MODIFIER_MAX_EXCEEDED|WALLET_PAYMENT_NOT_AVAILABLE|CARD_PAYMENT_NOT_AVAILABLE)\b\s*([^\n]*)',
   ).firstMatch(raw);
   if (match == null) return appErrorMessage(l10n, error);
   final code = match.group(1)!;
   final detail = (match.group(2) ?? '').trim();
   switch (code) {
+    case 'COMMISSION_RATE_MISSING':
+      return l10n.checkoutCommissionRateMissing;
+    case 'IDEMPOTENCY_MISMATCH':
+      return l10n.checkoutIdempotencyMismatch;
     case 'INSUFFICIENT_STOCK':
       return detail.isNotEmpty
           ? l10n.checkoutOutOfStock(detail)
@@ -255,6 +266,19 @@ String? _driverLifecycleErrorText(AppLocalizations l10n, Object? error) {
       .toLowerCase();
   if (raw.contains('driver_not_operational')) {
     return l10n.driverNotOperational;
+  }
+  return null;
+}
+
+/// Server machine codes with their own localized sentence, matched by
+/// message text before the generic classifier runs (see [appErrorMessage]).
+String? _serverCodeErrorText(AppLocalizations l10n, Object? error) {
+  final raw = (_readStringField(error, 'message') ?? error.toString());
+  if (raw.contains('COMMISSION_RATE_MISSING')) {
+    return l10n.checkoutCommissionRateMissing;
+  }
+  if (raw.contains('IDEMPOTENCY_MISMATCH')) {
+    return l10n.checkoutIdempotencyMismatch;
   }
   return null;
 }

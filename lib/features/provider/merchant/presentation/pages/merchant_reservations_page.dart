@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
+import 'package:delwaqty/core/errors/commission_rate_reporting.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/providers/merchant_providers.dart';
 import 'package:delwaqty/features/provider/services/presentation/providers/provider_service_providers.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart';
@@ -398,13 +401,16 @@ class _MerchantReservationsPageState
     double? finalPrice,
   }) async {
     if (bookingId.isEmpty) return;
+    SupabaseClient? client;
     try {
-      SupabaseClient client;
-      try {
-        client = ref.read(supabaseClientProvider);
-      } catch (_) {
-        client = Supabase.instance.client;
-      }
+      final SupabaseClient rpcClient = () {
+        try {
+          return ref.read(supabaseClientProvider);
+        } catch (_) {
+          return Supabase.instance.client;
+        }
+      }();
+      client = rpcClient;
       // Status transitions go through the role-aware RPC: it records the
       // provider commission on completion and is the only path the booking
       // guard trigger accepts.
@@ -415,15 +421,28 @@ class _MerchantReservationsPageState
       if (finalPrice != null) {
         params['p_final_price'] = finalPrice;
       }
-      final res = await client.rpc(
+      final res = await rpcClient.rpc(
         'update_service_booking_status',
         params: params,
       );
       if (res is Map && res['ok'] != true) {
+        final reason = res['reason'] as String?;
+        // The raise rolls the transition back; report it out-of-band
+        // (migration 617) without delaying the error.
+        if (isCommissionRateMissingError(reason)) {
+          unawaited(
+            reportCommissionRateMissing(
+              client: rpcClient,
+              kind: 'provider',
+              referenceType: 'service_booking',
+              referenceId: bookingId,
+            ),
+          );
+        }
         if (mounted) {
           final l10n = AppLocalizations.of(context);
           context.showAppSnackBar(
-            bookingStatusErrorText(l10n, res['reason'] as String?),
+            bookingStatusErrorText(l10n, reason),
             isError: true,
           );
         }
@@ -436,6 +455,19 @@ class _MerchantReservationsPageState
         );
       }
     } catch (e) {
+      // The raise rolls the transition back; report it out-of-band
+      // (migration 617) without delaying the error.
+      final c = client;
+      if (c != null && isCommissionRateMissingError(e)) {
+        unawaited(
+          reportCommissionRateMissing(
+            client: c,
+            kind: 'provider',
+            referenceType: 'service_booking',
+            referenceId: bookingId,
+          ),
+        );
+      }
       if (mounted) {
         context.showAppSnackBar(appErrorText(context, e), isError: true);
       }
@@ -703,6 +735,7 @@ String bookingStatusErrorText(AppLocalizations l10n, String? reason) {
     'NOT_YOUR_BOOKING' => l10n.bookingErrNotYours,
     'TERMINAL_STATE' => l10n.bookingErrTerminal,
     'PRICE_PROVIDER_ONLY' => l10n.bookingErrNotYours,
+    'COMMISSION_RATE_MISSING' => l10n.checkoutCommissionRateMissing,
     _ => l10n.error,
   };
 }

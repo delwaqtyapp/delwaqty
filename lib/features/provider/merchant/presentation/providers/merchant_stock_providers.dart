@@ -182,9 +182,11 @@ final merchantStockProvider =
 
 /// Writes the stock level for one product.
 ///
-/// `product_inventory` is the authoritative ledger; `products.stock_quantity`
-/// and `products.is_available` are denormalised for the customer menu, so
-/// both are written together in one upsert.
+/// Both writes (the `product_inventory` ledger row and the denormalised
+/// `products` fields) happen inside one server transaction via the
+/// adjust_stock / set_stock_absolute RPCs (migration 617, Area A finding
+/// 19). The old code did two non-atomic client writes and computed the new
+/// level from a stale client read, so concurrent edits lost updates.
 class StockNotifier {
   StockNotifier(this._ref);
 
@@ -199,35 +201,14 @@ class StockNotifier {
     final client = _ref.read(supabaseClientProvider);
     final clamped = quantity.clamp(0, 1 << 31);
 
-    final existingItems = _ref
-        .read(merchantStockProvider(merchantId))
-        .asData
-        ?.value;
-    int? existingReserved;
-    if (existingItems != null) {
-      for (final item in existingItems) {
-        if (item.productId == productId) {
-          existingReserved = item.reservedQuantity;
-          break;
-        }
-      }
-    }
-
-    await client.from('product_inventory').upsert({
-      'merchant_id': merchantId,
-      'product_id': productId,
-      'stock_quantity': clamped,
-      'reserved_quantity': ?existingReserved,
-      'low_stock_threshold': lowStockThreshold,
-      'is_in_stock': clamped > 0,
-    }, onConflict: 'product_id');
-
-    // Keep the denormalised product fields in sync so the customer menu
-    // hides out-of-stock items immediately.
-    await client
-        .from('products')
-        .update({'stock_quantity': clamped, 'is_available': clamped > 0})
-        .eq('id', productId);
+    await client.rpc(
+      'set_stock_absolute',
+      params: {
+        'p_product_id': productId,
+        'p_quantity': clamped,
+        'p_low_stock_threshold': lowStockThreshold,
+      },
+    );
 
     _ref.invalidate(merchantStockProvider(merchantId));
   }
@@ -238,12 +219,22 @@ class StockNotifier {
     required int delta,
     required int currentQuantity,
     required int lowStockThreshold,
-  }) => setStock(
-    merchantId: merchantId,
-    productId: productId,
-    quantity: currentQuantity + delta,
-    lowStockThreshold: lowStockThreshold,
-  );
+  }) async {
+    // currentQuantity is kept in the signature for existing callers but is
+    // deliberately NOT used: the server applies the delta to the live row
+    // under lock, so a stale client read can no longer lose updates.
+    final client = _ref.read(supabaseClientProvider);
+    await client.rpc(
+      'adjust_stock',
+      params: {
+        'p_product_id': productId,
+        'p_delta': delta,
+        'p_low_stock_threshold': lowStockThreshold,
+      },
+    );
+
+    _ref.invalidate(merchantStockProvider(merchantId));
+  }
 }
 
 final stockNotifierProvider = Provider<StockNotifier>(StockNotifier.new);

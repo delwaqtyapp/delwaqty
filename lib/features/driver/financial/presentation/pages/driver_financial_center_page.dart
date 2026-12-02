@@ -67,7 +67,7 @@ class DriverFinancialCenterPage extends ConsumerWidget {
     final grace = ref.watch(graceProvider);
     final topups = ref.watch(topupRequestsProvider);
     final wallet = ref.watch(driverWalletDetailProvider(driverId));
-    final earnings = ref.watch(driverEarningsProvider(driverId));
+    final earningsSummary = ref.watch(driverEarningsSummaryProvider(driverId));
     final symbol = l10n.currencySymbol;
 
     return Scaffold(
@@ -90,6 +90,7 @@ class DriverFinancialCenterPage extends ConsumerWidget {
           ref.invalidate(topupRequestsProvider);
           ref.invalidate(driverWalletDetailProvider(driverId));
           ref.invalidate(driverEarningsProvider(driverId));
+          ref.invalidate(driverEarningsSummaryProvider(driverId));
         },
         child: ListView(
           padding: EdgeInsets.fromLTRB(
@@ -163,20 +164,31 @@ class DriverFinancialCenterPage extends ConsumerWidget {
                 child: Text(appErrorText(context, e)),
               ),
             ),
-            earnings.when(
-              data: (list) {
-                // Trip earning rows are stored net of commission (settlement
-                // deducts it before the row is written), so the sum is already
-                // the driver's net. Never subtract the rate again. Bonus, tip and
-                // withdrawal rows are not trip earnings and never carry commission.
-                final net = list
-                    .where((e) => e.type == 'trip')
-                    .fold<double>(0, (sum, e) => sum + e.amount);
+            earningsSummary.when(
+              data: (s) {
+                // Server-side totals over ALL rows (migration 617): trip
+                // rows are stored net of commission, so the trip sum is
+                // already the driver's net for trips — but it is NOT the
+                // driver's net overall. The card is therefore labelled
+                // trip-only; the total card (trip + bonus + tips +
+                // adjustments) is the honest net figure, and the
+                // adjustments card appears whenever a correction exists so
+                // a driver with a correction sees it. Never sum the
+                // paginated list — it is capped at 30 rows across all types.
                 return Column(
                   children: [
                     _StatCard(
-                      title: l10n.driverNetEarningsRecent,
-                      value: '${net.toStringAsFixed(2)} $symbol',
+                      title: l10n.driverTripNetEarnings,
+                      value: '${s.tripNet.toStringAsFixed(2)} $symbol',
+                    ),
+                    if (s.adjustments != 0)
+                      _StatCard(
+                        title: l10n.driverEarningsAdjustments,
+                        value: '${s.adjustments.toStringAsFixed(2)} $symbol',
+                      ),
+                    _StatCard(
+                      title: l10n.driverTotalEarnings,
+                      value: '${s.total.toStringAsFixed(2)} $symbol',
                     ),
                   ],
                 );

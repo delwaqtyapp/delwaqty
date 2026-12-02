@@ -13,6 +13,7 @@ import 'dart:math';
 
 import 'package:delwaqty/shared/widgets/error_state.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
+import 'package:delwaqty/core/errors/commission_rate_reporting.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
 import 'package:delwaqty/core/theme/app_text_styles.dart';
@@ -152,18 +153,37 @@ class _MerchantPosPageState extends ConsumerState<MerchantPosPage> {
           },
       ];
       final discount = double.tryParse(_discountCtrl.text.trim()) ?? 0;
-      final res = await Supabase.instance.client.rpc(
-        'pos_create_sale',
-        params: {
-          'p_merchant_id': merchantId,
-          'p_items': items,
-          'p_discount': discount,
-          'p_payment_method': _paymentMethod,
-          if (_customerCtrl.text.trim().isNotEmpty)
-            'p_customer_name': _customerCtrl.text.trim(),
-          'p_idempotency_key': _saleKey,
-        },
-      );
+      final dynamic res;
+      try {
+        res = await Supabase.instance.client.rpc(
+          'pos_create_sale',
+          params: {
+            'p_merchant_id': merchantId,
+            'p_items': items,
+            'p_discount': discount,
+            'p_payment_method': _paymentMethod,
+            if (_customerCtrl.text.trim().isNotEmpty)
+              'p_customer_name': _customerCtrl.text.trim(),
+            'p_idempotency_key': _saleKey,
+          },
+        );
+      } catch (e) {
+        // The raise rolls the sale back; report it out-of-band
+        // (migration 617) without delaying the error. The sale has no id
+        // (it never committed), so the merchant is the reference.
+        if (isCommissionRateMissingError(e)) {
+          unawaited(
+            reportCommissionRateMissing(
+              client: Supabase.instance.client,
+              kind: 'merchant',
+              referenceType: 'merchant',
+              referenceId: merchantId,
+              entityKey: _saleKey,
+            ),
+          );
+        }
+        rethrow;
+      }
       if (!mounted) return;
       final total = (res as Map)['total'];
       ScaffoldMessenger.of(context).showTrackedSnackBar(

@@ -36,8 +36,47 @@ class _DeliveryTrackingPageState extends ConsumerState<DeliveryTrackingPage> {
   int _rating = 0;
   final _commentController = TextEditingController();
 
+  /// Load timeout (Area A finding 24): a stream that never emits used to
+  /// leave the page on the shimmer forever. After 15s of loading, show
+  /// the error state with a retry instead.
+  Timer? _loadTimer;
+  bool _timedOut = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _armLoadTimer();
+    // ref.listen inside build re-subscribes on every rebuild; listenManual
+    // in initState subscribes once. The callback cancels the LOAD TIMER
+    // when the stream settles, not the subscription: the subscription
+    // itself lives for the page lifetime and Riverpod closes it on
+    // unmount (ConsumerStatefulElement.unmount closes manual listeners —
+    // no manual close in dispose). Same pattern at
+    // service_booking_page.dart:72, also unclosed by design.
+    ref.listenManual(deliveryTripStreamProvider(widget.deliveryId), (_, next) {
+      if (!next.isLoading) {
+        _loadTimer?.cancel();
+        _loadTimer = null;
+      }
+    });
+  }
+
+  void _armLoadTimer() {
+    _loadTimer?.cancel();
+    _loadTimer = Timer(const Duration(seconds: 15), () {
+      if (mounted) setState(() => _timedOut = true);
+    });
+  }
+
+  void _retryLoad() {
+    setState(() => _timedOut = false);
+    _armLoadTimer();
+    ref.invalidate(deliveryTripStreamProvider(widget.deliveryId));
+  }
+
   @override
   void dispose() {
+    _loadTimer?.cancel();
     _commentController.dispose();
     super.dispose();
   }
@@ -70,17 +109,24 @@ class _DeliveryTrackingPageState extends ConsumerState<DeliveryTrackingPage> {
         ],
       ),
       body: rideAsync.when(
-        loading: () => ListView(
-          padding: const EdgeInsets.all(16),
-          children: const [
-            ShimmerCard(height: 300),
-            SizedBox(height: 12),
-            ShimmerCard(),
-            SizedBox(height: 12),
-            ShimmerCard(height: 160),
-          ],
-        ),
-        error: (e, _) => Center(child: Text(appErrorText(context, e))),
+        loading: () => _timedOut
+            ? _LoadTimeoutState(onRetry: _retryLoad)
+            : ListView(
+                padding: const EdgeInsets.all(16),
+                children: const [
+                  ShimmerCard(height: 300),
+                  SizedBox(height: 12),
+                  ShimmerCard(),
+                  SizedBox(height: 12),
+                  ShimmerCard(height: 160),
+                ],
+              ),
+        error: (e, _) => e is StateError && e.message == 'ride_not_found'
+            ? _LoadTimeoutState(
+                message: l10n.trackingNotFound,
+                onRetry: _retryLoad,
+              )
+            : Center(child: Text(appErrorText(context, e))),
         data: (ride) =>
             _TrackingBody(ride: ride, deliveryId: widget.deliveryId),
       ),
@@ -196,6 +242,35 @@ class _DeliveryTrackingPageState extends ConsumerState<DeliveryTrackingPage> {
         SnackBar(content: Text(appErrorMessage(l10n, e))),
       );
     }
+  }
+}
+
+class _LoadTimeoutState extends StatelessWidget {
+  const _LoadTimeoutState({required this.onRetry, this.message});
+  final VoidCallback onRetry;
+  final String? message;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.location_off_rounded, size: 48),
+            const SizedBox(height: 12),
+            Text(
+              message ?? l10n.trackingLoadTimeout,
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 16),
+            FilledButton(onPressed: onRetry, child: Text(l10n.retryNow)),
+          ],
+        ),
+      ),
+    );
   }
 }
 

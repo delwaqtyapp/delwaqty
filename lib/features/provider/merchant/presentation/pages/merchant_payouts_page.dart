@@ -10,7 +10,9 @@ String payoutErrorText(AppLocalizations l10n, Object e) =>
       'INSUFFICIENT_BALANCE' => l10n.payoutErrorBalance,
       'PENDING_EXISTS' => l10n.payoutErrorPending,
       'AMBIGUOUS_MERCHANT' ||
-      'NO_MERCHANT' => l10n.payoutErrorMerchantUnsupported,
+      'MULTIPLE_MERCHANTS' ||
+      'NO_MERCHANT' ||
+      'NOT_OWNER' => l10n.payoutErrorMerchantUnsupported,
       'INVALID_AMOUNT' => l10n.payoutErrorAmount,
       'FORBIDDEN' => l10n.payoutErrorForbidden,
       // 601 review codes: reviewing your own request is a permission
@@ -65,6 +67,12 @@ class _MerchantPayoutsPageState extends State<MerchantPayoutsPage> {
       _error = null;
     });
     try {
+      // No store id: the server uses the caller's only store, or fails
+      // loud with MULTIPLE_MERCHANTS (migration 617). Pre-resolving via
+      // resolve_my_merchant (LIMIT 1, oldest) used to pick a store silently
+      // and made MULTIPLE_MERCHANTS unreachable. A full store picker is
+      // still a follow-up; until then multi-store owners see the
+      // unsupported error instead of a silently wrong ledger.
       final ledger = await _api.ledger();
       final reqs = await _api.myRequests();
       if (mounted) {
@@ -156,7 +164,7 @@ class _MerchantPayoutsPageState extends State<MerchantPayoutsPage> {
           : _error != null || ledger == null
           ? AdminErrorState(
               message: _error is PayoutException
-                  ? l10n.payoutErrorGeneric
+                  ? payoutErrorText(l10n, _error!)
                   : appErrorText(context, _error),
               onRetry: _load,
             )
@@ -171,6 +179,14 @@ class _MerchantPayoutsPageState extends State<MerchantPayoutsPage> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
+                          if (ledger.merchantName.isNotEmpty)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 8),
+                              child: Text(
+                                '${l10n.storeName}: ${ledger.merchantName}',
+                                style: Theme.of(context).textTheme.titleMedium,
+                              ),
+                            ),
                           Text(l10n.balance),
                           const SizedBox(height: 4),
                           Text(

@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:delwaqty/core/errors/commission_rate_reporting.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:delwaqty/services/supabase/supabase_service.dart';
@@ -137,16 +140,40 @@ class ServiceBookingRepositoryImpl implements ServiceBookingRepository {
   ) async {
     // The booking guard trigger freezes direct client updates; the
     // role-aware RPC owns every transition.
-    await _client
-        .rpc(
-          'update_service_booking_status',
-          params: {'p_booking_id': id, 'p_status': status.name},
-        )
-        .then((res) {
-          if (res is Map && res['ok'] != true) {
-            throw StateError('update_service_booking_status: ${res['reason']}');
-          }
-        });
+    final dynamic res;
+    try {
+      res = await _client.rpc(
+        'update_service_booking_status',
+        params: {'p_booking_id': id, 'p_status': status.name},
+      );
+    } catch (e) {
+      // The raise rolls the transition back; report it out-of-band
+      // (migration 617) without delaying the error.
+      if (isCommissionRateMissingError(e)) {
+        unawaited(
+          reportCommissionRateMissing(
+            client: _client,
+            kind: 'provider',
+            referenceType: 'service_booking',
+            referenceId: id,
+          ),
+        );
+      }
+      rethrow;
+    }
+    if (res is Map && res['ok'] != true) {
+      if (isCommissionRateMissingError(res['reason'])) {
+        unawaited(
+          reportCommissionRateMissing(
+            client: _client,
+            kind: 'provider',
+            referenceType: 'service_booking',
+            referenceId: id,
+          ),
+        );
+      }
+      throw StateError('update_service_booking_status: ${res['reason']}');
+    }
     final response = await _client
         .from('service_bookings')
         .select()
@@ -157,11 +184,36 @@ class ServiceBookingRepositoryImpl implements ServiceBookingRepository {
 
   @override
   Future<void> cancelBooking(String id) async {
-    final res = await _client.rpc(
-      'update_service_booking_status',
-      params: {'p_booking_id': id, 'p_status': 'cancelled'},
-    );
+    final dynamic res;
+    try {
+      res = await _client.rpc(
+        'update_service_booking_status',
+        params: {'p_booking_id': id, 'p_status': 'cancelled'},
+      );
+    } catch (e) {
+      if (isCommissionRateMissingError(e)) {
+        unawaited(
+          reportCommissionRateMissing(
+            client: _client,
+            kind: 'provider',
+            referenceType: 'service_booking',
+            referenceId: id,
+          ),
+        );
+      }
+      rethrow;
+    }
     if (res is Map && res['ok'] != true) {
+      if (isCommissionRateMissingError(res['reason'])) {
+        unawaited(
+          reportCommissionRateMissing(
+            client: _client,
+            kind: 'provider',
+            referenceType: 'service_booking',
+            referenceId: id,
+          ),
+        );
+      }
       throw StateError('update_service_booking_status: ${res['reason']}');
     }
   }

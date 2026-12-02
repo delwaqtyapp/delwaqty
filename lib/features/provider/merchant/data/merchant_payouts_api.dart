@@ -42,12 +42,21 @@ class LedgerEntry {
 }
 
 class MerchantLedger {
-  const MerchantLedger({required this.balance, required this.entries});
+  const MerchantLedger({
+    required this.balance,
+    required this.entries,
+    this.merchantName = '',
+  });
   final num balance;
   final List<LedgerEntry> entries;
 
+  /// The store this ledger belongs to (get_my_merchant_ledger returns it,
+  /// migration 617): the page must show which store the balance is for.
+  final String merchantName;
+
   factory MerchantLedger.fromResult(Map<String, dynamic> map) => MerchantLedger(
     balance: map['balance'] as num,
+    merchantName: map['merchant_name'] as String? ?? '',
     entries: (map['entries'] as List<dynamic>)
         .map((e) => LedgerEntry.fromRow(Map<String, dynamic>.from(e as Map)))
         .toList(),
@@ -85,9 +94,18 @@ class MerchantPayoutsApi {
 
   final SupabaseClient _client;
 
-  Future<MerchantLedger> ledger() async => MerchantLedger.fromResult(
-    unwrapPayoutResult(await _client.rpc('get_my_merchant_ledger')),
-  );
+  /// Explicit-store ledger (Area A finding 13): the caller passes the
+  /// selected store. Null keeps the old behaviour — the server uses the
+  /// caller's only store, or fails loud with MULTIPLE_MERCHANTS.
+  Future<MerchantLedger> ledger({String? merchantId}) async =>
+      MerchantLedger.fromResult(
+        unwrapPayoutResult(
+          await _client.rpc(
+            'get_my_merchant_ledger',
+            params: {'p_merchant_id': merchantId},
+          ),
+        ),
+      );
 
   /// Own requests (RLS: merchant owner only), newest first.
   Future<List<PayoutRequestRow>> myRequests() async {

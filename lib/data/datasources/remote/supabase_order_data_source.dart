@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:delwaqty/core/utils/row_parsing.dart';
 import 'package:delwaqty/services/supabase/supabase_service.dart';
 import 'package:delwaqty/services/logger/app_logger.dart';
 import 'package:delwaqty/features/customer/commerce/domain/entities/order.dart';
@@ -56,42 +57,65 @@ class SupabaseOrderDataSource {
 
   String? get _userId => _client.auth.currentUser?.id;
 
+  /// Throws [FormatException] when a required id is missing; list readers
+  /// skip such rows via [parseListSafely] instead of failing the whole
+  /// list (Area A finding 25). total_amount and created_at are required too.
   Order _fromRow(
     Map<String, dynamic> row, [
     List<Map<String, dynamic>>? items,
   ]) {
-    final orderItems =
-        items
-            ?.map(
-              (i) => OrderItem(
-                productId: i['product_id'] as String,
-                productName: i['product_name'] as String? ?? '',
-                variantName: i['variant_name'] as String?,
-                quantity: i['quantity'] as int,
-                unitPrice: (i['unit_price'] as num).toDouble(),
-                totalPrice: (i['total_price'] as num).toDouble(),
-              ),
-            )
-            .toList() ??
-        [];
+    final id = safeId(row, 'id');
+    if (id == null) throw const FormatException('order row has no id');
+    // total_amount and created_at drive money display and ordering; a row
+    // without them is malformed, not a free order placed at the epoch.
+    final rawTotal = row['total_amount'];
+    final hasTotal =
+        rawTotal is num ||
+        (rawTotal is String && double.tryParse(rawTotal) != null);
+    if (!hasTotal) {
+      throw const FormatException('order row has no total_amount');
+    }
+    final createdAt = safeDateTime(row, 'created_at');
+    if (createdAt == null) {
+      throw const FormatException('order row has no created_at');
+    }
+    final orderItems = parseListSafely<OrderItem>(
+      items ?? const [],
+      (i) {
+        final productId = safeId(i, 'product_id');
+        if (productId == null) {
+          throw const FormatException('order item has no product_id');
+        }
+        return OrderItem(
+          productId: productId,
+          productName: safeString(i, 'product_name'),
+          variantName: i['variant_name'] as String?,
+          quantity: safeInt(i, 'quantity', 1),
+          unitPrice: safeDouble(i, 'unit_price'),
+          totalPrice: safeDouble(i, 'total_price'),
+        );
+      },
+      onBadRow: (e, bad) =>
+          _logger.w('Skipping bad order item ${bad['product_id']}: $e'),
+    );
 
     return Order(
-      id: row['id'] as String,
-      merchantId: row['merchant_id'] as String,
+      id: id,
+      merchantId: safeString(row, 'merchant_id'),
       merchantName: row['merchant_name'] as String? ?? '',
       items: orderItems,
       // Migration 395: total_amount is now also net of the platform credit,
       // so add it back when deriving the goods subtotal.
       subtotal:
-          (row['total_amount'] as num).toDouble() -
-          (row['delivery_fee'] as num? ?? 0).toDouble() -
-          (row['tax'] as num? ?? 0).toDouble() +
-          (row['discount'] as num? ?? 0).toDouble() +
-          (row['platform_credit_applied'] as num? ?? 0).toDouble(),
-      deliveryFee: (row['delivery_fee'] as num? ?? 0).toDouble(),
-      discount: (row['discount'] as num? ?? 0).toDouble(),
-      total: (row['total_amount'] as num).toDouble(),
-      status: _parseStatus(row['status'] as String),
+          safeDouble(row, 'total_amount') -
+          safeDouble(row, 'delivery_fee') -
+          safeDouble(row, 'tax') +
+          safeDouble(row, 'discount') +
+          safeDouble(row, 'platform_credit_applied'),
+      deliveryFee: safeDouble(row, 'delivery_fee'),
+      discount: safeDouble(row, 'discount'),
+      total: safeDouble(row, 'total_amount'),
+      status: _parseStatus(row['status'] as String? ?? ''),
       deliveryAddress: row['delivery_address'] as String?,
       paymentMethod: row['payment_method'] as String?,
       paymentStatus: _parsePaymentStatus(
@@ -101,26 +125,14 @@ class SupabaseOrderDataSource {
       transactionId: row['transaction_id'] as String?,
       specialInstructions:
           row['special_instructions'] as String? ?? row['notes'] as String?,
-      confirmedAt: row['confirmed_at'] != null
-          ? DateTime.parse(row['confirmed_at'] as String)
-          : null,
-      preparingAt: row['preparing_at'] != null
-          ? DateTime.parse(row['preparing_at'] as String)
-          : null,
-      readyAt: row['ready_at'] != null
-          ? DateTime.parse(row['ready_at'] as String)
-          : null,
-      deliveredAt: row['delivered_at'] != null
-          ? DateTime.parse(row['delivered_at'] as String)
-          : null,
-      cancelledAt: row['cancelled_at'] != null
-          ? DateTime.parse(row['cancelled_at'] as String)
-          : null,
+      confirmedAt: safeDateTime(row, 'confirmed_at'),
+      preparingAt: safeDateTime(row, 'preparing_at'),
+      readyAt: safeDateTime(row, 'ready_at'),
+      deliveredAt: safeDateTime(row, 'delivered_at'),
+      cancelledAt: safeDateTime(row, 'cancelled_at'),
       cancellationReason: row['cancelled_reason'] as String?,
-      createdAt: DateTime.parse(row['created_at'] as String),
-      updatedAt: row['updated_at'] != null
-          ? DateTime.parse(row['updated_at'] as String)
-          : null,
+      createdAt: createdAt,
+      updatedAt: safeDateTime(row, 'updated_at'),
     );
   }
 
@@ -165,14 +177,19 @@ class SupabaseOrderDataSource {
           .order('created_at', ascending: false)
           .range(offset, offset + limit - 1);
 
-      final orders = <Order>[];
-      for (final row in data as List) {
-        final rowMap = row as Map<String, dynamic>;
-        final items = (rowMap['order_items'] as List<dynamic>? ?? const [])
-            .map((i) => i as Map<String, dynamic>)
-            .toList();
-        orders.add(_fromRow(rowMap, items));
-      }
+      // One bad row must not fail the whole list (Area A finding 25):
+      // log it and return the good rows.
+      final orders = parseListSafely<Order>(
+        data as List,
+        (rowMap) {
+          final items = (rowMap['order_items'] as List<dynamic>? ?? const [])
+              .map((i) => Map<String, dynamic>.from(i as Map))
+              .toList();
+          return _fromRow(rowMap, items);
+        },
+        onBadRow: (e, row) =>
+            _logger.w('Skipping bad order row ${row['id']}: $e'),
+      );
       return orders;
     } catch (e, stack) {
       _logger.e('Failed to get orders', e, stack);
@@ -196,9 +213,15 @@ class SupabaseOrderDataSource {
       if (data == null) return null;
 
       final items = (data['order_items'] as List<dynamic>? ?? const [])
-          .map((i) => i as Map<String, dynamic>)
+          .map((i) => Map<String, dynamic>.from(i as Map))
           .toList();
-      return _fromRow(data, items);
+      try {
+        return _fromRow(data, items);
+      } catch (e) {
+        // Single-row read: a bad row returns null + log, not a throw (25).
+        _logger.w('Skipping bad order row $id: $e');
+        return null;
+      }
     } catch (e, stack) {
       _logger.e('Failed to get order: $id', e, stack);
       rethrow;

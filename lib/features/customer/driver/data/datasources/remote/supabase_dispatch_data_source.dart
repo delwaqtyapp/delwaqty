@@ -93,16 +93,39 @@ class SupabaseDispatchDataSource {
     );
   }
 
+  /// Server-side totals over ALL rows (migration 617,
+  /// get_driver_earnings_summary). The paginated [getEarnings] list must
+  /// never be summed client-side: it is capped and unfiltered by type.
+  Future<DriverEarningsSummary> getEarningsSummary(String driverId) async {
+    final map = _checkRpc(
+      await _client.rpc(
+        'get_driver_earnings_summary',
+        params: {'p_driver_id': driverId},
+      ),
+    );
+    return DriverEarningsSummary(
+      tripNet: (map['trip_net'] as num?)?.toDouble() ?? 0,
+      bonus: (map['bonus'] as num?)?.toDouble() ?? 0,
+      tips: (map['tips'] as num?)?.toDouble() ?? 0,
+      withdrawals: (map['withdrawals'] as num?)?.toDouble() ?? 0,
+      adjustments: (map['adjustments'] as num?)?.toDouble() ?? 0,
+      total: (map['total'] as num?)?.toDouble() ?? 0,
+      count: (map['count'] as num?)?.toInt() ?? 0,
+      currency: map['currency'] as String? ?? 'EGP',
+    );
+  }
+
   Future<List<DriverEarning>> getEarnings(
     String driverId, {
     int limit = 30,
+    String? type,
   }) async {
-    final rows = await _client
+    var query = _client
         .from('driver_earnings')
         .select()
-        .eq('driver_id', driverId)
-        .order('created_at', ascending: false)
-        .limit(limit);
+        .eq('driver_id', driverId);
+    if (type != null) query = query.eq('type', type);
+    final rows = await query.order('created_at', ascending: false).limit(limit);
     return (rows as List).map((r) {
       final row = Map<String, dynamic>.from(r as Map);
       return DriverEarning(

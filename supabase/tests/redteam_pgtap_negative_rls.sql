@@ -57,9 +57,10 @@ select is_empty(
 select is_empty(
   $$ select * from public.wallets limit 1 $$,
   'anon: wallets unreadable');
-select is_empty(
+select throws_ok(
   $$ select * from public.whatsapp_otp_verifications limit 1 $$,
-  'anon: whatsapp_otp_verifications unreadable');
+  '42501', null,
+  'anon: whatsapp_otp_verifications unreadable (no grant)');
 select is_empty(
   $$ select * from public.chat_messages limit 1 $$,
   'anon: chat_messages unreadable');

@@ -1,5 +1,7 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:delwaqty/core/utils/row_parsing.dart';
 import 'package:delwaqty/services/supabase/supabase_service.dart';
 import 'package:delwaqty/features/customer/commerce/domain/entities/coupon.dart';
 
@@ -13,35 +15,39 @@ class SupabaseCouponDataSource {
   SupabaseCouponDataSource(this._client);
   final SupabaseClient _client;
 
-  Coupon _fromRow(Map<String, dynamic> row) => Coupon(
-    id: row['id'] as String,
-    code: row['code'] as String,
-    description: row['description'] as String?,
-    type: CouponType.values.firstWhere(
-      (t) => t.name == (row['discount_type'] as String).replaceAll('-', '_'),
-      orElse: () => CouponType.percentage,
-    ),
-    value: (row['discount_value'] as num).toDouble(),
-    minimumOrder: row['minimum_order'] != null
-        ? (row['minimum_order'] as num).toDouble()
-        : null,
-    maximumDiscount: row['maximum_discount'] != null
-        ? (row['maximum_discount'] as num).toDouble()
-        : null,
-    merchantId: row['merchant_id'] as String?,
-    branchId: row['branch_id'] as String?,
-    productId: row['product_id'] as String?,
-    categoryId: row['category_id'] as String?,
-    usageLimit: row['usage_limit'] as int?,
-    usedCount: row['used_count'] as int? ?? 0,
-    expiresAt: row['expires_at'] != null
-        ? DateTime.parse(row['expires_at'] as String)
-        : null,
-    isActive: row['is_active'] as bool? ?? true,
-    createdAt: row['created_at'] != null
-        ? DateTime.parse(row['created_at'] as String)
-        : null,
-  );
+  // 608 (item 15): branch/product/category scope columns do not exist in
+  // the coupons table — the server enforces merchant scope only (526
+  // COUPON_WRONG_MERCHANT). No scope fields are parsed here.
+  Coupon _fromRow(Map<String, dynamic> row) {
+    final id = safeId(row, 'id');
+    if (id == null) throw const FormatException('coupon row has no id');
+    return Coupon(
+      id: id,
+      code: safeString(row, 'code'),
+      description: row['description'] as String?,
+      type: CouponType.values.firstWhere(
+        (t) =>
+            t.name ==
+            (row['discount_type'] as String? ?? '').replaceAll('-', '_'),
+        orElse: () => CouponType.percentage,
+      ),
+      value: safeDouble(row, 'discount_value'),
+      minimumOrder: row['minimum_order'] != null
+          ? safeDouble(row, 'minimum_order')
+          : null,
+      maximumDiscount: row['maximum_discount'] != null
+          ? safeDouble(row, 'maximum_discount')
+          : null,
+      merchantId: row['merchant_id'] as String?,
+      usageLimit: row['usage_limit'] == null
+          ? null
+          : safeInt(row, 'usage_limit'),
+      usedCount: safeInt(row, 'used_count'),
+      expiresAt: safeDateTime(row, 'expires_at'),
+      isActive: row['is_active'] as bool? ?? true,
+      createdAt: safeDateTime(row, 'created_at'),
+    );
+  }
 
   CouponStatus _deriveStatus(Coupon coupon) {
     if (!coupon.isActive) return CouponStatus.inactive;
@@ -63,10 +69,12 @@ class SupabaseCouponDataSource {
         .select()
         .eq('is_active', true)
         .order('created_at', ascending: false);
-    return (data as List)
-        .map((r) => _fromRow(r as Map<String, dynamic>))
-        .where((c) => _deriveStatus(c) == CouponStatus.active)
-        .toList();
+    return parseListSafely<Coupon>(
+      data as List,
+      _fromRow,
+      onBadRow: (e, row) =>
+          debugPrint('Skipping bad coupon row ${row['id']}: $e'),
+    ).where((c) => _deriveStatus(c) == CouponStatus.active).toList();
   }
 
   Future<Coupon?> getCouponByCode(String code) async {
@@ -75,7 +83,13 @@ class SupabaseCouponDataSource {
         .select()
         .eq('code', code.toUpperCase())
         .maybeSingle();
-    return data != null ? _fromRow(data) : null;
+    if (data == null) return null;
+    try {
+      return _fromRow(data);
+    } catch (e) {
+      debugPrint('Skipping bad coupon row ${data['id']}: $e');
+      return null;
+    }
   }
 
   Future<Coupon?> validateCoupon(String code, double orderTotal) async {
@@ -100,9 +114,12 @@ class SupabaseCouponDataSource {
         .select()
         .eq('merchant_id', merchantId)
         .order('created_at', ascending: false);
-    return (data as List)
-        .map((r) => _fromRow(r as Map<String, dynamic>))
-        .toList();
+    return parseListSafely<Coupon>(
+      data as List,
+      _fromRow,
+      onBadRow: (e, row) =>
+          debugPrint('Skipping bad coupon row ${row['id']}: $e'),
+    );
   }
 
   CouponStatus getCouponStatus(Coupon coupon) => _deriveStatus(coupon);

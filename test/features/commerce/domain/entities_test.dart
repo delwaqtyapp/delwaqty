@@ -798,9 +798,8 @@ void main() {
       expect(coupon.maximumDiscount, isNull);
       expect(coupon.expiresAt, isNull);
       expect(coupon.merchantId, isNull);
-      expect(coupon.branchId, isNull);
-      expect(coupon.productId, isNull);
-      expect(coupon.categoryId, isNull);
+      // 608 (item 15): branch/product/category scope fields were removed —
+      // the columns do not exist and the server enforces merchant scope only.
     });
 
     test('fromJson roundtrip preserves data', () {

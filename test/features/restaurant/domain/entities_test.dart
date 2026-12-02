@@ -2,7 +2,6 @@ import 'package:delwaqty/features/customer/restaurant/domain/entities/branch.dar
 import 'package:delwaqty/features/customer/restaurant/domain/entities/delivery_zone.dart';
 import 'package:delwaqty/features/customer/restaurant/domain/entities/offer.dart';
 import 'package:delwaqty/features/customer/restaurant/domain/entities/order_tracking.dart';
-import 'package:delwaqty/features/customer/restaurant/domain/entities/product_inventory.dart';
 import 'package:delwaqty/features/customer/restaurant/domain/entities/product_modifier.dart';
 import 'package:delwaqty/features/customer/restaurant/domain/entities/reservation.dart';
 import 'package:delwaqty/features/customer/restaurant/domain/entities/restaurant_settings.dart';
@@ -421,82 +420,6 @@ void main() {
       expect(modified.status, 'delivered');
       expect(modified.id, 'ot1');
       expect(tracking.status, 'pending');
-    });
-  });
-
-  group('ProductInventory', () {
-    final json = <String, dynamic>{
-      'id': 'pi1',
-      'productId': 'p1',
-      'merchantId': 'm1',
-      'stockQuantity': 50,
-      'reservedQuantity': 5,
-      'lowStockThreshold': 10,
-      'isInStock': true,
-      'updatedAt': now.toIso8601String(),
-    };
-
-    test('fromJson creates ProductInventory from JSON', () {
-      final inv = ProductInventory.fromJson(json);
-      expect(inv.id, 'pi1');
-      expect(inv.productId, 'p1');
-      expect(inv.merchantId, 'm1');
-      expect(inv.stockQuantity, 50);
-      expect(inv.reservedQuantity, 5);
-      expect(inv.lowStockThreshold, 10);
-      expect(inv.isInStock, true);
-      expect(inv.updatedAt, now);
-    });
-
-    test('toJson serializes correctly', () {
-      const inv = ProductInventory(
-        id: 'pi1',
-        productId: 'p1',
-        merchantId: 'm1',
-      );
-      final json = inv.toJson();
-      expect(json['id'], 'pi1');
-      expect(json['productId'], 'p1');
-      expect(json['merchantId'], 'm1');
-    });
-
-    test('fromJson roundtrip preserves data', () {
-      final original = ProductInventory.fromJson(json);
-      final restored = ProductInventory.fromJson(original.toJson());
-      expect(restored, original);
-    });
-
-    test('defaults are applied correctly', () {
-      const inv = ProductInventory(
-        id: 'pi1',
-        productId: 'p1',
-        merchantId: 'm1',
-      );
-      expect(inv.stockQuantity, 0);
-      expect(inv.reservedQuantity, 0);
-      expect(inv.lowStockThreshold, 10);
-      expect(inv.isInStock, true);
-      expect(inv.updatedAt, isNull);
-    });
-
-    test('equality works correctly', () {
-      const a = ProductInventory(id: 'pi1', productId: 'p1', merchantId: 'm1');
-      const b = ProductInventory(id: 'pi1', productId: 'p1', merchantId: 'm1');
-      const c = ProductInventory(id: 'pi2', productId: 'p1', merchantId: 'm1');
-      expect(a, equals(b));
-      expect(a, isNot(equals(c)));
-    });
-
-    test('copyWith creates modified copy', () {
-      const inv = ProductInventory(
-        id: 'pi1',
-        productId: 'p1',
-        merchantId: 'm1',
-      );
-      final modified = inv.copyWith(stockQuantity: 100, isInStock: true);
-      expect(modified.stockQuantity, 100);
-      expect(modified.isInStock, true);
-      expect(modified.id, 'pi1');
     });
   });
 

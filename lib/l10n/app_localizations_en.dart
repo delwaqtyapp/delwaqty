@@ -3200,6 +3200,14 @@ class AppLocalizationsEn extends AppLocalizations {
   String get retryNow => 'Retry now';
 
   @override
+  String get trackingNotFound =>
+      'Delivery not found. It may have been cancelled or hidden.';
+
+  @override
+  String get trackingLoadTimeout =>
+      'Still loading the delivery. Check your connection and try again.';
+
+  @override
   String get yesterday => 'Yesterday';
 
   @override
@@ -5598,6 +5606,15 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get driverNetEarningsRecent => 'Net earnings (recent trips)';
+
+  @override
+  String get driverTripNetEarnings => 'Trip earnings (net)';
+
+  @override
+  String get driverEarningsAdjustments => 'Adjustments (corrections)';
+
+  @override
+  String get driverTotalEarnings => 'Total earnings';
 
   @override
   String get grossEarnings => 'Gross Earnings';
@@ -8302,6 +8319,14 @@ class AppLocalizationsEn extends AppLocalizations {
   String checkoutModifierMaxExceeded(Object group) {
     return 'Too many options chosen for: $group';
   }
+
+  @override
+  String get checkoutCommissionRateMissing =>
+      'The commission rate for this order isn\'t set up yet, so it can\'t be completed. Please try again later.';
+
+  @override
+  String get checkoutIdempotencyMismatch =>
+      'Your order changed while it was being placed. Please review your cart and try again.';
 
   @override
   String acceptRideWithFare(Object fare) {

@@ -42,8 +42,15 @@ class DispatchRepositoryImpl implements DispatchRepository {
       _dataSource.getDashboardStats(driverId);
 
   @override
-  Future<List<DriverEarning>> getEarnings(String driverId, {int limit = 30}) =>
-      _dataSource.getEarnings(driverId, limit: limit);
+  Future<DriverEarningsSummary> getEarningsSummary(String driverId) =>
+      _dataSource.getEarningsSummary(driverId);
+
+  @override
+  Future<List<DriverEarning>> getEarnings(
+    String driverId, {
+    int limit = 30,
+    String? type,
+  }) => _dataSource.getEarnings(driverId, limit: limit, type: type);
 
   @override
   Future<String> requestWithdrawal(

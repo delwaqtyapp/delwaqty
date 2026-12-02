@@ -1058,6 +1058,8 @@
   "improvingAccuracy": "Improving location accuracy...",
   "retryLocation": "Retry",
   "retryNow": "Retry now",
+  "trackingNotFound": "Delivery not found. It may have been cancelled or hidden.",
+  "trackingLoadTimeout": "Still loading the delivery. Check your connection and try again.",
   "yesterday": "Yesterday",
   "arabicLanguageName": "العربية",
   "englishLanguageName": "English",
@@ -1827,6 +1829,12 @@
   "noEarningsData": "No earnings data",
   "driverNetEarningsRecent": "Net earnings (recent trips)",
   "@driverNetEarningsRecent": {"description": "Driver financial center: net of the most recent trip earnings (last 30 rows)"},
+  "driverTripNetEarnings": "Trip earnings (net)",
+  "@driverTripNetEarnings": {"description": "Driver financial center: trip rows only, net of commission (excludes bonus, tips and adjustments); the total card is the honest net figure"},
+  "driverEarningsAdjustments": "Adjustments (corrections)",
+  "@driverEarningsAdjustments": {"description": "Driver financial center: correction rows (type 'adjustment', migration 608); shown only when non-zero"},
+  "driverTotalEarnings": "Total earnings",
+  "@driverTotalEarnings": {"description": "Driver financial center: trip + bonus + tips + adjustments over all rows (migration 608)"},
   "grossEarnings": "Gross Earnings",
   "commissionRate": "Commission rate",
   "netEarnings": "Net Earnings",
@@ -2858,6 +2866,14 @@
     "placeholders": {
       "group": {}
     }
+  },
+  "checkoutCommissionRateMissing": "The commission rate for this order isn't set up yet, so it can't be completed. Please try again later.",
+  "@checkoutCommissionRateMissing": {
+    "description": "Checkout RPC error mapping (COMMISSION_RATE_MISSING, migrations 595/596)"
+  },
+  "checkoutIdempotencyMismatch": "Your order changed while it was being placed. Please review your cart and try again.",
+  "@checkoutIdempotencyMismatch": {
+    "description": "Checkout RPC error mapping (IDEMPOTENCY_MISMATCH, migration 608)"
   },
   "acceptRideWithFare": "Accept ride · {fare}",
   "@acceptRideWithFare": {

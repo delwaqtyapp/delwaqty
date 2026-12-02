@@ -483,6 +483,9 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
                             );
                             if (!mounted) return;
                             if (coupon != null) {
+                              // Display-only estimate: the server reprices
+                              // the order (create_order -> redeem_coupon) and
+                              // is authoritative for the discount.
                               double discount = 0;
                               switch (coupon.type) {
                                 case CouponType.percentage:

@@ -92,12 +92,12 @@ class OfferRepositoryImpl implements OfferRepository {
   Future<double> calculateDiscount(
     String offerId,
     double orderTotal,
-    List<String> productIds,
+    List<PricedOrderLine> lines,
   ) async {
     try {
       final offer = await getOfferById(offerId);
       if (offer == null) return 0;
-      return _dataSource.calculateDiscount(offer, orderTotal, productIds);
+      return _dataSource.calculateDiscount(offer, orderTotal, lines);
     } catch (e) {
       throw ServerException(message: e.toString());
     }

@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:delwaqty/core/errors/commission_rate_reporting.dart';
 import 'package:delwaqty/core/utils/rpc_result.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -22,9 +25,9 @@ class SupabaseDeliveryDataSource {
 
   /// Delivery service types the platform currently serves: every type in
   /// the rides.service_type check constraint (000_baseline) except 'ride'
-  /// and the retired 'pharmacy_delivery' (the constraint drops it in the
-  /// DB cleanup migration). Anything else, including unknown types, must
-  /// never surface as an offerable or active delivery on the driver app.
+  /// and one retired type the DB cleanup migration drops from the
+  /// constraint. Anything else, including unknown types, must never
+  /// surface as an offerable or active delivery on the driver app.
   static const Set<String> supportedDeliveryServiceTypes = {
     'food_delivery',
     'grocery_delivery',
@@ -382,8 +385,9 @@ class SupabaseDeliveryDataSource {
     String? recipientOtp,
     double? finalDistanceKm,
   }) async {
-    final map = _checkRpc(
-      await _client.rpc(
+    final dynamic res;
+    try {
+      res = await _client.rpc(
         'complete_delivery',
         params: {
           'p_ride_id': rideId,
@@ -392,8 +396,23 @@ class SupabaseDeliveryDataSource {
           'p_recipient_otp': recipientOtp,
           'p_final_distance': finalDistanceKm,
         },
-      ),
-    );
+      );
+    } catch (e) {
+      // The raise rolls the delivery back; report it out-of-band
+      // (migration 608) without delaying the error.
+      if (isCommissionRateMissingError(e)) {
+        unawaited(
+          reportCommissionRateMissing(
+            client: _client,
+            kind: 'driver',
+            referenceType: 'ride',
+            referenceId: rideId,
+          ),
+        );
+      }
+      rethrow;
+    }
+    final map = _checkRpc(res);
     return (map['fare'] as num?)?.toDouble() ?? 0.0;
   }
 

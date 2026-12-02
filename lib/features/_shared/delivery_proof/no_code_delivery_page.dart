@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:delwaqty/core/errors/commission_rate_reporting.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 
@@ -129,6 +130,17 @@ class _NoCodeDeliveryPageState extends ConsumerState<NoCodeDeliveryPage> {
               l.podWrongState,
             DeliveryProofException(code: 'driver_not_operational') =>
               l.driverNotOperational,
+            // The server raise arrives two ways: as a {success:false,
+            // reason} refusal (thrown above as DeliveryProofException) or
+            // as the raw PostgREST error from the RPC throw. Either way
+            // the driver gets the localized commission sentence, not the
+            // generic proof error. Anything else keeps l.podError: it is
+            // the proof-specific sentence ("your delivery has not been
+            // confirmed"), which appErrorText's generic mapping would lose.
+            DeliveryProofException(code: 'COMMISSION_RATE_MISSING') =>
+              l.checkoutCommissionRateMissing,
+            _ when isCommissionRateMissingError(error) =>
+              l.checkoutCommissionRateMissing,
             _ => l.podError,
           },
         );

@@ -53,3 +53,42 @@ class DriverEarning {
   final String? description;
   final DateTime createdAt;
 }
+
+/// Server-side earnings totals (migration 608). Computed over ALL rows by
+/// the database — never by summing a capped, paginated client list.
+class DriverEarningsSummary {
+  const DriverEarningsSummary({
+    required this.tripNet,
+    required this.bonus,
+    required this.tips,
+    required this.withdrawals,
+    required this.total,
+    required this.count,
+    required this.currency,
+    this.adjustments = 0,
+  });
+
+  final double tripNet;
+  final double bonus;
+  final double tips;
+  final double withdrawals;
+
+  /// Correction rows (type 'adjustment', migration 608): counted in
+  /// [total] and [count] alongside trips/bonus/tips; withdrawals are
+  /// reported separately and never counted.
+  final double adjustments;
+  final double total;
+  final int count;
+  final String currency;
+
+  static const empty = DriverEarningsSummary(
+    tripNet: 0,
+    bonus: 0,
+    tips: 0,
+    withdrawals: 0,
+    adjustments: 0,
+    total: 0,
+    count: 0,
+    currency: 'EGP',
+  );
+}

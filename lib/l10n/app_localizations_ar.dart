@@ -3181,6 +3181,14 @@ class AppLocalizationsAr extends AppLocalizations {
   String get retryNow => 'أعد المحاولة الآن';
 
   @override
+  String get trackingNotFound =>
+      'تعذّر العثور على التوصيل. قد يكون قد أُلغي أو أُخفي.';
+
+  @override
+  String get trackingLoadTimeout =>
+      'ما زال تحميل التوصيل جاريًا. تحقق من اتصالك وحاول مجددًا.';
+
+  @override
   String get yesterday => 'أمس';
 
   @override
@@ -5560,6 +5568,15 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get driverNetEarningsRecent => 'صافي مكاسب آخر الرحلات';
+
+  @override
+  String get driverTripNetEarnings => 'صافي مكاسب الرحلات';
+
+  @override
+  String get driverEarningsAdjustments => 'التسويات (تصحيحات)';
+
+  @override
+  String get driverTotalEarnings => 'إجمالي المكاسب';
 
   @override
   String get grossEarnings => 'إجمالي المكاسب الخام';
@@ -8229,6 +8246,14 @@ class AppLocalizationsAr extends AppLocalizations {
   String checkoutModifierMaxExceeded(Object group) {
     return 'تم اختيار عدد كبير من الخيارات لـ: $group';
   }
+
+  @override
+  String get checkoutCommissionRateMissing =>
+      'لم يتم إعداد نسبة العمولة لهذا الطلب بعد، لذلك لا يمكن إتمامه. يُرجى المحاولة لاحقاً.';
+
+  @override
+  String get checkoutIdempotencyMismatch =>
+      'تغيّر طلبك أثناء إرساله. يُرجى مراجعة السلة والمحاولة مرة أخرى.';
 
   @override
   String acceptRideWithFare(Object fare) {

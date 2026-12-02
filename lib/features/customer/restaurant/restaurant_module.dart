@@ -12,7 +12,6 @@ import 'package:delwaqty/features/customer/restaurant/data/datasources/remote/su
 import 'package:delwaqty/features/customer/restaurant/data/datasources/remote/supabase_offer_data_source.dart';
 import 'package:delwaqty/features/customer/restaurant/data/datasources/remote/supabase_reservation_data_source.dart';
 import 'package:delwaqty/features/customer/restaurant/data/datasources/remote/supabase_order_tracking_data_source.dart';
-import 'package:delwaqty/features/customer/restaurant/data/datasources/remote/supabase_inventory_data_source.dart';
 import 'package:delwaqty/features/customer/restaurant/data/repositories/branch_repository_impl.dart';
 import 'package:delwaqty/features/customer/restaurant/data/repositories/working_hours_repository_impl.dart';
 import 'package:delwaqty/features/customer/restaurant/data/repositories/delivery_zone_repository_impl.dart';
@@ -21,7 +20,6 @@ import 'package:delwaqty/features/customer/restaurant/data/repositories/restaura
 import 'package:delwaqty/features/customer/restaurant/data/repositories/offer_repository_impl.dart';
 import 'package:delwaqty/features/customer/restaurant/data/repositories/reservation_repository_impl.dart';
 import 'package:delwaqty/features/customer/restaurant/data/repositories/order_tracking_repository_impl.dart';
-import 'package:delwaqty/features/customer/restaurant/data/repositories/inventory_repository_impl.dart';
 import 'package:delwaqty/features/customer/restaurant/domain/repositories/branch_repository.dart';
 import 'package:delwaqty/features/customer/restaurant/domain/repositories/working_hours_repository.dart';
 import 'package:delwaqty/features/customer/restaurant/domain/repositories/delivery_zone_repository.dart';
@@ -30,7 +28,6 @@ import 'package:delwaqty/features/customer/restaurant/domain/repositories/restau
 import 'package:delwaqty/features/customer/restaurant/domain/repositories/offer_repository.dart';
 import 'package:delwaqty/features/customer/restaurant/domain/repositories/reservation_repository.dart';
 import 'package:delwaqty/features/customer/restaurant/domain/repositories/order_tracking_repository.dart';
-import 'package:delwaqty/features/customer/restaurant/domain/repositories/inventory_repository.dart';
 import 'package:delwaqty/features/customer/restaurant/presentation/pages/restaurant_detail_page.dart';
 import 'package:delwaqty/features/customer/restaurant/presentation/pages/restaurant_menu_page.dart';
 import 'package:delwaqty/features/customer/restaurant/presentation/pages/restaurant_offers_page.dart';
@@ -81,11 +78,6 @@ final orderTrackingRepositoryProvider = Provider<OrderTrackingRepository>(
   (ref) => OrderTrackingRepositoryImpl(
     ref.watch(supabaseOrderTrackingDataSourceProvider),
   ),
-);
-
-final inventoryRepositoryProvider = Provider<InventoryRepository>(
-  (ref) =>
-      InventoryRepositoryImpl(ref.watch(supabaseInventoryDataSourceProvider)),
 );
 
 class RestaurantModule extends FeatureModule {

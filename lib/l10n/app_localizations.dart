@@ -6170,6 +6170,18 @@ abstract class AppLocalizations {
   /// **'Retry now'**
   String get retryNow;
 
+  /// No description provided for @trackingNotFound.
+  ///
+  /// In en, this message translates to:
+  /// **'Delivery not found. It may have been cancelled or hidden.'**
+  String get trackingNotFound;
+
+  /// No description provided for @trackingLoadTimeout.
+  ///
+  /// In en, this message translates to:
+  /// **'Still loading the delivery. Check your connection and try again.'**
+  String get trackingLoadTimeout;
+
   /// No description provided for @yesterday.
   ///
   /// In en, this message translates to:
@@ -10729,6 +10741,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Net earnings (recent trips)'**
   String get driverNetEarningsRecent;
+
+  /// Driver financial center: trip rows only, net of commission (excludes bonus, tips and adjustments); the total card is the honest net figure
+  ///
+  /// In en, this message translates to:
+  /// **'Trip earnings (net)'**
+  String get driverTripNetEarnings;
+
+  /// Driver financial center: correction rows (type 'adjustment', migration 608); shown only when non-zero
+  ///
+  /// In en, this message translates to:
+  /// **'Adjustments (corrections)'**
+  String get driverEarningsAdjustments;
+
+  /// Driver financial center: trip + bonus + tips + adjustments over all rows (migration 608)
+  ///
+  /// In en, this message translates to:
+  /// **'Total earnings'**
+  String get driverTotalEarnings;
 
   /// No description provided for @grossEarnings.
   ///
@@ -15715,6 +15745,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Too many options chosen for: {group}'**
   String checkoutModifierMaxExceeded(Object group);
+
+  /// Checkout RPC error mapping (COMMISSION_RATE_MISSING, migrations 595/596)
+  ///
+  /// In en, this message translates to:
+  /// **'The commission rate for this order isn\'t set up yet, so it can\'t be completed. Please try again later.'**
+  String get checkoutCommissionRateMissing;
+
+  /// Checkout RPC error mapping (IDEMPOTENCY_MISMATCH, migration 608)
+  ///
+  /// In en, this message translates to:
+  /// **'Your order changed while it was being placed. Please review your cart and try again.'**
+  String get checkoutIdempotencyMismatch;
 
   /// Driver offer accept button
   ///

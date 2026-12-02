@@ -198,6 +198,7 @@ jobs:
           -f supabase/tests/606_egp_only_sweep_test.sql
           -f supabase/tests/607_commission_residuals_test.sql
           -f supabase/tests/603_admin_permissions_hardening_regression.sql
+          -f supabase/tests/608_platform_discovery_8_25_test.sql
           -f supabase/tests/609_platform_review_residuals_test.sql
           -f supabase/tests/610_admin_sweep_leftovers_test.sql
           -f supabase/tests/611_badge_owner_docless_grant_test.sql

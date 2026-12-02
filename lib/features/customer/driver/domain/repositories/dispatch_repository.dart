@@ -20,7 +20,13 @@ abstract interface class DispatchRepository {
 
   Future<DriverStats> getDashboardStats(String driverId);
 
-  Future<List<DriverEarning>> getEarnings(String driverId, {int limit = 30});
+  Future<DriverEarningsSummary> getEarningsSummary(String driverId);
+
+  Future<List<DriverEarning>> getEarnings(
+    String driverId, {
+    int limit = 30,
+    String? type,
+  });
 
   Future<String> requestWithdrawal(
     String driverId,

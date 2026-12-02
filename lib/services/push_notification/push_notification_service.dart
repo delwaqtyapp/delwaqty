@@ -86,12 +86,25 @@ Future<void> _initLocalNotifications() async {
 }
 
 Future<void> _showNotification(RemoteMessage message) async {
+  // Data-only messages (no notification payload) used to be dropped
+  // silently (Area A finding 21). Build from message.data instead.
+  // NO audience gate here: this runs in the background isolate, which has
+  // no Ref and never learns the running flavor — _activeFlavor defaults to
+  // customer there, so gating dropped audience-tagged driver/merchant/
+  // provider pushes while backgrounded (worse than no gate at all). The
+  // server already targets by flavor (tokens are registered per-flavor),
+  // and the foreground + realtime paths still gate with the real flavor.
   final notification = message.notification;
-  if (notification == null) return;
+  final title =
+      notification?.title ??
+      (message.data['title'] as String?) ??
+      (_deviceIsEnglish ? 'Delwaqty' : 'دلوقتي');
+  final body = notification?.body ?? message.data['body'] as String?;
   await _showLocalNotification(
-    title: notification.title,
-    body: notification.body,
+    title: title,
+    body: body,
     payload: jsonEncode(message.data),
+    stableId: message.data['notification_id'] as String?,
   );
 }
 
@@ -99,10 +112,18 @@ Future<void> _showLocalNotification({
   String? title,
   String? body,
   String? payload,
+  String? stableId,
 }) async {
   if (title == null && body == null) return;
   await _localNotifications.show(
-    id: (title ?? body).hashCode,
+    // Never bare (title ?? body).hashCode: same-title messages collided
+    // and overwrote each other. Prefer the stable notification id (which
+    // also dedupes re-delivery); otherwise mix in the wall clock.
+    id: stableId != null
+        ? stableId.hashCode & 0x7fffffff
+        : (DateTime.now().millisecondsSinceEpoch.remainder(1 << 31) ^
+                  (title ?? body ?? '').hashCode) &
+              0x7fffffff,
     title: title,
     body: body,
     notificationDetails: NotificationDetails(
@@ -168,11 +189,32 @@ Map<String, dynamic>? _pendingPushTap;
 
 /// True when an incoming message's audience matches the running flavor.
 /// Untagged legacy messages (no audience) are shown, matching backend behavior
-/// for untagged tokens.
-bool _audienceMatches(Map<String, dynamic> data) {
+/// for untagged tokens. [flavor] overrides the cached [_activeFlavor]: tap
+/// handlers resolve it from the navigator context (cold start can reach a
+/// tap before initialize() sets [_activeFlavor], so the customer default
+/// would wrongly drop a driver/merchant/provider tap).
+bool _audienceMatches(Map<String, dynamic> data, {AppFlavor? flavor}) {
   final raw = (data['audience'] ?? '').toString().trim().toLowerCase();
   if (raw.isEmpty || raw == 'all' || raw == 'broadcast') return true;
-  return raw == _activeFlavor.name;
+  return raw == (flavor ?? _activeFlavor).name;
+}
+
+/// The running flavor as seen from any live navigator context, falling
+/// back to the cached [_activeFlavor]. Main-isolate only: the background
+/// isolate has no navigator context (and must not gate at all — see
+/// [_showNotification]).
+AppFlavor _resolveFlavor() {
+  final anyContext =
+      rootNavigatorKey.currentContext ??
+      adminNavigatorKey.currentContext ??
+      driverRootNavigatorKey.currentContext ??
+      providerRootNavigatorKey.currentContext;
+  if (anyContext == null) return _activeFlavor;
+  try {
+    return ProviderScope.containerOf(anyContext).read(appFlavorProvider);
+  } catch (_) {
+    return _activeFlavor;
+  }
 }
 
 /// Drops [data] into [_pendingPushTap] and polls until a navigator context is
@@ -212,12 +254,18 @@ void _routeWhenReady(Map<String, dynamic> data, {int attempts = 0}) {
 }
 
 void _handleNotificationTap(Map<String, dynamic> data) {
-  // Read-state first: a tap is a read even if routing cannot run yet.
+  // Audience check FIRST (Area A finding 22): the old code marked the
+  // notification read before checking the audience, so tapping a
+  // wrong-audience notification wrongly marked the user's own copy read.
+  // (The update itself is still scoped to the user's own rows by the
+  // notifications UPDATE policy — this fix is ordering, not scoping.)
+  // Resolve the flavor from the navigator context: on a cold-start tap
+  // _activeFlavor may still be its customer default.
+  if (!_audienceMatches(data, flavor: _resolveFlavor())) return;
   final tapId = data['notification_id'] as String?;
   if (tapId != null && tapId.isNotEmpty) {
     _markNotificationRead(tapId);
   }
-  if (!_audienceMatches(data)) return;
   final chatRoomId = data['chat_room_id'] as String?;
   if (chatRoomId != null && chatRoomId.isNotEmpty) {
     // Resolve the ACTIVE flavor navigator: rootNavigatorKey only exists
@@ -300,6 +348,14 @@ class PushNotificationService {
           FirebaseMessaging.onMessage.listen(_handleForegroundMessage);
           FirebaseMessaging.onMessageOpenedApp.listen(_handleBackgroundMessage);
 
+          // Set the flavor BEFORE handling the initial message: on a
+          // cold-start tap there may be no navigator context yet, so
+          // _resolveFlavor() falls back to _activeFlavor — and until this
+          // line it was still the customer default, which would wrongly
+          // drop a driver/merchant/provider-audience tap. Reading the
+          // provider from the injected Ref has no dependency on messaging
+          // state, so moving it above getInitialMessage() is safe.
+          _activeFlavor = _ref.read(appFlavorProvider);
           final initialMessage = await _messaging.getInitialMessage();
           if (initialMessage != null) {
             _handleBackgroundMessage(initialMessage);
@@ -308,7 +364,6 @@ class PushNotificationService {
           _logger.i('Push notification permission denied');
         }
 
-        _activeFlavor = _ref.read(appFlavorProvider);
         _localAndFcmReady = true;
       }
 
@@ -443,12 +498,14 @@ class PushNotificationService {
 
   void _handleBackgroundMessage(RemoteMessage message) {
     _logger.i('Opened message: ${message.notification?.title}');
-    // A tap is a read even when the router is not built yet (cold start).
+    // Audience check FIRST (Area A finding 22): never mark a
+    // wrong-audience notification read. Resolve the flavor from the
+    // navigator context (see _handleNotificationTap).
+    if (!_audienceMatches(message.data, flavor: _resolveFlavor())) return;
     final openedId = message.data['notification_id'] as String?;
     if (openedId != null && openedId.isNotEmpty) {
       _markNotificationRead(openedId);
     }
-    if (!_audienceMatches(message.data)) return;
     _routeWhenReady(Map<String, dynamic>.from(message.data));
   }
 

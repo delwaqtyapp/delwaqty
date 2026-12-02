@@ -1,5 +1,7 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:delwaqty/core/utils/row_parsing.dart';
 import 'package:delwaqty/services/supabase/supabase_service.dart';
 import 'package:delwaqty/features/customer/ride/domain/entities/ride.dart';
 
@@ -17,7 +19,12 @@ class DeliveryTripTrackingSource {
   DeliveryTripTrackingSource(this._client);
   final SupabaseClient _client;
   static const _ridesTable = 'rides';
+
+  /// Throws [FormatException] when the row has no usable id; the stream
+  /// skips such rows instead of failing the whole tracking view (25).
   Ride _rideFromRow(Map<String, dynamic> row) {
+    final id = safeId(row, 'id');
+    if (id == null) throw const FormatException('ride row has no id');
     final statusStr = row['status'] as String? ?? 'searching';
     final status = RideStatus.values.firstWhere(
       (s) => s.name == statusStr,
@@ -29,8 +36,8 @@ class DeliveryTripTrackingSource {
       orElse: () => RideType.motorcycle,
     );
     return Ride(
-      id: row['id'] as String,
-      riderId: row['rider_id'] as String,
+      id: id,
+      riderId: safeString(row, 'rider_id'),
       driverId: row['driver_id'] as String?,
       driverName: row['driver_name'] as String?,
       driverPhone: row['driver_phone'] as String?,
@@ -38,11 +45,11 @@ class DeliveryTripTrackingSource {
       vehicleType: row['vehicle_type'] as String?,
       vehiclePlate: row['vehicle_plate'] as String?,
       vehicleColor: row['vehicle_color'] as String?,
-      pickupLatitude: (row['pickup_latitude'] as num).toDouble(),
-      pickupLongitude: (row['pickup_longitude'] as num).toDouble(),
+      pickupLatitude: safeDouble(row, 'pickup_latitude'),
+      pickupLongitude: safeDouble(row, 'pickup_longitude'),
       pickupAddress: row['pickup_address'] as String? ?? '',
-      dropoffLatitude: (row['dropoff_latitude'] as num).toDouble(),
-      dropoffLongitude: (row['dropoff_longitude'] as num).toDouble(),
+      dropoffLatitude: safeDouble(row, 'dropoff_latitude'),
+      dropoffLongitude: safeDouble(row, 'dropoff_longitude'),
       dropoffAddress: row['dropoff_address'] as String? ?? '',
       rideType: rideType,
       status: status,
@@ -55,42 +62,50 @@ class DeliveryTripTrackingSource {
       promoCode: row['promo_code'] as String?,
       paymentMethod: row['payment_method'] as String? ?? 'cash',
       paymentStatus: row['payment_status'] as String? ?? 'pending',
-      cashCollectedAt: row['cash_collected_at'] != null
-          ? DateTime.parse(row['cash_collected_at'] as String)
-          : null,
+      cashCollectedAt: safeDateTime(row, 'cash_collected_at'),
       currency: row['currency'] as String? ?? 'EGP',
       distance: (row['distance'] as num?)?.toDouble(),
       estimatedMinutes: (row['estimated_minutes'] as num?)?.toInt(),
       driverLatitude: (row['driver_latitude'] as num?)?.toDouble(),
       driverLongitude: (row['driver_longitude'] as num?)?.toDouble(),
-      createdAt: DateTime.parse(row['created_at'] as String),
-      matchedAt: row['matched_at'] != null
-          ? DateTime.parse(row['matched_at'] as String)
-          : null,
-      arrivedAt: row['arrived_at'] != null
-          ? DateTime.parse(row['arrived_at'] as String)
-          : null,
-      startedAt: row['started_at'] != null
-          ? DateTime.parse(row['started_at'] as String)
-          : null,
-      completedAt: row['completed_at'] != null
-          ? DateTime.parse(row['completed_at'] as String)
-          : null,
-      cancelledAt: row['cancelled_at'] != null
-          ? DateTime.parse(row['cancelled_at'] as String)
-          : null,
+      createdAt:
+          safeDateTime(row, 'created_at') ??
+          DateTime.fromMillisecondsSinceEpoch(0),
+      matchedAt: safeDateTime(row, 'matched_at'),
+      arrivedAt: safeDateTime(row, 'arrived_at'),
+      startedAt: safeDateTime(row, 'started_at'),
+      completedAt: safeDateTime(row, 'completed_at'),
+      cancelledAt: safeDateTime(row, 'cancelled_at'),
       cancellationReason: row['cancellation_reason'] as String?,
       isSharedTrip: row['is_shared_trip'] as bool? ?? false,
       emergencyContactId: row['emergency_contact_id'] as String?,
     );
   }
 
-  Stream<Ride> watchRide(String rideId) {
-    return _client
+  /// A missing/hidden ride used to produce an empty stream forever, so the
+  /// tracking page stayed on the shimmer (Area A finding 24). Now a
+  /// one-shot fetch runs first: no row → [StateError] `ride_not_found`,
+  /// which the page renders as an error state with retry.
+  Stream<Ride> watchRide(String rideId) async* {
+    final first = await _client
+        .from(_ridesTable)
+        .select('id')
+        .eq('id', rideId)
+        .maybeSingle();
+    if (first == null) throw StateError('ride_not_found');
+    yield* _client
         .from(_ridesTable)
         .stream(primaryKey: ['id'])
         .eq('id', rideId)
-        .map((rows) => rows.isNotEmpty ? _rideFromRow(rows.first) : null)
+        .map((rows) {
+          if (rows.isEmpty) return null;
+          try {
+            return _rideFromRow(rows.first);
+          } catch (e) {
+            debugPrint('Skipping bad ride row ${rows.first['id']}: $e');
+            return null;
+          }
+        })
         .where((ride) => ride != null)
         .cast<Ride>();
   }

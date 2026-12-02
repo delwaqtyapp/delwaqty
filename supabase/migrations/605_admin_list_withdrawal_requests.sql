@@ -18,6 +18,22 @@
 --
 -- NOTE (CI round 2): no top-level BEGIN/COMMIT — the migration runner owns
 -- the transaction (same fix as 601).
+--
+-- NOTE (CI round 4): the RPC below selects r.reviewed_by,
+-- r.rejection_reason and r.paid_by, but the baseline withdrawal_requests
+-- table (000) has none of those columns — they are written by 601's review
+-- RPCs (admin_review_withdrawal / admin_mark_withdrawal_paid), and 601 is a
+-- sibling branch not present in this PR's CI run, so the function failed
+-- with "column r.reviewed_by does not exist". The columns are added here
+-- with IF NOT EXISTS so 605 is self-contained: a no-op once 601 (which
+-- merges before 605) has added them. The Dart entity parses all three
+-- fields from this RPC's rows and the review page displays the rejection
+-- reason, so dropping them from the RPC/test instead would break the UI.
+
+ALTER TABLE public.withdrawal_requests
+  ADD COLUMN IF NOT EXISTS reviewed_by uuid,
+  ADD COLUMN IF NOT EXISTS rejection_reason text,
+  ADD COLUMN IF NOT EXISTS paid_by uuid;
 
 CREATE OR REPLACE FUNCTION public.admin_list_withdrawal_requests(
   p_status text DEFAULT 'pending', p_limit integer DEFAULT 50)

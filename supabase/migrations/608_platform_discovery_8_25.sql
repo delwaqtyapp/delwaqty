@@ -1,42 +1,25 @@
 -- 608: Area A discovery findings 8-25 (platform) — SQL half.
 -- No top-level BEGIN/COMMIT: the applier owns the transaction.
--- Base: master 1da91534. Migration number 608: 605 is taken (admin money
--- review UI, PR #389), 606 is taken (Area E EGP sweep), 607 is taken
--- (Area D commissions residuals, branch fix/commissions-residuals, commit
--- ed8ad514 — this file was first drafted as 607 and renumbered 2026-12-02).
--- 608 verified free at master HEAD and in all sibling night workspaces
--- (delwaqty-night-admin/commissions/discovery/egp/review: no 608_* file,
--- no 608 migration reference; remaining "608" hits are geo-seed/UUID data).
--- MERGE ORDER (binding; recorded here because it affects this branch):
---   604 -> 600 -> 607 -> 608.
--- 604 must land before 600 (604's A0 md5-pins the 533
--- _direct_commission_post body, so 604 aborts if 600 landed first), 600
--- must land before 607 (600 redefines merchant_complete_order wholesale),
--- and 608 must land last of the four: its DO $do12$ loop rewrites every
--- live function body that still calls is_merchant_owner(, and its expected
--- rewritten set (25 functions, listed at DO $do12$) was derived for
--- master + 604 + 600 + 607.
---   Verified against the live sibling files (2026-12-02): 600's N1 body
--- uses _is_merchant_owner_only (commit cdd478c1 on fix/commissions-n1-n4;
--- zero is_merchant_owner( calls in 600_commission_silent_rates.sql), so
--- with 600 landed first the loop naturally skips merchant_complete_order;
--- 607's swap (607_commission_residuals.sql) counts public.is_merchant_owner(
--- in merchant_complete_order and skips when the count is 0 AND
--- _is_merchant_owner_only( is present, so it also passes cleanly after 600.
--- If 608 landed before 607 without 600, 607's swap would abort (0 calls,
--- not owner-only): 608's loop would have rewritten the call to
--- _merchant_owner_or_scoped_admin( instead. 604 contains no
--- is_merchant_owner( call and redefines none of the 25. If any other
--- branch lands first and adds or removes an is_merchant_owner( caller,
--- DO $do12$ fails loudly naming the unexpected function; re-derive the
--- expected list from the repo (method in ADR-143) instead of weakening it.
+-- Base: master a488d0bf. Migration number 608: 605 (admin money review UI),
+-- 606 (EGP sweep) and 607 (commissions residuals) are taken; 609 onward are
+-- taken by later migrations.
+-- APPLY ORDER: 604 -> 606 -> 607 -> 608 -> 616 (this is also the sorted
+-- order a fresh database such as CI uses). 608 must apply after 607: its
+-- DO $do12$ loop rewrites every live function body that still calls
+-- is_merchant_owner(, and its expected set (25 functions, listed at
+-- DO $do12$) was derived for master with 604 and 607 applied.
+-- merchant_complete_order: 607's swap turns its one is_merchant_owner( call
+-- into _is_merchant_owner_only(, so by the time 608 runs the function has
+-- no is_merchant_owner( call and the loop never meets it. 616 later
+-- redefines merchant_complete_order with _is_merchant_owner_only( as well.
+-- 604 contains no is_merchant_owner( call and redefines none of the 25. If
+-- another migration adds or removes an is_merchant_owner( caller before
+-- this one, DO $do12$ fails loudly naming the unexpected function;
+-- re-derive the expected list instead of weakening the check.
 --
 -- Item 10 is covered by item 8 (same root cause); no separate code.
--- Item 12 overlaps Area D (commissions residuals): 607's one-call swap of
--- merchant_complete_order composes with this migration in the merge order
--- above (600 first makes 607's swap a clean skip, and 608's loop then
--- skips the function too). No rebase/drop of either branch is needed as
--- long as the order 604 -> 600 -> 607 -> 608 is kept.
+-- Item 12 overlaps the commissions residuals (607): 607's one-call swap of
+-- merchant_complete_order runs first, so 608's loop skips that function.
 -- Item 15 needs no migration (server already enforces merchant scope).
 -- Item 17: zero policies already deny anon/authenticated, so revoking
 -- grants changes no working behaviour; it removes the live-grant hazard.
@@ -67,7 +50,7 @@
 -- back (fail-loud stays); the alert is recorded out-of-band by the client
 -- calling report_commission_rate_missing when it sees the
 -- COMMISSION_RATE_MISSING error. The admin watch page that would surface
--- commission_rate_watch is DESCOPEd to a tracked follow-up (ADR-143);
+-- commission_rate_watch is DESCOPEd to a tracked follow-up;
 -- until it exists, a country admin reads the view / events table directly.
 
 -- ============================ 8: alerting ============================
@@ -291,15 +274,15 @@ REVOKE ALL ON FUNCTION public._merchant_owner_or_scoped_admin(uuid) FROM PUBLIC;
 --
 -- GUARD: the loop asserts the exact rewritten set. Expected = 25 functions
 -- (re-derived 2026-12-02 by scripts/derive_item12_expected.py for
--- master + 604 + 600 + 607; method in ADR-143): the 34 functions in the
+-- master + 604 + 607; method in scripts/derive_item12_expected.py): the 34 functions in the
 -- last-CREATE-per-function text scan whose stored body contains
 -- is_merchant_owner(, minus the 8 that 589 already rewrote to
 -- _is_merchant_owner_only (cashier_apply_moh_prices, cashier_daily_close,
 -- cashier_set_reorder_level, cashier_shortage_list, cashier_sync_pull,
 -- cashier_sync_push, pos_create_sale, pos_insurance_statement — their
 -- last CREATE predates 589, so a text scan still shows the call, but the
--- live body no longer has it), minus merchant_complete_order (600's N1
--- body uses _is_merchant_owner_only). CORRECTION 2026-12-02: the first
+-- live body no longer has it), minus merchant_complete_order (607's swap
+-- makes it use _is_merchant_owner_only). CORRECTION 2026-12-02: the first
 -- version of this comment said "32 minus 6" — both numbers were wrong by
 -- 2 (the earlier derivation missed pos_create_sale and cashier_sync_push);
 -- the re-derivation proves 34 - 8 - 1 = 25, and that the only wrong entry
@@ -319,17 +302,7 @@ REVOKE ALL ON FUNCTION public._merchant_owner_or_scoped_admin(uuid) FROM PUBLIC;
 -- defaults, no OUT/TABLE columns), canonical type names ('timestamp with
 -- time zone', not 'timestamptz') — exactly the form
 -- scripts/derive_item12_expected.py produces.
--- LAND-ORDER ALLOWANCE: standalone (master + 608 only, i.e. CI) one extra
--- live caller exists — merchant_complete_order(uuid). It is gone in the
--- binding merge order: 600's N1 body uses _is_merchant_owner_only and
--- 607's swap removes the call, so the loop never meets it there. The
--- guard therefore rewrites it when present (the post-check below requires
--- no live body to still contain the call) but counts it separately in
--- v_extra_rewritten — at most this one named function — and still
--- requires exactly the 25 expected rewrites and aborts on any other
--- unexpected caller. This is not a weakening of the guard: the allowed
--- extra is a single named function, and the allowance is temporary — it
--- disappears from the live set the moment 600/607 land.
+-- No allowance for extra callers: any caller outside the 25 aborts.
 DO $do12$
 DECLARE
   r record; v_def text; v_new text;
@@ -360,10 +333,6 @@ DECLARE
     'staff_admin_sync_complete(uuid, uuid)',
     'staff_admin_sync_failed(uuid, uuid)'];
   v_rewritten text[] := ARRAY[]::text[];
-  -- Land-order extra(s): see the header comment. Rewritten when present,
-  -- counted separately, never a member of v_expected.
-  v_allowed_extra text[] := ARRAY['merchant_complete_order(uuid)'];
-  v_extra_rewritten text[] := ARRAY[]::text[];
   v_sig text;
 BEGIN
   FOR r IN SELECT p.oid, p.proname, p.proargtypes FROM pg_proc p
@@ -379,7 +348,7 @@ BEGIN
     v_sig := r.proname || '(' ||
       array_to_string(ARRAY(SELECT format_type(a, NULL)
                               FROM unnest(r.proargtypes::oid[]) AS a), ', ') || ')';
-    IF NOT (v_sig = ANY(v_expected) OR v_sig = ANY(v_allowed_extra)) THEN
+    IF NOT (v_sig = ANY(v_expected)) THEN
       RAISE EXCEPTION '608/12: unexpected is_merchant_owner caller %, re-derive the expected list before applying', v_sig;
     END IF;
     v_def := pg_get_functiondef(r.oid);
@@ -390,20 +359,12 @@ BEGIN
     -- _is_merchant_owner_only( (no 'is_merchant_owner(' substring either).
     IF v_new <> v_def THEN
       EXECUTE v_new;
-      IF v_sig = ANY(v_expected) THEN
-        v_rewritten := v_rewritten || v_sig;
-      ELSE
-        v_extra_rewritten := v_extra_rewritten || v_sig;
-      END IF;
+      v_rewritten := v_rewritten || v_sig;
     END IF;
   END LOOP;
   IF array_length(v_rewritten, 1) IS DISTINCT FROM 25 THEN
     RAISE EXCEPTION '608/12: rewrote % functions, expected 25: %',
       COALESCE(array_length(v_rewritten, 1), 0), v_rewritten;
-  END IF;
-  IF COALESCE(array_length(v_extra_rewritten, 1), 0) > array_length(v_allowed_extra, 1) THEN
-    RAISE EXCEPTION '608/12: rewrote % land-order extra callers, expected at most %: %',
-      array_length(v_extra_rewritten, 1), array_length(v_allowed_extra, 1), v_extra_rewritten;
   END IF;
   FOREACH v_sig IN ARRAY v_expected LOOP
     IF NOT (v_sig = ANY(v_rewritten)) THEN
@@ -418,7 +379,7 @@ BEGIN
                 AND p.prosrc LIKE '%is_merchant_owner(%') THEN
     RAISE EXCEPTION '608/12: is_merchant_owner( still present after the rewrite loop';
   END IF;
-  RAISE NOTICE '608/12: rewrote % functions to _merchant_owner_or_scoped_admin (+ % land-order extra)', array_length(v_rewritten, 1), COALESCE(array_length(v_extra_rewritten, 1), 0);
+  RAISE NOTICE '608/12: rewrote % functions to _merchant_owner_or_scoped_admin', array_length(v_rewritten, 1);
 END $do12$;
 
 -- Global redefine: owner only. Any later caller that needs admin access
@@ -740,7 +701,7 @@ SELECT id,
     is_online
    FROM drivers d
   WHERE ((is_online = true) AND (is_verified = true));
-ALTER VIEW public.driver_directory SET (security_invoker = true);
+ALTER VIEW public.driver_directory SET (security_invoker = true, security_barrier = true);
 REVOKE ALL ON public.driver_directory FROM anon, authenticated;
 GRANT SELECT ON public.driver_directory TO authenticated;
 -- DROP VIEW also dropped the baseline's service_role / postgres SELECT

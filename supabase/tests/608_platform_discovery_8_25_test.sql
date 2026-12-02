@@ -510,6 +510,10 @@ DO $$ BEGIN
     WHERE table_schema = 'public' AND table_name = 'driver_directory'
       AND column_name = 'vehicle_type'),
     '18: capability columns must remain';
+  ASSERT (SELECT 'security_invoker=true' = ANY(reloptions) FROM pg_class WHERE oid = 'public.driver_directory'::regclass),
+    '18: driver_directory must keep security_invoker=true';
+  ASSERT (SELECT 'security_barrier=true' = ANY(reloptions) FROM pg_class WHERE oid = 'public.driver_directory'::regclass),
+    '18: driver_directory must keep security_barrier=true';
 END $$;
 
 -- 19: atomic stock delta updates both tables; absolute set is consistent.

@@ -9017,6 +9017,59 @@ class AppLocalizationsAr extends AppLocalizations {
   @override
   String get adminPayoutManualNote =>
       'الموافقة تسجّل الخصم في حساب التاجر فقط. التحويل الفعلي (إنستاباي أو فودافون كاش أو نقداً) يتم يدوياً بواسطة الفريق.';
+  @override
+  String get adminWithdrawalApproveBody =>
+      'وافق على هذا السحب. تم حجز المبلغ من رصيد الكابتن عند إنشاء الطلب.';
+
+  @override
+  String get adminWithdrawalApproved => 'تمت الموافقة على السحب';
+
+  @override
+  String get adminWithdrawalRejected =>
+      'تم رفض السحب — وتمت إعادة المبلغ المحجوز إلى الكابتن';
+
+  @override
+  String get adminWithdrawalMarkedPaid => 'تم تعيين السحب كمدفوع';
+
+  @override
+  String get adminWithdrawalMarkPaid => 'تعيين كمدفوع';
+
+  @override
+  String get adminWithdrawalMarkPaidBody =>
+      'تسجيل أن التحويل البنكي لهذا السحب تم؟';
+
+  @override
+  String get adminWithdrawalManualNote =>
+      'الموافقة تعني فقط التصريح بالتحويل. تم حجز المبلغ من رصيد الكابتن عند إنشاء الطلب؛ وتعيينه كمدفوع يسجل فقط أن التحويل البنكي تم.';
+
+  @override
+  String get adminWithdrawalRejectHint => 'السبب الذي يظهر للكابتن';
+
+  @override
+  String get adminWithdrawalNone => 'لا توجد طلبات سحب';
+
+  @override
+  String get adminPayoutReverse => 'عكس السحب';
+
+  @override
+  String get adminPayoutReverseHint => 'السبب الذي يظهر للتاجر';
+
+  @override
+  String get adminPayoutReversed => 'تم عكس السحب';
+
+  @override
+  String get adminPayoutMarkedPaid => 'تم تعيين السحب كمدفوع';
+
+  @override
+  String get adminPayoutMarkPaid => 'تعيين كمدفوع';
+
+  @override
+  String get adminPayoutMarkPaidBody =>
+      'تسجيل أن التحويل البنكي لهذا السحب تم؟';
+
+  @override
+  String get payoutStatusReversed => 'تم عكسه';
+
 
   @override
   String get cartConflictTitle => 'عربة جديدة؟';

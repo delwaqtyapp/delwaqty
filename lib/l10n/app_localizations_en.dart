@@ -9101,6 +9101,59 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get adminPayoutManualNote =>
       'Approving only records the debit in the merchant ledger. The actual transfer (InstaPay, Vodafone Cash or cash) is done manually by staff.';
+  @override
+  String get adminWithdrawalApproveBody =>
+      'Approve this withdrawal. The amount was already held from the driver's balance when the request was created.';
+
+  @override
+  String get adminWithdrawalApproved => 'Withdrawal approved';
+
+  @override
+  String get adminWithdrawalRejected =>
+      'Withdrawal rejected — the held amount was returned to the driver';
+
+  @override
+  String get adminWithdrawalMarkedPaid => 'Withdrawal marked as paid';
+
+  @override
+  String get adminWithdrawalMarkPaid => 'Mark paid';
+
+  @override
+  String get adminWithdrawalMarkPaidBody =>
+      'Record that the bank transfer for this withdrawal was sent?';
+
+  @override
+  String get adminWithdrawalManualNote =>
+      'Approving only authorizes the transfer. The amount was already held from the driver's balance at request time; marking paid only records that the bank transfer was sent.';
+
+  @override
+  String get adminWithdrawalRejectHint => 'Reason shown to the driver';
+
+  @override
+  String get adminWithdrawalNone => 'No withdrawal requests';
+
+  @override
+  String get adminPayoutReverse => 'Reverse payout';
+
+  @override
+  String get adminPayoutReverseHint => 'Reason shown to the merchant';
+
+  @override
+  String get adminPayoutReversed => 'Payout reversed';
+
+  @override
+  String get adminPayoutMarkedPaid => 'Payout marked as paid';
+
+  @override
+  String get adminPayoutMarkPaid => 'Mark paid';
+
+  @override
+  String get adminPayoutMarkPaidBody =>
+      'Record that the bank transfer for this payout was sent?';
+
+  @override
+  String get payoutStatusReversed => 'Reversed';
+
 
   @override
   String get cartConflictTitle => 'Start a new cart?';

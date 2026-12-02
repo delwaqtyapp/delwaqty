@@ -2926,16 +2926,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get directDelivery => 'Direct Delivery';
 
   @override
-  String get directDeliveryDesc => 'Request direct delivery for any order';
-
-  @override
-  String get directDeliveryTitle => 'Direct Delivery';
-
-  @override
-  String get directDeliverySubtitle =>
-      'A driver will fetch your order from anywhere';
-
-  @override
   String get whereToDeliver => 'Where to deliver?';
 
   @override
@@ -2973,36 +2963,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get saveNumber => 'Save number';
 
   @override
-  String get directDeliveryErrAddress => 'Enter or pick the delivery address';
-
-  @override
-  String get directDeliveryErrPhone => 'Enter your phone number';
-
-  @override
-  String get directDeliveryErrPhoneInvalid =>
-      'Enter a valid Egyptian mobile number (01 followed by 9 digits)';
-
-  @override
-  String get directDeliveryErrNothing =>
-      'Add at least one item or describe your order';
-
-  @override
-  String get directDeliveryErrQuantity => 'Quantity must be 1 or more';
-
-  @override
-  String get directDeliveryPickAddress => 'Which address do you mean?';
-
-  @override
-  String get directDeliverySavedAddresses => 'Saved addresses';
-
-  @override
-  String get directDeliveryEstimateNote =>
-      'Estimate from the distance between your location and the drop-off point. The final fee may differ.';
-
-  @override
-  String get directDeliveryEstimateLabel => 'Estimated delivery fee';
-
-  @override
   String get numberSaved => 'Phone number saved';
 
   @override
@@ -3016,9 +2976,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get itemQuantity => 'Quantity';
-
-  @override
-  String get purchaseApproval => 'Purchase Approval';
 
   @override
   String get approvePurchase => 'Approve Purchase';
@@ -3048,21 +3005,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get noPreviousOrders => 'No previous orders yet';
 
   @override
-  String get purchaseStarted => 'Driver started purchasing';
-
-  @override
-  String get purchaseStartedDescription =>
-      'The driver has started buying your items';
-
-  @override
   String get priceListReceived => 'Price list received';
 
   @override
   String get priceListDescription => 'Please review the costs and approve';
-
-  @override
-  String get approveBeforePurchase =>
-      'You must approve the purchase before the driver buys';
 
   @override
   String get orderItems => 'Order Items';
@@ -4365,9 +4311,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get startSupportChatDescription =>
       'Start a conversation with the support team.';
-
-  @override
-  String get orderDirectly => 'Order Directly';
 
   @override
   String get editProfile => 'Edit Profile';
@@ -8889,13 +8832,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get customerTourStep1Body =>
       'Restaurants, markets, home services and more, all from the main screen in front of you.';
-
-  @override
-  String get customerTourStep2Title => 'Ask for anything';
-
-  @override
-  String get customerTourStep2Body =>
-      'Need something from any store? Write what you want and the nearest captain will buy it and bring it to you.';
 
   @override
   String get customerTourStep3Title => 'Track your order live';

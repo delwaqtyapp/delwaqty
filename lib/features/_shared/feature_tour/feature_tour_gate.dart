@@ -16,12 +16,6 @@ List<FeatureTourStep> buildCustomerTourSteps(AppLocalizations l10n) => [
     body: l10n.customerTourStep1Body,
   ),
   FeatureTourStep(
-    icon: Icons.electric_moped_rounded,
-    color: AppColors.tourBlue,
-    title: l10n.customerTourStep2Title,
-    body: l10n.customerTourStep2Body,
-  ),
-  FeatureTourStep(
     icon: Icons.map_rounded,
     color: AppColors.tourPurple,
     title: l10n.customerTourStep3Title,

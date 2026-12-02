@@ -5642,24 +5642,6 @@ abstract class AppLocalizations {
   /// **'Direct Delivery'**
   String get directDelivery;
 
-  /// No description provided for @directDeliveryDesc.
-  ///
-  /// In en, this message translates to:
-  /// **'Request direct delivery for any order'**
-  String get directDeliveryDesc;
-
-  /// No description provided for @directDeliveryTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Direct Delivery'**
-  String get directDeliveryTitle;
-
-  /// No description provided for @directDeliverySubtitle.
-  ///
-  /// In en, this message translates to:
-  /// **'A driver will fetch your order from anywhere'**
-  String get directDeliverySubtitle;
-
   /// No description provided for @whereToDeliver.
   ///
   /// In en, this message translates to:
@@ -5732,60 +5714,6 @@ abstract class AppLocalizations {
   /// **'Save number'**
   String get saveNumber;
 
-  /// No description provided for @directDeliveryErrAddress.
-  ///
-  /// In en, this message translates to:
-  /// **'Enter or pick the delivery address'**
-  String get directDeliveryErrAddress;
-
-  /// No description provided for @directDeliveryErrPhone.
-  ///
-  /// In en, this message translates to:
-  /// **'Enter your phone number'**
-  String get directDeliveryErrPhone;
-
-  /// No description provided for @directDeliveryErrPhoneInvalid.
-  ///
-  /// In en, this message translates to:
-  /// **'Enter a valid Egyptian mobile number (01 followed by 9 digits)'**
-  String get directDeliveryErrPhoneInvalid;
-
-  /// No description provided for @directDeliveryErrNothing.
-  ///
-  /// In en, this message translates to:
-  /// **'Add at least one item or describe your order'**
-  String get directDeliveryErrNothing;
-
-  /// No description provided for @directDeliveryErrQuantity.
-  ///
-  /// In en, this message translates to:
-  /// **'Quantity must be 1 or more'**
-  String get directDeliveryErrQuantity;
-
-  /// No description provided for @directDeliveryPickAddress.
-  ///
-  /// In en, this message translates to:
-  /// **'Which address do you mean?'**
-  String get directDeliveryPickAddress;
-
-  /// No description provided for @directDeliverySavedAddresses.
-  ///
-  /// In en, this message translates to:
-  /// **'Saved addresses'**
-  String get directDeliverySavedAddresses;
-
-  /// No description provided for @directDeliveryEstimateNote.
-  ///
-  /// In en, this message translates to:
-  /// **'Estimate from the distance between your location and the drop-off point. The final fee may differ.'**
-  String get directDeliveryEstimateNote;
-
-  /// No description provided for @directDeliveryEstimateLabel.
-  ///
-  /// In en, this message translates to:
-  /// **'Estimated delivery fee'**
-  String get directDeliveryEstimateLabel;
-
   /// No description provided for @numberSaved.
   ///
   /// In en, this message translates to:
@@ -5815,12 +5743,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Quantity'**
   String get itemQuantity;
-
-  /// No description provided for @purchaseApproval.
-  ///
-  /// In en, this message translates to:
-  /// **'Purchase Approval'**
-  String get purchaseApproval;
 
   /// No description provided for @approvePurchase.
   ///
@@ -5876,18 +5798,6 @@ abstract class AppLocalizations {
   /// **'No previous orders yet'**
   String get noPreviousOrders;
 
-  /// No description provided for @purchaseStarted.
-  ///
-  /// In en, this message translates to:
-  /// **'Driver started purchasing'**
-  String get purchaseStarted;
-
-  /// No description provided for @purchaseStartedDescription.
-  ///
-  /// In en, this message translates to:
-  /// **'The driver has started buying your items'**
-  String get purchaseStartedDescription;
-
   /// No description provided for @priceListReceived.
   ///
   /// In en, this message translates to:
@@ -5899,12 +5809,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Please review the costs and approve'**
   String get priceListDescription;
-
-  /// No description provided for @approveBeforePurchase.
-  ///
-  /// In en, this message translates to:
-  /// **'You must approve the purchase before the driver buys'**
-  String get approveBeforePurchase;
 
   /// No description provided for @orderItems.
   ///
@@ -8359,12 +8263,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Start a conversation with the support team.'**
   String get startSupportChatDescription;
-
-  /// No description provided for @orderDirectly.
-  ///
-  /// In en, this message translates to:
-  /// **'Order Directly'**
-  String get orderDirectly;
 
   /// No description provided for @editProfile.
   ///
@@ -16747,18 +16645,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Restaurants, markets, home services and more, all from the main screen in front of you.'**
   String get customerTourStep1Body;
-
-  /// No description provided for @customerTourStep2Title.
-  ///
-  /// In en, this message translates to:
-  /// **'Ask for anything'**
-  String get customerTourStep2Title;
-
-  /// No description provided for @customerTourStep2Body.
-  ///
-  /// In en, this message translates to:
-  /// **'Need something from any store? Write what you want and the nearest captain will buy it and bring it to you.'**
-  String get customerTourStep2Body;
 
   /// No description provided for @customerTourStep3Title.
   ///

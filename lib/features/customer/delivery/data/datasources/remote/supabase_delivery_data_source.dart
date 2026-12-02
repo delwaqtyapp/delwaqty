@@ -157,41 +157,6 @@ class SupabaseDeliveryDataSource {
 
   // ── Customer courier request ──
 
-  // Server-side creation only (migration 430): the RPC takes the rider
-  // from the JWT and sets every money/linkage field itself, so the client
-  // can no longer price a ride or attach it to someone else's order.
-  // [riderId] stays on the signature for callers but is not sent.
-  Future<String> requestCourierDelivery({
-    required String riderId,
-    required double pickupLatitude,
-    required double pickupLongitude,
-    required String pickupAddress,
-    required double dropoffLatitude,
-    required double dropoffLongitude,
-    required String dropoffAddress,
-    String? itemsSummary,
-    String? notes,
-    String priority = 'standard',
-  }) async {
-    final data = _checkRpc(
-      await _client.rpc(
-        'request_courier_delivery',
-        params: {
-          'p_pickup_latitude': pickupLatitude,
-          'p_pickup_longitude': pickupLongitude,
-          'p_pickup_address': pickupAddress,
-          'p_dropoff_latitude': dropoffLatitude,
-          'p_dropoff_longitude': dropoffLongitude,
-          'p_dropoff_address': dropoffAddress,
-          'p_items_summary': itemsSummary,
-          'p_dropoff_notes': notes,
-          'p_priority': priority,
-        },
-      ),
-    );
-    return data['delivery_id'] as String;
-  }
-
   // ── Dispatch ──
 
   Future<String> dispatchDelivery(

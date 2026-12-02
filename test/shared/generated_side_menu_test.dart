@@ -20,7 +20,6 @@ void main() {
         'profile',
         'orders',
         'wallet',
-        'direct-delivery',
         'my-complaints',
         'rewards',
       ]),

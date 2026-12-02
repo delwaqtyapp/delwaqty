@@ -1,7 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:delwaqty/features/customer/delivery/domain/entities/delivery_order.dart';
 import 'package:delwaqty/features/customer/delivery/domain/entities/delivery_pricing.dart';
-import 'package:delwaqty/features/customer/delivery/domain/entities/delivery_request.dart';
 import 'package:delwaqty/features/customer/delivery/domain/entities/driver_capability.dart';
 import 'package:delwaqty/features/customer/delivery/domain/entities/merchant_profile.dart';
 
@@ -238,50 +237,6 @@ void main() {
       expect(p.priorityMultiplier, 1.0);
       expect(p.expressMultiplier, 1.5);
       expect(p.currency, 'EGP');
-    });
-  });
-
-  group('DeliveryRequest', () {
-    test('remaining into the future', () {
-      final now = DateTime.now();
-      final r = DeliveryRequest(
-        id: 'req1',
-        deliveryId: 'del1',
-        driverId: 'd1',
-        status: 'pending',
-        distanceKm: 3.5,
-        etaMinutes: 8,
-        offeredAt: now,
-        expiresAt: now.add(const Duration(seconds: 25)),
-      );
-      expect(r.remaining.inSeconds, closeTo(25, 1));
-      expect(r.isExpired, false);
-    });
-
-    test('expired request', () {
-      final r = DeliveryRequest(
-        id: 'req2',
-        deliveryId: 'del2',
-        driverId: 'd2',
-        status: 'pending',
-        offeredAt: DateTime(2026),
-        expiresAt: DateTime(2026),
-      );
-      expect(r.remaining, Duration.zero);
-      expect(r.isExpired, true);
-    });
-
-    test('optional fields nullable', () {
-      final r = DeliveryRequest(
-        id: 'req3',
-        deliveryId: 'del3',
-        driverId: 'd3',
-        status: 'pending',
-        offeredAt: DateTime.now(),
-        expiresAt: DateTime.now().add(const Duration(seconds: 30)),
-      );
-      expect(r.distanceKm, isNull);
-      expect(r.etaMinutes, isNull);
     });
   });
 

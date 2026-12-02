@@ -206,6 +206,7 @@ jobs:
           -f supabase/tests/614_driver_operational_gates_test.sql
           -f supabase/tests/615_bulk_price_pct_dedupe_test.sql
           -f supabase/tests/617_platform_discovery_8_25_test.sql
+          -f supabase/tests/618_product_review_one_per_customer_test.sql
           -f supabase/tests/597_users_reference_guard_test.sql
           -f supabase/tests/596_settlement_fail_loud_rest_test.sql
           -f supabase/tests/601_admin_money_fixes_test.sql

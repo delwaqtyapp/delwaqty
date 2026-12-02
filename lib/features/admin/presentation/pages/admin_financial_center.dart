@@ -780,10 +780,8 @@ Widget _holderRow(
     children: [
       Text(
         label,
-        style: TextStyle(
-          fontSize: 12,
-          color: Theme.of(context).colorScheme.onSurfaceVariant,
-        ),
+        style: Theme.of(context).textTheme.bodySmall
+            ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
       ),
       // Email and phone are always left-to-right text, even in Arabic.
       if (ltr)

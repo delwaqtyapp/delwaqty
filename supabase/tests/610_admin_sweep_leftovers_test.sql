@@ -285,7 +285,7 @@ BEGIN
   IF jsonb_array_length(j) <> 1 THEN RAISE EXCEPTION '610 L5: search a2-610 must return exactly one row, got %', j; END IF;
   IF (j->0->>'email') <> 'a2-610@example.invalid' THEN RAISE EXCEPTION '610 L5: the search row must be a2, got %', j; END IF;
   j := public.get_all_admins('%');
-  IF jsonb_array_length(j) <> 0 THEN RAISE EXCEPTION '610 L5: a literal % must match nothing (escape), got %', j; END IF;
+  IF jsonb_array_length(j) <> 0 THEN RAISE EXCEPTION '610 L5: a literal %% must match nothing (escape), got %', j; END IF;
   j := public.get_all_admins(NULL, 1);
   IF jsonb_array_length(j) <> 1 THEN RAISE EXCEPTION '610 L5: p_limit 1 must return one row, got %', j; END IF;
   -- the returned row order must equal the (created_at, id) order above.

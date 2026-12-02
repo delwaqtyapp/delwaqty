@@ -113,9 +113,9 @@ class _AdminPayoutRequestsPageState extends State<AdminPayoutRequestsPage> {
     final text = await showDialog<String>(
       context: context,
       builder: (ctx) => AdminReasonDialog(
-        title: l10n.adminPayoutReverse,
-        hint: l10n.adminPayoutReverseHint,
-        confirmLabel: l10n.adminPayoutReverse,
+        title: l10n.reject,
+        hint: l10n.adminRefundRejectHint,
+        confirmLabel: l10n.reject,
         cancelLabel: l10n.cancel,
       ),
     );
@@ -198,47 +198,15 @@ class _AdminPayoutRequestsPageState extends State<AdminPayoutRequestsPage> {
   /// back to the merchant ledger. A reason is required server-side.
   Future<void> _reverse(Map<String, dynamic> row) async {
     final l10n = AppLocalizations.of(context);
-    final note = TextEditingController();
     final text = await showDialog<String>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          title: Text(l10n.adminPayoutReverse),
-          content: TextField(
-            controller: note,
-            maxLength: 500,
-            maxLines: 3,
-            onChanged: (_) => setDialogState(() {}),
-            decoration: InputDecoration(hintText: l10n.adminPayoutReverseHint),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: Text(l10n.cancel),
-            ),
-            // The server requires a reason; keep confirm disabled until one
-            // is typed.
-            FilledButton(
-              style: FilledButton.styleFrom(
-                foregroundColor: Theme.of(ctx).colorScheme.onPrimary,
-              ),
-              onPressed: note.text.trim().isEmpty
-                  ? null
-                  : () => Navigator.of(ctx).pop(note.text.trim()),
-              child: Text(
-                l10n.adminPayoutReverse,
-                style: TextStyle(
-                  color: note.text.trim().isEmpty
-                      ? null
-                      : Theme.of(ctx).colorScheme.onPrimary,
-                ),
-              ),
-            ),
-          ],
-        ),
+      builder: (ctx) => AdminReasonDialog(
+        title: l10n.adminPayoutReverse,
+        hint: l10n.adminPayoutReverseHint,
+        confirmLabel: l10n.adminPayoutReverse,
+        cancelLabel: l10n.cancel,
       ),
     );
-    note.dispose();
     if (text == null || !mounted) return;
     if (text.isEmpty) {
       context.showAppSnackBar(l10n.adminRefundNoteRequired, isError: true);

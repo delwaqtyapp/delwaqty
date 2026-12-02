@@ -21425,6 +21425,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The customer will see this reason'**
   String get idVerificationReasonShownToCustomer;
+
+  /// Shown to a captain whose account is suspended or deactivated when a delivery-lifecycle RPC returns driver_not_operational.
+  ///
+  /// In en, this message translates to:
+  /// **'Your account cannot make deliveries right now. Contact support.'**
+  String get driverNotOperational;
 }
 
 class _AppLocalizationsDelegate

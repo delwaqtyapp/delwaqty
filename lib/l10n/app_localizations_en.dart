@@ -11538,4 +11538,8 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get idVerificationReasonShownToCustomer =>
       'The customer will see this reason';
+
+  @override
+  String get driverNotOperational =>
+      'Your account cannot make deliveries right now. Contact support.';
 }

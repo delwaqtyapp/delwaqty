@@ -127,6 +127,8 @@ class _NoCodeDeliveryPageState extends ConsumerState<NoCodeDeliveryPage> {
               l.podNotAssigned,
             DeliveryProofException(code: 'invalid_transition') =>
               l.podWrongState,
+            DeliveryProofException(code: 'driver_not_operational') =>
+              l.driverNotOperational,
             _ => l.podError,
           },
         );

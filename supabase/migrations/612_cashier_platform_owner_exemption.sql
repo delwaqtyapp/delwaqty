@@ -1,4 +1,4 @@
--- 600: the platform owner's own shops hit the cashier paywall. A shop owned by
+-- 612: the platform owner's own shops hit the cashier paywall. A shop owned by
 -- a platform-owner user (users.role = 'owner') should never be asked to
 -- activate a cashier license or shown a trial: the owner runs the platform.
 -- Exemption is keyed on the SHOP's owner being a platform-owner user, not on
@@ -21,17 +21,17 @@ DO $a0$
 BEGIN
   IF md5((SELECT prosrc FROM pg_proc WHERE oid = 'public.cashier_license_check(uuid)'::regprocedure))
        <> 'fef50a3fbe158a6ae447a0eb84123c52'
-     AND position('600:' in (SELECT prosrc FROM pg_proc WHERE oid = 'public.cashier_license_check(uuid)'::regprocedure)) = 0 THEN
+     AND position('612:' in (SELECT prosrc FROM pg_proc WHERE oid = 'public.cashier_license_check(uuid)'::regprocedure)) = 0 THEN
     RAISE EXCEPTION '600 A0: cashier_license_check changed since review';
   END IF;
   IF md5((SELECT prosrc FROM pg_proc WHERE oid = 'public._cashier_has_pro(uuid)'::regprocedure))
        <> '659909114d4f43855ca09d21ba438f46'
-     AND position('600:' in (SELECT prosrc FROM pg_proc WHERE oid = 'public._cashier_has_pro(uuid)'::regprocedure)) = 0 THEN
+     AND position('612:' in (SELECT prosrc FROM pg_proc WHERE oid = 'public._cashier_has_pro(uuid)'::regprocedure)) = 0 THEN
     RAISE EXCEPTION '600 A0: _cashier_has_pro changed since review';
   END IF;
   IF md5((SELECT prosrc FROM pg_proc WHERE oid = 'public._cashier_entitlement_ok(uuid)'::regprocedure))
        <> '2dc8e1cdf819c6e4db0ee657f824d98e'
-     AND position('600:' in (SELECT prosrc FROM pg_proc WHERE oid = 'public._cashier_entitlement_ok(uuid)'::regprocedure)) = 0 THEN
+     AND position('612:' in (SELECT prosrc FROM pg_proc WHERE oid = 'public._cashier_entitlement_ok(uuid)'::regprocedure)) = 0 THEN
     RAISE EXCEPTION '600 A0: _cashier_entitlement_ok changed since review';
   END IF;
 END $a0$;
@@ -57,7 +57,7 @@ BEGIN
   IF auth.uid() IS NOT NULL AND NOT public.is_merchant_owner(p_merchant_id) THEN
     RAISE EXCEPTION 'Not authorized';
   END IF;
-  -- 600: a shop whose owner is a platform-owner user is exempt from cashier
+  -- 612: a shop whose owner is a platform-owner user is exempt from cashier
   -- licensing entirely (owner request via WhatsApp 2026-12-02, to be
   -- reconfirmed by owner). Keyed on the shop's owner_user_id, not the
   -- caller; owner-role users only, no widening for admins or merchants.
@@ -102,7 +102,7 @@ AS $function$
   -- and definer RPC callers carry no uid and pass through.
   SELECT (auth.uid() IS NULL OR public.is_merchant_owner(p_merchant_id))
      AND (
-    -- 600: a shop whose owner is a platform-owner user gets pro without a
+    -- 612: a shop whose owner is a platform-owner user gets pro without a
     -- license row (owner request via WhatsApp 2026-12-02, to be reconfirmed
     -- by owner). Owner-role users only.
     EXISTS (
@@ -134,7 +134,7 @@ CREATE OR REPLACE FUNCTION public._cashier_entitlement_ok(p_merchant_id uuid)
  STABLE SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
 AS $function$
-  -- 600: a shop whose owner is a platform-owner user passes entitlement
+  -- 612: a shop whose owner is a platform-owner user passes entitlement
   -- without a license row (owner request via WhatsApp 2026-12-02, to be
   -- reconfirmed by owner). This is the staff/device path (via _cashier_actor):
   -- without it an owner shop's own staff would still be paywalled.

@@ -15,8 +15,9 @@
 --
 -- Tests: supabase/tests/605_admin_list_withdrawal_requests_test.sql (added
 -- to the pgTAP list in .github/workflows/ci.yml).
-
-BEGIN;
+--
+-- NOTE (CI round 2): no top-level BEGIN/COMMIT — the migration runner owns
+-- the transaction (same fix as 601).
 
 CREATE OR REPLACE FUNCTION public.admin_list_withdrawal_requests(
   p_status text DEFAULT 'pending', p_limit integer DEFAULT 50)
@@ -49,7 +50,5 @@ GRANT EXECUTE ON FUNCTION public.admin_list_withdrawal_requests(text, integer) T
 GRANT EXECUTE ON FUNCTION public.admin_list_withdrawal_requests(text, integer) TO postgres;
 GRANT EXECUTE ON FUNCTION public.admin_list_withdrawal_requests(text, integer) TO service_role;
 REVOKE ALL ON FUNCTION public.admin_list_withdrawal_requests(text, integer) FROM PUBLIC;
-
-COMMIT;
 
 NOTIFY pgrst, 'reload schema';

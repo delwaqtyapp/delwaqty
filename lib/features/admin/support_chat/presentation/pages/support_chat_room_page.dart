@@ -796,116 +796,19 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
       );
     }
 
-    // Call request bubble — full state machine on the SAME message:
-    // ringing -> accepted/declined (via chat_set_call_status) -> ended.
+    // Old call requests from earlier app versions: a plain, non-interactive line.
     if (msg.messageType == 'call' || (msg.metaData?['call_type'] != null)) {
-      final status = (msg.metaData?['status'] as String?) ?? 'ringing';
-      final isIncoming = !isMe;
-      final callActive = status == 'accepted';
-      final callDeclined = status == 'declined';
-      final callEnded = status == 'ended';
-      final callRinging = status == 'ringing';
-
-      final Color statusColor = callActive
-          ? Colors.green
-          : (callDeclined || callEnded)
-          ? cs.error
-          : (isMe ? Colors.white : cs.primary);
-      final IconData statusIcon = callActive
-          ? Icons.call_rounded
-          : (callDeclined || callEnded)
-          ? Icons.call_end_rounded
-          : Icons.call_rounded;
-
-      final String statusLabel;
-      if (callActive) {
-        statusLabel = l10n.callInProgress;
-      } else if (callDeclined) {
-        statusLabel = l10n.callDeclinedLabel;
-      } else if (callEnded) {
-        statusLabel = l10n.callEndedLabel;
-      } else {
-        statusLabel = isIncoming ? l10n.incomingVoiceCall : l10n.callingLabel;
-      }
-
-      return Column(
+      return Row(
         mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(statusIcon, size: 18, color: statusColor),
-              const SizedBox(width: 6),
-              Flexible(
-                child: Text(
-                  statusLabel,
-                  style: TextStyle(
-                    color: statusColor,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ),
-            ],
+          Icon(Icons.call_rounded, size: 16, color: fg),
+          const SizedBox(width: 6),
+          Flexible(
+            child: Text(
+              l10n.voiceCallRequest,
+              style: TextStyle(color: fg, fontSize: 13),
+            ),
           ),
-          if (msg.message.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(top: 2),
-              child: Text(
-                msg.message,
-                style: TextStyle(color: fg, fontSize: 12),
-              ),
-            ),
-          if (callRinging && isIncoming) ...[
-            const SizedBox(height: 6),
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                FilledButton.icon(
-                  style: FilledButton.styleFrom(
-                    backgroundColor: Colors.green,
-                    foregroundColor: Colors.white,
-                    visualDensity: VisualDensity.compact,
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
-                  ),
-                  icon: const Icon(Icons.call_rounded, size: 16),
-                  label: Text(l10n.acceptCall),
-                  onPressed: () => _acceptCall(msg),
-                ),
-                const SizedBox(width: 8),
-                FilledButton.icon(
-                  style: FilledButton.styleFrom(
-                    backgroundColor: cs.error,
-                    foregroundColor: cs.onError,
-                    visualDensity: VisualDensity.compact,
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
-                  ),
-                  icon: const Icon(Icons.call_end_rounded, size: 16),
-                  label: Text(l10n.declineCall),
-                  onPressed: () => _declineCall(msg),
-                ),
-              ],
-            ),
-          ],
-          if (callActive) ...[
-            const SizedBox(height: 6),
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                FilledButton.icon(
-                  style: FilledButton.styleFrom(
-                    backgroundColor: cs.error,
-                    foregroundColor: cs.onError,
-                    visualDensity: VisualDensity.compact,
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
-                  ),
-                  icon: const Icon(Icons.call_end_rounded, size: 16),
-                  label: Text(l10n.endCall),
-                  onPressed: () => _endCall(msg),
-                ),
-              ],
-            ),
-          ],
         ],
       );
     }
@@ -929,69 +832,6 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
   bool _looksLikeVideo(String path) {
     final p = path.toLowerCase();
     return p.endsWith('.mp4') || p.endsWith('.webm');
-  }
-
-  Future<void> _acceptCall(ChatMessage incoming) async {
-    final user = _currentUser();
-    if (user == null) return;
-    final repo = ref.read(chatRepositoryProvider);
-    try {
-      await repo.setCallStatus(
-        messageId: incoming.id,
-        status: 'accepted',
-        responderId: user.id,
-        responderType: _selfSenderType(),
-      );
-      _scrollToBottom();
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showTrackedSnackBar(
-          SnackBar(content: Text(appErrorText(context, e))),
-        );
-      }
-    }
-  }
-
-  Future<void> _declineCall(ChatMessage incoming) async {
-    final user = _currentUser();
-    if (user == null) return;
-    final repo = ref.read(chatRepositoryProvider);
-    try {
-      await repo.setCallStatus(
-        messageId: incoming.id,
-        status: 'declined',
-        responderId: user.id,
-        responderType: _selfSenderType(),
-      );
-      _scrollToBottom();
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showTrackedSnackBar(
-          SnackBar(content: Text(appErrorText(context, e))),
-        );
-      }
-    }
-  }
-
-  // Hang up a call in progress — clears status to 'ended' on the same bubble.
-  Future<void> _endCall(ChatMessage msg) async {
-    final user = _currentUser();
-    if (user == null) return;
-    final repo = ref.read(chatRepositoryProvider);
-    try {
-      await repo.setCallStatus(
-        messageId: msg.id,
-        status: 'ended',
-        responderId: user.id,
-        responderType: _selfSenderType(),
-      );
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showTrackedSnackBar(
-          SnackBar(content: Text(appErrorText(context, e))),
-        );
-      }
-    }
   }
 
   Widget _buildInputArea(

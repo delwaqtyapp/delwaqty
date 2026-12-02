@@ -274,7 +274,13 @@ BEGIN
   PERFORM set_config('delwaqty.wallet_credit_internal', 'off', true);
 
   -- ============ H7: cross-overload topup/pay idempotency ============
-  PERFORM set_config('role','authenticated',true);
+  -- 218 revoked authenticated's EXECUTE on wallet_topup (money-RPC
+  -- lockdown; top-up goes through the payment-callback path), so the
+  -- topup calls run as service_role, the role that legitimately holds
+  -- EXECUTE. auth.uid() still comes from the as_user(c1) JWT claim, so
+  -- the calls still act for c1. wallet_pay keeps its authenticated
+  -- grant and runs under the same role for the cross-overload pairs.
+  PERFORM set_config('role','service_role',true);
   PERFORM pg_temp.as_user(c1);
   -- 4-arg topup now writes the canonical 'credit' type ...
   j := public.wallet_topup(100, 'manual', NULL, 'k601a');
@@ -304,6 +310,8 @@ BEGIN
     RAISE EXCEPTION '601 H7: 5-arg pay with the 4-arg reference must duplicate, got %', j2; END IF;
   SELECT balance INTO bal FROM public.wallets WHERE user_id = c1;
   IF bal <> 180 THEN RAISE EXCEPTION '601 H7: cross-overload pay debited twice, balance %', bal; END IF;
+  -- back to authenticated: the payout sections below run as the client role
+  PERFORM set_config('role','authenticated',true);
 
   -- ============ M1: payout self-review + reject needs a reason ============
   -- mu2 owns m2 and is a country admin with the grant: may not review own

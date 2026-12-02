@@ -48,7 +48,7 @@ BEGIN
   UPDATE public.users SET role = 'owner' WHERE id = o;
   UPDATE public.users SET role = 'admin' WHERE id IN (cg,ca,ra,mu2,du2);
   UPDATE public.users SET role = 'merchant' WHERE id = mo;
-  UPDATE public.users SET role = 'driver' WHERE id IN (du,du2);
+  UPDATE public.users SET role = 'driver' WHERE id = du; -- du2 stays 'admin': the H1 self-review probe needs du2 to pass the country-admin gate (which requires users.role = 'admin'); the driver row d2 still links to du2
   INSERT INTO public.admin_management(admin_id,supervisor_id,is_active,created_by) VALUES
     (cg,o,true,o),(ca,o,true,o),(ra,o,true,o),(mu2,o,true,o),(du2,o,true,o);
   INSERT INTO public.regions(id,code,type,name_ar,parent_region_id) VALUES

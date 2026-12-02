@@ -52,6 +52,7 @@ void main() {
       '/admin/sanctions',
       '/admin/live-tracking',
       '/admin/escalations',
+      '/admin/withdrawal-requests',
     ]) {
       expect(
         registered,

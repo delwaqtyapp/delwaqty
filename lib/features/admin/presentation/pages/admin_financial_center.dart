@@ -210,6 +210,12 @@ class AdminFinancialCenter extends ConsumerWidget {
                     onTap: () => context.push('/admin/payout-requests'),
                   ),
                   FinanceTool(
+                    icon: Icons.call_made_rounded,
+                    label: l10n.pendingWithdrawals,
+                    color: AppColors.brandBlue,
+                    onTap: () => context.push('/admin/withdrawal-requests'),
+                  ),
+                  FinanceTool(
                     icon: Icons.receipt_long_rounded,
                     label: l10n.regionalCollections,
                     color: AppColors.brandTeal,

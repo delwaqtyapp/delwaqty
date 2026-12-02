@@ -4421,7 +4421,7 @@ abstract class AppLocalizations {
   /// No description provided for @amountWithCurrency.
   ///
   /// In en, this message translates to:
-  /// **'{amount} {currency}'**
+  /// **'{amount} {currency}'**
   String amountWithCurrency(Object amount, Object currency);
 
   /// No description provided for @goOnline.
@@ -17149,6 +17149,102 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Approving only records the debit in the merchant ledger. The actual transfer (InstaPay, Vodafone Cash or cash) is done manually by staff.'**
   String get adminPayoutManualNote;
+
+  /// No description provided for @adminWithdrawalApproveBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Approve this withdrawal. The amount was already held from the driver\'s balance when the request was created.'**
+  String get adminWithdrawalApproveBody;
+
+  /// No description provided for @adminWithdrawalApproved.
+  ///
+  /// In en, this message translates to:
+  /// **'Withdrawal approved'**
+  String get adminWithdrawalApproved;
+
+  /// No description provided for @adminWithdrawalRejected.
+  ///
+  /// In en, this message translates to:
+  /// **'Withdrawal rejected — the held amount was returned to the driver'**
+  String get adminWithdrawalRejected;
+
+  /// No description provided for @adminWithdrawalMarkedPaid.
+  ///
+  /// In en, this message translates to:
+  /// **'Withdrawal marked as paid'**
+  String get adminWithdrawalMarkedPaid;
+
+  /// No description provided for @adminWithdrawalMarkPaid.
+  ///
+  /// In en, this message translates to:
+  /// **'Mark paid'**
+  String get adminWithdrawalMarkPaid;
+
+  /// No description provided for @adminWithdrawalMarkPaidBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Record that the bank transfer for this withdrawal was sent?'**
+  String get adminWithdrawalMarkPaidBody;
+
+  /// No description provided for @adminWithdrawalManualNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Approving only authorizes the transfer. The amount was already held from the driver\'s balance at request time; marking paid only records that the bank transfer was sent.'**
+  String get adminWithdrawalManualNote;
+
+  /// No description provided for @adminWithdrawalRejectHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Reason shown to the driver'**
+  String get adminWithdrawalRejectHint;
+
+  /// No description provided for @adminWithdrawalNone.
+  ///
+  /// In en, this message translates to:
+  /// **'No withdrawal requests'**
+  String get adminWithdrawalNone;
+
+  /// No description provided for @adminPayoutReverse.
+  ///
+  /// In en, this message translates to:
+  /// **'Reverse payout'**
+  String get adminPayoutReverse;
+
+  /// No description provided for @adminPayoutReverseHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Reason shown to the merchant'**
+  String get adminPayoutReverseHint;
+
+  /// No description provided for @adminPayoutReversed.
+  ///
+  /// In en, this message translates to:
+  /// **'Payout reversed'**
+  String get adminPayoutReversed;
+
+  /// No description provided for @adminPayoutMarkedPaid.
+  ///
+  /// In en, this message translates to:
+  /// **'Payout marked as paid'**
+  String get adminPayoutMarkedPaid;
+
+  /// No description provided for @adminPayoutMarkPaid.
+  ///
+  /// In en, this message translates to:
+  /// **'Mark paid'**
+  String get adminPayoutMarkPaid;
+
+  /// No description provided for @adminPayoutMarkPaidBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Record that the bank transfer for this payout was sent?'**
+  String get adminPayoutMarkPaidBody;
+
+  /// No description provided for @payoutStatusReversed.
+  ///
+  /// In en, this message translates to:
+  /// **'Reversed'**
+  String get payoutStatusReversed;
 
   /// No description provided for @cartConflictTitle.
   ///

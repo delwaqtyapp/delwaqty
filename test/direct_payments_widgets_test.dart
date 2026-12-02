@@ -432,7 +432,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.textContaining('ABCD1234'), findsNWidgets(2));
-    expect(find.textContaining('20.00 EGP'), findsNWidgets(2));
+    expect(find.textContaining('20.00 EGP'), findsNWidgets(2));
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
     expect(calls, isNot(contains('confirm_handoff')));

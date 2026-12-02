@@ -13,6 +13,10 @@ String payoutErrorText(AppLocalizations l10n, Object e) =>
       'NO_MERCHANT' => l10n.payoutErrorMerchantUnsupported,
       'INVALID_AMOUNT' => l10n.payoutErrorAmount,
       'FORBIDDEN' => l10n.payoutErrorForbidden,
+      // 601 review codes: reviewing your own request is a permission
+      // refusal; a missing reason is the note requirement.
+      'SELF_REVIEW_NOT_ALLOWED' => l10n.payoutErrorForbidden,
+      'NOTE_REQUIRED' => l10n.adminRefundNoteRequired,
       _ => l10n.payoutErrorGeneric,
     };
 
@@ -20,6 +24,8 @@ String payoutStatusLabel(AppLocalizations l10n, String status) =>
     switch (status) {
       'approved' => l10n.payoutStatusApproved,
       'rejected' => l10n.rejected,
+      'paid' => l10n.paid,
+      'reversed' => l10n.payoutStatusReversed,
       _ => l10n.pending,
     };
 

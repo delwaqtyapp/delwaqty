@@ -2277,7 +2277,7 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String amountWithCurrency(Object amount, Object currency) {
-    return '$amount $currency';
+    return '$amount $currency';
   }
 
   @override
@@ -9017,6 +9017,7 @@ class AppLocalizationsAr extends AppLocalizations {
   @override
   String get adminPayoutManualNote =>
       'الموافقة تسجّل الخصم في حساب التاجر فقط. التحويل الفعلي (إنستاباي أو فودافون كاش أو نقداً) يتم يدوياً بواسطة الفريق.';
+
   @override
   String get adminWithdrawalApproveBody =>
       'وافق على هذا السحب. تم حجز المبلغ من رصيد الكابتن عند إنشاء الطلب.';
@@ -9069,7 +9070,6 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get payoutStatusReversed => 'تم عكسه';
-
 
   @override
   String get cartConflictTitle => 'عربة جديدة؟';

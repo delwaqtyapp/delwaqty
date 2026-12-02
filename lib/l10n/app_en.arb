@@ -766,7 +766,7 @@
   "user": "User",
   "justNow": "Just now",
   "currencySymbol": "EGP",
-  "amountWithCurrency": "{amount} {currency}",
+  "amountWithCurrency": "{amount} {currency}",
   "goOnline": "Go Online",
   "goOffline": "Go Offline",
   "youAreOnline": "You are online",

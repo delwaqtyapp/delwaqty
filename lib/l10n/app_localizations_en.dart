@@ -2290,7 +2290,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String amountWithCurrency(Object amount, Object currency) {
-    return '$amount $currency';
+    return '$amount $currency';
   }
 
   @override
@@ -9101,9 +9101,10 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get adminPayoutManualNote =>
       'Approving only records the debit in the merchant ledger. The actual transfer (InstaPay, Vodafone Cash or cash) is done manually by staff.';
+
   @override
   String get adminWithdrawalApproveBody =>
-      'Approve this withdrawal. The amount was already held from the driver's balance when the request was created.';
+      'Approve this withdrawal. The amount was already held from the driver\'s balance when the request was created.';
 
   @override
   String get adminWithdrawalApproved => 'Withdrawal approved';
@@ -9124,7 +9125,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get adminWithdrawalManualNote =>
-      'Approving only authorizes the transfer. The amount was already held from the driver's balance at request time; marking paid only records that the bank transfer was sent.';
+      'Approving only authorizes the transfer. The amount was already held from the driver\'s balance at request time; marking paid only records that the bank transfer was sent.';
 
   @override
   String get adminWithdrawalRejectHint => 'Reason shown to the driver';
@@ -9153,7 +9154,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get payoutStatusReversed => 'Reversed';
-
 
   @override
   String get cartConflictTitle => 'Start a new cart?';

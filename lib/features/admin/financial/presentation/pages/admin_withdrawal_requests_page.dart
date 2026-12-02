@@ -102,24 +102,33 @@ class _AdminWithdrawalRequestsPageState
     final note = TextEditingController();
     final text = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(l10n.reject),
-        content: TextField(
-          controller: note,
-          maxLength: 500,
-          maxLines: 3,
-          decoration: InputDecoration(hintText: l10n.adminWithdrawalRejectHint),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: Text(l10n.reject),
+          content: TextField(
+            controller: note,
+            maxLength: 500,
+            maxLines: 3,
+            onChanged: (_) => setDialogState(() {}),
+            decoration: InputDecoration(
+              hintText: l10n.adminWithdrawalRejectHint,
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: Text(l10n.cancel),
+            ),
+            // The server requires a reason; keep confirm disabled until one
+            // is typed.
+            FilledButton(
+              onPressed: note.text.trim().isEmpty
+                  ? null
+                  : () => Navigator.of(ctx).pop(note.text.trim()),
+              child: Text(l10n.reject),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: Text(l10n.cancel),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(note.text.trim()),
-            child: Text(l10n.reject),
-          ),
-        ],
       ),
     );
     if (text == null || !mounted) return;
@@ -278,7 +287,10 @@ class _AdminWithdrawalRequestsPageState
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                '${r.driverName ?? r.driverId} - ${l10n.amountWithCurrency(r.amount.toStringAsFixed(2), l10n.currencySymbol)}',
+                                // FSI/PDI isolates keep the Arabic name and
+                                // the amount from reordering each other in
+                                // mixed-direction (EN) layouts.
+                                '\u2068${r.driverName ?? r.driverId}\u2069 - \u2068${l10n.amountWithCurrency(r.amount.toStringAsFixed(2), l10n.currencySymbol)}\u2069',
                                 style: Theme.of(context).textTheme.titleSmall,
                               ),
                               const SizedBox(height: 4),

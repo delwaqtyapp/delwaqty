@@ -4421,7 +4421,7 @@ abstract class AppLocalizations {
   /// No description provided for @amountWithCurrency.
   ///
   /// In en, this message translates to:
-  /// **'{amount} {currency}'**
+  /// **'{amount} {currency}'**
   String amountWithCurrency(Object amount, Object currency);
 
   /// No description provided for @goOnline.
@@ -17149,10 +17149,11 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Approving only records the debit in the merchant ledger. The actual transfer (InstaPay, Vodafone Cash or cash) is done manually by staff.'**
   String get adminPayoutManualNote;
+
   /// No description provided for @adminWithdrawalApproveBody.
   ///
   /// In en, this message translates to:
-  /// **'Approve this withdrawal. The amount was already held from the driver's balance when the request was created.'**
+  /// **'Approve this withdrawal. The amount was already held from the driver\'s balance when the request was created.'**
   String get adminWithdrawalApproveBody;
 
   /// No description provided for @adminWithdrawalApproved.
@@ -17188,7 +17189,7 @@ abstract class AppLocalizations {
   /// No description provided for @adminWithdrawalManualNote.
   ///
   /// In en, this message translates to:
-  /// **'Approving only authorizes the transfer. The amount was already held from the driver's balance at request time; marking paid only records that the bank transfer was sent.'**
+  /// **'Approving only authorizes the transfer. The amount was already held from the driver\'s balance at request time; marking paid only records that the bank transfer was sent.'**
   String get adminWithdrawalManualNote;
 
   /// No description provided for @adminWithdrawalRejectHint.
@@ -17244,7 +17245,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Reversed'**
   String get payoutStatusReversed;
-
 
   /// No description provided for @cartConflictTitle.
   ///

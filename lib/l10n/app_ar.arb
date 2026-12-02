@@ -748,7 +748,7 @@
   "user": "مستخدم",
   "justNow": "الآن",
   "currencySymbol": "ج.م",
-  "amountWithCurrency": "{amount} {currency}",
+  "amountWithCurrency": "{amount} {currency}",
   "goOnline": "الاتصال بالخدمة",
   "goOffline": "قطع الاتصال",
   "youAreOnline": "أنت متصل الآن",

@@ -35,7 +35,8 @@ BEGIN
   END IF;
   SELECT balance INTO bal FROM public.wallets WHERE user_id = u;
   IF bal <> 70 THEN RAISE EXCEPTION '4-arg retry must not debit again, balance %', bal; END IF;
-  SELECT count(*) INTO n FROM public.wallet_transactions WHERE user_id = u AND type = 'payment' AND reference_id = r4;
+  -- 601: the 4-arg overload now writes the canonical 'debit' type (was 'payment')
+  SELECT count(*) INTO n FROM public.wallet_transactions WHERE user_id = u AND type = 'debit' AND reference_id = r4;
   IF n <> 1 THEN RAISE EXCEPTION 'one payment row expected, got %', n; END IF;
 
   -- same reference, different amount: conflict, nothing moves

@@ -43,7 +43,11 @@ BEGIN
   IF NOT v_denied THEN RAISE EXCEPTION 'unflagged non-zero wallet INSERT was allowed'; END IF;
 
   -- (3) Ledger function still works and stays consistent.
+  -- 601: _wallet_credit is internal-only; a direct call needs the flag a
+  -- trusted caller (cancel / refund review / delay apology) sets.
+  PERFORM set_config('delwaqty.wallet_credit_internal', 'on', true);
   a := public._wallet_credit(u, 25, 'test credit', 'qa', NULL);
+  PERFORM set_config('delwaqty.wallet_credit_internal', 'off', true);
   IF a->>'ok' IS DISTINCT FROM 'true' THEN RAISE EXCEPTION '_wallet_credit broke: %', a; END IF;
   SELECT balance INTO v_balance FROM public.wallets WHERE id = w;
   IF v_balance IS DISTINCT FROM 125::numeric THEN RAISE EXCEPTION 'balance after credit = %, want 125', v_balance; END IF;
@@ -103,7 +107,8 @@ BEGIN
   IF a->>'ok' IS DISTINCT FROM 'true' THEN RAISE EXCEPTION 'wallet_pay broke: %', a; END IF;
   SELECT balance INTO v_balance FROM public.wallets WHERE id = w;
   IF v_balance IS DISTINCT FROM 85::numeric THEN RAISE EXCEPTION 'balance after pay = %, want 85', v_balance; END IF;
-  IF NOT EXISTS (SELECT 1 FROM public.wallet_transactions WHERE wallet_id = w AND amount = 40 AND type = 'payment' AND balance_after = 85) THEN
+  -- 601: the 4-arg wallet_pay now writes the canonical 'debit' type (was 'payment')
+  IF NOT EXISTS (SELECT 1 FROM public.wallet_transactions WHERE wallet_id = w AND amount = 40 AND type = 'debit' AND balance_after = 85) THEN
     RAISE EXCEPTION 'wallet_pay ledger row missing';
   END IF;
 

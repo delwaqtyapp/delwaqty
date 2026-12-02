@@ -47,7 +47,8 @@ BEGIN
   IF j2->>'transaction_id' <> j->>'transaction_id' THEN RAISE EXCEPTION 'retry must return the first transaction'; END IF;
   SELECT balance INTO bal FROM public.wallets WHERE user_id = u;
   IF bal <> 100 THEN RAISE EXCEPTION 'retry must not credit again, balance %', bal; END IF;
-  SELECT count(*) INTO n FROM public.wallet_transactions WHERE user_id = u AND type = 'topup';
+  -- 601: the 4-arg overload now writes the canonical 'credit' type (was 'topup')
+  SELECT count(*) INTO n FROM public.wallet_transactions WHERE user_id = u AND type = 'credit';
   IF n <> 1 THEN RAISE EXCEPTION 'one topup row expected, got %', n; END IF;
 
   -- same key, different amount: conflict, nothing moves

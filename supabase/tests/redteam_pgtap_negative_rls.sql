@@ -147,10 +147,12 @@ select ok(
     'public._wallet_credit(uuid, numeric, text, text, uuid)', 'EXECUTE'),
   '_wallet_credit not executable by authenticated');
 
+-- 601 dropped wallet_refund entirely (fail-open, no live caller); the
+-- function must not exist at all now (has_function_privilege would error
+-- on a missing function, so check the catalog instead).
 select ok(
-  not has_function_privilege('authenticated',
-    'public.wallet_refund(uuid, numeric, text, text, uuid)', 'EXECUTE'),
-  'wallet_refund not executable by authenticated');
+  to_regprocedure('public.wallet_refund(uuid, numeric, text, text, uuid)') IS NULL,
+  'wallet_refund dropped (601)');
 
 select ok(
   not has_function_privilege('authenticated',

@@ -234,10 +234,12 @@ namespace Delwaqty.Pos.Core.Ota
         public const string ChannelNet8 = "cashier-net8";
         public const string ChannelNet48 = "cashier-net48";
 
+        // Releases live in the PUBLIC delwaqty-builds repo (the code repo is
+        // private): anonymous reads must keep working for installed cashiers.
         private const string ApiLatest =
-            "https://api.github.com/repos/delwaqtyapp/delwaqty/releases/latest";
+            "https://api.github.com/repos/delwaqtyapp/delwaqty-builds/releases/latest";
         private const string DownloadBase =
-            "https://github.com/delwaqtyapp/delwaqty/releases/download/";
+            "https://github.com/delwaqtyapp/delwaqty-builds/releases/download/";
         private const string UserAgent = "delwaqty-cashier-ota/1.0";
 
         /// <summary>Installers are Inno setups of a self-contained app; anything bigger is an attack or a bug.</summary>

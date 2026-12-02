@@ -54,8 +54,6 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
   bool _initialScrollDone = false;
   bool _isRecording = false;
   bool _isSendingMedia = false;
-  String? _lastHandledCallMsgId;
-  bool _callSheetOpen = false;
 
   @override
   void initState() {
@@ -63,7 +61,6 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _scrollToBottom();
       _maybeSendWelcome();
-      _maybeHandlePendingIncomingCall();
       final uid = _currentUser()?.id;
       if (uid != null) {
         unawaited(ref.read(chatRepositoryProvider).markAsRead(widget.roomId));
@@ -80,15 +77,10 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
       final map = res is Map ? Map<String, dynamic>.from(res) : null;
       // Order chats (521): the other side's number only, and only while the
       // chat is open. Never the support number as a stand-in.
-      final isOrder =
-          ref.read(chatRoomProvider(widget.roomId)).asData?.value.roomType ==
-          'order';
-      final phone =
-          (isOrder
-                  ? (orderRoomPhone(map) ?? '')
-                  : (map?['other_phone'] ?? map?['support_phone'] ?? ''))
-              .toString()
-              .replaceAll(RegExp(r'[^\d+]'), '');
+      final phone = (orderRoomPhone(map) ?? '').toString().replaceAll(
+        RegExp(r'[^\d+]'),
+        '',
+      );
       if (phone.isEmpty) {
         if (mounted) {
           ScaffoldMessenger.of(context).showTrackedSnackBar(
@@ -113,6 +105,15 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
   @override
   void dispose() {
     _typingDebounce?.cancel();
+    if (_typingSent) {
+      final uid = _currentUser()?.id;
+      if (uid != null) {
+        ref
+            .read(chatRepositoryProvider)
+            .setTyping(roomId: widget.roomId, userId: uid, isTyping: false)
+            .catchError((Object _) {});
+      }
+    }
     _messageController.dispose();
     _focusNode.dispose();
     _scrollController.dispose();
@@ -209,37 +210,6 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
     return '';
   }
 
-  // When the room opens after the call alert routed us here, the ringing call
-  // message may already be in the history (the live stream event fired before
-  // this page subscribed). Scan the loaded messages once and surface a
-  // ringing, peer-originated, unhandled call as the incoming-call sheet.
-  Future<void> _maybeHandlePendingIncomingCall() async {
-    final user = _currentUser();
-    if (user == null) return;
-    await Future<void>.delayed(const Duration(milliseconds: 400));
-    if (!mounted) return;
-    final messagesAsync = ref.read(chatMessagesProvider(widget.roomId));
-    final messages = messagesAsync.asData?.value;
-    if (messages == null || messages.isEmpty) return;
-    final candidate = messages.where((m) {
-      final isCall =
-          m.messageType == 'call' || (m.metaData?['call_type'] != null);
-      if (!isCall) return false;
-      final status = (m.metaData?['status'] as String?) ?? 'ringing';
-      if (status != 'ringing') return false;
-      if (m.senderId == user.id) return false;
-      return true;
-    }).toList();
-    if (candidate.isEmpty || _callSheetOpen) return;
-    final latest = candidate.last;
-    // Only auto-surface calls still fresh (within ~60s) to avoid nagging on
-    // old abandoned requests after reopening an old room.
-    final age = DateTime.now().difference(latest.createdAt).inSeconds.abs();
-    if (age > 60) return;
-    if (latest.id == _lastHandledCallMsgId) return;
-    _handleIncomingCall(latest, user.id);
-  }
-
   bool _isRoomActive() {
     final live = ref.read(chatRoomStreamProvider(widget.roomId));
     if (live.hasValue) return live.value?.isActive ?? true;
@@ -308,7 +278,6 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
             // Follow new messages only when the reader is already near the
             // bottom or wrote the message; never on a plain refresh.
             if (msg.senderId == user?.id || _nearBottom()) _scrollToBottom();
-            _handleIncomingCall(msg, user?.id);
             if (user != null && msg.senderId != user.id && !msg.isRead) {
               unawaited(
                 ref.read(chatRepositoryProvider).markAsRead(widget.roomId),
@@ -551,6 +520,15 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
           _initialScrollDone = true;
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (_scrollController.hasClients) {
+              _scrollController.jumpTo(
+                _scrollController.position.maxScrollExtent,
+              );
+            }
+          });
+          // Images and videos change the height after they load: re-jump once
+          // only if the reader is still at the bottom.
+          Future<void>.delayed(const Duration(milliseconds: 700), () {
+            if (mounted && _scrollController.hasClients && _nearBottom()) {
               _scrollController.jumpTo(
                 _scrollController.position.maxScrollExtent,
               );
@@ -1014,100 +992,6 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
         );
       }
     }
-  }
-
-  // Opens a full-screen call sheet when a REAL-TIME ringing call arrives from
-  // the peer (fresh message, not my own, not already handled). Shows the same
-  // accept/decline actions; once answered the bubble itself flips to live state.
-  void _handleIncomingCall(ChatMessage msg, String? meId) {
-    final isCall =
-        msg.messageType == 'call' || (msg.metaData?['call_type'] != null);
-    if (!isCall) return;
-    final status = (msg.metaData?['status'] as String?) ?? 'ringing';
-    if (status != 'ringing') return;
-    if (msg.senderId == meId) return;
-    final fresh = DateTime.now().difference(msg.createdAt).inSeconds.abs() < 60;
-    if (!fresh) return;
-    if (msg.id == _lastHandledCallMsgId || _callSheetOpen) return;
-    _lastHandledCallMsgId = msg.id;
-    _callSheetOpen = true;
-
-    final l10n = AppLocalizations.of(context);
-    final cs = Theme.of(context).colorScheme;
-    showModalBottomSheet<void>(
-      context: context,
-      isDismissible: false,
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      builder: (sheetContext) {
-        return Padding(
-          padding: EdgeInsets.only(
-            left: 24,
-            right: 24,
-            top: 24,
-            bottom: MediaQuery.of(sheetContext).viewInsets.bottom + 24,
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Icons.phone_in_talk_rounded, size: 56, color: cs.primary),
-              const SizedBox(height: 12),
-              Text(
-                l10n.incomingVoiceCall,
-                style: const TextStyle(
-                  fontSize: 20,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text(msg.message, style: TextStyle(color: cs.onSurfaceVariant)),
-              const SizedBox(height: 24),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                children: [
-                  FilledButton.icon(
-                    style: FilledButton.styleFrom(
-                      backgroundColor: Colors.green,
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 20,
-                        vertical: 12,
-                      ),
-                    ),
-                    icon: const Icon(Icons.call_rounded),
-                    label: Text(l10n.acceptCall),
-                    onPressed: () {
-                      Navigator.of(sheetContext).pop();
-                      _callSheetOpen = false;
-                      _acceptCall(msg);
-                    },
-                  ),
-                  FilledButton.icon(
-                    style: FilledButton.styleFrom(
-                      backgroundColor: cs.error,
-                      foregroundColor: cs.onError,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 20,
-                        vertical: 12,
-                      ),
-                    ),
-                    icon: const Icon(Icons.call_end_rounded),
-                    label: Text(l10n.declineCall),
-                    onPressed: () {
-                      Navigator.of(sheetContext).pop();
-                      _callSheetOpen = false;
-                      _declineCall(msg);
-                    },
-                  ),
-                ],
-              ),
-            ],
-          ),
-        );
-      },
-    ).whenComplete(() => _callSheetOpen = false);
   }
 
   Widget _buildInputArea(

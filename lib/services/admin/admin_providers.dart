@@ -28,12 +28,39 @@ final dashboardMetricsProvider = FutureProvider<AdminDashboardMetrics>((
 
 // ─── Recent Activity ───────────────────────────────────────
 
-final recentActivityProvider = FutureProvider<List<AdminActivityLog>>((
-  ref,
-) async {
-  final adminService = ref.watch(adminServiceProvider);
-  return adminService.getRecentActivity();
-});
+/// Query parameters for the admin audit log (server-side search +
+/// pagination, F38). [limit] is the page size; [offset] grows by [limit]
+/// on every load-more.
+class AdminAuditQuery {
+  const AdminAuditQuery({this.search, this.limit = 20, this.offset = 0});
+
+  final String? search;
+  final int limit;
+  final int offset;
+
+  @override
+  bool operator ==(Object other) =>
+      other is AdminAuditQuery &&
+      other.search == search &&
+      other.limit == limit &&
+      other.offset == offset;
+
+  @override
+  int get hashCode => Object.hash(search, limit, offset);
+}
+
+final recentActivityProvider =
+    FutureProvider.family<List<AdminActivityLog>, AdminAuditQuery>((
+      ref,
+      query,
+    ) async {
+      final adminService = ref.watch(adminServiceProvider);
+      return adminService.getRecentActivity(
+        limit: query.limit,
+        offset: query.offset,
+        search: query.search,
+      );
+    });
 
 // ─── Admin Users ───────────────────────────────────────────
 
@@ -129,27 +156,32 @@ final adminOrdersProvider =
       query,
     ) async {
       final adminService = ref.watch(adminServiceProvider);
-      return adminService.getOrders(search: query.search, status: query.status);
+      return adminService.getOrders(
+        search: query.search,
+        status: query.status,
+        limit: query.limit,
+      );
     });
 
-/// Query parameters for the admin orders list (search + status filter).
-/// Previously the page re-fetched with no arguments at all, so typing in
-/// the search box only re-ran the same unfiltered query and the filter
-/// sheet did nothing at all.
+/// Query parameters for the admin orders list (search + status filter +
+/// page size). [limit] grows on load-more; the repository ranges
+/// [0, limit) server-side, so the list no longer silently truncates at 50.
 class AdminOrdersQuery {
-  const AdminOrdersQuery({this.search, this.status});
+  const AdminOrdersQuery({this.search, this.status, this.limit = 50});
 
   final String? search;
   final String? status;
+  final int limit;
 
   @override
   bool operator ==(Object other) =>
       other is AdminOrdersQuery &&
       other.search == search &&
-      other.status == status;
+      other.status == status &&
+      other.limit == limit;
 
   @override
-  int get hashCode => Object.hash(search, status);
+  int get hashCode => Object.hash(search, status, limit);
 }
 
 /// Debounces the free-text search so every keystroke does not fire an RPC.
@@ -237,13 +269,57 @@ final activeDriversProvider = FutureProvider<List<DriverModel>>((ref) async {
 
 // ─── All Drivers ───────────────────────────────────────────
 
-final allDriversProvider = FutureProvider.family<List<DriverModel>, String?>((
-  ref,
-  search,
-) async {
-  final adminService = ref.watch(adminServiceProvider);
-  return adminService.getAllDrivers(search: search);
-});
+/// Query parameters for the admin drivers list: server-side search
+/// (name/phone/plate) + page size. The page grows [limit] on load-more
+/// instead of downloading the whole drivers table (F13).
+class AdminDriversQuery {
+  const AdminDriversQuery({this.search, this.limit = 50});
+
+  final String? search;
+  final int limit;
+
+  @override
+  bool operator ==(Object other) =>
+      other is AdminDriversQuery &&
+      other.search == search &&
+      other.limit == limit;
+
+  @override
+  int get hashCode => Object.hash(search, limit);
+}
+
+/// Debounces the drivers free-text search so every keystroke does not
+/// fire a query.
+final adminDriversSearchProvider =
+    NotifierProvider<AdminDriversSearchNotifier, String>(
+      AdminDriversSearchNotifier.new,
+    );
+
+class AdminDriversSearchNotifier extends Notifier<String> {
+  Timer? _debounce;
+
+  @override
+  String build() => '';
+
+  void update(String value) {
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 400), () {
+      state = value;
+    });
+  }
+}
+
+final allDriversProvider =
+    FutureProvider.family<List<DriverModel>, AdminDriversQuery>((
+      ref,
+      query,
+    ) async {
+      final adminService = ref.watch(adminServiceProvider);
+      return adminService.getAllDrivers(
+        search: query.search,
+        limit: query.limit,
+      );
+    });
 
 // ─── Recent Deliveries ─────────────────────────────────────
 
@@ -339,8 +415,17 @@ class AdminOrderCounts {
           cancelled += t;
         case 'delivered':
           break;
-        default:
+        case 'pending':
+        case 'confirmed':
+        case 'preparing':
+        case 'ready':
+        case 'delivering':
           active += t;
+        default:
+          // Unknown status: counted in `total` above, but in neither
+          // `active` nor `cancelled` — previously it inflated the
+          // in-progress card and hid the real state (F7).
+          break;
       }
     }
     return AdminOrderCounts(

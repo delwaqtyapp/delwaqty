@@ -29,10 +29,14 @@ class _AdminSettingsPageState extends ConsumerState<AdminSettingsPage> {
   late TextEditingController _supportEmailController;
   late TextEditingController _maxDriversPerZoneController;
   bool _maintenanceMode = false;
+  bool _savedMaintenanceMode = false;
   bool _requireProviderDocuments = false;
   bool _isTogglingProviderDocs = false;
   bool _isLoading = false;
   bool _hydrated = false;
+  String? _appNameError;
+  String? _supportEmailError;
+  String? _maxDriversError;
 
   @override
   void initState() {
@@ -52,13 +56,18 @@ class _AdminSettingsPageState extends ConsumerState<AdminSettingsPage> {
     _maxDriversPerZoneController.text =
         (data['max_drivers_per_zone'] as num?)?.toString() ?? '10';
     _maintenanceMode = data['maintenance_mode'] as bool? ?? false;
+    _savedMaintenanceMode = _maintenanceMode;
     _requireProviderDocuments =
         data['require_provider_documents'] as bool? ?? false;
   }
 
   Future<void> _loadSettings() async {
-    final settings = await ref.read(platformSettingsProvider.future);
-    _hydrate(settings);
+    try {
+      final settings = await ref.read(platformSettingsProvider.future);
+      if (mounted) _hydrate(settings);
+    } catch (_) {
+      // The page body shows the error state with retry; nothing to do here.
+    }
   }
 
   Future<void> _onToggleRequireProviderDocuments(bool value) async {
@@ -334,9 +343,11 @@ class _AdminSettingsPageState extends ConsumerState<AdminSettingsPage> {
                         children: [
                           TextField(
                             controller: _appNameController,
+                            enabled: isOwner,
                             decoration: InputDecoration(
                               labelText: l10n.appName,
                               border: const OutlineInputBorder(),
+                              errorText: _appNameError,
                             ),
                           ),
                           const SizedBox(height: 12),
@@ -345,6 +356,7 @@ class _AdminSettingsPageState extends ConsumerState<AdminSettingsPage> {
                             decoration: InputDecoration(
                               labelText: l10n.supportEmail,
                               border: const OutlineInputBorder(),
+                              errorText: _supportEmailError,
                             ),
                           ),
                           const SizedBox(height: 12),
@@ -353,6 +365,7 @@ class _AdminSettingsPageState extends ConsumerState<AdminSettingsPage> {
                             decoration: InputDecoration(
                               labelText: l10n.maxDriversPerZone,
                               border: const OutlineInputBorder(),
+                              errorText: _maxDriversError,
                             ),
                             keyboardType: TextInputType.number,
                           ),
@@ -361,9 +374,37 @@ class _AdminSettingsPageState extends ConsumerState<AdminSettingsPage> {
                             title: Text(l10n.maintenanceMode),
                             subtitle: Text(l10n.maintenanceModeDesc),
                             value: _maintenanceMode,
-                            onChanged: (value) {
-                              setState(() => _maintenanceMode = value);
-                            },
+                            // Maintenance mode takes the platform offline:
+                            // owner-only, and enabling it needs a confirm.
+                            onChanged: !isOwner
+                                ? null
+                                : (value) async {
+                                    if (value && !_maintenanceMode) {
+                                      final ok = await showDialog<bool>(
+                                        context: context,
+                                        builder: (ctx) => AlertDialog(
+                                          title: Text(l10n.maintenanceMode),
+                                          content: Text(
+                                            l10n.maintenanceModeDesc,
+                                          ),
+                                          actions: [
+                                            TextButton(
+                                              onPressed: () =>
+                                                  Navigator.of(ctx).pop(false),
+                                              child: Text(l10n.cancel),
+                                            ),
+                                            FilledButton(
+                                              onPressed: () =>
+                                                  Navigator.of(ctx).pop(true),
+                                              child: Text(l10n.confirm),
+                                            ),
+                                          ],
+                                        ),
+                                      );
+                                      if (ok != true || !mounted) return;
+                                    }
+                                    setState(() => _maintenanceMode = value);
+                                  },
                           ),
                         ],
                       ),
@@ -395,6 +436,35 @@ class _AdminSettingsPageState extends ConsumerState<AdminSettingsPage> {
     );
   }
 
+  /// Validates the inputs before saving (F46). Previously an empty app
+  /// name silently fell back to the default, a bad email was saved as-is,
+  /// and any non-numeric max-drivers value silently became 10.
+  /// Returns true only when every field is valid.
+  bool _validate() {
+    final l10n = AppLocalizations.of(context);
+    final appName = _appNameController.text.trim();
+    final email = _supportEmailController.text.trim();
+    final maxDrivers = int.tryParse(_maxDriversPerZoneController.text.trim());
+    setState(() {
+      // No dedicated "invalid value" string exists in the arb files, so
+      // the existing field-required string names the offending field.
+      _appNameError = appName.isEmpty
+          ? l10n.fieldRequiredWithName(l10n.appName)
+          : null;
+      _supportEmailError =
+          email.isEmpty || RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(email)
+          ? null
+          : l10n.fieldRequiredWithName(l10n.supportEmail);
+      _maxDriversError =
+          maxDrivers == null || maxDrivers < 1 || maxDrivers > 100
+          ? l10n.fieldRequiredWithName(l10n.maxDriversPerZone)
+          : null;
+    });
+    return _appNameError == null &&
+        _supportEmailError == null &&
+        _maxDriversError == null;
+  }
+
   Future<void> _saveSettings() async {
     final l10n = AppLocalizations.of(context);
     if (!_hydrated) {
@@ -402,17 +472,39 @@ class _AdminSettingsPageState extends ConsumerState<AdminSettingsPage> {
           .showTrackedSnackBar(SnackBar(content: Text(l10n.failedToLoad)));
       return;
     }
+    if (!_validate()) return;
+    // Enabling maintenance mode from the saved value takes the platform
+    // offline: confirm again at save time, not just at toggle time.
+    if (_maintenanceMode && !_savedMaintenanceMode) {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text(l10n.maintenanceMode),
+          content: Text(l10n.maintenanceModeDesc),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: Text(l10n.cancel),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: Text(l10n.confirm),
+            ),
+          ],
+        ),
+      );
+      if (ok != true || !mounted) return;
+    }
     setState(() => _isLoading = true);
 
     final isOwner = ref.read(adminIsOwnerProvider).asData?.value ?? false;
     final adminService = ref.read(adminServiceProvider);
     final payload = <String, dynamic>{
-      'app_name': _appNameController.text.trim().isEmpty
-          ? AppConstants.appName
-          : _appNameController.text.trim(),
+      'app_name': _appNameController.text.trim(),
       'support_email': _supportEmailController.text.trim(),
-      'max_drivers_per_zone':
-          int.tryParse(_maxDriversPerZoneController.text) ?? 10,
+      'max_drivers_per_zone': int.parse(
+        _maxDriversPerZoneController.text.trim(),
+      ),
       'maintenance_mode': _maintenanceMode,
       if (isOwner) 'require_provider_documents': _requireProviderDocuments,
     };
@@ -429,6 +521,9 @@ class _AdminSettingsPageState extends ConsumerState<AdminSettingsPage> {
               : AppColors.errorLight,
         ),
       );
+    }
+    if (success) {
+      _savedMaintenanceMode = _maintenanceMode;
     }
 
     ref.invalidate(platformSettingsProvider);

@@ -12,18 +12,54 @@ class LocationUpdate {
   });
 
   factory LocationUpdate.fromJson(Map<String, dynamic> json) {
+    final parsed = tryFromJson(json);
+    if (parsed == null) {
+      throw const FormatException(
+        'LocationUpdate: missing id/user/coordinates/timestamp',
+      );
+    }
+    return parsed;
+  }
+
+  /// Null-tolerant parse: one malformed/partial location row must not crash
+  /// the whole live-tracking load (F4). Returns null for rows without an
+  /// id, user, coordinates or a parseable timestamp.
+  static LocationUpdate? tryFromJson(Map<String, dynamic> json) {
+    // `is` checks, not `as` casts: a wrong-typed value must return null,
+    // not throw a TypeError that would crash the whole list load.
+    final id = json['id'] is String ? json['id'] as String : null;
+    final userId = json['user_id'] is String ? json['user_id'] as String : null;
+    final latitude = json['latitude'] is num
+        ? (json['latitude'] as num).toDouble()
+        : null;
+    final longitude = json['longitude'] is num
+        ? (json['longitude'] as num).toDouble()
+        : null;
+    final recordedAt = DateTime.tryParse('${json['recorded_at'] ?? ''}');
+    if (id == null ||
+        userId == null ||
+        latitude == null ||
+        longitude == null ||
+        recordedAt == null) {
+      return null;
+    }
     return LocationUpdate(
-      id: json['id'] as String,
-      userId: json['user_id'] as String,
-      latitude: (json['latitude'] as num).toDouble(),
-      longitude: (json['longitude'] as num).toDouble(),
-      accuracy: (json['accuracy'] as num?)?.toDouble(),
-      speed: (json['speed'] as num?)?.toDouble(),
-      heading: (json['heading'] as num?)?.toDouble(),
-      isMoving: json['is_moving'] as bool? ?? false,
-      recordedAt: DateTime.parse(json['recorded_at'] as String),
+      id: id,
+      userId: userId,
+      latitude: latitude,
+      longitude: longitude,
+      accuracy: json['accuracy'] is num
+          ? (json['accuracy'] as num).toDouble()
+          : null,
+      speed: json['speed'] is num ? (json['speed'] as num).toDouble() : null,
+      heading: json['heading'] is num
+          ? (json['heading'] as num).toDouble()
+          : null,
+      isMoving: json['is_moving'] is bool ? json['is_moving'] as bool : false,
+      recordedAt: recordedAt,
     );
   }
+
   final String id;
   final String userId;
   final double latitude;

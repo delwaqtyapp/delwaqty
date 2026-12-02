@@ -10021,6 +10021,31 @@ class AppLocalizationsEn extends AppLocalizations {
       'This order is managed through its linked delivery.';
 
   @override
+  String get adminDeliveryCancelTitle => 'Cancel delivery';
+
+  @override
+  String get adminOrderMsgReasonRequired => 'Enter a reason first.';
+
+  @override
+  String get adminDeliveryMsgLinkedToOrder =>
+      'This delivery belongs to an order. Change it from the order.';
+
+  @override
+  String get adminDeliveryMsgNotDelivery => 'This is not a delivery.';
+
+  @override
+  String get adminDeliveryMsgProofRequired =>
+      'Delivery needs a proof photo or collected cash first.';
+
+  @override
+  String get adminDeliveryMsgPaymentSettled =>
+      'This delivery is already paid. Cancel it from the order so it is refunded.';
+
+  @override
+  String get adminDeliveryMsgInCustody =>
+      'Goods are with the driver. This is an incident, not a cancel.';
+
+  @override
   String get adminOrderMsgNotCancellable =>
       'This order can no longer be cancelled.';
 

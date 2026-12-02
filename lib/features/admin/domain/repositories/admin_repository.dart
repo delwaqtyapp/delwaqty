@@ -4,7 +4,12 @@ abstract class AdminRepository {
   Future<AdminDashboardMetrics> getDashboardMetrics();
   Future<List<RevenueData>> getRevenueChart({required int days});
   Future<List<DriverModel>> getActiveDrivers();
-  Future<List<DriverModel>> getAllDrivers({String? search, String? status});
+  Future<List<DriverModel>> getAllDrivers({
+    String? search,
+    String? status,
+    int limit = 50,
+    int offset = 0,
+  });
   Future<void> verifyDriver({
     required String driverId,
     required bool isVerified,
@@ -20,7 +25,11 @@ abstract class AdminRepository {
   Future<List<Map<String, dynamic>>> getPeakHours();
   Future<List<Map<String, dynamic>>> getTopMerchants({int limit = 10});
   Future<List<Map<String, dynamic>>> getDriverPerformance({int limit = 10});
-  Future<List<AdminActivityLog>> getRecentActivity({int limit = 20});
+  Future<List<AdminActivityLog>> getRecentActivity({
+    int limit = 20,
+    int offset = 0,
+    String? search,
+  });
   Future<List<AdminUser>> getUsers({String? search});
   Future<void> deleteUser(String userId);
   Future<List<Map<String, dynamic>>> getMerchants({
@@ -55,7 +64,14 @@ abstract class AdminRepository {
     int limit = 50,
     int offset = 0,
   });
-  Future<void> updateDeliveryStatus(String deliveryId, String status);
+
+  /// Returns the admin_update_delivery_status RPC result ({ok, code,
+  /// status}); the RPC owns authorization, the transition chain and audit.
+  Future<Map<String, dynamic>> updateDeliveryStatus(
+    String deliveryId,
+    String status, {
+    String? reason,
+  });
   Future<Map<String, dynamic>> getAnalytics({DateTime? from, DateTime? to});
   Future<List<VerificationRequest>> getVerificationRequests();
 

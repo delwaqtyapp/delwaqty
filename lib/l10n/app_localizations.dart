@@ -18806,6 +18806,48 @@ abstract class AppLocalizations {
   /// **'This order is managed through its linked delivery.'**
   String get adminOrderMsgAssignedFlow;
 
+  /// No description provided for @adminDeliveryCancelTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Cancel delivery'**
+  String get adminDeliveryCancelTitle;
+
+  /// No description provided for @adminOrderMsgReasonRequired.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a reason first.'**
+  String get adminOrderMsgReasonRequired;
+
+  /// No description provided for @adminDeliveryMsgLinkedToOrder.
+  ///
+  /// In en, this message translates to:
+  /// **'This delivery belongs to an order. Change it from the order.'**
+  String get adminDeliveryMsgLinkedToOrder;
+
+  /// No description provided for @adminDeliveryMsgNotDelivery.
+  ///
+  /// In en, this message translates to:
+  /// **'This is not a delivery.'**
+  String get adminDeliveryMsgNotDelivery;
+
+  /// No description provided for @adminDeliveryMsgProofRequired.
+  ///
+  /// In en, this message translates to:
+  /// **'Delivery needs a proof photo or collected cash first.'**
+  String get adminDeliveryMsgProofRequired;
+
+  /// No description provided for @adminDeliveryMsgPaymentSettled.
+  ///
+  /// In en, this message translates to:
+  /// **'This delivery is already paid. Cancel it from the order so it is refunded.'**
+  String get adminDeliveryMsgPaymentSettled;
+
+  /// No description provided for @adminDeliveryMsgInCustody.
+  ///
+  /// In en, this message translates to:
+  /// **'Goods are with the driver. This is an incident, not a cancel.'**
+  String get adminDeliveryMsgInCustody;
+
   /// No description provided for @adminOrderMsgNotCancellable.
   ///
   /// In en, this message translates to:

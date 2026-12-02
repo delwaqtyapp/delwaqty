@@ -57,7 +57,7 @@ class _AdminVerificationsWebPageState extends State<AdminVerificationsWebPage> {
     }
   }
 
-  // 599: the RPC rejects a second decision, so a row that was decided
+  // 611: the RPC rejects a second decision, so a row that was decided
   // elsewhere since the list loaded is dropped instead of erroring.
   bool _alreadyDecided(String userId) {
     for (final r in _requests) {

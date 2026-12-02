@@ -1,30 +1,3 @@
-CREATE OR REPLACE FUNCTION public._badge_missing_docs(p_user_id uuid)
- RETURNS text[]
- LANGUAGE sql
- STABLE SECURITY DEFINER
- SET search_path TO 'public', 'pg_temp'
-AS $function$
-  WITH u AS (SELECT id, role FROM public.users WHERE id = p_user_id),
-       w AS (SELECT * FROM public.work_requests WHERE user_id = p_user_id AND status = 'approved'
-              ORDER BY decided_at DESC NULLS LAST LIMIT 1)
-  SELECT coalesce(array_agg(r.doc_key ORDER BY r.doc_key), '{}'::text[])
-    FROM u
-    JOIN public.document_requirements r ON r.account_type = u.role AND r.required_for_badge
-   WHERE NOT EXISTS (
-     SELECT 1 FROM w
-      WHERE public._work_request_path_ok(CASE r.doc_key
-              WHEN 'id_card' THEN w.id_card_path
-              WHEN 'driving_license' THEN w.driving_license_path
-              WHEN 'trade_license' THEN w.trade_license_path
-              WHEN 'commercial_register' THEN w.commercial_register_path END, u.id)
-        AND public._work_request_file_exists(CASE r.doc_key
-              WHEN 'id_card' THEN w.id_card_path
-              WHEN 'driving_license' THEN w.driving_license_path
-              WHEN 'trade_license' THEN w.trade_license_path
-              WHEN 'commercial_register' THEN w.commercial_register_path END));
-$function$
-;
-
 CREATE OR REPLACE FUNCTION public.set_verified_badge(p_user_id uuid, p_grant boolean, p_note text DEFAULT NULL::text)
  RETURNS void
  LANGUAGE plpgsql

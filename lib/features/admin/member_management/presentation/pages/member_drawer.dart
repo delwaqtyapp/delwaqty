@@ -501,7 +501,7 @@ class _VerificationSection extends ConsumerWidget {
                       value: rejectionReason,
                       icon: Icons.info_outline,
                     ),
-                  // 599: a decided verification (approved) is final for this
+                  // 611: a decided verification (approved) is final for this
                   // card - the RPC rejects a second decision, so hide the
                   // buttons instead of surfacing the error.
                   if (canDecideVerification &&
@@ -2174,7 +2174,7 @@ class _AdminActionsSectionState extends ConsumerState<_AdminActionsSection> {
               ),
               onTap: () => _editProfile(),
             ),
-          // 599: the RPC rejects a second decision, so offer the action
+          // 611: the RPC rejects a second decision, so offer the action
           // only while the verification is decidable (pending / rejected).
           if (canDecideVerification &&
               (basic['verification_status'] == 'pending' ||

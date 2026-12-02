@@ -57,6 +57,10 @@ BEGIN
   INSERT INTO public.admin_region_assignments(admin_id,region_id,scope,created_by) VALUES
     (cg,root,'descendants',o),(ca,root,'descendants',o),
     (ra,child,'descendants',o),(mu2,root,'descendants',o),(du2,root,'descendants',o);
+  -- 610 M2: payout review is region-scoped and a merchant whose region cannot
+  -- be resolved fails closed, so the fixture merchants' owners get a region.
+  INSERT INTO public.user_region_preferences(user_id,region_id,source) VALUES
+    (mu2,root,'manual'),(mo,root,'manual');
   INSERT INTO public.admin_permission_grants(admin_id,permission,granted_by) VALUES
     (cg,'FINANCIAL_SETTLEMENT_APPROVE',o),
     (ra,'FINANCIAL_SETTLEMENT_APPROVE',o),

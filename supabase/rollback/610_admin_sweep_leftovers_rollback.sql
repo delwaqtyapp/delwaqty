@@ -361,6 +361,9 @@ BEGIN
     RAISE EXCEPTION 'Cannot revoke a permission from yourself';
   END IF;
   v_owner := public._is_owner_uid(v_actor);
+  IF NOT public._valid_permission(p_permission) THEN
+    RAISE EXCEPTION 'Invalid permission' USING ERRCODE = '22023'; -- 575
+  END IF;
 
   IF NOT v_owner THEN
     IF public._owner_only_permission(p_permission) THEN

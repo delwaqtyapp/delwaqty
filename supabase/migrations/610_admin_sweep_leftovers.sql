@@ -390,6 +390,10 @@ BEGIN
       pg_get_functiondef('public.revoke_admin_permission(uuid,text,uuid)'::regprocedure)) = 0 THEN
     RAISE EXCEPTION '610 aborted: revoke_admin_permission body is not the 554 version - re-pin';
   END IF;
+  IF position('_valid_permission' in
+      pg_get_functiondef('public.revoke_admin_permission(uuid,text,uuid)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '610 aborted: revoke_admin_permission lost the 575 permission-code check - re-pin';
+  END IF;
 END
 $g610_grant_fp$;
 
@@ -496,6 +500,9 @@ BEGIN
     RAISE EXCEPTION 'Cannot revoke a permission from yourself';
   END IF;
   v_owner := public._is_owner_uid(v_actor);
+  IF NOT public._valid_permission(p_permission) THEN
+    RAISE EXCEPTION 'Invalid permission' USING ERRCODE = '22023'; -- 575
+  END IF;
 
   IF NOT v_owner THEN
     IF public._owner_only_permission(p_permission) THEN
@@ -1221,6 +1228,10 @@ BEGIN
     RAISE EXCEPTION '610: L6 random idempotency key remains';
   END IF;
   -- L9: revoke records the regions and grants it deleted.
+  IF position('_valid_permission' in
+      pg_get_functiondef('public.revoke_admin_permission(uuid,text,uuid)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '610: revoke_admin_permission lost the 575 permission-code check';
+  END IF;
   IF position('''regions''' in
       pg_get_functiondef('public.revoke_admin_permission(uuid,text,uuid)'::regprocedure)) = 0 THEN
     RAISE EXCEPTION '610: L9 regions missing from revoke audit';

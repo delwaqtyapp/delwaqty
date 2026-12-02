@@ -61,7 +61,6 @@ _DeliveryOrder _$DeliveryOrderFromJson(Map<String, dynamic> json) =>
       cancellationReason: json['cancellationReason'] as String?,
       recipientName: json['recipientName'] as String?,
       recipientPhone: json['recipientPhone'] as String?,
-      pickupOtp: json['pickupOtp'] as String?,
     );
 
 Map<String, dynamic> _$DeliveryOrderToJson(_DeliveryOrder instance) =>
@@ -105,5 +104,4 @@ Map<String, dynamic> _$DeliveryOrderToJson(_DeliveryOrder instance) =>
       'cancellationReason': instance.cancellationReason,
       'recipientName': instance.recipientName,
       'recipientPhone': instance.recipientPhone,
-      'pickupOtp': instance.pickupOtp,
     };

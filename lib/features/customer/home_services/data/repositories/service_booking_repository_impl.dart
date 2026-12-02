@@ -98,26 +98,36 @@ class ServiceBookingRepositoryImpl implements ServiceBookingRepository {
     double? estimatedPrice,
     String? notes,
   }) async {
-    final response = await _client
-        .from('service_bookings')
-        .insert({
-          'user_id': userId,
-          'provider_id': providerId,
-          'provider_name': providerName,
-          'category_type': categoryType.name,
-          'status': 'pending',
-          'description': description,
-          'scheduled_date': scheduledDate.toIso8601String(),
-          'scheduled_time': scheduledTime,
-          'address': address,
-          'address_latitude': addressLatitude,
-          'address_longitude': addressLongitude,
-          'estimated_price': estimatedPrice,
-          'notes': notes,
-        })
-        .select()
-        .single();
-    return ServiceBooking.fromJson(response);
+    // 599: creation goes through the create_service_booking RPC only.
+    // Direct INSERT into service_bookings is revoked from authenticated.
+    // userId, providerName, categoryType and estimatedPrice stay on the
+    // signature for callers but are NOT sent: the RPC binds the booking to
+    // auth.uid(), takes the provider name/category from the provider row,
+    // and prices from the effective-pricing single source. The idempotency
+    // key is fresh per call; the slot unique index is the backstop that
+    // stops a retried submit from double-booking the same slot.
+    final res = await _client.rpc(
+      'create_service_booking',
+      params: {
+        'p_provider_id': providerId,
+        'p_scheduled_date': scheduledDate.toIso8601String().split('T').first,
+        'p_scheduled_time': scheduledTime,
+        'p_description': description,
+        'p_address': address,
+        'p_address_latitude': addressLatitude,
+        'p_address_longitude': addressLongitude,
+        'p_notes': notes,
+        'p_idempotency_key':
+            '${userId}_${providerId}_${DateTime.now().microsecondsSinceEpoch}',
+      },
+    );
+    final map = res as Map<String, dynamic>;
+    if (map['ok'] != true) {
+      throw StateError('create_service_booking: ${map['code']}');
+    }
+    return ServiceBooking.fromJson(
+      Map<String, dynamic>.from(map['booking'] as Map),
+    );
   }
 
   @override

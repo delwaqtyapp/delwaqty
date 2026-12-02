@@ -195,46 +195,14 @@ class SupabaseDriverDataSource {
     }
   }
 
-  Future<void> acceptDelivery(String deliveryId, String profileId) async {
-    try {
-      await _client
-          .from(_deliveriesTable)
-          .update({
-            'driver_id': profileId,
-            'status': 'accepted',
-            'accepted_at': DateTime.now().toIso8601String(),
-          })
-          .eq('id', deliveryId);
-    } catch (e, stack) {
-      _logger.e('Failed to accept delivery', e, stack);
-      rethrow;
-    }
-  }
-
-  Future<void> rejectDelivery(String deliveryId) async {
-    try {
-      await _client
-          .from(_deliveriesTable)
-          .update({'status': 'rejected'})
-          .eq('id', deliveryId);
-    } catch (e, stack) {
-      _logger.e('Failed to reject delivery', e, stack);
-      rethrow;
-    }
-  }
-
-  Future<void> updateDeliveryStatus(String deliveryId, String status) async {
-    try {
-      final updates = <String, dynamic>{'status': status};
-      if (status == 'picked_up') {
-        updates['picked_up_at'] = DateTime.now().toIso8601String();
-      } else if (status == 'delivered') {
-        updates['delivered_at'] = DateTime.now().toIso8601String();
-      }
-      await _client.from(_deliveriesTable).update(updates).eq('id', deliveryId);
-    } catch (e, stack) {
-      _logger.e('Failed to update delivery status', e, stack);
-      rethrow;
-    }
-  }
+  // 599: the direct-table writes that used to live here (acceptDelivery,
+  // rejectDelivery, updateDeliveryStatus) are DELETED, not re-routed.
+  // Classification (repo AGENTS.md 12.1): production dead code — no caller
+  // in lib/ or test/ — with superior replacements already in use by the
+  // driver UI: accept_ride_request / reject_ride_request (offers),
+  // driver_arrive / start_trip (pickup), complete_delivery /
+  // complete_delivery_no_code (proof-bearing completion). The old methods
+  // wrote the deliveries view directly, bypassing the ownership check, the
+  // transition chain and the proof gate that migration 599 now enforces in
+  // deliveries_view_update().
 }

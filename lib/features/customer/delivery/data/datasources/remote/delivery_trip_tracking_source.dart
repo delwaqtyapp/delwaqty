@@ -58,7 +58,6 @@ class DeliveryTripTrackingSource {
       cashCollectedAt: row['cash_collected_at'] != null
           ? DateTime.parse(row['cash_collected_at'] as String)
           : null,
-      pickupOtp: row['pickup_otp'] as String?,
       currency: row['currency'] as String? ?? 'EGP',
       distance: (row['distance'] as num?)?.toDouble(),
       estimatedMinutes: (row['estimated_minutes'] as num?)?.toInt(),

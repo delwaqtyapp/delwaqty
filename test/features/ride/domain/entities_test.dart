@@ -101,7 +101,6 @@ void main() {
         'promoCode': 'SAVE10',
         'paymentMethod': 'cash',
         'paymentStatus': 'pending',
-        'pickupOtp': '1234',
         'currency': 'EGP',
         'distance': 12.5,
         'estimatedMinutes': 25,
@@ -140,7 +139,6 @@ void main() {
       expect(ride.promoCode, 'SAVE10');
       expect(ride.paymentMethod, 'cash');
       expect(ride.paymentStatus, 'pending');
-      expect(ride.pickupOtp, '1234');
       expect(ride.currency, 'EGP');
       expect(ride.distance, 12.5);
       expect(ride.estimatedMinutes, 25);
@@ -196,7 +194,6 @@ void main() {
         promoCode: 'RIDE20',
         paymentMethod: 'wallet',
         paymentStatus: 'paid',
-        pickupOtp: '5678',
         distance: 20.0,
         estimatedMinutes: 35,
         isSharedTrip: true,

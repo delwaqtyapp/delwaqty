@@ -33,7 +33,7 @@ ALTER TABLE public.rides DROP CONSTRAINT rides_order_id_fkey;
 -- Deliveries are `rides` rows with service_type != 'ride'. Minimal columns:
 -- pickup/dropoff lat/lng are NOT NULL, status defaults to 'searching'.
 INSERT INTO public.rides(id,service_type,status,pickup_latitude,pickup_longitude,dropoff_latitude,dropoff_longitude,driver_id,order_id,payment_status)
-SELECT r1,'courier','searching',30.0,31.0,30.1,31.1,NULL,NULL,'pending' FROM t602 UNION ALL
+SELECT r1,'courier','searching',30.0,31.0,30.1,31.1,NULL::uuid,NULL::uuid,'pending' FROM t602 UNION ALL
 SELECT r2,'courier','searching',30.0,31.0,30.1,31.1,NULL,NULL,'pending' FROM t602 UNION ALL
 SELECT r3,'ride','searching',30.0,31.0,30.1,31.1,NULL,NULL,'pending' FROM t602 UNION ALL
 SELECT r4,'courier','inTrip',30.0,31.0,30.1,31.1,drv,gen_random_uuid(),'pending' FROM t602 UNION ALL

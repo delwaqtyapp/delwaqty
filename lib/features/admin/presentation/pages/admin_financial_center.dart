@@ -759,19 +759,18 @@ Widget _walletHolderCard(
 }
 
 Widget _holderRow(BuildContext context, String label, String value) => Padding(
-  padding: const EdgeInsets.symmetric(vertical: 2),
-  child: Row(
+  padding: const EdgeInsets.symmetric(vertical: 3),
+  child: Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      Expanded(
-        flex: 2,
-        child: Text(
-          label,
-          style: TextStyle(
-            color: Theme.of(context).colorScheme.onSurfaceVariant,
-          ),
+      Text(
+        label,
+        style: TextStyle(
+          fontSize: 12,
+          color: Theme.of(context).colorScheme.onSurfaceVariant,
         ),
       ),
-      Expanded(flex: 3, child: Text(value)),
+      Text(value),
     ],
   ),
 );

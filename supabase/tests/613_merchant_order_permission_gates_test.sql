@@ -38,16 +38,25 @@ BEGIN
   EXCEPTION WHEN OTHERS THEN v_err := SQLERRM; END;
   ASSERT v_err = 'Not authorized to dispatch this order', '613B: view-only admin dispatched: ' || coalesce(v_err,'null');
 
-  -- 613C: ORDER_MANAGE without ORDER_CANCEL still cannot reject...
+  -- 613C: ORDER_MANAGE covers neither rejection nor dispatch.
   PERFORM set_config('role','none',true);
   INSERT INTO public.admin_permission_grants(admin_id,permission) VALUES (ad,'ORDER_MANAGE');
   PERFORM set_config('role','authenticated',true);
   v := public.merchant_reject_order(o1, 'no thanks');
   ASSERT v->>'code' = 'FORBIDDEN', '613C: ORDER_MANAGE admin rejected: ' || v::text;
+  v_err := NULL;
+  BEGIN PERFORM public.merchant_dispatch_order_driver(o1); v_err := 'NO_ERROR';
+  EXCEPTION WHEN OTHERS THEN v_err := SQLERRM; END;
+  ASSERT v_err = 'Not authorized to dispatch this order', '613C: ORDER_MANAGE admin dispatched: ' || coalesce(v_err,'null');
 
-  -- 613D: ...but CAN dispatch (ORDER_MANAGE covers the forward step).
+  -- 613D: ORDER_DISPATCH allows dispatch but not rejection.
+  PERFORM set_config('role','none',true);
+  INSERT INTO public.admin_permission_grants(admin_id,permission) VALUES (ad,'ORDER_DISPATCH');
+  PERFORM set_config('role','authenticated',true);
   v := public.merchant_dispatch_order_driver(o3);
-  ASSERT (v->>'ok')::boolean, '613D: ORDER_MANAGE admin could not dispatch: ' || v::text;
+  ASSERT (v->>'ok')::boolean, '613D: ORDER_DISPATCH admin could not dispatch: ' || v::text;
+  v := public.merchant_reject_order(o1, 'no thanks');
+  ASSERT v->>'code' = 'FORBIDDEN', '613D: ORDER_DISPATCH admin rejected: ' || v::text;
 
   -- 613E: with ORDER_CANCEL added, the admin can reject.
   PERFORM set_config('role','none',true);

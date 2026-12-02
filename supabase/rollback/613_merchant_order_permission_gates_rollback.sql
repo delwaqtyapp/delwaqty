@@ -1,4 +1,5 @@
--- Rollback for 613: restores the live prod bodies captured before 613.
+-- Rollback for 613: restores the live prod bodies captured before 613
+-- (removes the ORDER_CANCEL / ORDER_DISPATCH admin gates).
 DO $r$
 BEGIN
   IF position('613:' in (SELECT prosrc FROM pg_proc WHERE oid = 'public.merchant_reject_order(uuid,text)'::regprocedure)) = 0

@@ -1,9 +1,12 @@
 -- 613: security audit finding C2 (verified on live prod). merchant_reject_order
 -- and merchant_dispatch_order_driver were gated only by is_merchant_owner(),
 -- whose admin branch lets ANY region admin act as the merchant with no
--- permission check. The real-owner path is unchanged; the admin path now
--- follows 503's convention: cancelling needs ORDER_CANCEL, the forward
--- dispatch step needs ORDER_MANAGE, each with the regional write scope.
+-- permission check. The admin path now needs the catalog permission for the
+-- act, with the regional write scope: ORDER_CANCEL to reject (matching
+-- cancel_order, 503) and ORDER_DISPATCH to dispatch.
+-- The owner path drops the legacy merchants.id = auth.uid() branch of
+-- is_merchant_owner(): security counted 0 live rows matching it, so no
+-- account loses access. Real merchant owners (owner_user_id) are unchanged.
 -- merchant_complete_order is intentionally untouched here: migration 600
 -- (PR #390) narrows it to owner-only and pins its current body.
 -- Function bodies are the live prod definitions with only these changes.
@@ -113,14 +116,14 @@ BEGIN
   END IF;
 
   -- 613: the admin path inside is_merchant_owner() (regional write scope)
-  -- now also needs ORDER_MANAGE (503 forward-step convention). The real
-  -- merchant owner path is unchanged.
+  -- now also needs ORDER_DISPATCH. The real merchant owner path is
+  -- unchanged.
   v_owner := EXISTS (
     SELECT 1 FROM public.merchants m
      WHERE m.id = v_order.merchant_id AND m.owner_user_id = auth.uid());
   IF NOT v_owner
      AND NOT (public._admin_write_scope(public._ops_scope_region(public._merchant_region_id(v_order.merchant_id)))
-              AND public.admin_has_permission('ORDER_MANAGE')) THEN
+              AND public.admin_has_permission('ORDER_DISPATCH')) THEN
     RAISE EXCEPTION 'Not authorized to dispatch this order';
   END IF;
 

@@ -22,17 +22,17 @@ BEGIN
   IF md5((SELECT prosrc FROM pg_proc WHERE oid = 'public.cashier_license_check(uuid)'::regprocedure))
        <> 'fef50a3fbe158a6ae447a0eb84123c52'
      AND position('612:' in (SELECT prosrc FROM pg_proc WHERE oid = 'public.cashier_license_check(uuid)'::regprocedure)) = 0 THEN
-    RAISE EXCEPTION '600 A0: cashier_license_check changed since review';
+    RAISE EXCEPTION '612 A0: cashier_license_check changed since review';
   END IF;
   IF md5((SELECT prosrc FROM pg_proc WHERE oid = 'public._cashier_has_pro(uuid)'::regprocedure))
        <> '659909114d4f43855ca09d21ba438f46'
      AND position('612:' in (SELECT prosrc FROM pg_proc WHERE oid = 'public._cashier_has_pro(uuid)'::regprocedure)) = 0 THEN
-    RAISE EXCEPTION '600 A0: _cashier_has_pro changed since review';
+    RAISE EXCEPTION '612 A0: _cashier_has_pro changed since review';
   END IF;
   IF md5((SELECT prosrc FROM pg_proc WHERE oid = 'public._cashier_entitlement_ok(uuid)'::regprocedure))
        <> '2dc8e1cdf819c6e4db0ee657f824d98e'
      AND position('612:' in (SELECT prosrc FROM pg_proc WHERE oid = 'public._cashier_entitlement_ok(uuid)'::regprocedure)) = 0 THEN
-    RAISE EXCEPTION '600 A0: _cashier_entitlement_ok changed since review';
+    RAISE EXCEPTION '612 A0: _cashier_entitlement_ok changed since review';
   END IF;
 END $a0$;
 

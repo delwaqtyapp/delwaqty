@@ -1,8 +1,8 @@
--- Rollback for 538_cashier_entitlements.sql
+-- Rollback for 629_cashier_entitlements.sql
 -- Run in the applier's transaction.
 --
 -- OPERATOR STEP, not done by this file: delete the 629 line from
--- .github/workflows/ci.yml (-f supabase/tests/538_cashier_entitlements_test.sql).
+-- .github/workflows/ci.yml (-f supabase/tests/629_cashier_entitlements_test.sql).
 --
 -- Drops the RPCs and the extras table, the two non-sale catalog rows 629 added,
 -- and the three limit columns on cashier_plans (624's own rows keep their

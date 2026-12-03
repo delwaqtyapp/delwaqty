@@ -16,6 +16,7 @@ import 'package:delwaqty/features/customer/commerce/presentation/widgets/deliver
 import 'package:delwaqty/features/customer/commerce/presentation/widgets/cart_badge.dart';
 import 'package:delwaqty/features/customer/commerce/presentation/widgets/favorite_button.dart';
 import 'package:delwaqty/features/customer/commerce/presentation/widgets/product_detail_bottom_sheet.dart';
+import 'package:delwaqty/features/customer/commerce/presentation/widgets/reviewer_avatar.dart';
 import 'package:delwaqty/features/customer/commerce/presentation/widgets/share_merchant_button.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/shared/widgets/animated_fade_in.dart';
@@ -1016,9 +1017,6 @@ class _MerchantDetailPageState extends ConsumerState<MerchantDetailPage> {
   }
 
   Widget _buildReviewCard(Review review, AppLocalizations l10n) {
-    final initial = (review.userName?.isNotEmpty ?? false)
-        ? review.userName![0].toUpperCase()
-        : 'U';
     final date = review.createdAt;
     final dateStr = date != null
         ? '${date.day}/${date.month}/${date.year}'
@@ -1039,18 +1037,9 @@ class _MerchantDetailPageState extends ConsumerState<MerchantDetailPage> {
           children: [
             Row(
               children: [
-                CircleAvatar(
-                  radius: 16,
-                  backgroundColor: context.colorScheme.primary.withValues(
-                    alpha: 0.15,
-                  ),
-                  child: Text(
-                    initial,
-                    style: context.textTheme.labelMedium?.copyWith(
-                      color: context.colorScheme.primary,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
+                ReviewerAvatar(
+                  name: review.userName,
+                  photoUrl: review.reviewerAvatarUrl,
                 ),
                 const SizedBox(width: 10),
                 Expanded(

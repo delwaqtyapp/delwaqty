@@ -13,6 +13,13 @@ BEGIN
              AND conrelid = 'public.cashier_plans'::regclass AND convalidated) = 2,
     '637a: both 637 constraints must exist and be validated';
 
+  -- 637g: the data change 637 carries. 624 seeds these two plans active with a
+  -- NULL price; 637 switches them off, which is what prod already carried, so a
+  -- fresh database and prod agree.
+  ASSERT (SELECT count(*) FROM public.cashier_plans
+           WHERE plan IN ('core_semiannual','core_annual') AND NOT is_active) = 2,
+    '637g: core_semiannual and core_annual must be inactive after 637';
+
   -- 637b: the lifetime plan cannot be given a term (UPDATE path).
   v_raised := NULL;
   BEGIN

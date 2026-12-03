@@ -18,7 +18,23 @@
 -- name. Each rule is checked with a SELECT first, and the exception names the
 -- offending plans.
 --
+-- One data change comes first, because 624's seed would otherwise fail the new
+-- price guard on a fresh database: core_semiannual and core_annual are switched
+-- off, which is what prod already carries. See the comment above the UPDATE.
+--
 -- Idempotent. No top-level BEGIN/COMMIT.
+
+-- Data change first, deliberately: 624 seeds core_semiannual and core_annual
+-- ACTIVE with a NULL price, so on a fresh database the price guard below would
+-- reject rows that the seed itself created. Prod already carries these two
+-- inactive - they were switched off by hand on 2026-12-03, for exactly this
+-- reason - so this statement aligns a fresh database with prod and is a no-op
+-- on prod. When the owner sets 6- and 12-month prices, a later migration turns
+-- them back on together with the price, in one statement.
+UPDATE public.cashier_plans
+   SET is_active = false
+ WHERE plan IN ('core_semiannual', 'core_annual')
+   AND is_active;
 
 DO $c$
 DECLARE

@@ -175,6 +175,7 @@ jobs:
           -f supabase/tests/470_spatial_ref_sys_merchant_pins_test.sql
           -f supabase/tests/471_cashier_actor_foundation_test.sql
           -f supabase/tests/522_cashier_audit_log_test.sql
+          -f supabase/tests/631_cashier_sync_per_op_flags_test.sql
           -f supabase/tests/527_problem_radar_test.sql
           -f supabase/tests/528_merchant_direct_payment_test.sql
           -f supabase/tests/529_direct_dues_and_cash_warning_test.sql

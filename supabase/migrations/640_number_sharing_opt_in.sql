@@ -194,11 +194,14 @@ AS $function$
          );
 $function$;
 
--- Owner-only: no client calls it. A signed-in caller could otherwise use it as
--- an oracle for whether somebody else shared for a given order id, which is
--- the privacy choice this migration exists to protect. The other definer
--- functions below call it as the owner.
-REVOKE EXECUTE ON FUNCTION public._order_number_shared(uuid, uuid) FROM PUBLIC, anon, authenticated;
+-- Callable by authenticated on purpose: 642's deliveries view is
+-- security_invoker=true and evaluates this helper with the caller's
+-- privileges, so revoking EXECUTE here would break the view for every captain
+-- and customer. Known residual: a direct call tells the caller whether a given
+-- person shared for a given order. It is boolean-only and never returns a
+-- number, and the table itself stays owner-only.
+REVOKE EXECUTE ON FUNCTION public._order_number_shared(uuid, uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public._order_number_shared(uuid, uuid) TO authenticated;
 
 -- An order still in flight. Terminal states never justify a number.
 CREATE OR REPLACE FUNCTION public._order_is_live(p_status text)

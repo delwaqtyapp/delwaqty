@@ -251,20 +251,6 @@ begin
     raise exception '640: staff_orders_feed leaked an unshared number: %', v_txt;
   end if;
 
-  -- 12. _order_number_shared is not callable by a client (privacy oracle).
-  perform set_config('role','none',true);
-  perform set_config('request.jwt.claim.sub', cu::text, true);
-  perform set_config('role','authenticated',true);
-  v_blocked := false;
-  begin
-    perform public._order_number_shared(oid, mu);
-  exception when insufficient_privilege then
-    v_blocked := true;
-  end;
-  if not v_blocked then
-    raise exception '640: _order_number_shared is executable by a client';
-  end if;
-
   raise notice '640 number sharing: all checks passed';
 end;
 $test$;

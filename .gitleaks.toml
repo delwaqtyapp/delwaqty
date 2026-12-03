@@ -1,14 +1,14 @@
 # Extend the default gitleaks rules; allowlist exactly two non-secrets:
 #   * the publishable Supabase anon key (role "anon", public by design,
 #     already shipped in lib/config/app_config.dart and the Flutter apps);
-#   * the idempotency-key fixtures in the 623 wallet-order pgTAP test, which
-#     read as "key = <string>" to the generic-api-key rule. The regex is
-#     pinned to that literal shape, so a real key in the same file still
-#     fails the scan.
+#   * the idempotency-key fixture values in the 415 and 623 pgTAP tests
+#     (m415-*, m623-*, m623a...), which read as "key = <string>" to the
+#     generic-api-key rule. Allowlist regexes match the detected value, not
+#     the line, so this one is anchored to that fixture shape only.
 # Any other secret, or any other JWT, still fails.
 [extend]
 useDefault = true
 
 [allowlist]
-description = "Supabase publishable anon key, and the 623 test idempotency fixtures (neither is a secret)"
-regexes = ['''idempotency_key\s*=\s*'m623[a-z]''', '''eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImJ0dG5sa213aG9yamFtemVtd2RhIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODQxODc4MzgsImV4cCI6MjA5OTc2MzgzOH0.IsksTaJz-k9Gbc-6f7Is6HxWd0wOZRhSGpYI00gYkH4''']
+description = "Supabase publishable anon key, and the m415/m623 pgTAP idempotency fixtures (neither is a secret)"
+regexes = ['''^m(415|623)[a-z0-9-]*$''', '''eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImJ0dG5sa213aG9yamFtemVtd2RhIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODQxODc4MzgsImV4cCI6MjA5OTc2MzgzOH0.IsksTaJz-k9Gbc-6f7Is6HxWd0wOZRhSGpYI00gYkH4''']

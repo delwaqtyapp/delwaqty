@@ -219,7 +219,15 @@ namespace Delwaqty.Pos.Core.Staff
                     return new StaffLoginResult { Outcome = StaffLoginOutcome.InvalidCredentials };
                 if (res.MustChangePassword)
                 {
-                    // Right password, but the one-time one. Hold the session aside.
+                    // Right password, but the one-time one. Without the password client the
+                    // first-password step can never finish, so refuse instead of holding a
+                    // pending session the till cannot complete (review #1547).
+                    if (_passwords == null)
+                    {
+                        ClearPending();
+                        return new StaffLoginResult { Outcome = StaffLoginOutcome.Unavailable };
+                    }
+                    // Hold the session aside.
                     ClearPending();
                     _pending = known;
                     _pendingSession = res.Session;

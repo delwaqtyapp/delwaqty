@@ -257,9 +257,8 @@ namespace Delwaqty.Pos.Wpf
         private static StaffSwitch BuildStaffSwitch(AccountContext accounts, AccountContext.ShopProfile shop, string scopeDir)
         {
             var cache = new Delwaqty.Pos.Core.Staff.StaffRosterCache(scopeDir);
-            var manager = new Delwaqty.Pos.Core.Staff.StaffSessionManager(
-                new Delwaqty.Pos.Core.Staff.CashierStaffLoginClient(PosConfig.SupabaseUrl, PosConfig.SupabaseAnonKey),
-                () => cache.Load());
+            var manager = Delwaqty.Pos.Core.Staff.StaffSessionFactory.Create(
+                PosConfig.SupabaseUrl, PosConfig.SupabaseAnonKey, () => cache.Load());
             return new StaffSwitch(manager, cache,
                 () => accounts.RefreshStaffRosterAsync(shop.Id, DeviceNameForThisPc(), null, scopeDir),
                 () => accounts.EnsureDeviceAsync(shop.Id, DeviceNameForThisPc(), null),

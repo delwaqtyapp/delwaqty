@@ -109,6 +109,9 @@ class ChatCallAlertService {
 
       final roomId = record['room_id'] as String? ?? '';
 
+      // Incoming calls always alert. Muting a room covers in-app message
+      // alerts only (see PushNotificationService); it never silences a call.
+
       // If this room is not already open, jump into it so the in-room
       // incoming-call sheet (accept/decline) is shown immediately.
       if (roomId.isNotEmpty && !_isRoomOpen(roomId)) {

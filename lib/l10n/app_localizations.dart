@@ -8084,6 +8084,72 @@ abstract class AppLocalizations {
   /// **'Typing...'**
   String get someoneIsTyping;
 
+  /// No description provided for @chatSystemOwner.
+  ///
+  /// In en, this message translates to:
+  /// **'System owner'**
+  String get chatSystemOwner;
+
+  /// No description provided for @chatToday.
+  ///
+  /// In en, this message translates to:
+  /// **'Today'**
+  String get chatToday;
+
+  /// No description provided for @chatYesterday.
+  ///
+  /// In en, this message translates to:
+  /// **'Yesterday'**
+  String get chatYesterday;
+
+  /// No description provided for @chatSearchInChat.
+  ///
+  /// In en, this message translates to:
+  /// **'Search in chat'**
+  String get chatSearchInChat;
+
+  /// No description provided for @chatMuteNotifications.
+  ///
+  /// In en, this message translates to:
+  /// **'Mute message alerts'**
+  String get chatMuteNotifications;
+
+  /// No description provided for @chatUnmuteNotifications.
+  ///
+  /// In en, this message translates to:
+  /// **'Unmute message alerts'**
+  String get chatUnmuteNotifications;
+
+  /// No description provided for @chatSwipeToCancel.
+  ///
+  /// In en, this message translates to:
+  /// **'Swipe left to cancel'**
+  String get chatSwipeToCancel;
+
+  /// No description provided for @chatNoSearchResults.
+  ///
+  /// In en, this message translates to:
+  /// **'No messages match your search'**
+  String get chatNoSearchResults;
+
+  /// No description provided for @chatMuted.
+  ///
+  /// In en, this message translates to:
+  /// **'Muted'**
+  String get chatMuted;
+
+  /// No description provided for @chatMuteScope.
+  ///
+  /// In en, this message translates to:
+  /// **'Silences message alerts inside the app only'**
+  String get chatMuteScope;
+
+  /// No description provided for @emoji.
+  ///
+  /// In en, this message translates to:
+  /// **'Emoji'**
+  String get emoji;
+
   /// No description provided for @openImage.
   ///
   /// In en, this message translates to:

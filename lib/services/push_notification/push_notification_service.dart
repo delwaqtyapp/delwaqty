@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:ui' show PlatformDispatcher;
 
 import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
@@ -419,7 +420,7 @@ class PushNotificationService {
             event: PostgresChangeEvent.insert,
             schema: 'public',
             table: 'notifications',
-            callback: (payload) {
+            callback: (payload) async {
               final record = payload.newRecord;
               final title = record['title'] as String?;
               final body = record['body'] as String?;
@@ -431,6 +432,23 @@ class PushNotificationService {
               if (!_audienceMatches(record)) return;
 
               _logger.i('Realtime notification: $title');
+
+              // A muted room suppresses its in-app alert; calls always alert.
+              // The room id rides in data.entity_id (619).
+              final type = record['type'] as String? ?? '';
+              final data = record['data'];
+              final entityId = data is Map
+                  ? data['entity_id'] as String?
+                  : null;
+              final muted =
+                  !type.contains('call') && await _isRoomMuted(entityId);
+              if (muted) {
+                _ref.invalidate(unreadCountProvider);
+                _ref.invalidate(unreadCountStreamProvider);
+                _ref.invalidate(notificationsProvider);
+                onRealtimeNotification?.call(record);
+                return;
+              }
               final notificationPayload = jsonEncode({
                 if (record['id'] != null) 'notification_id': record['id'],
                 if (record['type'] != null) 'type': record['type'],
@@ -513,6 +531,17 @@ class PushNotificationService {
     _logger.i('Foreground message: ${message.notification?.title}');
     if (!_audienceMatches(message.data)) return;
     _showNotification(message);
+  }
+
+  /// True when the chat room is muted from its options sheet.
+  Future<bool> _isRoomMuted(String? roomId) async {
+    if (roomId == null || roomId.isEmpty) return false;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      return prefs.getBool('chat_muted_$roomId') ?? false;
+    } catch (_) {
+      return false;
+    }
   }
 
   void _handleBackgroundMessage(RemoteMessage message) {

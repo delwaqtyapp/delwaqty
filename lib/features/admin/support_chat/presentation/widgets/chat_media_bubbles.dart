@@ -239,10 +239,21 @@ class ChatAttachmentVideo extends StatelessWidget {
 
 // Each voice bubble owns its own AudioPlayer so play states never bleed.
 class ChatAudioMessage extends ConsumerStatefulWidget {
-  const ChatAudioMessage({super.key, required this.path, required this.isMe});
+  const ChatAudioMessage({
+    super.key,
+    required this.path,
+    required this.isMe,
+    this.durationMs,
+    this.fgColor,
+  });
 
   final String path;
   final bool isMe;
+
+  /// Recorded duration when the sender captured it; older voice notes have
+  /// none and simply show no duration label.
+  final int? durationMs;
+  final Color? fgColor;
 
   @override
   ConsumerState<ChatAudioMessage> createState() => _ChatAudioMessageState();
@@ -294,25 +305,54 @@ class _ChatAudioMessageState extends ConsumerState<ChatAudioMessage> {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final fg = widget.isMe ? cs.onPrimary : cs.onSurface;
+    final fg = widget.fgColor ?? (widget.isMe ? Colors.white : cs.onSurface);
     final l10n = AppLocalizations.of(context);
     final canPlay = _url != null;
+    final durationMs = widget.durationMs;
+    final durationLabel = durationMs == null
+        ? null
+        : '${(durationMs ~/ 60000)}:${((durationMs % 60000) ~/ 1000).toString().padLeft(2, '0')}';
     return InkWell(
       onTap: canPlay ? _toggle : null,
       borderRadius: BorderRadius.circular(12),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(
-            _playing
-                ? Icons.stop_circle_outlined
-                : Icons.play_circle_fill_rounded,
-            color: canPlay ? fg : fg.withValues(alpha: 0.4),
-            size: 28,
+          Container(
+            width: 30,
+            height: 30,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: fg.withValues(alpha: canPlay ? 0.95 : 0.4),
+            ),
+            child: Icon(
+              _playing ? Icons.stop_rounded : Icons.play_arrow_rounded,
+              color: widget.isMe ? const Color(0xFF4F46E5) : cs.primary,
+              size: 20,
+            ),
+          ),
+          const SizedBox(width: 8),
+          // Decorative bars: no real waveform data is stored, so the pattern
+          // is fixed per message rather than pretending to be measured audio.
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              for (var i = 0; i < 18; i++)
+                Container(
+                  width: 2.5,
+                  height: 5 + ((i * 7) % 13).toDouble(),
+                  margin: const EdgeInsets.symmetric(horizontal: 1),
+                  decoration: BoxDecoration(
+                    color: fg.withValues(alpha: canPlay ? 0.85 : 0.4),
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+            ],
           ),
           const SizedBox(width: 8),
           Text(
-            _playing ? l10n.tapToStop : l10n.tapToPlay,
+            durationLabel ?? (_playing ? l10n.tapToStop : l10n.tapToPlay),
             style: TextStyle(
               color: canPlay ? fg : fg.withValues(alpha: 0.4),
               fontSize: 12,

@@ -13,7 +13,9 @@ class SupabaseChatDataSource {
     try {
       final row = await _client
           .from('users')
-          .select('id,full_name,phone,avatar_url,role')
+          .select(
+            'id,full_name,phone,avatar_url,role,user_type,active_provider_category',
+          )
           .eq('id', userId)
           .maybeSingle();
       return row ?? <String, dynamic>{};

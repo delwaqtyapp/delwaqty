@@ -28,6 +28,11 @@ String chatOriginLabel(AppLocalizations l10n, ChatRoom room) {
   }
 }
 
+/// Localized label for a provider's service category / merchant type string,
+/// e.g. 'food' -> the localized food label. Null when the value is empty or unknown.
+String? providerCategoryLabel(AppLocalizations l10n, String? raw) =>
+    _providerDetailLabel(l10n, raw);
+
 String? _providerDetailLabel(AppLocalizations l10n, String? originLabel) {
   if (originLabel == null || originLabel.isEmpty) return null;
   final service = _parseServiceCategoryType(originLabel);

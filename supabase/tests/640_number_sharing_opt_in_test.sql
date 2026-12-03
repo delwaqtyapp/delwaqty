@@ -165,9 +165,11 @@ begin
   --     none at all once the order is finished.
   perform set_config('role','none',true);
   update public.users set share_phone_with_orders = false where id = cu;
+  -- orders.driver_id holds a drivers.id (no FK), so the fixture keeps the 521
+  -- shape: drivers.id = the driver's user id, and orders.driver_id = du.
   insert into public.drivers(id, user_id, full_name, status, is_verified, is_active,
                              accepts_deliveries, current_latitude, current_longitude)
-    values (gen_random_uuid(), du, 'zz640 driver', 'online', true, true, true, 30, 31);
+    values (du, du, 'zz640 driver', 'online', true, true, true, 30, 31);
   update public.orders set driver_id = du, status = 'delivering' where id = oid;
 
   perform set_config('request.jwt.claim.sub', mu::text, true);

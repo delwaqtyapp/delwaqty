@@ -141,7 +141,10 @@ final homeAreaProvider = FutureProvider<HomeArea?>((ref) async {
 
   // 1) The GPS fix, resolved on the server. A fresh fix beats the stored
   // confirmed area: the saved region can be from another city (an old trip,
-  // a manual pick), while the fix says where the phone is now.
+  // a manual pick), while the fix says where the phone is now. The
+  // discovery catalog reads the same userLocationProvider, so the header
+  // and the catalog never name different areas; browsing another area is
+  // the map pick's job (it writes that provider for the session).
   final location = await ref
       .watch(userLocationProvider.future)
       .catchError((Object _) => null);

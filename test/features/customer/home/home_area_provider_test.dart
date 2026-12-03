@@ -131,6 +131,50 @@ void main() {
     expect(area.doubtful, isTrue);
   });
 
+  // Policy (#1566): GPS wins over a stale OR deliberately picked saved
+  // region. The discovery catalog keys off the same userLocationProvider,
+  // so the header and the catalog never name different areas. The map pick
+  // (session) is the supported way to browse another area.
+  test(
+    'a deliberate region-selection pick does not beat a fresh fix',
+    () async {
+      final regions = {
+        'rSaved': _region('rSaved', 'السويس'),
+        'rGps': _region('rGps', 'مدينة نصر', parentId: 'gCairo'),
+        'gCairo': _region('gCairo', 'القاهرة'),
+      };
+      final container = ProviderContainer(
+        overrides: [
+          authStateProvider.overrideWith(_Guest.new),
+          userLocationProvider.overrideWith(() => _FakeLocation(_fix)),
+          regionRepositoryProvider.overrideWithValue(
+            _Repo(
+              const SpatialResolution(
+                regionId: 'rGps',
+                nameAr: 'مدينة نصر',
+                confidence: GeoConfidence.high,
+              ),
+            ),
+          ),
+          regionByIdProvider.overrideWith((ref, id) async => regions[id]),
+          // A manual pick saved just now from the region-selection page.
+          currentUserRegionProvider.overrideWith(
+            (ref) async => UserRegionPreference(
+              userId: 'u1',
+              regionId: 'rSaved',
+              source: RegionPreferenceSource.manual,
+              updatedAt: DateTime.now(),
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      final area = await container.read(homeAreaProvider.future);
+      expect(area!.regionId, 'rGps');
+      expect(area.autoDetected, isTrue);
+    },
+  );
+
   test('the stored area is the fallback when there is no fix', () async {
     final area = await resolve(fix: null, savedRegionId: 'rSaved');
     expect(area, isNotNull);

@@ -159,44 +159,6 @@ Future<void> _showLocalNotification({
   );
 }
 
-/// Raised app-wide when a NEW incoming voice-call message arrives on any of the
-/// current user's rooms (used by ChatCallAlertService). The notification tap
-/// deep-links into that chat room.
-Future<void> showChatCallNotification({
-  required String roomId,
-  required String callerLabel,
-  required String message,
-  String? title,
-  String? body,
-}) async {
-  try {
-    await _initLocalNotifications();
-    await _localNotifications.show(
-      id: DateTime.now().millisecondsSinceEpoch.remainder(1 << 31),
-      title:
-          title ??
-          (_deviceIsEnglish
-              ? 'Incoming voice call'
-              : '\u0645\u0643\u0627\u0644\u0645\u0629 \u0635\u0648\u062A\u064A\u0629 \u0648\u0627\u0631\u062F\u0629'),
-      body:
-          body ??
-          '$callerLabel — ${message.isEmpty ? (_deviceIsEnglish ? 'Tap to answer' : '\u0627\u0636\u063A\u0637 \u0644\u0644\u0631\u062F') : message}',
-      notificationDetails: NotificationDetails(
-        android: AndroidNotificationDetails(
-          _notificationChannelId,
-          _notificationChannelName,
-          channelDescription: _notificationChannelDescription,
-          importance: Importance.max,
-          priority: Priority.high,
-        ),
-      ),
-      payload: jsonEncode({'chat_room_id': roomId}),
-    );
-  } catch (e) {
-    debugPrint('Failed to show chat call notification: $e');
-  }
-}
-
 /// Static accessor for the running app flavor so top-level handlers can gate
 /// audience-targeted pushes without a Ref. Set by PushNotificationService on
 /// initialize; defaults to customer (least privileged).

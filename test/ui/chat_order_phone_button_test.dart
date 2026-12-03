@@ -1,5 +1,6 @@
-// Phone button in chat rooms: only order rooms, only while the room is open,
-// and only when the server offers a real peer number (521).
+// Chat rooms carry no phone/dial button at all: the number-sharing rule is
+// opt-in and lives on the order surfaces, so the room app bar must never show
+// a call action, whatever the room type or state.
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -11,7 +12,6 @@ import 'package:delwaqty/domain/entities/user.dart';
 import 'package:delwaqty/core/config/app_mode_provider.dart';
 import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
-import 'package:delwaqty/features/admin/support_chat/data/order_chat_api.dart';
 import 'package:delwaqty/features/admin/support_chat/domain/entities/chat_message.dart';
 import 'package:delwaqty/features/admin/support_chat/domain/entities/chat_room.dart';
 import 'package:delwaqty/features/admin/support_chat/domain/repositories/chat_repository.dart';
@@ -56,11 +56,7 @@ void main() {
         );
   });
 
-  Future<void> pumpRoom(
-    WidgetTester tester, {
-    required ChatRoom room,
-    String? phone,
-  }) async {
+  Future<void> pumpRoom(WidgetTester tester, {required ChatRoom room}) async {
     tester.view.physicalSize = const Size(500, 900);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
@@ -80,8 +76,6 @@ void main() {
           chatMessagesProvider('r1').overrideWith((_) => Stream.value(msgs)),
           chatRoomProvider('r1').overrideWith((_) async => room),
           chatRoomStreamProvider('r1').overrideWith((_) => Stream.value(room)),
-          orderRoomPhoneProvider(('r1', true)).overrideWith((_) async => phone),
-          orderRoomPhoneProvider(('r1', false)).overrideWith((_) async => null),
         ],
         child: const MaterialApp(
           localizationsDelegates: AppLocalizations.localizationsDelegates,
@@ -96,35 +90,15 @@ void main() {
     }
   }
 
-  testWidgets('open order room with a peer number shows the phone button', (
-    tester,
-  ) async {
-    await pumpRoom(
-      tester,
-      room: _room(type: 'order'),
-      phone: '+20100',
-    );
-    expect(find.byIcon(Icons.phone_forwarded_rounded), findsOneWidget);
+  testWidgets('an open order room has no phone button', (tester) async {
+    await pumpRoom(tester, room: _room(type: 'order'));
+    expect(find.byIcon(Icons.phone_forwarded_rounded), findsNothing);
+    expect(find.byIcon(Icons.phone_rounded), findsNothing);
   });
 
-  testWidgets('open order room without a peer number hides the phone button', (
-    tester,
-  ) async {
-    await pumpRoom(tester, room: _room(type: 'order'), phone: null);
+  testWidgets('a support room has no phone button', (tester) async {
+    await pumpRoom(tester, room: _room(type: 'support'));
     expect(find.byIcon(Icons.phone_forwarded_rounded), findsNothing);
-  });
-
-  testWidgets('closed order room hides the phone button', (tester) async {
-    await pumpRoom(tester, room: _room(type: 'order', active: false));
-    expect(find.byIcon(Icons.phone_forwarded_rounded), findsNothing);
-  });
-
-  testWidgets('support room never shows the phone button', (tester) async {
-    await pumpRoom(
-      tester,
-      room: _room(type: 'support'),
-      phone: '+20100',
-    );
-    expect(find.byIcon(Icons.phone_forwarded_rounded), findsNothing);
+    expect(find.byIcon(Icons.phone_rounded), findsNothing);
   });
 }

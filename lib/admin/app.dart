@@ -9,7 +9,6 @@ import 'package:delwaqty/core/theme/theme_mode_provider.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
 import 'package:delwaqty/features/_shared/device_lock/device_lock_provider.dart';
 import 'package:delwaqty/core/localization/admin_locale_provider.dart';
-import 'package:delwaqty/features/admin/support_chat/presentation/chat_providers.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/services/ota/ota_update_dialog.dart';
 import 'package:delwaqty/services/push_notification/push_notification_service.dart';
@@ -59,7 +58,6 @@ class _AppAdminState extends ConsumerState<AppAdmin>
       }
       unawaited(_authNotifier.checkAuthStatus());
       unawaited(ref.read(pushNotificationServiceProvider).initialize());
-      ref.read(chatCallAlertServiceProvider);
 
       unawaited(_checkOtaUpdate());
     });

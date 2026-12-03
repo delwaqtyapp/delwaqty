@@ -11,7 +11,6 @@ import 'package:delwaqty/core/theme/theme_mode_provider.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/email_verified_dialog.dart';
 import 'package:delwaqty/features/_shared/device_lock/device_lock_provider.dart';
-import 'package:delwaqty/features/admin/support_chat/presentation/chat_providers.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/services/deep_link/deep_link_service.dart';
 import 'package:delwaqty/services/ota/ota_update_dialog.dart';
@@ -63,7 +62,6 @@ class _ProviderAppState extends ConsumerState<ProviderApp>
       }
       unawaited(authNotifier.checkAuthStatus());
       unawaited(ref.read(pushNotificationServiceProvider).initialize());
-      ref.read(chatCallAlertServiceProvider);
       _startDeepLinkListener();
       unawaited(_checkOtaUpdate());
     });

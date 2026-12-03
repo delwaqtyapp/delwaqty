@@ -45,19 +45,6 @@ String? extractOrderChatCode(Object e) {
   return null;
 }
 
-/// The phone to dial in an order chat, from get_support_room_contact. Null
-/// when the chat is closed (phone_hidden) or the server only had the support
-/// number to offer (it substitutes it when the other person has none); order
-/// chats must not fall back to support.
-String? orderRoomPhone(Map<dynamic, dynamic>? contact) {
-  if (contact == null || contact['phone_hidden'] == true) return null;
-  final phone = (contact['other_phone'] as String?)?.trim() ?? '';
-  if (phone.isEmpty) return null;
-  final support = (contact['support_phone'] as String?)?.trim() ?? '';
-  if (support.isNotEmpty && phone == support) return null;
-  return phone;
-}
-
 /// Which RPC closes an order chat for this caller. Admins go through
 /// close_support_chat (521 handles order rooms under admin scope);
 /// order_chat_close only accepts the merchant owner / assigned driver.
@@ -144,18 +131,3 @@ class OrderChatApi {
 final orderChatApiProvider = Provider<OrderChatApi>(
   (ref) => OrderChatApi(ref.watch(supabaseClientProvider)),
 );
-
-/// The dialable number for an order chat (null = hide the phone button).
-/// Keyed by room and open state so it refreshes when the chat closes.
-final orderRoomPhoneProvider = FutureProvider.autoDispose
-    .family<String?, (String, bool)>((ref, key) async {
-      if (!key.$2) return null;
-      try {
-        final res = await ref
-            .watch(supabaseClientProvider)
-            .rpc('get_support_room_contact', params: {'p_room_id': key.$1});
-        return orderRoomPhone(res is Map ? res : null);
-      } catch (_) {
-        return null;
-      }
-    });

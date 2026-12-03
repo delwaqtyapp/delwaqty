@@ -17,7 +17,6 @@ import 'package:path_provider/path_provider.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' hide User;
-import 'package:url_launcher/url_launcher.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/core/utils/avatar_initial.dart';
 import 'package:delwaqty/shared/widgets/error_state.dart';
@@ -88,40 +87,6 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
         unawaited(ref.read(chatRepositoryProvider).markAsRead(widget.roomId));
       }
     });
-  }
-
-  Future<void> _launchDirectPhoneCall() async {
-    try {
-      final res = await Supabase.instance.client.rpc(
-        'get_support_room_contact',
-        params: {'p_room_id': widget.roomId},
-      );
-      final map = res is Map ? Map<String, dynamic>.from(res) : null;
-      // Order chats (521): the other side's number only, and only while the
-      // chat is open. Never the support number as a stand-in.
-      final phone = (orderRoomPhone(map) ?? '').toString().replaceAll(
-        RegExp(r'[^\d+]'),
-        '',
-      );
-      if (phone.isEmpty) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showTrackedSnackBar(
-            SnackBar(content: Text(AppLocalizations.of(context).errorNotFound)),
-          );
-        }
-        return;
-      }
-      await launchUrl(
-        Uri(scheme: 'tel', path: phone),
-        mode: LaunchMode.externalApplication,
-      );
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showTrackedSnackBar(
-          SnackBar(content: Text(appErrorText(context, e))),
-        );
-      }
-    }
   }
 
   @override
@@ -407,23 +372,6 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
           ],
         ),
         actions: [
-          // Order chats hide phones once closed (521).
-          if (isOrderRoom &&
-              (isRoomActive &&
-                  ref
-                          .watch(
-                            orderRoomPhoneProvider((
-                              widget.roomId,
-                              isRoomActive,
-                            )),
-                          )
-                          .value !=
-                      null))
-            IconButton(
-              icon: const Icon(Icons.phone_forwarded_rounded),
-              tooltip: l10n.phone,
-              onPressed: _launchDirectPhoneCall,
-            ),
           if (_muted)
             Tooltip(
               message: l10n.chatMuted,

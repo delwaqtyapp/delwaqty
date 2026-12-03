@@ -8926,6 +8926,12 @@ class AppLocalizationsAr extends AppLocalizations {
   String get cashierLicensePlanMonthly => 'شهري';
 
   @override
+  String get cashierLicensePlanBimonthly => 'شهرين';
+
+  @override
+  String get cashierLicensePricesUnavailable => 'تعذر تحميل الأسعار';
+
+  @override
   String get cashierLicensePlanQuarterly => 'ربع سنوي';
 
   @override

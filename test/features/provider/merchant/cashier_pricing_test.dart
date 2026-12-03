@@ -89,6 +89,36 @@ void main() {
     }
   });
 
+  test('a fractional price is not truncated into a different number', () {
+    final catalog = CashierPlanCatalog.fromJson({
+      'plans': [
+        {
+          'plan': 'core_monthly',
+          'label_ar': 'شهر واحد',
+          'months': 1,
+          'price_egp': 99.5,
+        },
+        {
+          'plan': 'core_quarterly',
+          'label_ar': '3 أشهر',
+          'months': 3,
+          'price_egp': 250,
+        },
+      ],
+    });
+    expect(catalog.priceEgpFor('core_monthly'), isNull);
+    expect(catalog.priceEgpFor('core_quarterly'), 250);
+  });
+
+  test('a null config value is dropped, not shown as the string "null"', () {
+    final catalog = CashierPlanCatalog.fromJson({
+      'plans': [],
+      'config': {'support_whatsapp': '01555570885', 'sync_every_days': null},
+    });
+    expect(catalog.config['support_whatsapp'], '01555570885');
+    expect(catalog.config.containsKey('sync_every_days'), isFalse);
+  });
+
   test('an empty or malformed payload is an empty catalog, never a price', () {
     expect(CashierPlanCatalog.fromJson({}).plans, isEmpty);
     expect(

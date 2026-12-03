@@ -16952,6 +16952,18 @@ abstract class AppLocalizations {
   /// **'Monthly'**
   String get cashierLicensePlanMonthly;
 
+  /// No description provided for @cashierLicensePlanBimonthly.
+  ///
+  /// In en, this message translates to:
+  /// **'Two months'**
+  String get cashierLicensePlanBimonthly;
+
+  /// No description provided for @cashierLicensePricesUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t load the prices'**
+  String get cashierLicensePricesUnavailable;
+
   /// No description provided for @cashierLicensePlanQuarterly.
   ///
   /// In en, this message translates to:

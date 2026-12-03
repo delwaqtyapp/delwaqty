@@ -20,7 +20,13 @@ class CashierPlan {
       plan: plan,
       labelAr: json['label_ar'] as String? ?? plan,
       months: (json['months'] as num?)?.toInt(),
-      priceEgp: (json['price_egp'] as num?)?.toInt(),
+      // A price that is not a whole number is not a price this client can
+      // show: truncating 99.5 to 99 would display money the platform never
+      // set. It reads as "no price yet" instead.
+      priceEgp: switch (json['price_egp']) {
+        final num n when n == n.roundToDouble() => n.toInt(),
+        _ => null,
+      },
     );
   }
 
@@ -51,7 +57,10 @@ class CashierPlanCatalog {
                 .toList(growable: false)
           : const [],
       config: rawConfig is Map
-          ? rawConfig.map((k, v) => MapEntry(k.toString(), v.toString()))
+          ? {
+              for (final e in rawConfig.entries)
+                if (e.value != null) e.key.toString(): e.value.toString(),
+            }
           : const {},
     );
   }
@@ -70,6 +79,14 @@ class CashierPlanCatalog {
 
   /// Price in EGP, or null when the plan is unknown or not priced yet.
   int? priceEgpFor(String plan) => planFor(plan)?.priceEgp;
+
+  /// Every plan an admin may issue: everything the server publishes except the
+  /// free trial. Built from the catalog so a plan added or retired server-side
+  /// shows up (or disappears) without a client change.
+  List<String> get issuablePlans => [
+    for (final p in plans)
+      if (p.plan.isNotEmpty && p.plan != 'trial') p.plan,
+  ];
 }
 
 /// Reads `cashier_plan_catalog()` for the screens that show a price.

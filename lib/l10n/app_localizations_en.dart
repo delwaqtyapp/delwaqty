@@ -9005,6 +9005,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get cashierLicensePlanMonthly => 'Monthly';
 
   @override
+  String get cashierLicensePlanBimonthly => 'Two months';
+
+  @override
+  String get cashierLicensePricesUnavailable => 'Couldn\'t load the prices';
+
+  @override
   String get cashierLicensePlanQuarterly => 'Quarterly';
 
   @override

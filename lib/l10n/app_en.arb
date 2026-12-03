@@ -3307,6 +3307,8 @@
   },
   "cashierLicensePlanTrial": "Free trial",
   "cashierLicensePlanMonthly": "Monthly",
+  "cashierLicensePlanBimonthly": "Two months",
+  "cashierLicensePricesUnavailable": "Couldn't load the prices",
   "cashierLicensePlanQuarterly": "Quarterly",
   "cashierLicensePlanSemiannual": "Six months",
   "cashierLicensePlanAnnual": "Annual",

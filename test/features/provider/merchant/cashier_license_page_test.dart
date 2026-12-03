@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:delwaqty/features/provider/merchant/domain/cashier_pricing.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/pages/cashier_license_page.dart';
 
 void main() {
@@ -37,14 +38,39 @@ void main() {
     });
   });
 
-  test('admin may only issue the paid plans the server accepts', () {
-    expect(cashierPaidPlans, [
+  test('the issue list is whatever the catalog publishes, minus the trial', () {
+    final catalog = CashierPlanCatalog.fromJson({
+      'plans': [
+        {'plan': 'trial', 'label_ar': 'تجربة', 'months': 0, 'price_egp': null},
+        {
+          'plan': 'core_monthly',
+          'label_ar': 'شهر واحد',
+          'months': 1,
+          'price_egp': 100,
+        },
+        {
+          'plan': 'core_bimonthly',
+          'label_ar': 'شهرين',
+          'months': 2,
+          'price_egp': 180,
+        },
+        {
+          'plan': 'core_lifetime',
+          'label_ar': 'مدى الحياة',
+          'months': null,
+          'price_egp': 3999,
+        },
+      ],
+    });
+    expect(catalog.issuablePlans, [
       'core_monthly',
-      'core_quarterly',
-      'core_semiannual',
-      'core_annual',
+      'core_bimonthly',
       'core_lifetime',
     ]);
+  });
+
+  test('an empty catalog offers nothing to issue', () {
+    expect(CashierPlanCatalog.empty.issuablePlans, isEmpty);
   });
 
   test('lifetime takes no day count, other paid plans do', () {

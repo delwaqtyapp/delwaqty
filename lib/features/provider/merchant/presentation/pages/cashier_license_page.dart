@@ -40,15 +40,6 @@ String formatCashierCode(String code) {
       '${digits.substring(8)}';
 }
 
-/// Plans an admin may issue (the server rejects anything else).
-const cashierPaidPlans = <String>[
-  'core_monthly',
-  'core_quarterly',
-  'core_semiannual',
-  'core_annual',
-  'core_lifetime',
-];
-
 /// A lifetime plan never expires, so a day count is meaningless for it and is
 /// never sent (the server would otherwise accept 1..400 and make it expire).
 bool planTakesDays(String plan) => plan != 'core_lifetime';
@@ -143,6 +134,7 @@ class _CashierLicensePageState extends ConsumerState<CashierLicensePage> {
   String _planLabel(AppLocalizations l10n, String plan) => switch (plan) {
     'trial' => l10n.cashierLicensePlanTrial,
     'core_monthly' => l10n.cashierLicensePlanMonthly,
+    'core_bimonthly' => l10n.cashierLicensePlanBimonthly,
     'core_quarterly' => l10n.cashierLicensePlanQuarterly,
     'core_semiannual' => l10n.cashierLicensePlanSemiannual,
     'core_annual' => l10n.cashierLicensePlanAnnual,
@@ -231,7 +223,17 @@ class _CashierLicensePageState extends ConsumerState<CashierLicensePage> {
     final catalog =
         ref.read(cashierPlanCatalogProvider).asData?.value ??
         CashierPlanCatalog.empty;
-    var plan = cashierPaidPlans.first;
+    final plans = catalog.issuablePlans;
+    if (plans.isEmpty) {
+      // Without the catalog there is no price to show and no plan list the
+      // server is known to accept: refuse rather than guess.
+      context.showAppSnackBar(
+        l10n.cashierLicensePricesUnavailable,
+        isError: true,
+      );
+      return;
+    }
+    var plan = plans.first;
     final daysController = TextEditingController();
     final go = await showDialog<bool>(
       context: context,
@@ -244,7 +246,7 @@ class _CashierLicensePageState extends ConsumerState<CashierLicensePage> {
               DropdownButtonFormField<String>(
                 initialValue: plan,
                 items: [
-                  for (final p in cashierPaidPlans)
+                  for (final p in plans)
                     DropdownMenuItem(
                       value: p,
                       child: Text(_planWithPrice(l10n, catalog, p)),
@@ -329,11 +331,14 @@ class _CashierLicensePageState extends ConsumerState<CashierLicensePage> {
                     style: theme.textTheme.titleSmall,
                   ),
                   const SizedBox(height: 8),
-                  for (final p in cashierPaidPlans)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 2),
-                      child: Text(_planWithPrice(l10n, catalog, p)),
-                    ),
+                  if (catalog.plans.isEmpty)
+                    Text(l10n.cashierLicensePricesUnavailable)
+                  else
+                    for (final p in catalog.issuablePlans)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 2),
+                        child: Text(_planWithPrice(l10n, catalog, p)),
+                      ),
                 ],
               ),
             ),

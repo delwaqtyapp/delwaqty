@@ -39,8 +39,9 @@ begin
     values ('support',array[c,o],true,'open',r1) returning id into rm_cust;
   insert into public.chat_rooms(room_type,participant_ids,is_active,status,region_id)
     values ('support',array[c,g1],true,'open',r1) returning id into rm_g1;
-  insert into public.chat_rooms(room_type,participant_ids,is_active,status,region_id)
-    values ('order',array[c,o],true,'open',r1) returning id into rm_order;
+  -- 521 requires an order kind on every order room.
+  insert into public.chat_rooms(room_type,participant_ids,is_active,status,region_id,order_chat_kind)
+    values ('order',array[c,o],true,'open',r1,'merchant') returning id into rm_order;
   insert into public.chat_messages(room_id,sender_id,message) values (rm_cust,c,'hi');
 
   -- 1. a participant (customer) cannot delete the support room

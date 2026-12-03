@@ -102,7 +102,9 @@ BEGIN
   BEGIN
     INSERT INTO auth.users(id,email) VALUES (uj, uj::text||'@x.i');
     INSERT INTO public.users(id,email,role,username,phone)
-      VALUES (uj, uj::text||'@x.i','customer','same626','01099998888');
+      VALUES (uj, uj::text||'@x.i','customer','same626','01099998888')
+      ON CONFLICT (id) DO UPDATE SET role=EXCLUDED.role, username=EXCLUDED.username,
+        phone=EXCLUDED.phone;
     PERFORM set_config('request.jwt.claim.sub', uo::text, true);
     v := public.cashier_owner_resolve('0109 999 8888');
     ASSERT v->>'user_id' IS NOT DISTINCT FROM uj::text, '626J: resolve phone: ' || v::text;
@@ -118,7 +120,8 @@ BEGIN
     ud uuid := gen_random_uuid();
   BEGIN
     INSERT INTO auth.users(id,email) VALUES (ud, ud::text||'@x.i');
-    INSERT INTO public.users(id,email,role,username) VALUES (ud, ud::text||'@x.i','customer','gone626');
+    INSERT INTO public.users(id,email,role,username) VALUES (ud, ud::text||'@x.i','customer','gone626')
+      ON CONFLICT (id) DO UPDATE SET role=EXCLUDED.role, username=EXCLUDED.username;
     PERFORM set_config('request.jwt.claim.sub', uo::text, true);
     v := public.cashier_owner_resolve('gone626');
     ASSERT (v->>'ok')::boolean, '626K: setup: ' || v::text;

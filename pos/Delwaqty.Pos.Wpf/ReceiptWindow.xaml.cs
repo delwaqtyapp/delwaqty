@@ -12,19 +12,42 @@ namespace Delwaqty.Pos.Wpf
         private readonly string _receipt;
         private readonly string _customerPhone;
         private readonly string _logoPath;
+        private readonly Delwaqty.Pos.Core.Sales.HeaderKind _header;
+        private const string DelwaqtyLogoUri = "pack://application:,,,/Assets/delwaqty-logo.png";
 
         /// <param name="logoPath">The cached store logo, or null. The InstaPay QR never
         /// goes on paper (owner decision, Dec 3 17:53): delivery orders travel with the
         /// receipt, and a printed QR would let the customer pay the shop directly.</param>
-        public ReceiptWindow(string receiptText, string customerPhone, string logoPath = null)
+        public ReceiptWindow(string receiptText, string customerPhone, string logoPath = null,
+                             Delwaqty.Pos.Core.Sales.HeaderKind header = Delwaqty.Pos.Core.Sales.HeaderKind.Own)
         {
             InitializeComponent();
             _receipt = receiptText;
             _customerPhone = customerPhone;
             _logoPath = logoPath;
+            _header = header;
             ReceiptText.Text = receiptText;
 
-            var logo = TryLoad(_logoPath);
+            var logo = HeaderImage();
+            if (_header == Delwaqty.Pos.Core.Sales.HeaderKind.None)
+            {
+                // No image: the shop name alone, larger, on the first line.
+                string first, rest;
+                Delwaqty.Pos.Core.Sales.ReceiptHeader.SplitFirstLine(receiptText, out first, out rest);
+                ReceiptText.Text = rest;
+                var parent = (Panel)ReceiptText.Parent;
+                parent.Children.Insert(parent.Children.IndexOf(ReceiptText), new TextBlock
+                {
+                    Text = first,
+                    FontFamily = new FontFamily("Courier New"),
+                    FontSize = 24,
+                    FontWeight = FontWeights.Bold,
+                    TextAlignment = TextAlignment.Center,
+                    TextWrapping = TextWrapping.Wrap,
+                    FlowDirection = FlowDirection.RightToLeft,
+                    Margin = new Thickness(0, 0, 0, 6),
+                });
+            }
             if (logo != null)
             {
                 PreviewLogo.Source = logo;
@@ -55,7 +78,23 @@ namespace Delwaqty.Pos.Wpf
         {
             var panel = new StackPanel { Margin = new Thickness(8), Width = printableWidth };
 
-            var logo = TryLoad(_logoPath);
+            var logo = HeaderImage();
+            string firstLine = null, restText = _receipt;
+            if (_header == Delwaqty.Pos.Core.Sales.HeaderKind.None)
+                Delwaqty.Pos.Core.Sales.ReceiptHeader.SplitFirstLine(_receipt, out firstLine, out restText);
+            if (firstLine != null)
+            {
+                panel.Children.Add(new TextBlock
+                {
+                    Text = firstLine,
+                    FontFamily = new FontFamily("Courier New"),
+                    FontSize = 22,
+                    FontWeight = FontWeights.Bold,
+                    TextAlignment = TextAlignment.Center,
+                    TextWrapping = TextWrapping.Wrap,
+                    Margin = new Thickness(0, 0, 0, 6),
+                });
+            }
             if (logo != null)
             {
                 panel.Children.Add(new Image
@@ -69,7 +108,7 @@ namespace Delwaqty.Pos.Wpf
             }
             panel.Children.Add(new TextBlock
             {
-                Text = _receipt,
+                Text = restText,
                 FontFamily = new FontFamily("Courier New"),
                 FontSize = 13,
             });
@@ -77,6 +116,28 @@ namespace Delwaqty.Pos.Wpf
             panel.Measure(new Size(printableWidth, double.PositiveInfinity));
             panel.Arrange(new Rect(panel.DesiredSize));
             return panel;
+        }
+
+        /// <summary>The header picture for the chosen mode: same slot and size for both logos, none for 'none'.</summary>
+        private BitmapImage HeaderImage()
+        {
+            switch (_header)
+            {
+                case Delwaqty.Pos.Core.Sales.HeaderKind.None: return null;
+                case Delwaqty.Pos.Core.Sales.HeaderKind.Delwaqty:
+                    try
+                    {
+                        var bmp = new BitmapImage();
+                        bmp.BeginInit();
+                        bmp.CacheOption = BitmapCacheOption.OnLoad;
+                        bmp.UriSource = new Uri(DelwaqtyLogoUri, UriKind.Absolute);
+                        bmp.EndInit();
+                        bmp.Freeze();
+                        return bmp;
+                    }
+                    catch { return null; }
+                default: return TryLoad(_logoPath);
+            }
         }
 
         private static BitmapImage TryLoad(string path)

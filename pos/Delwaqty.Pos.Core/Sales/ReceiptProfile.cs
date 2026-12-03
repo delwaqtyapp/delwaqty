@@ -29,6 +29,8 @@ namespace Delwaqty.Pos.Core.Sales
         /// <summary>The till this cache was fetched on, as the server names it.</summary>
         public string DeviceName;
         public bool AppQrEnabled;
+        /// <summary>The receipt header: delwaqty, own or none (671); null = not chosen (auto).</summary>
+        public string LogoMode;
 
         public static string PathFor(string dataRoot)
         {
@@ -77,6 +79,7 @@ namespace Delwaqty.Pos.Core.Sales
                 instapay_qr_path = InstaPayQrPath,
                 device_name = DeviceName,
                 app_qr_enabled = AppQrEnabled,
+                logo_mode = LogoMode,
             });
         }
 
@@ -105,6 +108,7 @@ namespace Delwaqty.Pos.Core.Sales
                         InstaPayQrPath = Str(root, "instapay_qr_path"),
                         DeviceName = Str(root, "device_name"),
                         AppQrEnabled = Bool(root, "app_qr_enabled"),
+                        LogoMode = ReceiptHeader.Chosen(Str(root, "logo_mode")),
                     };
                 }
             }

@@ -484,8 +484,11 @@ namespace Delwaqty.Pos.Wpf
             UpdateSyncBadge();
             RefreshShiftSales();
             RefreshExpectedCash();
-            new ReceiptWindow(receipt, phone,
-                Delwaqty.Pos.Core.Sales.ReceiptAssets.LogoPath(dataDir)) { Owner = this }.ShowDialog();
+            var logoFile = Delwaqty.Pos.Core.Sales.ReceiptAssets.LogoPath(dataDir);
+            var header = Delwaqty.Pos.Core.Sales.ReceiptHeader.Resolve(
+                Delwaqty.Pos.Core.Sales.ReceiptProfile.Load(dataDir)?.LogoMode,
+                System.IO.File.Exists(logoFile));
+            new ReceiptWindow(receipt, phone, logoFile, header) { Owner = this }.ShowDialog();
         }
 
         /// <summary>The app owns the staff switch; the sale path reads it for the paper.</summary>
@@ -1120,6 +1123,59 @@ namespace Delwaqty.Pos.Wpf
         private async void SyncNow_Click(object sender, RoutedEventArgs e)
         {
             await SyncNow();
+        }
+
+        /// <summary>
+        /// Owner only: choose what heads the receipt (Delwaqty logo, own logo, shop name
+        /// only). Saved on the server, then the cached profile is refreshed so the next
+        /// receipt prints it. A failure changes nothing and never touches selling.
+        /// </summary>
+        private async void ReceiptHeader_Click(object sender, RoutedEventArgs e)
+        {
+            if (_staffSwitch != null && _staffSwitch.CurrentStaff != null)
+            {
+                MessageBox.Show(this, "تغيير رأس الإيصال للمالك فقط.", "الإيصال",
+                    MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+            var profile = Delwaqty.Pos.Core.Sales.ReceiptProfile.Load(_dataDir);
+            var dlg = new ReceiptLogoModeDialog(profile == null ? null : profile.LogoMode,
+                System.IO.File.Exists(Delwaqty.Pos.Core.Sales.ReceiptAssets.LogoPath(_dataDir)))
+            { Owner = this };
+            if (dlg.ShowDialog() != true) return;
+            try
+            {
+                if (!await EnsureSession()) { UpdateSyncBadge(); return; }
+                var answer = await _sync.SetReceiptLogoMode(_state.MerchantId, dlg.Mode);
+                if (!ReceiptLogoModeAccepted(answer))
+                {
+                    MessageBox.Show(this, "تعذر حفظ رأس الإيصال الآن. حاول مرة أخرى عند الاتصال.", "الإيصال",
+                        MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
+                if (Accounts != null) await Accounts.RefreshReceiptProfileAsync(_state.MerchantId, _dataDir);
+                StatusText.Text = "تم حفظ رأس الإيصال";
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, "تعذر حفظ رأس الإيصال: " + ex.Message, "الإيصال",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+        }
+
+        /// <summary>The server's answer is JSON (spacing varies): accepted only when ok is true.</summary>
+        private static bool ReceiptLogoModeAccepted(string json)
+        {
+            try
+            {
+                using (var doc = System.Text.Json.JsonDocument.Parse(json ?? "{}"))
+                {
+                    System.Text.Json.JsonElement ok;
+                    return doc.RootElement.TryGetProperty("ok", out ok) &&
+                           ok.ValueKind == System.Text.Json.JsonValueKind.True;
+                }
+            }
+            catch { return false; }
         }
 
         private void SignOut_Click(object sender, RoutedEventArgs e)

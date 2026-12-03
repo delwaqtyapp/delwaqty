@@ -13,6 +13,8 @@
   </PropertyGroup>
   <ItemGroup>
     <Resource Include="Assets\delwaqty-logo.png" />
+    <Resource Include="Assets\lock-night.jpg" />
+    <Resource Include="Assets\lock-day.jpg" />
     <Resource Include="Assets\delwaqty.ico" />
   </ItemGroup>
   <ItemGroup>

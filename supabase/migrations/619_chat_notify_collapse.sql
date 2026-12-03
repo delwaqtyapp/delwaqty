@@ -11,10 +11,10 @@
 -- No top-level BEGIN/COMMIT: the applier owns the transaction.
 -- Apply order: after 618. Rollback: supabase/rollback/619_chat_notify_collapse_rollback.sql.
 -- One unread collapsed chat notification per recipient and room. Rows written by _notify_chat_user carry
--- data.collapse = 'support_room'; once a row is read it leaves the index and the next message inserts a new row.
+-- data.collapse = 'support_room' and keep the per-message idempotency key chat-msg-<message id>-<recipient id>; once a row is read it leaves the index and the next message inserts a new row.
 CREATE UNIQUE INDEX IF NOT EXISTS notifications_chat_room_unread_uidx
   ON public.notifications (user_id, (data ->> 'entity_id'))
-  WHERE type = 'message' AND data ->> 'collapse' = 'support_room'
+  WHERE type = 'message' AND (data ->> 'collapse') = 'support_room'
     AND is_read IS NOT TRUE AND read_at IS NULL;
 
 CREATE OR REPLACE FUNCTION public._notify_chat_user(
@@ -35,6 +35,8 @@ BEGIN
     jsonb_build_object('entity_type', p_entity_type, 'entity_id', p_entity_id, 'action', p_action, 'collapse', 'support_room'),
     p_deep_link, p_key, 'normal', true, 'all')
   ON CONFLICT DO NOTHING;
+EXCEPTION WHEN OTHERS THEN
+  RETURN; -- a notification failure must never block a chat message
 END $$;
 REVOKE ALL ON FUNCTION public._notify_chat_user(uuid,text,text,text,text,text,text,uuid,text,text,text) FROM PUBLIC, anon, authenticated;
 

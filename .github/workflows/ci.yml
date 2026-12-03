@@ -215,6 +215,7 @@ jobs:
           -f supabase/tests/624_cashier_accounts_subscriptions_test.sql
           -f supabase/tests/625_cashier_set_username_test.sql
           -f supabase/tests/626_cashier_owner_resolve_test.sql
+          -f supabase/tests/632_cashier_platform_actions_test.sql
           -f supabase/tests/609_platform_review_residuals_test.sql
           -f supabase/tests/610_admin_sweep_leftovers_test.sql
           -f supabase/tests/611_badge_owner_docless_grant_test.sql

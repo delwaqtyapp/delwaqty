@@ -34,7 +34,7 @@ BEGIN
 
   -- ── 1. a funded wallet pays: order paid, balance down, one ledger row ────
   v_res := public.create_order(mer, jsonb_build_array(jsonb_build_object('product_id',pr,'quantity',2)),
-    'addr', 30.0, 31.0, 'wallet', NULL, NULL, 'm623-wallet-ok');
+    'addr', 30.0, 31.0, 'wallet', NULL, NULL, 'm623a');
   ASSERT (v_res->>'ok')::boolean, '623: wallet order failed: %', v_res;
   v_ord := (v_res->>'order_id')::uuid;
   v_total1 := (v_res->>'total_amount')::numeric;   -- 2 x 100 + 15 delivery = 215
@@ -48,7 +48,7 @@ BEGIN
 
   -- ── 2. a replayed key does not debit twice ───────────────────────────────
   v_res := public.create_order(mer, jsonb_build_array(jsonb_build_object('product_id',pr,'quantity',2)),
-    'addr', 30.0, 31.0, 'wallet', NULL, NULL, 'm623-wallet-ok');
+    'addr', 30.0, 31.0, 'wallet', NULL, NULL, 'm623a');
   ASSERT (v_res->>'idempotent_replay')::boolean, '623: replay not detected';
   SELECT balance INTO v_bal FROM public.wallets WHERE user_id=c;
   ASSERT v_bal = 250 - v_total1, '623: replay debited twice, balance %', v_bal;
@@ -60,10 +60,10 @@ BEGIN
   v_err := NULL;
   BEGIN
     PERFORM public.create_order(mer, jsonb_build_array(jsonb_build_object('product_id',pr,'quantity',8)),
-      'addr', 30.0, 31.0, 'wallet', NULL, NULL, 'm623-wallet-short');
+      'addr', 30.0, 31.0, 'wallet', NULL, NULL, 'm623b');
   EXCEPTION WHEN OTHERS THEN v_err := SQLERRM; END;
   ASSERT v_err LIKE 'INSUFFICIENT_WALLET_BALANCE%', '623: short balance not refused: %', v_err;
-  ASSERT NOT EXISTS (SELECT 1 FROM public.orders WHERE idempotency_key='m623-wallet-short'),
+  ASSERT NOT EXISTS (SELECT 1 FROM public.orders WHERE idempotency_key='m623b'),
     '623: failed wallet order left a row';
   ASSERT (SELECT stock_quantity FROM public.products WHERE id=pr) = v_stock,
     '623: failed wallet order kept the stock decrement';
@@ -72,14 +72,14 @@ BEGIN
 
   -- ── 4. cash and card are unchanged ───────────────────────────────────────
   v_res := public.create_order(mer, jsonb_build_array(jsonb_build_object('product_id',pr,'quantity',1)),
-    'addr', 30.0, 31.0, 'cash', NULL, NULL, 'm623-cash');
+    'addr', 30.0, 31.0, 'cash', NULL, NULL, 'm623c');
   ASSERT (v_res->>'ok')::boolean, '623: cash order failed: %', v_res;
   ASSERT (SELECT payment_status FROM public.orders WHERE id=(v_res->>'order_id')::uuid)='pending',
     '623: cash order should stay pending';
   v_err := NULL;
   BEGIN
     PERFORM public.create_order(mer, jsonb_build_array(jsonb_build_object('product_id',pr,'quantity',1)),
-      'addr', 30.0, 31.0, 'card', NULL, NULL, 'm623-card');
+      'addr', 30.0, 31.0, 'card', NULL, NULL, 'm623d');
   EXCEPTION WHEN OTHERS THEN v_err := SQLERRM; END;
   ASSERT v_err LIKE 'CARD_PAYMENT_NOT_AVAILABLE%', '623: card not rejected: %', v_err;
 

@@ -644,7 +644,7 @@
   "perGuest": "per guest",
   "myFavorites": "My Favorites",
   "favoriteMerchants": "Merchants",
-  "favoriteProviders": "Merchants",
+  "favoriteProviders": "Merchants (services)",
   "favoriteProducts": "Products",
   "noFavorites": "No favorites yet",
   "noFavoritesMessage": "Tap the heart icon on any merchant or product to save it here.",

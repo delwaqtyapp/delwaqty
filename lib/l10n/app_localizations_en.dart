@@ -1901,7 +1901,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get favoriteMerchants => 'Merchants';
 
   @override
-  String get favoriteProviders => 'Merchants';
+  String get favoriteProviders => 'Merchants (services)';
 
   @override
   String get favoriteProducts => 'Products';
@@ -9543,8 +9543,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get workRequestViewIdCard => 'View national ID photo';
 
   @override
-  String get workRequestNoIdCard =>
-      'No ID photo (not required for merchants)';
+  String get workRequestNoIdCard => 'No ID photo (not required for merchants)';
 
   @override
   String get workRequestOptionalDocs => 'Optional documents sent';

@@ -74,7 +74,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
     }
 
-    await tester.tap(find.text('Providers'));
+    await tester.tap(find.text('Merchants (services)'));
     for (var i = 0; i < 6; i++) {
       await tester.pump(const Duration(milliseconds: 300));
     }
@@ -114,13 +114,13 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
     }
 
-    await tester.tap(find.text('Providers'));
+    await tester.tap(find.text('Merchants (services)'));
     for (var i = 0; i < 6; i++) {
       await tester.pump(const Duration(milliseconds: 300));
     }
 
     expect(
-      find.text('Tap the heart on any service provider to save it here.'),
+      find.text('Tap the heart on any merchant to save it here.'),
       findsOneWidget,
     );
     expect(

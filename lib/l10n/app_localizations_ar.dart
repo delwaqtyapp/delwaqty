@@ -3729,8 +3729,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get dataSharingDescription => 'التحكم في كيفية مشاركة بياناتك';
 
   @override
-  String get dataSharingInfo =>
-      'يتم مشاركة بياناتك فقط مع التجار عند الضرورة';
+  String get dataSharingInfo => 'يتم مشاركة بياناتك فقط مع التجار عند الضرورة';
 
   @override
   String get shareWithDriver => 'المشاركة مع السائق';

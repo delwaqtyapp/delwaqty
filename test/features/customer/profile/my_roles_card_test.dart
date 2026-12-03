@@ -158,7 +158,7 @@ void main() {
     expect(find.text('This is your main account'), findsOneWidget);
     expect(
       find.text(
-        'Open the DelwaQty Providers app. Your store dashboard is there.',
+        'Open the DelwaQty Merchant app. Your store dashboard is there.',
       ),
       findsOneWidget,
     );

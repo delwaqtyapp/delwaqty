@@ -14810,6 +14810,66 @@ abstract class AppLocalizations {
   /// **'Upload Product Photo'**
   String get uploadProductPhoto;
 
+  /// No description provided for @productImagesTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Product photos'**
+  String get productImagesTitle;
+
+  /// No description provided for @productImagesCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} of {max}'**
+  String productImagesCount(String count, String max);
+
+  /// No description provided for @productImagesHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Long-press and drag to reorder. The first photo is the main one.'**
+  String get productImagesHint;
+
+  /// No description provided for @productImagesLoadFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'We couldn\'t load this product\'s photos. Retry before editing them.'**
+  String get productImagesLoadFailed;
+
+  /// No description provided for @productImagesAdd.
+  ///
+  /// In en, this message translates to:
+  /// **'Add photos'**
+  String get productImagesAdd;
+
+  /// No description provided for @productImagesMainBadge.
+  ///
+  /// In en, this message translates to:
+  /// **'Main'**
+  String get productImagesMainBadge;
+
+  /// No description provided for @productImagesRemove.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove photo'**
+  String get productImagesRemove;
+
+  /// No description provided for @productImagesLimit.
+  ///
+  /// In en, this message translates to:
+  /// **'You can add up to {max} photos per product.'**
+  String productImagesLimit(String max);
+
+  /// No description provided for @productImagesFormats.
+  ///
+  /// In en, this message translates to:
+  /// **'JPG, PNG or WebP, up to 5 MB each. Photos are resized automatically so they load fast on older phones.'**
+  String get productImagesFormats;
+
+  /// No description provided for @productGalleryPhotoLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Photo {n} of {total}'**
+  String productGalleryPhotoLabel(String n, String total);
+
   /// No description provided for @toggleProductAvailability.
   ///
   /// In en, this message translates to:

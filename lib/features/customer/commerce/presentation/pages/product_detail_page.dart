@@ -1,5 +1,8 @@
+import 'package:delwaqty/core/theme/app_spacing.dart';
 import 'package:flutter/material.dart';
 import 'package:delwaqty/shared/widgets/genie_art.dart';
+import 'package:delwaqty/shared/widgets/product_image_gallery.dart';
+import 'package:delwaqty/data/datasources/remote/supabase_product_images_data_source.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:delwaqty/features/customer/commerce/commerce_module.dart';
@@ -243,17 +246,25 @@ class _ProductDetailPageState extends ConsumerState<ProductDetailPage> {
                       ],
                     ),
                   ),
-                  child:
-                      product.imageUrl != null && product.imageUrl!.isNotEmpty
-                      ? Image.network(
-                          product.imageUrl!,
-                          fit: BoxFit.cover,
-                          width: double.infinity,
-                          height: 280,
-                          errorBuilder: (_, _, _) =>
-                              _buildHeroPlaceholder(context),
-                        )
-                      : _buildHeroPlaceholder(context),
+                  child: ProductImageGallery(
+                    urls:
+                        ref
+                            .watch(
+                              productGalleryProvider((
+                                productId: product.id,
+                                fallbackUrl: product.imageUrl,
+                              )),
+                            )
+                            .asData
+                            ?.value ??
+                        [
+                          if (product.imageUrl != null &&
+                              product.imageUrl!.isNotEmpty)
+                            product.imageUrl!,
+                        ],
+                    height: 280,
+                    placeholder: _buildHeroPlaceholder,
+                  ),
                 ),
               ),
               Padding(
@@ -416,7 +427,7 @@ class _ProductDetailPageState extends ConsumerState<ProductDetailPage> {
                         decoration: BoxDecoration(
                           color: context.colorScheme.surfaceContainerHighest
                               .withValues(alpha: 0.3),
-                          borderRadius: BorderRadius.circular(16),
+                          borderRadius: BorderRadius.circular(AppSpacing.d16),
                         ),
                         padding: const EdgeInsets.symmetric(
                           horizontal: 8,
@@ -477,10 +488,10 @@ class _ProductDetailPageState extends ConsumerState<ProductDetailPage> {
                                 .withValues(alpha: 0.5),
                           ),
                           border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(12),
+                            borderRadius: BorderRadius.circular(AppSpacing.d12),
                           ),
                           enabledBorder: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(12),
+                            borderRadius: BorderRadius.circular(AppSpacing.d12),
                             borderSide: BorderSide(
                               color: context.colorScheme.outline.withValues(
                                 alpha: 0.3,
@@ -488,7 +499,7 @@ class _ProductDetailPageState extends ConsumerState<ProductDetailPage> {
                             ),
                           ),
                           focusedBorder: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(12),
+                            borderRadius: BorderRadius.circular(AppSpacing.d12),
                             borderSide: BorderSide(
                               color: context.colorScheme.primary,
                             ),

@@ -30,154 +30,239 @@ class LocalCartRepository implements CartRepository {
     return _prefs!;
   }
 
-  Cart? _cart;
+  /// One cart per merchant, in the order the stores were first added. That
+  /// order is the checkout order too: the first store pays no surcharge,
+  /// every later store carries the server-computed +5 (672).
+  List<Cart>? _carts;
+
+  /// The checkout group id persisted with the carts (reviewer #1556); see
+  /// the interface contract. Loaded alongside the carts, written on every
+  /// save, gone when the last cart goes.
+  String? _checkoutGroupId;
 
   @override
-  Future<Cart?> getCurrentCart() async {
-    if (_cart != null) return _cart;
+  Future<String?> getCheckoutGroupId() async {
+    await getCarts();
+    return _checkoutGroupId;
+  }
+
+  @override
+  Future<void> setCheckoutGroupId(String? groupId) async {
+    await getCarts();
+    _checkoutGroupId = groupId;
+    await _saveCarts();
+  }
+
+  @override
+  Future<List<Cart>> getCarts() async {
+    if (_carts != null) return List.unmodifiable(_carts!);
     try {
       final prefs = await _getPrefs;
       final json = prefs.getString(_cartKey);
-      if (json == null) return null;
-      _cart = Cart.fromJson(jsonDecode(json) as Map<String, dynamic>);
-      return _cart;
+      if (json == null) {
+        _carts = [];
+        _checkoutGroupId = null;
+        return const [];
+      }
+      final decoded = jsonDecode(json);
+      // Payload v2: {'carts': [...], 'checkoutGroupId': ...?}. Payloads
+      // written before the multi-store cart are a single Cart object and
+      // read as a one-cart list, so an app update never strands a filled
+      // cart.
+      final List<dynamic> rawCarts;
+      if (decoded is Map<String, dynamic> && decoded['carts'] is List) {
+        rawCarts = decoded['carts'] as List;
+        _checkoutGroupId = decoded['checkoutGroupId'] as String?;
+      } else if (decoded is Map<String, dynamic>) {
+        rawCarts = [decoded];
+      } else {
+        rawCarts = const [];
+      }
+      _carts = rawCarts
+          .map((c) => Cart.fromJson(c as Map<String, dynamic>))
+          .where((c) => c.items.isNotEmpty)
+          .toList();
+      return List.unmodifiable(_carts!);
     } catch (_) {
-      return null;
+      _carts = [];
+      _checkoutGroupId = null;
+      return const [];
     }
   }
 
-  Future<void> _saveCart() async {
+  Future<void> _saveCarts() async {
     final prefs = await _getPrefs;
-    if (_cart == null) {
+    final carts = _carts ?? const <Cart>[];
+    if (carts.isEmpty) {
+      // The group dies with the last cart (reviewer #1556).
+      _checkoutGroupId = null;
       await prefs.remove(_cartKey);
     } else {
-      await prefs.setString(_cartKey, jsonEncode(_cart!.toJson()));
+      await prefs.setString(
+        _cartKey,
+        jsonEncode({
+          'version': 2,
+          'carts': carts.map((c) => c.toJson()).toList(),
+          'checkoutGroupId': _checkoutGroupId,
+        }),
+      );
     }
   }
 
   @override
-  Future<Cart> addToCart({
+  Future<List<Cart>> addToCart({
     required String merchantId,
     required String merchantName,
     required CartItem item,
+    bool keepOtherMerchants = false,
   }) async {
     final normalizedItem = item.id.isEmpty
         ? item.copyWith(id: 'ci_${DateTime.now().microsecondsSinceEpoch}')
         : item;
     final item0 = normalizedItem;
-    if (_cart != null && _cart!.merchantId != merchantId) {
-      _cart = _createNewCart(merchantId, merchantName, item0);
-    } else if (_cart == null) {
-      _cart = _createNewCart(merchantId, merchantName, item0);
-    } else {
-      // Merge key: product + variant + modifiers + instructions
-      // (reviewer #42). Two lines with different variants, modifier sets or
-      // special instructions are different cart lines, not quantity bumps.
-      bool sameLine(CartItem a, CartItem b) {
-        final am = List<String>.from(a.modifierOptionIds)..sort();
-        final bm = List<String>.from(b.modifierOptionIds)..sort();
-        return a.productId == b.productId &&
-            (a.variantName ?? '') == (b.variantName ?? '') &&
-            am.join(',') == bm.join(',') &&
-            (a.specialInstructions ?? '') == (b.specialInstructions ?? '');
-      }
-
-      final existingIndex = _cart!.items.indexWhere((i) => sameLine(i, item0));
-      if (existingIndex >= 0) {
-        final existing = _cart!.items[existingIndex];
-        // Reprice: the incoming line carries the CURRENT price, so the merged
-        // line must not keep the old one (order again, price changes).
-        final mergedQuantity = existing.quantity + item0.quantity;
-        final updated = existing.copyWith(
-          quantity: mergedQuantity,
-          unitPrice: item0.unitPrice,
-          totalPrice: item0.unitPrice * mergedQuantity,
-        );
-        final items = List<CartItem>.from(_cart!.items);
-        items[existingIndex] = updated;
-        _cart = _rebuildCart(items);
-      } else {
-        _cart = _rebuildCart([..._cart!.items, item0]);
-      }
-    }
-    await _saveCart();
-    return _cart!;
+    final carts = await getCarts();
+    final targetIndex = carts.indexWhere((c) => c.merchantId == merchantId);
+    final target = targetIndex >= 0
+        ? _mergeInto(carts[targetIndex], item0)
+        : _createNewCart(merchantId, merchantName, item0);
+    final next = <Cart>[
+      for (final c in carts)
+        if (c.merchantId == merchantId) target else if (keepOtherMerchants) c,
+      if (targetIndex < 0) target,
+    ];
+    _carts = next;
+    await _saveCarts();
+    return List.unmodifiable(next);
   }
 
   @override
-  Future<Cart> updateCartItem({
+  Future<List<Cart>> updateCartItem({
     required String cartItemId,
     required int quantity,
   }) async {
-    if (_cart == null) throw StateError('No active cart');
     if (quantity <= 0) return removeFromCart(cartItemId: cartItemId);
-    final items = _cart!.items.map((item) {
-      if (item.id == cartItemId) return item.copyWith(quantity: quantity);
-      return item;
-    }).toList();
-    _cart = _rebuildCart(items);
-    await _saveCart();
-    return _cart!;
-  }
-
-  @override
-  Future<Cart> removeFromCart({required String cartItemId}) async {
-    if (_cart == null) throw StateError('No active cart');
-    final items = _cart!.items.where((i) => i.id != cartItemId).toList();
-    if (items.isEmpty) {
-      _cart = null;
-      await _saveCart();
-      return Cart(
-        id: 'empty',
-        merchantId: '',
-        merchantName: '',
-        items: [],
-        updatedAt: DateTime.now(),
+    final carts = await getCarts();
+    var found = false;
+    final next = carts.map((cart) {
+      if (!cart.items.any((i) => i.id == cartItemId)) return cart;
+      found = true;
+      return _rebuildCart(
+        cart,
+        cart.items.map((item) {
+          if (item.id == cartItemId) return item.copyWith(quantity: quantity);
+          return item;
+        }).toList(),
       );
+    }).toList();
+    if (!found) throw StateError('No active cart');
+    _carts = next;
+    await _saveCarts();
+    return List.unmodifiable(next);
+  }
+
+  @override
+  Future<List<Cart>> removeFromCart({required String cartItemId}) async {
+    final carts = await getCarts();
+    final next = <Cart>[];
+    var found = false;
+    for (final cart in carts) {
+      if (!cart.items.any((i) => i.id == cartItemId)) {
+        next.add(cart);
+        continue;
+      }
+      found = true;
+      final items = cart.items.where((i) => i.id != cartItemId).toList();
+      // A store with nothing left in it leaves the cart.
+      if (items.isNotEmpty) next.add(_rebuildCart(cart, items));
     }
-    _cart = _rebuildCart(items);
-    await _saveCart();
-    return _cart!;
+    if (!found) throw StateError('No active cart');
+    _carts = next;
+    await _saveCarts();
+    return List.unmodifiable(next);
   }
 
   @override
-  Future<Cart> clearCart() async {
-    _cart = null;
-    await _saveCart();
-    return Cart(
-      id: 'empty',
-      merchantId: '',
-      merchantName: '',
-      items: [],
-      updatedAt: DateTime.now(),
-    );
+  Future<List<Cart>> clearCart({String? merchantId}) async {
+    final carts = await getCarts();
+    final next = merchantId == null
+        ? <Cart>[]
+        : carts.where((c) => c.merchantId != merchantId).toList();
+    _carts = next;
+    await _saveCarts();
+    return List.unmodifiable(next);
   }
 
   @override
-  Future<Cart> applyCoupon(String couponCode, {double discount = 0}) async {
-    if (_cart == null) throw StateError('No active cart');
-    final effectiveDiscount = discount > 0 ? discount : _cart!.discount;
-    _cart = _cart!.copyWith(
+  Future<List<Cart>> applyCoupon(
+    String merchantId,
+    String couponCode, {
+    double discount = 0,
+  }) async {
+    final carts = await getCarts();
+    final index = carts.indexWhere((c) => c.merchantId == merchantId);
+    if (index < 0) throw StateError('No active cart');
+    final cart = carts[index];
+    final effectiveDiscount = discount > 0 ? discount : cart.discount;
+    final next = List<Cart>.from(carts);
+    next[index] = cart.copyWith(
       couponCode: couponCode,
       discount: effectiveDiscount,
-      total: _cart!.subtotal + _cart!.deliveryFee - effectiveDiscount,
+      total: cart.subtotal + cart.deliveryFee - effectiveDiscount,
       updatedAt: DateTime.now(),
     );
-    await _saveCart();
-    return _cart!;
+    _carts = next;
+    await _saveCarts();
+    return List.unmodifiable(next);
   }
 
   @override
-  Future<Cart> removeCoupon() async {
-    if (_cart == null) throw StateError('No active cart');
-    _cart = _cart!.copyWith(
+  Future<List<Cart>> removeCoupon(String merchantId) async {
+    final carts = await getCarts();
+    final index = carts.indexWhere((c) => c.merchantId == merchantId);
+    if (index < 0) throw StateError('No active cart');
+    final cart = carts[index];
+    final next = List<Cart>.from(carts);
+    next[index] = cart.copyWith(
       couponCode: null,
       discount: 0,
-      total: _cart!.subtotal + _cart!.deliveryFee,
+      total: cart.subtotal + cart.deliveryFee,
       updatedAt: DateTime.now(),
     );
-    await _saveCart();
-    return _cart!;
+    _carts = next;
+    await _saveCarts();
+    return List.unmodifiable(next);
+  }
+
+  /// Merges [item0] into [cart]. Merge key: product + variant + modifiers +
+  /// instructions (reviewer #42). Two lines with different variants,
+  /// modifier sets or special instructions are different cart lines, not
+  /// quantity bumps.
+  Cart _mergeInto(Cart cart, CartItem item0) {
+    bool sameLine(CartItem a, CartItem b) {
+      final am = List<String>.from(a.modifierOptionIds)..sort();
+      final bm = List<String>.from(b.modifierOptionIds)..sort();
+      return a.productId == b.productId &&
+          (a.variantName ?? '') == (b.variantName ?? '') &&
+          am.join(',') == bm.join(',') &&
+          (a.specialInstructions ?? '') == (b.specialInstructions ?? '');
+    }
+
+    final existingIndex = cart.items.indexWhere((i) => sameLine(i, item0));
+    if (existingIndex >= 0) {
+      final existing = cart.items[existingIndex];
+      // Reprice: the incoming line carries the CURRENT price, so the merged
+      // line must not keep the old one (order again, price changes).
+      final mergedQuantity = existing.quantity + item0.quantity;
+      final updated = existing.copyWith(
+        quantity: mergedQuantity,
+        unitPrice: item0.unitPrice,
+        totalPrice: item0.unitPrice * mergedQuantity,
+      );
+      final items = List<CartItem>.from(cart.items);
+      items[existingIndex] = updated;
+      return _rebuildCart(cart, items);
+    }
+    return _rebuildCart(cart, [...cart.items, item0]);
   }
 
   Cart _createNewCart(String merchantId, String merchantName, CartItem item) {
@@ -192,16 +277,15 @@ class LocalCartRepository implements CartRepository {
     );
   }
 
-  Cart _rebuildCart(List<CartItem> items) {
+  Cart _rebuildCart(Cart cart, List<CartItem> items) {
     final subtotal = items.fold(
       0.0,
       (sum, i) => sum + i.unitPrice * i.quantity,
     );
-    final discount = _cart?.discount ?? 0;
-    return _cart!.copyWith(
+    return cart.copyWith(
       items: items,
       subtotal: subtotal,
-      total: subtotal + _cart!.deliveryFee - discount,
+      total: subtotal + cart.deliveryFee - cart.discount,
       updatedAt: DateTime.now(),
     );
   }

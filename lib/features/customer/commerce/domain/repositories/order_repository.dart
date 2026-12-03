@@ -23,6 +23,9 @@ abstract interface class OrderRepository {
     String? specialInstructions,
     String? couponCode,
     String? idempotencyKey,
+    // 672: set only for the stores of one multi-store checkout (flag on);
+    // the server links the per-store orders and computes the +5 surcharge.
+    String? checkoutGroupId,
   });
   Future<Order> cancelOrder({required String orderId, String? reason});
 }

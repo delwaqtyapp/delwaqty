@@ -14,6 +14,7 @@ import 'package:delwaqty/features/customer/commerce/domain/entities/order.dart';
 import 'package:delwaqty/features/customer/commerce/domain/repositories/merchant_repository.dart';
 import 'package:delwaqty/features/customer/commerce/domain/repositories/order_repository.dart';
 import 'package:delwaqty/features/customer/commerce/presentation/pages/cart_page.dart';
+import 'package:delwaqty/features/customer/commerce/presentation/providers/cart_providers.dart';
 import 'package:delwaqty/features/customer/commerce/presentation/pages/order_tracking_page.dart';
 import 'package:delwaqty/features/customer/commerce/presentation/widgets/cancel_order_button.dart';
 import 'package:delwaqty/features/customer/commerce/presentation/widgets/cart_conflict_guard.dart';
@@ -165,6 +166,9 @@ void main() {
       overrides: [
         cartRepositoryProvider.overrideWithValue(repo),
         merchantRepositoryProvider.overrideWithValue(_Merchants()),
+        // No Supabase in goldens: pin the flag off so the guard resolves
+        // deterministically to the two-option dialog.
+        multiStoreCartEnabledProvider.overrideWith((_) async => false),
       ],
     );
     for (var i = 0; i < 8; i++) {
@@ -188,7 +192,11 @@ void main() {
           merchantId: 'm2',
         ),
       );
-      await tester.pump();
+      for (var i = 0; i < 30; i++) {
+        await tester.pump(const Duration(milliseconds: 200));
+        if (find.byType(GlassDialog).evaluate().isNotEmpty) break;
+      }
+      // Finish the dialog entrance animation before the capture.
       await tester.pump(const Duration(seconds: 1));
       await expectLater(
         find.byKey(const ValueKey('capture')),

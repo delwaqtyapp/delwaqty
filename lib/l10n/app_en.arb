@@ -3419,10 +3419,35 @@
   "cartConflictTitle": "Items from another store",
   "cartConflictMessage": "Your cart has items from {merchantName}. Adding this item will clear them and start a new cart from this store.",
   "cartConflictStartNew": "Start new cart",
+  "cartConflictMultiTitle": "Add from another store?",
+  "cartConflictMultiMessage": "Your cart has items from {merchantName}. You can add from this store too - only 5 EGP extra delivery for the extra store.",
+  "cartConflictMultiAdd": "Add from another store (+5 EGP)",
+  "cartMultiStoreFeeNote": "+5 EGP delivery for every extra store",
+  "cartOtherStoresLabel": "Your cart has items from other stores",
+  "checkoutOrdersPartialFailure": "Orders from {count} stores went through, but the rest hit a problem. The placed ones are in My Orders.",
+  "checkoutOrdersAlreadyPlaced": "These orders were already placed. You'll find them in My Orders.",
+  "fulfillmentTypeLabel": "Fulfillment type",
+  "fulfillmentTypeDelivery": "Delivery",
+  "fulfillmentTypeShipping": "Shipping",
+  "fulfillmentTypeHelper": "A store that ships to governorates never shares a cart with other stores.",
   "@cartConflictMessage": {
     "placeholders": {
       "merchantName": {
         "type": "String"
+      }
+    }
+  },
+  "@cartConflictMultiMessage": {
+    "placeholders": {
+      "merchantName": {
+        "type": "String"
+      }
+    }
+  },
+  "@checkoutOrdersPartialFailure": {
+    "placeholders": {
+      "count": {
+        "type": "int"
       }
     }
   },

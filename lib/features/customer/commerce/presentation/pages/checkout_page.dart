@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:crypto/crypto.dart';
 import 'package:delwaqty/shared/widgets/genie_art.dart';
@@ -35,7 +36,17 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
   String _paymentMethod = 'cash';
   UserLocation? _deliveryLocation;
   final _addressController = TextEditingController();
-  final _couponController = TextEditingController();
+  // One coupon field per store (672): each store's order redeems its own
+  // coupon. Keyed by merchant id; single-store checkout uses the one entry.
+  final _couponControllers = <String, TextEditingController>{};
+
+  TextEditingController _couponControllerFor(String merchantId) {
+    return _couponControllers.putIfAbsent(
+      merchantId,
+      TextEditingController.new,
+    );
+  }
+
   bool _isPlacing = false;
   bool _addressPrefilled = false;
   // Idempotency key is 'checkout-<cart id>-<sha256 of the order content>':
@@ -81,7 +92,9 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
   @override
   void dispose() {
     _addressController.dispose();
-    _couponController.dispose();
+    for (final c in _couponControllers.values) {
+      c.dispose();
+    }
     _noteController.dispose();
     super.dispose();
   }
@@ -262,19 +275,40 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
 
     // Totals are computed here, not inside the cart branch, because the
     // sticky action bar below needs them and it lives outside the branch.
-    final cartNow = cartAsync.value;
-    final deliveryFee = cartNow == null
-        ? 0.0
-        : (ref.watch(_merchantFeeProvider(cartNow.merchantId)).value ??
-              cartNow.deliveryFee);
+    // The state is one cart per store (672); a single-store checkout is a
+    // one-element list and every figure below reduces to today's values.
+    final cartsNow = (cartAsync.value ?? const <commerce.Cart>[])
+        .where((c) => c.items.isNotEmpty)
+        .toList();
+    // 672: with the flag on, every store after the first carries a flat
+    // +5 EGP on its delivery fee, computed by the SERVER at create_order.
+    // The client mirrors it for display only, in cart order, the same
+    // order the checkout loop places the orders in.
+    final flagOn = ref.watch(multiStoreCartEnabledProvider).value ?? false;
+    // Reviewer #1560: a persisted group means an earlier attempt already
+    // placed at least one store under it, so every remaining store pays
+    // the +5 and the summary must show exactly that.
+    final persistedGroup = ref.watch(persistedCheckoutGroupIdProvider).value;
+    final grouped = flagOn && (cartsNow.length > 1 || persistedGroup != null);
+    var deliveryFee = 0.0;
+    for (var i = 0; i < cartsNow.length; i++) {
+      final cart = cartsNow[i];
+      final fee =
+          ref.watch(_merchantFeeProvider(cart.merchantId)).value ??
+          cart.deliveryFee;
+      deliveryFee +=
+          fee + (grouped && (i > 0 || persistedGroup != null) ? 5 : 0);
+    }
+    final subtotalSum = cartsNow.fold<double>(0, (sum, c) => sum + c.subtotal);
+    final discountSum = cartsNow.fold<double>(0, (sum, c) => sum + c.discount);
     // Migration 395: the delay-apology gift shows here as an
     // automatic platform-credit discount. The server is authoritative
     // at create_order; the provider mirrors min(available, amount due)
     // for display only.
-    final dueBeforeCredit = cartNow == null
+    final dueBeforeCredit = cartsNow.isEmpty
         ? 0.0
-        : cartNow.subtotal + deliveryFee - cartNow.discount;
-    final platformCredit = cartNow == null
+        : subtotalSum + deliveryFee - discountSum;
+    final platformCredit = cartsNow.isEmpty
         ? 0.0
         : (ref.watch(_platformCreditProvider(dueBeforeCredit)).value ?? 0.0);
     final creditApplied = dueBeforeCredit <= 0
@@ -301,17 +335,18 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
           ],
         ),
       ),
-      bottomNavigationBar: cartNow == null || cartNow.items.isEmpty
+      bottomNavigationBar: cartsNow.isEmpty
           ? null
           : _CheckoutActionBar(
               total: orderTotal,
               deliveryFee: deliveryFee,
               isPlacing: _isPlacing,
-              onPlace: () => _placeOrder(cartNow),
+              onPlace: () => _placeOrder(cartsNow),
             ),
       body: cartAsync.when(
-        data: (cart) {
-          if (cart == null || cart.items.isEmpty) {
+        data: (carts) {
+          final active = carts.where((c) => c.items.isNotEmpty).toList();
+          if (active.isEmpty) {
             return Center(
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
@@ -338,12 +373,16 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
           return RefreshIndicator(
             onRefresh: () async {
               ref.invalidate(_platformCreditProvider);
-              ref.invalidate(_merchantFeeProvider(cart.merchantId));
+              for (final cart in active) {
+                ref.invalidate(_merchantFeeProvider(cart.merchantId));
+              }
               // Keep the spinner up until the fresh reads actually come
               // back; a failure surfaces through the provider error state.
               try {
                 await ref.read(_platformCreditProvider(dueBeforeCredit).future);
-                await ref.read(_merchantFeeProvider(cart.merchantId).future);
+                for (final cart in active) {
+                  await ref.read(_merchantFeeProvider(cart.merchantId).future);
+                }
               } catch (_) {}
             },
             child: ListView(
@@ -472,134 +511,37 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
                     ],
                   ),
                 ),
-                const SizedBox(height: 24),
-                AnimatedFadeIn(
-                  delay: const Duration(milliseconds: 400),
-                  child: _SectionTitle(title: l10n.couponCode),
-                ),
-                const SizedBox(height: 8),
-                AnimatedFadeIn(
-                  delay: const Duration(milliseconds: 500),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          controller: _couponController,
-                          decoration: InputDecoration(
-                            hintText: l10n.enterCouponCode,
-                            border: const OutlineInputBorder(),
+                // Multi-store: coupons move into each store's block of the
+                // order summary (one coupon per store's order, 672).
+                if (active.length == 1) ...[
+                  const SizedBox(height: 24),
+                  AnimatedFadeIn(
+                    delay: const Duration(milliseconds: 400),
+                    child: _SectionTitle(title: l10n.couponCode),
+                  ),
+                  const SizedBox(height: 8),
+                  AnimatedFadeIn(
+                    delay: const Duration(milliseconds: 500),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: _couponControllerFor(
+                              active.first.merchantId,
+                            ),
+                            decoration: InputDecoration(
+                              hintText: l10n.enterCouponCode,
+                              border: const OutlineInputBorder(),
+                            ),
                           ),
                         ),
-                      ),
-                      const SizedBox(width: 8),
-                      FilledButton.tonal(
-                        onPressed: () async {
-                          final code = _couponController.text.trim();
-                          if (code.isEmpty) return;
-                          try {
-                            final repo = ref.read(couponRepositoryProvider);
-                            final coupon = await repo.validateCoupon(
-                              code,
-                              cart.subtotal,
-                            );
-                            if (!mounted) return;
-                            if (coupon != null) {
-                              // Display-only estimate: the server reprices
-                              // the order (create_order -> redeem_coupon) and
-                              // is authoritative for the discount.
-                              double discount = 0;
-                              switch (coupon.type) {
-                                case CouponType.percentage:
-                                  discount =
-                                      cart.subtotal * (coupon.value / 100);
-                                  if (coupon.maximumDiscount != null &&
-                                      discount > coupon.maximumDiscount!) {
-                                    discount = coupon.maximumDiscount!;
-                                  }
-                                  break;
-                                case CouponType.fixed:
-                                  discount = coupon.value;
-                                  break;
-                                case CouponType.freeDelivery:
-                                  discount = deliveryFee;
-                                  break;
-                              }
-                              final maxDiscount = cart.subtotal + deliveryFee;
-                              discount = discount.clamp(0.0, maxDiscount);
-                              await ref
-                                  .read(cartProvider.notifier)
-                                  .applyCoupon(coupon.code, discount: discount);
-                              if (context.mounted) {
-                                ScaffoldMessenger.of(
-                                  context,
-                                ).showTrackedSnackBar(
-                                  SnackBar(
-                                    content: Text(
-                                      '${l10n.couponApplied} -${discount.toStringAsFixed(0)} ${l10n.egp}',
-                                    ),
-                                    backgroundColor: colorScheme.primary,
-                                  ),
-                                );
-                              }
-                            } else {
-                              if (context.mounted) {
-                                ScaffoldMessenger.of(context)
-                                    .showTrackedSnackBar(
-                                      SnackBar(
-                                        content: Text(l10n.couponInvalid),
-                                        backgroundColor: colorScheme.error,
-                                      ),
-                                    );
-                              }
-                            }
-                          } catch (e) {
-                            if (context.mounted) {
-                              ScaffoldMessenger.of(context).showTrackedSnackBar(
-                                SnackBar(
-                                  content: Text(appErrorText(context, e)),
-                                  backgroundColor: colorScheme.error,
-                                ),
-                              );
-                            }
-                          }
-                        },
-                        child: Text(l10n.apply),
-                      ),
-                    ],
-                  ),
-                ),
-                if (platformCredit > 0) ...[
-                  const SizedBox(height: 16),
-                  AnimatedFadeIn(
-                    delay: const Duration(milliseconds: 550),
-                    child: Card(
-                      elevation: 0,
-                      color: colorScheme.primaryContainer,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(16),
-                      ),
-                      child: Padding(
-                        padding: const EdgeInsets.all(12),
-                        child: Row(
-                          children: [
-                            Icon(
-                              Icons.card_giftcard_rounded,
-                              color: colorScheme.onPrimaryContainer,
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Text(
-                                l10n.platformCreditAutoApplied(
-                                  creditApplied.toStringAsFixed(0),
-                                ),
-                                style: textTheme.bodyMedium?.copyWith(
-                                  color: colorScheme.onPrimaryContainer,
-                                ),
-                              ),
-                            ),
-                          ],
+                        const SizedBox(width: 8),
+                        FilledButton.tonal(
+                          onPressed: () =>
+                              _applyCoupon(active.first, deliveryFee),
+                          child: Text(l10n.apply),
                         ),
-                      ),
+                      ],
                     ),
                   ),
                 ],
@@ -621,24 +563,73 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
                       padding: const EdgeInsets.all(16),
                       child: Column(
                         children: [
-                          _SummaryRow(
-                            label: l10n.subtotal,
-                            value:
-                                '${cart.subtotal.toStringAsFixed(0)} ${l10n.egp}',
-                          ),
-                          if (deliveryFee > 0)
+                          // One block per store (672). A single-store
+                          // checkout renders the same rows as before.
+                          for (var i = 0; i < active.length; i++) ...[
+                            if (active.length > 1) ...[
+                              Align(
+                                alignment: AlignmentDirectional.centerStart,
+                                child: Text(
+                                  active[i].merchantName,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: textTheme.titleSmall?.copyWith(
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                            ],
                             _SummaryRow(
-                              label: l10n.deliveryFee,
+                              label: l10n.subtotal,
                               value:
-                                  '${deliveryFee.toStringAsFixed(0)} ${l10n.egp}',
+                                  '${active[i].subtotal.toStringAsFixed(0)} ${l10n.egp}',
                             ),
-                          if (cart.discount > 0)
-                            _SummaryRow(
-                              label: l10n.discount,
-                              value:
-                                  '-${cart.discount.toStringAsFixed(0)} ${l10n.egp}',
-                              color: colorScheme.primary,
-                            ),
+                            if (_storeFee(ref, active[i]) > 0)
+                              _SummaryRow(
+                                label: l10n.deliveryFee,
+                                // Stores after the first show the
+                                // server-computed +5 (672) in their fee.
+                                value:
+                                    '${(_storeFee(ref, active[i]) + (grouped && (i > 0 || persistedGroup != null) ? 5 : 0)).toStringAsFixed(0)} ${l10n.egp}',
+                              ),
+                            if (active[i].discount > 0)
+                              _SummaryRow(
+                                label: l10n.discount,
+                                value:
+                                    '-${active[i].discount.toStringAsFixed(0)} ${l10n.egp}',
+                                color: colorScheme.primary,
+                              ),
+                            if (active.length > 1) ...[
+                              const SizedBox(height: 8),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: TextField(
+                                      controller: _couponControllerFor(
+                                        active[i].merchantId,
+                                      ),
+                                      decoration: InputDecoration(
+                                        hintText: l10n.enterCouponCode,
+                                        isDense: true,
+                                        border: const OutlineInputBorder(),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  FilledButton.tonal(
+                                    onPressed: () => _applyCoupon(
+                                      active[i],
+                                      _storeFee(ref, active[i]),
+                                    ),
+                                    child: Text(l10n.apply),
+                                  ),
+                                ],
+                              ),
+                              if (i < active.length - 1)
+                                Divider(color: colorScheme.outlineVariant),
+                            ],
+                          ],
                           if (creditApplied > 0)
                             _SummaryRow(
                               label: l10n.platformCredit,
@@ -646,14 +637,19 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
                                   '-${creditApplied.toStringAsFixed(0)} ${l10n.egp}',
                               color: colorScheme.primary,
                             ),
-                          if (ref
-                                  .watch(_merchantEtaProvider(cart.merchantId))
-                                  .value
-                              case final eta?)
-                            _SummaryRow(
-                              label: l10n.estimatedDelivery,
-                              value: l10n.estimatedDeliveryTime(eta),
-                            ),
+                          if (active.length == 1)
+                            if (ref
+                                    .watch(
+                                      _merchantEtaProvider(
+                                        active.first.merchantId,
+                                      ),
+                                    )
+                                    .value
+                                case final eta?)
+                              _SummaryRow(
+                                label: l10n.estimatedDelivery,
+                                value: l10n.estimatedDeliveryTime(eta),
+                              ),
                           if (checkoutContactPhone(ref.watch(authStateProvider))
                               case final phone?)
                             _SummaryRow(
@@ -667,6 +663,18 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
                                 '${orderTotal.toStringAsFixed(0)} ${l10n.egp}',
                             isBold: true,
                           ),
+                          if (grouped) ...[
+                            const SizedBox(height: 4),
+                            Align(
+                              alignment: AlignmentDirectional.centerStart,
+                              child: Text(
+                                l10n.cartMultiStoreFeeNote,
+                                style: textTheme.bodySmall?.copyWith(
+                                  color: colorScheme.onSurfaceVariant,
+                                ),
+                              ),
+                            ),
+                          ],
                         ],
                       ),
                     ),
@@ -694,6 +702,13 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
         ),
       ),
     );
+  }
+
+  /// The store's current delivery fee: the merchant row when readable, the
+  /// cart's cached value otherwise (the server charges the row's value).
+  double _storeFee(WidgetRef ref, commerce.Cart cart) {
+    return ref.watch(_merchantFeeProvider(cart.merchantId)).value ??
+        cart.deliveryFee;
   }
 
   /// Content-hash idempotency key for this checkout attempt: the cart id
@@ -728,7 +743,99 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
     return 'checkout-${cart.id}-$hash';
   }
 
-  Future<void> _placeOrder(commerce.Cart cart) async {
+  /// A random v4 UUID for one multi-store checkout (672). A small local
+  /// generator keeps a uuid dependency out of the client for one id per
+  /// checkout.
+  String _newCheckoutGroupId() {
+    final r = Random.secure();
+    final b = List<int>.generate(16, (_) => r.nextInt(256));
+    b[6] = (b[6] & 0x0f) | 0x40;
+    b[8] = (b[8] & 0x3f) | 0x80;
+    String hex(int i) => b[i].toRadixString(16).padLeft(2, '0');
+    return '${hex(0)}${hex(1)}${hex(2)}${hex(3)}-'
+        '${hex(4)}${hex(5)}-${hex(6)}${hex(7)}-'
+        '${hex(8)}${hex(9)}-${hex(10)}${hex(11)}'
+        '${hex(12)}${hex(13)}${hex(14)}${hex(15)}';
+  }
+
+  /// True when a create_order failure carries the given server code
+  /// (reviewer #1556): the RPC raises P0001 with the code in the message.
+  bool _createOrderErrorHasCode(Object error, String code) =>
+      error.toString().contains(code);
+
+  /// Validates and applies a coupon to ONE store's cart. The server
+  /// reprices the order (create_order -> redeem_coupon) and is
+  /// authoritative for the discount; the value here is a display estimate.
+  Future<void> _applyCoupon(commerce.Cart cart, double storeFee) async {
+    final l10n = AppLocalizations.of(context);
+    final colorScheme = context.colorScheme;
+    final controller = _couponControllers[cart.merchantId]!;
+    final code = controller.text.trim();
+    if (code.isEmpty) return;
+    try {
+      final repo = ref.read(couponRepositoryProvider);
+      final coupon = await repo.validateCoupon(code, cart.subtotal);
+      if (!mounted) return;
+      if (coupon != null) {
+        double discount = 0;
+        switch (coupon.type) {
+          case CouponType.percentage:
+            discount = cart.subtotal * (coupon.value / 100);
+            if (coupon.maximumDiscount != null &&
+                discount > coupon.maximumDiscount!) {
+              discount = coupon.maximumDiscount!;
+            }
+            break;
+          case CouponType.fixed:
+            discount = coupon.value;
+            break;
+          case CouponType.freeDelivery:
+            discount = storeFee;
+            break;
+        }
+        final maxDiscount = cart.subtotal + storeFee;
+        discount = discount.clamp(0.0, maxDiscount);
+        await ref
+            .read(cartProvider.notifier)
+            .applyCoupon(cart.merchantId, coupon.code, discount: discount);
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showTrackedSnackBar(
+            SnackBar(
+              content: Text(
+                '${l10n.couponApplied} -${discount.toStringAsFixed(0)} ${l10n.egp}',
+              ),
+              backgroundColor: colorScheme.primary,
+            ),
+          );
+        }
+      } else {
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showTrackedSnackBar(
+            SnackBar(
+              content: Text(l10n.couponInvalid),
+              backgroundColor: colorScheme.error,
+            ),
+          );
+        }
+      }
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showTrackedSnackBar(
+          SnackBar(
+            content: Text(appErrorText(context, e)),
+            backgroundColor: colorScheme.error,
+          ),
+        );
+      }
+    }
+  }
+
+  /// Places one order per store (672). A single-store checkout is a
+  /// one-element list and takes exactly the pre-multi-store path (no group
+  /// id). With the flag on, the stores share one server-side checkout
+  /// group: the server links the orders and computes the +5 EGP surcharge
+  /// on every store after the first.
+  Future<void> _placeOrder(List<commerce.Cart> carts) async {
     final l10n = AppLocalizations.of(context);
     final cs = context.colorScheme;
     final address = _addressController.text.trim();
@@ -750,33 +857,123 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
 
     try {
       final orderRepo = ref.read(orderRepositoryProvider);
+      final cartNotifier = ref.read(cartProvider.notifier);
+      final flagOn = await ref.read(multiStoreCartEnabledProvider.future);
+      // The checkout group survives the attempt that created it (reviewer
+      // #1556): persisted with the carts, reused on retries, so a store
+      // already ordered in it counts as the first and the remaining
+      // stores still pay the server-computed +5 - the surcharge cannot be
+      // dodged by retrying after a partial failure. A single remaining
+      // cart keeps the group too: it was part of this checkout.
+      final persistedGroup = flagOn
+          ? await cartNotifier.getCheckoutGroupId()
+          : null;
+      final grouped = flagOn && (carts.length > 1 || persistedGroup != null);
+      var groupId = grouped ? (persistedGroup ?? _newCheckoutGroupId()) : null;
+      // The group is persisted only once the first store is actually
+      // placed under it (below), never optimistically: a persisted group
+      // means "an earlier attempt placed at least one store here", which
+      // is exactly what the +5 display mirror (reviewer #1560) relies on.
+      var groupPersisted = persistedGroup != null;
 
-      final order = await orderRepo.createOrder(
-        merchantId: cart.merchantId,
-        merchantName: cart.merchantName,
-        items: cart.items,
-        subtotal: cart.subtotal,
-        deliveryFee: cart.deliveryFee,
-        discount: cart.discount,
-        total: cart.total,
-        deliveryAddress: plainDeliveryAddress(address, _addressLabel),
-        specialInstructions: orderNoteOrNull(_noteController.text),
-        deliveryLatitude: _deliveryLocation!.latitude,
-        deliveryLongitude: _deliveryLocation!.longitude,
-        paymentMethod: _paymentMethod,
-        couponCode: cart.couponCode,
-        idempotencyKey: _idempotencyKeyFor(
-          cart,
-          plainDeliveryAddress(address, _addressLabel),
-        ),
-      );
-
-      await ref.read(cartProvider.notifier).clear();
+      final placedOrderIds = <String>[];
+      var freshGroupRetried = false;
+      while (true) {
+        try {
+          for (final cart in carts) {
+            try {
+              final order = await orderRepo.createOrder(
+                merchantId: cart.merchantId,
+                merchantName: cart.merchantName,
+                items: cart.items,
+                subtotal: cart.subtotal,
+                deliveryFee: cart.deliveryFee,
+                discount: cart.discount,
+                total: cart.total,
+                deliveryAddress: plainDeliveryAddress(address, _addressLabel),
+                specialInstructions: orderNoteOrNull(_noteController.text),
+                deliveryLatitude: _deliveryLocation!.latitude,
+                deliveryLongitude: _deliveryLocation!.longitude,
+                paymentMethod: _paymentMethod,
+                couponCode: cart.couponCode,
+                idempotencyKey: _idempotencyKeyFor(
+                  cart,
+                  plainDeliveryAddress(address, _addressLabel),
+                ),
+                checkoutGroupId: groupId,
+              );
+              placedOrderIds.add(order.id);
+              if (!groupPersisted && groupId != null) {
+                groupPersisted = true;
+                await cartNotifier.setCheckoutGroupId(groupId);
+                ref.invalidate(persistedCheckoutGroupIdProvider);
+              }
+              // The store's order exists; its cart must not survive a retry.
+              await cartNotifier.clear(merchantId: cart.merchantId);
+            } catch (e) {
+              if (_createOrderErrorHasCode(e, 'MERCHANT_ALREADY_IN_GROUP')) {
+                // The earlier attempt actually placed this store but died
+                // before clearing its cart: the order exists, so count it
+                // as placed and move on (reviewer #1556).
+                await cartNotifier.clear(merchantId: cart.merchantId);
+                continue;
+              }
+              if (placedOrderIds.isEmpty) rethrow;
+              if (!mounted) return;
+              // Zero silent failures: some stores are already ordered, so say
+              // exactly that and leave the remaining carts to retry.
+              ScaffoldMessenger.of(context).showTrackedSnackBar(
+                SnackBar(
+                  content: Text(
+                    l10n.checkoutOrdersPartialFailure(placedOrderIds.length),
+                  ),
+                  backgroundColor: cs.error,
+                ),
+              );
+              ref.invalidate(_platformCreditProvider);
+              return;
+            }
+          }
+          break;
+        } catch (e) {
+          if (!freshGroupRetried &&
+              placedOrderIds.isEmpty &&
+              _createOrderErrorHasCode(e, 'CHECKOUT_GROUP_EXPIRED')) {
+            // The persisted group outlived its 30-minute server window
+            // (nothing was placed under it on this attempt): one fresh
+            // group, once (reviewer #1556). The old id is dead to the
+            // server, so drop it now - the summary stops mirroring it -
+            // and let the first placement under the fresh group persist
+            // the new id (reviewer #1565).
+            freshGroupRetried = true;
+            groupPersisted = false;
+            await cartNotifier.setCheckoutGroupId(null);
+            ref.invalidate(persistedCheckoutGroupIdProvider);
+            groupId = _newCheckoutGroupId();
+            continue;
+          }
+          rethrow;
+        }
+      }
+      // Every store placed: the checkout is over and the group dies with
+      // it (the carts are already gone).
+      await cartNotifier.setCheckoutGroupId(null);
+      ref.invalidate(persistedCheckoutGroupIdProvider);
 
       if (!mounted) return;
       // The gift was spent server-side; drop the cached balance.
       ref.invalidate(_platformCreditProvider);
-      context.go('/market/order-completed/${order.id}');
+      if (placedOrderIds.isEmpty) {
+        // Every store was already placed by an earlier attempt (each hit
+        // MERCHANT_ALREADY_IN_GROUP): nothing new to show, so a neutral
+        // note and the orders list (reviewer #1561).
+        ScaffoldMessenger.of(context).showTrackedSnackBar(
+          SnackBar(content: Text(l10n.checkoutOrdersAlreadyPlaced)),
+        );
+        context.go('/market/orders');
+        return;
+      }
+      context.go('/market/order-completed/${placedOrderIds.first}');
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showTrackedSnackBar(
@@ -793,7 +990,7 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
   }
 }
 
-final _cartFutureProvider = Provider<AsyncValue<commerce.Cart?>>((ref) {
+final _cartFutureProvider = Provider<AsyncValue<List<commerce.Cart>>>((ref) {
   return ref.watch(cartProvider);
 });
 

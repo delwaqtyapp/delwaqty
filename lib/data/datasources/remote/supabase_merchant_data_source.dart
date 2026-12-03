@@ -93,6 +93,32 @@ class SupabaseMerchantDataSource {
     }
   }
 
+  /// 672: fulfillment types for the multi-store guard. Not part of
+  /// [_publicColumns]: a server without the 672 column would fail every
+  /// merchant read if it were. A failure here maps to an empty map (every
+  /// id unknown), and the guard refuses to mix what it cannot prove is a
+  /// delivery store.
+  Future<Map<String, FulfillmentType>> getFulfillmentTypes(
+    Set<String> ids,
+  ) async {
+    if (ids.isEmpty) return const {};
+    try {
+      final data = await _client
+          .from(_tableName)
+          .select('id, fulfillment_type')
+          .inFilter('id', ids.toList());
+      return {
+        for (final row in data as List)
+          (row as Map)['id'] as String: row['fulfillment_type'] == 'shipping'
+              ? FulfillmentType.shipping
+              : FulfillmentType.delivery,
+      };
+    } catch (e, stack) {
+      _logger.e('Failed to get fulfillment types: $ids', e, stack);
+      return const {};
+    }
+  }
+
   Future<Merchant?> getMerchantById(String id) async {
     try {
       final data = await _client
@@ -213,6 +239,11 @@ Merchant? parseMerchantRow(Map<String, dynamic> row) {
     estimatedDeliveryMinutes: (row['delivery_time_min'] as num?)?.toInt(),
     deliveryAvailable: true,
     pickupAvailable: true,
+    // Present only on rows from a server with 672 applied; older rows keep
+    // the entity default (delivery, the server default).
+    fulfillmentType: row['fulfillment_type'] == 'shipping'
+        ? FulfillmentType.shipping
+        : FulfillmentType.delivery,
     createdAt: DateTime.parse(row['created_at'] as String),
     updatedAt: row['updated_at'] != null
         ? DateTime.parse(row['updated_at'] as String)

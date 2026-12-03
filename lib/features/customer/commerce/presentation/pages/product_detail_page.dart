@@ -541,17 +541,21 @@ class _ProductDetailPageState extends ConsumerState<ProductDetailPage> {
                             ? null
                             : instructionsParts.join(' | ');
                         if (!context.mounted) return;
-                        final proceed = await confirmCartMerchantSwitch(
+                        final decision = await confirmCartMerchantSwitch(
                           context: context,
                           ref: ref,
                           merchantId: widget.merchantId,
                         );
-                        if (!proceed || !context.mounted) return;
+                        if (decision == CartSwitchDecision.cancel ||
+                            !context.mounted) {
+                          return;
+                        }
                         final cartNotifier = ref.read(cartProvider.notifier);
                         try {
                           await cartNotifier.addToCart(
                             merchantId: widget.merchantId,
                             merchantName: widget.merchantName,
+                            keepOtherMerchants: decision.keepsOtherMerchants,
                             item: commerce.CartItem(
                               id: 'ci_${DateTime.now().millisecondsSinceEpoch}',
                               productId: product.id,

@@ -1,6 +1,7 @@
 -- 415 regression: atomic coupon usage cap, duplicate compensation, payment
--- rails (cash/instapay/vodafone_cash only; wallet/card/NULL rejected with the
--- exact error codes the client localizes). Fixtures roll back.
+-- rails (cash/instapay/vodafone_cash accepted; card/NULL rejected with the
+-- exact error codes the client localizes; since 623 a wallet order is refused
+-- only by the debit, INSUFFICIENT_WALLET_BALANCE). Fixtures roll back.
 BEGIN;
 DO $$
 DECLARE
@@ -70,10 +71,13 @@ BEGIN
   v_res := public.create_order(mer, jsonb_build_array(jsonb_build_object('product_id',pr1,'quantity',1)),
     'addr', 30.0, 31.0, 'vodafone_cash', NULL, NULL, 'm415-vf');
   ASSERT (v_res->>'ok')::boolean, '415: vodafone_cash order failed: %', v_res;
+  -- 623: the wallet rail is live. An unfunded wallet is now refused by the
+  -- debit itself, not by a blanket wallet refusal.
   v_err:=NULL; BEGIN PERFORM public.create_order(mer, jsonb_build_array(jsonb_build_object('product_id',pr1,'quantity',1)),
     'addr', 30.0, 31.0, 'wallet', NULL, NULL, 'm415-wallet');
   EXCEPTION WHEN OTHERS THEN v_err:=SQLERRM; END;
-  ASSERT v_err LIKE 'WALLET_PAYMENT_NOT_AVAILABLE%', '415: wallet not rejected: %', v_err;
+  ASSERT v_err LIKE 'INSUFFICIENT_WALLET_BALANCE%', '415: unfunded wallet not refused by the debit: %', v_err;
+  ASSERT NOT EXISTS (SELECT 1 FROM public.orders WHERE idempotency_key='m415-wallet'), '415: refused wallet order left a row';
   v_err:=NULL; BEGIN PERFORM public.create_order(mer, jsonb_build_array(jsonb_build_object('product_id',pr1,'quantity',1)),
     'addr', 30.0, 31.0, 'card', NULL, NULL, 'm415-card');
   EXCEPTION WHEN OTHERS THEN v_err:=SQLERRM; END;

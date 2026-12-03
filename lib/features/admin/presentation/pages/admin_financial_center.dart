@@ -549,7 +549,7 @@ class AdminFinancialCenter extends ConsumerWidget {
                       ),
                       DropdownMenuItem(
                         value: 'provider',
-                        child: Text(l10n.provider),
+                        child: Text(l10n.providerAdminLabel),
                       ),
                     ],
                     onChanged: (v) => accountType = v ?? 'delivery',

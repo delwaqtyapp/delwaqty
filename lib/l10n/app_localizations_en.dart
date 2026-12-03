@@ -4269,8 +4269,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get chatPermissions => 'Chat Permissions';
 
   @override
-  String get chatPermissionsAdminSubtitle =>
-      'Calls, voice and media for all users';
+  String get chatPermissionsAdminSubtitle => 'Voice and media for all users';
 
   @override
   String get chatGlobalPermissions => 'Global chat features (for all users)';

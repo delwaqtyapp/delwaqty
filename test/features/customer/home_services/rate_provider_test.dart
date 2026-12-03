@@ -59,6 +59,7 @@ Future<void> _pump(
   Map<String, ServiceReview> reviews = const {},
   ServiceReviewRepository? repo,
   bool reviewsPending = false,
+  bool reviewsFail = false,
 }) async {
   tester.view.physicalSize = const Size(1080, 2400);
   tester.view.devicePixelRatio = 3;
@@ -69,7 +70,9 @@ Future<void> _pump(
       overrides: [
         myServiceBookingsProvider.overrideWith((ref) async => bookings),
         myServiceReviewsProvider.overrideWith(
-          (ref) => reviewsPending
+          (ref) => reviewsFail
+              ? Future<Map<String, ServiceReview>>.error(Exception('boom'))
+              : reviewsPending
               ? Completer<Map<String, ServiceReview>>().future
               : Future.value(reviews),
         ),
@@ -85,7 +88,7 @@ Future<void> _pump(
       ),
     ),
   );
-  if (reviewsPending) {
+  if (reviewsPending || reviewsFail) {
     // A pending map keeps a spinner alive, so pumpAndSettle would never return.
     for (var i = 0; i < 6; i++) {
       await tester.pump(const Duration(milliseconds: 100));
@@ -239,5 +242,20 @@ void main() {
 
     expect(find.text('Rate your provider'), findsNothing);
     expect(find.text('Edit'), findsNothing);
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+  });
+
+  testWidgets('a failed review fetch offers a retry instead of a spinner or '
+      'a wrong prompt', (tester) async {
+    await _pump(
+      tester,
+      bookings: [_booking('b1', BookingStatus.completed)],
+      reviewsFail: true,
+    );
+
+    expect(find.text('Rate your provider'), findsNothing);
+    expect(find.text('Edit'), findsNothing);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(find.text('Retry'), findsOneWidget);
   });
 }

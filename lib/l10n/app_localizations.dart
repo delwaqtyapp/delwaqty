@@ -8189,7 +8189,7 @@ abstract class AppLocalizations {
   /// No description provided for @chatPermissionsAdminSubtitle.
   ///
   /// In en, this message translates to:
-  /// **'Calls, voice and media for all users'**
+  /// **'Voice and media for all users'**
   String get chatPermissionsAdminSubtitle;
 
   /// No description provided for @chatGlobalPermissions.

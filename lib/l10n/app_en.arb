@@ -1394,7 +1394,7 @@
   "tapToStop": "Tap to stop",
   "customerLabel": "Customer",
   "chatPermissions": "Chat Permissions",
-  "chatPermissionsAdminSubtitle": "Calls, voice and media for all users",
+  "chatPermissionsAdminSubtitle": "Voice and media for all users",
   "chatGlobalPermissions": "Global chat features (for all users)",
   "chatGlobalPermissionsHint": "When a feature is off, its button disappears from every support chat.",
   "chatVoiceEnabled": "Voice messages",

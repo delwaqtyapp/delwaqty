@@ -1386,7 +1386,7 @@
   "chatOriginProvider": "مزود خدمة",
   "originTag": "افتح بواسطة",
   "chatPermissions": "صلاحيات الشات",
-  "chatPermissionsAdminSubtitle": "التحكم في الاتصال والصوت والوسائط لكل المستخدمين",
+  "chatPermissionsAdminSubtitle": "الصوت والوسائط لكل المستخدمين",
   "chatGlobalPermissions": "ميزات الشات العامة (لكل المستخدمين)",
   "chatGlobalPermissionsHint": "عند إيقاف أي ميزة، يختفي زرها من كل محادثات الدعم.",
   "chatVoiceEnabled": "الرسائل الصوتية",

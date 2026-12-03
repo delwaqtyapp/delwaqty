@@ -157,10 +157,19 @@ DECLARE
   r record;
   n int;
 BEGIN
+  -- Extension members are excluded for the same reason the three PostGIS
+  -- relations are: pgtap creates public.tap_funky and public.pg_all_foreign_keys
+  -- owned by supabase_admin with anon arwdDxtm in their ACL, and the applier
+  -- (postgres, not a superuser) can neither revoke on them nor change their
+  -- owner. They are not app objects and 667 never swept them; counting them
+  -- would fail this gate on every run for a condition 667 cannot fix.
   SELECT count(*) INTO n
     FROM pg_class c JOIN pg_namespace nsp ON nsp.oid = c.relnamespace
    WHERE nsp.nspname = 'public' AND c.relkind IN ('r','p','v','m')
      AND c.relname NOT IN ('geography_columns','geometry_columns','spatial_ref_sys')
+     AND NOT EXISTS (SELECT 1 FROM pg_depend d
+                      WHERE d.classid = 'pg_class'::regclass AND d.objid = c.oid
+                        AND d.deptype = 'e')
      AND (has_table_privilege('anon', c.oid, 'INSERT')
           OR has_table_privilege('anon', c.oid, 'UPDATE')
           OR has_table_privilege('anon', c.oid, 'DELETE')

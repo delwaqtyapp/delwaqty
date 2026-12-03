@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:delwaqty/shared/widgets/glass_dialog.dart';
+import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
@@ -339,7 +341,9 @@ class _MyReviewCard extends ConsumerWidget {
                   if (!eligible && myReview == null) {
                     showDialog<void>(
                       context: context,
-                      builder: (context) => AlertDialog(
+                      barrierColor: kGlassBarrierColor,
+                      builder: (context) => GlassDialog(
+                        genieAsset: GenieKind.merchantReviews.path,
                         content: Text(
                           AppLocalizations.of(context)
                               .serviceReviewNeedsCompletedBooking,

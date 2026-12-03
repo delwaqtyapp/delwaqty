@@ -3,6 +3,7 @@ import 'package:delwaqty/core/utils/avatar_initial.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:delwaqty/shared/widgets/glass_dialog.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
@@ -144,7 +145,8 @@ class _ServiceBookingPageState extends ConsumerState<ServiceBookingPage> {
 
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      barrierColor: kGlassBarrierColor,
+      builder: (ctx) => GlassDialog(
         title: Text(l10n.confirmBooking),
         content: Text(l10n.confirmBookingMessage),
         actions: [

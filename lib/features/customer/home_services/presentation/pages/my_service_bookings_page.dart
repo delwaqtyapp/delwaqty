@@ -14,6 +14,7 @@ import 'package:delwaqty/shared/widgets/animated_fade_in.dart';
 import 'package:delwaqty/shared/widgets/app_loader.dart';
 import 'package:delwaqty/shared/widgets/glass_card.dart';
 import 'package:delwaqty/shared/widgets/premium_empty_state.dart';
+import 'package:delwaqty/shared/widgets/glass_dialog.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/features/customer/commerce/presentation/widgets/rating_stars.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
@@ -36,7 +37,8 @@ class MyServiceBookingsPage extends ConsumerWidget {
     final l10n = AppLocalizations.of(context);
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (dlgCtx) => AlertDialog(
+      barrierColor: kGlassBarrierColor,
+      builder: (dlgCtx) => GlassDialog(
         title: Text(l10n.cancel),
         content: Text(l10n.cancelReservationConfirm),
         actions: [

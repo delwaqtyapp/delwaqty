@@ -3,6 +3,10 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
 
+/// The light dim behind every glass dialog: the page behind must stay
+/// clearly visible, so the barrier only dims slightly.
+final kGlassBarrierColor = Colors.black.withValues(alpha: 0.15);
+
 /// Platform glass dialog: a translucent, blurred card floating over the
 /// page, matching the share modal and the app-shell exit dialog. Drop-in
 /// replacement for a plain AlertDialog - pass the same title/content/actions
@@ -36,7 +40,7 @@ class GlassDialog extends StatelessWidget {
   }) {
     return showDialog<T>(
       context: context,
-      barrierColor: Colors.black.withValues(alpha: 0.28),
+      barrierColor: kGlassBarrierColor,
       builder: (_) => GlassDialog(
         title: title,
         content: content,
@@ -77,8 +81,8 @@ class GlassDialog extends StatelessWidget {
           // selection handles.
           child: Material(
             color: isDark
-                ? Colors.black.withValues(alpha: 0.55)
-                : Colors.white.withValues(alpha: 0.78),
+                ? Colors.black.withValues(alpha: 0.38)
+                : Colors.white.withValues(alpha: 0.55),
             child: Padding(
               padding: EdgeInsetsDirectional.fromSTEB(
                 AppSpacing.d20,
@@ -140,21 +144,36 @@ class GlassDialog extends StatelessWidget {
         horizontal: AppSpacing.d32,
         vertical: AppSpacing.d24,
       ),
-      child: genieAsset == null
-          ? card
-          : Stack(
-              alignment: AlignmentDirectional.topCenter,
-              clipBehavior: Clip.none,
-              children: [
-                Padding(
-                  padding: const EdgeInsetsDirectional.only(
-                    top: _genieHeight - AppSpacing.d16,
-                  ),
-                  child: card,
-                ),
-                Image.asset(genieAsset!, height: _genieHeight),
-              ],
+      child: Stack(
+        alignment: AlignmentDirectional.topCenter,
+        clipBehavior: Clip.none,
+        children: [
+          Padding(
+            padding: EdgeInsetsDirectional.only(
+              top: genieAsset == null ? 0 : _genieHeight - AppSpacing.d16,
             ),
+            child: card,
+          ),
+          if (genieAsset != null)
+            Image.asset(genieAsset!, height: _genieHeight),
+          PositionedDirectional(
+            top:
+                (genieAsset == null ? 0 : _genieHeight - AppSpacing.d16) +
+                AppSpacing.d8,
+            start: AppSpacing.d8,
+            child: IconButton(
+              tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
+              style: IconButton.styleFrom(
+                backgroundColor: isDark
+                    ? Colors.white.withValues(alpha: 0.12)
+                    : Colors.black.withValues(alpha: 0.06),
+              ),
+              icon: const Icon(Icons.close_rounded, size: 20),
+              onPressed: () => Navigator.of(context).pop(),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

@@ -53,7 +53,7 @@ class CartPage extends ConsumerWidget {
               onPressed: () async {
                 final confirmed = await showDialog<bool>(
                   context: context,
-                  barrierColor: Colors.black.withValues(alpha: 0.28),
+                  barrierColor: kGlassBarrierColor,
                   builder: (dialogContext) => GlassDialog(
                     genieAsset: GenieKind.emptyCart.path,
                     title: Text(l10n.clearCartTitle),

@@ -15,6 +15,7 @@ import 'package:delwaqty/features/customer/wallet/wallet_module.dart';
 import 'package:delwaqty/shared/widgets/app_button.dart';
 import 'package:delwaqty/shared/widgets/app_snackbar.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
+import 'package:delwaqty/shared/widgets/glass_dialog.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 
 class WalletTopUpPage extends ConsumerStatefulWidget {
@@ -105,7 +106,8 @@ class _WalletTopUpPageState extends ConsumerState<WalletTopUpPage> {
     final amountStr = amount.toStringAsFixed(0);
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      barrierColor: kGlassBarrierColor,
+      builder: (ctx) => GlassDialog(
         title: Text(l10n.confirmTopUp),
         content: Text(l10n.confirmTopUpMessage(amountStr, l10n.currencySymbol)),
         actions: [

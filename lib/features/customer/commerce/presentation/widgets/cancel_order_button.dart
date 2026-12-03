@@ -59,7 +59,7 @@ class _CancelOrderButtonState extends ConsumerState<CancelOrderButton> {
     var selected = reasons.first;
     return showDialog<String>(
       context: context,
-      barrierColor: Colors.black.withValues(alpha: 0.28),
+      barrierColor: kGlassBarrierColor,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setLocal) => GlassDialog(
           title: Text(l10n.cancelOrder),

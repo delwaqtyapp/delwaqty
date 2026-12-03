@@ -17,6 +17,7 @@ import 'package:delwaqty/features/customer/delivery/presentation/providers/deliv
 import 'package:delwaqty/features/customer/delivery/data/datasources/remote/delivery_trip_tracking_source.dart';
 import 'package:delwaqty/features/customer/ride/presentation/widgets/ride_map.dart';
 import 'package:delwaqty/features/customer/ride/domain/entities/ride.dart';
+import 'package:delwaqty/shared/widgets/glass_dialog.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/shared/widgets/animated_fade_in.dart';
 import 'package:delwaqty/shared/widgets/driver_rating_bar.dart';
@@ -186,7 +187,8 @@ class _DeliveryTrackingPageState extends ConsumerState<DeliveryTrackingPage> {
     }
     showDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      barrierColor: kGlassBarrierColor,
+      builder: (ctx) => GlassDialog(
         title: Text(l10n.cancel),
         content: Text(l10n.confirm),
         actions: [

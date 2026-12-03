@@ -7,6 +7,7 @@ import 'package:share_plus/share_plus.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
 import 'package:delwaqty/features/customer/commerce/domain/entities/merchant.dart';
+import 'package:delwaqty/shared/widgets/glass_dialog.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 
 /// The store's deep link, on the app's own scheme. The resolver allowlists
@@ -19,7 +20,7 @@ String storeShareLink(String merchantId) => 'io.delwaqty://store/$merchantId';
 Future<void> showMerchantShareSheet(BuildContext context, Merchant merchant) {
   return showDialog<void>(
     context: context,
-    barrierColor: Colors.black.withValues(alpha: 0.28),
+    barrierColor: kGlassBarrierColor,
     builder: (_) => Dialog(
       backgroundColor: Colors.transparent,
       elevation: 0,
@@ -75,8 +76,8 @@ class MerchantShareSheet extends StatelessWidget {
                   ),
                   decoration: BoxDecoration(
                     color: isDark
-                        ? Colors.black.withValues(alpha: 0.55)
-                        : Colors.white.withValues(alpha: 0.78),
+                        ? Colors.black.withValues(alpha: 0.38)
+                        : Colors.white.withValues(alpha: 0.55),
                     borderRadius: BorderRadius.circular(AppSpacing.radiusXl),
                     border: Border.all(
                       color: isDark

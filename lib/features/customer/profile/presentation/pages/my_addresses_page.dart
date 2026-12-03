@@ -38,7 +38,7 @@ class MyAddressesPage extends ConsumerWidget {
     final controller = TextEditingController(text: initial);
     return showDialog<String>(
       context: context,
-      barrierColor: Colors.black.withValues(alpha: 0.28),
+      barrierColor: kGlassBarrierColor,
       builder: (ctx) => GlassDialog(
         title: Text(l10n.addressLabelHint),
         content: TextField(
@@ -149,7 +149,7 @@ class MyAddressesPage extends ConsumerWidget {
     final l10n = AppLocalizations.of(context);
     final ok = await showDialog<bool>(
       context: context,
-      barrierColor: Colors.black.withValues(alpha: 0.28),
+      barrierColor: kGlassBarrierColor,
       builder: (ctx) => GlassDialog(
         content: Text(l10n.deleteAddressConfirm),
         actions: [

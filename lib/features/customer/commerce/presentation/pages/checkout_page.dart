@@ -112,7 +112,7 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
     try {
       final saved = await showDialog<bool>(
         context: context,
-        barrierColor: Colors.black.withValues(alpha: 0.28),
+        barrierColor: kGlassBarrierColor,
         builder: (dialogContext) => StatefulBuilder(
           builder: (dialogContext, setLocal) => GlassDialog(
             title: Text(l10n.addNewAddress),

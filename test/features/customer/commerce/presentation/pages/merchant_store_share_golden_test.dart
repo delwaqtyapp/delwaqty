@@ -130,7 +130,7 @@ class _EmptyCart extends CartNotifier {
 void main() {
   setUpAll(() async {
     await loadGoldenFonts(
-      cairoWeights: const [400, 500, 600, 700, 800],
+      cairoWeights: const [400, 500, 600, 700, 800, 900],
       materialIcons: true,
     );
   });

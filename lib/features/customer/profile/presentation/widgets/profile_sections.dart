@@ -86,6 +86,7 @@ class ProfileSectionTile extends StatelessWidget {
     this.subtitle,
     this.onTap,
     this.badge,
+    this.trailing,
     this.showChevron = true,
   });
 
@@ -95,6 +96,10 @@ class ProfileSectionTile extends StatelessWidget {
   final String? subtitle;
   final VoidCallback? onTap;
   final Widget? badge;
+
+  /// Replaces the chevron when a row carries its own control, such as a
+  /// switch.
+  final Widget? trailing;
 
   /// False for information-only rows, so nothing looks tappable.
   final bool showChevron;
@@ -125,7 +130,8 @@ class ProfileSectionTile extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           ?badge,
-          if (showChevron)
+          if (trailing != null) trailing!,
+          if (trailing == null && showChevron)
             Icon(
               Icons.chevron_right_rounded,
               size: 20,

@@ -26,6 +26,11 @@ BEGIN
     (cu,cu::text||'@example.invalid'),(mu,mu::text||'@example.invalid'),
     (du,du::text||'@example.invalid'),(ot,ot::text||'@example.invalid')
     ON CONFLICT(id) DO NOTHING;
+  -- 640: a number is shared only when its owner opted in. The visibility
+  -- checks below opt the merchant in; the hiding checks expect no opt-in.
+  UPDATE public.users SET phone = '+201000000521' WHERE id = cu;
+  UPDATE public.users SET phone = '+201000000522' WHERE id = mu;
+  UPDATE public.users SET phone = '+201000000523' WHERE id = du;
   INSERT INTO public.merchants(id, owner_user_id, name, status) VALUES (mid, mu, 'Fixture Merchant', 'active');
   INSERT INTO public.orders(id, user_id, merchant_id, status, subtotal, total_amount) VALUES (oid, cu, mid, 'delivering', 10, 10);
   INSERT INTO public.drivers(id, user_id, full_name, status, is_verified, is_active, accepts_deliveries, current_latitude, current_longitude)
@@ -113,9 +118,18 @@ BEGIN
   v := public.order_chat_rate(mroom, 5, 'x');
   IF (v->>'ok')::boolean THEN RAISE EXCEPTION 'rated before delivery'; END IF;
 
-  -- phone visible while open
+  -- phone visible while open, once the merchant opted in (640)
+  PERFORM set_config('role','none',true);
+  UPDATE public.users SET share_phone_with_orders = true WHERE id = mu;
+  PERFORM set_config('request.jwt.claim.sub', cu::text, true);
+  PERFORM set_config('role','authenticated',true);
   v := public.get_support_room_contact(mroom);
   IF (v->>'phone_hidden')::boolean IS TRUE THEN RAISE EXCEPTION 'phone hidden while open'; END IF;
+  IF v->>'other_phone' IS NULL THEN RAISE EXCEPTION 'opt-in did not share the phone'; END IF;
+  PERFORM set_config('role','none',true);
+  UPDATE public.users SET share_phone_with_orders = false WHERE id = mu;
+  PERFORM set_config('request.jwt.claim.sub', cu::text, true);
+  PERFORM set_config('role','authenticated',true);
 
   -- merchant owner closes merchant chat but not the delivery chat
   PERFORM set_config('role','none',true);

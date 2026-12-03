@@ -2110,6 +2110,29 @@ class AppLocalizationsAr extends AppLocalizations {
   String get notificationPreferences => 'تفضيلات الإشعارات';
 
   @override
+  String get sharePhoneWithCaptain => 'شارك رقمي مع الكابتن';
+
+  @override
+  String get sharePhoneWithCaptainSubtitle =>
+      'مقفول في الأساس. لو فتحته، رقمك يظهر للكابتن والمتجر أثناء توصيل الطلب.';
+
+  @override
+  String get phoneShareTitle => 'نشارك رقمك مع الكابتن؟';
+
+  @override
+  String get phoneShareBody =>
+      'الكابتن يقدر يتصل بك لو ما لقى العنوان. نشاركه للطلب ده بس.';
+
+  @override
+  String get phoneShareAction => 'شارك رقمي';
+
+  @override
+  String get phoneShareNotNow => 'مش دلوقتي';
+
+  @override
+  String get phoneShareDone => 'تمت مشاركة رقمك مع الكابتن للطلب ده.';
+
+  @override
   String get currentLocation => 'الموقع الحالي';
 
   @override

@@ -4100,6 +4100,48 @@ abstract class AppLocalizations {
   /// **'Notification Preferences'**
   String get notificationPreferences;
 
+  /// No description provided for @sharePhoneWithCaptain.
+  ///
+  /// In en, this message translates to:
+  /// **'Share my number with the captain'**
+  String get sharePhoneWithCaptain;
+
+  /// No description provided for @sharePhoneWithCaptainSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Off by default. Turn it on to show your number to the captain and the store while an order is on the way.'**
+  String get sharePhoneWithCaptainSubtitle;
+
+  /// No description provided for @phoneShareTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Share your number with the captain?'**
+  String get phoneShareTitle;
+
+  /// No description provided for @phoneShareBody.
+  ///
+  /// In en, this message translates to:
+  /// **'The captain can call you if they cannot find the address. We share it for this order only.'**
+  String get phoneShareBody;
+
+  /// No description provided for @phoneShareAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Share my number'**
+  String get phoneShareAction;
+
+  /// No description provided for @phoneShareNotNow.
+  ///
+  /// In en, this message translates to:
+  /// **'Not now'**
+  String get phoneShareNotNow;
+
+  /// No description provided for @phoneShareDone.
+  ///
+  /// In en, this message translates to:
+  /// **'Your number is shared with the captain for this order.'**
+  String get phoneShareDone;
+
   /// No description provided for @currentLocation.
   ///
   /// In en, this message translates to:

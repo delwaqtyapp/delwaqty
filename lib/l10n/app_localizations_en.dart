@@ -2121,6 +2121,30 @@ class AppLocalizationsEn extends AppLocalizations {
   String get notificationPreferences => 'Notification Preferences';
 
   @override
+  String get sharePhoneWithCaptain => 'Share my number with the captain';
+
+  @override
+  String get sharePhoneWithCaptainSubtitle =>
+      'Off by default. Turn it on to show your number to the captain and the store while an order is on the way.';
+
+  @override
+  String get phoneShareTitle => 'Share your number with the captain?';
+
+  @override
+  String get phoneShareBody =>
+      'The captain can call you if they cannot find the address. We share it for this order only.';
+
+  @override
+  String get phoneShareAction => 'Share my number';
+
+  @override
+  String get phoneShareNotNow => 'Not now';
+
+  @override
+  String get phoneShareDone =>
+      'Your number is shared with the captain for this order.';
+
+  @override
   String get currentLocation => 'Current Location';
 
   @override

@@ -99,19 +99,19 @@ ASSERT r->>'code'='RATE_LIMITED', '4th code for one phone is RATE_LIMITED';
 END $$;
 ROLLBACK;
 
--- 6) Per-IP cap (414 regression): 30 calls from ONE IP across MANY phones
--- pass; the 31st from the same IP is limited even though every phone is
--- fresh. A different IP is unaffected.
+-- 6) Per-IP cap (414 regression, capped at 10/h by 473): 10 calls from ONE
+-- IP across MANY phones pass; the 11th from the same IP is limited even though
+-- every phone is fresh. A different IP is unaffected.
 BEGIN;
 UPDATE public.platform_settings SET whatsapp_otp_number='+15550001111' WHERE id='default';
 DO $$ DECLARE r jsonb; i int; BEGIN
 perform set_config('request.headers', '{"x-forwarded-for":"203.0.113.60"}', true);
-for i in 1..30 loop
+for i in 1..10 loop
   r:=public.request_whatsapp_otp('+201000' || lpad(i::text, 6, '0'),'register');
   ASSERT (r->>'ok')::boolean IS TRUE, format('ip call %s should pass, got %s', i, r);
 end loop;
 r:=public.request_whatsapp_otp('+201000000031','register');
-ASSERT r->>'code'='RATE_LIMITED', '31st call from one IP is RATE_LIMITED';
+ASSERT r->>'code'='RATE_LIMITED', '11th call from one IP is RATE_LIMITED (473: 10/h anonymous)';
 perform set_config('request.headers', '{"x-forwarded-for":"203.0.113.61"}', true);
 r:=public.request_whatsapp_otp('+201000000032','register');
 ASSERT (r->>'ok')::boolean IS TRUE, 'a different IP is unaffected';

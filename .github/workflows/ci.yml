@@ -166,6 +166,11 @@ jobs:
           -f supabase/tests/redteam_pgtap_negative_rls.sql
           -f supabase/tests/redteam_pgtap_hardening_gate.sql
           -f supabase/tests/430_rides_insert_guard_test.sql
+          -f supabase/tests/434_whatsapp_otp_number_test.sql
+          -f supabase/tests/439_username_login_identifier_test.sql
+          -f supabase/tests/441_login_identifier_no_email_test.sql
+          -f supabase/tests/442_shop_staff_core_test.sql
+          -f supabase/tests/444_staff_admin_exec_test.sql
           -f supabase/tests/455_cashier_short_keys_only_test.sql
           -f supabase/tests/464_courier_fare_test.sql
           -f supabase/tests/465_delivery_pricing_bounds_test.sql

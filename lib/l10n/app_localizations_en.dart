@@ -842,6 +842,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get cashOnDeliveryHint => 'Collected by the courier on delivery';
 
   @override
+  String get totalIncludesDelivery => 'Total, delivery included';
+
+  @override
   String get creditCard => 'Credit Card';
 
   @override

@@ -836,6 +836,9 @@ class AppLocalizationsAr extends AppLocalizations {
   String get cashOnDeliveryHint => 'يتم التحصيل عند التوصيل';
 
   @override
+  String get totalIncludesDelivery => 'الإجمالي شامل التوصيل';
+
+  @override
   String get creditCard => 'بطاقة ائتمان';
 
   @override

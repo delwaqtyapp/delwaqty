@@ -1706,6 +1706,12 @@ abstract class AppLocalizations {
   /// **'Collected by the courier on delivery'**
   String get cashOnDeliveryHint;
 
+  /// No description provided for @totalIncludesDelivery.
+  ///
+  /// In en, this message translates to:
+  /// **'Total, delivery included'**
+  String get totalIncludesDelivery;
+
   /// No description provided for @creditCard.
   ///
   /// In en, this message translates to:

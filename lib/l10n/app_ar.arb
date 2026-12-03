@@ -285,6 +285,7 @@
   "postalCode": "الرمز البريدي",
   "cashOnDelivery": "الدفع عند الاستلام",
   "cashOnDeliveryHint": "يتم التحصيل عند التوصيل",
+  "totalIncludesDelivery": "الإجمالي شامل التوصيل",
   "creditCard": "بطاقة ائتمان",
   "digitalWallet": "المحفظة الرقمية",
   "selectPaymentMethod": "اختر طريقة الدفع",

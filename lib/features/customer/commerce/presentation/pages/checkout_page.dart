@@ -288,9 +288,17 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
         title: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Image.asset('assets/logo app/logo.webp', height: 26),
+            Image.asset('assets/logo app/logo.webp', height: 24),
             const SizedBox(width: 8),
-            Text(l10n.checkout),
+            // Flexible, not a bare Text: at 320dp with a 2x text scale the
+            // title is wider than the bar and used to push the mark out.
+            Flexible(
+              child: Text(
+                l10n.checkout,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
           ],
         ),
       ),
@@ -1175,7 +1183,9 @@ class _CheckoutActionBar extends StatelessWidget {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Text(
-                            l10n.total,
+                            // The fee is already inside this figure; saying
+                            // so stops the fee line reading as additive.
+                            l10n.totalIncludesDelivery,
                             style: tt.bodySmall?.copyWith(
                               color: AppColors.textPrimary,
                             ),

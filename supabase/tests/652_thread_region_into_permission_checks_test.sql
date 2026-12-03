@@ -31,10 +31,13 @@ BEGIN
          ('orders','Admins can view all orders'),
          ('rides','rides_select_scoped_admin'))
   LOOP
-    IF r.txt ~ 'admin_has_permission\(''[A-Z_]+''::text\)' THEN
+    -- 655 moves every region-passing policy check to admin_has_row_permission,
+    -- so either helper satisfies "has a region argument" here; the single
+    -- argument (region-less) form of either is what this test forbids.
+    IF r.txt ~ 'admin_has_(row_)?permission\(''[A-Z_]+''::text\)' THEN
       RAISE EXCEPTION '652: policy %.% still has a region-less permission call', r.tablename, r.policyname;
     END IF;
-    IF r.txt !~ 'admin_has_permission\(''[A-Z_]+''::text, ' THEN
+    IF r.txt !~ 'admin_has_(row_)?permission\(''[A-Z_]+''::text, ' THEN
       RAISE EXCEPTION '652: policy %.% has no region argument', r.tablename, r.policyname;
     END IF;
   END LOOP;

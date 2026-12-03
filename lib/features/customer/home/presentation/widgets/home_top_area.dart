@@ -1438,11 +1438,10 @@ class _SearchRow extends StatelessWidget {
                       title,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: AppTextStyles.bodySmall.copyWith(
-                        fontSize: 11,
+                      style: AppTextStyles.labelSmall.copyWith(
+                        height: 1.45,
                         color: cs.onSurface,
                         fontWeight: FontWeight.w700,
-                        letterSpacing: 0,
                       ),
                     ),
                     if (belowTitle != null) belowTitle!,

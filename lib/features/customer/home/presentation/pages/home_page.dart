@@ -576,6 +576,14 @@ class _DiscoveryTabsState extends ConsumerState<_DiscoveryTabs> {
                       fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
                       fontSize: 13,
                     ),
+                    // At large text scales a full-scale label outgrows the
+                    // pill and clips with an ellipsis; grow the labels slower
+                    // (bounded) so every tab stays readable.
+                    textScaler: TextScaler.linear(
+                      MediaQuery.textScalerOf(context)
+                          .scale(1.0)
+                          .clamp(1.0, 1.4),
+                    ),
                     maxLines: 1,
                     overflow: TextOverflow.visible,
                   ),

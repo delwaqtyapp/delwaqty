@@ -220,8 +220,8 @@ bool _audienceMatches(Map<String, dynamic> data, {AppFlavor? flavor}) {
 
 /// The running flavor as seen from any live navigator context, falling
 /// back to the cached [_activeFlavor]. Main-isolate only: the background
-/// isolate has no navigator context (and must not gate at all — see
-/// [_showNotification]).
+/// isolate has no navigator context, so it cannot call this — it gates via
+/// its own per-flavor entry-point handler instead.
 AppFlavor _resolveFlavor() {
   final anyContext =
       rootNavigatorKey.currentContext ??

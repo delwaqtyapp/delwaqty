@@ -10,6 +10,10 @@ import 'package:delwaqty/gen/assets.gen.dart';
 import 'package:delwaqty/provider/app_router.dart';
 import 'package:delwaqty/services/ota/ota_update_manager.dart';
 
+/// True while the blocking update screen is up. The apps' own OTA auto
+/// prompt checks this so it never opens a dialog hidden behind the screen.
+final ValueNotifier<bool> minVersionBlocked = ValueNotifier<bool>(false);
+
 final Set<AppFlavor> _openUpdateFlavors = {};
 
 /// Shows a single update dialog when a newer build is available for the
@@ -23,6 +27,7 @@ Future<bool> showOtaUpdateIfAvailable({
   bool force = false,
   Future<OtaCheckResult> Function(AppFlavor flavor)? check,
 }) async {
+  if (!force && minVersionBlocked.value) return false;
   if (_openUpdateFlavors.contains(flavor)) return false;
   final result = await (check ?? checkForOtaUpdate)(flavor);
   // Clear the handoff only when the RUNNING build positively reached the

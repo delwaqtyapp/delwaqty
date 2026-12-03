@@ -8,6 +8,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:delwaqty/core/config/app_mode_provider.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/services/ota/ota_update_dialog.dart';
+import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:delwaqty/services/ota/ota_update_manager.dart';
 
 /// True when [current] (the installed build code) is below the server minimum.
@@ -48,11 +49,15 @@ class MinVersionGate extends ConsumerStatefulWidget {
     required this.child,
     this.loadMinimum,
     this.loadCurrent,
+    this.checkUpdate,
+    this.updateActions,
   });
 
   final Widget? child;
   final Future<int?> Function()? loadMinimum;
   final Future<int> Function()? loadCurrent;
+  final Future<OtaCheckResult> Function(AppFlavor flavor)? checkUpdate;
+  final OtaUpdateActions? updateActions;
 
   @override
   ConsumerState<MinVersionGate> createState() => _MinVersionGateState();
@@ -74,6 +79,7 @@ class _MinVersionGateState extends ConsumerState<MinVersionGate>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    minVersionBlocked.value = false;
     super.dispose();
   }
 
@@ -88,6 +94,7 @@ class _MinVersionGateState extends ConsumerState<MinVersionGate>
       final current = await (widget.loadCurrent ?? _currentBuild)();
       if (!mounted) return;
       final blocked = isBelowMinAppVersion(current: current, minimum: minimum);
+      minVersionBlocked.value = blocked;
       if (blocked != _blocked) setState(() => _blocked = blocked);
     } catch (_) {
       // Fail-open.
@@ -99,7 +106,7 @@ class _MinVersionGateState extends ConsumerState<MinVersionGate>
     return int.tryParse(info.buildNumber) ?? 0;
   }
 
-  Future<void> _update() async {
+  Future<void> _update(BuildContext screenContext) async {
     if (_busy) return;
     setState(() {
       _busy = true;
@@ -107,16 +114,23 @@ class _MinVersionGateState extends ConsumerState<MinVersionGate>
     });
     try {
       final flavor = ref.read(appFlavorProvider);
-      final result = await checkForOtaUpdate(flavor);
+      final result = await (widget.checkUpdate ?? checkForOtaUpdate)(flavor);
       if (!mounted) return;
       if (!result.needsUpdate) {
         setState(() => _noBuild = true);
         return;
       }
-      await showUpdateAvailableAndDownload(
-        context: context,
-        flavor: flavor,
-        result: result,
+      if (!screenContext.mounted) return;
+      // The screen owns its own Navigator, so the dialog opens above it and
+      // never under the app's router navigator.
+      await showDialog<void>(
+        context: screenContext,
+        barrierDismissible: false,
+        builder: (_) => OtaUpdateDialog(
+          flavor: flavor,
+          result: result,
+          actions: widget.updateActions,
+        ),
       );
     } catch (_) {
       if (mounted) setState(() => _noBuild = true);
@@ -131,12 +145,21 @@ class _MinVersionGateState extends ConsumerState<MinVersionGate>
     if (!_blocked) return child;
     return Stack(
       children: [
-        child,
+        ExcludeSemantics(child: child),
         Positioned.fill(
-          child: _MinVersionScreen(
-            busy: _busy,
-            noBuild: _noBuild,
-            onUpdate: _update,
+          child: PopScope(
+            canPop: false,
+            child: HeroControllerScope.none(
+              child: Navigator(
+                onGenerateRoute: (_) => MaterialPageRoute<void>(
+                  builder: (routeContext) => _MinVersionScreen(
+                    busy: _busy,
+                    noBuild: _noBuild,
+                    onUpdate: () => _update(routeContext),
+                  ),
+                ),
+              ),
+            ),
           ),
         ),
       ],
@@ -163,16 +186,12 @@ class _MinVersionScreen extends StatelessWidget {
       color: theme.colorScheme.surface,
       child: SafeArea(
         child: Center(
-          child: Padding(
+          child: SingleChildScrollView(
             padding: const EdgeInsets.all(24),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(
-                  Icons.system_update_alt_rounded,
-                  size: 64,
-                  color: theme.colorScheme.primary,
-                ),
+                const GenieArt(kind: GenieKind.box, size: 120),
                 const SizedBox(height: 16),
                 Text(
                   l10n.minVersionTitle,
@@ -188,13 +207,20 @@ class _MinVersionScreen extends StatelessWidget {
                 const SizedBox(height: 24),
                 FilledButton(
                   onPressed: busy ? null : onUpdate,
-                  child: busy
-                      ? const SizedBox(
-                          width: 20,
-                          height: 20,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (busy) ...[
+                        const SizedBox(
+                          width: 16,
+                          height: 16,
                           child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : Text(l10n.otaUpdateNow),
+                        ),
+                        const SizedBox(width: 8),
+                      ],
+                      Text(l10n.otaUpdateNow),
+                    ],
+                  ),
                 ),
               ],
             ),

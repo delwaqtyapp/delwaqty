@@ -2,9 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:delwaqty/core/config/app_mode_provider.dart';
 import 'package:delwaqty/core/theme/app_theme.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/services/ota/min_version_gate.dart';
+import 'package:delwaqty/services/ota/ota_update_dialog.dart';
+import 'package:delwaqty/services/ota/ota_update_manager.dart';
 
 import '../../helpers/golden_harness.dart';
 
@@ -74,6 +77,7 @@ void main() {
             AppLocalizations.delegate,
             GlobalMaterialLocalizations.delegate,
             GlobalWidgetsLocalizations.delegate,
+            GlobalCupertinoLocalizations.delegate,
           ],
           supportedLocales: const [Locale('en'), Locale('ar')],
           home: MinVersionGate(
@@ -92,5 +96,80 @@ void main() {
     await tester.pumpWidget(_app(minimum: 25, current: 25));
     await tester.pumpAndSettle();
     expect(find.text('home'), findsOneWidget);
+  });
+
+  testWidgets('Update now opens the update dialog above the blocking screen', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          debugShowCheckedModeBanner: false,
+          locale: const Locale('ar'),
+          localizationsDelegates: const [
+            AppLocalizations.delegate,
+            GlobalMaterialLocalizations.delegate,
+            GlobalWidgetsLocalizations.delegate,
+            GlobalCupertinoLocalizations.delegate,
+          ],
+          supportedLocales: const [Locale('en'), Locale('ar')],
+          builder: (context, child) => MinVersionGate(
+            loadMinimum: () async => 26,
+            loadCurrent: () async => 25,
+            checkUpdate: (_) async => const OtaCheckResult(
+              current: 25,
+              latest: 26,
+              needsUpdate: true,
+            ),
+            updateActions: OtaUpdateActions(
+              download: (_) async => const OtaDownloadResult(),
+              canInstall: () async => true,
+              install: (_) async => null,
+            ),
+            child: child,
+          ),
+          home: const Scaffold(body: Center(child: Text('home'))),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(minVersionBlocked.value, isTrue);
+    await tester.tap(find.widgetWithText(FilledButton, 'تحديث الآن'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.byType(OtaUpdateDialog), findsOneWidget);
+    expect(find.byType(OtaUpdateDialog).hitTestable(), findsOneWidget);
+  });
+
+  testWidgets('the blocking screen scrolls at 320dp and text scale 2', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 480);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      MediaQuery(
+        data: const MediaQueryData(
+          size: Size(320, 480),
+          textScaler: TextScaler.linear(2),
+        ),
+        child: _app(minimum: 26, current: 25),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.byType(SingleChildScrollView), findsOneWidget);
+  });
+
+  testWidgets('the app auto prompt stays quiet while blocked', (tester) async {
+    minVersionBlocked.value = true;
+    addTearDown(() => minVersionBlocked.value = false);
+    final shown = await showOtaUpdateIfAvailable(
+      flavor: AppFlavor.customer,
+      check: (_) async =>
+          const OtaCheckResult(current: 1, latest: 2, needsUpdate: true),
+    );
+    expect(shown, isFalse);
   });
 }

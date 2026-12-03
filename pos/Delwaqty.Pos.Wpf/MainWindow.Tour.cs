@@ -8,7 +8,7 @@
 // activation, no seal, no production data - review #201):
 //   1. Seeds a sample grocery dataset through the REAL data paths
 //      (RetailCatalogCache.Upsert, PullApplier.Apply, PosLocalDb.CommitSale)
-//      so screens show real content: 4 products, 1 customer with a debt,
+//      so screens show real content: 10 products, 1 customer with a debt,
 //      1 completed sale.
 //   2. Walks a fixed list of steps (5 tabs + payment, add-product and
 //      receipt dialogs). Each step writes a one-shot ready-<slug> marker and
@@ -77,6 +77,12 @@ namespace Delwaqty.Pos.Wpf
             _products.Upsert(new RetailProduct { Id = "tour-oil", Name = "Sunflower oil 700ml", NameAr = "زيت عباد الشمس ٧٠٠ مل", Price = 68m, Stock = 24m, Barcode = "6221000002", SearchNorm = "oil زيت", UpdatedAt = "2026-11-24T08:00:00Z" });
             _products.Upsert(new RetailProduct { Id = "tour-sugar", Name = "Sugar 1kg", NameAr = "سكر ١ كجم", Price = 30m, Stock = 55m, Barcode = "6221000003", SearchNorm = "sugar سكر", UpdatedAt = "2026-11-24T08:00:00Z" });
             _products.Upsert(new RetailProduct { Id = "tour-tea", Name = "Tea 100 bags", NameAr = "شاي ١٠٠ فتلة", Price = 55m, Stock = 18m, Barcode = "6221000004", SearchNorm = "tea شاي", UpdatedAt = "2026-11-24T08:00:00Z" });
+            _products.Upsert(new RetailProduct { Id = "tour-tea-2", Name = "Tea El Arosa 100 bags", NameAr = "شاي العروسة ١٠٠ فتلة", Price = 58m, Stock = 22m, Barcode = "6221000005", SearchNorm = "tea شاي العروسه", UpdatedAt = "2026-11-24T08:00:00Z" });
+            _products.Upsert(new RetailProduct { Id = "tour-tea-3", Name = "Tea Lipton 25 bags", NameAr = "شاي ليبتون ٢٥ فتلة", Price = 42m, Stock = 30m, Barcode = "6221000006", SearchNorm = "tea شاي ليبتون", UpdatedAt = "2026-11-24T08:00:00Z" });
+            _products.Upsert(new RetailProduct { Id = "tour-tea-4", Name = "Green tea with mint", NameAr = "شاي أخضر بالنعناع", Price = 65m, Stock = 12m, Barcode = "6221000007", SearchNorm = "tea شاي اخضر نعناع", UpdatedAt = "2026-11-24T08:00:00Z" });
+            _products.Upsert(new RetailProduct { Id = "tour-tea-5", Name = "Tea bags 50", NameAr = "شاي أكياس ٥٠ كيس", Price = 35m, Stock = 40m, Barcode = "6221000008", SearchNorm = "tea شاي اكياس", UpdatedAt = "2026-11-24T08:00:00Z" });
+            _products.Upsert(new RetailProduct { Id = "tour-tea-6", Name = "Loose tea coarse 250g", NameAr = "شاي فتلة خشن ٢٥٠ جم", Price = 72m, Stock = 9m, Barcode = "6221000009", SearchNorm = "tea شاي فتله خشن", UpdatedAt = "2026-11-24T08:00:00Z" });
+            _products.Upsert(new RetailProduct { Id = "tour-tea-7", Name = "Loose tea fine 250g", NameAr = "شاي ناعم ٢٥٠ جم", Price = 48m, Stock = 16m, Barcode = "6221000010", SearchNorm = "tea شاي ناعم", UpdatedAt = "2026-11-24T08:00:00Z" });
 
             // One customer carrying a debt, through the real pull-apply path.
             var summary = PullApplier.Apply(
@@ -127,12 +133,14 @@ namespace Delwaqty.Pos.Wpf
                 // two chars return nothing): type a query so the seeded
                 // products are visible in the capture. The catalog matches
                 // only barcode + search_norm, so the queries must hit the
-                // seeded norms (rice/oil/sugar/tea + Arabic), never NameAr
-                // (#205). Each query is asserted non-empty before the ready
+                // seeded norms (tea for sales, sugar for inventory, Arabic), never
+                // NameAr (#205). Each query is asserted non-empty before the ready
                 // marker is written - an empty grid fails the tour loudly.
                 if (tabIndex.Value == 0)
                 {
-                    SearchBox.Text = "أرز";
+                    // شاي matches the whole seeded tea shelf (seven products): the
+                    // sales capture shows a full card grid, not one lonely card.
+                    SearchBox.Text = "شاي";
                     AssertSearchRows(SearchResults, "sales");
                 }
                 else if (tabIndex.Value == 1)

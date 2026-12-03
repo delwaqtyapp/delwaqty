@@ -1,37 +1,127 @@
 <Window x:Class="Delwaqty.Pos.Wpf.CustomerDialog"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="اختيار عميل" Height="560" Width="560" FlowDirection="RightToLeft"
-        WindowStartupLocation="CenterOwner" FontSize="16">
-    <Grid Margin="12">
-        <Grid.RowDefinitions>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="*"/>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="Auto"/>
-        </Grid.RowDefinitions>
-        <TextBox x:Name="FilterBox" Padding="8" TextChanged="Filter_Changed" ToolTip="ابحث بالاسم أو الموبايل"/>
-        <DataGrid Grid.Row="1" x:Name="CustomersGrid" Margin="0,8" AutoGenerateColumns="False"
-                  IsReadOnly="True" SelectionMode="Single" MouseDoubleClick="Pick_Click">
-            <DataGrid.Columns>
-                <DataGridTextColumn Header="الاسم" Width="2*" Binding="{Binding Name}"/>
-                <DataGridTextColumn Header="الموبايل" Width="*" Binding="{Binding Phone}"/>
-                <DataGridTextColumn Header="الرصيد (دين)" Width="*" Binding="{Binding Balance}"/>
-            </DataGrid.Columns>
-        </DataGrid>
-        <Border Grid.Row="2" Background="#F5F5F5" Padding="10" Margin="0,4">
-            <StackPanel>
-                <TextBlock Text="عميل جديد:" FontWeight="Bold"/>
-                <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
-                    <TextBox x:Name="NewNameBox" Width="180" Padding="6" ToolTip="الاسم"/>
-                    <TextBox x:Name="NewPhoneBox" Width="140" Padding="6" Margin="8,0" ToolTip="الموبايل"/>
-                    <Button Content="حفظ واختيار" Padding="12,6" Click="Create_Click" Background="#1565C0" Foreground="White"/>
-                </StackPanel>
-            </StackPanel>
+        Title="اختيار عميل" Height="620" Width="600" FlowDirection="RightToLeft"
+        WindowStartupLocation="CenterOwner" FontSize="15"
+        Background="{DynamicResource StatusBg}">
+
+    <!-- The approved customer dialog (Dec 3 2026): search on top, the list in
+         the middle, and a strip at the bottom to add someone on the spot. The
+         balance column is the debt, so it keeps its own colour. -->
+
+    <Window.Resources>
+        <LinearGradientBrush x:Key="GoldBar" StartPoint="0,0" EndPoint="1,1">
+            <GradientStop Color="#FFE08A" Offset="0"/>
+            <GradientStop Color="#E0A92E" Offset="1"/>
+        </LinearGradientBrush>
+        <Style x:Key="GridHeader" TargetType="DataGridColumnHeader">
+            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="Padding" Value="10,8"/>
+            <Setter Property="BorderThickness" Value="0"/>
+        </Style>
+    </Window.Resources>
+
+    <Grid>
+        <Rectangle Fill="{DynamicResource SaleBg}" Stretch="UniformToFill">
+            <Rectangle.Effect>
+                <BlurEffect Radius="16" KernelType="Gaussian"/>
+            </Rectangle.Effect>
+        </Rectangle>
+
+        <Border Margin="14" CornerRadius="22" BorderThickness="1.5" Padding="20,16"
+                Background="{DynamicResource CardBrush}" BorderBrush="{DynamicResource GlassBorder}">
+            <Border.Effect>
+                <DropShadowEffect BlurRadius="28" ShadowDepth="0" Opacity="0.32" Color="Black"/>
+            </Border.Effect>
+
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+
+                <TextBlock Grid.Row="0" Text="اختيار عميل" FontSize="23" FontWeight="Bold"
+                           HorizontalAlignment="Center" Foreground="{DynamicResource TextMain}"/>
+
+                <Border Grid.Row="1" CornerRadius="12" BorderThickness="1" Height="48" Margin="0,14,0,0"
+                        Background="{DynamicResource SearchPillBg}" BorderBrush="{DynamicResource TileBorder}">
+                    <TextBox x:Name="FilterBox" Background="Transparent" BorderThickness="0" Padding="12,0"
+                             VerticalContentAlignment="Center" FontSize="15" FontWeight="SemiBold"
+                             TextChanged="Filter_Changed" ToolTip="ابحث بالاسم أو الموبايل"
+                             Foreground="{DynamicResource TextMain}"/>
+                </Border>
+
+                <Border Grid.Row="2" CornerRadius="14" BorderThickness="1" Margin="0,12,0,0" Padding="2"
+                        Background="{DynamicResource TileBg}" BorderBrush="{DynamicResource TileBorder}">
+                    <DataGrid x:Name="CustomersGrid" AutoGenerateColumns="False" IsReadOnly="True"
+                              SelectionMode="Single" MouseDoubleClick="Pick_Click"
+                              HeadersVisibility="Column" GridLinesVisibility="None" BorderThickness="0"
+                              Background="Transparent" RowHeight="44" FontSize="14"
+                              RowBackground="{DynamicResource CartRow}"
+                              AlternatingRowBackground="{DynamicResource CartRowAlt}"
+                              Foreground="{DynamicResource TextMain}"
+                              ColumnHeaderStyle="{StaticResource GridHeader}">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="الاسم" Width="2*" Binding="{Binding Name}"/>
+                            <DataGridTextColumn Header="الموبايل" Width="*" Binding="{Binding Phone}"/>
+                            <DataGridTextColumn Header="الرصيد (دين)" Width="*" Binding="{Binding Balance}"/>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </Border>
+
+                <Border Grid.Row="3" CornerRadius="14" BorderThickness="1" Padding="12,10" Margin="0,12,0,0"
+                        Background="{DynamicResource TileBg}" BorderBrush="{DynamicResource TileBorder}">
+                    <StackPanel>
+                        <TextBlock Text="عميل جديد" FontSize="13.5" FontWeight="Bold"
+                                   Foreground="{DynamicResource TextMain}"/>
+                        <Grid Margin="0,8,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="10"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="10"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <Border Grid.Column="0" CornerRadius="10" BorderThickness="1" Height="44"
+                                    Background="{DynamicResource SearchPillBg}" BorderBrush="{DynamicResource TileBorder}">
+                                <TextBox x:Name="NewNameBox" Background="Transparent" BorderThickness="0"
+                                         Padding="10,0" VerticalContentAlignment="Center" FontSize="14"
+                                         ToolTip="الاسم" Foreground="{DynamicResource TextMain}"/>
+                            </Border>
+                            <Border Grid.Column="2" CornerRadius="10" BorderThickness="1" Height="44"
+                                    Background="{DynamicResource SearchPillBg}" BorderBrush="{DynamicResource TileBorder}">
+                                <TextBox x:Name="NewPhoneBox" Background="Transparent" BorderThickness="0"
+                                         Padding="10,0" VerticalContentAlignment="Center" FontSize="14"
+                                         ToolTip="الموبايل" FlowDirection="LeftToRight" TextAlignment="Left"
+                                         Foreground="{DynamicResource TextMain}"/>
+                            </Border>
+                            <Button Grid.Column="4" Content="حفظ واختيار" Height="44" MinWidth="130"
+                                    BorderThickness="0" Cursor="Hand" FontSize="14" FontWeight="Bold"
+                                    Background="{StaticResource GoldBar}" Foreground="#2A1560"
+                                    Click="Create_Click"/>
+                        </Grid>
+                    </StackPanel>
+                </Border>
+
+                <Grid Grid.Row="4" Margin="0,14,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="12"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <Button Grid.Column="0" Content="إلغاء" Height="50" BorderThickness="1" Cursor="Hand"
+                            FontSize="15" FontWeight="Bold" Background="{DynamicResource TileBg}"
+                            BorderBrush="{DynamicResource TileBorder}" Foreground="{DynamicResource TextMain}"
+                            Click="Cancel_Click"/>
+                    <Button Grid.Column="2" Content="اختيار" Height="50" BorderThickness="0" Cursor="Hand"
+                            FontSize="15" FontWeight="Bold" Background="{StaticResource GoldBar}"
+                            Foreground="#2A1560" Click="Pick_Click"/>
+                </Grid>
+            </Grid>
         </Border>
-        <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Left" Margin="0,8,0,0">
-            <Button Content="إلغاء" Padding="16,8" Margin="8,0,0,0" Click="Cancel_Click"/>
-            <Button Content="اختيار" Padding="16,8" Background="#2E7D32" Foreground="White" Click="Pick_Click"/>
-        </StackPanel>
     </Grid>
 </Window>

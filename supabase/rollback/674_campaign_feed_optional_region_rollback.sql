@@ -13,10 +13,10 @@
 
 DO $rollback$
 DECLARE
-  v_new_oid oid := 'public.get_active_campaigns(text,uuid)'::regprocedure;
+  v_new_oid oid;
   v_old_oid oid;
   v_src text;
-  c_674_md5 constant text := '6f6c0afe1e581a2b3fe396ae69d8e3ee';
+  c_674_md5 constant text := 'c3f9e3efd299f25e27f48fc20a21df72';
   c_pre_md5 constant text := '2083afa1c1c6403f7f7b00a5ef735204';
   c_pre_len constant int := 1512;
   v_old text := $fn$CREATE FUNCTION public.get_active_campaigns(p_locale text DEFAULT 'ar'::text)
@@ -98,6 +98,7 @@ BEGIN
   END IF;
 
   -- The body being dropped is the 674 body this file was written against.
+  v_new_oid := 'public.get_active_campaigns(text,uuid)'::regprocedure;
   v_src := (SELECT prosrc FROM pg_proc WHERE oid = v_new_oid);
   IF md5(v_src) <> c_674_md5 THEN
     RAISE EXCEPTION '674 rollback: get_active_campaigns(text,uuid) is not the pinned 674 body (md5 %); review by hand', md5(v_src);
@@ -117,11 +118,19 @@ BEGIN
   IF NOT (SELECT prosecdef FROM pg_proc WHERE oid = v_old_oid) THEN
     RAISE EXCEPTION '674 rollback postcheck: get_active_campaigns is not SECURITY DEFINER';
   END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_proc p
+     WHERE p.oid = v_old_oid
+       AND p.proconfig IS NOT NULL
+       AND EXISTS (SELECT 1 FROM unnest(p.proconfig) c WHERE c = 'search_path=public, pg_temp')
+  ) THEN
+    RAISE EXCEPTION '674 rollback postcheck: search_path hardening is gone';
+  END IF;
 
   REVOKE ALL ON FUNCTION public.get_active_campaigns(text) FROM PUBLIC;
   REVOKE ALL ON FUNCTION public.get_active_campaigns(text) FROM anon;
   GRANT EXECUTE ON FUNCTION public.get_active_campaigns(text)
-    TO authenticated, service_role;
+    TO authenticated, postgres, service_role;
   IF NOT has_function_privilege('authenticated', v_old_oid, 'EXECUTE')
      OR NOT has_function_privilege('service_role', v_old_oid, 'EXECUTE')
      OR has_function_privilege('anon', v_old_oid, 'EXECUTE') THEN

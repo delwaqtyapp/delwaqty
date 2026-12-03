@@ -167,7 +167,7 @@ BEGIN
           OR has_table_privilege('anon', c.oid, 'TRUNCATE'));
   IF n <> 0 THEN
     RAISE EXCEPTION '667 DIAG anon writes (%): %', n, (
-      SELECT string_agg(c.relname || ' [' || c.relkind || ' owner=' || pg_get_userbyid(c.relowner)
+      SELECT string_agg(c.relname || ' [' || c.relkind::text || ' owner=' || pg_get_userbyid(c.relowner)
                         || ' acl=' || COALESCE(c.relacl::text, '<default>')
                         || ' ins=' || has_table_privilege('anon', c.oid, 'INSERT')::text
                         || ' upd=' || has_table_privilege('anon', c.oid, 'UPDATE')::text

@@ -23,6 +23,10 @@ BEGIN
   INSERT INTO public.wallets(user_id, balance, currency) VALUES (c, 250, 'EGP');
   PERFORM set_config('delwaqty.ledger_write','off',true);
 
+  -- Read the stock as owner: authenticated has no SELECT on products since
+  -- the 532 lockdown, and create_order only needs the JWT claims, not the role.
+  v_stock := (SELECT stock_quantity FROM public.products WHERE id=pr);
+
   PERFORM set_config('role','authenticated',true);
   PERFORM set_config('request.jwt.claim.sub', c::text, true);
   PERFORM set_config('request.jwt.claims',
@@ -53,7 +57,6 @@ BEGIN
     '623: replay wrote a second ledger row';
 
   -- ── 3. a short balance refuses and leaves nothing behind ─────────────────
-  v_stock := (SELECT stock_quantity FROM public.products WHERE id=pr);
   v_err := NULL;
   BEGIN
     PERFORM public.create_order(mer, jsonb_build_array(jsonb_build_object('product_id',pr,'quantity',8)),

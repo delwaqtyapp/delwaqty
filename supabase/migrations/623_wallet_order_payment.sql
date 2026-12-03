@@ -45,6 +45,7 @@ DECLARE
   v_oid oid := 'public.create_order(uuid,jsonb,text,numeric,numeric,text,text,text,text)'::regprocedure;
   v_def text := pg_get_functiondef(v_oid);
   v_new text;
+  v_pay_md5 text;
   v_refusal text;
   v_credit_anchor text := E'    v_total := v_total - v_credit;\n  end if;\n';
   v_debit text := $d$    v_total := v_total - v_credit;
@@ -84,8 +85,10 @@ BEGIN
   IF position('INVALID_IDEMPOTENCY_KEY' in v_def) = 0 THEN
     RAISE EXCEPTION '623 A0: create_order lost the 566 key mandate; review by hand';
   END IF;
-  IF position(v_credit_anchor in v_def) = 0 THEN
-    RAISE EXCEPTION '623 A0: platform-credit anchor not found in create_order; review by hand';
+  IF (length(v_def) - length(replace(v_def, v_credit_anchor, '')))
+     / length(v_credit_anchor) <> 1 THEN
+    RAISE EXCEPTION '623 A0: platform-credit anchor must appear exactly once in create_order (found %); review by hand',
+      (length(v_def) - length(replace(v_def, v_credit_anchor, ''))) / length(v_credit_anchor);
   END IF;
   IF position('CARD_PAYMENT_NOT_AVAILABLE' in v_def) = 0 THEN
     RAISE EXCEPTION '623 A0: card refusal missing; review by hand';
@@ -127,10 +130,17 @@ $r$;
   IF position($q$'public', 'pg_temp'$q$ in v_def) = 0 THEN
     RAISE EXCEPTION '623 postcheck: the 550 search_path hardening is gone';
   END IF;
-  IF md5((SELECT prosrc FROM pg_proc
-           WHERE oid = 'public.wallet_pay(numeric,text,text,text)'::regprocedure))
-     <> 'a0211931648ff7d2b7c0d59b9a739a13' THEN
-    RAISE EXCEPTION '623 postcheck: wallet_pay body changed; review by hand';
+  -- wallet_pay must be one of the two known bodies for the
+  -- (numeric,text,text,text) overload, read as prosrc:
+  --   a0211931... is the 559 body, live until 601 applies;
+  --   a0b9ffb2... is the 601 body, live once 601 has applied.
+  -- Either is fine, so the pin is correct under either apply order and still
+  -- fails on real drift.
+  v_pay_md5 := md5((SELECT prosrc FROM pg_proc
+                     WHERE oid = 'public.wallet_pay(numeric,text,text,text)'::regprocedure));
+  IF v_pay_md5 NOT IN ('a0211931648ff7d2b7c0d59b9a739a13',
+                       'a0b9ffb242cc57bfd29a6d65354555e6') THEN
+    RAISE EXCEPTION '623 postcheck: wallet_pay(numeric,text,text,text) body drifted (md5 %); review by hand', v_pay_md5;
   END IF;
 END
 $do$;

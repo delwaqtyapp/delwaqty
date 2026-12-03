@@ -20,7 +20,7 @@ namespace Delwaqty.Pos.Wpf
     /// The refresh token is sealed with DPAPI (per-install device key), so a
     /// copied data folder cannot sign in on another PC.
     /// </summary>
-    internal sealed class AccountContext
+    public sealed class AccountContext
     {
         public readonly AccountService Accounts;
         public readonly SyncClient Rpc;

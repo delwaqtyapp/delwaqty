@@ -11868,4 +11868,78 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get permAdminCreateNotGranted =>
       'You need the owner to give you the permission to create admins first.';
+
+  @override
+  String get capEditorOpen => 'Roles and capabilities';
+
+  @override
+  String get capEditorTitle => 'Roles and capabilities';
+
+  @override
+  String get capEditorRolesTitle => 'Roles';
+
+  @override
+  String get capEditorCapsTitle => 'Capabilities';
+
+  @override
+  String get capEditorDefaultNote =>
+      'Capabilities that come with the admin role by default are shown as on and can\'t be switched off here.';
+
+  @override
+  String get capEditorNotAdmin =>
+      'This member is not an admin yet. Make them an admin first, then grant capabilities.';
+
+  @override
+  String get capEditorNoAccess =>
+      'You can\'t view this member\'s capabilities.';
+
+  @override
+  String get capEditorLoadFailedTitle => 'Couldn\'t load capabilities';
+
+  @override
+  String get capEditorLoadFailedBody => 'Check your connection and try again.';
+
+  @override
+  String capEditorScopeArea(String area) {
+    return 'Changes apply to: $area';
+  }
+
+  @override
+  String get capEditorScopeAll => 'Changes apply everywhere';
+
+  @override
+  String capEditorSave(int count) {
+    return 'Save changes ($count)';
+  }
+
+  @override
+  String get capEditorSaveNone => 'No changes';
+
+  @override
+  String get capEditorDiscard => 'Discard';
+
+  @override
+  String get capEditorSaved => 'Capabilities updated';
+
+  @override
+  String capEditorPartial(int failed, int total) {
+    return '$failed of $total changes were refused. The rest were saved.';
+  }
+
+  @override
+  String capEditorPending(int count) {
+    return '$count unsaved';
+  }
+
+  @override
+  String get capEditorLeaveTitle => 'Leave without saving?';
+
+  @override
+  String get capEditorLeaveBody => 'Your unsaved changes will be lost.';
+
+  @override
+  String get capEditorLeaveYes => 'Leave';
+
+  @override
+  String get capEditorStateDefault => 'On by default';
 }

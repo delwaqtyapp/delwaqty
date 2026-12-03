@@ -11818,4 +11818,16 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get capEditorStateDefault => 'مفعّلة تلقائي';
+
+  @override
+  String get storeShareTitle => 'مشاركة المتجر';
+
+  @override
+  String get storeShareScan => 'امسح الكود عشان تفتح المتجر في دلوقتي';
+
+  @override
+  String get storeShareCopyLink => 'انسخ اللينك';
+
+  @override
+  String get storeShareCopied => 'اتنسخ اللينك';
 }

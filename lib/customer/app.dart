@@ -98,6 +98,8 @@ class _AppState extends ConsumerState<App> with WidgetsBindingObserver {
         unawaited(_handleEmailActivated());
       } else if (route == DeepLinkRoute.linkExpired) {
         unawaited(_handleLinkExpired());
+      } else if (route == DeepLinkRoute.store) {
+        _openStore(service.lastStoreId);
       }
     });
     // Cold start: the platform delivers the launching URI through the stream
@@ -110,8 +112,15 @@ class _AppState extends ConsumerState<App> with WidgetsBindingObserver {
         unawaited(_handleEmailActivated());
       } else if (route == DeepLinkRoute.linkExpired && mounted) {
         unawaited(_handleLinkExpired());
+      } else if (route == DeepLinkRoute.store && mounted) {
+        _openStore(service.lastStoreId);
       }
     });
+  }
+
+  void _openStore(String? merchantId) {
+    if (merchantId == null) return;
+    ref.read(goRouterProvider).go('/market/merchant/$merchantId');
   }
 
   Future<void> _handleLinkExpired() async {

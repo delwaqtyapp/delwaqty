@@ -22133,6 +22133,30 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'On by default'**
   String get capEditorStateDefault;
+
+  /// No description provided for @storeShareTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Share the store'**
+  String get storeShareTitle;
+
+  /// No description provided for @storeShareScan.
+  ///
+  /// In en, this message translates to:
+  /// **'Scan the code to open the store in Delwaqty'**
+  String get storeShareScan;
+
+  /// No description provided for @storeShareCopyLink.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy link'**
+  String get storeShareCopyLink;
+
+  /// No description provided for @storeShareCopied.
+  ///
+  /// In en, this message translates to:
+  /// **'Link copied'**
+  String get storeShareCopied;
 }
 
 class _AppLocalizationsDelegate

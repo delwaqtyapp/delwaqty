@@ -30,6 +30,10 @@ enum DeepLinkRoute {
   /// activation or reset link that was already used or has expired. The app
   /// tells the user to request a new one.
   linkExpired,
+
+  /// `io.delwaqty://store/<merchantId>` — a shared store link. The customer
+  /// app navigates to the store page; other flavors ignore it.
+  store,
 }
 
 class DeepLinkResolver {
@@ -66,9 +70,31 @@ class DeepLinkResolver {
       _callbackHost when uri.path == '/activated' && _carriesSession(uri) =>
         DeepLinkRoute.emailActivated,
       _callbackHost => DeepLinkRoute.loginCallback,
+      _storeHost when _storeId(uri) != null => DeepLinkRoute.store,
       _ => null,
     };
   }
+
+  static const String _storeHost = 'store';
+
+  /// The merchant id of a `io.delwaqty://store/<id>` link, or null when the
+  /// value is not one. Mirrors the allowlist in [resolve]: correct scheme,
+  /// host `store`, non-empty first path segment.
+  static String? storeId(String value) {
+    final uri = Uri.tryParse(value);
+    if (uri == null ||
+        (uri.scheme != _scheme && uri.scheme != _adminScheme) ||
+        !uri.hasAuthority ||
+        uri.host != _storeHost) {
+      return null;
+    }
+    return _storeId(uri);
+  }
+
+  static String? _storeId(Uri uri) =>
+      uri.pathSegments.isEmpty || uri.pathSegments.first.trim().isEmpty
+      ? null
+      : uri.pathSegments.first;
 
   static Map<String, String> _params(Uri uri) => {
     ...uri.queryParameters,

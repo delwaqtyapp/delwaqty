@@ -11944,4 +11944,16 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get capEditorStateDefault => 'On by default';
+
+  @override
+  String get storeShareTitle => 'Share the store';
+
+  @override
+  String get storeShareScan => 'Scan the code to open the store in Delwaqty';
+
+  @override
+  String get storeShareCopyLink => 'Copy link';
+
+  @override
+  String get storeShareCopied => 'Link copied';
 }

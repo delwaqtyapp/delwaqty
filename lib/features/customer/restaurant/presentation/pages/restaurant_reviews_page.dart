@@ -470,6 +470,7 @@ class _ReviewTile extends StatelessWidget {
                 name: review.userName,
                 photoUrl: review.reviewerAvatarUrl,
                 backgroundColor: theme.colorScheme.primaryContainer,
+                foregroundColor: theme.colorScheme.onPrimaryContainer,
               ),
               const SizedBox(width: 10),
               Expanded(

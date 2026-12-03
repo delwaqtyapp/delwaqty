@@ -97,7 +97,7 @@ namespace Delwaqty.Pos.Core.Tests
         public async Task Login_Client_Maps_Statuses_And_Lowercases_Username()
         {
             var stub = new StubHandler()
-                .Ok("{\"access_token\":\"a\",\"refresh_token\":\"r\",\"expires_in\":600}")
+                .Ok("{\"access_token\":\"a\",\"refresh_token\":\"r\",\"expires_in\":600,\"staff_id\":\"s1\"}")
                 .Respond(HttpStatusCode.Unauthorized, "{\"error\":\"invalid_credentials\"}")
                 .Respond((HttpStatusCode)429, "{}")
                 .Respond(HttpStatusCode.NotFound, "")
@@ -105,6 +105,7 @@ namespace Delwaqty.Pos.Core.Tests
             var c = new CashierStaffLoginClient("https://x.supabase.co", "anon", new HttpClient(stub));
             var ok = await c.SignInAsync("m-1", " Amal ", "pw");
             Assert.True(ok.Ok);
+            Assert.Equal("s1", ok.StaffId);
             Assert.Contains("cashier-staff-login", stub.Requests[0].Url);
             Assert.Contains("\"username\":\"amal\"", stub.Requests[0].Body);
             Assert.Equal(StaffLoginOutcome.InvalidCredentials, (await c.SignInAsync("m-1", "a", "x")).Outcome);
@@ -135,6 +136,19 @@ namespace Delwaqty.Pos.Core.Tests
             mgr.SignOut();
             Assert.Null(mgr.ActingStaffId);
             Assert.False(mgr.IsStaffSignedIn);
+        }
+
+        [Fact]
+        public async Task Session_For_A_Different_Staff_Row_Is_Refused()
+        {
+            var roster = StaffRoster.Parse(Pull, DateTimeOffset.UtcNow);
+            var auth = new FakeAuth();
+            auth.Result.StaffId = "someone-else";
+            var mgr = new StaffSessionManager(auth, () => roster);
+            Assert.False((await mgr.SignInAsync("m-1", roster.FindById("s1"), "pw")).Ok);
+            Assert.False(mgr.IsStaffSignedIn);
+            auth.Result.StaffId = "S1";   // same row, case differs: accepted
+            Assert.True((await mgr.SignInAsync("m-1", roster.FindById("s1"), "pw")).Ok);
         }
 
         [Fact]

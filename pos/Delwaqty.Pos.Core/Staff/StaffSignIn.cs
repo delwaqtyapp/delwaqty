@@ -25,6 +25,8 @@ namespace Delwaqty.Pos.Core.Staff
     {
         public StaffLoginOutcome Outcome;
         public AuthSession Session;
+        /// <summary>The merchant_staff row the server signed in (cashier-staff-login), when it says.</summary>
+        public string StaffId;
         public string Error;
         public bool Ok { get { return Outcome == StaffLoginOutcome.Ok && Session != null; } }
     }
@@ -96,7 +98,7 @@ namespace Delwaqty.Pos.Core.Staff
                 var session = ParseTokens(text);
                 return session == null
                     ? new StaffLoginResult { Outcome = StaffLoginOutcome.BadResponse, Error = "no tokens" }
-                    : new StaffLoginResult { Outcome = StaffLoginOutcome.Ok, Session = session };
+                    : new StaffLoginResult { Outcome = StaffLoginOutcome.Ok, Session = session, StaffId = ParseStaffId(text) };
             }
             if (status == HttpStatusCode.Unauthorized)
                 return new StaffLoginResult { Outcome = StaffLoginOutcome.InvalidCredentials };
@@ -105,6 +107,20 @@ namespace Delwaqty.Pos.Core.Staff
             if (status == HttpStatusCode.NotFound)
                 return new StaffLoginResult { Outcome = StaffLoginOutcome.NotDeployed, Error = "cashier-staff-login not deployed" };
             return new StaffLoginResult { Outcome = StaffLoginOutcome.Unavailable, Error = ((int)status).ToString() };
+        }
+
+        internal static string ParseStaffId(string text)
+        {
+            try
+            {
+                using (var doc = JsonDocument.Parse(text))
+                {
+                    JsonElement v;
+                    return doc.RootElement.TryGetProperty("staff_id", out v) && v.ValueKind == JsonValueKind.String
+                        ? v.GetString() : null;
+                }
+            }
+            catch (JsonException) { return null; }
         }
 
         internal static AuthSession ParseTokens(string text)
@@ -167,6 +183,12 @@ namespace Delwaqty.Pos.Core.Staff
             var res = await _auth.SignInAsync(merchantId, known.Username, password).ConfigureAwait(false);
             if (res.Ok)
             {
+                // The login token must belong to the person picked. A server that names a
+                // different staff row is refused; one that names none (older build) is
+                // accepted, because server-side attribution stays correct either way.
+                if (!string.IsNullOrEmpty(res.StaffId) &&
+                    !string.Equals(res.StaffId, known.Id, StringComparison.OrdinalIgnoreCase))
+                    return new StaffLoginResult { Outcome = StaffLoginOutcome.InvalidCredentials };
                 Current = known;
                 Session = res.Session;
             }

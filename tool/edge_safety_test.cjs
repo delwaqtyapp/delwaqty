@@ -658,3 +658,219 @@ test('backend RPC errors fail closed with 503 before any tokens', async () => {
   const r2 = await loadLoginHandler({ resolveError: true })(loginRequest('someone'));
   assert.equal(r2.status, 503);
 });
+
+// ---- cashier-staff-login: staff session login for the Windows till ----
+
+const staffLoginFile = 'supabase/functions/cashier-staff-login/index.ts';
+const STAFF_MERCHANT = '11111111-2222-4333-8444-555555555555';
+const STAFF_ID = '99999999-2222-4333-8444-555555555555';
+
+function loadStaffLoginHandler({ beginId = 7, beginError = false, resolved = null,
+    resolveError = false, signInError = null, signInThrow = false,
+    finishOk = true, finishError = false, calls = [], rpcArgs = [] } = {}) {
+  let handler;
+  const source = fs.readFileSync(staffLoginFile, 'utf8').replace(
+    /^import \{ createClient \} from .*;\r?\n/m, '',
+  );
+  const context = {
+    Request, Response, URL, TextEncoder, crypto: webcrypto,
+    setTimeout, Math, JSON, Number, String, Date, RegExp, Promise, console,
+    AbortSignal, fetch: async () => new Response(null, { status: 204 }),
+    Deno: {
+      env: { get: (key) => ({
+        SUPABASE_URL: 'https://example.invalid',
+        SUPABASE_SERVICE_ROLE_KEY: 'test-only-key',
+        SUPABASE_ANON_KEY: 'test-anon-key',
+        AUTH_LOGIN_MIN_RESPONSE_MS: '40',
+      })[key] },
+      serve: (callback) => { handler = callback; },
+    },
+    createClient: (url, key) => {
+      if (key === 'test-anon-key') {
+        return {
+          auth: {
+            signInWithPassword: async ({ email }) => {
+              calls.push(`signIn:${email}`);
+              if (signInThrow) throw new Error('socket hangup');
+              if (signInError) return { data: {}, error: signInError };
+              return {
+                data: {
+                  session: { access_token: 'test-access', refresh_token: 'test-refresh', expires_in: 3600, token_type: 'bearer' },
+                  user: { id: 'u1', email },
+                },
+                error: null,
+              };
+            },
+          },
+        };
+      }
+      assert.equal(key, 'test-only-key');
+      return {
+        rpc: async (name, args) => {
+          calls.push(name);
+          rpcArgs.push([name, args]);
+          if (name === 'auth_login_begin') {
+            return { data: beginError ? null : beginId, error: beginError ? { message: 'x' } : null };
+          }
+          if (name === 'cashier_staff_login_resolve') {
+            return { data: resolveError ? null : resolved, error: resolveError ? { message: 'x' } : null };
+          }
+          assert.equal(name, 'auth_login_finish');
+          return { data: finishError ? null : finishOk, error: finishError ? { message: 'x' } : null };
+        },
+      };
+    },
+  };
+  vm.runInNewContext(stripTypeScriptTypes(source), context, { filename: staffLoginFile });
+  assert.equal(typeof handler, 'function');
+  return handler;
+}
+
+function staffRequest(body, xff = '203.0.113.7') {
+  return new Request('https://example.invalid', {
+    method: 'POST',
+    headers: { 'x-forwarded-for': xff },
+    body: JSON.stringify(body),
+  });
+}
+const goodStaffBody = { merchant_id: STAFF_MERCHANT, username: 'Amal', password: 'TestOnlyPassword123' };
+const KNOWN_STAFF = { email: 'staff_x@delwaqty.app', staff_id: STAFF_ID };
+
+test('staff-login source: verify_jwt pinned ON, no secrets in source', () => {
+  const config = fs.readFileSync('supabase/config.toml', 'utf8');
+  assert.match(config, /\[functions\.cashier-staff-login\]\s*\nverify_jwt = true/);
+  const source = fs.readFileSync(staffLoginFile, 'utf8');
+  assert.ok(!/eyJ[A-Za-z0-9_-]{20,}/.test(source), 'JWT-looking literal in source');
+  assert.ok(!/sb_secret|service_role['"]?\s*[:=]\s*['"]/.test(source), 'secret literal in source');
+  assert.ok(source.includes('Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")'));
+});
+
+test('staff-login CORS preflight, method guard and malformed input make no backend call', async () => {
+  const calls = [];
+  const handler = loadStaffLoginHandler({ calls });
+  const pre = await handler(new Request('https://example.invalid', { method: 'OPTIONS' }));
+  assert.equal(pre.status, 200);
+  assert.equal((await handler(new Request('https://example.invalid'))).status, 405);
+  for (const bad of [
+    '{', JSON.stringify({}),
+    JSON.stringify({ ...goodStaffBody, merchant_id: 'not-a-uuid' }),
+    JSON.stringify({ ...goodStaffBody, username: '' }),
+    JSON.stringify({ ...goodStaffBody, password: '' }),
+    JSON.stringify({ ...goodStaffBody, username: 'x'.repeat(65) }),
+    JSON.stringify({ ...goodStaffBody, password: 'x'.repeat(129) }),
+  ]) {
+    const r = await handler(new Request('https://example.invalid', { method: 'POST', body: bad }));
+    assert.equal(r.status, 400);
+  }
+  assert.deepEqual(calls, []);
+});
+
+test('staff-login: unknown user, disabled user and wrong password are identical, padded, with a dummy check', async () => {
+  const credError = { message: 'invalid', status: 400 };
+  const bodies = [];
+  for (const branch of [
+    { label: 'unknown/disabled', resolved: null },
+    { label: 'wrong password', resolved: KNOWN_STAFF },
+  ]) {
+    const calls = [];
+    const handler = loadStaffLoginHandler({ resolved: branch.resolved, signInError: credError, calls });
+    const t = Date.now();
+    const r = await handler(staffRequest(goodStaffBody));
+    const elapsed = Date.now() - t;
+    assert.equal(r.status, 401, branch.label);
+    const text = await r.text();
+    bodies.push(text);
+    assert.equal(JSON.parse(text).error, 'invalid_credentials');
+    assert.ok(!EMAIL_RE.test(text), 'email leaked');
+    assert.ok(!text.includes(STAFF_ID), 'staff id leaked on failure');
+    assert.ok(elapsed >= 40, `${branch.label} not padded (${elapsed}ms)`);
+    assert.ok(calls.includes('auth_login_finish'));
+    if (!branch.resolved) {
+      assert.ok(calls.some(c => c.startsWith('signIn:missing-')), `no dummy signIn: ${calls}`);
+    }
+  }
+  assert.equal(bodies[0], bodies[1]);
+});
+
+test('staff-login: a resolver answer without a staff id is treated as unknown', async () => {
+  const calls = [];
+  const handler = loadStaffLoginHandler({ resolved: { email: 'staff_x@delwaqty.app' }, calls });
+  const r = await handler(staffRequest(goodStaffBody));
+  assert.equal(r.status, 401);
+  assert.ok(calls.some(c => c.startsWith('signIn:missing-')));
+});
+
+test('staff-login success returns tokens plus staff_id, no user object, no email', async () => {
+  const calls = [];
+  const handler = loadStaffLoginHandler({ resolved: KNOWN_STAFF, calls });
+  const r = await handler(staffRequest(goodStaffBody));
+  assert.equal(r.status, 200);
+  const text = await r.text();
+  assert.ok(!EMAIL_RE.test(text), `leaked email: ${text}`);
+  const body = JSON.parse(text);
+  assert.deepEqual(Object.keys(body).sort(), ['access_token', 'expires_in', 'refresh_token', 'staff_id', 'token_type']);
+  assert.equal(body.staff_id, STAFF_ID);
+  assert.ok(calls.includes('signIn:staff_x@delwaqty.app'));
+});
+
+test('staff-login lockout bucket is per shop + lowercased username and stops all other work', async () => {
+  const rpcArgs = [];
+  const h1 = loadStaffLoginHandler({ resolved: KNOWN_STAFF, rpcArgs });
+  await h1(staffRequest({ ...goodStaffBody, username: ' AMAL ', merchant_id: STAFF_MERCHANT.toUpperCase() }));
+  const begin = rpcArgs.find(([n]) => n === 'auth_login_begin');
+  assert.equal(begin[1].p_identifier_key, `staff:${STAFF_MERCHANT}:amal`);
+  const resolve = rpcArgs.find(([n]) => n === 'cashier_staff_login_resolve');
+  assert.equal(JSON.stringify(resolve[1]), JSON.stringify({ p_merchant_id: STAFF_MERCHANT, p_username: 'amal' }));
+
+  const calls = [];
+  const locked = loadStaffLoginHandler({ beginId: null, resolved: KNOWN_STAFF, calls });
+  const r = await locked(staffRequest(goodStaffBody));
+  assert.equal(r.status, 429);
+  assert.equal((await r.json()).error, 'too_many_attempts');
+  assert.deepEqual(calls, ['auth_login_begin']);
+});
+
+test('staff-login caller IP is the trusted last XFF entry', async () => {
+  const rpcArgs = [];
+  const handler = loadStaffLoginHandler({ resolved: null, rpcArgs });
+  await handler(staffRequest(goodStaffBody, '1.1.1.1, 2.2.2.2, 9.9.9.9'));
+  assert.equal(rpcArgs.find(([n]) => n === 'auth_login_begin')[1].p_ip, '9.9.9.9');
+});
+
+test('staff-login denies tokens when accounting fails; backend errors are 503, never 401', async () => {
+  for (const opts of [{ finishOk: false }, { finishError: true }]) {
+    const r = await loadStaffLoginHandler({ resolved: KNOWN_STAFF, ...opts })(staffRequest(goodStaffBody));
+    assert.equal(r.status, 503);
+    assert.ok(!(await r.text()).includes('test-access'));
+  }
+  assert.equal((await loadStaffLoginHandler({ resolved: null, finishError: true })(staffRequest(goodStaffBody))).status, 503);
+  assert.equal((await loadStaffLoginHandler({ beginError: true })(staffRequest(goodStaffBody))).status, 503);
+  assert.equal((await loadStaffLoginHandler({ resolveError: true })(staffRequest(goodStaffBody))).status, 503);
+});
+
+test('staff-login: only explicit 400/401/422 are 401 (identical both branches); everything else is 503', async () => {
+  for (const status of [400, 401, 422]) {
+    for (const resolved of [KNOWN_STAFF, null]) {
+      const r = await loadStaffLoginHandler({ resolved, signInError: { message: 'invalid', status } })(staffRequest(goodStaffBody));
+      assert.equal(r.status, 401);
+      assert.equal((await r.json()).error, 'invalid_credentials');
+    }
+  }
+  const unavailable = [
+    { signInError: { message: 'x', name: 'AuthRetryableFetchError', status: 0 } },
+    { signInError: { message: 'rate', status: 429 } },
+    { signInError: { message: 'boom', status: 500 } },
+    { signInThrow: true },
+  ];
+  for (const resolved of [KNOWN_STAFF, null]) {
+    for (const f of unavailable) {
+      const rpcArgs = [];
+      const r = await loadStaffLoginHandler({ resolved, rpcArgs, ...f })(staffRequest(goodStaffBody));
+      assert.equal(r.status, 503);
+      assert.equal((await r.json()).error, 'temporarily_unavailable');
+      const fin = rpcArgs.filter(([n]) => n === 'auth_login_finish');
+      assert.equal(fin.length, 1);
+      assert.equal(fin[0][1].p_success, false);
+    }
+  }
+});

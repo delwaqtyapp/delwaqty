@@ -85,6 +85,7 @@ namespace Delwaqty.Pos.Core.Tests
             Assert.DoesNotContain("البائع:", text);
             Assert.DoesNotContain("الجهاز:", text);
             Assert.Contains("تم بواسطة كاشير دلوقتي", text);   // the footer is always there
+            Assert.Contains("للدعم والشراء: 01555570885", text);
         }
 
         [Fact]

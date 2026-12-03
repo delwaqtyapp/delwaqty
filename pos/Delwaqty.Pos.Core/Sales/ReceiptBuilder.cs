@@ -18,6 +18,9 @@ namespace Delwaqty.Pos.Core.Sales
         /// <summary>The line the owner asked for at the bottom of every receipt.</summary>
         public const string FooterLine = "تم بواسطة كاشير دلوقتي";
 
+        /// <summary>Support and purchase line under the footer (owner, Dec 3 18:59). The number is the one platform support number, shown only in the cashier.</summary>
+        public const string SupportLine = "للدعم والشراء: 01555570885";
+
         public sealed class Context
         {
             public string StoreName;
@@ -78,6 +81,7 @@ namespace Delwaqty.Pos.Core.Sales
             sb.AppendLine(Line('='));
             sb.AppendLine(Center("شكراً لتعاملكم معنا"));
             sb.AppendLine(Center(FooterLine));
+            sb.AppendLine(Center(SupportLine));
             return sb.ToString();
         }
 

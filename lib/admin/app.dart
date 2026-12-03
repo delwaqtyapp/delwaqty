@@ -94,7 +94,7 @@ class _AppAdminState extends ConsumerState<AppAdmin>
     final locale = ref.watch(adminLocaleProvider);
 
     return MaterialApp.router(
-      title: 'DelwaQty Admin',
+      title: 'Delwaqty Admin',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.lightTheme(),
       darkTheme: AppTheme.darkTheme(),

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Launcher icon plate: white on a light phone, near-black on a dark phone
+         (owner decision, Dec 1). One definition for all four apps; the genie
+         art is each flavor's ic_launcher_foreground. -->
+    <color name="ic_launcher_background">#FFFFFF</color>
+</resources>

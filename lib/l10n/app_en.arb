@@ -686,7 +686,7 @@
   "driverDashboard": "Dashboard",
   "deliveryAccess": "Your Access",
   "deliveryAccessSubtitle": "Delivery operational profile",
-  "accessManagedInAdmin": "Role and permission administration is managed in DelwaQty Admin.",
+  "accessManagedInAdmin": "Role and permission administration is managed in Delwaqty Admin.",
   "ownerFullControl": "Owner - full Delivery operational control.",
   "accessRole": "Current role",
   "accessStatus": "Status",
@@ -1134,7 +1134,7 @@
   "tosSection4Title": "4. Orders & Payments",
   "tosSection4Body": "When you place an order through Delwaqty, you agree to pay the total amount shown at checkout, including the item price, delivery fee, service fee, and any applicable taxes. Payments are made in cash to the delivery courier, or from your Delwaqty wallet balance. Prices may vary based on location, demand, and promotional offers. Refunds are subject to our refund policy.",
   "tosSection5Title": "5. Delivery & Services",
-  "tosSection5Body": "Delivery and service requests are provided by independent drivers and merchants. DelwaQty facilitates the connection but is not responsible for the quality, safety, or legality of the services provided. Estimated delivery and arrival times are approximate and not guaranteed. Users must provide accurate pickup and drop-off locations.",
+  "tosSection5Body": "Delivery and service requests are provided by independent drivers and merchants. Delwaqty facilitates the connection but is not responsible for the quality, safety, or legality of the services provided. Estimated delivery and arrival times are approximate and not guaranteed. Users must provide accurate pickup and drop-off locations.",
   "tosSection6Title": "6. Privacy",
   "tosSection6Body": "Your use of Delwaqty is also governed by our Privacy Policy. By using our services, you consent to the collection and use of your personal information as described in the Privacy Policy. We collect data necessary to provide and improve our services, including location data for delivery services.",
   "tosSection7Title": "7. Limitation of Liability",
@@ -1603,7 +1603,7 @@
   "idCard": "National ID",
   "emailConfirmationTitle": "Check your email",
   "emailVerifiedTitle": "Your email is confirmed",
-  "emailVerifiedBody": "Thank you! Your email has been successfully confirmed and your account is now activated. You can now sign in and enjoy all DelwaQty services.",
+  "emailVerifiedBody": "Thank you! Your email has been successfully confirmed and your account is now activated. You can now sign in and enjoy all Delwaqty services.",
   "emailVerifiedOk": "Continue",
   "emailNotConfirmed": "Your email is not confirmed yet. Check your inbox and tap the activation link we sent. Need it again?",
   "resendActivationEmail": "Resend activation email",
@@ -4229,9 +4229,9 @@
       }
     }
   },
-  "myRolesAppCustomer": "DelwaQty",
-  "myRolesAppDriver": "DelwaQty Delivery",
-  "myRolesAppProvider": "DelwaQty Merchant",
+  "myRolesAppCustomer": "Delwaqty",
+  "myRolesAppDriver": "Delwaqty Delivery",
+  "myRolesAppProvider": "Delwaqty Merchant",
   "myRolesOpenAppStore": "Open the {app} app. Your store dashboard is there.",
   "@myRolesOpenAppStore": {
     "placeholders": {

@@ -10,9 +10,13 @@ DECLARE
   v_total1 numeric; v_req uuid; adm uuid := gen_random_uuid();
 BEGIN
   INSERT INTO auth.users(id,email) VALUES (c,c::text||'@x.i'),(o,o::text||'@x.i'),(adm,adm::text||'@x.i');
+  -- handle_new_user already created these rows from the auth.users insert,
+  -- so the role has to be set on conflict; DO NOTHING left every fixture a
+  -- customer and the owner probe below ran without the financial permission.
   INSERT INTO public.users(id,email,role) VALUES
     (c,c::text||'@x.i','customer'),(o,o::text||'@x.i','merchant'),
-    (adm,adm::text||'@x.i','owner') ON CONFLICT(id) DO NOTHING;
+    (adm,adm::text||'@x.i','owner')
+  ON CONFLICT (id) DO UPDATE SET role = EXCLUDED.role;
   INSERT INTO public.merchants(id, owner_user_id, name, delivery_fee, min_order, status, is_open)
     VALUES (mer, o, 'm623 Store', 15, 0, 'active', true);
   INSERT INTO public.products(id, merchant_id, name, price, is_available, stock_quantity)
@@ -22,10 +26,6 @@ BEGIN
   PERFORM set_config('delwaqty.ledger_write','on',true);
   INSERT INTO public.wallets(user_id, balance, currency) VALUES (c, 250, 'EGP');
   PERFORM set_config('delwaqty.ledger_write','off',true);
-
-  -- Read the stock as owner: authenticated has no SELECT on products since
-  -- the 532 lockdown, and create_order only needs the JWT claims, not the role.
-  v_stock := (SELECT stock_quantity FROM public.products WHERE id=pr);
 
   PERFORM set_config('role','authenticated',true);
   PERFORM set_config('request.jwt.claim.sub', c::text, true);
@@ -57,6 +57,11 @@ BEGIN
     '623: replay wrote a second ledger row';
 
   -- ── 3. a short balance refuses and leaves nothing behind ─────────────────
+  -- The stock is captured here, after step 1 took two units, and as owner:
+  -- authenticated has no SELECT on products since the 532 lockdown.
+  PERFORM set_config('role','none',true);
+  v_stock := (SELECT stock_quantity FROM public.products WHERE id=pr);
+  PERFORM set_config('role','authenticated',true);
   v_err := NULL;
   BEGIN
     PERFORM public.create_order(mer, jsonb_build_array(jsonb_build_object('product_id',pr,'quantity',8)),

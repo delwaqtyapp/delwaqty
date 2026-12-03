@@ -22,8 +22,34 @@ namespace Delwaqty.Pos.Wpf
     /// Ctrl+click deletes the saved choice (back to "follow Windows").
     /// Brushes live in Window.Resources as DynamicResource keys, so swapping
     /// them repaints everything with no layout work.</summary>
+    public enum ThemeMode { Auto = 0, Day = 1, Night = 2 }
+
     public static class ThemeManager
     {
+        private static Window _main;
+
+        /// <summary>The saved choice: Auto (follow Windows) when nothing is saved.
+        /// Settings screens read and set this; they must not store their own copy.</summary>
+        public static ThemeMode Mode
+        {
+            get
+            {
+                string s = Load();
+                return s == "day" ? ThemeMode.Day : s == "night" ? ThemeMode.Night : ThemeMode.Auto;
+            }
+        }
+
+        /// <summary>True when the day look is showing right now.</summary>
+        public static bool IsDay { get { return _day; } }
+
+        /// <summary>Set and save the choice, then repaint. Auto deletes the saved file.</summary>
+        public static void SetMode(ThemeMode mode)
+        {
+            Save(mode == ThemeMode.Day ? "day" : mode == ThemeMode.Night ? "night" : null);
+            _day = ResolveDay();
+            if (_main != null) Apply(_main, _day);
+        }
+
         private const string FileName = "theme.txt"; // "day" | "night" | missing = auto
         private static bool _day;
 
@@ -38,6 +64,7 @@ namespace Delwaqty.Pos.Wpf
         public static void Attach(Window w, string rootDir)
         {
             _rootDir = rootDir;
+            _main = w;
             _day = ResolveDay();
             Apply(w, _day);
             var b = w.FindName("ThemeButton") as Button;
@@ -45,17 +72,7 @@ namespace Delwaqty.Pos.Wpf
             b.Click += delegate
             {
                 bool reset = (System.Windows.Input.Keyboard.Modifiers & System.Windows.Input.ModifierKeys.Control) != 0;
-                if (reset)
-                {
-                    Save(null);
-                    _day = ResolveDay();
-                }
-                else
-                {
-                    _day = !_day;
-                    Save(_day ? "day" : "night");
-                }
-                Apply(w, _day);
+                SetMode(reset ? ThemeMode.Auto : (_day ? ThemeMode.Night : ThemeMode.Day));
             };
         }
 

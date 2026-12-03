@@ -5,14 +5,15 @@
 -- revoked anon's INSERT / UPDATE / DELETE / TRUNCATE on this table, so 666's anon
 -- revokes were a no-op safety net and there is no prior state to return to.
 --
--- TRUNCATE: the chain and prod disagree here. A database built by replaying
--- this repo's migrations never granted TRUNCATE on sanctions to authenticated,
--- so there 666's REVOKE is pure defence in depth. Prod is not that database -
--- authenticated holds TRUNCATE there today, which is exactly why 666 revokes it
--- and why this rollback restores it alongside the other three.
--- Operator note: rolling back on a freshly replayed chain, drop TRUNCATE from
--- the grant below so the rollback does not hand out more than the pre-666 state
--- had. Rolling back on prod, keep it.
+-- TRUNCATE: the chain and prod disagree here. Replaying this repo's migrations
+-- DOES leave authenticated holding TRUNCATE on sanctions at 666's pre-image -
+-- the baseline grants it and 448 revoked only anon's - so the rollback restores
+-- it for chain fidelity. Prod does not hold it: prod was hardened outside the
+-- migration files. That divergence is why 666 revokes TRUNCATE explicitly
+-- rather than relying on the grant never being there.
+-- Operator note: rolling back a freshly replayed chain, keep TRUNCATE in the
+-- grant below so the database returns to its own pre-666 state. Rolling back on
+-- prod, drop TRUNCATE from it to land on prod's exact prior state.
 -- No top-level BEGIN/COMMIT here (the applier wraps the batch).
 
 GRANT INSERT, UPDATE, DELETE, TRUNCATE ON public.sanctions TO authenticated;

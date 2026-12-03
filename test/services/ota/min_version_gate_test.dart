@@ -6,6 +6,7 @@ import 'package:delwaqty/core/config/app_mode_provider.dart';
 import 'package:delwaqty/core/theme/app_theme.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/services/ota/min_version_gate.dart';
+import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:delwaqty/services/ota/ota_update_dialog.dart';
 import 'package:delwaqty/services/ota/ota_update_manager.dart';
 
@@ -50,6 +51,14 @@ void main() {
       await loadGoldenFonts(materialIcons: true);
       setGoldenViewport(tester, size: const Size(390, 844));
       await tester.pumpWidget(_app(minimum: 26, current: 25, dark: dark));
+      await tester.pumpAndSettle();
+      // Decode the genie before the golden so the capture never races it.
+      await tester.runAsync(() async {
+        await precacheImage(
+          AssetImage(GenieArt.pathOf(GenieKind.box)),
+          tester.element(find.byType(MinVersionGate)),
+        );
+      });
       await tester.pumpAndSettle();
       expect(find.text('لازم تحدّث التطبيق'), findsOneWidget);
       expect(find.text('تحديث الآن'), findsOneWidget);

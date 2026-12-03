@@ -24,6 +24,7 @@ jobs:
     outputs:
       android: ${{ steps.d.outputs.android }}
       db: ${{ steps.d.outputs.db }}
+      web: ${{ steps.d.outputs.web }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -34,7 +35,7 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
         run: |
           if [ "$EVENT" != "pull_request" ]; then
-            echo "android=true" >> "$GITHUB_OUTPUT"; echo "db=true" >> "$GITHUB_OUTPUT"; exit 0
+            echo "android=true" >> "$GITHUB_OUTPUT"; echo "db=true" >> "$GITHUB_OUTPUT"; echo "web=true" >> "$GITHUB_OUTPUT"; exit 0
           fi
           files=$(git diff --name-only "origin/$BASE_REF...HEAD")
           echo "$files"
@@ -46,7 +47,11 @@ jobs:
           if [ "$d" = false ] && echo "$files" | grep -qE '^lib/.*\.dart$'; then
             if git diff "origin/$BASE_REF...HEAD" | grep -qE 'supabase|Supabase|\.rpc\(|\.from\('; then d=true; fi
           fi
-          echo "android=$a" >> "$GITHUB_OUTPUT"; echo "db=$d" >> "$GITHUB_OUTPUT"
+          # The admin web entry (lib/web/main.dart) has never been compiled in
+          # CI. Run the web compile gate whenever the app tree, the web shell,
+          # the lockfile or the workflows change.
+          if echo "$files" | grep -qE '^(lib/|web/|pubspec\.(yaml|lock)$|l10n\.yaml$|assets/|\.github/workflows/)'; then w=true; else w=false; fi
+          echo "android=$a" >> "$GITHUB_OUTPUT"; echo "db=$d" >> "$GITHUB_OUTPUT"; echo "web=$w" >> "$GITHUB_OUTPUT"
   analyze:
     name: Analyze & Format
     runs-on: ubuntu-latest
@@ -316,6 +321,31 @@ jobs:
             exit 1
           fi
           grep -cE '^[[:space:]]*ok ' "$RUNNER_TEMP/pgtap.log" | xargs echo "pgTAP ok lines:" || true
+  web:
+    name: Web build (admin)
+    needs: changes
+    if: ${{ always() && needs.changes.outputs.web != 'false' }}
+    # The admin web entry (lib/web/main.dart) had never been compiled anywhere.
+    # This job is that compile gate. It passes no dart-defines on purpose:
+    # ConfigValidator runs at startup, not at compile time, so an empty define
+    # set still proves the tree builds for the web target.
+    #
+    # It starts NON-BLOCKING (continue-on-error) while the web-unsupported
+    # plugins in the admin graph are stubbed out, because a permanently red job
+    # would block every unrelated PR. Remove the continue-on-error line to turn
+    # it into a required check once the first green web build lands.
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - name: Install dependencies
+        run: flutter pub get
+      - name: Build admin web
+        run: flutter build web --target lib/web/main.dart --release --base-href /delwaqty/
   build:
     name: Build APK (${{ matrix.flavor }})
     needs: changes

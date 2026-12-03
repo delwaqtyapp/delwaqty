@@ -1,0 +1,80 @@
+name: Publish admin web
+# Publishes the admin web build (lib/web/main.dart) to GitHub Pages.
+#
+# Manual dispatch only, on master, gated on a fully green CI/CD run for the same
+# commit - the same gate publish-development.yml uses for the APKs. Nothing runs
+# on push, so a merge can never publish on its own.
+#
+# The build passes no dart-defines, exactly like the APK build in ci.yml: the
+# Supabase and Firebase values are the compiled-in prod defaults in
+# lib/config/app_config.dart, and they are public client config either way. Push
+# stays off on web for v1 by construction - lib/web/main.dart never initializes
+# Firebase or the push service; those live in the per-app main.dart files.
+#
+# One-time setup, in repository settings (not in this file, and deliberately not
+# done by the author of this workflow):
+#   1. Settings -> Pages -> Build and deployment -> Source: GitHub Actions.
+#   2. The URL is https://<org>.github.io/<repo>/ - the base-href below matches
+#      the repository name, so renaming the repo breaks the asset paths.
+#
+# Authorization is RLS and RPC-side, so a public URL is not a public admin panel;
+# the bundle carries only the anon/publishable key, as the APK does.
+on:
+  workflow_dispatch:
+    inputs:
+      ci_run:
+        description: 'Fully green CI/CD run ID for current master (reviewer GO required)'
+        required: true
+        type: string
+# Queue, never cancel, overlapping publishes.
+concurrency:
+  group: delwaqty-admin-web-publisher
+  cancel-in-progress: false
+permissions:
+  contents: read
+  actions: read
+  pages: write
+  id-token: write
+jobs:
+  build:
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Require a green CI/CD run for this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CI_RUN: ${{ inputs.ci_run }}
+        run: |
+          set -euo pipefail
+          sha=$(gh api "repos/${{ github.repository }}/actions/runs/$CI_RUN" --jq '.head_sha')
+          conclusion=$(gh api "repos/${{ github.repository }}/actions/runs/$CI_RUN" --jq '.conclusion')
+          echo "run $CI_RUN head=$sha conclusion=$conclusion"
+          test "$sha" = "$GITHUB_SHA" || { echo "::error::run $CI_RUN is for $sha, not $GITHUB_SHA"; exit 1; }
+          test "$conclusion" = "success" || { echo "::error::run $CI_RUN concluded $conclusion"; exit 1; }
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.1'
+          cache: true
+      - name: Install dependencies
+        run: flutter pub get
+      - name: Build admin web
+        run: |
+          set -euo pipefail
+          flutter build web \
+            --target lib/web/main.dart \
+            --release \
+            --base-href "/${{ github.event.repository.name }}/"
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: build/web
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

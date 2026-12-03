@@ -356,8 +356,11 @@ jobs:
     if: ${{ github.event.inputs.publish == 'true' }}
     needs: build-cashier
     runs-on: ubuntu-latest
+    # BUILDS_RELEASE_TOKEN is an Environment secret restricted to master and
+    # carries the release write; the workflow token needs nothing.
+    environment: builds-release
     permissions:
-      contents: write # gh release upload only
+      contents: read
     steps:
       - name: Refuse to publish from anywhere but master
         run: |
@@ -390,7 +393,9 @@ jobs:
         # installers (never clobbering), hash-proves each upload, then merges
         # only the cashier-net8/cashier-net48 channels into versions.json.
         env:
-          GH_TOKEN: ${{ github.token }}
+          # Scoped to delwaqtyapp/delwaqty-builds only; every publisher call
+          # is a release operation against that repo.
+          GH_TOKEN: ${{ secrets.BUILDS_RELEASE_TOKEN }}
           BUILD_SHA: ${{ needs.build-cashier.outputs.build_sha }}
         run: >-
           python3 tool/publish_cashier.py ${{ github.run_number }}

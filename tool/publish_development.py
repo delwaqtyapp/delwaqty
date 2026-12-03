@@ -16,6 +16,12 @@ import subprocess
 import tempfile
 
 REPO = 'delwaqtyapp/delwaqty'
+# Release assets live in the PUBLIC builds repo: installed apps and
+# cashiers read them anonymously, which a private code repo would break.
+# Release reads/writes go there through RELEASES_TOKEN (a token with
+# contents:write on the builds repo); code-repo reads keep the workflow
+# token.
+RELEASE_REPO = 'delwaqtyapp/delwaqty-builds'
 SIGNER = 'ad4e2f47be742f3c08bd5e97223b3e7fcc366ad958691995e6dbd52a4a77dc55'
 FLAVORS = ('customer', 'admin', 'driver', 'provider')
 WORKFLOW = f'{REPO}/.github/workflows/publish-development.yml@refs/heads/master'
@@ -30,8 +36,16 @@ REUSE_HASHES = {
 PUBLISHER_FILES = {'.github/workflows/publish-development.yml', 'tool/publish_development.py'}
 
 
-def gh(*args):
-    return subprocess.check_output(['gh', *args], text=True).strip()
+def gh(*args, releases=False):
+    env = None
+    if releases:
+        token = os.environ.get('RELEASES_TOKEN')
+        if not token:
+            raise SystemExit(
+                'RELEASES_TOKEN is required: releases live in the public '
+                'builds repo, which the workflow token cannot write')
+        env = {**os.environ, 'GH_TOKEN': token}
+    return subprocess.check_output(['gh', *args], text=True, env=env).strip()
 
 
 def apksigner_path():
@@ -111,8 +125,8 @@ def release_manifest(release):
     matches = [a for a in release['assets'] if a['name'] == 'versions.json']
     if len(matches) != 1:
         raise SystemExit('Prior published release has no unambiguous manifest')
-    return json.loads(gh('api', f'repos/{REPO}/releases/assets/{matches[0]["id"]}',
-                         '-H', 'Accept: application/octet-stream'))
+    return json.loads(gh('api', f'repos/{RELEASE_REPO}/releases/assets/{matches[0]["id"]}',
+                         '-H', 'Accept: application/octet-stream', releases=True))
 
 
 def require_current_master(sha):
@@ -157,9 +171,9 @@ def main():
         raise SystemExit('Development versionName must stay 1.0.0')
     version, build = match[1], int(match[2])
     tag = 'development'
-    releases = json.loads(gh('api', f'repos/{REPO}/releases?per_page=100'))
+    releases = json.loads(gh('api', f'repos/{RELEASE_REPO}/releases?per_page=100', releases=True))
     release = next((r for r in releases if r['tag_name'] == tag), None)
-    latest = json.loads(gh('api', f'repos/{REPO}/releases/latest'))
+    latest = json.loads(gh('api', f'repos/{RELEASE_REPO}/releases/latest', releases=True))
     latest_manifest = release_manifest(latest)
     validate_floor(build, latest_manifest, allow_same=latest['tag_name'] == tag)
     old = release_manifest(release) if release and not release['draft'] else None
@@ -192,31 +206,40 @@ def main():
         manifest_path = root / 'versions.json'
         manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + '\n')
         if release is None:
-            gh('release', 'create', tag, '-R', REPO, '--draft', '--target', run['headSha'],
-               '--title', 'Development build', '--notes', 'Current development build.')
+            # No --target: the head commit lives in the code repo, not in the
+            # builds repo; the tag points at the builds repo default branch.
+            gh('release', 'create', tag, '-R', RELEASE_REPO, '--draft',
+               '--title', 'Development build', '--notes', 'Current development build.',
+               releases=True)
         existing_names = {a['name'] for a in release['assets']} if release else set()
         check = root / 'verify'
         check.mkdir()
         # Never replace an immutable APK, even on retry. Verify existing bytes.
         for apk in apks:
             if apk.name not in existing_names:
-                gh('release', 'upload', tag, '-R', REPO, str(apk))
-            gh('release', 'download', tag, '-R', REPO, '-p', apk.name, '-D', str(check))
+                gh('release', 'upload', tag, '-R', RELEASE_REPO, str(apk), releases=True)
+            gh('release', 'download', tag, '-R', RELEASE_REPO, '-p', apk.name,
+               '-D', str(check), releases=True)
             if digest(check / apk.name) != digest(apk):
                 raise SystemExit(f'Round-trip checksum failed: {apk.name}')
             verify_apk(check / apk.name, executable)
         # Recheck after downloads; a new master must get its own successful CI.
         require_current_master(publisher_sha)
-        gh('release', 'upload', tag, '-R', REPO, str(manifest_path), '--clobber')
-        gh('release', 'download', tag, '-R', REPO, '-p', 'versions.json', '-D', str(check))
+        gh('release', 'upload', tag, '-R', RELEASE_REPO, str(manifest_path), '--clobber',
+           releases=True)
+        gh('release', 'download', tag, '-R', RELEASE_REPO, '-p', 'versions.json',
+           '-D', str(check), releases=True)
         if json.loads((check / 'versions.json').read_text()) != manifest:
             raise SystemExit('Round-trip manifest mismatch')
-        gh('release', 'edit', tag, '-R', REPO, '--draft=false', '--prerelease=false', '--latest',
-           '--title', 'Development build', '--notes',
-           f'Current development build. Visible app version: 1.0.0. Source commit: {run["headSha"]}.')
+        gh('release', 'edit', tag, '-R', RELEASE_REPO, '--draft=false',
+           '--prerelease=false', '--latest', '--title', 'Development build',
+           '--notes',
+           f'Current development build. Visible app version: 1.0.0. Source commit: {run["headSha"]}.',
+           releases=True)
         # Keep ALL development APK generations while this tag is active.
         # Older clients can retain old manifests for an unbounded time.
-        current = json.loads(gh('release', 'view', tag, '-R', REPO, '--json', 'url,assets'))
+        current = json.loads(gh('release', 'view', tag, '-R', RELEASE_REPO,
+                                '--json', 'url,assets', releases=True))
         print(json.dumps({'url': current['url'], 'commit': run['headSha'],
                           'build': build, 'sha256': {f: manifest['channels'][f]['sha256'] for f in FLAVORS}}, indent=2))
 

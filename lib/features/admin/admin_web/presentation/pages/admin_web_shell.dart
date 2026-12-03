@@ -5,6 +5,7 @@ import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/features/admin/admin_web/presentation/pages/admin_categories_page.dart';
 import 'package:delwaqty/features/admin/admin_web/presentation/pages/admin_overview_page.dart';
 import 'package:delwaqty/features/admin/admin_web/presentation/pages/admin_region_scope_page.dart';
+import 'package:delwaqty/features/admin/admin_web/presentation/pages/admin_role_matrix_page.dart';
 import 'package:delwaqty/features/admin/admin_web/presentation/pages/admin_users_page.dart';
 import 'package:delwaqty/features/admin/financial/presentation/providers/admin_financial_providers.dart';
 import 'package:delwaqty/features/admin_management/presentation/pages/admin_management_list_page.dart';
@@ -29,6 +30,7 @@ class _AdminWebShellState extends ConsumerState<AdminWebShell> {
     AdminVerificationsWebPage(),
     AdminCategoriesPage(),
     AdminRegionScopePage(),
+    AdminRoleMatrixPage(),
   ];
 
   List<(IconData, String)> _getNavItems(AppLocalizations l10n) => [
@@ -38,6 +40,7 @@ class _AdminWebShellState extends ConsumerState<AdminWebShell> {
     (Icons.verified_rounded, l10n.adminVerifications),
     (Icons.category_rounded, l10n.menuCategories),
     (Icons.location_city_rounded, l10n.adminMgmtRegion),
+    (Icons.rule_rounded, Localizations.localeOf(context).languageCode == 'ar' ? 'الأدوار والصلاحيات' : 'Roles and permissions'),
   ];
 
   /// UI only: hides sections an admin has no permission for. The server

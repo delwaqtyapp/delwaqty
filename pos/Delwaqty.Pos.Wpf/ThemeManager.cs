@@ -186,6 +186,7 @@ namespace Delwaqty.Pos.Wpf
                 r["TileBg"] = S("#CCFFFFFF");
                 r["TileBorder"] = S("#66B9A5E8");
                 r["NoteText"] = S("#B45309");
+                r["BodyBg"] = S("#FFF3EEFB");
             }
             else
             {
@@ -197,7 +198,7 @@ namespace Delwaqty.Pos.Wpf
                 r["TextSub"] = S("#C9BDEB");
                 r["GoldText"] = S("#F5C24A");
                 r["ChipText"] = S("#7CF2DC");
-                r["HeaderBrush"] = G3("#9934147A", "#994A2A9A", "#991B0B3A");
+                r["HeaderBrush"] = G3("#D134147A", "#D14A2A9A", "#D11B0B3A"); // ~.82 alpha: white header text stays legible over the bright sky band
                 r["HeaderText"] = S("#FFFFFF");
                 r["HeaderSub"] = S("#D7C8FF");
                 r["TabStripBrush"] = S("#AA1B0B3A");
@@ -214,6 +215,7 @@ namespace Delwaqty.Pos.Wpf
                 r["TileBg"] = S("#552A1580");
                 r["TileBorder"] = S("#667A5CE0");
                 r["NoteText"] = S("#FFB74D");
+                r["BodyBg"] = S("#F21B0B3A");
             }
             // Window resources for the main window; application resources so dialogs
             // opened later (payment, receipt, ...) pick the same brushes.

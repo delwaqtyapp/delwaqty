@@ -35,10 +35,11 @@
         <GradientStop Color="#E0402290" Offset="1"/>
         </LinearGradientBrush>
         <LinearGradientBrush x:Key="HeaderBrush" StartPoint="0,0" EndPoint="1,0">
-            <GradientStop Color="#9934147A" Offset="0"/>
-            <GradientStop Color="#994A2A9A" Offset="0.55"/>
-            <GradientStop Color="#991B0B3A" Offset="1"/>
+            <GradientStop Color="#D134147A" Offset="0"/>
+            <GradientStop Color="#D14A2A9A" Offset="0.55"/>
+            <GradientStop Color="#D11B0B3A" Offset="1"/>
         </LinearGradientBrush>
+        <SolidColorBrush x:Key="BodyBg" Color="#F21B0B3A"/>
     </Window.Resources>
     <Grid Background="{DynamicResource SaleBg}">
         <Grid.RowDefinitions>
@@ -146,7 +147,7 @@
             </DockPanel>
         </Border>
 
-        <TabControl Grid.Row="3" x:Name="Tabs" Background="#FFF3EEFB" BorderThickness="0" Padding="0">
+        <TabControl Grid.Row="3" x:Name="Tabs" Background="{DynamicResource BodyBg}" BorderThickness="0" Padding="0">
             <TabControl.Template>
                 <ControlTemplate TargetType="TabControl">
                     <Grid>

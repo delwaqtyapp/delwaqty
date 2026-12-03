@@ -1,0 +1,88 @@
+name: Harness suites
+
+# The harness suites (439/441/442/444) are DISPOSABLE-DATABASE-ONLY: each one
+# is applied by supabase/harness/<n>_harness.sh against a throwaway clone of a
+# template database that holds migrations 000..430, and each needs state the
+# generic pgTAP job does not build. They cannot run in that job, and until this
+# workflow existed they ran nowhere. This job builds the template and runs them
+# for real.
+#
+# The template is built from a bare local Supabase (auth/storage/realtime
+# schemas and the anon/authenticated roles come from the stack itself), then
+# migrations 000..430 are applied on top of it in file order. The app migrations
+# are kept out of the initial `supabase db start` so the template stops exactly
+# where the harness scripts expect.
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - 'supabase/**'
+      - '.github/workflows/harness-suites.yml'
+  pull_request:
+    branches: [master]
+    paths:
+      - 'supabase/**'
+      - '.github/workflows/harness-suites.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  harness:
+    name: Harness suites (439/441/442/444)
+    runs-on: ubuntu-latest
+    env:
+      ADMIN_URL: postgresql://postgres:postgres@localhost:54322/postgres
+      HARNESS_CONFIRM_DISPOSABLE: 'yes'
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 3.2.0
+
+      - name: Start a bare local Supabase (no app migrations)
+        run: |
+          set -euo pipefail
+          mv supabase/migrations /tmp/app-migrations
+          mkdir -p supabase/migrations
+          supabase db start
+
+      - name: Build the h435_template database (migrations 000..430)
+        run: |
+          set -euo pipefail
+          mv /tmp/app-migrations/* supabase/migrations/
+          rmdir /tmp/app-migrations
+
+          pg_dump "$ADMIN_URL" -Fc -f /tmp/bare.dump
+          psql "$ADMIN_URL" -v ON_ERROR_STOP=1 -c 'CREATE DATABASE h435_template'
+          pg_restore -d postgresql://postgres:postgres@localhost:54322/h435_template /tmp/bare.dump
+
+          TPL_URL=postgresql://postgres:postgres@localhost:54322/h435_template
+          applied=0
+          for f in $(ls supabase/migrations/*.sql | sort); do
+            base="$(basename "$f")"
+            version="${base%%_*}"
+            number="${version%%[a-z]*}"
+            case "$number" in
+              ''|*[!0-9]*) echo "skip (no numeric version): $base"; continue ;;
+            esac
+            if [ "$number" -le 430 ]; then
+              echo "apply $base"
+              psql "$TPL_URL" -v ON_ERROR_STOP=1 -X -q -f "$f" >/dev/null
+              applied=$((applied + 1))
+            fi
+          done
+          echo "template built from $applied migration files"
+          test "$applied" -gt 100
+
+      - name: Run the harness suites
+        run: |
+          set -euo pipefail
+          for suite in 439 441 442 444; do
+            echo "== harness $suite"
+            bash "supabase/harness/${suite}_harness.sh" "$ADMIN_URL"
+          done

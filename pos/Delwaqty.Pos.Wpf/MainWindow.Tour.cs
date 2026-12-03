@@ -38,6 +38,11 @@ namespace Delwaqty.Pos.Wpf
             ("dialog-payment", null, "payment"),
             ("dialog-addproduct", null, "addproduct"),
             ("dialog-receipt", null, "receipt"),
+            ("screen-auth", null, "auth"),
+            ("screen-signup", null, "signup"),
+            ("screen-buy", null, "buy"),
+            ("screen-subscription", null, "subscription"),
+            ("screen-owner", null, "owner"),
         };
 
         private string _tourDir;
@@ -167,6 +172,11 @@ namespace Delwaqty.Pos.Wpf
             {
                 w = new AddProductDialog(new ProductCreator(_sync, _state.MerchantId), _products) { Owner = this };
             }
+            else if (dialog == "auth") { var a = AuthWindow.ForTour(false); a.Owner = this; w = a; }
+            else if (dialog == "signup") { var su = AuthWindow.ForTour(true); su.Owner = this; w = su; }
+            else if (dialog == "buy") { var b = BuyWindow.ForTour(); b.Owner = this; w = b; }
+            else if (dialog == "subscription") { var st = SubscriptionStatusWindow.ForTour(); st.Owner = this; w = st; }
+            else if (dialog == "owner") { var o = OwnerActivateWindow.ForTour(); o.Owner = this; w = o; }
             else
             {
                 var receipt = "دلوقتي كاشير - متجر تجريبي\n" +

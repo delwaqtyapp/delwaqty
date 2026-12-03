@@ -35,11 +35,16 @@ namespace Delwaqty.Pos.Core.Licensing
     {
         public const int DefaultGraceDays = 3;
 
-        /// <summary>Statuses that may sell (subject to the expiry clock).</summary>
-        public static readonly string[] ActiveStatuses = { "active", "trial" };
+        /// <summary>
+        /// Statuses that may sell (subject to the expiry clock). "owner" is the
+        /// platform owner's account state (cashier_my_subscription answers
+        /// owner_exempt, App writes "owner"): the owner is never asked for a
+        /// code and must never be locked out of his own cashier.
+        /// </summary>
+        public static readonly string[] ActiveStatuses = { "active", "trial", "owner" };
 
         /// <summary>Statuses that are evaluated against the expiry clock.</summary>
-        public static readonly string[] ClockStatuses = { "active", "trial", "expired" };
+        public static readonly string[] ClockStatuses = { "active", "trial", "expired", "owner" };
 
         public static PosMode Evaluate(ActivationState state, DateTimeOffset nowUtc)
         {
@@ -104,6 +109,11 @@ namespace Delwaqty.Pos.Core.Licensing
         public async Task<RefreshResult> RefreshAsync(ActivationState state, DateTimeOffset nowUtc, TimeSpan? interval = null)
         {
             if (state == null) return null;
+            // Account-based installs carry no license key: their authority is
+            // cashier_my_subscription, refreshed by the account context. Asking
+            // device_link with a null key would come back as an authoritative
+            // denial and revoke a paying (or owner) account, so never ask.
+            if (string.IsNullOrEmpty(state.LicenseKey)) return null;
             if (nowUtc - state.ValidatedAtUtc < (interval ?? DefaultInterval)) return null;
 
             var result = new RefreshResult();

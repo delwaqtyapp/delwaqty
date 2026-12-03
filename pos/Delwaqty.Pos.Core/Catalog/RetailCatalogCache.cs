@@ -129,6 +129,34 @@ namespace Delwaqty.Pos.Core.Catalog
             return hits;
         }
 
+        /// <summary>Every row (used by the local-only item publish sweep).</summary>
+        public List<RetailProduct> All()
+        {
+            var list = new List<RetailProduct>();
+            using (var cmd = _db.CreateCommand())
+            {
+                cmd.CommandText =
+                    "SELECT id, name, name_ar, price, stock, barcode, search_norm, updated_at FROM products;";
+                using (var r = cmd.ExecuteReader())
+                {
+                    while (r.Read()) list.Add(Read(r));
+                }
+            }
+            return list;
+        }
+
+        /// <summary>Drop one row (used when a local-only item gets its server id).</summary>
+        public void Delete(string id)
+        {
+            if (string.IsNullOrEmpty(id)) return;
+            using (var cmd = _db.CreateCommand())
+            {
+                cmd.CommandText = "DELETE FROM products WHERE id = $id;";
+                cmd.Parameters.AddWithValue("$id", id);
+                cmd.ExecuteNonQuery();
+            }
+        }
+
         public RetailProduct ById(string id)
         {
             using (var cmd = _db.CreateCommand())

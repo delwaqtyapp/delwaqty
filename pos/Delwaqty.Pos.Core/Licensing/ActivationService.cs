@@ -31,6 +31,12 @@ namespace Delwaqty.Pos.Core.Licensing
         /// written by another flavor never restores here.
         /// </summary>
         public string Flavor;
+        /// <summary>
+        /// True for a standalone cashier buyer: the account has a subscription
+        /// but no merchant yet, so the shop is local to this device and nothing
+        /// is pushed or pulled until the account becomes a merchant.
+        /// </summary>
+        public bool LocalOnly;
     }
 
     /// <summary>
@@ -265,6 +271,21 @@ namespace Delwaqty.Pos.Core.Licensing
             WriteSeal(state);
             if (session != null)
                 SealedCredentialStore.Save(CredentialPath, session.RefreshToken, session.Email, CredProtector);
+        }
+
+        /// <summary>
+        /// Account-based startup (624): the signed-in account, not a typed key,
+        /// decides which shop this device runs. Writes the same sealed state the
+        /// key flow wrote, so restarts and the existing screens keep working.
+        /// </summary>
+        public void AdoptAccountState(ActivationState state)
+        {
+            if (state == null) throw new ArgumentNullException("state");
+            if (string.IsNullOrEmpty(state.MerchantId)) throw new ArgumentException("merchant id required");
+            _scopeDir = ScopeDirFor(state.MerchantId);
+            Directory.CreateDirectory(_scopeDir);
+            WriteSeal(state);
+            WriteActiveScopePointer(_scopeDir);
         }
 
         /// <summary>Re-seal a mutated state (periodic license refresh, #119).</summary>

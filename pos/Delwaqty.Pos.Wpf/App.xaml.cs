@@ -66,68 +66,12 @@ namespace Delwaqty.Pos.Wpf
                 MessageBox.Show(
                     "تعذر تأمين مجلد بيانات الكاشير. البيانات تعمل لكن المجلد غير محمي بالكامل. " +
                     "اتصل بالدعم.\n" + aclError, "دلوقتي كاشير", MessageBoxButton.OK, MessageBoxImage.Warning);
-            var activation = new ActivationService(rootDir, PosConfig.BuildFlavor);
-            var state = activation.Restore();
-
-            if (state != null && LicenseGuard.Evaluate(state, DateTimeOffset.UtcNow) == PosMode.Locked)
-            {
-                // #119: past the offline cutoff (or suspended from a previous
-                // refresh): try one verified online refresh before asking for
-                // re-activation. Local data is never touched either way.
-                TryOnlineRefresh(activation, state);
-                if (LicenseGuard.Evaluate(state, DateTimeOffset.UtcNow) == PosMode.Locked)
-                    state = null; // forces the activation window below
-            }
-
-            if (state == null)
-            {
-                var win = new ActivationWindow(activation);
-                if (win.ShowDialog() != true)
-                {
-                    Shutdown();
-                    return;
-                }
-                state = win.ActivatedState;
-            }
-
-            // Upgrade completeness: unverifiable legacy flat-layout data with
-            // an unsynced queue must not vanish under a fresh scope. Enter
-            // the visible repair state: no selling, no files touched, until
-            // support runs a verified migration.
-            var repair = activation.LegacyRepairReason(state.MerchantId);
-            if (repair != null)
-            {
-                MessageBox.Show(
-                    "توجد بيانات قديمة غير متزامنة على هذا الجهاز لا يمكن التحقق من التاجر المالك لها.\n" +
-                    "تواصل مع الدعم لترحيلها قبل التشغيل — بياناتك محفوظة كما هي ولم يُمسّ أي ملف.\n\n(" + repair + ")",
-                    "إصلاح البيانات", MessageBoxButton.OK, MessageBoxImage.Warning);
-                Shutdown();
-                return;
-            }
-
-            var main = new MainWindow(activation, state);
-            MainWindow = main;
-            main.Show();
+            // 624: accounts, subscriptions and the trusted clock decide what
+            // opens. The typed-license-key activation window is no longer the
+            // entry point; a platform account signs in and, if it has no shop
+            // yet, runs local-only on this device.
+            StartAccountFlow(rootDir);
         }
 
-        /// <summary>Best-effort one-shot refresh at startup; silent on any failure.</summary>
-        private static void TryOnlineRefresh(ActivationService activation, ActivationState state)
-        {
-            try
-            {
-                string refresh, email;
-                if (!activation.TryLoadRefreshToken(out refresh, out email)) return;
-                var http = new HttpClient { Timeout = TimeSpan.FromSeconds(4) }; // runs before any window: keep an offline start short
-                var auth = new AuthClient(PosConfig.SupabaseUrl, PosConfig.SupabaseAnonKey, http);
-                var sync = new SyncClient(PosConfig.SupabaseUrl, PosConfig.SupabaseAnonKey, http);
-                var session = auth.Refresh(refresh).GetAwaiter().GetResult();
-                activation.SaveRefreshToken(session.RefreshToken, session.Email ?? email);
-                sync.AccessToken = session.AccessToken;
-                state.ValidatedAtUtc = DateTimeOffset.MinValue; // force the refresh
-                new LicenseRefresher(activation, sync)
-                    .RefreshAsync(state, DateTimeOffset.UtcNow).GetAwaiter().GetResult();
-            }
-            catch { /* offline or expired session: the guard's cutoff applies */ }
-        }
     }
 }

@@ -38,6 +38,9 @@ namespace Delwaqty.Pos.Wpf
 
         private readonly ActivationService _activation;
         private readonly ActivationState _state;
+        /// <summary>Set by the account-first startup: used to keep the clock
+        /// and the subscription fresh while running local-only.</summary>
+        internal AccountContext Accounts;
         private readonly HashSet<string> _loggedFailures = new HashSet<string>();
         private readonly string _dataDir;   // the merchant+flavor scope dir (#116)
 
@@ -369,8 +372,12 @@ namespace Delwaqty.Pos.Wpf
 
         private void AddProduct_Click(object sender, RoutedEventArgs e)
         {
-            var creator = new ProductCreator(_sync, _state.MerchantId);
-            var dlg = new AddProductDialog(creator, _products, EnsureSession) { Owner = this };
+            var creator = new ProductCreator(_sync, _state.MerchantId, _state.LocalOnly);
+            // Local-only selling has no server to authenticate against, so the
+            // dialog must not demand a session before adding an item.
+            System.Func<System.Threading.Tasks.Task<bool>> sessionCheck =
+                _state.LocalOnly ? null : (System.Func<System.Threading.Tasks.Task<bool>>)EnsureSession;
+            var dlg = new AddProductDialog(creator, _products, sessionCheck) { Owner = this };
             if (dlg.ShowDialog() == true)
             {
                 StatusText.Text = "تمت إضافة الصنف إلى متجرك على المنصة";
@@ -594,6 +601,19 @@ namespace Delwaqty.Pos.Wpf
 
         private async System.Threading.Tasks.Task SyncNow()
         {
+            if (_state.LocalOnly)
+            {
+                // Standalone buyer: the subscription and the clock still sync
+                // (that is the account level), but there is no shop to push
+                // orders or pull a catalog for until the account becomes a
+                // merchant. Selling, printing and the local journal all work.
+                if (Accounts != null) await Accounts.RefreshAsync();
+                var clockBlocked = Accounts != null && Accounts.ClockDecision != null && !Accounts.ClockDecision.AllowUse;
+                var localMode = clockBlocked ? PosMode.Locked : LicenseGuard.Evaluate(_state, DateTimeOffset.UtcNow);
+                if (localMode != _mode) { _mode = localMode; ApplyMode(); }
+                UpdateSyncBadge();
+                return;
+            }
             if (_syncing) return;
             _syncing = true;
             try
@@ -673,6 +693,30 @@ namespace Delwaqty.Pos.Wpf
 
         private async System.Threading.Tasks.Task<bool> EnsureSession()
         {
+            // Account-first installs (624): the signed-in account is the ONE
+            // token source. Reading the legacy sealed token here instead left
+            // the till's sync client with no token at all, so the outbox never
+            // flushed, the catalog never pulled and sales queued forever.
+            if (Accounts != null)
+            {
+                var account = Accounts.Session;
+                if (account != null && !account.IsExpired(DateTimeOffset.UtcNow))
+                {
+                    _sync.AccessToken = account.AccessToken;
+                    ReloginButton.Visibility = Visibility.Collapsed;
+                    return true;
+                }
+                if (await Accounts.RefreshSessionAsync() && Accounts.Session != null)
+                {
+                    _sync.AccessToken = Accounts.Session.AccessToken;
+                    ReloginButton.Visibility = Visibility.Collapsed;
+                    return true;
+                }
+                _sync.AccessToken = null;
+                ReloginButton.Visibility = Visibility.Visible;
+                StatusText.Text = "انتهت الجلسة — البيع يستمر، والرفع ينتظر تسجيل الدخول من جديد";
+                return false;
+            }
             if (_session != null && !_session.IsExpired(DateTimeOffset.UtcNow))
             {
                 _sync.AccessToken = _session.AccessToken;
@@ -725,6 +769,19 @@ namespace Delwaqty.Pos.Wpf
 
         private async void Relogin_Click(object sender, RoutedEventArgs e)
         {
+            if (Accounts != null)
+            {
+                // Account installs sign in through the account screen, never
+                // through the legacy key dialog.
+                var auth = new AuthWindow(Accounts) { Owner = this };
+                if (auth.ShowDialog() == true && Accounts.SignedIn)
+                {
+                    _sync.AccessToken = Accounts.Session.AccessToken;
+                    ReloginButton.Visibility = Visibility.Collapsed;
+                    await SyncNow();
+                }
+                return;
+            }
             string refresh, email;
             _activation.TryLoadRefreshToken(out refresh, out email);
             var dlg = new SignInAgainDialog(_auth, email) { Owner = this };

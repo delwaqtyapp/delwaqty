@@ -20,11 +20,13 @@ namespace Delwaqty.Pos.Core.Sales
     {
         private readonly SyncClient _client;
         private readonly string _merchantId;
+        private readonly bool _localOnly;
 
-        public ProductCreator(SyncClient client, string merchantId)
+        public ProductCreator(SyncClient client, string merchantId, bool localOnly = false)
         {
             _client = client;
             _merchantId = merchantId;
+            _localOnly = localOnly;
         }
 
         public static string CanonicalBarcode(string barcode)
@@ -50,6 +52,27 @@ namespace Delwaqty.Pos.Core.Sales
                 ["barcode"] = CanonicalBarcode(barcode),
                 ["is_available"] = true,
             });
+            if (_localOnly)
+            {
+                // Standalone buyer (no merchant yet): the item lives in this
+                // device's catalog only. It is never pushed, because there is
+                // no shop on the platform to own it until the account becomes
+                // a merchant.
+                var localId = "local-" + Guid.NewGuid().ToString("N");
+                if (cache != null)
+                {
+                    cache.Upsert(new RetailProduct
+                    {
+                        Id = localId,
+                        Name = string.IsNullOrWhiteSpace(name) ? nameAr.Trim() : name.Trim(),
+                        NameAr = nameAr,
+                        Price = price,
+                        Stock = stock,
+                        Barcode = CanonicalBarcode(barcode),
+                    });
+                }
+                return localId;
+            }
             var json = await _client.RestWriteAsync("POST", "products?select=id", body, "return=representation")
                 .ConfigureAwait(false);
             string id = null;

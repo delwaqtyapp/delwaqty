@@ -1,0 +1,25 @@
+<Window x:Class="Delwaqty.Pos.Wpf.InstaPayQrWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="كود إنستاباي" WindowState="Maximized" WindowStyle="None"
+        ResizeMode="NoResize" Background="White" FlowDirection="RightToLeft"
+        WindowStartupLocation="CenterScreen" KeyDown="Window_KeyDown">
+    <Grid Margin="24">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+        <StackPanel Grid.Row="0" HorizontalAlignment="Center" Margin="0,0,0,12">
+            <TextBlock x:Name="ShopName" FontSize="34" FontWeight="Bold"
+                       HorizontalAlignment="Center" Foreground="#111"/>
+            <TextBlock Text="امسح الكود وحوّل المبلغ على إنستاباي" FontSize="26"
+                       HorizontalAlignment="Center" Foreground="#333" Margin="0,6,0,0"/>
+        </StackPanel>
+        <Image x:Name="QrImage" Grid.Row="1" Stretch="Uniform"
+               HorizontalAlignment="Center" VerticalAlignment="Center"
+               RenderOptions.BitmapScalingMode="NearestNeighbor"/>
+        <TextBlock Grid.Row="2" Text="اضغط Esc أو انقر في أي مكان للإغلاق" FontSize="16"
+                   HorizontalAlignment="Center" Foreground="#777" Margin="0,10,0,0"/>
+    </Grid>
+</Window>

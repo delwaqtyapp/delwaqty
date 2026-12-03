@@ -87,5 +87,45 @@ BEGIN
   EXCEPTION WHEN OTHERS THEN v_err := 'DENIED'; END;
   RESET ROLE;
   ASSERT v_err = 'DENIED', '626H: anon reached the resolver';
+
+  -- 626I: the shared resolver is internal - neither role can call it directly,
+  -- only the two owner functions that carry their own gate.
+  ASSERT NOT has_function_privilege('anon', 'public._cashier_resolve_user(text)', 'EXECUTE'),
+    '626I: anon can execute the shared resolver';
+  ASSERT NOT has_function_privilege('authenticated', 'public._cashier_resolve_user(text)', 'EXECUTE'),
+    '626I: authenticated can execute the shared resolver';
+
+  -- 626J: confirmation and grant cannot drift - the same loosely written phone
+  -- resolves to the account the activation then granted.
+  DECLARE
+    uj uuid := gen_random_uuid();
+  BEGIN
+    INSERT INTO auth.users(id,email) VALUES (uj, uj::text||'@x.i');
+    INSERT INTO public.users(id,email,role,username,phone)
+      VALUES (uj, uj::text||'@x.i','customer','same626','01099998888');
+    PERFORM set_config('request.jwt.claim.sub', uo::text, true);
+    v := public.cashier_owner_resolve('0109 999 8888');
+    ASSERT v->>'user_id' IS NOT DISTINCT FROM uj::text, '626J: resolve phone: ' || v::text;
+    PERFORM public.cashier_owner_activate('0109 999 8888', 1);
+    v := public.cashier_owner_resolve('SAME626');
+    ASSERT v->>'user_id' IS NOT DISTINCT FROM uj::text, '626J: the grant went elsewhere: ' || v::text;
+    ASSERT v->>'plan' IS NOT DISTINCT FROM 'core_monthly', '626J: plan: ' || v::text;
+  END;
+
+  -- 626K: an account that is gone is refused, never reported as ok with empty
+  -- fields (the resolver runs first, and the row read is re-checked).
+  DECLARE
+    ud uuid := gen_random_uuid();
+  BEGIN
+    INSERT INTO auth.users(id,email) VALUES (ud, ud::text||'@x.i');
+    INSERT INTO public.users(id,email,role,username) VALUES (ud, ud::text||'@x.i','customer','gone626');
+    PERFORM set_config('request.jwt.claim.sub', uo::text, true);
+    v := public.cashier_owner_resolve('gone626');
+    ASSERT (v->>'ok')::boolean, '626K: setup: ' || v::text;
+    DELETE FROM public.users WHERE id = ud;
+    BEGIN PERFORM public.cashier_owner_resolve('gone626'); v_err := 'NO_ERROR';
+    EXCEPTION WHEN OTHERS THEN v_err := SQLERRM; END;
+    ASSERT v_err = 'USER_NOT_FOUND', '626K: a deleted account came back as ok: ' || v_err;
+  END;
 END $$;
 ROLLBACK;

@@ -46,21 +46,31 @@ namespace Delwaqty.Pos.Wpf
 
             if (decision.Screen == StartupScreen.BlockedOffline)
             {
-                MessageBox.Show(
-                    "لازم نتصل بالإنترنت مرة لتحديث الساعة قبل فتح الكاشير.\n\n" +
-                    (decision.Reason == "CLOCK_ROLLBACK"
-                        ? "تم اكتشاف تغيير في ساعة الجهاز."
-                        : "مرت أيام بدون اتصال."),
-                    "دلوقتي كاشير", MessageBoxButton.OK, MessageBoxImage.Warning);
+                // One bounded attempt first: most shops just need the retry
+                // they would have made themselves, and nobody should have to
+                // press a button for it. The lock screen is for when that
+                // fails, and it carries the reason and the support number.
                 RunBlocking(accounts.SyncNowAsync(), 12);
                 decision = accounts.Decide();
                 if (decision.Screen == StartupScreen.BlockedOffline)
                 {
-                    MessageBox.Show(
-                        "تعذر ضبط الساعة من الخادم. وصّل الجهاز بالإنترنت ثم افتح البرنامج مرة أخرى.",
-                        "دلوقتي كاشير", MessageBoxButton.OK, MessageBoxImage.Error);
-                    Shutdown();
-                    return;
+                    var locked = new LockWindow(
+                        decision.Reason,
+                        accounts.Catalog != null ? accounts.Catalog.SupportWhatsApp : null,
+                        accounts.ClockDecision != null ? accounts.ClockDecision.SinceSync : (System.TimeSpan?)null,
+                        accounts.Catalog != null ? accounts.Catalog.OfflineHardStopDays : 0);
+                    locked.SyncAsync = async () =>
+                    {
+                        await accounts.SyncNowAsync();
+                        return accounts.Decide().Screen != StartupScreen.BlockedOffline;
+                    };
+                    var unlocked = locked.ShowDialog() == true;
+                    decision = accounts.Decide();
+                    if (!unlocked || decision.Screen == StartupScreen.BlockedOffline)
+                    {
+                        Shutdown();
+                        return;
+                    }
                 }
             }
 

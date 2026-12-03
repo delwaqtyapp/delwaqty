@@ -13,6 +13,7 @@ using Delwaqty.Pos.Core.Close;
 using Delwaqty.Pos.Core.Licensing;
 using Delwaqty.Pos.Core.Sales;
 using Delwaqty.Pos.Core.Sync;
+using Delwaqty.Pos.Core.Time;
 
 namespace Delwaqty.Pos.Wpf
 {
@@ -55,6 +56,10 @@ namespace Delwaqty.Pos.Wpf
         private readonly SyncEngine _engine;
         private readonly LicenseRefresher _licenseRefresher;
         private PosMode _mode = PosMode.Full;
+        /// <summary>One explanation of a locked licence per run, not one per sale attempt (#1383).</summary>
+        private bool _licencePromptShown;
+        /// <summary>Re-entrancy guard for the async pay path (#1380).</summary>
+        private bool _payBusy;
 
         private readonly SaleBuilder _sale = new SaleBuilder();
         private readonly ObservableCollection<SaleLine> _cart = new ObservableCollection<SaleLine>();
@@ -129,10 +134,24 @@ namespace Delwaqty.Pos.Wpf
             {
                 StatusText.Text = "الترخيص منتهي — فترة سماح. جدد الاشتراك قريباً.";
             }
+            // #1385: the "already explained" flag lasts only as long as the lock,
+            // so a later lapse gets the full explanation and the manual route to
+            // the subscription screen again.
+            if (_mode != PosMode.Locked) _licencePromptShown = false;
             UpdateLicenseBadge();
         }
 
-        private bool EnsureSellingAllowed()
+        /// <summary>
+        /// The anti-crack clock is the one gate that may stop a sale; a network
+        /// failure never is (owner rule, 2026-12-03). Reads the decision the
+        /// last clock sync left behind.
+        /// </summary>
+        private bool ClockBlocked()
+        {
+            return Accounts != null && Accounts.ClockDecision != null && !Accounts.ClockDecision.AllowUse;
+        }
+
+        private async System.Threading.Tasks.Task<bool> EnsureSellingAllowedAsync()
         {
             // #120 migration: a failed legacy import means local data is in a
             // repair state — never sell on top of it.
@@ -146,13 +165,107 @@ namespace Delwaqty.Pos.Wpf
             // #119 follow-up: re-evaluate against the clock on EVERY mutation,
             // independent of network or the refresh timer — an offline session
             // must stop selling the moment expiry/grace passes.
-            var nowMode = LicenseGuard.Evaluate(_state, DateTimeOffset.UtcNow);
+            // #1384: the clock term belongs here too — without it every click
+            // overwrote the clock-locked mode with the licence result and a
+            // shop at the hard stop sold one sale per click.
+            var nowMode = ClockBlocked() ? PosMode.Locked : LicenseGuard.Evaluate(_state, DateTimeOffset.UtcNow);
             if (nowMode != _mode) { _mode = nowMode; ApplyMode(); }
             if (_mode != PosMode.Locked) return true;
-            MessageBox.Show(this,
-                "الترخيص موقوف أو منتهي. البيع متوقف حتى التجديد — البيانات المحلية محفوظة.",
-                "الترخيص", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return await ExplainLockedAsync(); // a refresh may have renewed it
+        }
+
+        /// <summary>
+        /// Mid-session, the shop hears the real cause and gets the action that
+        /// can actually fix it: the clock heals itself on the next successful
+        /// sync, while an ended licence needs a renewal - never tell a shop to
+        /// sync when the answer is renew (#1376). There is no lock screen here:
+        /// a modal that cannot unlock would be a dead end (#1375). Everything
+        /// is awaited on the dispatcher, never blocked on it (#1380).
+        /// Returns true when the licence came back and the sale may go ahead.
+        /// </summary>
+        private async System.Threading.Tasks.Task<bool> ExplainLockedAsync()
+        {
+            if (ClockBlocked())
+            {
+                // #1387: try once right here, so the first click heals instead
+                // of the shop waiting for the next tick to notice it is online.
+                if (Accounts != null)
+                {
+                    try { await Accounts.SyncNowAsync(); } catch { }
+                    if (!ClockBlocked())
+                    {
+                        _mode = LicenseGuard.Evaluate(_state, DateTimeOffset.UtcNow);
+                        ApplyMode();
+                        return _mode != PosMode.Locked;
+                    }
+                }
+                MessageBox.Show(this,
+                    "البيع متوقف مؤقتاً لحد ما نتأكد من ساعة الجهاز.\n" +
+                    "وصّل الجهاز بالإنترنت — البرنامج هيحاول المزامنة لوحده، وبعدها البيع يكمل عادي.",
+                    "دلوقتي كاشير", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return false;
+            }
+
+            // #1383: once is a conversation, twice is nagging. After the first
+            // explanation the shop gets one short line per attempt.
+            if (_licencePromptShown)
+            {
+                var again = MessageBox.Show(this,
+                    "البيع متوقف — الاشتراك محتاج تجديد. البيانات المحلية محفوظة.\n\n" +
+                    "تحب تفتح شاشة الاشتراك؟",
+                    "دلوقتي كاشير", MessageBoxButton.YesNo, MessageBoxImage.Warning);
+                if (again == MessageBoxResult.Yes && Accounts != null)
+                {
+                    new SubscriptionStatusWindow(Accounts) { Owner = this }.ShowDialog();
+                    if (await RefreshLicenceAsync()) return true;
+                }
+                return false;
+            }
+            _licencePromptShown = true;
+
+            var answer = MessageBox.Show(this,
+                "الاشتراك خلص أو موقوف — البيع متوقف لحد التجديد.\n" +
+                "البيانات المحلية كلها محفوظة.\n\n" +
+                "تحب نحدّث حالة الاشتراك من السيرفر دلوقتي؟",
+                "دلوقتي كاشير", MessageBoxButton.YesNo, MessageBoxImage.Warning);
+            if (answer == MessageBoxResult.Yes && await RefreshLicenceAsync()) return true;
+
+            if (Accounts != null)
+            {
+                new SubscriptionStatusWindow(Accounts) { Owner = this }.ShowDialog();
+                if (await RefreshLicenceAsync()) return true;
+            }
             return false;
+        }
+
+        /// <summary>
+        /// Re-read the subscription and take it into the state the guard reads,
+        /// so a renewal bought while the till is open lets the sale continue
+        /// without a restart (#1375). Awaited, never blocked: RefreshAsync
+        /// resumes on this dispatcher (#1380).
+        /// </summary>
+        private async System.Threading.Tasks.Task<bool> RefreshLicenceAsync()
+        {
+            if (Accounts == null) return false;
+            try
+            {
+                await Accounts.RefreshAsync();
+            }
+            catch
+            {
+                return false;
+            }
+            var sub = Accounts.Subscription;
+            if (sub == null) return false;
+            _state.Status = AccountStatusMap.From(sub);
+            _state.ExpiresAt = sub.Lifetime || sub.IsOwnerExempt ? (DateTimeOffset?)null : sub.ExpiresAt;
+            _state.Pro = sub.Entitled;
+            _state.Plan = sub.Plan;
+            _state.ValidatedAtUtc = DateTimeOffset.UtcNow;
+            // The clock still wins: a renewal never buys past a hard stop.
+            _mode = ClockBlocked() ? PosMode.Locked : LicenseGuard.Evaluate(_state, DateTimeOffset.UtcNow);
+            ApplyMode();
+            return _mode != PosMode.Locked;
         }
 
         private void ConfigureFlavor()
@@ -279,9 +392,25 @@ namespace Delwaqty.Pos.Wpf
             TotalText.Text = _sale.Total.ToString("0.##");
         }
 
-        private void Pay_Click(object sender, RoutedEventArgs e)
+        private async void Pay_Click(object sender, RoutedEventArgs e)
         {
-            if (!EnsureSellingAllowed()) return;
+            // The guard awaits now, so the UI stays live across the refresh:
+            // a second click must not start a second sale (#1380).
+            if (_payBusy) return;
+            _payBusy = true;
+            try
+            {
+                await PayCoreAsync();
+            }
+            finally
+            {
+                _payBusy = false;
+            }
+        }
+
+        private async System.Threading.Tasks.Task PayCoreAsync()
+        {
+            if (!await EnsureSellingAllowedAsync()) return;
             if (_sale.Lines.Count == 0)
             {
                 CartNote.Text = "الفاتورة فارغة";
@@ -297,7 +426,7 @@ namespace Delwaqty.Pos.Wpf
             // #119 follow-up: the dialog can stay open across a grace cutoff
             // or a suspension — re-evaluate the license AFTER it closes and
             // BEFORE anything is committed.
-            if (!EnsureSellingAllowed()) return;
+            if (!await EnsureSellingAllowedAsync()) return;
 
             // A brand-new customer from the payment dialog gets a stable
             // client id (the op id); the sale already references it (#118).
@@ -386,9 +515,9 @@ namespace Delwaqty.Pos.Wpf
             }
         }
 
-        private void PriceChange_Click(object sender, RoutedEventArgs e)
+        private async void PriceChange_Click(object sender, RoutedEventArgs e)
         {
-            if (!EnsureSellingAllowed()) return; // price mutation: license-gated
+            if (!await EnsureSellingAllowedAsync()) return; // price mutation: license-gated
             var row = StockResults.SelectedItem as SearchRow;
             if (row == null || row.ProductId == null) { StatusText.Text = "اختر صنفاً مسجلاً أولاً"; return; }
             var price = InputDialog.AskAmount(this, "تغيير السعر", "السعر الجديد:", row.Price.ToString("0.##"));
@@ -608,8 +737,7 @@ namespace Delwaqty.Pos.Wpf
                 // orders or pull a catalog for until the account becomes a
                 // merchant. Selling, printing and the local journal all work.
                 if (Accounts != null) await Accounts.RefreshAsync();
-                var clockBlocked = Accounts != null && Accounts.ClockDecision != null && !Accounts.ClockDecision.AllowUse;
-                var localMode = clockBlocked ? PosMode.Locked : LicenseGuard.Evaluate(_state, DateTimeOffset.UtcNow);
+                var localMode = ClockBlocked() ? PosMode.Locked : LicenseGuard.Evaluate(_state, DateTimeOffset.UtcNow);
                 if (localMode != _mode) { _mode = localMode; ApplyMode(); }
                 UpdateSyncBadge();
                 return;
@@ -621,7 +749,19 @@ namespace Delwaqty.Pos.Wpf
                 // #119 follow-up: the license clock is evaluated on every
                 // sync tick BEFORE any network step — a failed session
                 // refresh must never leave a stale mode past expiry/grace.
-                var clockMode = LicenseGuard.Evaluate(_state, DateTimeOffset.UtcNow);
+                // #1381: the anti-crack clock is live mid-session here too, not
+                // only in the local-only branch. Try the online clock sync when
+                // one is due (offline it just falls back to the local decision),
+                // then let the clock close the till if the hard stop was hit —
+                // the clock is the ONLY thing allowed to stop a sale (owner
+                // rule, never connectivity).
+                if (Accounts != null)
+                {
+                    var decision = Accounts.ClockDecision;
+                    if (decision == null || decision.RequireOnlineSync || decision.Status == ClockStatus.SyncDue)
+                        await Accounts.SyncNowAsync();
+                }
+                var clockMode = ClockBlocked() ? PosMode.Locked : LicenseGuard.Evaluate(_state, DateTimeOffset.UtcNow);
                 if (clockMode != _mode) { _mode = clockMode; ApplyMode(); }
 
                 if (_localDb.RepairState != null) { UpdateSyncBadge(); return; }
@@ -633,9 +773,11 @@ namespace Delwaqty.Pos.Wpf
                 // mode is re-evaluated after ANY outcome: refreshed, denied,
                 // or skipped (null) — the clock moved regardless.
                 var refreshed = await _licenseRefresher.RefreshAsync(_state, DateTimeOffset.UtcNow);
-                var newMode = refreshed != null
-                    ? refreshed.Mode
-                    : LicenseGuard.Evaluate(_state, DateTimeOffset.UtcNow);
+                var newMode = ClockBlocked()
+                    ? PosMode.Locked
+                    : refreshed != null
+                        ? refreshed.Mode
+                        : LicenseGuard.Evaluate(_state, DateTimeOffset.UtcNow);
                 if (newMode != _mode)
                 {
                     _mode = newMode;

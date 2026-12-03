@@ -116,7 +116,7 @@ BEGIN
     FROM pg_proc p
    WHERE p.oid = 'public.cashier_license_issue(uuid,text,integer,boolean)'::regprocedure;
   IF v_md5 IS DISTINCT FROM 'b963cdf793781c20f6d7e227031656d8' THEN
-    RAISE EXCEPTION '635 post-check failed: unexpected body (%s)', v_md5;
+    RAISE EXCEPTION '635 post-check failed: unexpected body (%)', v_md5;
   END IF;
 END
 $post$;

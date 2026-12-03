@@ -44,3 +44,6 @@ verify_jwt = true
 # redeploy cannot flip it.
 [functions.auth-login-identifier]
 verify_jwt = true
+
+[functions.cashier-staff-login]
+verify_jwt = true

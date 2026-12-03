@@ -2272,6 +2272,7 @@
   "enterPhoneHint": "e.g. 01012345678",
   "enterNoteHint": "Optional note for the driver",
   "seatsLabel": "seats",
+  "rateProvider": "Rate your provider",
   "rateService": "Rate this service",
   "rateUs": "Rate Us",
   "moderationSection": "Content Moderation",

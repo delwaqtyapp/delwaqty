@@ -6,12 +6,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
 import 'package:delwaqty/features/customer/home_services/domain/entities/service_booking.dart';
+import 'package:delwaqty/features/customer/home_services/domain/entities/service_review.dart';
+import 'package:delwaqty/features/customer/home_services/data/repositories/service_review_repository_impl.dart';
+import 'package:delwaqty/features/customer/home_services/presentation/pages/service_reviews_page.dart';
 import 'package:delwaqty/features/customer/home_services/data/repositories/service_booking_repository_impl.dart';
 import 'package:delwaqty/shared/widgets/animated_fade_in.dart';
 import 'package:delwaqty/shared/widgets/app_loader.dart';
 import 'package:delwaqty/shared/widgets/glass_card.dart';
 import 'package:delwaqty/shared/widgets/premium_empty_state.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
+import 'package:delwaqty/features/customer/commerce/presentation/widgets/rating_stars.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
 
 final myServiceBookingsProvider = FutureProvider<List<ServiceBooking>>((
@@ -70,10 +74,43 @@ class MyServiceBookingsPage extends ConsumerWidget {
     }
   }
 
+  /// Opens the shared review sheet for one completed booking. The booking id
+  /// goes with it: the server accepts a review only against a completed
+  /// booking, and carrying it links the review to the visit it came from.
+  void _rateProvider(
+    BuildContext context,
+    ServiceBooking booking,
+    ServiceReview? myReview,
+  ) {
+    final theme = Theme.of(context);
+    showModalBottomSheet<void>(
+      context: context,
+      useRootNavigator: true,
+      isScrollControlled: true,
+      backgroundColor: theme.colorScheme.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (_) => WriteServiceReviewSheet(
+        categoryType: booking.categoryType.name,
+        providerId: booking.providerId,
+        providerName: booking.providerName,
+        bookingId: booking.id,
+        initialRating: myReview?.rating.round(),
+        initialComment: myReview?.comment,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
     final bookingsAsync = ref.watch(myServiceBookingsProvider);
+    // One query for every review this user wrote, so each completed booking
+    // shows the rating it already has instead of a fresh one per card.
+    final myReviews =
+        ref.watch(myServiceReviewsProvider).asData?.value ??
+        const <String, ServiceReview>{};
 
     return Scaffold(
       appBar: AppBar(title: Text(l10n.myBookings)),
@@ -100,12 +137,19 @@ class MyServiceBookingsPage extends ConsumerWidget {
               padding: const EdgeInsets.all(16),
               itemCount: bookings.length,
               itemBuilder: (context, index) {
+                final booking = bookings[index];
+                final myReview =
+                    myReviews[serviceReviewKey(
+                      booking.categoryType.name,
+                      booking.providerId,
+                    )];
                 return AnimatedFadeIn(
                   delay: Duration(milliseconds: index * 50),
                   child: _BookingCard(
-                    booking: bookings[index],
-                    onCancel: () =>
-                        _cancelBooking(context, ref, bookings[index]),
+                    booking: booking,
+                    myReview: myReview,
+                    onCancel: () => _cancelBooking(context, ref, booking),
+                    onRate: () => _rateProvider(context, booking, myReview),
                   ),
                 );
               },
@@ -118,10 +162,17 @@ class MyServiceBookingsPage extends ConsumerWidget {
 }
 
 class _BookingCard extends StatelessWidget {
-  const _BookingCard({required this.booking, required this.onCancel});
+  const _BookingCard({
+    required this.booking,
+    required this.onCancel,
+    required this.onRate,
+    this.myReview,
+  });
 
   final ServiceBooking booking;
+  final ServiceReview? myReview;
   final VoidCallback onCancel;
+  final VoidCallback onRate;
 
   @override
   Widget build(BuildContext context) {
@@ -217,6 +268,23 @@ class _BookingCard extends StatelessWidget {
                   ),
                   child: Text(l10n.cancel),
                 ),
+              ),
+            ],
+            if (booking.status == BookingStatus.completed) ...[
+              const SizedBox(height: 8),
+              Align(
+                alignment: AlignmentDirectional.centerEnd,
+                child: myReview == null
+                    ? FilledButton.tonalIcon(
+                        onPressed: onRate,
+                        icon: const Icon(Icons.star_rounded, size: 18),
+                        label: Text(l10n.rateProvider),
+                      )
+                    : TextButton.icon(
+                        onPressed: onRate,
+                        icon: RatingStars(rating: myReview!.rating, size: 16),
+                        label: Text(l10n.edit),
+                      ),
               ),
             ],
           ],

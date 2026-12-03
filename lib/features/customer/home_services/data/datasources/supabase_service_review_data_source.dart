@@ -80,6 +80,28 @@ class SupabaseServiceReviewDataSource {
     return ServiceReview.fromJson(data);
   }
 
+  /// Every review the current user has written, keyed by
+  /// [serviceReviewKey]. One query backs a whole bookings list.
+  Future<Map<String, ServiceReview>> getMyServiceReviews() async {
+    final userId = _client.auth.currentUser?.id;
+    if (userId == null) return const {};
+    // Newest first: the list caps at 200, and an edited review must stay in
+    // that window rather than fall off the end by its original date.
+    final data = await _client
+        .from('service_reviews')
+        .select()
+        .eq('user_id', userId)
+        .order('updated_at', ascending: false, nullsFirst: false)
+        .limit(200);
+    final byScope = <String, ServiceReview>{};
+    for (final row in (data as List)) {
+      final review = ServiceReview.fromJson(row as Map<String, dynamic>);
+      byScope[serviceReviewKey(review.categoryType, review.providerId)] =
+          review;
+    }
+    return byScope;
+  }
+
   /// Whether the current user has a completed booking in this scope. The
   /// service_reviews INSERT policy requires one before it accepts a review;
   /// the UI asks first so it can explain the rule instead of failing on

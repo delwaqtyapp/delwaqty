@@ -55,6 +55,15 @@ class ServiceReviewRepositoryImpl implements ServiceReviewRepository {
   }
 
   @override
+  Future<Map<String, ServiceReview>> getMyServiceReviews() async {
+    try {
+      return await _dataSource.getMyServiceReviews();
+    } catch (e) {
+      throw ServerException(message: 'getMyServiceReviews failed: $e');
+    }
+  }
+
+  @override
   Future<bool> hasCompletedBooking(
     String categoryType, {
     String? providerId,
@@ -112,6 +121,12 @@ final serviceReviewsProvider =
           .watch(serviceReviewRepositoryProvider)
           .getServiceReviews(scope.categoryType, providerId: scope.providerId),
     );
+
+/// The current user's reviews keyed by [serviceReviewKey], so a list of
+/// completed bookings can show the rating each one already has.
+final myServiceReviewsProvider = FutureProvider<Map<String, ServiceReview>>(
+  (ref) => ref.watch(serviceReviewRepositoryProvider).getMyServiceReviews(),
+);
 
 final serviceReviewSummaryProvider =
     FutureProvider.family<ServiceReviewSummary, ServiceReviewScope>(

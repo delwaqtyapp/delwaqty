@@ -364,7 +364,7 @@ class _MyReviewCard extends ConsumerWidget {
                         top: Radius.circular(20),
                       ),
                     ),
-                    builder: (_) => _WriteServiceReviewSheet(
+                    builder: (_) => WriteServiceReviewSheet(
                       categoryType: categoryType,
                       providerId: providerId,
                     ),
@@ -387,21 +387,39 @@ class _MyReviewCard extends ConsumerWidget {
   }
 }
 
-class _WriteServiceReviewSheet extends ConsumerStatefulWidget {
-  const _WriteServiceReviewSheet({required this.categoryType, this.providerId});
+/// Writes or edits one service review. Public so the bookings list can open
+/// it straight from a completed booking, with the booking id attached (the
+/// server accepts a review only against a completed booking) and the
+/// existing rating prefilled.
+class WriteServiceReviewSheet extends ConsumerStatefulWidget {
+  const WriteServiceReviewSheet({
+    required this.categoryType,
+    this.providerId,
+    this.providerName,
+    this.bookingId,
+    this.initialRating,
+    this.initialComment,
+    super.key,
+  });
 
   final String categoryType;
   final String? providerId;
+  final String? providerName;
+  final String? bookingId;
+  final int? initialRating;
+  final String? initialComment;
 
   @override
-  ConsumerState<_WriteServiceReviewSheet> createState() =>
+  ConsumerState<WriteServiceReviewSheet> createState() =>
       _WriteServiceReviewSheetState();
 }
 
 class _WriteServiceReviewSheetState
-    extends ConsumerState<_WriteServiceReviewSheet> {
-  int _rating = 5;
-  final _commentController = TextEditingController();
+    extends ConsumerState<WriteServiceReviewSheet> {
+  late int _rating = (widget.initialRating ?? 5).clamp(1, 5).toInt();
+  late final _commentController = TextEditingController(
+    text: widget.initialComment ?? '',
+  );
   bool _isSubmitting = false;
 
   @override
@@ -448,7 +466,12 @@ class _WriteServiceReviewSheetState
             ),
             const SizedBox(height: 4),
             Text(
-              serviceTypeLabel(_parseType(widget.categoryType), l10n),
+              [
+                serviceTypeLabel(_parseType(widget.categoryType), l10n),
+                if (widget.providerName != null &&
+                    widget.providerName!.isNotEmpty)
+                  widget.providerName!,
+              ].join(' · '),
               style: theme.textTheme.bodyMedium?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
               ),
@@ -539,6 +562,7 @@ class _WriteServiceReviewSheetState
         userName: userName,
         categoryType: widget.categoryType,
         providerId: widget.providerId,
+        bookingId: widget.bookingId,
         rating: _rating,
         comment: comment,
       );
@@ -551,6 +575,8 @@ class _WriteServiceReviewSheetState
         ref.invalidate(serviceReviewsProvider(scope));
         ref.invalidate(serviceReviewSummaryProvider(scope));
         ref.invalidate(myServiceReviewProvider(scope));
+        // Keeps the rating shown on the bookings list in step with the sheet.
+        ref.invalidate(myServiceReviewsProvider);
         AppSnackbar.success(context, message: l10n.reviewSubmitted);
         Navigator.pop(context);
       }

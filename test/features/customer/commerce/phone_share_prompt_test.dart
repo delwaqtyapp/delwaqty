@@ -51,13 +51,18 @@ class _FakePhoneSharing extends PhoneSharingRepository {
   }
 }
 
-Widget _app(_FakePhoneSharing repo) {
+Widget _app(
+  _FakePhoneSharing repo, {
+  PhoneShareAudience audience = PhoneShareAudience.customer,
+}) {
   return ProviderScope(
     overrides: [phoneSharingRepositoryProvider.overrideWithValue(repo)],
     child: MaterialApp(
       localizationsDelegates: AppLocalizations.localizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
-      home: const Scaffold(body: PhoneSharePrompt(orderId: 'order-1')),
+      home: Scaffold(
+        body: PhoneSharePrompt(orderId: 'order-1', audience: audience),
+      ),
     ),
   );
 }
@@ -128,5 +133,24 @@ void main() {
     await tester.pump();
 
     expect(find.text('Share your number with the captain?'), findsNothing);
+  });
+
+  test('the offer is gated to live orders', () {
+    expect(orderNumberShareIsLive('delivering'), isTrue);
+    expect(orderNumberShareIsLive('picked_up'), isTrue);
+    expect(orderNumberShareIsLive('confirmed'), isTrue);
+    expect(orderNumberShareIsLive('delivered'), isFalse);
+    expect(orderNumberShareIsLive('completed'), isFalse);
+    expect(orderNumberShareIsLive('cancelled'), isFalse);
+    expect(orderNumberShareIsLive(null), isFalse);
+  });
+
+  testWidgets('the captain gets the mirrored offer', (tester) async {
+    await tester.pumpWidget(
+      _app(_FakePhoneSharing(), audience: PhoneShareAudience.captain),
+    );
+    await tester.pump();
+
+    expect(find.text('Share your number with the customer?'), findsOneWidget);
   });
 }

@@ -32,6 +32,7 @@ import 'package:delwaqty/features/driver/presentation/widgets/cash_collection_ca
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/services/maps/maps_service.dart';
 import 'package:delwaqty/shared/widgets/shimmer_loading.dart';
+import 'package:delwaqty/features/_shared/privacy/phone_share_prompt.dart';
 
 /// The driver may cancel only while the delivery is still theirs to act on.
 /// Once it is delivered (proof submitted) or completed, cancel is support's
@@ -441,6 +442,13 @@ class _DriverDeliveryDetailPageState
               return ListView(
                 padding: const EdgeInsets.all(16),
                 children: [
+                  // Number sharing (644): the captain chooses too, one order
+                  // at a time, exactly like the customer's prompt.
+                  if (orderNumberShareIsLive(order.status))
+                    PhoneSharePrompt(
+                      orderId: order.id,
+                      audience: PhoneShareAudience.captain,
+                    ),
                   // Live Delivery Map Section
                   Text(
                     l10n.liveDeliveryMapTitle,

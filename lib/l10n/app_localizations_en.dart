@@ -2160,6 +2160,24 @@ class AppLocalizationsEn extends AppLocalizations {
       'Your number is shared with the captain for this order.';
 
   @override
+  String get captainSharePhoneSetting => 'Share my number with the customer';
+
+  @override
+  String get captainSharePhoneSettingSubtitle =>
+      'Off by default. Turn it on to show your number to the customer while you are delivering.';
+
+  @override
+  String get captainPhoneShareTitle => 'Share your number with the customer?';
+
+  @override
+  String get captainPhoneShareBody =>
+      'They can call you if they cannot find the pickup. We share it for this order only.';
+
+  @override
+  String get captainPhoneShareDone =>
+      'Your number is shared with the customer for this order.';
+
+  @override
   String get currentLocation => 'Current Location';
 
   @override

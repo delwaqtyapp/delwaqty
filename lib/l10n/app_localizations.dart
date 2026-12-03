@@ -4166,6 +4166,36 @@ abstract class AppLocalizations {
   /// **'Your number is shared with the captain for this order.'**
   String get phoneShareDone;
 
+  /// No description provided for @captainSharePhoneSetting.
+  ///
+  /// In en, this message translates to:
+  /// **'Share my number with the customer'**
+  String get captainSharePhoneSetting;
+
+  /// No description provided for @captainSharePhoneSettingSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Off by default. Turn it on to show your number to the customer while you are delivering.'**
+  String get captainSharePhoneSettingSubtitle;
+
+  /// No description provided for @captainPhoneShareTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Share your number with the customer?'**
+  String get captainPhoneShareTitle;
+
+  /// No description provided for @captainPhoneShareBody.
+  ///
+  /// In en, this message translates to:
+  /// **'They can call you if they cannot find the pickup. We share it for this order only.'**
+  String get captainPhoneShareBody;
+
+  /// No description provided for @captainPhoneShareDone.
+  ///
+  /// In en, this message translates to:
+  /// **'Your number is shared with the customer for this order.'**
+  String get captainPhoneShareDone;
+
   /// No description provided for @currentLocation.
   ///
   /// In en, this message translates to:

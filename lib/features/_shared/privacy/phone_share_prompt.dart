@@ -5,16 +5,33 @@ import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:delwaqty/features/customer/settings/data/phone_sharing_repository.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 
+/// Which side of an order the prompt speaks to.
+enum PhoneShareAudience { customer, captain }
+
+/// Whether an order is still live enough to offer number sharing. A finished
+/// order must never write a sharing answer, so callers gate on this.
+bool orderNumberShareIsLive(String? status) =>
+    status != null &&
+    status != 'delivered' &&
+    status != 'completed' &&
+    status != 'cancelled';
+
 /// One-tap offer to share the member's number with the other side of an order.
 ///
 /// Shown while the order is live, only when nothing is shared yet: the
 /// standing preference is off and this order has no answer. "Not now" records
 /// the decline for this order, so the offer does not come back on every
-/// visit.
+/// visit. Both sides get the same choice: the customer offers their number to
+/// the captain, the captain offers theirs to the customer.
 class PhoneSharePrompt extends ConsumerStatefulWidget {
-  const PhoneSharePrompt({super.key, required this.orderId});
+  const PhoneSharePrompt({
+    super.key,
+    required this.orderId,
+    this.audience = PhoneShareAudience.customer,
+  });
 
   final String orderId;
+  final PhoneShareAudience audience;
 
   @override
   ConsumerState<PhoneSharePrompt> createState() => _PhoneSharePromptState();
@@ -22,6 +39,8 @@ class PhoneSharePrompt extends ConsumerStatefulWidget {
 
 class _PhoneSharePromptState extends ConsumerState<PhoneSharePrompt> {
   bool _saving = false;
+
+  bool get _forCaptain => widget.audience == PhoneShareAudience.captain;
 
   Future<void> _answer(OrderShareChoice choice) async {
     if (_saving) return;
@@ -34,7 +53,9 @@ class _PhoneSharePromptState extends ConsumerState<PhoneSharePrompt> {
       ref.invalidate(orderShareChoiceProvider(widget.orderId));
       if (!mounted) return;
       if (choice == OrderShareChoice.share) {
-        context.showAppSnackBar(l10n.phoneShareDone);
+        context.showAppSnackBar(
+          _forCaptain ? l10n.captainPhoneShareDone : l10n.phoneShareDone,
+        );
       }
     } catch (_) {
       if (!mounted) return;
@@ -75,7 +96,9 @@ class _PhoneSharePromptState extends ConsumerState<PhoneSharePrompt> {
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  l10n.phoneShareTitle,
+                  _forCaptain
+                      ? l10n.captainPhoneShareTitle
+                      : l10n.phoneShareTitle,
                   style: context.textTheme.bodyMedium?.copyWith(
                     fontWeight: FontWeight.w700,
                     color: cs.onSurface,
@@ -86,7 +109,7 @@ class _PhoneSharePromptState extends ConsumerState<PhoneSharePrompt> {
           ),
           const SizedBox(height: 6),
           Text(
-            l10n.phoneShareBody,
+            _forCaptain ? l10n.captainPhoneShareBody : l10n.phoneShareBody,
             style: context.textTheme.bodySmall?.copyWith(
               color: cs.onSurfaceVariant,
             ),

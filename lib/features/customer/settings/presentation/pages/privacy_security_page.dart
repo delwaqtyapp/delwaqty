@@ -111,7 +111,8 @@ class PrivacySecurityPage extends ConsumerWidget {
     );
   }
 
-  /// Number sharing (640): opt-in, hidden by default.
+  /// Number sharing (640/644). One switch for both sides of an order; only
+  /// the wording follows the role, because everyone chooses for themselves.
   Widget _buildSharingTile(
     BuildContext context,
     WidgetRef ref,
@@ -121,6 +122,10 @@ class PrivacySecurityPage extends ConsumerWidget {
     final sharing = ref.watch(sharePhoneDuringOrdersProvider);
     final value = sharing.value ?? false;
     final failed = sharing.hasError;
+    final role = ref
+        .watch(authStateProvider)
+        .whenOrNull(authenticated: (u) => u.role);
+    final isCaptain = role == 'driver' || role == 'captain';
 
     Future<void> toggle() async {
       try {
@@ -140,10 +145,14 @@ class PrivacySecurityPage extends ConsumerWidget {
     return _buildNavTile(
       context,
       icon: Icons.phone_iphone_rounded,
-      title: l10n.sharePhoneWithCaptain,
+      title: isCaptain
+          ? l10n.captainSharePhoneSetting
+          : l10n.sharePhoneWithCaptain,
       subtitle: failed
           ? l10n.somethingWentWrong
-          : l10n.sharePhoneWithCaptainSubtitle,
+          : (isCaptain
+                ? l10n.captainSharePhoneSettingSubtitle
+                : l10n.sharePhoneWithCaptainSubtitle),
       // A failed read must not look like "off": offer a retry instead of a
       // switch showing a state nobody verified.
       trailingWidget: failed

@@ -1,0 +1,146 @@
+name: Harness suites
+
+# The harness suites (439/441/442) are DISPOSABLE-DATABASE-ONLY: each one
+# is applied by supabase/harness/<n>_harness.sh against a throwaway clone of a
+# template database that holds migrations 000..430, and each needs state the
+# generic pgTAP job does not build. They cannot run in that job, and until this
+# workflow existed they ran nowhere. This job builds the template and runs them
+# for real.
+#
+# The template is the postgres database itself after a normal `supabase db
+# start` limited to migrations 000..430, cloned into h435_template. Building it
+# that way matters: the CLI applies 000_baseline as the stack's admin role in
+# the postgres database, which is the only database where pg_cron can be
+# installed ("can only create extension in database postgres"). A template
+# database built by replaying the files with psql cannot satisfy that line, and
+# a dump/restore cannot reproduce the admin-owned objects at all.
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - 'supabase/**'
+      - '.github/workflows/harness-suites.yml'
+  pull_request:
+    branches: [master]
+    paths:
+      - 'supabase/**'
+      - '.github/workflows/harness-suites.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  harness:
+    name: Harness suites (439/441/442)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      ADMIN_URL: postgresql://postgres:postgres@localhost:54322/postgres
+      SUPER_URL: postgresql://supabase_admin:postgres@localhost:54322/postgres
+      TPL_URL: postgresql://postgres:postgres@localhost:54322/h435_template
+      HARNESS_CONFIRM_DISPOSABLE: 'yes'
+      # Frozen: no migration numbered 430 or below will ever be added, so the
+      # template must carry exactly this many applied migrations.
+      EXPECTED_TEMPLATE_MIGRATIONS: '147'
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 3.2.0
+
+      - name: Start local Supabase at migration 430
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/later-migrations
+          for f in supabase/migrations/*.sql; do
+            base="$(basename "$f")"
+            version="${base%%_*}"
+            number="${version%%[a-z]*}"
+            case "$number" in
+              ''|*[!0-9]*) continue ;;
+            esac
+            if [ "$number" -gt 430 ]; then
+              mv "$f" /tmp/later-migrations/
+            fi
+          done
+          echo "held back $(ls /tmp/later-migrations | wc -l) later migration files"
+          supabase db start
+          # Put them back: the harness scripts apply 439, 441 and the rest by
+          # path, so the working tree has to carry them again.
+          mv /tmp/later-migrations/* supabase/migrations/
+          rmdir /tmp/later-migrations
+          test -f supabase/migrations/441_login_identifier_no_email.sql
+
+      - name: Clone h435_template
+        run: |
+          set -euo pipefail
+          # The stack holds sessions on the postgres database, so they are ended
+          # as the admin role first and the clone is retried a few times.
+          psql "$SUPER_URL" -X -q -c 'select current_user' >/dev/null
+          created=0
+          for attempt in 1 2 3 4 5; do
+            psql "$SUPER_URL" -X -q -c \
+              "select pg_terminate_backend(pid) from pg_stat_activity where datname = 'postgres' and pid <> pg_backend_pid()" \
+              >/dev/null 2>&1 || true
+            if psql "$SUPER_URL" -X -q -v ON_ERROR_STOP=1 -c 'CREATE DATABASE h435_template TEMPLATE postgres'; then
+              created=1
+              break
+            fi
+            sleep 3
+          done
+          test "$created" = 1
+          # The clone belongs to supabase_admin; the harness scripts connect as
+          # postgres and create databases from it.
+          psql "$SUPER_URL" -v ON_ERROR_STOP=1 -X -q -c 'ALTER DATABASE h435_template OWNER TO postgres'
+          # The cloned auth tables still belong to supabase_admin, and 444 adds a
+          # local encrypted_password stub to auth.users. A blanket REASSIGN OWNED
+          # is refused (extension objects are required by the database system), so
+          # only the auth schema's tables and sequences change hands.
+          # SAFETY: this handover is only sound inside this disposable local stack.
+          # Never copy it into a migration or any script that runs elsewhere.
+          psql postgresql://supabase_admin:postgres@localhost:54322/h435_template \
+            -v ON_ERROR_STOP=1 -X -q -c "
+              do \$\$
+              declare r record;
+              begin
+                for r in select tablename from pg_tables where schemaname = 'auth' loop
+                  execute format('alter table auth.%I owner to postgres', r.tablename);
+                end loop;
+                for r in select sequencename from pg_sequences where schemaname = 'auth' loop
+                  execute format('alter sequence auth.%I owner to postgres', r.sequencename);
+                end loop;
+              end
+              \$\$;" 
+
+          psql "$TPL_URL" -v ON_ERROR_STOP=1 -X -q -c 'select count(*) from auth.users' >/dev/null
+          applied=$(psql "$TPL_URL" -X -q -At -c 'select count(*) from supabase_migrations.schema_migrations')
+          echo "template carries $applied applied migrations"
+          test "$applied" -eq "$EXPECTED_TEMPLATE_MIGRATIONS"
+          beyond=$(psql "$TPL_URL" -X -q -At -c "select count(*) from supabase_migrations.schema_migrations where version ~ '^[0-9]+$' and version::int > 430")
+          test "$beyond" -eq 0
+
+      - name: Run the harness suites
+        run: |
+          set -euo pipefail
+          # Belt and braces: HARNESS_CONFIRM_DISPOSABLE=yes must never point at
+          # anything but the local stack. The scripts check this too.
+          case "$ADMIN_URL" in
+            *localhost:54322*|*127.0.0.1:54322*) ;;
+            *) echo "refusing to run: ADMIN_URL is not the local stack ($ADMIN_URL)" >&2; exit 1 ;;
+          esac
+          # 444 is not in this loop yet: its suite fails at line 95 with
+          # "partition entry not in merchants_type_check: advertising" - the
+          # fixture names a merchant type the current vocabulary does not carry,
+          # so the suite needs a reviewed fixture update before it can be wired
+          # in. It runs locally with the same command.
+          for suite in 439 441 442; do
+            echo "== harness $suite"
+            bash "supabase/harness/${suite}_harness.sh" "$ADMIN_URL"
+          done

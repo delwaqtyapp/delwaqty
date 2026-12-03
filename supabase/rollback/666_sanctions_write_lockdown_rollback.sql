@@ -18,6 +18,13 @@
 
 GRANT INSERT, UPDATE, DELETE, TRUNCATE ON public.sanctions TO authenticated;
 
+-- The one step this file cannot decide for the operator: whether TRUNCATE
+-- belongs in that grant. Say it in the output, so a skipped step is visible.
+DO $n666$
+BEGIN
+  RAISE NOTICE '666 rollback: TRUNCATE on public.sanctions was restored for authenticated. Rolling back on prod: revoke it again (prod did not hold it pre-666). Rolling back a replayed chain: keep it.';
+END $n666$;
+
 DROP POLICY IF EXISTS "admins insert sanctions" ON public.sanctions;
 CREATE POLICY "admins insert sanctions" ON public.sanctions FOR INSERT TO authenticated
   WITH CHECK (public._admin_member_scope(target_user_id));

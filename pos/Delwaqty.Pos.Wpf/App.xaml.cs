@@ -73,24 +73,5 @@ namespace Delwaqty.Pos.Wpf
             StartAccountFlow(rootDir);
         }
 
-        /// <summary>Best-effort one-shot refresh at startup; silent on any failure.</summary>
-        private static void TryOnlineRefresh(ActivationService activation, ActivationState state)
-        {
-            try
-            {
-                string refresh, email;
-                if (!activation.TryLoadRefreshToken(out refresh, out email)) return;
-                var http = new HttpClient { Timeout = TimeSpan.FromSeconds(4) }; // runs before any window: keep an offline start short
-                var auth = new AuthClient(PosConfig.SupabaseUrl, PosConfig.SupabaseAnonKey, http);
-                var sync = new SyncClient(PosConfig.SupabaseUrl, PosConfig.SupabaseAnonKey, http);
-                var session = auth.Refresh(refresh).GetAwaiter().GetResult();
-                activation.SaveRefreshToken(session.RefreshToken, session.Email ?? email);
-                sync.AccessToken = session.AccessToken;
-                state.ValidatedAtUtc = DateTimeOffset.MinValue; // force the refresh
-                new LicenseRefresher(activation, sync)
-                    .RefreshAsync(state, DateTimeOffset.UtcNow).GetAwaiter().GetResult();
-            }
-            catch { /* offline or expired session: the guard's cutoff applies */ }
-        }
     }
 }

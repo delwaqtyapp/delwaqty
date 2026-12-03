@@ -160,7 +160,11 @@ void main() {
           theme: AppTheme.lightTheme(fontFamily: 'Cairo'),
           darkTheme: AppTheme.darkTheme(fontFamily: 'Cairo'),
           themeMode: dark ? ThemeMode.dark : ThemeMode.light,
-          home: RepaintBoundary(key: const ValueKey('capture'), child: home),
+          home: home,
+          builder: (context, child) => RepaintBoundary(
+            key: const ValueKey('capture'),
+            child: child ?? const SizedBox.shrink(),
+          ),
         ),
       ),
     );
@@ -179,17 +183,22 @@ void main() {
     testWidgets('share sheet ${e.key}', (tester) async {
       await pumpApp(
         tester,
-        home: Scaffold(
-          body: Center(
-            child: SizedBox(
-              width: 390,
-              child: MerchantShareSheet(merchant: _merchant),
-            ),
-          ),
-        ),
+        home: const MerchantDetailPage(merchantId: 'm1'),
         locale: e.value.locale,
         dark: e.value.dark,
       );
+      // Precache the genie asset so the golden renders it deterministically.
+      await tester.runAsync(() async {
+        final context = tester.element(find.byType(MerchantDetailPage));
+        await precacheImage(
+          const AssetImage('assets/egypt/genie/merchant_store.webp'),
+          context,
+        );
+      });
+      final context = tester.element(find.byType(MerchantDetailPage));
+      showMerchantShareSheet(context, _merchant);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
       expect(find.text(storeShareLink('m1')), findsOneWidget);
       await expectLater(
         find.byKey(const ValueKey('capture')),

@@ -28,15 +28,10 @@ CREATE OR REPLACE FUNCTION public.admin_delete_chat(p_room_id uuid)
  SET search_path TO 'public', 'pg_temp'
 AS $function$
 DECLARE
-  -- 621: owner/admin scope only; participants can no longer delete a room.
-  v_role text;
-  v_region uuid;
+  -- 621: admin scope only; participants can no longer delete a room.
   v_room_type text;
   v_room_region uuid;
 BEGIN
-  SELECT u.role, u.region_id INTO v_role, v_region
-    FROM public.users u WHERE u.id = auth.uid();
-
   SELECT cr.room_type, cr.region_id INTO v_room_type, v_room_region
     FROM public.chat_rooms cr WHERE cr.id = p_room_id;
 
@@ -45,16 +40,10 @@ BEGIN
     RAISE EXCEPTION 'forbidden';
   END IF;
 
-  IF v_role IS NULL
-     OR NOT (
-       v_role IN ('owner', 'admin', 'super_admin', 'country_admin')
-       OR (
-         v_role IN ('governorate_admin', 'center_admin', 'village_admin')
-         AND v_region IS NOT NULL
-         AND v_room_region IS NOT NULL
-         AND v_region = v_room_region
-       )
-     ) THEN
+  -- House scope helper (356): owner and country admins cover every region; a
+  -- scoped admin covers the rooms of the regions assigned to them; an
+  -- unassigned admin covers nothing. Customers and drivers never pass.
+  IF NOT public._admin_write_scope(v_room_region) THEN
     RAISE EXCEPTION 'forbidden';
   END IF;
 

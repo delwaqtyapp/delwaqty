@@ -8,10 +8,15 @@ insert into auth.users(id,email,raw_user_meta_data) values
   (gen_random_uuid(),'zz621-owner@example.invalid','{"user_type":"admin","full_name":"zz621 o"}'::jsonb),
   (gen_random_uuid(),'zz621-gov@example.invalid','{"user_type":"admin","full_name":"zz621 g"}'::jsonb),
   (gen_random_uuid(),'zz621-gov2@example.invalid','{"user_type":"admin","full_name":"zz621 g2"}'::jsonb);
+-- users.region_id and chat_rooms.region_id are FKs to regions(id).
+insert into public.regions(id, code, type, name_ar, name_en) values
+  ('00000000-0000-4000-8000-000000062101'::uuid, 'zz621-r1', 'governorate', 'zz621 r1', 'zz621 r1'),
+  ('00000000-0000-4000-8000-000000062102'::uuid, 'zz621-r2', 'governorate', 'zz621 r2', 'zz621 r2');
 do $test$
 declare
   c uuid; o uuid; g1 uuid; g2 uuid;
-  r1 uuid := gen_random_uuid(); r2 uuid := gen_random_uuid();
+  r1 uuid := '00000000-0000-4000-8000-000000062101'::uuid;
+  r2 uuid := '00000000-0000-4000-8000-000000062102'::uuid;
   rm_cust uuid; rm_g1 uuid; rm_order uuid;
   n int; v_err text;
 begin

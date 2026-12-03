@@ -646,10 +646,17 @@ class _LoginPageState extends ConsumerState<LoginPage>
                 curve: Curves.easeOut,
               ),
               child: AuthColumn(
-                // Only when there is a screen to go back to (the customer
-                // welcome page pushes login). When login is the root (admin,
-                // driver, provider, or a redirect), there is no back button.
-                onBack: Navigator.canPop(context) ? () => context.pop() : null,
+                // Only the customer app can arrive here from another screen
+                // (the welcome page pushes login). The admin, merchant and
+                // captain apps have no screen behind login, so the back
+                // button never shows there, even if a stray route sits under
+                // it after a redirect or a lock screen.
+                onBack:
+                    !isAdminApp &&
+                        ref.watch(appFlavorProvider) == AppFlavor.customer &&
+                        Navigator.canPop(context)
+                    ? () => context.pop()
+                    : null,
                 children: [
                   const SizedBox(height: 4),
                   const AuthLogo(height: 210),

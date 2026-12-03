@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:delwaqty/features/customer/commerce/presentation/providers/cart_providers.dart';
+import 'package:delwaqty/shared/widgets/glass_dialog.dart';
+import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 
 /// Guards add-to-cart against silently wiping the cart.
@@ -26,7 +28,9 @@ Future<bool> confirmCartMerchantSwitch({
   final l10n = AppLocalizations.of(context);
   final confirmed = await showDialog<bool>(
     context: context,
-    builder: (dialogContext) => AlertDialog(
+    barrierColor: Colors.black.withValues(alpha: 0.28),
+    builder: (dialogContext) => GlassDialog(
+      genieAsset: GenieKind.emptyCart.path,
       title: Text(l10n.cartConflictTitle),
       content: Text(l10n.cartConflictMessage(cart.merchantName)),
       actions: [

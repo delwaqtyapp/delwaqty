@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:delwaqty/features/customer/commerce/commerce_module.dart';
 import 'package:delwaqty/features/customer/commerce/domain/entities/order.dart';
+import 'package:delwaqty/shared/widgets/glass_dialog.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 
 /// The customer may cancel only before the merchant starts preparing. The
@@ -58,8 +59,9 @@ class _CancelOrderButtonState extends ConsumerState<CancelOrderButton> {
     var selected = reasons.first;
     return showDialog<String>(
       context: context,
+      barrierColor: Colors.black.withValues(alpha: 0.28),
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setLocal) => AlertDialog(
+        builder: (ctx, setLocal) => GlassDialog(
           title: Text(l10n.cancelOrder),
           content: SingleChildScrollView(
             child: Column(

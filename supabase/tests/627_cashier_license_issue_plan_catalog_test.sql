@@ -1,4 +1,8 @@
--- Run after 471, 624 and 627. Synthetic fixtures, rolled back.
+-- Run after 471, 624, 627 and 629. Synthetic fixtures, rolled back.
+-- 629 matters even though it sorts after 627: it seeds the 'trial' and
+-- 'core_custom' catalog rows (624 seeds only the sellable plans), and 627e/627f
+-- and 627c depend on those rows. Nothing in 627 needs them at apply time - the
+-- function reads the catalog per call - but the test does.
 -- 627g/627h cover the admin path: the gate proves the plan, and the issued
 -- row carries the term the catalog says (60 days for a 2-month plan, NULL
 -- expiry for the NULL-months lifetime plan).

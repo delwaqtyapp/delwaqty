@@ -75,6 +75,15 @@ jobs:
 
       - name: Migration transaction lint
         run: bash tool/migration_txn_lint.sh
+
+      - name: Rollback SQL parse check
+        # 613, 614 and 615 shipped rollbacks ending `END $r;` instead of
+        # `END $r$;`: Postgres 42601, so the safety net for three live money
+        # functions could not run at all. Nothing executed those files, so
+        # nothing noticed. Parse every rollback on every PR.
+        run: |
+          python3 tool/check_rollback_sql.py --self-test
+          python3 tool/check_rollback_sql.py
   test:
     name: Test
     runs-on: ubuntu-latest

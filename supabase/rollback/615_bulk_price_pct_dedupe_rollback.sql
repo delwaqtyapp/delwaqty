@@ -5,7 +5,7 @@ BEGIN
   IF position('615:' in (SELECT prosrc FROM pg_proc WHERE oid = 'public.cashier_sync_push(uuid,jsonb)'::regprocedure)) = 0 THEN
     RAISE EXCEPTION '615 rollback: 615 not applied';
   END IF;
-END $r;
+END $r$;
 
 CREATE OR REPLACE FUNCTION public.cashier_sync_push(p_merchant_id uuid, p_ops jsonb)
  RETURNS jsonb

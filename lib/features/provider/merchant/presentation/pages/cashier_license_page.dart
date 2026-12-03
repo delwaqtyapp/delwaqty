@@ -295,9 +295,7 @@ class _CashierLicensePageState extends ConsumerState<CashierLicensePage> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final licenses = ref.watch(cashierLicensesProvider(widget.merchantId));
-    final catalog =
-        ref.watch(cashierPlanCatalogProvider).asData?.value ??
-        CashierPlanCatalog.empty;
+    final catalogAsync = ref.watch(cashierPlanCatalogProvider);
     final theme = Theme.of(context);
     final hasTrial = licenses.asData?.value.any((r) => r['plan'] == 'trial');
     return Scaffold(
@@ -331,14 +329,35 @@ class _CashierLicensePageState extends ConsumerState<CashierLicensePage> {
                     style: theme.textTheme.titleSmall,
                   ),
                   const SizedBox(height: 8),
-                  if (catalog.plans.isEmpty)
-                    Text(l10n.cashierLicensePricesUnavailable)
-                  else
-                    for (final p in catalog.issuablePlans)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 2),
-                        child: Text(_planWithPrice(l10n, catalog, p)),
+                  // Loading is not a failure: the catalog is fetched, so show a
+                  // quiet loader until it answers and only say the prices are
+                  // unavailable when the fetch failed or came back empty.
+                  catalogAsync.when(
+                    loading: () => const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 4),
+                      child: SizedBox(
+                        height: 16,
+                        width: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
                       ),
+                    ),
+                    error: (_, __) =>
+                        Text(l10n.cashierLicensePricesUnavailable),
+                    data: (loaded) => loaded.plans.isEmpty
+                        ? Text(l10n.cashierLicensePricesUnavailable)
+                        : Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              for (final p in loaded.issuablePlans)
+                                Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 2,
+                                  ),
+                                  child: Text(_planWithPrice(l10n, loaded, p)),
+                                ),
+                            ],
+                          ),
+                  ),
                 ],
               ),
             ),

@@ -151,7 +151,7 @@ namespace Delwaqty.Pos.Wpf
             _tourWaitingAck = true;
         }
 
-        private static void AssertSearchRows(System.Windows.Controls.DataGrid grid, string name)
+        private static void AssertSearchRows(System.Windows.Controls.ItemsControl grid, string name)
         {
             var items = grid.ItemsSource as System.Collections.ICollection;
             if (items == null || items.Count == 0)

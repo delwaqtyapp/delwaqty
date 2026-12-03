@@ -18,6 +18,9 @@
     <Resource Include="Assets\lock-night.jpg" />
     <Resource Include="Assets\lock-day.jpg" />
     <Resource Include="Assets\delwaqty.ico" />
+    <Resource Include="Assets\sale-bg.jpg" />
+    <Resource Include="Assets\sale-bg-day.jpg" />
+    <Resource Include="Assets\sale-genie.png" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Delwaqty.Pos.Core\Delwaqty.Pos.Core.csproj" />

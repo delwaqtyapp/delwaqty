@@ -1,0 +1,183 @@
+using System;
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using Delwaqty.Pos.Core.Theme;
+
+namespace Delwaqty.Pos.Wpf
+{
+    /// <summary>Day / night theme for the cashier window.
+    /// Precedence, first match wins:
+    ///  1. env DELWAQTY_THEME=day|night (tour / support, never saved);
+    ///  2. this PC's saved choice: theme.txt in the data root (ActivationService.RootDir),
+    ///     per machine, not per shop, so a merchant switch keeps the look;
+    ///  3. the Windows app theme, through Core's WindowsTheme.Resolve, the same
+    ///     rule the lock screen uses.
+    /// Fail-closed: an unreadable or unknown value (no registry value, bad
+    /// theme.txt) gives the brand look, i.e. night, exactly as
+    /// WindowsTheme.Resolve does. The header button switches and saves;
+    /// Ctrl+click deletes the saved choice (back to "follow Windows").
+    /// Brushes live in Window.Resources as DynamicResource keys, so swapping
+    /// them repaints everything with no layout work.</summary>
+    public static class ThemeManager
+    {
+        private const string FileName = "theme.txt"; // "day" | "night" | missing = auto
+        private static bool _day;
+
+        private static string _rootDir;
+
+        private static string SettingPath
+        {
+            get { return string.IsNullOrEmpty(_rootDir) ? null : Path.Combine(_rootDir, FileName); }
+        }
+
+        /// <summary>Call once from the MainWindow constructor, after InitializeComponent.</summary>
+        public static void Attach(Window w, string rootDir)
+        {
+            _rootDir = rootDir;
+            _day = ResolveDay();
+            Apply(w, _day);
+            var b = w.FindName("ThemeButton") as Button;
+            if (b == null) return;
+            b.Click += delegate
+            {
+                bool reset = (System.Windows.Input.Keyboard.Modifiers & System.Windows.Input.ModifierKeys.Control) != 0;
+                if (reset)
+                {
+                    Save(null);
+                    _day = ResolveDay();
+                }
+                else
+                {
+                    _day = !_day;
+                    Save(_day ? "day" : "night");
+                }
+                Apply(w, _day);
+            };
+        }
+
+        private static bool ResolveDay()
+        {
+            // Tour / support override: DELWAQTY_THEME=day|night (never saved).
+            string forced = Environment.GetEnvironmentVariable("DELWAQTY_THEME");
+            if (forced == "day") return true;
+            if (forced == "night") return false;
+            string saved = Load();
+            if (saved == "day") return true;
+            if (saved == "night") return false;
+            return SystemPrefersLight();
+        }
+
+        private static bool SystemPrefersLight()
+        {
+            return WindowsTheme.Resolve(LockWindow.AppsUseLightTheme()) == AppTheme.Light;
+        }
+
+        private static string Load()
+        {
+            try { var p = SettingPath; return p != null && File.Exists(p) ? File.ReadAllText(p).Trim() : null; }
+            catch (Exception) { return null; }
+        }
+
+        private static void Save(string value)
+        {
+            try
+            {
+                var p = SettingPath;
+                if (p == null) return;
+                if (value == null) { if (File.Exists(p)) File.Delete(p); }
+                else File.WriteAllText(p, value);
+            }
+            catch (Exception) { /* a failed save only means the choice is not remembered */ }
+        }
+
+        private static SolidColorBrush S(string hex)
+        {
+            return (SolidColorBrush)new BrushConverter().ConvertFromString(hex);
+        }
+
+        private static LinearGradientBrush G(string a, string b, double x2, double y2)
+        {
+            var g = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(x2, y2) };
+            g.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString(a), 0));
+            g.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString(b), 1));
+            return g;
+        }
+
+        private static LinearGradientBrush G3(string a, string b, string c)
+        {
+            var g = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(1, 0) };
+            g.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString(a), 0));
+            g.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString(b), 0.55));
+            g.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString(c), 1));
+            return g;
+        }
+
+        private static ImageBrush Bg(string file)
+        {
+            var img = new BitmapImage(new Uri("pack://application:,,,/Assets/" + file, UriKind.Absolute));
+            return new ImageBrush(img) { Stretch = Stretch.UniformToFill };
+        }
+
+        public static void Apply(Window w, bool day)
+        {
+            var r = w.Resources;
+            if (day)
+            {
+                r["SaleBg"] = Bg("sale-bg-day.jpg");
+                r["GlassBrush"] = G("#CCFFFFFF", "#B8F1EAFF", 0, 1);
+                r["GlassBorder"] = S("#88C7B3F0");
+                r["CardBrush"] = G("#F2FFFFFF", "#E6EFE6FF", 0, 1);
+                r["TextMain"] = S("#2A1560");
+                r["TextSub"] = S("#6A5A9A");
+                r["GoldText"] = S("#B7791F");
+                r["ChipText"] = S("#0B7A66");
+                r["HeaderBrush"] = G3("#B3F3ECFF", "#B3E1D2FB", "#B3F6F0FF");
+                r["HeaderText"] = S("#2A1560");
+                r["HeaderSub"] = S("#5B4A8F");
+                r["TabStripBrush"] = S("#CCF3ECFF");
+                r["TabText"] = S("#4A3A8A");
+                r["StatusBg"] = S("#E6E6DDFA");
+                r["StatusFg"] = S("#4A3A8A");
+                r["SearchPillBg"] = S("#D9FFFFFF");
+                r["TotalBg"] = S("#66FFF3C4");
+                r["CartRow"] = S("#B3FFFFFF");
+                r["CartRowAlt"] = S("#80F3EDFF");
+                r["CartHeadBg"] = S("#D9CCF5");
+                r["CartHeadFg"] = S("#4A2FA8");
+                r["CancelFg"] = S("#C0304A");
+                r["NoteText"] = S("#B45309");
+            }
+            else
+            {
+                r["SaleBg"] = Bg("sale-bg.jpg");
+                r["GlassBrush"] = G("#A06A44D0", "#B0341C80", 0, 1);
+                r["GlassBorder"] = S("#55B79CFF");
+                r["CardBrush"] = G("#E07A55E0", "#E0402290", 0, 1);
+                r["TextMain"] = S("#FFFFFF");
+                r["TextSub"] = S("#C9BDEB");
+                r["GoldText"] = S("#F5C24A");
+                r["ChipText"] = S("#7CF2DC");
+                r["HeaderBrush"] = G3("#9934147A", "#994A2A9A", "#991B0B3A");
+                r["HeaderText"] = S("#FFFFFF");
+                r["HeaderSub"] = S("#D7C8FF");
+                r["TabStripBrush"] = S("#AA1B0B3A");
+                r["TabText"] = S("#C9BDEB");
+                r["StatusBg"] = S("#CC1B0B3A");
+                r["StatusFg"] = S("#C9BDEB");
+                r["SearchPillBg"] = S("#55FFFFFF");
+                r["TotalBg"] = S("#3A1B0B3A");
+                r["CartRow"] = S("#2AFFFFFF");
+                r["CartRowAlt"] = S("#18FFFFFF");
+                r["CartHeadBg"] = S("#3A2A6E");
+                r["CartHeadFg"] = S("#F5C24A");
+                r["CancelFg"] = S("#FF8FA0");
+                r["NoteText"] = S("#FFB74D");
+            }
+            var b = w.FindName("ThemeButton") as Button;
+            if (b != null) b.Content = day ? "🌙" : "☀";
+        }
+    }
+}

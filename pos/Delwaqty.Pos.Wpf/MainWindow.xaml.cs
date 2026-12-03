@@ -97,6 +97,7 @@ namespace Delwaqty.Pos.Wpf
             _mode = LicenseGuard.Evaluate(state, DateTimeOffset.UtcNow);
 
             ConfigureFlavor();
+            ThemeManager.Attach(this, activation.RootDir);
             CartGrid.ItemsSource = _cart;
             LoadShiftState();
             RefreshShiftSales();

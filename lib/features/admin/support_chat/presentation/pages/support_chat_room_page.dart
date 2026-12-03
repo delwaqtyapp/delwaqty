@@ -11,11 +11,14 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:intl/intl.dart' as intl;
 import 'package:record/record.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:permission_handler/permission_handler.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' hide User;
 import 'package:url_launcher/url_launcher.dart';
+import 'package:delwaqty/core/utils/avatar_initial.dart';
 import 'package:delwaqty/shared/widgets/error_state.dart';
 import 'package:delwaqty/features/admin/support_chat/presentation/chat_providers.dart';
 import 'package:delwaqty/features/admin/support_chat/data/order_chat_api.dart';
@@ -54,10 +57,28 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
   bool _initialScrollDone = false;
   bool _isRecording = false;
   bool _isSendingMedia = false;
+  bool _isSearching = false;
+  bool _muted = false;
+  bool _recordWillCancel = false;
+  DateTime? _recordStartedAt;
+  Timer? _recordTicker;
+  Duration _recordElapsed = Duration.zero;
+  final _searchController = TextEditingController();
+  String _searchQuery = '';
+
+  String get _muteKey => 'chat_muted_${widget.roomId}';
 
   @override
   void initState() {
     super.initState();
+    // Swap the mic button for a send button once there is text.
+    _messageController.addListener(() => setState(() {}));
+    SharedPreferences.getInstance()
+        .then((prefs) {
+          if (mounted)
+            setState(() => _muted = prefs.getBool(_muteKey) ?? false);
+        })
+        .catchError((Object _) {});
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _scrollToBottom();
       _maybeSendWelcome();
@@ -114,7 +135,9 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
             .catchError((Object _) {});
       }
     }
+    _recordTicker?.cancel();
     _messageController.dispose();
+    _searchController.dispose();
     _focusNode.dispose();
     _scrollController.dispose();
     _recorder.dispose();
@@ -309,26 +332,56 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
         !isAdminPanel &&
         (flavor == AppFlavor.provider || flavor == AppFlavor.driver);
 
+    final title = peerName.isNotEmpty
+        ? peerName
+        : (referenceNumber?.isEmpty ?? true
+              ? '${l10n.chatRoom} #${widget.roomId.length >= 6 ? widget.roomId.substring(0, 6) : widget.roomId}'
+              : referenceNumber ?? '');
     return Scaffold(
       appBar: AppBar(
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        title: Row(
           children: [
-            Text(
-              peerName.isNotEmpty
-                  ? peerName
-                  : (referenceNumber?.isEmpty ?? true
-                        ? '${l10n.chatRoom} #${widget.roomId.length >= 6 ? widget.roomId.substring(0, 6) : widget.roomId}'
-                        : referenceNumber ?? ''),
-              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-            ),
-            if (peerName.isNotEmpty || (referenceNumber?.isNotEmpty ?? false))
-              Text(
-                referenceNumber?.isNotEmpty ?? false
-                    ? '${l10n.chatRoom} • $referenceNumber'
-                    : l10n.chatRoom,
-                style: Theme.of(context).textTheme.bodySmall,
+            CircleAvatar(
+              radius: 18,
+              backgroundColor: const Color(0xFF7C3AED),
+              child: Text(
+                safeInitial(peerName.isNotEmpty ? peerName : referenceNumber),
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w800,
+                  fontSize: 15,
+                ),
               ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  if (peerName.isNotEmpty &&
+                      (referenceNumber?.isNotEmpty ?? false))
+                    Text(
+                      referenceNumber!,
+                      style: Theme.of(context).textTheme.bodySmall,
+                    )
+                  else if (peerName.isNotEmpty ||
+                      (referenceNumber?.isNotEmpty ?? false))
+                    Text(
+                      l10n.chatRoom,
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                ],
+              ),
+            ),
           ],
         ),
         actions: [
@@ -349,29 +402,57 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
               tooltip: l10n.phone,
               onPressed: _launchDirectPhoneCall,
             ),
-          if (canCloseOrderChat)
-            IconButton(
-              key: const ValueKey('orderChatClose'),
-              icon: const Icon(Icons.lock_outline_rounded),
-              tooltip: l10n.orderChatClose,
-              onPressed: _confirmCloseOrderChat,
+          if (_muted)
+            Tooltip(
+              message: l10n.chatMuted,
+              child: const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 4),
+                child: Icon(Icons.notifications_off_outlined, size: 20),
+              ),
             ),
-          if (isAdminPanel)
-            IconButton(
-              icon: const Icon(Icons.close_rounded),
-              tooltip: l10n.closeChat,
-              onPressed: () => _confirmCloseChat(),
+          IconButton(
+            key: const ValueKey('chatOptions'),
+            icon: const Icon(Icons.more_vert_rounded),
+            tooltip: l10n.more,
+            onPressed: () => _showOptionsSheet(
+              l10n,
+              isAdminPanel: isAdminPanel,
+              canCloseOrderChat: canCloseOrderChat,
             ),
-          if (isAdminPanel)
-            IconButton(
-              icon: const Icon(Icons.delete_outline_rounded),
-              tooltip: l10n.deleteChat,
-              onPressed: () => _confirmDeleteChat(),
-            ),
+          ),
         ],
       ),
       body: Column(
         children: [
+          if (_isSearching)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+              child: TextField(
+                controller: _searchController,
+                autofocus: true,
+                decoration: InputDecoration(
+                  hintText: l10n.chatSearchInChat,
+                  isDense: true,
+                  prefixIcon: const Icon(Icons.search_rounded),
+                  suffixIcon: IconButton(
+                    icon: const Icon(Icons.close_rounded),
+                    onPressed: () => setState(() {
+                      _isSearching = false;
+                      _searchQuery = '';
+                      _searchController.clear();
+                    }),
+                  ),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(24),
+                  ),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 8,
+                  ),
+                ),
+                onChanged: (v) => setState(() => _searchQuery = v.trim()),
+              ),
+            ),
           if (roomAsync.asData?.value != null)
             _originBanner(roomAsync.asData!.value, l10n, cs),
           if (isOrderRoom && isCustomerSide)
@@ -467,28 +548,119 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
       _ => (Icons.person_outline_rounded, cs.primary),
     };
     final label = chatOriginLabel(l10n, room);
-    return Container(
-      width: double.infinity,
-      margin: const EdgeInsets.fromLTRB(12, 10, 12, 0),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: color.withValues(alpha: 0.4)),
-      ),
-      child: Row(
-        children: [
-          Icon(icon, size: 18, color: color),
-          const SizedBox(width: 8),
-          Text(
-            '${l10n.originTag}: $label',
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-              color: color,
-            ),
+    return Align(
+      child: Container(
+        margin: const EdgeInsets.only(top: 10),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+        decoration: BoxDecoration(
+          color: const Color(0xFFFEF3C7),
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(
+            color: const Color(0xFFF59E0B).withValues(alpha: 0.45),
           ),
-        ],
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 15, color: const Color(0xFFB45309)),
+            const SizedBox(width: 6),
+            Flexible(
+              child: Text(
+                '${l10n.originTag}: $label',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
+                  color: Color(0xFFB45309),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _showOptionsSheet(
+    AppLocalizations l10n, {
+    required bool isAdminPanel,
+    required bool canCloseOrderChat,
+  }) {
+    final cs = Theme.of(context).colorScheme;
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetContext) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.search_rounded),
+              title: Text(l10n.chatSearchInChat),
+              onTap: () {
+                Navigator.of(sheetContext).pop();
+                setState(() => _isSearching = true);
+              },
+            ),
+            ListTile(
+              leading: Icon(
+                _muted
+                    ? Icons.notifications_active_outlined
+                    : Icons.notifications_off_outlined,
+              ),
+              title: Text(
+                _muted
+                    ? l10n.chatUnmuteNotifications
+                    : l10n.chatMuteNotifications,
+              ),
+              onTap: () async {
+                Navigator.of(sheetContext).pop();
+                final next = !_muted;
+                setState(() => _muted = next);
+                try {
+                  final prefs = await SharedPreferences.getInstance();
+                  await prefs.setBool(_muteKey, next);
+                } catch (_) {}
+              },
+            ),
+            if (isAdminPanel || canCloseOrderChat)
+              ListTile(
+                key: canCloseOrderChat && !isAdminPanel
+                    ? const ValueKey('orderChatClose')
+                    : null,
+                leading: const Icon(Icons.lock_outline_rounded),
+                title: Text(
+                  canCloseOrderChat && !isAdminPanel
+                      ? l10n.orderChatClose
+                      : l10n.closeChat,
+                ),
+                onTap: () {
+                  Navigator.of(sheetContext).pop();
+                  if (canCloseOrderChat && !isAdminPanel) {
+                    _confirmCloseOrderChat();
+                  } else {
+                    _confirmCloseChat();
+                  }
+                },
+              ),
+            if (isAdminPanel)
+              ListTile(
+                leading: Icon(Icons.delete_outline_rounded, color: cs.error),
+                title: Text(
+                  l10n.deleteChat,
+                  style: TextStyle(
+                    color: cs.error,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                onTap: () {
+                  Navigator.of(sheetContext).pop();
+                  _confirmDeleteChat();
+                },
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -535,13 +707,38 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
             }
           });
         }
+        final visible = _searchQuery.isEmpty
+            ? messages
+            : messages
+                  .where(
+                    (m) => m.message.toLowerCase().contains(
+                      _searchQuery.toLowerCase(),
+                    ),
+                  )
+                  .toList();
+        if (visible.isEmpty) {
+          return Center(
+            child: Text(
+              l10n.chatNoSearchResults,
+              style: Theme.of(context).textTheme.bodyMedium,
+            ),
+          );
+        }
         return ListView.builder(
           controller: _scrollController,
           padding: const EdgeInsets.all(12),
-          itemCount: messages.length,
+          itemCount: visible.length,
           itemBuilder: (context, index) {
-            final msg = messages[index];
-            return _buildMessageCard(msg, currentUserId);
+            final msg = visible[index];
+            final prev = index > 0 ? visible[index - 1] : null;
+            final newDay =
+                prev == null || !_sameDay(prev.createdAt, msg.createdAt);
+            return Column(
+              children: [
+                if (newDay) _datePill(l10n, cs, msg.createdAt),
+                _buildMessageCard(msg, currentUserId),
+              ],
+            );
           },
         );
       },
@@ -555,13 +752,46 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
     );
   }
 
+  bool _sameDay(DateTime a, DateTime b) =>
+      a.year == b.year && a.month == b.month && a.day == b.day;
+
+  Widget _datePill(AppLocalizations l10n, ColorScheme cs, DateTime date) {
+    final now = DateTime.now();
+    final label = _sameDay(date, now)
+        ? l10n.chatToday
+        : _sameDay(date, now.subtract(const Duration(days: 1)))
+        ? l10n.chatYesterday
+        : intl.DateFormat.yMMMd(Localizations.localeOf(context).toLanguageTag())
+              .format(date);
+    return Center(
+      child: Container(
+        margin: const EdgeInsets.only(top: 2, bottom: 10),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+        decoration: BoxDecoration(
+          color: cs.surfaceContainerHighest.withValues(alpha: 0.7),
+          borderRadius: BorderRadius.circular(999),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 11,
+            fontWeight: FontWeight.w600,
+            color: cs.onSurfaceVariant,
+          ),
+        ),
+      ),
+    );
+  }
+
   // Bubble positioning & color rule:
   // - Writer / current user (isMe): RIGHT side with distinct Royal Indigo bubble.
-  // - Replier / peer (!isMe): LEFT side with distinct role-tinted bubble & accent border.
-  // - Every bubble displays the sender's Role badge (أدمن / دليفري / مقدم خدمة / عميل)
-  //   AND the sender's Name clearly.
+  // - Replier / peer (!isMe): LEFT side with a white bubble, a role tag and a
+  //   letter avatar beside it.
+  // - Every bubble displays the sender's role tag (مسؤول النظام with a crown
+  //   for the owner side / delivery / provider / customer).
   Widget _buildMessageCard(ChatMessage msg, String currentUserId) {
     final l10n = AppLocalizations.of(context);
+    final cs = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final isMe = msg.senderId == currentUserId;
     final senderProfile =
@@ -569,7 +799,11 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
         const <String, dynamic>{};
 
     final effectiveRole = _resolveEffectiveRole(msg, senderProfile);
-    final roleLabel = _senderRoleLabel(effectiveRole, l10n);
+    // The owner side carries the crown + "System owner" tag from the
+    // approved design; other roles keep their existing tags.
+    final roleLabel = effectiveRole == 'admin'
+        ? l10n.chatSystemOwner
+        : _senderRoleLabel(effectiveRole, l10n);
 
     final metaName = (msg.metaData?['sender_name'] as String?)?.trim() ?? '';
     final profileName = (senderProfile['full_name'] as String?)?.trim() ?? '';
@@ -588,10 +822,10 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
       Color peerFg,
     ) = switch (effectiveRole) {
       'admin' => (
-        Icons.support_agent_rounded,
-        const Color(0xFF0D9488),
-        isDark ? const Color(0xFF123532) : const Color(0xFFE6FFFA),
-        isDark ? const Color(0xFFE6FFFA) : const Color(0xFF134E4A),
+        Icons.workspace_premium_rounded,
+        const Color(0xFF7C3AED),
+        isDark ? const Color(0xFF281948) : const Color(0xFFF3E8FF),
+        isDark ? const Color(0xFFF3E8FF) : const Color(0xFF4C1D95),
       ),
       'driver' => (
         Icons.delivery_dining_rounded,
@@ -613,18 +847,23 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
       ),
     };
 
-    final bubbleBg = isMe ? const Color(0xFF4F46E5) : peerBg;
-    final bubbleFg = isMe ? Colors.white : peerFg;
+    // The approved design puts the peer on a white bubble with a letter
+    // avatar; the reader's own side keeps the royal-indigo bubble.
+    final bubbleBg = isMe
+        ? const Color(0xFF4F46E5)
+        : (isDark ? cs.surfaceContainerHighest : Colors.white);
+    final bubbleFg = isMe ? Colors.white : cs.onSurface;
     final badgeBg = isMe
         ? Colors.white.withValues(alpha: 0.2)
         : peerAccent.withValues(alpha: 0.16);
     final badgeFg = isMe ? Colors.white : peerAccent;
     final timeColor = isMe
         ? Colors.white.withValues(alpha: 0.78)
-        : peerFg.withValues(alpha: 0.65);
+        : cs.onSurfaceVariant;
 
-    final timeStr =
-        '${msg.createdAt.hour.toString().padLeft(2, '0')}:${msg.createdAt.minute.toString().padLeft(2, '0')}';
+    final timeStr = intl.DateFormat.jm(
+      Localizations.localeOf(context).toLanguageTag(),
+    ).format(msg.createdAt);
 
     final bubble = Container(
       margin: const EdgeInsets.only(bottom: 10),
@@ -644,7 +883,7 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
         border: Border.all(
           color: isMe
               ? const Color(0xFF6366F1).withValues(alpha: 0.45)
-              : peerAccent.withValues(alpha: 0.4),
+              : cs.outlineVariant.withValues(alpha: 0.6),
           width: 1.1,
         ),
         boxShadow: [
@@ -694,15 +933,6 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
                     ],
                   ),
                 ),
-                if (senderName.isNotEmpty)
-                  Text(
-                    senderName,
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w700,
-                      color: bubbleFg,
-                    ),
-                  ),
               ],
             ),
           ),
@@ -742,11 +972,32 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
       ),
     );
 
+    if (isMe) {
+      return Align(alignment: AlignmentDirectional.centerEnd, child: bubble);
+    }
+    // Peer side: letter avatar beside the bubble, as in the approved design.
     return Align(
-      alignment: isMe
-          ? AlignmentDirectional.centerEnd
-          : AlignmentDirectional.centerStart,
-      child: bubble,
+      alignment: AlignmentDirectional.centerStart,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          CircleAvatar(
+            radius: 14,
+            backgroundColor: peerAccent,
+            child: Text(
+              safeInitial(senderName),
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 11,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
+          Flexible(child: bubble),
+        ],
+      ),
     );
   }
 
@@ -793,6 +1044,8 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
       return ChatAudioMessage(
         path: msg.audioUrl ?? msg.fileUrl ?? '',
         isMe: isMe,
+        durationMs: (msg.metaData?['duration_ms'] as num?)?.toInt(),
+        fgColor: fgColor,
       );
     }
 
@@ -865,40 +1118,50 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
                 ],
               ),
             ),
-          Row(
-            children: [
-              if (mediaEnabled) ...[
-                _attachMenu(l10n, mediaEnabled: mediaEnabled),
-                const SizedBox(width: 4),
-              ],
-              Expanded(
-                child: TextField(
-                  controller: _messageController,
-                  focusNode: _focusNode,
-                  decoration: InputDecoration(
-                    hintText: l10n.typeMessage,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(24),
+          if (_isRecording)
+            _recordingBar(cs, l10n, user)
+          else
+            Row(
+              children: [
+                if (mediaEnabled) ...[
+                  _attachMenu(l10n, mediaEnabled: mediaEnabled),
+                  const SizedBox(width: 4),
+                ],
+                Expanded(
+                  child: TextField(
+                    controller: _messageController,
+                    focusNode: _focusNode,
+                    decoration: InputDecoration(
+                      hintText: l10n.typeMessage,
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(24),
+                      ),
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 8,
+                      ),
+                      suffixIcon: IconButton(
+                        icon: const Icon(Icons.emoji_emotions_outlined),
+                        tooltip: l10n.emoji,
+                        onPressed: _showEmojiSheet,
+                      ),
                     ),
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 8,
-                    ),
+                    textInputAction: TextInputAction.send,
+                    onChanged: (_) => _notifyTyping(l10n),
+                    onSubmitted: (_) => _sendMessage(user),
                   ),
-                  textInputAction: TextInputAction.send,
-                  onChanged: (_) => _notifyTyping(l10n),
-                  onSubmitted: (_) => _sendMessage(user),
                 ),
-              ),
-              const SizedBox(width: 8),
-              if (voiceEnabled) _voiceButton(cs, l10n, user),
-              const SizedBox(width: 4),
-              IconButton.filled(
-                icon: const Icon(Icons.send_rounded),
-                onPressed: () => _sendMessage(user),
-              ),
-            ],
-          ),
+                const SizedBox(width: 8),
+                // Text to send swaps the mic for the send button.
+                if (_messageController.text.trim().isNotEmpty || !voiceEnabled)
+                  IconButton.filled(
+                    icon: const Icon(Icons.send_rounded),
+                    onPressed: () => _sendMessage(user),
+                  )
+                else
+                  _voiceButton(cs, l10n, user),
+              ],
+            ),
         ],
       ),
     );
@@ -951,20 +1214,135 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
       onLongPressStart: (_) async {
         await _startRecording(l10n, user);
       },
+      onLongPressMoveUpdate: (details) {
+        if (!_isRecording) return;
+        // Drag far enough left and the recording is discarded on release.
+        final cancel = details.localOffsetFromOrigin.dx < -70;
+        if (cancel != _recordWillCancel) {
+          setState(() => _recordWillCancel = cancel);
+        }
+      },
       onLongPressEnd: (_) async {
-        await _stopRecordingSend(l10n, user);
+        if (_recordWillCancel) {
+          await _cancelRecording();
+        } else {
+          await _stopRecordingSend(l10n, user);
+        }
       },
       child: Container(
-        padding: const EdgeInsets.all(6),
+        padding: const EdgeInsets.all(8),
         decoration: BoxDecoration(
           shape: BoxShape.circle,
           color: _isRecording
-              ? cs.tertiaryContainer
+              ? (_recordWillCancel ? cs.error : const Color(0xFF7C3AED))
               : cs.surfaceContainerHighest,
         ),
         child: Icon(
-          _isRecording ? Icons.mic_rounded : Icons.mic_none_rounded,
-          color: _isRecording ? cs.onTertiaryContainer : cs.onSurfaceVariant,
+          _isRecording
+              ? (_recordWillCancel
+                    ? Icons.delete_outline_rounded
+                    : Icons.mic_rounded)
+              : Icons.mic_none_rounded,
+          color: _isRecording ? Colors.white : cs.onSurfaceVariant,
+        ),
+      ),
+    );
+  }
+
+  Widget _recordingBar(ColorScheme cs, AppLocalizations l10n, User? user) {
+    final secs = _recordElapsed.inSeconds;
+    final label = '${secs ~/ 60}:${(secs % 60).toString().padLeft(2, '0')}';
+    return Row(
+      children: [
+        Icon(
+          Icons.keyboard_arrow_left_rounded,
+          size: 18,
+          color: _recordWillCancel ? cs.error : cs.onSurfaceVariant,
+        ),
+        Expanded(
+          child: Text(
+            l10n.chatSwipeToCancel,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 12,
+              color: _recordWillCancel ? cs.error : cs.onSurfaceVariant,
+            ),
+          ),
+        ),
+        Container(
+          width: 9,
+          height: 9,
+          decoration: const BoxDecoration(
+            color: Colors.red,
+            shape: BoxShape.circle,
+          ),
+        ),
+        const SizedBox(width: 4),
+        Text(
+          label,
+          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+        ),
+        const SizedBox(width: 8),
+        const _RecordingWave(),
+        const SizedBox(width: 8),
+        _voiceButton(cs, l10n, user),
+      ],
+    );
+  }
+
+  void _showEmojiSheet() {
+    const emojis = [
+      '😀',
+      '😂',
+      '😍',
+      '🥰',
+      '😎',
+      '🤔',
+      '👍',
+      '👎',
+      '🙏',
+      '👏',
+      '💜',
+      '🔥',
+      '✨',
+      '🎉',
+      '✅',
+      '❌',
+      '⭐',
+      '💯',
+      '🤝',
+      '😉',
+    ];
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetContext) => SafeArea(
+        child: GridView.count(
+          crossAxisCount: 5,
+          shrinkWrap: true,
+          padding: const EdgeInsets.all(12),
+          children: [
+            for (final e in emojis)
+              InkWell(
+                borderRadius: BorderRadius.circular(12),
+                onTap: () {
+                  final sel = _messageController.selection;
+                  final text = _messageController.text;
+                  final at = sel.isValid ? sel.baseOffset : text.length;
+                  _messageController.text =
+                      text.substring(0, at) + e + text.substring(at);
+                  _messageController.selection = TextSelection.collapsed(
+                    offset: at + e.length,
+                  );
+                  Navigator.of(sheetContext).pop();
+                  _focusNode.requestFocus();
+                },
+                child: Center(
+                  child: Text(e, style: const TextStyle(fontSize: 26)),
+                ),
+              ),
+          ],
         ),
       ),
     );
@@ -983,25 +1361,65 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
 
     setState(() {
       _isRecording = true;
+      _recordWillCancel = false;
+      _recordElapsed = Duration.zero;
+      _recordStartedAt = DateTime.now();
+    });
+    _recordTicker?.cancel();
+    _recordTicker = Timer.periodic(const Duration(seconds: 1), (_) {
+      final started = _recordStartedAt;
+      if (started == null || !mounted) return;
+      setState(() => _recordElapsed = DateTime.now().difference(started));
     });
 
     try {
       await _recorder.start(const RecordConfig(), path: path);
     } catch (_) {
+      _recordTicker?.cancel();
+      _recordStartedAt = null;
       setState(() => _isRecording = false);
+    }
+  }
+
+  Future<void> _cancelRecording() async {
+    if (!_isRecording) return;
+    final path = await _recorder.stop();
+    _recordTicker?.cancel();
+    _recordStartedAt = null;
+    if (!mounted) return;
+    setState(() {
+      _isRecording = false;
+      _recordWillCancel = false;
+      _recordElapsed = Duration.zero;
+    });
+    if (path != null) {
+      final f = File(path);
+      if (f.existsSync()) {
+        unawaited(f.delete().then((f) => f, onError: (Object _) => f));
+      }
     }
   }
 
   Future<void> _stopRecordingSend(AppLocalizations l10n, User? user) async {
     if (!_isRecording) return;
+    final started = _recordStartedAt;
     final path = await _recorder.stop();
+    _recordTicker?.cancel();
+    _recordStartedAt = null;
     if (!mounted) return;
-    setState(() => _isRecording = false);
+    setState(() {
+      _isRecording = false;
+      _recordElapsed = Duration.zero;
+    });
 
     if (path == null) return;
 
     final file = File(path);
     if (!file.existsSync() || file.lengthSync() == 0) return;
+
+    final durationMs = started == null
+        ? null
+        : DateTime.now().difference(started).inMilliseconds;
 
     await _sendMedia(
       l10n: l10n,
@@ -1010,6 +1428,7 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
       messageType: 'audio',
       mediaCaption: l10n.voiceMessage,
       audio: true,
+      extraMeta: durationMs == null ? null : {'duration_ms': durationMs},
     );
   }
 
@@ -1057,6 +1476,7 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
     required String messageType,
     required String mediaCaption,
     bool audio = false,
+    Map<String, dynamic>? extraMeta,
   }) async {
     final bytes = await file.readAsBytes();
     await _sendBytes(
@@ -1067,6 +1487,7 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
       contentType: audio ? 'audio/mp4' : 'application/octet-stream',
       messageType: messageType,
       mediaCaption: mediaCaption,
+      extraMeta: extraMeta,
     );
   }
 
@@ -1078,6 +1499,7 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
     required String contentType,
     required String messageType,
     required String mediaCaption,
+    Map<String, dynamic>? extraMeta,
   }) async {
     if (user == null) return;
     if (!_isRoomActive() && mounted) {
@@ -1114,6 +1536,7 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
         metaData: {
           'sender_name': _resolveCurrentUserName(user),
           'sender_role': senderType,
+          ...?extraMeta,
         },
       );
       await repo.sendMessage(message);
@@ -1347,15 +1770,74 @@ class _PeerTypingLabel extends ConsumerWidget {
     final typing = ref.watch(chatPeerTypingProvider(roomId)).asData?.value;
     if (typing != true) return const SizedBox.shrink();
     final cs = Theme.of(context).colorScheme;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Padding(
       padding: const EdgeInsets.only(top: 6),
-      child: Text(
-        AppLocalizations.of(context).someoneIsTyping,
-        style: TextStyle(
-          fontSize: 12,
-          fontStyle: FontStyle.italic,
-          color: cs.primary,
+      child: Align(
+        alignment: AlignmentDirectional.centerStart,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          decoration: BoxDecoration(
+            color: isDark ? cs.surfaceContainerHighest : Colors.white,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.6)),
+          ),
+          child: Text(
+            '•••',
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w800,
+              letterSpacing: 2,
+              color: cs.onSurfaceVariant,
+            ),
+          ),
         ),
+      ),
+    );
+  }
+}
+
+// Animated bars shown in the composer while a voice note is recording.
+class _RecordingWave extends StatefulWidget {
+  const _RecordingWave();
+
+  @override
+  State<_RecordingWave> createState() => _RecordingWaveState();
+}
+
+class _RecordingWaveState extends State<_RecordingWave>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 900),
+  )..repeat(reverse: true);
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    const base = [4.0, 8, 12, 7, 14, 9, 5, 11, 6, 13, 8, 4];
+    return AnimatedBuilder(
+      animation: _c,
+      builder: (context, _) => Row(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          for (var i = 0; i < base.length; i++)
+            Container(
+              width: 2.5,
+              height: base[i] * (0.7 + 0.5 * _c.value),
+              margin: const EdgeInsets.symmetric(horizontal: 1),
+              decoration: BoxDecoration(
+                color: const Color(0xFF7C3AED),
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+        ],
       ),
     );
   }

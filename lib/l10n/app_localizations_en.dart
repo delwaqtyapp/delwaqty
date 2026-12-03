@@ -4218,6 +4218,36 @@ class AppLocalizationsEn extends AppLocalizations {
   String get someoneIsTyping => 'Typing...';
 
   @override
+  String get chatSystemOwner => 'System owner';
+
+  @override
+  String get chatToday => 'Today';
+
+  @override
+  String get chatYesterday => 'Yesterday';
+
+  @override
+  String get chatSearchInChat => 'Search in chat';
+
+  @override
+  String get chatMuteNotifications => 'Mute notifications';
+
+  @override
+  String get chatUnmuteNotifications => 'Unmute notifications';
+
+  @override
+  String get chatSwipeToCancel => 'Swipe left to cancel';
+
+  @override
+  String get chatNoSearchResults => 'No messages match your search';
+
+  @override
+  String get chatMuted => 'Muted';
+
+  @override
+  String get emoji => 'Emoji';
+
+  @override
   String get openImage => 'Open image';
 
   @override

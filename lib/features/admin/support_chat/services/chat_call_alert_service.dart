@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'package:delwaqty/core/config/app_mode_provider.dart';
@@ -108,6 +109,12 @@ class ChatCallAlertService {
       if (_handled.length > 60) _handled.clear();
 
       final roomId = record['room_id'] as String? ?? '';
+
+      // A room muted from its options sheet raises no call alert.
+      if (roomId.isNotEmpty) {
+        final prefs = await SharedPreferences.getInstance();
+        if (prefs.getBool('chat_muted_$roomId') ?? false) return;
+      }
 
       // If this room is not already open, jump into it so the in-room
       // incoming-call sheet (accept/decline) is shown immediately.

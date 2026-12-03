@@ -4078,10 +4078,10 @@ class AppLocalizationsAr extends AppLocalizations {
   String get noMessages => 'لا توجد رسائل بعد';
 
   @override
-  String get typeMessage => 'اكتب رسالة...';
+  String get typeMessage => 'اكتب رسالتك...';
 
   @override
-  String get closeChat => 'إغلاق الدردشة';
+  String get closeChat => 'إغلاق المحادثة';
 
   @override
   String get closeChatConfirm =>
@@ -4182,6 +4182,36 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get someoneIsTyping => 'يكتب الآن...';
+
+  @override
+  String get chatSystemOwner => 'مسؤول النظام';
+
+  @override
+  String get chatToday => 'النهارده';
+
+  @override
+  String get chatYesterday => 'إمبارح';
+
+  @override
+  String get chatSearchInChat => 'بحث في المحادثة';
+
+  @override
+  String get chatMuteNotifications => 'كتم الإشعارات';
+
+  @override
+  String get chatUnmuteNotifications => 'تشغيل الإشعارات';
+
+  @override
+  String get chatSwipeToCancel => 'اسحب لليسار للإلغاء';
+
+  @override
+  String get chatNoSearchResults => 'مفيش رسايل مطابقة للبحث';
+
+  @override
+  String get chatMuted => 'الإشعارات مكتومة';
+
+  @override
+  String get emoji => 'إيموجي';
 
   @override
   String get openImage => 'فتح الصورة';

@@ -226,6 +226,7 @@ jobs:
           -f supabase/tests/667_default_privileges_and_write_sweep_test.sql
           -f supabase/tests/620_chat_sender_role_clamp_test.sql
           -f supabase/tests/672_platform_default_delivery_radius_test.sql
+          -f supabase/tests/675_admin_authority_requires_active_account_test.sql
           -f supabase/tests/621_admin_delete_chat_scope_test.sql
           -f supabase/tests/622_review_reviewer_avatar_test.sql
           -f supabase/tests/623_wallet_order_payment_test.sql

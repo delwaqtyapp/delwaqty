@@ -2125,7 +2125,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get sharePhoneWithCaptainSubtitle =>
-      'Only while an order is on the way. Off means the captain and the store cannot see your number.';
+      'Off by default. Turn it on to show your number to the captain and the store while an order is on the way.';
 
   @override
   String get phoneShareTitle => 'Share your number with the captain?';

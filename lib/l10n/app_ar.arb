@@ -696,7 +696,7 @@
   "locationSharing": "مشاركة الموقع",
   "notificationPreferences": "تفضيلات الإشعارات",
   "sharePhoneWithCaptain": "شارك رقمي مع الكابتن",
-  "sharePhoneWithCaptainSubtitle": "أثناء توصيل الطلب فقط. لو مقفول، الكابتن والمتجر ما يشوفوش رقمك.",
+  "sharePhoneWithCaptainSubtitle": "مقفول في الأساس. لو فتحته، رقمك يظهر للكابتن والمتجر أثناء توصيل الطلب.",
   "phoneShareTitle": "نشارك رقمك مع الكابتن؟",
   "phoneShareBody": "الكابتن يقدر يتصل بك لو ما لقى العنوان. نشاركه للطلب ده بس.",
   "phoneShareAction": "شارك رقمي",

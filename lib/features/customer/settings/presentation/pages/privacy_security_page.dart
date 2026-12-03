@@ -6,6 +6,7 @@ import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/features/_shared/auth/data/saved_session_store.dart';
 import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
+import 'package:delwaqty/features/customer/settings/data/phone_sharing_repository.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 
 /// Whether this phone holds a fingerprint-locked saved session for the
@@ -94,6 +95,8 @@ class PrivacySecurityPage extends ConsumerWidget {
                 onTap: () => context.push('/settings/notification-preferences'),
               ),
               _buildDivider(cs),
+              _buildSharingTile(context, ref, l10n, cs),
+              _buildDivider(cs),
               _buildNavTile(
                 context,
                 icon: Icons.storage_outlined,
@@ -105,6 +108,56 @@ class PrivacySecurityPage extends ConsumerWidget {
           const SizedBox(height: 32),
         ],
       ),
+    );
+  }
+
+  /// Number sharing (640): opt-in, hidden by default.
+  Widget _buildSharingTile(
+    BuildContext context,
+    WidgetRef ref,
+    AppLocalizations l10n,
+    ColorScheme cs,
+  ) {
+    final sharing = ref.watch(sharePhoneDuringOrdersProvider);
+    final value = sharing.value ?? false;
+    final failed = sharing.hasError;
+
+    Future<void> toggle() async {
+      try {
+        await ref
+            .read(phoneSharingRepositoryProvider)
+            .setShareDuringOrders(!value);
+        ref.invalidate(sharePhoneDuringOrdersProvider);
+      } catch (_) {
+        // The switch reads the stored value, so a failed write leaves it where
+        // it was; say so instead of silently reverting.
+        if (context.mounted) {
+          context.showAppSnackBar(l10n.somethingWentWrong);
+        }
+      }
+    }
+
+    return _buildNavTile(
+      context,
+      icon: Icons.phone_iphone_rounded,
+      title: l10n.sharePhoneWithCaptain,
+      subtitle:
+          failed ? l10n.somethingWentWrong : l10n.sharePhoneWithCaptainSubtitle,
+      // A failed read must not look like "off": offer a retry instead of a
+      // switch showing a state nobody verified.
+      trailingWidget: failed
+          ? IconButton(
+              tooltip: l10n.tryAgain,
+              icon: const Icon(Icons.refresh_rounded),
+              onPressed: () => ref.invalidate(sharePhoneDuringOrdersProvider),
+            )
+          : Switch.adaptive(
+              value: value,
+              onChanged: sharing.isLoading ? null : (_) => toggle(),
+            ),
+      onTap: () {
+        if (!sharing.isLoading && !failed) toggle();
+      },
     );
   }
 

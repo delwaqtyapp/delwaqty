@@ -4109,7 +4109,7 @@ abstract class AppLocalizations {
   /// No description provided for @sharePhoneWithCaptainSubtitle.
   ///
   /// In en, this message translates to:
-  /// **'Only while an order is on the way. Off means the captain and the store cannot see your number.'**
+  /// **'Off by default. Turn it on to show your number to the captain and the store while an order is on the way.'**
   String get sharePhoneWithCaptainSubtitle;
 
   /// No description provided for @phoneShareTitle.

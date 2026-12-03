@@ -2114,7 +2114,7 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get sharePhoneWithCaptainSubtitle =>
-      'أثناء توصيل الطلب فقط. لو مقفول، الكابتن والمتجر ما يشوفوش رقمك.';
+      'مقفول في الأساس. لو فتحته، رقمك يظهر للكابتن والمتجر أثناء توصيل الطلب.';
 
   @override
   String get phoneShareTitle => 'نشارك رقمك مع الكابتن؟';

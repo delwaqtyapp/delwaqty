@@ -14,7 +14,6 @@ import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
 import 'package:delwaqty/features/customer/profile/presentation/app_invitations_provider.dart';
 import 'package:delwaqty/features/customer/profile/presentation/pages/edit_profile_page.dart';
 import 'package:delwaqty/features/customer/profile/presentation/widgets/profile_sections.dart';
-import 'package:delwaqty/features/customer/settings/data/phone_sharing_repository.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/shared/widgets/appearance_segmented.dart';
 import 'package:delwaqty/shared/widgets/gradient_background.dart';
@@ -169,29 +168,6 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                   title: l10n.notificationPreferences,
                   onTap: () =>
                       context.push('/settings/notification-preferences'),
-                ),
-                // Number sharing (migration 640): opt-in, default hidden.
-                Builder(
-                  builder: (context) {
-                    final sharing = ref.watch(sharePhoneDuringOrdersProvider);
-                    return ProfileSectionTile(
-                      icon: Icons.phone_iphone_rounded,
-                      color: primary,
-                      title: l10n.sharePhoneWithCaptain,
-                      subtitle: l10n.sharePhoneWithCaptainSubtitle,
-                      trailing: Switch.adaptive(
-                        value: sharing.value ?? false,
-                        onChanged: sharing.isLoading
-                            ? null
-                            : (on) async {
-                                await ref
-                                    .read(phoneSharingRepositoryProvider)
-                                    .setShareDuringOrders(on);
-                                ref.invalidate(sharePhoneDuringOrdersProvider);
-                              },
-                      ),
-                    );
-                  },
                 ),
               ],
             ),

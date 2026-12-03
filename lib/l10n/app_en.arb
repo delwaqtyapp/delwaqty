@@ -714,7 +714,7 @@
   "locationSharing": "Location Sharing",
   "notificationPreferences": "Notification Preferences",
   "sharePhoneWithCaptain": "Share my number with the captain",
-  "sharePhoneWithCaptainSubtitle": "Only while an order is on the way. Off means the captain and the store cannot see your number.",
+  "sharePhoneWithCaptainSubtitle": "Off by default. Turn it on to show your number to the captain and the store while an order is on the way.",
   "phoneShareTitle": "Share your number with the captain?",
   "phoneShareBody": "The captain can call you if they cannot find the address. We share it for this order only.",
   "phoneShareAction": "Share my number",

@@ -17,7 +17,7 @@ import 'package:delwaqty/features/customer/commerce/presentation/widgets/order_c
 import 'package:delwaqty/features/customer/commerce/presentation/widgets/refund_request_section.dart';
 import 'package:delwaqty/features/customer/delivery/presentation/providers/delivery_providers.dart';
 import 'package:delwaqty/features/_shared/order_payments/customer_order_payments_card.dart';
-import 'package:delwaqty/features/customer/commerce/presentation/widgets/phone_share_prompt.dart';
+import 'package:delwaqty/features/_shared/privacy/phone_share_prompt.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/shared/widgets/animated_fade_in.dart';
 import 'package:delwaqty/shared/widgets/driver_rating_bar.dart';

@@ -5,11 +5,12 @@ import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:delwaqty/features/customer/settings/data/phone_sharing_repository.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 
-/// One-tap offer to share the member's number with the captain for this order.
+/// One-tap offer to share the member's number with the other side of an order.
 ///
-/// Shown while the captain is on the way, only when nothing is shared yet:
-/// the standing preference is off and this order has no grant. "Not now"
-/// hides it for this order without writing anything.
+/// Shown while the order is live, only when nothing is shared yet: the
+/// standing preference is off and this order has no answer. "Not now" records
+/// the decline for this order, so the offer does not come back on every
+/// visit.
 class PhoneSharePrompt extends ConsumerStatefulWidget {
   const PhoneSharePrompt({super.key, required this.orderId});
 
@@ -20,20 +21,21 @@ class PhoneSharePrompt extends ConsumerStatefulWidget {
 }
 
 class _PhoneSharePromptState extends ConsumerState<PhoneSharePrompt> {
-  bool _dismissed = false;
   bool _saving = false;
 
-  Future<void> _share() async {
+  Future<void> _answer(OrderShareChoice choice) async {
     if (_saving) return;
     setState(() => _saving = true);
     final l10n = AppLocalizations.of(context);
     try {
       await ref
           .read(phoneSharingRepositoryProvider)
-          .grantForOrder(widget.orderId);
-      ref.invalidate(orderNumberGrantProvider(widget.orderId));
+          .setOrderChoice(widget.orderId, choice);
+      ref.invalidate(orderShareChoiceProvider(widget.orderId));
       if (!mounted) return;
-      context.showAppSnackBar(l10n.phoneShareDone);
+      if (choice == OrderShareChoice.share) {
+        context.showAppSnackBar(l10n.phoneShareDone);
+      }
     } catch (_) {
       if (!mounted) return;
       context.showAppSnackBar(l10n.somethingWentWrong);
@@ -44,14 +46,18 @@ class _PhoneSharePromptState extends ConsumerState<PhoneSharePrompt> {
 
   @override
   Widget build(BuildContext context) {
-    if (_dismissed) return const SizedBox.shrink();
-
     final l10n = AppLocalizations.of(context);
     final cs = context.colorScheme;
-    final standing = ref.watch(sharePhoneDuringOrdersProvider).value ?? false;
-    final granted =
-        ref.watch(orderNumberGrantProvider(widget.orderId)).value ?? false;
-    if (standing || granted) return const SizedBox.shrink();
+    final standingAsync = ref.watch(sharePhoneDuringOrdersProvider);
+    final choiceAsync = ref.watch(orderShareChoiceProvider(widget.orderId));
+    // Nothing renders until both answers are in: the prompt must not flash for
+    // someone who already shares or already said no.
+    if (!standingAsync.hasValue || !choiceAsync.hasValue) {
+      return const SizedBox.shrink();
+    }
+    if (standingAsync.requireValue || choiceAsync.requireValue != null) {
+      return const SizedBox.shrink();
+    }
 
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
@@ -89,12 +95,16 @@ class _PhoneSharePromptState extends ConsumerState<PhoneSharePrompt> {
           Row(
             children: [
               TextButton(
-                onPressed: _saving ? null : () => setState(() => _dismissed = true),
+                onPressed: _saving
+                    ? null
+                    : () => _answer(OrderShareChoice.decline),
                 child: Text(l10n.phoneShareNotNow),
               ),
               const Spacer(),
               FilledButton(
-                onPressed: _saving ? null : _share,
+                onPressed: _saving
+                    ? null
+                    : () => _answer(OrderShareChoice.share),
                 child: _saving
                     ? const SizedBox(
                         width: 16,

@@ -3,12 +3,16 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'package:delwaqty/services/supabase/supabase_service.dart';
 
+/// A person's per-order answer to the "show your number?" prompt.
+enum OrderShareChoice { share, decline }
+
 /// Who may see a member's phone number during an order (migration 640).
 ///
 /// Hidden by default. Two ways to share: the standing preference
-/// (`users.share_phone_with_orders`) or a one-order grant written by the
-/// "show your number to the captain?" prompt. The server applies the same
-/// rule in get_support_room_contact, so a client that asks anyway gets NULL.
+/// (`users.share_phone_with_orders`) or a one-order row in
+/// `order_number_shares`. That row also records a decline, so the prompt does
+/// not come back on every visit. The server applies the same rule in
+/// get_support_room_contact, so a client that asks anyway gets NULL.
 class PhoneSharingRepository {
   PhoneSharingRepository(this._client);
 
@@ -29,32 +33,36 @@ class PhoneSharingRepository {
 
   Future<void> setShareDuringOrders(bool value) async {
     final uid = _uid;
-    if (uid == null) return;
+    if (uid == null) throw StateError('not signed in');
     await _client
         .from('users')
         .update({'share_phone_with_orders': value})
         .eq('id', uid);
   }
 
-  /// Whether this member already shared their number for this order.
-  Future<bool> hasOrderGrant(String orderId) async {
+  /// This member's answer for one order: 'share', 'decline', or null when
+  /// they have not been asked yet.
+  Future<String?> orderChoice(String orderId) async {
     final uid = _uid;
-    if (uid == null) return false;
-    final rows = await _client
+    if (uid == null) return null;
+    final row = await _client
         .from('order_number_shares')
-        .select('order_id')
+        .select('decision')
         .eq('order_id', orderId)
         .eq('user_id', uid)
-        .limit(1);
-    return rows.isNotEmpty;
+        .maybeSingle();
+    return row?['decision'] as String?;
   }
 
-  Future<void> grantForOrder(String orderId) async {
+  Future<void> setOrderChoice(String orderId, OrderShareChoice choice) async {
     final uid = _uid;
-    if (uid == null) return;
-    await _client
-        .from('order_number_shares')
-        .upsert({'order_id': orderId, 'user_id': uid});
+    if (uid == null) throw StateError('not signed in');
+    await _client.from('order_number_shares').upsert({
+      'order_id': orderId,
+      'user_id': uid,
+      'decision': choice.name,
+      'decided_at': DateTime.now().toUtc().toIso8601String(),
+    });
   }
 }
 
@@ -68,8 +76,8 @@ final sharePhoneDuringOrdersProvider = FutureProvider<bool>(
   (ref) => ref.watch(phoneSharingRepositoryProvider).shareDuringOrders(),
 );
 
-/// Whether this member already shared their number for one order.
-final orderNumberGrantProvider = FutureProvider.family<bool, String>(
+/// This member's answer for one order (see [PhoneSharingRepository.orderChoice]).
+final orderShareChoiceProvider = FutureProvider.family<String?, String>(
   (ref, orderId) =>
-      ref.watch(phoneSharingRepositoryProvider).hasOrderGrant(orderId),
+      ref.watch(phoneSharingRepositoryProvider).orderChoice(orderId),
 );

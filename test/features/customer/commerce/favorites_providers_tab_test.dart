@@ -83,8 +83,9 @@ void main() {
     expect(find.text('Plumbing'), findsOneWidget);
   });
 
-  testWidgets('the providers tab empty state talks about providers only',
-      (tester) async {
+  testWidgets('the providers tab empty state talks about providers only', (
+    tester,
+  ) async {
     final favRepo = _FavRepo();
     when(() => favRepo.getFavorites(type: any(named: 'type')))
         .thenAnswer((_) async => <Favorite>[]);
@@ -123,7 +124,9 @@ void main() {
       findsOneWidget,
     );
     expect(
-      find.text('Tap the heart icon on any merchant or product to save it here.'),
+      find.text(
+        'Tap the heart icon on any merchant or product to save it here.',
+      ),
       findsNothing,
     );
   });

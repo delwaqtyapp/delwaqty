@@ -23,4 +23,6 @@ Map<String, dynamic> _$FavoriteToJson(_Favorite instance) => <String, dynamic>{
 const _$FavoriteTypeEnumMap = {
   FavoriteType.merchant: 'merchant',
   FavoriteType.product: 'product',
+  FavoriteType.provider: 'provider',
+  FavoriteType.driver: 'driver',
 };

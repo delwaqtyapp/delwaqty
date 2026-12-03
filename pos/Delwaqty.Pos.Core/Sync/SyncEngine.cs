@@ -67,6 +67,8 @@ namespace Delwaqty.Pos.Core.Sync
             public int Failed;
             /// <summary>Ops left pending because a dependency has not synced yet.</summary>
             public int Blocked;
+            /// <summary>Payment references and pictures the server accepted this pass (670).</summary>
+            public int ProofsSent;
             public string Error;
             /// <summary>Lines whose price the server replaced with its own (review #26).</summary>
             public int RepricedLines;
@@ -152,6 +154,14 @@ namespace Delwaqty.Pos.Core.Sync
                     await DrainPush(pushable, result, failedIds).ConfigureAwait(false);
             }
             await DrainPush(pushable, result, failedIds).ConfigureAwait(false);
+            // After the sales are in, the transfer references and pictures follow. A
+            // failure here is not a sync failure: the rows stay queued for the next pass.
+            try
+            {
+                result.ProofsSent = await PaymentProofSync
+                    .FlushAsync(_client, _store.PaymentMeta, _merchantId).ConfigureAwait(false);
+            }
+            catch { }
             return result;
         }
 

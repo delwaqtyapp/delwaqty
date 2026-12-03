@@ -72,7 +72,7 @@ namespace Delwaqty.Pos.Core.Sync
         {
             using (var tx = _db.BeginTransaction())
             {
-                Outbox.Tx = tx; Sales.Tx = tx;
+                Outbox.Tx = tx; Sales.Tx = tx; Outbox.PaymentMeta.Tx = tx;
                 try
                 {
                     body();
@@ -80,7 +80,7 @@ namespace Delwaqty.Pos.Core.Sync
                 }
                 finally
                 {
-                    Outbox.Tx = null; Sales.Tx = null;
+                    Outbox.Tx = null; Sales.Tx = null; Outbox.PaymentMeta.Tx = null;
                 }
             }
         }
@@ -96,6 +96,13 @@ namespace Delwaqty.Pos.Core.Sync
             {
                 Outbox.Enqueue(op);
                 Sales.Add(new LocalSalesLog.OutboxOpRef(op.OpId), sale, localShiftId);
+                // The reference and the picture ride after the sale (670): queued in the
+                // same transaction, uploaded on a later pass, never able to hold it back.
+                for (var i = 0; i < sale.Payments.Count; i++)
+                {
+                    var p = sale.Payments[i];
+                    Outbox.PaymentMeta.Save(op.OpId, i, p.Method, p.Amount, p.TransferRef, p.ProofFile);
+                }
             });
         }
 

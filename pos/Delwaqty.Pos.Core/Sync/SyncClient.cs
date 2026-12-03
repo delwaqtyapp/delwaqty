@@ -198,6 +198,97 @@ namespace Delwaqty.Pos.Core.Sync
             catch { return null; }
         }
 
+        /// <summary>
+        /// Upload bytes to a private bucket as this user (the bucket's write policy
+        /// decides). Never overwrites: a second attempt with the same path is refused,
+        /// which is what keeps a proof picture from being replaced by a later one.
+        /// </summary>
+        public async Task<bool> StorageUploadAsync(string bucket, string path, byte[] bytes, string contentType)
+        {
+            try
+            {
+                using (var req = new HttpRequestMessage(HttpMethod.Post,
+                    _baseUrl + "/storage/v1/object/" + Uri.EscapeDataString(bucket) + "/" + EscapePath(path)))
+                {
+                    req.Headers.Add("apikey", _anonKey);
+                    if (AccessToken != null)
+                        req.Headers.Authorization =
+                            new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", AccessToken);
+                    req.Headers.Add("x-upsert", "false");
+                    var content = new ByteArrayContent(bytes ?? new byte[0]);
+                    content.Headers.ContentType =
+                        new System.Net.Http.Headers.MediaTypeHeaderValue(contentType ?? "application/octet-stream");
+                    req.Content = content;
+                    using (var res = await _http.SendAsync(req).ConfigureAwait(false))
+                    {
+                        if (res.IsSuccessStatusCode || (int)res.StatusCode == 409) return true;
+                        // Storage may answer a duplicate as HTTP 400 with statusCode "409" in
+                        // the body. Either way the object is already there from an attempt
+                        // whose answer was lost: a success for a picture that never changes.
+                        if ((int)res.StatusCode == 400)
+                            return IsDuplicateBody(await res.Content.ReadAsStringAsync().ConfigureAwait(false));
+                        return false;
+                    }
+                }
+            }
+            catch { return false; }
+        }
+
+        /// <summary>
+        /// Record the transfer reference and the picture on a sale that already synced
+        /// (670). True only when the server says it stored them; false leaves the row
+        /// pending for the next pass.
+        /// </summary>
+        public async Task<bool> PaymentProofSet(string merchantId, string opId, string method, decimal amount,
+                                                string transferRef, string proofPath, int paymentIndex = 0)
+        {
+            var body = "{\"p_merchant_id\":" + JsonString(merchantId) +
+                       ",\"p_op_id\":" + JsonString(opId) +
+                       ",\"p_method\":" + JsonString(method) +
+                       ",\"p_amount\":" + amount.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            if (!string.IsNullOrWhiteSpace(transferRef)) body += ",\"p_transfer_ref\":" + JsonString(transferRef);
+            if (!string.IsNullOrWhiteSpace(proofPath)) body += ",\"p_proof_path\":" + JsonString(proofPath);
+            body += ",\"p_payment_index\":" + paymentIndex.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            body += DeviceTail() + "}";
+            try
+            {
+                var json = await RpcAsync("cashier_payment_proof_set", body).ConfigureAwait(false);
+                using (var doc = System.Text.Json.JsonDocument.Parse(json ?? "{}"))
+                {
+                    System.Text.Json.JsonElement ok;
+                    return doc.RootElement.TryGetProperty("ok", out ok)
+                        && ok.ValueKind == System.Text.Json.JsonValueKind.True;
+                }
+            }
+            catch { return false; }
+        }
+
+        internal static bool IsDuplicateBody(string body)
+        {
+            if (string.IsNullOrEmpty(body)) return false;
+            try
+            {
+                using (var doc = System.Text.Json.JsonDocument.Parse(body))
+                {
+                    System.Text.Json.JsonElement v;
+                    if (doc.RootElement.ValueKind == System.Text.Json.JsonValueKind.Object &&
+                        doc.RootElement.TryGetProperty("statusCode", out v))
+                    {
+                        var code = v.ValueKind == System.Text.Json.JsonValueKind.Number
+                            ? v.GetInt32().ToString() : (v.GetString() ?? "");
+                        if (code == "409") return true;
+                    }
+                    System.Text.Json.JsonElement e;
+                    if (doc.RootElement.ValueKind == System.Text.Json.JsonValueKind.Object &&
+                        doc.RootElement.TryGetProperty("error", out e) &&
+                        e.ValueKind == System.Text.Json.JsonValueKind.String &&
+                        e.GetString().IndexOf("Duplicate", StringComparison.OrdinalIgnoreCase) >= 0) return true;
+                }
+            }
+            catch (System.Text.Json.JsonException) { }
+            return false;
+        }
+
         private static string EscapePath(string path)
         {
             if (string.IsNullOrEmpty(path)) return "";

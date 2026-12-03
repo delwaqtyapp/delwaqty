@@ -31,6 +31,11 @@ on:
       - 'tool/test_publish_cashier.py'
   workflow_dispatch:
     inputs:
+      theme:
+        description: 'DELWAQTY_THEME for the tour frames (day or night). Empty keeps the app default.'
+        required: false
+        default: ''
+        type: string
       publish:
         description: 'Attach the net8 cashier installer to the rolling development release. Default false: build + screenshot validation only, the release is not touched.'
         required: false
@@ -213,6 +218,9 @@ jobs:
           Add-Type -AssemblyName System.Windows.Forms
           Add-Type -AssemblyName System.Drawing
           $env:DELWAQTY_SCREENSHOT_TOUR = "1"
+          # One theme per dispatch: DELWAQTY_THEME=day|night forces the palette
+          # for the tour build only and is never saved (ThemeManager).
+          if ("${{ github.event.inputs.theme }}") { $env:DELWAQTY_THEME = "${{ github.event.inputs.theme }}" }
           # Unique per-run marker dir so a retry can never mistake stale
           # ready/ack files from a previous attempt for this run's state.
           $env:DELWAQTY_TOUR_DIR = Join-Path $PWD ("tour-markers-" + $env:GITHUB_RUN_ID + "-" + $env:GITHUB_RUN_ATTEMPT)

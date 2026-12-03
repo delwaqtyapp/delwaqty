@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:delwaqty/shared/widgets/genie_art.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:go_router/go_router.dart';
@@ -17,6 +16,8 @@ import 'package:delwaqty/features/customer/commerce/presentation/widgets/cart_ba
 import 'package:delwaqty/features/customer/commerce/presentation/widgets/favorite_button.dart';
 import 'package:delwaqty/features/customer/commerce/presentation/widgets/product_detail_bottom_sheet.dart';
 import 'package:delwaqty/features/customer/commerce/presentation/widgets/reviewer_avatar.dart';
+import 'package:delwaqty/features/customer/commerce/presentation/widgets/merchant_share_sheet.dart';
+import 'package:delwaqty/features/customer/commerce/presentation/widgets/product_image.dart';
 import 'package:delwaqty/features/customer/commerce/presentation/widgets/share_merchant_button.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/shared/widgets/animated_fade_in.dart';
@@ -28,6 +29,7 @@ import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
+import 'package:delwaqty/shared/widgets/design/premium_card.dart';
 
 class MerchantDetailPage extends ConsumerStatefulWidget {
   const MerchantDetailPage({required this.merchantId, super.key});
@@ -385,7 +387,24 @@ class _MerchantDetailPageState extends ConsumerState<MerchantDetailPage> {
 
   Widget _buildMerchantInfo(Merchant merchant, AppLocalizations l10n) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.d16,
+        AppSpacing.d16,
+        AppSpacing.d16,
+        0,
+      ),
+      child: PremiumCard(
+        padding: const EdgeInsetsDirectional.all(AppSpacing.d16),
+        pressAnimation: false,
+        onTap: null,
+        child: _buildMerchantInfoBody(merchant, l10n),
+      ),
+    );
+  }
+
+  Widget _buildMerchantInfoBody(Merchant merchant, AppLocalizations l10n) {
+    return Padding(
+      padding: EdgeInsets.zero,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -470,17 +489,7 @@ class _MerchantDetailPageState extends ConsumerState<MerchantDetailPage> {
             _ActionButton(
               icon: Icons.share_outlined,
               label: l10n.shareMerchant,
-              onTap: () {
-                Clipboard.setData(ClipboardData(text: merchant.name));
-                if (context.mounted) {
-                  ScaffoldMessenger.of(context).showTrackedSnackBar(
-                    SnackBar(
-                      content: Text(merchant.name),
-                      duration: const Duration(seconds: 1),
-                    ),
-                  );
-                }
-              },
+              onTap: () => showMerchantShareSheet(context, merchant),
             ),
             const SizedBox(width: 8),
             _ActionButton(
@@ -566,7 +575,7 @@ class _MerchantDetailPageState extends ConsumerState<MerchantDetailPage> {
               alpha: 0.4,
             ),
             border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(14),
+              borderRadius: AppSpacing.borderRadiusSearch,
               borderSide: BorderSide.none,
             ),
             contentPadding: const EdgeInsets.symmetric(
@@ -1474,20 +1483,13 @@ class _ActionButton extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           Container(
-            width: 42,
-            height: 42,
+            width: AppSpacing.d40,
+            height: AppSpacing.d40,
             decoration: BoxDecoration(
-              color: context.colorScheme.surfaceContainerHighest.withValues(
-                alpha: 0.5,
-              ),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(
-                color: context.colorScheme.outlineVariant.withValues(
-                  alpha: 0.2,
-                ),
-              ),
+              color: context.colorScheme.primary.withValues(alpha: 0.12),
+              shape: BoxShape.circle,
             ),
-            child: Icon(icon, size: 20, color: context.colorScheme.onSurface),
+            child: Icon(icon, size: 20, color: context.colorScheme.primary),
           ),
           const SizedBox(height: 4),
           Text(
@@ -1542,51 +1544,15 @@ class _OfferCard extends StatelessWidget {
           children: [
             Stack(
               children: [
-                Container(
-                  height: 72,
+                SizedBox(
+                  height: 84,
                   width: double.infinity,
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: AlignmentDirectional.topStart,
-                      end: AlignmentDirectional.bottomEnd,
-                      colors: [
-                        context.colorScheme.primaryContainer.withValues(
-                          alpha: 0.3,
-                        ),
-                        context.colorScheme.surface,
-                      ],
-                    ),
+                  child: ProductImage(
+                    url: product.imageUrl,
                     borderRadius: const BorderRadius.vertical(
-                      top: Radius.circular(14),
+                      top: Radius.circular(AppSpacing.radiusMd),
                     ),
                   ),
-                  child:
-                      product.imageUrl != null && product.imageUrl!.isNotEmpty
-                      ? ClipRRect(
-                          borderRadius: const BorderRadius.vertical(
-                            top: Radius.circular(14),
-                          ),
-                          child: Image.network(
-                            product.imageUrl!,
-                            fit: BoxFit.cover,
-                            errorBuilder: (_, _, _) => Icon(
-                              Icons.shopping_bag_outlined,
-                              size: 28,
-                              color: context.colorScheme.primary.withValues(
-                                alpha: 0.4,
-                              ),
-                            ),
-                          ),
-                        )
-                      : Center(
-                          child: Icon(
-                            Icons.shopping_bag_outlined,
-                            size: 28,
-                            color: context.colorScheme.primary.withValues(
-                              alpha: 0.4,
-                            ),
-                          ),
-                        ),
                 ),
                 if (discount > 0)
                   Positioned(
@@ -1613,42 +1579,44 @@ class _OfferCard extends StatelessWidget {
                   ),
               ],
             ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(8, 6, 8, 8),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    product.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: context.textTheme.bodySmall?.copyWith(
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Row(
-                    children: [
-                      Text(
-                        '${product.price.toStringAsFixed(0)} ${AppLocalizations.of(context).currencySymbol}',
-                        style: context.textTheme.bodySmall?.copyWith(
-                          fontWeight: FontWeight.w700,
-                          color: context.colorScheme.primary,
-                        ),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(8, 6, 8, 8),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      product.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: context.textTheme.bodySmall?.copyWith(
+                        fontWeight: FontWeight.w600,
                       ),
-                      if (discount > 0) ...[
-                        const SizedBox(width: 4),
+                    ),
+                    const SizedBox(height: 2),
+                    Row(
+                      children: [
                         Text(
-                          product.originalPrice!.toStringAsFixed(0),
-                          style: context.textTheme.labelSmall?.copyWith(
-                            decoration: TextDecoration.lineThrough,
-                            color: context.colorScheme.onSurfaceVariant,
+                          '${product.price.toStringAsFixed(0)} ${AppLocalizations.of(context).currencySymbol}',
+                          style: context.textTheme.bodySmall?.copyWith(
+                            fontWeight: FontWeight.w700,
+                            color: context.colorScheme.primary,
                           ),
                         ),
+                        if (discount > 0) ...[
+                          const SizedBox(width: 4),
+                          Text(
+                            product.originalPrice!.toStringAsFixed(0),
+                            style: context.textTheme.labelSmall?.copyWith(
+                              decoration: TextDecoration.lineThrough,
+                              color: context.colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
                       ],
-                    ],
-                  ),
-                ],
+                    ),
+                  ],
+                ),
               ),
             ),
           ],

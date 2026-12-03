@@ -30,6 +30,9 @@ class DeepLinkService {
   /// Broadcast stream of allowlisted deep-link routes as they arrive.
   Stream<DeepLinkRoute> get routes => _routes.stream;
 
+  /// The merchant id when the last route was [DeepLinkRoute.store].
+  String? lastStoreId;
+
   late final Future<DeepLinkRoute?> _initial = _captureInitial();
 
   /// The first allowlisted route that launched the app (multiple listeners
@@ -43,6 +46,7 @@ class DeepLinkService {
         if (uri == null) return;
         final route = DeepLinkResolver.resolve(uri.toString());
         if (route == null) return;
+        lastStoreId = DeepLinkResolver.storeId(uri.toString());
         _logger.i('Deep link: ${uri.toString()} -> $route');
         if (!_routes.isClosed) _routes.add(route);
       },
@@ -56,7 +60,9 @@ class DeepLinkService {
     try {
       final uri = await _appLinks.getInitialLink();
       if (uri == null) return null;
-      return DeepLinkResolver.resolve(uri.toString());
+      final route = DeepLinkResolver.resolve(uri.toString());
+      lastStoreId = DeepLinkResolver.storeId(uri.toString());
+      return route;
     } catch (e) {
       _logger.w('Failed to read initial deep link: $e');
       return null;

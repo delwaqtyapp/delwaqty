@@ -4220,5 +4220,9 @@
   "capEditorLeaveTitle": "تخرج من غير حفظ؟",
   "capEditorLeaveBody": "التغييرات اللي لسه متحفظتش هتضيع.",
   "capEditorLeaveYes": "اخرج",
-  "capEditorStateDefault": "مفعّلة تلقائي"
+  "capEditorStateDefault": "مفعّلة تلقائي",
+  "storeShareTitle": "مشاركة المتجر",
+  "storeShareScan": "امسح الكود عشان تفتح المتجر في دلوقتي",
+  "storeShareCopyLink": "انسخ اللينك",
+  "storeShareCopied": "اتنسخ اللينك"
 }

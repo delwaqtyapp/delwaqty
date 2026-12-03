@@ -4470,5 +4470,9 @@
   "capEditorLeaveTitle": "Leave without saving?",
   "capEditorLeaveBody": "Your unsaved changes will be lost.",
   "capEditorLeaveYes": "Leave",
-  "capEditorStateDefault": "On by default"
+  "capEditorStateDefault": "On by default",
+  "storeShareTitle": "Share the store",
+  "storeShareScan": "Scan the code to open the store in Delwaqty",
+  "storeShareCopyLink": "Copy link",
+  "storeShareCopied": "Link copied"
 }

@@ -1,0 +1,32 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- Night/day look for the plain tab bodies (stock, customers, shifts, settings) until each
+         tab is replaced by its redesigned control. Brushes come from ThemeManager (DynamicResource).
+         Merged into those tabs only; the sale tab has its own styles. -->
+    <Style TargetType="TextBox">
+        <Setter Property="Background" Value="{DynamicResource TileBg}"/>
+        <Setter Property="Foreground" Value="{DynamicResource TextMain}"/>
+        <Setter Property="CaretBrush" Value="{DynamicResource GoldText}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource TileBorder}"/>
+    </Style>
+    <Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
+        <Setter Property="Background" Value="{DynamicResource CartHeadBg}"/>
+        <Setter Property="Foreground" Value="{DynamicResource CartHeadFg}"/>
+        <Setter Property="FontWeight" Value="Bold"/>
+        <Setter Property="Padding" Value="10,6"/>
+        <Setter Property="BorderThickness" Value="0"/>
+    </Style>
+    <Style TargetType="DataGridCell" BasedOn="{StaticResource {x:Type DataGridCell}}">
+        <Setter Property="Foreground" Value="{DynamicResource TextMain}"/>
+        <Setter Property="BorderThickness" Value="0"/>
+    </Style>
+    <Style TargetType="DataGrid" BasedOn="{StaticResource {x:Type DataGrid}}">
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="Foreground" Value="{DynamicResource TextMain}"/>
+        <Setter Property="RowBackground" Value="{DynamicResource CartRow}"/>
+        <Setter Property="AlternatingRowBackground" Value="{DynamicResource CartRowAlt}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource TileBorder}"/>
+        <Setter Property="HorizontalGridLinesBrush" Value="{DynamicResource TileBorder}"/>
+        <Setter Property="VerticalGridLinesBrush" Value="Transparent"/>
+    </Style>
+</ResourceDictionary>

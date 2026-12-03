@@ -71,6 +71,11 @@ namespace Delwaqty.Pos.Wpf
         private string _serverShiftId;    // real pos_shifts id once the shift_open synced
         private decimal _currentFloat;
         private readonly DispatcherTimer _syncTimer;
+
+        // Who is at the till. Null until the app hands over the switch (it does, at
+        // startup), and the owner whenever nobody signed in as staff.
+        private StaffSwitch _staffSwitch;
+
         private readonly DispatcherTimer _clockTimer;
         private bool _syncing;
 
@@ -424,7 +429,7 @@ namespace Delwaqty.Pos.Wpf
             // local shift op id — the sync engine rewrites it through the
             // shift map before pushing (#117).
             _sale.ShiftId = _serverShiftId ?? _currentShiftId;
-            var dlg = new PaymentDialog(_sale, () => _customers) { Owner = this };
+            var dlg = new PaymentDialog(_sale, () => _customers, _dataDir) { Owner = this };
             if (dlg.ShowDialog() != true) return;
 
             // #119 follow-up: the dialog can stay open across a grace cutoff
@@ -445,7 +450,7 @@ namespace Delwaqty.Pos.Wpf
             // cannot record a sale without its outbox op.
             _localDb.CommitSale(op, _sale, _currentShiftId);
 
-            var receipt = ReceiptBuilder.Build(new ReceiptBuilder.Context
+            var receiptCtx = new ReceiptBuilder.Context
             {
                 StoreName = _state.MerchantName,
                 StorePhone = _state.MerchantPhone,
@@ -453,7 +458,20 @@ namespace Delwaqty.Pos.Wpf
                 SaleId = op.OpId.Substring(0, 8),
                 When = DateTimeOffset.Now,
                 CustomerName = _sale.CustomerName,
-            }, _sale);
+            };
+            // Seller, till name and shop details from the cached profile. Whoever is
+            // signed in at the till is named: the owner, or the staff member the switch
+            // screen signed in. No staff session means the owner session rings the sale.
+            // The shop's own scope folder: the profile and the pictures are cached there,
+            // so the paper prints what was fetched and no other account can read it.
+            var dataDir = _dataDir;
+            var staff = _staffSwitch == null ? null : _staffSwitch.CurrentStaff;
+            Delwaqty.Pos.Core.Sales.ReceiptContext.Fill(receiptCtx,
+                Delwaqty.Pos.Core.Sales.ReceiptProfile.Load(dataDir),
+                staff == null,
+                staff == null ? null : staff.FullName,
+                staff == null ? null : staff.Role);
+            var receipt = ReceiptBuilder.Build(receiptCtx, _sale);
             var phone = dlg.NewCustomer != null
                 ? dlg.NewCustomer.NewCustomerPhone
                 : (_sale.CustomerId != null
@@ -465,8 +483,34 @@ namespace Delwaqty.Pos.Wpf
             UpdateSyncBadge();
             RefreshShiftSales();
             RefreshExpectedCash();
-            new ReceiptWindow(receipt, phone) { Owner = this }.ShowDialog();
+            new ReceiptWindow(receipt, phone,
+                Delwaqty.Pos.Core.Sales.ReceiptAssets.LogoPath(dataDir)) { Owner = this }.ShowDialog();
         }
+
+        /// <summary>The app owns the staff switch; the sale path reads it for the paper.</summary>
+        public void AttachStaff(StaffSwitch staffSwitch) { _staffSwitch = staffSwitch; }
+
+        private void SwitchStaff_Click(object sender, RoutedEventArgs e)
+        {
+            if (_staffSwitch == null)
+            {
+                MessageBox.Show(this, "تسجيل دخول الموظفين غير متاح على هذا الجهاز بعد.",
+                    "الموظفون", MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+            _staffSwitch.Show(this);
+        }
+
+        /// <summary>
+        /// Show the shop's InstaPay QR to the customer, full screen (owner decision: the
+        /// QR never prints). The selling screen owns the button; this is what it calls.
+        /// </summary>
+        public void ShowInstaPayQr()
+        {
+            InstaPayQr.Show(this, _dataDir);
+        }
+
+        private void ShowQr_Click(object sender, RoutedEventArgs e) { ShowInstaPayQr(); }
 
         private void ClearCart_Click(object sender, RoutedEventArgs e) { ClearCart(); }
 
@@ -888,10 +932,29 @@ namespace Delwaqty.Pos.Wpf
             }
         }
 
+        private bool _badgeHooked;
+
         private void UpdateSyncBadge()
         {
             var pending = _localDb.Outbox.PendingCount();
             SyncBadge.Text = pending == 0 ? "لا عمليات معلقة ✅" : "معلق: " + pending + " عملية";
+            // A transfer picture the till could not send must not vanish quietly (670).
+            var lostProofs = _localDb.Outbox.PaymentMeta.UnuploadedProofCount();
+            if (lostProofs > 0) SyncBadge.Text += " · إثبات غير مرفوع: " + lostProofs;
+            if (!_badgeHooked)
+            {
+                _badgeHooked = true;
+                SyncBadge.MouseLeftButtonUp += (s, e) =>
+                {
+                    if (_localDb.Outbox.PaymentMeta.UnuploadedProofCount() == 0) return;
+                    if (MessageBox.Show(this, "إثباتات تحويل لم تُرفع (الصورة أو رقم العملية). البيع لم يتأثر. إخفاء هذا التنبيه؟",
+                            "الإثبات", MessageBoxButton.YesNo, MessageBoxImage.Information) == MessageBoxResult.Yes)
+                    {
+                        _localDb.Outbox.PaymentMeta.AcknowledgeProofFailures();
+                        UpdateSyncBadge();
+                    }
+                };
+            }
             SyncBadge.Foreground = pending == 0
                 ? System.Windows.Media.Brushes.LightGreen
                 : System.Windows.Media.Brushes.Orange;

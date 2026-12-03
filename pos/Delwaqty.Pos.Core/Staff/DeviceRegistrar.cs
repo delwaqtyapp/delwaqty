@@ -117,7 +117,7 @@ namespace Delwaqty.Pos.Core.Staff
                     if (!doc.RootElement.TryGetProperty("device_id", out id) || id.ValueKind != JsonValueKind.String ||
                         !doc.RootElement.TryGetProperty("device_secret", out sec) || sec.ValueKind != JsonValueKind.String)
                         return DeviceRegistrationOutcome.BadResponse;
-                    var cred = new DeviceCredential { DeviceId = id.GetString(), Secret = sec.GetString() };
+                    var cred = new DeviceCredential { DeviceId = id.GetString(), Secret = sec.GetString(), Name = deviceName };
                     // Save first: the secret is shown once, so losing it means a new registration.
                     DeviceCredentialStore.Save(credPath, cred, protector);
                     rpc.DeviceId = cred.DeviceId;

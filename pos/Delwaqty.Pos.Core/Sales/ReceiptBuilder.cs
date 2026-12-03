@@ -15,6 +15,9 @@ namespace Delwaqty.Pos.Core.Sales
     {
         public const int Width = 42;
 
+        /// <summary>The line the owner asked for at the bottom of every receipt.</summary>
+        public const string FooterLine = "تم بواسطة كاشير دلوقتي";
+
         public sealed class Context
         {
             public string StoreName;
@@ -24,6 +27,9 @@ namespace Delwaqty.Pos.Core.Sales
             public DateTimeOffset When;
             public string CustomerName;      // for deferred sales
             public string CashierNote;
+            public string SellerTitle;       // مدير / مشرف / أستاذ - see SellerLabel
+            public string SellerName;        // the person at the till
+            public string DeviceName;        // the till the sale was rung on (owner decision)
         }
 
         public static string MethodLabel(string method)
@@ -47,7 +53,10 @@ namespace Delwaqty.Pos.Core.Sales
             if (!string.IsNullOrWhiteSpace(ctx.StorePhone)) sb.AppendLine(Center("ت: " + ctx.StorePhone));
             sb.AppendLine(Line('-'));
             sb.AppendLine("فاتورة بيع" + (ctx.SaleId != null ? "  #" + ctx.SaleId : ""));
+            var seller = SellerLabel.Format(ctx.SellerTitle, ctx.SellerName);
+            if (seller != null) sb.AppendLine(seller);
             sb.AppendLine(ctx.When.ToLocalTime().ToString("yyyy/MM/dd  hh:mm tt", CultureInfo.InvariantCulture));
+            if (!string.IsNullOrWhiteSpace(ctx.DeviceName)) sb.AppendLine("الجهاز: " + ctx.DeviceName.Trim());
             if (!string.IsNullOrWhiteSpace(ctx.CustomerName)) sb.AppendLine("العميل: " + ctx.CustomerName);
             sb.AppendLine(Line('-'));
             sb.AppendLine(Pad("الصنف", "كمية", "سعر", "قيمة"));
@@ -68,6 +77,7 @@ namespace Delwaqty.Pos.Core.Sales
             if (!string.IsNullOrWhiteSpace(ctx.CashierNote)) sb.AppendLine(ctx.CashierNote);
             sb.AppendLine(Line('='));
             sb.AppendLine(Center("شكراً لتعاملكم معنا"));
+            sb.AppendLine(Center(FooterLine));
             return sb.ToString();
         }
 

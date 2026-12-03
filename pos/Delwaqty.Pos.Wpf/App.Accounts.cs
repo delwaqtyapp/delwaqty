@@ -87,8 +87,37 @@ namespace Delwaqty.Pos.Wpf
 
             AccountContext.ShopProfile shop = null;
             if (accounts.SignedIn) shop = RunBlocking(accounts.LoadShopAsync(), 10);
-
+            // The till registers itself (or loads its stored credential) before anything
+            // else: staff sessions need it, and the paper prints the till's own name. The
+            // device and the receipt profile share ONE startup budget, so a slow or dead
+            // network costs a few seconds once, not thirty.
             var activation = new ActivationService(rootDir, PosConfig.BuildFlavor);
+            var networkDead = false;
+            if (shop != null)
+            {
+                var outcome = RunBlocking(accounts.EnsureDeviceAsync(shop.Id, DeviceNameForThisPc(), null), 6);
+                // Only a problem the owner can act on is worth a message at startup.
+                // A session or permission refusal is not: the device is re-checked when a
+                // staff sale needs it, and the till keeps selling meanwhile.
+                if (outcome == Delwaqty.Pos.Core.Staff.DeviceRegistrationOutcome.NameTaken)
+                {
+                    // Two identical PCs on one shop both send the same machine name: retry
+                    // once with a short machine suffix so this till still registers.
+                    outcome = RunBlocking(accounts.EnsureDeviceAsync(shop.Id, DeviceNameWithSuffix(), null), 4);
+                }
+                if (outcome == Delwaqty.Pos.Core.Staff.DeviceRegistrationOutcome.NameTaken ||
+                    outcome == Delwaqty.Pos.Core.Staff.DeviceRegistrationOutcome.NoRoom ||
+                    outcome == Delwaqty.Pos.Core.Staff.DeviceRegistrationOutcome.StoreFailed)
+                    ShowDeviceRegistrationProblem(
+                        Delwaqty.Pos.Core.Staff.DeviceRegistrar.MessageFor(outcome));
+                // A dead connection will not serve the profile either: skip it and start.
+                networkDead = outcome == Delwaqty.Pos.Core.Staff.DeviceRegistrationOutcome.Network;
+            }
+            // The receipt profile (shop logo, owner name, the shop's own QR picture, the
+            // till's name) is cached in the SHOP's own folder, so every receipt prints
+            // without a connection and no other account on this PC can read it.
+            if (shop != null && !networkDead)
+                RunBlocking(accounts.RefreshReceiptProfileAsync(shop.Id, activation.ScopeDirFor(shop.Id)), 4);
 
             // Upgrade completeness: unverifiable legacy flat-layout data with an
             // unsynced queue sitting at the data root must not be bypassed by a
@@ -120,6 +149,10 @@ namespace Delwaqty.Pos.Wpf
 
             var main = new MainWindow(activation, state);
             main.Accounts = accounts;
+            // "Switch staff" and the customer QR screen both need the account context and
+            // the till's device; the till owns them here, not inside the window.
+            if (shop != null)
+                main.AttachStaff(BuildStaffSwitch(accounts, shop, activation.ScopeDirFor(shop.Id)));
             MainWindow = main;
             main.Show();
         }
@@ -209,6 +242,63 @@ namespace Delwaqty.Pos.Wpf
                 case "UNREADABLE_SHOP": return "ملفات المتجر غير مقروءة";
                 default: return blocker;
             }
+        }
+
+        /// <summary>
+        /// The till's name on the server: this PC's name, trimmed to the 60 characters the
+        /// device table allows. The owner can rename it later from the devices screen; an
+        /// already registered till just loads the name it stored.
+        /// </summary>
+        /// <summary>
+        /// The till's staff switch: one manager for the whole run, the cached roster (and a
+        /// server refresh when the connection allows), and the device the server demands
+        /// before a staff session may push or close.
+        /// </summary>
+        private static StaffSwitch BuildStaffSwitch(AccountContext accounts, AccountContext.ShopProfile shop, string scopeDir)
+        {
+            var cache = new Delwaqty.Pos.Core.Staff.StaffRosterCache(scopeDir);
+            var manager = new Delwaqty.Pos.Core.Staff.StaffSessionManager(
+                new Delwaqty.Pos.Core.Staff.CashierStaffLoginClient(PosConfig.SupabaseUrl, PosConfig.SupabaseAnonKey),
+                () => cache.Load());
+            return new StaffSwitch(manager, cache,
+                () => accounts.RefreshStaffRosterAsync(shop.Id, DeviceNameForThisPc(), null, scopeDir),
+                () => accounts.EnsureDeviceAsync(shop.Id, DeviceNameForThisPc(), null),
+                shop.Id);
+        }
+
+        /// <summary>The same name with a short machine suffix, for a name another till already took.</summary>
+        private static string DeviceNameWithSuffix()
+        {
+            var baseName = DeviceNameForThisPc();
+            var suffix = "";
+            try
+            {
+                using (var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Cryptography"))
+                    suffix = key == null ? "" : (key.GetValue("MachineGuid") as string) ?? "";
+            }
+            catch { }
+            suffix = new string((suffix ?? "").Replace("-", "").ToCharArray(), 0,
+                                Math.Min(6, (suffix ?? "").Replace("-", "").Length));
+            if (suffix.Length == 0) suffix = Guid.NewGuid().ToString("N").Substring(0, 6);
+            var name = (baseName + "-" + suffix).Trim();
+            return name.Length > 60 ? name.Substring(0, 60) : name;
+        }
+
+        private static string DeviceNameForThisPc()
+        {
+            var name = "";
+            try { name = Environment.MachineName ?? ""; } catch { }
+            name = name.Trim();
+            if (name.Length == 0) name = "كاشير";
+            return name.Length > 60 ? name.Substring(0, 60) : name;
+        }
+
+        /// <summary>A till that cannot register is worth one message, never a dead app.</summary>
+        private static void ShowDeviceRegistrationProblem(string message)
+        {
+            if (string.IsNullOrEmpty(message)) return;
+            System.Windows.MessageBox.Show(message, "دلوقتي كاشير",
+                System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Warning);
         }
 
         /// <summary>

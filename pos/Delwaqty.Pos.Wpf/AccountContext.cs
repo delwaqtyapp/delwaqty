@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Delwaqty.Pos.Core.Auth;
 using Delwaqty.Pos.Core.Licensing;
 using Delwaqty.Pos.Core.Protection;
+using Sales = Delwaqty.Pos.Core.Sales;
 using Delwaqty.Pos.Core.Staff;
 using Delwaqty.Pos.Core.Sync;
 using Delwaqty.Pos.Core.Time;
@@ -50,6 +51,13 @@ namespace Delwaqty.Pos.Wpf
         }
 
         public bool SignedIn { get { return Session != null; } }
+
+        /// <summary>
+        /// The app's own folder (account and device credentials). Shop data - the receipt
+        /// profile, the shop's pictures, the roster - never goes here: it goes to that
+        /// shop's scope folder, so two accounts on one PC cannot read each other's.
+        /// </summary>
+        public string DataDir { get { return _dataDir; } }
 
         /// <summary>Take a fresh session and persist its refresh token.</summary>
         public void Adopt(AuthSession session)
@@ -186,6 +194,27 @@ namespace Delwaqty.Pos.Wpf
         }
 
         /// <summary>
+        /// Fetch the receipt profile (669), then the shop's two pictures, and cache all of
+        /// it in the data root so the paper prints offline. Never throws: a failure leaves
+        /// the last cached copy alone.
+        /// </summary>
+        public async System.Threading.Tasks.Task<Sales.ReceiptProfile> RefreshReceiptProfileAsync(
+            string merchantId, string scopeDir)
+        {
+            try
+            {
+                var dir = string.IsNullOrEmpty(scopeDir) ? _dataDir : scopeDir;
+                var body = await Rpc.ReceiptProfile(merchantId).ConfigureAwait(false);
+                var profile = Sales.ReceiptProfile.Parse(body);
+                if (profile == null) return null;
+                profile.Save(dir);
+                await Sales.ReceiptAssets.RefreshAsync(Rpc, dir, profile).ConfigureAwait(false);
+                return profile;
+            }
+            catch { return null; }
+        }
+
+        /// <summary>
         /// Load this till's device credential onto the RPC client, registering the PC first
         /// when none is stored (owner session only; the server shows the secret once). Staff
         /// sessions can push and close only after this has returned Ready.
@@ -194,6 +223,26 @@ namespace Delwaqty.Pos.Wpf
         {
             return DeviceRegistrar.EnsureAsync(Rpc, Path.Combine(_dataDir, "device.cred"),
                 () => LocalProtector.ForPurpose("device-cred"), merchantId, deviceName, branchId);
+        }
+
+        /// <summary>
+        /// The shop's staff roster (cashier_staff_pull), cached so "switch staff" works
+        /// offline. Needs a Ready device: the server refuses a roster pull without one.
+        /// Never throws; null means the caller keeps whatever it had cached.
+        /// </summary>
+        public async System.Threading.Tasks.Task<StaffRoster> RefreshStaffRosterAsync(
+            string merchantId, string deviceName, string branchId, string scopeDir)
+        {
+            var outcome = await EnsureDeviceAsync(merchantId, deviceName, branchId).ConfigureAwait(false);
+            if (outcome != DeviceRegistrationOutcome.Ready) return null;
+            try
+            {
+                var json = await Rpc.StaffPull(merchantId, Rpc.DeviceId, Rpc.DeviceSecret).ConfigureAwait(false);
+                var roster = StaffRoster.Parse(json, DateTimeOffset.UtcNow);
+                if (roster != null) new StaffRosterCache(string.IsNullOrEmpty(scopeDir) ? _dataDir : scopeDir).Save(json);
+                return roster;
+            }
+            catch { return null; }
         }
 
         /// <summary>Restore a sealed session at startup. Never throws.</summary>

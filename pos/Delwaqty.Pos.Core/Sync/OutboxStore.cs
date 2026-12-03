@@ -16,6 +16,9 @@ namespace Delwaqty.Pos.Core.Sync
         private readonly bool _ownsConnection;
         internal SqliteTransaction Tx;
 
+        /// <summary>Transfer references and pictures waiting to reach the server (670).</summary>
+        public readonly PaymentMetaStore PaymentMeta;
+
         public OutboxStore(string path) : this(Open(path), true) { }
 
         internal OutboxStore(SqliteConnection db, bool ownsConnection)
@@ -25,6 +28,7 @@ namespace Delwaqty.Pos.Core.Sync
             try
             {
                 EnsureSchema();
+                PaymentMeta = new PaymentMetaStore(_db);
             }
             catch
             {

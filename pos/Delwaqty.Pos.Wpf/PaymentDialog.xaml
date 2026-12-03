@@ -10,6 +10,7 @@
             <RowDefinition Height="*"/>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
         <DockPanel>
@@ -37,14 +38,28 @@
             <Button Content="حذف الدفعة المحددة" Click="RemovePayment" Padding="8,4" HorizontalAlignment="Left"/>
         </StackPanel>
 
-        <DockPanel Grid.Row="3" Margin="0,8">
+        <!-- Transfer proof (owner decision 17:53): the InstaPay / Vodafone Cash
+             reference and, if the cashier has it, the customer's transfer picture.
+             Both ride with the invoice so the owner can see how it was paid. -->
+        <StackPanel Grid.Row="3" Margin="0,6">
+            <TextBlock Text="مرجع العملية (إنستاباي / فودافون كاش):" FontWeight="Bold"/>
+            <DockPanel Margin="0,4,0,0">
+                <Button x:Name="ProofButton" Content="إرفاق صورة التحويل" DockPanel.Dock="Left"
+                        Padding="10,4" Margin="8,0,0,0" Click="AttachProof_Click"/>
+                <TextBlock x:Name="ProofName" VerticalAlignment="Center" Foreground="#00695C"
+                           TextTrimming="CharacterEllipsis"/>
+                <TextBox x:Name="TransferRefBox" Padding="6,4" MaxLength="64"/>
+            </DockPanel>
+        </StackPanel>
+
+        <DockPanel Grid.Row="4" Margin="0,8">
             <TextBlock Text="المدفوع:" FontSize="18"/>
             <TextBlock x:Name="PaidText" FontSize="18" FontWeight="Bold" Margin="8,0"/>
             <TextBlock Text="المتبقي:" FontSize="18" Margin="16,0,0,0"/>
             <TextBlock x:Name="RemainText" FontSize="18" FontWeight="Bold" Foreground="#E65100" Margin="8,0"/>
         </DockPanel>
 
-        <StackPanel Grid.Row="4" Orientation="Horizontal" HorizontalAlignment="Left">
+        <StackPanel Grid.Row="5" Orientation="Horizontal" HorizontalAlignment="Left">
             <Button Content="إلغاء" Padding="20,10" Margin="8,0,0,0" Click="Cancel_Click"/>
             <Button x:Name="ConfirmButton" Content="إتمام البيع ✅" Padding="20,10" FontSize="18"
                     Background="#2E7D32" Foreground="White" Click="Confirm_Click"/>

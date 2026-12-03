@@ -21,6 +21,14 @@
                 <TextBlock x:Name="LicenseBadge" Foreground="#FFE082" FontWeight="Bold" VerticalAlignment="Center" Margin="16,0,0,0"/>
                 <Button x:Name="ReloginButton" Content="تسجيل الدخول من جديد" Visibility="Collapsed" Click="Relogin_Click"
                         Padding="10,2" Margin="12,0,0,0" VerticalAlignment="Center" DockPanel.Dock="Left"/>
+                <!-- The customer QR and the staff switch live in the header strip: the
+                     selling area itself belongs to the selling-screen redesign. -->
+                <Button x:Name="ShowQrButton" Content="اعرض QR للعميل" Click="ShowQr_Click"
+                        Padding="10,2" Margin="12,0,0,0" VerticalAlignment="Center"
+                        DockPanel.Dock="Left" Background="#00695C" Foreground="White"/>
+                <Button x:Name="SwitchStaffButton" Content="تغيير الموظف" Click="SwitchStaff_Click"
+                        Padding="10,2" Margin="8,0,0,0" VerticalAlignment="Center"
+                        DockPanel.Dock="Left" Background="#37474F" Foreground="White"/>
                 <TextBlock x:Name="SyncBadge" Text="غير متصل" Foreground="#FFAB91" VerticalAlignment="Center" DockPanel.Dock="Left"/>
             </DockPanel>
         </Border>

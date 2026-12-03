@@ -23,6 +23,10 @@ namespace Delwaqty.Pos.Core.Sales
     {
         public string Method;   // cash | card | wallet | deferred
         public decimal Amount;
+        /// <summary>The InstaPay / Vodafone Cash transfer number the cashier read off the customer's phone.</summary>
+        public string TransferRef;
+        /// <summary>This PC's file with the customer's transfer picture, until it reaches the server.</summary>
+        public string ProofFile;
 
         public Payment(string method, decimal amount) { Method = method; Amount = amount; }
     }
@@ -90,6 +94,29 @@ namespace Delwaqty.Pos.Core.Sales
         }
 
         public void RemoveLineAt(int index) { _lines.RemoveAt(index); }
+
+        /// <summary>
+        /// Attach the transfer reference and/or the customer's picture to the last payment
+        /// of that method. Only the two transfer methods carry them (owner decision: a
+        /// cash or card payment has no transfer number), and the reference is trimmed and
+        /// length-checked here, so the till never sends the server something it refuses.
+        /// </summary>
+        public string AttachTransfer(string method, string transferRef, string proofFile)
+        {
+            var p = _payments.FindLast(x => string.Equals(x.Method, method, StringComparison.Ordinal));
+            if (p == null) return "no such payment";
+            var isTransfer = method == "instapay" || method == "vodafone_cash";
+            var r = (transferRef ?? "").Trim();
+            if (r.Length > 0)
+            {
+                if (!isTransfer) return "المرجع متاح لإنستاباي وفودافون كاش فقط";
+                if (r.Length < 6 || r.Length > 64) return "رقم العملية يجب أن يكون من 6 إلى 64 حرفا";
+            }
+            if (!string.IsNullOrWhiteSpace(proofFile) && !isTransfer) return "الصورة متاحة لإنستاباي وفودافون كاش فقط";
+            if (r.Length > 0) p.TransferRef = r;
+            if (!string.IsNullOrWhiteSpace(proofFile)) p.ProofFile = proofFile.Trim();
+            return null;
+        }
 
         public void RemovePaymentAt(int index) { _payments.RemoveAt(index); }
 

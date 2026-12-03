@@ -17,12 +17,18 @@ namespace Delwaqty.Pos.Wpf
     {
         private readonly SaleBuilder _sale;
         private readonly Func<IEnumerable<PullApplier.PosCustomer>> _customers;
+        private readonly string _dataDir;       // the shop's own folder for the proof copy
+        private string _proofPath;              // this PC's copy of the customer's transfer picture
+        private string _lastTransferMethod;     // the transfer payment the proof belongs to
 
-        public PaymentDialog(SaleBuilder sale, Func<IEnumerable<PullApplier.PosCustomer>> customers)
+        public PaymentDialog(SaleBuilder sale, Func<IEnumerable<PullApplier.PosCustomer>> customers,
+                             string dataDir = null)
         {
             InitializeComponent();
             _sale = sale;
             _customers = customers;
+            _dataDir = string.IsNullOrEmpty(dataDir)
+                ? Delwaqty.Pos.Core.Sync.AppPaths.DataDir() : dataDir;
             Refresh();
         }
 
@@ -37,6 +43,58 @@ namespace Delwaqty.Pos.Wpf
             PaymentsList.ItemsSource = labels;
             if (!string.IsNullOrEmpty(_sale.CustomerName))
                 Title = "الدفع - العميل: " + _sale.CustomerName;
+        }
+
+        /// <summary>Pick the customer's transfer picture and keep a private copy for the upload.</summary>
+        private void AttachProof_Click(object sender, RoutedEventArgs e)
+        {
+            var method = TransferMethod();
+            if (method == null)
+            {
+                MessageBox.Show(this, "أضف دفعة إنستاباي أو فودافون كاش أولا.", "الدفع",
+                    MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+            var dlg = new Microsoft.Win32.OpenFileDialog
+            {
+                Title = "صورة تحويل العميل",
+                Filter = "صور|*.jpg;*.jpeg;*.png",
+                CheckFileExists = true,
+            };
+            if (dlg.ShowDialog(this) != true) return;
+            var problem = Delwaqty.Pos.Core.Sync.PaymentProofSync.CheckFile(dlg.FileName);
+            if (problem != null)
+            {
+                MessageBox.Show(this, problem, "الدفع", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+            try
+            {
+                var dir = System.IO.Path.Combine(_dataDir, "proofs");
+                System.IO.Directory.CreateDirectory(dir);
+                var target = System.IO.Path.Combine(dir, Guid.NewGuid().ToString("N") +
+                                                    System.IO.Path.GetExtension(dlg.FileName).ToLowerInvariant());
+                System.IO.File.Copy(dlg.FileName, target, true);
+                _proofPath = target;
+                _lastTransferMethod = method;
+                ProofName.Text = "تم إرفاق الصورة";
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, "تعذر إرفاق الصورة: " + ex.Message, "الدفع",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+        }
+
+        /// <summary>The method the reference and the picture belong to, or null when none was added.</summary>
+        private string TransferMethod()
+        {
+            for (var i = _sale.Payments.Count - 1; i >= 0; i--)
+            {
+                var m = _sale.Payments[i].Method;
+                if (m == "instapay" || m == "vodafone_cash") return m;
+            }
+            return null;
         }
 
         private void AddAmount(string method)
@@ -111,6 +169,31 @@ namespace Delwaqty.Pos.Wpf
 
         private void Confirm_Click(object sender, RoutedEventArgs e)
         {
+            // The reference and the picture are attached to the transfer payment they
+            // belong to, and refused here if the till would send the server something it
+            // rejects - before the sale is closed, never after.
+            var transfer = TransferMethod();
+            var reference = (TransferRefBox == null ? null : TransferRefBox.Text) ?? "";
+            // A transfer sale is never blocked by its proof. An odd-looking number gets one
+            // question; if the cashier goes on, a number the server would refuse (outside
+            // 6..64) is left off and the sale still closes.
+            reference = reference.Trim();
+            if (transfer != null && reference.Length > 0 && (reference.Length < 6 || reference.Length > 64))
+            {
+                if (MessageBox.Show(this, "رقم العملية غير مألوف، تكمل؟", "الدفع",
+                        MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+                    return;
+                reference = "";
+            }
+            if (transfer != null && (reference.Trim().Length > 0 || _proofPath != null))
+            {
+                var error = _sale.AttachTransfer(transfer, reference, _proofPath);
+                if (error != null)
+                {
+                    MessageBox.Show(this, error, "الدفع", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
+            }
             try { _sale.Close(); }
             catch (InvalidOperationException ex)
             {
@@ -123,5 +206,19 @@ namespace Delwaqty.Pos.Wpf
         }
 
         private void Cancel_Click(object sender, RoutedEventArgs e) { DialogResult = false; Close(); }
+
+        /// <summary>
+        /// A sale that never happened must not leave the customer's transfer picture on
+        /// this PC: the copy goes when the dialog closes without a confirmed sale.
+        /// </summary>
+        protected override void OnClosed(EventArgs e)
+        {
+            if (DialogResult != true && !string.IsNullOrEmpty(_proofPath))
+            {
+                try { if (System.IO.File.Exists(_proofPath)) System.IO.File.Delete(_proofPath); }
+                catch (System.IO.IOException) { }
+            }
+            base.OnClosed(e);
+        }
     }
 }

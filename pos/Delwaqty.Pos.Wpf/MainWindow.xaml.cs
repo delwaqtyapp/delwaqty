@@ -429,7 +429,7 @@ namespace Delwaqty.Pos.Wpf
             // local shift op id — the sync engine rewrites it through the
             // shift map before pushing (#117).
             _sale.ShiftId = _serverShiftId ?? _currentShiftId;
-            var dlg = new PaymentDialog(_sale, () => _customers) { Owner = this };
+            var dlg = new PaymentDialog(_sale, () => _customers, _dataDir) { Owner = this };
             if (dlg.ShowDialog() != true) return;
 
             // #119 follow-up: the dialog can stay open across a grace cutoff
@@ -932,10 +932,29 @@ namespace Delwaqty.Pos.Wpf
             }
         }
 
+        private bool _badgeHooked;
+
         private void UpdateSyncBadge()
         {
             var pending = _localDb.Outbox.PendingCount();
             SyncBadge.Text = pending == 0 ? "لا عمليات معلقة ✅" : "معلق: " + pending + " عملية";
+            // A transfer picture the till could not send must not vanish quietly (670).
+            var lostProofs = _localDb.Outbox.PaymentMeta.UnuploadedProofCount();
+            if (lostProofs > 0) SyncBadge.Text += " · إثبات غير مرفوع: " + lostProofs;
+            if (!_badgeHooked)
+            {
+                _badgeHooked = true;
+                SyncBadge.MouseLeftButtonUp += (s, e) =>
+                {
+                    if (_localDb.Outbox.PaymentMeta.UnuploadedProofCount() == 0) return;
+                    if (MessageBox.Show(this, "إثباتات تحويل لم تُرفع (الصورة أو رقم العملية). البيع لم يتأثر. إخفاء هذا التنبيه؟",
+                            "الإثبات", MessageBoxButton.YesNo, MessageBoxImage.Information) == MessageBoxResult.Yes)
+                    {
+                        _localDb.Outbox.PaymentMeta.AcknowledgeProofFailures();
+                        UpdateSyncBadge();
+                    }
+                };
+            }
             SyncBadge.Foreground = pending == 0
                 ? System.Windows.Media.Brushes.LightGreen
                 : System.Windows.Media.Brushes.Orange;

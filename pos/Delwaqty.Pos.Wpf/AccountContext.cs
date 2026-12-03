@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Delwaqty.Pos.Core.Auth;
 using Delwaqty.Pos.Core.Licensing;
 using Delwaqty.Pos.Core.Protection;
+using Sales = Delwaqty.Pos.Core.Sales;
 using Delwaqty.Pos.Core.Staff;
 using Delwaqty.Pos.Core.Sync;
 using Delwaqty.Pos.Core.Time;

@@ -121,14 +121,7 @@ class GlassDialog extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: AppSpacing.d16),
-                  Row(
-                    children: [
-                      for (var i = 0; i < actions.length; i++) ...[
-                        if (i > 0) const SizedBox(width: AppSpacing.d12),
-                        Expanded(child: actions[i]),
-                      ],
-                    ],
-                  ),
+                  GlassDialogActions(actions: actions),
                 ],
               ),
             ),
@@ -141,7 +134,7 @@ class GlassDialog extends StatelessWidget {
       backgroundColor: Colors.transparent,
       elevation: 0,
       insetPadding: const EdgeInsets.symmetric(
-        horizontal: AppSpacing.d32,
+        horizontal: AppSpacing.d24,
         vertical: AppSpacing.d24,
       ),
       child: Stack(
@@ -172,6 +165,51 @@ class GlassDialog extends StatelessWidget {
               onPressed: () => Navigator.of(context).pop(),
             ),
           ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The button row of every glass dialog: all actions get the same height and
+/// slim horizontal padding, so labels stay on one line and the row reads
+/// balanced (primary and cancel aligned, same size).
+class GlassDialogActions extends StatelessWidget {
+  const GlassDialogActions({super.key, required this.actions});
+
+  final List<Widget> actions;
+
+  static const _patch = ButtonStyle(
+    minimumSize: WidgetStatePropertyAll(Size(0, AppSpacing.d48)),
+    padding: WidgetStatePropertyAll(
+      EdgeInsetsDirectional.symmetric(horizontal: AppSpacing.d8),
+    ),
+  );
+
+  static ButtonStyle _merge(ButtonStyle? base) =>
+      base == null ? _patch : base.merge(_patch);
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Theme(
+      data: theme.copyWith(
+        textButtonTheme: TextButtonThemeData(
+          style: _merge(theme.textButtonTheme.style),
+        ),
+        filledButtonTheme: FilledButtonThemeData(
+          style: _merge(theme.filledButtonTheme.style),
+        ),
+        outlinedButtonTheme: OutlinedButtonThemeData(
+          style: _merge(theme.outlinedButtonTheme.style),
+        ),
+      ),
+      child: Row(
+        children: [
+          for (var i = 0; i < actions.length; i++) ...[
+            if (i > 0) const SizedBox(width: AppSpacing.d12),
+            Expanded(child: actions[i]),
+          ],
         ],
       ),
     );

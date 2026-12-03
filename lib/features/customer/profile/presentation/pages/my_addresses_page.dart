@@ -151,6 +151,7 @@ class MyAddressesPage extends ConsumerWidget {
       context: context,
       barrierColor: kGlassBarrierColor,
       builder: (ctx) => GlassDialog(
+        genieAsset: GenieKind.error.path,
         content: Text(l10n.deleteAddressConfirm),
         actions: [
           TextButton(

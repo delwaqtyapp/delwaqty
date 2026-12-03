@@ -55,6 +55,7 @@ class MyReservationsPage extends ConsumerWidget {
       context: context,
       barrierColor: kGlassBarrierColor,
       builder: (dlgCtx) => GlassDialog(
+        genieAsset: GenieKind.error.path,
         title: Text(l10n.cancelReservation),
         content: Text(l10n.cancelReservationConfirm),
         actions: [

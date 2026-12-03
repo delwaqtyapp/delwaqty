@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:delwaqty/features/customer/commerce/commerce_module.dart';
 import 'package:delwaqty/features/customer/commerce/domain/entities/order.dart';
+import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:delwaqty/shared/widgets/glass_dialog.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 
@@ -62,6 +63,7 @@ class _CancelOrderButtonState extends ConsumerState<CancelOrderButton> {
       barrierColor: kGlassBarrierColor,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setLocal) => GlassDialog(
+          genieAsset: GenieKind.error.path,
           title: Text(l10n.cancelOrder),
           content: SingleChildScrollView(
             child: Column(

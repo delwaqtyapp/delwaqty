@@ -171,42 +171,35 @@ class MerchantShareSheet extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(height: AppSpacing.d16),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: OutlinedButton.icon(
-                              onPressed: () async {
-                                await Clipboard.setData(
-                                  ClipboardData(text: link),
-                                );
-                                if (context.mounted) {
-                                  context.showAppSnackBar(
-                                    l10n.storeShareCopied,
-                                  );
-                                }
-                              },
-                              icon: const Icon(Icons.copy_rounded, size: 18),
-                              label: Text(l10n.storeShareCopyLink),
-                            ),
+                      GlassDialogActions(
+                        actions: [
+                          OutlinedButton.icon(
+                            onPressed: () async {
+                              await Clipboard.setData(
+                                ClipboardData(text: link),
+                              );
+                              if (context.mounted) {
+                                context.showAppSnackBar(l10n.storeShareCopied);
+                              }
+                            },
+                            icon: const Icon(Icons.copy_rounded, size: 18),
+                            label: Text(l10n.storeShareCopyLink),
                           ),
-                          const SizedBox(width: AppSpacing.d12),
-                          Expanded(
-                            child: FilledButton.icon(
-                              onPressed: () {
-                                final text = StringBuffer(
-                                  '${merchant.name} - ${l10n.appName}',
-                                );
-                                if (address.isNotEmpty) {
-                                  text.write('\n$address');
-                                }
-                                text.write('\n$link');
-                                SharePlus.instance.share(
-                                  ShareParams(text: text.toString()),
-                                );
-                              },
-                              icon: const Icon(Icons.share_outlined, size: 18),
-                              label: Text(l10n.share),
-                            ),
+                          FilledButton.icon(
+                            onPressed: () {
+                              final text = StringBuffer(
+                                '${merchant.name} - ${l10n.appName}',
+                              );
+                              if (address.isNotEmpty) {
+                                text.write('\n$address');
+                              }
+                              text.write('\n$link');
+                              SharePlus.instance.share(
+                                ShareParams(text: text.toString()),
+                              );
+                            },
+                            icon: const Icon(Icons.share_outlined, size: 18),
+                            label: Text(l10n.share),
                           ),
                         ],
                       ),

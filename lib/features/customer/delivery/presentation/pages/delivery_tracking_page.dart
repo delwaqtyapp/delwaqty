@@ -189,6 +189,7 @@ class _DeliveryTrackingPageState extends ConsumerState<DeliveryTrackingPage> {
       context: context,
       barrierColor: kGlassBarrierColor,
       builder: (ctx) => GlassDialog(
+        genieAsset: GenieKind.error.path,
         title: Text(l10n.cancel),
         content: Text(l10n.confirm),
         actions: [

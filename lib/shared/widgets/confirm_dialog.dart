@@ -135,26 +135,21 @@ class ConfirmDialog extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: AppSpacing.d20),
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton(
-                      onPressed: () => Navigator.of(context).pop(false),
-                      child: Text(cancelLabel ?? l10n.cancel),
-                    ),
+              GlassDialogActions(
+                actions: [
+                  OutlinedButton(
+                    onPressed: () => Navigator.of(context).pop(false),
+                    child: Text(cancelLabel ?? l10n.cancel),
                   ),
-                  const SizedBox(width: AppSpacing.d12),
-                  Expanded(
-                    child: FilledButton(
-                      onPressed: () => Navigator.of(context).pop(true),
-                      style: isDestructive
-                          ? FilledButton.styleFrom(
-                              backgroundColor: colorScheme.error,
-                              foregroundColor: colorScheme.onError,
-                            )
-                          : null,
-                      child: Text(confirmLabel ?? l10n.confirm),
-                    ),
+                  FilledButton(
+                    onPressed: () => Navigator.of(context).pop(true),
+                    style: isDestructive
+                        ? FilledButton.styleFrom(
+                            backgroundColor: colorScheme.error,
+                            foregroundColor: colorScheme.onError,
+                          )
+                        : null,
+                    child: Text(confirmLabel ?? l10n.confirm),
                   ),
                 ],
               ),

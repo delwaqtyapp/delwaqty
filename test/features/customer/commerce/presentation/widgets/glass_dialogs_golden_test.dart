@@ -126,6 +126,7 @@ void main() {
         'assets/egypt/genie/empty_cart.webp',
         'assets/egypt/genie/gallery.webp',
         'assets/egypt/genie/merchant_reviews.webp',
+        'assets/egypt/genie/error.webp',
       ]) {
         await precacheImage(AssetImage(asset), context);
       }

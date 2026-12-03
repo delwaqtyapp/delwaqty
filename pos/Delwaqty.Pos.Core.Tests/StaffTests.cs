@@ -1,0 +1,166 @@
+using System;
+using System.IO;
+using System.Net;
+using System.Net.Http;
+using System.Threading.Tasks;
+using Delwaqty.Pos.Core.Auth;
+using Delwaqty.Pos.Core.Protection;
+using Delwaqty.Pos.Core.Staff;
+using Delwaqty.Pos.Core.Sync;
+using Xunit;
+
+namespace Delwaqty.Pos.Core.Tests
+{
+    public class StaffTests : IDisposable
+    {
+        private readonly string _dir = Path.Combine(Path.GetTempPath(), "staff-" + Guid.NewGuid().ToString("N"));
+        public StaffTests() { Directory.CreateDirectory(_dir); }
+        public void Dispose() { try { Directory.Delete(_dir, true); } catch { } }
+
+        private const string Pull =
+            "{\"enabled\":true,\"staff\":[" +
+            "{\"id\":\"s1\",\"username\":\"amal\",\"full_name\":\"Amal\",\"role\":\"cashier\",\"branch_id\":\"b1\",\"is_active\":true,\"must_change_password\":false,\"permissions\":{},\"flags\":{\"can_sell\":true,\"can_void\":false}}," +
+            "{\"id\":\"s2\",\"username\":\"old\",\"full_name\":\"Old\",\"role\":\"cashier\",\"branch_id\":\"b1\",\"is_active\":false,\"must_change_password\":false,\"flags\":{}}," +
+            "{\"id\":\"s3\",\"username\":\"new\",\"full_name\":\"New\",\"role\":\"cashier\",\"branch_id\":\"b1\",\"is_active\":true,\"must_change_password\":true,\"flags\":{}}," +
+            "{\"username\":\"noid\"}]}";
+
+        private sealed class FakeAuth : IStaffAuth
+        {
+            public int Calls; public string LastUser;
+            public StaffLoginResult Result = new StaffLoginResult { Outcome = StaffLoginOutcome.Ok, Session = new AuthSession { AccessToken = "a", RefreshToken = "r" } };
+            public Task<StaffLoginResult> SignInAsync(string merchantId, string username, string password)
+            { Calls++; LastUser = username; return Task.FromResult(Result); }
+        }
+
+        [Fact]
+        public void Parse_Reads_Members_And_Skips_Rows_Without_Id()
+        {
+            var r = StaffRoster.Parse(Pull, DateTimeOffset.UtcNow);
+            Assert.True(r.Enabled);
+            Assert.Equal(3, r.Members.Count);
+            Assert.True(r.FindById("s1").Can("can_sell"));
+            Assert.False(r.FindById("s1").Can("can_void"));
+            Assert.False(r.FindById("s1").Can("nope"));
+        }
+
+        [Fact]
+        public void Only_Active_And_Not_Forced_Password_Can_Sign_In()
+        {
+            var r = StaffRoster.Parse(Pull, DateTimeOffset.UtcNow);
+            var c = r.SignInCandidates();
+            Assert.Single(c);
+            Assert.Equal("amal", c[0].Username);
+        }
+
+        [Fact]
+        public void Parse_Returns_Null_On_Garbage_So_The_Last_Roster_Survives()
+        {
+            Assert.Null(StaffRoster.Parse("not json", DateTimeOffset.UtcNow));
+            Assert.Null(StaffRoster.Parse("{}", DateTimeOffset.UtcNow));
+            Assert.Null(StaffRoster.Parse("", DateTimeOffset.UtcNow));
+        }
+
+        [Fact]
+        public void Disabled_Flag_Gives_An_Empty_Roster()
+        {
+            var r = StaffRoster.Parse("{\"enabled\":false,\"staff\":[]}", DateTimeOffset.UtcNow);
+            Assert.False(r.Enabled);
+            Assert.Empty(r.Members);
+        }
+
+        [Fact]
+        public void Cache_Round_Trips_And_Clears()
+        {
+            var cache = new StaffRosterCache(_dir);
+            Assert.Null(cache.Load());
+            cache.Save(Pull);
+            Assert.Equal(3, cache.Load().Members.Count);
+            cache.Save("{\"enabled\":true,\"staff\":[]}");
+            Assert.Empty(cache.Load().Members);
+            cache.Clear();
+            Assert.Null(cache.Load());
+        }
+
+        [Fact]
+        public async Task StaffPull_Sends_Device_Credentials_To_The_Right_Rpc()
+        {
+            var stub = new StubHandler().Ok(Pull);
+            var client = new SyncClient("https://x.supabase.co", "anon", new HttpClient(stub));
+            await client.StaffPull("m-1", "d-1", "sec");
+            Assert.Contains("cashier_staff_pull", stub.Requests[0].Url);
+            Assert.Contains("\"p_merchant_id\":\"m-1\"", stub.Requests[0].Body);
+            Assert.Contains("\"p_device_id\":\"d-1\"", stub.Requests[0].Body);
+            Assert.Contains("\"p_device_secret\":\"sec\"", stub.Requests[0].Body);
+        }
+
+        [Fact]
+        public async Task Login_Client_Maps_Statuses_And_Lowercases_Username()
+        {
+            var stub = new StubHandler()
+                .Ok("{\"access_token\":\"a\",\"refresh_token\":\"r\",\"expires_in\":600}")
+                .Respond(HttpStatusCode.Unauthorized, "{\"error\":\"invalid_credentials\"}")
+                .Respond((HttpStatusCode)429, "{}")
+                .Respond(HttpStatusCode.NotFound, "")
+                .Ok("{\"nope\":1}");
+            var c = new CashierStaffLoginClient("https://x.supabase.co", "anon", new HttpClient(stub));
+            var ok = await c.SignInAsync("m-1", " Amal ", "pw");
+            Assert.True(ok.Ok);
+            Assert.Contains("cashier-staff-login", stub.Requests[0].Url);
+            Assert.Contains("\"username\":\"amal\"", stub.Requests[0].Body);
+            Assert.Equal(StaffLoginOutcome.InvalidCredentials, (await c.SignInAsync("m-1", "a", "x")).Outcome);
+            Assert.Equal(StaffLoginOutcome.TooManyAttempts, (await c.SignInAsync("m-1", "a", "x")).Outcome);
+            Assert.Equal(StaffLoginOutcome.NotDeployed, (await c.SignInAsync("m-1", "a", "x")).Outcome);
+            Assert.Equal(StaffLoginOutcome.BadResponse, (await c.SignInAsync("m-1", "a", "x")).Outcome);
+        }
+
+        [Fact]
+        public async Task Session_Manager_Signs_In_Only_Known_Eligible_Staff()
+        {
+            var roster = StaffRoster.Parse(Pull, DateTimeOffset.UtcNow);
+            var auth = new FakeAuth();
+            var mgr = new StaffSessionManager(auth, () => roster);
+
+            Assert.Null(mgr.ActingStaffId);
+            Assert.False((await mgr.SignInAsync("m-1", roster.FindById("s2"), "pw")).Ok);   // disabled
+            Assert.False((await mgr.SignInAsync("m-1", roster.FindById("s3"), "pw")).Ok);   // forced change
+            Assert.False((await mgr.SignInAsync("m-1", new StaffMember { Id = "ghost", Username = "g", IsActive = true }, "pw")).Ok);
+            Assert.Equal(0, auth.Calls);
+
+            var res = await mgr.SignInAsync("m-1", roster.FindById("s1"), "pw");
+            Assert.True(res.Ok);
+            Assert.Equal("amal", auth.LastUser);
+            Assert.Equal("s1", mgr.ActingStaffId);
+            Assert.True(mgr.IsStaffSignedIn);
+
+            mgr.SignOut();
+            Assert.Null(mgr.ActingStaffId);
+            Assert.False(mgr.IsStaffSignedIn);
+        }
+
+        [Fact]
+        public async Task Failed_Login_Keeps_The_Previous_State()
+        {
+            var roster = StaffRoster.Parse(Pull, DateTimeOffset.UtcNow);
+            var auth = new FakeAuth { Result = new StaffLoginResult { Outcome = StaffLoginOutcome.InvalidCredentials } };
+            var mgr = new StaffSessionManager(auth, () => roster);
+            Assert.False((await mgr.SignInAsync("m-1", roster.FindById("s1"), "bad")).Ok);
+            Assert.False(mgr.IsStaffSignedIn);
+        }
+
+        [Fact]
+        public void Device_Credential_Round_Trips_Sealed()
+        {
+            var path = Path.Combine(_dir, "device.cred");
+            var p = TestProtector.New();
+            DeviceCredentialStore.Save(path, new DeviceCredential { DeviceId = "d-1", Secret = "s3cret" }, p);
+            Assert.DoesNotContain("s3cret", File.ReadAllText(path));
+            var back = DeviceCredentialStore.TryLoad(path, p);
+            Assert.Equal("d-1", back.DeviceId);
+            Assert.Equal("s3cret", back.Secret);
+            File.WriteAllText(path, "garbage");
+            Assert.Null(DeviceCredentialStore.TryLoad(path, p));
+            DeviceCredentialStore.Clear(path);
+            Assert.Null(DeviceCredentialStore.TryLoad(path, p));
+        }
+    }
+}

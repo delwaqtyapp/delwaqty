@@ -1,0 +1,183 @@
+using System;
+using System.Net;
+using System.Net.Http;
+using System.Text;
+using System.Text.Json;
+using System.Threading.Tasks;
+using Delwaqty.Pos.Core.Auth;
+
+namespace Delwaqty.Pos.Core.Staff
+{
+    public enum StaffLoginOutcome
+    {
+        Ok = 0,
+        /// <summary>Unknown person or wrong password: the server never says which.</summary>
+        InvalidCredentials = 1,
+        TooManyAttempts = 2,
+        Unavailable = 3,
+        /// <summary>The login function is not deployed on this project yet.</summary>
+        NotDeployed = 4,
+        BadResponse = 5,
+        Network = 6,
+    }
+
+    public sealed class StaffLoginResult
+    {
+        public StaffLoginOutcome Outcome;
+        public AuthSession Session;
+        public string Error;
+        public bool Ok { get { return Outcome == StaffLoginOutcome.Ok && Session != null; } }
+    }
+
+    /// <summary>
+    /// How a staff username + password becomes a session. An interface because the
+    /// sign-in method is still an owner decision; the screen and the session logic
+    /// do not care which method sits behind it.
+    /// </summary>
+    public interface IStaffAuth
+    {
+        Task<StaffLoginResult> SignInAsync(string merchantId, string username, string password);
+    }
+
+    /// <summary>
+    /// Contract for the cashier-staff-login edge function (its own PR):
+    ///   POST /functions/v1/cashier-staff-login
+    ///   { "merchant_id": uuid, "username": text, "password": text }
+    ///   200 { access_token, refresh_token, expires_in }  (tokens only)
+    ///   401 invalid_credentials (unknown user AND wrong password, identical)
+    ///   429 too_many_attempts (per shop + username)
+    ///   404 function not deployed
+    /// Same answer shape as auth-login-identifier, so tokens parse the same way.
+    /// </summary>
+    public sealed class CashierStaffLoginClient : IStaffAuth
+    {
+        private readonly HttpClient _http;
+        private readonly string _baseUrl;
+        private readonly string _anonKey;
+
+        public CashierStaffLoginClient(string baseUrl, string anonKey, HttpClient http = null)
+        {
+            _baseUrl = (baseUrl ?? "").TrimEnd('/');
+            _anonKey = anonKey;
+            _http = http ?? new HttpClient();
+        }
+
+        public async Task<StaffLoginResult> SignInAsync(string merchantId, string username, string password)
+        {
+            var body = JsonSerializer.Serialize(new System.Collections.Generic.Dictionary<string, object>
+            {
+                ["merchant_id"] = merchantId,
+                ["username"] = (username ?? "").Trim().ToLowerInvariant(),
+                ["password"] = password ?? "",
+            });
+            HttpStatusCode status;
+            string text;
+            try
+            {
+                using (var req = new HttpRequestMessage(HttpMethod.Post, _baseUrl + "/functions/v1/cashier-staff-login"))
+                {
+                    req.Headers.Add("apikey", _anonKey);
+                    req.Headers.Add("Authorization", "Bearer " + _anonKey);
+                    req.Content = new StringContent(body, Encoding.UTF8, "application/json");
+                    using (var res = await _http.SendAsync(req).ConfigureAwait(false))
+                    {
+                        status = res.StatusCode;
+                        text = await res.Content.ReadAsStringAsync().ConfigureAwait(false);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                return new StaffLoginResult { Outcome = StaffLoginOutcome.Network, Error = ex.Message };
+            }
+
+            if (status == HttpStatusCode.OK)
+            {
+                var session = ParseTokens(text);
+                return session == null
+                    ? new StaffLoginResult { Outcome = StaffLoginOutcome.BadResponse, Error = "no tokens" }
+                    : new StaffLoginResult { Outcome = StaffLoginOutcome.Ok, Session = session };
+            }
+            if (status == HttpStatusCode.Unauthorized)
+                return new StaffLoginResult { Outcome = StaffLoginOutcome.InvalidCredentials };
+            if ((int)status == 429)
+                return new StaffLoginResult { Outcome = StaffLoginOutcome.TooManyAttempts };
+            if (status == HttpStatusCode.NotFound)
+                return new StaffLoginResult { Outcome = StaffLoginOutcome.NotDeployed, Error = "cashier-staff-login not deployed" };
+            return new StaffLoginResult { Outcome = StaffLoginOutcome.Unavailable, Error = ((int)status).ToString() };
+        }
+
+        internal static AuthSession ParseTokens(string text)
+        {
+            try
+            {
+                using (var doc = JsonDocument.Parse(text))
+                {
+                    var root = doc.RootElement;
+                    JsonElement a, r, ex;
+                    if (!root.TryGetProperty("access_token", out a) || a.ValueKind != JsonValueKind.String) return null;
+                    if (!root.TryGetProperty("refresh_token", out r) || r.ValueKind != JsonValueKind.String) return null;
+                    var secs = root.TryGetProperty("expires_in", out ex) && ex.ValueKind == JsonValueKind.Number
+                        ? ex.GetInt32() : 3600;
+                    return new AuthSession
+                    {
+                        AccessToken = a.GetString(),
+                        RefreshToken = r.GetString(),
+                        ExpiresAtUtc = DateTimeOffset.UtcNow.AddSeconds(secs),
+                    };
+                }
+            }
+            catch (JsonException) { return null; }
+        }
+    }
+
+    /// <summary>
+    /// Who is at the till. Pure state, no UI. The owner session stays the device's
+    /// base identity; a staff session is only held while that person is signed in,
+    /// and is never persisted (a restart returns to the staff picker, so a
+    /// walked-away till cannot be resumed by the next person).
+    /// </summary>
+    public sealed class StaffSessionManager
+    {
+        private readonly IStaffAuth _auth;
+        private readonly Func<StaffRoster> _roster;
+
+        public StaffSessionManager(IStaffAuth auth, Func<StaffRoster> roster)
+        {
+            _auth = auth;
+            _roster = roster;
+        }
+
+        public StaffMember Current { get; private set; }
+        public AuthSession Session { get; private set; }
+
+        public bool IsStaffSignedIn { get { return Current != null && Session != null; } }
+
+        /// <summary>Staff identity id to attach to shift and sale ops, or null for the owner.</summary>
+        public string ActingStaffId { get { return Current == null ? null : Current.Id; } }
+
+        public async Task<StaffLoginResult> SignInAsync(string merchantId, StaffMember member, string password)
+        {
+            if (member == null || !member.CanSignIn)
+                return new StaffLoginResult { Outcome = StaffLoginOutcome.InvalidCredentials };
+            // The person must still be on the roster the till knows.
+            var known = _roster() == null ? null : _roster().FindById(member.Id);
+            if (known == null || !known.CanSignIn)
+                return new StaffLoginResult { Outcome = StaffLoginOutcome.InvalidCredentials };
+            var res = await _auth.SignInAsync(merchantId, known.Username, password).ConfigureAwait(false);
+            if (res.Ok)
+            {
+                Current = known;
+                Session = res.Session;
+            }
+            return res;
+        }
+
+        /// <summary>Back to the owner identity (switch staff, lock, end of shift).</summary>
+        public void SignOut()
+        {
+            Current = null;
+            Session = null;
+        }
+    }
+}

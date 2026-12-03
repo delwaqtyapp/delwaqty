@@ -94,6 +94,18 @@ namespace Delwaqty.Pos.Core.Sync
             return RpcAsync("cashier_sync_pull", body + "}");
         }
 
+        /// <summary>
+        /// Staff roster of this shop (cashier_staff_pull). The server requires a verified
+        /// device, so the device id and secret are always sent.
+        /// </summary>
+        public Task<string> StaffPull(string merchantId, string deviceId, string deviceSecret)
+        {
+            return RpcAsync("cashier_staff_pull",
+                "{\"p_merchant_id\":" + JsonString(merchantId) +
+                ",\"p_device_id\":" + JsonString(deviceId) +
+                ",\"p_device_secret\":" + JsonString(deviceSecret) + "}");
+        }
+
         public Task<string> DailyClose(string merchantId, string shiftId, decimal closingCash)
         {
             return RpcAsync("cashier_daily_close",

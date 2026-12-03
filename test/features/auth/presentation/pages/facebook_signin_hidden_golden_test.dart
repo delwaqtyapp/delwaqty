@@ -122,7 +122,9 @@ void main() {
         locale: e.value.locale,
         dark: e.value.dark,
       );
+      final l10n = lookupAppLocalizations(e.value.locale);
       expect(find.byIcon(Icons.facebook_rounded), findsNothing);
+      expect(find.text(l10n.welcomeGuestButton), findsNothing);
       await expectLater(
         find.byKey(const ValueKey('capture')),
         matchesGoldenFile('goldens/welcome_no_facebook_${e.key}.png'),

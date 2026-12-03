@@ -76,12 +76,9 @@ class WelcomePage extends ConsumerWidget {
             child: SocialAuthButtons(
               onGoogle: () =>
                   ref.read(authStateProvider.notifier).signInWithGoogle(),
-              onFacebook: kFacebookSignInEnabled &&
-                      ref
-                              .watch(authMethodsProvider)
-                              .asData
-                              ?.value
-                              .facebook ==
+              onFacebook:
+                  kFacebookSignInEnabled &&
+                      ref.watch(authMethodsProvider).asData?.value.facebook ==
                           true
                   ? () => ref
                         .read(authStateProvider.notifier)
@@ -91,16 +88,17 @@ class WelcomePage extends ConsumerWidget {
             ),
           ),
           const SizedBox(height: 8),
-          AnimatedFadeIn(
-            delay: const Duration(milliseconds: 800),
-            child: AuthLink(
-              l10n.welcomeGuestButton,
-              onTap: () {
-                ref.read(authStateProvider.notifier).enterGuestMode();
-                context.go(postAuthRoute(ref.read(appFlavorProvider)));
-              },
+          if (kGuestBrowsingEnabled)
+            AnimatedFadeIn(
+              delay: const Duration(milliseconds: 800),
+              child: AuthLink(
+                l10n.welcomeGuestButton,
+                onTap: () {
+                  ref.read(authStateProvider.notifier).enterGuestMode();
+                  context.go(postAuthRoute(ref.read(appFlavorProvider)));
+                },
+              ),
             ),
-          ),
           const SizedBox(height: 20),
         ],
       ),

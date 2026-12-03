@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
 import 'package:delwaqty/features/customer/commerce/domain/entities/merchant.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
@@ -178,10 +179,8 @@ class MerchantShareSheet extends StatelessWidget {
                                   ClipboardData(text: link),
                                 );
                                 if (context.mounted) {
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    SnackBar(
-                                      content: Text(l10n.storeShareCopied),
-                                    ),
+                                  context.showAppSnackBar(
+                                    l10n.storeShareCopied,
                                   );
                                 }
                               },

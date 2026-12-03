@@ -1,6 +1,8 @@
 allprojects {
     repositories {
         google()
+        // Same reason as settings.gradle.kts: a Central 429 must not fail the build.
+        maven("https://maven-central.storage-download.googleapis.com/maven2")
         mavenCentral()
     }
 }

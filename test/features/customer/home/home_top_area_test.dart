@@ -58,62 +58,6 @@ Future<void> _settle(WidgetTester tester) async {
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
-  String shown(WidgetTester tester) => tester
-      .widget<Text>(find.byKey(const ValueKey('home-search-current')).last)
-      .data!;
-
-  testWidgets('search is an icon; its popup rotates the examples', (
-    tester,
-  ) async {
-    await tester.pumpWidget(_app(doubtful: false));
-    await _settle(tester);
-    expect(find.text('Search'), findsNothing);
-    await tester.tap(find.byIcon(Icons.search_rounded));
-    await _settle(tester);
-    // Previous and next examples show faded around the current one.
-    expect(find.text('Pizza'), findsOneWidget);
-    expect(find.text('Koshari'), findsOneWidget);
-    expect(find.text('Burger'), findsOneWidget);
-    final seen = <String>[shown(tester)];
-    for (var i = 0; i < 4; i++) {
-      await tester.pump(const Duration(milliseconds: 2600));
-      await tester.pump(const Duration(milliseconds: 400));
-      seen.add(shown(tester));
-    }
-    // One example per tick, wrapping after three.
-    expect(seen, ['Pizza', 'Burger', 'Koshari', 'Pizza', 'Burger']);
-    await tester.tap(find.byTooltip('Close search'));
-    await _settle(tester);
-  });
-
-  testWidgets('the rotation stops while the field has text', (tester) async {
-    await tester.pumpWidget(_app(doubtful: false));
-    await _settle(tester);
-    await tester.tap(find.byIcon(Icons.search_rounded));
-    await _settle(tester);
-    expect(shown(tester), 'Pizza');
-    await tester.enterText(find.byType(TextField), 'x');
-    await tester.pump(const Duration(milliseconds: 5300));
-    await tester.enterText(find.byType(TextField), '');
-    await _settle(tester);
-    expect(shown(tester), 'Pizza');
-  });
-
-  testWidgets('the rotation does not run under reduced motion', (tester) async {
-    await tester.pumpWidget(
-      MediaQuery(
-        data: const MediaQueryData(disableAnimations: true),
-        child: _app(doubtful: false),
-      ),
-    );
-    await _settle(tester);
-    await tester.tap(find.byIcon(Icons.search_rounded));
-    await _settle(tester);
-    expect(shown(tester), 'Pizza');
-    await tester.pump(const Duration(milliseconds: 5300));
-    expect(shown(tester), 'Pizza');
-  });
-
   testWidgets('first auto-detected fix opens the chip once, then it folds '
       'after 7 s and stays collapsed', (tester) async {
     await tester.pumpWidget(_app(doubtful: false, autoDetected: true));

@@ -10220,13 +10220,22 @@ class AppLocalizationsAr extends AppLocalizations {
   String get homeSearchHint => 'دوّر على أكل، ماركت…';
 
   @override
-  String get homeSearchExamplePizza => 'بيتزا';
+  String get homeSearchRecentTitle => 'آخر ما دوّرت عليه';
 
   @override
-  String get homeSearchExampleBurger => 'برجر';
+  String get homeSearchRecentClear => 'مسح';
 
   @override
-  String get homeSearchExampleKoshari => 'كشري';
+  String get homeSearchSuggestTitle => 'اقتراحات';
+
+  @override
+  String get homeSearchSectionCategories => 'فئات';
+
+  @override
+  String get homeSearchSectionMerchants => 'متاجر وخدمات';
+
+  @override
+  String get homeSearchRemoveRecent => 'حذف من السجل';
 
   @override
   String get homeLocationCollapse => 'إخفاء الموقع';

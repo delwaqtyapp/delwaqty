@@ -10,10 +10,6 @@
          balance column is the debt, so it keeps its own colour. -->
 
     <Window.Resources>
-        <LinearGradientBrush x:Key="GoldBar" StartPoint="0,0" EndPoint="1,1">
-            <GradientStop Color="#FFE08A" Offset="0"/>
-            <GradientStop Color="#E0A92E" Offset="1"/>
-        </LinearGradientBrush>
         <Style x:Key="GridHeader" TargetType="DataGridColumnHeader">
             <Setter Property="FontSize" Value="12.5"/>
             <Setter Property="FontWeight" Value="Bold"/>
@@ -101,7 +97,7 @@
                             </Border>
                             <Button Grid.Column="4" Content="حفظ واختيار" Height="44" MinWidth="130"
                                     BorderThickness="0" Cursor="Hand" FontSize="14" FontWeight="Bold"
-                                    Background="{StaticResource GoldBar}" Foreground="#2A1560"
+                                    Background="{DynamicResource GoldBar}" Foreground="#2A1560"
                                     Click="Create_Click"/>
                         </Grid>
                     </StackPanel>
@@ -118,7 +114,7 @@
                             BorderBrush="{DynamicResource TileBorder}" Foreground="{DynamicResource TextMain}"
                             Click="Cancel_Click"/>
                     <Button Grid.Column="2" Content="اختيار" Height="50" BorderThickness="0" Cursor="Hand"
-                            FontSize="15" FontWeight="Bold" Background="{StaticResource GoldBar}"
+                            FontSize="15" FontWeight="Bold" Background="{DynamicResource GoldBar}"
                             Foreground="#2A1560" Click="Pick_Click"/>
                 </Grid>
             </Grid>

@@ -11,10 +11,6 @@
          a connection, while quick selling without an item stays available. -->
 
     <Window.Resources>
-        <LinearGradientBrush x:Key="GoldBar" StartPoint="0,0" EndPoint="1,1">
-            <GradientStop Color="#FFE08A" Offset="0"/>
-            <GradientStop Color="#E0A92E" Offset="1"/>
-        </LinearGradientBrush>
         <Style x:Key="FieldBox" TargetType="TextBox">
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="BorderThickness" Value="0"/>
@@ -116,7 +112,7 @@
                             BorderBrush="{DynamicResource TileBorder}" Foreground="{DynamicResource TextMain}"
                             Click="Cancel_Click"/>
                     <Button Grid.Column="2" Content="حفظ الصنف" Height="52" BorderThickness="0" Cursor="Hand"
-                            FontSize="15" FontWeight="Bold" Background="{StaticResource GoldBar}"
+                            FontSize="15" FontWeight="Bold" Background="{DynamicResource GoldBar}"
                             Foreground="#2A1560" Click="Save_Click"/>
                 </Grid>
             </StackPanel>

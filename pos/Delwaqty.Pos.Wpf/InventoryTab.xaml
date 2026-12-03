@@ -9,10 +9,6 @@
          Colours are ThemeManager keys only. -->
 
     <UserControl.Resources>
-        <LinearGradientBrush x:Key="GoldBar" StartPoint="0,0" EndPoint="1,1">
-            <GradientStop Color="#FFE08A" Offset="0"/>
-            <GradientStop Color="#E0A92E" Offset="1"/>
-        </LinearGradientBrush>
         <Style x:Key="GridHeader" TargetType="DataGridColumnHeader">
             <Setter Property="FontSize" Value="12.5"/>
             <Setter Property="FontWeight" Value="Bold"/>
@@ -106,7 +102,7 @@
                 </Border>
 
                 <Button Content="تسجيل الجرد" Height="52" Margin="0,10,0,0" BorderThickness="0" Cursor="Hand"
-                        FontSize="15" FontWeight="Bold" Background="{StaticResource GoldBar}"
+                        FontSize="15" FontWeight="Bold" Background="{DynamicResource GoldBar}"
                         Foreground="#2A1560" Click="RecordCount_Click"/>
 
                 <Button x:Name="AddProductButton" Content="➕  إضافة صنف جديد" Style="{StaticResource ActionButton}"

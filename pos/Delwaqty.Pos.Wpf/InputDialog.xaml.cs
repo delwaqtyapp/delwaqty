@@ -12,7 +12,7 @@ namespace Delwaqty.Pos.Wpf
         {
             InitializeComponent();
             // Shared brushes, so the prompt matches whatever the till is showing.
-            ThemeManager.Apply(this, ThemeManager.IsDay);
+            ThemeManager.InitForStartup();
             Title = title;
             PromptText.Text = prompt;
             ValueBox.Text = initial ?? "";

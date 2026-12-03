@@ -11,13 +11,6 @@
          the notes sit in their own card, and the progress bar is the only moving
          thing on the screen. -->
 
-    <Window.Resources>
-        <LinearGradientBrush x:Key="GoldBar" StartPoint="0,0" EndPoint="1,1">
-            <GradientStop Color="#FFE08A" Offset="0"/>
-            <GradientStop Color="#E0A92E" Offset="1"/>
-        </LinearGradientBrush>
-    </Window.Resources>
-
     <Grid>
         <Rectangle Fill="{DynamicResource SaleBg}" Stretch="UniformToFill">
             <Rectangle.Effect>
@@ -69,7 +62,7 @@
                             BorderBrush="{DynamicResource TileBorder}" Foreground="{DynamicResource TextMain}"
                             Click="Close_Click"/>
                     <Button x:Name="PrimaryButton" Grid.Column="2" Height="50" BorderThickness="0" Cursor="Hand"
-                            FontSize="15" FontWeight="Bold" Background="{StaticResource GoldBar}"
+                            FontSize="15" FontWeight="Bold" Background="{DynamicResource GoldBar}"
                             Foreground="#2A1560" Click="Primary_Click"/>
                 </Grid>
             </Grid>

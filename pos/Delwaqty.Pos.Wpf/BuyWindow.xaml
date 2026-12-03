@@ -12,13 +12,6 @@
          here - they come from cashier_plan_catalog, and a plan the owner has not
          priced says "السعر قريبا" instead of guessing. -->
 
-    <Window.Resources>
-        <LinearGradientBrush x:Key="GoldBar" StartPoint="0,0" EndPoint="1,1">
-            <GradientStop Color="#FFE08A" Offset="0"/>
-            <GradientStop Color="#E0A92E" Offset="1"/>
-        </LinearGradientBrush>
-    </Window.Resources>
-
     <Grid>
         <Rectangle Fill="{DynamicResource SaleBg}" Stretch="UniformToFill">
             <Rectangle.Effect>
@@ -63,7 +56,7 @@
                     </Border>
                     <Button x:Name="RedeemButton" Grid.Column="2" Content="تفعيل الكود" Width="190" Height="54"
                             BorderThickness="0" Cursor="Hand" FontSize="16" FontWeight="Bold"
-                            Background="{StaticResource GoldBar}" Foreground="#2A1560" Click="Redeem_Click"/>
+                            Background="{DynamicResource GoldBar}" Foreground="#2A1560" Click="Redeem_Click"/>
                 </Grid>
                 <TextBlock x:Name="CodeMessage" Foreground="{DynamicResource NoteText}" FontWeight="SemiBold"
                            FontSize="12.5" TextWrapping="Wrap" Margin="2,8,2,0"/>
@@ -123,7 +116,7 @@
                 </UniformGrid>
 
                 <Button x:Name="CtaButton" Height="58" Margin="0,16,0,0" BorderThickness="0" Cursor="Hand"
-                        FontSize="17" FontWeight="Bold" Background="{StaticResource GoldBar}"
+                        FontSize="17" FontWeight="Bold" Background="{DynamicResource GoldBar}"
                         Foreground="#2A1560" Click="Support_Click" Content="اشتراك سنة"/>
             </StackPanel>
         </Border>

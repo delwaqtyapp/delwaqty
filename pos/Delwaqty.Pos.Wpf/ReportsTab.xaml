@@ -11,10 +11,6 @@
          that, not think it vanished. -->
 
     <UserControl.Resources>
-        <LinearGradientBrush x:Key="GoldBar" StartPoint="0,0" EndPoint="1,1">
-            <GradientStop Color="#FFE08A" Offset="0"/>
-            <GradientStop Color="#E0A92E" Offset="1"/>
-        </LinearGradientBrush>
         <Style x:Key="PeriodButton" TargetType="Button">
             <Setter Property="Height" Value="38"/>
             <Setter Property="MinWidth" Value="76"/>
@@ -50,7 +46,7 @@
                        Foreground="{DynamicResource TextSub}"/>
             <StackPanel Grid.Column="2" Orientation="Horizontal">
                 <Button x:Name="TodayButton" Content="اليوم" Style="{StaticResource PeriodButton}"
-                        Background="{StaticResource GoldBar}" Foreground="#2A1560" Click="Period_Click" Tag="today"/>
+                        Background="{DynamicResource GoldBar}" Foreground="#2A1560" Click="Period_Click" Tag="today"/>
                 <Button x:Name="WeekButton" Content="الأسبوع" Style="{StaticResource PeriodButton}" Click="Period_Click" Tag="week"/>
                 <Button x:Name="MonthButton" Content="الشهر" Style="{StaticResource PeriodButton}" Click="Period_Click" Tag="month"/>
                 <Button x:Name="YearButton" Content="السنة" Style="{StaticResource PeriodButton}" Click="Period_Click" Tag="year"/>

@@ -32,7 +32,7 @@ namespace Delwaqty.Pos.Wpf
         {
             InitializeComponent();
             // Shared brushes, so the update card matches the till behind it.
-            ThemeManager.Apply(this, ThemeManager.IsDay);
+            ThemeManager.InitForStartup();
             _ota = ota;
             Loaded += async (s, e) => await CheckAsync();
             Closed += (s, e) =>

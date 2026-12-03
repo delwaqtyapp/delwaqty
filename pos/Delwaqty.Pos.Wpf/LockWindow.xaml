@@ -14,13 +14,6 @@
          Every colour is a ThemeManager key except the gold bar, which is one local
          brush because the design system has no key for it yet (asked team 1 for one). -->
 
-    <Window.Resources>
-        <LinearGradientBrush x:Key="GoldBar" StartPoint="0,0" EndPoint="1,1">
-            <GradientStop Color="#FFE08A" Offset="0"/>
-            <GradientStop Color="#E0A92E" Offset="1"/>
-        </LinearGradientBrush>
-    </Window.Resources>
-
     <Grid x:Name="Root">
         <!-- One background pair ships (team 1's sale pair); softened, as the
              customer app softens its own backdrops. -->
@@ -65,7 +58,7 @@
 
                 <!-- State 1: the gold days bar (subscription ended / clock stop) -->
                 <Border x:Name="GoldBarBox" CornerRadius="16" Margin="0,18,0,6" Padding="12"
-                        Background="{StaticResource GoldBar}">
+                        Background="{DynamicResource GoldBar}">
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
                         <TextBlock x:Name="GoldBarLabel" FontSize="16" FontWeight="Bold" Foreground="#2A1560"
                                    VerticalAlignment="Center"/>
@@ -100,7 +93,7 @@
                         <ColumnDefinition Width="*"/>
                     </Grid.ColumnDefinitions>
                     <Button x:Name="PrimaryButton" Grid.Column="0" Height="52" BorderThickness="0" Cursor="Hand"
-                            Background="{StaticResource GoldBar}" Foreground="#2A1560"
+                            Background="{DynamicResource GoldBar}" Foreground="#2A1560"
                             FontSize="16" FontWeight="Bold" Click="Primary_Click">
                         <TextBlock x:Name="PrimaryLabel" VerticalAlignment="Center"/>
                     </Button>

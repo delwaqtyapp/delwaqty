@@ -18,7 +18,7 @@ namespace Delwaqty.Pos.Wpf
         {
             InitializeComponent();
             // Shared brushes, so the dialog matches whatever the till is showing.
-            ThemeManager.Apply(this, ThemeManager.IsDay);
+            ThemeManager.InitForStartup();
             _customers = (customers ?? Enumerable.Empty<PullApplier.PosCustomer>()).ToList();
             Refresh("");
         }

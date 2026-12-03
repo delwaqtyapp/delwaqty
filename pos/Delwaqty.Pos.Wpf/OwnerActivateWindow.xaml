@@ -12,13 +12,6 @@
          for someone who paid through support. The server refuses both for anyone
          who is not the owner. -->
 
-    <Window.Resources>
-        <LinearGradientBrush x:Key="GoldBar" StartPoint="0,0" EndPoint="1,1">
-            <GradientStop Color="#FFE08A" Offset="0"/>
-            <GradientStop Color="#E0A92E" Offset="1"/>
-        </LinearGradientBrush>
-    </Window.Resources>
-
     <Grid>
         <Rectangle Fill="{DynamicResource SaleBg}" Stretch="UniformToFill">
             <Rectangle.Effect>
@@ -63,7 +56,7 @@
                             FontSize="13.5" FontWeight="Bold" Background="{DynamicResource TileBg}"
                             Foreground="{DynamicResource TextMain}" Click="Activate6_Click"/>
                     <Button Content="سنة" Height="46" Margin="3,0,3,0" BorderThickness="0" Cursor="Hand"
-                            FontSize="13.5" FontWeight="Bold" Background="{StaticResource GoldBar}"
+                            FontSize="13.5" FontWeight="Bold" Background="{DynamicResource GoldBar}"
                             Foreground="#2A1560" Click="Activate12_Click"/>
                     <Button Content="مدى الحياة" Height="46" Margin="6,0,0,0" BorderThickness="0" Cursor="Hand"
                             FontSize="13.5" FontWeight="Bold" Background="{DynamicResource TileBg}"
@@ -97,7 +90,7 @@
                             </ComboBox>
                             <Button x:Name="CreateCodeButton" Grid.Column="2" Content="إنشاء كود" Height="44"
                                     BorderThickness="0" Cursor="Hand" FontSize="14" FontWeight="Bold"
-                                    Background="{StaticResource GoldBar}" Foreground="#2A1560"
+                                    Background="{DynamicResource GoldBar}" Foreground="#2A1560"
                                     Click="CreateCode_Click"/>
                             <Button x:Name="CopyButton" Grid.Column="4" Content="نسخ" Width="96" Height="44"
                                     BorderThickness="1" Cursor="Hand" FontSize="14" FontWeight="Bold"

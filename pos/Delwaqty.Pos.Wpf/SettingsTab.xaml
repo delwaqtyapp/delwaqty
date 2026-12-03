@@ -11,10 +11,6 @@
          it and every screen and the receipt have to read the same value. -->
 
     <UserControl.Resources>
-        <LinearGradientBrush x:Key="GoldBar" StartPoint="0,0" EndPoint="1,1">
-            <GradientStop Color="#FFE08A" Offset="0"/>
-            <GradientStop Color="#E0A92E" Offset="1"/>
-        </LinearGradientBrush>
         <Style x:Key="ChoiceButton" TargetType="Button">
             <Setter Property="Height" Value="46"/>
             <Setter Property="Margin" Value="6,0,0,0"/>
@@ -97,7 +93,7 @@
                         <TextBlock x:Name="PendingText" Text="عمليات في الانتظار: ٠" Style="{StaticResource CardNote}"/>
                         <Button x:Name="SyncButton" Content="مزامنة دلوقتي" Height="48" Margin="0,10,0,0"
                                 BorderThickness="0" Cursor="Hand" FontSize="14.5" FontWeight="Bold"
-                                Background="{StaticResource GoldBar}" Foreground="#2A1560" Click="Sync_Click"/>
+                                Background="{DynamicResource GoldBar}" Foreground="#2A1560" Click="Sync_Click"/>
                     </StackPanel>
                 </Border>
             </StackPanel>

@@ -22,7 +22,7 @@ namespace Delwaqty.Pos.Wpf
             _ensureSession = ensureSession;
             InitializeComponent();
             // Shared brushes, so the dialog matches whatever the till is showing.
-            ThemeManager.Apply(this, ThemeManager.IsDay);
+            ThemeManager.InitForStartup();
             _creator = creator;
             _cache = cache;
         }

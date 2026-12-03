@@ -23,7 +23,7 @@ namespace Delwaqty.Pos.Wpf
         {
             InitializeComponent();
             // Shared brushes: this window can open before the main window exists.
-            ThemeManager.Apply(this, ThemeManager.IsDay);
+            ThemeManager.InitForStartup();
             _ctx = ctx;
             _tour = tour;
         }

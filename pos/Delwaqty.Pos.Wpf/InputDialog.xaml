@@ -9,13 +9,6 @@
          Same card as the rest of the back office, the field big enough to hit on
          a touch till, and the confirm button is the only gold thing here. -->
 
-    <Window.Resources>
-        <LinearGradientBrush x:Key="GoldBar" StartPoint="0,0" EndPoint="1,1">
-            <GradientStop Color="#FFE08A" Offset="0"/>
-            <GradientStop Color="#E0A92E" Offset="1"/>
-        </LinearGradientBrush>
-    </Window.Resources>
-
     <Grid>
         <Rectangle Fill="{DynamicResource SaleBg}" Stretch="UniformToFill">
             <Rectangle.Effect>
@@ -52,7 +45,7 @@
                             BorderBrush="{DynamicResource TileBorder}" Foreground="{DynamicResource TextMain}"
                             Click="Cancel_Click"/>
                     <Button Grid.Column="2" Content="تأكيد" Height="50" BorderThickness="0" Cursor="Hand"
-                            FontSize="15" FontWeight="Bold" Background="{StaticResource GoldBar}"
+                            FontSize="15" FontWeight="Bold" Background="{DynamicResource GoldBar}"
                             Foreground="#2A1560" IsDefault="True" Click="Ok_Click"/>
                 </Grid>
             </StackPanel>

@@ -22,7 +22,9 @@ begin
     values ('support',array[c,a,d],true,'open') returning id into rm;
 
   -- 1. a customer claiming admin is clamped to their real type, other meta kept
+  -- auth.uid() reads request.jwt.claim.sub first, so both are set
   perform set_config('request.jwt.claims', json_build_object('sub',c,'role','authenticated')::text, true);
+  perform set_config('request.jwt.claim.sub', c::text, true);
   set local role authenticated;
   insert into public.chat_messages(room_id,sender_id,message,sender_type,is_from_admin,meta_data)
     values (rm,c,'claim-admin','admin',true,'{"sender_role":"admin","sender_name":"zz"}'::jsonb);
@@ -35,7 +37,9 @@ begin
   assert v_meta ->> 'sender_name' = 'zz', '620: unrelated meta must be kept';
 
   -- 2. the owner spelling of the claim is clamped too
+  -- auth.uid() reads request.jwt.claim.sub first, so both are set
   perform set_config('request.jwt.claims', json_build_object('sub',c,'role','authenticated')::text, true);
+  perform set_config('request.jwt.claim.sub', c::text, true);
   set local role authenticated;
   insert into public.chat_messages(room_id,sender_id,message,sender_type,is_from_admin,meta_data)
     values (rm,c,'claim-owner','owner',true,'{"sender_role":"super_admin"}'::jsonb);
@@ -47,7 +51,9 @@ begin
   assert v_meta ->> 'sender_role' = 'customer', '620: super_admin meta claim clamped';
 
   -- 3. a driver claiming admin is clamped to driver
+  -- auth.uid() reads request.jwt.claim.sub first, so both are set
   perform set_config('request.jwt.claims', json_build_object('sub',d,'role','authenticated')::text, true);
+  perform set_config('request.jwt.claim.sub', d::text, true);
   set local role authenticated;
   insert into public.chat_messages(room_id,sender_id,message,sender_type,is_from_admin)
     values (rm,d,'driver-claim','admin',true);
@@ -58,7 +64,9 @@ begin
   assert v_type = 'driver', '620: driver sender_type kept as the real type';
 
   -- 3b. lateral claims: a customer cannot store driver / provider / merchant
+  -- auth.uid() reads request.jwt.claim.sub first, so both are set
   perform set_config('request.jwt.claims', json_build_object('sub',c,'role','authenticated')::text, true);
+  perform set_config('request.jwt.claim.sub', c::text, true);
   set local role authenticated;
   insert into public.chat_messages(room_id,sender_id,message,sender_type,is_from_admin,meta_data)
     values (rm,c,'claim-driver','driver',false,'{"sender_role":"provider"}'::jsonb);
@@ -70,7 +78,9 @@ begin
 
   -- 3c. delivery normalizes to driver: a customer claiming delivery is clamped,
   -- a real driver claiming delivery is stored as driver
+  -- auth.uid() reads request.jwt.claim.sub first, so both are set
   perform set_config('request.jwt.claims', json_build_object('sub',c,'role','authenticated')::text, true);
+  perform set_config('request.jwt.claim.sub', c::text, true);
   set local role authenticated;
   insert into public.chat_messages(room_id,sender_id,message,sender_type)
     values (rm,c,'claim-delivery','delivery');
@@ -78,7 +88,9 @@ begin
   select sender_type into v_type from public.chat_messages where room_id=rm and message='claim-delivery';
   assert v_type = 'customer', '620: a customer cannot store delivery, got ' || coalesce(v_type,'null');
 
+  -- auth.uid() reads request.jwt.claim.sub first, so both are set
   perform set_config('request.jwt.claims', json_build_object('sub',d,'role','authenticated')::text, true);
+  perform set_config('request.jwt.claim.sub', d::text, true);
   set local role authenticated;
   insert into public.chat_messages(room_id,sender_id,message,sender_type)
     values (rm,d,'driver-delivery','delivery');
@@ -87,6 +99,7 @@ begin
   assert v_type = 'driver', '620: a real driver claiming delivery stores as driver, got ' || coalesce(v_type,'null');
 
   -- 3d. the guard also runs on UPDATE: a customer cannot escalate their own row
+  -- auth.uid() reads request.jwt.claim.sub first, so both are set
   perform set_config('request.jwt.claims', json_build_object('sub',c,'role','authenticated')::text, true);
   perform set_config('request.jwt.claim.sub', c::text, true);
   set local role authenticated;
@@ -102,7 +115,9 @@ begin
   assert v_meta ->> 'sender_role' = 'customer', '620: an UPDATE must not set meta sender_role admin';
 
   -- 4. a real admin keeps the admin claim
+  -- auth.uid() reads request.jwt.claim.sub first, so both are set
   perform set_config('request.jwt.claims', json_build_object('sub',a,'role','authenticated')::text, true);
+  perform set_config('request.jwt.claim.sub', a::text, true);
   set local role authenticated;
   insert into public.chat_messages(room_id,sender_id,message,sender_type,is_from_admin,meta_data)
     values (rm,a,'admin-real','admin',true,'{"sender_role":"admin"}'::jsonb);
@@ -114,7 +129,9 @@ begin
   assert v_meta ->> 'sender_role' = 'admin', '620: a real admin keeps the meta role';
 
   -- 5. a real admin may still downgrade
+  -- auth.uid() reads request.jwt.claim.sub first, so both are set
   perform set_config('request.jwt.claims', json_build_object('sub',a,'role','authenticated')::text, true);
+  perform set_config('request.jwt.claim.sub', a::text, true);
   set local role authenticated;
   insert into public.chat_messages(room_id,sender_id,message,sender_type,is_from_admin)
     values (rm,a,'admin-downgrade','customer',false);

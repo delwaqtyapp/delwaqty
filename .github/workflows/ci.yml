@@ -211,6 +211,7 @@ jobs:
           -f supabase/tests/606_egp_only_sweep_test.sql
           -f supabase/tests/607_commission_residuals_test.sql
           -f supabase/tests/603_admin_permissions_hardening_regression.sql
+          -f supabase/tests/648_admin_permission_region_and_owner_set_test.sql
           -f supabase/tests/620_chat_sender_role_clamp_test.sql
           -f supabase/tests/621_admin_delete_chat_scope_test.sql
           -f supabase/tests/622_review_reviewer_avatar_test.sql

@@ -1,22 +1,25 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/features/admin/admin_web/presentation/pages/admin_categories_page.dart';
 import 'package:delwaqty/features/admin/admin_web/presentation/pages/admin_overview_page.dart';
 import 'package:delwaqty/features/admin/admin_web/presentation/pages/admin_region_scope_page.dart';
 import 'package:delwaqty/features/admin/admin_web/presentation/pages/admin_users_page.dart';
+import 'package:delwaqty/features/admin/financial/presentation/providers/admin_financial_providers.dart';
 import 'package:delwaqty/features/admin_management/presentation/pages/admin_management_list_page.dart';
+import 'package:delwaqty/features/admin_management/presentation/providers/admin_management_providers.dart';
 import 'package:delwaqty/features/admin/admin_web/presentation/pages/admin_verifications_page.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 
-class AdminWebShell extends StatefulWidget {
+class AdminWebShell extends ConsumerStatefulWidget {
   const AdminWebShell({super.key});
 
   @override
-  State<AdminWebShell> createState() => _AdminWebShellState();
+  ConsumerState<AdminWebShell> createState() => _AdminWebShellState();
 }
 
-class _AdminWebShellState extends State<AdminWebShell> {
+class _AdminWebShellState extends ConsumerState<AdminWebShell> {
   int _selectedIndex = 0;
 
   final _pages = const [
@@ -37,10 +40,35 @@ class _AdminWebShellState extends State<AdminWebShell> {
     (Icons.location_city_rounded, l10n.adminMgmtRegion),
   ];
 
+  /// UI only: hides sections an admin has no permission for. The server
+  /// (RLS / SECURITY DEFINER RPCs) stays the authority. While the owner or
+  /// permission lookup is loading or failed, nothing is hidden (fail open
+  /// on the UI, never on the server) so the owner is never locked out.
+  List<int> _visibleIndices() {
+    final isOwner = ref.watch(adminIsOwnerProvider).value;
+    final perms = ref.watch(myAdminPermissionsProvider).value;
+    if (isOwner == null || isOwner || perms == null) {
+      return [for (var i = 0; i < _pages.length; i++) i];
+    }
+    bool any(bool Function(String) f) => perms.any(f);
+    return [
+      for (var i = 0; i < _pages.length; i++)
+        if (switch (i) {
+          1 => perms.contains('MEMBER_VIEW'),
+          2 => any((p) => p.startsWith('ADMIN_')),
+          5 => perms.contains('ADMIN_REGION_ASSIGN'),
+          _ => true,
+        })
+          i,
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final navItems = _getNavItems(l10n);
+    final allNav = _getNavItems(l10n);
+    final visible = _visibleIndices();
+    if (!visible.contains(_selectedIndex)) _selectedIndex = 0;
     return Scaffold(
       body: LayoutBuilder(
         builder: (context, constraints) {
@@ -109,10 +137,10 @@ class _AdminWebShellState extends State<AdminWebShell> {
                     ),
                     const Divider(color: Colors.white12, height: 1),
                     const SizedBox(height: 8),
-                    for (var i = 0; i < navItems.length; i++)
+                    for (final i in visible)
                       _NavItem(
-                        icon: navItems[i].$1,
-                        label: navItems[i].$2,
+                        icon: allNav[i].$1,
+                        label: allNav[i].$2,
                         showLabel: !rail,
                         selected: _selectedIndex == i,
                         onTap: () => setState(() => _selectedIndex = i),

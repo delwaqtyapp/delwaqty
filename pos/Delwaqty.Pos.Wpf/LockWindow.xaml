@@ -6,11 +6,7 @@
         FlowDirection="RightToLeft" FontFamily="Segoe UI" TextOptions.TextFormattingMode="Ideal">
     <Grid x:Name="Root">
         <!-- Generated background (night or day), softened the way the customer app does it -->
-        <Image x:Name="Backdrop" Stretch="UniformToFill">
-            <Image.Effect>
-                <BlurEffect Radius="18" KernelType="Gaussian"/>
-            </Image.Effect>
-        </Image>
+        <Image x:Name="Backdrop" Stretch="UniformToFill"/>
         <Rectangle x:Name="Scrim"/>
 
         <Grid>
@@ -37,7 +33,7 @@
 
             <!-- Card -->
             <Border x:Name="Card" Grid.Row="2" Width="720" MaxHeight="560" CornerRadius="22"
-                    BorderThickness="1" VerticalAlignment="Center" HorizontalAlignment="Center" Padding="30,26">
+                    BorderThickness="1.5" VerticalAlignment="Center" HorizontalAlignment="Center" Padding="30,26">
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel>
                         <Image Source="Assets/delwaqty-logo.png" Width="64" Height="64" Margin="0,0,0,6"/>
@@ -67,6 +63,8 @@
                     </StackPanel>
                 </ScrollViewer>
             </Border>
+            <Image Grid.Row="2" Source="Assets/sale-genie.png" Height="230" HorizontalAlignment="Left" VerticalAlignment="Bottom"
+                   Margin="40,0,0,24" IsHitTestVisible="False" RenderOptions.BitmapScalingMode="HighQuality"/>
         </Grid>
     </Grid>
 </Window>

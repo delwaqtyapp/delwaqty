@@ -3,14 +3,33 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="دلوقتي كاشير" Height="700" Width="920"
         Icon="Assets/delwaqty.ico" FlowDirection="RightToLeft" WindowStartupLocation="CenterScreen"
-        ResizeMode="NoResize" FontFamily="Segoe UI" FontSize="15">
+        ResizeMode="NoResize" FontFamily="Segoe UI" FontSize="15"
+        Background="{DynamicResource SaleBg}">
+    <!-- Approved sign-in mockup. Colors come only from ThemeManager keys (call ThemeManager.InitForStartup from App.OnStartup). -->
+    <Window.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="DialogStyles.xaml"/>
+            </ResourceDictionary.MergedDictionaries>
+            <Style TargetType="TextBox">
+                <Setter Property="Background" Value="{DynamicResource TileBg}"/>
+                <Setter Property="Foreground" Value="{DynamicResource TextMain}"/>
+                <Setter Property="CaretBrush" Value="{DynamicResource GoldText}"/>
+                <Setter Property="BorderBrush" Value="{DynamicResource TileBorder}"/>
+                <Setter Property="Height" Value="42"/>
+                <Setter Property="VerticalContentAlignment" Value="Center"/>
+            </Style>
+            <Style TargetType="PasswordBox">
+                <Setter Property="Background" Value="{DynamicResource TileBg}"/>
+                <Setter Property="Foreground" Value="{DynamicResource TextMain}"/>
+                <Setter Property="CaretBrush" Value="{DynamicResource GoldText}"/>
+                <Setter Property="BorderBrush" Value="{DynamicResource TileBorder}"/>
+                <Setter Property="Height" Value="42"/>
+                <Setter Property="VerticalContentAlignment" Value="Center"/>
+            </Style>
+        </ResourceDictionary>
+    </Window.Resources>
     <Grid>
-        <Grid.Background>
-            <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                <GradientStop Color="#1B1035" Offset="0"/>
-                <GradientStop Color="#2E1B5B" Offset="1"/>
-            </LinearGradientBrush>
-        </Grid.Background>
         <Grid.ColumnDefinitions>
             <ColumnDefinition Width="*"/>
             <ColumnDefinition Width="440"/>
@@ -18,52 +37,51 @@
 
         <StackPanel Grid.Column="0" VerticalAlignment="Center" HorizontalAlignment="Center">
             <Image Source="Assets/delwaqty-logo.png" Height="150" Width="150" RenderOptions.BitmapScalingMode="HighQuality"/>
-            <TextBlock Text="دلوقتي كاشير" Foreground="White" FontSize="36" FontWeight="Bold" HorizontalAlignment="Center" Margin="0,14,0,0"/>
-            <TextBlock Text="كاشير سريع وخفيف على أي جهاز" Foreground="#B9A7E6" FontSize="16" HorizontalAlignment="Center" Margin="0,8,0,0"/>
+            <TextBlock Text="دلوقتي كاشير" Foreground="{DynamicResource TextMain}" FontSize="36" FontWeight="Bold" HorizontalAlignment="Center" Margin="0,14,0,0"/>
+            <TextBlock Text="كاشير سريع وخفيف على أي جهاز" Foreground="{DynamicResource TextSub}" FontSize="16" HorizontalAlignment="Center" Margin="0,8,0,0"/>
+            <Image Source="Assets/sale-genie.png" Height="190" Margin="0,18,0,0" RenderOptions.BitmapScalingMode="HighQuality" IsHitTestVisible="False"/>
         </StackPanel>
 
-        <Border Grid.Column="1" Background="#241547" CornerRadius="16" Padding="24" Margin="0,20,20,20">
+        <Border Grid.Column="1" Background="{DynamicResource GlassBrush}" BorderBrush="{DynamicResource GlassBorder}" BorderThickness="1.5" CornerRadius="20" Padding="24" Margin="0,20,20,20">
             <ScrollViewer VerticalScrollBarVisibility="Auto">
                 <StackPanel>
-                    <TextBlock x:Name="TitleText" Text="تسجيل الدخول" Foreground="White" FontSize="26" FontWeight="Bold" HorizontalAlignment="Center"/>
-                    <TextBlock x:Name="SubtitleText" Text="مرحباً بك في دلوقتي كاشير" Foreground="#B9A7E6" HorizontalAlignment="Center" Margin="0,4,0,16"/>
+                    <TextBlock x:Name="TitleText" Text="تسجيل الدخول" Foreground="{DynamicResource TextMain}" FontSize="26" FontWeight="Bold" HorizontalAlignment="Center"/>
+                    <TextBlock x:Name="SubtitleText" Text="مرحباً بك في دلوقتي كاشير" Foreground="{DynamicResource TextSub}" HorizontalAlignment="Center" Margin="0,4,0,16"/>
 
                     <StackPanel x:Name="LoginPanel">
-                        <TextBlock Text="البريد الإلكتروني أو اسم المستخدم" Foreground="#D9CFF5" Margin="0,6"/>
+                        <TextBlock Text="البريد الإلكتروني أو اسم المستخدم" Foreground="{DynamicResource TextMain}" Margin="0,6"/>
                         <TextBox x:Name="IdentifierBox" Padding="8" Margin="0,0,0,10" FlowDirection="LeftToRight"/>
-                        <TextBlock Text="كلمة السر" Foreground="#D9CFF5" Margin="0,6"/>
+                        <TextBlock Text="كلمة السر" Foreground="{DynamicResource TextMain}" Margin="0,6"/>
                         <PasswordBox x:Name="PasswordBox" Padding="8" Margin="0,0,0,16"/>
-                        <Button x:Name="LoginButton" Content="تسجيل الدخول" Height="46" Background="#F5B942"
-                                Foreground="#1B1035" FontWeight="Bold" FontSize="18" BorderThickness="0" Click="Login_Click"/>
+                        <Button x:Name="LoginButton" Content="تسجيل الدخول" Height="46" Style="{StaticResource DlgButton}" Background="{StaticResource PayGold}" Foreground="#1B1035" FontWeight="Bold" FontSize="18" Click="Login_Click"/>
                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,12,0,0">
-                            <TextBlock Text="ليس لديك حساب؟" Foreground="#B9A7E6"/>
-                            <TextBlock x:Name="GoSignUp" Text=" إنشاء حساب" Foreground="#F5B942" Cursor="Hand" MouseLeftButtonUp="GoSignUp_Click"/>
+                            <TextBlock Text="ليس لديك حساب؟" Foreground="{DynamicResource TextSub}"/>
+                            <TextBlock x:Name="GoSignUp" Text=" إنشاء حساب" Foreground="{DynamicResource GoldText}" Cursor="Hand" MouseLeftButtonUp="GoSignUp_Click"/>
                         </StackPanel>
                     </StackPanel>
 
                     <StackPanel x:Name="SignUpPanel" Visibility="Collapsed">
-                        <TextBlock Text="الاسم الكامل" Foreground="#D9CFF5" Margin="0,4"/>
+                        <TextBlock Text="الاسم الكامل" Foreground="{DynamicResource TextMain}" Margin="0,4"/>
                         <TextBox x:Name="FullNameBox" Padding="8" Margin="0,0,0,8"/>
-                        <TextBlock Text="رقم الهاتف" Foreground="#D9CFF5" Margin="0,4"/>
+                        <TextBlock Text="رقم الهاتف" Foreground="{DynamicResource TextMain}" Margin="0,4"/>
                         <TextBox x:Name="PhoneBox" Padding="8" Margin="0,0,0,8" FlowDirection="LeftToRight"/>
-                        <TextBlock Text="البريد الإلكتروني" Foreground="#D9CFF5" Margin="0,4"/>
+                        <TextBlock Text="البريد الإلكتروني" Foreground="{DynamicResource TextMain}" Margin="0,4"/>
                         <TextBox x:Name="EmailBox" Padding="8" Margin="0,0,0,8" FlowDirection="LeftToRight"/>
-                        <TextBlock Text="اسم المستخدم" Foreground="#D9CFF5" Margin="0,4"/>
+                        <TextBlock Text="اسم المستخدم" Foreground="{DynamicResource TextMain}" Margin="0,4"/>
                         <TextBox x:Name="UsernameBox" Padding="8" Margin="0,0,0,8" FlowDirection="LeftToRight"/>
-                        <TextBlock Text="كلمة السر" Foreground="#D9CFF5" Margin="0,4"/>
+                        <TextBlock Text="كلمة السر" Foreground="{DynamicResource TextMain}" Margin="0,4"/>
                         <PasswordBox x:Name="NewPasswordBox" Padding="8" Margin="0,0,0,8"/>
-                        <TextBlock Text="تأكيد كلمة السر" Foreground="#D9CFF5" Margin="0,4"/>
+                        <TextBlock Text="تأكيد كلمة السر" Foreground="{DynamicResource TextMain}" Margin="0,4"/>
                         <PasswordBox x:Name="ConfirmPasswordBox" Padding="8" Margin="0,0,0,14"/>
-                        <Button x:Name="SignUpButton" Content="إنشاء حساب" Height="46" Background="#F5B942"
-                                Foreground="#1B1035" FontWeight="Bold" FontSize="18" BorderThickness="0" Click="SignUp_Click"/>
-                        <TextBlock x:Name="GoLogin" Text="لديك حساب؟ تسجيل الدخول" Foreground="#F5B942" Cursor="Hand"
+                        <Button x:Name="SignUpButton" Content="إنشاء حساب" Height="46" Style="{StaticResource DlgButton}" Background="{StaticResource PayGold}" Foreground="#1B1035" FontWeight="Bold" FontSize="18" Click="SignUp_Click"/>
+                        <TextBlock x:Name="GoLogin" Text="لديك حساب؟ تسجيل الدخول" Foreground="{DynamicResource GoldText}" Cursor="Hand"
                                    HorizontalAlignment="Center" Margin="0,12,0,0" MouseLeftButtonUp="GoLogin_Click"/>
                     </StackPanel>
 
                     <Button x:Name="BuyButton" Content="شراء البرنامج" Height="40" Margin="0,14,0,0"
-                            Background="Transparent" Foreground="#D9CFF5" BorderBrush="#4B3A82" BorderThickness="1" Click="Buy_Click"/>
-                    <TextBlock x:Name="ErrorText" Foreground="#FF8A80" TextWrapping="Wrap" TextAlignment="Center" Margin="0,10,0,0"/>
-                    <TextBlock Text="هذا الحساب يعمل أيضاً على منصة دلوقتي كعميل، ولا يتطلب أوراقاً." Foreground="#8E7FC0"
+                            Background="Transparent" Foreground="{DynamicResource TextMain}" BorderBrush="{DynamicResource TileBorder}" BorderThickness="1" Click="Buy_Click"/>
+                    <TextBlock x:Name="ErrorText" Foreground="{DynamicResource CancelFg}" TextWrapping="Wrap" TextAlignment="Center" Margin="0,10,0,0"/>
+                    <TextBlock Text="هذا الحساب يعمل أيضاً على منصة دلوقتي كعميل، ولا يتطلب أوراقاً." Foreground="{DynamicResource TextSub}"
                                TextAlignment="Center" FontSize="12" TextWrapping="Wrap" Margin="0,10,0,0"/>
                 </StackPanel>
             </ScrollViewer>

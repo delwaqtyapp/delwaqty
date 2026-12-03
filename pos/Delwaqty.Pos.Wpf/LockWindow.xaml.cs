@@ -2,7 +2,6 @@ using System;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Media;
-using System.Windows.Media.Effects;
 using Delwaqty.Pos.Core.Licensing;
 using Delwaqty.Pos.Core.Theme;
 
@@ -45,7 +44,7 @@ namespace Delwaqty.Pos.Wpf
             Apply();
         }
 
-        private static int? AppsUseLightTheme()
+        internal static int? AppsUseLightTheme()
         {
             try
             {
@@ -69,8 +68,10 @@ namespace Delwaqty.Pos.Wpf
 
         private void Apply()
         {
-            var theme = WindowsTheme.Resolve(AppsUseLightTheme());
-            var light = theme == AppTheme.Light;
+            // Same theme the rest of the app shows (env, saved choice, then Windows).
+            // The lock can open before any window, so make sure the palette is initialised.
+            ThemeManager.InitForStartup();
+            var light = ThemeManager.IsDay;
 
             Backdrop.Source = new System.Windows.Media.Imaging.BitmapImage(
                 new Uri(light ? "Assets/lock-day.jpg" : "Assets/lock-night.jpg", UriKind.Relative));
@@ -86,13 +87,7 @@ namespace Delwaqty.Pos.Wpf
 
             Card.Background = light ? B("#F2FFFFFF") : B("#B8261440");
             Card.BorderBrush = light ? B("#33A07850") : B("#29FFFFFF");
-            Card.Effect = new DropShadowEffect
-            {
-                BlurRadius = 30,
-                ShadowDepth = 0,
-                Opacity = light ? 0.20 : 0.45,
-                Color = Colors.Black,
-            };
+            // No shadow or blur: the card outline carries the depth on old PCs.
 
             Heading.Foreground = light ? B("#2B1A44") : B("#F6F0FF");
             SubText.Foreground = light ? B("#6C5A80") : B("#CDBDE6");

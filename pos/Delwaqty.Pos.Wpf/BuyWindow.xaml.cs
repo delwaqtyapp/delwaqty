@@ -63,12 +63,13 @@ namespace Delwaqty.Pos.Wpf
             PlansPanel.Children.Clear();
             if (catalog == null)
             {
-                PlansPanel.Children.Add(new TextBlock
+                var err = new TextBlock
                 {
                     Text = "تعذر تحميل الباقات. تحقق من الاتصال وحاول مرة أخرى.",
-                    Foreground = new SolidColorBrush(Color.FromRgb(0xFF, 0x8A, 0x80)),
                     TextWrapping = TextWrapping.Wrap,
-                });
+                };
+                err.SetResourceReference(TextBlock.ForegroundProperty, "CancelFg"); // theme brush, readable day and night
+                PlansPanel.Children.Add(err);
                 return;
             }
             SupportText.Text = string.IsNullOrEmpty(catalog.SupportWhatsApp) ? "-" : catalog.SupportWhatsApp;
@@ -76,18 +77,19 @@ namespace Delwaqty.Pos.Wpf
             {
                 var row = new Border
                 {
-                    Background = new SolidColorBrush(Color.FromRgb(0x2E, 0x1B, 0x5B)),
-                    CornerRadius = new CornerRadius(10),
+                    CornerRadius = new CornerRadius(12),
+                    BorderThickness = new Thickness(1),
                     Padding = new Thickness(12, 10, 12, 10),
                     Margin = new Thickness(0, 0, 0, 8),
                 };
+                row.SetResourceReference(Border.BackgroundProperty, "TileBg");
+                row.SetResourceReference(Border.BorderBrushProperty, "TileBorder");
                 var grid = new Grid();
                 grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
                 grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
                 var name = new TextBlock
                 {
                     Text = plan.LabelAr ?? plan.Plan,
-                    Foreground = Brushes.White,
                     FontSize = 17,
                     FontWeight = FontWeights.SemiBold,
                     VerticalAlignment = VerticalAlignment.Center,
@@ -95,13 +97,12 @@ namespace Delwaqty.Pos.Wpf
                 var price = new TextBlock
                 {
                     Text = plan.HasPrice ? (plan.PriceEgp.Value.ToString("0") + " جنيه") : "السعر قريبا",
-                    Foreground = plan.HasPrice
-                        ? new SolidColorBrush(Color.FromRgb(0xF5, 0xB9, 0x42))
-                        : new SolidColorBrush(Color.FromRgb(0x9E, 0x92, 0xC8)),
                     FontSize = 17,
                     FontWeight = FontWeights.Bold,
                     VerticalAlignment = VerticalAlignment.Center,
                 };
+                name.SetResourceReference(TextBlock.ForegroundProperty, "TextMain");
+                price.SetResourceReference(TextBlock.ForegroundProperty, plan.HasPrice ? "GoldText" : "TextSub");
                 Grid.SetColumn(name, 0);
                 Grid.SetColumn(price, 1);
                 grid.Children.Add(name);
@@ -110,14 +111,15 @@ namespace Delwaqty.Pos.Wpf
                 PlansPanel.Children.Add(row);
                 if (plan.IsLifetime)
                 {
-                    PlansPanel.Children.Add(new TextBlock
+                    var note = new TextBlock
                     {
                         Text = "دعم فني سنة ببلاش، بعدها 30 جنيه/شهر اختياري",
-                        Foreground = new SolidColorBrush(Color.FromRgb(0xB9, 0xA7, 0xE6)),
                         FontSize = 12,
                         Margin = new Thickness(4, 0, 4, 10),
                         TextWrapping = TextWrapping.Wrap,
-                    });
+                    };
+                    note.SetResourceReference(TextBlock.ForegroundProperty, "TextSub");
+                    PlansPanel.Children.Add(note);
                 }
             }
         }

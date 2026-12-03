@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:delwaqty/features/customer/home_services/data/repositories/service_review_repository_impl.dart';
 import 'package:delwaqty/features/customer/home_services/domain/entities/service_booking.dart';
 import 'package:delwaqty/features/customer/home_services/domain/entities/service_category.dart';
@@ -56,6 +58,7 @@ Future<void> _pump(
   required List<ServiceBooking> bookings,
   Map<String, ServiceReview> reviews = const {},
   ServiceReviewRepository? repo,
+  bool reviewsPending = false,
 }) async {
   tester.view.physicalSize = const Size(1080, 2400);
   tester.view.devicePixelRatio = 3;
@@ -65,7 +68,11 @@ Future<void> _pump(
     ProviderScope(
       overrides: [
         myServiceBookingsProvider.overrideWith((ref) async => bookings),
-        myServiceReviewsProvider.overrideWith((ref) async => reviews),
+        myServiceReviewsProvider.overrideWith(
+          (ref) => reviewsPending
+              ? Completer<Map<String, ServiceReview>>().future
+              : Future.value(reviews),
+        ),
         authStateProvider.overrideWith(_Auth.new),
         if (repo != null)
           serviceReviewRepositoryProvider.overrideWithValue(repo),
@@ -78,7 +85,14 @@ Future<void> _pump(
       ),
     ),
   );
-  await tester.pumpAndSettle();
+  if (reviewsPending) {
+    // A pending map keeps a spinner alive, so pumpAndSettle would never return.
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+  } else {
+    await tester.pumpAndSettle();
+  }
 }
 
 void main() {
@@ -213,5 +227,17 @@ void main() {
         comment: any(named: 'comment'),
       ),
     ).called(1);
+  });
+
+  testWidgets('while the review map is still loading a completed booking '
+      'offers no rating control at all', (tester) async {
+    await _pump(
+      tester,
+      bookings: [_booking('b1', BookingStatus.completed)],
+      reviewsPending: true,
+    );
+
+    expect(find.text('Rate your provider'), findsNothing);
+    expect(find.text('Edit'), findsNothing);
   });
 }

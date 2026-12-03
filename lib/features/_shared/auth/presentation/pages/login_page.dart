@@ -700,7 +700,8 @@ class _LoginPageState extends ConsumerState<LoginPage>
   }
 
   Widget _buildSocial(AppLocalizations l10n, bool isLoading) {
-    final facebookOn = kFacebookSignInEnabled &&
+    final facebookOn =
+        kFacebookSignInEnabled &&
         ref.watch(authMethodsProvider).asData?.value.facebook == true;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,

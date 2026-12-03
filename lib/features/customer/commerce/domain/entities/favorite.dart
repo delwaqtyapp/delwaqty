@@ -8,6 +8,14 @@ enum FavoriteType {
   merchant,
   @JsonValue('product')
   product,
+  @JsonValue('provider')
+  provider,
+
+  /// A captain a customer kept after a delivered order (545). Its own list is
+  /// served by my_favorite_captains(); there is no customer UI for it yet, but
+  /// the type must exist so a driver row is never read as a merchant one.
+  @JsonValue('driver')
+  driver,
 }
 
 @freezed

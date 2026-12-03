@@ -3686,6 +3686,12 @@ abstract class AppLocalizations {
   /// **'Merchants'**
   String get favoriteMerchants;
 
+  /// No description provided for @favoriteProviders.
+  ///
+  /// In en, this message translates to:
+  /// **'Providers'**
+  String get favoriteProviders;
+
   /// No description provided for @favoriteProducts.
   ///
   /// In en, this message translates to:
@@ -3703,6 +3709,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Tap the heart icon on any merchant or product to save it here.'**
   String get noFavoritesMessage;
+
+  /// No description provided for @noFavoriteProvidersMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap the heart on any service provider to save it here.'**
+  String get noFavoriteProvidersMessage;
+
+  /// No description provided for @noFavoriteMerchantsMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap the heart on any store to save it here.'**
+  String get noFavoriteMerchantsMessage;
+
+  /// No description provided for @noFavoriteProductsMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap the heart on any product to save it here.'**
+  String get noFavoriteProductsMessage;
 
   /// No description provided for @addedToFavorites.
   ///

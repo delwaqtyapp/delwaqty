@@ -11,6 +11,8 @@ import 'package:delwaqty/features/customer/home_services/domain/entities/service
 import 'package:delwaqty/features/customer/home_services/domain/entities/service_provider.dart';
 import 'package:delwaqty/features/customer/home_services/data/repositories/service_booking_repository_impl.dart';
 import 'package:delwaqty/features/customer/home_services/presentation/widgets/service_reviews_button.dart';
+import 'package:delwaqty/features/customer/commerce/domain/entities/favorite.dart';
+import 'package:delwaqty/features/customer/commerce/presentation/widgets/favorite_button.dart';
 import 'package:delwaqty/features/customer/location/presentation/providers/location_provider.dart';
 import 'package:delwaqty/shared/widgets/animated_fade_in.dart';
 import 'package:delwaqty/shared/widgets/nav_pill_button.dart';
@@ -422,10 +424,20 @@ class _ProviderCard extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 8),
-              ServiceReviewsButton(
-                categoryType: provider.categoryType,
-                tooltipLabel: AppLocalizations.of(context).rateService,
-                onPressedOverride: onReviewsTap,
+              Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  FavoriteButton(
+                    targetId: provider.id,
+                    type: FavoriteType.provider,
+                    size: 22,
+                  ),
+                  ServiceReviewsButton(
+                    categoryType: provider.categoryType,
+                    tooltipLabel: AppLocalizations.of(context).rateService,
+                    onPressedOverride: onReviewsTap,
+                  ),
+                ],
               ),
             ],
           ),

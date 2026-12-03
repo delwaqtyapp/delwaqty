@@ -8,6 +8,9 @@ import 'package:delwaqty/features/customer/commerce/domain/entities/merchant.dar
 import 'package:delwaqty/features/customer/commerce/domain/entities/product.dart';
 import 'package:delwaqty/features/customer/commerce/presentation/widgets/merchant_card.dart';
 import 'package:delwaqty/features/customer/commerce/presentation/widgets/product_card.dart';
+import 'package:delwaqty/features/customer/home/presentation/widgets/category_visuals.dart';
+import 'package:delwaqty/features/customer/home_services/data/repositories/service_booking_repository_impl.dart';
+import 'package:delwaqty/features/customer/home_services/domain/entities/service_provider.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/shared/widgets/animated_fade_in.dart';
 import 'package:delwaqty/shared/widgets/empty_state.dart';
@@ -40,6 +43,18 @@ final _favoriteProductsProvider = FutureProvider<List<Product>>((ref) async {
   return results.whereType<Product>().toList();
 });
 
+final _favoriteProvidersProvider = FutureProvider<List<ServiceProvider>>((
+  ref,
+) async {
+  final favs = await ref.watch(_favoritesProvider.future);
+  final providerFavs = favs.where((f) => f.type == FavoriteType.provider);
+  final repo = ref.watch(serviceBookingRepositoryProvider);
+  final results = await Future.wait(
+    providerFavs.map((fav) => repo.getProvider(fav.targetId)),
+  );
+  return results.whereType<ServiceProvider>().toList();
+});
+
 class FavoritesPage extends ConsumerStatefulWidget {
   const FavoritesPage({super.key});
 
@@ -54,7 +69,7 @@ class _FavoritesPageState extends ConsumerState<FavoritesPage>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 2, vsync: this);
+    _tabController = TabController(length: 3, vsync: this);
   }
 
   @override
@@ -75,6 +90,7 @@ class _FavoritesPageState extends ConsumerState<FavoritesPage>
           tabs: [
             Tab(text: l10n.favoriteMerchants),
             Tab(text: l10n.favoriteProducts),
+            Tab(text: l10n.favoriteProviders),
           ],
         ),
       ),
@@ -83,14 +99,101 @@ class _FavoritesPageState extends ConsumerState<FavoritesPage>
           ref.invalidate(_favoritesProvider);
           ref.invalidate(_favoriteMerchantsProvider);
           ref.invalidate(_favoriteProductsProvider);
+          ref.invalidate(_favoriteProvidersProvider);
         },
         child: TabBarView(
           controller: _tabController,
           children: [
             _MerchantFavoritesTab(l10n: l10n),
             _ProductFavoritesTab(l10n: l10n),
+            _ProviderFavoritesTab(l10n: l10n),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _ProviderFavoritesTab extends ConsumerWidget {
+  const _ProviderFavoritesTab({required this.l10n});
+  final AppLocalizations l10n;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final providersAsync = ref.watch(_favoriteProvidersProvider);
+    final theme = Theme.of(context);
+
+    return providersAsync.when(
+      data: (providers) {
+        if (providers.isEmpty) {
+          return ListView(
+            children: [
+              SizedBox(
+                height: MediaQuery.sizeOf(context).height * 0.7,
+                child: EmptyState(
+                  art: GenieKind.emptyFavorites,
+                  icon: Icons.favorite_border_rounded,
+                  title: l10n.noFavorites,
+                  message: l10n.noFavoriteProvidersMessage,
+                ),
+              ),
+            ],
+          );
+        }
+        return ListView.builder(
+          padding: const EdgeInsets.all(16),
+          itemCount: providers.length,
+          itemBuilder: (context, index) {
+            final provider = providers[index];
+            return AnimatedFadeIn(
+              delay: Duration(milliseconds: 80 * index),
+              child: Card(
+                elevation: 0,
+                margin: const EdgeInsets.only(bottom: 10),
+                child: ListTile(
+                  title: Text(
+                    provider.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  subtitle: Text(
+                    serviceTypeLabel(provider.categoryType, l10n),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.star_rounded, size: 16),
+                      const SizedBox(width: 2),
+                      Text(provider.rating.toStringAsFixed(1)),
+                    ],
+                  ),
+                  onTap: () => context.push(
+                    '/home-services/category/${provider.categoryType.name}',
+                    extra: provider,
+                  ),
+                ),
+              ),
+            );
+          },
+        );
+      },
+      loading: () => ListView(
+        children: const [
+          SizedBox(height: 16),
+          SkeletonCard(),
+          SkeletonCard(),
+          SkeletonCard(),
+        ],
+      ),
+      error: (e, _) => ErrorState(
+        art: GenieKind.error,
+        title: l10n.error,
+        message: appErrorText(context, e),
       ),
     );
   }
@@ -115,7 +218,7 @@ class _MerchantFavoritesTab extends ConsumerWidget {
                   art: GenieKind.emptyFavorites,
                   icon: Icons.favorite_border_rounded,
                   title: l10n.noFavorites,
-                  message: l10n.noFavoritesMessage,
+                  message: l10n.noFavoriteMerchantsMessage,
                 ),
               ),
             ],
@@ -174,7 +277,7 @@ class _ProductFavoritesTab extends ConsumerWidget {
                   art: GenieKind.emptyFavorites,
                   icon: Icons.favorite_border_rounded,
                   title: l10n.noFavorites,
-                  message: l10n.noFavoritesMessage,
+                  message: l10n.noFavoriteProductsMessage,
                 ),
               ),
             ],

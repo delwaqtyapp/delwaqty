@@ -215,6 +215,19 @@ class SupabaseChatDataSource {
           .update({'is_read': true, 'read_at': now})
           .eq('id', messageOrRoomId);
     } catch (_) {}
+    // The reader has this room open: its chat notifications are read too, so
+    // the bell does not keep items for a conversation that is on screen.
+    if (me != null && me.isNotEmpty) {
+      try {
+        await _client
+            .from('notifications')
+            .update({'is_read': true, 'read_at': now})
+            .eq('user_id', me)
+            .eq('type', 'message')
+            .eq('is_read', false)
+            .eq('data->>entity_id', messageOrRoomId);
+      } catch (_) {}
+    }
   }
 
   Future<void> setAssignedAdmin({

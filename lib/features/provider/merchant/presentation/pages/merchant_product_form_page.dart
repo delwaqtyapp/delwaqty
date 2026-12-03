@@ -12,6 +12,8 @@ import 'package:delwaqty/features/provider/merchant/presentation/providers/my_co
 import 'package:go_router/go_router.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart';
+import 'package:delwaqty/core/theme/app_spacing.dart';
+import 'package:delwaqty/core/theme/app_text_styles.dart';
 import 'package:delwaqty/features/provider/merchant/domain/pos_product_lookup.dart';
 import 'package:delwaqty/features/provider/merchant/merchant_module.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/pages/barcode_scanner_page.dart';
@@ -235,7 +237,7 @@ class _MerchantProductFormPageState
     return DecoratedBox(
       decoration: BoxDecoration(
         color: scheme.errorContainer.withValues(alpha: 0.4),
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(AppSpacing.d16),
       ),
       child: Padding(
         padding: const EdgeInsetsDirectional.fromSTEB(14, 10, 8, 10),
@@ -245,7 +247,10 @@ class _MerchantProductFormPageState
               child: Text(
                 l10n.productImagesLoadFailed,
                 key: const ValueKey('product-images-load-failed'),
-                style: TextStyle(color: scheme.onErrorContainer, fontSize: 13),
+                style: TextStyle(
+                  color: scheme.onErrorContainer,
+                  fontSize: AppTextStyles.bodySmall.fontSize,
+                ),
               ),
             ),
             TextButton(

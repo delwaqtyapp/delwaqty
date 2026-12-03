@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:delwaqty/data/datasources/remote/supabase_product_images_data_source.dart';
+import 'package:delwaqty/core/theme/app_spacing.dart';
+import 'package:delwaqty/core/theme/app_text_styles.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 
 /// Merchant gallery editor: thumbnails with remove buttons, long-press drag to
@@ -36,7 +38,7 @@ class ProductImagesEditor extends StatelessWidget {
     return DecoratedBox(
       decoration: BoxDecoration(
         color: scheme.surfaceContainerLowest,
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(AppSpacing.d20),
         border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.5)),
       ),
       child: Padding(
@@ -49,9 +51,9 @@ class ProductImagesEditor extends StatelessWidget {
                 Expanded(
                   child: Text(
                     l10n.productImagesTitle,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontWeight: FontWeight.w700,
-                      fontSize: 15,
+                      fontSize: AppTextStyles.titleSmall.fontSize,
                     ),
                   ),
                 ),
@@ -60,7 +62,7 @@ class ProductImagesEditor extends StatelessWidget {
                   key: const ValueKey('product-images-count'),
                   style: TextStyle(
                     color: scheme.onSurfaceVariant,
-                    fontSize: 12,
+                    fontSize: AppTextStyles.bodySmall.fontSize,
                   ),
                 ),
               ],
@@ -68,7 +70,10 @@ class ProductImagesEditor extends StatelessWidget {
             const SizedBox(height: 2),
             Text(
               l10n.productImagesHint,
-              style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12),
+              style: TextStyle(
+                color: scheme.onSurfaceVariant,
+                fontSize: AppTextStyles.bodySmall.fontSize,
+              ),
             ),
             const SizedBox(height: 10),
             LayoutBuilder(
@@ -100,7 +105,10 @@ class ProductImagesEditor extends StatelessWidget {
             const SizedBox(height: 10),
             Text(
               l10n.productImagesFormats,
-              style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12),
+              style: TextStyle(
+                color: scheme.onSurfaceVariant,
+                fontSize: AppTextStyles.bodySmall.fontSize,
+              ),
             ),
           ],
         ),
@@ -121,7 +129,7 @@ class ProductImagesEditor extends StatelessWidget {
       width: size,
       height: size,
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(AppSpacing.d16),
         border: Border.all(
           color: isMain ? scheme.primary : Colors.white,
           width: isMain ? 3 : 2,
@@ -176,7 +184,7 @@ class ProductImagesEditor extends StatelessWidget {
               child: DecoratedBox(
                 decoration: BoxDecoration(
                   color: scheme.primary,
-                  borderRadius: BorderRadius.circular(8),
+                  borderRadius: BorderRadius.circular(AppSpacing.d8),
                 ),
                 child: Padding(
                   padding: const EdgeInsets.symmetric(
@@ -187,7 +195,7 @@ class ProductImagesEditor extends StatelessWidget {
                     l10n.productImagesMainBadge,
                     style: TextStyle(
                       color: scheme.onPrimary,
-                      fontSize: 10,
+                      fontSize: AppTextStyles.labelSmall.fontSize,
                       fontWeight: FontWeight.w700,
                     ),
                   ),
@@ -204,7 +212,7 @@ class ProductImagesEditor extends StatelessWidget {
                 '${i + 1}',
                 style: TextStyle(
                   color: scheme.primary,
-                  fontSize: 12,
+                  fontSize: AppTextStyles.bodySmall.fontSize,
                   fontWeight: FontWeight.w900,
                 ),
               ),
@@ -218,14 +226,14 @@ class ProductImagesEditor extends StatelessWidget {
   Widget _addTile(AppLocalizations l10n, ColorScheme scheme, double size) {
     return InkWell(
       key: const ValueKey('product-images-add'),
-      borderRadius: BorderRadius.circular(16),
+      borderRadius: BorderRadius.circular(AppSpacing.d16),
       onTap: isUploading ? null : onAdd,
       child: Container(
         width: size,
         height: size,
         decoration: BoxDecoration(
           color: scheme.primaryContainer.withValues(alpha: 0.5),
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(AppSpacing.d16),
           border: Border.all(color: scheme.primary, width: 1.5),
         ),
         child: isUploading
@@ -246,7 +254,7 @@ class ProductImagesEditor extends StatelessWidget {
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       color: scheme.primary,
-                      fontSize: 12,
+                      fontSize: AppTextStyles.bodySmall.fontSize,
                       fontWeight: FontWeight.w700,
                     ),
                   ),

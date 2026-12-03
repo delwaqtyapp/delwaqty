@@ -1,3 +1,4 @@
+import 'package:delwaqty/core/theme/app_spacing.dart';
 import 'package:flutter/material.dart';
 import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:delwaqty/shared/widgets/product_image_gallery.dart';
@@ -426,7 +427,7 @@ class _ProductDetailPageState extends ConsumerState<ProductDetailPage> {
                         decoration: BoxDecoration(
                           color: context.colorScheme.surfaceContainerHighest
                               .withValues(alpha: 0.3),
-                          borderRadius: BorderRadius.circular(16),
+                          borderRadius: BorderRadius.circular(AppSpacing.d16),
                         ),
                         padding: const EdgeInsets.symmetric(
                           horizontal: 8,
@@ -487,10 +488,10 @@ class _ProductDetailPageState extends ConsumerState<ProductDetailPage> {
                                 .withValues(alpha: 0.5),
                           ),
                           border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(12),
+                            borderRadius: BorderRadius.circular(AppSpacing.d12),
                           ),
                           enabledBorder: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(12),
+                            borderRadius: BorderRadius.circular(AppSpacing.d12),
                             borderSide: BorderSide(
                               color: context.colorScheme.outline.withValues(
                                 alpha: 0.3,
@@ -498,7 +499,7 @@ class _ProductDetailPageState extends ConsumerState<ProductDetailPage> {
                             ),
                           ),
                           focusedBorder: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(12),
+                            borderRadius: BorderRadius.circular(AppSpacing.d12),
                             borderSide: BorderSide(
                               color: context.colorScheme.primary,
                             ),

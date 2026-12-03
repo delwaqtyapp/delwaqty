@@ -143,7 +143,13 @@ namespace Delwaqty.Pos.Wpf
                 var res = await _ctx.RedeemCodeAsync(code);
                 if (res.Ok)
                 {
+                    // Take the grant into the context first: the startup gate
+                    // re-decides from AccountContext.Subscription the moment
+                    // this window closes, and a stale "none" here is what put
+                    // a just-redeemed shop on a locked till (#1359).
+                    _ctx.ApplyActivation(res);
                     CodeMessage.Text = "تم تفعيل الاشتراك بنجاح.";
+                    await _ctx.RefreshAsync();
                     DialogResult = true;
                     return;
                 }

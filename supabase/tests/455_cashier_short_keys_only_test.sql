@@ -26,7 +26,9 @@ BEGIN
   BEGIN PERFORM public.cashier_license_issue(m, 'trial'); v_err := 'NO_ERROR';
   EXCEPTION WHEN OTHERS THEN v_err := SQLERRM; END;
   ASSERT v_err = 'TRIAL_ALREADY_USED', '454 A4: second trial: ' || v_err;
-  BEGIN PERFORM public.cashier_license_issue(m, 'core_annual'); v_err := 'NO_ERROR';
+  -- core_annual carries no price and is inactive until 638 sets it; a paid plan that is
+  -- actually on sale is what this block is about, so use core_monthly (active, priced).
+  BEGIN PERFORM public.cashier_license_issue(m, 'core_monthly'); v_err := 'NO_ERROR';
   EXCEPTION WHEN OTHERS THEN v_err := SQLERRM; END;
   ASSERT v_err = 'PAID_PLANS_REQUIRE_ADMIN', '454 A5: paid plan: ' || v_err;
 

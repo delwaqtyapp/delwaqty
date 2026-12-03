@@ -4208,7 +4208,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get chatNoSearchResults => 'مفيش رسايل مطابقة للبحث';
 
   @override
-  String get chatMuted => 'الإشعارات مكتومة';
+  String get chatMuted => 'تنبيهات الرسائل مكتومة';
 
   @override
   String get emoji => 'إيموجي';

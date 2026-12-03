@@ -420,7 +420,7 @@ class PushNotificationService {
             event: PostgresChangeEvent.insert,
             schema: 'public',
             table: 'notifications',
-            callback: (payload) {
+            callback: (payload) async {
               final record = payload.newRecord;
               final title = record['title'] as String?;
               final body = record['body'] as String?;
@@ -432,6 +432,23 @@ class PushNotificationService {
               if (!_audienceMatches(record)) return;
 
               _logger.i('Realtime notification: $title');
+
+              // A muted room suppresses its in-app alert; calls always alert.
+              // The room id rides in data.entity_id (619).
+              final type = record['type'] as String? ?? '';
+              final data = record['data'];
+              final entityId = data is Map
+                  ? data['entity_id'] as String?
+                  : null;
+              final muted =
+                  !type.contains('call') && await _isRoomMuted(entityId);
+              if (muted) {
+                _ref.invalidate(unreadCountProvider);
+                _ref.invalidate(unreadCountStreamProvider);
+                _ref.invalidate(notificationsProvider);
+                onRealtimeNotification?.call(record);
+                return;
+              }
               final notificationPayload = jsonEncode({
                 if (record['id'] != null) 'notification_id': record['id'],
                 if (record['type'] != null) 'type': record['type'],
@@ -510,15 +527,9 @@ class PushNotificationService {
     }
   }
 
-  Future<void> _handleForegroundMessage(RemoteMessage message) async {
+  void _handleForegroundMessage(RemoteMessage message) {
     _logger.i('Foreground message: ${message.notification?.title}');
     if (!_audienceMatches(message.data)) return;
-    // A muted chat room suppresses its in-app message alert. Calls always
-    // alert; muting never silences an incoming call.
-    if (message.data['message_type'] != 'call' &&
-        await _isRoomMuted(message.data['chat_room_id'] as String?)) {
-      return;
-    }
     _showNotification(message);
   }
 

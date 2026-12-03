@@ -219,7 +219,12 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
       }.contains(dbRole)) {
         return 'admin';
       }
-      if (dbRole == 'driver' || dbType == 'driver') return 'driver';
+      if (dbRole == 'driver' ||
+          dbRole == 'delivery' ||
+          dbType == 'driver' ||
+          dbType == 'delivery') {
+        return 'driver';
+      }
       if (dbRole == 'merchant' ||
           dbRole == 'provider' ||
           dbType == 'merchant' ||
@@ -229,9 +234,9 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
       return 'customer';
     }
 
-    // Profile not loaded yet: fall back to the message's own claims.
-    if (rawType == 'admin' || msg.isFromAdmin) return 'admin';
-    if (rawType == 'driver') return 'driver';
+    // Profile not loaded yet: downgrade-only. A claim can narrow the role
+    // (driver / provider) but can never claim admin without the users row.
+    if (rawType == 'driver' || rawType == 'delivery') return 'driver';
     if (rawType == 'provider' || rawType == 'merchant') return 'provider';
     return 'customer';
   }
@@ -567,14 +572,15 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
         (id) => id != me,
         orElse: () => '',
       );
-      final peerCategory =
-          (ref
-                      .watch(chatRoomUserProvider(peerId))
-                      .asData
-                      ?.value['active_provider_category']
-                  as String?)
-              ?.trim() ??
-          '';
+      final peerCategory = peerId.isEmpty
+          ? ''
+          : ((ref
+                            .watch(chatRoomUserProvider(peerId))
+                            .asData
+                            ?.value['active_provider_category']
+                        as String?)
+                    ?.trim() ??
+                '');
       if (peerCategory.isNotEmpty) {
         label =
             '$label · ${providerCategoryLabel(l10n, peerCategory) ?? peerCategory}';

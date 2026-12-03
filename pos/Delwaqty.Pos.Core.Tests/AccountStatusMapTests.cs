@@ -38,6 +38,11 @@ namespace Delwaqty.Pos.Core.Tests
         [InlineData("suspended")]
         [InlineData("revoked")]
         [InlineData("cancelled")]
+        [InlineData(" suspended ")]
+        [InlineData("  none")]
+        [InlineData("\texpired\n")]
+        [InlineData("  ACTIVE  ")]
+        [InlineData("   ")]
         [InlineData("mystery_new_status")]
         [InlineData("")]
         [InlineData(null)]
@@ -49,6 +54,16 @@ namespace Delwaqty.Pos.Core.Tests
             var guardSells = Guard(mapped, DateTimeOffset.UtcNow.AddDays(30)) != PosMode.Locked;
 
             Assert.Equal(gate.AllowSelling, guardSells);
+        }
+
+        [Fact]
+        public void Stray_whitespace_never_turns_a_no_into_an_unknown()
+        {
+            Assert.True(new SubscriptionInfo { Status = " suspended " }.IsDenied);
+            Assert.True(new SubscriptionInfo { Status = "\nrevoked\t" }.IsDenied);
+            Assert.True(new SubscriptionInfo { Status = "  active " }.IsActive);
+            Assert.True(new SubscriptionInfo { Status = " owner_exempt\n" }.IsOwnerExempt);
+            Assert.False(new SubscriptionInfo { Status = "   " }.IsDenied); // blank is still unknown, not a no
         }
 
         [Fact]

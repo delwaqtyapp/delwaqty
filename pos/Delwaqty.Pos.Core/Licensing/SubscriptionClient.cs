@@ -76,9 +76,16 @@ namespace Delwaqty.Pos.Core.Licensing
         public int? DaysLeft;
         public DateTimeOffset? ServerNow;
 
-        public bool IsOwnerExempt { get { return string.Equals(Status, "owner_exempt", StringComparison.OrdinalIgnoreCase); } }
-        public bool IsActive { get { return string.Equals(Status, "active", StringComparison.OrdinalIgnoreCase); } }
-        public bool IsNone { get { return string.Equals(Status, "none", StringComparison.OrdinalIgnoreCase); } }
+        /// <summary>
+        /// The status with surrounding whitespace removed. Compared everywhere
+        /// through this: a stray space must never turn a definite "no" into an
+        /// unknown status, because unknown fails open.
+        /// </summary>
+        public string NormalizedStatus { get { return Status == null ? null : Status.Trim(); } }
+
+        public bool IsOwnerExempt { get { return string.Equals(NormalizedStatus, "owner_exempt", StringComparison.OrdinalIgnoreCase); } }
+        public bool IsActive { get { return string.Equals(NormalizedStatus, "active", StringComparison.OrdinalIgnoreCase); } }
+        public bool IsNone { get { return string.Equals(NormalizedStatus, "none", StringComparison.OrdinalIgnoreCase); } }
 
         /// <summary>
         /// Statuses that are a definite no from the server. Anything outside
@@ -93,9 +100,10 @@ namespace Delwaqty.Pos.Core.Licensing
         {
             get
             {
-                if (string.IsNullOrEmpty(Status)) return false;
+                var status = NormalizedStatus;
+                if (string.IsNullOrEmpty(status)) return false;
                 foreach (var d in DeniedStatuses)
-                    if (string.Equals(Status, d, StringComparison.OrdinalIgnoreCase)) return true;
+                    if (string.Equals(status, d, StringComparison.OrdinalIgnoreCase)) return true;
                 return false;
             }
         }

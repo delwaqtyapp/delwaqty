@@ -120,7 +120,7 @@ namespace Delwaqty.Pos.Core.Licensing
                 return new StartupDecision
                 {
                     Screen = StartupScreen.BuyProgram,
-                    Reason = subscription.IsNone ? "NO_SUBSCRIPTION" : "SUBSCRIPTION_" + (subscription.Status ?? "UNKNOWN").ToUpperInvariant(),
+                    Reason = subscription.IsNone ? "NO_SUBSCRIPTION" : "SUBSCRIPTION_" + (subscription.NormalizedStatus ?? "UNKNOWN").ToUpperInvariant(),
                     ShowSyncBanner = banner,
                 };
             }

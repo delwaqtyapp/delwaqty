@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
@@ -123,7 +124,7 @@ namespace Delwaqty.Pos.Wpf
 
         public static void Apply(Window w, bool day)
         {
-            var r = w.Resources;
+            var r = new Dictionary<string, object>();
             if (day)
             {
                 r["SaleBg"] = Bg("sale-bg-day.jpg");
@@ -148,6 +149,8 @@ namespace Delwaqty.Pos.Wpf
                 r["CartHeadBg"] = S("#D9CCF5");
                 r["CartHeadFg"] = S("#4A2FA8");
                 r["CancelFg"] = S("#C0304A");
+                r["TileBg"] = S("#CCFFFFFF");
+                r["TileBorder"] = S("#66B9A5E8");
                 r["NoteText"] = S("#B45309");
             }
             else
@@ -174,7 +177,16 @@ namespace Delwaqty.Pos.Wpf
                 r["CartHeadBg"] = S("#3A2A6E");
                 r["CartHeadFg"] = S("#F5C24A");
                 r["CancelFg"] = S("#FF8FA0");
+                r["TileBg"] = S("#552A1580");
+                r["TileBorder"] = S("#667A5CE0");
                 r["NoteText"] = S("#FFB74D");
+            }
+            // Window resources for the main window; application resources so dialogs
+            // opened later (payment, receipt, ...) pick the same brushes.
+            foreach (var kv in r)
+            {
+                w.Resources[kv.Key] = kv.Value;
+                if (Application.Current != null) Application.Current.Resources[kv.Key] = kv.Value;
             }
             var b = w.FindName("ThemeButton") as Button;
             if (b != null) b.Content = day ? "🌙" : "☀";

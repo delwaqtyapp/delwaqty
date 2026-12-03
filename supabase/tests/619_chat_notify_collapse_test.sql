@@ -29,6 +29,25 @@ begin
   insert into public.chat_messages(room_id,sender_id,message,created_at) values (rm,c,'m3',now()+interval '5 seconds');
   select count(*) into n from public.notifications where user_id=o and data->>'entity_id'=rm::text;
   assert n = 2, 'after reading, the next turn creates a new row';
+  -- room read re-arms: owner opens the room (mark_support_room_read) -> own unread row is read
+  select count(*) into n from public.notifications where user_id=o and data->>'entity_id'=rm::text and not is_read;
+  assert n = 1, 'one unread collapsed row before the room is read';
+  perform set_config('request.jwt.claims', json_build_object('sub',c,'role','authenticated')::text, true);
+  set local role authenticated;
+  perform public.mark_support_room_read(rm);
+  reset role;
+  select count(*) into n from public.notifications where user_id=o and data->>'entity_id'=rm::text and not is_read;
+  assert n = 1, 'another participant reading the room does not touch the owner row';
+  perform set_config('request.jwt.claims', json_build_object('sub',o,'role','authenticated')::text, true);
+  set local role authenticated;
+  perform public.mark_support_room_read(rm);
+  reset role;
+  select count(*) into n from public.notifications where user_id=o and data->>'entity_id'=rm::text and not is_read;
+  assert n = 0, 'reading the room marks the caller own collapsed row read';
+  insert into public.chat_messages(room_id,sender_id,message,created_at) values (rm,o,'r3',now()+interval '20 seconds');
+  insert into public.chat_messages(room_id,sender_id,message,created_at) values (rm,c,'m4',now()+interval '21 seconds');
+  select count(*) into n from public.notifications where user_id=o and data->>'entity_id'=rm::text and not is_read;
+  assert n = 1, 'after the room is read the next turn notifies again';
   -- the unique index is the guard: a direct duplicate unread row is refused
   begin
     insert into public.notifications(user_id,title,body,type,data,idempotency_key,priority,send_push,audience)

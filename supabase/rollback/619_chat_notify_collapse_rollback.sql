@@ -1,4 +1,5 @@
 -- Rollback for 619: restores the 501 body of notify_chat_message_reply and drops the helper and the collapse index. Unread collapsed rows stay as ordinary notifications.
+-- Also restores mark_support_room_read to its 485 body (md5 49c345176419e5593917c38a7c6f7982), guarded the same way.
 -- Guarded: the body is replaced only if the live one is still the 619 body (md5 of prosrc 990b36e7cccbcc01f791c99b4470aaf6).
 -- No BEGIN/COMMIT: the applier owns the transaction.
 DO $rb$
@@ -123,3 +124,40 @@ END $function$$rbbody$;
 END $rb$;
 DROP FUNCTION IF EXISTS public._notify_chat_user(uuid,text,text,text,text,text,text,uuid,text,text,text);
 DROP INDEX IF EXISTS public.notifications_chat_room_unread_uidx;
+
+DO $rb2$
+BEGIN
+  IF md5((SELECT prosrc FROM pg_proc WHERE oid = to_regprocedure('public.mark_support_room_read(uuid)'))) <> 'f751efc31e1a2ce157cdb3b1f04f19f3' THEN
+    RAISE EXCEPTION '619 rollback: mark_support_room_read is not the 619 body; review by hand';
+  END IF;
+  EXECUTE $rbbody$CREATE OR REPLACE FUNCTION public.mark_support_room_read(p_room_id uuid)
+ RETURNS integer
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_n integer;
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'not authenticated' USING ERRCODE = '28000';
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM public.chat_rooms r
+     WHERE r.id = p_room_id AND auth.uid() = ANY (r.participant_ids)
+  ) THEN
+    RETURN 0;
+  END IF;
+  UPDATE public.chat_messages
+     SET is_read = true, read_at = now()
+   WHERE room_id = p_room_id
+     AND is_read = false
+     AND sender_id IS DISTINCT FROM auth.uid();
+  GET DIAGNOSTICS v_n = ROW_COUNT;
+  RETURN v_n;
+END;
+$function$$rbbody$;
+  IF md5((SELECT prosrc FROM pg_proc WHERE oid = to_regprocedure('public.mark_support_room_read(uuid)'))) <> '49c345176419e5593917c38a7c6f7982' THEN
+    RAISE EXCEPTION '619 rollback: restored mark_support_room_read does not match the 485 body';
+  END IF;
+END $rb2$;

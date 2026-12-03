@@ -6,6 +6,8 @@
 -- Change: in the support-room branch only, a notification is skipped when the recipient already has an unread
 -- collapsed chat notification for the same room (partial unique index, so concurrent messages cannot double-insert);
 -- the title and body for a non-admin sender read "new message".
+-- mark_support_room_read (485) also marks the caller's own collapsed unread notification for the room read, so a
+-- room the user has read can notify again (live body md5 49c345176419e5593917c38a7c6f7982 is pinned first).
 -- Not changed: recipients, the per-sender cap, order, complaint and general rooms (they keep calling
 -- _notify_user directly), notification types other than chat messages, idempotency keys, grants, deep links.
 -- No top-level BEGIN/COMMIT: the applier owns the transaction.
@@ -176,3 +178,60 @@ BEGIN
   END IF;
 END
 $post619$;
+
+DO $pre619b$
+BEGIN
+  IF md5((SELECT prosrc FROM pg_proc WHERE oid = to_regprocedure('public.mark_support_room_read(uuid)'))) <> '49c345176419e5593917c38a7c6f7982' THEN
+    RAISE EXCEPTION '619: mark_support_room_read is not the 485 body; review before replacing it';
+  END IF;
+END
+$pre619b$;
+
+CREATE OR REPLACE FUNCTION public.mark_support_room_read(p_room_id uuid)
+ RETURNS integer
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_n integer;
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'not authenticated' USING ERRCODE = '28000';
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM public.chat_rooms r
+     WHERE r.id = p_room_id AND auth.uid() = ANY (r.participant_ids)
+  ) THEN
+    RETURN 0;
+  END IF;
+  UPDATE public.chat_messages
+     SET is_read = true, read_at = now()
+   WHERE room_id = p_room_id
+     AND is_read = false
+     AND sender_id IS DISTINCT FROM auth.uid();
+  GET DIAGNOSTICS v_n = ROW_COUNT;
+  -- 619: the caller has read the room, so their collapsed chat notification for it is read too
+  -- (own rows only; the row leaves the unread index and the next message notifies again).
+  UPDATE public.notifications
+     SET is_read = true, read_at = now()
+   WHERE user_id = auth.uid()
+     AND type = 'message'
+     AND (data ->> 'collapse') = 'support_room'
+     AND (data ->> 'entity_id') = p_room_id::text
+     AND is_read IS NOT TRUE;
+  RETURN v_n;
+END;
+$function$;
+
+DO $post619b$
+BEGIN
+  IF md5((SELECT prosrc FROM pg_proc WHERE oid = to_regprocedure('public.mark_support_room_read(uuid)'))) <> 'f751efc31e1a2ce157cdb3b1f04f19f3' THEN
+    RAISE EXCEPTION '619: mark_support_room_read body does not match the expected one';
+  END IF;
+  IF NOT has_function_privilege('authenticated', 'public.mark_support_room_read(uuid)', 'EXECUTE')
+     OR has_function_privilege('anon', 'public.mark_support_room_read(uuid)', 'EXECUTE') THEN
+    RAISE EXCEPTION '619: mark_support_room_read grants changed';
+  END IF;
+END
+$post619b$;

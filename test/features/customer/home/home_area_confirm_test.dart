@@ -262,9 +262,11 @@ void guestPickerTests() {
       ],
     );
     addTearDown(c.dispose);
+    // A fresh fix already beats the stored area: the saved region can be a
+    // city the user has since left.
     final before = await c.read(homeAreaProvider.future);
-    expect(before?.regionId, 'r1');
-    expect(before?.autoDetected, isFalse);
+    expect(before?.regionId, 'r2');
+    expect(before?.autoDetected, isTrue);
     c.read(homeMapPickProvider.notifier).picked();
     final after = await c.read(homeAreaProvider.future);
     expect(after?.regionId, 'r2');

@@ -99,10 +99,13 @@ final homeMapPickProvider = NotifierProvider<HomeMapPickNotifier, bool>(
   HomeMapPickNotifier.new,
 );
 
-/// Resolves the area for the home top area. A region the user confirmed
-/// (manual / verified on the account, or confirmed on this device as a guest)
-/// always wins and is never doubtful. Otherwise the GPS fix is resolved on the
-/// server; only an APPROX match is flagged doubtful. Nothing is persisted here.
+/// Resolves the area for the home top area. A fresh GPS fix wins: it is
+/// resolved on the server and only an APPROX match is flagged doubtful. The
+/// region the user confirmed (manual / verified on the account, or confirmed
+/// on this device as a guest) is the fallback for when there is no fix at
+/// all (permission or service off, timeout). A point the user map-picked
+/// this session arrives through the fix and is never doubtful. Nothing is
+/// persisted here.
 final homeAreaProvider = FutureProvider<HomeArea?>((ref) async {
   final repo = ref.watch(regionRepositoryProvider);
 
@@ -136,22 +139,25 @@ final homeAreaProvider = FutureProvider<HomeArea?>((ref) async {
 
   final mapPick = ref.watch(homeMapPickProvider);
 
-  // 1) A region the user confirmed (account, or this device for a guest).
-  final saved = mapPick
-      ? null
-      : await ref
-            .watch(currentUserRegionProvider.future)
-            .catchError((Object _) => null);
-  if (saved != null && saved.source != RegionPreferenceSource.detected) {
-    final area = await fromRegion(saved.regionId);
-    if (area != null) return area;
-  }
-
-  // 2) The GPS fix, resolved on the server.
+  // 1) The GPS fix, resolved on the server. A fresh fix beats the stored
+  // confirmed area: the saved region can be from another city (an old trip,
+  // a manual pick), while the fix says where the phone is now.
   final location = await ref
       .watch(userLocationProvider.future)
       .catchError((Object _) => null);
-  if (location == null) return null;
+  if (location == null) {
+    // 2) No fix (permission or service off, timeout): fall back to the
+    // region the user confirmed (account, or this device for a guest).
+    final saved = mapPick
+        ? null
+        : await ref
+              .watch(currentUserRegionProvider.future)
+              .catchError((Object _) => null);
+    if (saved != null && saved.source != RegionPreferenceSource.detected) {
+      return fromRegion(saved.regionId);
+    }
+    return null;
+  }
   SpatialResolution? res;
   try {
     res = await repo.resolveRegionForPoint(

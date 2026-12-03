@@ -14,6 +14,7 @@ using Delwaqty.Pos.Core.Licensing;
 using Delwaqty.Pos.Core.Sales;
 using Delwaqty.Pos.Core.Sync;
 using Delwaqty.Pos.Core.Time;
+using System.Windows.Media;
 
 namespace Delwaqty.Pos.Wpf
 {
@@ -60,6 +61,8 @@ namespace Delwaqty.Pos.Wpf
         private bool _licencePromptShown;
         /// <summary>Re-entrancy guard for the async pay path (#1380).</summary>
         private bool _payBusy;
+        /// <summary>What the status strip is currently saying, so its button knows what it does.</summary>
+        private StripKind _stripKind = StripKind.None;
 
         private readonly SaleBuilder _sale = new SaleBuilder();
         private readonly ObservableCollection<SaleLine> _cart = new ObservableCollection<SaleLine>();
@@ -139,6 +142,7 @@ namespace Delwaqty.Pos.Wpf
             // the subscription screen again.
             if (_mode != PosMode.Locked) _licencePromptShown = false;
             UpdateLicenseBadge();
+            RefreshStatusStrip();
         }
 
         /// <summary>
@@ -891,6 +895,76 @@ namespace Delwaqty.Pos.Wpf
             SyncBadge.Foreground = pending == 0
                 ? System.Windows.Media.Brushes.LightGreen
                 : System.Windows.Media.Brushes.Orange;
+            RefreshStatusStrip();
+        }
+
+        /// <summary>
+        /// The 42px strip under the top bar (approved mockup, Dec 3 2026). It is
+        /// collapsed unless there is something to say, and it decides nothing:
+        /// StatusStrip.Decide owns the states, their priority and their words.
+        /// The numbers are the ones the app already has - the subscription date,
+        /// the trusted clock's last sync, and the server's own windows.
+        /// </summary>
+        private void RefreshStatusStrip()
+        {
+            // No account (the tour window): there is no licence, no clock and
+            // nothing to say - an empty strip would just look broken (#1392).
+            if (Accounts == null)
+            {
+                StatusStripBar.Visibility = Visibility.Collapsed;
+                _stripKind = StripKind.None;
+                return;
+            }
+
+            var decision = Accounts.ClockDecision;
+            var catalog = Accounts.Catalog;
+            var daysLeft = StatusStrip.DaysLeft(_state.ExpiresAt, DateTimeOffset.UtcNow);
+
+            var strip = StatusStrip.Decide(
+                decision != null && !decision.AllowUse,
+                decision != null ? decision.Reason : null,
+                // The licence alone, so a stopped licence with no date to count
+                // down still explains itself on the strip (#1393).
+                LicenseGuard.Evaluate(_state, DateTimeOffset.UtcNow) == PosMode.Locked,
+                _state.Status,
+                decision != null ? decision.SinceSync : (TimeSpan?)null,
+                daysLeft,
+                catalog != null ? catalog.RenewBannerDays : 7,
+                catalog != null ? catalog.SyncEveryDays : 3,
+                catalog != null ? catalog.OfflineHardStopDays : 5);
+
+            _stripKind = strip.Kind;
+            if (!strip.IsVisible)
+            {
+                StatusStripBar.Visibility = Visibility.Collapsed;
+                return;
+            }
+
+            StatusStripBar.Background = new SolidColorBrush(
+                (Color)ColorConverter.ConvertFromString(StatusStrip.Colour(strip.Kind)));
+            var ink = new SolidColorBrush((Color)ColorConverter.ConvertFromString(StatusStrip.Ink));
+            StripLineText.Foreground = ink;
+            StripMetaText.Foreground = ink;
+            StripIconText.Text = strip.Icon;
+            StripLineText.Text = strip.Text;
+            StripMetaText.Text = strip.Meta ?? "";
+            StripActionButton.Content = strip.Action ?? "";
+            StripActionButton.Visibility = strip.Action == null ? Visibility.Collapsed : Visibility.Visible;
+            StatusStripBar.Visibility = Visibility.Visible;
+        }
+
+        private async void StripAction_Click(object sender, RoutedEventArgs e)
+        {
+            if (_stripKind == StripKind.Renewal || _stripKind == StripKind.LicenceStopped)
+            {
+                if (Accounts == null) return;
+                new SubscriptionStatusWindow(Accounts) { Owner = this }.ShowDialog();
+                await RefreshLicenceAsync();
+                RefreshStatusStrip();
+                return;
+            }
+            await SyncNow();
+            RefreshStatusStrip();
         }
 
         private void UpdateLicenseBadge()

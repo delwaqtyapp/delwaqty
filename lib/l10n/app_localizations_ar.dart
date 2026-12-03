@@ -4235,8 +4235,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get chatPermissions => 'صلاحيات الشات';
 
   @override
-  String get chatPermissionsAdminSubtitle =>
-      'التحكم في الاتصال والصوت والوسائط لكل المستخدمين';
+  String get chatPermissionsAdminSubtitle => 'الصوت والوسائط لكل المستخدمين';
 
   @override
   String get chatGlobalPermissions => 'ميزات الشات العامة (لكل المستخدمين)';

@@ -115,6 +115,7 @@ class MyServiceBookingsPage extends ConsumerWidget {
     // prompt then would open the sheet at a default 5 and overwrite the real
     // rating on submit.
     final reviewsLoaded = myReviewsAsync.hasValue;
+    final reviewsFailed = myReviewsAsync.hasError;
 
     return Scaffold(
       appBar: AppBar(title: Text(l10n.myBookings)),
@@ -153,6 +154,9 @@ class MyServiceBookingsPage extends ConsumerWidget {
                     booking: booking,
                     myReview: myReview,
                     reviewsLoaded: reviewsLoaded,
+                    reviewsFailed: reviewsFailed,
+                    onRetryReviews: () =>
+                        ref.invalidate(myServiceReviewsProvider),
                     onCancel: () => _cancelBooking(context, ref, booking),
                     onRate: () => _rateProvider(context, booking, myReview),
                   ),
@@ -172,12 +176,16 @@ class _BookingCard extends StatelessWidget {
     required this.onCancel,
     required this.onRate,
     required this.reviewsLoaded,
+    required this.reviewsFailed,
+    required this.onRetryReviews,
     this.myReview,
   });
 
   final ServiceBooking booking;
   final ServiceReview? myReview;
   final bool reviewsLoaded;
+  final bool reviewsFailed;
+  final VoidCallback onRetryReviews;
   final VoidCallback onCancel;
   final VoidCallback onRate;
 
@@ -282,11 +290,17 @@ class _BookingCard extends StatelessWidget {
               Align(
                 alignment: AlignmentDirectional.centerEnd,
                 child: !reviewsLoaded
-                    ? const SizedBox(
-                        width: 20,
-                        height: 20,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
+                    ? (reviewsFailed
+                          ? TextButton.icon(
+                              onPressed: onRetryReviews,
+                              icon: const Icon(Icons.refresh_rounded, size: 18),
+                              label: Text(l10n.retry),
+                            )
+                          : const SizedBox(
+                              width: 20,
+                              height: 20,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            ))
                     : myReview == null
                     ? FilledButton.tonalIcon(
                         onPressed: onRate,

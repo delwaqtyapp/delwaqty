@@ -424,6 +424,74 @@ DO $$ DECLARE t record; BEGIN
     '12c: customer inventory insert must not have landed';
 END $$;
 
+-- 12e: the negative half of 12c. An admin scoped to a DIFFERENT region is
+-- denied on both tables: insert refused with 42501, update and delete touch
+-- 0 rows. Security proved this against live; this pins it in CI. The admin
+-- is assigned scope 'self' on a CHILD of the fixture root region, so they
+-- are a region admin (not country) and they cover neither the earliest root
+-- region (what a NULL merchant region resolves to) nor the fixture region.
+CREATE TEMP TABLE t617e AS SELECT gen_random_uuid() AS out_admin_id,
+  gen_random_uuid() AS child_region_id;
+GRANT SELECT ON t617e TO authenticated;
+DO $$ DECLARE t record; e record; BEGIN
+  SELECT * INTO t FROM t617;
+  SELECT * INTO e FROM t617e;
+  INSERT INTO auth.users(id, email, raw_user_meta_data)
+    VALUES (e.out_admin_id, 'zz617-out-admin@example.invalid', '{"user_type":"admin"}'::jsonb);
+  UPDATE public.users SET role = 'admin', user_type = 'admin', verification_status = 'approved'
+   WHERE id = e.out_admin_id;
+  INSERT INTO public.regions(id, code, parent_region_id, type, name_ar, name_en)
+    VALUES (e.child_region_id, 'ZZ617C', t.region_root, 'area', '617 child', 'zz617 child');
+  INSERT INTO public.admin_management(admin_id, supervisor_id, is_active)
+    VALUES (e.out_admin_id, t.owner_id, true);
+  INSERT INTO public.admin_region_assignments(admin_id, region_id, scope)
+    VALUES (e.out_admin_id, e.child_region_id, 'self');
+  -- Pins the fixture: an active region admin, not a country admin, and the
+  -- write scope used by both policies says no for this merchant.
+  ASSERT public._is_active_admin_uid(e.out_admin_id),
+    '12e: fixture admin must be an active admin';
+  ASSERT NOT public._is_country_admin_uid(e.out_admin_id),
+    '12e: fixture admin must not be a country admin';
+  ASSERT NOT public._admin_write_scope(
+           public._ops_scope_region(public._merchant_region_id(t.merchant_id))),
+    '12e: the out-of-scope admin must not pass the write scope for this merchant';
+END $$;
+
+SET LOCAL ROLE authenticated;
+DO $$ DECLARE t record; e record; n int; BEGIN
+  SELECT * INTO t FROM t617;
+  SELECT * INTO e FROM t617e;
+  PERFORM set_config('request.jwt.claim.sub', e.out_admin_id::text, true);
+  -- insert: refused by the scoped-admin WITH CHECK, SQLSTATE 42501
+  BEGIN
+    INSERT INTO public.product_inventory(product_id, merchant_id, stock_quantity)
+      SELECT t.product_id, t.merchant_id, 5 FROM t617;
+    RAISE EXCEPTION 'ZZ617 out-of-scope inventory insert accepted' USING ERRCODE = 'ZZ617';
+  EXCEPTION WHEN insufficient_privilege THEN
+    NULL;
+  END;
+  -- update / delete: silently 0 rows, the RLS USING clause filters the row out
+  UPDATE public.product_inventory SET stock_quantity = 99 WHERE id = t.inventory_id;
+  GET DIAGNOSTICS n = ROW_COUNT;
+  ASSERT n = 0, '12e: out-of-scope inventory update must touch 0 rows, got ' || n;
+  DELETE FROM public.product_inventory WHERE id = t.inventory_id;
+  GET DIAGNOSTICS n = ROW_COUNT;
+  ASSERT n = 0, '12e: out-of-scope inventory delete must touch 0 rows, got ' || n;
+  UPDATE public.reservations SET status = 'cancelled' WHERE id = t.reservation_id;
+  GET DIAGNOSTICS n = ROW_COUNT;
+  ASSERT n = 0, '12e: out-of-scope reservation update must touch 0 rows, got ' || n;
+END $$;
+RESET ROLE;
+DO $$ DECLARE t record; BEGIN
+  SELECT * INTO t FROM t617;
+  ASSERT (SELECT stock_quantity FROM public.product_inventory WHERE id = t.inventory_id) = 12,
+    '12e: out-of-scope admin must not have changed inventory stock';
+  ASSERT (SELECT count(*) FROM public.product_inventory WHERE merchant_id = t.merchant_id) = 1,
+    '12e: out-of-scope admin must not have inserted an inventory row';
+  ASSERT (SELECT status FROM public.reservations WHERE id = t.reservation_id) = 'confirmed',
+    '12e: out-of-scope admin must not have changed the reservation';
+END $$;
+
 -- 13: 0/1/2-store owners; explicit store must be owned.
 SET LOCAL ROLE authenticated;
 DO $$ DECLARE t record; v jsonb; BEGIN
@@ -573,5 +641,5 @@ DO $$ DECLARE v_pid uuid; BEGIN
     '19: products availability follows the stock';
 END $$;
 
-SELECT 'PASS617: commission alerting + watch view as authenticated, replay guard, staff gate, owner-only + scoped-admin helper/policies (country + region admin, NULL-region -> root pin), rewritten RPCs across cashier/delivery/POS, ledger with store name, earnings summary with adjustments, manage_offer, 38-table grant revokes, plate drop, stock RPCs' result;
+SELECT 'PASS617: commission alerting + watch view as authenticated, replay guard, staff gate, owner-only + scoped-admin helper/policies (country + region admin, NULL-region -> root pin, out-of-scope region admin denied), rewritten RPCs across cashier/delivery/POS, ledger with store name, earnings summary with adjustments, manage_offer, 38-table grant revokes, plate drop, stock RPCs' result;
 ROLLBACK;

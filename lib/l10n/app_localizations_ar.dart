@@ -11697,4 +11697,7 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get extraRoleRemoveConfirm => 'إزالة';
+
+  @override
+  String get permAdminCreateNotGranted => 'تحتاج أن يمنحك المالك صلاحية إنشاء المشرفين أولاً.';
 }

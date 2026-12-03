@@ -21893,6 +21893,10 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Remove'**
   String get extraRoleRemoveConfirm;
+
+  /// In en, this message translates to:
+  /// **'You need the owner to give you the permission to create admins first.'**
+  String get permAdminCreateNotGranted;
 }
 
 class _AppLocalizationsDelegate

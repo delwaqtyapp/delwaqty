@@ -11822,4 +11822,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get extraRoleRemoveConfirm => 'Remove';
+
+  @override
+  String get permAdminCreateNotGranted => 'You need the owner to give you the permission to create admins first.';
 }

@@ -4428,5 +4428,7 @@
   "extraRoleRemoved": "Role removed",
   "@extraRoleRemoved": {"description": "Admin web roles and permissions page / extra roles card."},
   "extraRoleRemoveConfirm": "Remove",
-  "@extraRoleRemoveConfirm": {"description": "Confirm button when removing an extra app role."}
+  "@extraRoleRemoveConfirm": {"description": "Confirm button when removing an extra app role."},
+  "permAdminCreateNotGranted": "You need the owner to give you the permission to create admins first.",
+  "@permAdminCreateNotGranted": {"description": "Shown when creating or promoting an admin is refused because ADMIN_CREATE was not granted (649)."}
 }

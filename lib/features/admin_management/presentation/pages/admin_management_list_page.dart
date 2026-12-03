@@ -583,6 +583,10 @@ Future<void> _openCreateDialog(BuildContext context, WidgetRef ref) async {
                       content: Text(
                         isAdminOwnerOnlyError(e)
                             ? loc.adminOwnerOnly
+                            : e.toString().toLowerCase().contains(
+                                'admin_create has not been granted',
+                              )
+                            ? appErrorText(ctx, e)
                             : loc.adminMgmtFailed,
                       ),
                     ),

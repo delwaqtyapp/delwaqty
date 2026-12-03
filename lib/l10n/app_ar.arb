@@ -4180,5 +4180,6 @@
   "extraRoleRemoveBody": "لن يتمكن العضو من التبديل إلى هذا التطبيق بعد الآن.",
   "extraRoleAdded": "تمت إضافة الدور",
   "extraRoleRemoved": "تمت إزالة الدور",
-  "extraRoleRemoveConfirm": "إزالة"
+  "extraRoleRemoveConfirm": "إزالة",
+  "permAdminCreateNotGranted": "تحتاج أن يمنحك المالك صلاحية إنشاء المشرفين أولاً."
 }

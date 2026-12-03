@@ -18,6 +18,7 @@ import 'package:delwaqty/features/_shared/auth/data/saved_session_store.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/widgets/saved_account_card.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/widgets/set_password_sheet.dart';
 import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
+import 'package:delwaqty/features/_shared/auth/auth_flags.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/recovery_state.dart';
 import 'package:delwaqty/features/_shared/device_lock/device_lock_provider.dart';
@@ -699,7 +700,7 @@ class _LoginPageState extends ConsumerState<LoginPage>
   }
 
   Widget _buildSocial(AppLocalizations l10n, bool isLoading) {
-    final facebookOn =
+    final facebookOn = kFacebookSignInEnabled &&
         ref.watch(authMethodsProvider).asData?.value.facebook == true;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,

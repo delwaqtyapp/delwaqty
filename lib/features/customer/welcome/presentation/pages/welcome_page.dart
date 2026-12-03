@@ -1,3 +1,4 @@
+import 'package:delwaqty/features/_shared/auth/auth_flags.dart';
 import 'package:delwaqty/core/config/app_mode_provider.dart';
 import 'package:delwaqty/core/router/post_auth_route.dart';
 import 'package:flutter/material.dart';
@@ -75,8 +76,13 @@ class WelcomePage extends ConsumerWidget {
             child: SocialAuthButtons(
               onGoogle: () =>
                   ref.read(authStateProvider.notifier).signInWithGoogle(),
-              onFacebook:
-                  ref.watch(authMethodsProvider).asData?.value.facebook == true
+              onFacebook: kFacebookSignInEnabled &&
+                      ref
+                              .watch(authMethodsProvider)
+                              .asData
+                              ?.value
+                              .facebook ==
+                          true
                   ? () => ref
                         .read(authStateProvider.notifier)
                         .signInWithFacebook()

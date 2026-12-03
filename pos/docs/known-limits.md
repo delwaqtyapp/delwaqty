@@ -46,8 +46,8 @@ Honest list, so nobody finds them in front of a customer.
 - First password (662): a staff member created with a one-time password signs in, gets `must_change_password`,
   and `StaffSignInDialog` opens `StaffNewPasswordDialog`. It sets the password (GoTrue `PUT /auth/v1/user`),
   calls `staff_password_changed`, then signs in again. The one-time session is held aside and is never used
-  for sales. Needs migration 662 and the updated `cashier-staff-login` function deployed. A `StaffPasswordClient`
-  must be passed to `StaffSessionManager` where MainWindow builds it (not wired yet, selling-screen team).
+  for sales. Needs migration 662 and the updated `cashier-staff-login` function deployed. The cashier team wires "Switch staff" in MainWindow
+  with `StaffSessionFactory.Create(...)`, which includes the password client (not wired yet).
   If the app closes between the password write and the final sign-in, the person signs in with the new password
   but the server barrier may still be set: they repeat the first-password screen with the same password.
 - "Switch staff" needs a menu entry in MainWindow, which the selling-screen team owns.

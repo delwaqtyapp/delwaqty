@@ -91,7 +91,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(GlassDialog), findsOneWidget);
-    expect(find.text('Start a new cart?'), findsOneWidget);
+    expect(find.text('Items from another store'), findsOneWidget);
     expect(find.textContaining('Store One'), findsOneWidget);
 
     await tester.tap(find.text('Cancel'));

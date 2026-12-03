@@ -59,6 +59,9 @@ namespace Delwaqty.Pos.Wpf
             }
 #endif
             var rootDir = AppPaths.DataDir();
+            // The theme choice lives in the data root (theme.txt); read it before
+            // any window is created so the first screen already matches it.
+            ThemeManager.InitForStartup(rootDir);
             // #114: tighten the data dir ACL (Windows). A failure must not be silent:
             // the data stays usable but the user is told the folder is not locked down.
             var aclError = DataDirSecurity.Harden(rootDir);

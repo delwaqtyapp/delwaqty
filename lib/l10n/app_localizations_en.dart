@@ -9351,6 +9351,45 @@ class AppLocalizationsEn extends AppLocalizations {
   String get cartConflictStartNew => 'Start new cart';
 
   @override
+  String get cartConflictMultiTitle => 'Add from another store?';
+
+  @override
+  String cartConflictMultiMessage(String merchantName) {
+    return 'Your cart has items from $merchantName. You can add from this store too - only 5 EGP extra delivery for the extra store.';
+  }
+
+  @override
+  String get cartConflictMultiAdd => 'Add from another store (+5 EGP)';
+
+  @override
+  String get cartMultiStoreFeeNote => '+5 EGP delivery for every extra store';
+
+  @override
+  String get cartOtherStoresLabel => 'Your cart has items from other stores';
+
+  @override
+  String checkoutOrdersPartialFailure(int count) {
+    return 'Orders from $count stores went through, but the rest hit a problem. The placed ones are in My Orders.';
+  }
+
+  @override
+  String get checkoutOrdersAlreadyPlaced =>
+      'These orders were already placed. You\'ll find them in My Orders.';
+
+  @override
+  String get fulfillmentTypeLabel => 'Fulfillment type';
+
+  @override
+  String get fulfillmentTypeDelivery => 'Delivery';
+
+  @override
+  String get fulfillmentTypeShipping => 'Shipping';
+
+  @override
+  String get fulfillmentTypeHelper =>
+      'A store that ships to governorates never shares a cart with other stores.';
+
+  @override
   String get appSection => 'App';
 
   @override

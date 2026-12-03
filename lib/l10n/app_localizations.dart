@@ -17576,6 +17576,72 @@ abstract class AppLocalizations {
   /// **'Start new cart'**
   String get cartConflictStartNew;
 
+  /// No description provided for @cartConflictMultiTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Add from another store?'**
+  String get cartConflictMultiTitle;
+
+  /// No description provided for @cartConflictMultiMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'Your cart has items from {merchantName}. You can add from this store too - only 5 EGP extra delivery for the extra store.'**
+  String cartConflictMultiMessage(String merchantName);
+
+  /// No description provided for @cartConflictMultiAdd.
+  ///
+  /// In en, this message translates to:
+  /// **'Add from another store (+5 EGP)'**
+  String get cartConflictMultiAdd;
+
+  /// No description provided for @cartMultiStoreFeeNote.
+  ///
+  /// In en, this message translates to:
+  /// **'+5 EGP delivery for every extra store'**
+  String get cartMultiStoreFeeNote;
+
+  /// No description provided for @cartOtherStoresLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Your cart has items from other stores'**
+  String get cartOtherStoresLabel;
+
+  /// No description provided for @checkoutOrdersPartialFailure.
+  ///
+  /// In en, this message translates to:
+  /// **'Orders from {count} stores went through, but the rest hit a problem. The placed ones are in My Orders.'**
+  String checkoutOrdersPartialFailure(int count);
+
+  /// No description provided for @checkoutOrdersAlreadyPlaced.
+  ///
+  /// In en, this message translates to:
+  /// **'These orders were already placed. You\'ll find them in My Orders.'**
+  String get checkoutOrdersAlreadyPlaced;
+
+  /// No description provided for @fulfillmentTypeLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Fulfillment type'**
+  String get fulfillmentTypeLabel;
+
+  /// No description provided for @fulfillmentTypeDelivery.
+  ///
+  /// In en, this message translates to:
+  /// **'Delivery'**
+  String get fulfillmentTypeDelivery;
+
+  /// No description provided for @fulfillmentTypeShipping.
+  ///
+  /// In en, this message translates to:
+  /// **'Shipping'**
+  String get fulfillmentTypeShipping;
+
+  /// No description provided for @fulfillmentTypeHelper.
+  ///
+  /// In en, this message translates to:
+  /// **'A store that ships to governorates never shares a cart with other stores.'**
+  String get fulfillmentTypeHelper;
+
   /// No description provided for @appSection.
   ///
   /// In en, this message translates to:

@@ -3301,10 +3301,35 @@
   "cartConflictTitle": "عربتك فيها منتجات من متجر تاني",
   "cartConflictMessage": "عندك حاجات من {merchantName}. لو ضفت المنتج ده، هنمسحهم ونبدأ عربة جديدة من المتجر ده.",
   "cartConflictStartNew": "ابدأ عربة جديدة",
+  "cartConflictMultiTitle": "تضيف من متجر تاني؟",
+  "cartConflictMultiMessage": "عربتك فيها حاجات من {merchantName}. تقدر تضيف من المتجر ده كمان - هيتضاف 5 ج بس على التوصيل للمتجر الزيادة.",
+  "cartConflictMultiAdd": "أضف من متجر تاني (+5 ج)",
+  "cartMultiStoreFeeNote": "كل متجر زيادة عليه +5 ج توصيل",
+  "cartOtherStoresLabel": "عربتك فيها حاجات من متاجر تانية",
+  "checkoutOrdersPartialFailure": "اتعملت طلبات من {count} متاجر، بس حصلت مشكلة في الباقي. اللي اتعمل هتلاقيه في طلباتي.",
+  "checkoutOrdersAlreadyPlaced": "الطلبات دي اتعملت قبل كده. هتلاقيها في طلباتي.",
+  "fulfillmentTypeLabel": "نوع التوصيل",
+  "fulfillmentTypeDelivery": "دليفري",
+  "fulfillmentTypeShipping": "شحن",
+  "fulfillmentTypeHelper": "المتجر اللي بيشحن للمحافظات مبتتضافش مع متاجر تانية في نفس العربة.",
   "@cartConflictMessage": {
     "placeholders": {
       "merchantName": {
         "type": "String"
+      }
+    }
+  },
+  "@cartConflictMultiMessage": {
+    "placeholders": {
+      "merchantName": {
+        "type": "String"
+      }
+    }
+  },
+  "@checkoutOrdersPartialFailure": {
+    "placeholders": {
+      "count": {
+        "type": "int"
       }
     }
   },

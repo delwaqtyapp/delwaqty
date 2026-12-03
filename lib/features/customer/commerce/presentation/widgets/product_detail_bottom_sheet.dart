@@ -556,18 +556,19 @@ class _ProductDetailBottomSheetState
                       ? null
                       : _instructionsController.text,
                 );
-                final proceed = await confirmCartMerchantSwitch(
+                final decision = await confirmCartMerchantSwitch(
                   context: context,
                   ref: ref,
                   merchantId: widget.merchantId,
                 );
-                if (!proceed || !mounted) return;
+                if (decision == CartSwitchDecision.cancel || !mounted) return;
                 try {
                   await ref
                       .read(cartProvider.notifier)
                       .addToCart(
                         merchantId: widget.merchantId,
                         merchantName: widget.merchantName,
+                        keepOtherMerchants: decision.keepsOtherMerchants,
                         item: item,
                       );
                   if (mounted) {

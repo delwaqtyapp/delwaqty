@@ -27,6 +27,13 @@ _Merchant _$MerchantFromJson(Map<String, dynamic> json) => _Merchant(
   isFeatured: json['isFeatured'] as bool? ?? false,
   deliveryAvailable: json['deliveryAvailable'] as bool? ?? false,
   pickupAvailable: json['pickupAvailable'] as bool? ?? false,
+  fulfillmentType:
+      $enumDecodeNullable(
+        _$FulfillmentTypeEnumMap,
+        json['fulfillmentType'],
+        unknownValue: FulfillmentType.delivery,
+      ) ??
+      FulfillmentType.delivery,
   estimatedDeliveryMinutes: (json['estimatedDeliveryMinutes'] as num?)?.toInt(),
   deliveryFee: (json['deliveryFee'] as num?)?.toDouble(),
   minimumOrder: (json['minimumOrder'] as num?)?.toDouble(),
@@ -56,6 +63,7 @@ Map<String, dynamic> _$MerchantToJson(_Merchant instance) => <String, dynamic>{
   'isFeatured': instance.isFeatured,
   'deliveryAvailable': instance.deliveryAvailable,
   'pickupAvailable': instance.pickupAvailable,
+  'fulfillmentType': _$FulfillmentTypeEnumMap[instance.fulfillmentType]!,
   'estimatedDeliveryMinutes': instance.estimatedDeliveryMinutes,
   'deliveryFee': instance.deliveryFee,
   'minimumOrder': instance.minimumOrder,
@@ -95,4 +103,9 @@ const _$MerchantTypeEnumMap = {
   MerchantType.vegetables: 'vegetables',
   MerchantType.advertising: 'advertising',
   MerchantType.other: 'other',
+};
+
+const _$FulfillmentTypeEnumMap = {
+  FulfillmentType.delivery: 'delivery',
+  FulfillmentType.shipping: 'shipping',
 };

@@ -11,6 +11,11 @@ abstract interface class MerchantRepository {
     int offset = 0,
   });
   Future<Merchant?> getMerchantById(String id);
+
+  /// Fulfillment type per merchant id (672), for the multi-store guard.
+  /// Ids missing from the map are unknown; callers treat unknown as
+  /// not-mixable.
+  Future<Map<String, FulfillmentType>> getFulfillmentTypes(Set<String> ids);
   Future<List<Merchant>> getFeaturedMerchants();
   Future<List<Merchant>> searchMerchants(String query);
   Future<List<Merchant>> getMerchantsByType(MerchantType type);

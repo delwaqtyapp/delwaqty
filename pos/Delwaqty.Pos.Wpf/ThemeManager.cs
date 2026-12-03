@@ -186,7 +186,7 @@ namespace Delwaqty.Pos.Wpf
                 r["TileBg"] = S("#CCFFFFFF");
                 r["TileBorder"] = S("#66B9A5E8");
                 r["NoteText"] = S("#B45309");
-                r["BodyBg"] = S("#FFF3EEFB");
+                r["BodyBg"] = S("#E6F3EEFB"); // .9 alpha: the Cairo scene shows faintly, like the sale tab
             }
             else
             {
@@ -215,7 +215,7 @@ namespace Delwaqty.Pos.Wpf
                 r["TileBg"] = S("#552A1580");
                 r["TileBorder"] = S("#667A5CE0");
                 r["NoteText"] = S("#FFB74D");
-                r["BodyBg"] = S("#F21B0B3A");
+                r["BodyBg"] = S("#E61B0B3A");
             }
             // Same in both themes: the gold days/status bar.
             r["GoldBar"] = G3("#E8B23A", "#F5C24A", "#F5D071");

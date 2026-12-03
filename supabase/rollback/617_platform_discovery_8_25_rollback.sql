@@ -13,6 +13,10 @@
 -- The table commission_rate_missing_events is kept: dropping it would
 -- delete recorded rows. With its policy removed below it is unreadable by
 -- clients.
+-- Low #1244: a skipped restore must not stay quiet. Every guard records its
+-- skip here and the final block raises, so a partial rollback is loud.
+CREATE TEMPORARY TABLE IF NOT EXISTS _rollback_617_skips(fname text PRIMARY KEY);
+
 DO $r$
 BEGIN
   IF to_regprocedure('public._merchant_owner_or_scoped_admin(uuid)') IS NULL THEN
@@ -69,6 +73,7 @@ AS $function$
   ));
 $function$$rbbody$;
   ELSE
+    INSERT INTO pg_temp._rollback_617_skips(fname) VALUES ('public._cashier_has_pro(uuid)') ON CONFLICT DO NOTHING;
     RAISE NOTICE '617 rollback: public._cashier_has_pro(uuid) changed after 617 (or is missing); not restored';
   END IF;
 END $rb$;
@@ -109,6 +114,7 @@ BEGIN
 END;
 $function$$rbbody$;
   ELSE
+    INSERT INTO pg_temp._rollback_617_skips(fname) VALUES ('public._resolve_owned_merchant(uuid)') ON CONFLICT DO NOTHING;
     RAISE NOTICE '617 rollback: public._resolve_owned_merchant(uuid) changed after 617 (or is missing); not restored';
   END IF;
 END $rb$;
@@ -171,6 +177,7 @@ BEGIN
 END;
 $function$$rbbody$;
   ELSE
+    INSERT INTO pg_temp._rollback_617_skips(fname) VALUES ('public.cashier_license_check(uuid)') ON CONFLICT DO NOTHING;
     RAISE NOTICE '617 rollback: public.cashier_license_check(uuid) changed after 617 (or is missing); not restored';
   END IF;
 END $rb$;
@@ -244,6 +251,7 @@ BEGIN
 END;
 $function$$rbbody$;
   ELSE
+    INSERT INTO pg_temp._rollback_617_skips(fname) VALUES ('public.cashier_license_issue(uuid,text,integer,boolean)') ON CONFLICT DO NOTHING;
     RAISE NOTICE '617 rollback: public.cashier_license_issue(uuid,text,integer,boolean) changed after 617 (or is missing); not restored';
   END IF;
 END $rb$;
@@ -306,6 +314,7 @@ BEGIN
 END;
 $function$$rbbody$;
   ELSE
+    INSERT INTO pg_temp._rollback_617_skips(fname) VALUES ('public.cashier_license_validate(text,text)') ON CONFLICT DO NOTHING;
     RAISE NOTICE '617 rollback: public.cashier_license_validate(text,text) changed after 617 (or is missing); not restored';
   END IF;
 END $rb$;
@@ -589,6 +598,7 @@ begin
 end;
 $function$$rbbody$;
   ELSE
+    INSERT INTO pg_temp._rollback_617_skips(fname) VALUES ('public.create_order(uuid,jsonb,text,numeric,numeric,text,text,text,text)') ON CONFLICT DO NOTHING;
     RAISE NOTICE '617 rollback: public.create_order(uuid,jsonb,text,numeric,numeric,text,text,text,text) changed after 617 (or is missing); not restored';
   END IF;
 END $rb$;
@@ -622,6 +632,7 @@ BEGIN
  RETURN jsonb_build_object('ok',true,'code',c.code,'stage',p_stage,'locked_until',c.locked_until);
 END; $function$$rbbody$;
   ELSE
+    INSERT INTO pg_temp._rollback_617_skips(fname) VALUES ('public.delivery_handoff_code(text,uuid,uuid)') ON CONFLICT DO NOTHING;
     RAISE NOTICE '617 rollback: public.delivery_handoff_code(text,uuid,uuid) changed after 617 (or is missing); not restored';
   END IF;
 END $rb$;
@@ -655,6 +666,7 @@ BEGIN
 END;
 $function$$rbbody$;
   ELSE
+    INSERT INTO pg_temp._rollback_617_skips(fname) VALUES ('public.dispatch_delivery(uuid,numeric,integer)') ON CONFLICT DO NOTHING;
     RAISE NOTICE '617 rollback: public.dispatch_delivery(uuid,numeric,integer) changed after 617 (or is missing); not restored';
   END IF;
 END $rb$;
@@ -681,6 +693,7 @@ AS $function$
   LIMIT 50;
 $function$$rbbody$;
   ELSE
+    INSERT INTO pg_temp._rollback_617_skips(fname) VALUES ('public.get_merchant_deliveries(uuid,text)') ON CONFLICT DO NOTHING;
     RAISE NOTICE '617 rollback: public.get_merchant_deliveries(uuid,text) changed after 617 (or is missing); not restored';
   END IF;
 END $rb$;
@@ -704,6 +717,7 @@ AS $function$
          public._ops_scope_region(public._merchant_region_id(merchant_uuid)));
 $function$$rbbody$;
   ELSE
+    INSERT INTO pg_temp._rollback_617_skips(fname) VALUES ('public.is_merchant_owner(uuid)') ON CONFLICT DO NOTHING;
     RAISE NOTICE '617 rollback: public.is_merchant_owner(uuid) changed after 617 (or is missing); not restored';
   END IF;
 END $rb$;
@@ -890,6 +904,7 @@ BEGIN
 END;
 $function$$rbbody$;
   ELSE
+    INSERT INTO pg_temp._rollback_617_skips(fname) VALUES ('public.merchant_dispatch_order_driver(uuid)') ON CONFLICT DO NOTHING;
     RAISE NOTICE '617 rollback: public.merchant_dispatch_order_driver(uuid) changed after 617 (or is missing); not restored';
   END IF;
 END $rb$;
@@ -924,6 +939,7 @@ BEGIN
 END;
 $function$$rbbody$;
   ELSE
+    INSERT INTO pg_temp._rollback_617_skips(fname) VALUES ('public.merchant_order_contacts(uuid)') ON CONFLICT DO NOTHING;
     RAISE NOTICE '617 rollback: public.merchant_order_contacts(uuid) changed after 617 (or is missing); not restored';
   END IF;
 END $rb$;
@@ -961,6 +977,7 @@ BEGIN
 END;
 $function$$rbbody$;
   ELSE
+    INSERT INTO pg_temp._rollback_617_skips(fname) VALUES ('public.merchant_ready_for_dispatch(uuid,uuid)') ON CONFLICT DO NOTHING;
     RAISE NOTICE '617 rollback: public.merchant_ready_for_dispatch(uuid,uuid) changed after 617 (or is missing); not restored';
   END IF;
 END $rb$;
@@ -1025,6 +1042,7 @@ begin
 end;
 $function$$rbbody$;
   ELSE
+    INSERT INTO pg_temp._rollback_617_skips(fname) VALUES ('public.merchant_reject_order(uuid,text)') ON CONFLICT DO NOTHING;
     RAISE NOTICE '617 rollback: public.merchant_reject_order(uuid,text) changed after 617 (or is missing); not restored';
   END IF;
 END $rb$;
@@ -1045,6 +1063,7 @@ AS $function$
         or public._admin_write_scope(public._ops_scope_region(public._merchant_region_id(o.merchant_id)))));
 $function$$rbbody$;
   ELSE
+    INSERT INTO pg_temp._rollback_617_skips(fname) VALUES ('public.order_has_linked_delivery(uuid)') ON CONFLICT DO NOTHING;
     RAISE NOTICE '617 rollback: public.order_has_linked_delivery(uuid) changed after 617 (or is missing); not restored';
   END IF;
 END $rb$;
@@ -1114,6 +1133,7 @@ begin
 end;
 $function$$rbbody$;
   ELSE
+    INSERT INTO pg_temp._rollback_617_skips(fname) VALUES ('public.orders_guard_sensitive()') ON CONFLICT DO NOTHING;
     RAISE NOTICE '617 rollback: public.orders_guard_sensitive() changed after 617 (or is missing); not restored';
   END IF;
 END $rb$;
@@ -1147,6 +1167,7 @@ begin
 end;
 $function$$rbbody$;
   ELSE
+    INSERT INTO pg_temp._rollback_617_skips(fname) VALUES ('public.redispatch_delayed_order(uuid,text)') ON CONFLICT DO NOTHING;
     RAISE NOTICE '617 rollback: public.redispatch_delayed_order(uuid,text) changed after 617 (or is missing); not restored';
   END IF;
 END $rb$;
@@ -1180,6 +1201,7 @@ BEGIN
 END;
 $function$$rbbody$;
   ELSE
+    INSERT INTO pg_temp._rollback_617_skips(fname) VALUES ('public.reservations_guard_customer_updates()') ON CONFLICT DO NOTHING;
     RAISE NOTICE '617 rollback: public.reservations_guard_customer_updates() changed after 617 (or is missing); not restored';
   END IF;
 END $rb$;
@@ -1292,6 +1314,7 @@ begin
 end;
 $function$$rbbody$;
   ELSE
+    INSERT INTO pg_temp._rollback_617_skips(fname) VALUES ('public.resolve_my_merchant()') ON CONFLICT DO NOTHING;
     RAISE NOTICE '617 rollback: public.resolve_my_merchant() changed after 617 (or is missing); not restored';
   END IF;
 END $rb$;
@@ -1385,6 +1408,7 @@ BEGIN
 END;
 $function$$rbbody$;
   ELSE
+    INSERT INTO pg_temp._rollback_617_skips(fname) VALUES ('public.shop_end_of_day_report(uuid,date,uuid)') ON CONFLICT DO NOTHING;
     RAISE NOTICE '617 rollback: public.shop_end_of_day_report(uuid,date,uuid) changed after 617 (or is missing); not restored';
   END IF;
 END $rb$;
@@ -1432,6 +1456,7 @@ BEGIN
 END;
 $function$$rbbody$;
   ELSE
+    INSERT INTO pg_temp._rollback_617_skips(fname) VALUES ('public.staff_admin_audit_refusal(uuid,text)') ON CONFLICT DO NOTHING;
     RAISE NOTICE '617 rollback: public.staff_admin_audit_refusal(uuid,text) changed after 617 (or is missing); not restored';
   END IF;
 END $rb$;
@@ -1488,6 +1513,7 @@ BEGIN
 END;
 $function$$rbbody$;
   ELSE
+    INSERT INTO pg_temp._rollback_617_skips(fname) VALUES ('public.staff_admin_mark_password_rotated(uuid,uuid)') ON CONFLICT DO NOTHING;
     RAISE NOTICE '617 rollback: public.staff_admin_mark_password_rotated(uuid,uuid) changed after 617 (or is missing); not restored';
   END IF;
 END $rb$;
@@ -1567,6 +1593,7 @@ BEGIN
 END;
 $function$$rbbody$;
   ELSE
+    INSERT INTO pg_temp._rollback_617_skips(fname) VALUES ('public.staff_admin_provision_begin(uuid,text,text,text,uuid,text)') ON CONFLICT DO NOTHING;
     RAISE NOTICE '617 rollback: public.staff_admin_provision_begin(uuid,text,text,text,uuid,text) changed after 617 (or is missing); not restored';
   END IF;
 END $rb$;
@@ -1677,6 +1704,7 @@ BEGIN
 END;
 $function$$rbbody$;
   ELSE
+    INSERT INTO pg_temp._rollback_617_skips(fname) VALUES ('public.staff_admin_provision_complete(uuid,uuid)') ON CONFLICT DO NOTHING;
     RAISE NOTICE '617 rollback: public.staff_admin_provision_complete(uuid,uuid) changed after 617 (or is missing); not restored';
   END IF;
 END $rb$;
@@ -1743,6 +1771,7 @@ BEGIN
 END;
 $function$$rbbody$;
   ELSE
+    INSERT INTO pg_temp._rollback_617_skips(fname) VALUES ('public.staff_admin_record_password_reset(uuid)') ON CONFLICT DO NOTHING;
     RAISE NOTICE '617 rollback: public.staff_admin_record_password_reset(uuid) changed after 617 (or is missing); not restored';
   END IF;
 END $rb$;
@@ -1811,6 +1840,7 @@ BEGIN
 END;
 $function$$rbbody$;
   ELSE
+    INSERT INTO pg_temp._rollback_617_skips(fname) VALUES ('public.staff_admin_set_active(uuid,boolean)') ON CONFLICT DO NOTHING;
     RAISE NOTICE '617 rollback: public.staff_admin_set_active(uuid,boolean) changed after 617 (or is missing); not restored';
   END IF;
 END $rb$;
@@ -1873,6 +1903,7 @@ BEGIN
 END;
 $function$$rbbody$;
   ELSE
+    INSERT INTO pg_temp._rollback_617_skips(fname) VALUES ('public.staff_admin_sync_complete(uuid,uuid)') ON CONFLICT DO NOTHING;
     RAISE NOTICE '617 rollback: public.staff_admin_sync_complete(uuid,uuid) changed after 617 (or is missing); not restored';
   END IF;
 END $rb$;
@@ -1915,6 +1946,7 @@ BEGIN
 END;
 $function$$rbbody$;
   ELSE
+    INSERT INTO pg_temp._rollback_617_skips(fname) VALUES ('public.staff_admin_sync_failed(uuid,uuid)') ON CONFLICT DO NOTHING;
     RAISE NOTICE '617 rollback: public.staff_admin_sync_failed(uuid,uuid) changed after 617 (or is missing); not restored';
   END IF;
 END $rb$;
@@ -2037,3 +2069,14 @@ INSERT INTO public.cashier_policy_pins(table_name, pin)
 VALUES ('reservations', public._cashier_policy_set_md5('reservations')),
        ('product_inventory', public._cashier_policy_set_md5('product_inventory'))
 ON CONFLICT (table_name) DO UPDATE SET pin = EXCLUDED.pin, pinned_at = now();
+
+-- Low #1244: fail loud if any restore was skipped above.
+DO $rb$
+DECLARE
+  v_count int;
+BEGIN
+  SELECT count(*) INTO v_count FROM pg_temp._rollback_617_skips;
+  IF v_count > 0 THEN
+    RAISE EXCEPTION '617 rollback: % function(s) changed after 617 or missing; partial rollback - review by hand before trusting this database', v_count;
+  END IF;
+END $rb$;

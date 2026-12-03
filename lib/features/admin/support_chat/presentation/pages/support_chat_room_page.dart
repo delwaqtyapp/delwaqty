@@ -33,6 +33,7 @@ import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
 import 'package:delwaqty/core/config/app_mode_provider.dart';
 import 'package:delwaqty/domain/entities/user.dart';
 import 'package:delwaqty/shared/widgets/app_loader.dart';
+import 'package:delwaqty/features/admin/support_chat/presentation/widgets/voice_hold_button.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
 
@@ -102,6 +103,11 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
       }
     }
     _recordTicker?.cancel();
+    if (_isRecording) {
+      unawaited(
+        _recorder.stop().then((_) => null, onError: (Object _) => null),
+      );
+    }
     _messageController.dispose();
     _searchController.dispose();
     _focusNode.dispose();
@@ -1135,50 +1141,52 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
                 ],
               ),
             ),
-          if (_isRecording)
-            _recordingBar(cs, l10n, user)
-          else
-            Row(
-              children: [
-                if (mediaEnabled) ...[
-                  _attachMenu(l10n, mediaEnabled: mediaEnabled),
-                  const SizedBox(width: 4),
-                ],
-                Expanded(
-                  child: TextField(
-                    controller: _messageController,
-                    focusNode: _focusNode,
-                    decoration: InputDecoration(
-                      hintText: l10n.typeMessage,
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(24),
-                      ),
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 8,
-                      ),
-                      suffixIcon: IconButton(
-                        icon: const Icon(Icons.emoji_emotions_outlined),
-                        tooltip: l10n.emoji,
-                        onPressed: _showEmojiSheet,
-                      ),
-                    ),
-                    textInputAction: TextInputAction.send,
-                    onChanged: (_) => _notifyTyping(l10n),
-                    onSubmitted: (_) => _sendMessage(user),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                // Text to send swaps the mic for the send button.
-                if (_messageController.text.trim().isNotEmpty || !voiceEnabled)
-                  IconButton.filled(
-                    icon: const Icon(Icons.send_rounded),
-                    onPressed: () => _sendMessage(user),
-                  )
-                else
-                  _voiceButton(cs, l10n, user),
+          Row(
+            children: [
+              if (mediaEnabled && !_isRecording) ...[
+                _attachMenu(l10n, mediaEnabled: mediaEnabled),
+                const SizedBox(width: 4),
               ],
-            ),
+              Expanded(
+                child: _isRecording
+                    ? _recordingBar(cs, l10n, user)
+                    : TextField(
+                        controller: _messageController,
+                        focusNode: _focusNode,
+                        decoration: InputDecoration(
+                          hintText: l10n.typeMessage,
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(24),
+                          ),
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 8,
+                          ),
+                          suffixIcon: IconButton(
+                            icon: const Icon(Icons.emoji_emotions_outlined),
+                            tooltip: l10n.emoji,
+                            onPressed: _showEmojiSheet,
+                          ),
+                        ),
+                        textInputAction: TextInputAction.send,
+                        onChanged: (_) => _notifyTyping(l10n),
+                        onSubmitted: (_) => _sendMessage(user),
+                      ),
+              ),
+              const SizedBox(width: 8),
+              // Text to send swaps the mic for the send button. While
+              // recording the mic stays put (same key, same Row) so the hold
+              // keeps its gesture and the release reaches us.
+              if (!_isRecording &&
+                  (_messageController.text.trim().isNotEmpty || !voiceEnabled))
+                IconButton.filled(
+                  icon: const Icon(Icons.send_rounded),
+                  onPressed: () => _sendMessage(user),
+                )
+              else
+                _voiceButton(cs, l10n, user),
+            ],
+          ),
         ],
       ),
     );
@@ -1227,59 +1235,41 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
   }
 
   Widget _voiceButton(ColorScheme cs, AppLocalizations l10n, User? user) {
-    return GestureDetector(
+    return VoiceHoldButton(
       key: const ValueKey('chatVoice'),
-      onLongPressStart: (_) async {
-        await _startRecording(l10n, user);
-      },
-      onLongPressMoveUpdate: (details) {
-        if (!_isRecording) return;
-        // Drag far enough left and the recording is discarded on release.
-        final cancel = details.localOffsetFromOrigin.dx < -70;
-        if (cancel != _recordWillCancel) {
-          setState(() => _recordWillCancel = cancel);
-        }
-      },
-      onLongPressEnd: (_) async {
-        if (_recordWillCancel) {
-          await _cancelRecording();
+      recording: _isRecording,
+      willCancel: _recordWillCancel,
+      onStart: () => unawaited(_startRecording(l10n, user)),
+      onCancelChanged: (cancel) => setState(() => _recordWillCancel = cancel),
+      onEnd: (cancelled) {
+        if (cancelled) {
+          unawaited(_cancelRecording());
         } else {
-          await _stopRecordingSend(l10n, user);
+          unawaited(_stopRecordingSend(l10n, user));
         }
       },
-      child: Container(
-        padding: const EdgeInsets.all(8),
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          color: _isRecording
-              ? (_recordWillCancel ? cs.error : AppColors.chatBrandPurple)
-              : cs.surfaceContainerHighest,
-        ),
-        child: Icon(
-          _isRecording
-              ? (_recordWillCancel
-                    ? Icons.delete_outline_rounded
-                    : Icons.mic_rounded)
-              : Icons.mic_none_rounded,
-          color: _isRecording ? Colors.white : cs.onSurfaceVariant,
-        ),
-      ),
+      backgroundColor: AppColors.chatBrandPurple,
+      cancelColor: cs.error,
+      idleColor: cs.surfaceContainerHighest,
     );
   }
 
   Widget _recordingBar(ColorScheme cs, AppLocalizations l10n, User? user) {
     final secs = _recordElapsed.inSeconds;
     final label = '${secs ~/ 60}:${(secs % 60).toString().padLeft(2, '0')}';
+    final rtl = Directionality.of(context) == TextDirection.rtl;
     return Row(
       children: [
         Icon(
-          Icons.keyboard_arrow_left_rounded,
+          rtl
+              ? Icons.keyboard_arrow_right_rounded
+              : Icons.keyboard_arrow_left_rounded,
           size: 18,
           color: _recordWillCancel ? cs.error : cs.onSurfaceVariant,
         ),
         Expanded(
           child: Text(
-            l10n.chatSwipeToCancel,
+            rtl ? l10n.chatSwipeToCancelRtl : l10n.chatSwipeToCancel,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
@@ -1303,8 +1293,6 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
         ),
         const SizedBox(width: 8),
         const _RecordingWave(),
-        const SizedBox(width: 8),
-        _voiceButton(cs, l10n, user),
       ],
     );
   }

@@ -1401,6 +1401,7 @@
   "chatMuteNotifications": "Mute message alerts",
   "chatUnmuteNotifications": "Unmute message alerts",
   "chatSwipeToCancel": "Swipe left to cancel",
+  "chatSwipeToCancelRtl": "Swipe right to cancel",
   "chatNoSearchResults": "No messages match your search",
   "chatMuted": "Muted",
   "chatMuteScope": "Silences message alerts inside the app only",

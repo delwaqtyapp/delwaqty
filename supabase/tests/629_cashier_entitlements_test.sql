@@ -1,4 +1,4 @@
--- Run after 471, 612, 624 and 538. Synthetic fixtures, rolled back.
+-- Run after 471, 612, 624 and 629. Synthetic fixtures, rolled back.
 -- DISPOSABLE-DATABASE-ONLY.
 BEGIN;
 DO $$
@@ -19,9 +19,9 @@ BEGIN
     (v_m3, 'z538-trial',  v_owner, 'food', 'active'),
     (v_m4, 'z538-norow',  v_owner, 'food', 'active');
   INSERT INTO public.cashier_licenses(merchant_id, license_key, plan, status, grace_days) VALUES
-    (v_m,  '538-K1', 'core_monthly', 'active', 3),
-    (v_m3, '538-K3', 'trial',        'active', 3),
-    (v_m4, '538-K4', 'core_bimonthly','active', 3);
+    (v_m,  '629-K1', 'core_monthly', 'active', 3),
+    (v_m3, '629-K3', 'trial',        'active', 3),
+    (v_m4, '629-K4', 'core_bimonthly','active', 3);
 
   -- 538a: an explicit catalog row with NULL columns means unlimited.
   l := public._cashier_limits(v_m);
@@ -110,7 +110,7 @@ BEGIN
   ASSERT NOT has_function_privilege('authenticated','public._cashier_limits(uuid)','EXECUTE'), '538j: client limits';
   ASSERT has_function_privilege('authenticated','public.cashier_my_entitlements(uuid,uuid,text)','EXECUTE'), '538j: read rpc';
   ASSERT NOT has_function_privilege('anon','public.cashier_my_entitlements(uuid,uuid,text)','EXECUTE'), '538j: anon read rpc';
-  RAISE NOTICE '538 entitlements: all assertions passed';
+  RAISE NOTICE '629 entitlements: all assertions passed';
 END
 $$;
 ROLLBACK;

@@ -1,6 +1,6 @@
--- 541: cashier device registration (backlog step 5a). Server-issued device secret,
+-- 630: cashier device registration (backlog step 5a). Server-issued device secret,
 -- shown once, stored only as salted hash (471 scheme). Registration respects the plan's
--- device limit (538). Additive; nothing calls these until the Windows client does.
+-- device limit (629). Additive; nothing calls these until the Windows client does.
 --
 -- can_manage_devices is owner-only today: 471's role ceiling grants it to no
 -- role, so a branch manager cannot register or disable a till even for its own
@@ -20,7 +20,7 @@ BEGIN
      OR to_regprocedure('public._cashier_audit(public.cashier_actor_t,text,text,text,jsonb)') IS NULL
      OR to_regprocedure('public._cashier_device_secret_hash(bytea,text)') IS NULL
      OR to_regclass('public.cashier_devices') IS NULL THEN
-    RAISE EXCEPTION '541 precondition failed: 471/522/538 objects missing';
+    RAISE EXCEPTION '630 precondition failed: 471/522/629 objects missing';
   END IF;
 END
 $a0$;

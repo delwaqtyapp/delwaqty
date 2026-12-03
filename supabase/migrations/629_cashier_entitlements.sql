@@ -1,4 +1,4 @@
--- 538: cashier plan limits, read from the server plan catalog (624).
+-- 629: cashier plan limits, read from the server plan catalog (624).
 --
 -- Backlog step 4. The numbers live in ONE place: 624's public.cashier_plans.
 -- This migration adds the three limit columns to that table and nothing else
@@ -30,7 +30,7 @@ BEGIN
      OR to_regclass('public.cashier_devices') IS NULL OR to_regclass('public.branches') IS NULL
      OR to_regclass('public.cashier_plans') IS NULL
      OR to_regprocedure('public._cashier_entitlement_ok(uuid)') IS NULL THEN
-    RAISE EXCEPTION '538 precondition failed: 340/471/624 objects missing';
+    RAISE EXCEPTION '629 precondition failed: 340/471/624 objects missing';
   END IF;
 END
 $a0$;

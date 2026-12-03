@@ -1,7 +1,7 @@
 -- Rollback for 541_cashier_device_registration.sql
--- Run in the applier's transaction. Drops the two RPCs 541 created.
+-- Run in the applier's transaction. Drops the two RPCs 630 created.
 --
--- OPERATOR STEP, not done by this file: delete the 541 line from
+-- OPERATOR STEP, not done by this file: delete the 630 line from
 -- .github/workflows/ci.yml (-f supabase/tests/541_cashier_device_registration_test.sql).
 --
 -- Devices already registered stay registered (rows in public.cashier_devices keep

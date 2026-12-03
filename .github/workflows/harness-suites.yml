@@ -99,6 +99,10 @@ jobs:
           # The clone belongs to supabase_admin; the harness scripts connect as
           # postgres and create databases from it.
           psql "$SUPER_URL" -v ON_ERROR_STOP=1 -X -q -c 'ALTER DATABASE h435_template OWNER TO postgres'
+          # The cloned auth tables still belong to supabase_admin, and 444 adds a
+          # local encrypted_password stub to auth.users. Hand the objects over too.
+          psql postgresql://supabase_admin:postgres@localhost:54322/h435_template \
+            -v ON_ERROR_STOP=1 -X -q -c 'REASSIGN OWNED BY supabase_admin TO postgres'
 
           psql "$TPL_URL" -v ON_ERROR_STOP=1 -X -q -c 'select count(*) from auth.users' >/dev/null
           applied=$(psql "$TPL_URL" -X -q -At -c 'select count(*) from supabase_migrations.schema_migrations')

@@ -3,7 +3,7 @@
 -- built here, never borrowed, so a database with no merchants still runs every
 -- assertion. A broken assertion raises and fails the test: nothing is skipped.
 BEGIN;
-SELECT plan(12);
+SELECT plan(14);
 
 CREATE TEMP TABLE _t641 (
   owner_id uuid, other_id uuid,
@@ -38,7 +38,7 @@ $t$, 'fixture built');
 
 -- 2: owner sets a gallery; blanks and duplicates dropped
 SELECT is((
-  SELECT public.set_product_images(p_active, ARRAY['https://x.test/storage/v1/object/public/profile-photos/o/products/a.jpg','https://x.test/storage/v1/object/public/profile-photos/o/products/b.jpg','https://x.test/storage/v1/object/public/profile-photos/o/products/a.jpg',''])
+  SELECT public.set_product_images(p_active, ARRAY['https://bttnlkmwhorjamzemwda.supabase.co/storage/v1/object/public/profile-photos/o/products/a.jpg','https://bttnlkmwhorjamzemwda.supabase.co/storage/v1/object/public/profile-photos/o/products/b.jpg','https://bttnlkmwhorjamzemwda.supabase.co/storage/v1/object/public/profile-photos/o/products/a.jpg',''])
     FROM _t641 WHERE (SELECT set_config('request.jwt.claim.sub', owner_id::text, true)) IS NOT NULL
 ), 2, 'owner set_product_images keeps 2 unique urls');
 
@@ -50,12 +50,12 @@ BEGIN
   SELECT * INTO t FROM _t641;
   PERFORM set_config('request.jwt.claim.sub', t.owner_id::text, true);
   PERFORM set_config('role', 'authenticated', true);
-  PERFORM public.set_product_images(t.p_active, ARRAY['https://x.test/storage/v1/object/public/profile-photos/o/products/b.jpg','https://x.test/storage/v1/object/public/profile-photos/o/products/a.jpg']);
-  IF (SELECT url FROM public.get_my_product_images(t.p_active) ORDER BY sort_order LIMIT 1) <> 'https://x.test/storage/v1/object/public/profile-photos/o/products/b.jpg' THEN
+  PERFORM public.set_product_images(t.p_active, ARRAY['https://bttnlkmwhorjamzemwda.supabase.co/storage/v1/object/public/profile-photos/o/products/b.jpg','https://bttnlkmwhorjamzemwda.supabase.co/storage/v1/object/public/profile-photos/o/products/a.jpg']);
+  IF (SELECT url FROM public.get_my_product_images(t.p_active) ORDER BY sort_order LIMIT 1) <> 'https://bttnlkmwhorjamzemwda.supabase.co/storage/v1/object/public/profile-photos/o/products/b.jpg' THEN
     RAISE EXCEPTION 'reorder did not stick';
   END IF;
   EXECUTE 'reset role';
-  IF (SELECT image_url FROM public.products WHERE id = t.p_active) <> 'https://x.test/storage/v1/object/public/profile-photos/o/products/b.jpg' THEN
+  IF (SELECT image_url FROM public.products WHERE id = t.p_active) <> 'https://bttnlkmwhorjamzemwda.supabase.co/storage/v1/object/public/profile-photos/o/products/b.jpg' THEN
     RAISE EXCEPTION 'products.image_url does not mirror image 1';
   END IF;
 END
@@ -65,14 +65,14 @@ $t$, 'reorder sticks and image_url mirrors image 1');
 -- 4: RPC refuses 9 images
 SELECT throws_ok($t$
   SELECT public.set_product_images((SELECT p_active FROM _t641),
-    ARRAY(SELECT 'https://x.test/storage/v1/object/public/profile-photos/o/products/' || g || '.jpg' FROM generate_series(1,9) g))
+    ARRAY(SELECT 'https://bttnlkmwhorjamzemwda.supabase.co/storage/v1/object/public/profile-photos/o/products/' || g || '.jpg' FROM generate_series(1,9) g))
 $t$, '23514', 'product_images_limit_8', 'RPC refuses a ninth image');
 
 -- 5: a direct multi-row INSERT of 9 rows (superuser, no grants in the way) is
 -- caught by the statement-level cap
 SELECT throws_ok($t$
   INSERT INTO public.product_images(product_id, url, sort_order)
-  SELECT (SELECT p_susp FROM _t641), 'https://x.test/storage/v1/object/public/profile-photos/o/products/' || g || '.jpg', g
+  SELECT (SELECT p_susp FROM _t641), 'https://bttnlkmwhorjamzemwda.supabase.co/storage/v1/object/public/profile-photos/o/products/' || g || '.jpg', g
     FROM generate_series(0,8) g
 $t$, '23514', 'product_images_limit_8', 'direct 9-row insert hits the cap');
 
@@ -86,7 +86,7 @@ BEGIN
   PERFORM set_config('role', 'authenticated', true);
   BEGIN
     INSERT INTO public.product_images(product_id, url, sort_order)
-      VALUES (t.p_active, 'https://x.test/storage/v1/object/public/profile-photos/o/products/direct.jpg', 5);
+      VALUES (t.p_active, 'https://bttnlkmwhorjamzemwda.supabase.co/storage/v1/object/public/profile-photos/o/products/direct.jpg', 5);
     RAISE EXCEPTION 'owner direct INSERT was accepted';
   EXCEPTION WHEN insufficient_privilege THEN NULL; END;
   BEGIN
@@ -94,7 +94,7 @@ BEGIN
     RAISE EXCEPTION 'owner direct DELETE was accepted';
   EXCEPTION WHEN insufficient_privilege THEN NULL; END;
   BEGIN
-    UPDATE public.product_images SET url = 'https://x.test/storage/v1/object/public/profile-photos/o/products/z.jpg' WHERE product_id = t.p_active;
+    UPDATE public.product_images SET url = 'https://bttnlkmwhorjamzemwda.supabase.co/storage/v1/object/public/profile-photos/o/products/z.jpg' WHERE product_id = t.p_active;
     RAISE EXCEPTION 'owner direct UPDATE was accepted';
   EXCEPTION WHEN insufficient_privilege THEN NULL; END;
   EXECUTE 'reset role';
@@ -111,7 +111,7 @@ BEGIN
   PERFORM set_config('request.jwt.claim.sub', t.other_id::text, true);
   PERFORM set_config('role', 'authenticated', true);
   BEGIN
-    PERFORM public.set_product_images(t.p_active, ARRAY['https://x.test/storage/v1/object/public/profile-photos/o/products/z.jpg']);
+    PERFORM public.set_product_images(t.p_active, ARRAY['https://bttnlkmwhorjamzemwda.supabase.co/storage/v1/object/public/profile-photos/o/products/z.jpg']);
     RAISE EXCEPTION 'other user wrote a gallery';
   EXCEPTION WHEN insufficient_privilege THEN NULL; END;
   BEGIN
@@ -148,9 +148,9 @@ DECLARE t _t641%ROWTYPE; n_active int; n_susp int;
 BEGIN
   SELECT * INTO t FROM _t641;
   PERFORM set_config('request.jwt.claim.sub', t.owner_id::text, true);
-  PERFORM public.set_product_images(t.p_active, ARRAY['https://x.test/storage/v1/object/public/profile-photos/o/products/b.jpg','https://x.test/storage/v1/object/public/profile-photos/o/products/a.jpg']);
+  PERFORM public.set_product_images(t.p_active, ARRAY['https://bttnlkmwhorjamzemwda.supabase.co/storage/v1/object/public/profile-photos/o/products/b.jpg','https://bttnlkmwhorjamzemwda.supabase.co/storage/v1/object/public/profile-photos/o/products/a.jpg']);
   INSERT INTO public.product_images(product_id, url, sort_order)
-    VALUES (t.p_susp, 'https://x.test/storage/v1/object/public/profile-photos/o/products/s.jpg', 0);
+    VALUES (t.p_susp, 'https://bttnlkmwhorjamzemwda.supabase.co/storage/v1/object/public/profile-photos/o/products/s.jpg', 0);
   PERFORM set_config('role', 'anon', true);
   SELECT count(*) INTO n_active FROM public.product_images_public WHERE product_id = t.p_active;
   SELECT count(*) INTO n_susp   FROM public.product_images_public WHERE product_id = t.p_susp;
@@ -190,13 +190,13 @@ DECLARE t _t641%ROWTYPE; first_url text;
 BEGIN
   SELECT * INTO t FROM _t641;
   PERFORM set_config('request.jwt.claim.sub', t.owner_id::text, true);
-  PERFORM public.set_product_images(t.p_active, ARRAY['https://x.test/storage/v1/object/public/profile-photos/o/products/a.jpg','https://x.test/storage/v1/object/public/profile-photos/o/products/b.jpg']);
+  PERFORM public.set_product_images(t.p_active, ARRAY['https://bttnlkmwhorjamzemwda.supabase.co/storage/v1/object/public/profile-photos/o/products/a.jpg','https://bttnlkmwhorjamzemwda.supabase.co/storage/v1/object/public/profile-photos/o/products/b.jpg']);
   EXECUTE 'reset role';
-  UPDATE public.products SET image_url = 'https://x.test/storage/v1/object/public/profile-photos/o/products/new-main.jpg' WHERE id = t.p_active;
+  UPDATE public.products SET image_url = 'https://bttnlkmwhorjamzemwda.supabase.co/storage/v1/object/public/profile-photos/o/products/new-main.jpg' WHERE id = t.p_active;
   SELECT url INTO first_url
     FROM public.product_images
    WHERE product_id = t.p_active AND sort_order = 0;
-  IF first_url <> 'https://x.test/storage/v1/object/public/profile-photos/o/products/new-main.jpg' THEN
+  IF first_url <> 'https://bttnlkmwhorjamzemwda.supabase.co/storage/v1/object/public/profile-photos/o/products/new-main.jpg' THEN
     RAISE EXCEPTION 'slot 0 is % after image_url changed', first_url;
   END IF;
   IF (SELECT count(*) FROM public.product_images WHERE product_id = t.p_active) <> 2 THEN
@@ -206,5 +206,38 @@ END
 $f$;
 $t$, 'image_url update syncs gallery slot 0');
 
-SELECT * FROM finish();
+-- 13: the image_url trigger applies the same origin gate, so a writer that
+-- bypasses the RPC (admin p_image_url, cashier 632, an older build) cannot
+-- point a product at a third-party host either
+SELECT throws_ok($t$
+  UPDATE public.products SET image_url = 'https://evil.test/not-ours.jpg'
+   WHERE id = (SELECT p_active FROM _t641)
+$t$, '22023', 'product_images_url_not_storage',
+  'image_url update refuses a non-storage url');
+
+-- 14: grandfathering follows products.image_url too: a product whose only
+-- image is a legacy external url can still save a gallery that keeps it first,
+-- so the origin gate cannot lock a merchant out of their own form
+SELECT lives_ok($t$
+DO $f$
+DECLARE t _t641%ROWTYPE; newp uuid := gen_random_uuid(); first_url text;
+BEGIN
+  SELECT * INTO t FROM _t641;
+  INSERT INTO public.products(id, merchant_id, name, price, image_url)
+    VALUES (newp, t.m_active, 'Legacy external', 10, 'https://legacy.test/old.jpg');
+  PERFORM set_config('request.jwt.claim.sub', t.owner_id::text, true);
+  PERFORM set_config('role', 'authenticated', true);
+  PERFORM public.set_product_images(newp,
+    ARRAY['https://legacy.test/old.jpg', 'https://bttnlkmwhorjamzemwda.supabase.co/storage/v1/object/public/profile-photos/o/products/a.jpg']);
+  EXECUTE 'reset role';
+  SELECT url INTO first_url
+    FROM public.product_images
+   WHERE product_id = newp AND sort_order = 0;
+  IF first_url <> 'https://legacy.test/old.jpg' THEN
+    RAISE EXCEPTION 'grandfathered legacy image was not kept first';
+  END IF;
+END
+$f$;
+$t$, 'a legacy external image_url can still be kept as image 1');
+
 ROLLBACK;

@@ -54,6 +54,17 @@ void main() {
     });
   });
 
+  group('galleryEditable', () {
+    test('a new product is always editable', () {
+      expect(galleryEditable(editing: false, loaded: false), isTrue);
+    });
+
+    test('an existing product needs a successful read first', () {
+      expect(galleryEditable(editing: true, loaded: false), isFalse);
+      expect(galleryEditable(editing: true, loaded: true), isTrue);
+    });
+  });
+
   group('shouldWriteGallery', () {
     test('writes when the merchant edited the gallery', () {
       expect(

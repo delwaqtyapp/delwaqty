@@ -8,17 +8,20 @@ class ProductImagesEditor extends StatelessWidget {
   const ProductImagesEditor({
     super.key,
     required this.urls,
-    required this.onReorder,
-    required this.onRemove,
-    required this.onAdd,
+    this.onReorder,
+    this.onRemove,
+    this.onAdd,
     this.isUploading = false,
     this.max = maxProductImages,
   });
 
   final List<String> urls;
-  final void Function(int from, int to) onReorder;
-  final void Function(int index) onRemove;
-  final VoidCallback onAdd;
+
+  /// Null disables the action. The form passes null while the saved gallery
+  /// could not be read, so a half-known list cannot be edited into a write.
+  final void Function(int from, int to)? onReorder;
+  final void Function(int index)? onRemove;
+  final VoidCallback? onAdd;
   final bool isUploading;
   final int max;
 
@@ -28,7 +31,7 @@ class ProductImagesEditor extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final scheme = Theme.of(context).colorScheme;
-    final canAdd = urls.length < max;
+    final canAdd = onAdd != null && urls.length < max;
 
     return DecoratedBox(
       decoration: BoxDecoration(
@@ -76,12 +79,19 @@ class ProductImagesEditor extends StatelessWidget {
                   runSpacing: _gap,
                   children: [
                     for (var i = 0; i < urls.length; i++)
-                      _DraggableTile(
-                        index: i,
-                        size: size,
-                        onReorder: onReorder,
-                        child: _tile(context, l10n, scheme, i, size),
-                      ),
+                      if (onReorder == null)
+                        SizedBox(
+                          width: size,
+                          height: size,
+                          child: _tile(context, l10n, scheme, i, size),
+                        )
+                      else
+                        _DraggableTile(
+                          index: i,
+                          size: size,
+                          onReorder: onReorder!,
+                          child: _tile(context, l10n, scheme, i, size),
+                        ),
                     if (canAdd) _addTile(l10n, scheme, size),
                   ],
                 );
@@ -133,27 +143,32 @@ class ProductImagesEditor extends StatelessWidget {
               ),
             ),
           ),
-          PositionedDirectional(
-            top: 4,
-            start: 4,
-            child: Semantics(
-              button: true,
-              label: l10n.productImagesRemove,
-              child: GestureDetector(
-                key: ValueKey('product-image-remove-$i'),
-                onTap: () => onRemove(i),
-                child: Container(
-                  width: 28,
-                  height: 28,
-                  decoration: const BoxDecoration(
-                    color: Colors.black54,
-                    shape: BoxShape.circle,
+          if (onRemove != null)
+            PositionedDirectional(
+              top: 4,
+              start: 4,
+              child: Semantics(
+                button: true,
+                label: l10n.productImagesRemove,
+                child: GestureDetector(
+                  key: ValueKey('product-image-remove-$i'),
+                  onTap: () => onRemove!(i),
+                  child: Container(
+                    width: 28,
+                    height: 28,
+                    decoration: const BoxDecoration(
+                      color: Colors.black54,
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(
+                      Icons.close,
+                      size: 16,
+                      color: Colors.white,
+                    ),
                   ),
-                  child: const Icon(Icons.close, size: 16, color: Colors.white),
                 ),
               ),
             ),
-          ),
           if (isMain)
             PositionedDirectional(
               top: 5,

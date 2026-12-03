@@ -36,6 +36,14 @@ List<String> appendImages(List<String> urls, List<String> added, int max) {
   return next;
 }
 
+/// Whether the gallery may be edited at all.
+///
+/// A new product has nothing saved to lose. An existing one may only be edited
+/// once its gallery was read: otherwise the form is showing a placeholder and
+/// any add, remove or reorder would replace the real gallery with it.
+bool galleryEditable({required bool editing, required bool loaded}) =>
+    !editing || loaded;
+
 /// Whether the edit form should write the gallery back.
 ///
 /// [loaded] is false when the saved gallery could not be read. Writing then

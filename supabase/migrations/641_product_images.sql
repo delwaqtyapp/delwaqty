@@ -17,9 +17,16 @@
 -- Storage: reuses the profile-photos bucket under '<uid>/products/...', which
 -- migration 593 already opens to the owner's own uid folder. No new bucket.
 --
--- Known follow-up: photos removed from an already-saved product stay in
--- storage as orphans; only photos uploaded and dropped in the same edit
--- session are deleted. A cleanup job is not part of this migration.
+-- Known follow-ups, none of them a hole:
+--   * photos removed from an already-saved product stay in storage as orphans;
+--     only photos uploaded and dropped in the same edit session are deleted.
+--     A cleanup job is not part of this migration.
+--   * the image_url gate is fail-closed: a non-https value, one over 600
+--     characters, or one outside this project's storage now fails the whole
+--     products update instead of being stored. Accepted on purpose.
+--   * trigger edges: clearing image_url to NULL drops slot 0 (the rest of the
+--     gallery stays), and a new value equal to slot 1 leaves slot 1 in place,
+--     so slot 0 and slot 1 can briefly hold the same url. Both are follow-ups.
 --
 -- Idempotent. No top-level BEGIN/COMMIT.
 
@@ -98,6 +105,20 @@ REVOKE ALL ON public.product_images_public FROM PUBLIC;
 REVOKE ALL ON public.product_images_public FROM anon, authenticated;
 GRANT SELECT ON public.product_images_public TO anon, authenticated;
 
+-- The one storage origin a customer-facing product image may come from. Kept in
+-- one place so the RPC and the image_url trigger cannot drift apart. The value
+-- is this project's URL as lib/config/app_config.dart carries it; a move to
+-- another project is a migration of its own, not a client decision.
+CREATE OR REPLACE FUNCTION public._product_image_storage_prefix()
+RETURNS text
+LANGUAGE sql
+IMMUTABLE
+SET search_path TO 'public', 'pg_temp'
+AS $function$
+  SELECT 'https://bttnlkmwhorjamzemwda.supabase.co/storage/v1/object/public/profile-photos/'::text;
+$function$;
+REVOKE ALL ON FUNCTION public._product_image_storage_prefix() FROM PUBLIC, anon, authenticated;
+
 -- Atomic replace of a product's ordered gallery. First url becomes the main
 -- image (products.image_url). Blank and duplicate urls are dropped.
 CREATE OR REPLACE FUNCTION public.set_product_images(
@@ -140,17 +161,23 @@ BEGIN
     RAISE EXCEPTION 'product_images_limit_8' USING ERRCODE = '23514';
   END IF;
 
-  -- Only our own storage may serve a customer-facing image, so a gallery
-  -- cannot point a buyer at a third-party host. A url the product already
-  -- carries is left alone: legacy image_url values from before 641 stay
-  -- editable instead of locking the merchant out of their own form.
+  -- A customer-facing image has to come from this project's own storage, so a
+  -- gallery cannot point a buyer at a third-party host. The origin is anchored,
+  -- not matched as a substring: 'https://evil.example/storage/...' is not ours.
+  -- A url the product already carries - in its gallery, or as its current
+  -- image_url - is grandfathered, so a legacy external image does not lock the
+  -- merchant out of their own form.
   IF EXISTS (
     SELECT 1
       FROM unnest(v_clean) AS u(url)
-     WHERE u.url NOT LIKE '%/storage/v1/object/public/profile-photos/%'
+     WHERE NOT starts_with(u.url, public._product_image_storage_prefix())
        AND NOT EXISTS (
          SELECT 1 FROM public.product_images i
           WHERE i.product_id = p_product_id AND i.url = u.url
+       )
+       AND NOT EXISTS (
+         SELECT 1 FROM public.products p
+          WHERE p.id = p_product_id AND btrim(p.image_url) = u.url
        )
   ) THEN
     RAISE EXCEPTION 'product_images_url_not_storage' USING ERRCODE = '22023';
@@ -188,6 +215,17 @@ DECLARE
 BEGIN
   IF NEW.image_url IS NOT DISTINCT FROM OLD.image_url THEN
     RETURN NEW;
+  END IF;
+
+  -- The same origin gate set_product_images applies: admin's p_image_url,
+  -- cashier 632 and older builds write here directly, and without this they
+  -- would bypass it. Fail-closed on purpose - a non-https or oversized value
+  -- fails the whole update rather than being stored (see known-limits).
+  IF NEW.image_url IS NOT NULL
+     AND btrim(NEW.image_url) <> ''
+     AND NOT starts_with(btrim(NEW.image_url),
+                         public._product_image_storage_prefix()) THEN
+    RAISE EXCEPTION 'product_images_url_not_storage' USING ERRCODE = '22023';
   END IF;
 
   SELECT i.url INTO v_first

@@ -2539,6 +2539,7 @@
   "productImagesCount": "{count} من {max}",
   "@productImagesCount": {"placeholders": {"count": {"type": "String"}, "max": {"type": "String"}}},
   "productImagesHint": "اضغط مطولًا واسحب لترتيب الصور. الصورة الأولى هي الرئيسية.",
+  "productImagesLoadFailed": "تعذر تحميل صور هذا المنتج. أعد المحاولة قبل تعديلها.",
   "productImagesAdd": "إضافة صور",
   "productImagesMainBadge": "رئيسية",
   "productImagesRemove": "حذف الصورة",

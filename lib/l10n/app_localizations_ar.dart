@@ -7743,6 +7743,10 @@ class AppLocalizationsAr extends AppLocalizations {
       'اضغط مطولًا واسحب لترتيب الصور. الصورة الأولى هي الرئيسية.';
 
   @override
+  String get productImagesLoadFailed =>
+      'تعذر تحميل صور هذا المنتج. أعد المحاولة قبل تعديلها.';
+
+  @override
   String get productImagesAdd => 'إضافة صور';
 
   @override

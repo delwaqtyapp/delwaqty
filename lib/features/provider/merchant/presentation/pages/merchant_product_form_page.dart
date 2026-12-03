@@ -221,6 +221,44 @@ class _MerchantProductFormPageState
     }
   }
 
+  /// Editing the gallery is only safe when the saved one was read: otherwise
+  /// the form is showing a placeholder, and any edit would replace the real
+  /// gallery with what is on screen.
+  bool get _galleryEditable =>
+      galleryEditable(editing: _isEditing, loaded: _galleryLoaded);
+
+  /// Shown when the saved gallery could not be read: says so, and offers the
+  /// read again. Null when there is nothing to report.
+  Widget? _galleryRetryNotice(AppLocalizations l10n) {
+    if (!_isEditing || _galleryLoaded) return null;
+    final scheme = Theme.of(context).colorScheme;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: scheme.errorContainer.withValues(alpha: 0.4),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Padding(
+        padding: const EdgeInsetsDirectional.fromSTEB(14, 10, 8, 10),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                l10n.productImagesLoadFailed,
+                key: const ValueKey('product-images-load-failed'),
+                style: TextStyle(color: scheme.onErrorContainer, fontSize: 13),
+              ),
+            ),
+            TextButton(
+              key: const ValueKey('product-images-retry'),
+              onPressed: () => _loadProduct(),
+              child: Text(l10n.retry),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   /// Deletes files this attempt uploaded and forgets their paths. Best effort:
   /// a failed delete must not turn into a second error on top of the first.
   Future<void> _dropUploaded(List<String> urls) async {
@@ -307,12 +345,22 @@ class _MerchantProductFormPageState
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     AnimatedFadeIn(
+                      child:
+                          _galleryRetryNotice(l10n) ?? const SizedBox.shrink(),
+                    ),
+                    if (_galleryRetryNotice(l10n) != null)
+                      const SizedBox(height: 8),
+                    AnimatedFadeIn(
+                      delay: const Duration(milliseconds: 60),
                       child: ProductImagesEditor(
                         urls: _images,
                         isUploading: _isUploadingPhoto,
-                        onAdd: _pickAndUploadPhotos,
-                        onRemove: _removeImage,
-                        onReorder: _reorderImage,
+                        // A failed read leaves the list half-known: adding,
+                        // removing or reordering from it would write a gallery
+                        // nobody saw. The retry above is the way out.
+                        onAdd: _galleryEditable ? _pickAndUploadPhotos : null,
+                        onRemove: _galleryEditable ? _removeImage : null,
+                        onReorder: _galleryEditable ? _reorderImage : null,
                       ),
                     ),
                     const SizedBox(height: 16),

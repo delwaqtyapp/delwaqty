@@ -7803,6 +7803,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'Long-press and drag to reorder. The first photo is the main one.';
 
   @override
+  String get productImagesLoadFailed =>
+      'We couldn\'t load this product\'s photos. Retry before editing them.';
+
+  @override
   String get productImagesAdd => 'Add photos';
 
   @override

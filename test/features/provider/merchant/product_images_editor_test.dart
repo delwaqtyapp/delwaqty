@@ -129,4 +129,17 @@ void main() {
     expect(find.text('رئيسية'), findsOneWidget);
     expect(t.takeException(), isNull);
   });
+
+  testWidgets(
+    'null callbacks lock the editor: no add tile, no remove, no drag',
+    (t) async {
+      await t.pumpWidget(_app(const ProductImagesEditor(urls: ['a', 'b'])));
+      expect(
+        find.byKey(const ValueKey('product-image-remove-0')),
+        findsNothing,
+      );
+      expect(find.byKey(const ValueKey('product-images-add')), findsNothing);
+      expect(find.byType(LongPressDraggable<int>), findsNothing);
+    },
+  );
 }

@@ -70,7 +70,7 @@ namespace Delwaqty.Pos.Wpf
             Apply();
         }
 
-        private static int? AppsUseLightTheme()
+        internal static int? AppsUseLightTheme()
         {
             try
             {

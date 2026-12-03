@@ -42,9 +42,9 @@ BEGIN
   ASSERT (public.cashier_set_username('Shop_Owner1'))->>'reason' IS NOT DISTINCT FROM 'USERNAME_TAKEN', '625E: taken';
 
   -- 625F: at most 3 changes per 24 hours.
-  ASSERT (public.cashier_set_username('second_shop'))->>'ok' = 'true', '625F: first change';
-  ASSERT (public.cashier_set_username('third_shop'))->>'ok' = 'true', '625F: second change';
-  ASSERT (public.cashier_set_username('fourth_shop'))->>'ok' = 'true', '625F: third change';
+  ASSERT (public.cashier_set_username('second_shop'))->>'ok' IS NOT DISTINCT FROM 'true', '625F: first change';
+  ASSERT (public.cashier_set_username('third_shop'))->>'ok' IS NOT DISTINCT FROM 'true', '625F: second change';
+  ASSERT (public.cashier_set_username('fourth_shop'))->>'ok' IS NOT DISTINCT FROM 'true', '625F: third change';
   ASSERT (public.cashier_set_username('fifth_shop'))->>'reason' IS NOT DISTINCT FROM 'TOO_MANY_CHANGES', '625F: no cap';
 
   -- 625G: clients cannot write the change log.

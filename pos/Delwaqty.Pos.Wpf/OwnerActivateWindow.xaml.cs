@@ -54,15 +54,72 @@ namespace Delwaqty.Pos.Wpf
                 ResultText.Text = "اكتب البريد أو اسم المستخدم أو رقم هاتف العميل.";
                 return;
             }
-            ResultText.Text = "جارٍ التفعيل...";
+            ResultText.Text = "جارٍ التحقق من الحساب...";
             try
             {
+                // Activation by phone does not require a verified number, so the
+                // owner must SEE whose account he is about to license before the
+                // grant happens - a mistyped digit must not silently subscribe a
+                // stranger (626).
+                var who = await _ctx.OwnerResolveAsync(identifier);
+                if (!who.Ok)
+                {
+                    ResultText.Text = ResolveMessage(who.Reason);
+                    return;
+                }
+                var confirm = MessageBox.Show(
+                    "الحساب: " + Identity(who) + "\n" + SubscriptionLine(who) + "\n\n" +
+                    "تأكيد تفعيل " + (months.HasValue ? months.Value + " شهر" : "مدى الحياة") + " لهذا الحساب؟",
+                    "تأكيد التفعيل", MessageBoxButton.YesNo, MessageBoxImage.Question);
+                if (confirm != MessageBoxResult.Yes)
+                {
+                    ResultText.Text = "لم يتم التفعيل. راجع البريد أو الرقم ثم حاول مرة أخرى.";
+                    return;
+                }
+                ResultText.Text = "جارٍ التفعيل...";
                 var res = await _ctx.OwnerActivateAsync(identifier, months);
                 ResultText.Text = ActivateMessage(res, months);
             }
             catch (Exception ex)
             {
                 ResultText.Text = "تعذر التفعيل: " + ex.Message;
+            }
+        }
+
+        /// <summary>Name, login handle, phone and shops - enough to spot a wrong number.</summary>
+        private static string Identity(OwnerAccount who)
+        {
+            var name = string.IsNullOrEmpty(who.FullName) ? "(بلا اسم)" : who.FullName;
+            var handle = !string.IsNullOrEmpty(who.Email)
+                ? who.Email
+                : (!string.IsNullOrEmpty(who.Username) ? who.Username : (who.Phone ?? "-"));
+            var line = name + " - " + handle;
+            if (!string.IsNullOrEmpty(who.Username) && !string.IsNullOrEmpty(who.Email))
+                line += " (" + who.Username + ")";
+            if (!string.IsNullOrEmpty(who.Phone)) line += "\nرقم الهاتف: " + who.Phone;
+            if (who.Shops.Count > 0) line += "\nالمتاجر: " + string.Join("، ", who.Shops);
+            return line;
+        }
+
+        private static string SubscriptionLine(OwnerAccount who)
+        {
+            if (who.OwnerExempt) return "هذا الحساب هو مالك النظام (معفى من التفعيل).";
+            if (who.Lifetime) return "مشترك مدى الحياة بالفعل، والتفعيل لن يغيّر شيئاً.";
+            if (who.ExpiresAt.HasValue)
+                return "مشترك حالياً حتى " + who.ExpiresAt.Value.ToLocalTime().ToString("yyyy-MM-dd") + ".";
+            return "لا يوجد اشتراك حالي.";
+        }
+
+        private static string ResolveMessage(string reason)
+        {
+            switch (reason)
+            {
+                case "USER_NOT_FOUND": return "لا يوجد حساب بهذا البريد أو اسم المستخدم أو الرقم. راجع البيانات قبل التفعيل.";
+                case "AMBIGUOUS_IDENTIFIER": return "هذا المعرّف يطابق أكثر من حساب. استخدم البريد الإلكتروني.";
+                case "IDENTIFIER_REQUIRED": return "اكتب معرّف العميل.";
+                case "OWNER_ONLY": return "هذه الشاشة لمالك النظام فقط.";
+                case "NETWORK": return "لا يوجد اتصال بالخادم. تحقق من الإنترنت وحاول مرة أخرى.";
+                default: return "تعذر التحقق من الحساب: " + (reason ?? "خطأ غير معروف");
             }
         }
 

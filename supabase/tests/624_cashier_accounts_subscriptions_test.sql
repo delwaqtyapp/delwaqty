@@ -178,7 +178,7 @@ BEGIN
   -- 624Q: a license living only on the shop row still entitles its owner.
   INSERT INTO public.merchants(id,owner_user_id,name,type) VALUES (mshop2, uq, '624 shop only', 'grocery');
   INSERT INTO public.cashier_licenses(merchant_id,license_key,short_code,plan,pro,status,activated_at,expires_at)
-  VALUES (mshop2,'624SHOPONLY','624SHOPONLY','core_quarterly',false,'active',now(),now()+interval '20 days');
+  VALUES (mshop2,'624000000001','624000000001','core_quarterly',false,'active',now(),now()+interval '20 days');
   PERFORM set_config('request.jwt.claim.sub', uq::text, true);
   v := public.cashier_my_subscription();
   ASSERT v->>'status' IS NOT DISTINCT FROM 'active' AND (v->>'days_left')::int BETWEEN 19 AND 21,

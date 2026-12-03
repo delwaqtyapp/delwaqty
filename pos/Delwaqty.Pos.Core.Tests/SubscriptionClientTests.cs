@@ -82,6 +82,37 @@ namespace Delwaqty.Pos.Core.Tests
         }
 
         [Fact]
+        public async Task The_owner_resolver_says_who_an_identifier_is()
+        {
+            var handler = new StubHandler().Ok(
+                "{\"ok\":true,\"user_id\":\"u-1\",\"full_name\":\"أحمد محمود\",\"email\":\"a@shop.eg\"," +
+                "\"username\":\"ahmed_shop\",\"phone\":\"01011112222\",\"role\":\"customer\"," +
+                "\"account_status\":\"active\",\"owner_exempt\":false,\"lifetime\":false," +
+                "\"plan\":\"core_bimonthly\",\"expires_at\":\"2027-02-03T08:00:00+00:00\"," +
+                "\"shops\":[{\"id\":\"s1\",\"name\":\"بقالة أحمد\"}]}");
+            var who = await Client(handler).OwnerResolveAsync("0101 111 2222");
+
+            Assert.True(who.Ok);
+            Assert.Equal("أحمد محمود", who.FullName);
+            Assert.Equal("ahmed_shop", who.Username);
+            Assert.Equal("core_bimonthly", who.Plan);
+            Assert.False(who.Lifetime);
+            Assert.Single(who.Shops);
+            Assert.Contains("cashier_owner_resolve", handler.Requests[0].Url);
+            Assert.Contains("\"p_identifier\":\"0101 111 2222\"", handler.Requests[0].Body);
+        }
+
+        [Fact]
+        public async Task A_refused_resolve_keeps_the_server_reason()
+        {
+            var handler = new StubHandler().Respond(HttpStatusCode.BadRequest,
+                "{\"code\":\"P0001\",\"message\":\"USER_NOT_FOUND\"}");
+            var who = await Client(handler).OwnerResolveAsync("01099998888");
+            Assert.False(who.Ok);
+            Assert.Equal("USER_NOT_FOUND", who.Reason);   // the panel must not activate on a guess
+        }
+
+        [Fact]
         public async Task Owner_exemption_is_recognised_and_needs_no_code()
         {
             var handler = new StubHandler().Ok("{\"status\":\"owner_exempt\",\"server_now\":\"2026-12-03T08:00:00+00:00\"}");

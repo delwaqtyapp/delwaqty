@@ -128,6 +128,12 @@ namespace Delwaqty.Pos.Wpf
             return res;
         }
 
+        /// <summary>Who the identifier resolves to, before anything is granted (626).</summary>
+        public Task<OwnerAccount> OwnerResolveAsync(string identifier)
+        {
+            return Subscriptions.OwnerResolveAsync(identifier);
+        }
+
         public Task<ActivationResult> OwnerActivateAsync(string identifier, int? months)
         {
             return Subscriptions.OwnerActivateAsync(identifier, months);

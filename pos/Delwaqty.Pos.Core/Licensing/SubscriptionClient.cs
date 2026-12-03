@@ -84,6 +84,32 @@ namespace Delwaqty.Pos.Core.Licensing
         public bool Entitled { get { return IsOwnerExempt || IsActive; } }
     }
 
+    /// <summary>
+    /// Who an owner-panel identifier resolves to (626). The panel shows this
+    /// before it grants anything: activation by phone does not require a
+    /// verified number, so a mistyped number must be visible before it
+    /// licenses the wrong person.
+    /// </summary>
+    public sealed class OwnerAccount
+    {
+        public bool Ok;
+        /// <summary>OWNER_ONLY | USER_NOT_FOUND | AMBIGUOUS_IDENTIFIER | IDENTIFIER_REQUIRED | NETWORK</summary>
+        public string Reason;
+        public string UserId;
+        public string FullName;
+        public string Email;
+        public string Username;
+        public string Phone;
+        public string Role;
+        public string AccountStatus;
+        public bool OwnerExempt;
+        public bool Lifetime;
+        public string Plan;
+        public DateTimeOffset? ExpiresAt;
+        public readonly List<string> Shops = new List<string>();
+        public string Error;
+    }
+
     /// <summary>Result of cashier_redeem_code / cashier_owner_create_code / cashier_owner_activate.</summary>
     public sealed class ActivationResult
     {
@@ -203,6 +229,53 @@ namespace Delwaqty.Pos.Core.Licensing
         {
             return ParseActivation(_rpc.RpcAsync("cashier_redeem_code",
                 "{\"p_code\":" + JsonString(code) + "}"));
+        }
+
+        /// <summary>Owner panel: who is this identifier? Read-only, grants nothing (626).</summary>
+        public async Task<OwnerAccount> OwnerResolveAsync(string identifier)
+        {
+            try
+            {
+                var json = await _rpc.RpcAsync("cashier_owner_resolve",
+                    "{\"p_identifier\":" + JsonString(identifier) + "}").ConfigureAwait(false);
+                using (var doc = JsonDocument.Parse(json))
+                {
+                    var root = doc.RootElement;
+                    var who = new OwnerAccount
+                    {
+                        Ok = Bool(root, "ok"),
+                        UserId = Str(root, "user_id"),
+                        FullName = Str(root, "full_name"),
+                        Email = Str(root, "email"),
+                        Username = Str(root, "username"),
+                        Phone = Str(root, "phone"),
+                        Role = Str(root, "role"),
+                        AccountStatus = Str(root, "account_status"),
+                        OwnerExempt = Bool(root, "owner_exempt"),
+                        Lifetime = Bool(root, "lifetime"),
+                        Plan = Str(root, "plan"),
+                        ExpiresAt = Date(root, "expires_at"),
+                    };
+                    JsonElement shops;
+                    if (root.TryGetProperty("shops", out shops) && shops.ValueKind == JsonValueKind.Array)
+                    {
+                        foreach (var shop in shops.EnumerateArray())
+                        {
+                            var name = Str(shop, "name");
+                            if (!string.IsNullOrEmpty(name)) who.Shops.Add(name);
+                        }
+                    }
+                    return who;
+                }
+            }
+            catch (RpcException ex)
+            {
+                return new OwnerAccount { Ok = false, Reason = RefusalReason(ex.Body) ?? "SERVER_" + ex.StatusCode, Error = ex.Message };
+            }
+            catch (Exception ex)
+            {
+                return new OwnerAccount { Ok = false, Reason = "NETWORK", Error = ex.Message };
+            }
         }
 
         /// <summary>Owner panel: activate a customer by email, phone or username. months null = lifetime.</summary>

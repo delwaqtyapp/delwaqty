@@ -66,8 +66,9 @@ class MinVersionGate extends ConsumerStatefulWidget {
 class _MinVersionGateState extends ConsumerState<MinVersionGate>
     with WidgetsBindingObserver {
   bool _blocked = false;
-  bool _noBuild = false;
-  bool _busy = false;
+  // The nested route is built once, so its inputs are notifiers.
+  final ValueNotifier<bool> _noBuild = ValueNotifier<bool>(false);
+  final ValueNotifier<bool> _busy = ValueNotifier<bool>(false);
 
   @override
   void initState() {
@@ -80,6 +81,8 @@ class _MinVersionGateState extends ConsumerState<MinVersionGate>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     minVersionBlocked.value = false;
+    _busy.dispose();
+    _noBuild.dispose();
     super.dispose();
   }
 
@@ -107,17 +110,15 @@ class _MinVersionGateState extends ConsumerState<MinVersionGate>
   }
 
   Future<void> _update(BuildContext screenContext) async {
-    if (_busy) return;
-    setState(() {
-      _busy = true;
-      _noBuild = false;
-    });
+    if (_busy.value) return;
+    _busy.value = true;
+    _noBuild.value = false;
     try {
       final flavor = ref.read(appFlavorProvider);
       final result = await (widget.checkUpdate ?? checkForOtaUpdate)(flavor);
       if (!mounted) return;
       if (!result.needsUpdate) {
-        setState(() => _noBuild = true);
+        _noBuild.value = true;
         return;
       }
       if (!screenContext.mounted) return;
@@ -133,9 +134,9 @@ class _MinVersionGateState extends ConsumerState<MinVersionGate>
         ),
       );
     } catch (_) {
-      if (mounted) setState(() => _noBuild = true);
+      if (mounted) _noBuild.value = true;
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) _busy.value = false;
     }
   }
 
@@ -152,10 +153,16 @@ class _MinVersionGateState extends ConsumerState<MinVersionGate>
             child: HeroControllerScope.none(
               child: Navigator(
                 onGenerateRoute: (_) => MaterialPageRoute<void>(
-                  builder: (routeContext) => _MinVersionScreen(
-                    busy: _busy,
-                    noBuild: _noBuild,
-                    onUpdate: () => _update(routeContext),
+                  builder: (routeContext) => ValueListenableBuilder<bool>(
+                    valueListenable: _busy,
+                    builder: (_, busy, _) => ValueListenableBuilder<bool>(
+                      valueListenable: _noBuild,
+                      builder: (_, noBuild, _) => _MinVersionScreen(
+                        busy: busy,
+                        noBuild: noBuild,
+                        onUpdate: () => _update(routeContext),
+                      ),
+                    ),
                   ),
                 ),
               ),

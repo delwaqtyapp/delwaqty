@@ -181,4 +181,59 @@ void main() {
     );
     expect(shown, isFalse);
   });
+
+  testWidgets('shows the not-ready text when no newer build is published', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          debugShowCheckedModeBanner: false,
+          locale: const Locale('ar'),
+          localizationsDelegates: const [
+            AppLocalizations.delegate,
+            GlobalMaterialLocalizations.delegate,
+            GlobalWidgetsLocalizations.delegate,
+            GlobalCupertinoLocalizations.delegate,
+          ],
+          supportedLocales: const [Locale('en'), Locale('ar')],
+          builder: (context, child) => MinVersionGate(
+            loadMinimum: () async => 26,
+            loadCurrent: () async => 25,
+            checkUpdate: (_) async => const OtaCheckResult(
+              current: 25,
+              latest: 25,
+              needsUpdate: false,
+            ),
+            child: child,
+          ),
+          home: const Scaffold(body: Center(child: Text('home'))),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.text('مفيش نسخة جديدة جاهزة لسه. جرّب كمان شوية.'),
+      findsNothing,
+    );
+    expect(
+      find.text(
+        'النسخة اللي معاك قديمة ومش هتشتغل معانا كويس. حدّث دلوقتي وكمّل.',
+      ),
+      findsOneWidget,
+    );
+    await tester.tap(find.widgetWithText(FilledButton, 'تحديث الآن'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('مفيش نسخة جديدة جاهزة لسه. جرّب كمان شوية.'),
+      findsOneWidget,
+    );
+    expect(
+      find.text(
+        'النسخة اللي معاك قديمة ومش هتشتغل معانا كويس. حدّث دلوقتي وكمّل.',
+      ),
+      findsNothing,
+    );
+    expect(find.widgetWithText(FilledButton, 'تحديث الآن'), findsOneWidget);
+  });
 }

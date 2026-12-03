@@ -47,7 +47,7 @@ DECLARE
     'restaurant','cafe','juice_shop','bakery','sweets','grocery','supermarket',
     'fruits','vegetables','butcher','meat','seafood','dairy','spices','general',
     'electronics','mobile','fashion','clothing','shoes','accessories','perfumes',
-    'flowers','petShop','furniture','home','advertising'];
+    'flowers','petShop','furniture','home'];
   v_simple text[] := ARRAY[
     'food','service','home_services','plumbing','electrical','cleaning','handyman',
     'carpentry','ac_maintenance','painting','pest_control','appliance_repair',
@@ -180,9 +180,15 @@ RESET ROLE;
 -- the auth user the edge would create (service key writes app_metadata, S3)
 update zz444 set provision = (select id from public.staff_provisioning
   where merchant_id = (select merchant from zz444) and state = 'pending');
-insert into auth.users(id, email, created_at, raw_app_meta_data)
+-- encrypted_password is set here on purpose: the edge creates the user WITH a
+-- password, so the digest complete captures is a real md5. A real GoTrue
+-- auth.users already carries this column (nullable, no default), so leaving it
+-- out leaves it NULL and complete stores a NULL digest - which is what this
+-- fixture used to do in the harness (#1421).
+insert into auth.users(id, email, created_at, raw_app_meta_data, encrypted_password)
 select (select staffuser from zz444), 'staff_zz444a@delwaqty.app', now(),
-       jsonb_build_object('staff_provisioning', (select provision from zz444));
+       jsonb_build_object('staff_provisioning', (select provision from zz444)),
+       'zz444-initial-hash';
 
 -- complete as the owner (REAL authenticated role)
 SET LOCAL ROLE authenticated;

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:ui' show PlatformDispatcher;
 
 import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
@@ -509,10 +510,27 @@ class PushNotificationService {
     }
   }
 
-  void _handleForegroundMessage(RemoteMessage message) {
+  Future<void> _handleForegroundMessage(RemoteMessage message) async {
     _logger.i('Foreground message: ${message.notification?.title}');
     if (!_audienceMatches(message.data)) return;
+    // A muted chat room suppresses its in-app message alert. Calls always
+    // alert; muting never silences an incoming call.
+    if (message.data['message_type'] != 'call' &&
+        await _isRoomMuted(message.data['chat_room_id'] as String?)) {
+      return;
+    }
     _showNotification(message);
+  }
+
+  /// True when the chat room is muted from its options sheet.
+  Future<bool> _isRoomMuted(String? roomId) async {
+    if (roomId == null || roomId.isEmpty) return false;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      return prefs.getBool('chat_muted_$roomId') ?? false;
+    } catch (_) {
+      return false;
+    }
   }
 
   void _handleBackgroundMessage(RemoteMessage message) {

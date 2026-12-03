@@ -4230,10 +4230,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get chatSearchInChat => 'Search in chat';
 
   @override
-  String get chatMuteNotifications => 'Mute notifications';
+  String get chatMuteNotifications => 'Mute message alerts';
 
   @override
-  String get chatUnmuteNotifications => 'Unmute notifications';
+  String get chatUnmuteNotifications => 'Unmute message alerts';
 
   @override
   String get chatSwipeToCancel => 'Swipe left to cancel';

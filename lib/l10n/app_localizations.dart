@@ -8111,13 +8111,13 @@ abstract class AppLocalizations {
   /// No description provided for @chatMuteNotifications.
   ///
   /// In en, this message translates to:
-  /// **'Mute notifications'**
+  /// **'Mute message alerts'**
   String get chatMuteNotifications;
 
   /// No description provided for @chatUnmuteNotifications.
   ///
   /// In en, this message translates to:
-  /// **'Unmute notifications'**
+  /// **'Unmute message alerts'**
   String get chatUnmuteNotifications;
 
   /// No description provided for @chatSwipeToCancel.

@@ -4196,10 +4196,10 @@ class AppLocalizationsAr extends AppLocalizations {
   String get chatSearchInChat => 'بحث في المحادثة';
 
   @override
-  String get chatMuteNotifications => 'كتم الإشعارات';
+  String get chatMuteNotifications => 'كتم تنبيهات الرسائل';
 
   @override
-  String get chatUnmuteNotifications => 'تشغيل الإشعارات';
+  String get chatUnmuteNotifications => 'إلغاء كتم تنبيهات الرسائل';
 
   @override
   String get chatSwipeToCancel => 'اسحب لليسار للإلغاء';

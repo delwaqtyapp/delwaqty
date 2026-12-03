@@ -201,25 +201,38 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
   ) {
     final metaRole = (msg.metaData?['sender_role'] as String?)?.trim() ?? '';
     final rawType = metaRole.isNotEmpty ? metaRole : msg.senderType.trim();
+
+    // Security (crown spoofing): the sender's real role on their users row is
+    // authoritative. Client-written meta (sender_role / sender_type) can only
+    // downgrade it, never claim admin.
+    final dbRole = (senderProfile['role'] as String?)?.trim() ?? '';
+    final dbType = (senderProfile['user_type'] as String?)?.trim() ?? '';
+    if (dbRole.isNotEmpty || dbType.isNotEmpty) {
+      if (const {
+        'admin',
+        'owner',
+        'super_admin',
+        'country_admin',
+        'governorate_admin',
+        'center_admin',
+        'village_admin',
+      }.contains(dbRole)) {
+        return 'admin';
+      }
+      if (dbRole == 'driver' || dbType == 'driver') return 'driver';
+      if (dbRole == 'merchant' ||
+          dbRole == 'provider' ||
+          dbType == 'merchant' ||
+          dbType == 'provider') {
+        return 'provider';
+      }
+      return 'customer';
+    }
+
+    // Profile not loaded yet: fall back to the message's own claims.
     if (rawType == 'admin' || msg.isFromAdmin) return 'admin';
     if (rawType == 'driver') return 'driver';
     if (rawType == 'provider' || rawType == 'merchant') return 'provider';
-    if (rawType == 'customer') return 'customer';
-
-    final dbRole = (senderProfile['role'] as String?)?.trim() ?? '';
-    if (const {
-      'admin',
-      'owner',
-      'super_admin',
-      'country_admin',
-      'governorate_admin',
-      'center_admin',
-      'village_admin',
-    }.contains(dbRole)) {
-      return 'admin';
-    }
-    if (dbRole == 'driver') return 'driver';
-    if (dbRole == 'merchant' || dbRole == 'provider') return 'provider';
     return 'customer';
   }
 
@@ -547,7 +560,26 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
       'admin' => (Icons.support_agent_rounded, Colors.teal),
       _ => (Icons.person_outline_rounded, cs.primary),
     };
-    final label = chatOriginLabel(l10n, room);
+    var label = chatOriginLabel(l10n, room);
+    if (room.originType == 'provider' && !label.contains('·')) {
+      final me = _currentUser()?.id;
+      final peerId = room.participantIds.firstWhere(
+        (id) => id != me,
+        orElse: () => '',
+      );
+      final peerCategory =
+          (ref
+                      .watch(chatRoomUserProvider(peerId))
+                      .asData
+                      ?.value['active_provider_category']
+                  as String?)
+              ?.trim() ??
+          '';
+      if (peerCategory.isNotEmpty) {
+        label =
+            '$label · ${providerCategoryLabel(l10n, peerCategory) ?? peerCategory}';
+      }
+    }
     return Align(
       child: Container(
         margin: const EdgeInsets.only(top: 10),
@@ -592,74 +624,89 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
       context: context,
       showDragHandle: true,
       builder: (sheetContext) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: const Icon(Icons.search_rounded),
-              title: Text(l10n.chatSearchInChat),
-              onTap: () {
-                Navigator.of(sheetContext).pop();
-                setState(() => _isSearching = true);
-              },
-            ),
-            ListTile(
-              leading: Icon(
-                _muted
-                    ? Icons.notifications_active_outlined
-                    : Icons.notifications_off_outlined,
-              ),
-              title: Text(
-                _muted
-                    ? l10n.chatUnmuteNotifications
-                    : l10n.chatMuteNotifications,
-              ),
-              onTap: () async {
-                Navigator.of(sheetContext).pop();
-                final next = !_muted;
-                setState(() => _muted = next);
-                try {
-                  final prefs = await SharedPreferences.getInstance();
-                  await prefs.setBool(_muteKey, next);
-                } catch (_) {}
-              },
-            ),
-            if (isAdminPanel || canCloseOrderChat)
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
               ListTile(
-                key: canCloseOrderChat && !isAdminPanel
-                    ? const ValueKey('orderChatClose')
-                    : null,
-                leading: const Icon(Icons.lock_outline_rounded),
-                title: Text(
-                  canCloseOrderChat && !isAdminPanel
-                      ? l10n.orderChatClose
-                      : l10n.closeChat,
-                ),
+                leading: const Icon(Icons.search_rounded),
+                title: Text(l10n.chatSearchInChat),
                 onTap: () {
                   Navigator.of(sheetContext).pop();
-                  if (canCloseOrderChat && !isAdminPanel) {
-                    _confirmCloseOrderChat();
-                  } else {
-                    _confirmCloseChat();
-                  }
+                  setState(() => _isSearching = true);
                 },
               ),
-            if (isAdminPanel)
               ListTile(
-                leading: Icon(Icons.delete_outline_rounded, color: cs.error),
+                leading: Icon(
+                  _muted
+                      ? Icons.notifications_active_outlined
+                      : Icons.notifications_off_outlined,
+                ),
                 title: Text(
-                  l10n.deleteChat,
-                  style: TextStyle(
-                    color: cs.error,
-                    fontWeight: FontWeight.w600,
+                  _muted
+                      ? l10n.chatUnmuteNotifications
+                      : l10n.chatMuteNotifications,
+                ),
+                onTap: () async {
+                  Navigator.of(sheetContext).pop();
+                  final next = !_muted;
+                  setState(() => _muted = next);
+                  try {
+                    final prefs = await SharedPreferences.getInstance();
+                    await prefs.setBool(_muteKey, next);
+                  } catch (_) {}
+                },
+              ),
+              if (isAdminPanel || canCloseOrderChat)
+                ListTile(
+                  key: canCloseOrderChat && !isAdminPanel
+                      ? const ValueKey('orderChatClose')
+                      : null,
+                  leading: const Icon(Icons.lock_outline_rounded),
+                  title: Text(
+                    canCloseOrderChat && !isAdminPanel
+                        ? l10n.orderChatClose
+                        : l10n.closeChat,
+                  ),
+                  onTap: () {
+                    Navigator.of(sheetContext).pop();
+                    if (canCloseOrderChat && !isAdminPanel) {
+                      _confirmCloseOrderChat();
+                    } else {
+                      _confirmCloseChat();
+                    }
+                  },
+                ),
+              if (isAdminPanel)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+                  child: Material(
+                    color: cs.errorContainer,
+                    borderRadius: BorderRadius.circular(14),
+                    child: ListTile(
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      leading: Icon(
+                        Icons.delete_outline_rounded,
+                        color: cs.onErrorContainer,
+                      ),
+                      title: Text(
+                        l10n.deleteChat,
+                        style: TextStyle(
+                          color: cs.onErrorContainer,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      onTap: () {
+                        Navigator.of(sheetContext).pop();
+                        _confirmDeleteChat();
+                      },
+                    ),
                   ),
                 ),
-                onTap: () {
-                  Navigator.of(sheetContext).pop();
-                  _confirmDeleteChat();
-                },
-              ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -719,7 +766,7 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
         if (visible.isEmpty) {
           return Center(
             child: Text(
-              l10n.chatNoSearchResults,
+              _searchQuery.isEmpty ? l10n.noMessages : l10n.chatNoSearchResults,
               style: Theme.of(context).textTheme.bodyMedium,
             ),
           );
@@ -908,6 +955,15 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
               runSpacing: 4,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
+                if (!isMe && senderName.isNotEmpty)
+                  Text(
+                    senderName,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w800,
+                      color: peerAccent,
+                    ),
+                  ),
                 Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 7,
@@ -1211,6 +1267,7 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
 
   Widget _voiceButton(ColorScheme cs, AppLocalizations l10n, User? user) {
     return GestureDetector(
+      key: const ValueKey('chatVoice'),
       onLongPressStart: (_) async {
         await _startRecording(l10n, user);
       },

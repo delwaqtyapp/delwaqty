@@ -12,6 +12,9 @@ namespace Delwaqty.Pos.Core.Tests
     {
         public readonly List<(HttpMethod Method, string Url, string Body)> Requests =
             new List<(HttpMethod, string, string)>();
+
+        /// <summary>The Authorization header each request carried, when it carried one.</summary>
+        public readonly List<string> Authorizations = new List<string>();
         private readonly Queue<(HttpStatusCode Code, string Body)> _responses =
             new Queue<(HttpStatusCode, string)>();
         private readonly Queue<Exception> _throws = new Queue<Exception>();
@@ -36,6 +39,8 @@ namespace Delwaqty.Pos.Core.Tests
         {
             var body = request.Content == null ? null : await request.Content.ReadAsStringAsync();
             Requests.Add((request.Method, request.RequestUri.ToString(), body));
+            Authorizations.Add(request.Headers.Authorization == null
+                ? null : request.Headers.Authorization.ToString());
             if (_throws.Count > 0) throw _throws.Dequeue();
             if (_responses.Count == 0)
                 return new HttpResponseMessage(HttpStatusCode.NotFound) { Content = new StringContent("{}") };

@@ -136,6 +136,76 @@ namespace Delwaqty.Pos.Core.Sync
                 ",\"p_closing_cash\":" + closingCash.ToString(System.Globalization.CultureInfo.InvariantCulture) + DeviceTail() + "}");
         }
 
+        /// <summary>
+        /// The receipt profile (669): shop name, phone, address, logo, the owner's name,
+        /// the till's own name and the storage path of the shop's own InstaPay QR picture.
+        /// Returned only to a live cashier actor of this shop; the device tail rides along
+        /// the same way push and close send it.
+        /// </summary>
+        public Task<string> ReceiptProfile(string merchantId)
+        {
+            return RpcAsync("cashier_receipt_profile",
+                "{\"p_merchant_id\":" + JsonString(merchantId) + DeviceTail() + "}");
+        }
+
+        /// <summary>
+        /// Owner only: record the storage path of this shop's own InstaPay QR picture
+        /// (uploaded to cashier-receipts/&lt;merchant&gt;/). Null removes it.
+        /// </summary>
+        public Task<string> SetInstapayQr(string merchantId, string path)
+        {
+            return RpcAsync("cashier_receipt_set_instapay_qr",
+                "{\"p_merchant_id\":" + JsonString(merchantId) +
+                ",\"p_path\":" + (path == null ? "null" : JsonString(path)) + "}");
+        }
+
+        /// <summary>Owner only: switch the app-download QR on the receipt on or off.</summary>
+        public Task<string> SetReceiptAppQr(string merchantId, bool enabled)
+        {
+            return RpcAsync("cashier_receipt_settings_set",
+                "{\"p_merchant_id\":" + JsonString(merchantId) +
+                ",\"p_app_qr_enabled\":" + (enabled ? "true" : "false") + "}");
+        }
+
+        /// <summary>The project URL this client talks to (used to pin picture hosts).</summary>
+        public string BaseUrl { get { return _baseUrl; } }
+
+        /// <summary>
+        /// Download an object from a private bucket as this user (the storage read policy
+        /// decides). Returns the bytes, or null when the server refuses or the call fails -
+        /// the caller keeps its cached copy. Every path segment is escaped, so an odd
+        /// character in an object name can never reshape the URL.
+        /// </summary>
+        public async Task<byte[]> StorageDownloadAsync(string bucket, string path)
+        {
+            try
+            {
+                using (var req = new HttpRequestMessage(HttpMethod.Get,
+                    _baseUrl + "/storage/v1/object/authenticated/" + Uri.EscapeDataString(bucket) +
+                    "/" + EscapePath(path)))
+                {
+                    req.Headers.Add("apikey", _anonKey);
+                    if (AccessToken != null)
+                        req.Headers.Authorization =
+                            new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", AccessToken);
+                    using (var res = await _http.SendAsync(req).ConfigureAwait(false))
+                    {
+                        if (!res.IsSuccessStatusCode) return null;
+                        return await res.Content.ReadAsByteArrayAsync().ConfigureAwait(false);
+                    }
+                }
+            }
+            catch { return null; }
+        }
+
+        private static string EscapePath(string path)
+        {
+            if (string.IsNullOrEmpty(path)) return "";
+            var parts = path.Split('/');
+            for (var i = 0; i < parts.Length; i++) parts[i] = Uri.EscapeDataString(parts[i]);
+            return string.Join("/", parts);
+        }
+
         /// <summary>PostgREST read (GET). Returns the raw JSON body.</summary>
         public async Task<string> RestGetAsync(string pathAndQuery)
         {

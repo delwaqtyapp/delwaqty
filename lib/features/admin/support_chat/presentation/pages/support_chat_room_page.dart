@@ -34,6 +34,7 @@ import 'package:delwaqty/core/config/app_mode_provider.dart';
 import 'package:delwaqty/domain/entities/user.dart';
 import 'package:delwaqty/shared/widgets/app_loader.dart';
 import 'package:delwaqty/features/admin/support_chat/presentation/widgets/voice_hold_button.dart';
+import 'package:delwaqty/features/admin/support_chat/presentation/widgets/voice_recording_bar.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
 
@@ -61,6 +62,7 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
   bool _isSearching = false;
   bool _muted = false;
   bool _recordWillCancel = false;
+  final _holdToken = VoiceHoldToken();
   DateTime? _recordStartedAt;
   Timer? _recordTicker;
   Duration _recordElapsed = Duration.zero;
@@ -104,15 +106,18 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
     }
     _recordTicker?.cancel();
     if (_isRecording) {
+      // dispose() cannot await: stop, delete the temp file and dispose the
+      // recorder in order inside the future.
+      unawaited(stopRecorderAndDelete(_recorder));
+    } else {
       unawaited(
-        _recorder.stop().then((_) => null, onError: (Object _) => null),
+        _recorder.dispose().then((_) => null, onError: (Object _) => null),
       );
     }
     _messageController.dispose();
     _searchController.dispose();
     _focusNode.dispose();
     _scrollController.dispose();
-    _recorder.dispose();
     super.dispose();
   }
 
@@ -1149,7 +1154,10 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
               ],
               Expanded(
                 child: _isRecording
-                    ? _recordingBar(cs, l10n, user)
+                    ? VoiceRecordingBar(
+                        elapsed: _recordElapsed,
+                        willCancel: _recordWillCancel,
+                      )
                     : TextField(
                         controller: _messageController,
                         focusNode: _focusNode,
@@ -1239,9 +1247,13 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
       key: const ValueKey('chatVoice'),
       recording: _isRecording,
       willCancel: _recordWillCancel,
-      onStart: () => unawaited(_startRecording(l10n, user)),
+      onStart: () {
+        final token = _holdToken.begin();
+        unawaited(_startRecording(l10n, user, token));
+      },
       onCancelChanged: (cancel) => setState(() => _recordWillCancel = cancel),
       onEnd: (cancelled) {
+        _holdToken.end();
         if (cancelled) {
           unawaited(_cancelRecording());
         } else {
@@ -1250,50 +1262,8 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
       },
       backgroundColor: AppColors.chatBrandPurple,
       cancelColor: cs.error,
+      onCancelColor: cs.onError,
       idleColor: cs.surfaceContainerHighest,
-    );
-  }
-
-  Widget _recordingBar(ColorScheme cs, AppLocalizations l10n, User? user) {
-    final secs = _recordElapsed.inSeconds;
-    final label = '${secs ~/ 60}:${(secs % 60).toString().padLeft(2, '0')}';
-    final rtl = Directionality.of(context) == TextDirection.rtl;
-    return Row(
-      children: [
-        Icon(
-          rtl
-              ? Icons.keyboard_arrow_right_rounded
-              : Icons.keyboard_arrow_left_rounded,
-          size: 18,
-          color: _recordWillCancel ? cs.error : cs.onSurfaceVariant,
-        ),
-        Expanded(
-          child: Text(
-            rtl ? l10n.chatSwipeToCancelRtl : l10n.chatSwipeToCancel,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: 12,
-              color: _recordWillCancel ? cs.error : cs.onSurfaceVariant,
-            ),
-          ),
-        ),
-        Container(
-          width: 9,
-          height: 9,
-          decoration: const BoxDecoration(
-            color: Colors.red,
-            shape: BoxShape.circle,
-          ),
-        ),
-        const SizedBox(width: 4),
-        Text(
-          label,
-          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
-        ),
-        const SizedBox(width: 8),
-        const _RecordingWave(),
-      ],
     );
   }
 
@@ -1354,7 +1324,11 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
     );
   }
 
-  Future<void> _startRecording(AppLocalizations l10n, User? user) async {
+  Future<void> _startRecording(
+    AppLocalizations l10n,
+    User? user,
+    int token,
+  ) async {
     if (user == null || _isRecording) return;
     if (!await Permission.microphone.request().isGranted) return;
 
@@ -1384,6 +1358,15 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
       _recordTicker?.cancel();
       _recordStartedAt = null;
       setState(() => _isRecording = false);
+      return;
+    }
+    // The hold may have ended (or been stolen by the permission dialog)
+    // while permission, the temp dir or the recorder were being awaited. A
+    // start that finishes after the release would record unattended, so
+    // discard it: the matching stop/send on release was a no-op because
+    // _isRecording was not set yet.
+    if (!_holdToken.isCurrent(token)) {
+      await _cancelRecording();
     }
   }
 
@@ -1798,52 +1781,6 @@ class _PeerTypingLabel extends ConsumerWidget {
             ),
           ),
         ),
-      ),
-    );
-  }
-}
-
-// Animated bars shown in the composer while a voice note is recording.
-class _RecordingWave extends StatefulWidget {
-  const _RecordingWave();
-
-  @override
-  State<_RecordingWave> createState() => _RecordingWaveState();
-}
-
-class _RecordingWaveState extends State<_RecordingWave>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _c = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 900),
-  )..repeat(reverse: true);
-
-  @override
-  void dispose() {
-    _c.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    const base = [4.0, 8, 12, 7, 14, 9, 5, 11, 6, 13, 8, 4];
-    return AnimatedBuilder(
-      animation: _c,
-      builder: (context, _) => Row(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          for (var i = 0; i < base.length; i++)
-            Container(
-              width: 2.5,
-              height: base[i] * (0.7 + 0.5 * _c.value),
-              margin: const EdgeInsets.symmetric(horizontal: 1),
-              decoration: BoxDecoration(
-                color: AppColors.chatBrandPurple,
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-        ],
       ),
     );
   }

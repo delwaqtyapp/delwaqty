@@ -1,5 +1,9 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mocktail/mocktail.dart';
+import 'package:record/record.dart';
 import 'package:delwaqty/features/admin/support_chat/presentation/widgets/voice_hold_button.dart';
 
 class _Harness extends StatefulWidget {
@@ -48,6 +52,7 @@ class _HarnessState extends State<_Harness> {
                   }),
                   backgroundColor: Colors.purple,
                   cancelColor: Colors.red,
+                  onCancelColor: Colors.white,
                   idleColor: Colors.grey,
                 ),
               ],
@@ -111,4 +116,121 @@ void main() {
     await _hold(tester, drag: const Offset(-120, 0));
     expect(log, ['start', 'cancel']);
   });
+
+  // Regression: the release must decide send-vs-cancel from the drop point
+  // in the event itself. Moving and releasing without an intermediate pump
+  // leaves the willCancel prop stale; deciding from it would SEND a
+  // recording the user dragged out to cancel.
+  testWidgets('release without an intermediate pump still cancels (LTR)', (
+    tester,
+  ) async {
+    final log = <String>[];
+    await tester.pumpWidget(_Harness(log: log));
+    final g = await tester.startGesture(
+      tester.getCenter(find.byKey(const ValueKey('chatVoice'))),
+    );
+    await tester.pump(const Duration(milliseconds: 700));
+    await g.moveBy(const Offset(-120, 0));
+    await g.up();
+    await tester.pump();
+    expect(log, ['start', 'cancel']);
+  });
+
+  testWidgets('release without an intermediate pump still cancels (RTL)', (
+    tester,
+  ) async {
+    final log = <String>[];
+    await tester.pumpWidget(_Harness(log: log, rtl: true));
+    final g = await tester.startGesture(
+      tester.getCenter(find.byKey(const ValueKey('chatVoice'))),
+    );
+    await tester.pump(const Duration(milliseconds: 700));
+    await g.moveBy(const Offset(120, 0));
+    await g.up();
+    await tester.pump();
+    expect(log, ['start', 'cancel']);
+  });
+
+  testWidgets('cancel state uses onCancelColor for dark-mode contrast', (
+    tester,
+  ) async {
+    final scheme = ThemeData.dark().colorScheme;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData.dark(),
+        home: Scaffold(
+          body: VoiceHoldButton(
+            recording: true,
+            willCancel: true,
+            onStart: () {},
+            onCancelChanged: (_) {},
+            onEnd: (_) {},
+            backgroundColor: Colors.purple,
+            cancelColor: scheme.error,
+            onCancelColor: scheme.onError,
+            idleColor: Colors.grey,
+          ),
+        ),
+      ),
+    );
+    final icon = tester.widget<Icon>(find.byIcon(Icons.delete_outline_rounded));
+    expect(icon.color, scheme.onError);
+  });
+
+  group('VoiceHoldToken', () {
+    test(
+      'current after begin, orphaned after end, revalidated by new begin',
+      () {
+        final token = VoiceHoldToken();
+        final a = token.begin();
+        expect(token.isCurrent(a), isTrue);
+        token.end();
+        expect(token.isCurrent(a), isFalse);
+        final b = token.begin();
+        expect(token.isCurrent(b), isTrue);
+        expect(token.isCurrent(a), isFalse);
+        token.end();
+        expect(token.isCurrent(b), isFalse);
+      },
+    );
+  });
+
+  group('stopRecorderAndDelete', () {
+    late Directory tmp;
+
+    setUp(() async {
+      tmp = await Directory.systemTemp.createTemp('voice_hold_test');
+    });
+
+    tearDown(() async {
+      if (tmp.existsSync()) await tmp.delete(recursive: true);
+    });
+
+    test('stops, deletes the temp file, then disposes, in order', () async {
+      final recorder = _MockRecorder();
+      final file = File('${tmp.path}/voice_1.m4a');
+      await file.writeAsBytes(const [1, 2, 3]);
+      final calls = <String>[];
+      when(() => recorder.stop()).thenAnswer((_) async {
+        calls.add('stop');
+        return file.path;
+      });
+      when(() => recorder.dispose()).thenAnswer((_) async {
+        calls.add('dispose');
+      });
+      await stopRecorderAndDelete(recorder);
+      expect(calls, ['stop', 'dispose']);
+      expect(file.existsSync(), isFalse);
+    });
+
+    test('still disposes when stop throws', () async {
+      final recorder = _MockRecorder();
+      when(() => recorder.stop()).thenThrow(StateError('gone'));
+      when(() => recorder.dispose()).thenAnswer((_) async {});
+      await stopRecorderAndDelete(recorder);
+      verify(() => recorder.dispose()).called(1);
+    });
+  });
 }
+
+class _MockRecorder extends Mock implements AudioRecorder {}

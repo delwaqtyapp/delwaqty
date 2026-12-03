@@ -1901,6 +1901,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get favoriteMerchants => 'Merchants';
 
   @override
+  String get favoriteProviders => 'Providers';
+
+  @override
   String get favoriteProducts => 'Products';
 
   @override
@@ -1909,6 +1912,18 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get noFavoritesMessage =>
       'Tap the heart icon on any merchant or product to save it here.';
+
+  @override
+  String get noFavoriteProvidersMessage =>
+      'Tap the heart on any service provider to save it here.';
+
+  @override
+  String get noFavoriteMerchantsMessage =>
+      'Tap the heart on any store to save it here.';
+
+  @override
+  String get noFavoriteProductsMessage =>
+      'Tap the heart on any product to save it here.';
 
   @override
   String get addedToFavorites => 'Added to favorites';

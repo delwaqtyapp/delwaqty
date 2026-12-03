@@ -851,9 +851,11 @@ void main() {
     });
 
     test('FavoriteType enum has all values', () {
-      expect(FavoriteType.values.length, 2);
+      expect(FavoriteType.values.length, 4);
       expect(FavoriteType.merchant.name, 'merchant');
       expect(FavoriteType.product.name, 'product');
+      expect(FavoriteType.provider.name, 'provider');
+      expect(FavoriteType.driver.name, 'driver');
     });
 
     test('fromJson roundtrip preserves data', () {

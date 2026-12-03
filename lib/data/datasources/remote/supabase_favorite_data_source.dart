@@ -23,14 +23,31 @@ class SupabaseFavoriteDataSource {
 
   String? get _userId => _client.auth.currentUser?.id;
 
+  /// Which column holds the target for a favorite type. The table keeps one
+  /// nullable column per kind so the foreign keys stay real.
+  static String columnFor(FavoriteType type) => switch (type) {
+    FavoriteType.product => 'product_id',
+    FavoriteType.merchant => 'merchant_id',
+    FavoriteType.provider => 'provider_id',
+    FavoriteType.driver => 'driver_id',
+  };
+
   Favorite _fromRow(Map<String, dynamic> row) {
+    final type = row['product_id'] != null
+        ? FavoriteType.product
+        : row['provider_id'] != null
+        ? FavoriteType.provider
+        : row['driver_id'] != null
+        ? FavoriteType.driver
+        : FavoriteType.merchant;
     return Favorite(
       id: row['id'] as String,
       targetId:
-          row['product_id'] as String? ?? row['merchant_id'] as String? ?? '',
-      type: row['product_id'] != null
-          ? FavoriteType.product
-          : FavoriteType.merchant,
+          row[columnFor(type)] as String? ??
+          row['product_id'] as String? ??
+          row['merchant_id'] as String? ??
+          '',
+      type: type,
       createdAt: DateTime.parse(row['created_at'] as String),
     );
   }
@@ -42,10 +59,8 @@ class SupabaseFavoriteDataSource {
 
       var query = _client.from(_tableName).select().eq('user_id', userId);
 
-      if (type == FavoriteType.product) {
-        query = query.not('product_id', 'is', null);
-      } else if (type == FavoriteType.merchant) {
-        query = query.not('merchant_id', 'is', null);
+      if (type != null) {
+        query = query.not(columnFor(type), 'is', null);
       }
 
       final data = await query.order('created_at', ascending: false).limit(200);
@@ -63,9 +78,7 @@ class SupabaseFavoriteDataSource {
       final userId = _userId;
       if (userId == null) return false;
 
-      final column = type == FavoriteType.product
-          ? 'product_id'
-          : 'merchant_id';
+      final column = columnFor(type);
       final data = await _client
           .from(_tableName)
           .select('id')
@@ -87,9 +100,7 @@ class SupabaseFavoriteDataSource {
       final userId = _userId;
       if (userId == null) throw Exception('User not authenticated');
 
-      final column = type == FavoriteType.product
-          ? 'product_id'
-          : 'merchant_id';
+      final column = columnFor(type);
       final existing = await _client
           .from(_tableName)
           .select('id')

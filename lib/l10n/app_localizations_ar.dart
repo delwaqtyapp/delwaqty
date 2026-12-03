@@ -1891,6 +1891,9 @@ class AppLocalizationsAr extends AppLocalizations {
   String get favoriteMerchants => 'المتاجر';
 
   @override
+  String get favoriteProviders => 'مقدمو الخدمة';
+
+  @override
   String get favoriteProducts => 'المنتجات';
 
   @override
@@ -1899,6 +1902,18 @@ class AppLocalizationsAr extends AppLocalizations {
   @override
   String get noFavoritesMessage =>
       'اضغط على أيقونة القلب على أي متجر أو منتج وحفظه هنا.';
+
+  @override
+  String get noFavoriteProvidersMessage =>
+      'اضغط على أيقونة القلب على أي مقدم خدمة واحفظه هنا.';
+
+  @override
+  String get noFavoriteMerchantsMessage =>
+      'اضغط على أيقونة القلب على أي متجر واحفظه هنا.';
+
+  @override
+  String get noFavoriteProductsMessage =>
+      'اضغط على أيقونة القلب على أي منتج واحفظه هنا.';
 
   @override
   String get addedToFavorites => 'تمت الإضافة للمفضلة';

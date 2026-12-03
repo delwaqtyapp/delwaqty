@@ -547,6 +547,12 @@ class _AdminProfilePageState extends ConsumerState<AdminManagementProfilePage> {
             style: TextStyle(
               color: Theme.of(context).colorScheme.onSurfaceVariant,
             ),
+            // At large text scales a full-scale label wraps mid-word and
+            // leaves an orphan letter ("البريد الإلكترون" / "ي"); grow the
+            // label slower so words stay whole.
+            textScaler: TextScaler.linear(
+              MediaQuery.textScalerOf(context).scale(1.0).clamp(1.0, 1.5),
+            ),
           ),
         ),
         // Emails wrap cleanly after the '@' instead of mid-word.

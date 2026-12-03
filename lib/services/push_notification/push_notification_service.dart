@@ -50,7 +50,28 @@ final FlutterLocalNotificationsPlugin _localNotifications =
     FlutterLocalNotificationsPlugin();
 
 @pragma('vm:entry-point')
-Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
+Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) =>
+    _backgroundHandler(message, AppFlavor.customer);
+
+@pragma('vm:entry-point')
+Future<void> firebaseMessagingBackgroundHandlerAdmin(RemoteMessage message) =>
+    _backgroundHandler(message, AppFlavor.admin);
+
+@pragma('vm:entry-point')
+Future<void> firebaseMessagingBackgroundHandlerDriver(RemoteMessage message) =>
+    _backgroundHandler(message, AppFlavor.driver);
+
+@pragma('vm:entry-point')
+Future<void> firebaseMessagingBackgroundHandlerProvider(
+  RemoteMessage message,
+) => _backgroundHandler(message, AppFlavor.provider);
+
+/// Each standalone app registers its own flavor's entry-point wrapper, so the
+/// background isolate DOES know the flavor after all and can gate
+/// audience-targeted pushes (Low #1245). Untagged messages still show,
+/// matching backend behavior for untagged tokens.
+Future<void> _backgroundHandler(RemoteMessage message, AppFlavor flavor) async {
+  if (!_audienceMatches(message.data, flavor: flavor)) return;
   debugPrint('Background message: ${message.notification?.title}');
   await _initLocalNotifications();
   await _showNotification(message);
@@ -88,12 +109,10 @@ Future<void> _initLocalNotifications() async {
 Future<void> _showNotification(RemoteMessage message) async {
   // Data-only messages (no notification payload) used to be dropped
   // silently (Area A finding 21). Build from message.data instead.
-  // NO audience gate here: this runs in the background isolate, which has
-  // no Ref and never learns the running flavor — _activeFlavor defaults to
-  // customer there, so gating dropped audience-tagged driver/merchant/
-  // provider pushes while backgrounded (worse than no gate at all). The
-  // server already targets by flavor (tokens are registered per-flavor),
-  // and the foreground + realtime paths still gate with the real flavor.
+  // The audience gate lives in the per-flavor background entry-point
+  // wrappers (Low #1245); the server also targets by flavor (tokens are
+  // registered per-flavor), and the foreground + realtime paths still gate
+  // with the real flavor.
   final notification = message.notification;
   final title =
       notification?.title ??

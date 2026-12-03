@@ -241,6 +241,7 @@ final List<_AdminNavGroup> _adminGroups = [
       _AdminNavItem(
         path: '/admin/settings',
         icon: Icons.tune_rounded,
+        permission: 'SETTINGS_VIEW',
         label: (l) => l.adminSettingsMenu,
       ),
     ],

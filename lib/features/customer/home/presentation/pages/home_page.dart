@@ -56,6 +56,16 @@ const _tileLabelHeight = 32.0;
 double _scaledStripHeight(BuildContext context, double base) =>
     base * MediaQuery.textScalerOf(context).scale(1.0).clamp(1.0, 1.8);
 
+// Category strip tiles: at large text scales a fixed 74dp forces long Arabic
+// labels to wrap mid-word. The tile widens with the text scale (bounded) and
+// the label font grows slower than the system scale, so words stay whole.
+double _scaledTileWidth(BuildContext context) =>
+    74.0 * MediaQuery.textScalerOf(context).scale(1.0).clamp(1.0, 1.5);
+
+TextScaler _stripLabelScaler(BuildContext context) => TextScaler.linear(
+  MediaQuery.textScalerOf(context).scale(1.0).clamp(1.0, 1.4),
+);
+
 void _precacheImageUrls(BuildContext context, Iterable<String> urls) {
   for (final url in urls) {
     if (url.isEmpty) continue;
@@ -287,7 +297,10 @@ class _CompactCategories extends ConsumerWidget {
         padding: const EdgeInsets.fromLTRB(14, 6, 14, 0),
         itemCount: 8,
         separatorBuilder: (_, _) => const SizedBox(width: 8),
-        itemBuilder: (_, _) => const SizedBox(width: 74, child: ShimmerCard()),
+        itemBuilder: (_, _) => SizedBox(
+          width: _scaledTileWidth(context),
+          child: const ShimmerCard(),
+        ),
       ),
     );
   }
@@ -341,7 +354,7 @@ class _CompactCategories extends ConsumerWidget {
         }
       },
       child: SizedBox(
-        width: 74,
+        width: _scaledTileWidth(context),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -366,6 +379,7 @@ class _CompactCategories extends ConsumerWidget {
                     fontWeight: FontWeight.w600,
                   ),
                   textAlign: TextAlign.center,
+                  textScaler: _stripLabelScaler(context),
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -388,7 +402,7 @@ class _CompactCategories extends ConsumerWidget {
     return PressableScale(
       onTap: () => context.push('/home-services/providers/${type.name}'),
       child: SizedBox(
-        width: 74,
+        width: _scaledTileWidth(context),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -410,6 +424,7 @@ class _CompactCategories extends ConsumerWidget {
                     fontWeight: FontWeight.w600,
                   ),
                   textAlign: TextAlign.center,
+                  textScaler: _stripLabelScaler(context),
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                 ),

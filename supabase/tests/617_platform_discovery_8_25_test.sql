@@ -15,7 +15,7 @@ CREATE TEMP TABLE t617 AS SELECT gen_random_uuid() AS owner_id,
   gen_random_uuid() AS merchant_id, gen_random_uuid() AS other_merchant_id,
   gen_random_uuid() AS driver_id, gen_random_uuid() AS country_admin_id,
   gen_random_uuid() AS region_admin_id, gen_random_uuid() AS region_root,
-  gen_random_uuid() AS product_id, gen_random_uuid() AS reservation_id,
+  gen_random_uuid() AS product_id, gen_random_uuid() AS product2_id, gen_random_uuid() AS reservation_id,
   gen_random_uuid() AS inventory_id, gen_random_uuid() AS ride_id;
 INSERT INTO auth.users(id, email, raw_user_meta_data)
   SELECT owner_id, 'zz617-owner@example.invalid', '{"user_type":"merchant"}'::jsonb FROM t617
@@ -60,6 +60,11 @@ INSERT INTO public.drivers(id, user_id, full_name, is_verified, is_online)
 -- Item 9: one priced, available product with NULL stock (no decrement path).
 INSERT INTO public.products(id, merchant_id, name, price, stock_quantity, is_available)
   SELECT product_id, merchant_id, 'zz617 product', 50, NULL, true FROM t617;
+-- #1350: a second product with NO inventory row, so the country admin's INSERT
+-- in 12c is a real insert and not a conflict.
+INSERT INTO public.products(id, merchant_id, name, price, stock_quantity, is_available)
+  SELECT product2_id, merchant_id, 'zz617 product 2', 50, NULL, true FROM t617;
+DELETE FROM public.product_inventory WHERE product_id IN (SELECT product2_id FROM t617);
 -- Item 12b: a reservation owned by the merchant owner (not the customer),
 -- and an inventory row for the fixture product.
 INSERT INTO public.reservations(id, user_id, merchant_id, party_size, reservation_time, status)
@@ -381,6 +386,12 @@ DO $$ DECLARE t record; BEGIN
   UPDATE public.product_inventory SET stock_quantity = 11 WHERE id = t.inventory_id;
   ASSERT (SELECT stock_quantity FROM public.product_inventory WHERE id = t.inventory_id) = 11,
     '12c: country admin must update merchant inventory';
+  -- #1350: the positive control for 12e. An in-scope country admin CAN insert,
+  -- so an over-restrictive INSERT policy cannot hide behind the denial test.
+  INSERT INTO public.product_inventory(product_id, merchant_id, stock_quantity)
+    SELECT t.product2_id, t.merchant_id, 7 FROM t617;
+  ASSERT (SELECT stock_quantity FROM public.product_inventory WHERE product_id = t.product2_id) = 7,
+    '12c: country admin must be able to insert merchant inventory';
   -- Region admin, same rows: the scoped policies admit them too. This pins
   -- the ADR-143 NULL-region decision: the fixture merchant has no
   -- coordinates, so _merchant_region_id is NULL and the policies pass
@@ -420,8 +431,8 @@ DO $$ DECLARE t record; BEGIN
     '12c: region admin reservation update must have landed';
   ASSERT (SELECT stock_quantity FROM public.product_inventory WHERE id = t.inventory_id) = 12,
     '12c: region admin inventory update must have landed';
-  ASSERT (SELECT count(*) FROM public.product_inventory WHERE merchant_id = t.merchant_id) = 1,
-    '12c: customer inventory insert must not have landed';
+  ASSERT (SELECT count(*) FROM public.product_inventory WHERE merchant_id = t.merchant_id) = 2,
+    '12c: exactly the country admin insert landed; the customer insert did not';
 END $$;
 
 -- 12e: the negative half of 12c. An admin scoped to a DIFFERENT region is
@@ -486,7 +497,7 @@ DO $$ DECLARE t record; BEGIN
   SELECT * INTO t FROM t617;
   ASSERT (SELECT stock_quantity FROM public.product_inventory WHERE id = t.inventory_id) = 12,
     '12e: out-of-scope admin must not have changed inventory stock';
-  ASSERT (SELECT count(*) FROM public.product_inventory WHERE merchant_id = t.merchant_id) = 1,
+  ASSERT (SELECT count(*) FROM public.product_inventory WHERE merchant_id = t.merchant_id) = 2,
     '12e: out-of-scope admin must not have inserted an inventory row';
   ASSERT (SELECT status FROM public.reservations WHERE id = t.reservation_id) = 'confirmed',
     '12e: out-of-scope admin must not have changed the reservation';

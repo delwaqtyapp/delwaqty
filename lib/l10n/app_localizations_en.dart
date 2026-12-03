@@ -8994,6 +8994,11 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String cashierLicensePlanPriceSoon(String plan) {
+    return '$plan: price coming soon';
+  }
+
+  @override
   String get cashierLicensePlanTrial => 'Free trial';
 
   @override

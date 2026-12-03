@@ -16934,6 +16934,12 @@ abstract class AppLocalizations {
   /// **'{plan}: {price} EGP'**
   String cashierLicensePlanWithPrice(String plan, int price);
 
+  /// No description provided for @cashierLicensePlanPriceSoon.
+  ///
+  /// In en, this message translates to:
+  /// **'{plan}: price coming soon'**
+  String cashierLicensePlanPriceSoon(String plan);
+
   /// No description provided for @cashierLicensePlanTrial.
   ///
   /// In en, this message translates to:

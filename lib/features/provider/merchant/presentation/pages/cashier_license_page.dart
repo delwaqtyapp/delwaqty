@@ -150,12 +150,21 @@ class _CashierLicensePageState extends ConsumerState<CashierLicensePage> {
     _ => plan,
   };
 
-  /// Plan name with its price from [cashierPlanPricesEgp], when it has one.
-  String _planWithPrice(AppLocalizations l10n, String plan) {
-    final price = cashierPlanPriceEgp(plan);
+  /// Plan name with the price the server publishes for it.
+  ///
+  /// The catalog is the only source of a number: before it loads the row shows
+  /// the plan alone, a priced plan shows its price, and a plan the platform has
+  /// not priced yet says the price is coming instead of guessing one.
+  String _planWithPrice(
+    AppLocalizations l10n,
+    CashierPlanCatalog catalog,
+    String plan,
+  ) {
     final label = _planLabel(l10n, plan);
+    if (catalog.plans.isEmpty) return label;
+    final price = catalog.priceEgpFor(plan);
     return price == null
-        ? label
+        ? l10n.cashierLicensePlanPriceSoon(label)
         : l10n.cashierLicensePlanWithPrice(label, price);
   }
 
@@ -219,6 +228,9 @@ class _CashierLicensePageState extends ConsumerState<CashierLicensePage> {
 
   Future<void> _askPaidPlan() async {
     final l10n = AppLocalizations.of(context);
+    final catalog =
+        ref.read(cashierPlanCatalogProvider).asData?.value ??
+        CashierPlanCatalog.empty;
     var plan = cashierPaidPlans.first;
     final daysController = TextEditingController();
     final go = await showDialog<bool>(
@@ -235,7 +247,7 @@ class _CashierLicensePageState extends ConsumerState<CashierLicensePage> {
                   for (final p in cashierPaidPlans)
                     DropdownMenuItem(
                       value: p,
-                      child: Text(_planWithPrice(l10n, p)),
+                      child: Text(_planWithPrice(l10n, catalog, p)),
                     ),
                 ],
                 onChanged: (v) => setLocal(() => plan = v ?? plan),
@@ -281,6 +293,9 @@ class _CashierLicensePageState extends ConsumerState<CashierLicensePage> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final licenses = ref.watch(cashierLicensesProvider(widget.merchantId));
+    final catalog =
+        ref.watch(cashierPlanCatalogProvider).asData?.value ??
+        CashierPlanCatalog.empty;
     final theme = Theme.of(context);
     final hasTrial = licenses.asData?.value.any((r) => r['plan'] == 'trial');
     return Scaffold(
@@ -317,7 +332,7 @@ class _CashierLicensePageState extends ConsumerState<CashierLicensePage> {
                   for (final p in cashierPaidPlans)
                     Padding(
                       padding: const EdgeInsets.symmetric(vertical: 2),
-                      child: Text(_planWithPrice(l10n, p)),
+                      child: Text(_planWithPrice(l10n, catalog, p)),
                     ),
                 ],
               ),

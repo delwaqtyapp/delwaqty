@@ -3297,6 +3297,14 @@
       }
     }
   },
+  "cashierLicensePlanPriceSoon": "{plan}: price coming soon",
+  "@cashierLicensePlanPriceSoon": {
+    "placeholders": {
+      "plan": {
+        "type": "String"
+      }
+    }
+  },
   "cashierLicensePlanTrial": "Free trial",
   "cashierLicensePlanMonthly": "Monthly",
   "cashierLicensePlanQuarterly": "Quarterly",

@@ -129,6 +129,18 @@ namespace Delwaqty.Pos.Core.Catalog
             return hits;
         }
 
+        /// <summary>Drop one row (used when a local-only item gets its server id).</summary>
+        public void Delete(string id)
+        {
+            if (string.IsNullOrEmpty(id)) return;
+            using (var cmd = _db.CreateCommand())
+            {
+                cmd.CommandText = "DELETE FROM products WHERE id = $id;";
+                cmd.Parameters.AddWithValue("$id", id);
+                cmd.ExecuteNonQuery();
+            }
+        }
+
         public RetailProduct ById(string id)
         {
             using (var cmd = _db.CreateCommand())

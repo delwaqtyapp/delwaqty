@@ -1,6 +1,10 @@
 using System;
+using System.IO;
 using System.Windows;
+using Delwaqty.Pos.Core.Catalog;
 using Delwaqty.Pos.Core.Licensing;
+using Delwaqty.Pos.Core.Sales;
+using Delwaqty.Pos.Core.Sync;
 using Delwaqty.Pos.Core.Time;
 
 namespace Delwaqty.Pos.Wpf
@@ -74,6 +78,12 @@ namespace Delwaqty.Pos.Wpf
             AccountContext.ShopProfile shop = null;
             if (accounts.SignedIn) shop = RunBlocking(accounts.LoadShopAsync(), 10);
 
+            // Before the shop scope is sealed and opened: a buyer who sold as a
+            // standalone and has just become a merchant gets their local till
+            // data carried over, or it would be stranded outside the shop.
+            if (shop != null && accounts.Session != null)
+                OfferLocalDataAdoption(rootDir, accounts, shop);
+
             var activation = new ActivationService(rootDir, PosConfig.BuildFlavor);
             var state = BuildAccountState(accounts, shop, activation);
             activation.AdoptAccountState(state);
@@ -82,6 +92,74 @@ namespace Delwaqty.Pos.Wpf
             main.Accounts = accounts;
             MainWindow = main;
             main.Show();
+        }
+
+        /// <summary>
+        /// "نقل بيانات المتجر المحلي": a standalone buyer who becomes a merchant
+        /// is asked ONCE whether to bring the local till's sales history,
+        /// queued offline sales and items into the new shop. Never automatic -
+        /// it moves money history - and it refuses rather than half-does when
+        /// the shop already holds data or a scope cannot be read.
+        /// </summary>
+        private static void OfferLocalDataAdoption(string rootDir, AccountContext accounts,
+            AccountContext.ShopProfile shop)
+        {
+            var localId = LocalDataAdoption.LocalMerchantId(accounts.Session.UserId);
+            var plan = LocalDataAdoption.Inspect(rootDir, localId, shop.Id, PosConfig.BuildFlavor);
+            if (plan == null || !plan.HasAnything) return;
+            if (plan.Blocker != null)
+            {
+                MessageBox.Show(
+                    "توجد بيانات كاشير على هذا الجهاز من قبل أن يصبح الحساب متجراً، ولا يمكن نقلها تلقائياً: " +
+                    AdoptionBlockerText(plan.Blocker) + ".\nاتصل بالدعم قبل بدء البيع في المتجر.",
+                    "دلوقتي كاشير", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+            var answer = MessageBox.Show(
+                "وجدنا بيانات كاشير على هذا الجهاز من قبل إنشاء المتجر:\n" +
+                "• " + plan.SalesRows + " فاتورة\n" +
+                "• " + plan.Products + " صنف\n" +
+                "• " + plan.PendingOps + " عملية لم تُرفع بعد\n\n" +
+                "هل ننقلها إلى بيانات المتجر الآن؟",
+                "نقل بيانات المتجر المحلي", MessageBoxButton.YesNo, MessageBoxImage.Question);
+            if (answer != MessageBoxResult.Yes) return;
+            try
+            {
+                var result = LocalDataAdoption.Adopt(plan);
+                var published = 0;
+                if (plan.Products > 0)
+                {
+                    var products = LocalDataAdoption.ReadProducts(plan.ToScopeDir);
+                    using (var cache = new RetailCatalogCache(Path.Combine(plan.ToScopeDir, "products.db")))
+                    {
+                        var creator = new ProductCreator(accounts.Rpc, shop.Id, localOnly: false);
+                        published = RunBlocking(LocalDataAdoption.PublishProductsAsync(cache, products,
+                            p => creator.CreateAsync(cache, p.Name, p.NameAr, p.Price,
+                                (int)(p.Stock ?? 0), p.Barcode)), 30);
+                    }
+                }
+                MessageBox.Show(
+                    "تم النقل: " + result.SalesRows + " فاتورة" +
+                    (result.RewrittenOps > 0 ? " و" + result.RewrittenOps + " عملية ستُرفع للمتجر" : "") +
+                    (published > 0 ? " و" + published + " صنف أُضيف للمتجر" : "") + ".",
+                    "دلوقتي كاشير", MessageBoxButton.OK, MessageBoxImage.Information);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show("تعذر نقل البيانات: " + ex.Message,
+                    "دلوقتي كاشير", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
+
+        private static string AdoptionBlockerText(string blocker)
+        {
+            switch (blocker)
+            {
+                case "SHOP_HAS_DATA": return "المتجر فيه بيانات بالفعل";
+                case "UNREADABLE_LOCAL": return "ملفات الكاشير المحلية غير مقروءة";
+                case "UNREADABLE_SHOP": return "ملفات المتجر غير مقروءة";
+                default: return blocker;
+            }
         }
 
         /// <summary>

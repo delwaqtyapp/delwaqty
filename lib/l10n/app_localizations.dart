@@ -3941,7 +3941,7 @@ abstract class AppLocalizations {
   /// No description provided for @accessManagedInAdmin.
   ///
   /// In en, this message translates to:
-  /// **'Role and permission administration is managed in DelwaQty Admin.'**
+  /// **'Role and permission administration is managed in Delwaqty Admin.'**
   String get accessManagedInAdmin;
 
   /// No description provided for @ownerFullControl.
@@ -6629,7 +6629,7 @@ abstract class AppLocalizations {
   /// No description provided for @tosSection5Body.
   ///
   /// In en, this message translates to:
-  /// **'Delivery and service requests are provided by independent drivers and merchants. DelwaQty facilitates the connection but is not responsible for the quality, safety, or legality of the services provided. Estimated delivery and arrival times are approximate and not guaranteed. Users must provide accurate pickup and drop-off locations.'**
+  /// **'Delivery and service requests are provided by independent drivers and merchants. Delwaqty facilitates the connection but is not responsible for the quality, safety, or legality of the services provided. Estimated delivery and arrival times are approximate and not guaranteed. Users must provide accurate pickup and drop-off locations.'**
   String get tosSection5Body;
 
   /// No description provided for @tosSection6Title.
@@ -9401,7 +9401,7 @@ abstract class AppLocalizations {
   /// No description provided for @emailVerifiedBody.
   ///
   /// In en, this message translates to:
-  /// **'Thank you! Your email has been successfully confirmed and your account is now activated. You can now sign in and enjoy all DelwaQty services.'**
+  /// **'Thank you! Your email has been successfully confirmed and your account is now activated. You can now sign in and enjoy all Delwaqty services.'**
   String get emailVerifiedBody;
 
   /// No description provided for @emailVerifiedOk.
@@ -21225,19 +21225,19 @@ abstract class AppLocalizations {
   /// No description provided for @myRolesAppCustomer.
   ///
   /// In en, this message translates to:
-  /// **'DelwaQty'**
+  /// **'Delwaqty'**
   String get myRolesAppCustomer;
 
   /// No description provided for @myRolesAppDriver.
   ///
   /// In en, this message translates to:
-  /// **'DelwaQty Delivery'**
+  /// **'Delwaqty Delivery'**
   String get myRolesAppDriver;
 
   /// No description provided for @myRolesAppProvider.
   ///
   /// In en, this message translates to:
-  /// **'DelwaQty Merchant'**
+  /// **'Delwaqty Merchant'**
   String get myRolesAppProvider;
 
   /// No description provided for @myRolesOpenAppStore.

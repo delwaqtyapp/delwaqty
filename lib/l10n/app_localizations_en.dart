@@ -2037,7 +2037,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get accessManagedInAdmin =>
-      'Role and permission administration is managed in DelwaQty Admin.';
+      'Role and permission administration is managed in Delwaqty Admin.';
 
   @override
   String get ownerFullControl => 'Owner - full Delivery operational control.';
@@ -3442,7 +3442,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get tosSection5Body =>
-      'Delivery and service requests are provided by independent drivers and merchants. DelwaQty facilitates the connection but is not responsible for the quality, safety, or legality of the services provided. Estimated delivery and arrival times are approximate and not guaranteed. Users must provide accurate pickup and drop-off locations.';
+      'Delivery and service requests are provided by independent drivers and merchants. Delwaqty facilitates the connection but is not responsible for the quality, safety, or legality of the services provided. Estimated delivery and arrival times are approximate and not guaranteed. Users must provide accurate pickup and drop-off locations.';
 
   @override
   String get tosSection6Title => '6. Privacy';
@@ -4921,7 +4921,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get emailVerifiedBody =>
-      'Thank you! Your email has been successfully confirmed and your account is now activated. You can now sign in and enjoy all DelwaQty services.';
+      'Thank you! Your email has been successfully confirmed and your account is now activated. You can now sign in and enjoy all Delwaqty services.';
 
   @override
   String get emailVerifiedOk => 'Continue';
@@ -11445,13 +11445,13 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get myRolesAppCustomer => 'DelwaQty';
+  String get myRolesAppCustomer => 'Delwaqty';
 
   @override
-  String get myRolesAppDriver => 'DelwaQty Delivery';
+  String get myRolesAppDriver => 'Delwaqty Delivery';
 
   @override
-  String get myRolesAppProvider => 'DelwaQty Merchant';
+  String get myRolesAppProvider => 'Delwaqty Merchant';
 
   @override
   String myRolesOpenAppStore(String app) {

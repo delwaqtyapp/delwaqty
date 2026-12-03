@@ -158,11 +158,11 @@ void main() {
     expect(find.text('This is your main account'), findsOneWidget);
     expect(
       find.text(
-        'Open the DelwaQty Merchant app. Your store dashboard is there.',
+        'Open the Delwaqty Merchant app. Your store dashboard is there.',
       ),
       findsOneWidget,
     );
-    expect(find.text('Open the DelwaQty Delivery app'), findsOneWidget);
+    expect(find.text('Open the Delwaqty Delivery app'), findsOneWidget);
     // No button that does nothing: the tiles are plain information.
     for (final tile in t.widgetList<ListTile>(find.byType(ListTile))) {
       expect(tile.onTap, isNull);
@@ -187,7 +187,7 @@ void main() {
       await t.pump();
       expect(find.text('Your accounts'), findsOneWidget);
       expect(find.text('Sign in with:'), findsNothing);
-      expect(find.text('Open the DelwaQty Delivery app'), findsOneWidget);
+      expect(find.text('Open the Delwaqty Delivery app'), findsOneWidget);
     });
   }
 

@@ -11,7 +11,7 @@ import 'package:delwaqty/l10n/app_localizations.dart';
 /// Read-only operational access screen for the Delivery application.
 ///
 /// Per platform architecture, RBAC administration (roles, permissions, region
-/// authority, account creation) lives ONLY in DelwaQty Admin. This screen
+/// authority, account creation) lives ONLY in Delwaqty Admin. This screen
 /// shows the Delivery user's current operational role/status and a clear
 /// pointer to Admin for any administrative action. It performs NO mutation.
 class DriverAccessPage extends ConsumerWidget {

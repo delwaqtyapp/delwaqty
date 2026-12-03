@@ -149,7 +149,7 @@ class _DriverAppState extends ConsumerState<DriverApp>
     final locale = ref.watch(localeProvider);
 
     return MaterialApp.router(
-      title: 'Delwaqty Driver',
+      title: 'Delwaqty Delivery',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.lightTheme(),
       darkTheme: AppTheme.darkTheme(),

@@ -10,6 +10,7 @@ abstract class Review with _$Review {
     required String merchantId,
     required String userId,
     String? userName,
+    String? reviewerAvatarUrl,
     String? productId,
     String? orderId,
     required double rating,

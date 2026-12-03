@@ -25,6 +25,7 @@ class SupabaseReviewDataSource {
     merchantId: row['merchant_id'] as String? ?? '',
     userId: row['user_id'] as String? ?? '',
     userName: row['user_name'] as String?,
+    reviewerAvatarUrl: row['reviewer_avatar_url'] as String?,
     productId: row['product_id'] as String?,
     orderId: row['order_id'] as String?,
     rating: (row['rating'] as num).toDouble(),

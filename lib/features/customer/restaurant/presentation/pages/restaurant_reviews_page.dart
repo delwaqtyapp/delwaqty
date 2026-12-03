@@ -1,5 +1,3 @@
-import 'package:delwaqty/core/utils/avatar_initial.dart';
-
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -18,8 +16,8 @@ import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
-import 'package:delwaqty/features/customer/commerce/presentation/widgets/merchant_review_section.dart'
-    show isDuplicateReviewError;
+import 'package:delwaqty/features/customer/commerce/presentation/widgets/merchant_review_section.dart';
+import 'package:delwaqty/features/customer/commerce/presentation/widgets/reviewer_avatar.dart';
 
 class ReviewsState {
   const ReviewsState({
@@ -468,15 +466,11 @@ class _ReviewTile extends StatelessWidget {
         children: [
           Row(
             children: [
-              CircleAvatar(
-                radius: 16,
+              ReviewerAvatar(
+                name: review.userName,
+                photoUrl: review.reviewerAvatarUrl,
                 backgroundColor: theme.colorScheme.primaryContainer,
-                child: Text(
-                  safeInitial(review.userName, fallback: 'U'),
-                  style: theme.textTheme.labelMedium?.copyWith(
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
+                foregroundColor: theme.colorScheme.onPrimaryContainer,
               ),
               const SizedBox(width: 10),
               Expanded(

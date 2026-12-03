@@ -13,11 +13,22 @@
 -- apply; the A0 gate aborts on any drift, so this file can never patch a body
 -- it was not written against.
 --
--- The change is exactly one assignment: in the authenticated branch,
--- v_region := COALESCE(p_region_id, _member_region_id(auth.uid())). An
--- explicit region overrides the saved preference; NULL keeps the 042
--- behavior. Guests never reach that branch: a guest's explicit p_region_id
--- cannot unlock regional campaigns (pinned by the test).
+-- The change is two assignments in the authenticated branch:
+-- v_saved := _member_region_id(auth.uid()) and
+-- v_region := COALESCE(p_region_id, v_saved). An explicit region overrides
+-- the saved preference; NULL keeps the 042 behavior. Guests never reach
+-- that branch: a guest's explicit p_region_id cannot unlock regional
+-- campaigns (pinned by the test).
+--
+-- Cross-region CTA strip (review fix): a row the caller can see ONLY via
+-- the override keeps its banner but loses the redeemable CTA code
+-- (b.cta - 'code'). The strip is what stops a Cairo-only copy_code CTA
+-- from reaching an Alexandria member who asked for Cairo: the client
+-- copies the code to the clipboard and validate_promo has no region
+-- check, so the code must not travel cross-region. Rows visible via the
+-- saved preference (or national rows, or any row for a guest) keep the
+-- full CTA, so the #1585 product decision (cross-region visibility of
+-- public marketing) is unchanged.
 --
 -- Product decision (main, 2026-12-03, #1585): any authenticated member may
 -- ask for any region's campaigns. Campaigns are public marketing; accepted.
@@ -37,12 +48,12 @@
 
 DO $apply$
 DECLARE
-  v_old_oid oid := 'public.get_active_campaigns(text)'::regprocedure;
+  v_old_oid oid;
   v_new_oid oid;
   v_src text;
   c_pre_md5 constant text := '2083afa1c1c6403f7f7b00a5ef735204';
   c_pre_len constant int := 1512;
-  c_new_md5 constant text := '6f6c0afe1e581a2b3fe396ae69d8e3ee';
+  c_new_md5 constant text := 'c3f9e3efd299f25e27f48fc20a21df72';
   v_new text := $fn$CREATE FUNCTION public.get_active_campaigns(p_locale text DEFAULT 'ar'::text, p_region_id uuid DEFAULT NULL::uuid)
  RETURNS TABLE(id uuid, code text, campaign_type text, priority text, status text, name_ar text, name_en text, subtitle_ar text, subtitle_en text, description_ar text, description_en text, starts_at timestamp with time zone, ends_at timestamp with time zone, published_at timestamp with time zone, image_path text, cta jsonb)
  LANGUAGE plpgsql
@@ -52,12 +63,14 @@ AS $body$
 DECLARE
   v_uid    uuid := auth.uid();
   v_region uuid;
+  v_saved  uuid;
 BEGIN
   IF v_uid IS NOT NULL THEN
     -- 674: an explicit region overrides the saved preference; NULL keeps the
     -- 042 behavior. Guests never reach this branch, so a guest p_region_id
     -- cannot unlock regional campaigns.
-    v_region := COALESCE(p_region_id, public._member_region_id(v_uid));
+    v_saved := public._member_region_id(v_uid);
+    v_region := COALESCE(p_region_id, v_saved);
   END IF;
 
   RETURN QUERY
@@ -76,7 +89,13 @@ BEGIN
          c.ends_at,
          c.published_at,
          b.image_path,
-         b.cta
+         -- Cross-region strip: only rows visible via the saved preference
+         -- (or national rows, or any row for a guest) keep the full CTA.
+         CASE WHEN v_uid IS NULL
+                   OR public._campaign_region_visible(c.id, v_saved)
+              THEN b.cta
+              ELSE b.cta - 'code'
+         END AS cta
     FROM public.campaigns c
     LEFT JOIN LATERAL (
       SELECT cb.image_path, cb.cta
@@ -121,6 +140,8 @@ BEGIN
     RAISE EXCEPTION '674: get_active_campaigns(text,uuid) exists with an unreviewed body (md5 %); review by hand', md5(v_src);
   END IF;
 
+  v_old_oid := 'public.get_active_campaigns(text)'::regprocedure;
+
   IF to_regprocedure('public.get_active_campaigns(text)') IS NULL THEN
     RAISE EXCEPTION '674: get_active_campaigns(text) is missing; expected the sprint-213 pre-image';
   END IF;
@@ -138,7 +159,16 @@ BEGIN
     RAISE EXCEPTION '674 A0: the pinned body lost a branch; review by hand';
   END IF;
 
+  -- A0 (live ACL): the guest feed depends on anon NOT holding EXECUTE
+  -- (migration 100 granted it once; the Nov-21 baseline snapshot shows it
+  -- gone, but no repo migration records the revocation). If anon still
+  -- holds it live, 674 would silently break the guest home carousel.
+  IF has_function_privilege('anon', v_old_oid, 'EXECUTE') THEN
+    RAISE EXCEPTION '674 A0: anon still holds EXECUTE on get_active_campaigns(text); the guest feed would break — review by hand';
+  END IF;
+
   DROP FUNCTION public.get_active_campaigns(text);
+  DROP FUNCTION IF EXISTS public.get_active_campaigns(text, uuid);
   EXECUTE v_new;
 
   -- Postchecks on the installed function.
@@ -147,8 +177,12 @@ BEGIN
   IF md5(v_src) <> c_new_md5 THEN
     RAISE EXCEPTION '674 postcheck: installed body md5 % is not the reviewed body %', md5(v_src), c_new_md5;
   END IF;
-  IF position('COALESCE(p_region_id, public._member_region_id(v_uid))' in v_src) = 0 THEN
+  IF position('v_saved := public._member_region_id(v_uid)' in v_src) = 0
+     OR position('COALESCE(p_region_id, v_saved)' in v_src) = 0 THEN
     RAISE EXCEPTION '674 postcheck: the region override did not land';
+  END IF;
+  IF position('b.cta - ''code''' in v_src) = 0 THEN
+    RAISE EXCEPTION '674 postcheck: the cross-region CTA code strip did not land';
   END IF;
   IF position('guests (anon): national app-wide banners only' in v_src) = 0 THEN
     RAISE EXCEPTION '674 postcheck: the guest branch is gone';
@@ -163,7 +197,7 @@ BEGIN
     SELECT 1 FROM pg_proc p
      WHERE p.oid = v_new_oid
        AND p.proconfig IS NOT NULL
-       AND EXISTS (SELECT 1 FROM unnest(p.proconfig) c WHERE c LIKE 'search_path=%public%')
+       AND EXISTS (SELECT 1 FROM unnest(p.proconfig) c WHERE c = 'search_path=public, pg_temp')
   ) THEN
     RAISE EXCEPTION '674 postcheck: search_path hardening is gone';
   END IF;
@@ -172,7 +206,7 @@ BEGIN
   REVOKE ALL ON FUNCTION public.get_active_campaigns(text, uuid) FROM PUBLIC;
   REVOKE ALL ON FUNCTION public.get_active_campaigns(text, uuid) FROM anon;
   GRANT EXECUTE ON FUNCTION public.get_active_campaigns(text, uuid)
-    TO authenticated, service_role;
+    TO authenticated, postgres, service_role;
   IF NOT has_function_privilege('authenticated', v_new_oid, 'EXECUTE')
      OR NOT has_function_privilege('service_role', v_new_oid, 'EXECUTE') THEN
     RAISE EXCEPTION '674 postcheck: a live role lost EXECUTE on get_active_campaigns';

@@ -176,5 +176,96 @@ namespace Delwaqty.Pos.Core.Tests
             DeviceCredentialStore.Clear(path);
             Assert.Null(DeviceCredentialStore.TryLoad(path, p));
         }
+
+        [Fact]
+        public async Task Registrar_Registers_Once_Seals_The_Secret_And_Reuses_It()
+        {
+            var path = Path.Combine(_dir, "device.cred");
+            var p = TestProtector.New();
+            var stub = new StubHandler().Ok("{\"device_id\":\"d-1\",\"device_secret\":\"s3cret\",\"name\":\"Till 1\"}");
+            var client = new SyncClient("https://x.supabase.co", "anon", new HttpClient(stub));
+            Assert.Equal(DeviceRegistrationOutcome.Ready, await DeviceRegistrar.EnsureAsync(client, path, p, "m-1", "Till 1", null));
+            Assert.Contains("cashier_register_device", stub.Requests[0].Url);
+            Assert.DoesNotContain("p_branch_id", stub.Requests[0].Body);
+            Assert.Equal("d-1", client.DeviceId);
+            Assert.DoesNotContain("s3cret", File.ReadAllText(path));
+
+            // second run: no new registration, credential comes from disk
+            var stub2 = new StubHandler();
+            var client2 = new SyncClient("https://x.supabase.co", "anon", new HttpClient(stub2));
+            Assert.Equal(DeviceRegistrationOutcome.Ready, await DeviceRegistrar.EnsureAsync(client2, path, p, "m-1", "Till 1", null));
+            Assert.Empty(stub2.Requests);
+            Assert.Equal("s3cret", client2.DeviceSecret);
+        }
+
+        [Fact]
+        public async Task Registrar_Maps_Server_Refusals_And_Stores_Nothing()
+        {
+            var path = Path.Combine(_dir, "device.cred");
+            var p = TestProtector.New();
+            var cases = new[]
+            {
+                (HttpStatusCode.BadRequest, "{\"message\":\"DEVICE_NAME_TAKEN\"}", DeviceRegistrationOutcome.NameTaken),
+                (HttpStatusCode.BadRequest, "{\"message\":\"LIMIT_REACHED:devices\"}", DeviceRegistrationOutcome.NoRoom),
+                (HttpStatusCode.Forbidden, "{\"message\":\"NOT_ALLOWED\"}", DeviceRegistrationOutcome.NotAllowed),
+                (HttpStatusCode.Unauthorized, "{\"message\":\"JWT expired\"}", DeviceRegistrationOutcome.SessionExpired),
+            };
+            foreach (var c in cases)
+            {
+                var stub = new StubHandler().Respond(c.Item1, c.Item2);
+                var client = new SyncClient("https://x.supabase.co", "anon", new HttpClient(stub));
+                Assert.Equal(c.Item3, await DeviceRegistrar.EnsureAsync(client, path, p, "m-1", "T", null));
+                Assert.False(File.Exists(path));
+                Assert.Null(client.DeviceId);
+            }
+            var bad = new StubHandler().Ok("{\"nope\":1}");
+            var c2 = new SyncClient("https://x.supabase.co", "anon", new HttpClient(bad));
+            Assert.Equal(DeviceRegistrationOutcome.BadResponse, await DeviceRegistrar.EnsureAsync(c2, path, p, "m-1", "T", null));
+            Assert.False(File.Exists(path));
+        }
+
+        [Fact]
+        public async Task Registrar_Never_Throws_When_The_Sealed_Store_Fails()
+        {
+            var stub = new StubHandler().Ok("{\"device_id\":\"d-1\",\"device_secret\":\"s\"}");
+            var client = new SyncClient("https://x.supabase.co", "anon", new HttpClient(stub));
+            // unwritable path: the directory does not exist
+            var bad = Path.Combine(_dir, "missing", "device.cred");
+            Assert.Equal(DeviceRegistrationOutcome.StoreFailed,
+                await DeviceRegistrar.EnsureAsync(client, bad, TestProtector.New(), "m-1", "T", null));
+            Assert.Null(client.DeviceId);
+            // the protector factory itself failing
+            Assert.Equal(DeviceRegistrationOutcome.StoreFailed,
+                await DeviceRegistrar.EnsureAsync(client, Path.Combine(_dir, "d2"),
+                    (Func<ILocalProtector>)(() => { throw new InvalidOperationException("locked"); }),
+                    "m-1", "T", null));
+        }
+
+        [Fact]
+        public void NameTaken_Text_Tells_The_Owner_To_Remove_The_Old_Device()
+        {
+            Assert.Contains("احذف الجهاز القديم", DeviceRegistrar.MessageFor(DeviceRegistrationOutcome.NameTaken));
+            Assert.Null(DeviceRegistrar.MessageFor(DeviceRegistrationOutcome.Ready));
+            Assert.NotNull(DeviceRegistrar.MessageFor(DeviceRegistrationOutcome.StoreFailed));
+        }
+
+        [Fact]
+        public async Task Push_And_Close_Carry_The_Device_Only_When_Set()
+        {
+            var stub = new StubHandler().Ok("[]").Ok("{}").Ok("[]").Ok("{}");
+            var client = new SyncClient("https://x.supabase.co", "anon", new HttpClient(stub));
+            await client.PushOps("m-1", "[]");
+            await client.DailyClose("m-1", "sh-1", 5m);
+            Assert.DoesNotContain("p_device", stub.Requests[0].Body);
+            Assert.DoesNotContain("p_device", stub.Requests[1].Body);
+            client.DeviceId = "d-1"; client.DeviceSecret = "sec";
+            await client.PushOps("m-1", "[]");
+            await client.DailyClose("m-1", "sh-1", 5m);
+            foreach (var i in new[] { 2, 3 })
+            {
+                Assert.Contains("\"p_device_id\":\"d-1\"", stub.Requests[i].Body);
+                Assert.Contains("\"p_device_secret\":\"sec\"", stub.Requests[i].Body);
+            }
+        }
     }
 }

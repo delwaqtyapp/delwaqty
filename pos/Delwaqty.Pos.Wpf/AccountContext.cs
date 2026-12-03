@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Delwaqty.Pos.Core.Auth;
 using Delwaqty.Pos.Core.Licensing;
 using Delwaqty.Pos.Core.Protection;
+using Delwaqty.Pos.Core.Staff;
 using Delwaqty.Pos.Core.Sync;
 using Delwaqty.Pos.Core.Time;
 
@@ -27,6 +28,7 @@ namespace Delwaqty.Pos.Wpf
         public readonly SubscriptionClient Subscriptions;
         public readonly ServerClockGuard Clock;
 
+        private readonly string _dataDir;
         private readonly string _credPath;
         private readonly ILocalProtector _protector;
 
@@ -42,6 +44,7 @@ namespace Delwaqty.Pos.Wpf
             Rpc = new SyncClient(PosConfig.SupabaseUrl, PosConfig.SupabaseAnonKey, http);
             Subscriptions = new SubscriptionClient(Rpc);
             Clock = new ServerClockGuard(dataDir, DeviceKeyStore.GetOrCreate(dataDir), DeviceId.GetOrCreate(dataDir));
+            _dataDir = dataDir;
             _credPath = Path.Combine(dataDir, "account.cred");
             _protector = LocalProtector.ForPurpose("account-cred");
         }
@@ -180,6 +183,17 @@ namespace Delwaqty.Pos.Wpf
         public Task<ActivationResult> OwnerCreateCodeAsync(int? months)
         {
             return Subscriptions.OwnerCreateCodeAsync(months);
+        }
+
+        /// <summary>
+        /// Load this till's device credential onto the RPC client, registering the PC first
+        /// when none is stored (owner session only; the server shows the secret once). Staff
+        /// sessions can push and close only after this has returned Ready.
+        /// </summary>
+        public Task<DeviceRegistrationOutcome> EnsureDeviceAsync(string merchantId, string deviceName, string branchId)
+        {
+            return DeviceRegistrar.EnsureAsync(Rpc, Path.Combine(_dataDir, "device.cred"),
+                () => LocalProtector.ForPurpose("device-cred"), merchantId, deviceName, branchId);
         }
 
         /// <summary>Restore a sealed session at startup. Never throws.</summary>

@@ -39,13 +39,12 @@ Honest list, so nobody finds them in front of a customer.
 ## Staff sign-in (643 + client, not yet wired into the selling screen)
 
 - `cashier_staff_pull` returns an empty roster while the `staff_accounts` flag is off.
-- The till has no device credential yet: `DeviceCredentialStore` exists, but nothing registers a device
-  (`cashier_register_device`) or sends the device id and secret on `cashier_sync_push` / `cashier_daily_close`.
-  Without that, a staff session cannot push sales (631 answers DEVICE_REQUIRED).
+- Device credential: `DeviceRegistrar` registers the PC once (owner session) and `SyncClient` sends the device id and secret on push and close, but nothing in the UI calls `AccountContext.EnsureDeviceAsync` yet.
+  Until the owner registers the till, a staff session cannot push sales (631 answers DEVICE_REQUIRED).
 - The sign-in method (`cashier-staff-login` edge function) is an owner decision and is not deployed;
   `StaffSignInDialog` shows "service unavailable" until it is.
 - "Switch staff" needs a menu entry in MainWindow, which the selling-screen team owns.
 - Roster visibility (643, security review, accepted): any active staff member who holds the till's device
-  secret can read the whole shop roster (usernames, names, roles, permissions). This is internal to the
+  secret can read the whole shop roster (usernames, names, roles, effective flags). This is internal to the
   shop and needed for sign-in and sale attribution. A branch-bound device or actor sees only its branch
   plus all-branch managers. No user id, phone or email is ever returned.

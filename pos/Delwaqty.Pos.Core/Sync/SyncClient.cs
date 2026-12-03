@@ -35,6 +35,20 @@ namespace Delwaqty.Pos.Core.Sync
 
         public string AccessToken;
 
+        /// <summary>
+        /// The till's server-issued device credential (cashier_register_device). When set it
+        /// rides on cashier_sync_push and cashier_daily_close: a staff session is refused
+        /// without it (DEVICE_REQUIRED), and the server ignores it on the owner path.
+        /// </summary>
+        public string DeviceId;
+        public string DeviceSecret;
+
+        private string DeviceTail()
+        {
+            if (string.IsNullOrEmpty(DeviceId) || string.IsNullOrEmpty(DeviceSecret)) return "";
+            return ",\"p_device_id\":" + JsonString(DeviceId) + ",\"p_device_secret\":" + JsonString(DeviceSecret);
+        }
+
         public SyncClient(string baseUrl, string anonKey, HttpClient http = null)
         {
             _baseUrl = baseUrl.TrimEnd('/');
@@ -84,7 +98,7 @@ namespace Delwaqty.Pos.Core.Sync
         public Task<string> PushOps(string merchantId, string opsArrayJson)
         {
             return RpcAsync("cashier_sync_push",
-                "{\"p_merchant_id\":" + JsonString(merchantId) + ",\"p_ops\":" + opsArrayJson + "}");
+                "{\"p_merchant_id\":" + JsonString(merchantId) + ",\"p_ops\":" + opsArrayJson + DeviceTail() + "}");
         }
 
         public Task<string> Pull(string merchantId, string sinceIso)
@@ -106,12 +120,20 @@ namespace Delwaqty.Pos.Core.Sync
                 ",\"p_device_secret\":" + JsonString(deviceSecret) + "}");
         }
 
+        /// <summary>Owner only (the role ceiling keeps it off staff): register this PC as a till.</summary>
+        public Task<string> RegisterDevice(string merchantId, string name, string branchId)
+        {
+            var body = "{\"p_merchant_id\":" + JsonString(merchantId) + ",\"p_name\":" + JsonString(name);
+            if (!string.IsNullOrEmpty(branchId)) body += ",\"p_branch_id\":" + JsonString(branchId);
+            return RpcAsync("cashier_register_device", body + "}");
+        }
+
         public Task<string> DailyClose(string merchantId, string shiftId, decimal closingCash)
         {
             return RpcAsync("cashier_daily_close",
                 "{\"p_merchant_id\":" + JsonString(merchantId) +
                 ",\"p_shift_id\":" + JsonString(shiftId) +
-                ",\"p_closing_cash\":" + closingCash.ToString(System.Globalization.CultureInfo.InvariantCulture) + "}");
+                ",\"p_closing_cash\":" + closingCash.ToString(System.Globalization.CultureInfo.InvariantCulture) + DeviceTail() + "}");
         }
 
         /// <summary>PostgREST read (GET). Returns the raw JSON body.</summary>

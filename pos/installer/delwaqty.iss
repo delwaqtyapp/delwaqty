@@ -1,14 +1,11 @@
-﻿; Delwaqty Cashier installer (manual reinstall; in-app auto-update is not in this release)
-; Single shop build (DelwaqtyShopPos). Two payloads, same script:
-;   net8.0-windows self-contained (Windows 10+)
-;   net48 + .NET Framework 4.8 web bootstrapper (Windows 7 SP1 fallback)
-; CI builds both; the download site picks by Windows version.
+﻿; Delwaqty Cashier installer (also used by the in-app update)
+; Single shop build (DelwaqtyShopPos): net8.0-windows self-contained (Windows 10+).
+; Windows 7 / net48 is retired (owner decision, Nov 28 2026).
 ;
 ; Build (Inno Setup 6):
 ;   iscc /DSourceDir=publish\shop-net8 /DOutputBase=delwaqty-cashier-setup-net8-b1 pos\installer\delwaqty.iss
-;   iscc /DSourceDir=publish\shop-net48 /DNet48Bootstrapper=artifacts\ndp48-web.exe /DOutputBase=delwaqty-cashier-setup-net48-b1 pos\installer\delwaqty.iss
 
-; Path macros (SourceDir, Net48Bootstrapper, OutputDir) are resolved
+; Path macros (SourceDir, OutputDir) are resolved
 ; RELATIVE TO THIS SCRIPT'S DIRECTORY when passed relative - callers must
 ; pass ABSOLUTE paths (the CI workflow does, from $PWD). The defaults below
 ; are for local experiments only and follow the same rule.
@@ -60,9 +57,6 @@ Name: "desktopicon"; Description: "Desktop shortcut"; GroupDescription: "Shortcu
 
 [Files]
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
-#ifdef Net48Bootstrapper
-Source: "{#Net48Bootstrapper}"; DestDir: "{tmp}"; Flags: deleteafterinstall
-#endif
 
 [InstallDelete]
 ; #378: remove existing shortcuts before the new ones are written, so an upgrade
@@ -77,18 +71,8 @@ Name: "{group}\دلوقتي كاشير"; Filename: "{app}\DelwaqtyShopPos.exe"; 
 Name: "{commondesktop}\دلوقتي كاشير"; Filename: "{app}\DelwaqtyShopPos.exe"; IconFilename: "{app}\DelwaqtyShopPos.exe"; Tasks: desktopicon
 
 [Run]
-#ifdef Net48Bootstrapper
-; Install .NET Framework 4.8 only when the machine lacks it (Release >= 528040).
-Filename: "{tmp}\ndp48-web.exe"; Parameters: "/q /norestart"; Check: Not Net48Installed; StatusMsg: "Installing .NET Framework 4.8..."
-#endif
-Filename: "{app}\DelwaqtyShopPos.exe"; Description: "Run Delwaqty Cashier"; Flags: nowait postinstall skipifsilent runasoriginaluser
+; No skipifsilent: the OTA handoff runs the installer with /VERYSILENT and the
+; app has already exited, so this entry is what brings the cashier back up
+; after a silent in-app update. It still runs only after a successful install.
+Filename: "{app}\DelwaqtyShopPos.exe"; Description: "Run Delwaqty Cashier"; Flags: nowait postinstall runasoriginaluser
 
-[Code]
-function Net48Installed: Boolean;
-var
-  Release: Cardinal;
-begin
-  Result := RegQueryDWordValue(HKLM,
-    'SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full', 'Release', Release)
-    and (Release >= 528040);
-end;

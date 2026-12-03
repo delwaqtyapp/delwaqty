@@ -62,6 +62,7 @@ namespace Delwaqty.Pos.Wpf
         private string _currentShiftId;   // local grouping id (op id until adopted)
         private string _serverShiftId;    // real pos_shifts id once the shift_open synced
         private decimal _currentFloat;
+        private Delwaqty.Pos.Core.Ota.OtaCheckResult _updateOffered;
         private readonly DispatcherTimer _syncTimer;
         private readonly DispatcherTimer _clockTimer;
         private bool _syncing;
@@ -800,15 +801,42 @@ namespace Delwaqty.Pos.Wpf
             new UpdateDialog(_ota) { Owner = this }.ShowDialog();
         }
 
+        /// <summary>
+        /// OTA check at launch. A new build shows a NON-BLOCKING banner: the
+        /// cashier keeps selling while the update waits, and the download,
+        /// the hash check and the install handoff start only when the user
+        /// presses the update button.
+        /// </summary>
         private async System.Threading.Tasks.Task OfferUpdateIfAvailable()
         {
             try
             {
                 var result = await _ota.CheckForUpdateAsync(PosConfig.OtaBuildNumber);
-                if (result != null && result.NeedsUpdate)
-                    new UpdateDialog(_ota) { Owner = this }.ShowDialog();
+                if (result == null || !result.NeedsUpdate || result.Channel == null) return;
+                _updateOffered = result;
+                UpdateBannerText.Text = "يوجد تحديث جديد (الإصدار " + result.Channel.VersionName + ") - حدّث الآن";
+                UpdateBanner.Visibility = Visibility.Visible;
             }
             catch { /* never break launch on an update check */ }
+        }
+
+        private void UpdateBanner_Click(object sender, RoutedEventArgs e)
+        {
+            UpdateBanner.Visibility = Visibility.Collapsed;
+            try
+            {
+                new UpdateDialog(_ota) { Owner = this }.ShowDialog();
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, "تعذر بدء التحديث: " + ex.Message, "التحديث",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+        }
+
+        private void UpdateBannerDismiss_Click(object sender, RoutedEventArgs e)
+        {
+            UpdateBanner.Visibility = Visibility.Collapsed;
         }
 
         private async void SyncNow_Click(object sender, RoutedEventArgs e)

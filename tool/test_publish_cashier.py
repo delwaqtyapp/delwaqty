@@ -52,15 +52,14 @@ class CashierPublisherSafetyTest(unittest.TestCase):
         manifest = flutter_manifest()
         merged = cashier.merge(manifest, 12, {
             'cashier-net8': ('delwaqty-cashier-setup-net8-b12.exe', 'b' * 64),
-            'cashier-net48': ('delwaqty-cashier-setup-net48-b12.exe', 'c' * 64),
         })
         for flavor in ('customer', 'admin', 'driver', 'provider'):
             self.assertEqual(merged['channels'][flavor], manifest['channels'][flavor])
         self.assertEqual(merged['sourceCommit'], 'abc')
         self.assertEqual(merged['channels']['cashier-net8']['version'], 12)
         self.assertEqual(merged['channels']['cashier-net8']['sha256'], 'b' * 64)
-        self.assertEqual(merged['channels']['cashier-net48']['apk'],
-                         'delwaqty-cashier-setup-net48-b12.exe')
+        # net48 is retired: the publisher never adds that channel back.
+        self.assertNotIn('cashier-net48', merged['channels'])
         self.assertNotIn('cashier-net8', manifest['channels'])  # input untouched
 
     def test_monotonic_refuses_same_or_lower_build(self):

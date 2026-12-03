@@ -2,7 +2,7 @@
 """Attach the cashier zip and installers to the development release. Fail-closed.
 
 Cashier assets are immutable, build-numbered files. After uploading them this
-publisher merges ONLY the cashier-net8/cashier-net48 channels into versions.json
+publisher merges ONLY the cashier-net8 channel into versions.json
 (shared with the Flutter apps; fail-closed, other channels preserved). Existing
 assets are never clobbered; a retry re-proves them by hash. Runs ONLY inside
 the serialized pos-windows.yml workflow on master, from the master commit
@@ -25,7 +25,7 @@ REPO = 'delwaqtyapp/delwaqty-builds'
 # repository the workflow runs in, which is not where releases are kept.
 CODE_REPO = 'delwaqtyapp/delwaqty'
 TAG = 'development'
-CHANNELS = ('cashier-net8', 'cashier-net48')
+CHANNELS = ('cashier-net8',)
 NOTES = 'تحديث الكاشير'
 # The workflow must run from the default branch; the publisher code is the
 # master commit that started the run, never the built ref.
@@ -35,7 +35,7 @@ SHA_RE = re.compile(r'[0-9a-f]{40}')
 # Immutable, version- and runtime-specific installer names. The release asset
 # name pins the runtime and build, so a retry or a cached download can never pick
 # up a silently replaced binary.
-ASSET_NAME = re.compile(r'^delwaqty-cashier-setup-(net8|net48)-b[0-9]+\.exe$')
+ASSET_NAME = re.compile(r'^delwaqty-cashier-setup-net8-b[0-9]+\.exe$')
 ZIP_NAME = re.compile(r'^delwaqty-cashier-windows-b[0-9]+\.zip$')
 
 
@@ -149,10 +149,14 @@ def verify_installer(path, build):
 
 
 def main():
-    if len(os.sys.argv) != 5:
-        raise SystemExit('usage: publish_cashier.py BUILD ZIP NET8_INSTALLER NET48_INSTALLER')
+    # net48 is retired: that channel is no longer published. A workflow that
+    # still passes the net48 installer (older call shape) is accepted and the
+    # argument is ignored, so the publisher change and the workflow change can
+    # land in either order without breaking a publish.
+    if len(os.sys.argv) not in (4, 5):
+        raise SystemExit('usage: publish_cashier.py BUILD ZIP NET8_INSTALLER [NET48_INSTALLER retired]')
     build = int(os.sys.argv[1])
-    zip_path, net8_path, net48_path = os.sys.argv[2], os.sys.argv[3], os.sys.argv[4]
+    zip_path, net8_path = os.sys.argv[2], os.sys.argv[3]
     if build <= 0:
         raise SystemExit('Build number must be positive')
     # The supported execution path has a cross-run concurrency lock. Do not
@@ -165,13 +169,8 @@ def main():
     if not ZIP_NAME.fullmatch(zip_name) or int(zip_name[:-4].rsplit('-b', 1)[1]) != build:
         raise SystemExit(f'Zip name does not pin the build: {zip_name}')
     check_provenance(str(Path(zip_path).parent), build)
-    installers = {
-        'cashier-net8': verify_installer(net8_path, build),
-        'cashier-net48': verify_installer(net48_path, build),
-    }
-    paths = {'cashier-net8': Path(net8_path), 'cashier-net48': Path(net48_path)}
-    if installers['cashier-net8'] == installers['cashier-net48']:
-        raise SystemExit('Installers must be distinct files')
+    installers = {'cashier-net8': verify_installer(net8_path, build)}
+    paths = {'cashier-net8': Path(net8_path)}
     existing = {a['name'] for a in json.loads(
         gh('release', 'view', TAG, '-R', REPO, '--json', 'assets'))['assets']}
     with tempfile.TemporaryDirectory(prefix='delwaqty-cashier-') as temp:

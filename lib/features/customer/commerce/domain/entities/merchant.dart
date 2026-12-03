@@ -66,6 +66,16 @@ enum MerchantType {
   other,
 }
 
+/// How a store gets orders to the customer (672, merchants.fulfillment_type).
+/// Delivery stores are eligible for the multi-store cart; a shipping store
+/// (ships to governorates) never mixes with others in one checkout.
+enum FulfillmentType {
+  @JsonValue('delivery')
+  delivery,
+  @JsonValue('shipping')
+  shipping,
+}
+
 @freezed
 abstract class Merchant with _$Merchant {
   const factory Merchant({
@@ -87,6 +97,13 @@ abstract class Merchant with _$Merchant {
     @Default(false) bool isFeatured,
     @Default(false) bool deliveryAvailable,
     @Default(false) bool pickupAvailable,
+    // Unknown (older server without the column, unreadable row) decodes as
+    // delivery, the server default; the multi-store guard only mixes stores
+    // when the flag is on and BOTH types are known delivery, so a wrong
+    // default here can never create a mixed cart the server would reject.
+    @JsonKey(unknownEnumValue: FulfillmentType.delivery)
+    @Default(FulfillmentType.delivery)
+    FulfillmentType fulfillmentType,
     int? estimatedDeliveryMinutes,
     double? deliveryFee,
     double? minimumOrder,

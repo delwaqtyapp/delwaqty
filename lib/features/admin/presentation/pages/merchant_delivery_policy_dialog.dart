@@ -74,8 +74,13 @@ String _initial(Object? v) {
 }
 
 class _PolicyDialog extends StatefulWidget {
-  const _PolicyDialog({required this.merchant});
+  const _PolicyDialog({required this.merchant, this.fulfillmentType});
   final Map<String, dynamic> merchant;
+
+  /// The store's current fulfillment type (672), or null when it could not
+  /// be read (pre-672 server): the selector stays hidden then, there is
+  /// nothing to flip.
+  final String? fulfillmentType;
 
   @override
   State<_PolicyDialog> createState() => _PolicyDialogState();
@@ -93,6 +98,10 @@ class _PolicyDialogState extends State<_PolicyDialog> {
   );
   final reason = TextEditingController();
   ({bool fee, bool minOrder, bool minutes})? bad;
+
+  // 672: the owner flips the store between delivery and shipping himself.
+  late String? _fulfillmentType = widget.fulfillmentType;
+  late final String? _fulfillmentTypeInitial = widget.fulfillmentType;
 
   @override
   void dispose() {
@@ -171,6 +180,36 @@ class _PolicyDialogState extends State<_PolicyDialog> {
             l10n.reason,
             helper: l10n.merchantDeliveryPolicyReasonOptional,
           ),
+          if (_fulfillmentType != null) ...[
+            const SizedBox(height: 24),
+            DropdownButtonFormField<String>(
+              initialValue: _fulfillmentType,
+              decoration: InputDecoration(
+                labelText: l10n.fulfillmentTypeLabel,
+                helperText: l10n.fulfillmentTypeHelper,
+                helperMaxLines: 3,
+                contentPadding: const EdgeInsetsDirectional.fromSTEB(
+                  16,
+                  22,
+                  16,
+                  14,
+                ),
+              ),
+              items: [
+                DropdownMenuItem(
+                  value: 'delivery',
+                  child: Text(l10n.fulfillmentTypeDelivery),
+                ),
+                DropdownMenuItem(
+                  value: 'shipping',
+                  child: Text(l10n.fulfillmentTypeShipping),
+                ),
+              ],
+              onChanged: (v) {
+                if (v != null) setState(() => _fulfillmentType = v);
+              },
+            ),
+          ],
         ],
       ),
       actions: [
@@ -190,13 +229,20 @@ class _PolicyDialogState extends State<_PolicyDialog> {
               minOrder: minOrder.text,
               minutes: minutes.text,
             );
-            if (b.fee || b.minOrder || b.minutes || p == null) {
+            final typeChanged =
+                _fulfillmentType != null &&
+                _fulfillmentType != _fulfillmentTypeInitial;
+            if (b.fee ||
+                b.minOrder ||
+                b.minutes ||
+                (p == null && !typeChanged)) {
               setState(() => bad = b);
               return;
             }
             final note = reason.text.trim();
             Navigator.pop(context, <String, Object>{
-              ...p,
+              ...?p,
+              if (typeChanged) 'p_fulfillment_type': _fulfillmentType!,
               if (note.isNotEmpty) 'p_reason': note,
             });
           },
@@ -213,18 +259,49 @@ Future<void> showMerchantDeliveryPolicyDialog(
   Map<String, dynamic> merchant,
 ) async {
   final l10n = AppLocalizations.of(context);
+  final client = ref.read(supabaseClientProvider);
+  // 672: the store's fulfillment type feeds the dialog's selector. A
+  // server without the column answers an error; the selector stays hidden
+  // then, there is nothing to flip.
+  String? fulfillmentType;
+  try {
+    final row = await client
+        .from('merchants')
+        .select('fulfillment_type')
+        .eq('id', merchant['id'] as String)
+        .maybeSingle();
+    fulfillmentType = (row?['fulfillment_type'] as String?) ?? 'delivery';
+  } catch (_) {}
+  if (!context.mounted) return;
   final params = await showDialog<Map<String, Object>>(
     context: context,
-    builder: (_) => _PolicyDialog(merchant: merchant),
+    builder: (_) =>
+        _PolicyDialog(merchant: merchant, fulfillmentType: fulfillmentType),
   );
   if (params == null || !context.mounted) return;
   try {
-    await ref
-        .read(supabaseClientProvider)
-        .rpc(
-          'admin_update_merchant_delivery_policy',
-          params: {'p_merchant_id': merchant['id'], ...params},
-        );
+    // The type flips through its own gated RPC (672); the numeric policy
+    // fields keep the 592 one.
+    final newType = params.remove('p_fulfillment_type');
+    if (newType != null) {
+      await client.rpc(
+        'admin_set_merchant_fulfillment_type',
+        params: {
+          'p_merchant_id': merchant['id'],
+          'p_fulfillment_type': newType,
+          if (params['p_reason'] != null) 'p_reason': params['p_reason'],
+        },
+      );
+    }
+    // A lone p_reason is not a policy change (the 592 RPC refuses it).
+    final policyParams = {...params};
+    final hasPolicyField = policyParams.keys.any((k) => k != 'p_reason');
+    if (hasPolicyField) {
+      await client.rpc(
+        'admin_update_merchant_delivery_policy',
+        params: {'p_merchant_id': merchant['id'], ...policyParams},
+      );
+    }
     if (context.mounted) {
       ScaffoldMessenger.of(context).showTrackedSnackBar(
         SnackBar(content: Text(l10n.merchantDeliveryPolicySaved)),

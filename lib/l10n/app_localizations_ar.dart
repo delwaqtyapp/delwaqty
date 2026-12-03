@@ -9277,6 +9277,45 @@ class AppLocalizationsAr extends AppLocalizations {
   String get cartConflictStartNew => 'ابدأ عربة جديدة';
 
   @override
+  String get cartConflictMultiTitle => 'تضيف من متجر تاني؟';
+
+  @override
+  String cartConflictMultiMessage(String merchantName) {
+    return 'عربتك فيها حاجات من $merchantName. تقدر تضيف من المتجر ده كمان - هيتضاف 5 ج بس على التوصيل للمتجر الزيادة.';
+  }
+
+  @override
+  String get cartConflictMultiAdd => 'أضف من متجر تاني (+5 ج)';
+
+  @override
+  String get cartMultiStoreFeeNote => 'كل متجر زيادة عليه +5 ج توصيل';
+
+  @override
+  String get cartOtherStoresLabel => 'عربتك فيها حاجات من متاجر تانية';
+
+  @override
+  String checkoutOrdersPartialFailure(int count) {
+    return 'اتعملت طلبات من $count متاجر، بس حصلت مشكلة في الباقي. اللي اتعمل هتلاقيه في طلباتي.';
+  }
+
+  @override
+  String get checkoutOrdersAlreadyPlaced =>
+      'الطلبات دي اتعملت قبل كده. هتلاقيها في طلباتي.';
+
+  @override
+  String get fulfillmentTypeLabel => 'نوع التوصيل';
+
+  @override
+  String get fulfillmentTypeDelivery => 'دليفري';
+
+  @override
+  String get fulfillmentTypeShipping => 'شحن';
+
+  @override
+  String get fulfillmentTypeHelper =>
+      'المتجر اللي بيشحن للمحافظات مبتتضافش مع متاجر تانية في نفس العربة.';
+
+  @override
   String get appSection => 'التطبيق';
 
   @override

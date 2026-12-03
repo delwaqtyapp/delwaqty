@@ -75,6 +75,10 @@ class _Merchants implements MerchantRepository {
   Future<List<Merchant>> searchMerchants(String query) async => [];
   @override
   Future<List<Merchant>> getMerchantsByType(MerchantType type) async => [];
+  @override
+  Future<Map<String, FulfillmentType>> getFulfillmentTypes(
+    Set<String> merchantIds,
+  ) async => {};
 }
 
 class _Products implements ProductRepository {
@@ -124,7 +128,7 @@ class _Cart implements CartRepository {
 
 class _EmptyCart extends CartNotifier {
   @override
-  Future<Cart?> build() async => null;
+  Future<List<Cart>> build() async => const [];
 }
 
 void main() {

@@ -94,7 +94,7 @@ BEGIN
                   WHERE conrelid='public.platform_settings'::regclass
                     AND conname='platform_settings_default_radius_check'),
     '672: the range check is missing';
-  v_def := pg_get_functiondef('public.create_order(uuid,jsonb,text,numeric,numeric,text,text,text,text)'::regprocedure);
+  v_def := pg_get_functiondef('public.create_order(uuid,jsonb,text,numeric,numeric,text,text,text,text,uuid)'::regprocedure);
   ASSERT position('672: platform-wide fallback' in v_def) > 0,
     '672: create_order has no platform fallback';
   ASSERT position('default_max_delivery_radius_km' in v_def) > 0,

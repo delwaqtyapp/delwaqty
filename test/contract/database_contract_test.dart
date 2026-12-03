@@ -427,9 +427,17 @@ void main() {
       return int.parse(RegExp(r'^(\d+)').firstMatch(token)!.group(1)!);
     }
 
+    // Only a CREATE [OR REPLACE] FUNCTION statement DEFINES the function:
+    // maintenance statements (673's DROP/REVOKE/GRANT on create_order's
+    // new signature) mention 'FUNCTION public.create_order(' without a
+    // body, and must not win "latest defining".
+    final definition = RegExp(
+      'CREATE( OR REPLACE)? ${RegExp.escape(marker)}',
+      caseSensitive: false,
+    );
     final hits =
         migrationFiles
-            .where((f) => f.readAsStringSync().contains(marker))
+            .where((f) => definition.hasMatch(f.readAsStringSync()))
             .toList()
           ..sort((a, b) {
             final c = numOf(a).compareTo(numOf(b));
@@ -585,6 +593,46 @@ void main() {
         ),
       );
     });
+  });
+
+  group('multi-store checkout group (migration 673)', () {
+    // Reviewer #1572: 673 rewrites create_order by anchored surgery on the
+    // pinned post-672 body, so the body-invariant tests above resolve to
+    // 526's text - the last full definition. Pin 673's own moving parts
+    // instead: the injected surcharge block and the anchored replaces that
+    // splice it in, so a future edit dropping them fails here.
+    test(
+      '673 injects the checkout-group surcharge block by anchored surgery',
+      () {
+        final m673 = migrationFiles
+            .where((f) => f.path.contains('673_multi_store_cart'))
+            .single
+            .readAsStringSync();
+        // The injected block: +5 EGP on every store after the group's first.
+        expect(
+          m673,
+          contains(
+            r'v_block text := $b$  if p_checkout_group_id is not null then',
+          ),
+        );
+        // The splice points: declare addition, fee block after the delivery
+        // fee anchor, widened insert columns and values.
+        expect(
+          m673,
+          contains(
+            'replace(v_new, v_decl_anchor, v_decl_anchor || v_decl_add)',
+          ),
+        );
+        expect(
+          m673,
+          contains(
+            r"replace(v_new, v_fee_anchor, v_fee_anchor || E'\n' || v_block)",
+          ),
+        );
+        expect(m673, contains('replace(v_new, v_cols_old, v_cols_new)'));
+        expect(m673, contains('replace(v_new, v_vals_old, v_vals_new)'));
+      },
+    );
   });
 
   group('rpc grant lockdown (migration 218)', () {

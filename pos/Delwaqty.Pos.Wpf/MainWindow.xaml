@@ -52,7 +52,7 @@
         </Grid.RowDefinitions>
 
         <Border Padding="40,8" Background="{DynamicResource HeaderBrush}">
-            <DockPanel>
+            <DockPanel LastChildFill="False">
                 <Image Source="Assets/delwaqty-logo.png" Height="44" Width="44" Margin="0,0,0,0" RenderOptions.BitmapScalingMode="HighQuality" VerticalAlignment="Center"/>
                 <TextBlock x:Name="TitleText" Margin="8,0,0,0" VerticalAlignment="Center" Text="دلوقتي كاشير" Foreground="{DynamicResource HeaderText}" FontSize="22" FontWeight="Bold"/>
                 <TextBlock x:Name="StoreText" Foreground="{DynamicResource HeaderSub}" FontSize="17" VerticalAlignment="Center" Margin="16,0,0,0"/>
@@ -97,6 +97,7 @@
                     </TextBlock.Style>
                 </TextBlock>
                 <Button x:Name="ThemeButton" Content="☀" DockPanel.Dock="Left" Margin="14,0,0,0" Padding="10,2" FontSize="18"
+                        FontFamily="Segoe UI Emoji, Segoe UI Symbol" MinWidth="40"
                         VerticalAlignment="Center" ToolTip="تبديل الثيم (نهاري / ليلي) — Ctrl: يتبع ويندوز" Cursor="Hand"/>
             </DockPanel>
         </Border>

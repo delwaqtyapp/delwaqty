@@ -6,6 +6,11 @@ on:
         description: 'Fully green CI/CD run ID for current master (reviewer GO required)'
         required: true
         type: string
+      prune:
+        description: 'After publishing, delete every older build asset so only the latest generation remains (reviewer GO required)'
+        required: false
+        default: false
+        type: boolean
 # This is the only supported publisher. Queue, never cancel, overlapping runs.
 concurrency:
   group: delwaqty-development-publisher
@@ -25,7 +30,7 @@ jobs:
         with:
           python-version: '3.12'
       - name: Publisher regression tests
-        run: python3 -m unittest discover -s tool -p test_publish_development.py
+        run: python3 -m unittest discover -s tool -p 'test_*development.py'
       - name: Pin verified Android signature tool
         run: |
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'build-tools;35.0.0'
@@ -38,3 +43,8 @@ jobs:
           RELEASES_TOKEN: ${{ secrets.BUILDS_RELEASE_TOKEN }}
           CI_RUN: ${{ inputs.ci_run }}
         run: python3 tool/publish_development.py "$CI_RUN"
+      - name: Prune older builds (only the latest generation stays)
+        if: ${{ inputs.prune }}
+        env:
+          RELEASES_TOKEN: ${{ secrets.BUILDS_RELEASE_TOKEN }}
+        run: python3 tool/prune_development.py

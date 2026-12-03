@@ -236,7 +236,8 @@ def main():
            '--notes',
            f'Current development build. Visible app version: 1.0.0. Source commit: {run["headSha"]}.',
            releases=True)
-        # Keep ALL development APK generations while this tag is active.
+        # Older generations stay unless the prune input is set (see
+        # tool/prune_development.py, owner rule: only the latest remain).
         # Older clients can retain old manifests for an unbounded time.
         current = json.loads(gh('release', 'view', tag, '-R', RELEASE_REPO,
                                 '--json', 'url,assets', releases=True))

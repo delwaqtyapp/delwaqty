@@ -146,6 +146,15 @@ abstract final class AppTextStyles {
     height: 1.4,
   );
 
+  /// Label extra small — 10sp, 0.5px letter spacing. Dense secondary text,
+  /// e.g. the search panel's subtitles, section headers and ratings.
+  static const TextStyle labelXSmall = TextStyle(
+    fontSize: 10,
+    fontWeight: FontWeight.w500,
+    letterSpacing: 0,
+    height: 1.4,
+  );
+
   // ---------------------------------------------------------------------------
   // Money
   // ---------------------------------------------------------------------------

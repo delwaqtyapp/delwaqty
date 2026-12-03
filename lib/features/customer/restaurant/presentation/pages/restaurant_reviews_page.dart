@@ -1,5 +1,3 @@
-import 'package:delwaqty/core/utils/avatar_initial.dart';
-
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -20,8 +18,6 @@ import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/features/customer/commerce/presentation/widgets/merchant_review_section.dart';
 import 'package:delwaqty/features/customer/commerce/presentation/widgets/reviewer_avatar.dart';
-
-show isDuplicateReviewError;
 
 class ReviewsState {
   const ReviewsState({

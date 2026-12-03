@@ -65,6 +65,16 @@ namespace Delwaqty.Pos.Core.Tests
         }
 
         [Fact]
+        public void The_renew_banner_window_comes_from_the_server()
+        {
+            var sub = new SubscriptionInfo { Status = "active", DaysLeft = 10 };
+            Assert.False(StartupGate.Decide(true, Ok, sub).ShowRenewBanner);
+            Assert.True(StartupGate.Decide(true, Ok, sub, 14).ShowRenewBanner);
+            // A nonsense value falls back to the default window.
+            Assert.False(StartupGate.Decide(true, Ok, sub, 0).ShowRenewBanner);
+        }
+
+        [Fact]
         public void A_buyer_with_no_subscription_sees_the_buy_screen()
         {
             var d = StartupGate.Decide(true, Ok, new SubscriptionInfo { Status = "none" });

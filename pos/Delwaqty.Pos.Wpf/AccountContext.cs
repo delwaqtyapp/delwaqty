@@ -71,15 +71,23 @@ namespace Delwaqty.Pos.Wpf
         public async Task<SignUpResult> SignUpAsync(string email, string password, string fullName,
             string phone, string username)
         {
-            var res = await Accounts.SignUpAsync(email, password, fullName, phone).ConfigureAwait(true);
+            var res = await Accounts.SignUpAsync(email, password, fullName, phone, username).ConfigureAwait(true);
             if (res.Ok && res.Session != null)
             {
                 Adopt(res.Session);
-                if (!string.IsNullOrEmpty(username))
-                    await Accounts.SetUsernameAsync(res.Session, username).ConfigureAwait(true);
                 await AfterSignInAsync().ConfigureAwait(true);
             }
             return res;
+        }
+
+        /// <summary>
+        /// Claim the username on an account that already exists: the retry the
+        /// create-account screen offers when the first choice was taken.
+        /// </summary>
+        public Task<UsernameResult> ClaimUsernameAsync(string username)
+        {
+            if (!SignedIn) return Task.FromResult(new UsernameResult { Ok = false, Reason = "NOT_SIGNED_IN" });
+            return Accounts.SetUsernameAsync(Session, username);
         }
 
         private async Task AfterSignInAsync()
@@ -108,6 +116,8 @@ namespace Delwaqty.Pos.Wpf
         {
             try { Catalog = await Subscriptions.FetchCatalogAsync().ConfigureAwait(true); }
             catch { Catalog = null; }
+            // The sync window and the hard stop are the server's numbers, not ours.
+            if (Catalog != null) Clock.Policy.ApplyCatalog(Catalog);
             return Catalog;
         }
 
@@ -213,7 +223,10 @@ namespace Delwaqty.Pos.Wpf
         /// <summary>What the app should show right now.</summary>
         public StartupDecision Decide()
         {
-            return StartupGate.Decide(SignedIn, ClockDecision ?? Clock.Evaluate(), Subscription);
+            // Evaluate fresh: the catalog may have just replaced the policy
+            // numbers, and the decision must use the server's, not a cached one.
+            return StartupGate.Decide(SignedIn, Clock.Evaluate(), Subscription,
+                Catalog != null ? Catalog.RenewBannerDays : 7);
         }
     }
 }

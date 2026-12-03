@@ -13,6 +13,12 @@ namespace Delwaqty.Pos.Wpf
     {
         private readonly AccountContext _ctx;
         private readonly bool _tour;
+        /// <summary>
+        /// The account exists and is signed in, but its login username is not
+        /// on it yet: the next click only retries the username, never the
+        /// sign-up (which would come back "e-mail already registered").
+        /// </summary>
+        private bool _accountCreated;
 
         public AuthWindow(AccountContext ctx) : this(ctx, false) { }
 
@@ -115,11 +121,24 @@ namespace Delwaqty.Pos.Wpf
                 ErrorText.Text = "كلمتا السر غير متطابقتين.";
                 return;
             }
+            if (_accountCreated)
+            {
+                await RetryUsernameAsync(username);
+                return;
+            }
             SetBusy(true);
             ErrorText.Text = "";
             try
             {
                 var res = await _ctx.SignUpAsync(email, password, fullName, phone, username);
+                if (res.Ok && res.Session != null && !res.UsernameClaimed)
+                {
+                    // The account is made; the login name is not. Say which and
+                    // keep the screen open so the buyer can pick another.
+                    _accountCreated = true;
+                    ErrorText.Text = UsernameMessage(res.UsernameReason);
+                    return;
+                }
                 if (res.Ok && res.Session != null)
                 {
                     DialogResult = true;
@@ -127,7 +146,7 @@ namespace Delwaqty.Pos.Wpf
                 }
                 if (res.Ok && res.NeedsEmailConfirm)
                 {
-                    ErrorText.Text = "تم إنشاء الحساب. أكّد بريدك من الرسالة التي وصلتك ثم سجّل الدخول.";
+                    ErrorText.Text = "تم إنشاء الحساب. أكّد بريدك من الرسالة التي وصلتك ثم سجّل الدخول، وسنطلب اسم المستخدم بعد التأكيد.";
                     return;
                 }
                 ErrorText.Text = res.Reason == "EMAIL_TAKEN"
@@ -141,6 +160,56 @@ namespace Delwaqty.Pos.Wpf
             finally
             {
                 SetBusy(false);
+            }
+        }
+
+        /// <summary>Second attempt at the username on an account that already exists.</summary>
+        private async System.Threading.Tasks.Task RetryUsernameAsync(string username)
+        {
+            if (username.Length == 0)
+            {
+                ErrorText.Text = "اكتب اسم المستخدم.";
+                return;
+            }
+            SetBusy(true);
+            ErrorText.Text = "";
+            try
+            {
+                var claim = await _ctx.ClaimUsernameAsync(username);
+                if (claim.Ok)
+                {
+                    DialogResult = true;
+                    return;
+                }
+                ErrorText.Text = UsernameMessage(claim.Reason);
+            }
+            catch (Exception ex)
+            {
+                ErrorText.Text = "تعذر حفظ اسم المستخدم: " + ex.Message;
+            }
+            finally
+            {
+                SetBusy(false);
+            }
+        }
+
+        private static string UsernameMessage(string reason)
+        {
+            switch (reason)
+            {
+                case "USERNAME_TAKEN":
+                    return "تم إنشاء الحساب، لكن اسم المستخدم محجوز لحساب آخر. اختر اسماً آخر واضغط إنشاء الحساب مرة أخرى.";
+                case "INVALID_USERNAME":
+                    return "اسم المستخدم غير مناسب: من 3 إلى 30 حرفاً إنجليزياً أو رقماً أو _ بدون مسافات، وليس أرقاماً فقط.";
+                case "TOO_MANY_CHANGES":
+                    return "تم تغيير اسم المستخدم مرات كثيرة اليوم. جرّب غداً.";
+                case "NETWORK":
+                    return "تم إنشاء الحساب، لكن لا يوجد اتصال لحفظ اسم المستخدم. تحقق من الإنترنت ثم اضغط إنشاء الحساب مرة أخرى.";
+                case "EMAIL_CONFIRM_REQUIRED":
+                    return "أكّد بريدك أولاً، وبعد تسجيل الدخول سنطلب منك اسم المستخدم.";
+                default:
+                    return "تم إنشاء الحساب، لكن لم يُحفظ اسم المستخدم" +
+                           (string.IsNullOrEmpty(reason) ? "." : " (" + reason + ").");
             }
         }
 

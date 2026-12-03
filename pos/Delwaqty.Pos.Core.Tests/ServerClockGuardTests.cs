@@ -117,6 +117,56 @@ namespace Delwaqty.Pos.Core.Tests
         }
 
         [Fact]
+        public void Two_checkpoints_in_one_run_do_not_count_the_same_time_twice()
+        {
+            var guard = NewGuard();
+            guard.OnSyncSucceeded(_local);
+            Advance(TimeSpan.FromDays(1));
+            guard.Checkpoint();
+            Advance(TimeSpan.FromDays(1));
+            guard.Checkpoint();          // must not fold the whole run in again
+            Advance(TimeSpan.FromHours(1));
+            var d = guard.Evaluate();
+            Assert.Equal(ClockStatus.Ok, d.Status);
+            Assert.InRange(d.SinceSync.TotalHours, 48.9, 49.1);
+        }
+
+        [Fact]
+        public void The_sync_window_and_the_hard_stop_come_from_the_server_catalog()
+        {
+            var policy = new ClockPolicy();
+            var catalog = new CashierCatalog();
+            catalog.Config["sync_every_days"] = "2";
+            catalog.Config["offline_hard_stop_days"] = "4";
+            policy.ApplyCatalog(catalog);
+            Assert.Equal(2, policy.SyncEveryDays);
+            Assert.Equal(4, policy.HardStopDays);
+
+            var guard = new ServerClockGuard(_dir, _key, "dev-1", policy, () => _local, () => _mono);
+            guard.OnSyncSucceeded(_local);
+            Advance(TimeSpan.FromDays(2) + TimeSpan.FromHours(1));
+            Assert.Equal(ClockStatus.SyncDue, guard.Evaluate().Status);
+            Advance(TimeSpan.FromDays(2));
+            Assert.Equal(ClockStatus.Blocked, guard.Evaluate().Status);
+        }
+
+        [Fact]
+        public void A_nonsense_catalog_policy_is_ignored()
+        {
+            var policy = new ClockPolicy();
+            var catalog = new CashierCatalog();
+            catalog.Config["sync_every_days"] = "0";
+            catalog.Config["offline_hard_stop_days"] = "3"; // not after a 3-day sync window
+            policy.ApplyCatalog(catalog);
+            Assert.Equal(3, policy.SyncEveryDays);
+            Assert.Equal(5, policy.HardStopDays);
+
+            policy.ApplyCatalog(null); // no catalog yet: defaults stay
+            Assert.Equal(3, policy.SyncEveryDays);
+            Assert.Equal(5, policy.HardStopDays);
+        }
+
+        [Fact]
         public void An_edited_state_file_forces_an_online_sync()
         {
             var guard = NewGuard();

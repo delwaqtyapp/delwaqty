@@ -46,8 +46,18 @@ namespace Delwaqty.Pos.Core.Licensing
     /// </summary>
     public static class StartupGate
     {
-        public static StartupDecision Decide(bool hasSession, ClockDecision clock, SubscriptionInfo subscription)
+        /// <summary>How many days before expiry the renew banner starts, when the server sends no number.</summary>
+        public const int DefaultRenewBannerDays = 7;
+
+        /// <param name="renewBannerDays">
+        /// Days before expiry at which the renew banner appears. Comes from the
+        /// server catalog (renew_banner_days), so the owner can change it
+        /// without a release.
+        /// </param>
+        public static StartupDecision Decide(bool hasSession, ClockDecision clock, SubscriptionInfo subscription,
+            int renewBannerDays = DefaultRenewBannerDays)
         {
+            if (renewBannerDays <= 0) renewBannerDays = DefaultRenewBannerDays;
             if (!hasSession)
                 return new StartupDecision { Screen = StartupScreen.Login, Reason = "NO_SESSION" };
 
@@ -89,7 +99,7 @@ namespace Delwaqty.Pos.Core.Licensing
 
             if (subscription.IsActive)
             {
-                var renew = subscription.DaysLeft.HasValue && subscription.DaysLeft.Value <= 7;
+                var renew = subscription.DaysLeft.HasValue && subscription.DaysLeft.Value <= renewBannerDays;
                 return new StartupDecision
                 {
                     Screen = StartupScreen.Main,

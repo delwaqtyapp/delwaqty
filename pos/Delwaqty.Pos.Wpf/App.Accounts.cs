@@ -24,6 +24,9 @@ namespace Delwaqty.Pos.Wpf
             var accounts = new AccountContext(rootDir);
             accounts.TryRestoreSession();
             if (accounts.SignedIn) RunBlocking(accounts.RefreshAsync(), 8);
+            // The catalog is public, so it loads signed out too: it carries the
+            // sync window, the hard stop and the renew-banner days.
+            RunBlocking(accounts.LoadCatalogAsync(), 8);
 
             var decision = accounts.Decide();
             if (decision.Screen == StartupScreen.Login)

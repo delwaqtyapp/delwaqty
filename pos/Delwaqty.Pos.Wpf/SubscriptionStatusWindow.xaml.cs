@@ -7,7 +7,8 @@ namespace Delwaqty.Pos.Wpf
 {
     /// <summary>
     /// Subscription status for the settings tab: plan, expiry, days left, and
-    /// the server clock state (the owner rule is "connect every 3 days").
+    /// the server clock state. Every number shown here (sync window, hard stop)
+    /// comes from the server catalog through ClockPolicy, never from a literal.
     /// </summary>
     public partial class SubscriptionStatusWindow : Window
     {
@@ -62,6 +63,7 @@ namespace Delwaqty.Pos.Wpf
 
         private void Render(SubscriptionInfo sub, ClockDecision clock, CashierCatalog catalog)
         {
+            var policy = _ctx != null ? _ctx.Clock.Policy : new ClockPolicy();
             if (sub == null)
             {
                 StatusChip.Text = "غير معروف";
@@ -104,14 +106,15 @@ namespace Delwaqty.Pos.Wpf
             }
             var lastSync = clock.TrustedNowUtc - clock.SinceSync;
             SyncText.Text = "آخر مزامنة مع الخادم: " + lastSync.ToLocalTime().ToString("yyyy-MM-dd HH:mm") +
-                            "\nيلزم الاتصال بالإنترنت كل 3 أيام لتحديث الساعة.";
+                            "\nيلزم الاتصال بالإنترنت كل " + policy.SyncEveryDays + " أيام لتحديث الساعة.";
             switch (clock.Status)
             {
                 case ClockStatus.SyncDue:
                     ClockText.Text = "حان وقت المزامنة. البيع يعمل، لكن صِل الجهاز بالإنترنت قريباً.";
                     break;
                 case ClockStatus.Blocked:
-                    ClockText.Text = "توقف البيع: مرت أكثر من 5 أيام بدون مزامنة. اتصل بالإنترنت واضغط مزامنة الآن.";
+                    ClockText.Text = "توقف البيع: مرت أكثر من " + policy.HardStopDays +
+                                     " أيام بدون مزامنة. اتصل بالإنترنت واضغط مزامنة الآن.";
                     break;
                 case ClockStatus.Tampered:
                     ClockText.Text = "تم اكتشاف تغيير في ساعة الجهاز. اضغط مزامنة الآن لضبط الوقت من الخادم.";

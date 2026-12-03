@@ -106,6 +106,45 @@ namespace Delwaqty.Pos.Core.Tests
         }
 
         [Fact]
+        public async Task A_taken_username_is_reported_instead_of_a_quiet_success()
+        {
+            var handler = new StubHandler()
+                .Ok("{\"access_token\":\"" + Jwt + "\",\"refresh_token\":\"r2\",\"expires_in\":3600}")
+                .Ok("{\"ok\":false,\"reason\":\"USERNAME_TAKEN\"}");
+            var res = await Service(handler).SignUpAsync("owner@shop.eg", "secret1", "أحمد", "01000000000", "ahmed_shop");
+
+            Assert.True(res.Ok);                 // the account exists
+            Assert.NotNull(res.Session);
+            Assert.False(res.UsernameClaimed);   // but the login name does not
+            Assert.Equal("USERNAME_TAKEN", res.UsernameReason);
+            Assert.Contains("/rest/v1/rpc/cashier_set_username", handler.Requests[1].Url);
+        }
+
+        [Fact]
+        public async Task A_good_username_is_claimed_during_sign_up()
+        {
+            var handler = new StubHandler()
+                .Ok("{\"access_token\":\"" + Jwt + "\",\"refresh_token\":\"r2\",\"expires_in\":3600}")
+                .Ok("{\"ok\":true,\"username\":\"ahmed_shop\"}");
+            var res = await Service(handler).SignUpAsync("owner@shop.eg", "secret1", "أحمد", "01000000000", "ahmed_shop");
+
+            Assert.True(res.UsernameClaimed);
+            Assert.Null(res.UsernameReason);
+        }
+
+        [Fact]
+        public async Task A_username_waits_for_the_email_confirmation_when_there_is_no_session()
+        {
+            var handler = new StubHandler().Ok("{\"id\":\"user-9\",\"email\":\"owner@shop.eg\"}");
+            var res = await Service(handler).SignUpAsync("owner@shop.eg", "secret1", "أحمد", "01000000000", "ahmed_shop");
+
+            Assert.True(res.NeedsEmailConfirm);
+            Assert.False(res.UsernameClaimed);
+            Assert.Equal("EMAIL_CONFIRM_REQUIRED", res.UsernameReason);
+            Assert.Single(handler.Requests); // no claim attempted without a session
+        }
+
+        [Fact]
         public async Task A_username_claim_calls_the_rpc_and_reports_the_reason()
         {
             var ok = new StubHandler().Ok("{\"ok\":true,\"username\":\"shop_owner1\"}");

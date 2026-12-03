@@ -41,6 +41,15 @@ namespace Delwaqty.Pos.Core.Auth
         public string Error;
         /// <summary>True when the project asks for e-mail confirmation, so there is no session yet.</summary>
         public bool NeedsEmailConfirm;
+        /// <summary>
+        /// True when the username the buyer typed is now on the account. False
+        /// while Ok is true means the account exists but the login username
+        /// does not: the screen must say why and let them pick another, or the
+        /// buyer would believe they can sign in with a name that is not theirs.
+        /// </summary>
+        public bool UsernameClaimed;
+        /// <summary>USERNAME_TAKEN | INVALID_USERNAME | TOO_MANY_CHANGES | EMAIL_CONFIRM_REQUIRED | NETWORK</summary>
+        public string UsernameReason;
     }
 
     public sealed class UsernameResult
@@ -124,7 +133,37 @@ namespace Delwaqty.Pos.Core.Auth
         /// the customer profile (full name + phone from the sign-up metadata);
         /// the username is claimed separately because nothing sets it today.
         /// </summary>
-        public async Task<SignUpResult> SignUpAsync(string email, string password, string fullName, string phone)
+        public Task<SignUpResult> SignUpAsync(string email, string password, string fullName, string phone)
+        {
+            return SignUpAsync(email, password, fullName, phone, null);
+        }
+
+        /// <summary>
+        /// Create the account and, when a username was typed, claim it. The
+        /// account is made first because username is the platform's login
+        /// identifier and the claim needs the buyer's own session (625); the
+        /// claim's answer is carried back instead of being dropped, so a taken
+        /// username can never look like a finished sign-up.
+        /// </summary>
+        public async Task<SignUpResult> SignUpAsync(string email, string password, string fullName, string phone,
+            string username)
+        {
+            var res = await CreateAccountAsync(email, password, fullName, phone).ConfigureAwait(false);
+            if (!res.Ok || string.IsNullOrEmpty(username)) return res;
+            if (res.Session == null)
+            {
+                // No session yet: the username has to wait for the confirmation
+                // link, so say so rather than claiming it silently failed.
+                res.UsernameReason = "EMAIL_CONFIRM_REQUIRED";
+                return res;
+            }
+            var claim = await SetUsernameAsync(res.Session, username).ConfigureAwait(false);
+            res.UsernameClaimed = claim.Ok;
+            if (!claim.Ok) res.UsernameReason = claim.Reason ?? "USERNAME_FAILED";
+            return res;
+        }
+
+        private async Task<SignUpResult> CreateAccountAsync(string email, string password, string fullName, string phone)
         {
             var body = "{\"email\":" + JsonString(email) +
                        ",\"password\":" + JsonString(password) +

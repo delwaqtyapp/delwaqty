@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Net;
 using System.Net.Http;
 using System.Threading.Tasks;
 using Delwaqty.Pos.Core.Licensing;
@@ -46,6 +47,38 @@ namespace Delwaqty.Pos.Core.Tests
             Assert.Equal(3, catalog.SyncEveryDays);
             Assert.Equal(5, catalog.OfflineHardStopDays);
             Assert.Contains("cashier_plan_catalog", handler.Requests[0].Url);
+        }
+
+        [Fact]
+        public async Task The_renew_banner_window_comes_from_the_catalog()
+        {
+            var handler = new StubHandler().Ok(
+                "{\"plans\":[],\"config\":{\"renew_banner_days\":\"10\"},\"server_now\":\"2026-12-03T08:00:00+00:00\"}");
+            var catalog = await Client(handler).FetchCatalogAsync();
+            Assert.Equal(10, catalog.RenewBannerDays);
+
+            var bare = new StubHandler().Ok("{\"plans\":[],\"config\":{}}");
+            Assert.Equal(7, (await Client(bare).FetchCatalogAsync()).RenewBannerDays);
+        }
+
+        [Fact]
+        public async Task A_refused_owner_activation_keeps_the_server_reason()
+        {
+            var handler = new StubHandler().Respond(HttpStatusCode.BadRequest,
+                "{\"code\":\"P0001\",\"message\":\"USER_NOT_FOUND\",\"details\":null,\"hint\":null}");
+            var res = await Client(handler).OwnerActivateAsync("01099998888", 1);
+            Assert.False(res.Ok);
+            Assert.Equal("USER_NOT_FOUND", res.Reason);   // a refusal, not "NETWORK"
+        }
+
+        [Fact]
+        public async Task A_server_error_that_is_not_a_code_is_reported_as_the_status()
+        {
+            var handler = new StubHandler().Respond(HttpStatusCode.InternalServerError,
+                "{\"message\":\"canceling statement due to statement timeout\"}");
+            var res = await Client(handler).OwnerCreateCodeAsync(1);
+            Assert.False(res.Ok);
+            Assert.Equal("SERVER_500", res.Reason);
         }
 
         [Fact]

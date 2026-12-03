@@ -4,7 +4,10 @@ DO $$
 DECLARE
   uo uuid := gen_random_uuid(); uc uuid := gen_random_uuid(); ua uuid := gen_random_uuid();
   um uuid := gen_random_uuid(); ud uuid := gen_random_uuid();
-  mshop uuid := gen_random_uuid();
+  up uuid := gen_random_uuid(); us uuid := gen_random_uuid(); uq uuid := gen_random_uuid();
+  amb1 uuid := gen_random_uuid(); amb2 uuid := gen_random_uuid();
+  un uuid := gen_random_uuid();
+  mshop uuid := gen_random_uuid(); mshop2 uuid := gen_random_uuid();
   v jsonb; v_err text; v_n integer; v_code text;
 BEGIN
   INSERT INTO auth.users(id,email) VALUES
@@ -17,6 +20,17 @@ BEGIN
     (ud,ud::text||'@x.i','customer','dup624')
     ON CONFLICT(id) DO UPDATE SET role=EXCLUDED.role, username=EXCLUDED.username;
 
+  INSERT INTO auth.users(id,email) VALUES
+    (up,up::text||'@x.i'),(us,us::text||'@x.i'),(uq,uq::text||'@x.i'),
+    (amb1,'amb624@x.i'),(amb2,'AMB624@x.i');
+  INSERT INTO public.users(id,email,role,username,phone) VALUES
+    (up,up::text||'@x.i','customer','cashier624phone','01011112222'),
+    (us,us::text||'@x.i','customer','cashier624susp',NULL),
+    (uq,uq::text||'@x.i','customer','cashier624shoponly',NULL),
+    (amb1,'amb624@x.i','customer',NULL,NULL),
+    (amb2,'AMB624@x.i','customer',NULL,NULL)
+    ON CONFLICT(id) DO UPDATE SET role=EXCLUDED.role, username=EXCLUDED.username, phone=EXCLUDED.phone;
+
   -- 624A: public catalog: server prices, unconfirmed ones are NULL, support number set.
   v := public.cashier_plan_catalog();
   ASSERT jsonb_array_length(v->'plans') = 6, '624A: plan count';
@@ -26,6 +40,7 @@ BEGIN
            WHERE p->>'plan' = 'core_semiannual') IS NULL, '624A: 6 month price must stay unset';
   ASSERT v->'config'->>'support_whatsapp' = '01555570885', '624A: support number';
   ASSERT v->'config'->>'sync_every_days' = '3' AND v->'config'->>'offline_hard_stop_days' = '5', '624A: sync policy';
+  ASSERT v->'config'->>'renew_banner_days' = '7', '624A: renew banner days';
   ASSERT public.cashier_server_time() IS NOT NULL, '624A: server time';
 
   -- 624B: register account needs a session and is idempotent.
@@ -124,6 +139,56 @@ BEGIN
   v := public.cashier_owner_create_code(1);
   PERFORM set_config('request.jwt.claim.sub', ua::text, true);
   ASSERT public.cashier_redeem_code(v->>'code')->>'reason' = 'TOO_MANY_ATTEMPTS', '624L: throttle';
+
+  -- 624M: the owner can activate by phone, in the shapes he will actually type.
+  PERFORM set_config('request.jwt.claim.sub', uo::text, true);
+  v := public.cashier_owner_activate('0101 111 2222', 1);
+  ASSERT (v->>'ok')::boolean, '624M: phone with spaces: ' || v::text;
+  PERFORM set_config('request.jwt.claim.sub', up::text, true);
+  ASSERT public.cashier_my_subscription()->>'status' IS NOT DISTINCT FROM 'active',
+    '624M: phone activation not seen';
+  PERFORM set_config('request.jwt.claim.sub', uo::text, true);
+  v := public.cashier_owner_activate('+20 101 111 2222', 1);
+  ASSERT (v->>'ok')::boolean, '624M: +20 form: ' || v::text;
+  BEGIN PERFORM public.cashier_owner_activate('01099998888', 1); v_err := 'NO_ERROR';
+  EXCEPTION WHEN OTHERS THEN v_err := SQLERRM; END;
+  ASSERT v_err = 'USER_NOT_FOUND', '624M: unknown phone: ' || v_err;
+
+  -- 624N: an identifier matching two accounts is refused, never guessed.
+  BEGIN PERFORM public.cashier_owner_activate('amb624@x.i', 1); v_err := 'NO_ERROR';
+  EXCEPTION WHEN OTHERS THEN v_err := SQLERRM; END;
+  ASSERT v_err = 'AMBIGUOUS_IDENTIFIER', '624N: ambiguity: ' || v_err;
+
+  -- 624O: a revoked code is refused.
+  v := public.cashier_owner_create_code(1);
+  UPDATE public.cashier_activation_codes SET revoked_at = now()
+   WHERE code_hash = encode(sha256(convert_to(v->>'code','utf8')),'hex');
+  PERFORM set_config('request.jwt.claim.sub', ud::text, true);
+  ASSERT public.cashier_redeem_code(v->>'code')->>'reason' IS NOT DISTINCT FROM 'CODE_REVOKED',
+    '624O: revoked code';
+
+  -- 624P: a suspended license is not an active subscription.
+  PERFORM set_config('request.jwt.claim.sub', uo::text, true);
+  PERFORM public.cashier_owner_activate('cashier624susp', 1);
+  UPDATE public.cashier_user_licenses SET status = 'suspended' WHERE user_id = us;
+  PERFORM set_config('request.jwt.claim.sub', us::text, true);
+  ASSERT public.cashier_my_subscription()->>'status' IS NOT DISTINCT FROM 'none',
+    '624P: suspended license counted as active';
+
+  -- 624Q: a license living only on the shop row still entitles its owner.
+  INSERT INTO public.merchants(id,owner_user_id,name,type) VALUES (mshop2, uq, '624 shop only', 'grocery');
+  INSERT INTO public.cashier_licenses(merchant_id,license_key,short_code,plan,pro,status,activated_at,expires_at)
+  VALUES (mshop2,'624SHOPONLY','624SHOPONLY','core_quarterly',false,'active',now(),now()+interval '20 days');
+  PERFORM set_config('request.jwt.claim.sub', uq::text, true);
+  v := public.cashier_my_subscription();
+  ASSERT v->>'status' IS NOT DISTINCT FROM 'active' AND (v->>'days_left')::int BETWEEN 19 AND 21,
+    '624Q: shop-only license: ' || v::text;
+
+  -- 624R: registering before the profile row exists is refused cleanly.
+  PERFORM set_config('request.jwt.claim.sub', un::text, true);
+  BEGIN PERFORM public.cashier_register_account(); v_err := 'NO_ERROR';
+  EXCEPTION WHEN OTHERS THEN v_err := SQLERRM; END;
+  ASSERT v_err = 'PROFILE_NOT_READY', '624R: no profile: ' || v_err;
 
   -- 624K: clients cannot write licenses or read the plans table directly.
   PERFORM set_config('request.jwt.claim.sub', uc::text, true);

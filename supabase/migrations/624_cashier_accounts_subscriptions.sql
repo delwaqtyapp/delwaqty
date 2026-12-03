@@ -66,6 +66,7 @@ INSERT INTO public.cashier_public_config (key, value) VALUES
   ('sync_every_days',         '3'),
   ('offline_hard_stop_days',  '5'),
   ('renew_grace_days',        '3'),
+  ('renew_banner_days',       '7'),
   ('lifetime_free_support_months', '12'),
   ('support_fee_egp_month',   '30')
 ON CONFLICT (key) DO NOTHING;
@@ -211,6 +212,8 @@ GRANT EXECUTE ON FUNCTION public.cashier_my_subscription() TO authenticated;
 
 -- 9. Owner activation (one activation covers cashier + provider app) ----------
 -- Platform OWNER only (users.role = 'owner'); scoped admins cannot call it.
+-- The identifier may be an e-mail, a username, or an Egyptian phone number in
+-- any common spelling (matched on the normalized number).
 -- p_months NULL = lifetime. Extends from the later of now and the current
 -- expiry. Writes the user-level license and, for every shop the user owns, a
 -- cashier_licenses row, so the provider-app gates (cashier_license_check) see
@@ -228,6 +231,7 @@ AS $f$
     WHEN p_months = 12 THEN 'core_annual'
     ELSE 'core_custom' END;
 $f$;
+REVOKE ALL ON FUNCTION public._cashier_plan_for_months(integer) FROM PUBLIC, anon, authenticated;
 
 CREATE OR REPLACE FUNCTION public._cashier_new_license_code()
  RETURNS text
@@ -308,7 +312,10 @@ CREATE OR REPLACE FUNCTION public.cashier_owner_activate(p_identifier text, p_mo
 AS $f$
 DECLARE
   v_actor uuid := auth.uid();
+  v_raw text := btrim(COALESCE(p_identifier, ''));
   v_ident text := lower(btrim(COALESCE(p_identifier, '')));
+  v_phone text;
+  v_n integer;
   v_user uuid;
 BEGIN
   IF v_actor IS NULL THEN RAISE EXCEPTION 'Not authenticated'; END IF;
@@ -316,6 +323,25 @@ BEGIN
   IF v_ident = '' THEN RAISE EXCEPTION 'IDENTIFIER_REQUIRED'; END IF;
   IF p_months IS NOT NULL AND (p_months < 1 OR p_months > 120) THEN
     RAISE EXCEPTION 'INVALID_MONTHS';
+  END IF;
+  -- Phone branch: the owner will type the number the customer sent him, in
+  -- whatever shape it arrived. Normalized exactly like the login resolver
+  -- (472) and matched against users.phone. Verification is deliberately NOT
+  -- required: this is the owner deciding, not a stranger logging in, and most
+  -- buyers' numbers were never verified.
+  IF position('@' IN v_ident) = 0
+     AND v_raw ~ '^[+0-9 ()-]+$'
+     AND length(regexp_replace(v_raw, '[^0-9]', '', 'g')) >= 9 THEN
+    v_phone := public._normalize_egypt_phone(v_raw);
+    IF v_phone ~ '^\+201[0-9]{9}$' THEN
+      SELECT count(*), (array_agg(id))[1] INTO v_n, v_user
+        FROM public.users
+       WHERE phone IS NOT NULL AND btrim(phone) <> ''
+         AND public._normalize_egypt_phone(phone) = v_phone;
+      IF v_n > 1 THEN RAISE EXCEPTION 'AMBIGUOUS_IDENTIFIER'; END IF;
+      IF v_n = 0 THEN RAISE EXCEPTION 'USER_NOT_FOUND'; END IF;
+      RETURN public._cashier_grant(v_user, p_months, 'owner', v_actor);
+    END IF;
   END IF;
   -- Exact match on email or username (lowercased); never a LIKE.
   IF (SELECT count(*) FROM public.users

@@ -17,6 +17,28 @@ namespace Delwaqty.Pos.Core.Time
 
         /// <summary>A local clock that went backwards by more than this is tampering.</summary>
         public int RollbackToleranceMinutes = 2;
+
+        /// <summary>
+        /// Take the numbers from the server catalog (624's cashier_public_config),
+        /// so the policy really is the server's. A missing or nonsensical value
+        /// keeps the current one: the hard stop must always be after the sync
+        /// window, or the app would demand a sync it can never satisfy.
+        /// </summary>
+        public void Apply(int? syncEveryDays, int? hardStopDays)
+        {
+            if (syncEveryDays.HasValue && syncEveryDays.Value >= 1 && syncEveryDays.Value <= 30)
+                SyncEveryDays = syncEveryDays.Value;
+            if (hardStopDays.HasValue && hardStopDays.Value > SyncEveryDays && hardStopDays.Value <= 120)
+                HardStopDays = hardStopDays.Value;
+        }
+
+        /// <summary>Apply the policy the server sent with the catalog.</summary>
+        public void ApplyCatalog(CashierCatalog catalog)
+        {
+            if (catalog == null) return;
+            Apply(catalog.ConfigIntOrNull("sync_every_days"),
+                  catalog.ConfigIntOrNull("offline_hard_stop_days"));
+        }
     }
 
     public enum ClockStatus
@@ -72,7 +94,14 @@ namespace Delwaqty.Pos.Core.Time
         private readonly ClockPolicy _policy;
         private readonly Func<DateTimeOffset> _localClock;
         private readonly Func<TimeSpan> _monotonic;
-        private readonly TimeSpan _sessionStart;
+        /// <summary>
+        /// Where the monotonic measure starts counting. It is rebased on every
+        /// checkpoint and every successful sync: without that, the stopwatch
+        /// reading keeps including time already folded into the stored state
+        /// (or already replaced by the server's anchor), and each checkpoint
+        /// adds the whole run again.
+        /// </summary>
+        private TimeSpan _monoBaseline;
 
         private ClockState _state;
         private bool _loaded;
@@ -91,7 +120,7 @@ namespace Delwaqty.Pos.Core.Time
             _policy = policy ?? new ClockPolicy();
             _localClock = localClock ?? (() => DateTimeOffset.UtcNow);
             _monotonic = monotonic ?? DefaultMonotonic;
-            _sessionStart = _monotonic();
+            _monoBaseline = _monotonic();
         }
 
         private static readonly Stopwatch ProcessClock = Stopwatch.StartNew();
@@ -176,6 +205,7 @@ namespace Delwaqty.Pos.Core.Time
             if (rolledBack) return; // never advance a tampered clock
             state.AccumulatedSeconds += elapsed.TotalSeconds;
             state.LastSeenLocalUtc = localNow;
+            _monoBaseline = _monotonic(); // this stretch is in the state now
             Save(state);
         }
 
@@ -188,6 +218,7 @@ namespace Delwaqty.Pos.Core.Time
                 AccumulatedSeconds = 0,
                 LastSeenLocalUtc = _localClock(),
             };
+            _monoBaseline = _monotonic(); // the server's anchor replaces everything before it
             Save(state);
         }
 
@@ -196,6 +227,7 @@ namespace Delwaqty.Pos.Core.Time
         {
             _state = null;
             _loaded = true;
+            _monoBaseline = _monotonic();
             try { if (File.Exists(_path)) File.Delete(_path); } catch { }
         }
 
@@ -209,7 +241,7 @@ namespace Delwaqty.Pos.Core.Time
                 rolledBack = true;
                 return TimeSpan.Zero;
             }
-            var session = _monotonic() - _sessionStart;
+            var session = _monotonic() - _monoBaseline;
             if (session < TimeSpan.Zero) session = TimeSpan.Zero;
             var elapsed = session > wall ? session : wall;
             return elapsed < TimeSpan.Zero ? TimeSpan.Zero : elapsed;

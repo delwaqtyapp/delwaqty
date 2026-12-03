@@ -31,6 +31,8 @@ namespace Delwaqty.Pos.Core.Licensing
         public int SyncEveryDays { get { return ConfigInt("sync_every_days", 3); } }
         public int OfflineHardStopDays { get { return ConfigInt("offline_hard_stop_days", 5); } }
         public int RenewGraceDays { get { return ConfigInt("renew_grace_days", 3); } }
+        /// <summary>How many days before expiry the cashier starts asking the customer to renew.</summary>
+        public int RenewBannerDays { get { return ConfigInt("renew_banner_days", 7); } }
         public int LifetimeFreeSupportMonths { get { return ConfigInt("lifetime_free_support_months", 12); } }
         public int SupportFeeEgpMonth { get { return ConfigInt("support_fee_egp_month", 30); } }
 
@@ -45,6 +47,14 @@ namespace Delwaqty.Pos.Core.Licensing
             int n;
             var v = ConfigValue(key);
             return v != null && int.TryParse(v, out n) ? n : fallback;
+        }
+
+        /// <summary>The value, or null when the server did not send it (so a caller can tell "unset" from "0").</summary>
+        public int? ConfigIntOrNull(string key)
+        {
+            int n;
+            var v = ConfigValue(key);
+            return v != null && int.TryParse(v, out n) ? (int?)n : null;
         }
 
         public CashierPlan Find(string plan)
@@ -232,10 +242,54 @@ namespace Delwaqty.Pos.Core.Licensing
                     };
                 }
             }
+            catch (RpcException ex)
+            {
+                // The server refused (owner gate, unknown user, bad months...):
+                // that is an answer, not a connection problem.
+                return new ActivationResult
+                {
+                    Ok = false,
+                    Reason = RefusalReason(ex.Body) ?? "SERVER_" + ex.StatusCode,
+                    Error = ex.Message,
+                };
+            }
             catch (Exception ex)
             {
                 return new ActivationResult { Ok = false, Reason = "NETWORK", Error = ex.Message };
             }
+        }
+
+        /// <summary>
+        /// Pull the Postgres error code out of a PostgREST error body, e.g.
+        /// {"code":"P0001","message":"USER_NOT_FOUND"} -> USER_NOT_FOUND.
+        /// Returns null for anything that is not a plain code, so the caller
+        /// reports the status instead of showing the owner raw SQL text.
+        /// </summary>
+        internal static string RefusalReason(string body)
+        {
+            if (string.IsNullOrEmpty(body)) return null;
+            string message = null;
+            try
+            {
+                using (var doc = JsonDocument.Parse(body))
+                {
+                    var root = doc.RootElement;
+                    message = Str(root, "message") ?? Str(root, "error") ?? Str(root, "error_description");
+                }
+            }
+            catch
+            {
+                message = body;
+            }
+            if (message == null) return null;
+            message = message.Trim();
+            if (message.Length == 0 || message.Length > 60) return null;
+            foreach (var c in message)
+            {
+                var ok = (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';
+                if (!ok) return null;
+            }
+            return message;
         }
 
         internal static string JsonString(string s)

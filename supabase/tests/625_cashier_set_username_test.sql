@@ -19,11 +19,11 @@ BEGIN
 
   -- 625B: format rules mirror 439.
   PERFORM set_config('request.jwt.claim.sub', u1::text, true);
-  ASSERT (public.cashier_set_username('ab'))->>'reason' = 'INVALID_USERNAME', '625B: too short';
-  ASSERT (public.cashier_set_username('123456'))->>'reason' = 'INVALID_USERNAME', '625B: phone-shaped';
-  ASSERT (public.cashier_set_username('bad name'))->>'reason' = 'INVALID_USERNAME', '625B: space';
-  ASSERT (public.cashier_set_username('bad@name'))->>'reason' = 'INVALID_USERNAME', '625B: at sign';
-  ASSERT (public.cashier_set_username(NULL))->>'reason' = 'INVALID_USERNAME', '625B: null';
+  ASSERT (public.cashier_set_username('ab'))->>'reason' IS NOT DISTINCT FROM 'INVALID_USERNAME', '625B: too short';
+  ASSERT (public.cashier_set_username('123456'))->>'reason' IS NOT DISTINCT FROM 'INVALID_USERNAME', '625B: phone-shaped';
+  ASSERT (public.cashier_set_username('bad name'))->>'reason' IS NOT DISTINCT FROM 'INVALID_USERNAME', '625B: space';
+  ASSERT (public.cashier_set_username('bad@name'))->>'reason' IS NOT DISTINCT FROM 'INVALID_USERNAME', '625B: at sign';
+  ASSERT (public.cashier_set_username(NULL))->>'reason' IS NOT DISTINCT FROM 'INVALID_USERNAME', '625B: null';
 
   -- 625C: a valid claim lands on my own row only.
   v := public.cashier_set_username('Shop_Owner1');
@@ -38,14 +38,14 @@ BEGIN
 
   -- 625E: another account cannot take the same spelling in any case.
   PERFORM set_config('request.jwt.claim.sub', u2::text, true);
-  ASSERT (public.cashier_set_username('SHOP_OWNER1'))->>'reason' = 'USERNAME_TAKEN', '625E: case-variant taken';
-  ASSERT (public.cashier_set_username('Shop_Owner1'))->>'reason' = 'USERNAME_TAKEN', '625E: taken';
+  ASSERT (public.cashier_set_username('SHOP_OWNER1'))->>'reason' IS NOT DISTINCT FROM 'USERNAME_TAKEN', '625E: case-variant taken';
+  ASSERT (public.cashier_set_username('Shop_Owner1'))->>'reason' IS NOT DISTINCT FROM 'USERNAME_TAKEN', '625E: taken';
 
   -- 625F: at most 3 changes per 24 hours.
   ASSERT (public.cashier_set_username('second_shop'))->>'ok' = 'true', '625F: first change';
   ASSERT (public.cashier_set_username('third_shop'))->>'ok' = 'true', '625F: second change';
   ASSERT (public.cashier_set_username('fourth_shop'))->>'ok' = 'true', '625F: third change';
-  ASSERT (public.cashier_set_username('fifth_shop'))->>'reason' = 'TOO_MANY_CHANGES', '625F: no cap';
+  ASSERT (public.cashier_set_username('fifth_shop'))->>'reason' IS NOT DISTINCT FROM 'TOO_MANY_CHANGES', '625F: no cap';
 
   -- 625G: clients cannot write the change log.
   SET LOCAL ROLE authenticated;

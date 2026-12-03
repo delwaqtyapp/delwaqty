@@ -5,6 +5,27 @@ using System.Threading.Tasks;
 
 namespace Delwaqty.Pos.Core.Sync
 {
+    /// <summary>
+    /// The server answered with an error status. Carries the status and the
+    /// raw body so a caller can tell a REFUSAL (the server said no, and said
+    /// why) from a real connection failure. Derives from
+    /// InvalidOperationException so existing handlers keep working.
+    /// </summary>
+    public sealed class RpcException : InvalidOperationException
+    {
+        public readonly int StatusCode;
+        public readonly string Function;
+        public readonly string Body;
+
+        public RpcException(string function, int statusCode, string body, string message)
+            : base(message)
+        {
+            Function = function;
+            StatusCode = statusCode;
+            Body = body;
+        }
+    }
+
     /// <summary>Thin Supabase REST client for the cashier RPCs (migrations 340/341).</summary>
     public sealed class SyncClient
     {
@@ -34,7 +55,8 @@ namespace Delwaqty.Pos.Core.Sync
                 {
                     var text = await res.Content.ReadAsStringAsync().ConfigureAwait(false);
                     if (!res.IsSuccessStatusCode)
-                        throw new InvalidOperationException(fn + " failed: " + (int)res.StatusCode + " " + text);
+                        throw new RpcException(fn, (int)res.StatusCode, text,
+                            fn + " failed: " + (int)res.StatusCode + " " + text);
                     return text;
                 }
             }

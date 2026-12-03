@@ -27,6 +27,12 @@
 -- an order refunded by a cancel cannot also be refunded by an admin approval.
 --
 -- Card stays refused: charging is still not built.
+--
+-- Provenance note, no behaviour change: 503's cancel_order comment describes
+-- the customer self-cancel policy as owner-confirmed. That attribution is a
+-- source comment, not evidence, and the policy itself is the code in 185.
+-- 503 is applied and its file is not edited after the fact, so the wording is
+-- corrected here rather than there.
 -- Rollback: supabase/rollback/623_wallet_order_payment_rollback.sql.
 
 -- Precondition: the body about to be replaced is the 526 body (it still

@@ -166,7 +166,21 @@ BEGIN
           OR has_table_privilege('anon', c.oid, 'DELETE')
           OR has_table_privilege('anon', c.oid, 'TRUNCATE'));
   IF n <> 0 THEN
-    RAISE EXCEPTION '667 C: anon still holds a write on % public relation(s)', n;
+    RAISE EXCEPTION '667 DIAG anon writes (%): %', n, (
+      SELECT string_agg(c.relname || ' [' || c.relkind || ' owner=' || pg_get_userbyid(c.relowner)
+                        || ' acl=' || COALESCE(c.relacl::text, '<default>')
+                        || ' ins=' || has_table_privilege('anon', c.oid, 'INSERT')::text
+                        || ' upd=' || has_table_privilege('anon', c.oid, 'UPDATE')::text
+                        || ' del=' || has_table_privilege('anon', c.oid, 'DELETE')::text
+                        || ' trunc=' || has_table_privilege('anon', c.oid, 'TRUNCATE')::text || ']', ' | '
+                        ORDER BY c.relname)
+        FROM pg_class c JOIN pg_namespace nsp ON nsp.oid = c.relnamespace
+       WHERE nsp.nspname = 'public' AND c.relkind IN ('r','p','v','m')
+         AND c.relname NOT IN ('geography_columns','geometry_columns','spatial_ref_sys')
+         AND (has_table_privilege('anon', c.oid, 'INSERT')
+              OR has_table_privilege('anon', c.oid, 'UPDATE')
+              OR has_table_privilege('anon', c.oid, 'DELETE')
+              OR has_table_privilege('anon', c.oid, 'TRUNCATE')));
   END IF;
 
   IF current_setting('server_version_num')::int >= 170000 THEN

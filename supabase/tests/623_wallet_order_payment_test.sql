@@ -65,8 +65,12 @@ BEGIN
   ASSERT v_err LIKE 'INSUFFICIENT_WALLET_BALANCE%', '623: short balance not refused: %', v_err;
   ASSERT NOT EXISTS (SELECT 1 FROM public.orders WHERE idempotency_key='m623b'),
     '623: failed wallet order left a row';
+  -- products has no SELECT grant to authenticated since the 532 lockdown, so
+  -- the stock read-back runs as owner.
+  PERFORM set_config('role','none',true);
   ASSERT (SELECT stock_quantity FROM public.products WHERE id=pr) = v_stock,
     '623: failed wallet order kept the stock decrement';
+  PERFORM set_config('role','authenticated',true);
   SELECT balance INTO v_bal FROM public.wallets WHERE user_id=c;
   ASSERT v_bal = 250 - v_total1, '623: failed wallet order moved the balance to %', v_bal;
 
@@ -103,19 +107,27 @@ BEGIN
   -- ── 6. an admin refund cannot pay a second time for the same order ───────
   -- admin_review_refund only credits an order still at payment_status 'paid';
   -- the cancel above moved it to 'refunded', so approval must refuse.
+  -- The fixture row and the balance read happen as owner: authenticated can
+  -- only SELECT refund_requests, and the wallets policy hides another user's
+  -- row once the identity switches to the admin.
+  SELECT balance INTO v_bal FROM public.wallets WHERE user_id=c;
+  PERFORM set_config('role','none',true);
   INSERT INTO public.refund_requests(order_id, user_id, amount, reason_code)
     VALUES (v_ord, c, v_total1, 'other') RETURNING id INTO v_req;
+  PERFORM set_config('role','authenticated',true);
   PERFORM set_config('request.jwt.claim.sub', adm::text, true);
   PERFORM set_config('request.jwt.claims',
     json_build_object('sub',adm,'role','authenticated')::text, true);
   v_res := public.admin_review_refund(v_req, true, 'm623 double refund probe', NULL);
   ASSERT (v_res->>'ok')::boolean IS NOT TRUE, '623: admin refund of a refunded order ran: %', v_res;
   ASSERT (v_res->>'code')='NOT_REFUNDABLE', '623: expected NOT_REFUNDABLE, got %', v_res;
+  PERFORM set_config('role','none',true);
   SELECT count(*) INTO v_tx FROM public.wallet_transactions
    WHERE reference_type='refund_request' AND reference_id=v_req;
   ASSERT v_tx = 0, '623: admin approval wrote a credit row for a refunded order';
-  SELECT balance INTO v_bal FROM public.wallets WHERE user_id=c;
-  ASSERT v_bal = 250, '623: admin approval credited a refunded order: %', v_bal;
+  ASSERT (SELECT balance FROM public.wallets WHERE user_id=c) = 250,
+    '623: admin approval credited a refunded order';
+  PERFORM set_config('role','authenticated',true);
 END $$;
 SELECT '623 assertions passed; fixtures rolled back' AS result;
 ROLLBACK;

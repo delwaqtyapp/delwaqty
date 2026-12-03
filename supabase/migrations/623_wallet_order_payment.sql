@@ -138,7 +138,7 @@ $r$;
   -- fails on real drift.
   v_pay_md5 := md5((SELECT prosrc FROM pg_proc
                      WHERE oid = 'public.wallet_pay(numeric,text,text,text)'::regprocedure));
-  IF v_pay_md5 NOT IN ('a0211931648ff7d2b7c0d59b9a739a13',
+  IF coalesce(v_pay_md5, '') NOT IN ('a0211931648ff7d2b7c0d59b9a739a13',
                        'a0b9ffb242cc57bfd29a6d65354555e6') THEN
     RAISE EXCEPTION '623 postcheck: wallet_pay(numeric,text,text,text) body drifted (md5 %); review by hand', v_pay_md5;
   END IF;

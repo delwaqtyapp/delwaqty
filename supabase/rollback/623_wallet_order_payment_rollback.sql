@@ -36,7 +36,7 @@ BEGIN
   IF p_end = 0 OR p_end < p_start THEN
     RAISE EXCEPTION '623 rollback: debit block end not found; review by hand';
   END IF;
-  v_new := substr(v_def, 1, p_start - 1) || E'\n' || substr(v_def, p_end);
+  v_new := substr(v_def, 1, p_start - 1) || E'\n\n' || substr(v_def, p_end);
 
   -- 2. put the refusal back immediately before the card refusal
   p_card := position(v_card in v_new);

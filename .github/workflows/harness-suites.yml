@@ -87,6 +87,9 @@ jobs:
             sleep 3
           done
           test "$created" = 1
+          # The clone belongs to supabase_admin; hand it to postgres so the
+          # replay can create the bookkeeping schema and the app schema.
+          psql "$SUPER_URL" -v ON_ERROR_STOP=1 -X -q -c 'ALTER DATABASE h435_template OWNER TO postgres'
           psql "$TPL_URL" -v ON_ERROR_STOP=1 -X -q -c 'select count(*) from auth.users' >/dev/null
           echo "auth schema present in the template"
 

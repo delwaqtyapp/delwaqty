@@ -344,6 +344,8 @@ jobs:
           cache: true
       - name: Install dependencies
         run: flutter pub get
+      - name: Generate code
+        run: dart run build_runner build --delete-conflicting-outputs
       - name: Build admin web
         run: flutter build web --target lib/web/main.dart --release --base-href /delwaqty/
   build:

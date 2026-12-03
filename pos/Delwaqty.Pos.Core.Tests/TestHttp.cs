@@ -38,7 +38,7 @@ namespace Delwaqty.Pos.Core.Tests
             HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var body = request.Content == null ? null : await request.Content.ReadAsStringAsync();
-            Requests.Add((request.Method, request.RequestUri.ToString(), body));
+            Requests.Add((request.Method, request.RequestUri.AbsoluteUri, body));
             Authorizations.Add(request.Headers.Authorization == null
                 ? null : request.Headers.Authorization.ToString());
             if (_throws.Count > 0) throw _throws.Dequeue();

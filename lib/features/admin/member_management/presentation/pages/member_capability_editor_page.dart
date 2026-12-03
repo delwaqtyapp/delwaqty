@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
+import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
 import 'package:delwaqty/features/admin/financial/presentation/providers/admin_financial_providers.dart';
 import 'package:delwaqty/features/admin/member_management/presentation/member_providers.dart';
@@ -103,10 +104,9 @@ class _MemberCapabilityEditorPageState
 
   Future<void> _save(Set<String> explicit, bool isOwner) async {
     final l10n = AppLocalizations.of(context);
-    final messenger = ScaffoldMessenger.of(context);
     final scope = isOwner ? null : widget.regionId;
     if (!isOwner && (scope == null || scope.isEmpty)) {
-      messenger.showSnackBar(SnackBar(content: Text(l10n.permNeedAreaFirst)));
+      context.showAppSnackBar(l10n.permNeedAreaFirst);
       return;
     }
     final changes = pendingCapabilityChanges(
@@ -141,15 +141,14 @@ class _MemberCapabilityEditorPageState
     if (!mounted) return;
     setState(() => _saving = false);
     if (failed == 0) {
-      messenger.showSnackBar(SnackBar(content: Text(l10n.capEditorSaved)));
+      context.showAppSnackBar(l10n.capEditorSaved);
     } else {
       final why = lastError == null
           ? ''
           : '\n${adminActionErrorText(context, lastError)}';
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text('${l10n.capEditorPartial(failed, changes.length)}$why'),
-        ),
+      context.showAppSnackBar(
+        '${l10n.capEditorPartial(failed, changes.length)}$why',
+        isError: true,
       );
     }
   }

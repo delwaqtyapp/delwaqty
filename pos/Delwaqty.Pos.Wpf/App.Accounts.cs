@@ -78,13 +78,33 @@ namespace Delwaqty.Pos.Wpf
             AccountContext.ShopProfile shop = null;
             if (accounts.SignedIn) shop = RunBlocking(accounts.LoadShopAsync(), 10);
 
+            var activation = new ActivationService(rootDir, PosConfig.BuildFlavor);
+
+            // Upgrade completeness: unverifiable legacy flat-layout data with an
+            // unsynced queue sitting at the data root must not be bypassed by a
+            // fresh account scope - the old till's queue would vanish silently.
+            var repair = activation.LegacyRepairReason(shop != null ? shop.Id : null);
+            if (repair != null)
+            {
+                MessageBox.Show(
+                    "توجد بيانات قديمة على هذا الجهاز لم تُرفع، ولا يمكن تحديد المتجر الذي تتبعه (" +
+                    repair + ").\nلم يُحذف أي شيء. اتصل بالدعم لنقلها أو أرشفتها قبل بدء البيع.",
+                    "دلوقتي كاشير", MessageBoxButton.OK, MessageBoxImage.Error);
+                Shutdown();
+                return;
+            }
+
             // Before the shop scope is sealed and opened: a buyer who sold as a
             // standalone and has just become a merchant gets their local till
             // data carried over, or it would be stranded outside the shop.
             if (shop != null && accounts.Session != null)
                 OfferLocalDataAdoption(rootDir, accounts, shop);
 
-            var activation = new ActivationService(rootDir, PosConfig.BuildFlavor);
+            // Retry path: items that never reached the server (created locally,
+            // or adopted from the local scope while offline) still carry a local
+            // id and are published here on every merchant launch.
+            if (shop != null) PublishLocalItems(accounts, shop, activation.ScopeDirFor(shop.Id));
+
             var state = BuildAccountState(accounts, shop, activation);
             activation.AdoptAccountState(state);
 
@@ -122,22 +142,15 @@ namespace Delwaqty.Pos.Wpf
                 "• " + plan.PendingOps + " عملية لم تُرفع بعد\n\n" +
                 "هل ننقلها إلى بيانات المتجر الآن؟",
                 "نقل بيانات المتجر المحلي", MessageBoxButton.YesNo, MessageBoxImage.Question);
-            if (answer != MessageBoxResult.Yes) return;
+            if (answer != MessageBoxResult.Yes)
+            {
+                LocalDataAdoption.MarkDeclined(plan); // asked once, not every launch
+                return;
+            }
             try
             {
                 var result = LocalDataAdoption.Adopt(plan);
-                var published = 0;
-                if (plan.Products > 0)
-                {
-                    var products = LocalDataAdoption.ReadProducts(plan.ToScopeDir);
-                    using (var cache = new RetailCatalogCache(Path.Combine(plan.ToScopeDir, "products.db")))
-                    {
-                        var creator = new ProductCreator(accounts.Rpc, shop.Id, localOnly: false);
-                        published = RunBlocking(LocalDataAdoption.PublishProductsAsync(cache, products,
-                            p => creator.CreateAsync(cache, p.Name, p.NameAr, p.Price,
-                                (int)(p.Stock ?? 0), p.Barcode)), 30);
-                    }
-                }
+                var published = PublishLocalItems(accounts, shop, plan.ToScopeDir);
                 MessageBox.Show(
                     "تم النقل: " + result.SalesRows + " فاتورة" +
                     (result.RewrittenOps > 0 ? " و" + result.RewrittenOps + " عملية ستُرفع للمتجر" : "") +
@@ -148,6 +161,32 @@ namespace Delwaqty.Pos.Wpf
             {
                 MessageBox.Show("تعذر نقل البيانات: " + ex.Message,
                     "دلوقتي كاشير", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
+
+        /// <summary>
+        /// Create every item that still has a local-only id under the real shop
+        /// and re-key the cache. Returns how many made it. An item that cannot
+        /// reach the server keeps its local id and is retried on the next launch.
+        /// </summary>
+        private static int PublishLocalItems(AccountContext accounts, AccountContext.ShopProfile shop, string scopeDir)
+        {
+            try
+            {
+                var path = Path.Combine(scopeDir, "products.db");
+                if (!File.Exists(path)) return 0;
+                using (var cache = new RetailCatalogCache(path))
+                {
+                    if (LocalDataAdoption.UnpublishedProducts(cache).Count == 0) return 0;
+                    var creator = new ProductCreator(accounts.Rpc, shop.Id, localOnly: false);
+                    return RunBlocking(LocalDataAdoption.PublishUnpublishedAsync(cache,
+                        p => creator.CreateAsync(cache, p.Name, p.NameAr, p.Price,
+                            (int)(p.Stock ?? 0), p.Barcode)), 30);
+                }
+            }
+            catch
+            {
+                return 0; // the items stay local and sellable; retry next launch
             }
         }
 

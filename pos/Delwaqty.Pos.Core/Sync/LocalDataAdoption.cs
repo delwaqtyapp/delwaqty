@@ -19,11 +19,20 @@ namespace Delwaqty.Pos.Core.Sync
         public int PendingOps;
         public int SyncedOps;
         public int Products;
+        /// <summary>Rows in any table of the scope's databases (id_map, customers, ...).</summary>
+        public int TotalRows;
+        /// <summary>A non-empty shift.json: an open shift is data too.</summary>
+        public bool ShiftOpen;
 
         /// <summary>Null when the move may run; otherwise why it must not (machine code).</summary>
         public string Blocker;
 
-        public bool HasAnything { get { return SalesRows + PendingOps + SyncedOps + Products > 0; } }
+        /// <summary>
+        /// True when the scope holds ANY row, not just sales or items: a scope
+        /// whose pos.db only carries id_map rows still belongs to somebody and
+        /// must never be replaced.
+        /// </summary>
+        public bool HasAnything { get { return TotalRows > 0 || ShiftOpen; } }
         public bool CanAdopt { get { return Blocker == null && HasAnything; } }
     }
 
@@ -65,6 +74,9 @@ namespace Delwaqty.Pos.Core.Sync
             return "local-" + (string.IsNullOrEmpty(userId) ? "account" : userId);
         }
 
+        /// <summary>Marker in the shop scope: the buyer was asked and said no.</summary>
+        public const string DeclinedMarkerName = "adoption.declined";
+
         /// <summary>Data files that move. Device/account files (license.seal, session.cred) stay put.</summary>
         public static readonly string[] MovableFiles =
         {
@@ -85,6 +97,7 @@ namespace Delwaqty.Pos.Core.Sync
             if (string.Equals(Path.GetFullPath(from), Path.GetFullPath(to), StringComparison.OrdinalIgnoreCase))
                 return null; // already the same scope: nothing to adopt
             if (!Directory.Exists(from)) return null;
+            if (File.Exists(Path.Combine(to, DeclinedMarkerName))) return null; // asked once, answered
 
             var plan = new AdoptionPlan
             {
@@ -111,8 +124,7 @@ namespace Delwaqty.Pos.Core.Sync
                     plan.Blocker = "UNREADABLE_SHOP";
                     return plan;
                 }
-                if (existing.HasAnything || NonEmptyShift(to))
-                    plan.Blocker = "SHOP_HAS_DATA";
+                if (existing.HasAnything) plan.Blocker = "SHOP_HAS_DATA";
             }
             return plan;
         }
@@ -165,6 +177,36 @@ namespace Delwaqty.Pos.Core.Sync
             result.RewrittenOps = RekeyPendingOps(Path.Combine(plan.ToScopeDir, "pos.db"),
                 plan.FromMerchantId, plan.ToMerchantId);
             return result;
+        }
+
+        /// <summary>
+        /// Remember that the buyer was asked and said no, so a relaunch does not
+        /// ask again (the shop scope exists by then, and re-offering the same
+        /// question every morning is how a useful prompt becomes noise).
+        /// </summary>
+        public static void MarkDeclined(AdoptionPlan plan)
+        {
+            if (plan == null || string.IsNullOrEmpty(plan.ToScopeDir)) return;
+            Directory.CreateDirectory(plan.ToScopeDir);
+            File.WriteAllText(Path.Combine(plan.ToScopeDir, DeclinedMarkerName),
+                DateTimeOffset.UtcNow.ToString("o"));
+        }
+
+        /// <summary>Items still carrying a local-only id: never on the server, so they need publishing.</summary>
+        public static List<RetailProduct> UnpublishedProducts(RetailCatalogCache cache)
+        {
+            var list = new List<RetailProduct>();
+            if (cache == null) return list;
+            foreach (var p in cache.All())
+                if (p.Id != null && p.Id.StartsWith("local-", StringComparison.Ordinal)) list.Add(p);
+            return list;
+        }
+
+        /// <summary>Publish every item that still has a local id (the retry path).</summary>
+        public static Task<int> PublishUnpublishedAsync(RetailCatalogCache cache,
+            Func<RetailProduct, Task<string>> createOnServer)
+        {
+            return PublishProductsAsync(cache, UnpublishedProducts(cache), createOnServer);
         }
 
         /// <summary>The items created while local-only, ready to be created under the real shop.</summary>
@@ -239,21 +281,120 @@ namespace Delwaqty.Pos.Core.Sync
             {
                 if (File.Exists(pos))
                 {
+                    plan.TotalRows += TotalRows(pos);
                     plan.PendingOps += Count(pos, "outbox", "synced = 0");
                     plan.SyncedOps += Count(pos, "outbox", "synced <> 0");
                     plan.SalesRows += Count(pos, "local_sales", null);
                 }
                 if (File.Exists(sales))
                 {
-                    plan.SalesRows += Count(sales, "local_sales", null);
-                    plan.PendingOps += Count(sales, "outbox", "synced = 0");
+                    plan.TotalRows += TotalRows(sales);
+                    // A legacy sales.db can hold the same rows the merged pos.db
+                    // already imported: count only what is missing there, or the
+                    // receipt shown to the buyer doubles their takings.
+                    plan.SalesRows += CountRowsNotIn(sales, "local_sales", "op_id", null,
+                        Keys(pos, "local_sales", "op_id"));
+                    plan.PendingOps += CountRowsNotIn(sales, "outbox", "op_id", "synced = 0",
+                        Keys(pos, "outbox", "op_id"));
                 }
-                if (File.Exists(products)) plan.Products += Count(products, "products", null);
+                if (File.Exists(products))
+                {
+                    plan.TotalRows += TotalRows(products);
+                    plan.Products += Count(products, "products", null);
+                }
+                plan.ShiftOpen = NonEmptyShift(scopeDir);
             }
             catch
             {
                 unreadable = scopeDir; // fail closed: an unreadable scope may hold a day's takings
             }
+        }
+
+        /// <summary>Rows across every table of one database (sqlite internals excluded).</summary>
+        private static int TotalRows(string path)
+        {
+            var total = 0;
+            using (var db = new SqliteConnection("Data Source=" + path + ";Mode=ReadOnly;Pooling=False"))
+            {
+                db.Open();
+                var tables = new List<string>();
+                using (var cmd = db.CreateCommand())
+                {
+                    cmd.CommandText = "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%';";
+                    using (var r = cmd.ExecuteReader())
+                    {
+                        while (r.Read()) tables.Add(r.GetString(0));
+                    }
+                }
+                foreach (var table in tables)
+                {
+                    using (var cmd = db.CreateCommand())
+                    {
+                        // table names come from sqlite_master, never from user input.
+                        cmd.CommandText = "SELECT COUNT(*) FROM \"" + table + "\";";
+                        total += Convert.ToInt32(cmd.ExecuteScalar());
+                    }
+                }
+            }
+            return total;
+        }
+
+        /// <summary>One column's values in one table, or an empty set when the table is absent.</summary>
+        private static HashSet<string> Keys(string path, string table, string column)
+        {
+            var keys = new HashSet<string>();
+            if (!File.Exists(path)) return keys;
+            using (var db = new SqliteConnection("Data Source=" + path + ";Mode=ReadOnly;Pooling=False"))
+            {
+                db.Open();
+                using (var exists = db.CreateCommand())
+                {
+                    exists.CommandText = "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name=$t;";
+                    exists.Parameters.AddWithValue("$t", table);
+                    if (Convert.ToInt64(exists.ExecuteScalar()) == 0) return keys;
+                }
+                using (var cmd = db.CreateCommand())
+                {
+                    cmd.CommandText = "SELECT \"" + column + "\" FROM \"" + table + "\";";
+                    using (var r = cmd.ExecuteReader())
+                    {
+                        while (r.Read()) if (!r.IsDBNull(0)) keys.Add(r.GetString(0));
+                    }
+                }
+            }
+            return keys;
+        }
+
+        /// <summary>Rows of one table whose key is not already in the merged database.</summary>
+        private static int CountRowsNotIn(string path, string table, string keyColumn, string where,
+            HashSet<string> alreadyThere)
+        {
+            if (!File.Exists(path)) return 0;
+            var count = 0;
+            using (var db = new SqliteConnection("Data Source=" + path + ";Mode=ReadOnly;Pooling=False"))
+            {
+                db.Open();
+                using (var exists = db.CreateCommand())
+                {
+                    exists.CommandText = "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name=$t;";
+                    exists.Parameters.AddWithValue("$t", table);
+                    if (Convert.ToInt64(exists.ExecuteScalar()) == 0) return 0;
+                }
+                using (var cmd = db.CreateCommand())
+                {
+                    cmd.CommandText = "SELECT \"" + keyColumn + "\" FROM \"" + table + "\"" +
+                        (where != null ? " WHERE " + where : "") + ";";
+                    using (var r = cmd.ExecuteReader())
+                    {
+                        while (r.Read())
+                        {
+                            var key = r.IsDBNull(0) ? null : r.GetString(0);
+                            if (key == null || !alreadyThere.Contains(key)) count++;
+                        }
+                    }
+                }
+            }
+            return count;
         }
 
         private static int Count(string path, string table, string where)

@@ -97,12 +97,37 @@ namespace Delwaqty.Pos.Wpf
             await RefreshAsync().ConfigureAwait(true);
         }
 
-        /// <summary>Re-read the subscription and re-anchor the clock. Never throws.</summary>
+        /// <summary>
+        /// Re-read the subscription and re-anchor the clock. Never throws. A
+        /// failed read keeps the last good answer instead of forgetting it: a
+        /// dropped connection is not evidence that a paying customer's
+        /// subscription disappeared.
+        /// </summary>
         public async Task RefreshAsync()
         {
             try { Subscription = await Subscriptions.MySubscriptionAsync().ConfigureAwait(true); }
-            catch { Subscription = null; }
+            catch { /* keep the previous Subscription */ }
             await SyncNowAsync().ConfigureAwait(true);
+        }
+
+        /// <summary>
+        /// Refresh the signed-in session's tokens (the account is the one token
+        /// source for the till). Persists the new refresh token like Adopt does.
+        /// </summary>
+        public async Task<bool> RefreshSessionAsync()
+        {
+            if (Session == null || string.IsNullOrEmpty(Session.RefreshToken)) return false;
+            try
+            {
+                var res = await Accounts.RefreshAsync(Session.RefreshToken).ConfigureAwait(true);
+                if (!res.Ok || res.Session == null) return false;
+                Adopt(res.Session);
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
         }
 
         public async Task<ClockDecision> SyncNowAsync()

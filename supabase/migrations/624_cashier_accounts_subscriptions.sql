@@ -1,7 +1,8 @@
 -- 624: Windows cashier accounts, user-level subscriptions, owner activation,
 -- server-held plan catalog and server clock.
 --
--- Owner voice notes, Dec 2 2026 14:59 / 15:08 / 15:12 (WhatsApp):
+-- Owner voice note, Dec 2 2026 15:12 (WhatsApp) for the prices and the
+-- support terms; the rest restates the standing cashier brief:
 --  * an account created in the cashier is a platform account (customer), no
 --    papers; it may become a merchant later by attaching papers;
 --  * platform members log in with the same email/username + password;

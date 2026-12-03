@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Threading.Tasks;
 using Delwaqty.Pos.Core.Catalog;
+using Delwaqty.Pos.Core.Sales;
 using Delwaqty.Pos.Core.Sync;
 using Microsoft.Data.Sqlite;
 using Xunit;
@@ -209,6 +210,90 @@ namespace Delwaqty.Pos.Core.Tests
                 Assert.Null(cache.ById("local-item-0"));
                 Assert.NotNull(cache.ById("server-Item 0"));
                 Assert.NotNull(cache.ById("local-item-1"));
+                Assert.Equal(2, cache.Count());
+            }
+        }
+
+        [Fact]
+        public void A_shop_scope_holding_only_id_map_rows_is_not_empty()
+        {
+            Seed(LocalScope, sales: 1, pending: 0, products: 0);
+            Directory.CreateDirectory(ShopScope);
+            var posPath = Path.Combine(ShopScope, "pos.db");
+            using (var db = new PosLocalDb(posPath)) { }
+            using (var conn = new SqliteConnection("Data Source=" + posPath + ";Pooling=False"))
+            {
+                conn.Open();
+                using (var cmd = conn.CreateCommand())
+                {
+                    // No sale, no item - but this scope belongs to somebody.
+                    cmd.CommandText = "INSERT INTO id_map (kind, local_id, server_id) VALUES ('shift','s-1','S-1');";
+                    cmd.ExecuteNonQuery();
+                }
+            }
+
+            var plan = Inspect();
+            Assert.Equal("SHOP_HAS_DATA", plan.Blocker);
+            Assert.False(plan.CanAdopt);
+        }
+
+        [Fact]
+        public void Saying_no_is_remembered_and_the_offer_does_not_come_back()
+        {
+            Seed(LocalScope, sales: 1, pending: 0, products: 0);
+            var plan = Inspect();
+            Assert.True(plan.CanAdopt);
+
+            LocalDataAdoption.MarkDeclined(plan);
+
+            Assert.Null(Inspect());
+        }
+
+        [Fact]
+        public void Legacy_sales_already_imported_are_not_counted_twice()
+        {
+            Seed(LocalScope, sales: 2, pending: 0, products: 0); // sale-0, sale-1 in pos.db
+            var legacy = Path.Combine(LocalScope, "sales.db");
+            using (var log = new LocalSalesLog(legacy)) { } // schema only
+            using (var conn = new SqliteConnection("Data Source=" + legacy + ";Pooling=False"))
+            {
+                conn.Open();
+                foreach (var id in new[] { "sale-0", "sale-1", "sale-2" })
+                {
+                    using (var cmd = conn.CreateCommand())
+                    {
+                        cmd.CommandText =
+                            "INSERT INTO local_sales (op_id, shift_id, total, created_at) VALUES ($id, 'shift-1', 10, $at);";
+                        cmd.Parameters.AddWithValue("$id", id);
+                        cmd.Parameters.AddWithValue("$at", DateTimeOffset.UtcNow.ToString("o"));
+                        cmd.ExecuteNonQuery();
+                    }
+                }
+            }
+
+            var plan = Inspect();
+            Assert.Equal(3, plan.SalesRows); // 2 + only the one the merged db does not hold
+        }
+
+        [Fact]
+        public async Task An_item_that_could_not_be_published_is_picked_up_on_the_next_sweep()
+        {
+            Seed(LocalScope, sales: 0, pending: 0, products: 2);
+            LocalDataAdoption.Adopt(Inspect());
+            using (var cache = new RetailCatalogCache(Path.Combine(ShopScope, "products.db")))
+            {
+                var offline = true;
+                await LocalDataAdoption.PublishUnpublishedAsync(cache, p =>
+                {
+                    if (offline) throw new InvalidOperationException("offline");
+                    return Task.FromResult("server-" + p.Name);
+                });
+                Assert.Equal(2, LocalDataAdoption.UnpublishedProducts(cache).Count); // nothing lost
+
+                offline = false;
+                var published = await LocalDataAdoption.PublishUnpublishedAsync(cache, p => Task.FromResult("server-" + p.Name));
+                Assert.Equal(2, published);
+                Assert.Empty(LocalDataAdoption.UnpublishedProducts(cache));
                 Assert.Equal(2, cache.Count());
             }
         }

@@ -33,6 +33,15 @@ namespace Delwaqty.Pos.Core.Tests
         }
 
         [Fact]
+        public void The_platform_owner_sells_on_his_own_account()
+        {
+            // App writes "owner" for an owner-exempt account, and the owner is
+            // never asked for a code - he must never be locked out either.
+            Assert.Equal(PosMode.Full, LicenseGuard.Evaluate(State(status: "owner", lifetime: true), DateTimeOffset.UtcNow));
+            Assert.Equal(PosMode.Full, LicenseGuard.Evaluate(State(status: "owner", expiresInDays: 30), DateTimeOffset.UtcNow));
+        }
+
+        [Fact]
         public void Lifetime_Is_Full()
         {
             Assert.Equal(PosMode.Full, LicenseGuard.Evaluate(State(lifetime: true), DateTimeOffset.UtcNow));
@@ -103,6 +112,31 @@ namespace Delwaqty.Pos.Core.Tests
             var res = svc.ActivateAsync(auth, sync, "m@example.com", "pw", key, svc.LocalDeviceId).Result;
             Assert.True(res.Ok, res.Reason);
             return svc;
+        }
+
+        [Fact]
+        public async System.Threading.Tasks.Task An_account_state_without_a_license_key_is_never_asked_about()
+        {
+            // Account installs carry no key: their authority is
+            // cashier_my_subscription. Asking the key endpoint with a null key
+            // would come back as an authoritative denial and revoke the account.
+            var stub = new StubHandler();
+            var svc = new ActivationService(_dir, "Retail");
+            var refresher = new LicenseRefresher(svc,
+                new SyncClient("https://x.supabase.co", "anon", new HttpClient(stub)));
+            var state = new ActivationState
+            {
+                LicenseKey = null, Status = "owner", ExpiresAt = null,
+                MerchantId = "m-1", DeviceId = "dev-1",
+                ValidatedAtUtc = DateTimeOffset.UtcNow.AddDays(-30),
+            };
+
+            var res = await refresher.RefreshAsync(state, DateTimeOffset.UtcNow);
+
+            Assert.Null(res);
+            Assert.Empty(stub.Requests);
+            Assert.Equal("owner", state.Status); // never revoked by a key lookup
+            Assert.Equal(PosMode.Full, LicenseGuard.Evaluate(state, DateTimeOffset.UtcNow));
         }
 
         [Fact]

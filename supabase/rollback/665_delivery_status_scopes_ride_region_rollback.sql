@@ -47,7 +47,7 @@ BEGIN
         CASE WHEN p_status = 'cancelled' THEN 'ORDER_CANCEL' ELSE 'ORDER_MANAGE' END,
         v_region) THEN
     RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN');
-  END IF; /* 665 */
+  END IF; /* 652 */ /* 665 */
 $Q$, $Q$  -- 652: the permission must also cover the store's region /* 652 */
   IF v_ride.merchant_id IS NOT NULL
      AND NOT public.admin_has_row_permission(

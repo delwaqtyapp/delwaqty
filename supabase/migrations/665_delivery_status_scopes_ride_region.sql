@@ -123,7 +123,7 @@ $Q$, $Q$  -- 665: and the grant must cover that same region; a row that cannot b
         CASE WHEN p_status = 'cancelled' THEN 'ORDER_CANCEL' ELSE 'ORDER_MANAGE' END,
         v_region) THEN
     RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN');
-  END IF; /* 665 */
+  END IF; /* 652 */ /* 665 */
 $Q$, 1)
   ]::pg_temp.p665_rep[]);
 END $m665$;

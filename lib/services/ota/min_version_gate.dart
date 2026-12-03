@@ -1,0 +1,206 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:package_info_plus/package_info_plus.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:delwaqty/core/config/app_mode_provider.dart';
+import 'package:delwaqty/l10n/app_localizations.dart';
+import 'package:delwaqty/services/ota/ota_update_dialog.dart';
+import 'package:delwaqty/services/ota/ota_update_manager.dart';
+
+/// True when [current] (the installed build code) is below the server minimum.
+/// A missing, zero or negative [minimum] never blocks.
+bool isBelowMinAppVersion({required int current, required int? minimum}) {
+  if (minimum == null || minimum <= 0) return false;
+  return current < minimum;
+}
+
+/// Reads the minimum build code for this platform from `app_public_config`.
+/// Returns null (fail-open) on any error, timeout or missing row so an
+/// unreachable backend never locks a user out.
+Future<int?> fetchMinAppVersion({SupabaseClient? client, bool? android}) async {
+  try {
+    final c = client ?? Supabase.instance.client;
+    final isAndroid = android ?? Platform.isAndroid;
+    final column = isAndroid
+        ? 'min_app_version_android'
+        : 'min_app_version_ios';
+    final row = await c
+        .from('app_public_config')
+        .select(column)
+        .limit(1)
+        .maybeSingle()
+        .timeout(const Duration(seconds: 8));
+    final raw = row?[column];
+    return raw is num ? raw.toInt() : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+/// Wraps the app and replaces it with a blocking update screen while the
+/// installed build is below the server minimum. Fail-open.
+class MinVersionGate extends ConsumerStatefulWidget {
+  const MinVersionGate({
+    super.key,
+    required this.child,
+    this.loadMinimum,
+    this.loadCurrent,
+  });
+
+  final Widget? child;
+  final Future<int?> Function()? loadMinimum;
+  final Future<int> Function()? loadCurrent;
+
+  @override
+  ConsumerState<MinVersionGate> createState() => _MinVersionGateState();
+}
+
+class _MinVersionGateState extends ConsumerState<MinVersionGate>
+    with WidgetsBindingObserver {
+  bool _blocked = false;
+  bool _noBuild = false;
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    unawaited(_check());
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) unawaited(_check());
+  }
+
+  Future<void> _check() async {
+    try {
+      final minimum = await (widget.loadMinimum ?? fetchMinAppVersion)();
+      final current = await (widget.loadCurrent ?? _currentBuild)();
+      if (!mounted) return;
+      final blocked = isBelowMinAppVersion(current: current, minimum: minimum);
+      if (blocked != _blocked) setState(() => _blocked = blocked);
+    } catch (_) {
+      // Fail-open.
+    }
+  }
+
+  static Future<int> _currentBuild() async {
+    final info = await PackageInfo.fromPlatform();
+    return int.tryParse(info.buildNumber) ?? 0;
+  }
+
+  Future<void> _update() async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _noBuild = false;
+    });
+    try {
+      final flavor = ref.read(appFlavorProvider);
+      final result = await checkForOtaUpdate(flavor);
+      if (!mounted) return;
+      if (!result.needsUpdate) {
+        setState(() => _noBuild = true);
+        return;
+      }
+      await showUpdateAvailableAndDownload(
+        context: context,
+        flavor: flavor,
+        result: result,
+      );
+    } catch (_) {
+      if (mounted) setState(() => _noBuild = true);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final child = widget.child ?? const SizedBox.shrink();
+    if (!_blocked) return child;
+    return Stack(
+      children: [
+        child,
+        Positioned.fill(
+          child: _MinVersionScreen(
+            busy: _busy,
+            noBuild: _noBuild,
+            onUpdate: _update,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _MinVersionScreen extends StatelessWidget {
+  const _MinVersionScreen({
+    required this.busy,
+    required this.noBuild,
+    required this.onUpdate,
+  });
+
+  final bool busy;
+  final bool noBuild;
+  final VoidCallback onUpdate;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    return Material(
+      color: theme.colorScheme.surface,
+      child: SafeArea(
+        child: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.system_update_alt_rounded,
+                  size: 64,
+                  color: theme.colorScheme.primary,
+                ),
+                const SizedBox(height: 16),
+                Text(
+                  l10n.minVersionTitle,
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.titleLarge,
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  noBuild ? l10n.minVersionNoBuild : l10n.minVersionBody,
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.bodyMedium,
+                ),
+                const SizedBox(height: 24),
+                FilledButton(
+                  onPressed: busy ? null : onUpdate,
+                  child: busy
+                      ? const SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : Text(l10n.otaUpdateNow),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

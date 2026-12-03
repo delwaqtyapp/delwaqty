@@ -8787,6 +8787,16 @@ class AppLocalizationsAr extends AppLocalizations {
   String get otaRetry => 'حاول مرة أخرى';
 
   @override
+  String get minVersionTitle => 'لازم تحدّث التطبيق';
+
+  @override
+  String get minVersionBody =>
+      'النسخة اللي معاك قديمة ومش هتشتغل معانا كويس. حدّث دلوقتي وكمّل.';
+
+  @override
+  String get minVersionNoBuild => 'مفيش نسخة جديدة جاهزة لسه. جرّب كمان شوية.';
+
+  @override
   String get whatsappLaunchUnavailable =>
       'تعذر فتح واتساب. انسخ الرمز وأرسله يدويا.';
 

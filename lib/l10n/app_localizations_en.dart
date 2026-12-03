@@ -8864,6 +8864,17 @@ class AppLocalizationsEn extends AppLocalizations {
   String get otaRetry => 'Try again';
 
   @override
+  String get minVersionTitle => 'Please update the app';
+
+  @override
+  String get minVersionBody =>
+      'This version is too old to keep working. Update now to continue.';
+
+  @override
+  String get minVersionNoBuild =>
+      'The new version is not ready yet. Try again in a moment.';
+
+  @override
   String get whatsappLaunchUnavailable =>
       'WhatsApp could not open. Copy the code and send it manually.';
 

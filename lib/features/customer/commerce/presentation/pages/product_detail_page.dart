@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:delwaqty/shared/widgets/genie_art.dart';
+import 'package:delwaqty/shared/widgets/product_image_gallery.dart';
+import 'package:delwaqty/data/datasources/remote/supabase_product_images_data_source.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:delwaqty/features/customer/commerce/commerce_module.dart';
@@ -243,17 +245,25 @@ class _ProductDetailPageState extends ConsumerState<ProductDetailPage> {
                       ],
                     ),
                   ),
-                  child:
-                      product.imageUrl != null && product.imageUrl!.isNotEmpty
-                      ? Image.network(
-                          product.imageUrl!,
-                          fit: BoxFit.cover,
-                          width: double.infinity,
-                          height: 280,
-                          errorBuilder: (_, _, _) =>
-                              _buildHeroPlaceholder(context),
-                        )
-                      : _buildHeroPlaceholder(context),
+                  child: ProductImageGallery(
+                    urls:
+                        ref
+                            .watch(
+                              productGalleryProvider((
+                                productId: product.id,
+                                fallbackUrl: product.imageUrl,
+                              )),
+                            )
+                            .asData
+                            ?.value ??
+                        [
+                          if (product.imageUrl != null &&
+                              product.imageUrl!.isNotEmpty)
+                            product.imageUrl!,
+                        ],
+                    height: 280,
+                    placeholder: _buildHeroPlaceholder,
+                  ),
                 ),
               ),
               Padding(

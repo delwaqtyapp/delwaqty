@@ -1,8 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:supabase_flutter/supabase_flutter.dart' show FileOptions;
+import 'package:supabase_flutter/supabase_flutter.dart'
+    show FileObject, FileOptions;
 import 'package:delwaqty/core/utils/upload_content_type.dart';
+import 'package:delwaqty/data/datasources/remote/supabase_product_images_data_source.dart';
+import 'package:delwaqty/features/provider/merchant/domain/product_images_logic.dart';
+import 'package:delwaqty/features/provider/merchant/presentation/widgets/product_images_editor.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/providers/merchant_providers.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/providers/my_commission_rate_provider.dart';
 import 'package:go_router/go_router.dart';
@@ -51,7 +55,16 @@ class _MerchantProductFormPageState
   final _priceController = TextEditingController();
   final _barcodeController = TextEditingController();
   final _categoryController = TextEditingController();
-  final _imageUrlController = TextEditingController();
+  // Ordered gallery; first image is the main one (products.image_url).
+  List<String> _images = [];
+  // Storage path of every image uploaded in this session, to clean up when the
+  // merchant removes it before saving.
+  final Map<String, String> _uploadedPaths = {};
+  bool _galleryDirty = false;
+  // Id the product is (or will be) saved under, so a retry after a partial
+  // failure updates instead of inserting twice.
+  String? _persistedId;
+  String? _draftId;
   bool _isAvailable = true;
   bool _isSaving = false;
   bool _isUploadingPhoto = false;
@@ -63,6 +76,7 @@ class _MerchantProductFormPageState
   void initState() {
     super.initState();
     if (_isEditing) {
+      _persistedId = widget.productId;
       _isLoadingInitial = true;
       WidgetsBinding.instance.addPostFrameCallback((_) => _loadProduct());
     }
@@ -79,8 +93,19 @@ class _MerchantProductFormPageState
       _priceController.text = (product['price'] as num?)?.toString() ?? '';
       _barcodeController.text = product['barcode'] as String? ?? '';
       _categoryController.text = product['category'] as String? ?? '';
-      _imageUrlController.text = product['image_url'] as String? ?? '';
+      final mainImage = (product['image_url'] as String? ?? '').trim();
+      var gallery = <String>[];
+      try {
+        gallery = await ref
+            .read(supabaseProductImagesDataSourceProvider)
+            .fetchMine(widget.productId!);
+      } catch (_) {
+        // Gallery unreadable: fall back to the main image below.
+      }
+      if (gallery.isEmpty && mainImage.isNotEmpty) gallery = [mainImage];
+      if (!mounted) return;
       setState(() {
+        _images = gallery;
         _isAvailable = product['is_available'] as bool? ?? true;
       });
     } catch (e) {
@@ -94,50 +119,73 @@ class _MerchantProductFormPageState
     }
   }
 
-  Future<void> _pickAndUploadPhoto() async {
+  Future<void> _pickAndUploadPhotos() async {
     if (_isUploadingPhoto) return;
     final l10n = AppLocalizations.of(context);
+    final room = maxProductImages - _images.length;
+    if (room <= 0) {
+      context.showAppSnackBar(l10n.productImagesLimit('$maxProductImages'));
+      return;
+    }
     try {
-      final picker = ImagePicker();
-      final picked = await picker.pickImage(
-        source: ImageSource.gallery,
-        imageQuality: 85,
+      // Resized on pick (max 1280 px, JPEG ~80%) so each photo is a few
+      // hundred KB at most: cheap to upload and to show on older phones.
+      final picked = await ImagePicker().pickMultiImage(
+        maxWidth: 1280,
+        maxHeight: 1280,
+        imageQuality: 80,
       );
-      if (picked == null) return;
-      setState(() => _isUploadingPhoto = true);
-      final bytes = await picked.readAsBytes();
-      final name = picked.name.isEmpty ? 'photo.jpg' : picked.name;
-      final contentType = uploadContentType(name);
+      if (picked.isEmpty) return;
       if (!mounted) return;
-      if (contentType == null) {
-        ScaffoldMessenger.of(context).showTrackedSnackBar(
-          SnackBar(content: Text(l10n.unsupportedImageType)),
-        );
-        return;
-      }
-      if (bytes.length > maxUploadImageBytes) {
-        ScaffoldMessenger.of(context)
-            .showTrackedSnackBar(SnackBar(content: Text(l10n.imageTooLarge)));
-        return;
-      }
+      setState(() => _isUploadingPhoto = true);
       final client = ref.read(supabaseClientProvider);
       final uid = client.auth.currentUser?.id ?? 'anon';
-      final path =
-          '$uid/products/${DateTime.now().millisecondsSinceEpoch}_$name';
-      await client.storage
-          .from('profile-photos')
-          .uploadBinary(
-            path,
-            bytes,
-            fileOptions: FileOptions(contentType: contentType),
-          );
-      final publicUrl = client.storage
-          .from('profile-photos')
-          .getPublicUrl(path);
-      if (mounted) {
+      final stamp = DateTime.now().millisecondsSinceEpoch;
+      final uploaded = <String>[];
+      var skipped = 0;
+      for (var i = 0; i < picked.length; i++) {
+        if (uploaded.length >= room) {
+          skipped++;
+          continue;
+        }
+        final file = picked[i];
+        final name = file.name.isEmpty ? 'photo.jpg' : file.name;
+        final contentType = uploadContentType(name);
+        if (contentType == null) {
+          if (mounted) {
+            context.showAppSnackBar(l10n.unsupportedImageType, isError: true);
+          }
+          continue;
+        }
+        final bytes = await file.readAsBytes();
+        if (bytes.length > maxUploadImageBytes) {
+          if (mounted) {
+            context.showAppSnackBar(l10n.imageTooLarge, isError: true);
+          }
+          continue;
+        }
+        final ext = name.substring(name.lastIndexOf('.')).toLowerCase();
+        final path = '$uid/products/${stamp}_$i$ext';
+        await client.storage
+            .from('profile-photos')
+            .uploadBinary(
+              path,
+              bytes,
+              fileOptions: FileOptions(contentType: contentType),
+            );
+        final url = client.storage.from('profile-photos').getPublicUrl(path);
+        _uploadedPaths[url] = path;
+        uploaded.add(url);
+      }
+      if (!mounted) return;
+      if (uploaded.isNotEmpty) {
         setState(() {
-          _imageUrlController.text = publicUrl;
+          _images = appendImages(_images, uploaded, maxProductImages);
+          _galleryDirty = true;
         });
+      }
+      if (skipped > 0) {
+        context.showAppSnackBar(l10n.productImagesLimit('$maxProductImages'));
       }
     } catch (_) {
       if (mounted) {
@@ -150,6 +198,34 @@ class _MerchantProductFormPageState
     }
   }
 
+  void _removeImage(int index) {
+    if (index < 0 || index >= _images.length) return;
+    final url = _images[index];
+    setState(() {
+      _images = removeImageAt(_images, index);
+      _galleryDirty = true;
+    });
+    // A photo uploaded in this session and dropped before saving is garbage:
+    // delete it. Photos that were already saved stay in storage until the
+    // product is saved without them (cleanup of those is out of scope).
+    final path = _uploadedPaths.remove(url);
+    if (path != null) {
+      ref
+          .read(supabaseClientProvider)
+          .storage
+          .from('profile-photos')
+          .remove([path])
+          .catchError((Object _) => <FileObject>[]);
+    }
+  }
+
+  void _reorderImage(int from, int to) {
+    setState(() {
+      _images = reorderImages(_images, from, to);
+      _galleryDirty = true;
+    });
+  }
+
   @override
   void dispose() {
     _nameController.dispose();
@@ -157,7 +233,6 @@ class _MerchantProductFormPageState
     _priceController.dispose();
     _barcodeController.dispose();
     _categoryController.dispose();
-    _imageUrlController.dispose();
     super.dispose();
   }
 
@@ -190,7 +265,15 @@ class _MerchantProductFormPageState
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    AnimatedFadeIn(child: _buildImagePreview(l10n)),
+                    AnimatedFadeIn(
+                      child: ProductImagesEditor(
+                        urls: _images,
+                        isUploading: _isUploadingPhoto,
+                        onAdd: _pickAndUploadPhotos,
+                        onRemove: _removeImage,
+                        onReorder: _reorderImage,
+                      ),
+                    ),
                     const SizedBox(height: 16),
                     AnimatedFadeIn(
                       delay: const Duration(milliseconds: 100),
@@ -224,78 +307,6 @@ class _MerchantProductFormPageState
                 ),
               ),
             ),
-    );
-  }
-
-  Widget _buildImagePreview(AppLocalizations l10n) {
-    final url = _imageUrlController.text;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Container(
-          height: 180,
-          width: double.infinity,
-          decoration: BoxDecoration(
-            color: context.colorScheme.surfaceContainerHighest,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(
-              color: context.colorScheme.outlineVariant.withValues(alpha: 0.5),
-            ),
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: url.isNotEmpty
-              ? Image.network(
-                  url,
-                  fit: BoxFit.cover,
-                  errorBuilder: (_, _, _) => Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(
-                        Icons.image_outlined,
-                        size: 48,
-                        color: context.colorScheme.onSurfaceVariant,
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        l10n.invalidImageUrl,
-                        style: context.textTheme.bodySmall?.copyWith(
-                          color: context.colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                    ],
-                  ),
-                )
-              : Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(
-                      Icons.add_a_photo_outlined,
-                      size: 48,
-                      color: context.colorScheme.onSurfaceVariant,
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      l10n.addProductImage,
-                      style: context.textTheme.bodySmall?.copyWith(
-                        color: context.colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
-                ),
-        ),
-        const SizedBox(height: 8),
-        OutlinedButton.icon(
-          onPressed: _isUploadingPhoto ? null : _pickAndUploadPhoto,
-          icon: _isUploadingPhoto
-              ? const SizedBox(
-                  width: 16,
-                  height: 16,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : const Icon(Icons.upload_rounded),
-          label: Text(l10n.uploadProductPhoto),
-        ),
-      ],
     );
   }
 
@@ -384,18 +395,6 @@ class _MerchantProductFormPageState
                   onPressed: _openCategoryPicker,
                 ),
               ),
-            ),
-            const SizedBox(height: 16),
-            TextFormField(
-              controller: _imageUrlController,
-              decoration: InputDecoration(
-                labelText: l10n.imageUrl,
-                hintText: 'https://...',
-                border: const OutlineInputBorder(),
-                prefixIcon: const Icon(Icons.link_outlined),
-              ),
-              keyboardType: TextInputType.url,
-              onChanged: (_) => setState(() {}),
             ),
           ],
         ),
@@ -514,7 +513,8 @@ class _MerchantProductFormPageState
         'description': _descriptionController.text.trim(),
         'price': double.parse(_priceController.text.trim()),
         'category': _categoryController.text.trim(),
-        'image_url': _imageUrlController.text.trim(),
+        // "No image" is NULL everywhere (same as set_product_images).
+        'image_url': _images.isEmpty ? null : _images.first,
         'is_available': _isAvailable,
       };
 
@@ -533,10 +533,22 @@ class _MerchantProductFormPageState
       }
       productData['barcode'] = barcode.isEmpty ? null : barcode;
 
-      if (_isEditing) {
-        await repo.updateProduct(widget.productId!, productData);
+      final wasEditing = _persistedId != null;
+      final productId = _persistedId ?? (_draftId ??= newProductId());
+      if (wasEditing) {
+        await repo.updateProduct(productId, productData);
       } else {
-        await repo.createProduct(merchantId, productData);
+        await repo.createProduct(merchantId, {...productData, 'id': productId});
+        _persistedId = productId;
+      }
+      // Write the ordered gallery (also sets products.image_url to image #1).
+      // Skipped when there is nothing to write, so products without photos
+      // behave exactly as before.
+      if (_galleryDirty || _images.isNotEmpty) {
+        await ref
+            .read(supabaseProductImagesDataSourceProvider)
+            .setImages(productId, _images);
+        _galleryDirty = false;
       }
 
       if (mounted) {

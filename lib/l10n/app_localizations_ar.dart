@@ -7731,6 +7731,41 @@ class AppLocalizationsAr extends AppLocalizations {
   String get uploadProductPhoto => 'رفع صورة المنتج';
 
   @override
+  String get productImagesTitle => 'صور المنتج';
+
+  @override
+  String productImagesCount(String count, String max) {
+    return '$count من $max';
+  }
+
+  @override
+  String get productImagesHint =>
+      'اضغط مطولًا واسحب لترتيب الصور. الصورة الأولى هي الرئيسية.';
+
+  @override
+  String get productImagesAdd => 'إضافة صور';
+
+  @override
+  String get productImagesMainBadge => 'رئيسية';
+
+  @override
+  String get productImagesRemove => 'حذف الصورة';
+
+  @override
+  String productImagesLimit(String max) {
+    return 'يمكنك إضافة حتى $max صور لكل منتج.';
+  }
+
+  @override
+  String get productImagesFormats =>
+      'JPG أو PNG أو WebP، حتى 5 ميجا للصورة. يتم تصغير الصور تلقائيًا لتحميل أسرع على الهواتف القديمة.';
+
+  @override
+  String productGalleryPhotoLabel(String n, String total) {
+    return 'صورة $n من $total';
+  }
+
+  @override
   String get toggleProductAvailability => 'تغيير حالة التوفر';
 
   @override

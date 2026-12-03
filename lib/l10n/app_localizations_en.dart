@@ -7791,6 +7791,41 @@ class AppLocalizationsEn extends AppLocalizations {
   String get uploadProductPhoto => 'Upload Product Photo';
 
   @override
+  String get productImagesTitle => 'Product photos';
+
+  @override
+  String productImagesCount(String count, String max) {
+    return '$count of $max';
+  }
+
+  @override
+  String get productImagesHint =>
+      'Long-press and drag to reorder. The first photo is the main one.';
+
+  @override
+  String get productImagesAdd => 'Add photos';
+
+  @override
+  String get productImagesMainBadge => 'Main';
+
+  @override
+  String get productImagesRemove => 'Remove photo';
+
+  @override
+  String productImagesLimit(String max) {
+    return 'You can add up to $max photos per product.';
+  }
+
+  @override
+  String get productImagesFormats =>
+      'JPG, PNG or WebP, up to 5 MB each. Photos are resized automatically so they load fast on older phones.';
+
+  @override
+  String productGalleryPhotoLabel(String n, String total) {
+    return 'Photo $n of $total';
+  }
+
+  @override
   String get toggleProductAvailability => 'Toggle Availability';
 
   @override

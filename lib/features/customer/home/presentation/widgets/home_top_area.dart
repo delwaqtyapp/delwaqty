@@ -1439,7 +1439,6 @@ class _SearchRow extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: AppTextStyles.labelSmall.copyWith(
-                        height: 1.45,
                         color: cs.onSurface,
                         fontWeight: FontWeight.w700,
                       ),

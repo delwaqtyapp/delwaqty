@@ -2,7 +2,10 @@
 -- Verifies:
 --   A. M3: a non-owner demote/deactivate of a VERIFICATION_GRANT holder
 --      fails fast with a named 'forbidden: owner only' 42501 (not the
---      generic 42501 the 477 delete trigger used to produce);
+--      generic 42501 the 477 delete trigger used to produce). 658's
+--      _exec_requires_grant sits above that check, so a delegate with no
+--      grant is refused earlier for the missing code: A pins that order,
+--      and A2 grants the code and pins the owner-only rule itself;
 --   B. L2 unchanged: a delegate with scope 'self' cannot grant in a
 --      narrower sub-region;
 --   C. L9: a NULL-region revoke audits the regions it actually deleted;
@@ -130,20 +133,49 @@ BEGIN
     ('vodafone_cash','T610 Wallet','012345678901','01012345678',true);
 
   -- ===================== A. M3: fail fast, named error =====================
+  -- a1 is a delegate with no grant of its own. 658 put _exec_requires_grant at
+  -- the top of both execs, above 610's owner-only check, so the refusal here
+  -- is the missing code - same 42501, earlier message. A2 grants the code and
+  -- proves the owner-only rule is still the thing that stops the delegate.
   PERFORM pg_temp.must_fail_msg(
     format('SELECT public._admin_exec_role(%L,%L,%L,%L)', a1, a2, 'customer', '610 test'),
-    'delegate demote of VERIFICATION_GRANT holder',
-    'forbidden: owner only - demoting');
+    'ungranted delegate demotes a VERIFICATION_GRANT holder',
+    'Not authorized: ADMIN_ROLE_ASSIGN has not been granted to you');
   PERFORM pg_temp.must_fail_msg(
     format('SELECT public._admin_exec_deactivate(%L,%L,%L)', a1, a2, '610 test'),
-    'delegate deactivate of VERIFICATION_GRANT holder',
-    'forbidden: owner only - deactivating');
+    'ungranted delegate deactivates a VERIFICATION_GRANT holder',
+    'Not authorized: ADMIN_SUSPEND has not been granted to you');
   -- the holder is untouched: still an active admin with the grant.
   SELECT role INTO v_text FROM public.users WHERE id = a2;
   IF v_text <> 'admin' THEN RAISE EXCEPTION '610 M3: failed demote must not change the role, got %', v_text; END IF;
   SELECT count(*) INTO n FROM public.admin_permission_grants
     WHERE admin_id = a2 AND permission = 'VERIFICATION_GRANT';
   IF n <> 1 THEN RAISE EXCEPTION '610 M3: the VERIFICATION_GRANT row must survive, got %', n; END IF;
+
+  -- ============ A2. the owner-only rule survives 658 ============
+  -- With the code granted the delegate clears the 658 guard and reaches 610's
+  -- check, which is the refusal the original case A was written for.
+  INSERT INTO public.admin_permission_grants(admin_id,permission,region_id,granted_by) VALUES
+    (a1,'ADMIN_ROLE_ASSIGN',NULL,o),(a1,'ADMIN_SUSPEND',NULL,o);
+  PERFORM pg_temp.must_fail_msg(
+    format('SELECT public._admin_exec_role(%L,%L,%L,%L)', a1, a2, 'customer', '610 test A2'),
+    'granted delegate demotes a VERIFICATION_GRANT holder',
+    'forbidden: owner only - demoting');
+  PERFORM pg_temp.must_fail_msg(
+    format('SELECT public._admin_exec_deactivate(%L,%L,%L)', a1, a2, '610 test A2'),
+    'granted delegate deactivates a VERIFICATION_GRANT holder',
+    'forbidden: owner only - deactivating');
+  DELETE FROM public.admin_permission_grants
+    WHERE admin_id = a1 AND permission IN ('ADMIN_ROLE_ASSIGN','ADMIN_SUSPEND');
+  -- still untouched after the granted attempts too
+  SELECT role INTO v_text FROM public.users WHERE id = a2;
+  IF v_text <> 'admin' THEN RAISE EXCEPTION '610 A2: failed demote must not change the role, got %', v_text; END IF;
+  SELECT count(*) INTO n FROM public.admin_permission_grants
+    WHERE admin_id = a2 AND permission = 'VERIFICATION_GRANT';
+  IF n <> 1 THEN RAISE EXCEPTION '610 A2: the VERIFICATION_GRANT row must survive, got %', n; END IF;
+  SELECT count(*) INTO n FROM public.admin_permission_grants
+    WHERE admin_id = a1 AND permission IN ('ADMIN_ROLE_ASSIGN','ADMIN_SUSPEND');
+  IF n <> 0 THEN RAISE EXCEPTION '610 A2: the fixture grants must be cleaned up, got %', n; END IF;
 
   -- ===================== B. L2 not changed: 'self' scope stays exact =====================
   PERFORM pg_temp.as_user(a1);

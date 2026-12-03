@@ -1,3 +1,4 @@
+import 'package:delwaqty/features/_shared/auth/auth_flags.dart';
 import 'package:delwaqty/core/config/app_mode_provider.dart';
 import 'package:delwaqty/core/router/post_auth_route.dart';
 import 'package:flutter/material.dart';
@@ -76,7 +77,9 @@ class WelcomePage extends ConsumerWidget {
               onGoogle: () =>
                   ref.read(authStateProvider.notifier).signInWithGoogle(),
               onFacebook:
-                  ref.watch(authMethodsProvider).asData?.value.facebook == true
+                  kFacebookSignInEnabled &&
+                      ref.watch(authMethodsProvider).asData?.value.facebook ==
+                          true
                   ? () => ref
                         .read(authStateProvider.notifier)
                         .signInWithFacebook()
@@ -85,16 +88,17 @@ class WelcomePage extends ConsumerWidget {
             ),
           ),
           const SizedBox(height: 8),
-          AnimatedFadeIn(
-            delay: const Duration(milliseconds: 800),
-            child: AuthLink(
-              l10n.welcomeGuestButton,
-              onTap: () {
-                ref.read(authStateProvider.notifier).enterGuestMode();
-                context.go(postAuthRoute(ref.read(appFlavorProvider)));
-              },
+          if (kGuestBrowsingEnabled)
+            AnimatedFadeIn(
+              delay: const Duration(milliseconds: 800),
+              child: AuthLink(
+                l10n.welcomeGuestButton,
+                onTap: () {
+                  ref.read(authStateProvider.notifier).enterGuestMode();
+                  context.go(postAuthRoute(ref.read(appFlavorProvider)));
+                },
+              ),
             ),
-          ),
           const SizedBox(height: 20),
         ],
       ),

@@ -214,6 +214,7 @@ jobs:
           -f supabase/tests/624_cashier_accounts_subscriptions_test.sql
           -f supabase/tests/625_cashier_set_username_test.sql
           -f supabase/tests/626_cashier_owner_resolve_test.sql
+          -f supabase/tests/627_cashier_license_issue_plan_catalog_test.sql
           -f supabase/tests/629_cashier_entitlements_test.sql
           -f supabase/tests/630_cashier_device_registration_test.sql
           -f supabase/tests/631_cashier_sync_per_op_flags_test.sql

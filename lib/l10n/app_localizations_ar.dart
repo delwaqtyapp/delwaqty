@@ -4141,9 +4141,6 @@ class AppLocalizationsAr extends AppLocalizations {
   String get releaseToCancel => 'ارفع إصبعك للإلغاء';
 
   @override
-  String get voiceCall => 'اتصال صوتي';
-
-  @override
   String get voiceCallRequest => 'طلب اتصال صوتي';
 
   @override
@@ -4160,9 +4157,6 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get endCall => 'إنهاء المكالمة';
-
-  @override
-  String get incomingVoiceCall => 'مكالمة صوتية واردة';
 
   @override
   String get callingLabel => 'جارٍ الاتصال...';
@@ -4245,25 +4239,11 @@ class AppLocalizationsAr extends AppLocalizations {
       'التحكم في الاتصال والصوت والوسائط لكل المستخدمين';
 
   @override
-  String get receiveIncomingCalls => 'استقبال الاتصالات';
-
-  @override
-  String get receiveIncomingCallsHint =>
-      'أطفئها حتى لا يتم مقاطعتك بطلبات الاتصال في شات الدعم.';
-
-  @override
   String get chatGlobalPermissions => 'ميزات الشات العامة (لكل المستخدمين)';
 
   @override
   String get chatGlobalPermissionsHint =>
       'عند إيقاف أي ميزة، يختفي زرها من كل محادثات الدعم.';
-
-  @override
-  String get chatCallsEnabled => 'الاتصالات الصوتية';
-
-  @override
-  String get chatCallsEnabledHint =>
-      'السماح للمستخدمين بإرسال واستقبال طلبات الاتصال الصوتي.';
 
   @override
   String get chatVoiceEnabled => 'الرسائل الصوتية';

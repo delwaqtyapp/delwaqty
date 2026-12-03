@@ -8000,12 +8000,6 @@ abstract class AppLocalizations {
   /// **'Release to cancel'**
   String get releaseToCancel;
 
-  /// No description provided for @voiceCall.
-  ///
-  /// In en, this message translates to:
-  /// **'Voice Call'**
-  String get voiceCall;
-
   /// No description provided for @voiceCallRequest.
   ///
   /// In en, this message translates to:
@@ -8041,12 +8035,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'End call'**
   String get endCall;
-
-  /// No description provided for @incomingVoiceCall.
-  ///
-  /// In en, this message translates to:
-  /// **'Incoming voice call'**
-  String get incomingVoiceCall;
 
   /// No description provided for @callingLabel.
   ///
@@ -8204,18 +8192,6 @@ abstract class AppLocalizations {
   /// **'Calls, voice and media for all users'**
   String get chatPermissionsAdminSubtitle;
 
-  /// No description provided for @receiveIncomingCalls.
-  ///
-  /// In en, this message translates to:
-  /// **'Receive incoming calls'**
-  String get receiveIncomingCalls;
-
-  /// No description provided for @receiveIncomingCallsHint.
-  ///
-  /// In en, this message translates to:
-  /// **'Turn off to avoid being disturbed by support chat call requests.'**
-  String get receiveIncomingCallsHint;
-
   /// No description provided for @chatGlobalPermissions.
   ///
   /// In en, this message translates to:
@@ -8227,18 +8203,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'When a feature is off, its button disappears from every support chat.'**
   String get chatGlobalPermissionsHint;
-
-  /// No description provided for @chatCallsEnabled.
-  ///
-  /// In en, this message translates to:
-  /// **'Voice calls'**
-  String get chatCallsEnabled;
-
-  /// No description provided for @chatCallsEnabledHint.
-  ///
-  /// In en, this message translates to:
-  /// **'Allow users to send and receive voice call requests.'**
-  String get chatCallsEnabledHint;
 
   /// No description provided for @chatVoiceEnabled.
   ///

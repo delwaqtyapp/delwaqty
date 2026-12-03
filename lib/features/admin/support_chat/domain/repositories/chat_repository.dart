@@ -19,13 +19,7 @@ abstract class ChatRepository {
   });
   Stream<bool> typingStream(String roomId);
   Future<Map<String, dynamic>> getChatPermissions();
-  Future<void> setChatPermissions({
-    required bool calls,
-    required bool voice,
-    required bool media,
-  });
-  Future<bool> canReceiveCalls(String userId);
-  Future<void> setReceiveCalls(String userId, bool enabled);
+  Future<void> setChatPermissions({required bool voice, required bool media});
   Future<Map<String, dynamic>> getRoomUser(String userId);
   Future<String> uploadAttachment({
     required String roomId,

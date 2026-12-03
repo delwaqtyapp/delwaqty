@@ -26,15 +26,6 @@ final chatPermissionsProvider = FutureProvider<Map<String, dynamic>>((
   return repo.getChatPermissions();
 });
 
-// Per-user "receive incoming calls" switch (customer + admin apps).
-final chatReceiveCallsProvider = FutureProvider.family<bool, String>((
-  ref,
-  userId,
-) async {
-  final repo = ref.read(chatRepositoryProvider);
-  return repo.canReceiveCalls(userId);
-});
-
 // Admin sees all active rooms across all types
 final adminAllRoomsProvider = FutureProvider<List<ChatRoom>>((ref) async {
   final repo = ref.read(chatRepositoryProvider);

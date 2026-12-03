@@ -159,7 +159,6 @@ void main() {
         // A language selector must show each language in its own script.
         'register_page.dart',
         // Role names sent in a notification payload, not rendered strings.
-        'chat_call_alert_service.dart',
       };
       for (final f in dartFiles()) {
         if (!f.path.contains('/features/')) continue;

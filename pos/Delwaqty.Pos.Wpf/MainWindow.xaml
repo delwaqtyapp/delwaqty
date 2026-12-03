@@ -6,6 +6,8 @@
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
+            <!-- The 42px strip: zero height unless there is something to say (approved mockup). -->
+            <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
             <RowDefinition Height="Auto"/>
@@ -23,7 +25,45 @@
             </DockPanel>
         </Border>
 
-        <Border x:Name="UpdateBanner" Grid.Row="1" Background="#F5B942" Padding="10,6" Visibility="Collapsed">
+        <!-- ===== status strip: one line, only when there is something to say ===== -->
+        <Border x:Name="StatusStripBar" Grid.Row="1" Height="42" Visibility="Collapsed"
+                Background="#D9A441" Padding="14,0">
+            <DockPanel VerticalAlignment="Center" LastChildFill="True">
+                <TextBlock x:Name="StripIconText" DockPanel.Dock="Left" FontSize="18" Margin="0,0,10,0"
+                           VerticalAlignment="Center" Text="👑"/>
+                <Button x:Name="StripActionButton" DockPanel.Dock="Left" Margin="12,0,0,0"
+                        FontWeight="Bold" Foreground="White" VerticalAlignment="Center"
+                        Visibility="Collapsed" Click="StripAction_Click">
+                    <!-- Own template: the default one flips to the system pale blue
+                         on hover/press, which leaves white text unreadable (#1391). -->
+                    <Button.Template>
+                        <ControlTemplate TargetType="Button">
+                            <Border x:Name="Pill" Background="#120A20" CornerRadius="3" Padding="14,3"
+                                    TextElement.Foreground="White">
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="Pill" Property="Background" Value="#2A1B4A"/>
+                                </Trigger>
+                                <Trigger Property="IsPressed" Value="True">
+                                    <Setter TargetName="Pill" Property="Background" Value="#050208"/>
+                                </Trigger>
+                                <Trigger Property="IsEnabled" Value="False">
+                                    <Setter TargetName="Pill" Property="Opacity" Value="0.55"/>
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Button.Template>
+                </Button>
+                <TextBlock x:Name="StripMetaText" DockPanel.Dock="Left" Margin="12,0,0,0" FontSize="13"
+                           VerticalAlignment="Center" Opacity="0.85"/>
+                <TextBlock x:Name="StripLineText" VerticalAlignment="Center" FontWeight="Bold" FontSize="15"
+                           TextTrimming="CharacterEllipsis" Foreground="#120A20"/>
+            </DockPanel>
+        </Border>
+
+        <Border x:Name="UpdateBanner" Grid.Row="2" Background="#F5B942" Padding="10,6" Visibility="Collapsed">
             <DockPanel>
                 <Button Content="تحديث الآن" Click="UpdateBanner_Click" DockPanel.Dock="Left" Padding="14,2" FontWeight="Bold"/>
                 <Button Content="لاحقاً" Click="UpdateBannerDismiss_Click" DockPanel.Dock="Left" Margin="8,0,0,0" Padding="14,2"/>
@@ -31,7 +71,7 @@
             </DockPanel>
         </Border>
 
-        <TabControl Grid.Row="2" x:Name="Tabs">
+        <TabControl Grid.Row="3" x:Name="Tabs">
             <!-- ============ SELL ============ -->
             <TabItem Header="بيع">
                 <Grid Margin="12">
@@ -213,7 +253,7 @@
             </TabItem>
         </TabControl>
 
-        <StatusBar Grid.Row="3">
+        <StatusBar Grid.Row="4">
             <StatusBarItem><TextBlock x:Name="StatusText" Text="جاهز"/></StatusBarItem>
             <StatusBarItem HorizontalAlignment="Left"><TextBlock x:Name="ClockText"/></StatusBarItem>
         </StatusBar>

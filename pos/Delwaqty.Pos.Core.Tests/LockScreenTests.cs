@@ -31,7 +31,7 @@ namespace Delwaqty.Pos.Core.Tests
         {
             Assert.Contains("ساعة الجهاز", LockCopy.Reason("CLOCK_ROLLBACK"));
             Assert.Contains("من غير اتصال", LockCopy.Reason("OFFLINE_LIMIT"));
-            Assert.Contains("لسه ما اتأكدش", LockCopy.Reason("NO_CLOCK"));
+            Assert.Contains("لسه ما اتأكدش", LockCopy.Reason("NO_TRUSTED_TIME"));
             Assert.Equal(LockCopy.Reason("WHATEVER"), LockCopy.Reason(null));
             Assert.NotEqual(LockCopy.Strip("CLOCK_ROLLBACK"), LockCopy.Strip("OFFLINE_LIMIT"));
         }

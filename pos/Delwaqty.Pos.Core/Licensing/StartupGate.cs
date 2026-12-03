@@ -69,7 +69,10 @@ namespace Delwaqty.Pos.Core.Licensing
                 return new StartupDecision
                 {
                     Screen = StartupScreen.BlockedOffline,
-                    Reason = clock == null ? "NO_CLOCK" : clock.Reason,
+                    // One vocabulary with ClockDecision.Reason: "NO_CLOCK" was a
+                    // second name for the same case and LockCopy no longer has a
+                    // branch for it (#1394).
+                    Reason = clock == null ? "NO_TRUSTED_TIME" : clock.Reason,
                 };
             }
 

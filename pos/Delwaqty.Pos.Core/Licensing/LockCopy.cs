@@ -50,11 +50,47 @@ namespace Delwaqty.Pos.Core.Licensing
                     return "تم اكتشاف تغيير في ساعة الجهاز (اترجعت لورا).";
                 case "OFFLINE_LIMIT":
                     return "البرنامج بقاله " + Days(hardStopDays) + " من غير اتصال بالسيرفر.";
-                case "NO_CLOCK":
+                case "NO_TRUSTED_TIME":
                     return "البرنامج لسه ما اتأكدش من ساعة الجهاز من السيرفر.";
                 default:
                     return "البرنامج محتاج يتأكد من ساعة الجهاز من السيرفر.";
             }
+        }
+
+        /// <summary>
+        /// A licence that stopped with no date to count down: suspended, revoked,
+        /// or an answer this build cannot read. The till is locked, so the strip
+        /// has to say why rather than leaving a blocked sale unexplained (#1393).
+        /// </summary>
+        public static string Stopped(string licenceStatus)
+        {
+            switch ((licenceStatus ?? "").Trim().ToLowerInvariant())
+            {
+                // The most common mid-session lock: the subscription simply ran
+                // out. It must read as the subscription ending, never as "we are
+                // not sure" - the shop knows exactly what happened (#1395).
+                case "expired":
+                    return "الاشتراك خلص — البيع متوقف لحد التجديد";
+                case "none":
+                    return "مفيش اشتراك مفعّل على الحساب — البيع متوقف";
+                case "suspended":
+                    return "الاشتراك موقوف — البيع متوقف لحد ما يتراجع من الدعم";
+                case "revoked":
+                    return "الترخيص ملغي — البيع متوقف";
+                default:
+                    return "مش متأكدين من حالة الترخيص — البيع متوقف لحد ما نتأكد من السيرفر";
+            }
+        }
+
+        /// <summary>
+        /// What the button under a stopped-licence line does. A lapsed or missing
+        /// subscription is renewed; a suspension or an unreadable answer is
+        /// something to open and look at.
+        /// </summary>
+        public static string StoppedAction(string licenceStatus)
+        {
+            var status = (licenceStatus ?? "").Trim().ToLowerInvariant();
+            return status == "expired" || status == "none" ? "جدّد من هنا" : "افتح الاشتراك";
         }
 
         /// <summary>The one-line strip above the card.</summary>

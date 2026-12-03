@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
+import 'package:delwaqty/domain/enums/user_type.dart';
 import 'package:delwaqty/features/_shared/auth/data/saved_session_store.dart';
 import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
@@ -125,7 +126,11 @@ class PrivacySecurityPage extends ConsumerWidget {
     final role = ref
         .watch(authStateProvider)
         .whenOrNull(authenticated: (u) => u.role);
-    final isCaptain = role == 'driver' || role == 'captain';
+    // 1495: 'captain' is not a users.role value, and the delivery captains
+    // (UserType.delivery) open this same settings module from the driver
+    // shell - they were getting the customer wording on their own row.
+    final isCaptain =
+        role == UserType.driver.code || role == UserType.delivery.code;
 
     Future<void> toggle() async {
       try {

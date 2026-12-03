@@ -773,6 +773,21 @@ class AdminRepository implements admin.AdminRepository {
     }
   }
 
+  @override
+  Future<void> setDefaultDeliveryRadius(double km) async {
+    try {
+      // 672: the platform-wide default reach for merchants that declare none.
+      // The RPC checks SETTINGS_EDIT and owner/country scope server-side; a
+      // direct table write is refused by the column's guard trigger.
+      await _supabase.rpc(
+        'admin_set_default_delivery_radius',
+        params: {'p_km': km},
+      );
+    } catch (e) {
+      throw AdminException('Failed to set the default delivery radius: $e');
+    }
+  }
+
   // ─── Legacy Rides ─────────────────────────────────────────
 
   @override

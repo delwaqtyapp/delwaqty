@@ -419,6 +419,7 @@
   "generalSettings": "الإعدادات العامة",
   "supportEmail": "بريد الدعم الفني",
   "maxDriversPerZone": "الحد الأقصى للسائقين لكل منطقة",
+  "defaultDeliveryRadiusKm": "الحد الأقصى الافتراضي لنطاق التوصيل (كم)",
   "maintenanceMode": "وضع الصيانة",
   "maintenanceModeDesc": "تعطيل التطبيق مؤقتاً",
   "saveSettings": "حفظ الإعدادات",

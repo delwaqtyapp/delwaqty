@@ -31,13 +31,16 @@ BEGIN
     (amb2,'AMB624@x.i','customer',NULL,NULL)
     ON CONFLICT(id) DO UPDATE SET role=EXCLUDED.role, username=EXCLUDED.username, phone=EXCLUDED.phone;
 
-  -- 624A: public catalog: server prices, unconfirmed ones are NULL, support number set.
+  -- 624A: public catalog: server prices, and a plan without a price is not
+  -- offered at all. 637 switched core_semiannual and core_annual off (they were
+  -- seeded active with a NULL price); they come back when the owner sets prices.
   v := public.cashier_plan_catalog();
-  ASSERT jsonb_array_length(v->'plans') = 6, '624A: plan count';
+  ASSERT jsonb_array_length(v->'plans') = 4, '624A: plan count';
   ASSERT (SELECT (p->>'price_egp')::numeric FROM jsonb_array_elements(v->'plans') p
            WHERE p->>'plan' = 'core_monthly') = 100, '624A: monthly price';
-  ASSERT (SELECT (p->>'price_egp') FROM jsonb_array_elements(v->'plans') p
-           WHERE p->>'plan' = 'core_semiannual') IS NULL, '624A: 6 month price must stay unset';
+  ASSERT NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v->'plans') p
+                      WHERE p->>'plan' IN ('core_semiannual', 'core_annual')),
+    '624A: an unpriced plan must not be offered';
   ASSERT v->'config'->>'support_whatsapp' = '01555570885', '624A: support number';
   ASSERT v->'config'->>'sync_every_days' = '3' AND v->'config'->>'offline_hard_stop_days' = '5', '624A: sync policy';
   ASSERT v->'config'->>'renew_banner_days' = '7', '624A: renew banner days';

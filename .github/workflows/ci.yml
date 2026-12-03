@@ -214,6 +214,7 @@ jobs:
           -f supabase/tests/648_admin_permission_region_and_owner_set_test.sql
           -f supabase/tests/649_admin_create_requires_grant_test.sql
           -f supabase/tests/651_default_admin_permissions_single_source_test.sql
+          -f supabase/tests/652_thread_region_into_permission_checks_test.sql
           -f supabase/tests/620_chat_sender_role_clamp_test.sql
           -f supabase/tests/621_admin_delete_chat_scope_test.sql
           -f supabase/tests/622_review_reviewer_avatar_test.sql

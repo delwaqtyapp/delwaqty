@@ -220,9 +220,15 @@ class _CashierLicensePageState extends ConsumerState<CashierLicensePage> {
 
   Future<void> _askPaidPlan() async {
     final l10n = AppLocalizations.of(context);
-    final catalog =
-        ref.read(cashierPlanCatalogProvider).asData?.value ??
-        CashierPlanCatalog.empty;
+    // Wait for the catalog rather than reading whatever happens to be cached:
+    // opening the dialog during the first fetch used to see an empty list.
+    CashierPlanCatalog catalog;
+    try {
+      catalog = await ref.read(cashierPlanCatalogProvider.future);
+    } catch (_) {
+      catalog = CashierPlanCatalog.empty;
+    }
+    if (!mounted) return;
     final plans = catalog.issuablePlans;
     if (plans.isEmpty) {
       // Without the catalog there is no price to show and no plan list the
@@ -343,7 +349,7 @@ class _CashierLicensePageState extends ConsumerState<CashierLicensePage> {
                     ),
                     error: (_, __) =>
                         Text(l10n.cashierLicensePricesUnavailable),
-                    data: (loaded) => loaded.plans.isEmpty
+                    data: (loaded) => loaded.issuablePlans.isEmpty
                         ? Text(l10n.cashierLicensePricesUnavailable)
                         : Column(
                             crossAxisAlignment: CrossAxisAlignment.start,

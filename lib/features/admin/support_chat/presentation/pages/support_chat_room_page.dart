@@ -18,6 +18,7 @@ import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' hide User;
 import 'package:url_launcher/url_launcher.dart';
+import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/core/utils/avatar_initial.dart';
 import 'package:delwaqty/shared/widgets/error_state.dart';
 import 'package:delwaqty/features/admin/support_chat/presentation/chat_providers.dart';
@@ -364,7 +365,7 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
           children: [
             CircleAvatar(
               radius: 18,
-              backgroundColor: const Color(0xFF7C3AED),
+              backgroundColor: AppColors.chatBrandPurple,
               child: Text(
                 safeInitial(peerName.isNotEmpty ? peerName : referenceNumber),
                 style: const TextStyle(
@@ -594,16 +595,16 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
         margin: const EdgeInsets.only(top: 10),
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
         decoration: BoxDecoration(
-          color: const Color(0xFFFEF3C7),
+          color: AppColors.chatOriginBannerBg,
           borderRadius: BorderRadius.circular(999),
           border: Border.all(
-            color: const Color(0xFFF59E0B).withValues(alpha: 0.45),
+            color: AppColors.chatOriginBannerBorder.withValues(alpha: 0.45),
           ),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 15, color: const Color(0xFFB45309)),
+            Icon(icon, size: 15, color: AppColors.chatOriginBannerFg),
             const SizedBox(width: 6),
             Flexible(
               child: Text(
@@ -613,7 +614,7 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
                 style: const TextStyle(
                   fontSize: 12.5,
                   fontWeight: FontWeight.w700,
-                  color: Color(0xFFB45309),
+                  color: AppColors.chatOriginBannerFg,
                 ),
               ),
             ),
@@ -880,34 +881,36 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
     ) = switch (effectiveRole) {
       'admin' => (
         Icons.workspace_premium_rounded,
-        const Color(0xFF7C3AED),
-        isDark ? const Color(0xFF281948) : const Color(0xFFF3E8FF),
-        isDark ? const Color(0xFFF3E8FF) : const Color(0xFF4C1D95),
+        AppColors.chatBrandPurple,
+        isDark ? AppColors.chatDarkPurpleSurface : AppColors.chatLavender,
+        isDark ? AppColors.chatLavender : AppColors.chatDeepPurple,
       ),
       'driver' => (
         Icons.delivery_dining_rounded,
-        const Color(0xFF0284C7),
-        isDark ? const Color(0xFF102A43) : const Color(0xFFE0F2FE),
-        isDark ? const Color(0xFFE0F2FE) : const Color(0xFF0C4A6E),
+        AppColors.chatDriverAccent,
+        isDark ? AppColors.chatDriverDarkSurface : AppColors.chatDriverTint,
+        isDark ? AppColors.chatDriverTint : AppColors.chatDriverDeep,
       ),
       'provider' => (
         Icons.storefront_rounded,
-        const Color(0xFFD97706),
-        isDark ? const Color(0xFF3B240F) : const Color(0xFFFEF3C7),
-        isDark ? const Color(0xFFFEF3C7) : const Color(0xFF78350F),
+        AppColors.chatProviderAccent,
+        isDark
+            ? AppColors.chatProviderDarkSurface
+            : AppColors.chatOriginBannerBg,
+        isDark ? AppColors.chatOriginBannerBg : AppColors.chatProviderDeep,
       ),
       _ => (
         Icons.person_rounded,
-        const Color(0xFF7C3AED),
-        isDark ? const Color(0xFF281948) : const Color(0xFFF3E8FF),
-        isDark ? const Color(0xFFF3E8FF) : const Color(0xFF4C1D95),
+        AppColors.chatBrandPurple,
+        isDark ? AppColors.chatDarkPurpleSurface : AppColors.chatLavender,
+        isDark ? AppColors.chatLavender : AppColors.chatDeepPurple,
       ),
     };
 
     // The approved design puts the peer on a white bubble with a letter
     // avatar; the reader's own side keeps the royal-indigo bubble.
     final bubbleBg = isMe
-        ? const Color(0xFF4F46E5)
+        ? AppColors.chatOwnBubble
         : (isDark ? cs.surfaceContainerHighest : Colors.white);
     final bubbleFg = isMe ? Colors.white : cs.onSurface;
     final badgeBg = isMe
@@ -939,13 +942,13 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
         ),
         border: Border.all(
           color: isMe
-              ? const Color(0xFF6366F1).withValues(alpha: 0.45)
+              ? AppColors.chatOwnBubbleBorder.withValues(alpha: 0.45)
               : cs.outlineVariant.withValues(alpha: 0.6),
           width: 1.1,
         ),
         boxShadow: [
           BoxShadow(
-            color: (isMe ? const Color(0xFF4F46E5) : peerAccent).withValues(
+            color: (isMe ? AppColors.chatOwnBubble : peerAccent).withValues(
               alpha: 0.1,
             ),
             blurRadius: 8,
@@ -1028,7 +1031,7 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
                   msg.isRead ? Icons.done_all_rounded : Icons.done_rounded,
                   size: 13,
                   color: msg.isRead
-                      ? const Color(0xFF67E8F9)
+                      ? AppColors.chatReadTick
                       : Colors.white.withValues(alpha: 0.78),
                 ),
               ],
@@ -1301,7 +1304,7 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
         decoration: BoxDecoration(
           shape: BoxShape.circle,
           color: _isRecording
-              ? (_recordWillCancel ? cs.error : const Color(0xFF7C3AED))
+              ? (_recordWillCancel ? cs.error : AppColors.chatBrandPurple)
               : cs.surfaceContainerHighest,
         ),
         child: Icon(
@@ -1900,7 +1903,7 @@ class _RecordingWaveState extends State<_RecordingWave>
               height: base[i] * (0.7 + 0.5 * _c.value),
               margin: const EdgeInsets.symmetric(horizontal: 1),
               decoration: BoxDecoration(
-                color: const Color(0xFF7C3AED),
+                color: AppColors.chatBrandPurple,
                 borderRadius: BorderRadius.circular(2),
               ),
             ),

@@ -346,4 +346,23 @@ abstract final class AppColors {
 
   /// Green accent for the tour completion slide.
   static const Color tourGreen = Color(0xFF3E8E41);
+
+  // Chat room palette from the approved chat redesign mockup.
+  static const Color chatDriverAccent = Color(0xFF0284C7);
+  static const Color chatDriverDeep = Color(0xFF0C4A6E);
+  static const Color chatDriverDarkSurface = Color(0xFF102A43);
+  static const Color chatDarkPurpleSurface = Color(0xFF281948);
+  static const Color chatProviderDarkSurface = Color(0xFF3B240F);
+  static const Color chatDeepPurple = Color(0xFF4C1D95);
+  static const Color chatOwnBubble = Color(0xFF4F46E5);
+  static const Color chatOwnBubbleBorder = Color(0xFF6366F1);
+  static const Color chatReadTick = Color(0xFF67E8F9);
+  static const Color chatProviderDeep = Color(0xFF78350F);
+  static const Color chatBrandPurple = Color(0xFF7C3AED);
+  static const Color chatOriginBannerFg = Color(0xFFB45309);
+  static const Color chatProviderAccent = Color(0xFFD97706);
+  static const Color chatDriverTint = Color(0xFFE0F2FE);
+  static const Color chatLavender = Color(0xFFF3E8FF);
+  static const Color chatOriginBannerBorder = Color(0xFFF59E0B);
+  static const Color chatOriginBannerBg = Color(0xFFFEF3C7);
 }

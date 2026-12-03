@@ -35,6 +35,12 @@ class ServiceReview {
   final DateTime? createdAt;
 }
 
+/// Stable key for "this user's review of this provider in this category".
+/// The server keeps one review per (user, category, provider), so a list of
+/// bookings can look up its own rating without one query per card.
+String serviceReviewKey(String categoryType, String? providerId) =>
+    '$categoryType|${providerId ?? ''}';
+
 class ServiceReviewSummary {
   const ServiceReviewSummary({
     this.averageRating = 0,

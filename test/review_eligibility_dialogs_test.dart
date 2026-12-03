@@ -81,6 +81,8 @@ class _FakeServiceReviewRepo implements ServiceReviewRepository {
   final bool completed;
 
   @override
+  Future<Map<String, ServiceReview>> getMyServiceReviews() async => const {};
+  @override
   Future<bool> hasCompletedBooking(
     String categoryType, {
     String? providerId,

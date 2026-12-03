@@ -6969,6 +6969,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get seatsLabel => 'seats';
 
   @override
+  String get rateProvider => 'Rate your provider';
+
+  @override
   String get rateService => 'Rate this service';
 
   @override

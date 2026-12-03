@@ -18,6 +18,10 @@ abstract class ServiceReviewRepository {
     String? providerId,
   });
 
+  /// Every review the current user has written, keyed by
+  /// `serviceReviewKey`.
+  Future<Map<String, ServiceReview>> getMyServiceReviews();
+
   /// Whether the current user has a completed booking in this scope. The
   /// server requires one before it accepts a review.
   Future<bool> hasCompletedBooking(String categoryType, {String? providerId});

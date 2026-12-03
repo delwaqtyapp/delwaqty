@@ -13304,6 +13304,12 @@ abstract class AppLocalizations {
   /// **'seats'**
   String get seatsLabel;
 
+  /// No description provided for @rateProvider.
+  ///
+  /// In en, this message translates to:
+  /// **'Rate your provider'**
+  String get rateProvider;
+
   /// No description provided for @rateService.
   ///
   /// In en, this message translates to:

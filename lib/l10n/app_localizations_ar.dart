@@ -6924,6 +6924,9 @@ class AppLocalizationsAr extends AppLocalizations {
   String get seatsLabel => 'مقاعد';
 
   @override
+  String get rateProvider => 'قيّم مقدم الخدمة';
+
+  @override
   String get rateService => 'قيم الخدمة';
 
   @override

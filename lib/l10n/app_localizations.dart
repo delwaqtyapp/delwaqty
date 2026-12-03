@@ -16934,6 +16934,12 @@ abstract class AppLocalizations {
   /// **'{plan}: {price} EGP'**
   String cashierLicensePlanWithPrice(String plan, int price);
 
+  /// No description provided for @cashierLicensePlanPriceSoon.
+  ///
+  /// In en, this message translates to:
+  /// **'{plan}: price coming soon'**
+  String cashierLicensePlanPriceSoon(String plan);
+
   /// No description provided for @cashierLicensePlanTrial.
   ///
   /// In en, this message translates to:
@@ -16945,6 +16951,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Monthly'**
   String get cashierLicensePlanMonthly;
+
+  /// No description provided for @cashierLicensePlanBimonthly.
+  ///
+  /// In en, this message translates to:
+  /// **'Two months'**
+  String get cashierLicensePlanBimonthly;
+
+  /// No description provided for @cashierLicensePricesUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t load the prices'**
+  String get cashierLicensePricesUnavailable;
 
   /// No description provided for @cashierLicensePlanQuarterly.
   ///

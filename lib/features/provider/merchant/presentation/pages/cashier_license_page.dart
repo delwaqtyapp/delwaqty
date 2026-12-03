@@ -40,15 +40,6 @@ String formatCashierCode(String code) {
       '${digits.substring(8)}';
 }
 
-/// Plans an admin may issue (the server rejects anything else).
-const cashierPaidPlans = <String>[
-  'core_monthly',
-  'core_quarterly',
-  'core_semiannual',
-  'core_annual',
-  'core_lifetime',
-];
-
 /// A lifetime plan never expires, so a day count is meaningless for it and is
 /// never sent (the server would otherwise accept 1..400 and make it expire).
 bool planTakesDays(String plan) => plan != 'core_lifetime';
@@ -143,6 +134,7 @@ class _CashierLicensePageState extends ConsumerState<CashierLicensePage> {
   String _planLabel(AppLocalizations l10n, String plan) => switch (plan) {
     'trial' => l10n.cashierLicensePlanTrial,
     'core_monthly' => l10n.cashierLicensePlanMonthly,
+    'core_bimonthly' => l10n.cashierLicensePlanBimonthly,
     'core_quarterly' => l10n.cashierLicensePlanQuarterly,
     'core_semiannual' => l10n.cashierLicensePlanSemiannual,
     'core_annual' => l10n.cashierLicensePlanAnnual,
@@ -150,12 +142,21 @@ class _CashierLicensePageState extends ConsumerState<CashierLicensePage> {
     _ => plan,
   };
 
-  /// Plan name with its price from [cashierPlanPricesEgp], when it has one.
-  String _planWithPrice(AppLocalizations l10n, String plan) {
-    final price = cashierPlanPriceEgp(plan);
+  /// Plan name with the price the server publishes for it.
+  ///
+  /// The catalog is the only source of a number: before it loads the row shows
+  /// the plan alone, a priced plan shows its price, and a plan the platform has
+  /// not priced yet says the price is coming instead of guessing one.
+  String _planWithPrice(
+    AppLocalizations l10n,
+    CashierPlanCatalog catalog,
+    String plan,
+  ) {
     final label = _planLabel(l10n, plan);
+    if (catalog.plans.isEmpty) return label;
+    final price = catalog.priceEgpFor(plan);
     return price == null
-        ? label
+        ? l10n.cashierLicensePlanPriceSoon(label)
         : l10n.cashierLicensePlanWithPrice(label, price);
   }
 
@@ -219,7 +220,26 @@ class _CashierLicensePageState extends ConsumerState<CashierLicensePage> {
 
   Future<void> _askPaidPlan() async {
     final l10n = AppLocalizations.of(context);
-    var plan = cashierPaidPlans.first;
+    // Wait for the catalog rather than reading whatever happens to be cached:
+    // opening the dialog during the first fetch used to see an empty list.
+    CashierPlanCatalog catalog;
+    try {
+      catalog = await ref.read(cashierPlanCatalogProvider.future);
+    } catch (_) {
+      catalog = CashierPlanCatalog.empty;
+    }
+    if (!mounted) return;
+    final plans = catalog.issuablePlans;
+    if (plans.isEmpty) {
+      // Without the catalog there is no price to show and no plan list the
+      // server is known to accept: refuse rather than guess.
+      context.showAppSnackBar(
+        l10n.cashierLicensePricesUnavailable,
+        isError: true,
+      );
+      return;
+    }
+    var plan = plans.first;
     final daysController = TextEditingController();
     final go = await showDialog<bool>(
       context: context,
@@ -232,10 +252,10 @@ class _CashierLicensePageState extends ConsumerState<CashierLicensePage> {
               DropdownButtonFormField<String>(
                 initialValue: plan,
                 items: [
-                  for (final p in cashierPaidPlans)
+                  for (final p in plans)
                     DropdownMenuItem(
                       value: p,
-                      child: Text(_planWithPrice(l10n, p)),
+                      child: Text(_planWithPrice(l10n, catalog, p)),
                     ),
                 ],
                 onChanged: (v) => setLocal(() => plan = v ?? plan),
@@ -281,6 +301,7 @@ class _CashierLicensePageState extends ConsumerState<CashierLicensePage> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final licenses = ref.watch(cashierLicensesProvider(widget.merchantId));
+    final catalogAsync = ref.watch(cashierPlanCatalogProvider);
     final theme = Theme.of(context);
     final hasTrial = licenses.asData?.value.any((r) => r['plan'] == 'trial');
     return Scaffold(
@@ -314,11 +335,35 @@ class _CashierLicensePageState extends ConsumerState<CashierLicensePage> {
                     style: theme.textTheme.titleSmall,
                   ),
                   const SizedBox(height: 8),
-                  for (final p in cashierPaidPlans)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 2),
-                      child: Text(_planWithPrice(l10n, p)),
+                  // Loading is not a failure: the catalog is fetched, so show a
+                  // quiet loader until it answers and only say the prices are
+                  // unavailable when the fetch failed or came back empty.
+                  catalogAsync.when(
+                    loading: () => const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 4),
+                      child: SizedBox(
+                        height: 16,
+                        width: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      ),
                     ),
+                    error: (_, __) =>
+                        Text(l10n.cashierLicensePricesUnavailable),
+                    data: (loaded) => loaded.issuablePlans.isEmpty
+                        ? Text(l10n.cashierLicensePricesUnavailable)
+                        : Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              for (final p in loaded.issuablePlans)
+                                Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 2,
+                                  ),
+                                  child: Text(_planWithPrice(l10n, loaded, p)),
+                                ),
+                            ],
+                          ),
+                  ),
                 ],
               ),
             ),

@@ -3184,8 +3184,18 @@
       }
     }
   },
+  "cashierLicensePlanPriceSoon": "{plan}: السعر قريبا",
+  "@cashierLicensePlanPriceSoon": {
+    "placeholders": {
+      "plan": {
+        "type": "String"
+      }
+    }
+  },
   "cashierLicensePlanTrial": "تجربة مجانية",
   "cashierLicensePlanMonthly": "شهري",
+  "cashierLicensePlanBimonthly": "شهرين",
+  "cashierLicensePricesUnavailable": "تعذر تحميل الأسعار",
   "cashierLicensePlanQuarterly": "ربع سنوي",
   "cashierLicensePlanSemiannual": "ستة أشهر",
   "cashierLicensePlanAnnual": "سنوي",

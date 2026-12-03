@@ -8994,10 +8994,21 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String cashierLicensePlanPriceSoon(String plan) {
+    return '$plan: price coming soon';
+  }
+
+  @override
   String get cashierLicensePlanTrial => 'Free trial';
 
   @override
   String get cashierLicensePlanMonthly => 'Monthly';
+
+  @override
+  String get cashierLicensePlanBimonthly => 'Two months';
+
+  @override
+  String get cashierLicensePricesUnavailable => 'Couldn\'t load the prices';
 
   @override
   String get cashierLicensePlanQuarterly => 'Quarterly';

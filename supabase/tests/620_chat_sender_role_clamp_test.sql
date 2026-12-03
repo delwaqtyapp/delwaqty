@@ -57,6 +57,35 @@ begin
   assert v_from is false, '620: driver is_from_admin clamped';
   assert v_type = 'driver', '620: driver sender_type kept as the real type';
 
+  -- 3b. lateral claims: a customer cannot store driver / provider / merchant
+  perform set_config('request.jwt.claims', json_build_object('sub',c,'role','authenticated')::text, true);
+  set local role authenticated;
+  insert into public.chat_messages(room_id,sender_id,message,sender_type,is_from_admin,meta_data)
+    values (rm,c,'claim-driver','driver',false,'{"sender_role":"provider"}'::jsonb);
+  reset role;
+  select sender_type, meta_data into v_type, v_meta
+    from public.chat_messages where room_id=rm and message='claim-driver';
+  assert v_type = 'customer', '620: a customer cannot store sender_type driver, got ' || coalesce(v_type,'null');
+  assert v_meta ->> 'sender_role' = 'customer', '620: a customer cannot store meta provider';
+
+  -- 3c. delivery normalizes to driver: a customer claiming delivery is clamped,
+  -- a real driver claiming delivery is stored as driver
+  perform set_config('request.jwt.claims', json_build_object('sub',c,'role','authenticated')::text, true);
+  set local role authenticated;
+  insert into public.chat_messages(room_id,sender_id,message,sender_type)
+    values (rm,c,'claim-delivery','delivery');
+  reset role;
+  select sender_type into v_type from public.chat_messages where room_id=rm and message='claim-delivery';
+  assert v_type = 'customer', '620: a customer cannot store delivery, got ' || coalesce(v_type,'null');
+
+  perform set_config('request.jwt.claims', json_build_object('sub',d,'role','authenticated')::text, true);
+  set local role authenticated;
+  insert into public.chat_messages(room_id,sender_id,message,sender_type)
+    values (rm,d,'driver-delivery','delivery');
+  reset role;
+  select sender_type into v_type from public.chat_messages where room_id=rm and message='driver-delivery';
+  assert v_type = 'driver', '620: a real driver claiming delivery stores as driver, got ' || coalesce(v_type,'null');
+
   -- 4. a real admin keeps the admin claim
   perform set_config('request.jwt.claims', json_build_object('sub',a,'role','authenticated')::text, true);
   set local role authenticated;

@@ -25,8 +25,15 @@ begin
   select id into g1 from public.users where email='zz621-gov@example.invalid';
   select id into g2 from public.users where email='zz621-gov2@example.invalid';
   update public.users set role='owner', user_type='admin' where id=o;
-  update public.users set role='governorate_admin', user_type='admin', region_id=r1 where id=g1;
-  update public.users set role='governorate_admin', user_type='admin', region_id=r2 where id=g2;
+  -- Scoped admins: _is_active_admin_uid wants role 'admin' plus an active
+  -- admin_management row; _admin_write_scope wants an admin_region_assignments
+  -- row covering the room region.
+  update public.users set role='admin', user_type='admin', region_id=r1 where id=g1;
+  update public.users set role='admin', user_type='admin', region_id=r2 where id=g2;
+  insert into public.admin_management(admin_id, supervisor_id, is_active)
+    values (g1, o, true), (g2, o, true);
+  insert into public.admin_region_assignments(admin_id, region_id, scope, created_by)
+    values (g1, r1, 'self', o), (g2, r2, 'self', o);
 
   insert into public.chat_rooms(room_type,participant_ids,is_active,status,region_id)
     values ('support',array[c,o],true,'open',r1) returning id into rm_cust;

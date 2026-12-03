@@ -619,13 +619,17 @@ DO $$ BEGIN
 END $$;
 
 -- 19: atomic stock delta updates both tables; absolute set is consistent.
-INSERT INTO public.products(id, merchant_id, name, price, stock_quantity, is_available)
-  SELECT gen_random_uuid(), merchant_id, 'zz617 product', 50, 0, false FROM t617;
 -- Authenticated cannot filter products by merchant_id (id-only grant), so
--- record the product id as the table owner first.
+-- record the product id as the table owner first - and take it from the insert
+-- itself. A lookup by name would match the fixture product above as well, and
+-- SELECT ... INTO would then pick whichever row came back first (#1351).
 CREATE TEMP TABLE t617_prod AS
-  SELECT id AS pid FROM public.products
-   WHERE merchant_id = (SELECT merchant_id FROM t617) AND name = 'zz617 product';
+  WITH ins AS (
+    INSERT INTO public.products(id, merchant_id, name, price, stock_quantity, is_available)
+      SELECT gen_random_uuid(), merchant_id, 'zz617 product', 50, 0, false FROM t617
+      RETURNING id
+  )
+  SELECT id AS pid FROM ins;
 GRANT SELECT ON t617_prod TO authenticated;
 SET LOCAL ROLE authenticated;
 DO $$ DECLARE t record; v jsonb; v_pid uuid; BEGIN

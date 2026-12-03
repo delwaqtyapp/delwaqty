@@ -18,6 +18,7 @@ import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:delwaqty/shared/widgets/animated_fade_in.dart';
+import 'package:delwaqty/shared/widgets/animated_slide_in.dart';
 import 'package:delwaqty/shared/widgets/app_loader.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' hide AuthState;
 
@@ -259,8 +260,46 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
       _addressPrefilled = true;
     }
 
+    // Totals are computed here, not inside the cart branch, because the
+    // sticky action bar below needs them and it lives outside the branch.
+    final cartNow = cartAsync.value;
+    final deliveryFee = cartNow == null
+        ? 0.0
+        : (ref.watch(_merchantFeeProvider(cartNow.merchantId)).value ??
+              cartNow.deliveryFee);
+    // Migration 395: the delay-apology gift shows here as an
+    // automatic platform-credit discount. The server is authoritative
+    // at create_order; the provider mirrors min(available, amount due)
+    // for display only.
+    final dueBeforeCredit = cartNow == null
+        ? 0.0
+        : cartNow.subtotal + deliveryFee - cartNow.discount;
+    final platformCredit = cartNow == null
+        ? 0.0
+        : (ref.watch(_platformCreditProvider(dueBeforeCredit)).value ?? 0.0);
+    final creditApplied = dueBeforeCredit <= 0
+        ? 0.0
+        : platformCredit.clamp(0.0, dueBeforeCredit).toDouble();
+    final orderTotal = dueBeforeCredit - creditApplied;
+
     return Scaffold(
-      appBar: AppBar(title: Text(l10n.checkout)),
+      appBar: AppBar(
+        title: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Image.asset('assets/logo app/logo.webp', height: 26),
+            const SizedBox(width: 8),
+            Text(l10n.checkout),
+          ],
+        ),
+      ),
+      bottomNavigationBar: cartNow == null || cartNow.items.isEmpty
+          ? null
+          : _CheckoutActionBar(
+              total: orderTotal,
+              isPlacing: _isPlacing,
+              onPlace: () => _placeOrder(cartNow),
+            ),
       body: cartAsync.when(
         data: (cart) {
           if (cart == null || cart.items.isEmpty) {
@@ -284,21 +323,6 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
               ),
             );
           }
-
-          final deliveryFee =
-              ref.watch(_merchantFeeProvider(cart.merchantId)).value ??
-              cart.deliveryFee;
-          // Migration 395: the delay-apology gift shows here as an
-          // automatic platform-credit discount. The server is authoritative
-          // at create_order; the provider mirrors min(available, amount due)
-          // for display only.
-          final dueBeforeCredit = cart.subtotal + deliveryFee - cart.discount;
-          final platformCredit =
-              ref.watch(_platformCreditProvider(dueBeforeCredit)).value ?? 0.0;
-          final creditApplied = dueBeforeCredit <= 0
-              ? 0.0
-              : platformCredit.clamp(0.0, dueBeforeCredit).toDouble();
-          final orderTotal = dueBeforeCredit - creditApplied;
 
           // 395: pull to refresh re-reads the gift balance (and the fee),
           // so credit granted or spent elsewhere never stays stale here.
@@ -419,33 +443,21 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
                   child: _SectionTitle(title: l10n.paymentMethod),
                 ),
                 const SizedBox(height: 8),
-                AnimatedFadeIn(
+                AnimatedSlideIn(
                   delay: const Duration(milliseconds: 300),
+                  beginOffset: const Offset(0, 0.15),
                   // Full-width option tiles: a horizontal segmented control
                   // fragments the Arabic labels at large text scales.
+                  // Launch rails are cash collected by the courier and the
+                  // Delwaqty wallet balance, nothing else.
                   child: Column(
                     children: [
                       _PaymentOptionTile(
                         value: 'cash',
                         label: l10n.cashOnDelivery,
+                        subtitle: l10n.cashOnDeliveryHint,
                         icon: Icons.payments_outlined,
                         selected: _paymentMethod == 'cash',
-                        onSelected: (v) => setState(() => _paymentMethod = v),
-                      ),
-                      const SizedBox(height: 8),
-                      _PaymentOptionTile(
-                        value: 'instapay',
-                        label: l10n.paymentInstapay,
-                        icon: Icons.account_balance_wallet_outlined,
-                        selected: _paymentMethod == 'instapay',
-                        onSelected: (v) => setState(() => _paymentMethod = v),
-                      ),
-                      const SizedBox(height: 8),
-                      _PaymentOptionTile(
-                        value: 'vodafone_cash',
-                        label: l10n.paymentVodafoneCash,
-                        icon: Icons.phone_iphone_rounded,
-                        selected: _paymentMethod == 'vodafone_cash',
                         onSelected: (v) => setState(() => _paymentMethod = v),
                       ),
                     ],
@@ -648,23 +660,6 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
                           ),
                         ],
                       ),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 24),
-                AnimatedFadeIn(
-                  delay: const Duration(milliseconds: 800),
-                  child: SizedBox(
-                    width: double.infinity,
-                    child: FilledButton(
-                      onPressed: _isPlacing ? null : () => _placeOrder(cart),
-                      child: _isPlacing
-                          ? AppLoader.circular(
-                              size: 20,
-                              strokeWidth: 2,
-                              color: colorScheme.onPrimary,
-                            )
-                          : Text(l10n.placeOrder),
                     ),
                   ),
                 ),
@@ -918,10 +913,12 @@ class _PaymentOptionTile extends StatelessWidget {
     required this.icon,
     required this.selected,
     required this.onSelected,
+    this.subtitle,
   });
 
   final String value;
   final String label;
+  final String? subtitle;
   final IconData icon;
   final bool selected;
   final ValueChanged<String> onSelected;
@@ -933,7 +930,7 @@ class _PaymentOptionTile extends StatelessWidget {
       button: true,
       selected: selected,
       inMutuallyExclusiveGroup: true,
-      label: label,
+      label: subtitle == null ? label : '$label, $subtitle',
       child: Material(
         color: selected ? cs.primaryContainer : cs.surface,
         shape: RoundedRectangleBorder(
@@ -954,20 +951,42 @@ class _PaymentOptionTile extends StatelessWidget {
                 Icon(icon, color: selected ? cs.primary : cs.onSurfaceVariant),
                 const SizedBox(width: 12),
                 Expanded(
-                  child: Text(
-                    label,
-                    style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                      fontWeight: selected
-                          ? FontWeight.w600
-                          : FontWeight.normal,
-                    ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        label,
+                        style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+                          fontWeight: selected
+                              ? FontWeight.w600
+                              : FontWeight.normal,
+                        ),
+                      ),
+                      if (subtitle case final sub?) ...[
+                        const SizedBox(height: 2),
+                        Text(
+                          sub,
+                          style: Theme.of(context).textTheme.bodySmall
+                              ?.copyWith(color: cs.onSurfaceVariant),
+                        ),
+                      ],
+                    ],
                   ),
                 ),
-                Icon(
-                  selected
-                      ? Icons.radio_button_checked_rounded
-                      : Icons.radio_button_off_rounded,
-                  color: selected ? cs.primary : cs.onSurfaceVariant,
+                AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 220),
+                  transitionBuilder: (child, animation) => ScaleTransition(
+                    scale: animation,
+                    child: FadeTransition(opacity: animation, child: child),
+                  ),
+                  child: Icon(
+                    selected
+                        ? Icons.radio_button_checked_rounded
+                        : Icons.radio_button_off_rounded,
+                    key: ValueKey<bool>(selected),
+                    color: selected ? cs.primary : cs.onSurfaceVariant,
+                  ),
                 ),
               ],
             ),
@@ -1094,4 +1113,90 @@ String? checkoutContactPhone(AuthState auth) {
   if (u.phone?.isNotEmpty ?? false) return u.phone;
   if (u.contactPhone?.isNotEmpty ?? false) return u.contactPhone;
   return null;
+}
+
+/// Sticky checkout action bar: the running total plus place-order, always on
+/// screen. The total counts up and the whole bar lifts a few pixels whenever
+/// it changes, so a coupon or a fee change is noticed without scrolling back
+/// to the summary card.
+class _CheckoutActionBar extends StatelessWidget {
+  const _CheckoutActionBar({
+    required this.total,
+    required this.isPlacing,
+    required this.onPlace,
+  });
+
+  final double total;
+  final bool isPlacing;
+  final VoidCallback onPlace;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+    return SafeArea(
+      top: false,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: cs.surface,
+          border: Border(top: BorderSide(color: cs.outlineVariant)),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          child: TweenAnimationBuilder<double>(
+            key: ValueKey<double>(total),
+            tween: Tween<double>(begin: 1, end: 0),
+            duration: const Duration(milliseconds: 420),
+            curve: Curves.easeOutCubic,
+            builder: (context, lift, child) =>
+                Transform.translate(offset: Offset(0, -6 * lift), child: child),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        l10n.total,
+                        style: tt.bodySmall?.copyWith(
+                          color: cs.onSurfaceVariant,
+                        ),
+                      ),
+                      TweenAnimationBuilder<double>(
+                        tween: Tween<double>(begin: 0, end: total),
+                        duration: const Duration(milliseconds: 450),
+                        curve: Curves.easeOutCubic,
+                        builder: (context, value, _) => Text(
+                          '${value.toStringAsFixed(0)} ${l10n.egp}',
+                          style: tt.titleMedium?.copyWith(
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 12),
+                FilledButton(
+                  onPressed: isPlacing ? null : onPlace,
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size(140, 48),
+                  ),
+                  child: isPlacing
+                      ? AppLoader.circular(
+                          size: 20,
+                          strokeWidth: 2,
+                          color: cs.onPrimary,
+                        )
+                      : Text(l10n.placeOrder),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }

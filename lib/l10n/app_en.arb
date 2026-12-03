@@ -289,6 +289,7 @@
   "city": "City",
   "postalCode": "Postal Code",
   "cashOnDelivery": "Cash on Delivery",
+  "cashOnDeliveryHint": "Collected by the courier on delivery",
   "creditCard": "Credit Card",
   "digitalWallet": "Digital Wallet",
   "selectPaymentMethod": "Select Payment Method",
@@ -1114,7 +1115,7 @@
   "tosSection3Title": "3. User Accounts",
   "tosSection3Body": "You must create an account to use Delwaqty services. You are responsible for maintaining the confidentiality of your account credentials and for all activities that occur under your account. You agree to provide accurate and complete information during registration and to keep your account information up to date. You must be at least 18 years old to create an account.",
   "tosSection4Title": "4. Orders & Payments",
-  "tosSection4Body": "When you place an order through Delwaqty, you agree to pay the total amount shown at checkout, including the item price, delivery fee, service fee, and any applicable taxes. Payments can be made via cash, credit/debit card, or your Delwaqty wallet. Prices may vary based on location, demand, and promotional offers. Refunds are subject to our refund policy.",
+  "tosSection4Body": "When you place an order through Delwaqty, you agree to pay the total amount shown at checkout, including the item price, delivery fee, service fee, and any applicable taxes. Payments are made in cash to the delivery courier, or from your Delwaqty wallet balance. Prices may vary based on location, demand, and promotional offers. Refunds are subject to our refund policy.",
   "tosSection5Title": "5. Delivery & Services",
   "tosSection5Body": "Delivery and service requests are provided by independent drivers and merchants. DelwaQty facilitates the connection but is not responsible for the quality, safety, or legality of the services provided. Estimated delivery and arrival times are approximate and not guaranteed. Users must provide accurate pickup and drop-off locations.",
   "tosSection6Title": "6. Privacy",
@@ -1140,7 +1141,7 @@
   "ppSection8Body": "We may update this Privacy Policy from time to time to reflect changes in our practices or legal requirements. We will notify you of any material changes by posting the updated policy in the app and via email or push notification. Your continued use of the service after changes constitutes acceptance of the updated policy.",
   "helpSection": "Frequently Asked Questions",
   "faqQuestion1": "How to place an order?",
-  "faqAnswer1": "Simply browse restaurants or stores near you, add items to your cart, confirm your delivery address, and tap Place Order. You can pay with cash, wallet, or card depending on availability.",
+  "faqAnswer1": "Simply browse restaurants or stores near you, add items to your cart, confirm your delivery address, and tap Place Order. You pay in cash to the courier on delivery, or from your Delwaqty wallet balance.",
   "faqQuestion2": "How to track my order?",
   "faqAnswer2": "Once your order is confirmed, you can track it in real-time from the Orders tab. You will see the driver location, estimated arrival time, and status updates at each step of the delivery.",
   "faqQuestion3": "How to become a delivery provider?",
@@ -2823,11 +2824,11 @@
     }
   },
   "checkoutCouponInvalid": "This coupon cannot be used for this order",
-  "checkoutWalletNotAvailable": "Wallet payment is not available yet. Please pay cash on delivery, InstaPay or Vodafone Cash.",
+  "checkoutWalletNotAvailable": "Wallet payment is not available yet. Please pay cash on delivery.",
   "@checkoutWalletNotAvailable": {
     "description": "Checkout RPC error mapping"
   },
-  "checkoutCardNotAvailable": "Card payment is not available yet. Please pay cash on delivery, InstaPay or Vodafone Cash.",
+  "checkoutCardNotAvailable": "Card payment is not available. Please pay cash on delivery.",
   "@checkoutCardNotAvailable": {
     "description": "Checkout RPC error mapping"
   },

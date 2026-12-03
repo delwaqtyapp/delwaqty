@@ -1700,6 +1700,12 @@ abstract class AppLocalizations {
   /// **'Cash on Delivery'**
   String get cashOnDelivery;
 
+  /// No description provided for @cashOnDeliveryHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Collected by the courier on delivery'**
+  String get cashOnDeliveryHint;
+
   /// No description provided for @creditCard.
   ///
   /// In en, this message translates to:
@@ -6509,7 +6515,7 @@ abstract class AppLocalizations {
   /// No description provided for @tosSection4Body.
   ///
   /// In en, this message translates to:
-  /// **'When you place an order through Delwaqty, you agree to pay the total amount shown at checkout, including the item price, delivery fee, service fee, and any applicable taxes. Payments can be made via cash, credit/debit card, or your Delwaqty wallet. Prices may vary based on location, demand, and promotional offers. Refunds are subject to our refund policy.'**
+  /// **'When you place an order through Delwaqty, you agree to pay the total amount shown at checkout, including the item price, delivery fee, service fee, and any applicable taxes. Payments are made in cash to the delivery courier, or from your Delwaqty wallet balance. Prices may vary based on location, demand, and promotional offers. Refunds are subject to our refund policy.'**
   String get tosSection4Body;
 
   /// No description provided for @tosSection5Title.
@@ -6665,7 +6671,7 @@ abstract class AppLocalizations {
   /// No description provided for @faqAnswer1.
   ///
   /// In en, this message translates to:
-  /// **'Simply browse restaurants or stores near you, add items to your cart, confirm your delivery address, and tap Place Order. You can pay with cash, wallet, or card depending on availability.'**
+  /// **'Simply browse restaurants or stores near you, add items to your cart, confirm your delivery address, and tap Place Order. You pay in cash to the courier on delivery, or from your Delwaqty wallet balance.'**
   String get faqAnswer1;
 
   /// No description provided for @faqQuestion2.
@@ -15665,13 +15671,13 @@ abstract class AppLocalizations {
   /// Checkout RPC error mapping
   ///
   /// In en, this message translates to:
-  /// **'Wallet payment is not available yet. Please pay cash on delivery, InstaPay or Vodafone Cash.'**
+  /// **'Wallet payment is not available yet. Please pay cash on delivery.'**
   String get checkoutWalletNotAvailable;
 
   /// Checkout RPC error mapping
   ///
   /// In en, this message translates to:
-  /// **'Card payment is not available yet. Please pay cash on delivery, InstaPay or Vodafone Cash.'**
+  /// **'Card payment is not available. Please pay cash on delivery.'**
   String get checkoutCardNotAvailable;
 
   /// Checkout RPC error mapping

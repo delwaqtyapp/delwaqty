@@ -23,6 +23,9 @@ namespace Delwaqty.Pos.Wpf
         private BuyWindow(AccountContext ctx, CashierCatalog catalog, bool isOwner, bool tour)
         {
             InitializeComponent();
+            // The shared brushes; the buy screen can open before the main window
+            // has been shown (startup gate), so the palette is initialised here.
+            ThemeManager.InitForStartup();
             _ctx = ctx;
             _tour = tour;
             if (isOwner) OwnerButton.Visibility = Visibility.Visible;
@@ -63,64 +66,139 @@ namespace Delwaqty.Pos.Wpf
             PlansPanel.Children.Clear();
             if (catalog == null)
             {
-                var err = new TextBlock
+                var failed = new TextBlock
                 {
                     Text = "تعذر تحميل الباقات. تحقق من الاتصال وحاول مرة أخرى.",
+                    FontSize = 14,
+                    FontWeight = FontWeights.SemiBold,
                     TextWrapping = TextWrapping.Wrap,
+                    Margin = new Thickness(2, 6, 2, 0),
                 };
-                err.SetResourceReference(TextBlock.ForegroundProperty, "CancelFg"); // theme brush, readable day and night
-                PlansPanel.Children.Add(err);
+                failed.SetResourceReference(TextBlock.ForegroundProperty, "CancelFg");
+                PlansPanel.Children.Add(failed);
+                CtaButton.Content = "كلّم الدعم للاشتراك";
                 return;
             }
-            SupportText.Text = string.IsNullOrEmpty(catalog.SupportWhatsApp) ? "-" : catalog.SupportWhatsApp;
+
+            SupportText.Text = string.IsNullOrEmpty(catalog.SupportWhatsApp) ? "—" : catalog.SupportWhatsApp;
+
+            CashierPlan annual = null;
             foreach (var plan in catalog.Plans)
             {
-                var row = new Border
+                if (plan.Months == 12) annual = plan;
+                PlansPanel.Children.Add(PlanCard(plan));
+            }
+
+            // One primary action: the year, when the owner has priced it.
+            CtaButton.Content = annual != null && annual.HasPrice
+                ? "اشتراك سنة — " + annual.PriceEgp.Value.ToString("0") + " ج.م"
+                : "كلّم الدعم للاشتراك";
+        }
+
+        /// <summary>
+        /// One plan card, in the order the server sends them. The year carries the
+        /// best-value mark; nothing here knows a price, so an unpriced plan says so.
+        /// </summary>
+        private static Border PlanCard(CashierPlan plan)
+        {
+            bool best = plan.Months == 12;
+
+            var card = new Border
+            {
+                CornerRadius = new CornerRadius(16),
+                BorderThickness = new Thickness(1.5),
+                Margin = new Thickness(4, 0, 4, 0),
+                Padding = new Thickness(8, 14, 8, 14),
+            };
+            card.SetResourceReference(Border.BackgroundProperty, best ? "TotalBg" : "TileBg");
+            card.SetResourceReference(Border.BorderBrushProperty, best ? "GoldText" : "TileBorder");
+
+            var stack = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
+
+            if (best)
+            {
+                var badge = new TextBlock
                 {
-                    CornerRadius = new CornerRadius(12),
-                    BorderThickness = new Thickness(1),
-                    Padding = new Thickness(12, 10, 12, 10),
-                    Margin = new Thickness(0, 0, 0, 8),
-                };
-                row.SetResourceReference(Border.BackgroundProperty, "TileBg");
-                row.SetResourceReference(Border.BorderBrushProperty, "TileBorder");
-                var grid = new Grid();
-                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-                var name = new TextBlock
-                {
-                    Text = plan.LabelAr ?? plan.Plan,
-                    FontSize = 17,
-                    FontWeight = FontWeights.SemiBold,
-                    VerticalAlignment = VerticalAlignment.Center,
-                };
-                var price = new TextBlock
-                {
-                    Text = plan.HasPrice ? (plan.PriceEgp.Value.ToString("0") + " جنيه") : "السعر قريبا",
-                    FontSize = 17,
+                    Text = "أفضل قيمة",
+                    FontSize = 11,
                     FontWeight = FontWeights.Bold,
-                    VerticalAlignment = VerticalAlignment.Center,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    Margin = new Thickness(0, 0, 0, 4),
                 };
-                name.SetResourceReference(TextBlock.ForegroundProperty, "TextMain");
-                price.SetResourceReference(TextBlock.ForegroundProperty, plan.HasPrice ? "GoldText" : "TextSub");
-                Grid.SetColumn(name, 0);
-                Grid.SetColumn(price, 1);
-                grid.Children.Add(name);
-                grid.Children.Add(price);
-                row.Child = grid;
-                PlansPanel.Children.Add(row);
-                if (plan.IsLifetime)
-                {
-                    var note = new TextBlock
-                    {
-                        Text = "دعم فني سنة ببلاش، بعدها 30 جنيه/شهر اختياري",
-                        FontSize = 12,
-                        Margin = new Thickness(4, 0, 4, 10),
-                        TextWrapping = TextWrapping.Wrap,
-                    };
-                    note.SetResourceReference(TextBlock.ForegroundProperty, "TextSub");
-                    PlansPanel.Children.Add(note);
-                }
+                badge.SetResourceReference(TextBlock.ForegroundProperty, "GoldText");
+                stack.Children.Add(badge);
+            }
+
+            var name = new TextBlock
+            {
+                Text = plan.LabelAr ?? plan.Plan,
+                FontSize = 13.5,
+                FontWeight = FontWeights.Bold,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                TextAlignment = TextAlignment.Center,
+                TextWrapping = TextWrapping.Wrap,
+            };
+            name.SetResourceReference(TextBlock.ForegroundProperty, "TextMain");
+            stack.Children.Add(name);
+
+            var price = new TextBlock
+            {
+                Text = plan.HasPrice ? plan.PriceEgp.Value.ToString("0") : "—",
+                FontSize = 22,
+                FontWeight = FontWeights.Black,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                Margin = new Thickness(0, 6, 0, 0),
+            };
+            price.SetResourceReference(TextBlock.ForegroundProperty, plan.HasPrice ? "GoldText" : "TextSub");
+            stack.Children.Add(price);
+
+            var per = new TextBlock
+            {
+                Text = PerMonth(plan),
+                FontSize = 10.5,
+                FontWeight = FontWeights.SemiBold,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                TextAlignment = TextAlignment.Center,
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 3, 0, 0),
+            };
+            per.SetResourceReference(TextBlock.ForegroundProperty, "TextSub");
+            stack.Children.Add(per);
+
+            card.Child = stack;
+            return card;
+        }
+
+        private static string PerMonth(CashierPlan plan)
+        {
+            if (!plan.HasPrice) return "السعر قريبا";
+            if (plan.Months == null || plan.Months <= 0) return "دفعة واحدة";
+            var months = plan.Months.Value;
+            if (months == 1) return "ج.م / شهر";
+            return Math.Round(plan.PriceEgp.Value / months, 0).ToString("0") + " ج.م / شهر";
+        }
+
+        /// <summary>
+        /// Paying happens on WhatsApp: the number is what the buyer needs, so the
+        /// button puts it on the clipboard rather than opening a link that could
+        /// dial the wrong country code.
+        /// </summary>
+        private void Support_Click(object sender, RoutedEventArgs e)
+        {
+            var number = (SupportText.Text ?? "").Trim();
+            if (string.IsNullOrEmpty(number) || number == "—")
+            {
+                CodeMessage.Text = "رقم الدعم مش ظاهر دلوقتي — جرّب تدخل كود التفعيل فوق.";
+                return;
+            }
+            try
+            {
+                Clipboard.SetText(number);
+                CodeMessage.Text = "الرقم اتنسخ. ابعت للدعم على واتساب مع إثبات الدفع، وهيوصلك كود التفعيل.";
+            }
+            catch (Exception)
+            {
+                CodeMessage.Text = "الرقم: " + number;
             }
         }
 

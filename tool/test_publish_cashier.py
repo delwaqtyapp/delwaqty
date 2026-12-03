@@ -52,15 +52,14 @@ class CashierPublisherSafetyTest(unittest.TestCase):
         manifest = flutter_manifest()
         merged = cashier.merge(manifest, 12, {
             'cashier-net8': ('delwaqty-cashier-setup-net8-b12.exe', 'b' * 64),
-            'cashier-net48': ('delwaqty-cashier-setup-net48-b12.exe', 'c' * 64),
         })
         for flavor in ('customer', 'admin', 'driver', 'provider'):
             self.assertEqual(merged['channels'][flavor], manifest['channels'][flavor])
         self.assertEqual(merged['sourceCommit'], 'abc')
         self.assertEqual(merged['channels']['cashier-net8']['version'], 12)
         self.assertEqual(merged['channels']['cashier-net8']['sha256'], 'b' * 64)
-        self.assertEqual(merged['channels']['cashier-net48']['apk'],
-                         'delwaqty-cashier-setup-net48-b12.exe')
+        # net48 is retired: the publisher never adds that channel back.
+        self.assertNotIn('cashier-net48', merged['channels'])
         self.assertNotIn('cashier-net8', manifest['channels'])  # input untouched
 
     def test_monotonic_refuses_same_or_lower_build(self):
@@ -153,3 +152,115 @@ class CashierPublisherSafetyTest(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class PublisherWorkflowArgumentContractTest(unittest.TestCase):
+    """The workflow's publish invocation must be the argument list main() takes.
+
+    This is the check the merge/verify helper tests could not make: the zip was
+    dropped from the publisher while the workflow still passed it, and nothing
+    failed until a real publish ran.
+    """
+
+    WORKFLOW = Path(__file__).resolve().parent.parent / '.github' / 'workflows' / 'pos-windows.yml'
+
+    def workflow_args(self, build=42):
+        import re
+        text = self.WORKFLOW.read_text(encoding='utf-8')
+        match = re.search(
+            r'python3 tool/publish_cashier\.py\s+(.*?)(?:\n\s*\n|\Z)', text, re.S)
+        self.assertIsNotNone(match, 'publish_cashier.py invocation not found in the workflow')
+        raw = match.group(1).replace('${{ github.run_number }}', str(build))
+        return raw.replace('\\\n', ' ').split()
+
+    def test_workflow_passes_exactly_build_and_net8_installer(self):
+        args = self.workflow_args()
+        self.assertEqual(len(args), 2, f'workflow passes {len(args)} args: {args}')
+        self.assertEqual(args[0], '42')
+        self.assertIn('delwaqty-cashier-setup-net8-b42.exe', args[1])
+
+    def test_main_accepts_the_workflow_argument_list(self):
+        """main() must read exactly the two arguments the workflow passes.
+
+        Drives main() to the first publish step and stops there: the contract
+        is the argument list and how it is interpreted, and asserting it at
+        that boundary keeps the test independent of platform behaviour further
+        down (this is the check that failed twice on Windows for reasons that
+        had nothing to do with the argument shape).
+        """
+        args = self.workflow_args()
+        seen = {}
+
+        class _Stop(Exception):
+            pass
+
+        def fake_provenance(directory, build):
+            seen['provenance_dir'] = str(directory)
+            return 'a' * 40
+
+        def fake_verify(path, build):
+            seen['installer'] = (str(path), build)
+            raise _Stop
+
+        env = {'GITHUB_ACTIONS': 'true',
+               'GITHUB_WORKFLOW_REF': cashier.WORKFLOW,
+               'GITHUB_REF': 'refs/heads/master',
+               'BUILD_SHA': 'a' * 40}
+        with patch.object(cashier, 'check_provenance', side_effect=fake_provenance), \
+                patch.object(cashier, 'verify_installer', side_effect=fake_verify), \
+                patch.object(cashier.os, 'environ', env), \
+                patch('sys.argv', ['publish_cashier.py'] + args):
+            with self.assertRaises(_Stop):
+                cashier.main()
+
+        # The workflow's two arguments land where the publisher expects them.
+        self.assertEqual(seen['installer'][0], args[1])
+        self.assertEqual(seen['installer'][1], 42)
+        # Provenance is read from the artifact root, not the installer's
+        # directory: build-provenance.json downloads to the workspace root.
+        self.assertEqual(seen['provenance_dir'], '.')
+        self.assertFalse(args[1].startswith('./'), args[1])
+
+    def test_legacy_zip_and_net48_argument_list_is_rejected(self):
+        """A stale caller must fail loudly instead of publishing nothing."""
+        env = {'GITHUB_ACTIONS': 'true',
+               'GITHUB_WORKFLOW_REF': cashier.WORKFLOW,
+               'GITHUB_REF': 'refs/heads/master',
+               'BUILD_SHA': 'a' * 40}
+        legacy = ['42', 'delwaqty-cashier-windows-b42.zip',
+                  'installer-output/delwaqty-cashier-setup-net8-b42.exe']
+        with patch.object(cashier.os, 'environ', env), \
+                patch('sys.argv', ['publish_cashier.py'] + legacy):
+            with self.assertRaises(SystemExit):
+                cashier.main()
+
+
+class PublisherEncodingTest(unittest.TestCase):
+    """Every manifest read/write must name utf-8.
+
+    The manifest carries Arabic notes. The publish job runs on windows-latest,
+    where a bare write_text() uses the locale encoding (cp1252) and raises
+    UnicodeEncodeError - which is exactly what the first run of the argument
+    contract test hit.
+    """
+
+    SOURCE = Path(cashier.__file__)
+
+    def test_no_implicit_locale_encoding_on_manifest_io(self):
+        import re
+        text = self.SOURCE.read_text(encoding='utf-8')
+        offenders = []
+        for match in re.finditer(r'\.(read_text|write_text)\(', text):
+            window = text[match.end():match.end() + 200]
+            if 'encoding=' not in window:
+                offenders.append(match.group(0) + window.splitlines()[0])
+        self.assertEqual(offenders, [], f'locale-dependent text IO: {offenders}')
+
+    def test_manifest_round_trips_arabic_notes(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / 'versions.json'
+            path.write_text(json.dumps({'notes': cashier.NOTES}, ensure_ascii=False),
+                            encoding='utf-8')
+            self.assertEqual(json.loads(path.read_text(encoding='utf-8'))['notes'],
+                             cashier.NOTES)

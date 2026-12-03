@@ -6,7 +6,7 @@ Each item names the code path it exercises and the expected result.
 
 ## 0. Test matrix
 - [ ] Windows 10/11, .NET 8 build (`net8.0-windows`).
-- [ ] Windows 7 SP1, .NET Framework 4.8 build (`net48`) — the weak-PC fallback.
+- Windows 7 / `net48` is retired (owner decision, Nov 28 2026).
 - [ ] A screen at 1366x768 (common shop resolution) with 100% scaling.
 - [ ] Arabic UI culture (ar-EG): layout mirrors RTL, no clipped text.
 

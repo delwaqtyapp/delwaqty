@@ -23,9 +23,8 @@ Why Inno Setup over MSIX/ClickOnce/Squirrel:
 Deliverable script (to add as `pos/installer/delwaqty.iss` when built on
 Windows):
 - AppId GUID fixed once, `DefaultDirName={autopf}\DelwaqtyPos`.
-- Files: the `net48` publish output (single-folder, no framework dependency
-  beyond 4.8) OR the `net8.0-windows` self-contained build for Win10+ —
-  ship two installers, the site picks by Windows version.
+- Files: the `net8.0-windows` self-contained build (Windows 10+). The
+  Windows 7 / net48 installer is retired (owner decision, Nov 28 2026).
 - `PrivilegesRequired=lowest` is NOT used: install per-machine so every
   Windows user on the shop PC runs the same data. (Per-user install scatters
   the SQLite DB and breaks multi-shift shops.)

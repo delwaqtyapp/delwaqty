@@ -8,7 +8,8 @@ Customer debug APK: **220.6MB → 60.4MB slim** (arm64-only, Vulkan layer off, W
 ### How to build the slim APK now
 ```bash
 ./build.sh                        # debug customer → slims in place (SKIP_SLIM=true bypasses)
-scripts/publish_ota.sh            # all 4 flavors arm64-only + slim each, then GitHub release
+# APK publishing now runs from .github/workflows/pos-windows.yml and publish-development.yml
+# (publish=true on a manual run). scripts/publish_ota.sh is retired.
 ```
 
 ### Important codegen warning (ADR-109)

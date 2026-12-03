@@ -6,6 +6,7 @@
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
@@ -22,7 +23,15 @@
             </DockPanel>
         </Border>
 
-        <TabControl Grid.Row="1" x:Name="Tabs">
+        <Border x:Name="UpdateBanner" Grid.Row="1" Background="#F5B942" Padding="10,6" Visibility="Collapsed">
+            <DockPanel>
+                <Button Content="تحديث الآن" Click="UpdateBanner_Click" DockPanel.Dock="Left" Padding="14,2" FontWeight="Bold"/>
+                <Button Content="لاحقاً" Click="UpdateBannerDismiss_Click" DockPanel.Dock="Left" Margin="8,0,0,0" Padding="14,2"/>
+                <TextBlock x:Name="UpdateBannerText" VerticalAlignment="Center" Foreground="#1B1035" FontWeight="Bold"/>
+            </DockPanel>
+        </Border>
+
+        <TabControl Grid.Row="2" x:Name="Tabs">
             <!-- ============ SELL ============ -->
             <TabItem Header="بيع">
                 <Grid Margin="12">
@@ -204,7 +213,7 @@
             </TabItem>
         </TabControl>
 
-        <StatusBar Grid.Row="2">
+        <StatusBar Grid.Row="3">
             <StatusBarItem><TextBlock x:Name="StatusText" Text="جاهز"/></StatusBarItem>
             <StatusBarItem HorizontalAlignment="Left"><TextBlock x:Name="ClockText"/></StatusBarItem>
         </StatusBar>

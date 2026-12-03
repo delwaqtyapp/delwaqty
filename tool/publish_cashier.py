@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Attach the cashier zip and installers to the development release. Fail-closed.
+"""Attach the cashier installer to the development release. Fail-closed.
 
 Cashier assets are immutable, build-numbered files. After uploading them this
-publisher merges ONLY the cashier-net8/cashier-net48 channels into versions.json
+publisher merges ONLY the cashier-net8 channel into versions.json
 (shared with the Flutter apps; fail-closed, other channels preserved). Existing
 assets are never clobbered; a retry re-proves them by hash. Runs ONLY inside
 the serialized pos-windows.yml workflow on master, from the master commit
@@ -25,7 +25,7 @@ REPO = 'delwaqtyapp/delwaqty-builds'
 # repository the workflow runs in, which is not where releases are kept.
 CODE_REPO = 'delwaqtyapp/delwaqty'
 TAG = 'development'
-CHANNELS = ('cashier-net8', 'cashier-net48')
+CHANNELS = ('cashier-net8',)
 NOTES = 'تحديث الكاشير'
 # The workflow must run from the default branch; the publisher code is the
 # master commit that started the run, never the built ref.
@@ -35,8 +35,7 @@ SHA_RE = re.compile(r'[0-9a-f]{40}')
 # Immutable, version- and runtime-specific installer names. The release asset
 # name pins the runtime and build, so a retry or a cached download can never pick
 # up a silently replaced binary.
-ASSET_NAME = re.compile(r'^delwaqty-cashier-setup-(net8|net48)-b[0-9]+\.exe$')
-ZIP_NAME = re.compile(r'^delwaqty-cashier-windows-b[0-9]+\.zip$')
+ASSET_NAME = re.compile(r'^delwaqty-cashier-setup-net8-b[0-9]+\.exe$')
 
 
 def gh(*args):
@@ -84,7 +83,7 @@ def fetch_manifest(directory):
         raise SystemExit(f'Refusing to publish: manifest download failed ({exc.returncode}). '
                          'Never overwrite the shared manifest on a read failure.')
     try:
-        doc = json.loads((Path(directory) / 'versions.json').read_text())
+        doc = json.loads((Path(directory) / 'versions.json').read_text(encoding='utf-8'))
     except (OSError, json.JSONDecodeError) as exc:
         raise SystemExit(f'Refusing to publish: manifest unreadable ({exc})')
     return validate_manifest(doc)
@@ -99,9 +98,16 @@ def check_monotonic(manifest, build):
                 f'{name} is already at {current["version"]}; refusing non-forward publish {build}')
 
 
+RETIRED_CHANNELS = ('cashier-net48', 'cashier')
+
+
 def merge(manifest, build, assets):
     """assets: {channel: (versioned_asset_name, sha256)}. Preserves everything else."""
     merged = copy.deepcopy(manifest)
+    # A retired channel must not be carried forward forever: an install that
+    # still points at cashier-net48 would keep resolving to a frozen build.
+    for retired in RETIRED_CHANNELS:
+        merged['channels'].pop(retired, None)
     for name in CHANNELS:
         asset_name, sha = assets[name]
         merged['channels'][name] = {
@@ -124,7 +130,7 @@ def check_provenance(directory, build):
     if not SHA_RE.fullmatch(build_sha):
         raise SystemExit('BUILD_SHA (the build job\'s resolved commit) is missing')
     try:
-        prov = json.loads((Path(directory) / 'build-provenance.json').read_text())
+        prov = json.loads((Path(directory) / 'build-provenance.json').read_text(encoding='utf-8'))
     except (OSError, json.JSONDecodeError) as exc:
         raise SystemExit(f'Build provenance missing or unreadable: {exc}')
     if (prov.get('run_id') != os.environ.get('GITHUB_RUN_ID')
@@ -149,10 +155,14 @@ def verify_installer(path, build):
 
 
 def main():
-    if len(os.sys.argv) != 5:
-        raise SystemExit('usage: publish_cashier.py BUILD ZIP NET8_INSTALLER NET48_INSTALLER')
+    # The OTA payload is the installer itself: the client downloads the
+    # channel's asset and runs it silently. net48 is retired, so the retired
+    # installer path is no longer accepted - a stale caller fails loudly here
+    # instead of publishing a channel nobody reads.
+    if len(os.sys.argv) != 3:
+        raise SystemExit('usage: publish_cashier.py BUILD NET8_INSTALLER')
     build = int(os.sys.argv[1])
-    zip_path, net8_path, net48_path = os.sys.argv[2], os.sys.argv[3], os.sys.argv[4]
+    net8_path = os.sys.argv[2]
     if build <= 0:
         raise SystemExit('Build number must be positive')
     # The supported execution path has a cross-run concurrency lock. Do not
@@ -161,17 +171,12 @@ def main():
             or os.environ.get('GITHUB_WORKFLOW_REF') != WORKFLOW
             or os.environ.get('GITHUB_REF') != 'refs/heads/master'):
         raise SystemExit('Use the serialized POS Windows cashier workflow on master')
-    zip_name = Path(zip_path).name
-    if not ZIP_NAME.fullmatch(zip_name) or int(zip_name[:-4].rsplit('-b', 1)[1]) != build:
-        raise SystemExit(f'Zip name does not pin the build: {zip_name}')
-    check_provenance(str(Path(zip_path).parent), build)
-    installers = {
-        'cashier-net8': verify_installer(net8_path, build),
-        'cashier-net48': verify_installer(net48_path, build),
-    }
-    paths = {'cashier-net8': Path(net8_path), 'cashier-net48': Path(net48_path)}
-    if installers['cashier-net8'] == installers['cashier-net48']:
-        raise SystemExit('Installers must be distinct files')
+    # build-provenance.json downloads to the workspace root; the installer sits
+    # under installer-output/. The check reads the ROOT, not the installer's
+    # directory, or every publish would fail closed.
+    check_provenance('.', build)
+    installers = {'cashier-net8': verify_installer(net8_path, build)}
+    paths = {'cashier-net8': Path(net8_path)}
     existing = {a['name'] for a in json.loads(
         gh('release', 'view', TAG, '-R', REPO, '--json', 'assets'))['assets']}
     with tempfile.TemporaryDirectory(prefix='delwaqty-cashier-') as temp:
@@ -180,9 +185,7 @@ def main():
         # existing asset is kept and only re-proven (idempotent). Post-upload
         # hash proof covers the bytes clients will actually fetch.
         payloads = dict(paths)
-        payloads['zip'] = Path(zip_path)
         names = dict(installers)
-        names['zip'] = zip_name
         for key, name in names.items():
             local = digest(payloads[key])
             if name not in existing:
@@ -201,7 +204,10 @@ def main():
         check_monotonic(manifest, build)
         merged = merge(manifest, build, installers)
         merged_path = root / 'versions.json'
-        merged_path.write_text(json.dumps(merged, ensure_ascii=False, indent=2) + '\n')
+        # Explicit utf-8: the manifest carries Arabic notes, and the default
+        # locale encoding on the Windows runner (cp1252) cannot encode them.
+        merged_path.write_text(json.dumps(merged, ensure_ascii=False, indent=2) + '\n',
+                               encoding='utf-8')
         gh('release', 'upload', TAG, '-R', REPO, str(merged_path), '--clobber')
         check2 = root / 'verify2'
         check2.mkdir()

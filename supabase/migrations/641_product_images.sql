@@ -1,4 +1,4 @@
--- 641: multiple images per product (owner approved 2026-12-03).
+-- 641: multiple images per product.
 --
 -- products keeps its single image_url as the MAIN image (image #1), so every
 -- existing reader (cashier, admin, search, cards, older app builds) is
@@ -140,6 +140,22 @@ BEGIN
     RAISE EXCEPTION 'product_images_limit_8' USING ERRCODE = '23514';
   END IF;
 
+  -- Only our own storage may serve a customer-facing image, so a gallery
+  -- cannot point a buyer at a third-party host. A url the product already
+  -- carries is left alone: legacy image_url values from before 641 stay
+  -- editable instead of locking the merchant out of their own form.
+  IF EXISTS (
+    SELECT 1
+      FROM unnest(v_clean) AS u(url)
+     WHERE u.url NOT LIKE '%/storage/v1/object/public/profile-photos/%'
+       AND NOT EXISTS (
+         SELECT 1 FROM public.product_images i
+          WHERE i.product_id = p_product_id AND i.url = u.url
+       )
+  ) THEN
+    RAISE EXCEPTION 'product_images_url_not_storage' USING ERRCODE = '22023';
+  END IF;
+
   DELETE FROM public.product_images WHERE product_id = p_product_id;
 
   INSERT INTO public.product_images (product_id, url, sort_order)
@@ -156,6 +172,48 @@ END;
 $function$;
 REVOKE ALL ON FUNCTION public.set_product_images(uuid, text[]) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.set_product_images(uuid, text[]) TO authenticated;
+
+-- image_url is still written by other paths (the admin RPC's p_image_url,
+-- cashier 632, an older app build). The customer page prefers the gallery, so
+-- without this a new main image would never show once a gallery exists. Keep
+-- slot 0 equal to image_url whoever wrote it.
+CREATE OR REPLACE FUNCTION public._sync_product_image_url()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_first text;
+BEGIN
+  IF NEW.image_url IS NOT DISTINCT FROM OLD.image_url THEN
+    RETURN NEW;
+  END IF;
+
+  SELECT i.url INTO v_first
+    FROM public.product_images i
+   WHERE i.product_id = NEW.id AND i.sort_order = 0;
+
+  IF v_first IS NOT DISTINCT FROM NEW.image_url THEN
+    RETURN NEW;
+  END IF;
+
+  DELETE FROM public.product_images
+   WHERE product_id = NEW.id AND sort_order = 0;
+
+  IF NEW.image_url IS NOT NULL AND btrim(NEW.image_url) <> '' THEN
+    INSERT INTO public.product_images (product_id, url, sort_order)
+    VALUES (NEW.id, btrim(NEW.image_url), 0);
+  END IF;
+
+  RETURN NEW;
+END;
+$function$;
+
+DROP TRIGGER IF EXISTS products_image_url_sync ON public.products;
+CREATE TRIGGER products_image_url_sync
+  AFTER UPDATE OF image_url ON public.products
+  FOR EACH ROW EXECUTE FUNCTION public._sync_product_image_url();
 
 -- Owner read of their own product's gallery (the merchant edit form).
 CREATE OR REPLACE FUNCTION public.get_my_product_images(p_product_id uuid)

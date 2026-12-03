@@ -54,6 +54,40 @@ void main() {
     });
   });
 
+  group('shouldWriteGallery', () {
+    test('writes when the merchant edited the gallery', () {
+      expect(
+        shouldWriteGallery(dirty: true, loaded: false, images: const []),
+        isTrue,
+      );
+      expect(
+        shouldWriteGallery(dirty: true, loaded: true, images: const ['a']),
+        isTrue,
+      );
+    });
+
+    test('writes an unedited gallery only when it was read first', () {
+      expect(
+        shouldWriteGallery(dirty: false, loaded: true, images: const ['a']),
+        isTrue,
+      );
+      // Nothing read, nothing edited: an empty write would wipe the gallery.
+      expect(
+        shouldWriteGallery(dirty: false, loaded: false, images: const []),
+        isFalse,
+      );
+    });
+
+    test('never writes from a failed read, even with a placeholder image', () {
+      // The form falls back to the single image_url when fetchMine throws; a
+      // write from that state would replace the saved gallery with one image.
+      expect(
+        shouldWriteGallery(dirty: false, loaded: false, images: const ['a']),
+        isFalse,
+      );
+    });
+  });
+
   test('newProductId is a valid v4 uuid and unique', () {
     final re = RegExp(
       r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$',

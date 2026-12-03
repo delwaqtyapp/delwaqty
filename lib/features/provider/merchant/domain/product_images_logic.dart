@@ -36,6 +36,21 @@ List<String> appendImages(List<String> urls, List<String> added, int max) {
   return next;
 }
 
+/// Whether the edit form should write the gallery back.
+///
+/// [loaded] is false when the saved gallery could not be read. Writing then
+/// would replace a real gallery with whatever the form happens to be showing
+/// (at best the single main image), so only an explicit edit - [dirty] - may
+/// write in that state.
+bool shouldWriteGallery({
+  required bool dirty,
+  required bool loaded,
+  required List<String> images,
+}) {
+  if (dirty) return true;
+  return loaded && images.isNotEmpty;
+}
+
 /// A random version-4 UUID, so a new product's id is known before it is saved
 /// and its gallery can be written right after the insert.
 String newProductId() {

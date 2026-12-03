@@ -61,6 +61,10 @@ class _MerchantProductFormPageState
   // merchant removes it before saving.
   final Map<String, String> _uploadedPaths = {};
   bool _galleryDirty = false;
+  // False when the saved gallery could not be read: the form then shows the
+  // main image only, and must not write the gallery back unless the merchant
+  // edits it (see shouldWriteGallery).
+  bool _galleryLoaded = false;
   // Id the product is (or will be) saved under, so a retry after a partial
   // failure updates instead of inserting twice.
   String? _persistedId;
@@ -95,17 +99,31 @@ class _MerchantProductFormPageState
       _categoryController.text = product['category'] as String? ?? '';
       final mainImage = (product['image_url'] as String? ?? '').trim();
       var gallery = <String>[];
+      var galleryLoaded = false;
       try {
         gallery = await ref
             .read(supabaseProductImagesDataSourceProvider)
             .fetchMine(widget.productId!);
+        galleryLoaded = true;
       } catch (_) {
-        // Gallery unreadable: fall back to the main image below.
+        // Gallery unreadable. Keep the form usable with the main image, but
+        // never write the gallery back from this state: that would replace a
+        // saved gallery with the single image_url.
+        gallery = mainImage.isEmpty ? <String>[] : [mainImage];
+        if (mounted) {
+          context.showAppSnackBar(
+            AppLocalizations.of(context).somethingWentWrong,
+            isError: true,
+          );
+        }
       }
-      if (gallery.isEmpty && mainImage.isNotEmpty) gallery = [mainImage];
+      if (galleryLoaded && gallery.isEmpty && mainImage.isNotEmpty) {
+        gallery = [mainImage];
+      }
       if (!mounted) return;
       setState(() {
         _images = gallery;
+        _galleryLoaded = galleryLoaded;
         _isAvailable = product['is_available'] as bool? ?? true;
       });
     } catch (e) {
@@ -127,6 +145,9 @@ class _MerchantProductFormPageState
       context.showAppSnackBar(l10n.productImagesLimit('$maxProductImages'));
       return;
     }
+    // URLs uploaded by this attempt, so a failure halfway through can remove
+    // the files already sent to storage instead of orphaning them.
+    final uploaded = <String>[];
     try {
       // Resized on pick (max 1280 px, JPEG ~80%) so each photo is a few
       // hundred KB at most: cheap to upload and to show on older phones.
@@ -141,7 +162,6 @@ class _MerchantProductFormPageState
       final client = ref.read(supabaseClientProvider);
       final uid = client.auth.currentUser?.id ?? 'anon';
       final stamp = DateTime.now().millisecondsSinceEpoch;
-      final uploaded = <String>[];
       var skipped = 0;
       for (var i = 0; i < picked.length; i++) {
         if (uploaded.length >= room) {
@@ -188,6 +208,9 @@ class _MerchantProductFormPageState
         context.showAppSnackBar(l10n.productImagesLimit('$maxProductImages'));
       }
     } catch (_) {
+      // A failed upload leaves the files already sent to storage behind: drop
+      // them, so a retry does not pile up orphans under the merchant's folder.
+      await _dropUploaded(uploaded);
       if (mounted) {
         context.showAppSnackBar(l10n.somethingWentWrong, isError: true);
       }
@@ -195,6 +218,24 @@ class _MerchantProductFormPageState
       if (mounted) {
         setState(() => _isUploadingPhoto = false);
       }
+    }
+  }
+
+  /// Deletes files this attempt uploaded and forgets their paths. Best effort:
+  /// a failed delete must not turn into a second error on top of the first.
+  Future<void> _dropUploaded(List<String> urls) async {
+    if (urls.isEmpty) return;
+    final client = ref.read(supabaseClientProvider);
+    final paths = <String>[];
+    for (final url in urls) {
+      final path = _uploadedPaths.remove(url);
+      if (path != null) paths.add(path);
+    }
+    if (paths.isEmpty) return;
+    try {
+      await client.storage.from('profile-photos').remove(paths);
+    } catch (_) {
+      // Orphan cleanup is a known follow-up (see 641's header), not a blocker.
     }
   }
 
@@ -544,11 +585,16 @@ class _MerchantProductFormPageState
       // Write the ordered gallery (also sets products.image_url to image #1).
       // Skipped when there is nothing to write, so products without photos
       // behave exactly as before.
-      if (_galleryDirty || _images.isNotEmpty) {
+      if (shouldWriteGallery(
+        dirty: _galleryDirty,
+        loaded: _galleryLoaded,
+        images: _images,
+      )) {
         await ref
             .read(supabaseProductImagesDataSourceProvider)
             .setImages(productId, _images);
         _galleryDirty = false;
+        _galleryLoaded = true;
       }
 
       if (mounted) {

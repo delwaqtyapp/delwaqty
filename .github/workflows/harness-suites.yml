@@ -7,11 +7,11 @@ name: Harness suites
 # workflow existed they ran nowhere. This job builds the template and runs them
 # for real.
 #
-# The template is built from a bare local Supabase (auth/storage/realtime
-# schemas and the anon/authenticated roles come from the stack itself), then
-# migrations 000..430 are applied on top of it in file order. The app migrations
-# are kept out of the initial `supabase db start` so the template stops exactly
-# where the harness scripts expect.
+# The template is a clone of a bare local Supabase database: the stack itself
+# supplies the auth/storage/extensions/vault schemas, the installed extensions
+# and the anon/authenticated roles, so the template is the same shape a
+# developer's local database has. Migrations 000..430 are then applied on top,
+# in file order, exactly as the harness scripts expect.
 
 on:
   push:
@@ -26,6 +26,9 @@ on:
       - '.github/workflows/harness-suites.yml'
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -34,9 +37,14 @@ jobs:
   harness:
     name: Harness suites (439/441/442/444)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     env:
       ADMIN_URL: postgresql://postgres:postgres@localhost:54322/postgres
+      TPL_URL: postgresql://postgres:postgres@localhost:54322/h435_template
       HARNESS_CONFIRM_DISPOSABLE: 'yes'
+      # Frozen: no migration numbered 430 or below will ever be added, so the
+      # replay below must apply exactly this many files.
+      EXPECTED_TEMPLATE_MIGRATIONS: '147'
     steps:
       - uses: actions/checkout@v4
 
@@ -57,20 +65,31 @@ jobs:
           mv /tmp/app-migrations/* supabase/migrations/
           rmdir /tmp/app-migrations
 
-          # The bare stack grants across roles (postgres -> supabase_admin and
-          # back), which a restore cannot replay as postgres. Ownership and ACLs
-          # are not what the harnesses test: the template only has to carry the
-          # auth/storage schemas and the app schema from 000..430.
-          # Only the schemas the app migrations touch: auth (GoTrue), storage and
-          # extensions. realtime and vault are not referenced by 000..430 and
-          # their objects need owner rights the restore cannot have.
-          pg_dump "$ADMIN_URL" --schema=auth --schema=storage --schema=extensions -Fc -f /tmp/bare.dump
-          psql "$ADMIN_URL" -v ON_ERROR_STOP=1 -c 'CREATE DATABASE h435_template'
-          pg_restore --no-owner --no-acl -d postgresql://postgres:postgres@localhost:54322/h435_template /tmp/bare.dump
-
-          TPL_URL=postgresql://postgres:postgres@localhost:54322/h435_template
+          # A clone, not a dump/restore: the extensions, schemas and cross-role
+          # grants of the local stack come across exactly as they are. The stack
+          # keeps sessions open on the source database, so they are ended first
+          # and the clone is retried a few times.
+          created=0
+          for attempt in 1 2 3 4 5; do
+            psql "$ADMIN_URL" -X -q -c \
+              "select pg_terminate_backend(pid) from pg_stat_activity where datname = 'postgres' and pid <> pg_backend_pid()" \
+              >/dev/null 2>&1 || true
+            if psql "$ADMIN_URL" -X -q -v ON_ERROR_STOP=1 -c 'CREATE DATABASE h435_template TEMPLATE postgres'; then
+              created=1
+              break
+            fi
+            sleep 3
+          done
+          test "$created" = 1
           psql "$TPL_URL" -v ON_ERROR_STOP=1 -X -q -c 'select count(*) from auth.users' >/dev/null
-          echo "auth schema present in template"
+          echo "auth schema present in the template"
+
+          # Bookkeeping: the template is built with psql, never by the Supabase
+          # CLI, so record what went into it the same way the CLI would.
+          psql "$TPL_URL" -v ON_ERROR_STOP=1 -X -q \
+            -c 'create schema if not exists supabase_migrations' \
+            -c 'create table if not exists supabase_migrations.schema_migrations (version text primary key, name text, statements text[])'
+
           applied=0
           for f in $(ls supabase/migrations/*.sql | sort); do
             base="$(basename "$f")"
@@ -82,11 +101,17 @@ jobs:
             if [ "$number" -le 430 ]; then
               echo "apply $base"
               psql "$TPL_URL" -v ON_ERROR_STOP=1 -X -q -f "$f" >/dev/null
+              psql "$TPL_URL" -v ON_ERROR_STOP=1 -X -q \
+                -c "insert into supabase_migrations.schema_migrations(version, name) values ('$version', '${base%.sql}') on conflict (version) do nothing"
               applied=$((applied + 1))
             fi
           done
+
           echo "template built from $applied migration files"
-          test "$applied" -gt 100
+          test "$applied" -eq "$EXPECTED_TEMPLATE_MIGRATIONS"
+          recorded=$(psql "$TPL_URL" -X -q -At -c 'select count(*) from supabase_migrations.schema_migrations')
+          echo "schema_migrations rows: $recorded"
+          test "$recorded" -eq "$EXPECTED_TEMPLATE_MIGRATIONS"
 
       - name: Run the harness suites
         run: |

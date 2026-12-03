@@ -28,7 +28,9 @@ BEGIN
     ON CONFLICT(id) DO NOTHING;
   -- 640: a number is shared only when its owner opted in. The visibility
   -- checks below opt the merchant in; the hiding checks expect no opt-in.
-  UPDATE public.users SET phone = '+201000000521' WHERE id IN (cu, mu, du);
+  UPDATE public.users SET phone = '+201000000521' WHERE id = cu;
+  UPDATE public.users SET phone = '+201000000522' WHERE id = mu;
+  UPDATE public.users SET phone = '+201000000523' WHERE id = du;
   INSERT INTO public.merchants(id, owner_user_id, name, status) VALUES (mid, mu, 'Fixture Merchant', 'active');
   INSERT INTO public.orders(id, user_id, merchant_id, status, subtotal, total_amount) VALUES (oid, cu, mid, 'delivering', 10, 10);
   INSERT INTO public.drivers(id, user_id, full_name, status, is_verified, is_active, accepts_deliveries, current_latitude, current_longitude)

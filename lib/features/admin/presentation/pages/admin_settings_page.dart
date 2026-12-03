@@ -28,6 +28,7 @@ class _AdminSettingsPageState extends ConsumerState<AdminSettingsPage> {
   late TextEditingController _appNameController;
   late TextEditingController _supportEmailController;
   late TextEditingController _maxDriversPerZoneController;
+  late TextEditingController _maxDeliveryRadiusController;
   bool _maintenanceMode = false;
   bool _savedMaintenanceMode = false;
   bool _requireProviderDocuments = false;
@@ -37,6 +38,7 @@ class _AdminSettingsPageState extends ConsumerState<AdminSettingsPage> {
   String? _appNameError;
   String? _supportEmailError;
   String? _maxDriversError;
+  String? _deliveryRadiusError;
 
   @override
   void initState() {
@@ -44,6 +46,7 @@ class _AdminSettingsPageState extends ConsumerState<AdminSettingsPage> {
     _appNameController = TextEditingController();
     _supportEmailController = TextEditingController();
     _maxDriversPerZoneController = TextEditingController();
+    _maxDeliveryRadiusController = TextEditingController();
     _loadSettings();
   }
 
@@ -55,6 +58,9 @@ class _AdminSettingsPageState extends ConsumerState<AdminSettingsPage> {
     _supportEmailController.text = data['support_email'] as String? ?? '';
     _maxDriversPerZoneController.text =
         (data['max_drivers_per_zone'] as num?)?.toString() ?? '10';
+    // 672: platform-wide default reach for merchants that declare none.
+    _maxDeliveryRadiusController.text =
+        (data['default_max_delivery_radius_km'] as num?)?.toString() ?? '15';
     _maintenanceMode = data['maintenance_mode'] as bool? ?? false;
     _savedMaintenanceMode = _maintenanceMode;
     _requireProviderDocuments =
@@ -114,6 +120,7 @@ class _AdminSettingsPageState extends ConsumerState<AdminSettingsPage> {
     _appNameController.dispose();
     _supportEmailController.dispose();
     _maxDriversPerZoneController.dispose();
+    _maxDeliveryRadiusController.dispose();
     super.dispose();
   }
 
@@ -370,6 +377,22 @@ class _AdminSettingsPageState extends ConsumerState<AdminSettingsPage> {
                             keyboardType: TextInputType.number,
                           ),
                           const SizedBox(height: 12),
+                          // 672: the reach a merchant gets when it declares no
+                          // delivery_zones row and no profile radius. Saved
+                          // through its own permission-gated RPC, not through
+                          // the settings upsert.
+                          TextField(
+                            controller: _maxDeliveryRadiusController,
+                            decoration: InputDecoration(
+                              labelText: l10n.defaultDeliveryRadiusKm,
+                              border: const OutlineInputBorder(),
+                              errorText: _deliveryRadiusError,
+                            ),
+                            keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true,
+                            ),
+                          ),
+                          const SizedBox(height: 12),
                           SwitchListTile(
                             title: Text(l10n.maintenanceMode),
                             subtitle: Text(l10n.maintenanceModeDesc),
@@ -445,6 +468,9 @@ class _AdminSettingsPageState extends ConsumerState<AdminSettingsPage> {
     final appName = _appNameController.text.trim();
     final email = _supportEmailController.text.trim();
     final maxDrivers = int.tryParse(_maxDriversPerZoneController.text.trim());
+    final radius = double.tryParse(
+      _maxDeliveryRadiusController.text.trim(),
+    );
     setState(() {
       // No dedicated "invalid value" string exists in the arb files, so
       // the existing field-required string names the offending field.
@@ -459,10 +485,16 @@ class _AdminSettingsPageState extends ConsumerState<AdminSettingsPage> {
           maxDrivers == null || maxDrivers < 1 || maxDrivers > 100
           ? l10n.fieldRequiredWithName(l10n.maxDriversPerZone)
           : null;
+      // 672: the server enforces 1..200; refuse the value here too so the
+      // admin sees which field is wrong instead of a generic save failure.
+      _deliveryRadiusError = radius == null || radius < 1 || radius > 200
+          ? l10n.fieldRequiredWithName(l10n.defaultDeliveryRadiusKm)
+          : null;
     });
     return _appNameError == null &&
         _supportEmailError == null &&
-        _maxDriversError == null;
+        _maxDriversError == null &&
+        _deliveryRadiusError == null;
   }
 
   Future<void> _saveSettings() async {
@@ -508,7 +540,13 @@ class _AdminSettingsPageState extends ConsumerState<AdminSettingsPage> {
       'maintenance_mode': _maintenanceMode,
       if (isOwner) 'require_provider_documents': _requireProviderDocuments,
     };
-    final success = await adminService.updateSettings(payload);
+    var success = await adminService.updateSettings(payload);
+    // 672: the radius is its own permission-gated RPC (SETTINGS_EDIT plus
+    // owner/country scope), so it is saved separately and both must succeed.
+    final radiusSaved = await adminService.setDefaultDeliveryRadius(
+      double.parse(_maxDeliveryRadiusController.text.trim()),
+    );
+    success = success && radiusSaved;
 
     setState(() => _isLoading = false);
 

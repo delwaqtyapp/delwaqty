@@ -438,6 +438,7 @@
   "generalSettings": "General Settings",
   "supportEmail": "Support Email",
   "maxDriversPerZone": "Max Drivers Per Zone",
+  "defaultDeliveryRadiusKm": "Default max delivery radius (km)",
   "maintenanceMode": "Maintenance Mode",
   "maintenanceModeDesc": "Temporarily disable the app",
   "saveSettings": "Save Settings",

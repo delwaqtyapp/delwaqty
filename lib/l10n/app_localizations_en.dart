@@ -1239,6 +1239,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get maxDriversPerZone => 'Max Drivers Per Zone';
 
   @override
+  String get defaultDeliveryRadiusKm => 'Default max delivery radius (km)';
+
+  @override
   String get maintenanceMode => 'Maintenance Mode';
 
   @override

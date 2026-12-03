@@ -2450,6 +2450,12 @@ abstract class AppLocalizations {
   /// **'Max Drivers Per Zone'**
   String get maxDriversPerZone;
 
+  /// No description provided for @defaultDeliveryRadiusKm.
+  ///
+  /// In en, this message translates to:
+  /// **'Default max delivery radius (km)'**
+  String get defaultDeliveryRadiusKm;
+
   /// No description provided for @maintenanceMode.
   ///
   /// In en, this message translates to:

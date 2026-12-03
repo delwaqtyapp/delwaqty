@@ -252,6 +252,19 @@ class AdminService {
     }
   }
 
+  /// 672: the platform-wide default delivery radius. Separate from
+  /// updateSettings because it is permission-gated (SETTINGS_EDIT) and goes
+  /// through its own RPC.
+  Future<bool> setDefaultDeliveryRadius(double km) async {
+    try {
+      await _repository.setDefaultDeliveryRadius(km);
+      return true;
+    } catch (e) {
+      debugPrint('AdminService.setDefaultDeliveryRadius error: $e');
+      return false;
+    }
+  }
+
   // ─── Drivers ──────────────────────────────────────────────
 
   Future<List<DriverModel>> getActiveDrivers() async {

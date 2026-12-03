@@ -54,6 +54,11 @@ abstract class AdminRepository {
   Future<Map<String, dynamic>> updateOrderStatus(String orderId, String status);
   Future<Map<String, dynamic>> getSettings();
   Future<void> updateSettings(Map<String, dynamic> settings);
+
+  /// 672: the platform-wide default delivery reach. Goes through
+  /// admin_set_default_delivery_radius, which requires SETTINGS_EDIT plus
+  /// owner or country-level scope, so this is not part of updateSettings.
+  Future<void> setDefaultDeliveryRadius(double km);
   Future<List<Map<String, dynamic>>> getRides({
     String? status,
     int limit = 50,

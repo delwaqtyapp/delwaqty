@@ -79,15 +79,6 @@ class MemberDrawer extends ConsumerWidget {
                     '',
               ),
             ),
-            SliverToBoxAdapter(
-              child: ExtraRolesSection(
-                memberId: memberId,
-                primaryRole:
-                    (adapted['basic'] as Map<String, dynamic>?)?['role']
-                        as String? ??
-                    '',
-              ),
-            ),
             SliverToBoxAdapter(child: _LocationSection(profile: adapted)),
             SliverToBoxAdapter(
               child: _ActivityTimelineSection(memberId: memberId),
@@ -128,6 +119,15 @@ class MemberDrawer extends ConsumerWidget {
                 profile: adapted,
                 permissions: permissions,
                 onDismiss: onDismiss,
+              ),
+            ),
+            SliverToBoxAdapter(
+              child: ExtraRolesSection(
+                memberId: memberId,
+                primaryRole:
+                    (adapted['basic'] as Map<String, dynamic>?)?['role']
+                        as String? ??
+                    '',
               ),
             ),
             const SliverToBoxAdapter(child: SizedBox(height: 32)),

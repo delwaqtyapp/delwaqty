@@ -1,140 +1,129 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:delwaqty/core/auth/admin_permission_catalog.dart';
 import 'package:delwaqty/core/auth/admin_permission_labels.dart';
-import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 
-/// Codes `has_permission` gives every active, in-scope, supervised admin
-/// without an explicit grant (migration 361 default matrix). Display mirror
-/// only: the server decides. Keep in step with that function.
-const Set<String> kDefaultAdminPermissions = {
-  'ADMIN_CREATE',
-  'ADMIN_ASSIGN',
-  'ADMIN_ROLE_ASSIGN',
-  'ADMIN_REGION_ASSIGN',
-  'ADMIN_SUPERVISOR_ASSIGN',
-  'ADMIN_SUSPEND',
-  'MEMBER_VIEW',
-  'MEMBER_VIEW_LOCATION',
-  'MEMBER_VIEW_CHAT_HISTORY',
-  'MEMBER_VIEW_COMPLAINTS',
-  'MEMBER_VIEW_TIMELINE',
-  'MEMBER_MODERATE',
-  'MEMBER_WARN',
-  'MEMBER_RESTRICT',
-  'MEMBER_SUSPEND',
-  'EMERGENCY_VIEW',
-  'OFFER_CREATE',
-  'OFFER_REVIEW',
-  'ORDER_VIEW',
-  'MERCHANT_VIEW',
-  'DRIVER_VIEW',
-  'ANALYTICS_VIEW',
-  'AUDIT_LOG_VIEW',
-};
+/// What the server says about permissions (get_permission_matrix, 651):
+/// every valid code, the default set, and the owner-only codes. The client
+/// keeps no copy of these lists.
+final permissionMatrixProvider =
+    FutureProvider.autoDispose<Map<String, Set<String>>>((ref) async {
+      final res = await Supabase.instance.client.rpc('get_permission_matrix');
+      final map = Map<String, dynamic>.from(res as Map);
+      Set<String> set(String k) =>
+          (map[k] as List? ?? const []).map((e) => e.toString()).toSet();
+      return {
+        'all': set('all'),
+        'defaults': set('defaults'),
+        'owner_only': set('owner_only'),
+      };
+    });
 
-/// Read-only table: every permission code, who holds it by default, and who
-/// may hand it out. Owner holds all; a delegate can only grant the codes
-/// that are not owner-only (and since 649, creating admins needs an explicit
-/// ADMIN_CREATE grant). Pure display, no server calls.
-class AdminRoleMatrixPage extends StatelessWidget {
+/// Read-only table: every permission, who holds it by default, and who may
+/// hand it out. Pure display; the server enforces everything.
+class AdminRoleMatrixPage extends ConsumerWidget {
   const AdminRoleMatrixPage({super.key});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
-    final ar = Localizations.localeOf(context).languageCode == 'ar';
-    String t(String en, String arText) => ar ? arText : en;
+    final theme = Theme.of(context);
+    final async = ref.watch(permissionMatrixProvider);
+    final padding = MediaQuery.sizeOf(context).width < 600 ? 16.0 : 32.0;
 
-    Widget cell(String text, {bool strong = false, Color? color}) => Padding(
+    Widget cell(String text, {bool strong = false}) => Padding(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       child: Text(
         text,
-        style: TextStyle(
-          fontSize: 13,
-          fontWeight: strong ? FontWeight.w700 : FontWeight.w400,
-          color: color,
-        ),
+        style: strong
+            ? theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w700)
+            : theme.textTheme.bodyMedium,
       ),
     );
 
-    final rows = <TableRow>[
-      TableRow(
-        decoration: BoxDecoration(
-          color: AppColors.brandPurple.withValues(alpha: 0.08),
-        ),
-        children: [
-          cell(t('Permission', 'الصلاحية'), strong: true),
-          cell(t('Owner', 'المالك'), strong: true),
-          cell(t('Admin (default)', 'المشرف (افتراضي)'), strong: true),
-          cell(t('Who can grant it', 'من يمكنه منحها'), strong: true),
-        ],
-      ),
-    ];
-    final children = <Widget>[];
-    for (final entry in kAdminPermissionGroups.entries) {
-      children.add(
-        Padding(
-          padding: const EdgeInsets.fromLTRB(4, 20, 4, 8),
-          child: Text(
-            adminPermissionGroupLabel(l10n, entry.key),
-            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
-          ),
-        ),
-      );
-      children.add(
-        Table(
-          columnWidths: const {
-            0: FlexColumnWidth(3),
-            1: FlexColumnWidth(1),
-            2: FlexColumnWidth(1.4),
-            3: FlexColumnWidth(1.8),
-          },
-          border: TableBorder.all(color: AppColors.borderSubtle),
-          children: [
-            rows.first,
-            for (final code in entry.value)
-              TableRow(
-                children: [
-                  cell(adminPermissionLabel(l10n, code)),
-                  cell(t('Yes', 'نعم'), color: Colors.green.shade700),
-                  cell(
-                    kDefaultAdminPermissions.contains(code)
-                        ? t('Yes', 'نعم')
-                        : t('Only if granted', 'عند المنح فقط'),
-                  ),
-                  cell(
-                    isOwnerOnlyPermission(code)
-                        ? t('Owner only', 'المالك فقط')
-                        : t('Owner or supervisor', 'المالك أو المشرف'),
-                  ),
-                ],
+    return Padding(
+      padding: EdgeInsets.all(padding),
+      child: async.when(
+        loading: () => const Center(child: CircularProgressIndicator()),
+        error: (_, _) => Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(l10n.rolesMatrixLoadFailed),
+              const SizedBox(height: 12),
+              TextButton(
+                onPressed: () => ref.invalidate(permissionMatrixProvider),
+                child: Text(l10n.retry),
               ),
-          ],
-        ),
-      );
-    }
-
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(t('Roles and permissions', 'الأدوار والصلاحيات')),
-      ),
-      body: ListView(
-        padding: const EdgeInsets.all(24),
-        children: [
-          Text(
-            t(
-              'The owner holds every permission. Other admins hold the defaults '
-                  'below inside their own region and branch, plus whatever the '
-                  'owner or their supervisor grants. The server enforces all of '
-                  'this; this page only shows it.',
-              'المالك يملك كل الصلاحيات. باقي المشرفين لديهم الافتراضي أدناه '
-                  'داخل منطقتهم وفرعهم، بالإضافة إلى ما يمنحه لهم المالك أو '
-                  'مشرفهم. الخادم هو من يطبّق ذلك، وهذه الصفحة للعرض فقط.',
-            ),
+            ],
           ),
-          ...children,
-        ],
+        ),
+        data: (m) {
+          final known = m['all']!;
+          final defaults = m['defaults']!;
+          final ownerOnly = m['owner_only']!;
+          return ListView(
+            children: [
+              Text(
+                l10n.rolesMatrixTitle,
+                style: theme.textTheme.headlineSmall,
+              ),
+              const SizedBox(height: 8),
+              Text(l10n.rolesMatrixIntro),
+              for (final entry in kAdminPermissionGroups.entries) ...[
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(4, 20, 4, 8),
+                  child: Text(
+                    adminPermissionGroupLabel(l10n, entry.key),
+                    style: theme.textTheme.titleMedium,
+                  ),
+                ),
+                Table(
+                  columnWidths: const {
+                    0: FlexColumnWidth(3),
+                    1: FlexColumnWidth(1),
+                    2: FlexColumnWidth(1.4),
+                    3: FlexColumnWidth(1.8),
+                  },
+                  border: TableBorder.all(color: theme.dividerColor),
+                  children: [
+                    TableRow(
+                      decoration: BoxDecoration(
+                        color: theme.colorScheme.surfaceContainerHighest,
+                      ),
+                      children: [
+                        cell(l10n.rolesMatrixColPermission, strong: true),
+                        cell(l10n.rolesMatrixColOwner, strong: true),
+                        cell(l10n.rolesMatrixColAdmin, strong: true),
+                        cell(l10n.rolesMatrixColGrant, strong: true),
+                      ],
+                    ),
+                    for (final code in entry.value)
+                      if (known.contains(code))
+                        TableRow(
+                          children: [
+                            cell(adminPermissionLabel(l10n, code)),
+                            cell(l10n.rolesMatrixYes),
+                            cell(
+                              defaults.contains(code)
+                                  ? l10n.rolesMatrixYes
+                                  : l10n.rolesMatrixIfGranted,
+                            ),
+                            cell(
+                              ownerOnly.contains(code)
+                                  ? l10n.rolesMatrixOwnerOnly
+                                  : l10n.rolesMatrixOwnerOrSupervisor,
+                            ),
+                          ],
+                        ),
+                  ],
+                ),
+              ],
+            ],
+          );
+        },
       ),
     );
   }

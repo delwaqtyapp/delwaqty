@@ -1,3 +1,8 @@
+import 'package:delwaqty/core/errors/app_error_text.dart';
+import 'package:delwaqty/core/extensions/context_extensions.dart'
+    show TrackedSnackBar;
+import 'package:delwaqty/l10n/app_localizations.dart';
+import 'package:delwaqty/shared/widgets/confirm_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -58,15 +63,27 @@ class ExtraRolesSection extends ConsumerStatefulWidget {
 class _ExtraRolesSectionState extends ConsumerState<ExtraRolesSection> {
   bool _busy = false;
 
-  String _label(String role, bool ar) => switch (role) {
-    'merchant' => ar ? 'تاجر' : 'Merchant',
-    'driver' => ar ? 'سائق' : 'Driver',
-    'delivery' => ar ? 'كابتن توصيل' : 'Delivery captain',
-    'provider' => ar ? 'مقدم خدمة' : 'Service provider',
+  String _label(AppLocalizations l10n, String role) => switch (role) {
+    'merchant' => l10n.extraRoleMerchant,
+    'driver' => l10n.extraRoleDriver,
+    'delivery' => l10n.extraRoleDelivery,
+    'provider' => l10n.extraRoleProvider,
     _ => role,
   };
 
   Future<void> _run(String fn, String role) async {
+    final l10n = AppLocalizations.of(context);
+    final revoke = fn == 'owner_revoke_user_role';
+    if (revoke) {
+      final ok = await ConfirmDialog.show(
+        context,
+        title: l10n.extraRoleRemoveTitle,
+        message: l10n.extraRoleRemoveBody,
+        confirmLabel: l10n.delete,
+        isDestructive: true,
+      );
+      if (!ok || !mounted) return;
+    }
     setState(() => _busy = true);
     try {
       await Supabase.instance.client.rpc(
@@ -74,11 +91,22 @@ class _ExtraRolesSectionState extends ConsumerState<ExtraRolesSection> {
         params: {'p_user': widget.memberId, 'p_role': role},
       );
       ref.invalidate(memberExtraRolesProvider(widget.memberId));
+      if (mounted) {
+        ScaffoldMessenger.of(context).showTrackedSnackBar(
+          SnackBar(
+            content: Text(revoke ? l10n.extraRoleRemoved : l10n.extraRoleAdded),
+          ),
+        );
+      }
     } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(e.toString())));
+      if (mounted) {
+        ScaffoldMessenger.of(context).showTrackedSnackBar(
+          SnackBar(
+            content: Text(appErrorText(context, e)),
+            backgroundColor: Theme.of(context).colorScheme.error,
+          ),
+        );
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -93,20 +121,19 @@ class _ExtraRolesSectionState extends ConsumerState<ExtraRolesSection> {
         !ExtraRolesSection._primaryAllowed.contains(widget.primaryRole)) {
       return const SizedBox.shrink();
     }
-    final ar = Localizations.localeOf(context).languageCode == 'ar';
+    final l10n = AppLocalizations.of(context);
     final held = ref.watch(memberExtraRolesProvider(widget.memberId)).value;
     if (held == null) return const SizedBox.shrink();
     return Card(
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              ar ? 'أدوار إضافية للحساب' : 'Extra app roles',
-              style: const TextStyle(fontWeight: FontWeight.w700),
+              l10n.extraRolesTitle,
+              style: Theme.of(context).textTheme.titleSmall,
             ),
             const SizedBox(height: 8),
             Wrap(
@@ -117,14 +144,14 @@ class _ExtraRolesSectionState extends ConsumerState<ExtraRolesSection> {
                   if (role != widget.primaryRole)
                     held.contains(role)
                         ? InputChip(
-                            label: Text(_label(role, ar)),
+                            label: Text(_label(l10n, role)),
                             onDeleted: _busy
                                 ? null
                                 : () => _run('owner_revoke_user_role', role),
                           )
                         : ActionChip(
                             avatar: const Icon(Icons.add, size: 16),
-                            label: Text(_label(role, ar)),
+                            label: Text(_label(l10n, role)),
                             onPressed: _busy
                                 ? null
                                 : () => _run('owner_grant_user_role', role),

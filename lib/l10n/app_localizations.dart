@@ -21809,6 +21809,90 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Your account cannot make deliveries right now. Contact support.'**
   String get driverNotOperational;
+
+  /// In en, this message translates to:
+  /// **'Roles and permissions'**
+  String get rolesMatrixTitle;
+
+  /// In en, this message translates to:
+  /// **'The owner holds every permission. Other admins hold the defaults below inside their own region and branch, plus whatever the owner or their supervisor grants. The server enforces all of this; this page only shows it.'**
+  String get rolesMatrixIntro;
+
+  /// In en, this message translates to:
+  /// **'Permission'**
+  String get rolesMatrixColPermission;
+
+  /// In en, this message translates to:
+  /// **'Owner'**
+  String get rolesMatrixColOwner;
+
+  /// In en, this message translates to:
+  /// **'Admin (default)'**
+  String get rolesMatrixColAdmin;
+
+  /// In en, this message translates to:
+  /// **'Who can grant it'**
+  String get rolesMatrixColGrant;
+
+  /// In en, this message translates to:
+  /// **'Yes'**
+  String get rolesMatrixYes;
+
+  /// In en, this message translates to:
+  /// **'Only if granted'**
+  String get rolesMatrixIfGranted;
+
+  /// In en, this message translates to:
+  /// **'Owner only'**
+  String get rolesMatrixOwnerOnly;
+
+  /// In en, this message translates to:
+  /// **'Owner or supervisor'**
+  String get rolesMatrixOwnerOrSupervisor;
+
+  /// In en, this message translates to:
+  /// **'Could not load the permissions table. Try again.'**
+  String get rolesMatrixLoadFailed;
+
+  /// In en, this message translates to:
+  /// **'Extra app roles'**
+  String get extraRolesTitle;
+
+  /// In en, this message translates to:
+  /// **'Merchant'**
+  String get extraRoleMerchant;
+
+  /// In en, this message translates to:
+  /// **'Driver'**
+  String get extraRoleDriver;
+
+  /// In en, this message translates to:
+  /// **'Delivery captain'**
+  String get extraRoleDelivery;
+
+  /// In en, this message translates to:
+  /// **'Service provider'**
+  String get extraRoleProvider;
+
+  /// In en, this message translates to:
+  /// **'Remove this role?'**
+  String get extraRoleRemoveTitle;
+
+  /// In en, this message translates to:
+  /// **'The member will no longer be able to switch to this app.'**
+  String get extraRoleRemoveBody;
+
+  /// In en, this message translates to:
+  /// **'Role added'**
+  String get extraRoleAdded;
+
+  /// In en, this message translates to:
+  /// **'Role removed'**
+  String get extraRoleRemoved;
+
+  /// In en, this message translates to:
+  /// **'Could not change the role. Try again.'**
+  String get extraRoleFailed;
 }
 
 class _AppLocalizationsDelegate

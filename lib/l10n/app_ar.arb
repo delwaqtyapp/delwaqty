@@ -4159,5 +4159,26 @@
   "driverNotOperational": "حسابك مش قادر يسلّم طلبات دلوقتي. كلّم الدعم.",
   "@driverNotOperational": {
     "description": "Shown to a captain whose account is suspended or deactivated when a delivery-lifecycle RPC returns driver_not_operational."
-  }
+  },
+  "rolesMatrixTitle": "الأدوار والصلاحيات",
+  "rolesMatrixIntro": "المالك يملك كل الصلاحيات. باقي المشرفين لديهم الافتراضي أدناه داخل منطقتهم وفرعهم، بالإضافة إلى ما يمنحه لهم المالك أو مشرفهم. الخادم هو من يطبّق ذلك، وهذه الصفحة للعرض فقط.",
+  "rolesMatrixColPermission": "الصلاحية",
+  "rolesMatrixColOwner": "المالك",
+  "rolesMatrixColAdmin": "المشرف (افتراضي)",
+  "rolesMatrixColGrant": "من يمكنه منحها",
+  "rolesMatrixYes": "نعم",
+  "rolesMatrixIfGranted": "عند المنح فقط",
+  "rolesMatrixOwnerOnly": "المالك فقط",
+  "rolesMatrixOwnerOrSupervisor": "المالك أو المشرف",
+  "rolesMatrixLoadFailed": "تعذر تحميل جدول الصلاحيات. حاول مرة أخرى.",
+  "extraRolesTitle": "أدوار إضافية للحساب",
+  "extraRoleMerchant": "تاجر",
+  "extraRoleDriver": "سائق",
+  "extraRoleDelivery": "كابتن توصيل",
+  "extraRoleProvider": "مقدم خدمة",
+  "extraRoleRemoveTitle": "إزالة هذا الدور؟",
+  "extraRoleRemoveBody": "لن يتمكن العضو من التبديل إلى هذا التطبيق بعد الآن.",
+  "extraRoleAdded": "تمت إضافة الدور",
+  "extraRoleRemoved": "تمت إزالة الدور",
+  "extraRoleFailed": "تعذر تغيير الدور. حاول مرة أخرى."
 }

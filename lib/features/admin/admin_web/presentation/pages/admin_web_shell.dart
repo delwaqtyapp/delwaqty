@@ -40,7 +40,7 @@ class _AdminWebShellState extends ConsumerState<AdminWebShell> {
     (Icons.verified_rounded, l10n.adminVerifications),
     (Icons.category_rounded, l10n.menuCategories),
     (Icons.location_city_rounded, l10n.adminMgmtRegion),
-    (Icons.rule_rounded, Localizations.localeOf(context).languageCode == 'ar' ? 'الأدوار والصلاحيات' : 'Roles and permissions'),
+    (Icons.rule_rounded, l10n.rolesMatrixTitle),
   ];
 
   /// UI only: hides sections an admin has no permission for. The server

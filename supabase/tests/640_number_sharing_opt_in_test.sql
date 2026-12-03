@@ -143,6 +143,18 @@ begin
     raise exception '640: staff could not reach the member: %', v;
   end if;
 
+  -- 9. 617/12 rewrote every is_merchant_owner( caller to the scoped-admin
+  --    helper. Re-creating merchant_order_contacts from its 361 body would
+  --    silently revert that and lock out scoped regional admins, so pin it.
+  if position('_merchant_owner_or_scoped_admin' in
+              pg_get_functiondef('public.merchant_order_contacts(uuid)'::regprocedure)) = 0 then
+    raise exception '640: merchant_order_contacts lost the 617 scoped-admin helper';
+  end if;
+  if position('is_merchant_owner(' in
+              pg_get_functiondef('public.merchant_order_contacts(uuid)'::regprocedure)) > 0 then
+    raise exception '640: merchant_order_contacts went back to owner-only';
+  end if;
+
   raise notice '640 number sharing: all checks passed';
 end;
 $test$;

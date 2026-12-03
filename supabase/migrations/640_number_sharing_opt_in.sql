@@ -11,7 +11,11 @@
 --   2. driver_order_contacts, merchant_order_contacts and staff_orders_feed
 --      returned users.phone to the captain, the store and shop staff with no
 --      opt-in check. Each one now nulls the number unless its owner shared it
---      for an order that is still in flight.
+--      for an order that is still in flight. There is deliberately NO admin
+--      exemption in these three: nobody, admin included, sees a member's
+--      number unless that member shared it. Support reaches a member through
+--      the support-room path, under the same opt-in rule. Do not "fix" this
+--      by exempting staff.
 --   3. The support_phone fallback is gone. A support, complaint or general
 --      room returns the member's number to staff only; a member never gets a
 --      staff or platform number from here - the in-app room is the contact.
@@ -255,8 +259,9 @@ BEGIN
   IF v_uid IS NULL THEN
     RAISE EXCEPTION 'Not authenticated';
   END IF;
+  -- 617/12 rewrote this call to the scoped-admin helper; keep it that way.
   IF NOT (
-    public.is_merchant_owner(p_merchant_id)
+    public._merchant_owner_or_scoped_admin(p_merchant_id)
   ) THEN
     RAISE EXCEPTION 'Not authorized';
   END IF;

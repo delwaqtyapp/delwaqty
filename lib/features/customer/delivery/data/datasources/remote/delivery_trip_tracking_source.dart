@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:delwaqty/core/utils/poll_stream.dart';
 import 'package:delwaqty/core/utils/row_parsing.dart';
 import 'package:delwaqty/services/supabase/supabase_service.dart';
 import 'package:delwaqty/features/customer/ride/domain/entities/ride.dart';
@@ -19,6 +20,24 @@ class DeliveryTripTrackingSource {
   DeliveryTripTrackingSource(this._client);
   final SupabaseClient _client;
   static const _ridesTable = 'rides';
+
+  /// Named columns: the sensitive rides columns (pickup_otp,
+  /// cash_collected_by) are not readable by clients, so no star select.
+  static const _rideColumns =
+      'id,rider_id,driver_id,driver_name,driver_phone,driver_photo,vehicle_type,vehicle_plate,vehicle_color,pickup_latitude,pickup_longitude,pickup_address,dropoff_latitude,dropoff_longitude,dropoff_address,ride_type,status,fare,base_fare,distance_fare,time_fare,surge_multiplier,discount_amount,promo_code,payment_method,payment_status,cash_collected_at,currency,distance,estimated_minutes,driver_latitude,driver_longitude,created_at,matched_at,arrived_at,started_at,completed_at,cancelled_at,cancellation_reason,is_shared_trip,emergency_contact_id';
+  static const _pollInterval = Duration(seconds: 5);
+  static const _changeKeys = [
+    'status',
+    'driver_id',
+    'driver_latitude',
+    'driver_longitude',
+    'matched_at',
+    'arrived_at',
+    'started_at',
+    'completed_at',
+    'cancelled_at',
+    'cash_collected_at',
+  ];
 
   /// Throws [FormatException] when the row has no usable id; the stream
   /// skips such rows instead of failing the whole tracking view (25).
@@ -93,16 +112,24 @@ class DeliveryTripTrackingSource {
         .eq('id', rideId)
         .maybeSingle();
     if (first == null) throw StateError('ride_not_found');
-    yield* _client
-        .from(_ridesTable)
-        .stream(primaryKey: ['id'])
-        .eq('id', rideId)
-        .map((rows) {
-          if (rows.isEmpty) return null;
+    yield* pollingStream<Map<String, dynamic>?>(
+          interval: _pollInterval,
+          fetch: () => _client
+              .from(_ridesTable)
+              .select(_rideColumns)
+              .eq('id', rideId)
+              .maybeSingle(),
+          changed: (a, b) {
+            if (a == null || b == null) return a != b;
+            return _changeKeys.any((k) => a[k] != b[k]);
+          },
+        )
+        .map((row) {
+          if (row == null) return null;
           try {
-            return _rideFromRow(rows.first);
+            return _rideFromRow(row);
           } catch (e) {
-            debugPrint('Skipping bad ride row ${rows.first['id']}: $e');
+            debugPrint('Skipping bad ride row ${row['id']}: $e');
             return null;
           }
         })

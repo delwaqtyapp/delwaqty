@@ -4,6 +4,7 @@ import 'package:delwaqty/core/errors/commission_rate_reporting.dart';
 import 'package:delwaqty/core/utils/rpc_result.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:delwaqty/core/utils/poll_stream.dart';
 import 'package:delwaqty/services/supabase/supabase_service.dart';
 import 'package:delwaqty/features/customer/delivery/domain/entities/cash_collection.dart';
 import 'package:delwaqty/features/customer/delivery/domain/entities/delivery_order.dart';
@@ -647,20 +648,37 @@ class SupabaseDeliveryDataSource {
   /// customer's rating card listens to this, so it unlocks as soon as the
   /// captain's "تم التحصيل" stamp lands — no manual refresh (review #71).
   Stream<OrderDeliveryRide?> watchOrderDeliveryRide(String orderId) {
-    return _client
-        .from('rides')
-        .stream(primaryKey: ['id'])
-        .eq('order_id', orderId)
-        .map((rows) {
-          final eligible =
-              rows.where((r) => r['status'] != 'cancelled').toList()..sort(
+    // Polled (5 s) instead of a realtime stream: clients may no longer read
+    // the sensitive rides columns, which realtime would still carry.
+    return pollingStream<Map<String, dynamic>?>(
+      interval: const Duration(seconds: 5),
+      fetch: () async {
+        final rows = await _client
+            .from('rides')
+            .select(
+              'id,driver_id,driver_name,status,payment_method,'
+              'payment_status,cash_collected_at,created_at',
+            )
+            .eq('order_id', orderId);
+        final eligible =
+            (rows as List)
+                .map((r) => Map<String, dynamic>.from(r as Map))
+                .where((r) => r['status'] != 'cancelled')
+                .toList()
+              ..sort(
                 (a, b) => (b['created_at'] as String? ?? '').compareTo(
                   a['created_at'] as String? ?? '',
                 ),
               );
-          if (eligible.isEmpty) return null;
-          return OrderDeliveryRide.fromRow(eligible.first);
-        });
+        return eligible.isEmpty ? null : eligible.first;
+      },
+      changed: (a, b) {
+        if (a == null || b == null) return a != b;
+        return a['id'] != b['id'] ||
+            a['status'] != b['status'] ||
+            a['cash_collected_at'] != b['cash_collected_at'];
+      },
+    ).map((row) => row == null ? null : OrderDeliveryRide.fromRow(row));
   }
 }
 

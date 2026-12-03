@@ -2148,6 +2148,23 @@ class AppLocalizationsAr extends AppLocalizations {
   String get phoneShareDone => 'تمت مشاركة رقمك مع الكابتن للطلب ده.';
 
   @override
+  String get captainSharePhoneSetting => 'شارك رقمي مع العميل';
+
+  @override
+  String get captainSharePhoneSettingSubtitle =>
+      'مقفول في الأساس. لو فتحته، رقمك يظهر للعميل أثناء التوصيل.';
+
+  @override
+  String get captainPhoneShareTitle => 'نشارك رقمك مع العميل؟';
+
+  @override
+  String get captainPhoneShareBody =>
+      'العميل يقدر يتصل بك لو ما لقاش مكان الاستلام. نشاركه للطلب ده بس.';
+
+  @override
+  String get captainPhoneShareDone => 'تمت مشاركة رقمك مع العميل للطلب ده.';
+
+  @override
   String get currentLocation => 'الموقع الحالي';
 
   @override

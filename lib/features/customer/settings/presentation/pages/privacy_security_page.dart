@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
+import 'package:delwaqty/domain/enums/user_type.dart';
 import 'package:delwaqty/features/_shared/auth/data/saved_session_store.dart';
 import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
@@ -111,7 +112,8 @@ class PrivacySecurityPage extends ConsumerWidget {
     );
   }
 
-  /// Number sharing (640): opt-in, hidden by default.
+  /// Number sharing (640/644). One switch for both sides of an order; only
+  /// the wording follows the role, because everyone chooses for themselves.
   Widget _buildSharingTile(
     BuildContext context,
     WidgetRef ref,
@@ -121,6 +123,14 @@ class PrivacySecurityPage extends ConsumerWidget {
     final sharing = ref.watch(sharePhoneDuringOrdersProvider);
     final value = sharing.value ?? false;
     final failed = sharing.hasError;
+    final role = ref
+        .watch(authStateProvider)
+        .whenOrNull(authenticated: (u) => u.role);
+    // 1495: 'captain' is not a users.role value, and the delivery captains
+    // (UserType.delivery) open this same settings module from the driver
+    // shell - they were getting the customer wording on their own row.
+    final isCaptain =
+        role == UserType.driver.code || role == UserType.delivery.code;
 
     Future<void> toggle() async {
       try {
@@ -140,10 +150,14 @@ class PrivacySecurityPage extends ConsumerWidget {
     return _buildNavTile(
       context,
       icon: Icons.phone_iphone_rounded,
-      title: l10n.sharePhoneWithCaptain,
+      title: isCaptain
+          ? l10n.captainSharePhoneSetting
+          : l10n.sharePhoneWithCaptain,
       subtitle: failed
           ? l10n.somethingWentWrong
-          : l10n.sharePhoneWithCaptainSubtitle,
+          : (isCaptain
+                ? l10n.captainSharePhoneSettingSubtitle
+                : l10n.sharePhoneWithCaptainSubtitle),
       // A failed read must not look like "off": offer a retry instead of a
       // switch showing a state nobody verified.
       trailingWidget: failed

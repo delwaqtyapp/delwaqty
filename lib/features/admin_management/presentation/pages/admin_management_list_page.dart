@@ -8,6 +8,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:delwaqty/features/_shared/regions/presentation/widgets/region_picker_sheet.dart';
 import 'package:delwaqty/features/admin/domain/entities/admin_models.dart';
+import 'package:delwaqty/features/admin/financial/presentation/providers/admin_financial_providers.dart'
+    show adminIsOwnerProvider;
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/features/admin_management/domain/entities/admin_account.dart';
 import 'package:delwaqty/features/admin_management/presentation/providers/admin_management_providers.dart';
@@ -115,6 +117,14 @@ class _AdminManagementListPageState
           orElse: () => <String>[],
         );
 
+    // 649: the server refuses a create without ADMIN_CREATE. The entry point
+    // follows the same rule, so a delegate is never offered a button the RPC
+    // will reject. Fail closed while either check is still loading.
+    final isOwner = ref.watch(adminIsOwnerProvider).value ?? false;
+    final perms =
+        ref.watch(myAdminPermissionsProvider).value ?? const <String>{};
+    final canCreateAdmin = isOwner || perms.contains('ADMIN_CREATE');
+
     return Scaffold(
       appBar: AppBar(
         title: Text(loc.adminMgmtList),
@@ -127,11 +137,12 @@ class _AdminManagementListPageState
               ref.invalidate(adminsSearchProvider);
             },
           ),
-          IconButton(
-            icon: const Icon(Icons.person_add),
-            tooltip: loc.adminMgmtCreate,
-            onPressed: () => _openCreateDialog(context, ref),
-          ),
+          if (canCreateAdmin)
+            IconButton(
+              icon: const Icon(Icons.person_add),
+              tooltip: loc.adminMgmtCreate,
+              onPressed: () => _openCreateDialog(context, ref),
+            ),
         ],
       ),
       body: Column(

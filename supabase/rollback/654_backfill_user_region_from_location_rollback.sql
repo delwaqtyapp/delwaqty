@@ -1,0 +1,23 @@
+-- Rollback for 654.
+--
+-- The helper function is dropped here. The DATA is additive and is NOT deleted
+-- automatically: the backfill writes source='detected', which is also the code
+-- the app writes when it detects a region, so a blanket delete would remove
+-- genuine app-detected preferences as well.
+--
+-- If a full data rollback is really wanted, run the DELETE below by hand with a
+-- cutoff timestamp captured at apply time, and only if no app-side detection
+-- has run since:
+--
+--   DELETE FROM public.user_region_preferences
+--    WHERE source = 'detected'
+--      AND updated_at >= '<apply timestamp>'::timestamptz
+--      AND updated_at <  '<apply timestamp + migration window>'::timestamptz;
+--
+-- Leaving the rows in place is the safe default: they are ordinary detected
+-- preferences, they never override a manual or verified choice, and the app
+-- would write the same row on the user's next launch.
+--
+-- No top-level BEGIN/COMMIT here (the applier wraps the batch).
+
+DROP FUNCTION IF EXISTS public._backfill_user_region_preferences(integer);

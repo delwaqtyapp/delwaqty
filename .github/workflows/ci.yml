@@ -215,6 +215,11 @@ jobs:
           -f supabase/tests/649_admin_create_requires_grant_test.sql
           -f supabase/tests/651_default_admin_permissions_single_source_test.sql
           -f supabase/tests/652_thread_region_into_permission_checks_test.sql
+          -f supabase/tests/654_backfill_user_region_from_location_test.sql
+          -f supabase/tests/655_row_permission_requires_unscoped_grant_test.sql
+          -f supabase/tests/658_approval_exec_requires_grant_test.sql
+          -f supabase/tests/661_sanction_revoke_requires_grant_test.sql
+          -f supabase/tests/665_delivery_status_scopes_ride_region_test.sql
           -f supabase/tests/620_chat_sender_role_clamp_test.sql
           -f supabase/tests/621_admin_delete_chat_scope_test.sql
           -f supabase/tests/622_review_reviewer_avatar_test.sql

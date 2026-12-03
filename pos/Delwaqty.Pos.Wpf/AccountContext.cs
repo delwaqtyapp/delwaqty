@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Net.Http;
+using System.Text.Json;
 using System.Threading.Tasks;
 using Delwaqty.Pos.Core.Auth;
 using Delwaqty.Pos.Core.Licensing;
@@ -151,6 +152,62 @@ namespace Delwaqty.Pos.Wpf
             Subscription = null;
             Rpc.AccessToken = null;
             SealedCredentialStore.Clear(_credPath);
+        }
+
+        /// <summary>The shop this account owns, or null for a standalone buyer.</summary>
+        public sealed class ShopProfile
+        {
+            public string Id;
+            public string Name;
+            public string Type;
+            public string Phone;
+            public string Address;
+        }
+
+        /// <summary>
+        /// Resolve the account's shop (resolve_my_merchant) and read its public
+        /// profile. Null means the account has no merchant yet: the cashier then
+        /// runs local-only until the account becomes a merchant.
+        /// </summary>
+        public async Task<ShopProfile> LoadShopAsync()
+        {
+            if (!SignedIn) return null;
+            try
+            {
+                var idJson = await Rpc.RpcAsync("resolve_my_merchant", "{}").ConfigureAwait(true);
+                var raw = (idJson ?? "").Trim().Trim(QuoteChar);
+                Guid id;
+                if (!Guid.TryParse(raw, out id)) return null;
+                var shopId = id.ToString("D");
+                var json = await Rpc.RestGetAsync("merchants?select=id,name,type,phone,address&id=eq." + shopId)
+                    .ConfigureAwait(true);
+                using (var doc = JsonDocument.Parse(json))
+                {
+                    if (doc.RootElement.ValueKind != JsonValueKind.Array || doc.RootElement.GetArrayLength() == 0)
+                        return null;
+                    var el = doc.RootElement[0];
+                    return new ShopProfile
+                    {
+                        Id = shopId,
+                        Name = Str(el, "name"),
+                        Type = Str(el, "type"),
+                        Phone = Str(el, "phone"),
+                        Address = Str(el, "address"),
+                    };
+                }
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private const char QuoteChar = (char)34;
+
+        private static string Str(JsonElement el, string name)
+        {
+            JsonElement v;
+            return el.TryGetProperty(name, out v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
         }
 
         /// <summary>What the app should show right now.</summary>

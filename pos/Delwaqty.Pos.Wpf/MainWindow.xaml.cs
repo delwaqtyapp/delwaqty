@@ -38,6 +38,9 @@ namespace Delwaqty.Pos.Wpf
 
         private readonly ActivationService _activation;
         private readonly ActivationState _state;
+        /// <summary>Set by the account-first startup: used to keep the clock
+        /// and the subscription fresh while running local-only.</summary>
+        internal AccountContext Accounts;
         private readonly HashSet<string> _loggedFailures = new HashSet<string>();
         private readonly string _dataDir;   // the merchant+flavor scope dir (#116)
 
@@ -369,7 +372,7 @@ namespace Delwaqty.Pos.Wpf
 
         private void AddProduct_Click(object sender, RoutedEventArgs e)
         {
-            var creator = new ProductCreator(_sync, _state.MerchantId);
+            var creator = new ProductCreator(_sync, _state.MerchantId, _state.LocalOnly);
             var dlg = new AddProductDialog(creator, _products, EnsureSession) { Owner = this };
             if (dlg.ShowDialog() == true)
             {
@@ -594,6 +597,19 @@ namespace Delwaqty.Pos.Wpf
 
         private async System.Threading.Tasks.Task SyncNow()
         {
+            if (_state.LocalOnly)
+            {
+                // Standalone buyer: the subscription and the clock still sync
+                // (that is the account level), but there is no shop to push
+                // orders or pull a catalog for until the account becomes a
+                // merchant. Selling, printing and the local journal all work.
+                if (Accounts != null) await Accounts.RefreshAsync();
+                var clockBlocked = Accounts != null && Accounts.ClockDecision != null && !Accounts.ClockDecision.AllowUse;
+                var localMode = clockBlocked ? PosMode.Locked : LicenseGuard.Evaluate(_state, DateTimeOffset.UtcNow);
+                if (localMode != _mode) { _mode = localMode; ApplyMode(); }
+                UpdateSyncBadge();
+                return;
+            }
             if (_syncing) return;
             _syncing = true;
             try

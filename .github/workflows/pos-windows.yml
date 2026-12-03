@@ -197,7 +197,7 @@ jobs:
           }
           "shipped binaries clean of tour markers; positive control passed"
 
-      - name: Capture the activation window (normal build, first run)
+      - name: Capture the login window (normal build, first run)
         shell: pwsh
         run: |
           try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { "display resolution unchanged: $($_.Exception.Message)" }
@@ -213,7 +213,7 @@ jobs:
           $bmp = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
           $g = [System.Drawing.Graphics]::FromImage($bmp)
           $g.CopyFromScreen($bounds.Left, $bounds.Top, 0, 0, $bmp.Size)
-          $bmp.Save((Join-Path $PWD "screenshots\window-activation.png"), [System.Drawing.Imaging.ImageFormat]::Png)
+          $bmp.Save((Join-Path $PWD "screenshots\window-login.png"), [System.Drawing.Imaging.ImageFormat]::Png)
           $g.Dispose(); $bmp.Dispose()
           $proc.Kill()
 

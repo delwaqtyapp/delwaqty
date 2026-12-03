@@ -80,6 +80,25 @@ namespace Delwaqty.Pos.Core.Sync
                 ",\"p_closing_cash\":" + closingCash.ToString(System.Globalization.CultureInfo.InvariantCulture) + "}");
         }
 
+        /// <summary>PostgREST read (GET). Returns the raw JSON body.</summary>
+        public async Task<string> RestGetAsync(string pathAndQuery)
+        {
+            using (var req = new HttpRequestMessage(HttpMethod.Get, _baseUrl + "/rest/v1/" + pathAndQuery))
+            {
+                req.Headers.Add("apikey", _anonKey);
+                if (AccessToken != null)
+                    req.Headers.Authorization =
+                        new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", AccessToken);
+                using (var res = await _http.SendAsync(req).ConfigureAwait(false))
+                {
+                    var text = await res.Content.ReadAsStringAsync().ConfigureAwait(false);
+                    if (!res.IsSuccessStatusCode)
+                        throw new InvalidOperationException("GET " + pathAndQuery + " failed: " + (int)res.StatusCode + " " + text);
+                    return text;
+                }
+            }
+        }
+
         /// <summary>PostgREST insert/update. Returns the representation when prefer is return=representation.</summary>
         public async Task<string> RestWriteAsync(string method, string pathAndQuery, string bodyJson, string prefer)
         {

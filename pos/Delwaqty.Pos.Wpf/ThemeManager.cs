@@ -139,6 +139,17 @@ namespace Delwaqty.Pos.Wpf
             return new ImageBrush(img) { Stretch = Stretch.UniformToFill };
         }
 
+        /// <summary>Applies the palette to Application.Resources with no window, for screens
+        /// that open before MainWindow (sign-in, buy, lock). Idempotent. Call it from
+        /// App.OnStartup before the first window; rootDir is the data root when already known
+        /// (null keeps the current one, and the saved theme.txt is then simply not read yet).</summary>
+        public static void InitForStartup(string rootDir = null)
+        {
+            if (!string.IsNullOrEmpty(rootDir)) _rootDir = rootDir;
+            _day = ResolveDay();
+            Apply(null, _day);
+        }
+
         public static void Apply(Window w, bool day)
         {
             var r = new Dictionary<string, object>();
@@ -202,9 +213,10 @@ namespace Delwaqty.Pos.Wpf
             // opened later (payment, receipt, ...) pick the same brushes.
             foreach (var kv in r)
             {
-                w.Resources[kv.Key] = kv.Value;
+                if (w != null) w.Resources[kv.Key] = kv.Value;
                 if (Application.Current != null) Application.Current.Resources[kv.Key] = kv.Value;
             }
+            if (w == null) return;
             var b = w.FindName("ThemeButton") as Button;
             if (b != null) b.Content = day ? "🌙" : "☀";
         }

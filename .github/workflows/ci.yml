@@ -215,6 +215,7 @@ jobs:
           -f supabase/tests/649_admin_create_requires_grant_test.sql
           -f supabase/tests/651_default_admin_permissions_single_source_test.sql
           -f supabase/tests/652_thread_region_into_permission_checks_test.sql
+          -f supabase/tests/653_deliveries_view_recipient_phone_identity_mask_test.sql
           -f supabase/tests/654_backfill_user_region_from_location_test.sql
           -f supabase/tests/655_row_permission_requires_unscoped_grant_test.sql
           -f supabase/tests/658_approval_exec_requires_grant_test.sql

@@ -61,7 +61,10 @@ jobs:
           # back), which a restore cannot replay as postgres. Ownership and ACLs
           # are not what the harnesses test: the template only has to carry the
           # auth/storage schemas and the app schema from 000..430.
-          pg_dump "$ADMIN_URL" -Fc -f /tmp/bare.dump
+          # Only the schemas the app migrations touch: auth (GoTrue), storage and
+          # extensions. realtime and vault are not referenced by 000..430 and
+          # their objects need owner rights the restore cannot have.
+          pg_dump "$ADMIN_URL" --schema=auth --schema=storage --schema=extensions -Fc -f /tmp/bare.dump
           psql "$ADMIN_URL" -v ON_ERROR_STOP=1 -c 'CREATE DATABASE h435_template'
           pg_restore --no-owner --no-acl -d postgresql://postgres:postgres@localhost:54322/h435_template /tmp/bare.dump
 

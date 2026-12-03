@@ -6,7 +6,10 @@ on:
     branches: [master]
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # PRs cancel their own earlier heads; a master push must never be cancelled by
+  # the next merge, which is how 9bb9059a and 63335d8f ended up verified by
+  # CodeQL alone while their CI/CD runs were killed seconds after starting.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 env:
   FLUTTER_VERSION: '3.50.1'
   JAVA_VERSION: '17'

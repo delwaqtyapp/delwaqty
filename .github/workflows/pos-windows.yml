@@ -229,7 +229,7 @@ jobs:
           New-Item -ItemType Directory -Force $env:DELWAQTY_TOUR_DIR | Out-Null
           $proc = Start-Process (Join-Path $PWD "publish\tour-net8\DelwaqtyShopPos.exe") -PassThru
           $bounds = [System.Windows.Forms.SystemInformation]::VirtualScreen
-          $slugs = @("tab-sales","tab-inventory","tab-customers","tab-shifts","tab-settings","dialog-payment","dialog-addproduct","dialog-receipt")
+          $slugs = @("tab-sales","tab-inventory","tab-customers","tab-shifts","tab-settings","dialog-payment","dialog-addproduct","dialog-receipt","screen-auth","screen-signup","screen-buy","screen-subscription","screen-owner")
           foreach ($slug in $slugs) {
             $ready = Join-Path $env:DELWAQTY_TOUR_DIR "ready-$slug"
             $deadline = (Get-Date).AddSeconds(60)
@@ -251,7 +251,7 @@ jobs:
           }
           $proc.Kill()
           $count = (Get-ChildItem screenshots\*.png).Count
-          if ($count -lt 9) { throw "expected at least 9 screenshots, got $count" }
+          if ($count -lt 14) { throw "expected at least 14 screenshots, got $count" }
 
       - name: Add first-run README and zip the net8 build
         shell: pwsh

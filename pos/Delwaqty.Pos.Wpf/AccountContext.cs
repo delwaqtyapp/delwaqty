@@ -1,0 +1,162 @@
+using System;
+using System.IO;
+using System.Net.Http;
+using System.Threading.Tasks;
+using Delwaqty.Pos.Core.Auth;
+using Delwaqty.Pos.Core.Licensing;
+using Delwaqty.Pos.Core.Protection;
+using Delwaqty.Pos.Core.Sync;
+using Delwaqty.Pos.Core.Time;
+
+namespace Delwaqty.Pos.Wpf
+{
+    /// <summary>
+    /// Everything the account screens share: the auth client, the RPC client,
+    /// the subscription surface and the trusted clock. One instance per app
+    /// run, handed to the login, buy, status and owner windows so they never
+    /// each build their own HTTP stack or their own clock state.
+    ///
+    /// The refresh token is sealed with DPAPI (per-install device key), so a
+    /// copied data folder cannot sign in on another PC.
+    /// </summary>
+    internal sealed class AccountContext
+    {
+        public readonly AccountService Accounts;
+        public readonly SyncClient Rpc;
+        public readonly SubscriptionClient Subscriptions;
+        public readonly ServerClockGuard Clock;
+
+        private readonly string _credPath;
+        private readonly ILocalProtector _protector;
+
+        public AuthSession Session { get; private set; }
+        public SubscriptionInfo Subscription { get; private set; }
+        public ClockDecision ClockDecision { get; private set; }
+        public CashierCatalog Catalog { get; private set; }
+
+        public AccountContext(string dataDir)
+        {
+            var http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
+            Accounts = new AccountService(PosConfig.SupabaseUrl, PosConfig.SupabaseAnonKey, http);
+            Rpc = new SyncClient(PosConfig.SupabaseUrl, PosConfig.SupabaseAnonKey, http);
+            Subscriptions = new SubscriptionClient(Rpc);
+            Clock = new ServerClockGuard(dataDir, DeviceKeyStore.GetOrCreate(dataDir), DeviceId.GetOrCreate(dataDir));
+            _credPath = Path.Combine(dataDir, "account.cred");
+            _protector = LocalProtector.ForPurpose("account-cred");
+        }
+
+        public bool SignedIn { get { return Session != null; } }
+
+        /// <summary>Take a fresh session and persist its refresh token.</summary>
+        public void Adopt(AuthSession session)
+        {
+            Session = session;
+            Rpc.AccessToken = session == null ? null : session.AccessToken;
+            if (session != null && !string.IsNullOrEmpty(session.RefreshToken))
+                SealedCredentialStore.Save(_credPath, session.RefreshToken, session.Email, _protector);
+        }
+
+        public async Task<LoginResult> SignInAsync(string identifier, string password)
+        {
+            var res = await Accounts.SignInAsync(identifier, password).ConfigureAwait(true);
+            if (res.Ok)
+            {
+                Adopt(res.Session);
+                await AfterSignInAsync().ConfigureAwait(true);
+            }
+            return res;
+        }
+
+        public async Task<SignUpResult> SignUpAsync(string email, string password, string fullName,
+            string phone, string username)
+        {
+            var res = await Accounts.SignUpAsync(email, password, fullName, phone).ConfigureAwait(true);
+            if (res.Ok && res.Session != null)
+            {
+                Adopt(res.Session);
+                if (!string.IsNullOrEmpty(username))
+                    await Accounts.SetUsernameAsync(res.Session, username).ConfigureAwait(true);
+                await AfterSignInAsync().ConfigureAwait(true);
+            }
+            return res;
+        }
+
+        private async Task AfterSignInAsync()
+        {
+            try { await Subscriptions.RegisterAccountAsync().ConfigureAwait(true); }
+            catch { /* the label is cosmetic; never block sign-in on it */ }
+            await RefreshAsync().ConfigureAwait(true);
+        }
+
+        /// <summary>Re-read the subscription and re-anchor the clock. Never throws.</summary>
+        public async Task RefreshAsync()
+        {
+            try { Subscription = await Subscriptions.MySubscriptionAsync().ConfigureAwait(true); }
+            catch { Subscription = null; }
+            await SyncNowAsync().ConfigureAwait(true);
+        }
+
+        public async Task<ClockDecision> SyncNowAsync()
+        {
+            try { ClockDecision = await Subscriptions.SyncClockAsync(Clock).ConfigureAwait(true); }
+            catch { ClockDecision = Clock.Evaluate(); }
+            return ClockDecision;
+        }
+
+        public async Task<CashierCatalog> LoadCatalogAsync()
+        {
+            try { Catalog = await Subscriptions.FetchCatalogAsync().ConfigureAwait(true); }
+            catch { Catalog = null; }
+            return Catalog;
+        }
+
+        public async Task<ActivationResult> RedeemCodeAsync(string code)
+        {
+            var res = await Subscriptions.RedeemCodeAsync(code).ConfigureAwait(true);
+            if (res.Ok) await RefreshAsync().ConfigureAwait(true);
+            return res;
+        }
+
+        public Task<ActivationResult> OwnerActivateAsync(string identifier, int? months)
+        {
+            return Subscriptions.OwnerActivateAsync(identifier, months);
+        }
+
+        public Task<ActivationResult> OwnerCreateCodeAsync(int? months)
+        {
+            return Subscriptions.OwnerCreateCodeAsync(months);
+        }
+
+        /// <summary>Restore a sealed session at startup. Never throws.</summary>
+        public bool TryRestoreSession()
+        {
+            try
+            {
+                string refresh, email;
+                if (!SealedCredentialStore.TryLoad(_credPath, _protector, out refresh, out email)) return false;
+                var res = Accounts.RefreshAsync(refresh).GetAwaiter().GetResult();
+                if (!res.Ok) return false;
+                Adopt(res.Session);
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        public void SignOut()
+        {
+            Session = null;
+            Subscription = null;
+            Rpc.AccessToken = null;
+            SealedCredentialStore.Clear(_credPath);
+        }
+
+        /// <summary>What the app should show right now.</summary>
+        public StartupDecision Decide()
+        {
+            return StartupGate.Decide(SignedIn, ClockDecision ?? Clock.Evaluate(), Subscription);
+        }
+    }
+}

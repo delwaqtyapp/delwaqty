@@ -1,0 +1,66 @@
+<Window x:Class="Delwaqty.Pos.Wpf.BuyWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="دلوقتي كاشير - شراء البرنامج" Height="760" Width="1000"
+        Icon="Assets/delwaqty.ico" FlowDirection="RightToLeft" WindowStartupLocation="CenterOwner"
+        ResizeMode="NoResize" FontFamily="Segoe UI" FontSize="15" Background="#1B1035">
+    <Grid Margin="20">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*"/>
+            <ColumnDefinition Width="*"/>
+        </Grid.ColumnDefinitions>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
+        <TextBlock Grid.Row="0" Grid.ColumnSpan="2" Text="شراء البرنامج" Foreground="White" FontSize="28"
+                   FontWeight="Bold" HorizontalAlignment="Center" Margin="0,0,0,4"/>
+        <TextBlock Grid.Row="0" Grid.ColumnSpan="2" Text="اختر الباقة المناسبة وفعّل كاشير دلوقتي على جهازك"
+                   Foreground="#B9A7E6" HorizontalAlignment="Center" Margin="0,40,0,14"/>
+
+        <Border Grid.Row="1" Grid.Column="0" Background="#241547" CornerRadius="14" Padding="16" Margin="0,0,8,0">
+            <StackPanel>
+                <TextBlock Text="الباقات" Foreground="White" FontSize="20" FontWeight="Bold" Margin="0,0,0,10"/>
+                <StackPanel x:Name="PlansPanel"/>
+            </StackPanel>
+        </Border>
+
+        <StackPanel Grid.Row="1" Grid.Column="1" Margin="8,0,0,0">
+            <Border Background="#241547" CornerRadius="14" Padding="16" Margin="0,0,0,12">
+                <StackPanel>
+                    <TextBlock Text="خطوات شراء وتفعيل البرنامج" Foreground="White" FontSize="18" FontWeight="Bold" Margin="0,0,0,10"/>
+                    <TextBlock Foreground="#D9CFF5" TextWrapping="Wrap" Margin="0,0,0,6" Text="١. اختر الباقة المناسبة لك."/>
+                    <TextBlock Foreground="#D9CFF5" TextWrapping="Wrap" Margin="0,0,0,6" Text="٢. أرسل المبلغ عبر فودافون كاش أو إنستاباي."/>
+                    <TextBlock Foreground="#D9CFF5" TextWrapping="Wrap" Margin="0,0,0,6" Text="٣. أرسل إثبات الدفع إلى الدعم عبر واتساب."/>
+                    <TextBlock Foreground="#D9CFF5" TextWrapping="Wrap" Text="٤. يفعّل فريق الدعم الاشتراك ويظهر لك كود التفعيل."/>
+                </StackPanel>
+            </Border>
+
+            <Border Background="#2E7D32" CornerRadius="14" Padding="16" Margin="0,0,0,12">
+                <StackPanel>
+                    <TextBlock Text="الدعم الفني" Foreground="White" FontSize="18" FontWeight="Bold"/>
+                    <TextBlock Text="للتواصل وإرسال الدفع عبر واتساب" Foreground="#C8E6C9" Margin="0,4,0,8"/>
+                    <TextBlock x:Name="SupportText" Text="—" Foreground="White" FontSize="24" FontWeight="Bold"
+                               FlowDirection="LeftToRight" HorizontalAlignment="Center"/>
+                </StackPanel>
+            </Border>
+
+            <Border Background="#241547" CornerRadius="14" Padding="16">
+                <StackPanel>
+                    <TextBlock Text="أدخل كود الاشتراك" Foreground="White" FontSize="18" FontWeight="Bold" Margin="0,0,0,10"/>
+                    <StackPanel Orientation="Horizontal">
+                        <Button x:Name="RedeemButton" Content="تفعيل" Width="110" Height="42" Background="#F5B942"
+                                Foreground="#1B1035" FontWeight="Bold" FontSize="17" BorderThickness="0" Click="Redeem_Click" Margin="0,0,8,0"/>
+                        <TextBox x:Name="CodeBox" Height="42" Padding="8" FlowDirection="LeftToRight" VerticalContentAlignment="Center" Width="260"/>
+                    </StackPanel>
+                    <TextBlock x:Name="CodeMessage" Foreground="#FFD180" TextWrapping="Wrap" Margin="0,10,0,0"/>
+                </StackPanel>
+            </Border>
+
+            <Button x:Name="OwnerButton" Content="تفعيل اشتراك لعميل (خاص بمالك النظام فقط)" Height="42" Margin="0,12,0,0"
+                    Background="Transparent" Foreground="#D9CFF5" BorderBrush="#4B3A82" BorderThickness="1"
+                    Visibility="Collapsed" Click="Owner_Click"/>
+        </StackPanel>
+    </Grid>
+</Window>

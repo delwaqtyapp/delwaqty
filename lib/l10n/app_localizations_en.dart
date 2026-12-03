@@ -1901,7 +1901,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get favoriteMerchants => 'Merchants';
 
   @override
-  String get favoriteProviders => 'Providers';
+  String get favoriteProviders => 'Merchants (services)';
 
   @override
   String get favoriteProducts => 'Products';
@@ -1915,7 +1915,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get noFavoriteProvidersMessage =>
-      'Tap the heart on any service provider to save it here.';
+      'Tap the heart on any merchant to save it here.';
 
   @override
   String get noFavoriteMerchantsMessage =>
@@ -3755,7 +3755,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get dataSharingInfo =>
-      'Your data is only shared with service providers as needed';
+      'Your data is only shared with merchants as needed';
 
   @override
   String get shareWithDriver => 'Share with Driver';
@@ -3945,7 +3945,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get suggestionAppDriver => 'Captain';
 
   @override
-  String get suggestionAppProvider => 'Provider';
+  String get suggestionAppProvider => 'Merchant';
 
   @override
   String get suggestionAppAdmin => 'Admin';
@@ -4375,7 +4375,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get chatOriginAdmin => 'From management';
 
   @override
-  String get chatOriginProvider => 'Service provider';
+  String get chatOriginProvider => 'Merchant (services)';
 
   @override
   String get originTag => 'Opened by';
@@ -4636,10 +4636,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get getDirections => 'Get Directions';
 
   @override
-  String get similarMerchants => 'Similar Providers';
+  String get similarMerchants => 'Similar Merchants';
 
   @override
-  String get noSimilarMerchants => 'No similar providers found';
+  String get noSimilarMerchants => 'No similar merchants found';
 
   @override
   String get businessInfo => 'Business Info';
@@ -4832,7 +4832,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get userTypeDriverDesc => 'Deliver orders and earn with Delwaqty';
 
   @override
-  String get userTypeProvider => 'Service Provider';
+  String get userTypeProvider => 'Merchant';
 
   @override
   String get userTypeProviderDesc => 'Offer your services professionally';
@@ -5104,7 +5104,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get adminMerchantIntelligence => 'Merchant Intelligence';
 
   @override
-  String get adminProviderIntelligence => 'Provider Intelligence';
+  String get adminProviderIntelligence => 'Merchant Intelligence';
 
   @override
   String get adminSettingsPage => 'Settings';
@@ -5281,7 +5281,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get commissionAccountDriver => 'Drivers';
 
   @override
-  String get commissionAccountProvider => 'Providers';
+  String get commissionAccountProvider => 'Merchants';
 
   @override
   String get commissionAccountMerchant => 'Merchants';
@@ -5889,7 +5889,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get merchantsByType => 'Merchants by type';
 
   @override
-  String get providersByCategory => 'Providers by category';
+  String get providersByCategory => 'Merchants by category';
 
   @override
   String get bookingsByCategory => 'Bookings by category';
@@ -6059,19 +6059,19 @@ class AppLocalizationsEn extends AppLocalizations {
   String get bookingErrorTryAgain => 'Error, try again';
 
   @override
-  String get chooseServiceProvider => 'Choose service provider';
+  String get chooseServiceProvider => 'Choose merchant';
 
   @override
   String get errorTitle => 'Error';
 
   @override
-  String get failedToLoadProviders => 'Failed to load service providers';
+  String get failedToLoadProviders => 'Failed to load merchants';
 
   @override
-  String get noProvidersAvailable => 'No providers available';
+  String get noProvidersAvailable => 'No merchants available';
 
   @override
-  String get noAvailableProviders => 'No available service providers found';
+  String get noAvailableProviders => 'No available merchants found';
 
   @override
   String get dateAndTimeOfBooking => 'Date and time of booking';
@@ -6824,7 +6824,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get accountType => 'Account Type';
 
   @override
-  String get provider => 'Provider';
+  String get provider => 'Merchant';
+
+  @override
+  String get providerAdminLabel => 'Merchant (services)';
 
   @override
   String get note => 'Note';
@@ -6956,11 +6959,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String get myRequests => 'My requests';
 
   @override
-  String get noProvidersFound => 'No providers found';
+  String get noProvidersFound => 'No merchants found';
 
   @override
   String get noProvidersNearby =>
-      'No providers near you. Try a larger radius or check back later';
+      'No merchants near you. Try a larger radius or check back later';
 
   @override
   String get searchRadius => 'Search radius';
@@ -7005,7 +7008,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get seatsLabel => 'seats';
 
   @override
-  String get rateProvider => 'Rate your provider';
+  String get rateProvider => 'Rate your merchant';
 
   @override
   String get rateService => 'Rate this service';
@@ -7249,11 +7252,11 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get selectServiceProvider => 'Choose a service provider';
+  String get selectServiceProvider => 'Choose a merchant';
 
   @override
   String get noProvidersDescription =>
-      'No service providers were found for this category.';
+      'No merchants were found for this category.';
 
   @override
   String get bookingDateTime => 'Booking date and time';
@@ -7671,11 +7674,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get requireProviderDocumentsTitle =>
-      'Require Provider & Merchant Store Documents';
+      'Require Merchant Store Documents';
 
   @override
   String get requireProviderDocumentsSubtitle =>
-      'When disabled, restaurants and service providers can register and operate immediately without uploading store papers.';
+      'When disabled, restaurants and merchants can register and operate immediately without uploading store papers.';
 
   @override
   String get ownerExclusiveControlBadge => 'Owner Exclusive Authority';
@@ -8079,7 +8082,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get deliveryDriver => 'Delivery Driver';
 
   @override
-  String get serviceProvider => 'Service Provider';
+  String get serviceProvider => 'Merchant';
 
   @override
   String get lowPriority => 'Low';
@@ -8648,7 +8651,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'This invitation is no longer active. Contact support if you need help.';
 
   @override
-  String get appInvitationProvider => 'Delwaqty Provider';
+  String get appInvitationProvider => 'Delwaqty Merchant';
 
   @override
   String get appInvitationDriver => 'Delwaqty Delivery';
@@ -8690,14 +8693,14 @@ class AppLocalizationsEn extends AppLocalizations {
       'Downloading an app does not grant a role. Access follows your current account approval. Android installation permission may be required.';
 
   @override
-  String get adminProviderPricing => 'Provider Pricing';
+  String get adminProviderPricing => 'Merchant Pricing';
 
   @override
   String get adminProviderPricingDesc =>
-      'Set hourly and fixed rates for home-service providers and category defaults';
+      'Set hourly and fixed rates for home-service merchants and category defaults';
 
   @override
-  String get providerPricingTabProviders => 'Providers';
+  String get providerPricingTabProviders => 'Merchants';
 
   @override
   String get providerPricingTabCategories => 'Category defaults';
@@ -8742,7 +8745,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get providerPricingFailed => 'Could not update pricing';
 
   @override
-  String get providerPricingEmpty => 'No providers in your scope';
+  String get providerPricingEmpty => 'No merchants in your scope';
 
   @override
   String get providerPricingReadOnlyHint =>
@@ -9528,7 +9531,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get workRequestTypeMerchant => 'Merchant';
 
   @override
-  String get workRequestTypeProvider => 'Service provider';
+  String get workRequestTypeProvider => 'Merchant (services)';
 
   @override
   String get workRequestTypeDriver => 'Delivery captain';
@@ -9540,8 +9543,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get workRequestViewIdCard => 'View national ID photo';
 
   @override
-  String get workRequestNoIdCard =>
-      'No ID photo (not required for service providers)';
+  String get workRequestNoIdCard => 'No ID photo (not required for merchants)';
 
   @override
   String get workRequestOptionalDocs => 'Optional documents sent';
@@ -9937,7 +9939,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get workRoleMerchant => 'a merchant';
 
   @override
-  String get workRoleProvider => 'a service provider';
+  String get workRoleProvider => 'a merchant';
 
   @override
   String get workApprovedDownloadDriver => 'Download the captain app';
@@ -9946,7 +9948,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get workApprovedDownloadMerchant => 'Download the merchant app';
 
   @override
-  String get workApprovedDownloadProvider => 'Download the provider app';
+  String get workApprovedDownloadProvider => 'Download the merchant app';
 
   @override
   String get saveAccountPromptTitle => 'Save this account on this device?';
@@ -11449,7 +11451,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get myRolesAppDriver => 'DelwaQty Delivery';
 
   @override
-  String get myRolesAppProvider => 'DelwaQty Providers';
+  String get myRolesAppProvider => 'DelwaQty Merchant';
 
   @override
   String myRolesOpenAppStore(String app) {
@@ -11847,7 +11849,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get extraRoleDelivery => 'Delivery captain';
 
   @override
-  String get extraRoleProvider => 'Service provider';
+  String get extraRoleProvider => 'Merchant (services)';
 
   @override
   String get extraRoleRemoveTitle => 'Remove this role?';

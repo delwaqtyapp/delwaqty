@@ -233,7 +233,7 @@ String _complaintTypeLabel(AppLocalizations l10n, String type) {
     case 'customer':
       return l10n.customer;
     case 'provider':
-      return l10n.provider;
+      return l10n.providerAdminLabel;
     case 'other':
       return l10n.other;
     default:

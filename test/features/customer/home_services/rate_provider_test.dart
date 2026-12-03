@@ -99,12 +99,12 @@ Future<void> _pump(
 }
 
 void main() {
-  testWidgets('a completed booking offers "Rate your provider"', (
+  testWidgets('a completed booking offers "Rate your merchant"', (
     tester,
   ) async {
     await _pump(tester, bookings: [_booking('b1', BookingStatus.completed)]);
 
-    expect(find.text('Rate your provider'), findsOneWidget);
+    expect(find.text('Rate your merchant'), findsOneWidget);
     expect(find.text('Cancel'), findsNothing);
   });
 
@@ -121,7 +121,7 @@ void main() {
       },
     );
 
-    expect(find.text('Rate your provider'), findsNothing);
+    expect(find.text('Rate your merchant'), findsNothing);
     expect(find.text('Edit'), findsOneWidget);
   });
 
@@ -136,7 +136,7 @@ void main() {
       ],
     );
 
-    expect(find.text('Rate your provider'), findsNothing);
+    expect(find.text('Rate your merchant'), findsNothing);
     expect(find.text('Cancel'), findsOneWidget);
   });
 
@@ -156,7 +156,7 @@ void main() {
       },
     );
 
-    expect(find.text('Rate your provider'), findsOneWidget);
+    expect(find.text('Rate your merchant'), findsOneWidget);
     expect(find.text('Edit'), findsOneWidget);
   });
 
@@ -165,7 +165,7 @@ void main() {
   ) async {
     await _pump(tester, bookings: [_booking('b1', BookingStatus.completed)]);
 
-    await tester.tap(find.text('Rate your provider'));
+    await tester.tap(find.text('Rate your merchant'));
     await tester.pumpAndSettle();
 
     expect(find.text('Plumbing · Provider prov-1'), findsOneWidget);
@@ -240,7 +240,7 @@ void main() {
       reviewsPending: true,
     );
 
-    expect(find.text('Rate your provider'), findsNothing);
+    expect(find.text('Rate your merchant'), findsNothing);
     expect(find.text('Edit'), findsNothing);
     expect(find.byType(CircularProgressIndicator), findsOneWidget);
   });
@@ -253,7 +253,7 @@ void main() {
       reviewsFail: true,
     );
 
-    expect(find.text('Rate your provider'), findsNothing);
+    expect(find.text('Rate your merchant'), findsNothing);
     expect(find.text('Edit'), findsNothing);
     expect(find.byType(CircularProgressIndicator), findsNothing);
     expect(find.text('Retry'), findsOneWidget);

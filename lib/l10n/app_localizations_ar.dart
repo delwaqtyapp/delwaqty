@@ -1891,7 +1891,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get favoriteMerchants => 'المتاجر';
 
   @override
-  String get favoriteProviders => 'مقدمو الخدمة';
+  String get favoriteProviders => 'التجار';
 
   @override
   String get favoriteProducts => 'المنتجات';
@@ -1905,7 +1905,7 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get noFavoriteProvidersMessage =>
-      'اضغط على أيقونة القلب على أي مقدم خدمة واحفظه هنا.';
+      'اضغط على أيقونة القلب على أي تاجر واحفظه هنا.';
 
   @override
   String get noFavoriteMerchantsMessage =>
@@ -3729,8 +3729,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get dataSharingDescription => 'التحكم في كيفية مشاركة بياناتك';
 
   @override
-  String get dataSharingInfo =>
-      'يتم مشاركة بياناتك فقط مع مزودي الخدمات عند الضرورة';
+  String get dataSharingInfo => 'يتم مشاركة بياناتك فقط مع التجار عند الضرورة';
 
   @override
   String get shareWithDriver => 'المشاركة مع السائق';
@@ -3914,7 +3913,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get suggestionAppDriver => 'الكابتن';
 
   @override
-  String get suggestionAppProvider => 'المزود';
+  String get suggestionAppProvider => 'التاجر';
 
   @override
   String get suggestionAppAdmin => 'الإدارة';
@@ -4341,7 +4340,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get chatOriginAdmin => 'من الإدارة';
 
   @override
-  String get chatOriginProvider => 'مزود خدمة';
+  String get chatOriginProvider => 'تاجر (خدمات)';
 
   @override
   String get originTag => 'افتح بواسطة';
@@ -4795,7 +4794,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get userTypeDriverDesc => 'وصّل طلباتك واكسب مع دلوقتي';
 
   @override
-  String get userTypeProvider => 'مقدم خدمة';
+  String get userTypeProvider => 'تاجر';
 
   @override
   String get userTypeProviderDesc => 'قدّم خدماتك باحترافية';
@@ -5067,7 +5066,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get adminMerchantIntelligence => 'ذكاء التجار';
 
   @override
-  String get adminProviderIntelligence => 'ذكاء مقدمي الخدمة';
+  String get adminProviderIntelligence => 'ذكاء التجار';
 
   @override
   String get adminSettingsPage => 'الإعدادات';
@@ -5243,7 +5242,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get commissionAccountDriver => 'السائقون';
 
   @override
-  String get commissionAccountProvider => 'مقدمو الخدمات';
+  String get commissionAccountProvider => 'التجار';
 
   @override
   String get commissionAccountMerchant => 'التجار';
@@ -5850,7 +5849,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get merchantsByType => 'التجار حسب النوع';
 
   @override
-  String get providersByCategory => 'المزودون حسب التصنيف';
+  String get providersByCategory => 'التجار حسب التصنيف';
 
   @override
   String get bookingsByCategory => 'الحجوزات حسب التصنيف';
@@ -6020,19 +6019,19 @@ class AppLocalizationsAr extends AppLocalizations {
   String get bookingErrorTryAgain => 'حدث خطأ. حاول مرة أخرى.';
 
   @override
-  String get chooseServiceProvider => 'اختر مزود الخدمة';
+  String get chooseServiceProvider => 'اختر التاجر';
 
   @override
   String get errorTitle => 'خطأ';
 
   @override
-  String get failedToLoadProviders => 'تعذر تحميل مزودي الخدمة';
+  String get failedToLoadProviders => 'تعذر تحميل التجار';
 
   @override
-  String get noProvidersAvailable => 'لا يوجد مزودين';
+  String get noProvidersAvailable => 'لا يوجد تجار';
 
   @override
-  String get noAvailableProviders => 'لم يتم العثور على مزودي خدمة متاحين';
+  String get noAvailableProviders => 'لم يتم العثور على تجار متاحين';
 
   @override
   String get dateAndTimeOfBooking => 'تاريخ ووقت الحجز';
@@ -6777,7 +6776,10 @@ class AppLocalizationsAr extends AppLocalizations {
   String get accountType => 'نوع الحساب';
 
   @override
-  String get provider => 'مقدم الخدمة';
+  String get provider => 'التاجر';
+
+  @override
+  String get providerAdminLabel => 'تاجر (خدمات)';
 
   @override
   String get note => 'ملاحظة';
@@ -6909,11 +6911,11 @@ class AppLocalizationsAr extends AppLocalizations {
   String get myRequests => 'طلباتي';
 
   @override
-  String get noProvidersFound => 'لا يوجد مقدمي خدمة';
+  String get noProvidersFound => 'لا يوجد تجار';
 
   @override
   String get noProvidersNearby =>
-      'لا يوجد مقدمي خدمة بالقرب منك. جرّب نطاقاً أكبر أو عد لاحقاً';
+      'لا يوجد تجار بالقرب منك. جرّب نطاقاً أكبر أو عد لاحقاً';
 
   @override
   String get searchRadius => 'نطاق البحث';
@@ -6958,7 +6960,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get seatsLabel => 'مقاعد';
 
   @override
-  String get rateProvider => 'قيّم مقدم الخدمة';
+  String get rateProvider => 'قيّم التاجر';
 
   @override
   String get rateService => 'قيم الخدمة';
@@ -7200,10 +7202,10 @@ class AppLocalizationsAr extends AppLocalizations {
   }
 
   @override
-  String get selectServiceProvider => 'اختر مزود الخدمة';
+  String get selectServiceProvider => 'اختر التاجر';
 
   @override
-  String get noProvidersDescription => 'لم يتم العثور على مزودي خدمة متاحين.';
+  String get noProvidersDescription => 'لم يتم العثور على تجار متاحين.';
 
   @override
   String get bookingDateTime => 'تاريخ ووقت الحجز';
@@ -7611,18 +7613,18 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get requireProviderDocumentsTitle =>
-      'إلزامية رفع أوراق ومستندات مزودي الخدمة والمتاجر';
+      'إلزامية رفع أوراق ومستندات التجار والمتاجر';
 
   @override
   String get requireProviderDocumentsSubtitle =>
-      'عند الإيقاف، يمكن للمطاعم ومزودي الخدمة التسجيل والعمل فورًا بدون رفع أوراق المحل تسهيلًا للتشغيل.';
+      'عند الإيقاف، يمكن للمطاعم والتجار التسجيل والعمل فورًا بدون رفع أوراق المحل تسهيلًا للتشغيل.';
 
   @override
   String get ownerExclusiveControlBadge => 'صلاحية حصرية للمالك (Owner)';
 
   @override
   String get providerDocumentsDisabledNotice =>
-      'وضع التشغيل السريع مفعّل: تم إعفاء المتاجر ومزودي الخدمة من رفع الأوراق حاليًا بقرار المالك.';
+      'وضع التشغيل السريع مفعّل: تم إعفاء المتاجر والتجار من رفع الأوراق حاليًا بقرار المالك.';
 
   @override
   String get providerDocumentsOptionalBadge =>
@@ -8013,7 +8015,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get deliveryDriver => 'مندوب توصيل';
 
   @override
-  String get serviceProvider => 'مزود خدمة';
+  String get serviceProvider => 'تاجر';
 
   @override
   String get lowPriority => 'منخفضة';
@@ -8572,7 +8574,7 @@ class AppLocalizationsAr extends AppLocalizations {
       'هذه الدعوة لم تعد مفعّلة. تواصل مع الدعم إذا احتجت مساعدة.';
 
   @override
-  String get appInvitationProvider => 'دلوقتي لمقدمي الخدمات والمتاجر';
+  String get appInvitationProvider => 'دلوقتي للتجار والمتاجر';
 
   @override
   String get appInvitationDriver => 'دلوقتي للتوصيل';
@@ -8614,14 +8616,14 @@ class AppLocalizationsAr extends AppLocalizations {
       'تحميل التطبيق لا يمنح صلاحيات جديدة. الدخول مرتبط باعتماد حسابك الحالي. قد تحتاج إلى السماح بالتثبيت على أندرويد.';
 
   @override
-  String get adminProviderPricing => 'تسعير مقدمي الخدمة';
+  String get adminProviderPricing => 'تسعير التجار';
 
   @override
   String get adminProviderPricingDesc =>
-      'تحديد أسعار الساعة والأسعار الثابتة لمقدمي الخدمات المنزلية وأسعار الفئات الافتراضية';
+      'تحديد أسعار الساعة والأسعار الثابتة للتجار في الخدمات المنزلية وأسعار الفئات الافتراضية';
 
   @override
-  String get providerPricingTabProviders => 'مقدمو الخدمة';
+  String get providerPricingTabProviders => 'التجار';
 
   @override
   String get providerPricingTabCategories => 'أسعار الفئات';
@@ -8666,7 +8668,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get providerPricingFailed => 'تعذر تحديث الأسعار';
 
   @override
-  String get providerPricingEmpty => 'لا يوجد مقدمو خدمة في نطاقك';
+  String get providerPricingEmpty => 'لا يوجد تجار في نطاقك';
 
   @override
   String get providerPricingReadOnlyHint =>
@@ -9437,7 +9439,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get workRequestTypeMerchant => 'تاجر';
 
   @override
-  String get workRequestTypeProvider => 'مقدم خدمة';
+  String get workRequestTypeProvider => 'تاجر (خدمات)';
 
   @override
   String get workRequestTypeDriver => 'كابتن توصيل';
@@ -9449,7 +9451,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get workRequestViewIdCard => 'عرض صورة البطاقة';
 
   @override
-  String get workRequestNoIdCard => 'مفيش صورة بطاقة (مش مطلوبة لمقدم الخدمة)';
+  String get workRequestNoIdCard => 'مفيش صورة بطاقة (مش مطلوبة للتاجر)';
 
   @override
   String get workRequestOptionalDocs => 'مستندات اختيارية مرفقة';
@@ -11335,7 +11337,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get myRolesAppDriver => 'دلوقتي دليفرى';
 
   @override
-  String get myRolesAppProvider => 'دلوقتي مقدمى خدمات';
+  String get myRolesAppProvider => 'دلوقتي تاجر';
 
   @override
   String myRolesOpenAppStore(String app) {
@@ -11722,7 +11724,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get extraRoleDelivery => 'كابتن توصيل';
 
   @override
-  String get extraRoleProvider => 'مقدم خدمة';
+  String get extraRoleProvider => 'تاجر (خدمات)';
 
   @override
   String get extraRoleRemoveTitle => 'إزالة هذا الدور؟';

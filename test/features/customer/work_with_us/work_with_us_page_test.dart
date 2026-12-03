@@ -169,7 +169,7 @@ void main() {
     final repo = _FakeRepo(null);
     await t.pumpWidget(_app(repo));
     await t.pumpAndSettle();
-    await t.tap(find.text('مقدم خدمة'));
+    await t.tap(find.text('تاجر (خدمات)'));
     await t.pumpAndSettle();
     expect(find.byKey(const ValueKey('doc_id_card')), findsNothing);
     await t.tap(find.byType(DropdownButton<String>));

@@ -3689,7 +3689,7 @@ abstract class AppLocalizations {
   /// No description provided for @favoriteProviders.
   ///
   /// In en, this message translates to:
-  /// **'Providers'**
+  /// **'Merchants (services)'**
   String get favoriteProviders;
 
   /// No description provided for @favoriteProducts.
@@ -3713,7 +3713,7 @@ abstract class AppLocalizations {
   /// No description provided for @noFavoriteProvidersMessage.
   ///
   /// In en, this message translates to:
-  /// **'Tap the heart on any service provider to save it here.'**
+  /// **'Tap the heart on any merchant to save it here.'**
   String get noFavoriteProvidersMessage;
 
   /// No description provided for @noFavoriteMerchantsMessage.
@@ -7205,7 +7205,7 @@ abstract class AppLocalizations {
   /// No description provided for @dataSharingInfo.
   ///
   /// In en, this message translates to:
-  /// **'Your data is only shared with service providers as needed'**
+  /// **'Your data is only shared with merchants as needed'**
   String get dataSharingInfo;
 
   /// No description provided for @shareWithDriver.
@@ -7559,7 +7559,7 @@ abstract class AppLocalizations {
   /// No description provided for @suggestionAppProvider.
   ///
   /// In en, this message translates to:
-  /// **'Provider'**
+  /// **'Merchant'**
   String get suggestionAppProvider;
 
   /// No description provided for @suggestionAppAdmin.
@@ -8381,7 +8381,7 @@ abstract class AppLocalizations {
   /// No description provided for @chatOriginProvider.
   ///
   /// In en, this message translates to:
-  /// **'Service provider'**
+  /// **'Merchant (services)'**
   String get chatOriginProvider;
 
   /// No description provided for @originTag.
@@ -8885,13 +8885,13 @@ abstract class AppLocalizations {
   /// No description provided for @similarMerchants.
   ///
   /// In en, this message translates to:
-  /// **'Similar Providers'**
+  /// **'Similar Merchants'**
   String get similarMerchants;
 
   /// No description provided for @noSimilarMerchants.
   ///
   /// In en, this message translates to:
-  /// **'No similar providers found'**
+  /// **'No similar merchants found'**
   String get noSimilarMerchants;
 
   /// No description provided for @businessInfo.
@@ -9233,7 +9233,7 @@ abstract class AppLocalizations {
   /// No description provided for @userTypeProvider.
   ///
   /// In en, this message translates to:
-  /// **'Service Provider'**
+  /// **'Merchant'**
   String get userTypeProvider;
 
   /// No description provided for @userTypeProviderDesc.
@@ -9755,7 +9755,7 @@ abstract class AppLocalizations {
   /// No description provided for @adminProviderIntelligence.
   ///
   /// In en, this message translates to:
-  /// **'Provider Intelligence'**
+  /// **'Merchant Intelligence'**
   String get adminProviderIntelligence;
 
   /// No description provided for @adminSettingsPage.
@@ -10097,7 +10097,7 @@ abstract class AppLocalizations {
   /// No description provided for @commissionAccountProvider.
   ///
   /// In en, this message translates to:
-  /// **'Providers'**
+  /// **'Merchants'**
   String get commissionAccountProvider;
 
   /// No description provided for @commissionAccountMerchant.
@@ -11249,7 +11249,7 @@ abstract class AppLocalizations {
   /// No description provided for @providersByCategory.
   ///
   /// In en, this message translates to:
-  /// **'Providers by category'**
+  /// **'Merchants by category'**
   String get providersByCategory;
 
   /// No description provided for @bookingsByCategory.
@@ -11573,7 +11573,7 @@ abstract class AppLocalizations {
   /// No description provided for @chooseServiceProvider.
   ///
   /// In en, this message translates to:
-  /// **'Choose service provider'**
+  /// **'Choose merchant'**
   String get chooseServiceProvider;
 
   /// No description provided for @errorTitle.
@@ -11585,19 +11585,19 @@ abstract class AppLocalizations {
   /// No description provided for @failedToLoadProviders.
   ///
   /// In en, this message translates to:
-  /// **'Failed to load service providers'**
+  /// **'Failed to load merchants'**
   String get failedToLoadProviders;
 
   /// No description provided for @noProvidersAvailable.
   ///
   /// In en, this message translates to:
-  /// **'No providers available'**
+  /// **'No merchants available'**
   String get noProvidersAvailable;
 
   /// No description provided for @noAvailableProviders.
   ///
   /// In en, this message translates to:
-  /// **'No available service providers found'**
+  /// **'No available merchants found'**
   String get noAvailableProviders;
 
   /// No description provided for @dateAndTimeOfBooking.
@@ -13019,8 +13019,14 @@ abstract class AppLocalizations {
   /// No description provided for @provider.
   ///
   /// In en, this message translates to:
-  /// **'Provider'**
+  /// **'Merchant'**
   String get provider;
+
+  /// Admin-only label for the service provider role, distinct from merchant.
+  ///
+  /// In en, this message translates to:
+  /// **'Merchant (services)'**
+  String get providerAdminLabel;
 
   /// No description provided for @note.
   ///
@@ -13271,13 +13277,13 @@ abstract class AppLocalizations {
   /// No description provided for @noProvidersFound.
   ///
   /// In en, this message translates to:
-  /// **'No providers found'**
+  /// **'No merchants found'**
   String get noProvidersFound;
 
   /// No description provided for @noProvidersNearby.
   ///
   /// In en, this message translates to:
-  /// **'No providers near you. Try a larger radius or check back later'**
+  /// **'No merchants near you. Try a larger radius or check back later'**
   String get noProvidersNearby;
 
   /// No description provided for @searchRadius.
@@ -13367,7 +13373,7 @@ abstract class AppLocalizations {
   /// No description provided for @rateProvider.
   ///
   /// In en, this message translates to:
-  /// **'Rate your provider'**
+  /// **'Rate your merchant'**
   String get rateProvider;
 
   /// No description provided for @rateService.
@@ -13829,13 +13835,13 @@ abstract class AppLocalizations {
   /// No description provided for @selectServiceProvider.
   ///
   /// In en, this message translates to:
-  /// **'Choose a service provider'**
+  /// **'Choose a merchant'**
   String get selectServiceProvider;
 
   /// No description provided for @noProvidersDescription.
   ///
   /// In en, this message translates to:
-  /// **'No service providers were found for this category.'**
+  /// **'No merchants were found for this category.'**
   String get noProvidersDescription;
 
   /// No description provided for @bookingDateTime.
@@ -14591,13 +14597,13 @@ abstract class AppLocalizations {
   /// No description provided for @requireProviderDocumentsTitle.
   ///
   /// In en, this message translates to:
-  /// **'Require Provider & Merchant Store Documents'**
+  /// **'Require Merchant Store Documents'**
   String get requireProviderDocumentsTitle;
 
   /// No description provided for @requireProviderDocumentsSubtitle.
   ///
   /// In en, this message translates to:
-  /// **'When disabled, restaurants and service providers can register and operate immediately without uploading store papers.'**
+  /// **'When disabled, restaurants and merchants can register and operate immediately without uploading store papers.'**
   String get requireProviderDocumentsSubtitle;
 
   /// No description provided for @ownerExclusiveControlBadge.
@@ -15317,7 +15323,7 @@ abstract class AppLocalizations {
   /// No description provided for @serviceProvider.
   ///
   /// In en, this message translates to:
-  /// **'Service Provider'**
+  /// **'Merchant'**
   String get serviceProvider;
 
   /// No description provided for @lowPriority.
@@ -16307,7 +16313,7 @@ abstract class AppLocalizations {
   /// No description provided for @appInvitationProvider.
   ///
   /// In en, this message translates to:
-  /// **'Delwaqty Provider'**
+  /// **'Delwaqty Merchant'**
   String get appInvitationProvider;
 
   /// No description provided for @appInvitationDriver.
@@ -16385,19 +16391,19 @@ abstract class AppLocalizations {
   /// No description provided for @adminProviderPricing.
   ///
   /// In en, this message translates to:
-  /// **'Provider Pricing'**
+  /// **'Merchant Pricing'**
   String get adminProviderPricing;
 
   /// No description provided for @adminProviderPricingDesc.
   ///
   /// In en, this message translates to:
-  /// **'Set hourly and fixed rates for home-service providers and category defaults'**
+  /// **'Set hourly and fixed rates for home-service merchants and category defaults'**
   String get adminProviderPricingDesc;
 
   /// No description provided for @providerPricingTabProviders.
   ///
   /// In en, this message translates to:
-  /// **'Providers'**
+  /// **'Merchants'**
   String get providerPricingTabProviders;
 
   /// No description provided for @providerPricingTabCategories.
@@ -16487,7 +16493,7 @@ abstract class AppLocalizations {
   /// No description provided for @providerPricingEmpty.
   ///
   /// In en, this message translates to:
-  /// **'No providers in your scope'**
+  /// **'No merchants in your scope'**
   String get providerPricingEmpty;
 
   /// No description provided for @providerPricingReadOnlyHint.
@@ -17897,7 +17903,7 @@ abstract class AppLocalizations {
   /// No description provided for @workRequestTypeProvider.
   ///
   /// In en, this message translates to:
-  /// **'Service provider'**
+  /// **'Merchant (services)'**
   String get workRequestTypeProvider;
 
   /// No description provided for @workRequestTypeDriver.
@@ -17921,7 +17927,7 @@ abstract class AppLocalizations {
   /// No description provided for @workRequestNoIdCard.
   ///
   /// In en, this message translates to:
-  /// **'No ID photo (not required for service providers)'**
+  /// **'No ID photo (not required for merchants)'**
   String get workRequestNoIdCard;
 
   /// No description provided for @workRequestOptionalDocs.
@@ -18647,7 +18653,7 @@ abstract class AppLocalizations {
   /// No description provided for @workRoleProvider.
   ///
   /// In en, this message translates to:
-  /// **'a service provider'**
+  /// **'a merchant'**
   String get workRoleProvider;
 
   /// No description provided for @workApprovedDownloadDriver.
@@ -18665,7 +18671,7 @@ abstract class AppLocalizations {
   /// No description provided for @workApprovedDownloadProvider.
   ///
   /// In en, this message translates to:
-  /// **'Download the provider app'**
+  /// **'Download the merchant app'**
   String get workApprovedDownloadProvider;
 
   /// No description provided for @saveAccountPromptTitle.
@@ -21231,7 +21237,7 @@ abstract class AppLocalizations {
   /// No description provided for @myRolesAppProvider.
   ///
   /// In en, this message translates to:
-  /// **'DelwaQty Providers'**
+  /// **'DelwaQty Merchant'**
   String get myRolesAppProvider;
 
   /// No description provided for @myRolesOpenAppStore.
@@ -21963,7 +21969,7 @@ abstract class AppLocalizations {
   /// Admin web roles and permissions page / extra roles card.
   ///
   /// In en, this message translates to:
-  /// **'Service provider'**
+  /// **'Merchant (services)'**
   String get extraRoleProvider;
 
   /// Admin web roles and permissions page / extra roles card.

@@ -208,7 +208,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Provider'), findsOneWidget);
+    expect(find.text('Merchant'), findsOneWidget);
     expect(find.text('Verified'), findsOneWidget);
   });
 
@@ -245,7 +245,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Provider'), findsOneWidget);
+      expect(find.text('Merchant'), findsOneWidget);
       expect(find.text('Verified'), findsNothing);
     },
   );

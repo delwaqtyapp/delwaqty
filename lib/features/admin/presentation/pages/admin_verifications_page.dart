@@ -869,7 +869,7 @@ String _verificationTypeLabel(AppLocalizations l10n, String code) {
     case 'customer':
       return l10n.customer;
     case 'provider':
-      return l10n.provider;
+      return l10n.providerAdminLabel;
     default:
       return code;
   }

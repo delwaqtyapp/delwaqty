@@ -435,7 +435,7 @@ class _VerificationCard extends StatelessWidget {
     'customer' => l10n.customer,
     'merchant' => l10n.merchant,
     'driver' || 'delivery' => l10n.driver,
-    'provider' => l10n.provider,
+    'provider' => l10n.providerAdminLabel,
     _ => role,
   };
 

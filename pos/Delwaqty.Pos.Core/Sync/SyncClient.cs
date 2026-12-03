@@ -167,6 +167,14 @@ namespace Delwaqty.Pos.Core.Sync
                 ",\"p_app_qr_enabled\":" + (enabled ? "true" : "false") + "}");
         }
 
+        /// <summary>Owner only: choose the receipt header (delwaqty / own / none).</summary>
+        public Task<string> SetReceiptLogoMode(string merchantId, string mode)
+        {
+            return RpcAsync("cashier_receipt_logo_mode_set",
+                "{\"p_merchant_id\":" + JsonString(merchantId) +
+                ",\"p_mode\":" + JsonString(Delwaqty.Pos.Core.Sales.ReceiptHeader.Normalize(mode)) + "}");
+        }
+
         /// <summary>The project URL this client talks to (used to pin picture hosts).</summary>
         public string BaseUrl { get { return _baseUrl; } }
 

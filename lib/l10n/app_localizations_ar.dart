@@ -11696,5 +11696,5 @@ class AppLocalizationsAr extends AppLocalizations {
   String get extraRoleRemoved => 'تمت إزالة الدور';
 
   @override
-  String get extraRoleFailed => 'تعذر تغيير الدور. حاول مرة أخرى.';
+  String get extraRoleRemoveConfirm => 'إزالة';
 }

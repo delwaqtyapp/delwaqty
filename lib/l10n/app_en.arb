@@ -4427,6 +4427,6 @@
   "@extraRoleAdded": {"description": "Admin web roles and permissions page / extra roles card."},
   "extraRoleRemoved": "Role removed",
   "@extraRoleRemoved": {"description": "Admin web roles and permissions page / extra roles card."},
-  "extraRoleFailed": "Could not change the role. Try again.",
-  "@extraRoleFailed": {"description": "Admin web roles and permissions page / extra roles card."}
+  "extraRoleRemoveConfirm": "Remove",
+  "@extraRoleRemoveConfirm": {"description": "Confirm button when removing an extra app role."}
 }

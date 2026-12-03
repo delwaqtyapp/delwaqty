@@ -79,7 +79,7 @@ class _ExtraRolesSectionState extends ConsumerState<ExtraRolesSection> {
         context,
         title: l10n.extraRoleRemoveTitle,
         message: l10n.extraRoleRemoveBody,
-        confirmLabel: l10n.delete,
+        confirmLabel: l10n.extraRoleRemoveConfirm,
         isDestructive: true,
       );
       if (!ok || !mounted) return;

@@ -4180,5 +4180,5 @@
   "extraRoleRemoveBody": "لن يتمكن العضو من التبديل إلى هذا التطبيق بعد الآن.",
   "extraRoleAdded": "تمت إضافة الدور",
   "extraRoleRemoved": "تمت إزالة الدور",
-  "extraRoleFailed": "تعذر تغيير الدور. حاول مرة أخرى."
+  "extraRoleRemoveConfirm": "إزالة"
 }

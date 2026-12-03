@@ -21891,8 +21891,8 @@ abstract class AppLocalizations {
   String get extraRoleRemoved;
 
   /// In en, this message translates to:
-  /// **'Could not change the role. Try again.'**
-  String get extraRoleFailed;
+  /// **'Remove'**
+  String get extraRoleRemoveConfirm;
 }
 
 class _AppLocalizationsDelegate

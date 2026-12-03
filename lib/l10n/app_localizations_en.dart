@@ -11821,5 +11821,5 @@ class AppLocalizationsEn extends AppLocalizations {
   String get extraRoleRemoved => 'Role removed';
 
   @override
-  String get extraRoleFailed => 'Could not change the role. Try again.';
+  String get extraRoleRemoveConfirm => 'Remove';
 }

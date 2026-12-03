@@ -14,6 +14,7 @@ import 'package:delwaqty/features/admin/presentation/providers/platform_intellig
 import 'package:delwaqty/features/admin_management/presentation/providers/admin_management_providers.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:delwaqty/features/admin/member_management/presentation/member_providers.dart';
+import 'package:delwaqty/features/admin/member_management/presentation/pages/member_capability_editor_page.dart';
 import 'package:delwaqty/features/admin/member_management/presentation/widgets/admin_permission_picker.dart';
 import 'package:delwaqty/features/admin/member_management/presentation/widgets/extra_roles_section.dart';
 import 'package:delwaqty/features/admin/member_management/presentation/widgets/verified_badge_section.dart';
@@ -3461,6 +3462,7 @@ class MemberAdminRoleAndPermissionsSectionState
                 granted: const {},
                 isOwner: isOwner,
                 regionId: regionId,
+                regionLabel: regionLabel,
                 currentRole: currentRole,
                 userType: userType,
                 l10n: l10n,
@@ -3475,6 +3477,7 @@ class MemberAdminRoleAndPermissionsSectionState
                   granted: grants,
                   isOwner: isOwner,
                   regionId: regionId,
+                  regionLabel: regionLabel,
                   currentRole: currentRole,
                   userType: userType,
                   l10n: l10n,
@@ -3491,6 +3494,7 @@ class MemberAdminRoleAndPermissionsSectionState
     required Set<String> granted,
     required bool isOwner,
     required String? regionId,
+    String? regionLabel,
     required String currentRole,
     required String? userType,
     required AppLocalizations l10n,
@@ -3553,6 +3557,29 @@ class MemberAdminRoleAndPermissionsSectionState
             regionId: regionId,
           ),
         ),
+        if (isAdmin || isOwner)
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: OutlinedButton.icon(
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => MemberCapabilityEditorPage(
+                    memberId: widget.memberId,
+                    memberName:
+                        ((widget.profile['basic'] as Map?)?['full_name']
+                            as String?) ??
+                        '',
+                    role: currentRole,
+                    isAdmin: isAdmin,
+                    regionId: regionId,
+                    regionLabel: regionLabel,
+                  ),
+                ),
+              ),
+              icon: const Icon(Icons.tune_rounded, size: AppSpacing.d16),
+              label: Text(l10n.capEditorOpen),
+            ),
+          ),
       ],
     );
   }

@@ -34,6 +34,7 @@ class AdminPermissionPicker extends StatefulWidget {
     required this.onChanged,
     this.busyCode,
     this.canChange,
+    this.defaultOnly = const {},
   });
 
   final Set<String> granted;
@@ -43,6 +44,10 @@ class AdminPermissionPicker extends StatefulWidget {
 
   /// Extra rule from the caller (not an admin yet, a change in flight, ...).
   final bool Function(String code, bool isGranted)? canChange;
+
+  /// Codes that are on only because the admin role gives them by default.
+  /// They read "On by default" and are not counted as explicit grants.
+  final Set<String> defaultOnly;
 
   @override
   State<AdminPermissionPicker> createState() => _AdminPermissionPickerState();
@@ -271,7 +276,11 @@ class _AdminPermissionPickerState extends State<AdminPermissionPicker> {
     // see what the admin has without being able to change it.
     final state = locked
         ? (isOn ? l10n.permStateOnOwnerOnly : l10n.permStateOwnerOnly)
-        : (isOn ? l10n.permStateOn : l10n.permStateOff);
+        : (isOn
+              ? (widget.defaultOnly.contains(code)
+                    ? l10n.capEditorStateDefault
+                    : l10n.permStateOn)
+              : l10n.permStateOff);
     return MergeSemantics(
       child: Semantics(
         label: '$label, $state',

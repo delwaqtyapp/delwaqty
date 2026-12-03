@@ -22001,6 +22001,132 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'You need the owner to give you the permission to create admins first.'**
   String get permAdminCreateNotGranted;
+
+  /// No description provided for @capEditorOpen.
+  ///
+  /// In en, this message translates to:
+  /// **'Roles and capabilities'**
+  String get capEditorOpen;
+
+  /// No description provided for @capEditorTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Roles and capabilities'**
+  String get capEditorTitle;
+
+  /// No description provided for @capEditorRolesTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Roles'**
+  String get capEditorRolesTitle;
+
+  /// No description provided for @capEditorCapsTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Capabilities'**
+  String get capEditorCapsTitle;
+
+  /// No description provided for @capEditorDefaultNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Capabilities that come with the admin role by default are shown as on and can\'t be switched off here.'**
+  String get capEditorDefaultNote;
+
+  /// No description provided for @capEditorNotAdmin.
+  ///
+  /// In en, this message translates to:
+  /// **'This member is not an admin yet. Make them an admin first, then grant capabilities.'**
+  String get capEditorNotAdmin;
+
+  /// No description provided for @capEditorNoAccess.
+  ///
+  /// In en, this message translates to:
+  /// **'You can\'t view this member\'s capabilities.'**
+  String get capEditorNoAccess;
+
+  /// No description provided for @capEditorLoadFailedTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t load capabilities'**
+  String get capEditorLoadFailedTitle;
+
+  /// No description provided for @capEditorLoadFailedBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Check your connection and try again.'**
+  String get capEditorLoadFailedBody;
+
+  /// No description provided for @capEditorScopeArea.
+  ///
+  /// In en, this message translates to:
+  /// **'Changes apply to: {area}'**
+  String capEditorScopeArea(String area);
+
+  /// No description provided for @capEditorScopeAll.
+  ///
+  /// In en, this message translates to:
+  /// **'Changes apply everywhere'**
+  String get capEditorScopeAll;
+
+  /// No description provided for @capEditorSave.
+  ///
+  /// In en, this message translates to:
+  /// **'Save changes ({count})'**
+  String capEditorSave(int count);
+
+  /// No description provided for @capEditorSaveNone.
+  ///
+  /// In en, this message translates to:
+  /// **'No changes'**
+  String get capEditorSaveNone;
+
+  /// No description provided for @capEditorDiscard.
+  ///
+  /// In en, this message translates to:
+  /// **'Discard'**
+  String get capEditorDiscard;
+
+  /// No description provided for @capEditorSaved.
+  ///
+  /// In en, this message translates to:
+  /// **'Capabilities updated'**
+  String get capEditorSaved;
+
+  /// No description provided for @capEditorPartial.
+  ///
+  /// In en, this message translates to:
+  /// **'{failed} of {total} changes were refused. The rest were saved.'**
+  String capEditorPartial(int failed, int total);
+
+  /// No description provided for @capEditorPending.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} unsaved'**
+  String capEditorPending(int count);
+
+  /// No description provided for @capEditorLeaveTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Leave without saving?'**
+  String get capEditorLeaveTitle;
+
+  /// No description provided for @capEditorLeaveBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Your unsaved changes will be lost.'**
+  String get capEditorLeaveBody;
+
+  /// No description provided for @capEditorLeaveYes.
+  ///
+  /// In en, this message translates to:
+  /// **'Leave'**
+  String get capEditorLeaveYes;
+
+  /// No description provided for @capEditorStateDefault.
+  ///
+  /// In en, this message translates to:
+  /// **'On by default'**
+  String get capEditorStateDefault;
 }
 
 class _AppLocalizationsDelegate

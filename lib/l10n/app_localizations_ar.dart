@@ -11743,4 +11743,77 @@ class AppLocalizationsAr extends AppLocalizations {
   @override
   String get permAdminCreateNotGranted =>
       'تحتاج أن يمنحك المالك صلاحية إنشاء المشرفين أولاً.';
+
+  @override
+  String get capEditorOpen => 'الأدوار والصلاحيات';
+
+  @override
+  String get capEditorTitle => 'الأدوار والصلاحيات';
+
+  @override
+  String get capEditorRolesTitle => 'الأدوار';
+
+  @override
+  String get capEditorCapsTitle => 'الصلاحيات';
+
+  @override
+  String get capEditorDefaultNote =>
+      'الصلاحيات اللي بتيجي مع دور الأدمن تلقائي بتظهر مفعّلة ومينفعش تتقفل من هنا.';
+
+  @override
+  String get capEditorNotAdmin =>
+      'العضو ده لسه مش أدمن. خليه أدمن الأول وبعدين اديله الصلاحيات.';
+
+  @override
+  String get capEditorNoAccess => 'مش مسموحلك تشوف صلاحيات العضو ده.';
+
+  @override
+  String get capEditorLoadFailedTitle => 'مقدرناش نحمّل الصلاحيات';
+
+  @override
+  String get capEditorLoadFailedBody => 'اتأكد من النت وحاول تاني.';
+
+  @override
+  String capEditorScopeArea(String area) {
+    return 'التغييرات هتتطبق على: $area';
+  }
+
+  @override
+  String get capEditorScopeAll => 'التغييرات هتتطبق في كل المناطق';
+
+  @override
+  String capEditorSave(int count) {
+    return 'حفظ التغييرات ($count)';
+  }
+
+  @override
+  String get capEditorSaveNone => 'مفيش تغييرات';
+
+  @override
+  String get capEditorDiscard => 'تجاهل';
+
+  @override
+  String get capEditorSaved => 'اتحدّثت الصلاحيات';
+
+  @override
+  String capEditorPartial(int failed, int total) {
+    return '$failed من $total تغييرات اترفضت. الباقي اتحفظ.';
+  }
+
+  @override
+  String capEditorPending(int count) {
+    return '$count لسه متحفظتش';
+  }
+
+  @override
+  String get capEditorLeaveTitle => 'تخرج من غير حفظ؟';
+
+  @override
+  String get capEditorLeaveBody => 'التغييرات اللي لسه متحفظتش هتضيع.';
+
+  @override
+  String get capEditorLeaveYes => 'اخرج';
+
+  @override
+  String get capEditorStateDefault => 'مفعّلة تلقائي';
 }

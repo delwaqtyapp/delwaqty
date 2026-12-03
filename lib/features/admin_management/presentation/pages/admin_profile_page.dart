@@ -555,8 +555,18 @@ class _AdminProfilePageState extends ConsumerState<AdminManagementProfilePage> {
             ),
           ),
         ),
-        // Emails wrap cleanly after the '@' instead of mid-word.
-        Expanded(flex: 3, child: Text(value.replaceAll('@', '@\u200B'))),
+        // Emails wrap cleanly after the '@' instead of mid-word, and the
+        // value grows slower at large text scales (like the label) so the
+        // second segment does not break mid-word either.
+        Expanded(
+          flex: 3,
+          child: Text(
+            value.replaceAll('@', '@\u200B'),
+            textScaler: TextScaler.linear(
+              MediaQuery.textScalerOf(context).scale(1.0).clamp(1.0, 1.5),
+            ),
+          ),
+        ),
       ],
     ),
   );

@@ -1230,7 +1230,8 @@ class AppLocalizationsAr extends AppLocalizations {
   String get maxDriversPerZone => 'الحد الأقصى للسائقين لكل منطقة';
 
   @override
-  String get defaultDeliveryRadiusKm => 'الحد الأقصى الافتراضي لنطاق التوصيل (كم)';
+  String get defaultDeliveryRadiusKm =>
+      'الحد الأقصى الافتراضي لنطاق التوصيل (كم)';
 
   @override
   String get maintenanceMode => 'وضع الصيانة';

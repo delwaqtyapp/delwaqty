@@ -152,3 +152,79 @@ class CashierPublisherSafetyTest(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class PublisherWorkflowArgumentContractTest(unittest.TestCase):
+    """The workflow's publish invocation must be the argument list main() takes.
+
+    This is the check the merge/verify helper tests could not make: the zip was
+    dropped from the publisher while the workflow still passed it, and nothing
+    failed until a real publish ran.
+    """
+
+    WORKFLOW = Path(__file__).resolve().parent.parent / '.github' / 'workflows' / 'pos-windows.yml'
+
+    def workflow_args(self, build=42):
+        import re
+        text = self.WORKFLOW.read_text(encoding='utf-8')
+        match = re.search(
+            r'python3 tool/publish_cashier\.py\s+(.*?)(?:\n\s*\n|\Z)', text, re.S)
+        self.assertIsNotNone(match, 'publish_cashier.py invocation not found in the workflow')
+        raw = match.group(1).replace('${{ github.run_number }}', str(build))
+        return raw.replace('\\\n', ' ').split()
+
+    def test_workflow_passes_exactly_build_and_net8_installer(self):
+        args = self.workflow_args()
+        self.assertEqual(len(args), 2, f'workflow passes {len(args)} args: {args}')
+        self.assertEqual(args[0], '42')
+        self.assertIn('delwaqty-cashier-setup-net8-b42.exe', args[1])
+
+    def test_main_accepts_the_workflow_argument_list(self):
+        import os
+        import tempfile
+        args = self.workflow_args()
+        with tempfile.TemporaryDirectory() as temp:
+            temp = Path(temp)
+            installer = temp / args[1]
+            installer.parent.mkdir(parents=True)
+            installer.write_bytes(b'MZ' + b'0' * 2048)
+            (temp / 'build-provenance.json').write_text(json.dumps(
+                {'run_id': '1', 'run_number': 42, 'sha': 'a' * 40}))
+
+            def fake_gh(*argv, **kwargs):
+                if argv[0] == 'release' and argv[1] == 'view':
+                    return json.dumps({'assets': [{'name': args[1]}]})
+                if argv[0] == 'release' and argv[1] == 'download':
+                    src = installer
+                    dest = Path(argv[argv.index('-D') + 1]) / argv[argv.index('-p') + 1]
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    dest.write_bytes(src.read_bytes())
+                    return ''
+                if argv[0] == 'release' and argv[1] == 'upload':
+                    return ''
+                raise AssertionError(f'unexpected gh call: {argv}')
+
+            def fake_manifest(root):
+                # The round-trip check downloads into a subdirectory of the
+                # publisher's temp root, where versions.json was just written.
+                for candidate in (Path(root) / 'versions.json',
+                                  Path(root).parent / 'versions.json'):
+                    if candidate.exists():
+                        return json.loads(candidate.read_text())
+                return flutter_manifest()
+
+            cwd = os.getcwd()
+            env = {'GITHUB_ACTIONS': 'true',
+                   'GITHUB_WORKFLOW_REF': cashier.WORKFLOW,
+                   'GITHUB_REF': 'refs/heads/master',
+                   'BUILD_SHA': 'a' * 40}
+            os.chdir(temp)
+            try:
+                with patch.object(cashier, 'gh', side_effect=fake_gh), \
+                        patch.object(cashier, 'fetch_manifest', side_effect=fake_manifest), \
+                        patch.object(cashier, 'check_provenance', return_value='a' * 40), \
+                        patch.object(cashier.os, 'environ', env), \
+                        patch('sys.argv', ['publish_cashier.py'] + args):
+                    cashier.main()
+            finally:
+                os.chdir(cwd)

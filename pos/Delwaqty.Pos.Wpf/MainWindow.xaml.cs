@@ -62,7 +62,6 @@ namespace Delwaqty.Pos.Wpf
         private string _currentShiftId;   // local grouping id (op id until adopted)
         private string _serverShiftId;    // real pos_shifts id once the shift_open synced
         private decimal _currentFloat;
-        private Delwaqty.Pos.Core.Ota.OtaCheckResult _updateOffered;
         private readonly DispatcherTimer _syncTimer;
         private readonly DispatcherTimer _clockTimer;
         private bool _syncing;
@@ -813,7 +812,6 @@ namespace Delwaqty.Pos.Wpf
             {
                 var result = await _ota.CheckForUpdateAsync(PosConfig.OtaBuildNumber);
                 if (result == null || !result.NeedsUpdate || result.Channel == null) return;
-                _updateOffered = result;
                 UpdateBannerText.Text = "يوجد تحديث جديد (الإصدار " + result.Channel.VersionName + ") - حدّث الآن";
                 UpdateBanner.Visibility = Visibility.Visible;
             }

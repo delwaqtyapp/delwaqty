@@ -232,6 +232,11 @@ namespace Delwaqty.Pos.Core.Ota
         /// <summary>Legacy single cashier channel; superseded by the per-runtime channels.</summary>
         public const string LegacyChannelName = "cashier";
         public const string ChannelNet8 = "cashier-net8";
+        /// <summary>
+        /// Retired: no net48 builds are published any more, so this channel is
+        /// only read if an old manifest still lists it. Kept so a legacy
+        /// install does not crash on a manifest that predates the retirement.
+        /// </summary>
         public const string ChannelNet48 = "cashier-net48";
 
         // Releases live in the PUBLIC delwaqty-builds repo (the code repo is
@@ -266,11 +271,11 @@ namespace Delwaqty.Pos.Core.Ota
         }
 
         /// <summary>
-        /// The manifest channel this running build consumes. The WPF app
-        /// ships both net48 and net8.0-windows builds and they are different
-        /// binaries, so each runtime has its own channel; a build NEVER picks
-        /// up the other runtime's installer. The CLR major version is 4.x on
-        /// .NET Framework and 5+ on modern .NET.
+        /// The manifest channel this running build consumes. The WPF app is
+        /// published for net8.0-windows only; net48 is retired and frozen at
+        /// its last build, so a net48 install resolves its own retired channel
+        /// and never picks up the net8 installer. The CLR major version is 4.x
+        /// on .NET Framework and 5+ on modern .NET.
         /// </summary>
         public static string RuntimeChannel()
         {

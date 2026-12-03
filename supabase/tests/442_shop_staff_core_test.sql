@@ -226,7 +226,7 @@ BEGIN
     RAISE EXCEPTION 'zz442 sentinel: advance without flag';
   EXCEPTION WHEN raise_exception THEN IF SQLERRM LIKE 'zz442 sentinel:%' THEN RAISE; END IF;
     ASSERT SQLERRM IN ('feature disabled', 'status preparing is not staff-advanceable' , 'status delivered is not staff-advanceable') OR SQLERRM LIKE '%not staff-advanceable%', 'wrong error: ' || SQLERRM; END;
-  BEGIN PERFORM public.shop_end_of_day_report((SELECT merchant FROM zz442), current_date);
+  BEGIN PERFORM public.shop_end_of_day_report((SELECT merchant FROM zz442), ((now() AT TIME ZONE 'Africa/Cairo'))::date);
     RAISE EXCEPTION 'zz442 sentinel: eod without flag';
   EXCEPTION WHEN raise_exception THEN IF SQLERRM LIKE 'zz442 sentinel:%' THEN RAISE; END IF;
     ASSERT SQLERRM = 'feature disabled', 'wrong error: ' || SQLERRM; END;
@@ -840,9 +840,9 @@ DO $$
 DECLARE
   v_res jsonb;
 BEGIN
-  v_res := public.shop_end_of_day_report((SELECT merchant FROM zz442), current_date, NULL);
+  v_res := public.shop_end_of_day_report((SELECT merchant FROM zz442), ((now() AT TIME ZONE 'Africa/Cairo'))::date, NULL);
   ASSERT (v_res #>> '{walk_in_sales,count}')::int >= 3, format('owner combined report broke: %s', v_res);
-  v_res := public.shop_end_of_day_report((SELECT merchant FROM zz442), current_date, (SELECT branch1 FROM zz442));
+  v_res := public.shop_end_of_day_report((SELECT merchant FROM zz442), ((now() AT TIME ZONE 'Africa/Cairo'))::date, (SELECT branch1 FROM zz442));
   ASSERT (v_res ->> 'branch_id')::uuid = (SELECT branch1 FROM zz442), 'owner branch report broke';
 END $$;
 RESET ROLE;
@@ -853,16 +853,16 @@ DECLARE
   v_res jsonb;
 BEGIN
   -- Branch-bound manager gets their branch regardless of the param.
-  v_res := public.shop_end_of_day_report((SELECT merchant FROM zz442), current_date, NULL);
+  v_res := public.shop_end_of_day_report((SELECT merchant FROM zz442), ((now() AT TIME ZONE 'Africa/Cairo'))::date, NULL);
   ASSERT (v_res ->> 'branch_id')::uuid = (SELECT branch1 FROM zz442), 'manager scope not forced';
   BEGIN
-    PERFORM public.shop_end_of_day_report((SELECT merchant FROM zz442), current_date, (SELECT branch2 FROM zz442));
+    PERFORM public.shop_end_of_day_report((SELECT merchant FROM zz442), ((now() AT TIME ZONE 'Africa/Cairo'))::date, (SELECT branch2 FROM zz442));
     RAISE EXCEPTION 'zz442 sentinel: manager read another branch';
   EXCEPTION WHEN raise_exception THEN IF SQLERRM LIKE 'zz442 sentinel:%' THEN RAISE; END IF;
     ASSERT SQLERRM = 'branch outside your scope', 'wrong error: ' || SQLERRM; END;
   -- Cross-tenant EOD refused (#257).
   BEGIN
-    PERFORM public.shop_end_of_day_report((SELECT other_merchant FROM zz442), current_date, NULL);
+    PERFORM public.shop_end_of_day_report((SELECT other_merchant FROM zz442), ((now() AT TIME ZONE 'Africa/Cairo'))::date, NULL);
     RAISE EXCEPTION 'zz442 sentinel: manager read another shop';
   EXCEPTION WHEN raise_exception THEN IF SQLERRM LIKE 'zz442 sentinel:%' THEN RAISE; END IF;
     ASSERT SQLERRM = 'not your shop', 'wrong error: ' || SQLERRM; END;
@@ -873,7 +873,7 @@ SELECT set_config('request.jwt.claims', jsonb_build_object('sub', (SELECT cashie
 DO $$
 BEGIN
   BEGIN
-    PERFORM public.shop_end_of_day_report((SELECT merchant FROM zz442), current_date, NULL);
+    PERFORM public.shop_end_of_day_report((SELECT merchant FROM zz442), ((now() AT TIME ZONE 'Africa/Cairo'))::date, NULL);
     RAISE EXCEPTION 'zz442 sentinel: cashier read EOD';
   EXCEPTION WHEN raise_exception THEN IF SQLERRM LIKE 'zz442 sentinel:%' THEN RAISE; END IF;
     ASSERT SQLERRM = 'not active shop staff', 'wrong error: ' || SQLERRM; END;
@@ -888,7 +888,7 @@ SELECT set_config('request.jwt.claims', jsonb_build_object('sub', (SELECT mgr FR
 DO $$
 BEGIN
   BEGIN
-    PERFORM public.shop_end_of_day_report((SELECT merchant FROM zz442), current_date, NULL);
+    PERFORM public.shop_end_of_day_report((SELECT merchant FROM zz442), ((now() AT TIME ZONE 'Africa/Cairo'))::date, NULL);
     RAISE EXCEPTION 'zz442 sentinel: disabled manager read EOD';
   EXCEPTION WHEN raise_exception THEN IF SQLERRM LIKE 'zz442 sentinel:%' THEN RAISE; END IF;
     ASSERT SQLERRM = 'not active shop staff', 'wrong error: ' || SQLERRM; END;

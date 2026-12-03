@@ -2,68 +2,18 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="clr-namespace:Delwaqty.Pos.Wpf"
-        Title="الدفع" Height="640" Width="580" FlowDirection="RightToLeft"
+        Title="الدفع" Height="720" Width="580" FlowDirection="RightToLeft"
         WindowStartupLocation="CenterOwner" FontSize="16"
         Background="{DynamicResource SaleBg}">
     <!-- Approved payment mockup (night + day). Same names and handlers as before; the theme
          brushes come from ThemeManager (application resources) because the main window
          applies the theme before any dialog opens. -->
     <Window.Resources>
-        <LinearGradientBrush x:Key="PayGold" StartPoint="0,0" EndPoint="1,1">
-            <GradientStop Color="#FFE08A" Offset="0"/>
-            <GradientStop Color="#E0A92E" Offset="1"/>
-        </LinearGradientBrush>
-        <LinearGradientBrush x:Key="PayGreen" StartPoint="0,0" EndPoint="1,1">
-            <GradientStop Color="#12C9A5" Offset="0"/>
-            <GradientStop Color="#0A8A6E" Offset="1"/>
-        </LinearGradientBrush>
-
-        <Style x:Key="DlgButton" TargetType="Button">
-            <Setter Property="Foreground" Value="White"/>
-            <Setter Property="FontWeight" Value="Bold"/>
-            <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
-                                BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="14" Padding="{TemplateBinding Padding}"
-                                RenderTransformOrigin="0.5,0.5">
-                            <Border.RenderTransform><ScaleTransform ScaleX="1" ScaleY="1"/></Border.RenderTransform>
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bd" Property="Opacity" Value="0.9"/></Trigger>
-                            <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Bd" Property="Opacity" Value="0.45"/></Trigger>
-                            <Trigger Property="IsPressed" Value="True">
-                                <Trigger.EnterActions>
-                                    <BeginStoryboard><Storyboard>
-                                        <DoubleAnimation Storyboard.TargetName="Bd" Storyboard.TargetProperty="RenderTransform.ScaleX" To="0.96" Duration="{x:Static local:SaleFx.Press}"/>
-                                        <DoubleAnimation Storyboard.TargetName="Bd" Storyboard.TargetProperty="RenderTransform.ScaleY" To="0.96" Duration="{x:Static local:SaleFx.Press}"/>
-                                    </Storyboard></BeginStoryboard>
-                                </Trigger.EnterActions>
-                                <Trigger.ExitActions>
-                                    <BeginStoryboard><Storyboard>
-                                        <DoubleAnimation Storyboard.TargetName="Bd" Storyboard.TargetProperty="RenderTransform.ScaleX" To="1" Duration="{x:Static local:SaleFx.Press}"/>
-                                        <DoubleAnimation Storyboard.TargetName="Bd" Storyboard.TargetProperty="RenderTransform.ScaleY" To="1" Duration="{x:Static local:SaleFx.Press}"/>
-                                    </Storyboard></BeginStoryboard>
-                                </Trigger.ExitActions>
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-
-        <!-- Payment method tile: icon on top, label under it. -->
-        <Style x:Key="MethodTile" TargetType="Button" BasedOn="{StaticResource DlgButton}">
-            <Setter Property="Background" Value="{DynamicResource TileBg}"/>
-            <Setter Property="BorderBrush" Value="{DynamicResource TileBorder}"/>
-            <Setter Property="BorderThickness" Value="1.5"/>
-            <Setter Property="Foreground" Value="{DynamicResource TextMain}"/>
-            <Setter Property="Margin" Value="4"/>
-            <Setter Property="Padding" Value="4,12"/>
-            <Setter Property="FontSize" Value="15"/>
-        </Style>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="DialogStyles.xaml"/>
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
     </Window.Resources>
 
     <Border Margin="22" CornerRadius="20" Background="{DynamicResource GlassBrush}" BorderBrush="#AAF5C24A" BorderThickness="1.5" Padding="22,16">

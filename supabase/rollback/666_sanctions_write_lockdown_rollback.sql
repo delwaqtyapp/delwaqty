@@ -1,0 +1,25 @@
+-- Rollback for 666: restore the three region-scoped write policies 362 created
+-- and the authenticated write grants.
+--
+-- Anon's write grants are not restored, and that costs nothing: 448 already
+-- revoked anon's INSERT / UPDATE / DELETE / TRUNCATE on this table, so 666's anon
+-- revokes were a no-op safety net and there is no prior state to return to.
+--
+-- TRUNCATE is not restored either, because it was never granted to authenticated
+-- or anon before 666 - the REVOKE of it is pure defence in depth.
+-- No top-level BEGIN/COMMIT here (the applier wraps the batch).
+
+GRANT INSERT, UPDATE, DELETE ON public.sanctions TO authenticated;
+
+DROP POLICY IF EXISTS "admins insert sanctions" ON public.sanctions;
+CREATE POLICY "admins insert sanctions" ON public.sanctions FOR INSERT TO authenticated
+  WITH CHECK (public._admin_member_scope(target_user_id));
+
+DROP POLICY IF EXISTS "admins update sanctions" ON public.sanctions;
+CREATE POLICY "admins update sanctions" ON public.sanctions FOR UPDATE TO authenticated
+  USING (public._admin_member_scope(target_user_id))
+  WITH CHECK (public._admin_member_scope(target_user_id));
+
+DROP POLICY IF EXISTS "admins delete sanctions" ON public.sanctions;
+CREATE POLICY "admins delete sanctions" ON public.sanctions FOR DELETE TO authenticated
+  USING (public._admin_member_scope(target_user_id));

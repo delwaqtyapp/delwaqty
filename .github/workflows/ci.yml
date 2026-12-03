@@ -220,6 +220,7 @@ jobs:
           -f supabase/tests/658_approval_exec_requires_grant_test.sql
           -f supabase/tests/661_sanction_revoke_requires_grant_test.sql
           -f supabase/tests/665_delivery_status_scopes_ride_region_test.sql
+          -f supabase/tests/666_sanctions_write_lockdown_test.sql
           -f supabase/tests/620_chat_sender_role_clamp_test.sql
           -f supabase/tests/621_admin_delete_chat_scope_test.sql
           -f supabase/tests/622_review_reviewer_avatar_test.sql

@@ -260,6 +260,7 @@ jobs:
           -f supabase/tests/public_table_select_revokes_556_regression.sql
           -f supabase/tests/driver_earnings_ride_560_regression.sql
           -f supabase/tests/526_busy_for_now_auto_accept_test.sql
+          -f supabase/tests/633_cashier_cancel_delivery_test.sql
           -f supabase/tests/472_contact_phone_verified_login_test.sql
           -f supabase/tests/473_whatsapp_otp_request_limits_test.sql
           -f supabase/tests/474_work_with_us_requests_test.sql

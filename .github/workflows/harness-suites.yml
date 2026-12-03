@@ -57,11 +57,17 @@ jobs:
           mv /tmp/app-migrations/* supabase/migrations/
           rmdir /tmp/app-migrations
 
+          # The bare stack grants across roles (postgres -> supabase_admin and
+          # back), which a restore cannot replay as postgres. Ownership and ACLs
+          # are not what the harnesses test: the template only has to carry the
+          # auth/storage schemas and the app schema from 000..430.
           pg_dump "$ADMIN_URL" -Fc -f /tmp/bare.dump
           psql "$ADMIN_URL" -v ON_ERROR_STOP=1 -c 'CREATE DATABASE h435_template'
-          pg_restore -d postgresql://postgres:postgres@localhost:54322/h435_template /tmp/bare.dump
+          pg_restore --no-owner --no-acl -d postgresql://postgres:postgres@localhost:54322/h435_template /tmp/bare.dump
 
           TPL_URL=postgresql://postgres:postgres@localhost:54322/h435_template
+          psql "$TPL_URL" -v ON_ERROR_STOP=1 -X -q -c 'select count(*) from auth.users' >/dev/null
+          echo "auth schema present in template"
           applied=0
           for f in $(ls supabase/migrations/*.sql | sort); do
             base="$(basename "$f")"

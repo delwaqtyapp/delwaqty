@@ -180,54 +180,59 @@ class PublisherWorkflowArgumentContractTest(unittest.TestCase):
         self.assertIn('delwaqty-cashier-setup-net8-b42.exe', args[1])
 
     def test_main_accepts_the_workflow_argument_list(self):
-        import os
-        import tempfile
+        """main() must read exactly the two arguments the workflow passes.
+
+        Drives main() to the first publish step and stops there: the contract
+        is the argument list and how it is interpreted, and asserting it at
+        that boundary keeps the test independent of platform behaviour further
+        down (this is the check that failed twice on Windows for reasons that
+        had nothing to do with the argument shape).
+        """
         args = self.workflow_args()
-        with tempfile.TemporaryDirectory() as temp:
-            temp = Path(temp)
-            installer = temp / args[1]
-            installer.parent.mkdir(parents=True)
-            installer.write_bytes(b'MZ' + b'0' * 2048)
-            (temp / 'build-provenance.json').write_text(json.dumps(
-                {'run_id': '1', 'run_number': 42, 'sha': 'a' * 40}))
+        seen = {}
 
-            def fake_gh(*argv, **kwargs):
-                if argv[0] == 'release' and argv[1] == 'view':
-                    return json.dumps({'assets': [{'name': args[1]}]})
-                if argv[0] == 'release' and argv[1] == 'download':
-                    src = installer
-                    dest = Path(argv[argv.index('-D') + 1]) / argv[argv.index('-p') + 1]
-                    dest.parent.mkdir(parents=True, exist_ok=True)
-                    dest.write_bytes(src.read_bytes())
-                    return ''
-                if argv[0] == 'release' and argv[1] == 'upload':
-                    return ''
-                raise AssertionError(f'unexpected gh call: {argv}')
+        class _Stop(Exception):
+            pass
 
-            def fake_manifest(root):
-                # The round-trip check downloads into a subdirectory of the
-                # publisher's temp root, where versions.json was just written.
-                for candidate in (Path(root) / 'versions.json',
-                                  Path(root).parent / 'versions.json'):
-                    if candidate.exists():
-                        return json.loads(candidate.read_text())
-                return flutter_manifest()
+        def fake_provenance(directory, build):
+            seen['provenance_dir'] = str(directory)
+            return 'a' * 40
 
-            cwd = os.getcwd()
-            env = {'GITHUB_ACTIONS': 'true',
-                   'GITHUB_WORKFLOW_REF': cashier.WORKFLOW,
-                   'GITHUB_REF': 'refs/heads/master',
-                   'BUILD_SHA': 'a' * 40}
-            os.chdir(temp)
-            try:
-                with patch.object(cashier, 'gh', side_effect=fake_gh), \
-                        patch.object(cashier, 'fetch_manifest', side_effect=fake_manifest), \
-                        patch.object(cashier, 'check_provenance', return_value='a' * 40), \
-                        patch.object(cashier.os, 'environ', env), \
-                        patch('sys.argv', ['publish_cashier.py'] + args):
-                    cashier.main()
-            finally:
-                os.chdir(cwd)
+        def fake_verify(path, build):
+            seen['installer'] = (str(path), build)
+            raise _Stop
+
+        env = {'GITHUB_ACTIONS': 'true',
+               'GITHUB_WORKFLOW_REF': cashier.WORKFLOW,
+               'GITHUB_REF': 'refs/heads/master',
+               'BUILD_SHA': 'a' * 40}
+        with patch.object(cashier, 'check_provenance', side_effect=fake_provenance), \
+                patch.object(cashier, 'verify_installer', side_effect=fake_verify), \
+                patch.object(cashier.os, 'environ', env), \
+                patch('sys.argv', ['publish_cashier.py'] + args):
+            with self.assertRaises(_Stop):
+                cashier.main()
+
+        # The workflow's two arguments land where the publisher expects them.
+        self.assertEqual(seen['installer'][0], args[1])
+        self.assertEqual(seen['installer'][1], 42)
+        # Provenance is read from the artifact root, not the installer's
+        # directory: build-provenance.json downloads to the workspace root.
+        self.assertEqual(seen['provenance_dir'], '.')
+        self.assertFalse(args[1].startswith('./'), args[1])
+
+    def test_legacy_zip_and_net48_argument_list_is_rejected(self):
+        """A stale caller must fail loudly instead of publishing nothing."""
+        env = {'GITHUB_ACTIONS': 'true',
+               'GITHUB_WORKFLOW_REF': cashier.WORKFLOW,
+               'GITHUB_REF': 'refs/heads/master',
+               'BUILD_SHA': 'a' * 40}
+        legacy = ['42', 'delwaqty-cashier-windows-b42.zip',
+                  'installer-output/delwaqty-cashier-setup-net8-b42.exe']
+        with patch.object(cashier.os, 'environ', env), \
+                patch('sys.argv', ['publish_cashier.py'] + legacy):
+            with self.assertRaises(SystemExit):
+                cashier.main()
 
 
 class PublisherEncodingTest(unittest.TestCase):

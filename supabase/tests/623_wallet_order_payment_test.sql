@@ -7,10 +7,12 @@ DECLARE
   c  uuid := gen_random_uuid(); o uuid := gen_random_uuid();
   mer uuid := gen_random_uuid(); pr uuid := gen_random_uuid();
   v_res jsonb; v_err text; v_ord uuid; v_bal numeric; v_tx int; v_stock int;
+  v_total1 numeric; v_req uuid; adm uuid := gen_random_uuid();
 BEGIN
-  INSERT INTO auth.users(id,email) VALUES (c,c::text||'@x.i'),(o,o::text||'@x.i');
+  INSERT INTO auth.users(id,email) VALUES (c,c::text||'@x.i'),(o,o::text||'@x.i'),(adm,adm::text||'@x.i');
   INSERT INTO public.users(id,email,role) VALUES
-    (c,c::text||'@x.i','customer'),(o,o::text||'@x.i','merchant') ON CONFLICT(id) DO NOTHING;
+    (c,c::text||'@x.i','customer'),(o,o::text||'@x.i','merchant'),
+    (adm,adm::text||'@x.i','owner') ON CONFLICT(id) DO NOTHING;
   INSERT INTO public.merchants(id, owner_user_id, name, delivery_fee, min_order, status, is_open)
     VALUES (mer, o, 'm623 Store', 15, 0, 'active', true);
   INSERT INTO public.products(id, merchant_id, name, price, is_available, stock_quantity)
@@ -31,9 +33,11 @@ BEGIN
     'addr', 30.0, 31.0, 'wallet', NULL, NULL, 'm623-wallet-ok');
   ASSERT (v_res->>'ok')::boolean, '623: wallet order failed: %', v_res;
   v_ord := (v_res->>'order_id')::uuid;
+  v_total1 := (v_res->>'total_amount')::numeric;   -- 2 x 100 + 15 delivery = 215
+  ASSERT v_total1 = 215, '623: unexpected order total %', v_total1;
   ASSERT (SELECT payment_status FROM public.orders WHERE id=v_ord)='paid', '623: wallet order not paid';
   SELECT balance INTO v_bal FROM public.wallets WHERE user_id=c;
-  ASSERT v_bal = (250 - ((v_res->>'total_amount')::numeric)), '623: balance not debited: %', v_bal;
+  ASSERT v_bal = 35, '623: balance after the debit is %, expected 35', v_bal;
   ASSERT (SELECT count(*) FROM public.wallet_transactions
            WHERE user_id=c AND reference_type='order' AND reference_id=v_ord)=1,
     '623: no ledger row for the order debit';
@@ -43,7 +47,10 @@ BEGIN
     'addr', 30.0, 31.0, 'wallet', NULL, NULL, 'm623-wallet-ok');
   ASSERT (v_res->>'idempotent_replay')::boolean, '623: replay not detected';
   SELECT balance INTO v_bal FROM public.wallets WHERE user_id=c;
-  ASSERT v_bal = (250 - ((v_res->>'total_amount')::numeric)), '623: replay debited twice: %', v_bal;
+  ASSERT v_bal = 250 - v_total1, '623: replay debited twice, balance %', v_bal;
+  ASSERT (SELECT count(*) FROM public.wallet_transactions
+           WHERE reference_type='order' AND reference_id=v_ord)=1,
+    '623: replay wrote a second ledger row';
 
   -- ── 3. a short balance refuses and leaves nothing behind ─────────────────
   v_stock := (SELECT stock_quantity FROM public.products WHERE id=pr);
@@ -58,7 +65,7 @@ BEGIN
   ASSERT (SELECT stock_quantity FROM public.products WHERE id=pr) = v_stock,
     '623: failed wallet order kept the stock decrement';
   SELECT balance INTO v_bal FROM public.wallets WHERE user_id=c;
-  ASSERT v_bal = (250 - ((v_res->>'total_amount')::numeric)), '623: failed wallet order moved the balance';
+  ASSERT v_bal = 250 - v_total1, '623: failed wallet order moved the balance to %', v_bal;
 
   -- ── 4. cash and card are unchanged ───────────────────────────────────────
   v_res := public.create_order(mer, jsonb_build_array(jsonb_build_object('product_id',pr,'quantity',1)),
@@ -80,8 +87,10 @@ BEGIN
   ASSERT (SELECT payment_status FROM public.orders WHERE id=v_ord)='refunded', '623: not refunded';
   SELECT balance INTO v_bal FROM public.wallets WHERE user_id=c;
   ASSERT v_bal = 250, '623: refund did not restore the balance: %', v_bal;
+  -- Credit ledger rows carry no user_id, so the refund is identified by its
+  -- reference alone.
   SELECT count(*) INTO v_tx FROM public.wallet_transactions
-   WHERE user_id=c AND reference_type='refund' AND reference_id=v_ord;
+   WHERE reference_type='refund' AND reference_id=v_ord;
   ASSERT v_tx = 1, '623: expected exactly one refund row, got %', v_tx;
   v_res := public.cancel_order(v_ord, 'm623 second cancel');
   ASSERT (v_res->>'code')='NOT_CANCELLABLE', '623: second cancel ran: %', v_res;
@@ -91,8 +100,19 @@ BEGIN
   -- ── 6. an admin refund cannot pay a second time for the same order ───────
   -- admin_review_refund only credits an order still at payment_status 'paid';
   -- the cancel above moved it to 'refunded', so approval must refuse.
-  ASSERT (SELECT payment_status FROM public.orders WHERE id=v_ord)='refunded',
-    '623: precondition for the double-refund guard';
+  INSERT INTO public.refund_requests(order_id, user_id, amount, reason_code)
+    VALUES (v_ord, c, v_total1, 'other') RETURNING id INTO v_req;
+  PERFORM set_config('request.jwt.claim.sub', adm::text, true);
+  PERFORM set_config('request.jwt.claims',
+    json_build_object('sub',adm,'role','authenticated')::text, true);
+  v_res := public.admin_review_refund(v_req, true, 'm623 double refund probe', NULL);
+  ASSERT (v_res->>'ok')::boolean IS NOT TRUE, '623: admin refund of a refunded order ran: %', v_res;
+  ASSERT (v_res->>'code')='NOT_REFUNDABLE', '623: expected NOT_REFUNDABLE, got %', v_res;
+  SELECT count(*) INTO v_tx FROM public.wallet_transactions
+   WHERE reference_type='refund_request' AND reference_id=v_req;
+  ASSERT v_tx = 0, '623: admin approval wrote a credit row for a refunded order';
+  SELECT balance INTO v_bal FROM public.wallets WHERE user_id=c;
+  ASSERT v_bal = 250, '623: admin approval credited a refunded order: %', v_bal;
 END $$;
 SELECT '623 assertions passed; fixtures rolled back' AS result;
 ROLLBACK;

@@ -12,6 +12,10 @@ pluginManagement {
 
     repositories {
         google()
+        // Maven Central throttles shared runner IPs (HTTP 429), which fails the
+        // build outright once Gradle disables the repository. Google mirrors
+        // Central byte for byte; mavenCentral() stays as the fallback.
+        maven("https://maven-central.storage-download.googleapis.com/maven2")
         mavenCentral()
         gradlePluginPortal()
     }

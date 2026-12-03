@@ -1,0 +1,62 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+# CodeRabbit review rules for Delwaqty (delwaqtyapp/delwaqty).
+# Delwaqty is an Arabic-first Flutter super-platform. Review every pull
+# request against the rules below and flag violations as review issues.
+
+language: "en-US"
+tone: "assertive"
+
+reviews:
+  profile: "assertive"
+  request_changes_workflow: true
+  high_level_summary: true
+  high_level_summary_instructions: >-
+    Summarise the change in the context of Delwaqty: Arabic-first RTL
+    Flutter app, EGP-only pricing, floating glass design, and the
+    shared AppTextStyles / AppColors design tokens.
+  auto_review:
+    enabled: true
+    drafts: false
+    base_branches: []
+  path_filters:
+    - "lib/**"
+    - "test/**"
+    - "*.dart"
+    - "*.yaml"
+    - "*.md"
+  path_instructions:
+    - path: "lib/**"
+      instructions: >-
+        Delwaqty rules. 1) Currency: EGP only. All prices, fees,
+        totals and formatted amounts must be in EGP (Egyptian pounds).
+        Never introduce USD, SAR, EUR or any other currency, and never
+        hard-code a non-EGP currency symbol or code. 2) Language and
+        direction: Arabic first and RTL first. Arabic copy is primary,
+        layout must be RTL (TextDirection.rtl / Directionality),
+        and no LTR-only layout, alignment or icon mirroring may break
+        Arabic RTL. 3) Domain: no pharmacies. Do not add pharmacy
+        features, screens, categories, services or data, and flag any
+        pharmacy-related addition. 4) Typography: never use a raw
+        fontSize in a TextStyle. Use AppTextStyles only. Prefer small,
+        compact text: use the small AppTextStyles variants and keep
+        text compact, with a minimum of 12sp unless an existing
+        AppTextStyles token already defines it. 5) Colours: never use
+        a raw colour, hex colour or Color(0x...) literal. Use AppColors
+        tokens only. 6) Design: floating glass design. Prefer floating
+        cards and glass surfaces - translucent, rounded, elevated,
+        soft-shadowed floating elements - over flat, boxed or
+        hard-edged panels. Use the existing glass components and
+        AppColors / AppTextStyles tokens instead of inventing new
+        styles.
+    - path: "test/**"
+      instructions: >-
+        Tests must cover the Delwaqty rules above where they apply:
+        EGP-only amounts, Arabic RTL rendering, AppTextStyles /
+        AppColors usage, and no pharmacy-related behaviour.
+
+knowledge_base:
+  learnings:
+    scope: "auto"
+
+chat:
+  auto_reply: true

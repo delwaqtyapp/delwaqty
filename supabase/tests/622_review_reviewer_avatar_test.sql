@@ -7,6 +7,8 @@ insert into auth.users(id,email,raw_user_meta_data) values
 do $test$
 declare
   c uuid; m uuid := gen_random_uuid();
+  m2 uuid := gen_random_uuid();
+  m3 uuid := gen_random_uuid();
   rev uuid;
   v_avatar text; v_err text;
 begin
@@ -15,7 +17,9 @@ begin
    where id = c;
 
   insert into public.merchants(id, owner_user_id, name, status)
-    values (m, c, 'zz622 merchant', 'active');
+    values (m, c, 'zz622 merchant', 'active'),
+           (m2, c, 'zz622 merchant 2', 'active'),
+           (m3, c, 'zz622 merchant 3', 'active');
 
   -- 1. a client-supplied avatar is replaced by the users-row value
   insert into public.reviews(id, user_id, merchant_id, rating, comment, reviewer_avatar_url)
@@ -28,7 +32,7 @@ begin
   -- 2. an author without a photo stores null (letter fallback in the UI)
   update public.users set avatar_url = null where id = c;
   insert into public.reviews(id, user_id, merchant_id, rating, comment, reviewer_avatar_url)
-    values (gen_random_uuid(), c, m, 4, 'nophoto', 'https://evil.invalid/y.jpg')
+    values (gen_random_uuid(), c, m2, 4, 'nophoto', 'https://evil.invalid/y.jpg')
     returning id into rev;
   select reviewer_avatar_url into v_avatar from public.reviews where id = rev;
   assert v_avatar is null, '622: no users-row avatar must store null, got ' || coalesce(v_avatar,'null');
@@ -37,7 +41,7 @@ begin
   update public.users set avatar_url = 'https://example.invalid/profiles/avatars/' || c::text || '/me.jpg'
    where id = c;
   insert into public.reviews(id, user_id, merchant_id, rating, comment)
-    values (gen_random_uuid(), c, m, 3, 'frozen') returning id into rev;
+    values (gen_random_uuid(), c, m3, 3, 'frozen') returning id into rev;
 
   -- 3. the author cannot change the avatar afterwards
   perform set_config('request.jwt.claims', json_build_object('sub',c,'role','authenticated')::text, true);

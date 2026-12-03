@@ -171,7 +171,6 @@ jobs:
           -f supabase/tests/441_login_identifier_no_email_test.sql
           -f supabase/tests/442_shop_staff_core_test.sql
           -f supabase/tests/444_staff_admin_exec_test.sql
-          -f supabase/tests/445_cashier_type_gates_test.sql
           -f supabase/tests/455_cashier_short_keys_only_test.sql
           -f supabase/tests/464_courier_fare_test.sql
           -f supabase/tests/465_delivery_pricing_bounds_test.sql

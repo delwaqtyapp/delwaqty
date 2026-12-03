@@ -194,8 +194,11 @@ AS $function$
          );
 $function$;
 
-REVOKE EXECUTE ON FUNCTION public._order_number_shared(uuid, uuid) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public._order_number_shared(uuid, uuid) TO authenticated;
+-- Owner-only: no client calls it. A signed-in caller could otherwise use it as
+-- an oracle for whether somebody else shared for a given order id, which is
+-- the privacy choice this migration exists to protect. The other definer
+-- functions below call it as the owner.
+REVOKE EXECUTE ON FUNCTION public._order_number_shared(uuid, uuid) FROM PUBLIC, anon, authenticated;
 
 -- An order still in flight. Terminal states never justify a number.
 CREATE OR REPLACE FUNCTION public._order_is_live(p_status text)

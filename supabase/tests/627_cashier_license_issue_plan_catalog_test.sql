@@ -1,4 +1,7 @@
 -- Run after 471, 624 and 627. Synthetic fixtures, rolled back.
+-- 627g/627h cover the admin path: the gate proves the plan, and the issued
+-- row carries the term the catalog says (60 days for a 2-month plan, NULL
+-- expiry for the NULL-months lifetime plan).
 -- DISPOSABLE-DATABASE-ONLY.
 BEGIN;
 DO $$
@@ -9,6 +12,10 @@ DECLARE
   r jsonb;
   p text;
   v_raised text;
+  v_admin uuid := gen_random_uuid();
+  v_root uuid;
+  v_lic uuid;
+  v_exp timestamptz;
 BEGIN
   INSERT INTO auth.users(id, email) VALUES (v_owner, 'z627.owner@example.invalid');
   INSERT INTO public.merchants(id, name, owner_user_id, type, status) VALUES
@@ -81,6 +88,43 @@ BEGIN
   END;
   ASSERT v_raised = 'TRIAL_ALREADY_USED',
     '627f: a second trial must be refused, got: ' || COALESCE(v_raised, 'issued');
+
+  -- ── admin path ────────────────────────────────────────────────────────
+  -- A country admin: active admin_management row plus a descendants assignment
+  -- on the root region. That is what the paid-plan gate asks for.
+  SELECT id INTO v_root FROM public.regions
+   WHERE parent_region_id IS NULL ORDER BY created_at LIMIT 1;
+  IF v_root IS NULL THEN RAISE EXCEPTION '627g: no root region'; END IF;
+  INSERT INTO auth.users(id, email) VALUES (v_admin, 'z627.admin@example.invalid');
+  UPDATE public.users SET role = 'admin' WHERE id = v_admin;
+  INSERT INTO public.admin_management(admin_id, supervisor_id, is_active)
+  VALUES (v_admin, v_owner, true);
+  INSERT INTO public.admin_region_assignments(admin_id, region_id, scope)
+  VALUES (v_admin, v_root, 'descendants');
+  PERFORM set_config('request.jwt.claim.sub', v_admin::text, true);
+  PERFORM set_config('request.jwt.claims',
+                     json_build_object('sub', v_admin, 'role', 'authenticated')::text, true);
+
+  -- 627g: the admin path issues a catalog plan, and the term comes from the
+  -- catalog's months (2 * 30 = 60 days), not from a default or a plan list.
+  r := public.cashier_license_issue(v_m, 'core_bimonthly');
+  ASSERT (r->>'ok')::boolean, '627g: admin issuance failed: ' || r::text;
+  ASSERT r->>'plan' = 'core_bimonthly', '627g: plan echoed';
+  ASSERT (r->>'expires_at') IS NOT NULL, '627g: no expiry returned: ' || r::text;
+  v_lic := (r->>'license_id')::uuid;
+  SELECT expires_at INTO v_exp FROM public.cashier_licenses WHERE id = v_lic;
+  ASSERT v_exp IS NOT NULL, '627g: stored row has no expiry';
+  ASSERT abs(extract(epoch FROM (v_exp - now())) - 60 * 86400) < 120,
+    '627g: a 2-month plan must carry a 60-day term, got: '
+      || round(extract(epoch FROM (v_exp - now())) / 86400.0) || ' days';
+
+  -- 627h: the NULL-months plan is a lifetime licence, so it expires never.
+  r := public.cashier_license_issue(v_m2, 'core_lifetime');
+  ASSERT (r->>'ok')::boolean, '627h: lifetime issuance failed: ' || r::text;
+  ASSERT (r->>'expires_at') IS NULL, '627h: lifetime must not expire: ' || r::text;
+  v_lic := (r->>'license_id')::uuid;
+  SELECT expires_at INTO v_exp FROM public.cashier_licenses WHERE id = v_lic;
+  ASSERT v_exp IS NULL, '627h: stored lifetime row must have a NULL expiry, got ' || v_exp::text;
 
   RAISE NOTICE '627 plan catalog vocabulary: all assertions passed';
 END $$;

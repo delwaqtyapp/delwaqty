@@ -4211,6 +4211,9 @@ class AppLocalizationsAr extends AppLocalizations {
   String get chatMuted => 'تنبيهات الرسائل مكتومة';
 
   @override
+  String get chatMuteScope => 'يكتم تنبيهات الرسائل داخل التطبيق فقط';
+
+  @override
   String get emoji => 'إيموجي';
 
   @override

@@ -1369,6 +1369,7 @@
   "chatSwipeToCancel": "اسحب لليسار للإلغاء",
   "chatNoSearchResults": "مفيش رسايل مطابقة للبحث",
   "chatMuted": "تنبيهات الرسائل مكتومة",
+  "chatMuteScope": "يكتم تنبيهات الرسائل داخل التطبيق فقط",
   "emoji": "إيموجي",
   "openImage": "فتح الصورة",
   "downloadImage": "تحميل",

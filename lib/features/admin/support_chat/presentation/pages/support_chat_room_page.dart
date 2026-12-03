@@ -234,8 +234,11 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
       return 'customer';
     }
 
-    // Profile not loaded yet: downgrade-only. A claim can narrow the role
-    // (driver / provider) but can never claim admin without the users row.
+    // The sender's users row is not readable for this viewer (RLS: users is
+    // self+admin), so the stored claims are all we have. They are safe to
+    // trust because migration 620 clamps them server-side on insert: a
+    // non-admin can never store an admin claim.
+    if (rawType == 'admin' || msg.isFromAdmin) return 'admin';
     if (rawType == 'driver' || rawType == 'delivery') return 'driver';
     if (rawType == 'provider' || rawType == 'merchant') return 'provider';
     return 'customer';
@@ -653,6 +656,7 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
                       ? l10n.chatUnmuteNotifications
                       : l10n.chatMuteNotifications,
                 ),
+                subtitle: Text(l10n.chatMuteScope),
                 onTap: () async {
                   Navigator.of(sheetContext).pop();
                   final next = !_muted;

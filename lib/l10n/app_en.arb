@@ -1386,6 +1386,7 @@
   "chatSwipeToCancel": "Swipe left to cancel",
   "chatNoSearchResults": "No messages match your search",
   "chatMuted": "Muted",
+  "chatMuteScope": "Silences message alerts inside the app only",
   "emoji": "Emoji",
   "openImage": "Open image",
   "downloadImage": "Download",

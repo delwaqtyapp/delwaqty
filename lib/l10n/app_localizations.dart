@@ -8138,6 +8138,12 @@ abstract class AppLocalizations {
   /// **'Muted'**
   String get chatMuted;
 
+  /// No description provided for @chatMuteScope.
+  ///
+  /// In en, this message translates to:
+  /// **'Silences message alerts inside the app only'**
+  String get chatMuteScope;
+
   /// No description provided for @emoji.
   ///
   /// In en, this message translates to:

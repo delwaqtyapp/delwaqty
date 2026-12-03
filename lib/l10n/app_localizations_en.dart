@@ -4245,6 +4245,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get chatMuted => 'Muted';
 
   @override
+  String get chatMuteScope => 'Silences message alerts inside the app only';
+
+  @override
   String get emoji => 'Emoji';
 
   @override

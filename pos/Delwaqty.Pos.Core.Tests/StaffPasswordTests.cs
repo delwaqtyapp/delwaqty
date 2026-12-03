@@ -247,5 +247,20 @@ namespace Delwaqty.Pos.Core.Tests
             Assert.False(mgr.NeedsNewPassword);
             Assert.Equal(StaffPasswordOutcome.Other, (await mgr.CompleteFirstPasswordAsync("m", "MyOwnPass9")).Outcome);
         }
+    
+        [Fact]
+        public async Task Factory_Wires_The_Password_Client_Into_The_Manager()
+        {
+            var roster = StaffRoster.Parse(Pull, DateTimeOffset.UtcNow);
+            var stub = new StubHandler()
+                .Ok("{\"access_token\":\"a\",\"refresh_token\":\"r\",\"expires_in\":600,\"staff_id\":\"s3\",\"must_change_password\":true}")
+                .Ok("{}").Ok("")
+                .Ok("{\"access_token\":\"b\",\"refresh_token\":\"r\",\"expires_in\":600,\"staff_id\":\"s3\"}");
+            var mgr = StaffSessionFactory.Create("https://x.supabase.co", "anon", () => roster, new HttpClient(stub));
+            await mgr.SignInAsync("m", roster.FindById("s3"), "OneTime1");
+            Assert.True((await mgr.CompleteFirstPasswordAsync("m", "MyOwnPass9")).Ok);
+            Assert.Equal("b", mgr.Session.AccessToken);
+            Assert.Equal(4, stub.Requests.Count);
+        }
     }
 }

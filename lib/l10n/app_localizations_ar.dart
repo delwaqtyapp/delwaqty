@@ -9249,11 +9249,11 @@ class AppLocalizationsAr extends AppLocalizations {
   String get payoutStatusReversed => 'تم عكسه';
 
   @override
-  String get cartConflictTitle => 'عربة جديدة؟';
+  String get cartConflictTitle => 'عربتك فيها منتجات من متجر تاني';
 
   @override
   String cartConflictMessage(String merchantName) {
-    return 'عربتك فيها منتجات من $merchantName. إضافة المنتج ده هتمسحهم.';
+    return 'عندك حاجات من $merchantName. لو ضفت المنتج ده، هنمسحهم ونبدأ عربة جديدة من المتجر ده.';
   }
 
   @override

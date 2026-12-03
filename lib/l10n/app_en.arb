@@ -3411,8 +3411,8 @@
   "adminPayoutMarkPaid": "Mark paid",
   "adminPayoutMarkPaidBody": "Record that the bank transfer for this payout was sent?",
   "payoutStatusReversed": "Reversed",
-  "cartConflictTitle": "Start a new cart?",
-  "cartConflictMessage": "Your cart already has items from {merchantName}. Adding this item will clear them.",
+  "cartConflictTitle": "Items from another store",
+  "cartConflictMessage": "Your cart has items from {merchantName}. Adding this item will clear them and start a new cart from this store.",
   "cartConflictStartNew": "Start new cart",
   "@cartConflictMessage": {
     "placeholders": {

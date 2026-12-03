@@ -17555,13 +17555,13 @@ abstract class AppLocalizations {
   /// No description provided for @cartConflictTitle.
   ///
   /// In en, this message translates to:
-  /// **'Start a new cart?'**
+  /// **'Items from another store'**
   String get cartConflictTitle;
 
   /// No description provided for @cartConflictMessage.
   ///
   /// In en, this message translates to:
-  /// **'Your cart already has items from {merchantName}. Adding this item will clear them.'**
+  /// **'Your cart has items from {merchantName}. Adding this item will clear them and start a new cart from this store.'**
   String cartConflictMessage(String merchantName);
 
   /// No description provided for @cartConflictStartNew.

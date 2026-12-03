@@ -59,6 +59,14 @@ BEGIN
     IF position('/* 652 */' in pg_get_functiondef(to_regprocedure(d))) = 0 THEN
       RAISE EXCEPTION '652: % is not patched', d;
     END IF;
+    -- #1505 / #1506: a region-less call spelled with a literal NULL argument is
+    -- the same hole as the one-argument form, whichever helper carries it (655
+    -- moved the policies to admin_has_row_permission) and however the NULL is
+    -- typed.
+    IF pg_get_functiondef(to_regprocedure(d))
+         ~ 'admin_has_(row_)?permission\(''[A-Z_]+''(::text)?,[[:space:]]*NULL(::uuid)?\)' THEN
+      RAISE EXCEPTION '652: % still passes a literal NULL region', d;
+    END IF;
   END LOOP;
   IF pg_get_functiondef('public.cancel_order(uuid,text)'::regprocedure) ~ 'admin_has_permission\(''ORDER_CANCEL''\)' THEN
     RAISE EXCEPTION '652: cancel_order still has a region-less call';

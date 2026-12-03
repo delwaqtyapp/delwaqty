@@ -33,6 +33,8 @@ DECLARE
   s1 uuid := gen_random_uuid();
   s2 uuid := gen_random_uuid();
   s3 uuid := gen_random_uuid();
+  s4 uuid := gen_random_uuid();
+  r2 uuid := gen_random_uuid();
   ap uuid := gen_random_uuid();
   v_res jsonb;
   v_status text;
@@ -123,6 +125,27 @@ BEGIN
 
   -- E. a non-admin actor is untouched
   PERFORM public._exec_requires_grant(m1, 'MEMBER_BAN', NULL);
+
+  -- F. a grant in the wrong region does not lift a sanction (#1504). a1 keeps
+  --    write scope over r1, so this isolates the grant's region from scope.
+  INSERT INTO public.regions(id,code,type,name_ar,parent_region_id) VALUES
+    (r2,'T661-2','city','اختبار ٦٦١ ب',NULL);
+  DELETE FROM public.admin_permission_grants
+   WHERE admin_id = a1 AND permission = 'MEMBER_SUSPEND';
+  INSERT INTO public.admin_permission_grants(admin_id,permission,region_id,granted_by)
+    VALUES (a1,'MEMBER_SUSPEND',r2,o);
+  INSERT INTO public.sanctions(id,target_user_id,target_role,sanction_type,reason,
+                               amount,duration_days,approving_admin_id,issued_by,
+                               is_active,action_status)
+  VALUES (s4,m1,'customer','suspension','t661 F',0,5,o,o,true,'active');
+  PERFORM set_config('request.jwt.claim.sub', a1::text, true);
+  PERFORM pg_temp.must_fail(
+    format('SELECT public.revoke_sanction(%L,%L)', s4, 't661 F'),
+    'F: a grant in another region lifts a sanction');
+  SELECT action_status INTO v_status FROM public.sanctions WHERE id = s4;
+  IF v_status <> 'active' THEN
+    RAISE EXCEPTION '661 F: the sanction must stay active, got %', v_status;
+  END IF;
 END $$;
 
 ROLLBACK;

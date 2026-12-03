@@ -4,6 +4,8 @@
 -- region overrides it, a guest (auth.uid() NULL) sees national campaigns only
 -- and a guest's explicit p_region_id cannot unlock regional campaigns, the
 -- ACL matches the live set after the recreate, and the old signature is gone.
+-- Rows visible only via the override keep the banner but lose the CTA code;
+-- a garbage region returns national only.
 -- Note: campaigns_set_creator forces status 'draft' on INSERT, so fixtures
 -- publish with an UPDATE after the insert.
 BEGIN;
@@ -18,6 +20,8 @@ DECLARE
   c_g2 uuid := gen_random_uuid();        -- targets g2
   c_country uuid := gen_random_uuid();   -- targets the country (ancestor)
   v_cnt int;
+  v_code text;
+  v_type text;
 BEGIN
   INSERT INTO auth.users(id, email) VALUES (cu, cu::text || '@example.invalid');
   INSERT INTO public.users(id, email, role)
@@ -37,15 +41,23 @@ BEGIN
     (c_g1, 'T674-G1', 'announcement', 'جي ١'),
     (c_g2, 'T674-G2', 'announcement', 'جي ٢'),
     (c_country, 'T674-C', 'announcement', 'دولة');
-  -- campaigns_set_creator forces status 'draft' on INSERT; publish after.
+  -- campaigns_set_creator forces status 'draft' on INSERT; publish stepwise:
+  -- the guard allows draft -> pending_review -> approved -> published only.
+  UPDATE public.campaigns SET status = 'pending_review'
+   WHERE id IN (c_nat, c_g1, c_g2, c_country);
+  UPDATE public.campaigns SET status = 'approved'
+   WHERE id IN (c_nat, c_g1, c_g2, c_country) AND status = 'pending_review';
   UPDATE public.campaigns
      SET status = 'published', published_at = now()
-   WHERE id IN (c_nat, c_g1, c_g2, c_country);
+   WHERE id IN (c_nat, c_g1, c_g2, c_country) AND status = 'approved';
   INSERT INTO public.campaign_targets(campaign_id, region_id) VALUES
     (c_nat, NULL),
     (c_g1, g1),
     (c_g2, g2),
     (c_country, rc);
+  INSERT INTO public.campaign_banners(campaign_id, placement, is_active, locale, priority, image_path, cta) VALUES
+    (c_g1, 'home_carousel', true, 'ar', 1, 't674/g1.png', '{"type":"copy_code","code":"T674-G1CODE"}'::jsonb),
+    (c_g2, 'home_carousel', true, 'ar', 1, 't674/g2.png', '{"type":"copy_code","code":"T674-G2CODE"}'::jsonb);
 
   PERFORM set_config('role', 'authenticated', true);
   PERFORM set_config('request.jwt.claim.sub', cu::text, true);
@@ -72,6 +84,36 @@ BEGIN
    WHERE id = c_g1;
   IF v_cnt <> 0 THEN
     RAISE EXCEPTION 'explicit g2: g1 campaign did not drop out of the feed';
+  END IF;
+
+  -- 2b. Override-visible campaign keeps the banner but loses the redeemable code.
+  SELECT cta ->> 'code' INTO v_code FROM public.get_active_campaigns('ar', g2)
+   WHERE id = c_g2;
+  IF v_code IS NOT NULL THEN
+    RAISE EXCEPTION 'override: promo code leaked cross-region: %', v_code;
+  END IF;
+  SELECT cta ->> 'type' INTO v_type FROM public.get_active_campaigns('ar', g2)
+   WHERE id = c_g2;
+  IF v_type <> 'copy_code' THEN
+    RAISE EXCEPTION 'override: CTA type lost on stripped banner';
+  END IF;
+  -- Saved-region campaign keeps its code.
+  SELECT cta ->> 'code' INTO v_code FROM public.get_active_campaigns('ar')
+   WHERE id = c_g1;
+  IF v_code <> 'T674-G1CODE' THEN
+    RAISE EXCEPTION 'saved region: promo code missing, got %', v_code;
+  END IF;
+
+  -- 2c. Garbage region: national only, no error.
+  SELECT count(*) INTO v_cnt FROM public.get_active_campaigns('ar', gen_random_uuid())
+   WHERE id = c_nat;
+  IF v_cnt <> 1 THEN
+    RAISE EXCEPTION 'garbage region: national campaign missing';
+  END IF;
+  SELECT count(*) INTO v_cnt FROM public.get_active_campaigns('ar', gen_random_uuid())
+   WHERE id IN (c_g1, c_g2, c_country);
+  IF v_cnt <> 0 THEN
+    RAISE EXCEPTION 'garbage region: regional campaign leaked';
   END IF;
 
   -- 3. Guest (no JWT subject): national campaigns only.

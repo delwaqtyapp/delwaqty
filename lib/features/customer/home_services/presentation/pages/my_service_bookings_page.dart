@@ -108,9 +108,13 @@ class MyServiceBookingsPage extends ConsumerWidget {
     final bookingsAsync = ref.watch(myServiceBookingsProvider);
     // One query for every review this user wrote, so each completed booking
     // shows the rating it already has instead of a fresh one per card.
+    final myReviewsAsync = ref.watch(myServiceReviewsProvider);
     final myReviews =
-        ref.watch(myServiceReviewsProvider).asData?.value ??
-        const <String, ServiceReview>{};
+        myReviewsAsync.asData?.value ?? const <String, ServiceReview>{};
+    // Until the map is in hand a reviewed booking looks unrated; offering the
+    // prompt then would open the sheet at a default 5 and overwrite the real
+    // rating on submit.
+    final reviewsLoaded = myReviewsAsync.hasValue;
 
     return Scaffold(
       appBar: AppBar(title: Text(l10n.myBookings)),
@@ -148,6 +152,7 @@ class MyServiceBookingsPage extends ConsumerWidget {
                   child: _BookingCard(
                     booking: booking,
                     myReview: myReview,
+                    reviewsLoaded: reviewsLoaded,
                     onCancel: () => _cancelBooking(context, ref, booking),
                     onRate: () => _rateProvider(context, booking, myReview),
                   ),
@@ -166,11 +171,13 @@ class _BookingCard extends StatelessWidget {
     required this.booking,
     required this.onCancel,
     required this.onRate,
+    required this.reviewsLoaded,
     this.myReview,
   });
 
   final ServiceBooking booking;
   final ServiceReview? myReview;
+  final bool reviewsLoaded;
   final VoidCallback onCancel;
   final VoidCallback onRate;
 
@@ -274,7 +281,13 @@ class _BookingCard extends StatelessWidget {
               const SizedBox(height: 8),
               Align(
                 alignment: AlignmentDirectional.centerEnd,
-                child: myReview == null
+                child: !reviewsLoaded
+                    ? const SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : myReview == null
                     ? FilledButton.tonalIcon(
                         onPressed: onRate,
                         icon: const Icon(Icons.star_rounded, size: 18),

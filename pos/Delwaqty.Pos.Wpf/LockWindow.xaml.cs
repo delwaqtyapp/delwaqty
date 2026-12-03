@@ -115,8 +115,9 @@ namespace Delwaqty.Pos.Wpf
             else
             {
                 GoldBarLabel.Text = "المدة المتبقية";
-                GoldBarNumber.Text = _daysLeft < 0 ? "0" : _daysLeft.ToString();
-                GoldBarUnit.Text = _daysLeft == 1 ? "يوم" : "يوم";
+                var days = _daysLeft < 0 ? 0 : _daysLeft;
+                GoldBarNumber.Text = days.ToString();
+                GoldBarUnit.Text = days == 1 ? "يوم" : days == 2 ? "يومين" : "يوم";
                 ReasonText.Text = "السبب: " + LockCopy.Reason(_reason, _hardStopDays);
                 ReasonText.Visibility = Visibility.Visible;
                 PrimaryLabel.Text = LockCopy.Renew;

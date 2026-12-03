@@ -1,6 +1,6 @@
 name: Harness suites
 
-# The harness suites (439/441/442/444) are DISPOSABLE-DATABASE-ONLY: each one
+# The harness suites (439/441/442) are DISPOSABLE-DATABASE-ONLY: each one
 # is applied by supabase/harness/<n>_harness.sh against a throwaway clone of a
 # template database that holds migrations 000..430, and each needs state the
 # generic pgTAP job does not build. They cannot run in that job, and until this
@@ -37,7 +37,7 @@ concurrency:
 
 jobs:
   harness:
-    name: Harness suites (439/441/442/444)
+    name: Harness suites (439/441/442)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -103,6 +103,8 @@ jobs:
           # local encrypted_password stub to auth.users. A blanket REASSIGN OWNED
           # is refused (extension objects are required by the database system), so
           # only the auth schema's tables and sequences change hands.
+          # SAFETY: this handover is only sound inside this disposable local stack.
+          # Never copy it into a migration or any script that runs elsewhere.
           psql postgresql://supabase_admin:postgres@localhost:54322/h435_template \
             -v ON_ERROR_STOP=1 -X -q -c "
               do \$\$

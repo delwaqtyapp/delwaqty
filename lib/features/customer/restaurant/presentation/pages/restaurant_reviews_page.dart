@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:delwaqty/shared/widgets/glass_dialog.dart';
+import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/features/customer/commerce/commerce_module.dart';
 import 'package:delwaqty/features/customer/commerce/domain/entities/review.dart';
@@ -270,7 +272,9 @@ class _RestaurantReviewsPageState extends ConsumerState<RestaurantReviewsPage> {
   void _showEligibilityDialog(BuildContext context, String message) {
     showDialog<void>(
       context: context,
-      builder: (context) => AlertDialog(
+      barrierColor: kGlassBarrierColor,
+      builder: (context) => GlassDialog(
+        genieAsset: GenieKind.merchantReviews.path,
         content: Text(message),
         actions: [
           TextButton(

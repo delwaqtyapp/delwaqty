@@ -7,6 +7,7 @@ import 'package:share_plus/share_plus.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
 import 'package:delwaqty/features/customer/commerce/domain/entities/merchant.dart';
+import 'package:delwaqty/shared/widgets/glass_dialog.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 
 /// The store's deep link, on the app's own scheme. The resolver allowlists
@@ -19,7 +20,7 @@ String storeShareLink(String merchantId) => 'io.delwaqty://store/$merchantId';
 Future<void> showMerchantShareSheet(BuildContext context, Merchant merchant) {
   return showDialog<void>(
     context: context,
-    barrierColor: Colors.black.withValues(alpha: 0.28),
+    barrierColor: kGlassBarrierColor,
     builder: (_) => Dialog(
       backgroundColor: Colors.transparent,
       elevation: 0,
@@ -75,8 +76,8 @@ class MerchantShareSheet extends StatelessWidget {
                   ),
                   decoration: BoxDecoration(
                     color: isDark
-                        ? Colors.black.withValues(alpha: 0.55)
-                        : Colors.white.withValues(alpha: 0.78),
+                        ? Colors.black.withValues(alpha: 0.38)
+                        : Colors.white.withValues(alpha: 0.55),
                     borderRadius: BorderRadius.circular(AppSpacing.radiusXl),
                     border: Border.all(
                       color: isDark
@@ -170,42 +171,35 @@ class MerchantShareSheet extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(height: AppSpacing.d16),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: OutlinedButton.icon(
-                              onPressed: () async {
-                                await Clipboard.setData(
-                                  ClipboardData(text: link),
-                                );
-                                if (context.mounted) {
-                                  context.showAppSnackBar(
-                                    l10n.storeShareCopied,
-                                  );
-                                }
-                              },
-                              icon: const Icon(Icons.copy_rounded, size: 18),
-                              label: Text(l10n.storeShareCopyLink),
-                            ),
+                      GlassDialogActions(
+                        actions: [
+                          OutlinedButton.icon(
+                            onPressed: () async {
+                              await Clipboard.setData(
+                                ClipboardData(text: link),
+                              );
+                              if (context.mounted) {
+                                context.showAppSnackBar(l10n.storeShareCopied);
+                              }
+                            },
+                            icon: const Icon(Icons.copy_rounded, size: 18),
+                            label: Text(l10n.storeShareCopyLink),
                           ),
-                          const SizedBox(width: AppSpacing.d12),
-                          Expanded(
-                            child: FilledButton.icon(
-                              onPressed: () {
-                                final text = StringBuffer(
-                                  '${merchant.name} - ${l10n.appName}',
-                                );
-                                if (address.isNotEmpty) {
-                                  text.write('\n$address');
-                                }
-                                text.write('\n$link');
-                                SharePlus.instance.share(
-                                  ShareParams(text: text.toString()),
-                                );
-                              },
-                              icon: const Icon(Icons.share_outlined, size: 18),
-                              label: Text(l10n.share),
-                            ),
+                          FilledButton.icon(
+                            onPressed: () {
+                              final text = StringBuffer(
+                                '${merchant.name} - ${l10n.appName}',
+                              );
+                              if (address.isNotEmpty) {
+                                text.write('\n$address');
+                              }
+                              text.write('\n$link');
+                              SharePlus.instance.share(
+                                ShareParams(text: text.toString()),
+                              );
+                            },
+                            icon: const Icon(Icons.share_outlined, size: 18),
+                            label: Text(l10n.share),
                           ),
                         ],
                       ),

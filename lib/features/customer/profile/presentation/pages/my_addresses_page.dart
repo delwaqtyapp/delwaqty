@@ -5,6 +5,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:delwaqty/features/customer/location/presentation/widgets/smart_map_picker_sheet.dart';
+import 'package:delwaqty/shared/widgets/glass_dialog.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/shared/widgets/app_empty_state.dart';
 import 'package:delwaqty/shared/widgets/app_shell.dart'
@@ -37,7 +38,8 @@ class MyAddressesPage extends ConsumerWidget {
     final controller = TextEditingController(text: initial);
     return showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      barrierColor: kGlassBarrierColor,
+      builder: (ctx) => GlassDialog(
         title: Text(l10n.addressLabelHint),
         content: TextField(
           controller: controller,
@@ -147,7 +149,9 @@ class MyAddressesPage extends ConsumerWidget {
     final l10n = AppLocalizations.of(context);
     final ok = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      barrierColor: kGlassBarrierColor,
+      builder: (ctx) => GlassDialog(
+        genieAsset: GenieKind.error.path,
         content: Text(l10n.deleteAddressConfirm),
         actions: [
           TextButton(

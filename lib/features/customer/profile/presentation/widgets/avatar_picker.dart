@@ -5,6 +5,8 @@ import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
 import 'package:delwaqty/domain/usecases/profile/profile_usecases.dart';
+import 'package:delwaqty/shared/widgets/glass_dialog.dart';
+import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 
 /// Picks a photo (gallery or camera), uploads it and saves it as the user's
@@ -16,41 +18,33 @@ Future<void> pickAndUploadAvatar({
   required AppLocalizations l10n,
   required ValueChanged<bool> onBusy,
 }) async {
-  final source = await showModalBottomSheet<ImageSource>(
+  final source = await showDialog<ImageSource>(
     context: context,
     useRootNavigator: true,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(
-        top: Radius.circular(AppSpacing.radiusSheet),
-      ),
-    ),
-    builder: (sheetContext) => SafeArea(
-      child: Column(
+    barrierColor: kGlassBarrierColor,
+    builder: (dialogContext) => GlassDialog(
+      genieAsset: GenieKind.gallery.path,
+      content: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const SizedBox(height: 8),
-          Container(
-            width: 40,
-            height: 4,
-            decoration: BoxDecoration(
-              color: context.colorScheme.outlineVariant,
-              borderRadius: AppSpacing.borderRadiusFull,
-            ),
-          ),
-          const SizedBox(height: 8),
           ListTile(
             leading: const Icon(Icons.photo_library_outlined),
             title: Text(l10n.chooseFromGallery),
-            onTap: () => Navigator.of(sheetContext).pop(ImageSource.gallery),
+            onTap: () => Navigator.of(dialogContext).pop(ImageSource.gallery),
           ),
           ListTile(
             leading: const Icon(Icons.photo_camera_outlined),
             title: Text(l10n.takePhoto),
-            onTap: () => Navigator.of(sheetContext).pop(ImageSource.camera),
+            onTap: () => Navigator.of(dialogContext).pop(ImageSource.camera),
           ),
-          const SizedBox(height: 8),
         ],
       ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(dialogContext).pop(),
+          child: Text(l10n.cancel),
+        ),
+      ],
     ),
   );
   if (source == null || !context.mounted) return;

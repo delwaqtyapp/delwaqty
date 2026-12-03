@@ -11,6 +11,7 @@ import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
 import 'package:delwaqty/features/customer/commerce/commerce_module.dart';
 import 'package:delwaqty/features/customer/restaurant/domain/entities/reservation.dart';
 import 'package:delwaqty/features/customer/restaurant/restaurant_module.dart';
+import 'package:delwaqty/shared/widgets/glass_dialog.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/shared/widgets/animated_fade_in.dart';
 import 'package:delwaqty/shared/widgets/app_loader.dart';
@@ -52,7 +53,9 @@ class MyReservationsPage extends ConsumerWidget {
     final l10n = AppLocalizations.of(context);
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (dlgCtx) => AlertDialog(
+      barrierColor: kGlassBarrierColor,
+      builder: (dlgCtx) => GlassDialog(
+        genieAsset: GenieKind.error.path,
         title: Text(l10n.cancelReservation),
         content: Text(l10n.cancelReservationConfirm),
         actions: [

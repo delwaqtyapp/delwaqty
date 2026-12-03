@@ -14,6 +14,7 @@ import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
 import 'package:delwaqty/gen/assets.gen.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/shared/widgets/nav_pill_button.dart';
+import 'package:delwaqty/shared/widgets/glass_dialog.dart';
 
 /// Vertical space (in logical pixels) reserved below the shell's body so pages
 /// scrolled to their end never hide their last item behind the floating bottom
@@ -64,7 +65,7 @@ class AppShell extends ConsumerWidget {
     }
     showDialog<void>(
       context: context,
-      barrierColor: Colors.black.withValues(alpha: 0.28),
+      barrierColor: kGlassBarrierColor,
       builder: (ctx) {
         final cs = Theme.of(ctx).colorScheme;
         final isDark = Theme.of(ctx).brightness == Brightness.dark;

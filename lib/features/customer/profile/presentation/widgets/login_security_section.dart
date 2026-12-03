@@ -12,6 +12,7 @@ import 'package:delwaqty/features/_shared/auth/data/saved_session_service.dart';
 import 'package:delwaqty/features/_shared/auth/data/saved_session_store.dart';
 import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
+import 'package:delwaqty/shared/widgets/glass_dialog.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 
 /// Edit Profile > Login and security.
@@ -182,7 +183,8 @@ class _LoginSecuritySectionState extends ConsumerState<LoginSecuritySection> {
     final key = GlobalKey<FormState>();
     return showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      barrierColor: kGlassBarrierColor,
+      builder: (ctx) => GlassDialog(
         title: Text(l10n.changeEmail),
         content: Form(
           key: key,
@@ -224,7 +226,8 @@ class _LoginSecuritySectionState extends ConsumerState<LoginSecuritySection> {
     final key = GlobalKey<FormState>();
     return showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      barrierColor: kGlassBarrierColor,
+      builder: (ctx) => GlassDialog(
         title: Text(l10n.setLoginPassword),
         content: Form(
           key: key,

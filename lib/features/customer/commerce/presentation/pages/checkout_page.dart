@@ -14,6 +14,7 @@ import 'package:delwaqty/features/customer/location/presentation/providers/locat
 import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
 import 'package:delwaqty/features/customer/location/presentation/widgets/smart_map_picker_sheet.dart';
+import 'package:delwaqty/shared/widgets/glass_dialog.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
@@ -111,11 +112,9 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
     try {
       final saved = await showDialog<bool>(
         context: context,
+        barrierColor: kGlassBarrierColor,
         builder: (dialogContext) => StatefulBuilder(
-          builder: (dialogContext, setLocal) => AlertDialog(
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(20),
-            ),
+          builder: (dialogContext, setLocal) => GlassDialog(
             title: Text(l10n.addNewAddress),
             content: Column(
               mainAxisSize: MainAxisSize.min,

@@ -9337,11 +9337,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String get payoutStatusReversed => 'Reversed';
 
   @override
-  String get cartConflictTitle => 'Start a new cart?';
+  String get cartConflictTitle => 'Items from another store';
 
   @override
   String cartConflictMessage(String merchantName) {
-    return 'Your cart already has items from $merchantName. Adding this item will clear them.';
+    return 'Your cart has items from $merchantName. Adding this item will clear them and start a new cart from this store.';
   }
 
   @override

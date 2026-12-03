@@ -6,6 +6,7 @@ import 'package:delwaqty/data/repositories/local_cart_repository.dart';
 import 'package:delwaqty/features/customer/commerce/commerce_module.dart';
 import 'package:delwaqty/features/customer/commerce/domain/entities/cart.dart';
 import 'package:delwaqty/features/customer/commerce/presentation/widgets/cart_conflict_guard.dart';
+import 'package:delwaqty/shared/widgets/glass_dialog.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 
 CartItem _item(String id) => CartItem(
@@ -72,7 +73,7 @@ void main() {
     await tester.tap(find.text('add'));
     await tester.pumpAndSettle();
     expect(result, isTrue);
-    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.byType(GlassDialog), findsNothing);
   });
 
   testWidgets('different merchant asks first; cancel keeps the old cart', (
@@ -89,8 +90,8 @@ void main() {
     await tester.tap(find.text('add'));
     await tester.pumpAndSettle();
 
-    expect(find.byType(AlertDialog), findsOneWidget);
-    expect(find.text('Start a new cart?'), findsOneWidget);
+    expect(find.byType(GlassDialog), findsOneWidget);
+    expect(find.text('Items from another store'), findsOneWidget);
     expect(find.textContaining('Store One'), findsOneWidget);
 
     await tester.tap(find.text('Cancel'));

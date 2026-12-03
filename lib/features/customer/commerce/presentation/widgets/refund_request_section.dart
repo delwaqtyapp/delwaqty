@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:delwaqty/features/customer/commerce/data/refund_requests_api.dart';
 import 'package:delwaqty/features/customer/commerce/domain/entities/order.dart';
+import 'package:delwaqty/shared/widgets/genie_art.dart';
+import 'package:delwaqty/shared/widgets/glass_dialog.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 
 final refundRequestForOrderProvider =
@@ -60,8 +62,10 @@ class _RefundRequestSectionState extends ConsumerState<RefundRequestSection> {
     final details = TextEditingController();
     return showDialog<({String code, String? details})>(
       context: context,
+      barrierColor: kGlassBarrierColor,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setLocal) => AlertDialog(
+        builder: (ctx, setLocal) => GlassDialog(
+          genieAsset: GenieKind.error.path,
           title: Text(l10n.refundRequestTitle),
           content: SingleChildScrollView(
             child: Column(

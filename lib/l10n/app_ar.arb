@@ -3297,8 +3297,8 @@
   "adminPayoutMarkPaid": "تعيين كمدفوع",
   "adminPayoutMarkPaidBody": "تسجيل أن التحويل البنكي لهذا السحب تم؟",
   "payoutStatusReversed": "تم عكسه",
-  "cartConflictTitle": "عربة جديدة؟",
-  "cartConflictMessage": "عربتك فيها منتجات من {merchantName}. إضافة المنتج ده هتمسحهم.",
+  "cartConflictTitle": "عربتك فيها منتجات من متجر تاني",
+  "cartConflictMessage": "عندك حاجات من {merchantName}. لو ضفت المنتج ده، هنمسحهم ونبدأ عربة جديدة من المتجر ده.",
   "cartConflictStartNew": "ابدأ عربة جديدة",
   "@cartConflictMessage": {
     "placeholders": {

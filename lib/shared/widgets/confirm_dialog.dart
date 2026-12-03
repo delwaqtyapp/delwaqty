@@ -2,6 +2,7 @@ import 'dart:ui';
 
 import 'package:flutter/material.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
+import 'package:delwaqty/shared/widgets/glass_dialog.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 
 /// Platform confirm dialog: a translucent glass card floating over the page
@@ -34,7 +35,7 @@ class ConfirmDialog extends StatelessWidget {
     final l10n = AppLocalizations.of(context);
     final result = await showDialog<bool>(
       context: context,
-      barrierColor: Colors.black.withValues(alpha: 0.28),
+      barrierColor: kGlassBarrierColor,
       builder: (context) => Dialog(
         backgroundColor: Colors.transparent,
         elevation: 0,
@@ -61,6 +62,35 @@ class ConfirmDialog extends StatelessWidget {
     final isDark = theme.brightness == Brightness.dark;
     final l10n = AppLocalizations.of(context);
 
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        _buildCard(context, theme, colorScheme, isDark, l10n),
+        PositionedDirectional(
+          top: AppSpacing.d8,
+          start: AppSpacing.d8,
+          child: IconButton(
+            tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
+            style: IconButton.styleFrom(
+              backgroundColor: isDark
+                  ? Colors.white.withValues(alpha: 0.12)
+                  : Colors.black.withValues(alpha: 0.06),
+            ),
+            icon: const Icon(Icons.close_rounded, size: 20),
+            onPressed: () => Navigator.of(context).pop(false),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildCard(
+    BuildContext context,
+    ThemeData theme,
+    ColorScheme colorScheme,
+    bool isDark,
+    AppLocalizations l10n,
+  ) {
     return ClipRRect(
       borderRadius: BorderRadius.circular(AppSpacing.radiusSheet),
       child: BackdropFilter(
@@ -69,8 +99,8 @@ class ConfirmDialog extends StatelessWidget {
           padding: const EdgeInsetsDirectional.all(AppSpacing.d20),
           decoration: BoxDecoration(
             color: isDark
-                ? Colors.black.withValues(alpha: 0.55)
-                : Colors.white.withValues(alpha: 0.78),
+                ? Colors.black.withValues(alpha: 0.38)
+                : Colors.white.withValues(alpha: 0.55),
             borderRadius: BorderRadius.circular(AppSpacing.radiusSheet),
             border: Border.all(
               color: isDark
@@ -105,26 +135,21 @@ class ConfirmDialog extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: AppSpacing.d20),
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton(
-                      onPressed: () => Navigator.of(context).pop(false),
-                      child: Text(cancelLabel ?? l10n.cancel),
-                    ),
+              GlassDialogActions(
+                actions: [
+                  OutlinedButton(
+                    onPressed: () => Navigator.of(context).pop(false),
+                    child: Text(cancelLabel ?? l10n.cancel),
                   ),
-                  const SizedBox(width: AppSpacing.d12),
-                  Expanded(
-                    child: FilledButton(
-                      onPressed: () => Navigator.of(context).pop(true),
-                      style: isDestructive
-                          ? FilledButton.styleFrom(
-                              backgroundColor: colorScheme.error,
-                              foregroundColor: colorScheme.onError,
-                            )
-                          : null,
-                      child: Text(confirmLabel ?? l10n.confirm),
-                    ),
+                  FilledButton(
+                    onPressed: () => Navigator.of(context).pop(true),
+                    style: isDestructive
+                        ? FilledButton.styleFrom(
+                            backgroundColor: colorScheme.error,
+                            foregroundColor: colorScheme.onError,
+                          )
+                        : null,
+                    child: Text(confirmLabel ?? l10n.confirm),
                   ),
                 ],
               ),

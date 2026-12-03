@@ -5,6 +5,7 @@ import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:delwaqty/features/customer/commerce/domain/entities/cart.dart';
+import 'package:delwaqty/shared/widgets/glass_dialog.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:delwaqty/shared/widgets/animated_fade_in.dart';
@@ -52,7 +53,9 @@ class CartPage extends ConsumerWidget {
               onPressed: () async {
                 final confirmed = await showDialog<bool>(
                   context: context,
-                  builder: (dialogContext) => AlertDialog(
+                  barrierColor: kGlassBarrierColor,
+                  builder: (dialogContext) => GlassDialog(
+                    genieAsset: GenieKind.emptyCart.path,
                     title: Text(l10n.clearCartTitle),
                     content: Text(l10n.clearCartConfirm),
                     actions: [

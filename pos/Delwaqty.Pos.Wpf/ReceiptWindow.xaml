@@ -1,7 +1,7 @@
 <Window x:Class="Delwaqty.Pos.Wpf.ReceiptWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="الإيصال" Height="680" Width="600" FlowDirection="RightToLeft"
+        Title="الإيصال" Height="600" Width="600" FlowDirection="RightToLeft"
         WindowStartupLocation="CenterOwner" FontSize="14"
         Background="{DynamicResource SaleBg}">
     <!-- Approved receipt mockup. The receipt body is still the plain text ReceiptBuilder makes,
@@ -44,7 +44,7 @@
                             Padding="12,4" HorizontalAlignment="Center">
                         <TextBlock Text="شكراً!" FontWeight="Bold" FontSize="17" Foreground="{DynamicResource TextMain}"/>
                     </Border>
-                    <Image Source="Assets/sale-genie.png" Height="170" Margin="0,6,0,0" RenderOptions.BitmapScalingMode="HighQuality"/>
+                    <Image Source="Assets/sale-genie.png" Height="200" Margin="0,6,0,0" RenderOptions.BitmapScalingMode="HighQuality"/>
                 </StackPanel>
             </DockPanel>
         </Grid>

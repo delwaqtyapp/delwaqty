@@ -1,0 +1,101 @@
+using System;
+using Delwaqty.Pos.Core.Licensing;
+using Delwaqty.Pos.Core.Time;
+using Xunit;
+
+namespace Delwaqty.Pos.Core.Tests
+{
+    public sealed class StartupGateTests
+    {
+        private static ClockDecision Clock(ClockStatus status, bool allowUse, string reason)
+        {
+            return new ClockDecision { Status = status, AllowUse = allowUse, RequireOnlineSync = !allowUse, Reason = reason };
+        }
+
+        private static ClockDecision Ok { get { return Clock(ClockStatus.Ok, true, "OK"); } }
+
+        [Fact]
+        public void Without_an_account_the_app_shows_login()
+        {
+            var d = StartupGate.Decide(false, Ok, null);
+            Assert.Equal(StartupScreen.Login, d.Screen);
+            Assert.False(d.AllowSelling);
+        }
+
+        [Fact]
+        public void A_signed_in_app_past_the_offline_limit_must_sync_first()
+        {
+            var d = StartupGate.Decide(true, Clock(ClockStatus.Blocked, false, "OFFLINE_LIMIT"), new SubscriptionInfo { Status = "active" });
+            Assert.Equal(StartupScreen.BlockedOffline, d.Screen);
+            Assert.False(d.AllowSelling);
+            Assert.Equal("OFFLINE_LIMIT", d.Reason);
+        }
+
+        [Fact]
+        public void A_tampered_clock_blocks_even_an_active_subscription()
+        {
+            var d = StartupGate.Decide(true, Clock(ClockStatus.Tampered, false, "CLOCK_ROLLBACK"), new SubscriptionInfo { Status = "active" });
+            Assert.Equal(StartupScreen.BlockedOffline, d.Screen);
+            Assert.Equal("CLOCK_ROLLBACK", d.Reason);
+        }
+
+        [Fact]
+        public void The_owner_goes_straight_to_the_till_and_is_never_asked_for_a_code()
+        {
+            var d = StartupGate.Decide(true, Ok, new SubscriptionInfo { Status = "owner_exempt" });
+            Assert.Equal(StartupScreen.Main, d.Screen);
+            Assert.True(d.OwnerExempt);
+            Assert.True(d.AllowSelling);
+        }
+
+        [Fact]
+        public void An_active_subscription_opens_the_till()
+        {
+            var d = StartupGate.Decide(true, Ok, new SubscriptionInfo { Status = "active", DaysLeft = 90 });
+            Assert.Equal(StartupScreen.Main, d.Screen);
+            Assert.False(d.ShowRenewBanner);
+        }
+
+        [Fact]
+        public void An_ending_subscription_shows_the_renew_banner()
+        {
+            var d = StartupGate.Decide(true, Ok, new SubscriptionInfo { Status = "active", DaysLeft = 5 });
+            Assert.Equal(StartupScreen.Main, d.Screen);
+            Assert.True(d.ShowRenewBanner);
+        }
+
+        [Fact]
+        public void A_buyer_with_no_subscription_sees_the_buy_screen()
+        {
+            var d = StartupGate.Decide(true, Ok, new SubscriptionInfo { Status = "none" });
+            Assert.Equal(StartupScreen.BuyProgram, d.Screen);
+            Assert.False(d.AllowSelling);
+            Assert.Equal("NO_SUBSCRIPTION", d.Reason);
+        }
+
+        [Fact]
+        public void Sync_due_opens_the_till_with_a_banner()
+        {
+            var d = StartupGate.Decide(true, Clock(ClockStatus.SyncDue, true, "SYNC_DUE"),
+                new SubscriptionInfo { Status = "active", DaysLeft = 90 });
+            Assert.Equal(StartupScreen.Main, d.Screen);
+            Assert.True(d.ShowSyncBanner);
+        }
+
+        [Fact]
+        public void A_failed_subscription_read_does_not_lock_a_paying_customer_out()
+        {
+            var d = StartupGate.Decide(true, Ok, null);
+            Assert.Equal(StartupScreen.Main, d.Screen);
+            Assert.True(d.AllowSelling);
+            Assert.Equal("SUBSCRIPTION_UNKNOWN", d.Reason);
+        }
+
+        [Fact]
+        public void A_failed_subscription_read_while_offline_is_still_blocked_by_the_clock()
+        {
+            var d = StartupGate.Decide(true, Clock(ClockStatus.Blocked, false, "OFFLINE_LIMIT"), null);
+            Assert.Equal(StartupScreen.BlockedOffline, d.Screen);
+        }
+    }
+}

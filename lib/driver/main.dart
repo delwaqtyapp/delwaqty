@@ -142,7 +142,9 @@ Future<void> _bootstrapBackends(
 ) async {
   try {
     if (FirebaseConfig.isConfigured) {
-      FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
+      FirebaseMessaging.onBackgroundMessage(
+        firebaseMessagingBackgroundHandlerDriver,
+      );
     }
 
     await Future.wait<void>([

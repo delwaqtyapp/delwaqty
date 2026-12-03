@@ -167,12 +167,26 @@ namespace Delwaqty.Pos.Core.Tests
         }
 
         [Fact]
-        public async Task A_network_failure_is_reported_not_thrown()
+        public async Task A_server_error_is_reported_as_the_status_not_as_a_network_failure()
         {
             var handler = new StubHandler().Respond(System.Net.HttpStatusCode.InternalServerError, "{}");
             var res = await Client(handler).RedeemCodeAsync("000000000000");
             Assert.False(res.Ok);
+            Assert.Equal("SERVER_500", res.Reason);
+        }
+
+        [Fact]
+        public async Task A_dead_connection_is_reported_as_network_and_never_thrown()
+        {
+            var handler = new StubHandler().Fail(new HttpRequestException("no route to host"));
+            var res = await Client(handler).RedeemCodeAsync("000000000000");
+            Assert.False(res.Ok);
             Assert.Equal("NETWORK", res.Reason);
+
+            var resolve = await Client(new StubHandler().Fail(new HttpRequestException("down")))
+                .OwnerResolveAsync("ahmed_shop");
+            Assert.False(resolve.Ok);
+            Assert.Equal("NETWORK", resolve.Reason);
         }
 
         [Fact]

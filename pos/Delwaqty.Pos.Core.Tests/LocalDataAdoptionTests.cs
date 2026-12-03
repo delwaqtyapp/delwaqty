@@ -185,7 +185,7 @@ namespace Delwaqty.Pos.Core.Tests
         }
 
         [Fact]
-        public void Local_items_are_republished_and_rekeyed_to_their_server_ids()
+        public async Task Local_items_are_republished_and_rekeyed_to_their_server_ids()
         {
             Seed(LocalScope, sales: 0, pending: 0, products: 2);
             var plan = Inspect();
@@ -196,12 +196,12 @@ namespace Delwaqty.Pos.Core.Tests
             using (var cache = new RetailCatalogCache(Path.Combine(ShopScope, "products.db")))
             {
                 var failed = false;
-                var published = LocalDataAdoption.PublishProductsAsync(cache, products, p =>
+                var published = await LocalDataAdoption.PublishProductsAsync(cache, products, p =>
                 {
                     if (failed) throw new InvalidOperationException("offline");
                     failed = true;
                     return Task.FromResult("server-" + p.Name);
-                }).GetAwaiter().GetResult();
+                });
 
                 Assert.Equal(1, published);
                 // The published item now lives under its server id; the one that

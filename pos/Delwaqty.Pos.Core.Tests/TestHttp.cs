@@ -14,6 +14,7 @@ namespace Delwaqty.Pos.Core.Tests
             new List<(HttpMethod, string, string)>();
         private readonly Queue<(HttpStatusCode Code, string Body)> _responses =
             new Queue<(HttpStatusCode, string)>();
+        private readonly Queue<Exception> _throws = new Queue<Exception>();
 
         public StubHandler Respond(HttpStatusCode code, string body)
         {
@@ -23,11 +24,19 @@ namespace Delwaqty.Pos.Core.Tests
 
         public StubHandler Ok(string body) { return Respond(HttpStatusCode.OK, body); }
 
+        /// <summary>Make the next send fail like a dead connection (no HTTP response at all).</summary>
+        public StubHandler Fail(Exception error)
+        {
+            _throws.Enqueue(error);
+            return this;
+        }
+
         protected override async Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var body = request.Content == null ? null : await request.Content.ReadAsStringAsync();
             Requests.Add((request.Method, request.RequestUri.ToString(), body));
+            if (_throws.Count > 0) throw _throws.Dequeue();
             if (_responses.Count == 0)
                 return new HttpResponseMessage(HttpStatusCode.NotFound) { Content = new StringContent("{}") };
             var (code, text) = _responses.Dequeue();

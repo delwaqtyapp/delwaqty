@@ -36,7 +36,8 @@ BEGIN
   v_r := public.cashier_staff_login_resolve(v_m, ' Z650Amal ');
   ASSERT v_r->>'email' = 'z650.s1@example.invalid' AND (v_r->>'staff_id') IS NOT NULL, '650B: resolve: ' || COALESCE(v_r::text,'null');
   ASSERT public.cashier_staff_login_resolve(v_m, 'z650off') IS NULL, '650C: disabled staff resolved';
-  ASSERT public.cashier_staff_login_resolve(v_m, 'z650new') IS NULL, '650C: must_change_password resolved';
+  -- 662 changed this: a first-password staff row now resolves (with must_change_password = true).
+  ASSERT (public.cashier_staff_login_resolve(v_m, 'z650new')->>'must_change_password')::boolean IS TRUE, '650C: first-password row not flagged';
   ASSERT public.cashier_staff_login_resolve(v_m, 'nobody') IS NULL, '650C: unknown user resolved';
   ASSERT public.cashier_staff_login_resolve(gen_random_uuid(), 'z650amal') IS NULL, '650C: wrong shop resolved';
   ASSERT public.cashier_staff_login_resolve(v_m, '') IS NULL AND public.cashier_staff_login_resolve(NULL, 'a') IS NULL, '650C: empty input';

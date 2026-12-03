@@ -808,9 +808,30 @@ test('staff-login success returns tokens plus staff_id, no user object, no email
   const text = await r.text();
   assert.ok(!EMAIL_RE.test(text), `leaked email: ${text}`);
   const body = JSON.parse(text);
-  assert.deepEqual(Object.keys(body).sort(), ['access_token', 'expires_in', 'refresh_token', 'staff_id', 'token_type']);
+  assert.deepEqual(Object.keys(body).sort(), ['access_token', 'expires_in', 'must_change_password', 'refresh_token', 'staff_id', 'token_type']);
   assert.equal(body.staff_id, STAFF_ID);
+  assert.equal(body.must_change_password, false);
   assert.ok(calls.includes('signIn:staff_x@delwaqty.app'));
+});
+
+test('staff-login first-password row: flag only after a correct password, never on a failure', async () => {
+  const first = { ...KNOWN_STAFF, must_change_password: true };
+  const ok = await loadStaffLoginHandler({ resolved: first })(staffRequest(goodStaffBody));
+  assert.equal(ok.status, 200);
+  assert.equal((await ok.json()).must_change_password, true);
+  // wrong password for the same row: identical generic 401, no flag, no staff id
+  const credError = { message: 'invalid', status: 400 };
+  const bad = await loadStaffLoginHandler({ resolved: first, signInError: credError })(staffRequest(goodStaffBody));
+  assert.equal(bad.status, 401);
+  const badText = await bad.text();
+  const unknown = await loadStaffLoginHandler({ resolved: null, signInError: credError })(staffRequest(goodStaffBody));
+  assert.equal(badText, await unknown.text());
+  assert.ok(!badText.includes('must_change'));
+  // a non-boolean or missing flag never turns into true
+  for (const v of ['true', 1, null, undefined]) {
+    const r = await loadStaffLoginHandler({ resolved: { ...KNOWN_STAFF, must_change_password: v } })(staffRequest(goodStaffBody));
+    assert.equal((await r.json()).must_change_password, false);
+  }
 });
 
 test('staff-login lockout bucket is per shop + lowercased username and stops all other work', async () => {

@@ -20,11 +20,12 @@ namespace Delwaqty.Pos.Core.Staff
         public Dictionary<string, bool> Flags = new Dictionary<string, bool>();
 
         /// <summary>
-        /// Can this person be offered on the sign-in screen? A disabled person, or one
-        /// who still has to change the first password, cannot sign in; the server
-        /// refuses them too, this only keeps the list honest.
+        /// Can this person be offered on the sign-in screen? A disabled person cannot
+        /// sign in; the server refuses them too, this only keeps the list honest. A person
+        /// who still has to change the first password IS offered: sign-in then routes them
+        /// to the set-new-password step (they can do nothing else until it is done).
         /// </summary>
-        public bool CanSignIn { get { return IsActive && !MustChangePassword; } }
+        public bool CanSignIn { get { return IsActive; } }
 
         public bool Can(string flag)
         {

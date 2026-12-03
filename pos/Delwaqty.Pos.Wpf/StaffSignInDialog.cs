@@ -60,9 +60,21 @@ namespace Delwaqty.Pos.Wpf
             var row = _people.SelectedItem as Row;
             if (row == null) return;
             _go.IsEnabled = false; _error.Text = "";
-            var res = await _manager.SignInAsync(_merchantId, row.Member, _password.Password);
+            var typedPassword = _password.Password;
+            var res = await _manager.SignInAsync(_merchantId, row.Member, typedPassword);
             _password.Clear();
-            if (res.Ok) { DialogResult = true; return; }
+            if (res.Ok && !_manager.NeedsNewPassword) { DialogResult = true; return; }
+            if (res.Ok)
+            {
+                // The one-time password was right: they must set their own before anything else.
+                var oneTime = typedPassword;
+                var next = new StaffNewPasswordDialog(_manager, _merchantId, oneTime) { Owner = this };
+                if (next.ShowDialog() == true) { DialogResult = true; return; }
+                _manager.SignOut();
+                _error.Text = "لم يتم تغيير كلمة المرور. سجّل الدخول من جديد.";
+                _go.IsEnabled = true;
+                return;
+            }
             switch (res.Outcome)
             {
                 case StaffLoginOutcome.TooManyAttempts: _error.Text = "محاولات كثيرة. انتظر قليلا ثم حاول مرة أخرى."; break;

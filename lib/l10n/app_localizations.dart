@@ -16694,6 +16694,24 @@ abstract class AppLocalizations {
   /// **'Try again'**
   String get otaRetry;
 
+  /// No description provided for @minVersionTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Please update the app'**
+  String get minVersionTitle;
+
+  /// No description provided for @minVersionBody.
+  ///
+  /// In en, this message translates to:
+  /// **'This version is too old to keep working. Update now to continue.'**
+  String get minVersionBody;
+
+  /// No description provided for @minVersionNoBuild.
+  ///
+  /// In en, this message translates to:
+  /// **'The new version is not ready yet. Try again in a moment.'**
+  String get minVersionNoBuild;
+
   /// No description provided for @whatsappLaunchUnavailable.
   ///
   /// In en, this message translates to:

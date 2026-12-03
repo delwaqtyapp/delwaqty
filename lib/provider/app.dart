@@ -12,6 +12,7 @@ import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/email_verified_dialog.dart';
 import 'package:delwaqty/features/_shared/device_lock/device_lock_provider.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
+import 'package:delwaqty/services/ota/min_version_gate.dart';
 import 'package:delwaqty/services/deep_link/deep_link_service.dart';
 import 'package:delwaqty/services/ota/ota_update_dialog.dart';
 import 'package:delwaqty/services/push_notification/push_notification_service.dart';
@@ -145,6 +146,7 @@ class _ProviderAppState extends ConsumerState<ProviderApp>
     final locale = ref.watch(localeProvider);
 
     return MaterialApp.router(
+      builder: (context, child) => MinVersionGate(child: child),
       onGenerateTitle: (ctx) => AppLocalizations.of(ctx).appTitle,
       debugShowCheckedModeBanner: false,
       theme: AppTheme.lightTheme(),

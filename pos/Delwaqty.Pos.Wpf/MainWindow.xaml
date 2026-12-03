@@ -442,6 +442,13 @@
 
             <!-- ============ STOCK ============ -->
             <TabItem Header="المخزون">
+                <TabItem.Resources>
+                <ResourceDictionary>
+                    <ResourceDictionary.MergedDictionaries>
+                        <ResourceDictionary Source="TabBodyStyles.xaml"/>
+                    </ResourceDictionary.MergedDictionaries>
+                </ResourceDictionary>
+            </TabItem.Resources>
                 <Grid Margin="12">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="3*"/>
@@ -476,6 +483,13 @@
 
             <!-- ============ CUSTOMERS & DEBTS ============ -->
             <TabItem Header="العملاء والديون">
+                <TabItem.Resources>
+                <ResourceDictionary>
+                    <ResourceDictionary.MergedDictionaries>
+                        <ResourceDictionary Source="TabBodyStyles.xaml"/>
+                    </ResourceDictionary.MergedDictionaries>
+                </ResourceDictionary>
+            </TabItem.Resources>
                 <Grid Margin="12">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="3*"/>
@@ -508,6 +522,13 @@
 
             <!-- ============ SHIFTS ============ -->
             <TabItem Header="الورديات والمبيعات">
+                <TabItem.Resources>
+                <ResourceDictionary>
+                    <ResourceDictionary.MergedDictionaries>
+                        <ResourceDictionary Source="TabBodyStyles.xaml"/>
+                    </ResourceDictionary.MergedDictionaries>
+                </ResourceDictionary>
+            </TabItem.Resources>
                 <Grid Margin="12">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="2*"/>
@@ -546,11 +567,18 @@
 
             <!-- ============ SYNC / SETTINGS ============ -->
             <TabItem Header="المزامنة والإعدادات">
+                <TabItem.Resources>
+                <ResourceDictionary>
+                    <ResourceDictionary.MergedDictionaries>
+                        <ResourceDictionary Source="TabBodyStyles.xaml"/>
+                    </ResourceDictionary.MergedDictionaries>
+                </ResourceDictionary>
+            </TabItem.Resources>
                 <StackPanel Margin="12" Width="520">
                     <Button Content="مزامنة الآن 🔄" FontSize="17" Padding="14,10" HorizontalAlignment="Left"
                             Click="SyncNow_Click" Background="#1565C0" Foreground="White"/>
                     <TextBlock x:Name="SyncDetailText" TextWrapping="Wrap" Margin="0,8"/>
-                    <TextBlock x:Name="DeviceText" Foreground="#777" TextWrapping="Wrap" Margin="0,8"/>
+                    <TextBlock x:Name="DeviceText" Foreground="{DynamicResource TextSub}" TextWrapping="Wrap" Margin="0,8"/>
                     <Button Content="التحقق من تحديث التطبيق ⬇" FontSize="15" Padding="14,8" HorizontalAlignment="Left"
                             Margin="0,8,0,0" Click="CheckUpdate_Click" Background="#2E7D32" Foreground="White"/>
                     <Button x:Name="ReceiptHeaderButton" Content="رأس الإيصال 🧾" FontSize="15" Padding="14,8" HorizontalAlignment="Left"

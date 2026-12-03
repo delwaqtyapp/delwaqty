@@ -8228,6 +8228,12 @@ abstract class AppLocalizations {
   /// **'Swipe left to cancel'**
   String get chatSwipeToCancel;
 
+  /// No description provided for @chatSwipeToCancelRtl.
+  ///
+  /// In en, this message translates to:
+  /// **'Swipe right to cancel'**
+  String get chatSwipeToCancelRtl;
+
   /// No description provided for @chatNoSearchResults.
   ///
   /// In en, this message translates to:

@@ -4263,6 +4263,9 @@ class AppLocalizationsAr extends AppLocalizations {
   String get chatSwipeToCancel => 'اسحب لليسار للإلغاء';
 
   @override
+  String get chatSwipeToCancelRtl => 'اسحب لليمين للإلغاء';
+
+  @override
   String get chatNoSearchResults => 'مفيش رسايل مطابقة للبحث';
 
   @override

@@ -1384,6 +1384,7 @@
   "chatMuteNotifications": "كتم تنبيهات الرسائل",
   "chatUnmuteNotifications": "إلغاء كتم تنبيهات الرسائل",
   "chatSwipeToCancel": "اسحب لليسار للإلغاء",
+  "chatSwipeToCancelRtl": "اسحب لليمين للإلغاء",
   "chatNoSearchResults": "مفيش رسايل مطابقة للبحث",
   "chatMuted": "تنبيهات الرسائل مكتومة",
   "chatMuteScope": "يكتم تنبيهات الرسائل داخل التطبيق فقط",

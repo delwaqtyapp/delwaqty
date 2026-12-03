@@ -4299,6 +4299,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get chatSwipeToCancel => 'Swipe left to cancel';
 
   @override
+  String get chatSwipeToCancelRtl => 'Swipe right to cancel';
+
+  @override
   String get chatNoSearchResults => 'No messages match your search';
 
   @override

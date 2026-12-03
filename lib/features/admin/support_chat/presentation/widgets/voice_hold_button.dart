@@ -131,9 +131,10 @@ class _VoiceHoldButtonState extends State<VoiceHoldButton> {
         final dx = origin == null ? 0.0 : details.globalPosition.dx - origin.dx;
         widget.onEnd(voiceHoldCancels(dx: dx, rtl: rtl));
       },
-      onLongPressCancel: () {
-        if (widget.recording) widget.onEnd(true);
-      },
+      // End on EVERY system cancel, not only when the recording prop has
+      // caught up: the prop is stale until the next frame, and the caller's
+      // hold token must be invalidated so the late start is discarded.
+      onLongPressCancel: () => widget.onEnd(true),
       child: Container(
         padding: const EdgeInsets.all(8),
         decoration: BoxDecoration(

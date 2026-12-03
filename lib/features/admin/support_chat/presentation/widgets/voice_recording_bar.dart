@@ -8,7 +8,8 @@ import 'package:delwaqty/l10n/app_localizations.dart';
 /// sits at the start edge, so in RTL the cancel drag goes right).
 ///
 /// At large text scales (textScaler > 1.3, e.g. 320dp with scale 2) the
-/// arrow and the wave are dropped so the hint keeps enough room to read.
+/// arrow, the wave and the red dot are dropped and the timer shrinks so the
+/// hint keeps enough room to read in the real (narrower) input row.
 class VoiceRecordingBar extends StatelessWidget {
   const VoiceRecordingBar({
     super.key,
@@ -46,18 +47,23 @@ class VoiceRecordingBar extends StatelessWidget {
             style: TextStyle(fontSize: 12, color: tint),
           ),
         ),
-        Container(
-          width: 9,
-          height: 9,
-          decoration: const BoxDecoration(
-            color: Colors.red,
-            shape: BoxShape.circle,
+        if (!compact) ...[
+          Container(
+            width: 9,
+            height: 9,
+            decoration: const BoxDecoration(
+              color: Colors.red,
+              shape: BoxShape.circle,
+            ),
           ),
-        ),
-        const SizedBox(width: 4),
+          const SizedBox(width: 4),
+        ],
         Text(
           label,
-          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+          style: TextStyle(
+            fontSize: compact ? 12 : 13,
+            fontWeight: FontWeight.w700,
+          ),
         ),
         if (!compact) ...[const SizedBox(width: 8), const _RecordingWave()],
       ],

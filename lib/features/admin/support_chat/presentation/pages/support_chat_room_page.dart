@@ -105,6 +105,7 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
       }
     }
     _recordTicker?.cancel();
+    _holdToken.end();
     if (_isRecording) {
       // dispose() cannot await: stop, delete the temp file and dispose the
       // recorder in order inside the future.
@@ -1331,14 +1332,17 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
   ) async {
     if (user == null || _isRecording) return;
     if (!await Permission.microphone.request().isGranted) return;
+    if (!mounted) return;
 
     final ok = await _recorder.hasPermission();
-    if (!ok) return;
+    if (!ok || !mounted) return;
 
     final dir = await getTemporaryDirectory();
     final path =
         '${dir.path}/voice_${DateTime.now().millisecondsSinceEpoch}.m4a';
 
+    // The recorder is disposed with the page; never start it after dispose.
+    if (!mounted) return;
     setState(() {
       _isRecording = true;
       _recordWillCancel = false;
@@ -1357,7 +1361,9 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
     } catch (_) {
       _recordTicker?.cancel();
       _recordStartedAt = null;
-      setState(() => _isRecording = false);
+      if (mounted) {
+        setState(() => _isRecording = false);
+      }
       return;
     }
     // The hold may have ended (or been stolen by the permission dialog)

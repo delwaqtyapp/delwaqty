@@ -151,6 +151,26 @@ void main() {
     expect(log, ['start', 'cancel']);
   });
 
+  // Regression (#1562): a system cancel must end the hold even when the
+  // recording prop has not caught up yet (stale false before the next
+  // frame). Otherwise the caller's hold token is never invalidated and the
+  // late recorder start is not discarded.
+  testWidgets('system cancel before the recording flag flips ends the hold', (
+    tester,
+  ) async {
+    final log = <String>[];
+    await tester.pumpWidget(_Harness(log: log));
+    final g = await tester.startGesture(
+      tester.getCenter(find.byKey(const ValueKey('chatVoice'))),
+    );
+    await tester.pump(const Duration(milliseconds: 700));
+    // The hold started (onStart ran) but no frame rebuilt the button yet,
+    // so its recording prop is still false when the system cancels.
+    await g.cancel();
+    await tester.pump();
+    expect(log, ['start', 'cancel']);
+  });
+
   testWidgets('cancel state uses onCancelColor for dark-mode contrast', (
     tester,
   ) async {

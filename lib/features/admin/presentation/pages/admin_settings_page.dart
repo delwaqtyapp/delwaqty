@@ -468,9 +468,7 @@ class _AdminSettingsPageState extends ConsumerState<AdminSettingsPage> {
     final appName = _appNameController.text.trim();
     final email = _supportEmailController.text.trim();
     final maxDrivers = int.tryParse(_maxDriversPerZoneController.text.trim());
-    final radius = double.tryParse(
-      _maxDeliveryRadiusController.text.trim(),
-    );
+    final radius = double.tryParse(_maxDeliveryRadiusController.text.trim());
     setState(() {
       // No dedicated "invalid value" string exists in the arb files, so
       // the existing field-required string names the offending field.

@@ -79,6 +79,13 @@ BEGIN
     'admin_create', 'user', t1,
     jsonb_build_object('user_id', t1::text), 't658 A');
   PERFORM set_config('request.jwt.claim.sub', a1::text, true);
+  RAISE NOTICE 'probe A: uid=% req_approver=% is_sup=% owners=% am_rows=% role_o=%',
+    auth.uid(),
+    (SELECT required_approver FROM public.approval_requests WHERE id = v_req),
+    public.is_supervisor_of(a1, a2),
+    (SELECT count(*) FROM public.users WHERE role = 'owner'),
+    (SELECT count(*) FROM public.admin_management WHERE admin_id IN (a1,a2)),
+    (SELECT role FROM public.users WHERE id = o);
   PERFORM pg_temp.must_fail(
     format('SELECT public.decide_approval_request(%L,%L,%L)', v_req, 'approve', 't658 A'),
     'A: zero-grant supervisor applies admin_create');

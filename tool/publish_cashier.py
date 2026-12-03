@@ -83,7 +83,7 @@ def fetch_manifest(directory):
         raise SystemExit(f'Refusing to publish: manifest download failed ({exc.returncode}). '
                          'Never overwrite the shared manifest on a read failure.')
     try:
-        doc = json.loads((Path(directory) / 'versions.json').read_text())
+        doc = json.loads((Path(directory) / 'versions.json').read_text(encoding='utf-8'))
     except (OSError, json.JSONDecodeError) as exc:
         raise SystemExit(f'Refusing to publish: manifest unreadable ({exc})')
     return validate_manifest(doc)
@@ -130,7 +130,7 @@ def check_provenance(directory, build):
     if not SHA_RE.fullmatch(build_sha):
         raise SystemExit('BUILD_SHA (the build job\'s resolved commit) is missing')
     try:
-        prov = json.loads((Path(directory) / 'build-provenance.json').read_text())
+        prov = json.loads((Path(directory) / 'build-provenance.json').read_text(encoding='utf-8'))
     except (OSError, json.JSONDecodeError) as exc:
         raise SystemExit(f'Build provenance missing or unreadable: {exc}')
     if (prov.get('run_id') != os.environ.get('GITHUB_RUN_ID')
@@ -204,7 +204,10 @@ def main():
         check_monotonic(manifest, build)
         merged = merge(manifest, build, installers)
         merged_path = root / 'versions.json'
-        merged_path.write_text(json.dumps(merged, ensure_ascii=False, indent=2) + '\n')
+        # Explicit utf-8: the manifest carries Arabic notes, and the default
+        # locale encoding on the Windows runner (cp1252) cannot encode them.
+        merged_path.write_text(json.dumps(merged, ensure_ascii=False, indent=2) + '\n',
+                               encoding='utf-8')
         gh('release', 'upload', TAG, '-R', REPO, str(merged_path), '--clobber')
         check2 = root / 'verify2'
         check2.mkdir()

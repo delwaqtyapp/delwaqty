@@ -228,3 +228,34 @@ class PublisherWorkflowArgumentContractTest(unittest.TestCase):
                     cashier.main()
             finally:
                 os.chdir(cwd)
+
+
+class PublisherEncodingTest(unittest.TestCase):
+    """Every manifest read/write must name utf-8.
+
+    The manifest carries Arabic notes. The publish job runs on windows-latest,
+    where a bare write_text() uses the locale encoding (cp1252) and raises
+    UnicodeEncodeError - which is exactly what the first run of the argument
+    contract test hit.
+    """
+
+    SOURCE = Path(cashier.__file__)
+
+    def test_no_implicit_locale_encoding_on_manifest_io(self):
+        import re
+        text = self.SOURCE.read_text(encoding='utf-8')
+        offenders = []
+        for match in re.finditer(r'\.(read_text|write_text)\(', text):
+            window = text[match.end():match.end() + 200]
+            if 'encoding=' not in window:
+                offenders.append(match.group(0) + window.splitlines()[0])
+        self.assertEqual(offenders, [], f'locale-dependent text IO: {offenders}')
+
+    def test_manifest_round_trips_arabic_notes(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / 'versions.json'
+            path.write_text(json.dumps({'notes': cashier.NOTES}, ensure_ascii=False),
+                            encoding='utf-8')
+            self.assertEqual(json.loads(path.read_text(encoding='utf-8'))['notes'],
+                             cashier.NOTES)

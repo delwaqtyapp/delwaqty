@@ -32,7 +32,7 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: 'Attach the cashier ZIP and installers to the rolling development release. Default false: build + screenshot validation only, the release is not touched.'
+        description: 'Attach the net8 cashier installer to the rolling development release. Default false: build + screenshot validation only, the release is not touched.'
         required: false
         default: false
         type: boolean

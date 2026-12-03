@@ -43,6 +43,13 @@ Honest list, so nobody finds them in front of a customer.
   Until the owner registers the till, a staff session cannot push sales (631 answers DEVICE_REQUIRED).
 - The sign-in method (`cashier-staff-login` edge function) is an owner decision and is not deployed;
   `StaffSignInDialog` shows "service unavailable" until it is.
+- First password (662): a staff member created with a one-time password signs in, gets `must_change_password`,
+  and `StaffSignInDialog` opens `StaffNewPasswordDialog`. It sets the password (GoTrue `PUT /auth/v1/user`),
+  calls `staff_password_changed`, then signs in again. The one-time session is held aside and is never used
+  for sales. Needs migration 662 and the updated `cashier-staff-login` function deployed. A `StaffPasswordClient`
+  must be passed to `StaffSessionManager` where MainWindow builds it (not wired yet, selling-screen team).
+  If the app closes between the password write and the final sign-in, the person signs in with the new password
+  but the server barrier may still be set: they repeat the first-password screen with the same password.
 - "Switch staff" needs a menu entry in MainWindow, which the selling-screen team owns.
 - Roster visibility (643, security review, accepted): any active staff member who holds the till's device
   secret can read the whole shop roster (usernames, names, roles, effective flags). This is internal to the

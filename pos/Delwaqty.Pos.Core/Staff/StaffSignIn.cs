@@ -27,6 +27,8 @@ namespace Delwaqty.Pos.Core.Staff
         public AuthSession Session;
         /// <summary>The merchant_staff row the server signed in (cashier-staff-login), when it says.</summary>
         public string StaffId;
+        /// <summary>The password was right but it is the one-time password: only a password change is allowed.</summary>
+        public bool MustChangePassword;
         public string Error;
         public bool Ok { get { return Outcome == StaffLoginOutcome.Ok && Session != null; } }
     }
@@ -98,7 +100,7 @@ namespace Delwaqty.Pos.Core.Staff
                 var session = ParseTokens(text);
                 return session == null
                     ? new StaffLoginResult { Outcome = StaffLoginOutcome.BadResponse, Error = "no tokens" }
-                    : new StaffLoginResult { Outcome = StaffLoginOutcome.Ok, Session = session, StaffId = ParseStaffId(text) };
+                    : new StaffLoginResult { Outcome = StaffLoginOutcome.Ok, Session = session, StaffId = ParseStaffId(text), MustChangePassword = ParseMustChange(text) };
             }
             if (status == HttpStatusCode.Unauthorized)
                 return new StaffLoginResult { Outcome = StaffLoginOutcome.InvalidCredentials };
@@ -107,6 +109,19 @@ namespace Delwaqty.Pos.Core.Staff
             if (status == HttpStatusCode.NotFound)
                 return new StaffLoginResult { Outcome = StaffLoginOutcome.NotDeployed, Error = "cashier-staff-login not deployed" };
             return new StaffLoginResult { Outcome = StaffLoginOutcome.Unavailable, Error = ((int)status).ToString() };
+        }
+
+        internal static bool ParseMustChange(string text)
+        {
+            try
+            {
+                using (var doc = JsonDocument.Parse(text))
+                {
+                    JsonElement v;
+                    return doc.RootElement.TryGetProperty("must_change_password", out v) && v.ValueKind == JsonValueKind.True;
+                }
+            }
+            catch (JsonException) { return false; }
         }
 
         internal static string ParseStaffId(string text)
@@ -158,11 +173,24 @@ namespace Delwaqty.Pos.Core.Staff
         private readonly IStaffAuth _auth;
         private readonly Func<StaffRoster> _roster;
 
-        public StaffSessionManager(IStaffAuth auth, Func<StaffRoster> roster)
+        private readonly IStaffPasswordApi _passwords;
+
+        // A one-time-password session waits here. It is NOT a signed-in staff session: nothing
+        // reads Current/Session until the password change is done and a fresh sign-in succeeded.
+        private StaffMember _pending;
+        private AuthSession _pendingSession;
+        private string _passwordSetTo;
+
+        public StaffSessionManager(IStaffAuth auth, Func<StaffRoster> roster, IStaffPasswordApi passwords = null)
         {
             _auth = auth;
             _roster = roster;
+            _passwords = passwords;
         }
+
+        /// <summary>True while the picked person must set a new password before anything else.</summary>
+        public bool NeedsNewPassword { get { return _pending != null && _pendingSession != null; } }
+        public StaffMember PendingMember { get { return _pending; } }
 
         public StaffMember Current { get; private set; }
         public AuthSession Session { get; private set; }
@@ -189,10 +217,55 @@ namespace Delwaqty.Pos.Core.Staff
                 if (!string.IsNullOrEmpty(res.StaffId) &&
                     !string.Equals(res.StaffId, known.Id, StringComparison.OrdinalIgnoreCase))
                     return new StaffLoginResult { Outcome = StaffLoginOutcome.InvalidCredentials };
+                if (res.MustChangePassword)
+                {
+                    // Right password, but the one-time one. Hold the session aside.
+                    ClearPending();
+                    _pending = known;
+                    _pendingSession = res.Session;
+                    return res;
+                }
+                ClearPending();
                 Current = known;
                 Session = res.Session;
             }
             return res;
+        }
+
+        /// <summary>
+        /// Finish the first-password step: set the new password with the held session, clear
+        /// the server barrier, then sign in again with the new password for a fresh session.
+        /// Safe to retry: if the password is already set but the barrier call or the final
+        /// sign-in failed, a retry with the same password skips the password write.
+        /// </summary>
+        public async Task<StaffPasswordResult> CompleteFirstPasswordAsync(string merchantId, string newPassword)
+        {
+            if (!NeedsNewPassword || _passwords == null)
+                return new StaffPasswordResult { Outcome = StaffPasswordOutcome.Other };
+            var alreadySet = _passwordSetTo != null && string.Equals(_passwordSetTo, newPassword, StringComparison.Ordinal);
+            var res = await _passwords.ChangeAsync(_pendingSession, alreadySet ? null : newPassword).ConfigureAwait(false);
+            if (res.PasswordWritten) _passwordSetTo = newPassword;
+            if (res.Outcome != StaffPasswordOutcome.Ok)
+            {
+                if (res.Outcome == StaffPasswordOutcome.SessionExpired) ClearPending();
+                return res;
+            }
+            var login = await _auth.SignInAsync(merchantId, _pending.Username, newPassword).ConfigureAwait(false);
+            if (!login.Ok || login.MustChangePassword ||
+                (!string.IsNullOrEmpty(login.StaffId) &&
+                 !string.Equals(login.StaffId, _pending.Id, StringComparison.OrdinalIgnoreCase)))
+                return new StaffPasswordResult { Outcome = StaffPasswordOutcome.SignInAfterFailed, PasswordWritten = true };
+            Current = _pending;
+            Session = login.Session;
+            ClearPending();
+            return new StaffPasswordResult { Outcome = StaffPasswordOutcome.Ok, PasswordWritten = true };
+        }
+
+        private void ClearPending()
+        {
+            _pending = null;
+            _pendingSession = null;
+            _passwordSetTo = null;
         }
 
         /// <summary>Back to the owner identity (switch staff, lock, end of shift).</summary>
@@ -200,6 +273,7 @@ namespace Delwaqty.Pos.Core.Staff
         {
             Current = null;
             Session = null;
+            ClearPending();
         }
     }
 }

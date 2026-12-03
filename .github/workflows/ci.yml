@@ -248,6 +248,7 @@ jobs:
           -f supabase/tests/669_cashier_receipt_profile_test.sql
           -f supabase/tests/670_cashier_payment_ref_proof_test.sql
           -f supabase/tests/671_cashier_receipt_logo_mode_test.sql
+          -f supabase/tests/662_cashier_staff_login_first_password_test.sql
           -f supabase/tests/609_platform_review_residuals_test.sql
           -f supabase/tests/610_admin_sweep_leftovers_test.sql
           -f supabase/tests/611_badge_owner_docless_grant_test.sql

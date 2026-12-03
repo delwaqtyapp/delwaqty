@@ -1,7 +1,7 @@
 // cashier-staff-login: session-only login for a shop's staff on the Windows till.
 //
 // POST { merchant_id: uuid, username: text, password: text }
-//   200 { access_token, refresh_token, expires_in, token_type, staff_id }
+//   200 { access_token, refresh_token, expires_in, token_type, staff_id, must_change_password }
 //   400 bad_request | 401 invalid_credentials | 429 too_many_attempts
 //   503 temporarily_unavailable
 //
@@ -181,6 +181,9 @@ Deno.serve(async (req) => {
 
     const email = resolved && typeof resolved.email === "string" ? resolved.email : "";
     const staffId = resolved && typeof resolved.staff_id === "string" ? resolved.staff_id : "";
+    // 662: a first-password row resolves too. The flag leaves this function only on the
+    // 200 below, i.e. after GoTrue accepted the password, so it is no oracle.
+    const mustChange = resolved?.must_change_password === true;
     const knownAccount = email !== "" && staffId !== "";
     const targetEmail = knownAccount
       ? email
@@ -205,6 +208,9 @@ Deno.serve(async (req) => {
       expires_in: s.expires_in,
       token_type: s.token_type,
       staff_id: staffId,
+      // The one-time password: the session may only change the password
+      // (every cashier RPC refuses a must_change_password staff).
+      must_change_password: mustChange,
     }, 200);
   } catch (e) {
     console.error("staff-login error", e instanceof Error ? e.name : "unknown");

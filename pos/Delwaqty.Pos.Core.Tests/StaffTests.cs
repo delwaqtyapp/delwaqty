@@ -44,12 +44,13 @@ namespace Delwaqty.Pos.Core.Tests
         }
 
         [Fact]
-        public void Only_Active_And_Not_Forced_Password_Can_Sign_In()
+        public void Active_Staff_Including_First_Password_Are_Offered_Disabled_Are_Not()
         {
             var r = StaffRoster.Parse(Pull, DateTimeOffset.UtcNow);
             var c = r.SignInCandidates();
-            Assert.Single(c);
+            Assert.Equal(2, c.Count);
             Assert.Equal("amal", c[0].Username);
+            Assert.Equal("new", c[1].Username);
         }
 
         [Fact]
@@ -123,7 +124,6 @@ namespace Delwaqty.Pos.Core.Tests
 
             Assert.Null(mgr.ActingStaffId);
             Assert.False((await mgr.SignInAsync("m-1", roster.FindById("s2"), "pw")).Ok);   // disabled
-            Assert.False((await mgr.SignInAsync("m-1", roster.FindById("s3"), "pw")).Ok);   // forced change
             Assert.False((await mgr.SignInAsync("m-1", new StaffMember { Id = "ghost", Username = "g", IsActive = true }, "pw")).Ok);
             Assert.Equal(0, auth.Calls);
 

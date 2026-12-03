@@ -217,6 +217,8 @@ namespace Delwaqty.Pos.Wpf
                 r["NoteText"] = S("#FFB74D");
                 r["BodyBg"] = S("#F21B0B3A");
             }
+            // Same in both themes: the gold days/status bar.
+            r["GoldBar"] = G3("#E8B23A", "#F5C24A", "#F5D071");
             // Window resources for the main window; application resources so dialogs
             // opened later (payment, receipt, ...) pick the same brushes.
             foreach (var kv in r)

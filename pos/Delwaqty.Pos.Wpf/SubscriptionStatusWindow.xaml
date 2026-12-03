@@ -3,7 +3,14 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="دلوقتي كاشير - حالة الاشتراك" Height="620" Width="720"
         Icon="Assets/delwaqty.ico" FlowDirection="RightToLeft" WindowStartupLocation="CenterOwner"
-        ResizeMode="NoResize" FontFamily="Segoe UI" FontSize="15" Background="#1B1035">
+        ResizeMode="NoResize" FontFamily="Segoe UI" FontSize="15" Background="{DynamicResource SaleBg}">
+    <Window.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="DialogStyles.xaml"/>
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
+    </Window.Resources>
     <Grid Margin="20">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
@@ -12,9 +19,9 @@
             <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
 
-        <TextBlock Text="حالة الاشتراك" Foreground="White" FontSize="26" FontWeight="Bold" HorizontalAlignment="Center" Margin="0,0,0,14"/>
+        <TextBlock Text="حالة الاشتراك" Foreground="{DynamicResource TextMain}" FontSize="26" FontWeight="Bold" HorizontalAlignment="Center" Margin="0,0,0,14"/>
 
-        <Border Grid.Row="1" Background="#241547" CornerRadius="14" Padding="18" Margin="0,0,0,12">
+        <Border Grid.Row="1" Background="{DynamicResource GlassBrush}" BorderBrush="{DynamicResource GlassBorder}" BorderThickness="1.5" CornerRadius="18" Padding="18" Margin="0,0,0,12">
             <StackPanel>
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
                     <TextBlock x:Name="StatusChip" Text="—" Foreground="#1B1035" Background="#F5B942"
@@ -30,28 +37,27 @@
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
-                    <TextBlock Grid.Row="0" Grid.Column="0" Text="الباقة" Foreground="#9E92C8"/>
-                    <TextBlock Grid.Row="0" Grid.Column="1" x:Name="PlanText" Text="—" Foreground="White" FontWeight="SemiBold" HorizontalAlignment="Left"/>
-                    <TextBlock Grid.Row="1" Grid.Column="0" Text="تاريخ الانتهاء" Foreground="#9E92C8" Margin="0,8,0,0"/>
-                    <TextBlock Grid.Row="1" Grid.Column="1" x:Name="ExpiryText" Text="—" Foreground="White" HorizontalAlignment="Left" Margin="0,8,0,0"/>
-                    <TextBlock Grid.Row="2" Grid.Column="0" Text="المتبقي" Foreground="#9E92C8" Margin="0,8,0,0"/>
-                    <TextBlock Grid.Row="2" Grid.Column="1" x:Name="DaysText" Text="—" Foreground="#7BD88F" FontWeight="Bold" HorizontalAlignment="Left" Margin="0,8,0,0"/>
+                    <TextBlock Grid.Row="0" Grid.Column="0" Text="الباقة" Foreground="{DynamicResource TextSub}"/>
+                    <TextBlock Grid.Row="0" Grid.Column="1" x:Name="PlanText" Text="—" Foreground="{DynamicResource TextMain}" FontWeight="SemiBold" HorizontalAlignment="Left"/>
+                    <TextBlock Grid.Row="1" Grid.Column="0" Text="تاريخ الانتهاء" Foreground="{DynamicResource TextSub}" Margin="0,8,0,0"/>
+                    <TextBlock Grid.Row="1" Grid.Column="1" x:Name="ExpiryText" Text="—" Foreground="{DynamicResource TextMain}" HorizontalAlignment="Left" Margin="0,8,0,0"/>
+                    <TextBlock Grid.Row="2" Grid.Column="0" Text="المتبقي" Foreground="{DynamicResource TextSub}" Margin="0,8,0,0"/>
+                    <TextBlock Grid.Row="2" Grid.Column="1" x:Name="DaysText" Text="—" Foreground="{DynamicResource ChipText}" FontWeight="Bold" HorizontalAlignment="Left" Margin="0,8,0,0"/>
                 </Grid>
             </StackPanel>
         </Border>
 
-        <Border Grid.Row="2" Background="#241547" CornerRadius="14" Padding="18" Margin="0,0,0,12">
+        <Border Grid.Row="2" Background="{DynamicResource GlassBrush}" BorderBrush="{DynamicResource GlassBorder}" BorderThickness="1.5" CornerRadius="18" Padding="18" Margin="0,0,0,12">
             <StackPanel>
-                <TextBlock Text="الساعة والاتصال" Foreground="White" FontSize="18" FontWeight="Bold" Margin="0,0,0,8"/>
-                <TextBlock x:Name="SyncText" Foreground="#D9CFF5" TextWrapping="Wrap"/>
-                <TextBlock x:Name="ClockText" Foreground="#FFD180" TextWrapping="Wrap" Margin="0,8,0,0"/>
+                <TextBlock Text="الساعة والاتصال" Foreground="{DynamicResource TextMain}" FontSize="18" FontWeight="Bold" Margin="0,0,0,8"/>
+                <TextBlock x:Name="SyncText" Foreground="{DynamicResource TextMain}" TextWrapping="Wrap"/>
+                <TextBlock x:Name="ClockText" Foreground="{DynamicResource NoteText}" TextWrapping="Wrap" Margin="0,8,0,0"/>
                 <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
-                    <Button x:Name="SyncButton" Content="مزامنة الآن" Width="160" Height="40" Background="#F5B942"
-                            Foreground="#1B1035" FontWeight="Bold" BorderThickness="0" Click="Sync_Click" Margin="0,0,8,0"/>
+                    <Button x:Name="SyncButton" Content="مزامنة الآن" Width="160" Height="40" Style="{StaticResource DlgButton}" Background="{StaticResource PayGold}" Foreground="#1B1035" FontWeight="Bold" Click="Sync_Click" Margin="0,0,8,0"/>
                     <Button x:Name="BuyButton" Content="شراء أو تجديد" Width="160" Height="40" Background="Transparent"
-                            Foreground="#D9CFF5" BorderBrush="#4B3A82" BorderThickness="1" Click="Buy_Click"/>
+                            Foreground="{DynamicResource TextMain}" BorderBrush="{DynamicResource TileBorder}" BorderThickness="1" Click="Buy_Click"/>
                 </StackPanel>
-                <TextBlock x:Name="MessageText" Foreground="#FFD180" TextWrapping="Wrap" Margin="0,10,0,0"/>
+                <TextBlock x:Name="MessageText" Foreground="{DynamicResource NoteText}" TextWrapping="Wrap" Margin="0,10,0,0"/>
             </StackPanel>
         </Border>
     </Grid>

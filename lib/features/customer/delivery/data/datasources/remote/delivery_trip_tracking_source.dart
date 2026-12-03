@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -26,18 +28,6 @@ class DeliveryTripTrackingSource {
   static const _rideColumns =
       'id,rider_id,driver_id,driver_name,driver_phone,driver_photo,vehicle_type,vehicle_plate,vehicle_color,pickup_latitude,pickup_longitude,pickup_address,dropoff_latitude,dropoff_longitude,dropoff_address,ride_type,status,fare,base_fare,distance_fare,time_fare,surge_multiplier,discount_amount,promo_code,payment_method,payment_status,cash_collected_at,currency,distance,estimated_minutes,driver_latitude,driver_longitude,created_at,matched_at,arrived_at,started_at,completed_at,cancelled_at,cancellation_reason,is_shared_trip,emergency_contact_id';
   static const _pollInterval = Duration(seconds: 5);
-  static const _changeKeys = [
-    'status',
-    'driver_id',
-    'driver_latitude',
-    'driver_longitude',
-    'matched_at',
-    'arrived_at',
-    'started_at',
-    'completed_at',
-    'cancelled_at',
-    'cash_collected_at',
-  ];
 
   /// Throws [FormatException] when the row has no usable id; the stream
   /// skips such rows instead of failing the whole tracking view (25).
@@ -121,7 +111,8 @@ class DeliveryTripTrackingSource {
               .maybeSingle(),
           changed: (a, b) {
             if (a == null || b == null) return a != b;
-            return _changeKeys.any((k) => a[k] != b[k]);
+            // Any shown column change must re-render: compare the whole row.
+            return jsonEncode(a) != jsonEncode(b);
           },
         )
         .map((row) {

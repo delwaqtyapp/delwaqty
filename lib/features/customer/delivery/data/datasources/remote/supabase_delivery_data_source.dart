@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:delwaqty/core/errors/commission_rate_reporting.dart';
 import 'package:delwaqty/core/utils/rpc_result.dart';
@@ -674,9 +675,7 @@ class SupabaseDeliveryDataSource {
       },
       changed: (a, b) {
         if (a == null || b == null) return a != b;
-        return a['id'] != b['id'] ||
-            a['status'] != b['status'] ||
-            a['cash_collected_at'] != b['cash_collected_at'];
+        return jsonEncode(a) != jsonEncode(b);
       },
     ).map((row) => row == null ? null : OrderDeliveryRide.fromRow(row));
   }

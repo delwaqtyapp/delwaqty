@@ -11764,7 +11764,8 @@ class AppLocalizationsEn extends AppLocalizations {
   String get rolesMatrixTitle => 'Roles and permissions';
 
   @override
-  String get rolesMatrixIntro => 'The owner holds every permission. Other admins hold the defaults below inside their own region and branch, plus whatever the owner or their supervisor grants. The server enforces all of this; this page only shows it.';
+  String get rolesMatrixIntro =>
+      'The owner holds every permission. Other admins hold the defaults below inside their own region and branch, plus whatever the owner or their supervisor grants. The server enforces all of this; this page only shows it.';
 
   @override
   String get rolesMatrixColPermission => 'Permission';
@@ -11791,7 +11792,8 @@ class AppLocalizationsEn extends AppLocalizations {
   String get rolesMatrixOwnerOrSupervisor => 'Owner or supervisor';
 
   @override
-  String get rolesMatrixLoadFailed => 'Could not load the permissions table. Try again.';
+  String get rolesMatrixLoadFailed =>
+      'Could not load the permissions table. Try again.';
 
   @override
   String get extraRolesTitle => 'Extra app roles';
@@ -11812,7 +11814,8 @@ class AppLocalizationsEn extends AppLocalizations {
   String get extraRoleRemoveTitle => 'Remove this role?';
 
   @override
-  String get extraRoleRemoveBody => 'The member will no longer be able to switch to this app.';
+  String get extraRoleRemoveBody =>
+      'The member will no longer be able to switch to this app.';
 
   @override
   String get extraRoleAdded => 'Role added';
@@ -11824,5 +11827,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get extraRoleRemoveConfirm => 'Remove';
 
   @override
-  String get permAdminCreateNotGranted => 'You need the owner to give you the permission to create admins first.';
+  String get permAdminCreateNotGranted =>
+      'You need the owner to give you the permission to create admins first.';
 }

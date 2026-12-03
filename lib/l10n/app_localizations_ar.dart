@@ -11639,7 +11639,8 @@ class AppLocalizationsAr extends AppLocalizations {
   String get rolesMatrixTitle => 'الأدوار والصلاحيات';
 
   @override
-  String get rolesMatrixIntro => 'المالك يملك كل الصلاحيات. باقي المشرفين لديهم الافتراضي أدناه داخل منطقتهم وفرعهم، بالإضافة إلى ما يمنحه لهم المالك أو مشرفهم. الخادم هو من يطبّق ذلك، وهذه الصفحة للعرض فقط.';
+  String get rolesMatrixIntro =>
+      'المالك يملك كل الصلاحيات. باقي المشرفين لديهم الافتراضي أدناه داخل منطقتهم وفرعهم، بالإضافة إلى ما يمنحه لهم المالك أو مشرفهم. الخادم هو من يطبّق ذلك، وهذه الصفحة للعرض فقط.';
 
   @override
   String get rolesMatrixColPermission => 'الصلاحية';
@@ -11666,7 +11667,8 @@ class AppLocalizationsAr extends AppLocalizations {
   String get rolesMatrixOwnerOrSupervisor => 'المالك أو المشرف';
 
   @override
-  String get rolesMatrixLoadFailed => 'تعذر تحميل جدول الصلاحيات. حاول مرة أخرى.';
+  String get rolesMatrixLoadFailed =>
+      'تعذر تحميل جدول الصلاحيات. حاول مرة أخرى.';
 
   @override
   String get extraRolesTitle => 'أدوار إضافية للحساب';
@@ -11687,7 +11689,8 @@ class AppLocalizationsAr extends AppLocalizations {
   String get extraRoleRemoveTitle => 'إزالة هذا الدور؟';
 
   @override
-  String get extraRoleRemoveBody => 'لن يتمكن العضو من التبديل إلى هذا التطبيق بعد الآن.';
+  String get extraRoleRemoveBody =>
+      'لن يتمكن العضو من التبديل إلى هذا التطبيق بعد الآن.';
 
   @override
   String get extraRoleAdded => 'تمت إضافة الدور';
@@ -11699,5 +11702,6 @@ class AppLocalizationsAr extends AppLocalizations {
   String get extraRoleRemoveConfirm => 'إزالة';
 
   @override
-  String get permAdminCreateNotGranted => 'تحتاج أن يمنحك المالك صلاحية إنشاء المشرفين أولاً.';
+  String get permAdminCreateNotGranted =>
+      'تحتاج أن يمنحك المالك صلاحية إنشاء المشرفين أولاً.';
 }

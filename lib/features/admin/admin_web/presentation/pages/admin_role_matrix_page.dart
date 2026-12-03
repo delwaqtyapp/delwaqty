@@ -66,10 +66,7 @@ class AdminRoleMatrixPage extends ConsumerWidget {
           final ownerOnly = m['owner_only']!;
           return ListView(
             children: [
-              Text(
-                l10n.rolesMatrixTitle,
-                style: theme.textTheme.headlineSmall,
-              ),
+              Text(l10n.rolesMatrixTitle, style: theme.textTheme.headlineSmall),
               const SizedBox(height: 8),
               Text(l10n.rolesMatrixIntro),
               for (final entry in kAdminPermissionGroups.entries) ...[

@@ -45,6 +45,11 @@ class _LoginPageState extends ConsumerState<LoginPage>
   /// Accounts saved with a fingerprint-locked token (every app).
   List<SavedLoginAccount> _sessions = const [];
 
+  /// The phone has an enrolled strong biometric. False until checked, so a
+  /// phone without one never shows a fingerprint button or a saved-account
+  /// card that cannot work.
+  bool _bioAvailable = false;
+
   /// "Save this account" switch on the form. Turned off by "Not now" on the
   /// enrollment sheet or by the switch itself; always reversible from the form.
   static const _saveOffKey = 'save_account_off_v1';
@@ -117,8 +122,14 @@ class _LoginPageState extends ConsumerState<LoginPage>
     } catch (_) {}
     try {
       final store = ref.read(savedSessionStoreProvider);
-      final sessions = await store.accounts();
-      if (mounted) setState(() => _sessions = sessions);
+      final bio = await store.available();
+      final sessions = visibleSavedAccounts(await store.accounts(), bio);
+      if (mounted) {
+        setState(() {
+          _bioAvailable = bio;
+          _sessions = sessions;
+        });
+      }
       _maybeAutoPrompt();
       unawaited(SecureScreen.set(sessions.isNotEmpty));
       unawaited(_retryPendingRevokes());
@@ -646,10 +657,17 @@ class _LoginPageState extends ConsumerState<LoginPage>
                 curve: Curves.easeOut,
               ),
               child: AuthColumn(
-                // Only when there is a screen to go back to (the customer
-                // welcome page pushes login). When login is the root (admin,
-                // driver, provider, or a redirect), there is no back button.
-                onBack: Navigator.canPop(context) ? () => context.pop() : null,
+                // Only the customer app can arrive here from another screen
+                // (the welcome page pushes login). The admin, merchant and
+                // captain apps have no screen behind login, so the back
+                // button never shows there, even if a stray route sits under
+                // it after a redirect or a lock screen.
+                onBack:
+                    !isAdminApp &&
+                        ref.watch(appFlavorProvider) == AppFlavor.customer &&
+                        Navigator.canPop(context)
+                    ? () => context.pop()
+                    : null,
                 children: [
                   const SizedBox(height: 4),
                   const AuthLogo(height: 210),
@@ -813,10 +831,12 @@ class _LoginPageState extends ConsumerState<LoginPage>
                   icon: Icons.login_rounded,
                 ),
               ),
-              const SizedBox(width: 12),
-              _BiometricIconButton(
-                onPressed: isLoading ? null : _fingerprintSessions,
-              ),
+              if (_bioAvailable) ...[
+                const SizedBox(width: 12),
+                _BiometricIconButton(
+                  onPressed: isLoading ? null : _fingerprintSessions,
+                ),
+              ],
             ],
           ),
         ],
@@ -926,3 +946,11 @@ class _BiometricIconButton extends StatelessWidget {
     );
   }
 }
+
+/// Saved accounts the login screen may show. Without a usable strong
+/// biometric the card is hidden: the saved tokens stay on the phone (they
+/// work again if the fingerprint is enrolled later) and the form is shown.
+List<SavedLoginAccount> visibleSavedAccounts(
+  List<SavedLoginAccount> accounts,
+  bool biometricAvailable,
+) => biometricAvailable ? accounts : const [];

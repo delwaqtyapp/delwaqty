@@ -42,7 +42,10 @@ namespace Delwaqty.Pos.Core.Licensing
     ///
     /// A failed subscription read must not lock a paying customer out: when
     /// the clock still allows offline use, the app opens with a warning
-    /// instead of guessing that the subscription is gone.
+    /// instead of guessing that the subscription is gone (owner decision,
+    /// Dec 3 2026 12:00: never stop a sale over connectivity). Only the clock
+    /// can close the till, and only a definite "no" from the server can show
+    /// the buy screen.
     /// </summary>
     public static class StartupGate
     {
@@ -110,11 +113,30 @@ namespace Delwaqty.Pos.Core.Licensing
                 };
             }
 
+            if (subscription.IsDenied)
+            {
+                // A definite no from the server: no subscription, expired past
+                // its grace, suspended or revoked. The shop sees the buy screen.
+                return new StartupDecision
+                {
+                    Screen = StartupScreen.BuyProgram,
+                    Reason = subscription.IsNone ? "NO_SUBSCRIPTION" : "SUBSCRIPTION_" + (subscription.Status ?? "UNKNOWN").ToUpperInvariant(),
+                    ShowSyncBanner = banner,
+                };
+            }
+
+            // Anything else is an answer this build cannot interpret (a status
+            // added on the server later, a half-written row). That is a
+            // verification failure, not a "no": the owner's decision of Dec 3
+            // 2026 12:00 is that the shop keeps selling whenever the clock is
+            // in sync, so never close a till over a word we do not know.
             return new StartupDecision
             {
-                Screen = StartupScreen.BuyProgram,
-                Reason = subscription.IsNone ? "NO_SUBSCRIPTION" : "SUBSCRIPTION_" + (subscription.Status ?? "UNKNOWN").ToUpperInvariant(),
+                Screen = StartupScreen.Main,
+                Reason = "SUBSCRIPTION_UNRECOGNISED",
+                AllowSelling = true,
                 ShowSyncBanner = banner,
+                ShowRenewBanner = true,
             };
         }
     }

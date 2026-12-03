@@ -210,12 +210,24 @@ namespace Delwaqty.Pos.Wpf
         {
             var sub = accounts.Subscription;
             var lifetime = sub != null && (sub.Lifetime || sub.IsOwnerExempt);
+            // One paid level (owner decision, Dec 3 2026 12:00): pro is
+            // informational only and must never gate a feature.
+            var entitled = sub != null && sub.Entitled;
+            // A failed read (sub == null) and an answer this build cannot
+            // interpret both keep the till selling; only a definite "no"
+            // carries "none" through, and the startup gate has already sent
+            // that case to the buy screen.
+            var status = sub == null ? "active"
+                : sub.IsOwnerExempt ? "owner"
+                : sub.IsActive ? "active"
+                : sub.IsDenied ? "none"
+                : "active";
             return new ActivationState
             {
                 LicenseKey = null,
                 Plan = sub == null ? null : sub.Plan,
-                Pro = sub != null && sub.IsActive,
-                Status = sub != null && sub.IsOwnerExempt ? "owner" : "active",
+                Pro = entitled,
+                Status = status,
                 ExpiresAt = lifetime ? (DateTimeOffset?)null : (sub == null ? null : sub.ExpiresAt),
                 MerchantId = shop != null ? shop.Id : "local-" + (accounts.Session == null ? "account" : accounts.Session.UserId),
                 MerchantName = shop != null ? shop.Name : "كاشيري",

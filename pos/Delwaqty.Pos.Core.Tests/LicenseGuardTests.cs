@@ -62,6 +62,21 @@ namespace Delwaqty.Pos.Core.Tests
         }
 
         [Fact]
+        public void There_Is_No_Pro_Tier_One_Paid_Subscription_Opens_Everything()
+        {
+            // Owner decision, Dec 3 2026 12:00 ("زى الفل اعتمد"): the paid
+            // cashier subscription unlocks every feature - no separate pro
+            // level, no second version. Pro is informational and must never
+            // gate a sale, so a paid state with pro=false sells exactly like
+            // one with pro=true.
+            var paid = State();
+            paid.Pro = false;
+            Assert.Equal(PosMode.Full, LicenseGuard.Evaluate(paid, DateTimeOffset.UtcNow));
+            paid.Pro = true;
+            Assert.Equal(PosMode.Full, LicenseGuard.Evaluate(paid, DateTimeOffset.UtcNow));
+        }
+
+        [Fact]
         public void Null_State_Is_Locked()
         {
             Assert.Equal(PosMode.Locked, LicenseGuard.Evaluate(null, DateTimeOffset.UtcNow));

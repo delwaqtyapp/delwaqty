@@ -107,5 +107,40 @@ namespace Delwaqty.Pos.Core.Tests
             var d = StartupGate.Decide(true, Clock(ClockStatus.Blocked, false, "OFFLINE_LIMIT"), null);
             Assert.Equal(StartupScreen.BlockedOffline, d.Screen);
         }
+
+        [Fact]
+        public void A_status_this_build_cannot_read_keeps_the_shop_selling()
+        {
+            // Owner decision, Dec 3 2026 12:00: never stop a sale over
+            // connectivity. A status we do not know is a verification failure,
+            // not a "no", so the till opens with the renewal warning.
+            var d = StartupGate.Decide(true, Ok, new SubscriptionInfo { Status = "mystery_new_plan" });
+            Assert.Equal(StartupScreen.Main, d.Screen);
+            Assert.True(d.AllowSelling);
+            Assert.Equal("SUBSCRIPTION_UNRECOGNISED", d.Reason);
+            Assert.True(d.ShowRenewBanner);
+        }
+
+        [Theory]
+        [InlineData("none")]
+        [InlineData("expired")]
+        [InlineData("suspended")]
+        [InlineData("revoked")]
+        [InlineData("cancelled")]
+        public void A_definite_no_from_the_server_closes_the_till(string status)
+        {
+            var d = StartupGate.Decide(true, Ok, new SubscriptionInfo { Status = status });
+            Assert.Equal(StartupScreen.BuyProgram, d.Screen);
+            Assert.False(d.AllowSelling);
+        }
+
+        [Fact]
+        public void An_unreadable_status_still_cannot_outrun_the_clock()
+        {
+            var d = StartupGate.Decide(true, Clock(ClockStatus.Tampered, false, "CLOCK_ROLLBACK"),
+                new SubscriptionInfo { Status = "mystery_new_plan" });
+            Assert.Equal(StartupScreen.BlockedOffline, d.Screen);
+            Assert.False(d.AllowSelling);
+        }
     }
 }

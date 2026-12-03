@@ -80,6 +80,26 @@ namespace Delwaqty.Pos.Core.Licensing
         public bool IsActive { get { return string.Equals(Status, "active", StringComparison.OrdinalIgnoreCase); } }
         public bool IsNone { get { return string.Equals(Status, "none", StringComparison.OrdinalIgnoreCase); } }
 
+        /// <summary>
+        /// Statuses that are a definite no from the server. Anything outside
+        /// this list and outside the two entitled statuses is an answer the
+        /// client cannot interpret, and is treated like a failed read.
+        /// </summary>
+        private static readonly string[] DeniedStatuses =
+            { "none", "expired", "suspended", "revoked", "cancelled", "canceled", "inactive", "blocked" };
+
+        /// <summary>True only for a status that means "no subscription": never for an unknown one.</summary>
+        public bool IsDenied
+        {
+            get
+            {
+                if (string.IsNullOrEmpty(Status)) return false;
+                foreach (var d in DeniedStatuses)
+                    if (string.Equals(Status, d, StringComparison.OrdinalIgnoreCase)) return true;
+                return false;
+            }
+        }
+
         /// <summary>Owner exemption and an active subscription both let the app open.</summary>
         public bool Entitled { get { return IsOwnerExempt || IsActive; } }
     }

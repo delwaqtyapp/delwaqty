@@ -1441,6 +1441,7 @@ class _SearchRow extends StatelessWidget {
                       style: AppTextStyles.labelSmall.copyWith(
                         color: cs.onSurface,
                         fontWeight: FontWeight.w700,
+                        height: 1.45,
                       ),
                     ),
                     if (belowTitle != null) belowTitle!,

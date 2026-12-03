@@ -76,9 +76,37 @@ namespace Delwaqty.Pos.Core.Licensing
         public int? DaysLeft;
         public DateTimeOffset? ServerNow;
 
-        public bool IsOwnerExempt { get { return string.Equals(Status, "owner_exempt", StringComparison.OrdinalIgnoreCase); } }
-        public bool IsActive { get { return string.Equals(Status, "active", StringComparison.OrdinalIgnoreCase); } }
-        public bool IsNone { get { return string.Equals(Status, "none", StringComparison.OrdinalIgnoreCase); } }
+        /// <summary>
+        /// The status with surrounding whitespace removed. Compared everywhere
+        /// through this: a stray space must never turn a definite "no" into an
+        /// unknown status, because unknown fails open.
+        /// </summary>
+        public string NormalizedStatus { get { return Status == null ? null : Status.Trim(); } }
+
+        public bool IsOwnerExempt { get { return string.Equals(NormalizedStatus, "owner_exempt", StringComparison.OrdinalIgnoreCase); } }
+        public bool IsActive { get { return string.Equals(NormalizedStatus, "active", StringComparison.OrdinalIgnoreCase); } }
+        public bool IsNone { get { return string.Equals(NormalizedStatus, "none", StringComparison.OrdinalIgnoreCase); } }
+
+        /// <summary>
+        /// Statuses that are a definite no from the server. Anything outside
+        /// this list and outside the two entitled statuses is an answer the
+        /// client cannot interpret, and is treated like a failed read.
+        /// </summary>
+        private static readonly string[] DeniedStatuses =
+            { "none", "expired", "suspended", "revoked", "cancelled", "canceled", "inactive", "blocked" };
+
+        /// <summary>True only for a status that means "no subscription": never for an unknown one.</summary>
+        public bool IsDenied
+        {
+            get
+            {
+                var status = NormalizedStatus;
+                if (string.IsNullOrEmpty(status)) return false;
+                foreach (var d in DeniedStatuses)
+                    if (string.Equals(status, d, StringComparison.OrdinalIgnoreCase)) return true;
+                return false;
+            }
+        }
 
         /// <summary>Owner exemption and an active subscription both let the app open.</summary>
         public bool Entitled { get { return IsOwnerExempt || IsActive; } }

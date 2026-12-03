@@ -14,6 +14,30 @@
 -- unchanged; this one only rewrites the sender claims on the row being inserted.
 -- Re-runnable. No top-level BEGIN/COMMIT.
 
+-- Existing rows: report (never rewrite) messages whose sender is not an admin
+-- but whose stored claims say admin. The trigger only governs new inserts; the
+-- count is surfaced so the DB keeper can decide whether a cleanup is wanted.
+DO $scan620$
+DECLARE
+  v_bad bigint;
+BEGIN
+  SELECT count(*) INTO v_bad
+    FROM public.chat_messages m
+    JOIN public.users u ON u.id = m.sender_id
+   WHERE u.role IS NULL
+      OR u.role NOT IN ('owner','admin','super_admin','country_admin',
+                        'governorate_admin','center_admin','village_admin')
+   AND (
+     m.is_from_admin
+     OR lower(btrim(coalesce(m.sender_type,''))) IN
+        ('owner','admin','super_admin','country_admin','governorate_admin','center_admin','village_admin')
+     OR lower(btrim(coalesce(m.meta_data ->> 'sender_role',''))) IN
+        ('owner','admin','super_admin','country_admin','governorate_admin','center_admin','village_admin')
+   );
+  RAISE NOTICE '620: % existing chat messages carry an admin claim from a non-admin sender (left untouched)', v_bad;
+END
+$scan620$;
+
 CREATE OR REPLACE FUNCTION public.chat_messages_guard_sender_role()
  RETURNS trigger
  LANGUAGE plpgsql

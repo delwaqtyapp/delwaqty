@@ -96,17 +96,20 @@ BEGIN
     RAISE EXCEPTION '661 C: the owner must be able to lift a ban, got %', v_status;
   END IF;
 
-  -- D. the appeal path: duty admin without the code, then with it
+  -- D. the appeal path: duty admin without the code, then with it.
+  --    Case B's grant is still in force here, so it is dropped first:
+  --    without this the duty admin holds MEMBER_SUSPEND legitimately and
+  --    decide_appeal is right to approve.
   INSERT INTO public.appeals(id,user_id,sanction_id,status,region_id)
     VALUES (ap,m3,s3,'pending',r1);
   PERFORM set_config('request.jwt.claim.sub', a1::text, true);
+  DELETE FROM public.admin_permission_grants WHERE admin_id = a1 AND permission = 'MEMBER_SUSPEND';
   PERFORM pg_temp.must_fail(
     format('SELECT public.decide_appeal(%L,true,%L)', ap, 't661 D'),
     'D: duty admin approves an appeal without the code');
   IF (SELECT status FROM public.appeals WHERE id = ap) <> 'pending' THEN
     RAISE EXCEPTION '661 D: appeal must stay pending';
   END IF;
-  DELETE FROM public.admin_permission_grants WHERE admin_id = a1 AND permission = 'MEMBER_SUSPEND';
   INSERT INTO public.admin_permission_grants(admin_id,permission,region_id,granted_by)
     VALUES (a1,'MEMBER_SUSPEND',r1,o);
   v_res := public.decide_appeal(ap, true, 't661 D granted');

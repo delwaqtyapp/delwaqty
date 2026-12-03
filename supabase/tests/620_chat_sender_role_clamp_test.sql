@@ -86,6 +86,21 @@ begin
   select sender_type into v_type from public.chat_messages where room_id=rm and message='driver-delivery';
   assert v_type = 'driver', '620: a real driver claiming delivery stores as driver, got ' || coalesce(v_type,'null');
 
+  -- 3d. the guard also runs on UPDATE: a customer cannot escalate their own row
+  perform set_config('request.jwt.claims', json_build_object('sub',c,'role','authenticated')::text, true);
+  perform set_config('request.jwt.claim.sub', c::text, true);
+  set local role authenticated;
+  update public.chat_messages
+     set sender_type = 'admin', is_from_admin = true,
+         meta_data = jsonb_set(coalesce(meta_data, '{}'::jsonb), '{sender_role}', '"admin"')
+   where room_id = rm and message = 'claim-admin';
+  reset role;
+  select sender_type, is_from_admin, meta_data into v_type, v_from, v_meta
+    from public.chat_messages where room_id = rm and message = 'claim-admin';
+  assert v_from is false, '620: an UPDATE must not set is_from_admin for a non-admin';
+  assert v_type = 'customer', '620: an UPDATE must not set sender_type admin, got ' || coalesce(v_type,'null');
+  assert v_meta ->> 'sender_role' = 'customer', '620: an UPDATE must not set meta sender_role admin';
+
   -- 4. a real admin keeps the admin claim
   perform set_config('request.jwt.claims', json_build_object('sub',a,'role','authenticated')::text, true);
   set local role authenticated;

@@ -12,8 +12,11 @@
 -- clamped: only service-role / null-uid paths (cron, migrations, server jobs)
 -- bypass the guard, and those are the paths that author system notices.
 -- The same clamp covers the lateral spoofs: a customer cannot store
--- sender_type/meta 'driver' or 'provider' either; the claim must match the
--- sender's real user_type (delivery is treated as driver).
+-- sender_type/meta 'driver' or 'provider' either; a privileged claim is always
+-- rewritten to the sender's real user_type (delivery is normalized to driver).
+-- The trigger runs BEFORE INSERT OR UPDATE: the own-row update policy would
+-- otherwise let a sender rewrite its claims after insert. Real admins and
+-- service/null-uid paths are unaffected.
 -- The room-active guard (trg_chat_ensure_room_active) and the notify trigger are
 -- unchanged; this one only rewrites the sender claims on the row being inserted.
 -- Re-runnable. No top-level BEGIN/COMMIT.
@@ -108,7 +111,7 @@ BEGIN
   IF v_claim = 'delivery' THEN
     v_claim := 'driver';
   END IF;
-  IF v_claim = ANY (c_privileged_claims) AND v_claim <> v_real THEN
+  IF v_claim = ANY (c_privileged_claims) THEN
     NEW.sender_type := v_real;
   END IF;
 
@@ -117,7 +120,7 @@ BEGIN
   IF v_claim = 'delivery' THEN
     v_claim := 'driver';
   END IF;
-  IF v_claim = ANY (c_privileged_claims) AND v_claim <> v_real THEN
+  IF v_claim = ANY (c_privileged_claims) THEN
     NEW.meta_data := jsonb_set(v_meta, '{sender_role}', to_jsonb(v_real));
   END IF;
 
@@ -129,7 +132,7 @@ REVOKE ALL ON FUNCTION public.chat_messages_guard_sender_role() FROM PUBLIC, ano
 
 DROP TRIGGER IF EXISTS trg_chat_messages_guard_sender_role ON public.chat_messages;
 CREATE TRIGGER trg_chat_messages_guard_sender_role
-  BEFORE INSERT ON public.chat_messages
+  BEFORE INSERT OR UPDATE ON public.chat_messages
   FOR EACH ROW EXECUTE FUNCTION public.chat_messages_guard_sender_role();
 
 DO $post620$

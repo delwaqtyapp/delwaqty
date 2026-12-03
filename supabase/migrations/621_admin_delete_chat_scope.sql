@@ -3,9 +3,10 @@
 -- support room (and its messages), so a customer or driver could erase the
 -- support thread an admin needs. Participants keep every other room action;
 -- only deletion is narrowed here.
---   * owner, super_admin, country_admin, admin: any non-order room;
---   * governorate_admin / center_admin / village_admin: only rooms whose
---     chat_rooms.region_id matches their own users.region_id;
+--   * owner and country admins: any non-order room;
+--   * an active admin (role 'admin' with an admin_management row) covers the
+--     rooms of the regions assigned to them in admin_region_assignments;
+--     an unassigned admin covers nothing;
 --   * everyone else, and every order room (retention is the 30-day close), is
 --     refused with 'forbidden' as before.
 -- Precondition pins the live 520 body (md5 of prosrc). Re-runnable.

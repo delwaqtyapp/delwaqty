@@ -72,6 +72,11 @@ jobs:
           done
           echo "held back $(ls /tmp/later-migrations | wc -l) later migration files"
           supabase db start
+          # Put them back: the harness scripts apply 439, 441 and the rest by
+          # path, so the working tree has to carry them again.
+          mv /tmp/later-migrations/* supabase/migrations/
+          rmdir /tmp/later-migrations
+          test -f supabase/migrations/441_login_identifier_no_email.sql
 
       - name: Clone h435_template
         run: |

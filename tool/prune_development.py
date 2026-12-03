@@ -18,9 +18,11 @@ RELEASE_REPO = 'delwaqtyapp/delwaqty-builds'
 TAG = 'development'
 FLAVORS = ('customer', 'admin', 'driver', 'provider')
 MANIFEST = 'versions.json'
-PRUNABLE = re.compile(
-    r'^(delwaqty-(customer|admin|driver|provider)-[0-9]+\.apk'
-    r'|delwaqty-cashier-setup-net8-b[0-9]+\.exe)$')
+# kind -> (asset name pattern with the build number captured)
+KINDS = {
+    **{flavor: re.compile(rf'^delwaqty-{flavor}-([0-9]+)\.apk$') for flavor in FLAVORS},
+    'cashier-net8': re.compile(r'^delwaqty-cashier-setup-net8-b([0-9]+)\.exe$'),
+}
 
 
 def gh(*args):
@@ -31,22 +33,43 @@ def gh(*args):
     return subprocess.check_output(['gh', *args], text=True, env=env).strip()
 
 
+def build_of(kind, name):
+    match = KINDS[kind].match(name)
+    return int(match.group(1)) if match else None
+
+
 def plan(assets, manifest):
-    """Return (keep, delete) asset-name sets. Raises SystemExit when unsafe."""
+    """Return (keep, delete) asset-name sets. Raises SystemExit when unsafe.
+
+    Per kind (each app, the cashier): the manifest names the kept asset with
+    build N. Only assets of the same kind with a build number LOWER than N are
+    deleted, so a newer installer uploaded just before its manifest merge is
+    never touched. A kind the manifest does not name (for example no cashier
+    channel yet) is left alone entirely.
+    """
     names = {a['name'] for a in assets}
     channels = manifest.get('channels')
     if not isinstance(channels, dict) or not set(FLAVORS).issubset(channels):
         raise SystemExit('Manifest must name all four apps before pruning')
     keep = {MANIFEST}
-    for channel in channels.values():
+    delete = set()
+    for kind, channel in channels.items():
         apk = channel.get('apk') if isinstance(channel, dict) else None
         if not isinstance(apk, str) or not apk:
             raise SystemExit('Manifest channel without an asset name')
         keep.add(apk)
+        if kind not in KINDS:
+            continue
+        kept_build = build_of(kind, apk)
+        if kept_build is None:
+            raise SystemExit(f'Manifest asset does not match its kind: {apk}')
+        for name in names:
+            number = build_of(kind, name)
+            if number is not None and number < kept_build:
+                delete.add(name)
     missing = sorted(keep - names)
     if missing:
         raise SystemExit(f'Manifest names assets missing from the release: {missing}')
-    delete = {n for n in names if n not in keep and PRUNABLE.match(n)}
     return keep, delete
 
 

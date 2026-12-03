@@ -47,5 +47,25 @@ class PruneTest(unittest.TestCase):
             prune.plan(assets(*LATEST), bad)
 
 
+    def test_without_a_cashier_channel_no_cashier_installer_is_deleted(self):
+        channels = {k: v for k, v in MANIFEST['channels'].items() if k != 'cashier-net8'}
+        cashier = ['delwaqty-cashier-setup-net8-b25.exe', 'delwaqty-cashier-setup-net8-b97.exe']
+        _, delete = prune.plan(
+            assets(*LATEST[:4], 'versions.json', *cashier), {'channels': channels})
+        self.assertEqual(delete, set())
+
+    def test_newer_or_equal_builds_than_the_kept_one_survive(self):
+        # Installer uploaded just before its manifest merge: b98 is newer.
+        extra = ['delwaqty-cashier-setup-net8-b98.exe', 'delwaqty-customer-26.apk',
+                 'delwaqty-cashier-setup-net8-b96.exe']
+        _, delete = prune.plan(assets(*LATEST, *extra), MANIFEST)
+        self.assertEqual(delete, {'delwaqty-cashier-setup-net8-b96.exe'})
+
+    def test_other_kinds_are_never_compared_with_each_other(self):
+        _, delete = prune.plan(
+            assets(*LATEST, 'delwaqty-admin-24.apk'), MANIFEST)
+        self.assertEqual(delete, {'delwaqty-admin-24.apk'})
+
+
 if __name__ == '__main__':
     unittest.main()

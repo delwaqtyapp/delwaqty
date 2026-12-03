@@ -3,56 +3,115 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="دلوقتي كاشير - تفعيل اشتراك لعميل" Height="620" Width="760"
         Icon="Assets/delwaqty.ico" FlowDirection="RightToLeft" WindowStartupLocation="CenterOwner"
-        ResizeMode="NoResize" FontFamily="Segoe UI" FontSize="15" Background="#1B1035">
-    <Grid Margin="20">
-        <Grid.RowDefinitions>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="*"/>
-        </Grid.RowDefinitions>
+        ResizeMode="NoResize" FontFamily="Segoe UI" FontSize="15"
+        Background="{DynamicResource StatusBg}">
 
-        <TextBlock Text="تفعيل اشتراك لعميل" Foreground="White" FontSize="26" FontWeight="Bold" HorizontalAlignment="Center"/>
-        <TextBlock Grid.Row="1" Text="خاص بمالك النظام فقط" Foreground="#FFD180" HorizontalAlignment="Center" Margin="0,4,0,16"/>
+    <!-- The owner's activation panel, approved mockup Dec 3 2026: the same card
+         language as the rest of the back office, no extra art. Two ways to give a
+         customer time - activate the account directly, or mint a single-use code
+         for someone who paid through support. The server refuses both for anyone
+         who is not the owner. -->
 
-        <Border Grid.Row="2" Background="#241547" CornerRadius="14" Padding="16">
+    <Grid>
+        <Rectangle Fill="{DynamicResource SaleBg}" Stretch="UniformToFill">
+            <Rectangle.Effect>
+                <BlurEffect Radius="16" KernelType="Gaussian"/>
+            </Rectangle.Effect>
+        </Rectangle>
+
+        <Border Margin="14" CornerRadius="24" BorderThickness="1.5" Padding="24,20"
+                Background="{DynamicResource CardBrush}" BorderBrush="{DynamicResource GlassBorder}">
+            <Border.Effect>
+                <DropShadowEffect BlurRadius="30" ShadowDepth="0" Opacity="0.32" Color="Black"/>
+            </Border.Effect>
+
             <StackPanel>
-                <TextBlock Text="البريد الإلكتروني أو اسم المستخدم أو رقم الهاتف للعميل" Foreground="#D9CFF5" Margin="0,0,0,8"/>
-                <TextBox x:Name="IdentifierBox" Padding="8" FlowDirection="LeftToRight" Margin="0,0,0,12"/>
-                <TextBlock Text="اختر مدة الاشتراك" Foreground="#D9CFF5" Margin="0,0,0,8"/>
-                <StackPanel Orientation="Horizontal">
-                    <Button Content="شهر" Width="90" Height="40" Margin="0,0,8,0" Click="Activate1_Click" Background="#F5B942" Foreground="#1B1035" FontWeight="Bold" BorderThickness="0"/>
-                    <Button Content="شهرين" Width="90" Height="40" Margin="0,0,8,0" Click="Activate2_Click" Background="#F5B942" Foreground="#1B1035" FontWeight="Bold" BorderThickness="0"/>
-                    <Button Content="3 أشهر" Width="90" Height="40" Margin="0,0,8,0" Click="Activate3_Click" Background="#F5B942" Foreground="#1B1035" FontWeight="Bold" BorderThickness="0"/>
-                    <Button Content="6 أشهر" Width="90" Height="40" Margin="0,0,8,0" Click="Activate6_Click" Background="#F5B942" Foreground="#1B1035" FontWeight="Bold" BorderThickness="0"/>
-                    <Button Content="12 شهر" Width="90" Height="40" Margin="0,0,8,0" Click="Activate12_Click" Background="#F5B942" Foreground="#1B1035" FontWeight="Bold" BorderThickness="0"/>
-                    <Button Content="مدى الحياة" Width="120" Height="40" Click="ActivateLifetime_Click" Background="#7B4DFF" Foreground="White" FontWeight="Bold" BorderThickness="0"/>
-                </StackPanel>
+                <TextBlock Text="تفعيل كاشير لعميل" FontSize="26" FontWeight="Bold" HorizontalAlignment="Center"
+                           Foreground="{DynamicResource TextMain}"/>
+                <TextBlock Text="للمالك فقط · الكود 12 رقم ويتكتب مرة واحدة" FontSize="12.5" FontWeight="SemiBold"
+                           HorizontalAlignment="Center" Margin="0,5,0,0" Foreground="{DynamicResource TextSub}"/>
+
+                <TextBlock Text="اسم المتجر أو رقمه أو بريد العميل" FontSize="12.5" FontWeight="SemiBold"
+                           Margin="2,16,2,6" Foreground="{DynamicResource TextSub}"/>
+                <Border CornerRadius="14" BorderThickness="1" Height="50"
+                        Background="{DynamicResource TileBg}" BorderBrush="{DynamicResource TileBorder}">
+                    <TextBox x:Name="IdentifierBox" Background="Transparent" BorderThickness="0" Padding="12,0"
+                             VerticalContentAlignment="Center" FontSize="16" FontWeight="SemiBold"
+                             Foreground="{DynamicResource TextMain}"/>
+                </Border>
+
+                <TextBlock Text="مدة الاشتراك" FontSize="12.5" FontWeight="SemiBold" Margin="2,14,2,6"
+                           Foreground="{DynamicResource TextSub}"/>
+                <UniformGrid Columns="6">
+                    <Button Content="شهر" Height="46" Margin="0,0,6,0" BorderThickness="0" Cursor="Hand"
+                            FontSize="13.5" FontWeight="Bold" Background="{DynamicResource TileBg}"
+                            Foreground="{DynamicResource TextMain}" Click="Activate1_Click"/>
+                    <Button Content="شهرين" Height="46" Margin="3,0,3,0" BorderThickness="0" Cursor="Hand"
+                            FontSize="13.5" FontWeight="Bold" Background="{DynamicResource TileBg}"
+                            Foreground="{DynamicResource TextMain}" Click="Activate2_Click"/>
+                    <Button Content="3 شهور" Height="46" Margin="3,0,3,0" BorderThickness="0" Cursor="Hand"
+                            FontSize="13.5" FontWeight="Bold" Background="{DynamicResource TileBg}"
+                            Foreground="{DynamicResource TextMain}" Click="Activate3_Click"/>
+                    <Button Content="6 شهور" Height="46" Margin="3,0,3,0" BorderThickness="0" Cursor="Hand"
+                            FontSize="13.5" FontWeight="Bold" Background="{DynamicResource TileBg}"
+                            Foreground="{DynamicResource TextMain}" Click="Activate6_Click"/>
+                    <Button Content="سنة" Height="46" Margin="3,0,3,0" BorderThickness="0" Cursor="Hand"
+                            FontSize="13.5" FontWeight="Bold" Background="{DynamicResource GoldBar}"
+                            Foreground="#2A1560" Click="Activate12_Click"/>
+                    <Button Content="مدى الحياة" Height="46" Margin="6,0,0,0" BorderThickness="0" Cursor="Hand"
+                            FontSize="13.5" FontWeight="Bold" Background="{DynamicResource TileBg}"
+                            Foreground="{DynamicResource TextMain}" Click="ActivateLifetime_Click"/>
+                </UniformGrid>
+
+                <Border CornerRadius="16" BorderThickness="1" Padding="14,12" Margin="0,16,0,0"
+                        Background="{DynamicResource TileBg}" BorderBrush="{DynamicResource TileBorder}">
+                    <StackPanel>
+                        <TextBlock Text="أو اعمل كود لعميل دفع عبر الدعم" FontSize="14.5" FontWeight="Bold"
+                                   Foreground="{DynamicResource TextMain}"/>
+                        <TextBlock Text="الكود 12 رقم، يتكتب مرة واحدة، وصلاحيته 30 يوم."
+                                   FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,4,0,10"
+                                   Foreground="{DynamicResource TextSub}"/>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="12"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="12"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <ComboBox x:Name="CodeMonths" Grid.Column="0" Width="150" Height="44" FontSize="14"
+                                      VerticalContentAlignment="Center">
+                                <ComboBoxItem Content="شهر" Tag="1" IsSelected="True"/>
+                                <ComboBoxItem Content="شهرين" Tag="2"/>
+                                <ComboBoxItem Content="3 شهور" Tag="3"/>
+                                <ComboBoxItem Content="6 شهور" Tag="6"/>
+                                <ComboBoxItem Content="سنة" Tag="12"/>
+                                <ComboBoxItem Content="مدى الحياة" Tag="0"/>
+                            </ComboBox>
+                            <Button x:Name="CreateCodeButton" Grid.Column="2" Content="إنشاء كود" Height="44"
+                                    BorderThickness="0" Cursor="Hand" FontSize="14" FontWeight="Bold"
+                                    Background="{DynamicResource GoldBar}" Foreground="#2A1560"
+                                    Click="CreateCode_Click"/>
+                            <Button x:Name="CopyButton" Grid.Column="4" Content="نسخ" Width="96" Height="44"
+                                    BorderThickness="1" Cursor="Hand" FontSize="14" FontWeight="Bold"
+                                    Background="Transparent" Foreground="{DynamicResource TextMain}"
+                                    BorderBrush="{DynamicResource GlassBorder}" Click="Copy_Click"/>
+                        </Grid>
+                        <Border CornerRadius="12" BorderThickness="1" Margin="0,10,0,0" Height="54"
+                                Background="{DynamicResource SearchPillBg}" BorderBrush="{DynamicResource TileBorder}">
+                            <TextBox x:Name="CodeOut" Background="Transparent" BorderThickness="0" IsReadOnly="True"
+                                     FlowDirection="LeftToRight" TextAlignment="Center" VerticalContentAlignment="Center"
+                                     FontSize="24" FontWeight="Black" Foreground="{DynamicResource GoldText}"/>
+                        </Border>
+                        <TextBlock Text="الكود بيتسجل باسم المتجر، ولو اتكتب على جهاز تاني ما بيشتغلش."
+                                   FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap" Margin="2,8,2,0"
+                                   Foreground="{DynamicResource NoteText}"/>
+                    </StackPanel>
+                </Border>
+
+                <TextBlock x:Name="ResultText" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap"
+                           Margin="2,12,2,0" Foreground="{DynamicResource NoteText}"/>
             </StackPanel>
         </Border>
-
-        <Border Grid.Row="3" Background="#241547" CornerRadius="14" Padding="16" Margin="0,12,0,0">
-            <StackPanel>
-                <TextBlock Text="أو أنشئ كود تفعيل لعميل دفع عبر الدعم" Foreground="White" FontSize="18" FontWeight="Bold" Margin="0,0,0,8"/>
-                <TextBlock Text="الكود 12 رقماً، يُستخدم مرة واحدة، وينتهي بعد 30 يوماً." Foreground="#9E92C8" TextWrapping="Wrap" Margin="0,0,0,10"/>
-                <StackPanel Orientation="Horizontal">
-                    <ComboBox x:Name="CodeMonths" Width="150" Height="36" Margin="0,0,8,0">
-                        <ComboBoxItem Content="شهر" Tag="1" IsSelected="True"/>
-                        <ComboBoxItem Content="شهرين" Tag="2"/>
-                        <ComboBoxItem Content="3 أشهر" Tag="3"/>
-                        <ComboBoxItem Content="6 أشهر" Tag="6"/>
-                        <ComboBoxItem Content="12 شهر" Tag="12"/>
-                        <ComboBoxItem Content="مدى الحياة" Tag="0"/>
-                    </ComboBox>
-                    <Button x:Name="CreateCodeButton" Content="إنشاء كود" Width="140" Height="36" Background="#F5B942"
-                            Foreground="#1B1035" FontWeight="Bold" BorderThickness="0" Click="CreateCode_Click"/>
-                </StackPanel>
-                <TextBox x:Name="CodeOut" Margin="0,10,0,0" Padding="8" FontSize="20" FontWeight="Bold"
-                         FlowDirection="LeftToRight" IsReadOnly="True" Background="#1B1035" Foreground="#F5B942" BorderBrush="#4B3A82"/>
-            </StackPanel>
-        </Border>
-
-        <TextBlock Grid.Row="4" x:Name="ResultText" Foreground="#FFD180" TextWrapping="Wrap" Margin="0,12,0,0"/>
     </Grid>
 </Window>

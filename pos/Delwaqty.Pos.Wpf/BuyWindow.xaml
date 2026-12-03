@@ -1,78 +1,124 @@
 <Window x:Class="Delwaqty.Pos.Wpf.BuyWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="دلوقتي كاشير - شراء البرنامج" Height="760" Width="1000"
+        Title="دلوقتي كاشير - اشتراك" Height="760" Width="1000"
         Icon="Assets/delwaqty.ico" FlowDirection="RightToLeft" WindowStartupLocation="CenterOwner"
-        ResizeMode="NoResize" FontFamily="Segoe UI" FontSize="15" Background="{DynamicResource SaleBg}">
-    <Window.Resources>
-        <ResourceDictionary>
-            <ResourceDictionary.MergedDictionaries>
-                <ResourceDictionary Source="DialogStyles.xaml"/>
-            </ResourceDictionary.MergedDictionaries>
-            <Style TargetType="TextBox">
-                <Setter Property="Background" Value="{DynamicResource TileBg}"/>
-                <Setter Property="Foreground" Value="{DynamicResource TextMain}"/>
-                <Setter Property="CaretBrush" Value="{DynamicResource GoldText}"/>
-                <Setter Property="BorderBrush" Value="{DynamicResource TileBorder}"/>
-            </Style>
-        </ResourceDictionary>
-    </Window.Resources>
-    <Grid Margin="20">
-        <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="*"/>
-            <ColumnDefinition Width="*"/>
-        </Grid.ColumnDefinitions>
-        <Grid.RowDefinitions>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="*"/>
-        </Grid.RowDefinitions>
+        ResizeMode="NoResize" FontFamily="Segoe UI" FontSize="15"
+        Background="{DynamicResource StatusBg}">
 
-        <TextBlock Grid.Row="0" Grid.ColumnSpan="2" Text="شراء البرنامج" Foreground="{DynamicResource TextMain}" FontSize="28"
-                   FontWeight="Bold" HorizontalAlignment="Center" Margin="0,0,0,4"/>
-        <TextBlock Grid.Row="0" Grid.ColumnSpan="2" Text="اختر الباقة المناسبة وفعّل كاشير دلوقتي على جهازك"
-                   Foreground="{DynamicResource TextSub}" HorizontalAlignment="Center" Margin="0,40,0,14"/>
+    <!-- The approved buy/renew screen (Dec 3 2026): six cards in the order the
+         owner set, one primary action at the bottom, and the code path kept
+         where a buyer who already paid types the code. Prices are never written
+         here - they come from cashier_plan_catalog, and a plan the owner has not
+         priced says "السعر قريبا" instead of guessing. -->
 
-        <Border Grid.Row="1" Grid.Column="0" Background="{DynamicResource GlassBrush}" BorderBrush="{DynamicResource GlassBorder}" BorderThickness="1.5" CornerRadius="18" Padding="16" Margin="0,0,8,0">
+    <Grid>
+        <Rectangle Fill="{DynamicResource SaleBg}" Stretch="UniformToFill">
+            <Rectangle.Effect>
+                <BlurEffect Radius="16" KernelType="Gaussian"/>
+            </Rectangle.Effect>
+        </Rectangle>
+
+        <Border Margin="14" CornerRadius="26" BorderThickness="1.5" Padding="26,22"
+                Background="{DynamicResource CardBrush}" BorderBrush="{DynamicResource GlassBorder}">
+            <Border.Effect>
+                <DropShadowEffect BlurRadius="34" ShadowDepth="0" Opacity="0.32" Color="Black"/>
+            </Border.Effect>
+
             <StackPanel>
-                <TextBlock Text="الباقات" Foreground="{DynamicResource TextMain}" FontSize="20" FontWeight="Bold" Margin="0,0,0,10"/>
-                <StackPanel x:Name="PlansPanel"/>
+                <TextBlock Text="اشتراك دلوقتي كاشير" FontSize="29" FontWeight="Bold"
+                           HorizontalAlignment="Center" Foreground="{DynamicResource TextMain}"/>
+                <TextBlock Text="اختار المدة اللي تناسبك — الاشتراك بيتفعل على الجهاز ده"
+                           FontSize="13.5" FontWeight="SemiBold" HorizontalAlignment="Center"
+                           Margin="0,6,0,0" Foreground="{DynamicResource TextSub}"/>
+
+                <!-- The six plans, filled by Render() from the server catalog -->
+                <UniformGrid x:Name="PlansPanel" Columns="6" Margin="0,18,0,0"/>
+
+                <TextBlock x:Name="LifetimeNote" FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap"
+                           Margin="2,10,2,0" Foreground="{DynamicResource NoteText}"
+                           Text="مدى الحياة: سنة دعم فني مجانا، وبعدها باقة دعم اختيارية 30 ج.م في الشهر لو حبيت."/>
+
+                <!-- Code path -->
+                <TextBlock Text="عندك كود تجديد؟ اكتبه هنا" FontSize="12.5" FontWeight="SemiBold"
+                           Margin="2,16,2,6" Foreground="{DynamicResource TextSub}"/>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="12"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <Border Grid.Column="0" CornerRadius="14" BorderThickness="1" Height="54"
+                            Background="{DynamicResource TileBg}" BorderBrush="{DynamicResource TileBorder}">
+                        <TextBox x:Name="CodeBox" Background="Transparent" BorderThickness="0"
+                                 FlowDirection="LeftToRight" TextAlignment="Center" VerticalContentAlignment="Center"
+                                 FontSize="21" FontWeight="Bold" Foreground="{DynamicResource TextMain}"/>
+                    </Border>
+                    <Button x:Name="RedeemButton" Grid.Column="2" Content="تفعيل الكود" Width="190" Height="54"
+                            BorderThickness="0" Cursor="Hand" FontSize="16" FontWeight="Bold"
+                            Background="{DynamicResource GoldBar}" Foreground="#2A1560" Click="Redeem_Click"/>
+                </Grid>
+                <TextBlock x:Name="CodeMessage" Foreground="{DynamicResource NoteText}" FontWeight="SemiBold"
+                           FontSize="12.5" TextWrapping="Wrap" Margin="2,8,2,0"/>
+
+                <!-- How paying works, and who to talk to -->
+                <Border CornerRadius="16" BorderThickness="1" Padding="14,12" Margin="0,14,0,0"
+                        Background="{DynamicResource TileBg}" BorderBrush="{DynamicResource TileBorder}">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0">
+                            <TextBlock Text="الدفع بكاش للمندوب أو المسؤول" FontSize="14.5" FontWeight="Bold"
+                                       Foreground="{DynamicResource TextMain}"/>
+                            <TextBlock Text="بعد الدفع يوصلك كود 12 رقم، تكتبه فوق وبيتفعل على طول."
+                                       FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,4,0,0"
+                                       Foreground="{DynamicResource TextSub}"/>
+                            <TextBlock Text="أو إنستاباي / فودافون كاش على رقم الدعم اللي تحت."
+                                       FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,3,0,0"
+                                       Foreground="{DynamicResource TextSub}"/>
+                            <TextBlock x:Name="SupportText" Text="—" FontSize="17" FontWeight="Bold"
+                                       FlowDirection="LeftToRight" HorizontalAlignment="Right" Margin="0,6,0,0"
+                                       Foreground="{DynamicResource GoldText}"/>
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                            <Button x:Name="SupportButton" Content="كلم الدعم" Width="170" Height="46"
+                                    BorderThickness="1" Cursor="Hand" FontSize="15" FontWeight="Bold"
+                                    Background="Transparent" Foreground="{DynamicResource TextMain}"
+                                    BorderBrush="{DynamicResource GlassBorder}" Click="Support_Click"/>
+                            <Button x:Name="OwnerButton" Content="تفعيل اشتراك لعميل" Width="170" Height="40"
+                                    Margin="0,8,0,0" BorderThickness="1" Cursor="Hand" FontSize="13" FontWeight="Bold"
+                                    Background="Transparent" Foreground="{DynamicResource TextSub}"
+                                    BorderBrush="{DynamicResource TileBorder}" Visibility="Collapsed"
+                                    Click="Owner_Click"/>
+                        </StackPanel>
+                    </Grid>
+                </Border>
+
+                <!-- What the subscription buys, in three short lines -->
+                <UniformGrid Columns="3" Margin="0,14,0,0">
+                    <Border CornerRadius="14" BorderThickness="1" Padding="12,10" Margin="0,0,6,0"
+                            Background="{DynamicResource TileBg}" BorderBrush="{DynamicResource TileBorder}">
+                        <TextBlock Text="✓  الكود بيتفعل على طول" FontSize="13" FontWeight="Bold"
+                                   Foreground="{DynamicResource TextMain}"/>
+                    </Border>
+                    <Border CornerRadius="14" BorderThickness="1" Padding="12,10" Margin="3,0,3,0"
+                            Background="{DynamicResource TileBg}" BorderBrush="{DynamicResource TileBorder}">
+                        <TextBlock Text="✓  جهازين على نفس الاشتراك" FontSize="13" FontWeight="Bold"
+                                   Foreground="{DynamicResource TextMain}"/>
+                    </Border>
+                    <Border CornerRadius="14" BorderThickness="1" Padding="12,10" Margin="6,0,0,0"
+                            Background="{DynamicResource TileBg}" BorderBrush="{DynamicResource TileBorder}">
+                        <TextBlock Text="✓  البيانات محفوظة على السيرفر" FontSize="13" FontWeight="Bold"
+                                   Foreground="{DynamicResource TextMain}"/>
+                    </Border>
+                </UniformGrid>
+
+                <Button x:Name="CtaButton" Height="58" Margin="0,16,0,0" BorderThickness="0" Cursor="Hand"
+                        FontSize="17" FontWeight="Bold" Background="{DynamicResource GoldBar}"
+                        Foreground="#2A1560" Click="Support_Click" Content="اشتراك سنة"/>
             </StackPanel>
         </Border>
-
-        <StackPanel Grid.Row="1" Grid.Column="1" Margin="8,0,0,0">
-            <Border Background="{DynamicResource GlassBrush}" BorderBrush="{DynamicResource GlassBorder}" BorderThickness="1.5" CornerRadius="18" Padding="16" Margin="0,0,0,12">
-                <StackPanel>
-                    <TextBlock Text="خطوات شراء وتفعيل البرنامج" Foreground="{DynamicResource TextMain}" FontSize="18" FontWeight="Bold" Margin="0,0,0,10"/>
-                    <TextBlock Foreground="{DynamicResource TextMain}" TextWrapping="Wrap" Margin="0,0,0,6" Text="١. اختر الباقة المناسبة لك."/>
-                    <TextBlock Foreground="{DynamicResource TextMain}" TextWrapping="Wrap" Margin="0,0,0,6" Text="٢. أرسل المبلغ عبر فودافون كاش أو إنستاباي."/>
-                    <TextBlock Foreground="{DynamicResource TextMain}" TextWrapping="Wrap" Margin="0,0,0,6" Text="٣. أرسل إثبات الدفع إلى الدعم عبر واتساب."/>
-                    <TextBlock Foreground="{DynamicResource TextMain}" TextWrapping="Wrap" Text="٤. يفعّل فريق الدعم الاشتراك ويظهر لك كود التفعيل."/>
-                </StackPanel>
-            </Border>
-
-            <Border Background="{StaticResource PayGreen}" CornerRadius="18" Padding="16" Margin="0,0,0,12">
-                <StackPanel>
-                    <TextBlock Text="الدعم الفني" Foreground="White" FontSize="18" FontWeight="Bold"/>
-                    <TextBlock Text="للتواصل وإرسال الدفع عبر واتساب" Foreground="#C8E6C9" Margin="0,4,0,8"/>
-                    <TextBlock x:Name="SupportText" Text="—" Foreground="White" FontSize="24" FontWeight="Bold"
-                               FlowDirection="LeftToRight" HorizontalAlignment="Center"/>
-                </StackPanel>
-            </Border>
-
-            <Border Background="{DynamicResource GlassBrush}" BorderBrush="{DynamicResource GlassBorder}" BorderThickness="1.5" CornerRadius="18" Padding="16">
-                <StackPanel>
-                    <TextBlock Text="أدخل كود الاشتراك" Foreground="{DynamicResource TextMain}" FontSize="18" FontWeight="Bold" Margin="0,0,0,10"/>
-                    <StackPanel Orientation="Horizontal">
-                        <Button x:Name="RedeemButton" Content="تفعيل" Width="110" Height="42" Style="{StaticResource DlgButton}" Background="{StaticResource PayGold}" Foreground="#1B1035" FontWeight="Bold" FontSize="17" Click="Redeem_Click" Margin="0,0,8,0"/>
-                        <TextBox x:Name="CodeBox" Height="42" Padding="8" FlowDirection="LeftToRight" VerticalContentAlignment="Center" Width="260"/>
-                    </StackPanel>
-                    <TextBlock x:Name="CodeMessage" Foreground="{DynamicResource NoteText}" TextWrapping="Wrap" Margin="0,10,0,0"/>
-                </StackPanel>
-            </Border>
-
-            <Button x:Name="OwnerButton" Content="تفعيل اشتراك لعميل (خاص بمالك النظام فقط)" Height="42" Margin="0,12,0,0"
-                    Background="Transparent" Foreground="{DynamicResource TextMain}" BorderBrush="{DynamicResource TileBorder}" BorderThickness="1"
-                    Visibility="Collapsed" Click="Owner_Click"/>
-        </StackPanel>
     </Grid>
 </Window>

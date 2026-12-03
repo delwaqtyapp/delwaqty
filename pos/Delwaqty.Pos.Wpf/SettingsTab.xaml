@@ -1,0 +1,139 @@
+<UserControl x:Class="Delwaqty.Pos.Wpf.SettingsTab"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             FlowDirection="RightToLeft" FontFamily="Segoe UI" FontSize="15">
+
+    <!-- Settings tab body (approved mockup, Dec 3 2026). Team 1 keeps
+         MainWindow.xaml and drops this control in. Two things here are the
+         owner's calls, not ours: the day/night choice and the digits style. The
+         theme goes through ThemeManager (this control keeps no copy of it), and
+         the digits choice is raised as an event because the till has to persist
+         it and every screen and the receipt have to read the same value. -->
+
+    <UserControl.Resources>
+        <Style x:Key="ChoiceButton" TargetType="Button">
+            <Setter Property="Height" Value="46"/>
+            <Setter Property="Margin" Value="6,0,0,0"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FontSize" Value="14"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="Background" Value="{DynamicResource TileBg}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource TileBorder}"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextMain}"/>
+        </Style>
+        <Style x:Key="Card" TargetType="Border">
+            <Setter Property="CornerRadius" Value="16"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Padding" Value="14,12"/>
+            <Setter Property="Margin" Value="0,0,0,10"/>
+            <Setter Property="Background" Value="{DynamicResource GlassBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource GlassBorder}"/>
+        </Style>
+        <Style x:Key="CardTitle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="16"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextMain}"/>
+        </Style>
+        <Style x:Key="CardNote" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+            <Setter Property="Margin" Value="0,4,0,0"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextSub}"/>
+        </Style>
+    </UserControl.Resources>
+
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="12"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+
+            <StackPanel Grid.Column="0">
+                <!-- Theme -->
+                <Border Style="{StaticResource Card}">
+                    <StackPanel>
+                        <TextBlock Text="شكل البرنامج" Style="{StaticResource CardTitle}"/>
+                        <TextBlock Text="نهاري ولا ليلي ولا يتبع ويندوز. الاختيار بيتحفظ على الجهاز ده."
+                                   Style="{StaticResource CardNote}"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                            <Button x:Name="AutoButton" Content="يتبع ويندوز" Style="{StaticResource ChoiceButton}"
+                                    MinWidth="120" Click="Theme_Click" Tag="auto"/>
+                            <Button x:Name="DayButton" Content="☀ نهاري" Style="{StaticResource ChoiceButton}"
+                                    MinWidth="96" Click="Theme_Click" Tag="day"/>
+                            <Button x:Name="NightButton" Content="🌙 ليلي" Style="{StaticResource ChoiceButton}"
+                                    MinWidth="96" Click="Theme_Click" Tag="night"/>
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
+                <!-- Digits -->
+                <Border Style="{StaticResource Card}">
+                    <StackPanel>
+                        <TextBlock Text="شكل الأرقام" Style="{StaticResource CardTitle}"/>
+                        <TextBlock Text="بيتطبق على كل الشاشات وعلى الإيصال. الافتراضي ١٢٣ اللي السوق بيستخدمه."
+                                   Style="{StaticResource CardNote}"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                            <Button x:Name="LatinButton" Content="123" Style="{StaticResource ChoiceButton}"
+                                    MinWidth="96" FontSize="17" Click="Digits_Click" Tag="latin"/>
+                            <Button x:Name="ArabicIndicButton" Content="١٢٣" Style="{StaticResource ChoiceButton}"
+                                    MinWidth="96" FontSize="17" Click="Digits_Click" Tag="arabic"/>
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
+                <!-- Sync -->
+                <Border Style="{StaticResource Card}">
+                    <StackPanel>
+                        <TextBlock Text="المزامنة" Style="{StaticResource CardTitle}"/>
+                        <TextBlock x:Name="LastSyncText" Text="آخر مزامنة: —" Style="{StaticResource CardNote}"/>
+                        <TextBlock x:Name="PendingText" Text="عمليات في الانتظار: ٠" Style="{StaticResource CardNote}"/>
+                        <Button x:Name="SyncButton" Content="مزامنة دلوقتي" Height="48" Margin="0,10,0,0"
+                                BorderThickness="0" Cursor="Hand" FontSize="14.5" FontWeight="Bold"
+                                Background="{DynamicResource GoldBar}" Foreground="#2A1560" Click="Sync_Click"/>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+
+            <StackPanel Grid.Column="2">
+                <!-- Device -->
+                <Border Style="{StaticResource Card}">
+                    <StackPanel>
+                        <TextBlock Text="الجهاز" Style="{StaticResource CardTitle}"/>
+                        <TextBlock x:Name="DeviceText" Text="—" Style="{StaticResource CardNote}"/>
+                        <TextBlock x:Name="DeviceIdText" Text="—" Style="{StaticResource CardNote}"
+                                   FlowDirection="LeftToRight" TextAlignment="Right" FontSize="11.5"/>
+                    </StackPanel>
+                </Border>
+
+                <!-- Account -->
+                <Border Style="{StaticResource Card}">
+                    <StackPanel>
+                        <TextBlock Text="الحساب" Style="{StaticResource CardTitle}"/>
+                        <TextBlock x:Name="ShopText" Text="—" Style="{StaticResource CardNote}"/>
+                        <TextBlock x:Name="SubscriptionText" Text="—" Style="{StaticResource CardNote}"/>
+                        <Button x:Name="RenewButton" Content="تجديد الاشتراك" Height="46" Margin="0,10,0,0"
+                                BorderThickness="1" Cursor="Hand" FontSize="14" FontWeight="Bold"
+                                Background="Transparent" Foreground="{DynamicResource TextMain}"
+                                BorderBrush="{DynamicResource GlassBorder}" Click="Renew_Click"/>
+                    </StackPanel>
+                </Border>
+
+                <!-- Support -->
+                <Border Style="{StaticResource Card}">
+                    <StackPanel>
+                        <TextBlock Text="الدعم" Style="{StaticResource CardTitle}"/>
+                        <TextBlock x:Name="SupportText" Text="—" Style="{StaticResource CardNote}"
+                                   FlowDirection="LeftToRight" TextAlignment="Right" FontSize="16"
+                                   Foreground="{DynamicResource GoldText}"/>
+                        <TextBlock Text="ابعت رقم الفاتورة أو المشكلة على واتساب، والرد في نفس اليوم."
+                                   Style="{StaticResource CardNote}"/>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </Grid>
+    </ScrollViewer>
+</UserControl>

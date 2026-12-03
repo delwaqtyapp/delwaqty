@@ -11,6 +11,8 @@ namespace Delwaqty.Pos.Wpf
         public InputDialog(string title, string prompt, string initial)
         {
             InitializeComponent();
+            // Shared brushes, so the prompt matches whatever the till is showing.
+            ThemeManager.InitForStartup();
             Title = title;
             PromptText.Text = prompt;
             ValueBox.Text = initial ?? "";

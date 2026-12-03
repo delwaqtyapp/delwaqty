@@ -1,0 +1,98 @@
+<UserControl x:Class="Delwaqty.Pos.Wpf.CustomersTab"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             FlowDirection="RightToLeft" FontFamily="Segoe UI" FontSize="15">
+
+    <!-- Customers and debts tab body (approved mockup, Dec 3 2026). Team 1 keeps
+         MainWindow.xaml and drops this control in. The window owns the data and
+         the server calls; the control draws and raises. -->
+
+    <UserControl.Resources>
+        <Style x:Key="GridHeader" TargetType="DataGridColumnHeader">
+            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="Padding" Value="10,8"/>
+            <Setter Property="BorderThickness" Value="0"/>
+        </Style>
+    </UserControl.Resources>
+
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*"/>
+            <ColumnDefinition Width="12"/>
+            <ColumnDefinition Width="330"/>
+        </Grid.ColumnDefinitions>
+
+        <Border Grid.Column="0" CornerRadius="18" BorderThickness="1" Padding="16,14"
+                Background="{DynamicResource GlassBrush}" BorderBrush="{DynamicResource GlassBorder}">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+                <Grid Grid.Row="0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="0" Text="العملاء والديون" FontSize="19" FontWeight="Bold"
+                               Foreground="{DynamicResource TextMain}"/>
+                    <TextBlock Grid.Column="1" Text="الرصيد = إجمالي الدين المتبقي" FontSize="12" FontWeight="SemiBold"
+                               HorizontalAlignment="Left" VerticalAlignment="Center"
+                               Foreground="{DynamicResource TextSub}"/>
+                </Grid>
+                <Border Grid.Row="1" CornerRadius="14" BorderThickness="1" Margin="0,12,0,0" Padding="2"
+                        Background="{DynamicResource TileBg}" BorderBrush="{DynamicResource TileBorder}">
+                    <DataGrid x:Name="CustomersGrid" AutoGenerateColumns="False" IsReadOnly="True"
+                              SelectionMode="Single" HeadersVisibility="Column" GridLinesVisibility="None"
+                              BorderThickness="0" Background="Transparent" RowHeight="46" FontSize="14.5"
+                              RowBackground="{DynamicResource CartRow}"
+                              AlternatingRowBackground="{DynamicResource CartRowAlt}"
+                              Foreground="{DynamicResource TextMain}"
+                              ColumnHeaderStyle="{StaticResource GridHeader}">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="الاسم" Width="2*" Binding="{Binding Name}"/>
+                            <DataGridTextColumn Header="الموبايل" Width="*" Binding="{Binding Phone}"/>
+                            <DataGridTextColumn Header="الدين" Width="*" Binding="{Binding Balance}"/>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </Border>
+            </Grid>
+        </Border>
+
+        <Border Grid.Column="2" CornerRadius="18" BorderThickness="1" Padding="16,14"
+                Background="{DynamicResource GlassBrush}" BorderBrush="{DynamicResource GlassBorder}">
+            <StackPanel>
+                <TextBlock Text="عميل جديد" FontSize="17" FontWeight="Bold"
+                           Foreground="{DynamicResource TextMain}"/>
+                <Border CornerRadius="12" BorderThickness="1" Height="46" Margin="0,10,0,0"
+                        Background="{DynamicResource SearchPillBg}" BorderBrush="{DynamicResource TileBorder}">
+                    <TextBox x:Name="CustomerNameBox" Background="Transparent" BorderThickness="0" Padding="12,0"
+                             VerticalContentAlignment="Center" FontSize="15" ToolTip="الاسم"
+                             Foreground="{DynamicResource TextMain}"/>
+                </Border>
+                <Border CornerRadius="12" BorderThickness="1" Height="46" Margin="0,8,0,0"
+                        Background="{DynamicResource SearchPillBg}" BorderBrush="{DynamicResource TileBorder}">
+                    <TextBox x:Name="CustomerPhoneBox" Background="Transparent" BorderThickness="0" Padding="12,0"
+                             VerticalContentAlignment="Center" FontSize="15" ToolTip="الموبايل"
+                             FlowDirection="LeftToRight" TextAlignment="Left"
+                             Foreground="{DynamicResource TextMain}"/>
+                </Border>
+                <Button Content="حفظ العميل" Height="48" Margin="0,10,0,0" BorderThickness="0" Cursor="Hand"
+                        FontSize="14.5" FontWeight="Bold" Background="{DynamicResource GoldBar}"
+                        Foreground="#2A1560" Click="SaveCustomer_Click"/>
+
+                <TextBlock Text="تحصيل دفعة من العميل المختار" FontSize="13.5" FontWeight="Bold" Margin="0,16,0,6"
+                           Foreground="{DynamicResource TextMain}"/>
+                <Button Content="💰  تسجيل دفعة" Height="50" BorderThickness="1" Cursor="Hand"
+                        FontSize="15" FontWeight="Bold" Background="{DynamicResource TileBg}"
+                        BorderBrush="{DynamicResource TileBorder}" Foreground="{DynamicResource TextMain}"
+                        Click="DebtPayment_Click"/>
+
+                <TextBlock Text="الأرصدة بتتحدث من الخادم عند المزامنة، والدفعة بتتسجل باسم اللي استلمها."
+                           FontSize="11.5" FontWeight="SemiBold" TextWrapping="Wrap" Margin="2,14,2,0"
+                           Foreground="{DynamicResource NoteText}"/>
+            </StackPanel>
+        </Border>
+    </Grid>
+</UserControl>

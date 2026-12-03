@@ -3,44 +3,70 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Media;
 using Delwaqty.Pos.Core.Licensing;
-using Delwaqty.Pos.Core.Theme;
 
 namespace Delwaqty.Pos.Wpf
 {
     /// <summary>
-    /// The lock screen (approved mockup, Dec 3 2026). It is shown when the
-    /// clock says the till must reach the server before it sells: past the
-    /// offline limit, or a clock that was moved backwards. Dark and light both
-    /// exist and follow the Windows app theme; the background is the generated
-    /// Cairo scene for that time of day, softened the same way the customer app
-    /// softens its own backdrops.
+    /// The lock screen (approved mockup, Dec 3 2026), in two states:
+    ///
+    ///  - the till has to reach the server before it sells (offline limit, or a
+    ///    clock that was moved backwards) - the gold bar and a renew/sync pair;
+    ///  - the account was paused by the admin - the same card, the gold bar
+    ///    replaced by the reason and who paused it, and no renew button, because
+    ///    renewing is not what un-pauses an account. The cashier is told the
+    ///    program opens by itself when the admin turns the account back on.
     ///
     /// Nothing here decides anything: the caller supplies the reason, the
-    /// support number, the last successful sync, and the sync attempt itself.
+    /// support number, the last successful sync, the pause details, and the
+    /// actions themselves. Colours are the shared ThemeManager keys, so the
+    /// screen follows the same day/night choice as the main window.
     /// </summary>
     public partial class LockWindow : Window
     {
         /// <summary>Runs one sync attempt; true when the till may open again.</summary>
         public Func<Task<bool>> SyncAsync;
 
+        /// <summary>What the primary button does when the subscription ended.</summary>
+        public Action RenewAction;
+
+        /// <summary>What the primary button does when the admin paused the account.</summary>
+        public Action SupportAction;
+
         private readonly string _reason;
         private readonly string _support;
         private readonly TimeSpan? _sinceSync;
         private readonly int _hardStopDays;
+        private readonly LockPausedInfo _paused;
+        private readonly string _shop;
+        private readonly string _device;
+        private readonly int _daysLeft;
 
-        public LockWindow() : this(null, null, null, 0) { }
+        public LockWindow() : this(null, null, null, 0, null, null, null, 0) { }
 
+        /// <summary>The server-clock / offline stop, unchanged for existing callers.</summary>
         /// <param name="hardStopDays">
         /// offline_hard_stop_days from the server catalog; 0 when it never
         /// loaded, and the copy then says "a while" instead of a number (#1382).
         /// </param>
         public LockWindow(string reason, string supportPhone, TimeSpan? sinceSync, int hardStopDays)
+            : this(reason, supportPhone, sinceSync, hardStopDays, null, null, null, 0) { }
+
+        /// <param name="paused">
+        /// Non-null switches the card to the paused-by-admin state. Pass the
+        /// server's own reason, name and time; leave it null for a stopped till.
+        /// </param>
+        public LockWindow(string reason, string supportPhone, TimeSpan? sinceSync, int hardStopDays,
+                          LockPausedInfo paused, string shopName, string deviceName, int daysLeft)
         {
             InitializeComponent();
             _reason = reason;
             _support = supportPhone;
             _sinceSync = sinceSync;
             _hardStopDays = hardStopDays;
+            _paused = paused;
+            _shop = shopName;
+            _device = deviceName;
+            _daysLeft = daysLeft;
             Apply();
         }
 
@@ -59,63 +85,47 @@ namespace Delwaqty.Pos.Wpf
             }
         }
 
-        private static Brush B(string hex)
-        {
-            var b = new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex));
-            b.Freeze();
-            return b;
-        }
+        private bool Paused { get { return _paused != null; } }
 
         private void Apply()
         {
-            // Same theme the rest of the app shows (env, saved choice, then Windows).
-            // The lock can open before any window, so make sure the palette is initialised.
+            // The shared brushes; the lock can open before the main window has
+            // ever been shown, so the palette is initialised here.
             ThemeManager.InitForStartup();
-            var light = ThemeManager.IsDay;
 
-            Backdrop.Source = new System.Windows.Media.Imaging.BitmapImage(
-                new Uri(light ? "Assets/lock-day.jpg" : "Assets/lock-night.jpg", UriKind.Relative));
-            Scrim.Fill = light ? B("#8CFFF8EE") : B("#99120A20");
-            Root.Background = light ? B("#FFF7EC") : B("#120A20");
+            Heading.Text = Paused ? LockCopy.PausedTitle : LockCopy.Title;
+            SubText.Text = Paused ? LockCopy.PausedSub : LockCopy.Sub + "\n" + LockCopy.NothingLost;
 
-            TitleBar.Background = light ? B("#F2FFFCF6") : B("#D91C0E30");
-            TitleBar.BorderBrush = light ? B("#29785A3C") : B("#1AFFFFFF");
-            TitleText.Foreground = light ? B("#2B1A44") : B("#F6F0FF");
+            AccountChip.Text = "الحساب: " + (string.IsNullOrEmpty(_shop) ? "—" : _shop);
+            DeviceChip.Text = "الجهاز: " + (string.IsNullOrEmpty(_device) ? "—" : _device);
+            Chips.Visibility = string.IsNullOrEmpty(_shop) && string.IsNullOrEmpty(_device)
+                ? Visibility.Collapsed : Visibility.Visible;
 
-            Strip.Background = light ? B("#3DD94B55") : B("#73D94B55");
-            StripText.Foreground = light ? B("#8F1F2B") : B("#FFFFFF");
+            GoldBarBox.Visibility = Paused ? Visibility.Collapsed : Visibility.Visible;
+            PausedBox.Visibility = Paused ? Visibility.Visible : Visibility.Collapsed;
 
-            Card.Background = light ? B("#F2FFFFFF") : B("#B8261440");
-            Card.BorderBrush = light ? B("#33A07850") : B("#29FFFFFF");
-            // No shadow or blur: the card outline carries the depth on old PCs.
+            if (Paused)
+            {
+                PausedReasonText.Text = "السبب: " + (string.IsNullOrEmpty(_paused.Reason) ? "إيقاف مؤقت" : _paused.Reason);
+                PausedWhoText.Text = LockCopy.PausedWho(_paused.By, _paused.At);
+                ReasonText.Visibility = Visibility.Collapsed;
+                PrimaryLabel.Text = LockCopy.PausedPrimary;
+                NoteText.Text = LockCopy.PausedNote;
+            }
+            else
+            {
+                GoldBarLabel.Text = "المدة المتبقية";
+                var days = _daysLeft < 0 ? 0 : _daysLeft;
+                GoldBarNumber.Text = days.ToString();
+                GoldBarUnit.Text = days == 1 ? "يوم" : days == 2 ? "يومين" : "يوم";
+                ReasonText.Text = "السبب: " + LockCopy.Reason(_reason, _hardStopDays);
+                ReasonText.Visibility = Visibility.Visible;
+                PrimaryLabel.Text = LockCopy.Renew;
+                NoteText.Text = LockCopy.NothingKept;
+            }
 
-            Heading.Foreground = light ? B("#2B1A44") : B("#F6F0FF");
-            SubText.Foreground = light ? B("#6C5A80") : B("#CDBDE6");
-
-            ReasonBox.Background = light ? B("#19D94B55") : B("#29D94B55");
-            ReasonBox.BorderBrush = light ? B("#59D94B55") : B("#6BD94B55");
-            ReasonText.Foreground = light ? B("#7A2230") : B("#FFD9DD");
-
-            AlsoBox1.Background = light ? B("#0F785A3C") : B("#0FFFFFFF");
-            AlsoBox1.BorderBrush = light ? B("#29785A3C") : B("#24FFFFFF");
-            AlsoText1.Foreground = light ? B("#6C5A80") : B("#C2B3D8");
-
-            SyncButton.Background = new LinearGradientBrush(
-                (Color)ColorConverter.ConvertFromString("#E8B23A"),
-                (Color)ColorConverter.ConvertFromString("#F5D071"), 0);
-            SyncButton.Foreground = B("#22103C");
-
-            LastSyncText.Foreground = light ? B("#7B6A8E") : B("#B3A3CC");
-            HelpText.Foreground = light ? B("#7B6A8E") : B("#B3A3CC");
-
-            Heading.Text = LockCopy.Title;
-            SubText.Text = LockCopy.Sub + "\n" + LockCopy.NothingLost;
-            StripText.Text = LockCopy.Strip(_reason, _hardStopDays);
-            ReasonText.Text = "السبب: " + LockCopy.Reason(_reason, _hardStopDays);
-            AlsoText1.Text = LockCopy.OtherWay(_reason, _hardStopDays);
-            SyncLabel.Text = LockCopy.Button;
+            SyncLabel.Text = Paused ? LockCopy.SyncShort : LockCopy.Button;
             LastSyncText.Text = LockCopy.LastSync(_sinceSync);
-            HelpText.Text = LockCopy.Help(_support);
         }
 
         private async void Sync_Click(object sender, RoutedEventArgs e)
@@ -144,10 +154,19 @@ namespace Delwaqty.Pos.Wpf
             finally
             {
                 SyncButton.IsEnabled = true;
-                SyncLabel.Text = LockCopy.Button;
+                SyncLabel.Text = Paused ? LockCopy.SyncShort : LockCopy.Button;
             }
-            FailureText.Text = LockCopy.StillBlocked;
+            FailureText.Text = Paused ? LockCopy.StillPaused : LockCopy.StillBlocked;
             FailureText.Visibility = Visibility.Visible;
+        }
+
+        private void Primary_Click(object sender, RoutedEventArgs e)
+        {
+            // Renewing is not what un-pauses an account, so the paused card has
+            // no renew path; it opens support instead.
+            var action = Paused ? SupportAction : RenewAction;
+            if (action != null) action();
+            else DialogResult = false;
         }
     }
 }

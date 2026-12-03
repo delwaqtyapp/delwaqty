@@ -17,6 +17,8 @@ namespace Delwaqty.Pos.Wpf
         public CustomerDialog(IEnumerable<PullApplier.PosCustomer> customers)
         {
             InitializeComponent();
+            // Shared brushes, so the dialog matches whatever the till is showing.
+            ThemeManager.InitForStartup();
             _customers = (customers ?? Enumerable.Empty<PullApplier.PosCustomer>()).ToList();
             Refresh("");
         }

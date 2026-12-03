@@ -1,0 +1,172 @@
+<UserControl x:Class="Delwaqty.Pos.Wpf.ReportsTab"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             FlowDirection="RightToLeft" FontFamily="Segoe UI" FontSize="15">
+
+    <!-- Reports / audit tab body (approved mockup, Dec 3 2026). Team 1 keeps
+         MainWindow.xaml and drops this control in as the sixth tab. The list is
+         the SERVER log, not the local journal, so the card says where it comes
+         from and when it last synced: an offline day has no attribution until it
+         syncs, and a cashier looking for a sale that is not there yet should read
+         that, not think it vanished. -->
+
+    <UserControl.Resources>
+        <Style x:Key="PeriodButton" TargetType="Button">
+            <Setter Property="Height" Value="38"/>
+            <Setter Property="MinWidth" Value="76"/>
+            <Setter Property="Margin" Value="4,0,0,0"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="Background" Value="{DynamicResource TileBg}"/>
+            <Setter Property="Foreground" Value="{DynamicResource TabText}"/>
+        </Style>
+    </UserControl.Resources>
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <!-- Title and period -->
+        <Grid Grid.Row="0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <TextBlock Grid.Column="0" Text="التقارير والسجل" FontSize="19" FontWeight="Bold"
+                       VerticalAlignment="Center" Foreground="{DynamicResource TextMain}"/>
+            <TextBlock Grid.Column="1" Text="كل حركة باسم صاحبها والجهاز والوقت" FontSize="12"
+                       FontWeight="SemiBold" HorizontalAlignment="Left" VerticalAlignment="Center"
+                       Foreground="{DynamicResource TextSub}"/>
+            <StackPanel Grid.Column="2" Orientation="Horizontal">
+                <Button x:Name="TodayButton" Content="اليوم" Style="{StaticResource PeriodButton}"
+                        Background="{DynamicResource GoldBar}" Foreground="#2A1560" Click="Period_Click" Tag="today"/>
+                <Button x:Name="WeekButton" Content="الأسبوع" Style="{StaticResource PeriodButton}" Click="Period_Click" Tag="week"/>
+                <Button x:Name="MonthButton" Content="الشهر" Style="{StaticResource PeriodButton}" Click="Period_Click" Tag="month"/>
+                <Button x:Name="YearButton" Content="السنة" Style="{StaticResource PeriodButton}" Click="Period_Click" Tag="year"/>
+            </StackPanel>
+        </Grid>
+
+        <!-- Totals for the chosen period -->
+        <Border Grid.Row="1" CornerRadius="14" BorderThickness="1" Padding="14,10" Margin="0,12,0,0"
+                Background="{DynamicResource GlassBrush}" BorderBrush="{DynamicResource GlassBorder}">
+            <StackPanel Orientation="Horizontal">
+                <TextBlock x:Name="SalesKpi" FontSize="13" FontWeight="Bold" Margin="0,0,18,0"
+                           Foreground="{DynamicResource TextMain}"/>
+                <TextBlock x:Name="InvoicesKpi" FontSize="13" FontWeight="Bold" Margin="0,0,18,0"
+                           Foreground="{DynamicResource TextMain}"/>
+                <TextBlock x:Name="VoidsKpi" FontSize="13" FontWeight="Bold" Margin="0,0,18,0"
+                           Foreground="{DynamicResource CancelFg}"/>
+                <TextBlock x:Name="NetKpi" FontSize="13" FontWeight="Bold"
+                           Foreground="{DynamicResource TextMain}"/>
+            </StackPanel>
+        </Border>
+
+        <!-- The log -->
+        <Border Grid.Row="2" CornerRadius="16" BorderThickness="1" Padding="10" Margin="0,12,0,0"
+                Background="{DynamicResource GlassBrush}" BorderBrush="{DynamicResource GlassBorder}">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+
+                <Border Grid.Row="0" CornerRadius="10" Padding="12,8" Background="{DynamicResource CartHeadBg}">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="90"/>
+                            <ColumnDefinition Width="110"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="110"/>
+                            <ColumnDefinition Width="110"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Text="الوقت" FontSize="12" FontWeight="Bold"
+                                   Foreground="{DynamicResource CartHeadFg}"/>
+                        <TextBlock Grid.Column="1" Text="الفاتورة" FontSize="12" FontWeight="Bold"
+                                   Foreground="{DynamicResource CartHeadFg}"/>
+                        <TextBlock Grid.Column="2" Text="الحركة" FontSize="12" FontWeight="Bold"
+                                   Foreground="{DynamicResource CartHeadFg}"/>
+                        <TextBlock Grid.Column="3" Text="بواسطة" FontSize="12" FontWeight="Bold"
+                                   Foreground="{DynamicResource CartHeadFg}"/>
+                        <TextBlock Grid.Column="4" Text="الجهاز" FontSize="12" FontWeight="Bold"
+                                   Foreground="{DynamicResource CartHeadFg}"/>
+                        <TextBlock Grid.Column="5" Text="المبلغ" FontSize="12" FontWeight="Bold"
+                                   TextAlignment="Left" Foreground="{DynamicResource CartHeadFg}"/>
+                    </Grid>
+                </Border>
+
+                <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                    <ItemsControl x:Name="LogList">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border CornerRadius="10" Padding="12,10" Margin="0,4,0,0"
+                                        Background="{DynamicResource CartRow}">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="90"/>
+                                            <ColumnDefinition Width="110"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="110"/>
+                                            <ColumnDefinition Width="110"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Grid.Column="0" Text="{Binding Time}" FontSize="12.5" FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource TextSub}"/>
+                                        <TextBlock Grid.Column="1" Text="{Binding Invoice}" FontSize="12.5" FontWeight="Bold"
+                                                   Foreground="{DynamicResource TextMain}"/>
+                                        <Border Grid.Column="2" CornerRadius="8" Padding="9,4" HorizontalAlignment="Right">
+                                            <Border.Style>
+                                                <Style TargetType="Border">
+                                                    <Setter Property="Background" Value="{DynamicResource TileBg}"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsVoid}" Value="True">
+                                                            <Setter Property="Background" Value="{DynamicResource CancelFg}"/>
+                                                        </DataTrigger>
+                                                        <DataTrigger Binding="{Binding IsViolation}" Value="True">
+                                                            <Setter Property="Background" Value="Transparent"/>
+                                                            <Setter Property="BorderThickness" Value="1.5"/>
+                                                            <Setter Property="BorderBrush" Value="{DynamicResource CancelFg}"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Border.Style>
+                                            <TextBlock Text="{Binding Action}" FontSize="12" FontWeight="Bold"
+                                                       Foreground="{DynamicResource TextMain}"/>
+                                        </Border>
+                                        <TextBlock Grid.Column="3" Text="{Binding By}" FontSize="12.5" FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource TextMain}"/>
+                                        <TextBlock Grid.Column="4" Text="{Binding Device}" FontSize="12.5" FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource TextSub}"/>
+                                        <TextBlock Grid.Column="5" Text="{Binding Amount}" FontSize="13" FontWeight="Bold"
+                                                   TextAlignment="Left" Foreground="{DynamicResource GoldText}"/>
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+            </Grid>
+        </Border>
+
+        <!-- Where the numbers come from -->
+        <StackPanel Grid.Row="3" Orientation="Horizontal" Margin="2,10,2,0">
+            <TextBlock x:Name="SourceNote" FontSize="11.5" FontWeight="SemiBold" VerticalAlignment="Center"
+                       Text="السجل من الخادم · بيتمسحش ولا يتعدل · محاولات مرفوضة بسبب الصلاحيات بتتسجل برضه"
+                       Foreground="{DynamicResource TextSub}"/>
+            <TextBlock Text="  ·  " FontSize="11.5" Foreground="{DynamicResource TextSub}"/>
+            <TextBlock x:Name="LastSyncText" FontSize="11.5" FontWeight="Bold" VerticalAlignment="Center"
+                       Foreground="{DynamicResource TextMain}"/>
+            <TextBlock Text="  ·  " FontSize="11.5" Foreground="{DynamicResource TextSub}"/>
+            <TextBlock x:Name="OfflineNote" FontSize="11.5" FontWeight="Bold" VerticalAlignment="Center"
+                       Text="أيام أوفلاين مش متسجلة لحد المزامنة"
+                       Foreground="{DynamicResource NoteText}"/>
+        </StackPanel>
+    </Grid>
+</UserControl>

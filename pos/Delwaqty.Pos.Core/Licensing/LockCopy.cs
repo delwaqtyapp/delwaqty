@@ -153,5 +153,42 @@ namespace Delwaqty.Pos.Core.Licensing
         }
 
         public const string StillBlocked = "لسه محتاجين اتصال بالسيرفر. جرّب تاني بعد ما تتأكد من الإنترنت.";
+
+        // ---- The paused-by-admin state (approved mockup, Dec 3 2026) ----------
+        // Same card as the stopped till, but nothing on it suggests the cashier
+        // can fix it: an admin paused the account, an admin turns it back on.
+
+        public const string PausedTitle = "البيع متوقف من المسؤول";
+
+        public const string PausedSub =
+            "الحساب موقوف من الإدارة مؤقتاً · البيانات في أمان · مش محتاج تعمل أي حاجة";
+
+        /// <summary>Who paused it and when, as the server reported it.</summary>
+        public static string PausedWho(string by, string at)
+        {
+            var who = string.IsNullOrWhiteSpace(by) ? "إدارة كاشير دلوقتي" : by.Trim();
+            return string.IsNullOrWhiteSpace(at)
+                ? "إيقاف بواسطة " + who
+                : "إيقاف بواسطة " + who + " · " + at.Trim();
+        }
+
+        public const string PausedPrimary = "كلم الدعم";
+
+        public const string PausedNote =
+            "لما الإدارة ترجع تشغّل الحساب، البرنامج بيفتح لوحده من غير ما تعمل أي حاجة. " +
+            "الفواتير اللي اتسجلت قبل الوقف محفوظة ومش هتتأثر.";
+
+        public const string StillPaused =
+            "الحساب لسه موقوف. المزامنة مش هترجّعه — كلم الدعم أو استنى الإدارة.";
+
+        /// <summary>The shorter label for the sync button on the paused card.</summary>
+        public const string SyncShort = "مزامنة البيانات";
+
+        /// <summary>The primary button when the subscription itself ended.</summary>
+        public const string Renew = "جدّد من هنا";
+
+        /// <summary>The reassurance under the stopped-till card.</summary>
+        public const string NothingKept =
+            "لما تجدد، كل حاجة ترجع زي ما هي: الأصناف، الوردية، والفواتير اللي اتسجلت قبل التوقف.";
     }
 }

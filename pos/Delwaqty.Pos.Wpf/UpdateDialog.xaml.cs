@@ -31,6 +31,8 @@ namespace Delwaqty.Pos.Wpf
         public UpdateDialog(OtaUpdateService ota)
         {
             InitializeComponent();
+            // Shared brushes, so the update card matches the till behind it.
+            ThemeManager.InitForStartup();
             _ota = ota;
             Loaded += async (s, e) => await CheckAsync();
             Closed += (s, e) =>

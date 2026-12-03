@@ -269,6 +269,10 @@ final operationalAlertsProvider = FutureProvider<List<OperationalAlert>>((
 final revenueBreakdownProvider = FutureProvider<RevenueOverview>((ref) async {
   final ds = ref.watch(platformIntelligenceDataSourceProvider);
   final filter = ref.watch(adminTimeFilterProvider);
+  // The scope selector drives every region-aware dashboard RPC. The RPC
+  // validates the region against the caller's footprint and returns nothing
+  // for one outside it, so a stale selection cannot widen the numbers.
+  final regionId = ref.watch(adminScopeRegionProvider);
   final (from, to) = filter.dateRange;
-  return ds.getRevenueBreakdown(from: from, to: to);
+  return ds.getRevenueBreakdown(from: from, to: to, regionId: regionId);
 });

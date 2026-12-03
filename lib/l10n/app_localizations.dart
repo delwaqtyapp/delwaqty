@@ -21809,6 +21809,138 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Your account cannot make deliveries right now. Contact support.'**
   String get driverNotOperational;
+
+  /// Admin web roles and permissions page / extra roles card.
+  ///
+  /// In en, this message translates to:
+  /// **'Roles and permissions'**
+  String get rolesMatrixTitle;
+
+  /// Admin web roles and permissions page / extra roles card.
+  ///
+  /// In en, this message translates to:
+  /// **'The owner holds every permission. Other admins hold the defaults below inside their own region and branch, plus whatever the owner or their supervisor grants. The server enforces all of this; this page only shows it.'**
+  String get rolesMatrixIntro;
+
+  /// Admin web roles and permissions page / extra roles card.
+  ///
+  /// In en, this message translates to:
+  /// **'Permission'**
+  String get rolesMatrixColPermission;
+
+  /// Admin web roles and permissions page / extra roles card.
+  ///
+  /// In en, this message translates to:
+  /// **'Owner'**
+  String get rolesMatrixColOwner;
+
+  /// Admin web roles and permissions page / extra roles card.
+  ///
+  /// In en, this message translates to:
+  /// **'Admin (default)'**
+  String get rolesMatrixColAdmin;
+
+  /// Admin web roles and permissions page / extra roles card.
+  ///
+  /// In en, this message translates to:
+  /// **'Who can grant it'**
+  String get rolesMatrixColGrant;
+
+  /// Admin web roles and permissions page / extra roles card.
+  ///
+  /// In en, this message translates to:
+  /// **'Yes'**
+  String get rolesMatrixYes;
+
+  /// Admin web roles and permissions page / extra roles card.
+  ///
+  /// In en, this message translates to:
+  /// **'Only if granted'**
+  String get rolesMatrixIfGranted;
+
+  /// Admin web roles and permissions page / extra roles card.
+  ///
+  /// In en, this message translates to:
+  /// **'Owner only'**
+  String get rolesMatrixOwnerOnly;
+
+  /// Admin web roles and permissions page / extra roles card.
+  ///
+  /// In en, this message translates to:
+  /// **'Owner or supervisor'**
+  String get rolesMatrixOwnerOrSupervisor;
+
+  /// Admin web roles and permissions page / extra roles card.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not load the permissions table. Try again.'**
+  String get rolesMatrixLoadFailed;
+
+  /// Admin web roles and permissions page / extra roles card.
+  ///
+  /// In en, this message translates to:
+  /// **'Extra app roles'**
+  String get extraRolesTitle;
+
+  /// Admin web roles and permissions page / extra roles card.
+  ///
+  /// In en, this message translates to:
+  /// **'Merchant'**
+  String get extraRoleMerchant;
+
+  /// Admin web roles and permissions page / extra roles card.
+  ///
+  /// In en, this message translates to:
+  /// **'Driver'**
+  String get extraRoleDriver;
+
+  /// Admin web roles and permissions page / extra roles card.
+  ///
+  /// In en, this message translates to:
+  /// **'Delivery captain'**
+  String get extraRoleDelivery;
+
+  /// Admin web roles and permissions page / extra roles card.
+  ///
+  /// In en, this message translates to:
+  /// **'Service provider'**
+  String get extraRoleProvider;
+
+  /// Admin web roles and permissions page / extra roles card.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove this role?'**
+  String get extraRoleRemoveTitle;
+
+  /// Admin web roles and permissions page / extra roles card.
+  ///
+  /// In en, this message translates to:
+  /// **'The member will no longer be able to switch to this app.'**
+  String get extraRoleRemoveBody;
+
+  /// Admin web roles and permissions page / extra roles card.
+  ///
+  /// In en, this message translates to:
+  /// **'Role added'**
+  String get extraRoleAdded;
+
+  /// Admin web roles and permissions page / extra roles card.
+  ///
+  /// In en, this message translates to:
+  /// **'Role removed'**
+  String get extraRoleRemoved;
+
+  /// Confirm button when removing an extra app role.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove'**
+  String get extraRoleRemoveConfirm;
+
+  /// Shown when creating or promoting an admin is refused because ADMIN_CREATE was not granted (649).
+  ///
+  /// In en, this message translates to:
+  /// **'You need the owner to give you the permission to create admins first.'**
+  String get permAdminCreateNotGranted;
 }
 
 class _AppLocalizationsDelegate

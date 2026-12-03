@@ -289,6 +289,9 @@ String? _serverCodeErrorText(AppLocalizations l10n, Object? error) {
 String? _delegationErrorText(AppLocalizations l10n, Object? error) {
   final raw = (_readStringField(error, 'message') ?? error.toString())
       .toLowerCase();
+  if (raw.contains('admin_create has not been granted')) {
+    return l10n.permAdminCreateNotGranted;
+  }
   if (raw.contains('different scope')) return l10n.permDifferentScope;
   if (raw.contains('a region is required')) return l10n.permNeedAreaFirst;
   if (raw.contains('nothing to revoke in your scope')) {

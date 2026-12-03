@@ -11634,4 +11634,74 @@ class AppLocalizationsAr extends AppLocalizations {
   @override
   String get driverNotOperational =>
       'حسابك مش قادر يسلّم طلبات دلوقتي. كلّم الدعم.';
+
+  @override
+  String get rolesMatrixTitle => 'الأدوار والصلاحيات';
+
+  @override
+  String get rolesMatrixIntro =>
+      'المالك يملك كل الصلاحيات. باقي المشرفين لديهم الافتراضي أدناه داخل منطقتهم وفرعهم، بالإضافة إلى ما يمنحه لهم المالك أو مشرفهم. الخادم هو من يطبّق ذلك، وهذه الصفحة للعرض فقط.';
+
+  @override
+  String get rolesMatrixColPermission => 'الصلاحية';
+
+  @override
+  String get rolesMatrixColOwner => 'المالك';
+
+  @override
+  String get rolesMatrixColAdmin => 'المشرف (افتراضي)';
+
+  @override
+  String get rolesMatrixColGrant => 'من يمكنه منحها';
+
+  @override
+  String get rolesMatrixYes => 'نعم';
+
+  @override
+  String get rolesMatrixIfGranted => 'عند المنح فقط';
+
+  @override
+  String get rolesMatrixOwnerOnly => 'المالك فقط';
+
+  @override
+  String get rolesMatrixOwnerOrSupervisor => 'المالك أو المشرف';
+
+  @override
+  String get rolesMatrixLoadFailed =>
+      'تعذر تحميل جدول الصلاحيات. حاول مرة أخرى.';
+
+  @override
+  String get extraRolesTitle => 'أدوار إضافية للحساب';
+
+  @override
+  String get extraRoleMerchant => 'تاجر';
+
+  @override
+  String get extraRoleDriver => 'سائق';
+
+  @override
+  String get extraRoleDelivery => 'كابتن توصيل';
+
+  @override
+  String get extraRoleProvider => 'مقدم خدمة';
+
+  @override
+  String get extraRoleRemoveTitle => 'إزالة هذا الدور؟';
+
+  @override
+  String get extraRoleRemoveBody =>
+      'لن يتمكن العضو من التبديل إلى هذا التطبيق بعد الآن.';
+
+  @override
+  String get extraRoleAdded => 'تمت إضافة الدور';
+
+  @override
+  String get extraRoleRemoved => 'تمت إزالة الدور';
+
+  @override
+  String get extraRoleRemoveConfirm => 'إزالة';
+
+  @override
+  String get permAdminCreateNotGranted =>
+      'تحتاج أن يمنحك المالك صلاحية إنشاء المشرفين أولاً.';
 }

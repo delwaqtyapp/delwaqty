@@ -12,14 +12,14 @@ import 'package:delwaqty/l10n/app_localizations.dart';
 /// Stands in for the server: records what the widget writes.
 class _FakePhoneSharing extends PhoneSharingRepository {
   _FakePhoneSharing({this.standing = false, this.choice, this.hang = false})
-      : super(
-          SupabaseClient(
-            'http://localhost:1',
-            'test-key',
-            // No auth refresh timer: the test binding fails a pending timer.
-            authOptions: const AuthClientOptions(autoRefreshToken: false),
-          ),
-        );
+    : super(
+        SupabaseClient(
+          'http://localhost:1',
+          'test-key',
+          // No auth refresh timer: the test binding fails a pending timer.
+          authOptions: const AuthClientOptions(autoRefreshToken: false),
+        ),
+      );
 
   bool standing;
   String? choice;
@@ -71,8 +71,9 @@ void main() {
     expect(find.text('Share my number'), findsOneWidget);
   });
 
-  testWidgets('stays quiet while the answers are still loading',
-      (tester) async {
+  testWidgets('stays quiet while the answers are still loading', (
+    tester,
+  ) async {
     final repo = _FakePhoneSharing(hang: true);
     await tester.pumpWidget(_app(repo));
     await tester.pump();
@@ -98,8 +99,9 @@ void main() {
     expect(find.text('Share your number with the captain?'), findsNothing);
   });
 
-  testWidgets('"Not now" records the decline and keeps it hidden',
-      (tester) async {
+  testWidgets('"Not now" records the decline and keeps it hidden', (
+    tester,
+  ) async {
     final repo = _FakePhoneSharing();
     await tester.pumpWidget(_app(repo));
     await tester.pump();
@@ -112,8 +114,9 @@ void main() {
     expect(find.text('Share your number with the captain?'), findsNothing);
   });
 
-  testWidgets('stays hidden when the standing preference is on',
-      (tester) async {
+  testWidgets('stays hidden when the standing preference is on', (
+    tester,
+  ) async {
     await tester.pumpWidget(_app(_FakePhoneSharing(standing: true)));
     await tester.pump();
 

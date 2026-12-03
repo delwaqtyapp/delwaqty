@@ -141,8 +141,9 @@ class PrivacySecurityPage extends ConsumerWidget {
       context,
       icon: Icons.phone_iphone_rounded,
       title: l10n.sharePhoneWithCaptain,
-      subtitle:
-          failed ? l10n.somethingWentWrong : l10n.sharePhoneWithCaptainSubtitle,
+      subtitle: failed
+          ? l10n.somethingWentWrong
+          : l10n.sharePhoneWithCaptainSubtitle,
       // A failed read must not look like "off": offer a retry instead of a
       // switch showing a state nobody verified.
       trailingWidget: failed

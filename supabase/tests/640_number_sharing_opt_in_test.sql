@@ -227,6 +227,9 @@ begin
   -- 11. Shop staff feed, same rule. Needs the staff feature flags and a
   --     branch-scoped cashier.
   perform set_config('role','none',true);
+  -- 442/S4 makes feature_flags owner-only: the trigger reads auth.uid(), so the
+  -- claim has to be the owner's here even though the role is 'none'.
+  perform set_config('request.jwt.claim.sub', au::text, true);
   update public.platform_settings
      set feature_flags = coalesce(feature_flags, '{}'::jsonb)
                          || '{"staff_accounts":true,"cashier_mode_mobile":true}'::jsonb

@@ -22,6 +22,8 @@ namespace Delwaqty.Pos.Wpf
         private OwnerActivateWindow(AccountContext ctx, bool tour)
         {
             InitializeComponent();
+            // Shared brushes: this window can open before the main window exists.
+            ThemeManager.Apply(this, ThemeManager.IsDay);
             _ctx = ctx;
             _tour = tour;
         }
@@ -37,6 +39,26 @@ namespace Delwaqty.Pos.Wpf
             return w;
         }
 #endif
+
+        /// <summary>The owner reads the code out to the customer, so copying it beats retyping.</summary>
+        private void Copy_Click(object sender, RoutedEventArgs e)
+        {
+            var code = (CodeOut.Text ?? "").Trim();
+            if (code.Length == 0)
+            {
+                ResultText.Text = "اعمل كود الأول، وبعدها انسخه.";
+                return;
+            }
+            try
+            {
+                Clipboard.SetText(code);
+                ResultText.Text = "الكود اتنسخ.";
+            }
+            catch (Exception)
+            {
+                ResultText.Text = "الكود: " + code;
+            }
+        }
 
         private void Activate1_Click(object sender, RoutedEventArgs e) { Activate(1); }
         private void Activate2_Click(object sender, RoutedEventArgs e) { Activate(2); }

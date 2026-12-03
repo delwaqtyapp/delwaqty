@@ -4175,9 +4175,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get releaseToCancel => 'Release to cancel';
 
   @override
-  String get voiceCall => 'Voice Call';
-
-  @override
   String get voiceCallRequest => 'Voice call request';
 
   @override
@@ -4194,9 +4191,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get endCall => 'End call';
-
-  @override
-  String get incomingVoiceCall => 'Incoming voice call';
 
   @override
   String get callingLabel => 'Calling...';
@@ -4279,25 +4273,11 @@ class AppLocalizationsEn extends AppLocalizations {
       'Calls, voice and media for all users';
 
   @override
-  String get receiveIncomingCalls => 'Receive incoming calls';
-
-  @override
-  String get receiveIncomingCallsHint =>
-      'Turn off to avoid being disturbed by support chat call requests.';
-
-  @override
   String get chatGlobalPermissions => 'Global chat features (for all users)';
 
   @override
   String get chatGlobalPermissionsHint =>
       'When a feature is off, its button disappears from every support chat.';
-
-  @override
-  String get chatCallsEnabled => 'Voice calls';
-
-  @override
-  String get chatCallsEnabledHint =>
-      'Allow users to send and receive voice call requests.';
 
   @override
   String get chatVoiceEnabled => 'Voice messages';

@@ -73,26 +73,8 @@ class ChatRepositoryImpl implements ChatRepository {
   }
 
   @override
-  Future<void> setChatPermissions({
-    required bool calls,
-    required bool voice,
-    required bool media,
-  }) {
-    return _dataSource.setChatPermissions(
-      calls: calls,
-      voice: voice,
-      media: media,
-    );
-  }
-
-  @override
-  Future<bool> canReceiveCalls(String userId) {
-    return _dataSource.canReceiveCalls(userId);
-  }
-
-  @override
-  Future<void> setReceiveCalls(String userId, bool enabled) {
-    return _dataSource.setReceiveCalls(userId, enabled);
+  Future<void> setChatPermissions({required bool voice, required bool media}) {
+    return _dataSource.setChatPermissions(voice: voice, media: media);
   }
 
   @override

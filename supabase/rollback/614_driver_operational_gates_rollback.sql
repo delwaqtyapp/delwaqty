@@ -8,7 +8,7 @@ BEGIN
      AND position('614:' in (SELECT prosrc FROM pg_proc WHERE oid = 'public.complete_delivery_no_code(uuid,uuid,text,text,numeric)'::regprocedure)) = 0 THEN
     RAISE EXCEPTION '614 rollback: 614 not applied';
   END IF;
-END $r;
+END $r$;
 
 CREATE OR REPLACE FUNCTION public.driver_arrive(p_ride_id uuid, p_driver_id uuid)
  RETURNS jsonb

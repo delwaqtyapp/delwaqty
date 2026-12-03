@@ -6,7 +6,7 @@ BEGIN
      AND position('613:' in (SELECT prosrc FROM pg_proc WHERE oid = 'public.merchant_dispatch_order_driver(uuid)'::regprocedure)) = 0 THEN
     RAISE EXCEPTION '613 rollback: 613 not applied';
   END IF;
-END $r;
+END $r$;
 
 CREATE OR REPLACE FUNCTION public.merchant_reject_order(p_order_id uuid, p_reason text DEFAULT NULL::text)
  RETURNS jsonb

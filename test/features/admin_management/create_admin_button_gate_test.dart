@@ -56,9 +56,7 @@ void main() {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
 
-      await tester.pumpWidget(
-        _app(owner: c.owner, permissions: c.permissions),
-      );
+      await tester.pumpWidget(_app(owner: c.owner, permissions: c.permissions));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
 

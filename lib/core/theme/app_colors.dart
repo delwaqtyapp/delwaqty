@@ -65,6 +65,11 @@ abstract final class AppColors {
   /// Gold accent reserved for Egyptian identity touches (Egypt statement).
   static const Color brandGold = Color(0xFFD8A84E);
 
+  /// Two-stop warm wash behind the checkout total bar, taken from the
+  /// approved checkout mock. Surfaces only; text on it stays textPrimary.
+  static const Color goldSurfaceStart = Color(0xFFFFF3D6);
+  static const Color goldSurfaceEnd = Color(0xFFF9DFA8);
+
   /// Teal accent for secondary gradient endpoints.
   static const Color brandTeal = Color(0xFF14B8A6);
 

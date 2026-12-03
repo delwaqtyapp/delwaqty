@@ -3,19 +3,19 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('checkout offers only the three working pilot payment methods', () {
+  test('checkout offers only the launch payment rail', () {
     final source = File(
       'lib/features/customer/commerce/presentation/pages/checkout_page.dart',
     ).readAsStringSync();
-    // The payment selector is a ChoiceChip row gated on
-    // `_paymentMethod == '<method>'` (reworked from SegmentedButton in the
-    // top-up-history UI branch). The guard is unchanged: exactly the three
-    // working pilot methods, no card/wallet.
+    // The payment selector gates each tile on `_paymentMethod == '<method>'`.
+    // The launch rail is cash collected by the courier; InstaPay and Vodafone
+    // Cash are gone. The wallet tile joins this list only with the wallet
+    // debit migration (623), never before it.
     final choices = RegExp("_paymentMethod == '([^']+)'")
         .allMatches(source)
         .map((match) => match.group(1))
         .toList();
-    expect(choices, ['cash', 'instapay', 'vodafone_cash']);
+    expect(choices, ['cash']);
     expect(source, isNot(contains("_paymentMethod == 'card'")));
     expect(source, isNot(contains("_paymentMethod == 'wallet'")));
   });

@@ -833,6 +833,12 @@ class AppLocalizationsAr extends AppLocalizations {
   String get cashOnDelivery => 'الدفع عند الاستلام';
 
   @override
+  String get cashOnDeliveryHint => 'يتم التحصيل عند التوصيل';
+
+  @override
+  String get totalIncludesDelivery => 'الإجمالي شامل التوصيل';
+
+  @override
   String get creditCard => 'بطاقة ائتمان';
 
   @override
@@ -3352,7 +3358,7 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get tosSection4Body =>
-      'عند تقديم طلب عبر دلوقتي، أنت توافق على دفع المبلغ الإجمالي المعروض عند الدفع، بما في ذلك سعر المنتج ورسوم التوصيل ورسوم الخدمة والضرائب الم applicable. يمكن الدفع نقداً أو بالبطاقة أو من محفظة دلوقتي. قد تختلف الأسعار حسب الموقع والطلب والعروض الترويجية.خاضعة لسياسة الاسترداد.';
+      'عند تقديم طلب عبر دلوقتي، أنت توافق على دفع المبلغ الإجمالي المعروض عند الدفع، بما في ذلك سعر المنتج ورسوم التوصيل ورسوم الخدمة والضرائب المطبقة. الدفع نقداً للمندوب عند التوصيل أو من رصيد محفظة دلوقتي. قد تختلف الأسعار حسب الموقع والطلب والعروض الترويجية، وتخضع لسياسة الاسترداد.';
 
   @override
   String get tosSection5Title => '5. التوصيل والخدمات';
@@ -3442,7 +3448,7 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get faqAnswer1 =>
-      'تصفح المطاعم أو المتاجر القريبة منك، أضف المنتجات إلى سلة التسوق، أكّد عنوان التوصيل، ثم اضغط على تقديم الطلب. يمكنك الدفع نقداً أو من المحفظة أو بالبطاقة حسب التوفر.';
+      'تصفح المطاعم أو المتاجر القريبة منك، أضف المنتجات إلى سلة التسوق، أكّد عنوان التوصيل، ثم اضغط على تقديم الطلب. الدفع نقداً للمندوب عند التوصيل أو من رصيد محفظة دلوقتي.';
 
   @override
   String get faqQuestion2 => 'كيف أتتبع طلبي؟';
@@ -8195,11 +8201,11 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get checkoutWalletNotAvailable =>
-      'الدفع بالمحفظة غير متاح حالياً. برجاء الدفع كاش عند الاستلام أو إنستاباي أو فودافون كاش.';
+      'الدفع من المحفظة لسه مش متاح. برجاء الدفع كاش للمندوب عند التوصيل.';
 
   @override
   String get checkoutCardNotAvailable =>
-      'الدفع بالبطاقة غير متاح حالياً. برجاء الدفع كاش عند الاستلام أو إنستاباي أو فودافون كاش.';
+      'الدفع بالبطاقة مش متاح. برجاء الدفع كاش للمندوب عند التوصيل.';
 
   @override
   String get checkoutMissingDeliveryLocation =>

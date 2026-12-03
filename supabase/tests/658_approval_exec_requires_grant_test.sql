@@ -77,7 +77,7 @@ BEGIN
   PERFORM set_config('request.jwt.claim.sub', a2::text, true);
   v_req := public.submit_approval_request(
     'admin_create', 'user', t1,
-    jsonb_build_object('user_id', t1::text), 't658 A');
+    jsonb_build_object('user_id', t1::text), 't658 A', a1);
   PERFORM set_config('request.jwt.claim.sub', a1::text, true);
   PERFORM pg_temp.must_fail(
     format('SELECT public.decide_approval_request(%L,%L,%L)', v_req, 'approve', 't658 A'),
@@ -94,7 +94,7 @@ BEGIN
   PERFORM set_config('request.jwt.claim.sub', a2::text, true);
   v_req := public.submit_approval_request(
     'admin_deactivate', 'admin', a3,
-    jsonb_build_object('admin_id', a3::text), 't658 A2');
+    jsonb_build_object('admin_id', a3::text), 't658 A2', a1);
   PERFORM set_config('request.jwt.claim.sub', a1::text, true);
   PERFORM pg_temp.must_fail(
     format('SELECT public.decide_approval_request(%L,%L,%L)', v_req, 'approve', 't658 A2'),
@@ -117,7 +117,7 @@ BEGIN
   v_req := public.submit_approval_request(
     'member_ban', 'member', m1,
     jsonb_build_object('member_id', m1::text, 'sanction_type', 'suspension',
-                       'reason', 't658 C'), 't658 C');
+                       'reason', 't658 C'), 't658 C', a1);
   PERFORM set_config('request.jwt.claim.sub', a1::text, true);
   PERFORM public.decide_approval_request(v_req, 'approve', 't658 C');
   IF NOT EXISTS (
@@ -136,7 +136,7 @@ BEGIN
   v_req := public.submit_approval_request(
     'member_ban', 'member', m2,
     jsonb_build_object('member_id', m2::text, 'sanction_type', 'suspension',
-                       'reason', 't658 D'), 't658 D');
+                       'reason', 't658 D'), 't658 D', a1);
   PERFORM set_config('request.jwt.claim.sub', a1::text, true);
   PERFORM pg_temp.must_fail(
     format('SELECT public.decide_approval_request(%L,%L,%L)', v_req, 'approve', 't658 D'),

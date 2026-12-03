@@ -7,7 +7,14 @@ import 'package:go_router/go_router.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
 import 'package:delwaqty/core/theme/app_text_styles.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
+import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
+import 'package:delwaqty/features/customer/commerce/commerce_module.dart';
 import 'package:delwaqty/features/customer/commerce/domain/entities/merchant.dart';
+import 'package:delwaqty/features/customer/commerce/domain/entities/product.dart';
+import 'package:delwaqty/features/customer/commerce/presentation/widgets/price_tag.dart';
+import 'package:delwaqty/shared/widgets/glass_card.dart';
 import 'package:delwaqty/features/customer/home/domain/entities/platform_category.dart';
 import 'package:delwaqty/features/customer/home/domain/home_domain.dart';
 import 'package:delwaqty/features/customer/home/presentation/providers/home_area_provider.dart';
@@ -35,13 +42,10 @@ const double _heroEdge = AppSpacing.d12;
 /// Where the bubble pointers sit, measured from the end edge of the bubble
 /// column (screen padding d16): pin circle center and search circle center.
 const double _pointerEndPin = 10;
-const double _pointerEndSearch = 62;
 
 /// The location chip folds back by itself after this long without a touch.
 const Duration _chipAutoCollapse = Duration(seconds: 7);
 
-/// How often the search placeholder rotates to the next example.
-const Duration _placeholderEvery = Duration(milliseconds: 2600);
 const double _confirmCardHeight = 64;
 
 enum _Open { none, search, location }
@@ -243,12 +247,9 @@ class _HomeTopAreaState extends ConsumerState<HomeTopArea> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       if (_open == _Open.search)
-                        _Bubble(
-                          pointerEnd: _pointerEndSearch,
-                          child: _SearchPanel(
-                            key: const ValueKey('home-search-panel'),
-                            onClose: () => _set(_Open.none),
-                          ),
+                        _SearchPanel(
+                          key: const ValueKey('home-search-panel'),
+                          onClose: () => _set(_Open.none),
                         )
                       else if (_chipExpanded)
                         _Bubble(
@@ -442,12 +443,14 @@ class _Bubble extends StatelessWidget {
     required this.child,
     this.pointerColor,
     this.fitContent = false,
+    this.maxWidth = _bubbleWidth,
   });
 
   final double pointerEnd;
   final Widget child;
   final Color? pointerColor;
   final bool fitContent;
+  final double maxWidth;
 
   @override
   Widget build(BuildContext context) {
@@ -473,7 +476,7 @@ class _Bubble extends StatelessWidget {
     return Align(
       alignment: AlignmentDirectional.centerEnd,
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: _bubbleWidth),
+        constraints: BoxConstraints(maxWidth: maxWidth),
         child: fitContent ? IntrinsicWidth(child: body) : body,
       ),
     );
@@ -1014,47 +1017,93 @@ class _SearchPanel extends ConsumerStatefulWidget {
 }
 
 class _SearchPanelState extends ConsumerState<_SearchPanel> {
+  /// Recents are stored per person: the signed-in user id, or 'guest'.
+  static const _recentsKeyPrefix = 'home_search_recents_v1_';
+  static const _maxRecents = 5;
+
   final TextEditingController _controller = TextEditingController();
   final FocusNode _focus = FocusNode();
   String _query = '';
-  int _example = 0;
-  Timer? _rotate;
-  bool _still = false;
-
-  /// The examples rotate only while the field is empty and motion is allowed.
-  void _syncRotation() {
-    final should = !_still && _query.isEmpty;
-    if (!should) {
-      _rotate?.cancel();
-      _rotate = null;
-    } else {
-      _rotate ??= Timer.periodic(_placeholderEvery, (_) {
-        if (mounted) setState(() => _example = (_example + 1) % 3);
-      });
-    }
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _still = MediaQuery.disableAnimationsOf(context);
-    _syncRotation();
-  }
+  List<String> _recents = const [];
+  String _activeRecentsKey = '';
+  Timer? _debounce;
+  String _productQuery = '';
 
   @override
   void dispose() {
-    _rotate?.cancel();
+    _debounce?.cancel();
     _controller.dispose();
     _focus.dispose();
     super.dispose();
   }
 
-  void _setQuery(String v) {
-    setState(() => _query = v);
-    _syncRotation();
+  Future<void> _loadRecents() async {
+    final key = _activeRecentsKey;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (!mounted || key != _activeRecentsKey) return;
+      final saved = prefs.getStringList(key);
+      if (saved != null) {
+        setState(() => _recents = saved);
+      }
+    } catch (_) {}
   }
 
-  void _go(String route, {Object? extra}) {
+  Future<void> _writeRecents() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setStringList(_activeRecentsKey, _recents);
+    } catch (_) {}
+  }
+
+  /// A term the user acted on (submitted or picked) leads the recents.
+  /// Terms are stored in one consistent (lower) case.
+  void _remember(String term) {
+    final t = term.trim().toLowerCase();
+    if (t.isEmpty) return;
+    setState(() {
+      _recents = [
+        t,
+        for (final r in _recents)
+          if (r != t) r,
+      ].take(_maxRecents).toList();
+    });
+    unawaited(_writeRecents());
+  }
+
+  void _removeRecent(String term) {
+    setState(() {
+      _recents = [
+        for (final r in _recents)
+          if (r != term) r,
+      ];
+    });
+    unawaited(_writeRecents());
+  }
+
+  void _clearRecents() {
+    setState(() => _recents = const []);
+    unawaited(_writeRecents());
+  }
+
+  void _setQuery(String v) {
+    setState(() => _query = v);
+    // The product RPC is debounced; local filtering stays instant.
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 300), () {
+      if (!mounted) return;
+      setState(() => _productQuery = v.trim().toLowerCase());
+    });
+  }
+
+  void _run(String term) {
+    _controller.text = term;
+    _controller.selection = TextSelection.collapsed(offset: term.length);
+    _setQuery(term);
+  }
+
+  void _go(String route, {Object? extra, String? remember}) {
+    if (remember != null) _remember(remember);
     widget.onClose();
     unawaited(context.push(route, extra: extra));
   }
@@ -1065,252 +1114,303 @@ class _SearchPanelState extends ConsumerState<_SearchPanel> {
     final cs = Theme.of(context).colorScheme;
     final ar = Directionality.of(context) == TextDirection.rtl;
     final q = _query.trim().toLowerCase();
+    // Recents follow the signed-in account; a switch reloads them.
+    final auth = ref.watch(authStateProvider);
+    final uid = auth is AuthAuthenticated ? auth.user.id : 'guest';
+    final recentsKey = '$_recentsKeyPrefix$uid';
+    if (recentsKey != _activeRecentsKey) {
+      _activeRecentsKey = recentsKey;
+      _recents = const [];
+      unawaited(_loadRecents());
+    }
+    final media = MediaQuery.of(context);
+    // Screen minus the keyboard, capped: the list scrolls, the field stays.
+    final maxHeight = math.min(
+      (media.size.height - media.viewInsets.bottom) * 0.62,
+      520.0,
+    );
 
-    final examples = [
-      l10n.homeSearchExamplePizza,
-      l10n.homeSearchExampleBurger,
-      l10n.homeSearchExampleKoshari,
-    ];
     final suggestions = [
       l10n.homeSuggestRestaurants,
       l10n.homeSuggestSupermarkets,
       l10n.homeSuggestFruitVeg,
     ];
 
-    return Ink(
-      decoration: _surfaceDecoration(context, radius: AppSpacing.d16),
-      padding: const EdgeInsets.all(AppSpacing.d8),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: _controlHeight),
-            child: Row(
-              children: [
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: AppSpacing.d8,
-                  ),
-                  child: Icon(
-                    Icons.search_rounded,
-                    size: AppSpacing.d24,
-                    color: cs.primary,
-                  ),
-                ),
-                Expanded(
-                  child: Stack(
-                    alignment: AlignmentDirectional.centerStart,
-                    children: [
-                      if (q.isEmpty)
-                        IgnorePointer(
-                          child: Semantics(
-                            label: l10n.homeSearchHint,
-                            excludeSemantics: true,
-                            child: _ExampleWheel(
-                              examples: examples,
-                              index: _example,
-                              still: _still,
-                            ),
-                          ),
-                        )
-                      else
-                        const SizedBox(height: _controlHeight),
-                      Positioned.fill(
-                        child: TextField(
-                          controller: _controller,
-                          focusNode: _focus,
-                          autofocus: true,
-                          expands: true,
-                          maxLines: null,
-                          textAlignVertical: TextAlignVertical.center,
-                          textInputAction: TextInputAction.search,
-                          style: AppTextStyles.bodyMedium.copyWith(
-                            color: cs.onSurface,
-                            fontWeight: FontWeight.w600,
+    final isDark = cs.brightness == Brightness.dark;
+    // Floating glass, same treatment as the notifications menu.
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(26),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: isDark ? 0.42 : 0.14),
+            blurRadius: 44,
+            offset: const Offset(0, 14),
+          ),
+        ],
+      ),
+      child: GlassCard(
+        padding: const EdgeInsets.all(AppSpacing.d12),
+        borderRadius: 26,
+        blurAmount: 40,
+        backgroundColor: isDark
+            ? Colors.white.withValues(alpha: 0.24)
+            : Colors.white.withValues(alpha: 0.62),
+        borderColor: isDark
+            ? Colors.white.withValues(alpha: 0.14)
+            : Colors.black.withValues(alpha: 0.06),
+        borderWidth: 0.5,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: 520, maxHeight: maxHeight),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SizedBox(
+                height: 44,
+                child: Row(
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: AppSpacing.d8,
+                      ),
+                      child: Icon(
+                        Icons.search_rounded,
+                        size: AppSpacing.d24,
+                        color: cs.primary,
+                      ),
+                    ),
+                    Expanded(
+                      child: TextField(
+                        controller: _controller,
+                        focusNode: _focus,
+                        autofocus: true,
+                        maxLines: 1,
+                        textAlignVertical: TextAlignVertical.center,
+                        textInputAction: TextInputAction.search,
+                        style: AppTextStyles.labelSmall.copyWith(
+                          color: cs.onSurface,
+                          fontWeight: FontWeight.w600,
+                          letterSpacing: 0,
+                        ),
+                        decoration: InputDecoration(
+                          hintText: l10n.homeSearchHint,
+                          hintMaxLines: 1,
+                          hintStyle: AppTextStyles.labelSmall.copyWith(
+                            color: cs.onSurfaceVariant,
                             letterSpacing: 0,
                           ),
-                          decoration: const InputDecoration(
-                            border: InputBorder.none,
-                            enabledBorder: InputBorder.none,
-                            focusedBorder: InputBorder.none,
-                            filled: false,
-                            isDense: true,
-                          ),
-                          onChanged: _setQuery,
-                          onSubmitted: (_) => _go('/search'),
+                          border: InputBorder.none,
+                          enabledBorder: InputBorder.none,
+                          focusedBorder: InputBorder.none,
+                          filled: false,
+                          isDense: true,
                         ),
+                        onChanged: _setQuery,
+                        onSubmitted: (_) =>
+                            _go('/search', remember: _query.trim()),
                       ),
-                    ],
-                  ),
+                    ),
+                    IconButton(
+                      onPressed: widget.onClose,
+                      tooltip: l10n.homeCloseSearch,
+                      icon: Icon(
+                        Icons.close_rounded,
+                        size: AppSpacing.d20,
+                        color: cs.onSurface,
+                      ),
+                    ),
+                  ],
                 ),
-                IconButton(
-                  onPressed: widget.onClose,
-                  tooltip: l10n.homeCloseSearch,
-                  icon: Icon(
-                    Icons.close_rounded,
-                    size: AppSpacing.d20,
-                    color: cs.onSurface,
-                  ),
+              ),
+              Divider(
+                height: 1,
+                thickness: 0.5,
+                color: isDark
+                    ? Colors.white.withValues(alpha: 0.12)
+                    : Colors.black.withValues(alpha: 0.08),
+              ),
+              Flexible(
+                child: ListView(
+                  shrinkWrap: true,
+                  padding: EdgeInsets.zero,
+                  children: [
+                    if (q.isEmpty) ...[
+                      if (_recents.isNotEmpty) ...[
+                        _SectionHeader(
+                          title: l10n.homeSearchRecentTitle,
+                          trailing: TextButton(
+                            onPressed: _clearRecents,
+                            child: Text(l10n.homeSearchRecentClear),
+                          ),
+                        ),
+                        for (final r in _recents)
+                          _SearchRow(
+                            leading: const _IconSquare(Icons.history_rounded),
+                            title: r,
+                            onTap: () => _run(r),
+                            trailingButton: IconButton(
+                              onPressed: () => _removeRecent(r),
+                              tooltip: l10n.homeSearchRemoveRecent,
+                              icon: Icon(
+                                Icons.close_rounded,
+                                size: AppSpacing.d20,
+                                color: cs.onSurfaceVariant,
+                              ),
+                            ),
+                          ),
+                      ],
+                      _SectionHeader(title: l10n.homeSearchSuggestTitle),
+                      for (final s in suggestions)
+                        _SearchRow(
+                          leading: const _IconSquare(Icons.search_rounded),
+                          title: s,
+                          onTap: () => _run(s),
+                        ),
+                    ] else
+                      _Results(
+                        query: q,
+                        productQuery: _productQuery,
+                        ar: ar,
+                        go: _go,
+                      ),
+                  ],
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
-          Divider(height: 1, color: cs.outlineVariant),
-          if (q.isEmpty)
-            for (final s in suggestions)
-              _SuggestionRow(
-                label: s,
-                onTap: () {
-                  _controller.text = s;
-                  _controller.selection = TextSelection.collapsed(
-                    offset: s.length,
-                  );
-                  _setQuery(s);
-                },
-              )
-          else
-            _Results(query: q, ar: ar, go: _go),
-        ],
+        ),
       ),
     );
   }
 }
 
-/// The rotating placeholder: previous example faded above, the current one
-/// bold with a blinking caret, the next one faded below. Static under
-/// reduce-motion.
-class _ExampleWheel extends StatelessWidget {
-  const _ExampleWheel({
-    required this.examples,
-    required this.index,
-    required this.still,
-  });
+/// A 36dp rounded-square tinted icon, used for category and action rows.
+class _IconSquare extends StatelessWidget {
+  const _IconSquare(this.icon);
 
-  final List<String> examples;
-  final int index;
-  final bool still;
+  final IconData icon;
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final n = examples.length;
-    final faded = AppTextStyles.labelLarge.copyWith(
-      color: cs.onSurfaceVariant.withValues(alpha: 0.6),
-      letterSpacing: 0,
+    return Container(
+      width: AppSpacing.d36,
+      height: AppSpacing.d36,
+      decoration: BoxDecoration(
+        color: cs.primary.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(AppSpacing.d12),
+      ),
+      child: Icon(icon, size: AppSpacing.d20, color: cs.primary),
     );
-    return AnimatedSwitcher(
-      duration: still ? Duration.zero : const Duration(milliseconds: 350),
-      transitionBuilder: (child, animation) => FadeTransition(
-        opacity: animation,
-        child: SlideTransition(
-          position: Tween<Offset>(
-            begin: const Offset(0, 0.25),
-            end: Offset.zero,
-          ).animate(animation),
-          child: child,
+  }
+}
+
+/// A 36dp rounded thumbnail from an image URL; falls back to the
+/// merchant_card gradient + type icon placeholder.
+class _Thumb extends StatelessWidget {
+  const _Thumb({required this.imageUrl, required this.icon});
+
+  final String? imageUrl;
+  final IconData icon;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final placeholder = DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: AlignmentDirectional.topStart,
+          end: AlignmentDirectional.bottomEnd,
+          colors: [
+            cs.primaryContainer.withValues(alpha: 0.55),
+            cs.primaryContainer.withValues(alpha: 0.15),
+          ],
         ),
       ),
-      child: Column(
-        key: ValueKey(index),
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            examples[(index + n - 1) % n],
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: faded,
-          ),
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Flexible(
-                child: Text(
-                  examples[index],
-                  key: const ValueKey('home-search-current'),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppTextStyles.titleMedium.copyWith(
-                    color: cs.primary,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 0,
-                  ),
-                ),
+      child: Icon(icon, size: AppSpacing.d20, color: cs.primary),
+    );
+    final url = imageUrl;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(AppSpacing.d12),
+      child: SizedBox(
+        width: AppSpacing.d36,
+        height: AppSpacing.d36,
+        child: url == null || url.isEmpty
+            ? placeholder
+            : Image.network(
+                url,
+                fit: BoxFit.cover,
+                cacheWidth: (MediaQuery.devicePixelRatioOf(context) * 36)
+                    .round(),
+                errorBuilder: (_, _, _) => placeholder,
+                loadingBuilder: (context, child, progress) =>
+                    progress == null ? child : placeholder,
               ),
-              const SizedBox(width: AppSpacing.d4),
-              _Caret(color: cs.primary, still: still),
-            ],
+      ),
+    );
+  }
+}
+
+class _SectionHeader extends StatelessWidget {
+  const _SectionHeader({required this.title, this.trailing});
+
+  final String title;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsetsDirectional.only(
+        start: AppSpacing.d8,
+        top: AppSpacing.d8,
+        bottom: AppSpacing.d4,
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppTextStyles.labelXSmall.copyWith(
+                color: cs.onSurfaceVariant,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 0,
+              ),
+            ),
           ),
-          Text(
-            examples[(index + 1) % n],
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: faded,
-          ),
+          if (trailing != null) trailing!,
         ],
       ),
     );
   }
 }
 
-class _Caret extends StatefulWidget {
-  const _Caret({required this.color, required this.still});
+/// One result row: 36dp leading, bold title with an optional subtitle, and
+/// an optional rating / price / action at the end. Minimum height 44dp.
+class _SearchRow extends StatelessWidget {
+  const _SearchRow({
+    required this.leading,
+    required this.title,
+    required this.onTap,
+    this.subtitle,
+    this.belowTitle,
+    this.rating,
+    this.trailing,
+    this.trailingButton,
+  });
 
-  final Color color;
-  final bool still;
+  final Widget leading;
+  final String title;
+  final String? subtitle;
 
-  @override
-  State<_Caret> createState() => _CaretState();
-}
-
-class _CaretState extends State<_Caret> {
-  Timer? _blink;
-  bool _on = true;
-
-  @override
-  void initState() {
-    super.initState();
-    _sync();
-  }
-
-  @override
-  void didUpdateWidget(_Caret old) {
-    super.didUpdateWidget(old);
-    _sync();
-  }
-
-  void _sync() {
-    if (widget.still) {
-      _blink?.cancel();
-      _blink = null;
-      _on = true;
-    } else {
-      _blink ??= Timer.periodic(const Duration(milliseconds: 530), (_) {
-        if (mounted) setState(() => _on = !_on);
-      });
-    }
-  }
-
-  @override
-  void dispose() {
-    _blink?.cancel();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Opacity(
-      opacity: _on ? 1 : 0,
-      child: Container(width: 2, height: AppSpacing.d20, color: widget.color),
-    );
-  }
-}
-
-class _SuggestionRow extends StatelessWidget {
-  const _SuggestionRow({required this.label, required this.onTap});
-
-  final String label;
+  /// Extra line under the title (the compact price on product rows).
+  final Widget? belowTitle;
+  final double? rating;
+  final Widget? trailing;
+  final Widget? trailingButton;
   final VoidCallback onTap;
 
   @override
@@ -1320,30 +1420,63 @@ class _SuggestionRow extends StatelessWidget {
       onTap: onTap,
       borderRadius: AppSpacing.borderRadiusLg,
       child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: _controlHeight),
+        constraints: const BoxConstraints(minHeight: 44),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.d8),
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.d8,
+            vertical: AppSpacing.d4,
+          ),
           child: Row(
             children: [
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.d8),
-                child: Icon(
-                  Icons.search_rounded,
-                  size: AppSpacing.d20,
-                  color: cs.onSurfaceVariant,
+              leading,
+              const SizedBox(width: AppSpacing.d8),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTextStyles.bodySmall.copyWith(
+                        fontSize: 11,
+                        color: cs.onSurface,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 0,
+                      ),
+                    ),
+                    if (belowTitle != null) belowTitle!,
+                    if (subtitle != null)
+                      Text(
+                        subtitle!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTextStyles.labelXSmall.copyWith(
+                          color: cs.onSurfaceVariant,
+                          letterSpacing: 0,
+                        ),
+                      ),
+                  ],
                 ),
               ),
-              Expanded(
-                child: Text(
-                  label,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppTextStyles.bodyMedium.copyWith(
+              if (rating != null && rating! > 0) ...[
+                const Icon(
+                  Icons.star_rounded,
+                  size: AppSpacing.d16,
+                  color: AppColors.rating,
+                ),
+                const SizedBox(width: AppSpacing.d4),
+                Text(
+                  rating!.toStringAsFixed(1),
+                  style: AppTextStyles.labelXSmall.copyWith(
                     color: cs.onSurface,
+                    fontWeight: FontWeight.w700,
                     letterSpacing: 0,
                   ),
                 ),
-              ),
+              ],
+              if (trailing != null) trailing!,
+              if (trailingButton != null) trailingButton!,
             ],
           ),
         ),
@@ -1352,14 +1485,90 @@ class _SuggestionRow extends StatelessWidget {
   }
 }
 
+/// Static grey rows shown while the first results load (no shimmer: the only
+/// motion in the panel is the open/close AnimatedSize).
+class _SkeletonRows extends StatelessWidget {
+  const _SkeletonRows();
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    Widget bar(double width, double height) => Container(
+      width: width,
+      height: height,
+      decoration: BoxDecoration(
+        color: cs.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(4),
+      ),
+    );
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (var i = 0; i < 4; i++)
+          Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.d8,
+              vertical: AppSpacing.d8,
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: AppSpacing.d36,
+                  height: AppSpacing.d36,
+                  decoration: BoxDecoration(
+                    color: cs.surfaceContainerHighest,
+                    borderRadius: BorderRadius.circular(AppSpacing.d12),
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.d8),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      bar(160, 12),
+                      const SizedBox(height: AppSpacing.d8),
+                      bar(96, 10),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// Products matching the query. autoDispose with errors propagated as
+/// AsyncError (never a cached empty list), so a retry really refetches.
+final _productSearchProvider = FutureProvider.autoDispose
+    .family<List<Product>, String>((ref, query) async {
+      final q = query.trim();
+      if (q.length < 2) return const <Product>[];
+      return ref
+          .watch(productRepositoryProvider)
+          .searchProducts(q)
+          .timeout(const Duration(seconds: 6));
+    });
+
 /// Live results for the typed query: matching service categories first, then
-/// merchants and providers. Same matching rules the home search always used.
+/// merchants, providers and products. Same matching rules the home search
+/// always used.
 class _Results extends ConsumerWidget {
-  const _Results({required this.query, required this.ar, required this.go});
+  const _Results({
+    required this.query,
+    required this.productQuery,
+    required this.ar,
+    required this.go,
+  });
 
   final String query;
+
+  /// The debounced query driving the product RPC. While it lags behind
+  /// [query] the product search has not settled and "no results" must wait.
+  final String productQuery;
   final bool ar;
-  final void Function(String route, {Object? extra}) go;
+  final void Function(String route, {Object? extra, String? remember}) go;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -1367,14 +1576,27 @@ class _Results extends ConsumerWidget {
     final cs = Theme.of(context).colorScheme;
     final q = query;
 
+    final categoriesAsync = ref.watch(activeCategoriesProvider);
+    final entriesAsync = ref.watch(discoveryEntriesProvider);
+    final nearbyAsync = ref.watch(nearbyMerchantsProvider);
+    final productsAsync = ref.watch(_productSearchProvider(productQuery));
+
     final categories =
-        ref.watch(activeCategoriesProvider).asData?.value ??
-        const <PlatformCategory>[];
-    final entries =
-        ref.watch(discoveryEntriesProvider).asData?.value ??
-        const <DiscoveryEntry>[];
-    final nearby =
-        ref.watch(nearbyMerchantsProvider).asData?.value ?? const <Merchant>[];
+        categoriesAsync.asData?.value ?? const <PlatformCategory>[];
+    final entries = entriesAsync.asData?.value ?? const <DiscoveryEntry>[];
+    final nearby = nearbyAsync.asData?.value ?? const <Merchant>[];
+    final products = productsAsync.asData?.value ?? const <Product>[];
+    // The product search is unsettled while the debounce lags or the RPC is
+    // in flight; an AsyncError counts as settled (it adds no rows).
+    final productsPending =
+        q.length >= 2 && (q != productQuery || productsAsync.isLoading);
+
+    // First load: nothing back yet from anywhere. Static skeleton rows.
+    if (categoriesAsync.isLoading &&
+        entriesAsync.isLoading &&
+        nearbyAsync.isLoading) {
+      return const _SkeletonRows();
+    }
 
     final matchedServiceType = categoryNameToServiceType(q);
     final services = [
@@ -1420,176 +1642,155 @@ class _Results extends ConsumerWidget {
         .take(6)
         .toList();
 
-    final rows = <Widget>[];
+    final categoryRows = <Widget>[];
     for (final c in cats.take(3)) {
-      rows.add(
-        _ResultRow(
-          icon: merchantCategoryIcon('${c.name} ${c.nameAr ?? ''}'),
+      categoryRows.add(
+        _SearchRow(
+          leading: _IconSquare(
+            merchantCategoryIcon('${c.name} ${c.nameAr ?? ''}'),
+          ),
           title: c.displayName(ar),
           onTap: () {
             final combined = '${c.name} ${c.nameAr ?? ''} ${c.nameEn ?? ''}';
             final sType = categoryNameToServiceType(combined);
             final mType = categoryNameToMerchantType(combined);
+            final name = c.displayName(ar);
             if (sType != null) {
-              go('/home-services/providers/${sType.name}');
+              go('/home-services/providers/${sType.name}', remember: name);
             } else if (mType?.name == 'home' ||
                 combined.toLowerCase().contains('home service')) {
-              go('/home-services');
+              go('/home-services', remember: name);
             } else {
-              go('/market?type=${mType?.name ?? 'other'}');
+              go('/market?type=${mType?.name ?? 'other'}', remember: name);
             }
           },
         ),
       );
     }
     for (final s in services.take(3)) {
-      rows.add(
-        _ResultRow(
-          icon: serviceCategoryIcon(s),
+      categoryRows.add(
+        _SearchRow(
+          leading: _IconSquare(serviceCategoryIcon(s)),
           title: serviceTypeLabel(s, l10n),
-          onTap: () => go('/home-services/providers/${s.name}'),
+          onTap: () => go(
+            '/home-services/providers/${s.name}',
+            remember: serviceTypeLabel(s, l10n),
+          ),
         ),
       );
     }
+
+    final storeRows = <Widget>[];
     for (final e in matched) {
       if (e is MerchantDiscoveryEntry) {
         final m = e.merchant;
-        rows.add(
-          _ResultRow(
-            icon: merchantCategoryIcon(m.type.name),
+        storeRows.add(
+          _SearchRow(
+            leading: _Thumb(
+              imageUrl: m.imageUrl,
+              icon: merchantCategoryIcon(m.type.name),
+            ),
             title: m.name,
             subtitle: merchantTypeLabel(m.type, l10n),
             rating: m.rating,
-            onTap: () => go('/market/merchant/${m.id}'),
+            onTap: () => go('/market/merchant/${m.id}', remember: m.name),
           ),
         );
       } else if (e is ProviderDiscoveryEntry) {
         final p = e.provider;
-        rows.add(
-          _ResultRow(
-            icon: serviceCategoryIcon(p.categoryType),
+        storeRows.add(
+          _SearchRow(
+            leading: _IconSquare(serviceCategoryIcon(p.categoryType)),
             title: p.name,
             subtitle: serviceTypeLabel(p.categoryType, l10n),
             rating: p.rating,
-            onTap: () =>
-                go('/home-services/category/${p.categoryType.name}', extra: p),
+            onTap: () => go(
+              '/home-services/category/${p.categoryType.name}',
+              extra: p,
+              remember: p.name,
+            ),
           ),
         );
       }
     }
-
-    if (rows.isEmpty) {
-      return Padding(
-        padding: const EdgeInsets.all(AppSpacing.d16),
-        child: Text(
-          l10n.searchNoResults,
-          textAlign: TextAlign.center,
-          style: AppTextStyles.bodyMedium.copyWith(
-            color: cs.onSurfaceVariant,
-            letterSpacing: 0,
-          ),
+    // Above 1.3x text the price moves under the product title so the name
+    // stays readable.
+    final compactPrice = MediaQuery.textScalerOf(context).scale(1) > 1.3;
+    for (final p in products.take(4)) {
+      final price = PriceTag(price: p.price, size: 'small');
+      storeRows.add(
+        _SearchRow(
+          leading: _Thumb(imageUrl: p.imageUrl, icon: Icons.fastfood_rounded),
+          title: p.name,
+          belowTitle: compactPrice ? price : null,
+          trailing: compactPrice ? null : price,
+          onTap: () => go('/market/merchant/${p.merchantId}', remember: p.name),
         ),
       );
     }
-    rows.add(
-      _ResultRow(
-        icon: Icons.manage_search_rounded,
-        title: l10n.homeSearchSeeAll,
-        onTap: () => go('/search'),
-      ),
-    );
-    return Column(mainAxisSize: MainAxisSize.min, children: rows);
-  }
-}
 
-class _ResultRow extends StatelessWidget {
-  const _ResultRow({
-    required this.icon,
-    required this.title,
-    required this.onTap,
-    this.subtitle,
-    this.rating,
-  });
-
-  final IconData icon;
-  final String title;
-  final String? subtitle;
-  final double? rating;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return InkWell(
-      onTap: onTap,
-      borderRadius: AppSpacing.borderRadiusLg,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: _controlHeight),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(
-            horizontal: AppSpacing.d8,
-            vertical: AppSpacing.d4,
-          ),
-          child: Row(
-            children: [
-              Container(
-                width: AppSpacing.d36,
-                height: AppSpacing.d36,
-                margin: const EdgeInsets.symmetric(horizontal: AppSpacing.d4),
-                decoration: BoxDecoration(
-                  color: cs.primary.withValues(alpha: 0.12),
-                  shape: BoxShape.circle,
+    if (categoryRows.isEmpty && storeRows.isEmpty) {
+      // Nothing local matched: wait for the product search before declaring
+      // no results.
+      if (productsPending) return const _SkeletonRows();
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.all(AppSpacing.d16),
+            child: Column(
+              children: [
+                Icon(
+                  Icons.search_off_rounded,
+                  size: AppSpacing.d24,
+                  color: cs.onSurfaceVariant,
                 ),
-                child: Icon(icon, size: AppSpacing.d20, color: cs.primary),
-              ),
-              const SizedBox(width: AppSpacing.d8),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppTextStyles.bodyMedium.copyWith(
-                        color: cs.onSurface,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 0,
-                      ),
-                    ),
-                    if (subtitle != null)
-                      Text(
-                        subtitle!,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppTextStyles.labelSmall.copyWith(
-                          color: cs.onSurfaceVariant,
-                          letterSpacing: 0,
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-              if (rating != null && rating! > 0) ...[
-                const Icon(
-                  Icons.star_rounded,
-                  size: AppSpacing.d16,
-                  color: AppColors.rating,
-                ),
-                const SizedBox(width: AppSpacing.d4),
+                const SizedBox(height: AppSpacing.d8),
                 Text(
-                  rating!.toStringAsFixed(1),
-                  style: AppTextStyles.labelSmall.copyWith(
+                  l10n.searchNoResults,
+                  textAlign: TextAlign.center,
+                  style: AppTextStyles.bodySmall.copyWith(
                     color: cs.onSurface,
                     fontWeight: FontWeight.w700,
                     letterSpacing: 0,
                   ),
                 ),
+                Text(
+                  l10n.searchNoResultsMessage,
+                  textAlign: TextAlign.center,
+                  style: AppTextStyles.labelXSmall.copyWith(
+                    color: cs.onSurfaceVariant,
+                    letterSpacing: 0,
+                  ),
+                ),
               ],
-            ],
+            ),
           ),
+          _SearchRow(
+            leading: const _IconSquare(Icons.manage_search_rounded),
+            title: l10n.homeSearchSeeAll,
+            onTap: () => go('/search', remember: q),
+          ),
+        ],
+      );
+    }
+
+    // Section headers only when both groups are present.
+    final headers = categoryRows.isNotEmpty && storeRows.isNotEmpty;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (headers) _SectionHeader(title: l10n.homeSearchSectionCategories),
+        ...categoryRows,
+        if (headers) _SectionHeader(title: l10n.homeSearchSectionMerchants),
+        ...storeRows,
+        _SearchRow(
+          leading: const _IconSquare(Icons.manage_search_rounded),
+          title: l10n.homeSearchSeeAll,
+          onTap: () => go('/search', remember: q),
         ),
-      ),
+      ],
     );
   }
 }

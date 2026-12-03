@@ -11,6 +11,7 @@ class GlassCard extends StatelessWidget {
     this.blurAmount = 16,
     this.borderColor,
     this.backgroundColor,
+    this.borderWidth = 1,
   });
 
   final Widget child;
@@ -19,6 +20,7 @@ class GlassCard extends StatelessWidget {
   final double blurAmount;
   final Color? borderColor;
   final Color? backgroundColor;
+  final double borderWidth;
 
   @override
   Widget build(BuildContext context) {
@@ -37,7 +39,7 @@ class GlassCard extends StatelessWidget {
           decoration: BoxDecoration(
             color: effectiveBg,
             borderRadius: BorderRadius.circular(borderRadius),
-            border: Border.all(color: effectiveBorder),
+            border: Border.all(color: effectiveBorder, width: borderWidth),
           ),
           padding: padding,
           child: child,

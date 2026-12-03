@@ -19220,23 +19220,41 @@ abstract class AppLocalizations {
   /// **'Search food, markets...'**
   String get homeSearchHint;
 
-  /// No description provided for @homeSearchExamplePizza.
+  /// No description provided for @homeSearchRecentTitle.
   ///
   /// In en, this message translates to:
-  /// **'Pizza'**
-  String get homeSearchExamplePizza;
+  /// **'Recently searched'**
+  String get homeSearchRecentTitle;
 
-  /// No description provided for @homeSearchExampleBurger.
+  /// No description provided for @homeSearchRecentClear.
   ///
   /// In en, this message translates to:
-  /// **'Burger'**
-  String get homeSearchExampleBurger;
+  /// **'Clear'**
+  String get homeSearchRecentClear;
 
-  /// No description provided for @homeSearchExampleKoshari.
+  /// No description provided for @homeSearchSuggestTitle.
   ///
   /// In en, this message translates to:
-  /// **'Koshari'**
-  String get homeSearchExampleKoshari;
+  /// **'Suggestions'**
+  String get homeSearchSuggestTitle;
+
+  /// No description provided for @homeSearchSectionCategories.
+  ///
+  /// In en, this message translates to:
+  /// **'Categories'**
+  String get homeSearchSectionCategories;
+
+  /// No description provided for @homeSearchSectionMerchants.
+  ///
+  /// In en, this message translates to:
+  /// **'Stores & services'**
+  String get homeSearchSectionMerchants;
+
+  /// No description provided for @homeSearchRemoveRecent.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove from history'**
+  String get homeSearchRemoveRecent;
 
   /// No description provided for @homeLocationCollapse.
   ///

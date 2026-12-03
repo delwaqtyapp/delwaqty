@@ -10280,13 +10280,22 @@ class AppLocalizationsEn extends AppLocalizations {
   String get homeSearchHint => 'Search food, markets...';
 
   @override
-  String get homeSearchExamplePizza => 'Pizza';
+  String get homeSearchRecentTitle => 'Recently searched';
 
   @override
-  String get homeSearchExampleBurger => 'Burger';
+  String get homeSearchRecentClear => 'Clear';
 
   @override
-  String get homeSearchExampleKoshari => 'Koshari';
+  String get homeSearchSuggestTitle => 'Suggestions';
+
+  @override
+  String get homeSearchSectionCategories => 'Categories';
+
+  @override
+  String get homeSearchSectionMerchants => 'Stores & services';
+
+  @override
+  String get homeSearchRemoveRecent => 'Remove from history';
 
   @override
   String get homeLocationCollapse => 'Hide location';

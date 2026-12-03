@@ -65,16 +65,22 @@ jobs:
           mv /tmp/app-migrations/* supabase/migrations/
           rmdir /tmp/app-migrations
 
-          # A clone, not a dump/restore: the extensions, schemas and cross-role
-          # grants of the local stack come across exactly as they are. The stack
-          # keeps sessions open on the source database, so they are ended first
-          # and the clone is retried a few times.
+          # A clone, not a dump/restore: extensions (supabase_vault, pg_cron and
+          # the rest), the auth/storage/vault schemas and the stack's own grants
+          # all come across exactly as the image built them. A dump/restore
+          # cannot do that, because the objects belong to supabase_admin and the
+          # postgres role cannot replay them.
+          #
+          # The stack holds sessions on the source database, so they are ended as
+          # the superuser first and the clone is retried a few times.
+          SUPER_URL="postgresql://supabase_admin:postgres@localhost:54322/postgres"
+          psql "$SUPER_URL" -X -q -c 'select current_user' >/dev/null
           created=0
           for attempt in 1 2 3 4 5; do
-            psql "$ADMIN_URL" -X -q -c \
+            psql "$SUPER_URL" -X -q -c \
               "select pg_terminate_backend(pid) from pg_stat_activity where datname = 'postgres' and pid <> pg_backend_pid()" \
               >/dev/null 2>&1 || true
-            if psql "$ADMIN_URL" -X -q -v ON_ERROR_STOP=1 -c 'CREATE DATABASE h435_template TEMPLATE postgres'; then
+            if psql "$SUPER_URL" -X -q -v ON_ERROR_STOP=1 -c 'CREATE DATABASE h435_template TEMPLATE postgres'; then
               created=1
               break
             fi
@@ -116,6 +122,12 @@ jobs:
       - name: Run the harness suites
         run: |
           set -euo pipefail
+          # Belt and braces: HARNESS_CONFIRM_DISPOSABLE=yes must never point at
+          # anything but the local stack. The scripts check this too.
+          case "$ADMIN_URL" in
+            *localhost:54322*|*127.0.0.1:54322*) ;;
+            *) echo "refusing to run: ADMIN_URL is not the local stack ($ADMIN_URL)" >&2; exit 1 ;;
+          esac
           for suite in 439 441 442 444; do
             echo "== harness $suite"
             bash "supabase/harness/${suite}_harness.sh" "$ADMIN_URL"

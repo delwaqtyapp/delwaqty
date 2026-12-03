@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-/// Circle avatar for a review row (owner-approved S2 design): the reviewer's
+/// Circle avatar for a review row (S2 design): the reviewer's
 /// real profile photo when they have one, the letter fallback when they do
 /// not. [photoUrl] is the server-written `reviews.reviewer_avatar_url`; it is
 /// never client-supplied, and it may be null for older rows.

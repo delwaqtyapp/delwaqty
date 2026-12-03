@@ -130,6 +130,19 @@ namespace Delwaqty.Pos.Wpf
             }
         }
 
+        /// <summary>
+        /// Apply a successful redemption or activation to the in-memory
+        /// subscription before anything re-decides. The grant RPC is
+        /// authoritative for what was just bought, and waiting for a second
+        /// read to say the same thing is what let a redeemed shop land on a
+        /// locked till (#1359). The refresh that follows confirms it with the
+        /// server and overwrites this with the canonical answer.
+        /// </summary>
+        public void ApplyActivation(ActivationResult res)
+        {
+            Subscription = AccountStatusMap.ApplyActivation(Subscription, res);
+        }
+
         public async Task<ClockDecision> SyncNowAsync()
         {
             try { ClockDecision = await Subscriptions.SyncClockAsync(Clock).ConfigureAwait(true); }

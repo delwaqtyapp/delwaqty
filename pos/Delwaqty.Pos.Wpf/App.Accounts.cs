@@ -213,15 +213,11 @@ namespace Delwaqty.Pos.Wpf
             // One paid level (owner decision, Dec 3 2026 12:00): pro is
             // informational only and must never gate a feature.
             var entitled = sub != null && sub.Entitled;
-            // A failed read (sub == null) and an answer this build cannot
-            // interpret both keep the till selling; only a definite "no"
-            // carries "none" through, and the startup gate has already sent
-            // that case to the buy screen.
-            var status = sub == null ? "active"
-                : sub.IsOwnerExempt ? "owner"
-                : sub.IsActive ? "active"
-                : sub.IsDenied ? "none"
-                : "active";
+            // One adapter for both vocabularies (see AccountStatusMap): a
+            // failed read and an answer this build cannot interpret keep the
+            // till selling; only a definite "no" carries "none" through, and
+            // the startup gate has already sent that case to the buy screen.
+            var status = AccountStatusMap.From(sub);
             return new ActivationState
             {
                 LicenseKey = null,

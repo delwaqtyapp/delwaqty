@@ -7,11 +7,13 @@ name: Harness suites
 # workflow existed they ran nowhere. This job builds the template and runs them
 # for real.
 #
-# The template is a clone of a bare local Supabase database: the stack itself
-# supplies the auth/storage/extensions/vault schemas, the installed extensions
-# and the anon/authenticated roles, so the template is the same shape a
-# developer's local database has. Migrations 000..430 are then applied on top,
-# in file order, exactly as the harness scripts expect.
+# The template is the postgres database itself after a normal `supabase db
+# start` limited to migrations 000..430, cloned into h435_template. Building it
+# that way matters: the CLI applies 000_baseline as the stack's admin role in
+# the postgres database, which is the only database where pg_cron can be
+# installed ("can only create extension in database postgres"). A template
+# database built by replaying the files with psql cannot satisfy that line, and
+# a dump/restore cannot reproduce the admin-owned objects at all.
 
 on:
   push:
@@ -40,10 +42,11 @@ jobs:
     timeout-minutes: 20
     env:
       ADMIN_URL: postgresql://postgres:postgres@localhost:54322/postgres
+      SUPER_URL: postgresql://supabase_admin:postgres@localhost:54322/postgres
       TPL_URL: postgresql://postgres:postgres@localhost:54322/h435_template
       HARNESS_CONFIRM_DISPOSABLE: 'yes'
       # Frozen: no migration numbered 430 or below will ever be added, so the
-      # replay below must apply exactly this many files.
+      # template must carry exactly this many applied migrations.
       EXPECTED_TEMPLATE_MIGRATIONS: '147'
     steps:
       - uses: actions/checkout@v4
@@ -52,28 +55,29 @@ jobs:
         with:
           version: 3.2.0
 
-      - name: Start a bare local Supabase (no app migrations)
+      - name: Start local Supabase at migration 430
         run: |
           set -euo pipefail
-          mv supabase/migrations /tmp/app-migrations
-          mkdir -p supabase/migrations
+          mkdir -p /tmp/later-migrations
+          for f in supabase/migrations/*.sql; do
+            base="$(basename "$f")"
+            version="${base%%_*}"
+            number="${version%%[a-z]*}"
+            case "$number" in
+              ''|*[!0-9]*) continue ;;
+            esac
+            if [ "$number" -gt 430 ]; then
+              mv "$f" /tmp/later-migrations/
+            fi
+          done
+          echo "held back $(ls /tmp/later-migrations | wc -l) later migration files"
           supabase db start
 
-      - name: Build the h435_template database (migrations 000..430)
+      - name: Clone h435_template
         run: |
           set -euo pipefail
-          mv /tmp/app-migrations/* supabase/migrations/
-          rmdir /tmp/app-migrations
-
-          # A clone, not a dump/restore: extensions (supabase_vault, pg_cron and
-          # the rest), the auth/storage/vault schemas and the stack's own grants
-          # all come across exactly as the image built them. A dump/restore
-          # cannot do that, because the objects belong to supabase_admin and the
-          # postgres role cannot replay them.
-          #
-          # The stack holds sessions on the source database, so they are ended as
-          # the superuser first and the clone is retried a few times.
-          SUPER_URL="postgresql://supabase_admin:postgres@localhost:54322/postgres"
+          # The stack holds sessions on the postgres database, so they are ended
+          # as the admin role first and the clone is retried a few times.
           psql "$SUPER_URL" -X -q -c 'select current_user' >/dev/null
           created=0
           for attempt in 1 2 3 4 5; do
@@ -87,40 +91,16 @@ jobs:
             sleep 3
           done
           test "$created" = 1
-          # The clone belongs to supabase_admin; hand it to postgres so the
-          # replay can create the bookkeeping schema and the app schema.
+          # The clone belongs to supabase_admin; the harness scripts connect as
+          # postgres and create databases from it.
           psql "$SUPER_URL" -v ON_ERROR_STOP=1 -X -q -c 'ALTER DATABASE h435_template OWNER TO postgres'
+
           psql "$TPL_URL" -v ON_ERROR_STOP=1 -X -q -c 'select count(*) from auth.users' >/dev/null
-          echo "auth schema present in the template"
-
-          # Bookkeeping: the template is built with psql, never by the Supabase
-          # CLI, so record what went into it the same way the CLI would.
-          psql "$TPL_URL" -v ON_ERROR_STOP=1 -X -q \
-            -c 'create schema if not exists supabase_migrations' \
-            -c 'create table if not exists supabase_migrations.schema_migrations (version text primary key, name text, statements text[])'
-
-          applied=0
-          for f in $(ls supabase/migrations/*.sql | sort); do
-            base="$(basename "$f")"
-            version="${base%%_*}"
-            number="${version%%[a-z]*}"
-            case "$number" in
-              ''|*[!0-9]*) echo "skip (no numeric version): $base"; continue ;;
-            esac
-            if [ "$number" -le 430 ]; then
-              echo "apply $base"
-              psql "$TPL_URL" -v ON_ERROR_STOP=1 -X -q -f "$f" >/dev/null
-              psql "$TPL_URL" -v ON_ERROR_STOP=1 -X -q \
-                -c "insert into supabase_migrations.schema_migrations(version, name) values ('$version', '${base%.sql}') on conflict (version) do nothing"
-              applied=$((applied + 1))
-            fi
-          done
-
-          echo "template built from $applied migration files"
+          applied=$(psql "$TPL_URL" -X -q -At -c 'select count(*) from supabase_migrations.schema_migrations')
+          echo "template carries $applied applied migrations"
           test "$applied" -eq "$EXPECTED_TEMPLATE_MIGRATIONS"
-          recorded=$(psql "$TPL_URL" -X -q -At -c 'select count(*) from supabase_migrations.schema_migrations')
-          echo "schema_migrations rows: $recorded"
-          test "$recorded" -eq "$EXPECTED_TEMPLATE_MIGRATIONS"
+          beyond=$(psql "$TPL_URL" -X -q -At -c "select count(*) from supabase_migrations.schema_migrations where version ~ '^[0-9]+$' and version::int > 430")
+          test "$beyond" -eq 0
 
       - name: Run the harness suites
         run: |

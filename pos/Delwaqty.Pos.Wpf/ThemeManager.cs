@@ -5,6 +5,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using Delwaqty.Pos.Core.Sync;
 using Delwaqty.Pos.Core.Theme;
 
 namespace Delwaqty.Pos.Wpf
@@ -142,10 +143,15 @@ namespace Delwaqty.Pos.Wpf
         /// <summary>Applies the palette to Application.Resources with no window, for screens
         /// that open before MainWindow (sign-in, buy, lock). Idempotent. Call it from
         /// App.OnStartup before the first window; rootDir is the data root when already known
-        /// (null keeps the current one, and the saved theme.txt is then simply not read yet).</summary>
+        /// (null uses AppPaths.DataDir(), the same data root, so the saved theme.txt is always read).</summary>
         public static void InitForStartup(string rootDir = null)
         {
             if (!string.IsNullOrEmpty(rootDir)) _rootDir = rootDir;
+            else if (string.IsNullOrEmpty(_rootDir))
+            {
+                // Same data root App.OnStartup uses; theme.txt is per PC, so no merchant scope is needed.
+                try { _rootDir = AppPaths.DataDir(); } catch (Exception) { /* no saved choice then: follow Windows */ }
+            }
             _day = ResolveDay();
             Apply(null, _day);
         }

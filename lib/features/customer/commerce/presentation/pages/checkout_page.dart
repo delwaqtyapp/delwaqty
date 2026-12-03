@@ -16,6 +16,7 @@ import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
 import 'package:delwaqty/features/customer/location/presentation/widgets/smart_map_picker_sheet.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
+import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:delwaqty/shared/widgets/animated_fade_in.dart';
 import 'package:delwaqty/shared/widgets/animated_slide_in.dart';
@@ -297,6 +298,7 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
           ? null
           : _CheckoutActionBar(
               total: orderTotal,
+              deliveryFee: deliveryFee,
               isPlacing: _isPlacing,
               onPlace: () => _placeOrder(cartNow),
             ),
@@ -1115,18 +1117,21 @@ String? checkoutContactPhone(AuthState auth) {
   return null;
 }
 
-/// Sticky checkout action bar: the running total plus place-order, always on
-/// screen. The total counts up and the whole bar lifts a few pixels whenever
-/// it changes, so a coupon or a fee change is noticed without scrolling back
-/// to the summary card.
+/// Sticky checkout action bar, matched to the approved mock: a warm gold
+/// wash carries the running total and the delivery fee, with the confirm
+/// button full width underneath. The total counts up and the whole bar lifts
+/// a few pixels whenever it changes, so a coupon or a fee change is noticed
+/// without scrolling back to the summary card.
 class _CheckoutActionBar extends StatelessWidget {
   const _CheckoutActionBar({
     required this.total,
+    required this.deliveryFee,
     required this.isPlacing,
     required this.onPlace,
   });
 
   final double total;
+  final double deliveryFee;
   final bool isPlacing;
   final VoidCallback onPlace;
 
@@ -1139,11 +1144,17 @@ class _CheckoutActionBar extends StatelessWidget {
       top: false,
       child: DecoratedBox(
         decoration: BoxDecoration(
-          color: cs.surface,
-          border: Border(top: BorderSide(color: cs.outlineVariant)),
+          gradient: LinearGradient(
+            begin: AlignmentDirectional.centerStart,
+            end: AlignmentDirectional.centerEnd,
+            colors: [AppColors.goldSurfaceStart, AppColors.goldSurfaceEnd],
+          ),
+          border: Border(
+            top: BorderSide(color: AppColors.brandGold.withValues(alpha: 0.4)),
+          ),
         ),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          padding: const EdgeInsetsDirectional.fromSTEB(16, 10, 16, 12),
           child: TweenAnimationBuilder<double>(
             key: ValueKey<double>(total),
             tween: Tween<double>(begin: 1, end: 0),
@@ -1151,46 +1162,93 @@ class _CheckoutActionBar extends StatelessWidget {
             curve: Curves.easeOutCubic,
             builder: (context, lift, child) =>
                 Transform.translate(offset: Offset(0, -6 * lift), child: child),
-            child: Row(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
               children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        l10n.total,
-                        style: tt.bodySmall?.copyWith(
-                          color: cs.onSurfaceVariant,
-                        ),
-                      ),
-                      TweenAnimationBuilder<double>(
-                        tween: Tween<double>(begin: 0, end: total),
-                        duration: const Duration(milliseconds: 450),
-                        curve: Curves.easeOutCubic,
-                        builder: (context, value, _) => Text(
-                          '${value.toStringAsFixed(0)} ${l10n.egp}',
-                          style: tt.titleMedium?.copyWith(
-                            fontWeight: FontWeight.bold,
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    Expanded(
+                      flex: 3,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            l10n.total,
+                            style: tt.bodySmall?.copyWith(
+                              color: AppColors.textPrimary,
+                            ),
                           ),
-                        ),
+                          FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: AlignmentDirectional.centerStart,
+                            child: TweenAnimationBuilder<double>(
+                              tween: Tween<double>(begin: 0, end: total),
+                              duration: const Duration(milliseconds: 450),
+                              curve: Curves.easeOutCubic,
+                              builder: (context, value, _) => Text(
+                                '${value.toStringAsFixed(0)} ${l10n.egp}',
+                                style: tt.headlineSmall?.copyWith(
+                                  color: AppColors.textPrimary,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
-                    ],
-                  ),
+                    ),
+                    Container(
+                      width: 1,
+                      height: 34,
+                      color: AppColors.brandGold.withValues(alpha: 0.5),
+                    ),
+                    const SizedBox(width: 12),
+                    Flexible(
+                      flex: 2,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            l10n.deliveryFee,
+                            style: tt.bodySmall?.copyWith(
+                              color: AppColors.textPrimary,
+                            ),
+                          ),
+                          FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: AlignmentDirectional.centerEnd,
+                            child: Text(
+                              '${deliveryFee.toStringAsFixed(0)} ${l10n.egp}',
+                              style: tt.bodyLarge?.copyWith(
+                                color: AppColors.textPrimary,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(width: 12),
-                FilledButton(
-                  onPressed: isPlacing ? null : onPlace,
-                  style: FilledButton.styleFrom(
-                    minimumSize: const Size(140, 48),
+                const SizedBox(height: 10),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    onPressed: isPlacing ? null : onPlace,
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size.fromHeight(50),
+                    ),
+                    child: isPlacing
+                        ? AppLoader.circular(
+                            size: 20,
+                            strokeWidth: 2,
+                            color: cs.onPrimary,
+                          )
+                        : Text(l10n.placeOrder),
                   ),
-                  child: isPlacing
-                      ? AppLoader.circular(
-                          size: 20,
-                          strokeWidth: 2,
-                          color: cs.onPrimary,
-                        )
-                      : Text(l10n.placeOrder),
                 ),
               ],
             ),

@@ -15803,6 +15803,18 @@ abstract class AppLocalizations {
   /// Checkout RPC error mapping
   ///
   /// In en, this message translates to:
+  /// **'{merchant} is closed right now. Please try again during working hours.'**
+  String checkoutMerchantClosed(String merchant);
+
+  /// Checkout RPC error mapping
+  ///
+  /// In en, this message translates to:
+  /// **'This store is closed right now. Please try again during working hours.'**
+  String get checkoutMerchantClosedGeneric;
+
+  /// Checkout RPC error mapping
+  ///
+  /// In en, this message translates to:
   /// **'Your cart is empty'**
   String get checkoutEmptyCartError;
 

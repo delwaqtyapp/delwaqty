@@ -28,6 +28,20 @@ class PruneTest(unittest.TestCase):
         self.assertIn('versions.json', keep)
         self.assertTrue(set(LATEST) <= keep)
 
+    def test_older_build_referenced_by_an_extra_channel_is_never_deleted(self):
+        # CodeRabbit review on PR #493: an additional channel names
+        # delwaqty-customer-24.apk while customer names build 25. The
+        # build-number loop puts 24 in delete; keep must always win.
+        manifest = {'channels': {**MANIFEST['channels'],
+                                 'customer-legacy': {'apk': 'delwaqty-customer-24.apk'}}}
+        old = ['delwaqty-customer-24.apk', 'delwaqty-provider-23.apk',
+               'delwaqty-cashier-setup-net8-b25.exe']
+        keep, delete = prune.plan(assets(*LATEST, *old), manifest)
+        self.assertIn('delwaqty-customer-24.apk', keep)
+        self.assertNotIn('delwaqty-customer-24.apk', delete)
+        self.assertEqual(delete, {'delwaqty-provider-23.apk',
+                                  'delwaqty-cashier-setup-net8-b25.exe'})
+
     def test_unrecognised_assets_are_never_deleted(self):
         _, delete = prune.plan(assets(*LATEST, 'notes.txt', 'delwaqty-x.apk'), MANIFEST)
         self.assertEqual(delete, set())

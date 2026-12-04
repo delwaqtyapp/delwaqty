@@ -4500,7 +4500,31 @@ An end-to-end A-to-Z audit of the Customer App surfaced widespread state-lifecyc
 
 ---
 
-## ADR-138: Unified design, Batch 1 — theme tokens (one glass surface, one V2 purple, one Arabic-first font)
+## ADR-138: Region search uses the shared PostgREST escape helper
+
+**Date:** 2026-12-04
+**Status:** Accepted
+**Deciders:** Approved-queue build team
+
+### Context
+`SupabaseRegionDataSource` had its own `_escapeLike` that backslash-escaped `%`, `_`, `,`, `(` and `)`. Backslash escaping only works inside double-quoted PostgREST strings; the region search sends unquoted `or(...)` values, so a comma or parenthesis in the user's text still split or closed the filter (guaranteed 400, or a widened filter), and `\` and `"` were not handled at all. The shared helper `escapePostgrestLike` (`lib/data/datasources/remote/postgrest_escape.dart`, already used by the merchant and product searches since #499) handles this correctly: it doubles the backslash, backslash-escapes the LIKE wildcards, and replaces the unescapable structural characters `, ( ) "` with a space. The same file's `getGeoPlaces` interpolated the raw query with no escaping at all.
+
+### Decision
+- Delete the local `_escapeLike` in `supabase_region_data_source.dart` and route both `searchRegions` and `getGeoPlaces` through the shared `escapePostgrestLike` helper.
+- Cover the wiring with captured-request tests in `test/data/datasources/remote/postgrest_escape_test.dart` (region search and geo-places search with `a,b`, `a)b`, `50%`), mirroring the merchant/product tests.
+
+### Rationale
+- One escaping rule for every `or(...)` ilike search: a second local copy already drifted wrong once, and the drift was a user-input filter-injection bug.
+- `getGeoPlaces` had the same bug class with zero escaping; fixing it in the same change keeps the file consistent instead of leaving a known-bad twin behind.
+
+### Consequences
+- A region or place search containing `, ( ) " % _ \` now returns literal matches instead of a 400 or a widened filter.
+- No API, UI, migration, or behaviour change beyond the escaping; CI runs the new tests.
+
+
+---
+
+## ADR-139: Unified design, Batch 1 — theme tokens (one glass surface, one V2 purple, one Arabic-first font)
 
 **Date:** 2026-12-04
 **Status:** Accepted

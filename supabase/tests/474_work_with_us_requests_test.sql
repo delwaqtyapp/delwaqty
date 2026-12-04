@@ -176,13 +176,13 @@ BEGIN
   ASSERT (SELECT role = 'customer' FROM public.users WHERE id = c3), '474 w: rejected user stays customer';
   ASSERT NOT EXISTS (SELECT 1 FROM public.service_providers WHERE user_id = c3), '474 x: no provider row on reject';
   ASSERT (SELECT status FROM public.work_requests WHERE id = r3) = 'rejected', '474 y: rejected status';
-  -- provider with a multi-word category: canonical spelling, rating 5.0, available, invitation fires
+  -- provider with a multi-word category: canonical spelling, rating 0, available, invitation fires
   ASSERT (SELECT role = 'provider' FROM public.users WHERE id = c4), '474 s2: provider role';
   ASSERT EXISTS (SELECT 1 FROM public.service_providers WHERE user_id = c4 AND category_type = 'acMaintenance'
-                   AND rating = 5.0 AND is_available AND is_verified AND name = 'AC Tech 474'), '474 s3: canonical provider row';
+                   AND rating = 0 AND is_available AND is_verified AND name = 'AC Tech 474'), '474 s3: canonical provider row';
   ASSERT EXISTS (SELECT 1 FROM public.app_invitation_deliveries WHERE user_id = c4 AND channel = 'provider'), '474 s4: provider invitation';
   -- merchant type other than restaurant
-  ASSERT EXISTS (SELECT 1 FROM public.merchants WHERE owner_user_id = c5 AND type = 'cafe' AND status = 'active' AND rating = 5.0), '474 s5: cafe merchant';
+  ASSERT EXISTS (SELECT 1 FROM public.merchants WHERE owner_user_id = c5 AND type = 'cafe' AND status = 'active' AND rating = 0), '474 s5: cafe merchant';
   ASSERT EXISTS (SELECT 1 FROM public.app_invitation_deliveries WHERE user_id = c5 AND channel = 'provider'), '474 s6: merchant invitation';
   -- a merchant always gets a merchants row, never a service provider
   ASSERT EXISTS (SELECT 1 FROM public.merchants WHERE owner_user_id = c6 AND type = 'general' AND name = 'General Shop 474'), '474 s7: merchant general row';
@@ -199,7 +199,7 @@ BEGIN
     PERFORM public.decide_work_request(pr, 'approve');
     PERFORM set_config('role', 'postgres', true);
     PERFORM set_config('request.jwt.claim.sub', '', true);
-    ASSERT EXISTS (SELECT 1 FROM public.service_providers WHERE user_id = pu AND is_verified AND is_available AND rating = 5.0), '474 s9: provider row for ' || svc;
+    ASSERT EXISTS (SELECT 1 FROM public.service_providers WHERE user_id = pu AND is_verified AND is_available AND rating = 0), '474 s9: provider row for ' || svc;
     ASSERT NOT EXISTS (SELECT 1 FROM public.merchants WHERE owner_user_id = pu), '474 s10: no merchant row for provider ' || svc;
     ASSERT (SELECT role FROM public.users WHERE id = pu) = 'provider', '474 s11: provider role for ' || svc;
     ASSERT EXISTS (SELECT 1 FROM public.app_invitation_deliveries WHERE user_id = pu AND channel = 'provider'), '474 s12: invitation for ' || svc;

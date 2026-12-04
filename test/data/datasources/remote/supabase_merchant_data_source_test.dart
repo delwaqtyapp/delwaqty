@@ -31,6 +31,20 @@ void main() {
       expect(merchant!.type, MerchantType.restaurant);
     });
 
+    test('V3-003: an open shop with no address is not open', () {
+      // The fixture row has address null and is_open true.
+      final merchant = parseMerchantRow(merchantRow('restaurant'));
+      expect(merchant!.isOpenNow, isFalse);
+    });
+
+    test('V3-003: an open shop with an address is open', () {
+      final merchant = parseMerchantRow({
+        ...merchantRow('restaurant'),
+        'address': 'Cairo',
+      });
+      expect(merchant!.isOpenNow, isTrue);
+    });
+
     test('normalizes legacy aliases', () {
       expect(
         parseMerchantRow(merchantRow('food'))!.type,

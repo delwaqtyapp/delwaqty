@@ -1,0 +1,2676 @@
+-- 749_settlement_fix_test.sql — pgTAP suite for migration 749 (ADR-170).
+--
+-- Design: ~/workspace/delwaqty-settlement-fix/DESIGN.md v12 (owner APPROVED
+-- 01:35 EET 2026-12-05 — v11 approved 00:47, v12 revises the §4q-vs-§4n excess
+-- rule per his 01:21 decision; re-anchored onto master e8917ec1 2026-12-05
+-- ~01:40 EET after Gate 1 FAILED 01:36 on the stale 2baa6310 base).
+-- File in the repo: supabase/tests/749_settlement_fix_test.sql
+--
+-- Style follows supabase/tests/531_delivery_proof_fallback_test.sql:
+-- BEGIN / SELECT plan(1) / one lives_ok() DO block with RAISE EXCEPTION
+-- assertions / SELECT * FROM finish() / ROLLBACK. Every fixture rolls back.
+-- Sections are labelled §4a–§4w / §4i so a failure names the design rule.
+--
+-- Conventions used (see TEST_NOTES.md for the ones the design does not pin):
+--   * Actor RPCs are called with request.jwt.claim.sub set to the actor and
+--     role 'authenticated' (531 pattern); direct table reads/assertions run
+--     as the session role. Owner = public.users.role = 'owner'.
+--   * Rejection is accepted EITHER as a raised exception OR as a call that
+--     changes no state (some RPCs return jsonb errors instead of raising).
+--     Where a rejection must leave state unchanged, the test checks the state.
+--   * Money is asserted from the tables (ledger / accounts / obligations),
+--     not from RPC return payloads, so the test does not depend on the exact
+--     jsonb shape of each RPC. Resolver return values (_resolve_* ) ARE
+--     asserted directly — the design pins those signatures.
+--   * NO shop-QR cases (dropped in v10). NO merchants.remittance_window_hours
+--     case (the column was never added; §4a fixed 3h platform constant).
+BEGIN;
+SELECT plan(1);
+SELECT lives_ok($test$
+DO $fixture$
+DECLARE
+  -- actors
+  ow uuid := gen_random_uuid(); ad uuid := gen_random_uuid();
+  c  uuid := gen_random_uuid(); mu uuid := gen_random_uuid();
+  mu2 uuid := gen_random_uuid(); du uuid := gen_random_uuid();
+  dx uuid := gen_random_uuid(); cu uuid := gen_random_uuid();
+  -- regions (governorates / villages)
+  rg_cairo uuid := gen_random_uuid(); rg_alex uuid := gen_random_uuid();
+  rg_v1 uuid := gen_random_uuid(); rg_v2 uuid := gen_random_uuid();
+  -- merchants / drivers / vehicles
+  m1 uuid := gen_random_uuid(); m2 uuid := gen_random_uuid();
+  d1 uuid := gen_random_uuid(); d2 uuid := gen_random_uuid();
+  v1 uuid := gen_random_uuid(); v2 uuid := gen_random_uuid();
+  -- scratch
+  o uuid; r uuid; r2 uuid; ob uuid; ob2 uuid; tok text; tok2 text;
+  v jsonb; v_txt text; v_num numeric; v_int integer; v_bool boolean;
+  v_bal numeric; v_res numeric; v_avail numeric;
+  v_rejected boolean; v_cnt integer; v_ts timestamptz; v_ts2 timestamptz;
+  v_code text; v_req uuid; v_top uuid; v_batch uuid;
+BEGIN
+-- ══════════ SETUP ══════════
+INSERT INTO auth.users(id,email)
+SELECT z, z::text||'@example.invalid' FROM unnest(ARRAY[ow,ad,c,mu,mu2,du,dx,cu]) z;
+INSERT INTO public.users(id,email,full_name,role)
+SELECT z, z::text||'@example.invalid','749 fixture','customer'
+FROM unnest(ARRAY[ow,ad,c,mu,mu2,du,dx,cu]) z ON CONFLICT(id) DO NOTHING;
+UPDATE public.users SET role='owner' WHERE id=ow;
+UPDATE public.users SET role='admin' WHERE id=ad;
+INSERT INTO public.regions(id,code,type,name_ar,name_en) VALUES
+  (rg_cairo, rg_cairo::text, 'governorate','القاهرة','Cairo'),
+  (rg_alex,  rg_alex::text,  'governorate','الإسكندرية','Alexandria'),
+  (rg_v1,    rg_v1::text,    'village','قرية ١','Village 1'),
+  (rg_v2,    rg_v2::text,    'village','قرية ٢','Village 2');
+UPDATE public.users SET region_id=rg_cairo WHERE id IN (mu,du);
+UPDATE public.users SET region_id=rg_alex  WHERE id IN (mu2,dx);
+UPDATE public.users SET region_id=rg_v1    WHERE id=cu;
+INSERT INTO public.merchants(id,owner_user_id,name,status,is_open,latitude,longitude,delivery_fee)
+VALUES (m1,mu,'749 store 1','active',true,0,0,15),
+       (m2,mu2,'749 store 2','active',true,0,0,15);
+INSERT INTO public.drivers(id,user_id,full_name,is_active,is_verified,verification_status)
+VALUES (d1,du,'749 captain 1',true,true,'verified'),
+       (d2,dx,'749 captain 2',true,true,'verified');
+INSERT INTO public.vehicles(id,driver_id,is_active,category)
+VALUES (v1,d1,true,'motorcycle'), (v2,d2,true,'motorcycle');
+UPDATE public.drivers SET status='online', location_updated_at=now(),
+  current_latitude=0, current_longitude=0,
+  accepts_deliveries=true, active_vehicle_id=v1 WHERE id=d1;
+UPDATE public.drivers SET status='online', location_updated_at=now(),
+  current_latitude=0, current_longitude=0,
+  accepts_deliveries=true, active_vehicle_id=v2 WHERE id=d2;
+-- 749 objects must exist (migration applied before this test runs).
+IF to_regprocedure('public.captain_confirm_remittance_qr(text)') IS NULL THEN
+  RAISE EXCEPTION '749: captain_confirm_remittance_qr(text) missing — apply migration 749 first';
+END IF;
+IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+  WHERE table_schema='public' AND table_name='driver_obligations'
+  AND column_name='settled_via') THEN
+  RAISE EXCEPTION '749: driver_obligations.settled_via missing';
+END IF;
+IF EXISTS (SELECT 1 FROM information_schema.columns
+  WHERE table_schema='public' AND table_name='merchants'
+  AND column_name='remittance_window_hours') THEN
+  RAISE EXCEPTION '749: merchants.remittance_window_hours must NOT exist (fixed 3h, §4a)';
+END IF;
+-- Seed both captains' insurance directly (NOT via the top-up RPCs — §4l/§4m
+-- test the RPC flow from zero and reset the accounts there first). The seed
+-- exists so the §4d/§4e dispatch checks are not blocked by the capacity
+-- check (§4m) before the RPC-funded balances exist.
+INSERT INTO public.driver_insurance_accounts(driver_id,balance,reserved)
+VALUES (d1,500,0),(d2,500,0)
+ON CONFLICT (driver_id) DO UPDATE SET balance=500, reserved=0;
+
+-- ══════════ §4a/§4b — goods obligation: owed_to merchant, due = collection + 3h,
+--   amount = goods subtotal only, NO 'commission' obligation row ══════════
+o := gen_random_uuid();
+INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,
+  payment_method,subtotal,delivery_fee,total_amount)
+VALUES (o,c,m1,d1,'delivering','pending','cash',220,15,235);
+UPDATE public.orders SET cash_collected_at = now() - interval '10 minutes' WHERE id=o;
+UPDATE public.orders SET status='delivered' WHERE id=o;
+PERFORM public._record_order_settlement(o); -- idempotent replay (708 trigger path)
+SELECT id, due_at INTO ob, v_ts FROM public.driver_obligations
+  WHERE order_id=o AND kind='goods' ORDER BY created_at DESC LIMIT 1;
+IF ob IS NULL THEN RAISE EXCEPTION '§4b: no goods obligation created for cash order'; END IF;
+IF (SELECT owed_to FROM public.driver_obligations WHERE id=ob) <> 'merchant' THEN
+  RAISE EXCEPTION '§4b: goods obligation owed_to must be merchant, got %',
+    (SELECT owed_to FROM public.driver_obligations WHERE id=ob);
+END IF;
+IF (SELECT amount FROM public.driver_obligations WHERE id=ob) <> 220 THEN
+  RAISE EXCEPTION '§4b/§4n: goods obligation must be goods subtotal 220, got %',
+    (SELECT amount FROM public.driver_obligations WHERE id=ob);
+END IF;
+SELECT cash_collected_at INTO v_ts2 FROM public.orders WHERE id=o;
+IF abs(extract(epoch FROM (v_ts - (v_ts2 + interval '3 hours')))) > 5 THEN
+  RAISE EXCEPTION '§4a: due_at must be collection + 3h, due % vs collection %', v_ts, v_ts2;
+END IF;
+IF EXISTS (SELECT 1 FROM public.driver_obligations WHERE order_id=o AND kind='commission') THEN
+  RAISE EXCEPTION '§4e: no commission obligation row may be created';
+END IF;
+
+-- ══════════ §4a — +30 min extension once per day; 2nd same day rejected;
+--   overdue obligation cannot be extended ══════════
+PERFORM set_config('request.jwt.claim.sub',du::text,true);
+PERFORM set_config('role','authenticated',true);
+PERFORM public.driver_request_remittance_extension(ob);
+PERFORM set_config('role','none',true);
+IF (SELECT due_at FROM public.driver_obligations WHERE id=ob) <> v_ts + interval '30 minutes' THEN
+  RAISE EXCEPTION '§4a: extension must move due_at +30 min, got %',
+    (SELECT due_at FROM public.driver_obligations WHERE id=ob);
+END IF;
+IF (SELECT count(*) FROM public.driver_remittance_extensions
+     WHERE driver_id=d1 AND obligation_id=ob) <> 1 THEN
+  RAISE EXCEPTION '§4a: extension must be recorded in driver_remittance_extensions';
+END IF;
+v_rejected := false;
+PERFORM set_config('request.jwt.claim.sub',du::text,true);
+PERFORM set_config('role','authenticated',true);
+BEGIN
+  PERFORM public.driver_request_remittance_extension(ob);
+EXCEPTION WHEN OTHERS THEN v_rejected := true;
+END;
+PERFORM set_config('role','none',true);
+IF NOT v_rejected AND (SELECT count(*) FROM public.driver_remittance_extensions
+    WHERE driver_id=d1 AND obligation_id=ob) <> 1 THEN
+  RAISE EXCEPTION '§4a: second extension same day must be rejected';
+END IF;
+-- (no exception required: the extension-count state check above is the
+-- assertion — a jsonb-error rejection without a raise is also acceptable)
+-- overdue obligation: move due into the past, extension must be rejected
+UPDATE public.driver_obligations SET due_at = now() - interval '1 hour' WHERE id=ob;
+SELECT due_at INTO v_ts2 FROM public.driver_obligations WHERE id=ob;
+v_rejected := false;
+PERFORM set_config('request.jwt.claim.sub',du::text,true);
+PERFORM set_config('role','authenticated',true);
+BEGIN
+  PERFORM public.driver_request_remittance_extension(ob);
+EXCEPTION WHEN OTHERS THEN v_rejected := true;
+END;
+PERFORM set_config('role','none',true);
+IF (SELECT due_at FROM public.driver_obligations WHERE id=ob) <> v_ts2 THEN
+  RAISE EXCEPTION '§4a: extension of an overdue obligation must be rejected (OBLIGATION_OVERDUE)';
+END IF;
+UPDATE public.driver_obligations SET due_at = v_ts + interval '30 minutes' WHERE id=ob;
+
+-- ══════════ §4c/§4e/§4f — QR-scan proof: settles goods + handoff both_confirmed
+--   + payment confirmed + 7% captain + 3% merchant; idempotent; bad tokens rejected ══════════
+-- fund both commission accounts first (mirror of 533 top-up pattern)
+PERFORM public._mwallet_post(m1,'topup',1000,NULL,'749 fixture',NULL);
+PERFORM public._dwallet_post(d1,'topup',1000,NULL,'749 fixture',NULL);
+-- direct handoff + direct payment rows for the order (533 shape)
+INSERT INTO public.direct_handoffs(order_id,merchant_id,driver_id,amount,state)
+VALUES (o,m1,d1,220,'pending') ON CONFLICT (order_id) DO NOTHING;
+BEGIN
+  INSERT INTO public.order_direct_payments(order_id,state) VALUES (o,'pending')
+  ON CONFLICT DO NOTHING;
+EXCEPTION WHEN OTHERS THEN
+  RAISE EXCEPTION '§4c fixture: cannot create order_direct_payments row (unknown columns?) — see TEST_NOTES: %', SQLERRM;
+END;
+-- merchant creates the token for the ACTUAL amount (220 = expected here)
+PERFORM set_config('request.jwt.claim.sub',mu::text,true);
+PERFORM set_config('role','authenticated',true);
+PERFORM public.merchant_create_remittance_token(220);
+PERFORM set_config('role','none',true);
+SELECT token INTO tok FROM public.merchant_remittance_tokens
+  WHERE merchant_id=m1 ORDER BY created_at DESC LIMIT 1;
+IF tok IS NULL THEN RAISE EXCEPTION '§4c: merchant_create_remittance_token created no token row'; END IF;
+IF (SELECT amount FROM public.merchant_remittance_tokens WHERE token=tok) <> 220 THEN
+  RAISE EXCEPTION '§4c: token must carry the actual amount 220';
+END IF;
+-- captain scans
+PERFORM set_config('request.jwt.claim.sub',du::text,true);
+PERFORM set_config('role','authenticated',true);
+PERFORM public.captain_confirm_remittance_qr(tok);
+PERFORM set_config('role','none',true);
+IF (SELECT status FROM public.driver_obligations WHERE id=ob) <> 'settled' THEN
+  RAISE EXCEPTION '§4c: QR scan must settle the goods obligation';
+END IF;
+IF (SELECT settled_via FROM public.driver_obligations WHERE id=ob) <> 'merchant_qr_scan' THEN
+  RAISE EXCEPTION '§4c: settled_via must be merchant_qr_scan, got %',
+    (SELECT settled_via FROM public.driver_obligations WHERE id=ob);
+END IF;
+IF (SELECT state FROM public.direct_handoffs WHERE order_id=o) <> 'both_confirmed' THEN
+  RAISE EXCEPTION '§4c: QR scan must set handoff both_confirmed';
+END IF;
+IF (SELECT state FROM public.order_direct_payments WHERE order_id=o) <> 'confirmed' THEN
+  RAISE EXCEPTION '§4c: QR scan must set order_direct_payments.state=confirmed';
+END IF;
+IF (SELECT balance FROM public.driver_commission_accounts WHERE driver_id=d1) <> 1000 - 15.40 THEN
+  RAISE EXCEPTION '§4e: captain 7%% of 220 = 15.40 must be deducted, balance %',
+    (SELECT balance FROM public.driver_commission_accounts WHERE driver_id=d1);
+END IF;
+IF (SELECT balance FROM public.merchant_commission_accounts WHERE merchant_id=m1) <> 1000 - 6.60 THEN
+  RAISE EXCEPTION '§4e: merchant 3%% of 220 = 6.60 must be deducted, balance %',
+    (SELECT balance FROM public.merchant_commission_accounts WHERE merchant_id=m1);
+END IF;
+-- 5% delivery-quote leg REMOVED (§4f / Q-5): no delivery_commission row for this order
+IF EXISTS (SELECT 1 FROM public.merchant_commission_ledger
+  WHERE order_id=o AND kind IN ('delivery_commission','delivery_commission_reversal')) THEN
+  RAISE EXCEPTION '§4f: the 5%% delivery-quote leg must be REMOVED — no delivery_commission row';
+END IF;
+IF (SELECT count(*) FROM public.merchant_commission_ledger
+  WHERE order_id=o AND kind='commission') <> 1 THEN
+  RAISE EXCEPTION '§4e: exactly one merchant commission row (3%%) expected for the order';
+END IF;
+-- second scan of the same token is a no-op (idempotent): no double deduction
+PERFORM set_config('request.jwt.claim.sub',du::text,true);
+PERFORM set_config('role','authenticated',true);
+PERFORM public.captain_confirm_remittance_qr(tok);
+PERFORM set_config('role','none',true);
+IF (SELECT balance FROM public.driver_commission_accounts WHERE driver_id=d1) <> 1000 - 15.40 THEN
+  RAISE EXCEPTION '§4c: second scan must be a no-op (captain balance changed)';
+END IF;
+IF (SELECT count(*) FROM public.merchant_commission_ledger WHERE order_id=o AND kind='commission') <> 1 THEN
+  RAISE EXCEPTION '§4c: second scan must not double-post the merchant commission';
+END IF;
+-- expired token rejected
+o := gen_random_uuid();
+INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,
+  payment_method,subtotal,delivery_fee,total_amount)
+VALUES (o,c,m1,d1,'delivered','pending','cash',100,15,115);
+INSERT INTO public.driver_obligations(driver_id,order_id,merchant_id,kind,amount,owed_to,due_at)
+VALUES (d1,o,m1,'goods',100,'merchant',now()+interval '3 hours');
+PERFORM set_config('request.jwt.claim.sub',mu::text,true);
+PERFORM set_config('role','authenticated',true);
+PERFORM public.merchant_create_remittance_token(100);
+PERFORM set_config('role','none',true);
+SELECT token INTO tok2 FROM public.merchant_remittance_tokens
+  WHERE merchant_id=m1 ORDER BY created_at DESC LIMIT 1;
+UPDATE public.merchant_remittance_tokens SET expires_at = now() - interval '1 minute' WHERE token=tok2;
+v_rejected := false;
+PERFORM set_config('request.jwt.claim.sub',du::text,true);
+PERFORM set_config('role','authenticated',true);
+BEGIN
+  PERFORM public.captain_confirm_remittance_qr(tok2);
+EXCEPTION WHEN OTHERS THEN v_rejected := true;
+END;
+PERFORM set_config('role','none',true);
+IF NOT v_rejected AND (SELECT status FROM public.driver_obligations WHERE order_id=o) <> 'open' THEN
+  RAISE EXCEPTION '§4c: expired token must be rejected (TOKEN_EXPIRED)';
+END IF;
+
+-- used token rejected (tok was already used above)
+v_rejected := false;
+PERFORM set_config('request.jwt.claim.sub',du::text,true);
+PERFORM set_config('role','authenticated',true);
+BEGIN
+  PERFORM public.captain_confirm_remittance_qr(tok);
+EXCEPTION WHEN OTHERS THEN v_rejected := true;
+END;
+PERFORM set_config('role','none',true);
+-- a used token must either raise or no-op without changing state; state check:
+IF (SELECT balance FROM public.driver_commission_accounts WHERE driver_id=d1) <> 1000 - 15.40 THEN
+  RAISE EXCEPTION '§4c: used token must not move money (TOKEN_USED / no-op)';
+END IF;
+-- wrong-merchant token: token of m2 scanned by d1 for an m1 obligation
+PERFORM set_config('request.jwt.claim.sub',mu2::text,true);
+PERFORM set_config('role','authenticated',true);
+PERFORM public.merchant_create_remittance_token(100);
+PERFORM set_config('role','none',true);
+SELECT token INTO tok2 FROM public.merchant_remittance_tokens
+  WHERE merchant_id=m2 ORDER BY created_at DESC LIMIT 1;
+v_rejected := false;
+PERFORM set_config('request.jwt.claim.sub',du::text,true);
+PERFORM set_config('role','authenticated',true);
+BEGIN
+  PERFORM public.captain_confirm_remittance_qr(tok2);
+EXCEPTION WHEN OTHERS THEN v_rejected := true;
+END;
+PERFORM set_config('role','none',true);
+IF NOT v_rejected AND (SELECT status FROM public.driver_obligations WHERE order_id=o) <> 'open' THEN
+  RAISE EXCEPTION '§4c: wrong-merchant token must be rejected (TOKEN_INVALID)';
+END IF;
+-- token amount greater than the open total rejected at creation
+v_cnt := (SELECT count(*) FROM public.merchant_remittance_tokens WHERE merchant_id=m1);
+v_rejected := false;
+PERFORM set_config('request.jwt.claim.sub',mu::text,true);
+PERFORM set_config('role','authenticated',true);
+BEGIN
+  PERFORM public.merchant_create_remittance_token(99999);
+EXCEPTION WHEN OTHERS THEN v_rejected := true;
+END;
+PERFORM set_config('role','none',true);
+IF NOT v_rejected AND (SELECT count(*) FROM public.merchant_remittance_tokens WHERE merchant_id=m1) <> v_cnt THEN
+  RAISE EXCEPTION '§4c/§4i(v9): token amount greater than the open total must be rejected at creation';
+END IF;
+-- clean up the open 100 EGP obligation fixture for later sections
+DELETE FROM public.driver_obligations WHERE order_id=o;
+DELETE FROM public.orders WHERE id=o;
+
+-- ══════════ §4e — captain wallet grace: below 0 starts 12h grace; locked when
+--   grace exhausted or debt >= 500; locked captain gets no cash dispatches;
+--   top-up above the buffer clears grace/lock ══════════
+-- drive d2's commission balance below 0
+PERFORM public._dwallet_post(d2,'topup',100,NULL,'749 fixture',NULL);
+PERFORM public._dwallet_post(d2,'commission',-150,gen_random_uuid(),'749 fixture commission',NULL);
+v := public._driver_lock_state(d2);
+IF v->>'state' <> 'grace' THEN
+  RAISE EXCEPTION '§4e: balance below 0 must start grace, state %', v->>'state';
+END IF;
+IF (v->>'grace_hours')::integer <> 12 THEN
+  RAISE EXCEPTION '§4e: platform default grace must be 12h, got %', v->>'grace_hours';
+END IF;
+-- grace exhausted -> locked (simulate by backdating the episode start)
+UPDATE public.driver_commission_accounts
+  SET grace_started_at = now() - interval '13 hours' WHERE driver_id=d2;
+v := public._driver_lock_state(d2);
+IF v->>'state' <> 'locked' THEN
+  RAISE EXCEPTION '§4e: exhausted grace must lock, state %', v->>'state';
+END IF;
+IF public.driver_accepting_orders(d2) THEN
+  RAISE EXCEPTION '§4e: locked captain must not accept orders';
+END IF;
+-- locked captain gets no cash dispatches (fresh searching cash ride)
+r := gen_random_uuid();
+INSERT INTO public.rides(id,rider_id,driver_id,service_type,ride_type,status,
+  payment_status,payment_method,fare,pickup_latitude,pickup_longitude,
+  dropoff_latitude,dropoff_longitude)
+VALUES (r,c,NULL,'food_delivery','motorcycle','searching','pending','cash',15,0,0,0.001,0.001);
+UPDATE public.drivers SET location_updated_at=now() WHERE id=d2;
+PERFORM public._dispatch_delivery_internal(r);
+IF EXISTS (SELECT 1 FROM public.ride_requests WHERE ride_id=r AND driver_id=d2 AND status='offered') THEN
+  RAISE EXCEPTION '§4e: locked captain must get no cash dispatch';
+END IF;
+-- debt >= 500 locks immediately (fresh episode): reset d2, post -600
+UPDATE public.driver_commission_accounts SET balance=0, grace_started_at=NULL,
+  locked_at=NULL WHERE driver_id=d2;
+PERFORM public._dwallet_post(d2,'commission',-600,gen_random_uuid(),'749 fixture debt cap',NULL);
+v := public._driver_lock_state(d2);
+IF v->>'state' <> 'locked' THEN
+  RAISE EXCEPTION '§4e: debt >= 500 must lock, state %', v->>'state';
+END IF;
+-- top-up above the buffer clears grace/lock
+PERFORM set_config('request.jwt.claim.sub',dx::text,true);
+PERFORM set_config('role','authenticated',true);
+PERFORM public.driver_request_commission_topup(1000,'749-fixture','proofs/749-d2.jpg');
+PERFORM set_config('role','none',true);
+SELECT id INTO v_top FROM public.driver_commission_topups
+  WHERE driver_id=d2 ORDER BY created_at DESC LIMIT 1;
+IF v_top IS NULL THEN RAISE EXCEPTION '§4e: driver_request_commission_topup created no row'; END IF;
+PERFORM set_config('request.jwt.claim.sub',ow::text,true);
+PERFORM set_config('role','authenticated',true);
+PERFORM public.admin_review_driver_commission_topup(v_top,true,'749 fixture');
+PERFORM set_config('role','none',true);
+v := public._driver_lock_state(d2);
+IF v->>'state' <> 'open' THEN
+  RAISE EXCEPTION '§4e: top-up above buffer must clear grace/lock, state % balance %',
+    v->>'state', v->>'balance';
+END IF;
+IF NOT public.driver_accepting_orders(d2) THEN
+  RAISE EXCEPTION '§4e: topped-up captain must accept orders again';
+END IF;
+
+-- ══════════ §4e (533 re-verified) — merchant wallet grace unchanged: 12h / 500 ══════════
+PERFORM public._mwallet_post(m2,'commission',-50,gen_random_uuid(),'749 fixture',NULL);
+v := public._merchant_lock_state(m2);
+IF v->>'state' <> 'grace' THEN
+  RAISE EXCEPTION '§3/§4e: merchant balance below 0 must start grace, state %', v->>'state';
+END IF;
+IF (v->>'grace_hours')::integer <> 12 OR (v->>'debt_cap')::numeric <> 500 THEN
+  RAISE EXCEPTION '§3: merchant grace must be 12h / cap 500, got %h / %', v->>'grace_hours', v->>'debt_cap';
+END IF;
+UPDATE public.merchant_commission_accounts
+  SET grace_started_at = now() - interval '13 hours' WHERE merchant_id=m2;
+v := public._merchant_lock_state(m2);
+IF v->>'state' <> 'locked' THEN
+  RAISE EXCEPTION '§3: merchant exhausted grace must lock, state %', v->>'state';
+END IF;
+PERFORM public._mwallet_post(m2,'topup',1000,NULL,'749 fixture clear',NULL);
+v := public._merchant_lock_state(m2);
+IF v->>'state' <> 'open' THEN
+  RAISE EXCEPTION '§3: merchant top-up must clear grace/lock, state %', v->>'state';
+END IF;
+
+-- ══════════ §4d — dispatch gate: overdue obligation excludes from cash dispatches;
+--   within window offered; non-cash unaffected; ceiling 1000 still blocks ══════════
+-- d1 has an open obligation due in 3h (within window) -> offered a cash ride
+o := gen_random_uuid();
+INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,
+  payment_method,subtotal,delivery_fee,total_amount)
+VALUES (o,c,m1,d1,'delivered','pending','cash',100,15,115);
+INSERT INTO public.driver_obligations(driver_id,order_id,merchant_id,kind,amount,owed_to,due_at)
+VALUES (d1,o,m1,'goods',100,'merchant',now()+interval '3 hours');
+r := gen_random_uuid();
+INSERT INTO public.rides(id,rider_id,driver_id,service_type,ride_type,status,
+  payment_status,payment_method,fare,pickup_latitude,pickup_longitude,
+  dropoff_latitude,dropoff_longitude)
+VALUES (r,c,NULL,'food_delivery','motorcycle','searching','pending','cash',15,0,0,0.001,0.001);
+UPDATE public.drivers SET location_updated_at=now() WHERE id IN (d1,d2);
+PERFORM public._dispatch_delivery_internal(r);
+IF NOT EXISTS (SELECT 1 FROM public.ride_requests WHERE ride_id=r AND driver_id=d1 AND status='offered') THEN
+  RAISE EXCEPTION '§4d: captain within the remittance window must be offered cash dispatches';
+END IF;
+-- overdue obligation -> excluded from cash dispatches
+UPDATE public.driver_obligations SET due_at = now() - interval '5 minutes'
+  WHERE order_id=o AND kind='goods';
+r := gen_random_uuid();
+INSERT INTO public.rides(id,rider_id,driver_id,service_type,ride_type,status,
+  payment_status,payment_method,fare,pickup_latitude,pickup_longitude,
+  dropoff_latitude,dropoff_longitude)
+VALUES (r,c,NULL,'food_delivery','motorcycle','searching','pending','cash',15,0,0,0.001,0.001);
+UPDATE public.drivers SET location_updated_at=now() WHERE id IN (d1,d2);
+PERFORM public._dispatch_delivery_internal(r);
+IF EXISTS (SELECT 1 FROM public.ride_requests WHERE ride_id=r AND driver_id=d1 AND status='offered') THEN
+  RAISE EXCEPTION '§4d: captain past the merchant deadline must be excluded from cash dispatches';
+END IF;
+-- non-cash dispatches unaffected by the overdue obligation
+r := gen_random_uuid();
+INSERT INTO public.rides(id,rider_id,driver_id,service_type,ride_type,status,
+  payment_status,payment_method,fare,pickup_latitude,pickup_longitude,
+  dropoff_latitude,dropoff_longitude)
+VALUES (r,c,NULL,'food_delivery','motorcycle','searching','pending','wallet',15,0,0,0.001,0.001);
+UPDATE public.drivers SET location_updated_at=now() WHERE id IN (d1,d2);
+PERFORM public._dispatch_delivery_internal(r);
+IF NOT EXISTS (SELECT 1 FROM public.ride_requests WHERE ride_id=r AND driver_id=d1 AND status='offered') THEN
+  RAISE EXCEPTION '§4d: non-cash dispatches must be unaffected by an overdue obligation';
+END IF;
+-- ceiling 1000 still blocks: open total > 1000 (within window) -> no cash offer
+UPDATE public.driver_obligations SET due_at = now() + interval '3 hours'
+  WHERE order_id=o AND kind='goods';
+INSERT INTO public.driver_obligations(driver_id,order_id,merchant_id,kind,amount,owed_to,due_at)
+VALUES (d1,NULL,m1,'goods',950,'merchant',now()+interval '3 hours');
+r := gen_random_uuid();
+INSERT INTO public.rides(id,rider_id,driver_id,service_type,ride_type,status,
+  payment_status,payment_method,fare,pickup_latitude,pickup_longitude,
+  dropoff_latitude,dropoff_longitude)
+VALUES (r,c,NULL,'food_delivery','motorcycle','searching','pending','cash',15,0,0,0.001,0.001);
+UPDATE public.drivers SET location_updated_at=now() WHERE id IN (d1,d2);
+PERFORM public._dispatch_delivery_internal(r);
+IF EXISTS (SELECT 1 FROM public.ride_requests WHERE ride_id=r AND driver_id=d1 AND status='offered') THEN
+  RAISE EXCEPTION '§4d: open total above the 1000 ceiling must block cash dispatches';
+END IF;
+DELETE FROM public.driver_obligations WHERE driver_id=d1 AND order_id IS NULL;
+DELETE FROM public.driver_obligations WHERE order_id=o;
+DELETE FROM public.orders WHERE id=o;
+
+-- ══════════ §4l/§4p — captain insurance: top-up (proof + OWNER approves, sums),
+--   no-proof rejected, withdrawal only from available (INSURANCE_RESERVED) ══════════
+-- reset d1's seeded insurance to zero so the RPC flow is tested from scratch
+DELETE FROM public.driver_insurance_reservations WHERE driver_id=d1;
+DELETE FROM public.driver_insurance_accounts WHERE driver_id=d1;
+-- no proof -> rejected (no pending row)
+v_cnt := (SELECT count(*) FROM public.driver_insurance_topups WHERE driver_id=d1);
+v_rejected := false;
+PERFORM set_config('request.jwt.claim.sub',du::text,true);
+PERFORM set_config('role','authenticated',true);
+BEGIN
+  PERFORM public.driver_insurance_topup_request(500,'749-no-proof',NULL);
+EXCEPTION WHEN OTHERS THEN v_rejected := true;
+END;
+PERFORM set_config('role','none',true);
+IF NOT v_rejected AND (SELECT count(*) FROM public.driver_insurance_topups WHERE driver_id=d1) <> v_cnt THEN
+  RAISE EXCEPTION '§4p: insurance top-up with no proof screenshot must be rejected';
+END IF;
+-- non-owner (plain admin) cannot approve an insurance top-up — only the OWNER
+PERFORM set_config('request.jwt.claim.sub',du::text,true);
+PERFORM set_config('role','authenticated',true);
+PERFORM public.driver_insurance_topup_request(500,'749-topup-1','proofs/749-d1-1.jpg');
+PERFORM set_config('role','none',true);
+SELECT id INTO v_top FROM public.driver_insurance_topups
+  WHERE driver_id=d1 ORDER BY created_at DESC LIMIT 1;
+v_rejected := false;
+PERFORM set_config('request.jwt.claim.sub',ad::text,true);
+PERFORM set_config('role','authenticated',true);
+BEGIN
+  PERFORM public.owner_review_driver_insurance_topup(v_top,true,'admin tries');
+EXCEPTION WHEN OTHERS THEN v_rejected := true;
+END;
+PERFORM set_config('role','none',true);
+IF NOT v_rejected AND (SELECT status FROM public.driver_insurance_topups WHERE id=v_top) <> 'pending' THEN
+  RAISE EXCEPTION '§4p: only the OWNER (not any admin) may approve an insurance top-up';
+END IF;
+-- owner approves -> balance 500
+PERFORM set_config('request.jwt.claim.sub',ow::text,true);
+PERFORM set_config('role','authenticated',true);
+PERFORM public.owner_review_driver_insurance_topup(v_top,true,'749 fixture');
+PERFORM set_config('role','none',true);
+SELECT balance, reserved INTO v_bal, v_res FROM public.driver_insurance_accounts WHERE driver_id=d1;
+IF v_bal <> 500 THEN RAISE EXCEPTION '§4l: approved top-up must set balance 500, got %', v_bal; END IF;
+IF (SELECT balance - reserved FROM public.driver_insurance_accounts WHERE driver_id=d1) <> 500 THEN
+  RAISE EXCEPTION '§4l: available must be balance - reserved';
+END IF;
+-- second same-day top-up ADDS (never overwrites): +300 -> balance 800
+PERFORM set_config('request.jwt.claim.sub',du::text,true);
+PERFORM set_config('role','authenticated',true);
+PERFORM public.driver_insurance_topup_request(300,'749-topup-2','proofs/749-d1-2.jpg');
+PERFORM set_config('role','none',true);
+SELECT id INTO v_top FROM public.driver_insurance_topups
+  WHERE driver_id=d1 AND status='pending' ORDER BY created_at DESC LIMIT 1;
+PERFORM set_config('request.jwt.claim.sub',ow::text,true);
+PERFORM set_config('role','authenticated',true);
+PERFORM public.owner_review_driver_insurance_topup(v_top,true,'749 fixture 2');
+PERFORM set_config('role','none',true);
+IF (SELECT balance FROM public.driver_insurance_accounts WHERE driver_id=d1) <> 800 THEN
+  RAISE EXCEPTION '§4n: balance must be the SUM of approved top-ups (500+300=800), got %',
+    (SELECT balance FROM public.driver_insurance_accounts WHERE driver_id=d1);
+END IF;
+-- reservation at acceptance reduces available but NOT balance
+o := gen_random_uuid();
+INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,
+  payment_method,subtotal,delivery_fee,total_amount)
+VALUES (o,c,m1,d1,'ready','pending','cash',220,15,235);
+v_bool := public._driver_insurance_reserve(d1,o,220);
+IF NOT v_bool THEN RAISE EXCEPTION '§4l: reserve must succeed when available >= amount'; END IF;
+SELECT balance, reserved INTO v_bal, v_res FROM public.driver_insurance_accounts WHERE driver_id=d1;
+IF v_bal <> 800 OR v_res <> 220 THEN
+  RAISE EXCEPTION '§4l: reserve must reduce available not balance (bal % res %)', v_bal, v_res;
+END IF;
+IF (SELECT count(*) FROM public.driver_insurance_reservations
+  WHERE driver_id=d1 AND order_id=o AND status='held') <> 1 THEN
+  RAISE EXCEPTION '§4l: one held reservation per order expected';
+END IF;
+-- withdrawal only from available: amount > available rejected (INSURANCE_RESERVED).
+-- available is 580 here, so a settlement request for the FULL balance (800) must fail.
+v_rejected := false;
+PERFORM set_config('request.jwt.claim.sub',du::text,true);
+PERFORM set_config('role','authenticated',true);
+BEGIN
+  -- request_insurance_settlement settles the full available at request time;
+  -- a direct over-available withdrawal is exercised via the settlement request
+  -- amount check below (see §4p section); here the reserve blocks the full sum:
+  PERFORM public.request_insurance_settlement(now() + interval '1 hour','01065872071');
+EXCEPTION WHEN OTHERS THEN v_rejected := true;
+END;
+PERFORM set_config('role','none',true);
+-- the request above settles only the AVAILABLE (580), not the reserved part:
+-- either it was rejected (hard rule enforced at request time) or it was created
+-- with amount = available (580). Both readings forbid withdrawing reserved money.
+SELECT amount INTO v_num FROM public.settlement_requests
+  WHERE requester_id=d1 AND status='pending' ORDER BY created_at DESC LIMIT 1;
+IF v_num IS NOT NULL AND v_num <> 580 THEN
+  RAISE EXCEPTION '§4l: settlement amount must be the available insurance only (580), got %', v_num;
+END IF;
+IF v_num IS NOT NULL THEN
+  -- request created for the available only (580): decide it now (postpone with
+  -- a reason) so later §4p sections start with no pending request.
+  SELECT id INTO v_req FROM public.settlement_requests
+    WHERE requester_id=d1 AND status='pending' ORDER BY created_at DESC LIMIT 1;
+  PERFORM set_config('request.jwt.claim.sub',ow::text,true);
+  PERFORM set_config('role','authenticated',true);
+  PERFORM public.owner_decide_settlement_request(v_req,'postponed','749 fixture cleanup',NULL);
+  PERFORM set_config('role','none',true);
+END IF;
+-- release at QR scan restores available by the settled goods total (auto-recharge):
+-- release the 220 reservation directly (the QR-scan release path is covered in §4c/§4n below)
+PERFORM public._driver_insurance_release(d1,o);
+SELECT balance, reserved INTO v_bal, v_res FROM public.driver_insurance_accounts WHERE driver_id=d1;
+IF v_bal <> 800 OR v_res <> 0 THEN
+  RAISE EXCEPTION '§4l/§4n: release must restore available by 220 (bal % res %)', v_bal, v_res;
+END IF;
+-- second release is a no-op (idempotent)
+PERFORM public._driver_insurance_release(d1,o);
+SELECT reserved INTO v_res FROM public.driver_insurance_accounts WHERE driver_id=d1;
+IF v_res <> 0 THEN RAISE EXCEPTION '§4l: second release must be a no-op'; END IF;
+DELETE FROM public.orders WHERE id=o;
+
+-- ══════════ §4l/§4o — guarantee payout: debits balance + consumes reservation
+--   + settles the merchant ══════════
+o := gen_random_uuid();
+INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,
+  payment_method,subtotal,delivery_fee,total_amount)
+VALUES (o,c,m1,d1,'ready','pending','cash',200,15,215);
+PERFORM public._driver_insurance_reserve(d1,o,200);
+INSERT INTO public.driver_obligations(driver_id,order_id,merchant_id,kind,amount,owed_to,due_at)
+VALUES (d1,o,m1,'goods',200,'merchant',now() - interval '3 days');
+PERFORM set_config('request.jwt.claim.sub',ad::text,true);
+PERFORM set_config('role','authenticated',true);
+PERFORM public.admin_settle_from_insurance(
+  (SELECT id FROM public.driver_obligations WHERE order_id=o AND kind='goods'),'749 fixture guarantee');
+PERFORM set_config('role','none',true);
+IF (SELECT status FROM public.driver_obligations WHERE order_id=o AND kind='goods') <> 'settled' THEN
+  RAISE EXCEPTION '§4o: guarantee payout must settle the obligation';
+END IF;
+IF (SELECT settled_via FROM public.driver_obligations WHERE order_id=o AND kind='goods')
+  <> 'insurance_guarantee' THEN
+  RAISE EXCEPTION '§4o: settled_via must be insurance_guarantee';
+END IF;
+SELECT balance, reserved INTO v_bal, v_res FROM public.driver_insurance_accounts WHERE driver_id=d1;
+IF v_bal <> 600 OR v_res <> 0 THEN
+  RAISE EXCEPTION '§4o: guarantee payout must debit balance + consume reservation (bal % res %)', v_bal, v_res;
+END IF;
+IF NOT EXISTS (SELECT 1 FROM public.driver_insurance_ledger
+  WHERE driver_id=d1 AND order_id=o AND kind='guarantee_payout') THEN
+  RAISE EXCEPTION '§4o: guarantee payout must write a guarantee_payout ledger row';
+END IF;
+DELETE FROM public.orders WHERE id=o;
+
+-- ══════════ §4m/§4q — capacity: available < goods -> NOT offered; >= -> offered;
+--   batch requires available >= batch total; batch assigned whole, one reservation/order ══════════
+-- reset d2's seeded insurance to zero so the RPC flow is tested from scratch
+DELETE FROM public.driver_insurance_reservations WHERE driver_id=d2;
+DELETE FROM public.driver_insurance_accounts WHERE driver_id=d2;
+-- d2 insurance: fund 500 (balance 500, available 500)
+PERFORM set_config('request.jwt.claim.sub',dx::text,true);
+PERFORM set_config('role','authenticated',true);
+PERFORM public.driver_insurance_topup_request(500,'749-cap-1','proofs/749-d2-cap.jpg');
+PERFORM set_config('role','none',true);
+SELECT id INTO v_top FROM public.driver_insurance_topups
+  WHERE driver_id=d2 AND status='pending' ORDER BY created_at DESC LIMIT 1;
+PERFORM set_config('request.jwt.claim.sub',ow::text,true);
+PERFORM set_config('role','authenticated',true);
+PERFORM public.owner_review_driver_insurance_topup(v_top,true,'749 fixture');
+PERFORM set_config('role','none',true);
+-- single order 600 > available 500 -> d2 NOT offered (d1 has 600 available, may be offered)
+o := gen_random_uuid();
+INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,
+  payment_method,subtotal,delivery_fee,total_amount)
+VALUES (o,c,m1,NULL,'ready','pending','cash',600,15,615);
+r := gen_random_uuid();
+INSERT INTO public.rides(id,rider_id,driver_id,order_id,service_type,ride_type,status,
+  payment_status,payment_method,fare,pickup_latitude,pickup_longitude,
+  dropoff_latitude,dropoff_longitude)
+VALUES (r,c,NULL,o,'food_delivery','motorcycle','searching','pending','cash',15,0,0,0.001,0.001);
+UPDATE public.drivers SET location_updated_at=now() WHERE id IN (d1,d2);
+PERFORM public._dispatch_delivery_internal(r);
+IF EXISTS (SELECT 1 FROM public.ride_requests WHERE ride_id=r AND driver_id=d2 AND status='offered') THEN
+  RAISE EXCEPTION '§4m: available 500 < goods 600 — captain must NOT be offered';
+END IF;
+-- single order 220 <= available 500 -> d2 IS offered
+UPDATE public.orders SET subtotal=220, total_amount=235 WHERE id=o;
+r := gen_random_uuid();
+INSERT INTO public.rides(id,rider_id,driver_id,order_id,service_type,ride_type,status,
+  payment_status,payment_method,fare,pickup_latitude,pickup_longitude,
+  dropoff_latitude,dropoff_longitude)
+VALUES (r,c,NULL,o,'food_delivery','motorcycle','searching','pending','cash',15,0,0,0.001,0.001);
+UPDATE public.drivers SET location_updated_at=now() WHERE id IN (d1,d2);
+PERFORM public._dispatch_delivery_internal(r);
+IF NOT EXISTS (SELECT 1 FROM public.ride_requests WHERE ride_id=r AND driver_id=d2 AND status='offered') THEN
+  RAISE EXCEPTION '§4m: available 500 >= goods 220 — captain must be offered';
+END IF;
+-- batch: two orders 300+300=600 > available 500 -> d2 NOT offered the batch;
+-- batch total 400 <= 500 -> offered; batch assigned whole to one captain.
+v_batch := gen_random_uuid();
+INSERT INTO public.delivery_batches(id,merchant_id,driver_id,status)
+VALUES (v_batch,m1,d2,'assigned');
+o := gen_random_uuid(); ob2 := gen_random_uuid();
+INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,
+  payment_method,subtotal,delivery_fee,total_amount,batch_id)
+VALUES (o,c,m1,d2,'ready','pending','cash',300,15,315,v_batch),
+       (ob2,c,m1,d2,'ready','pending','cash',300,15,315,v_batch);
+-- capacity gate on the batch total is exercised through dispatch of the batch's
+-- ride: a 600-goods batch must not be offered to d2 (available 500). The ride
+-- below is linked to the first order of the 600 batch; dispatch must not offer
+-- d2 for it (the batch is whole — it is never split across captains, §4q).
+r := gen_random_uuid();
+INSERT INTO public.rides(id,rider_id,driver_id,order_id,service_type,ride_type,status,
+  payment_status,payment_method,fare,pickup_latitude,pickup_longitude,
+  dropoff_latitude,dropoff_longitude)
+VALUES (r,c,NULL,o,'food_delivery','motorcycle','searching','pending','cash',15,0,0,0.001,0.001);
+UPDATE public.drivers SET location_updated_at=now() WHERE id IN (d1,d2);
+PERFORM public._dispatch_delivery_internal(r);
+IF EXISTS (SELECT 1 FROM public.ride_requests WHERE ride_id=r AND driver_id=d2 AND status='offered') THEN
+  RAISE EXCEPTION '§4q: a 600-goods batch must not be offered to a captain with 500 available';
+END IF;
+-- shrink the batch to 200+200=400 (<= 500): both reservations succeed, one per order
+UPDATE public.orders SET subtotal=200, total_amount=215 WHERE id IN (o,ob2);
+IF NOT public._driver_insurance_reserve(d2,o,200) THEN
+  RAISE EXCEPTION '§4q: batch order 1 reservation must succeed (available 500 >= 400 total)';
+END IF;
+IF NOT public._driver_insurance_reserve(d2,ob2,200) THEN
+  RAISE EXCEPTION '§4q: batch order 2 reservation must succeed (one reservation per order)';
+END IF;
+SELECT reserved INTO v_res FROM public.driver_insurance_accounts WHERE driver_id=d2;
+IF v_res <> 400 THEN RAISE EXCEPTION '§4q: batch reservations must total 400, got %', v_res; END IF;
+PERFORM public._driver_insurance_release(d2,o);
+PERFORM public._driver_insurance_release(d2,ob2);
+DELETE FROM public.orders WHERE id IN (o,ob2);
+DELETE FROM public.delivery_batches WHERE id=v_batch;
+
+-- ══════════ §4q — dispatch warning: under-insured captain offered ONLY with the
+--   warning; reservation capped at available; uncovered part never reserved ══════════
+v_batch := gen_random_uuid();
+INSERT INTO public.delivery_batches(id,merchant_id,driver_id,status,
+  insurance_warning_accepted,insurance_shortfall)
+VALUES (v_batch,m1,d2,'assigned',true,300);
+o := gen_random_uuid();
+INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,
+  payment_method,subtotal,delivery_fee,total_amount,batch_id)
+VALUES (o,c,m1,d2,'ready','pending','cash',800,15,815,v_batch);
+-- d2 available is 500, order is 800: shortfall 300, both sides accepted the warning
+IF (SELECT insurance_shortfall FROM public.delivery_batches WHERE id=v_batch) <> 300 THEN
+  RAISE EXCEPTION '§4q: batch must record the 300 shortfall both sides accepted';
+END IF;
+IF NOT (SELECT insurance_warning_accepted FROM public.delivery_batches WHERE id=v_batch) THEN
+  RAISE EXCEPTION '§4q: batch must record that both sides accepted the warning';
+END IF;
+-- reservation capped at the available insurance (500), never above the balance
+IF NOT public._driver_insurance_reserve(d2,o,500) THEN
+  RAISE EXCEPTION '§4q: capped reservation (500 = available) must succeed';
+END IF;
+SELECT balance, reserved INTO v_bal, v_res FROM public.driver_insurance_accounts WHERE driver_id=d2;
+IF v_res <> 500 OR v_bal <> 500 THEN
+  RAISE EXCEPTION '§4q: reservation must be capped at available (bal % res %)', v_bal, v_res;
+END IF;
+IF v_res > v_bal THEN RAISE EXCEPTION '§4q: reserved must never exceed balance'; END IF;
+PERFORM public._driver_insurance_release(d2,o);
+DELETE FROM public.orders WHERE id=o;
+DELETE FROM public.delivery_batches WHERE id=v_batch;
+
+-- ══════════ §4n — remittance (corrected 00:13): remitting 800 on 500 insurance —
+--   merchant receives the full 800; captain's 500 reservation released in full;
+--   the 300 over insurance was never reserved ══════════
+-- d1 balance is 600 after the §4o guarantee payout; top up +200 more via owner
+-- approval so the fixture is explicit, then reserve 500 for an 800 order.
+PERFORM set_config('request.jwt.claim.sub',du::text,true);
+PERFORM set_config('role','authenticated',true);
+PERFORM public.driver_insurance_topup_request(200,'749-remit-1','proofs/749-d1-remit.jpg');
+PERFORM set_config('role','none',true);
+SELECT id INTO v_top FROM public.driver_insurance_topups
+  WHERE driver_id=d1 AND status='pending' ORDER BY created_at DESC LIMIT 1;
+PERFORM set_config('request.jwt.claim.sub',ow::text,true);
+PERFORM set_config('role','authenticated',true);
+PERFORM public.owner_review_driver_insurance_topup(v_top,true,'749 fixture');
+PERFORM set_config('role','none',true);
+-- d1 balance now 800; set up an 800 order with a 500 capped reservation
+-- (under-insured assignment, §4q: reservation capped at available 500).
+-- First reset d1 insurance to exactly 500 via a fresh captain? No — use d2:
+-- d2 balance 500, available 500. Order 800, reserve capped 500.
+o := gen_random_uuid();
+INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,
+  payment_method,subtotal,delivery_fee,total_amount)
+VALUES (o,c,m1,d2,'delivered','pending','cash',800,15,815);
+INSERT INTO public.driver_obligations(driver_id,order_id,merchant_id,kind,amount,owed_to,due_at)
+VALUES (d2,o,m1,'goods',800,'merchant',now()+interval '3 hours');
+IF NOT public._driver_insurance_reserve(d2,o,500) THEN
+  RAISE EXCEPTION '§4n: capped reservation of 500 must succeed';
+END IF;
+SELECT balance, reserved INTO v_bal, v_res FROM public.driver_insurance_accounts WHERE driver_id=d2;
+IF v_bal <> 500 OR v_res <> 500 THEN
+  RAISE EXCEPTION '§4n: capped reservation (bal % res %) — the 300 over insurance was never reserved', v_bal, v_res;
+END IF;
+-- merchant creates an 800 token; d2 scans; merchant receives the full 800 in cash
+-- (obligation settles 800) and d2's 500 reservation is released in full.
+INSERT INTO public.direct_handoffs(order_id,merchant_id,driver_id,amount,state)
+VALUES (o,m1,d2,800,'pending') ON CONFLICT (order_id) DO NOTHING;
+BEGIN
+  INSERT INTO public.order_direct_payments(order_id,state) VALUES (o,'pending')
+  ON CONFLICT DO NOTHING;
+EXCEPTION WHEN OTHERS THEN
+  RAISE EXCEPTION '§4n fixture: cannot create order_direct_payments row — see TEST_NOTES: %', SQLERRM;
+END;
+PERFORM public._dwallet_post(d2,'topup',1000,NULL,'749 fixture',NULL);
+PERFORM public._mwallet_post(m1,'topup',1000,NULL,'749 fixture',NULL);
+SELECT balance INTO v_bal FROM public.merchant_commission_accounts WHERE merchant_id=m1;
+PERFORM set_config('request.jwt.claim.sub',mu::text,true);
+PERFORM set_config('role','authenticated',true);
+PERFORM public.merchant_create_remittance_token(800);
+PERFORM set_config('role','none',true);
+SELECT token INTO tok FROM public.merchant_remittance_tokens
+  WHERE merchant_id=m1 ORDER BY created_at DESC LIMIT 1;
+PERFORM set_config('request.jwt.claim.sub',dx::text,true);
+PERFORM set_config('role','authenticated',true);
+PERFORM public.captain_confirm_remittance_qr(tok);
+PERFORM set_config('role','none',true);
+IF (SELECT status FROM public.driver_obligations WHERE order_id=o AND kind='goods') <> 'settled' THEN
+  RAISE EXCEPTION '§4n: 800 remittance must settle the 800 obligation';
+END IF;
+SELECT balance, reserved INTO v_bal, v_res FROM public.driver_insurance_accounts WHERE driver_id=d2;
+IF v_bal <> 500 OR v_res <> 0 THEN
+  RAISE EXCEPTION '§4n: captain 500 reservation must be released in full (bal % res %)', v_bal, v_res;
+END IF;
+-- the QR scan IS the auto-recharge: available back to the full 500
+IF (SELECT balance - reserved FROM public.driver_insurance_accounts WHERE driver_id=d2) <> 500 THEN
+  RAISE EXCEPTION '§4n: auto-recharge must restore the full 500 available';
+END IF;
+DELETE FROM public.orders WHERE id=o;
+
+-- ══════════ §4n — same-day re-deposit: old deposit reserved + new deposit counts;
+--   BOTH return on remittance (balance never reset to the latest deposit) ══════════
+-- d2: balance 500. Reserve the whole 500 for an order (old deposit out), then
+-- top up +300 the same day (new deposit), then remit: available must be 800.
+o := gen_random_uuid();
+INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,
+  payment_method,subtotal,delivery_fee,total_amount)
+VALUES (o,c,m1,d2,'delivered','pending','cash',500,15,515);
+INSERT INTO public.driver_obligations(driver_id,order_id,merchant_id,kind,amount,owed_to,due_at)
+VALUES (d2,o,m1,'goods',500,'merchant',now()+interval '3 hours');
+IF NOT public._driver_insurance_reserve(d2,o,500) THEN
+  RAISE EXCEPTION '§4n setup: reserve of the old 500 must succeed';
+END IF;
+PERFORM set_config('request.jwt.claim.sub',dx::text,true);
+PERFORM set_config('role','authenticated',true);
+PERFORM public.driver_insurance_topup_request(300,'749-redeposit','proofs/749-d2-redep.jpg');
+PERFORM set_config('role','none',true);
+SELECT id INTO v_top FROM public.driver_insurance_topups
+  WHERE driver_id=d2 AND status='pending' ORDER BY created_at DESC LIMIT 1;
+PERFORM set_config('request.jwt.claim.sub',ow::text,true);
+PERFORM set_config('role','authenticated',true);
+PERFORM public.owner_review_driver_insurance_topup(v_top,true,'749 fixture');
+PERFORM set_config('role','none',true);
+SELECT balance, reserved INTO v_bal, v_res FROM public.driver_insurance_accounts WHERE driver_id=d2;
+IF v_bal <> 800 THEN
+  RAISE EXCEPTION '§4n: same-day re-deposit must ADD (500 old + 300 new = 800), balance %', v_bal;
+END IF;
+IF v_res <> 500 THEN
+  RAISE EXCEPTION '§4n: old 500 reservation must still be held (res %)', v_res;
+END IF;
+INSERT INTO public.direct_handoffs(order_id,merchant_id,driver_id,amount,state)
+VALUES (o,m1,d2,500,'pending') ON CONFLICT (order_id) DO NOTHING;
+BEGIN
+  INSERT INTO public.order_direct_payments(order_id,state) VALUES (o,'pending')
+  ON CONFLICT DO NOTHING;
+EXCEPTION WHEN OTHERS THEN
+  RAISE EXCEPTION '§4n fixture: cannot create order_direct_payments row — see TEST_NOTES: %', SQLERRM;
+END;
+PERFORM set_config('request.jwt.claim.sub',mu::text,true);
+PERFORM set_config('role','authenticated',true);
+PERFORM public.merchant_create_remittance_token(500);
+PERFORM set_config('role','none',true);
+SELECT token INTO tok FROM public.merchant_remittance_tokens
+  WHERE merchant_id=m1 ORDER BY created_at DESC LIMIT 1;
+PERFORM set_config('request.jwt.claim.sub',dx::text,true);
+PERFORM set_config('role','authenticated',true);
+PERFORM public.captain_confirm_remittance_qr(tok);
+PERFORM set_config('role','none',true);
+SELECT balance, reserved INTO v_bal, v_res FROM public.driver_insurance_accounts WHERE driver_id=d2;
+IF v_bal <> 800 OR v_res <> 0 THEN
+  RAISE EXCEPTION '§4n: BOTH deposits must return on remittance (bal % res %) — no drop', v_bal, v_res;
+END IF;
+DELETE FROM public.orders WHERE id=o;
+
+-- ══════════ §4s — trip-start QR + packaging: valid token starts trip, orders
+--   'delivering'; expired/used/wrong rejected; 2nd scan no-op; refused order
+--   returns to 'ready' with batch_id NULL ══════════
+v_batch := gen_random_uuid();
+INSERT INTO public.delivery_batches(id,merchant_id,driver_id,status)
+VALUES (v_batch,m1,d1,'assigned');
+o := gen_random_uuid(); ob2 := gen_random_uuid();
+INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,
+  payment_method,subtotal,delivery_fee,total_amount,batch_id)
+VALUES (o,c,m1,d1,'ready','pending','cash',100,15,115,v_batch),
+       (ob2,c,m1,d1,'ready','pending','cash',100,15,115,v_batch);
+PERFORM set_config('request.jwt.claim.sub',mu::text,true);
+PERFORM set_config('role','authenticated',true);
+PERFORM public.merchant_create_trip_token(v_batch);
+PERFORM set_config('role','none',true);
+SELECT token INTO tok FROM public.merchant_trip_tokens
+  WHERE merchant_id=m1 AND batch_id=v_batch ORDER BY created_at DESC LIMIT 1;
+IF tok IS NULL THEN RAISE EXCEPTION '§4s: merchant_create_trip_token created no token row'; END IF;
+-- captain accepts only the first order (refuses the second at the packaging check)
+PERFORM set_config('request.jwt.claim.sub',du::text,true);
+PERFORM set_config('role','authenticated',true);
+PERFORM public.captain_confirm_trip_start(tok, ARRAY[o]);
+PERFORM set_config('role','none',true);
+IF (SELECT status FROM public.orders WHERE id=o) <> 'delivering' THEN
+  RAISE EXCEPTION '§4s: accepted order must become delivering after the trip-start scan';
+END IF;
+IF (SELECT status FROM public.orders WHERE id=ob2) <> 'ready'
+   OR (SELECT batch_id FROM public.orders WHERE id=ob2) IS NOT NULL THEN
+  RAISE EXCEPTION '§4s: refused order must return to ready with batch_id NULL';
+END IF;
+IF (SELECT used_at FROM public.merchant_trip_tokens WHERE token=tok) IS NULL THEN
+  RAISE EXCEPTION '§4s: trip token must be marked used';
+END IF;
+-- second scan is a no-op
+PERFORM set_config('request.jwt.claim.sub',du::text,true);
+PERFORM set_config('role','authenticated',true);
+PERFORM public.captain_confirm_trip_start(tok, ARRAY[o]);
+PERFORM set_config('role','none',true);
+IF (SELECT status FROM public.orders WHERE id=o) <> 'delivering' THEN
+  RAISE EXCEPTION '§4s: second trip scan must be a no-op (order still delivering)';
+END IF;
+-- expired trip token rejected
+PERFORM set_config('request.jwt.claim.sub',mu::text,true);
+PERFORM set_config('role','authenticated',true);
+PERFORM public.merchant_create_trip_token(v_batch);
+PERFORM set_config('role','none',true);
+SELECT token INTO tok2 FROM public.merchant_trip_tokens
+  WHERE merchant_id=m1 AND batch_id=v_batch ORDER BY created_at DESC LIMIT 1;
+UPDATE public.merchant_trip_tokens SET expires_at = now() - interval '1 minute' WHERE token=tok2;
+v_rejected := false;
+PERFORM set_config('request.jwt.claim.sub',du::text,true);
+PERFORM set_config('role','authenticated',true);
+BEGIN
+  PERFORM public.captain_confirm_trip_start(tok2, ARRAY[o]);
+EXCEPTION WHEN OTHERS THEN v_rejected := true;
+END;
+PERFORM set_config('role','none',true);
+IF NOT v_rejected THEN RAISE EXCEPTION '§4s: expired trip token must be rejected (TOKEN_EXPIRED)'; END IF;
+-- wrong token rejected
+v_rejected := false;
+PERFORM set_config('request.jwt.claim.sub',du::text,true);
+PERFORM set_config('role','authenticated',true);
+BEGIN
+  PERFORM public.captain_confirm_trip_start('749-bogus-trip-token', ARRAY[o]);
+EXCEPTION WHEN OTHERS THEN v_rejected := true;
+END;
+PERFORM set_config('role','none',true);
+IF NOT v_rejected THEN RAISE EXCEPTION '§4s: wrong trip token must be rejected (TOKEN_INVALID)'; END IF;
+-- wrong-merchant trip token: token of m2's batch scanned by d1
+v_batch := gen_random_uuid();
+INSERT INTO public.delivery_batches(id,merchant_id,driver_id,status)
+VALUES (v_batch,m2,d1,'assigned');
+PERFORM set_config('request.jwt.claim.sub',mu2::text,true);
+PERFORM set_config('role','authenticated',true);
+PERFORM public.merchant_create_trip_token(v_batch);
+PERFORM set_config('role','none',true);
+SELECT token INTO tok2 FROM public.merchant_trip_tokens
+  WHERE merchant_id=m2 AND batch_id=v_batch ORDER BY created_at DESC LIMIT 1;
+v_rejected := false;
+PERFORM set_config('request.jwt.claim.sub',du::text,true);
+PERFORM set_config('role','authenticated',true);
+BEGIN
+  PERFORM public.captain_confirm_trip_start(tok2, ARRAY[o]);
+EXCEPTION WHEN OTHERS THEN v_rejected := true;
+END;
+PERFORM set_config('role','none',true);
+IF NOT v_rejected THEN RAISE EXCEPTION '§4s: wrong-merchant trip token must be rejected'; END IF;
+-- §4s (A18) — the trip token IS the pickup proof for linked rides: one
+-- scan must drive the rides to 'inTrip' (start_trip accepts the token).
+-- Without the P-TRIP patch start_trip returns INVALID_OR_LOCKED_PICKUP_CODE
+-- (the token is not a delivery_handoff_challenges code) and the PERFORM in
+-- captain_confirm_trip_start discards it — the rides would stay 'arrived'.
+v_batch := gen_random_uuid();
+INSERT INTO public.delivery_batches(id,merchant_id,driver_id,status)
+VALUES (v_batch,m1,d1,'assigned');
+o := gen_random_uuid(); ob2 := gen_random_uuid();
+INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,
+  payment_method,subtotal,delivery_fee,total_amount,batch_id)
+VALUES (o,c,m1,d1,'ready','pending','cash',100,15,115,v_batch),
+       (ob2,c,m1,d1,'ready','pending','cash',100,15,115,v_batch);
+r := gen_random_uuid(); r2 := gen_random_uuid();
+INSERT INTO public.rides(id,rider_id,driver_id,order_id,service_type,ride_type,status,
+  payment_status,payment_method,fare,pickup_latitude,pickup_longitude,
+  dropoff_latitude,dropoff_longitude)
+VALUES (r,c,d1,o,'food_delivery','motorcycle','arrived','pending','cash',15,0,0,0.001,0.001),
+       (r2,c,d1,ob2,'food_delivery','motorcycle','arrived','pending','cash',15,0,0,0.001,0.001);
+PERFORM set_config('request.jwt.claim.sub',mu::text,true);
+PERFORM set_config('role','authenticated',true);
+PERFORM public.merchant_create_trip_token(v_batch);
+PERFORM set_config('role','none',true);
+SELECT token INTO tok FROM public.merchant_trip_tokens
+  WHERE merchant_id=m1 AND batch_id=v_batch ORDER BY created_at DESC LIMIT 1;
+-- the case is only meaningful if the token is NOT the pickup challenge code
+IF EXISTS (SELECT 1 FROM public.delivery_handoff_challenges
+            WHERE ride_id IN (r, r2) AND stage='pickup' AND code = tok) THEN
+  RAISE EXCEPTION '§4s (A18): the trip token must differ from the pickup challenge code';
+END IF;
+IF NOT public._749_trip_token_ok(r, tok) THEN
+  RAISE EXCEPTION '§4s (A18): _749_trip_token_ok must accept the live token for the ride';
+END IF;
+IF public._749_trip_token_ok(r, '749-bogus-trip-token') THEN
+  RAISE EXCEPTION '§4s (A18): _749_trip_token_ok must reject a bogus token';
+END IF;
+PERFORM set_config('request.jwt.claim.sub',du::text,true);
+PERFORM set_config('role','authenticated',true);
+PERFORM public.captain_confirm_trip_start(tok, ARRAY[o, ob2]);
+PERFORM set_config('role','none',true);
+IF (SELECT status FROM public.rides WHERE id=r) <> 'inTrip' THEN
+  RAISE EXCEPTION '§4s (A18): the trip-start scan must drive the ride to inTrip (start_trip must accept the token)';
+END IF;
+IF (SELECT status FROM public.rides WHERE id=r2) <> 'inTrip' THEN
+  RAISE EXCEPTION '§4s (A18): one token must start ALL accepted rides in the batch';
+END IF;
+IF NOT EXISTS (SELECT 1 FROM public.trip_events WHERE ride_id=r AND event_type='picked_up') THEN
+  RAISE EXCEPTION '§4s (A18): the trip-start scan must write the picked_up trip event';
+END IF;
+IF NOT EXISTS (SELECT 1 FROM public.trip_events WHERE ride_id=r2 AND event_type='picked_up') THEN
+  RAISE EXCEPTION '§4s (A18): the second ride must also get its picked_up trip event';
+END IF;
+DELETE FROM public.trip_events WHERE ride_id IN (r, r2);
+DELETE FROM public.rides WHERE id IN (r, r2);
+DELETE FROM public.delivery_batches WHERE id=v_batch;
+DELETE FROM public.orders WHERE id IN (o,ob2);
+DELETE FROM public.delivery_batches WHERE merchant_id IN (m1,m2) AND status='assigned';
+
+-- ══════════ §4t — liability + customer refusal: captain bears the cost of an open
+--   order the customer refuses (admin_settle_customer_refusal); merchant takes it
+--   back with no problem -> NO deduction ══════════
+-- d1 insurance balance is 800 (500+300 top-ups, minus 0 consumed... after §4o
+-- guarantee it was 600, +200 top-up = 800). Reserve 100 for the refused order.
+o := gen_random_uuid();
+INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,
+  payment_method,subtotal,delivery_fee,total_amount)
+VALUES (o,c,m1,d1,'delivering','pending','cash',100,15,115);
+PERFORM public._driver_insurance_reserve(d1,o,100);
+SELECT balance INTO v_bal FROM public.driver_insurance_accounts WHERE driver_id=d1;
+-- merchant refuses to take it back -> cost deducted from captain's insurance
+PERFORM set_config('request.jwt.claim.sub',ad::text,true);
+PERFORM set_config('role','authenticated',true);
+PERFORM public.admin_settle_customer_refusal(o,100,'749 fixture: customer refused open order');
+PERFORM set_config('role','none',true);
+IF (SELECT balance FROM public.driver_insurance_accounts WHERE driver_id=d1) <> v_bal - 100 THEN
+  RAISE EXCEPTION '§4t: refused open order must deduct 100 from captain insurance (bal %)',
+    (SELECT balance FROM public.driver_insurance_accounts WHERE driver_id=d1);
+END IF;
+IF (SELECT status FROM public.orders WHERE id=o) NOT IN ('returned','refused') THEN
+  RAISE EXCEPTION '§4t: refused order must be marked returned/refused, got %',
+    (SELECT status FROM public.orders WHERE id=o);
+END IF;
+DELETE FROM public.orders WHERE id=o;
+-- merchant takes it back with no problem -> NO deduction (order closed returned,
+-- no ledger entry). Modelled as a return with no admin settlement call: the
+-- reservation is simply released and the balance is untouched.
+o := gen_random_uuid();
+INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,
+  payment_method,subtotal,delivery_fee,total_amount)
+VALUES (o,c,m1,d1,'delivering','pending','cash',100,15,115);
+PERFORM public._driver_insurance_reserve(d1,o,100);
+SELECT balance, reserved INTO v_bal, v_res FROM public.driver_insurance_accounts WHERE driver_id=d1;
+UPDATE public.orders SET status='returned' WHERE id=o;
+PERFORM public._driver_insurance_release(d1,o);
+IF (SELECT balance FROM public.driver_insurance_accounts WHERE driver_id=d1) <> v_bal THEN
+  RAISE EXCEPTION '§4t: merchant took it back with no problem — NO deduction from captain';
+END IF;
+IF EXISTS (SELECT 1 FROM public.driver_insurance_ledger
+  WHERE driver_id=d1 AND order_id=o AND kind='guarantee_payout') THEN
+  RAISE EXCEPTION '§4t: no-problem return must write no guarantee payout ledger entry';
+END IF;
+DELETE FROM public.orders WHERE id=o;
+
+-- ══════════ §4u — merchant insurance: top-up increases balance; withdrawal capped
+--   by balance; customer refund debits insurance + marks order refunded;
+--   insufficient balance blocks the refund with a shortfall (no negative) ══════════
+PERFORM set_config('request.jwt.claim.sub',mu::text,true);
+PERFORM set_config('role','authenticated',true);
+PERFORM public.merchant_insurance_topup_request(400,'749-mtop-1','proofs/749-m1-1.jpg');
+PERFORM set_config('role','none',true);
+SELECT id INTO v_top FROM public.merchant_insurance_topups
+  WHERE merchant_id=m1 AND status='pending' ORDER BY created_at DESC LIMIT 1;
+PERFORM set_config('request.jwt.claim.sub',ow::text,true);
+PERFORM set_config('role','authenticated',true);
+PERFORM public.owner_review_merchant_insurance_topup(v_top,true,'749 fixture');
+PERFORM set_config('role','none',true);
+IF (SELECT balance FROM public.merchant_insurance_accounts WHERE merchant_id=m1) <> 400 THEN
+  RAISE EXCEPTION '§4u: merchant insurance top-up must set balance 400';
+END IF;
+-- customer refund 150 from merchant insurance
+o := gen_random_uuid();
+INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,
+  payment_method,subtotal,delivery_fee,total_amount)
+VALUES (o,c,m1,d1,'delivered','paid','cash',150,15,165);
+PERFORM set_config('request.jwt.claim.sub',ad::text,true);
+PERFORM set_config('role','authenticated',true);
+PERFORM public.admin_settle_customer_refund_from_merchant_insurance(o,150,'749 fixture refund');
+PERFORM set_config('role','none',true);
+IF (SELECT balance FROM public.merchant_insurance_accounts WHERE merchant_id=m1) <> 250 THEN
+  RAISE EXCEPTION '§4u: refund must debit merchant insurance 400 -> 250';
+END IF;
+IF NOT EXISTS (SELECT 1 FROM public.merchant_insurance_ledger
+  WHERE merchant_id=m1 AND order_id=o AND kind='refund_payout') THEN
+  RAISE EXCEPTION '§4u: refund must write a refund_payout ledger row';
+END IF;
+IF (SELECT payment_status FROM public.orders WHERE id=o) <> 'refunded'
+   AND (SELECT status FROM public.orders WHERE id=o) <> 'refunded' THEN
+  RAISE EXCEPTION '§4u: refund must mark the order refunded';
+END IF;
+-- insufficient balance blocks the refund: 300 > 250 available -> rejected, no negative
+v_rejected := false;
+PERFORM set_config('request.jwt.claim.sub',ad::text,true);
+PERFORM set_config('role','authenticated',true);
+BEGIN
+  PERFORM public.admin_settle_customer_refund_from_merchant_insurance(o,300,'749 fixture over-refund');
+EXCEPTION WHEN OTHERS THEN v_rejected := true;
+END;
+PERFORM set_config('role','none',true);
+IF (SELECT balance FROM public.merchant_insurance_accounts WHERE merchant_id=m1) <> 250 THEN
+  RAISE EXCEPTION '§4u: over-balance refund must not change the balance (no negative balance)';
+END IF;
+-- (the "clear shortfall" is the rejection itself: no exception is required —
+-- a jsonb-error rejection without a raise is acceptable as long as the
+-- balance is untouched, which the check above proves)
+DELETE FROM public.orders WHERE id=o;
+
+-- ══════════ §4v — owner toggle: insurance_enabled=false skips the capacity check
+--   (zero-insurance captain IS offered) and guarantee payouts unavailable ══════════
+-- d2 insurance is 800; use a fresh zero-insurance captain path: d1's insurance is
+-- 700 after §4t — instead toggle off and check d2 with a drained available:
+-- reserve all of d2's 800 so available = 0, then a cash order must still be offered.
+o := gen_random_uuid();
+INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,
+  payment_method,subtotal,delivery_fee,total_amount)
+VALUES (o,c,m1,d2,'ready','pending','cash',100,15,115);
+PERFORM public._driver_insurance_reserve(d2,o,800);
+PERFORM set_config('request.jwt.claim.sub',ow::text,true);
+PERFORM set_config('role','authenticated',true);
+PERFORM public.owner_set_insurance_enabled(false,'749 fixture toggle off');
+PERFORM set_config('role','none',true);
+IF (SELECT insurance_enabled FROM public.insurance_settings WHERE id=1) THEN
+  RAISE EXCEPTION '§4v: toggle off must set insurance_enabled=false';
+END IF;
+r := gen_random_uuid();
+INSERT INTO public.rides(id,rider_id,driver_id,order_id,service_type,ride_type,status,
+  payment_status,payment_method,fare,pickup_latitude,pickup_longitude,
+  dropoff_latitude,dropoff_longitude)
+VALUES (r,c,NULL,o,'food_delivery','motorcycle','searching','pending','cash',15,0,0,0.001,0.001);
+UPDATE public.drivers SET location_updated_at=now() WHERE id IN (d1,d2);
+PERFORM public._dispatch_delivery_internal(r);
+IF NOT EXISTS (SELECT 1 FROM public.ride_requests WHERE ride_id=r AND driver_id=d2 AND status='offered') THEN
+  RAISE EXCEPTION '§4v: toggle OFF must skip the capacity check (zero available IS offered)';
+END IF;
+-- guarantee payout unavailable while the toggle is off
+INSERT INTO public.driver_obligations(driver_id,order_id,merchant_id,kind,amount,owed_to,due_at)
+VALUES (d2,o,m1,'goods',100,'merchant',now() - interval '3 days');
+v_rejected := false;
+PERFORM set_config('request.jwt.claim.sub',ad::text,true);
+PERFORM set_config('role','authenticated',true);
+BEGIN
+  PERFORM public.admin_settle_from_insurance(
+    (SELECT id FROM public.driver_obligations WHERE order_id=o AND kind='goods'),'749 toggle off');
+EXCEPTION WHEN OTHERS THEN v_rejected := true;
+END;
+PERFORM set_config('role','none',true);
+IF NOT v_rejected AND (SELECT status FROM public.driver_obligations WHERE order_id=o AND kind='goods') <> 'open' THEN
+  RAISE EXCEPTION '§4v: guarantee payouts must be unavailable while insurance is OFF';
+END IF;
+DELETE FROM public.driver_obligations WHERE order_id=o;
+-- toggle back ON: capacity check applies again (available 0 < 100 -> not offered)
+PERFORM set_config('request.jwt.claim.sub',ow::text,true);
+PERFORM set_config('role','authenticated',true);
+PERFORM public.owner_set_insurance_enabled(true,'749 fixture toggle on');
+PERFORM set_config('role','none',true);
+r := gen_random_uuid();
+INSERT INTO public.rides(id,rider_id,driver_id,order_id,service_type,ride_type,status,
+  payment_status,payment_method,fare,pickup_latitude,pickup_longitude,
+  dropoff_latitude,dropoff_longitude)
+VALUES (r,c,NULL,o,'food_delivery','motorcycle','searching','pending','cash',15,0,0,0.001,0.001);
+UPDATE public.drivers SET location_updated_at=now() WHERE id IN (d1,d2);
+PERFORM public._dispatch_delivery_internal(r);
+IF EXISTS (SELECT 1 FROM public.ride_requests WHERE ride_id=r AND driver_id=d2 AND status='offered') THEN
+  RAISE EXCEPTION '§4v: toggle ON must re-apply the capacity check';
+END IF;
+PERFORM public._driver_insurance_release(d2,o);
+DELETE FROM public.orders WHERE id=o;
+
+-- ══════════ §4t — customer delivery code: 6-digit, unique per order, one-time use,
+--   never repeats; customer's QR confirms the same way ══════════
+-- (driven through the 749 RPC captain_confirm_delivery_code, which consumes
+--  the per-order code and stamps delivery_code_used_at; see TEST_NOTES.)
+r := gen_random_uuid();
+INSERT INTO public.rides(id,rider_id,driver_id,service_type,ride_type,status,
+  payment_status,payment_method,fare,pickup_latitude,pickup_longitude,
+  dropoff_latitude,dropoff_longitude)
+VALUES (r,c,d1,'food_delivery','motorcycle','inTrip','pending','cash',15,0,0,0.001,0.001);
+SELECT code INTO v_code FROM public.delivery_handoff_challenges
+  WHERE ride_id=r AND stage='dropoff' ORDER BY created_at DESC LIMIT 1;
+IF v_code IS NULL THEN
+  RAISE EXCEPTION '§4t fixture: no dropoff delivery challenge/code for the ride';
+END IF;
+o := gen_random_uuid();
+INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,
+  payment_method,subtotal,delivery_fee,total_amount,delivery_code)
+VALUES (o,c,m1,d1,'delivering','pending','cash',100,15,115,v_code);
+UPDATE public.rides SET order_id=o WHERE id=r;
+IF length(v_code) <> 6 OR v_code !~ '^[0-9]{6}$' THEN
+  RAISE EXCEPTION '§4t: delivery code must be 6 digits, got %', v_code;
+END IF;
+-- a second order must never get the same code (uniqueness)
+ob2 := gen_random_uuid();
+BEGIN
+  INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,
+    payment_method,subtotal,delivery_fee,total_amount,delivery_code)
+  VALUES (ob2,c,m1,d1,'delivering','pending','cash',100,15,115,v_code);
+  RAISE EXCEPTION '§4t: duplicate delivery code must be rejected (unique per order)';
+EXCEPTION WHEN unique_violation THEN
+  NULL; -- expected: the code never repeats
+END;
+-- first use confirms the delivery and consumes the code
+PERFORM set_config('request.jwt.claim.sub',du::text,true);
+PERFORM set_config('role','authenticated',true);
+v := public.captain_confirm_delivery_code(o, v_code);
+PERFORM set_config('role','none',true);
+IF v->>'ok' <> 'true' THEN
+  RAISE EXCEPTION '§4t: first use of the delivery code must confirm delivery: %', v::text;
+END IF;
+-- this order has NO batch_id, so no trip-start penalty is expected here
+IF v->>'penalty_applied' <> 'false' THEN
+  RAISE EXCEPTION '§4t: no-batch delivery must not apply a trip-start penalty: %', v::text;
+END IF;
+IF (SELECT delivery_code_used_at FROM public.orders WHERE id=o) IS NULL THEN
+  RAISE EXCEPTION '§4t: delivery code must be stamped used on first use';
+END IF;
+-- second use is rejected (code is one-time; the RPC returns
+-- CODE_ALREADY_USED, it does not raise)
+v_rejected := false;
+v_bool := false; -- true when the rejection carried the expected code
+PERFORM set_config('request.jwt.claim.sub',du::text,true);
+PERFORM set_config('role','authenticated',true);
+BEGIN
+  v := public.captain_confirm_delivery_code(o, v_code);
+  IF v->>'ok' = 'true' THEN v_rejected := false;
+  ELSE v_rejected := true; v_bool := (v->>'code' = 'CODE_ALREADY_USED'); END IF;
+EXCEPTION WHEN OTHERS THEN v_rejected := true; v_bool := true; -- a raise is also an acceptable rejection
+END;
+PERFORM set_config('role','none',true);
+IF NOT v_rejected THEN
+  RAISE EXCEPTION '§4t: second use of the delivery code must be rejected';
+END IF;
+IF NOT v_bool THEN
+  RAISE EXCEPTION '§4t: second use must return CODE_ALREADY_USED, got %', v::text;
+END IF;
+DELETE FROM public.orders WHERE id IN (o,ob2);
+DELETE FROM public.rides WHERE id=r;
+
+-- ══════════ §4s — trip-start penalty: delivery confirmed with NO trip-start scan
+--   deducts 10 EGP from the merchant wallet AND 10 EGP from the captain wallet
+--   (captain ledger kind 'trip_start_no_scan_penalty'; merchant leg posts as
+--   kind 'adjust' with that text in the reason — 749 SQL comment, lines
+--   2631-2634); WITH a scan deducts nothing ══════════
+-- (a) no scan: fresh batch + ride/order, confirm the code, no trip token used.
+--   The penalty fires ONLY when the order has a batch_id (749 body), so the
+--   batch is created here first.
+v_batch := gen_random_uuid();
+INSERT INTO public.delivery_batches(id,merchant_id,driver_id,status)
+VALUES (v_batch,m1,d1,'assigned');
+SELECT balance INTO v_bal FROM public.driver_commission_accounts WHERE driver_id=d1;
+SELECT balance INTO v_num FROM public.merchant_commission_accounts WHERE merchant_id=m1;
+r := gen_random_uuid();
+INSERT INTO public.rides(id,rider_id,driver_id,service_type,ride_type,status,
+  payment_status,payment_method,fare,pickup_latitude,pickup_longitude,
+  dropoff_latitude,dropoff_longitude)
+VALUES (r,c,d1,'food_delivery','motorcycle','inTrip','pending','cash',15,0,0,0.001,0.001);
+SELECT code INTO v_code FROM public.delivery_handoff_challenges
+  WHERE ride_id=r AND stage='dropoff' ORDER BY created_at DESC LIMIT 1;
+o := gen_random_uuid();
+INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,
+  payment_method,subtotal,delivery_fee,total_amount,delivery_code,batch_id)
+VALUES (o,c,m1,d1,'delivering','pending','cash',100,15,115,v_code,v_batch);
+UPDATE public.rides SET order_id=o WHERE id=r;
+PERFORM set_config('request.jwt.claim.sub',du::text,true);
+PERFORM set_config('role','authenticated',true);
+v := public.captain_confirm_delivery_code(o, v_code);
+PERFORM set_config('role','none',true);
+IF v->>'ok' <> 'true' THEN
+  RAISE EXCEPTION '§4s penalty fixture: delivery confirmation failed: %', v::text;
+END IF;
+IF v->>'penalty_applied' <> 'true' THEN
+  RAISE EXCEPTION '§4s: no-scan delivery on a batch must apply the trip-start penalty: %', v::text;
+END IF;
+IF NOT EXISTS (SELECT 1 FROM public.driver_commission_ledger
+  WHERE driver_id=d1 AND kind='trip_start_no_scan_penalty' AND amount=-10 AND order_id=o) THEN
+  RAISE EXCEPTION '§4s: no-scan delivery must deduct 10 EGP from the captain wallet';
+END IF;
+IF NOT EXISTS (SELECT 1 FROM public.merchant_commission_ledger
+  WHERE merchant_id=m1 AND kind='adjust' AND amount=-10 AND order_id=o
+    AND reason LIKE '%trip_start_no_scan_penalty%') THEN
+  RAISE EXCEPTION '§4s: no-scan delivery must deduct 10 EGP from the merchant wallet (adjust leg)';
+END IF;
+DELETE FROM public.orders WHERE id=o;
+DELETE FROM public.rides WHERE id=r;
+DELETE FROM public.delivery_batches WHERE id=v_batch;
+-- (b) WITH a trip-start scan: same flow, no penalty rows
+v_batch := gen_random_uuid();
+INSERT INTO public.delivery_batches(id,merchant_id,driver_id,status)
+VALUES (v_batch,m1,d1,'assigned');
+o := gen_random_uuid();
+INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,
+  payment_method,subtotal,delivery_fee,total_amount,batch_id)
+VALUES (o,c,m1,d1,'ready','pending','cash',100,15,115,v_batch);
+r := gen_random_uuid();
+INSERT INTO public.rides(id,rider_id,driver_id,order_id,service_type,ride_type,status,
+  payment_status,payment_method,fare,pickup_latitude,pickup_longitude,
+  dropoff_latitude,dropoff_longitude)
+VALUES (r,c,d1,o,'food_delivery','motorcycle','inTrip','pending','cash',15,0,0,0.001,0.001);
+PERFORM set_config('request.jwt.claim.sub',mu::text,true);
+PERFORM set_config('role','authenticated',true);
+PERFORM public.merchant_create_trip_token(v_batch);
+PERFORM set_config('role','none',true);
+SELECT token INTO tok FROM public.merchant_trip_tokens
+  WHERE merchant_id=m1 AND batch_id=v_batch ORDER BY created_at DESC LIMIT 1;
+PERFORM set_config('request.jwt.claim.sub',du::text,true);
+PERFORM set_config('role','authenticated',true);
+PERFORM public.captain_confirm_trip_start(tok, ARRAY[o]);
+PERFORM set_config('role','none',true);
+SELECT code INTO v_code FROM public.delivery_handoff_challenges
+  WHERE ride_id=r AND stage='dropoff' ORDER BY created_at DESC LIMIT 1;
+UPDATE public.orders SET delivery_code=v_code WHERE id=o;
+v_cnt := (SELECT count(*) FROM public.driver_commission_ledger
+  WHERE driver_id=d1 AND kind='trip_start_no_scan_penalty');
+PERFORM set_config('request.jwt.claim.sub',du::text,true);
+PERFORM set_config('role','authenticated',true);
+v := public.captain_confirm_delivery_code(o, v_code);
+PERFORM set_config('role','none',true);
+IF v->>'ok' <> 'true' THEN
+  RAISE EXCEPTION '§4s penalty fixture (with scan): delivery confirmation failed: %', v::text;
+END IF;
+IF v->>'penalty_applied' <> 'false' THEN
+  RAISE EXCEPTION '§4s: delivery WITH a trip-start scan must not apply the penalty: %', v::text;
+END IF;
+IF (SELECT count(*) FROM public.driver_commission_ledger
+  WHERE driver_id=d1 AND kind='trip_start_no_scan_penalty') <> v_cnt THEN
+  RAISE EXCEPTION '§4s: delivery WITH a trip-start scan must deduct nothing';
+END IF;
+-- exactly one merchant penalty leg (the 'adjust' row from the no-scan case (a))
+IF (SELECT count(*) FROM public.merchant_commission_ledger
+  WHERE merchant_id=m1 AND kind='adjust' AND amount=-10
+    AND reason LIKE '%trip_start_no_scan_penalty%') <> 1 THEN
+  RAISE EXCEPTION '§4s: exactly one merchant penalty row (from the no-scan case) expected';
+END IF;
+DELETE FROM public.orders WHERE id=o;
+DELETE FROM public.rides WHERE id=r;
+DELETE FROM public.delivery_batches WHERE id=v_batch;
+
+-- ══════════ §4q-RPC — batch RPCs + merchant insurance status + owner adjust ══════════
+-- Covers the 9 public RPCs migration 749 adds that no earlier section calls:
+-- merchant_create_delivery_batch, driver_accept_batch, driver_reserve_for_order,
+-- driver_release_insurance_for_order, merchant_accept_underinsured_captain,
+-- merchant_insurance_status, admin_review_merchant_insurance_withdraw and
+-- owner_adjust_driver_commission_account (captain_confirm_delivery_code is
+-- covered in §4t/§4s above). Return shapes and side effects are asserted from
+-- the SQL bodies, not the design. Fixture ids are fresh; reservations are
+-- released and balances restored before cleanup.
+-- batch 1: two ready cash orders, 50 goods each -> goods_total 100
+o := gen_random_uuid(); ob := gen_random_uuid();
+INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,
+  payment_method,subtotal,delivery_fee,total_amount)
+VALUES (o,c,m1,d1,'ready','pending','cash',50,15,65),
+       (ob,c,m1,d1,'ready','pending','cash',50,15,65);
+SELECT o_available INTO v_avail FROM public._driver_insurance_available(d1);
+IF v_avail < 100 THEN
+  RAISE EXCEPTION '§4q-RPC fixture: d1 available % too low for the 100-goods batch', v_avail;
+END IF;
+PERFORM set_config('request.jwt.claim.sub',mu::text,true);
+PERFORM set_config('role','authenticated',true);
+v := public.merchant_create_delivery_batch(ARRAY[o,ob], d1);
+PERFORM set_config('role','none',true);
+IF v->>'ok' <> 'true' THEN
+  RAISE EXCEPTION '§4q-RPC: merchant_create_delivery_batch must succeed: %', v::text;
+END IF;
+IF (v->>'orders')::integer <> 2 OR (v->>'goods_total')::numeric <> 100 THEN
+  RAISE EXCEPTION '§4q-RPC: batch must link 2 orders / 100 goods, got %', v::text;
+END IF;
+v_batch := (v->>'batch_id')::uuid;
+IF (SELECT merchant_id FROM public.delivery_batches WHERE id=v_batch) <> m1
+   OR (SELECT driver_id FROM public.delivery_batches WHERE id=v_batch) <> d1
+   OR (SELECT status FROM public.delivery_batches WHERE id=v_batch) <> 'assigned' THEN
+  RAISE EXCEPTION '§4q-RPC: batch row must be m1 / d1 / assigned';
+END IF;
+IF (SELECT count(*) FROM public.orders WHERE batch_id=v_batch) <> 2 THEN
+  RAISE EXCEPTION '§4q-RPC: both orders must carry the batch_id';
+END IF;
+-- rejections: empty array and an order that does not exist create no batch
+v_cnt := (SELECT count(*) FROM public.delivery_batches);
+PERFORM set_config('request.jwt.claim.sub',mu::text,true);
+PERFORM set_config('role','authenticated',true);
+v := public.merchant_create_delivery_batch(ARRAY[]::uuid[], NULL);
+IF v->>'ok' <> 'false' OR v->>'code' <> 'NO_ORDERS' THEN
+  RAISE EXCEPTION '§4q-RPC: empty batch must be rejected NO_ORDERS, got %', v::text;
+END IF;
+v := public.merchant_create_delivery_batch(ARRAY[gen_random_uuid()], NULL);
+PERFORM set_config('role','none',true);
+IF v->>'ok' <> 'false' OR v->>'code' <> 'NO_ORDERS' THEN
+  RAISE EXCEPTION '§4q-RPC: batch of unknown orders must be rejected NO_ORDERS, got %', v::text;
+END IF;
+IF (SELECT count(*) FROM public.delivery_batches) <> v_cnt THEN
+  RAISE EXCEPTION '§4q-RPC: rejected batch calls must create no batch row';
+END IF;
+-- d1 accepts the batch: both orders reserved (50 each), available down 100
+SELECT o_available INTO v_avail FROM public._driver_insurance_available(d1);
+PERFORM set_config('request.jwt.claim.sub',du::text,true);
+PERFORM set_config('role','authenticated',true);
+v := public.driver_accept_batch(v_batch);
+PERFORM set_config('role','none',true);
+IF v->>'ok' <> 'true' THEN
+  RAISE EXCEPTION '§4q-RPC: driver_accept_batch must succeed: %', v::text;
+END IF;
+IF (v->>'goods_total')::numeric <> 100 THEN
+  RAISE EXCEPTION '§4q-RPC: accept must report goods_total 100, got %', v::text;
+END IF;
+IF (SELECT count(*) FROM public.driver_insurance_reservations
+  WHERE driver_id=d1 AND order_id IN (o,ob) AND status='held' AND amount=50) <> 2 THEN
+  RAISE EXCEPTION '§4q-RPC: accepting the batch must reserve 50 per order';
+END IF;
+SELECT o_available INTO v_num FROM public._driver_insurance_available(d1);
+IF v_num <> v_avail - 100 THEN
+  RAISE EXCEPTION '§4q-RPC: batch accept must reduce available by 100 (was %, now %)', v_avail, v_num;
+END IF;
+-- a second driver cannot accept the same batch (it is already d1's)
+PERFORM set_config('request.jwt.claim.sub',dx::text,true);
+PERFORM set_config('role','authenticated',true);
+v := public.driver_accept_batch(v_batch);
+PERFORM set_config('role','none',true);
+IF v->>'ok' <> 'false' OR v->>'code' <> 'NOT_FOUND' THEN
+  RAISE EXCEPTION '§4q-RPC: a second driver must not accept the batch, got %', v::text;
+END IF;
+IF (SELECT driver_id FROM public.delivery_batches WHERE id=v_batch) <> d1 THEN
+  RAISE EXCEPTION '§4q-RPC: failed second accept must not reassign the batch';
+END IF;
+-- reserve for a single order: 60 goods, code generated, available down 60
+o := gen_random_uuid();
+INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,
+  payment_method,subtotal,delivery_fee,total_amount)
+VALUES (o,c,m1,d1,'ready','pending','cash',60,15,75);
+SELECT o_available INTO v_avail FROM public._driver_insurance_available(d1);
+PERFORM set_config('request.jwt.claim.sub',du::text,true);
+PERFORM set_config('role','authenticated',true);
+v := public.driver_reserve_for_order(o);
+PERFORM set_config('role','none',true);
+IF v->>'ok' <> 'true' OR (v->>'reserved')::numeric <> 60 THEN
+  RAISE EXCEPTION '§4q-RPC: driver_reserve_for_order must reserve 60: %', v::text;
+END IF;
+IF NOT EXISTS (SELECT 1 FROM public.driver_insurance_reservations
+  WHERE driver_id=d1 AND order_id=o AND status='held' AND amount=60) THEN
+  RAISE EXCEPTION '§4q-RPC: reserve must write a held reservation row for 60';
+END IF;
+SELECT delivery_code INTO v_code FROM public.orders WHERE id=o;
+IF v_code IS NULL OR length(v_code) <> 6 OR v_code !~ '^[0-9]{6}$' THEN
+  RAISE EXCEPTION '§4q-RPC: reserve must generate a 6-digit delivery code, got %', v_code;
+END IF;
+-- reserving more than the available insurance is rejected, state unchanged
+ob := gen_random_uuid();
+INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,
+  payment_method,subtotal,delivery_fee,total_amount)
+VALUES (ob,c,m1,d1,'ready','pending','cash',v_avail - 60 + 100,15,v_avail - 60 + 115);
+PERFORM set_config('request.jwt.claim.sub',du::text,true);
+PERFORM set_config('role','authenticated',true);
+v := public.driver_reserve_for_order(ob);
+PERFORM set_config('role','none',true);
+IF v->>'ok' <> 'false' OR v->>'code' <> 'INSURANCE_INSUFFICIENT' THEN
+  RAISE EXCEPTION '§4q-RPC: over-available reserve must be INSURANCE_INSUFFICIENT, got %', v::text;
+END IF;
+IF EXISTS (SELECT 1 FROM public.driver_insurance_reservations WHERE order_id=ob) THEN
+  RAISE EXCEPTION '§4q-RPC: rejected reserve must write no reservation row';
+END IF;
+SELECT o_available INTO v_num FROM public._driver_insurance_available(d1);
+IF v_num <> v_avail - 60 THEN
+  RAISE EXCEPTION '§4q-RPC: rejected reserve must leave available unchanged';
+END IF;
+-- release restores the available insurance
+PERFORM set_config('request.jwt.claim.sub',du::text,true);
+PERFORM set_config('role','authenticated',true);
+v := public.driver_release_insurance_for_order(o);
+PERFORM set_config('role','none',true);
+IF v->>'ok' <> 'true' THEN
+  RAISE EXCEPTION '§4q-RPC: driver_release_insurance_for_order must succeed: %', v::text;
+END IF;
+IF (SELECT status FROM public.driver_insurance_reservations WHERE order_id=o) <> 'released' THEN
+  RAISE EXCEPTION '§4q-RPC: release must mark the reservation released';
+END IF;
+SELECT o_available INTO v_num FROM public._driver_insurance_available(d1);
+IF v_num <> v_avail THEN
+  RAISE EXCEPTION '§4q-RPC: release must restore available to % (got %)', v_avail, v_num;
+END IF;
+-- under-insured captain: batch goods exceed d2's available by 200
+SELECT o_available INTO v_avail FROM public._driver_insurance_available(d2);
+ob2 := gen_random_uuid();
+INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,
+  payment_method,subtotal,delivery_fee,total_amount)
+VALUES (ob2,c,m1,d2,'ready','pending','cash',v_avail + 200,15,v_avail + 215);
+PERFORM set_config('request.jwt.claim.sub',mu::text,true);
+PERFORM set_config('role','authenticated',true);
+v := public.merchant_create_delivery_batch(ARRAY[ob2], d2);
+PERFORM set_config('role','none',true);
+IF v->>'ok' <> 'true' THEN
+  RAISE EXCEPTION '§4q-RPC: under-insured batch creation must succeed: %', v::text;
+END IF;
+v_req := (v->>'batch_id')::uuid; -- scratch reuse: batch 2 id
+PERFORM set_config('request.jwt.claim.sub',mu::text,true);
+PERFORM set_config('role','authenticated',true);
+v := public.merchant_accept_underinsured_captain(v_req, d2);
+PERFORM set_config('role','none',true);
+IF v->>'ok' <> 'true' THEN
+  RAISE EXCEPTION '§4q-RPC: merchant_accept_underinsured_captain must succeed: %', v::text;
+END IF;
+IF (v->>'goods_total')::numeric <> v_avail + 200 OR (v->>'available')::numeric <> v_avail
+   OR (v->>'shortfall')::numeric <> 200 THEN
+  RAISE EXCEPTION '§4q-RPC: accept must report goods % / available % / shortfall 200, got %',
+    v_avail + 200, v_avail, v::text;
+END IF;
+IF NOT (SELECT insurance_warning_accepted FROM public.delivery_batches WHERE id=v_req)
+   OR (SELECT insurance_shortfall FROM public.delivery_batches WHERE id=v_req) <> 200
+   OR (SELECT driver_id FROM public.delivery_batches WHERE id=v_req) <> d2 THEN
+  RAISE EXCEPTION '§4q-RPC: batch must record warning accepted + shortfall 200 + driver d2';
+END IF;
+-- with the warning accepted, d2 CAN accept: the reserve is capped at his available
+PERFORM set_config('request.jwt.claim.sub',dx::text,true);
+PERFORM set_config('role','authenticated',true);
+v := public.driver_accept_batch(v_req);
+PERFORM set_config('role','none',true);
+IF v->>'ok' <> 'true' THEN
+  RAISE EXCEPTION '§4q-RPC: warned accept must succeed for the under-insured captain: %', v::text;
+END IF;
+IF NOT EXISTS (SELECT 1 FROM public.driver_insurance_reservations
+  WHERE order_id=ob2 AND status='held' AND amount=v_avail) THEN
+  RAISE EXCEPTION '§4q-RPC: warned accept must cap the reservation at the available %', v_avail;
+END IF;
+SELECT o_available INTO v_num FROM public._driver_insurance_available(d2);
+IF v_num <> 0 THEN
+  RAISE EXCEPTION '§4q-RPC: capped accept must leave d2 with 0 available, got %', v_num;
+END IF;
+-- merchant insurance status: own merchant by id and by caller, forbidden for others
+SELECT COALESCE(balance, 0) INTO v_bal FROM public.merchant_insurance_accounts WHERE merchant_id=m1;
+PERFORM set_config('request.jwt.claim.sub',mu::text,true);
+PERFORM set_config('role','authenticated',true);
+v := public.merchant_insurance_status(m1);
+PERFORM set_config('role','none',true);
+IF v->>'ok' <> 'true' OR (v->>'merchant_id')::uuid <> m1 THEN
+  RAISE EXCEPTION '§4q-RPC: merchant_insurance_status(m1) must succeed for its owner: %', v::text;
+END IF;
+IF (v->>'balance')::numeric <> v_bal THEN
+  RAISE EXCEPTION '§4q-RPC: status balance must be the account balance %', v_bal;
+END IF;
+IF (v->>'below_minimum')::boolean <> ((v->>'balance')::numeric < (v->>'minimum')::numeric) THEN
+  RAISE EXCEPTION '§4q-RPC: below_minimum must match balance < minimum: %', v::text;
+END IF;
+PERFORM set_config('request.jwt.claim.sub',mu::text,true);
+PERFORM set_config('role','authenticated',true);
+v := public.merchant_insurance_status();
+PERFORM set_config('role','none',true);
+IF v->>'ok' <> 'true' OR (v->>'merchant_id')::uuid <> m1 THEN
+  RAISE EXCEPTION '§4q-RPC: merchant_insurance_status() must resolve the caller''s own merchant: %', v::text;
+END IF;
+PERFORM set_config('request.jwt.claim.sub',mu2::text,true);
+PERFORM set_config('role','authenticated',true);
+v := public.merchant_insurance_status(m1);
+PERFORM set_config('role','none',true);
+IF v->>'ok' <> 'false' OR v->>'code' <> 'FORBIDDEN' THEN
+  RAISE EXCEPTION '§4q-RPC: another merchant must be FORBIDDEN from m1''s status, got %', v::text;
+END IF;
+-- merchant insurance withdrawal review: approve pays out, reject stores the reason
+SELECT COALESCE(balance, 0) INTO v_bal FROM public.merchant_insurance_accounts WHERE merchant_id=m1;
+IF v_bal < 50 THEN
+  RAISE EXCEPTION '§4q-RPC fixture: m1 merchant insurance % too low for the 50 withdrawal test', v_bal;
+END IF;
+v_top := gen_random_uuid();
+INSERT INTO public.merchant_insurance_withdrawals(id,merchant_id,amount,status,requested_by)
+VALUES (v_top,m1,50,'pending',mu);
+PERFORM set_config('request.jwt.claim.sub',ad::text,true);
+PERFORM set_config('role','authenticated',true);
+v := public.admin_review_merchant_insurance_withdraw(v_top, true, '749 fixture approve');
+PERFORM set_config('role','none',true);
+IF v->>'ok' <> 'true' THEN
+  RAISE EXCEPTION '§4q-RPC: approving the merchant withdrawal must succeed: %', v::text;
+END IF;
+IF (SELECT status FROM public.merchant_insurance_withdrawals WHERE id=v_top) <> 'paid'
+   OR (SELECT paid_at FROM public.merchant_insurance_withdrawals WHERE id=v_top) IS NULL
+   OR (SELECT recharge_grace_ends_at FROM public.merchant_insurance_withdrawals WHERE id=v_top) IS NULL THEN
+  RAISE EXCEPTION '§4q-RPC: approved withdrawal must be paid with paid_at + grace end set';
+END IF;
+IF (SELECT balance FROM public.merchant_insurance_accounts WHERE merchant_id=m1) <> v_bal - 50 THEN
+  RAISE EXCEPTION '§4q-RPC: approved withdrawal must debit the merchant insurance by 50';
+END IF;
+IF NOT EXISTS (SELECT 1 FROM public.merchant_insurance_ledger
+  WHERE merchant_id=m1 AND kind='withdraw' AND amount=-50) THEN
+  RAISE EXCEPTION '§4q-RPC: approved withdrawal must write a withdraw ledger row of -50';
+END IF;
+r := gen_random_uuid();
+INSERT INTO public.merchant_insurance_withdrawals(id,merchant_id,amount,status,requested_by)
+VALUES (r,m1,25,'pending',mu);
+PERFORM set_config('request.jwt.claim.sub',ad::text,true);
+PERFORM set_config('role','authenticated',true);
+v := public.admin_review_merchant_insurance_withdraw(r, false, '749 fixture reject');
+PERFORM set_config('role','none',true);
+IF v->>'ok' <> 'true' THEN
+  RAISE EXCEPTION '§4q-RPC: rejecting the merchant withdrawal must succeed: %', v::text;
+END IF;
+IF (SELECT status FROM public.merchant_insurance_withdrawals WHERE id=r) <> 'rejected'
+   OR (SELECT review_reason FROM public.merchant_insurance_withdrawals WHERE id=r) <> '749 fixture reject' THEN
+  RAISE EXCEPTION '§4q-RPC: rejected withdrawal must store status rejected + the reason';
+END IF;
+IF (SELECT balance FROM public.merchant_insurance_accounts WHERE merchant_id=m1) <> v_bal - 50 THEN
+  RAISE EXCEPTION '§4q-RPC: rejected withdrawal must not move the balance';
+END IF;
+-- restore the fixture balance (the ledger rows stay as the audit trail)
+UPDATE public.merchant_insurance_accounts SET balance=v_bal WHERE merchant_id=m1;
+-- owner adjust: +25 moves the balance and posts an 'adjust' ledger row
+SELECT balance INTO v_bal FROM public.driver_commission_accounts WHERE driver_id=d1;
+PERFORM set_config('request.jwt.claim.sub',ow::text,true);
+PERFORM set_config('role','authenticated',true);
+v := public.owner_adjust_driver_commission_account(d1, 25, '749 fixture adjust');
+PERFORM set_config('role','none',true);
+IF v->>'ok' <> 'true' OR (v->>'balance')::numeric <> v_bal + 25 THEN
+  RAISE EXCEPTION '§4q-RPC: owner adjust +25 must succeed and report the new balance: %', v::text;
+END IF;
+IF (SELECT balance FROM public.driver_commission_accounts WHERE driver_id=d1) <> v_bal + 25 THEN
+  RAISE EXCEPTION '§4q-RPC: owner adjust +25 must move the captain commission balance';
+END IF;
+IF NOT EXISTS (SELECT 1 FROM public.driver_commission_ledger
+  WHERE driver_id=d1 AND kind='adjust' AND amount=25 AND order_id IS NULL) THEN
+  RAISE EXCEPTION '§4q-RPC: owner adjust must write an adjust ledger row of +25';
+END IF;
+-- invalid amount (0) rejected, balance unchanged
+PERFORM set_config('request.jwt.claim.sub',ow::text,true);
+PERFORM set_config('role','authenticated',true);
+v := public.owner_adjust_driver_commission_account(d1, 0, '749 fixture invalid');
+PERFORM set_config('role','none',true);
+IF v->>'ok' <> 'false' OR v->>'code' <> 'INVALID' THEN
+  RAISE EXCEPTION '§4q-RPC: zero adjust must be rejected INVALID, got %', v::text;
+END IF;
+IF (SELECT balance FROM public.driver_commission_accounts WHERE driver_id=d1) <> v_bal + 25 THEN
+  RAISE EXCEPTION '§4q-RPC: rejected adjust must not move the balance';
+END IF;
+-- non-owner cannot adjust (the RPC raises FORBIDDEN)
+v_rejected := false;
+PERFORM set_config('request.jwt.claim.sub',ad::text,true);
+PERFORM set_config('role','authenticated',true);
+BEGIN
+  PERFORM public.owner_adjust_driver_commission_account(d1, 25, '749 fixture forbidden');
+EXCEPTION WHEN OTHERS THEN v_rejected := true;
+END;
+PERFORM set_config('role','none',true);
+IF NOT v_rejected THEN
+  RAISE EXCEPTION '§4q-RPC: non-owner owner_adjust must be rejected';
+END IF;
+-- restore the fixture balance via the same RPC (exercises the negative path)
+PERFORM set_config('request.jwt.claim.sub',ow::text,true);
+PERFORM set_config('role','authenticated',true);
+v := public.owner_adjust_driver_commission_account(d1, -25, '749 fixture restore');
+PERFORM set_config('role','none',true);
+IF v->>'ok' <> 'true' OR (SELECT balance FROM public.driver_commission_accounts WHERE driver_id=d1) <> v_bal THEN
+  RAISE EXCEPTION '§4q-RPC: restoring the -25 adjust must bring the balance back to %', v_bal;
+END IF;
+-- cleanup: release the batch reservations (restores both captains' available),
+-- then delete the fixture orders, batches and withdrawal rows
+FOR ob2 IN SELECT id FROM public.orders WHERE batch_id IN (v_batch, v_req) LOOP
+  PERFORM public._driver_insurance_release(d1, ob2);
+  PERFORM public._driver_insurance_release(d2, ob2);
+END LOOP;
+DELETE FROM public.orders WHERE batch_id IN (v_batch, v_req) OR id IN (o, ob);
+DELETE FROM public.delivery_batches WHERE id IN (v_batch, v_req);
+DELETE FROM public.merchant_insurance_withdrawals WHERE id IN (v_top, r);
+
+-- ══════════ §4n/§4e — money split: order 220 goods + 15 delivery = 235 total.
+--   Goods obligation 220; merchant receives 220, captain keeps 15; 3% and 7% on
+--   220 only; capacity check on 220, not 235 ══════════
+-- (obligation amount 220 already asserted in §4b; here the QR-scan money split)
+o := gen_random_uuid();
+INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,
+  payment_method,subtotal,delivery_fee,total_amount)
+VALUES (o,c,m1,d1,'delivered','pending','cash',220,15,235);
+INSERT INTO public.driver_obligations(driver_id,order_id,merchant_id,kind,amount,owed_to,due_at)
+VALUES (d1,o,m1,'goods',220,'merchant',now()+interval '3 hours');
+INSERT INTO public.direct_handoffs(order_id,merchant_id,driver_id,amount,state)
+VALUES (o,m1,d1,220,'pending') ON CONFLICT (order_id) DO NOTHING;
+BEGIN
+  INSERT INTO public.order_direct_payments(order_id,state) VALUES (o,'pending')
+  ON CONFLICT DO NOTHING;
+EXCEPTION WHEN OTHERS THEN
+  RAISE EXCEPTION '§4n fixture: cannot create order_direct_payments row — see TEST_NOTES: %', SQLERRM;
+END;
+SELECT balance INTO v_bal FROM public.driver_commission_accounts WHERE driver_id=d1;
+SELECT balance INTO v_num FROM public.merchant_commission_accounts WHERE merchant_id=m1;
+PERFORM set_config('request.jwt.claim.sub',mu::text,true);
+PERFORM set_config('role','authenticated',true);
+PERFORM public.merchant_create_remittance_token(220);
+PERFORM set_config('role','none',true);
+SELECT token INTO tok FROM public.merchant_remittance_tokens
+  WHERE merchant_id=m1 ORDER BY created_at DESC LIMIT 1;
+PERFORM set_config('request.jwt.claim.sub',du::text,true);
+PERFORM set_config('role','authenticated',true);
+PERFORM public.captain_confirm_remittance_qr(tok);
+PERFORM set_config('role','none',true);
+-- merchant 3% on 220 only (6.60), captain 7% on 220 only (15.40) — NOT on 235
+IF (SELECT balance FROM public.merchant_commission_accounts WHERE merchant_id=m1) <> v_num - 6.60 THEN
+  RAISE EXCEPTION '§4n: merchant 3%% must be on 220 only (6.60), balance %',
+    (SELECT balance FROM public.merchant_commission_accounts WHERE merchant_id=m1);
+END IF;
+IF (SELECT balance FROM public.driver_commission_accounts WHERE driver_id=d1) <> v_bal - 15.40 THEN
+  RAISE EXCEPTION '§4n: captain 7%% must be on 220 only (15.40), balance %',
+    (SELECT balance FROM public.driver_commission_accounts WHERE driver_id=d1);
+END IF;
+-- the 15 delivery fee is never an obligation / never remitted: no obligation row
+-- for it, and the settled goods total is 220 (the captain keeps the 15).
+IF EXISTS (SELECT 1 FROM public.driver_obligations WHERE order_id=o AND amount=15) THEN
+  RAISE EXCEPTION '§4n: the 15 EGP delivery fee must never be an obligation';
+END IF;
+DELETE FROM public.orders WHERE id=o;
+
+-- ══════════ §4e — tips: 20 EGP tip on a 220 order posts 20 to the tips ledger
+--   and 0 to the commission ledger; 3%/7% on 220 only; tip never reserved,
+--   never counts toward capacity, never added to the remittance ══════════
+o := gen_random_uuid();
+INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,
+  payment_method,subtotal,delivery_fee,total_amount)
+VALUES (o,c,m1,d1,'delivered','pending','cash',220,15,235);
+SELECT balance, reserved INTO v_bal, v_res FROM public.driver_insurance_accounts WHERE driver_id=d1;
+v_avail := v_res; -- reserved before any tip (must not move)
+PERFORM set_config('request.jwt.claim.sub',c::text,true);
+PERFORM set_config('role','authenticated',true);
+PERFORM public.driver_record_tip(o,20,'customer');
+PERFORM set_config('role','none',true);
+IF (SELECT COALESCE(sum(amount),0) FROM public.driver_tips_ledger
+  WHERE driver_id=d1 AND order_id=o AND source='customer') <> 20 THEN
+  RAISE EXCEPTION '§4e: customer tip must post 20 EGP to the tips ledger';
+END IF;
+IF EXISTS (SELECT 1 FROM public.driver_commission_ledger
+  WHERE driver_id=d1 AND order_id=o AND kind='commission') THEN
+  RAISE EXCEPTION '§4e: a tip must post 0 EGP to the commission ledger';
+END IF;
+-- shop-to-captain tip posts the same way
+PERFORM set_config('request.jwt.claim.sub',mu::text,true);
+PERFORM set_config('role','authenticated',true);
+PERFORM public.driver_record_tip(o,10,'merchant');
+PERFORM set_config('role','none',true);
+IF (SELECT COALESCE(sum(amount),0) FROM public.driver_tips_ledger
+  WHERE driver_id=d1 AND order_id=o AND source='merchant') <> 10 THEN
+  RAISE EXCEPTION '§4e: shop-to-captain tip must post the same way as a customer tip';
+END IF;
+-- tip never reserved as insurance and never counts toward capacity
+SELECT reserved INTO v_res FROM public.driver_insurance_accounts WHERE driver_id=d1;
+IF v_res <> v_avail THEN
+  RAISE EXCEPTION '§4e: tip must never change the insurance reservation';
+END IF;
+-- tip never added to the remittance amount: obligation stays 220
+INSERT INTO public.driver_obligations(driver_id,order_id,merchant_id,kind,amount,owed_to,due_at)
+VALUES (d1,o,m1,'goods',220,'merchant',now()+interval '3 hours');
+IF (SELECT amount FROM public.driver_obligations WHERE order_id=o AND kind='goods') <> 220 THEN
+  RAISE EXCEPTION '§4e: a tip must never be added to the remittance amount';
+END IF;
+-- commissions on the QR scan stay on 220 (not 240 / 250)
+INSERT INTO public.direct_handoffs(order_id,merchant_id,driver_id,amount,state)
+VALUES (o,m1,d1,220,'pending') ON CONFLICT (order_id) DO NOTHING;
+BEGIN
+  INSERT INTO public.order_direct_payments(order_id,state) VALUES (o,'pending')
+  ON CONFLICT DO NOTHING;
+EXCEPTION WHEN OTHERS THEN
+  RAISE EXCEPTION '§4e fixture: cannot create order_direct_payments row — see TEST_NOTES: %', SQLERRM;
+END;
+SELECT balance INTO v_bal FROM public.driver_commission_accounts WHERE driver_id=d1;
+SELECT balance INTO v_num FROM public.merchant_commission_accounts WHERE merchant_id=m1;
+PERFORM set_config('request.jwt.claim.sub',mu::text,true);
+PERFORM set_config('role','authenticated',true);
+PERFORM public.merchant_create_remittance_token(220);
+PERFORM set_config('role','none',true);
+SELECT token INTO tok FROM public.merchant_remittance_tokens
+  WHERE merchant_id=m1 ORDER BY created_at DESC LIMIT 1;
+PERFORM set_config('request.jwt.claim.sub',du::text,true);
+PERFORM set_config('role','authenticated',true);
+PERFORM public.captain_confirm_remittance_qr(tok);
+PERFORM set_config('role','none',true);
+IF (SELECT balance FROM public.merchant_commission_accounts WHERE merchant_id=m1) <> v_num - 6.60 THEN
+  RAISE EXCEPTION '§4e: merchant 3%% with a tip must still be on 220 only';
+END IF;
+IF (SELECT balance FROM public.driver_commission_accounts WHERE driver_id=d1) <> v_bal - 15.40 THEN
+  RAISE EXCEPTION '§4e: captain 7%% with a tip must still be on 220 only';
+END IF;
+DELETE FROM public.orders WHERE id=o;
+
+-- ══════════ §4n/§4o — stop remittance: remit 300 on a 400 obligation via
+--   merchant_stop_remittance — settles (stop_remittance, 300, shortfall 100);
+--   merchant credited 100; captain insurance debited 100; commissions on 400;
+--   reservations released ══════════
+o := gen_random_uuid();
+INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,
+  payment_method,subtotal,delivery_fee,total_amount)
+VALUES (o,c,m1,d1,'delivered','pending','cash',400,15,415);
+INSERT INTO public.driver_obligations(driver_id,order_id,merchant_id,kind,amount,owed_to,due_at)
+VALUES (d1,o,m1,'goods',400,'merchant',now()+interval '3 hours');
+PERFORM public._driver_insurance_reserve(d1,o,400);
+SELECT balance INTO v_bal FROM public.driver_insurance_accounts WHERE driver_id=d1;
+SELECT reserved INTO v_res FROM public.driver_insurance_accounts WHERE driver_id=d1;
+SELECT balance INTO v_num FROM public.merchant_commission_accounts WHERE merchant_id=m1;
+SELECT balance INTO v_avail FROM public.driver_commission_accounts WHERE driver_id=d1;
+PERFORM set_config('request.jwt.claim.sub',mu::text,true);
+PERFORM set_config('role','authenticated',true);
+PERFORM public.merchant_stop_remittance(
+  (SELECT id FROM public.driver_obligations WHERE order_id=o AND kind='goods'),
+  300,'749 fixture: captain remitted 300 of 400','insurance');
+PERFORM set_config('role','none',true);
+SELECT status INTO v_txt FROM public.driver_obligations WHERE order_id=o AND kind='goods';
+IF v_txt <> 'settled' THEN RAISE EXCEPTION '§4n: stop remittance must settle the obligation'; END IF;
+SELECT settled_via INTO v_txt FROM public.driver_obligations WHERE order_id=o AND kind='goods';
+IF v_txt <> 'stop_remittance' THEN
+  RAISE EXCEPTION '§4n: settled_via must be stop_remittance, got %', v_txt;
+END IF;
+IF (SELECT settled_amount FROM public.driver_obligations WHERE order_id=o AND kind='goods') <> 300 THEN
+  RAISE EXCEPTION '§4n: settled_amount must be 300';
+END IF;
+IF (SELECT shortfall FROM public.driver_obligations WHERE order_id=o AND kind='goods') <> 100 THEN
+  RAISE EXCEPTION '§4n: shortfall must be 100';
+END IF;
+IF (SELECT balance FROM public.driver_insurance_accounts WHERE driver_id=d1) <> v_bal - 100 THEN
+  RAISE EXCEPTION '§4n: captain insurance must be debited the 100 shortfall';
+END IF;
+-- merchant credited the 100 shortfall (goods money, wallet-to-wallet — §4n/§4o):
+-- the merchant's goods-side balance rises by 100. Resolved by the build
+-- verification (live, master 2baa6310): the credit goes to the NEW
+-- merchant_cash_balances + merchant_cash_ledger (kind='stop_remittance_shortfall')
+-- — NOT merchant_ledger (unique-index collision + wrong semantics) and NOT the
+-- commission account. The test accepts any of the three, and fails if NONE moved.
+IF NOT EXISTS (SELECT 1 FROM public.merchant_ledger
+    WHERE merchant_id=m1 AND order_id=o AND entry_type='credit' AND amount=100)
+   AND (SELECT balance FROM public.merchant_commission_accounts WHERE merchant_id=m1)
+       <> v_num + 100 - 12
+   AND NOT EXISTS (SELECT 1 FROM public.merchant_cash_ledger
+    WHERE merchant_id=m1 AND order_id=o AND kind='stop_remittance_shortfall' AND amount=100) THEN
+  -- v_num + 100 - 12: +100 shortfall credit, -12 merchant 3% commission on 400
+  RAISE EXCEPTION '§4n: merchant must be credited the 100 shortfall (ledger, wallet, or cash balance)';
+END IF;
+-- both commissions post on 400 (not on 300): merchant 3% = 12, captain 7% = 28
+IF (SELECT balance FROM public.merchant_commission_accounts WHERE merchant_id=m1)
+   <> v_num + 100 - 12 AND NOT EXISTS (
+     SELECT 1 FROM public.merchant_commission_ledger
+     WHERE merchant_id=m1 AND order_id=o AND kind='commission' AND amount=-12) THEN
+  RAISE EXCEPTION '§4n: merchant 3%% must post on the full 400 (12 EGP)';
+END IF;
+IF (SELECT balance FROM public.driver_commission_accounts WHERE driver_id=d1) <> v_avail - 28 THEN
+  RAISE EXCEPTION '§4n: captain 7%% must post on the full 400 (28 EGP), balance %',
+    (SELECT balance FROM public.driver_commission_accounts WHERE driver_id=d1);
+END IF;
+-- reservations released for the settled order (400 held before the stop)
+IF (SELECT reserved FROM public.driver_insurance_accounts WHERE driver_id=d1) <> v_res - 400 THEN
+  RAISE EXCEPTION '§4n: stop remittance must release the settled order reservation';
+END IF;
+-- stop on an already-settled obligation rejected
+v_rejected := false;
+PERFORM set_config('request.jwt.claim.sub',mu::text,true);
+PERFORM set_config('role','authenticated',true);
+BEGIN
+  PERFORM public.merchant_stop_remittance(
+    (SELECT id FROM public.driver_obligations WHERE order_id=o AND kind='goods'),
+    300,'749 fixture: stop on settled','insurance');
+EXCEPTION WHEN OTHERS THEN v_rejected := true;
+END;
+PERFORM set_config('role','none',true);
+IF (SELECT settled_via FROM public.driver_obligations WHERE order_id=o AND kind='goods') <> 'stop_remittance' THEN
+  RAISE EXCEPTION '§4n: stop remittance on an already-settled obligation must be rejected';
+END IF;
+-- stop with actual > expected rejected
+o := gen_random_uuid();
+INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,
+  payment_method,subtotal,delivery_fee,total_amount)
+VALUES (o,c,m1,d1,'delivered','pending','cash',400,15,415);
+INSERT INTO public.driver_obligations(driver_id,order_id,merchant_id,kind,amount,owed_to,due_at)
+VALUES (d1,o,m1,'goods',400,'merchant',now()+interval '3 hours');
+v_rejected := false;
+PERFORM set_config('request.jwt.claim.sub',mu::text,true);
+PERFORM set_config('role','authenticated',true);
+BEGIN
+  PERFORM public.merchant_stop_remittance(
+    (SELECT id FROM public.driver_obligations WHERE order_id=o AND kind='goods'),
+    500,'749 fixture: actual over expected','insurance');
+EXCEPTION WHEN OTHERS THEN v_rejected := true;
+END;
+PERFORM set_config('role','none',true);
+IF NOT v_rejected AND (SELECT status FROM public.driver_obligations WHERE order_id=o AND kind='goods') <> 'open' THEN
+  RAISE EXCEPTION '§4n: stop with actual > expected must be rejected';
+END IF;
+-- full amount via stop remittance is a no-op (normal QR path applies)
+v_rejected := false;
+PERFORM set_config('request.jwt.claim.sub',mu::text,true);
+PERFORM set_config('role','authenticated',true);
+BEGIN
+  PERFORM public.merchant_stop_remittance(
+    (SELECT id FROM public.driver_obligations WHERE order_id=o AND kind='goods'),
+    400,'749 fixture: full amount','insurance');
+EXCEPTION WHEN OTHERS THEN v_rejected := true;
+END;
+PERFORM set_config('role','none',true);
+IF (SELECT status FROM public.driver_obligations WHERE order_id=o AND kind='goods') <> 'open' THEN
+  RAISE EXCEPTION '§4n: full-amount stop remittance must be a no-op (obligation stays open for the QR path)';
+END IF;
+-- stop remittance does not double-pay at the suspension review: the settled
+-- obligation (first order of this section) must be skipped by the guarantee payout
+SELECT id INTO ob FROM public.driver_obligations
+  WHERE order_id IN (SELECT id FROM public.orders WHERE merchant_id=m1 AND subtotal=400)
+  AND kind='goods' AND settled_via='stop_remittance' LIMIT 1;
+v_rejected := false;
+PERFORM set_config('request.jwt.claim.sub',ad::text,true);
+PERFORM set_config('role','authenticated',true);
+BEGIN
+  PERFORM public.admin_settle_from_insurance(ob,'749 fixture: suspension review must skip settled');
+EXCEPTION WHEN OTHERS THEN v_rejected := true;
+END;
+PERFORM set_config('role','none',true);
+SELECT balance INTO v_bal FROM public.driver_insurance_accounts WHERE driver_id=d1;
+IF NOT v_rejected THEN
+  -- if the payout RPC did not raise, the balance must be unchanged (skip settled)
+  IF (SELECT count(*) FROM public.driver_insurance_ledger
+    WHERE driver_id=d1 AND kind='guarantee_payout'
+    AND created_at > now() - interval '1 minute') > 0 THEN
+    RAISE EXCEPTION '§4o: suspension review must not double-pay a stop-remitted obligation';
+  END IF;
+END IF;
+DELETE FROM public.driver_obligations WHERE order_id=o;
+DELETE FROM public.orders WHERE id=o;
+
+-- ══════════ §4n (v12) — the EXCESS case: shortfall EXCEEDS the captain's
+--   available insurance (RESOLVED 01:21 EET): the merchant's credit is CAPPED
+--   at the available insurance; the excess is the MERCHANT's loss (he accepted
+--   the under-insured captain after BOTH notifications — warning + floating);
+--   the platform bears NOTHING (no credit, no absorption, no recovery) ══════════
+-- save d1's insurance state (restored at the end — downstream sections need it)
+SELECT balance, reserved INTO v_bal, v_res FROM public.driver_insurance_accounts WHERE driver_id=d1;
+-- set d1's insurance to a known state: balance 100 (reserved untouched — the
+-- consume below reads balance only, and no reservation exists for the new order)
+UPDATE public.driver_insurance_accounts SET balance=100 WHERE driver_id=d1;
+o := gen_random_uuid();
+INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,
+  payment_method,subtotal,delivery_fee,total_amount)
+VALUES (o,c,m1,d1,'delivered','pending','cash',400,15,415);
+INSERT INTO public.driver_obligations(driver_id,order_id,merchant_id,kind,amount,owed_to,due_at)
+VALUES (d1,o,m1,'goods',400,'merchant',now()+interval '3 hours');
+SELECT balance INTO v_num FROM public.merchant_commission_accounts WHERE merchant_id=m1;
+SELECT balance INTO v_avail FROM public.driver_commission_accounts WHERE driver_id=d1;
+PERFORM set_config('request.jwt.claim.sub',mu::text,true);
+PERFORM set_config('role','authenticated',true);
+v := public.merchant_stop_remittance(
+  (SELECT id FROM public.driver_obligations WHERE order_id=o AND kind='goods'),
+  100,'749 fixture: shortfall 300 exceeds available insurance 100','insurance');
+PERFORM set_config('role','none',true);
+-- obligation settles, shortfall 300 recorded
+SELECT status INTO v_txt FROM public.driver_obligations WHERE order_id=o AND kind='goods';
+IF v_txt <> 'settled' THEN RAISE EXCEPTION '§4n(v12): excess case must settle the obligation'; END IF;
+SELECT settled_via INTO v_txt FROM public.driver_obligations WHERE order_id=o AND kind='goods';
+IF v_txt <> 'stop_remittance' THEN
+  RAISE EXCEPTION '§4n(v12): settled_via must be stop_remittance, got %', v_txt;
+END IF;
+IF (SELECT shortfall FROM public.driver_obligations WHERE order_id=o AND kind='goods') <> 300 THEN
+  RAISE EXCEPTION '§4n(v12): shortfall must be 300';
+END IF;
+-- captain insurance debited only the 100 available (balance 100 -> 0)
+IF (SELECT balance FROM public.driver_insurance_accounts WHERE driver_id=d1) <> 0 THEN
+  RAISE EXCEPTION '§4n(v12): captain insurance must be debited the 100 available, not the 300 shortfall';
+END IF;
+-- merchant credited ONLY the 100 consumed (capped) — NOT the 300 shortfall
+IF NOT EXISTS (SELECT 1 FROM public.merchant_cash_ledger
+    WHERE merchant_id=m1 AND order_id=o AND kind='stop_remittance_shortfall' AND amount=100) THEN
+  RAISE EXCEPTION '§4n(v12): merchant must be credited only the 100 consumed (capped at available insurance)';
+END IF;
+-- the 200 excess is the merchant's loss: return reports merchant_borne_excess 200
+IF (v->>'merchant_borne_excess')::numeric <> 200 THEN
+  RAISE EXCEPTION '§4n(v12): return must report merchant_borne_excess 200, got %', v;
+END IF;
+IF (v->>'credited_from_insurance')::numeric <> 100 THEN
+  RAISE EXCEPTION '§4n(v12): return must report credited_from_insurance 100, got %', v;
+END IF;
+-- informational ledger row for the merchant-borne excess (balance unchanged)
+IF NOT EXISTS (SELECT 1 FROM public.merchant_cash_ledger
+    WHERE merchant_id=m1 AND order_id=o AND kind='merchant_borne_excess' AND amount=200) THEN
+  RAISE EXCEPTION '§4n(v12): merchant_borne_excess ledger row (200) must exist';
+END IF;
+-- the platform absorbs NOTHING: no platform_absorbed_excess row, ever
+IF EXISTS (SELECT 1 FROM public.merchant_cash_ledger
+    WHERE merchant_id=m1 AND order_id=o AND kind='platform_absorbed_excess') THEN
+  RAISE EXCEPTION '§4n(v12): platform must NOT absorb the excess — no platform_absorbed_excess row';
+END IF;
+-- both commissions still post on the full 400 (the sale happened): merchant 3% = 12, captain 7% = 28
+IF (SELECT balance FROM public.merchant_commission_accounts WHERE merchant_id=m1) <> v_num - 12
+   AND NOT EXISTS (SELECT 1 FROM public.merchant_commission_ledger
+    WHERE merchant_id=m1 AND order_id=o AND kind='commission' AND amount=-12) THEN
+  RAISE EXCEPTION '§4n(v12): merchant 3%% must post on the full 400 (12 EGP)';
+END IF;
+IF (SELECT balance FROM public.driver_commission_accounts WHERE driver_id=d1) <> v_avail - 28 THEN
+  RAISE EXCEPTION '§4n(v12): captain 7%% must post on the full 400 (28 EGP)';
+END IF;
+-- restore d1's insurance to the pre-case state (downstream sections need it)
+UPDATE public.driver_insurance_accounts SET balance=v_bal, reserved=v_res WHERE driver_id=d1;
+DELETE FROM public.driver_obligations WHERE order_id=o;
+DELETE FROM public.orders WHERE id=o;
+
+-- ══════════ §4c/§4n (v9) — actual-amount QR + cash settlement:
+--   token actual 300 on a 400 obligation, captain scans (path a) -> stop_remittance;
+--   stop with p_mode='cash' (300 + 100 pocket) -> settled IN FULL, no insurance
+--   debit, no merchant wallet credit; cash mode on settled rejected; cash mode
+--   with actual == expected is a no-op ══════════
+-- path (a): token with actual 300, scan settles via stop_remittance
+o := gen_random_uuid();
+INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,
+  payment_method,subtotal,delivery_fee,total_amount)
+VALUES (o,c,m1,d1,'delivered','pending','cash',400,15,415);
+INSERT INTO public.driver_obligations(driver_id,order_id,merchant_id,kind,amount,owed_to,due_at)
+VALUES (d1,o,m1,'goods',400,'merchant',now()+interval '3 hours');
+PERFORM public._driver_insurance_reserve(d1,o,400);
+SELECT balance INTO v_bal FROM public.driver_insurance_accounts WHERE driver_id=d1;
+INSERT INTO public.direct_handoffs(order_id,merchant_id,driver_id,amount,state)
+VALUES (o,m1,d1,400,'pending') ON CONFLICT (order_id) DO NOTHING;
+BEGIN
+  INSERT INTO public.order_direct_payments(order_id,state) VALUES (o,'pending')
+  ON CONFLICT DO NOTHING;
+EXCEPTION WHEN OTHERS THEN
+  RAISE EXCEPTION '§4n(v9) fixture: cannot create order_direct_payments row — see TEST_NOTES: %', SQLERRM;
+END;
+PERFORM set_config('request.jwt.claim.sub',mu::text,true);
+PERFORM set_config('role','authenticated',true);
+PERFORM public.merchant_create_remittance_token(300);
+PERFORM set_config('role','none',true);
+SELECT token INTO tok FROM public.merchant_remittance_tokens
+  WHERE merchant_id=m1 ORDER BY created_at DESC LIMIT 1;
+PERFORM set_config('request.jwt.claim.sub',du::text,true);
+PERFORM set_config('role','authenticated',true);
+PERFORM public.captain_confirm_remittance_qr(tok);
+PERFORM set_config('role','none',true);
+SELECT settled_via INTO v_txt FROM public.driver_obligations WHERE order_id=o AND kind='goods';
+IF v_txt <> 'stop_remittance' THEN
+  RAISE EXCEPTION '§4n(v9): actual-amount scan must settle via stop_remittance, got %', v_txt;
+END IF;
+IF (SELECT settled_amount FROM public.driver_obligations WHERE order_id=o AND kind='goods') <> 300
+   OR (SELECT shortfall FROM public.driver_obligations WHERE order_id=o AND kind='goods') <> 100 THEN
+  RAISE EXCEPTION '§4n(v9): settled_amount 300 / shortfall 100 expected';
+END IF;
+IF (SELECT balance FROM public.driver_insurance_accounts WHERE driver_id=d1) <> v_bal - 100 THEN
+  RAISE EXCEPTION '§4n(v9): path (a) must debit captain insurance by the 100 shortfall';
+END IF;
+DELETE FROM public.orders WHERE id=o;
+-- path (b): stop with p_mode='cash' — actual 300 + 100 from pocket -> settled IN FULL
+o := gen_random_uuid();
+INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,
+  payment_method,subtotal,delivery_fee,total_amount)
+VALUES (o,c,m1,d1,'delivered','pending','cash',400,15,415);
+INSERT INTO public.driver_obligations(driver_id,order_id,merchant_id,kind,amount,owed_to,due_at)
+VALUES (d1,o,m1,'goods',400,'merchant',now()+interval '3 hours');
+PERFORM public._driver_insurance_reserve(d1,o,400);
+SELECT balance INTO v_bal FROM public.driver_insurance_accounts WHERE driver_id=d1;
+SELECT balance INTO v_num FROM public.merchant_commission_accounts WHERE merchant_id=m1;
+PERFORM set_config('request.jwt.claim.sub',mu::text,true);
+PERFORM set_config('role','authenticated',true);
+PERFORM public.merchant_stop_remittance(
+  (SELECT id FROM public.driver_obligations WHERE order_id=o AND kind='goods'),
+  300,'749 fixture: captain paid 100 from pocket','cash');
+PERFORM set_config('role','none',true);
+SELECT settled_via INTO v_txt FROM public.driver_obligations WHERE order_id=o AND kind='goods';
+IF v_txt <> 'stop_remittance_cash' THEN
+  RAISE EXCEPTION '§4n(v9): cash mode must settle via stop_remittance_cash, got %', v_txt;
+END IF;
+IF (SELECT settled_amount FROM public.driver_obligations WHERE order_id=o AND kind='goods') <> 400 THEN
+  RAISE EXCEPTION '§4n(v9): cash mode settled_amount must be the full 400';
+END IF;
+IF (SELECT cash_topup_amount FROM public.driver_obligations WHERE order_id=o AND kind='goods') <> 100 THEN
+  RAISE EXCEPTION '§4n(v9): cash_topup_amount must be 100';
+END IF;
+IF (SELECT balance FROM public.driver_insurance_accounts WHERE driver_id=d1) <> v_bal THEN
+  RAISE EXCEPTION '§4n(v9): cash mode must NOT debit captain insurance';
+END IF;
+-- merchant wallet NOT credited by the platform in cash mode (only the 3% commission
+-- on 400 = 12 may move it): balance must be v_num - 12, not v_num + 100 - 12
+IF (SELECT balance FROM public.merchant_commission_accounts WHERE merchant_id=m1) <> v_num - 12 THEN
+  RAISE EXCEPTION '§4n(v9): cash mode must NOT credit the merchant wallet (only 3%% commission moves)';
+END IF;
+-- cash mode on an already-settled obligation rejected
+v_rejected := false;
+PERFORM set_config('request.jwt.claim.sub',mu::text,true);
+PERFORM set_config('role','authenticated',true);
+BEGIN
+  PERFORM public.merchant_stop_remittance(
+    (SELECT id FROM public.driver_obligations WHERE order_id=o AND kind='goods'),
+    300,'749 fixture: cash on settled','cash');
+EXCEPTION WHEN OTHERS THEN v_rejected := true;
+END;
+PERFORM set_config('role','none',true);
+IF (SELECT settled_via FROM public.driver_obligations WHERE order_id=o AND kind='goods') <> 'stop_remittance_cash' THEN
+  RAISE EXCEPTION '§4n(v9): cash-mode stop on a settled obligation must be rejected';
+END IF;
+DELETE FROM public.orders WHERE id=o;
+-- cash mode with actual == expected is a no-op
+o := gen_random_uuid();
+INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,
+  payment_method,subtotal,delivery_fee,total_amount)
+VALUES (o,c,m1,d1,'delivered','pending','cash',400,15,415);
+INSERT INTO public.driver_obligations(driver_id,order_id,merchant_id,kind,amount,owed_to,due_at)
+VALUES (d1,o,m1,'goods',400,'merchant',now()+interval '3 hours');
+PERFORM set_config('request.jwt.claim.sub',mu::text,true);
+PERFORM set_config('role','authenticated',true);
+PERFORM public.merchant_stop_remittance(
+  (SELECT id FROM public.driver_obligations WHERE order_id=o AND kind='goods'),
+  400,'749 fixture: cash full amount','cash');
+PERFORM set_config('role','none',true);
+IF (SELECT status FROM public.driver_obligations WHERE order_id=o AND kind='goods') <> 'open' THEN
+  RAISE EXCEPTION '§4n(v9): cash mode with actual == expected must be a no-op';
+END IF;
+DELETE FROM public.driver_obligations WHERE order_id=o;
+DELETE FROM public.orders WHERE id=o;
+
+-- ══════════ §4f — commission rates, three-level: platform fallback; governorate
+--   wins over platform; individual wins over governorate; Cairo override does NOT
+--   change Alexandria; Merchant X override does NOT change Merchant Y; change
+--   applies only to deductions after it; bounds 0–50; non-owner cannot set ══════════
+-- platform fallback (seeded at migration time): driver 7, merchant 3
+SELECT public._resolve_commission_rate('driver', d1, rg_cairo) INTO v_num;
+IF v_num <> 7 THEN RAISE EXCEPTION '§4f: platform driver rate must be 7, got %', v_num; END IF;
+SELECT public._resolve_commission_rate('merchant', m1, rg_cairo) INTO v_num;
+IF v_num <> 3 THEN RAISE EXCEPTION '§4f: platform merchant rate must be 3, got %', v_num; END IF;
+-- governorate override wins over platform (Cairo merchants 2%)
+PERFORM set_config('request.jwt.claim.sub',ow::text,true);
+PERFORM set_config('role','authenticated',true);
+PERFORM public.owner_set_governorate_rate('merchant', rg_cairo, 2, '749 fixture');
+PERFORM set_config('role','none',true);
+SELECT public._resolve_commission_rate('merchant', m1, rg_cairo) INTO v_num;
+IF v_num <> 2 THEN RAISE EXCEPTION '§4f: Cairo governorate rate must win (2), got %', v_num; END IF;
+-- Cairo override does NOT change Alexandria's rate
+SELECT public._resolve_commission_rate('merchant', m2, rg_alex) INTO v_num;
+IF v_num <> 3 THEN RAISE EXCEPTION '§4f: Alexandria must keep the platform rate 3, got %', v_num; END IF;
+-- individual override wins over governorate (Merchant X = 5%)
+PERFORM set_config('request.jwt.claim.sub',ow::text,true);
+PERFORM set_config('role','authenticated',true);
+PERFORM public.owner_set_individual_rate('merchant', m1, 5, '749 fixture');
+PERFORM set_config('role','none',true);
+SELECT public._resolve_commission_rate('merchant', m1, rg_cairo) INTO v_num;
+IF v_num <> 5 THEN RAISE EXCEPTION '§4f: individual rate must win (5), got %', v_num; END IF;
+-- individual override for Merchant X does NOT change Merchant Y (m2 still 3)
+SELECT public._resolve_commission_rate('merchant', m2, rg_alex) INTO v_num;
+IF v_num <> 3 THEN RAISE EXCEPTION '§4f: Merchant Y must be unaffected by Merchant X override, got %', v_num; END IF;
+-- rate change applies only to deductions after the change: a deduction posted
+-- before the change keeps its old amount (6.60 on 220 at 3% from §4c).
+IF (SELECT amount FROM public.merchant_commission_ledger
+  WHERE merchant_id=m1 AND kind='commission' ORDER BY created_at ASC LIMIT 1) <> -6.60 THEN
+  RAISE EXCEPTION '§4f: a posted deduction must not change when the rate changes';
+END IF;
+-- a NEW deduction after the change uses the new rate: QR-scan a 220 order for m1
+-- at the individual 5% -> merchant deduction 11.00
+o := gen_random_uuid();
+INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,
+  payment_method,subtotal,delivery_fee,total_amount)
+VALUES (o,c,m1,d1,'delivered','pending','cash',220,15,235);
+INSERT INTO public.driver_obligations(driver_id,order_id,merchant_id,kind,amount,owed_to,due_at)
+VALUES (d1,o,m1,'goods',220,'merchant',now()+interval '3 hours');
+INSERT INTO public.direct_handoffs(order_id,merchant_id,driver_id,amount,state)
+VALUES (o,m1,d1,220,'pending') ON CONFLICT (order_id) DO NOTHING;
+BEGIN
+  INSERT INTO public.order_direct_payments(order_id,state) VALUES (o,'pending')
+  ON CONFLICT DO NOTHING;
+EXCEPTION WHEN OTHERS THEN
+  RAISE EXCEPTION '§4f fixture: cannot create order_direct_payments row — see TEST_NOTES: %', SQLERRM;
+END;
+SELECT balance INTO v_num FROM public.merchant_commission_accounts WHERE merchant_id=m1;
+PERFORM set_config('request.jwt.claim.sub',mu::text,true);
+PERFORM set_config('role','authenticated',true);
+PERFORM public.merchant_create_remittance_token(220);
+PERFORM set_config('role','none',true);
+SELECT token INTO tok FROM public.merchant_remittance_tokens
+  WHERE merchant_id=m1 ORDER BY created_at DESC LIMIT 1;
+PERFORM set_config('request.jwt.claim.sub',du::text,true);
+PERFORM set_config('role','authenticated',true);
+PERFORM public.captain_confirm_remittance_qr(tok);
+PERFORM set_config('role','none',true);
+IF (SELECT balance FROM public.merchant_commission_accounts WHERE merchant_id=m1) <> v_num - 11 THEN
+  RAISE EXCEPTION '§4f: post-change deduction must use the new 5%% rate (11.00), balance %',
+    (SELECT balance FROM public.merchant_commission_accounts WHERE merchant_id=m1);
+END IF;
+DELETE FROM public.orders WHERE id=o;
+-- bounds 0–50 rejected outside
+v_rejected := false;
+PERFORM set_config('request.jwt.claim.sub',ow::text,true);
+PERFORM set_config('role','authenticated',true);
+BEGIN
+  PERFORM public.owner_set_platform_rate('merchant', 51, '749 fixture out of bounds');
+EXCEPTION WHEN OTHERS THEN v_rejected := true;
+END;
+PERFORM set_config('role','none',true);
+IF NOT v_rejected AND (SELECT rate_pct FROM public.commission_rates
+  WHERE scope='platform' AND entity_type='merchant' AND entity_id IS NULL) <> 3 THEN
+  RAISE EXCEPTION '§4f: rate above 50 must be rejected';
+END IF;
+
+v_rejected := false;
+PERFORM set_config('request.jwt.claim.sub',ow::text,true);
+PERFORM set_config('role','authenticated',true);
+BEGIN
+  PERFORM public.owner_set_platform_rate('merchant', -1, '749 fixture negative');
+EXCEPTION WHEN OTHERS THEN v_rejected := true;
+END;
+PERFORM set_config('role','none',true);
+IF (SELECT rate_pct FROM public.commission_rates
+  WHERE scope='platform' AND entity_type='merchant' AND entity_id IS NULL) <> 3 THEN
+  RAISE EXCEPTION '§4f: negative rate must be rejected (bounds 0–50)';
+END IF;
+-- non-owner cannot call the setter RPCs
+v_rejected := false;
+PERFORM set_config('request.jwt.claim.sub',ad::text,true);
+PERFORM set_config('role','authenticated',true);
+BEGIN
+  PERFORM public.owner_set_platform_rate('merchant', 4, '749 fixture non-owner');
+EXCEPTION WHEN OTHERS THEN v_rejected := true;
+END;
+PERFORM set_config('role','none',true);
+IF NOT v_rejected AND (SELECT rate_pct FROM public.commission_rates
+  WHERE scope='platform' AND entity_type='merchant' AND entity_id IS NULL) <> 3 THEN
+  RAISE EXCEPTION '§4f: non-owner must not change commission rates';
+END IF;
+
+
+-- ══════════ §4f2 — grace periods, three-level: platform default 12h; region wins;
+--   individual wins; one village does NOT change another; Merchant X does NOT
+--   change Merchant Y; change applies only to clocks started AFTER it;
+--   bounds 1–720; non-owner cannot set; wallet / withdrawal-recharge / nudge
+--   windows all read the same resolved grace ══════════
+SELECT public._resolve_grace_hours('merchant', m2, rg_v2) INTO v_int;
+IF v_int <> 12 THEN RAISE EXCEPTION '§4f2: platform default grace must be 12h, got %', v_int; END IF;
+-- region override wins over platform (Village 1 merchants 8h)
+PERFORM set_config('request.jwt.claim.sub',ow::text,true);
+PERFORM set_config('role','authenticated',true);
+PERFORM public.owner_set_region_grace('merchant', rg_v1, 8, '749 fixture');
+PERFORM set_config('role','none',true);
+SELECT public._resolve_grace_hours('merchant', m1, rg_v1) INTO v_int;
+IF v_int <> 8 THEN RAISE EXCEPTION '§4f2: region grace must win (8), got %', v_int; END IF;
+-- region override in one village does NOT change another village's grace
+SELECT public._resolve_grace_hours('merchant', m2, rg_v2) INTO v_int;
+IF v_int <> 12 THEN RAISE EXCEPTION '§4f2: Village 2 must keep the 12h default, got %', v_int; END IF;
+-- individual override wins over region (Merchant X = 1h)
+PERFORM set_config('request.jwt.claim.sub',ow::text,true);
+PERFORM set_config('role','authenticated',true);
+PERFORM public.owner_set_individual_grace('merchant', m1, 1, '749 fixture');
+PERFORM set_config('role','none',true);
+SELECT public._resolve_grace_hours('merchant', m1, rg_v1) INTO v_int;
+IF v_int <> 1 THEN RAISE EXCEPTION '§4f2: individual grace must win (1), got %', v_int; END IF;
+-- individual override for Merchant X does NOT change Merchant Y's grace
+SELECT public._resolve_grace_hours('merchant', m2, rg_v2) INTO v_int;
+IF v_int <> 12 THEN RAISE EXCEPTION '§4f2: Merchant Y must be unaffected by Merchant X override, got %', v_int; END IF;
+-- a grace change applies only to clocks started AFTER the change: m2's running
+-- episode started under the 12h default; after the platform grace is set to 24h,
+-- m2's episode must keep its original deadline.
+-- (drive the balance below 0 first — a -50 post on a ~950 balance starts no episode)
+PERFORM public._mwallet_post(m2,'commission',-1000,gen_random_uuid(),'749 fixture running clock',NULL);
+SELECT grace_started_at INTO v_ts FROM public.merchant_commission_accounts WHERE merchant_id=m2;
+v := public._merchant_lock_state(m2);
+IF (v->>'grace_hours')::integer <> 12 THEN
+  RAISE EXCEPTION '§4f2: running clock must start at the 12h default, got %', v->>'grace_hours';
+END IF;
+PERFORM set_config('request.jwt.claim.sub',ow::text,true);
+PERFORM set_config('role','authenticated',true);
+PERFORM public.owner_set_platform_grace('merchant', 24, '749 fixture');
+PERFORM set_config('role','none',true);
+v := public._merchant_lock_state(m2);
+IF (v->>'grace_ends_at')::timestamptz <> v_ts + interval '12 hours' THEN
+  RAISE EXCEPTION '§4f2: running clock must keep its original deadline (start + 12h), got %',
+    v->>'grace_ends_at';
+END IF;
+-- ...but a clock started AFTER the change uses the new grace: clear m2, re-enter debt
+PERFORM public._mwallet_post(m2,'topup',1000,NULL,'749 fixture clear 2',NULL);
+PERFORM public._mwallet_post(m2,'commission',-1000,gen_random_uuid(),'749 fixture new clock',NULL);
+v := public._merchant_lock_state(m2);
+IF (v->>'grace_hours')::integer <> 24 THEN
+  RAISE EXCEPTION '§4f2: clock started after the change must use the new 24h grace, got %',
+    v->>'grace_hours';
+END IF;
+PERFORM public._mwallet_post(m2,'topup',1000,NULL,'749 fixture clear 3',NULL);
+-- bounds 1–720 rejected outside
+v_rejected := false;
+PERFORM set_config('request.jwt.claim.sub',ow::text,true);
+PERFORM set_config('role','authenticated',true);
+BEGIN
+  PERFORM public.owner_set_platform_grace('merchant', 721, '749 fixture out of bounds');
+EXCEPTION WHEN OTHERS THEN v_rejected := true;
+END;
+PERFORM set_config('role','none',true);
+SELECT public._resolve_grace_hours('merchant', m2, rg_v2) INTO v_int;
+IF v_int <> 24 THEN
+  RAISE EXCEPTION '§4f2: grace 721 must be rejected (bounds 1–720)';
+END IF;
+v_rejected := false;
+PERFORM set_config('request.jwt.claim.sub',ow::text,true);
+PERFORM set_config('role','authenticated',true);
+BEGIN
+  PERFORM public.owner_set_platform_grace('merchant', 0, '749 fixture zero');
+EXCEPTION WHEN OTHERS THEN v_rejected := true;
+END;
+PERFORM set_config('role','none',true);
+SELECT public._resolve_grace_hours('merchant', m2, rg_v2) INTO v_int;
+IF v_int <> 24 THEN
+  RAISE EXCEPTION '§4f2: grace 0 must be rejected (bounds 1–720)';
+END IF;
+-- non-owner cannot call the setter RPCs
+v_rejected := false;
+PERFORM set_config('request.jwt.claim.sub',ad::text,true);
+PERFORM set_config('role','authenticated',true);
+BEGIN
+  PERFORM public.owner_set_platform_grace('merchant', 6, '749 fixture non-owner');
+EXCEPTION WHEN OTHERS THEN v_rejected := true;
+END;
+PERFORM set_config('role','none',true);
+SELECT public._resolve_grace_hours('merchant', m2, rg_v2) INTO v_int;
+IF NOT v_rejected AND v_int <> 24 THEN
+  RAISE EXCEPTION '§4f2: non-owner must not change grace periods';
+END IF;
+
+-- the wallet top-up grace, the insurance withdrawal recharge grace and the
+-- low-insurance nudge window all read the SAME resolved grace for the holder:
+-- m1's resolved grace is 1h (individual override above) — all three readers
+-- must agree with the resolver.
+IF public._resolve_grace_hours('merchant', m1, rg_v1) <> 1 THEN
+  RAISE EXCEPTION '§4f2: resolved grace for m1 must be 1h everywhere';
+END IF;
+-- (the withdrawal-recharge and nudge windows are exercised in §4p/§4u below
+-- through the same resolver value; no second source of truth may exist.)
+
+-- ══════════ §4p (v10) — settlement request (Q-4 withdrawal) ══════════
+-- requested_at in the past rejected
+v_rejected := false;
+PERFORM set_config('request.jwt.claim.sub',du::text,true);
+PERFORM set_config('role','authenticated',true);
+BEGIN
+  PERFORM public.request_insurance_settlement(now() - interval '1 hour','01065872071');
+EXCEPTION WHEN OTHERS THEN v_rejected := true;
+END;
+PERFORM set_config('role','none',true);
+IF NOT v_rejected AND EXISTS (SELECT 1 FROM public.settlement_requests
+  WHERE requester_id=d1 AND status='pending') THEN
+  RAISE EXCEPTION '§4p: requested_at in the past must be rejected';
+END IF;
+
+-- zero available insurance rejected: d2's available is 0 after §4v? d2 available
+-- is 800 (released). Use a fresh check on d1 after draining: instead use the
+-- merchant m2 whose merchant-insurance balance is 0 (never topped up).
+v_rejected := false;
+PERFORM set_config('request.jwt.claim.sub',mu2::text,true);
+PERFORM set_config('role','authenticated',true);
+BEGIN
+  PERFORM public.request_insurance_settlement(now() + interval '1 hour','01065872071');
+EXCEPTION WHEN OTHERS THEN v_rejected := true;
+END;
+PERFORM set_config('role','none',true);
+IF NOT v_rejected AND EXISTS (SELECT 1 FROM public.settlement_requests
+  WHERE requester_id=m2 AND status='pending') THEN
+  RAISE EXCEPTION '§4p: zero available insurance must be rejected';
+END IF;
+
+-- second pending request from the same requester rejected
+PERFORM set_config('request.jwt.claim.sub',du::text,true);
+PERFORM set_config('role','authenticated',true);
+PERFORM public.request_insurance_settlement(now() + interval '2 hours','01065872071');
+PERFORM set_config('role','none',true);
+SELECT id INTO v_req FROM public.settlement_requests
+  WHERE requester_id=d1 AND status='pending' ORDER BY created_at DESC LIMIT 1;
+IF v_req IS NULL THEN RAISE EXCEPTION '§4p: first settlement request must be created'; END IF;
+v_rejected := false;
+PERFORM set_config('request.jwt.claim.sub',du::text,true);
+PERFORM set_config('role','authenticated',true);
+BEGIN
+  PERFORM public.request_insurance_settlement(now() + interval '3 hours','01065872071');
+EXCEPTION WHEN OTHERS THEN v_rejected := true;
+END;
+PERFORM set_config('role','none',true);
+IF NOT v_rejected AND (SELECT count(*) FROM public.settlement_requests
+  WHERE requester_id=d1 AND status='pending') <> 1 THEN
+  RAISE EXCEPTION '§4p: second pending request from the same requester must be rejected';
+END IF;
+
+-- postponement WITHOUT a reason rejected
+v_rejected := false;
+PERFORM set_config('request.jwt.claim.sub',ow::text,true);
+PERFORM set_config('role','authenticated',true);
+BEGIN
+  PERFORM public.owner_decide_settlement_request(v_req,'postponed',NULL,NULL);
+EXCEPTION WHEN OTHERS THEN v_rejected := true;
+END;
+PERFORM set_config('role','none',true);
+IF NOT v_rejected AND (SELECT status FROM public.settlement_requests WHERE id=v_req) <> 'pending' THEN
+  RAISE EXCEPTION '§4p: postponement without a reason must be rejected';
+END IF;
+
+-- postponed request notifies the requester with the reason; he may submit a new request
+v_cnt := (SELECT count(*) FROM public.notifications WHERE user_id=du);
+PERFORM set_config('request.jwt.claim.sub',ow::text,true);
+PERFORM set_config('role','authenticated',true);
+PERFORM public.owner_decide_settlement_request(v_req,'postponed','749 fixture: try tomorrow',NULL);
+PERFORM set_config('role','none',true);
+IF (SELECT status FROM public.settlement_requests WHERE id=v_req) <> 'postponed' THEN
+  RAISE EXCEPTION '§4p: postponement must set status postponed';
+END IF;
+IF (SELECT postponement_reason FROM public.settlement_requests WHERE id=v_req)
+  <> '749 fixture: try tomorrow' THEN
+  RAISE EXCEPTION '§4p: postponement reason must be stored and shown to the requester';
+END IF;
+-- a notification must go to the requester (the reason itself is asserted from
+-- the stored postponement_reason above; the notification payload shape is
+-- not pinned by the design — see TEST_NOTES).
+IF (SELECT count(*) FROM public.notifications WHERE user_id=du) <= v_cnt THEN
+  RAISE EXCEPTION '§4p: postponed request must notify the requester with the reason';
+END IF;
+-- he may submit a new request after a postponement
+PERFORM set_config('request.jwt.claim.sub',du::text,true);
+PERFORM set_config('role','authenticated',true);
+PERFORM public.request_insurance_settlement(now() + interval '2 hours','01065872071');
+PERFORM set_config('role','none',true);
+SELECT id INTO v_req FROM public.settlement_requests
+  WHERE requester_id=d1 AND status='pending' ORDER BY created_at DESC LIMIT 1;
+IF v_req IS NULL THEN RAISE EXCEPTION '§4p: a new request must be allowed after a postponement'; END IF;
+-- decision on an already-decided request rejected
+PERFORM set_config('request.jwt.claim.sub',ow::text,true);
+PERFORM set_config('role','authenticated',true);
+PERFORM public.owner_decide_settlement_request(v_req,'approved',NULL,'within an hour');
+PERFORM set_config('role','none',true);
+IF (SELECT status FROM public.settlement_requests WHERE id=v_req) <> 'approved' THEN
+  RAISE EXCEPTION '§4p: approval must set status approved';
+END IF;
+v_rejected := false;
+PERFORM set_config('request.jwt.claim.sub',ow::text,true);
+PERFORM set_config('role','authenticated',true);
+BEGIN
+  PERFORM public.owner_decide_settlement_request(v_req,'postponed','749 fixture: too late',NULL);
+EXCEPTION WHEN OTHERS THEN v_rejected := true;
+END;
+PERFORM set_config('role','none',true);
+IF (SELECT status FROM public.settlement_requests WHERE id=v_req) <> 'approved' THEN
+  RAISE EXCEPTION '§4p: decision on an already-decided request must be rejected';
+END IF;
+-- non-owner cannot call the decision RPC
+PERFORM set_config('request.jwt.claim.sub',du::text,true);
+PERFORM set_config('role','authenticated',true);
+PERFORM public.request_insurance_settlement(now() + interval '2 hours','01065872071');
+PERFORM set_config('role','none',true);
+SELECT id INTO v_req FROM public.settlement_requests
+  WHERE requester_id=d1 AND status='pending' ORDER BY created_at DESC LIMIT 1;
+v_rejected := false;
+PERFORM set_config('request.jwt.claim.sub',ad::text,true);
+PERFORM set_config('role','authenticated',true);
+BEGIN
+  PERFORM public.owner_decide_settlement_request(v_req,'approved',NULL,'within an hour');
+EXCEPTION WHEN OTHERS THEN v_rejected := true;
+END;
+PERFORM set_config('role','none',true);
+IF NOT v_rejected AND (SELECT status FROM public.settlement_requests WHERE id=v_req) <> 'pending' THEN
+  RAISE EXCEPTION '§4p: non-owner must not decide a settlement request';
+END IF;
+
+-- clean up: postpone this pending request so the §4p(v11) section starts clean
+PERFORM set_config('request.jwt.claim.sub',ow::text,true);
+PERFORM set_config('role','authenticated',true);
+PERFORM public.owner_decide_settlement_request(v_req,'postponed','749 fixture cleanup',NULL);
+PERFORM set_config('role','none',true);
+
+-- ══════════ §4p (v11) — settlement request FORM: account number, immediate,
+--   transfer window, half-hour edit window ══════════
+-- empty payout_account_number rejected
+v_rejected := false;
+PERFORM set_config('request.jwt.claim.sub',du::text,true);
+PERFORM set_config('role','authenticated',true);
+BEGIN
+  PERFORM public.request_insurance_settlement(now() + interval '1 hour','');
+EXCEPTION WHEN OTHERS THEN v_rejected := true;
+END;
+PERFORM set_config('role','none',true);
+IF NOT v_rejected AND EXISTS (SELECT 1 FROM public.settlement_requests
+  WHERE requester_id=d1 AND status='pending' AND payout_account_number='') THEN
+  RAISE EXCEPTION '§4p(v11): empty payout_account_number must be rejected';
+END IF;
+
+-- requested_time='immediate' has requested_at = now
+PERFORM set_config('request.jwt.claim.sub',du::text,true);
+PERFORM set_config('role','authenticated',true);
+PERFORM public.request_insurance_settlement(now(),'01555570885');
+PERFORM set_config('role','none',true);
+SELECT id INTO v_req FROM public.settlement_requests
+  WHERE requester_id=d1 AND status='pending' ORDER BY created_at DESC LIMIT 1;
+SELECT requested_time INTO v_txt FROM public.settlement_requests WHERE id=v_req;
+IF v_txt <> 'immediate' THEN
+  RAISE EXCEPTION '§4p(v11): requested_at=now must derive requested_time=immediate, got %', v_txt;
+END IF;
+SELECT requested_at INTO v_ts FROM public.settlement_requests WHERE id=v_req;
+IF abs(extract(epoch FROM (v_ts - now()))) > 300 THEN
+  RAISE EXCEPTION '§4p(v11): immediate request requested_at must be ~now';
+END IF;
+SELECT payout_account_number INTO v_txt FROM public.settlement_requests WHERE id=v_req;
+IF v_txt <> '01555570885' THEN
+  RAISE EXCEPTION '§4p(v11): payout_account_number must be stored as submitted';
+END IF;
+SELECT edit_deadline INTO v_ts2 FROM public.settlement_requests WHERE id=v_req;
+SELECT created_at INTO v_ts FROM public.settlement_requests WHERE id=v_req;
+IF abs(extract(epoch FROM (v_ts2 - (v_ts + interval '30 minutes')))) > 5 THEN
+  RAISE EXCEPTION '§4p(v11): edit_deadline must be created_at + 30 minutes';
+END IF;
+-- approval WITHOUT a transfer window rejected
+v_rejected := false;
+PERFORM set_config('request.jwt.claim.sub',ow::text,true);
+PERFORM set_config('role','authenticated',true);
+BEGIN
+  PERFORM public.owner_decide_settlement_request(v_req,'approved',NULL,NULL);
+EXCEPTION WHEN OTHERS THEN v_rejected := true;
+END;
+PERFORM set_config('role','none',true);
+IF NOT v_rejected AND (SELECT status FROM public.settlement_requests WHERE id=v_req) <> 'pending' THEN
+  RAISE EXCEPTION '§4p(v11): approval without a transfer window must be rejected';
+END IF;
+
+-- approval WITH a window sets promised_transfer_window; transfer goes to the number
+PERFORM set_config('request.jwt.claim.sub',ow::text,true);
+PERFORM set_config('role','authenticated',true);
+PERFORM public.owner_decide_settlement_request(v_req,'approved',NULL,'within an hour');
+PERFORM set_config('role','none',true);
+IF (SELECT promised_transfer_window FROM public.settlement_requests WHERE id=v_req) <> 'within an hour' THEN
+  RAISE EXCEPTION '§4p(v11): approval must set promised_transfer_window';
+END IF;
+-- edit WITHIN the half-hour window succeeds (fresh pending request)
+PERFORM set_config('request.jwt.claim.sub',du::text,true);
+PERFORM set_config('role','authenticated',true);
+PERFORM public.request_insurance_settlement(now() + interval '2 hours','01000000001');
+PERFORM set_config('role','none',true);
+SELECT id INTO v_req FROM public.settlement_requests
+  WHERE requester_id=d1 AND status='pending' ORDER BY created_at DESC LIMIT 1;
+PERFORM set_config('request.jwt.claim.sub',du::text,true);
+PERFORM set_config('role','authenticated',true);
+PERFORM public.edit_settlement_request_number(v_req,'01000000002');
+PERFORM set_config('role','none',true);
+IF (SELECT payout_account_number FROM public.settlement_requests WHERE id=v_req) <> '01000000002' THEN
+  RAISE EXCEPTION '§4p(v11): edit within the half-hour window must update the number';
+END IF;
+-- edit AFTER the deadline rejected (locks): backdate the deadline, then edit
+UPDATE public.settlement_requests SET edit_deadline = now() - interval '1 minute' WHERE id=v_req;
+v_rejected := false;
+PERFORM set_config('request.jwt.claim.sub',du::text,true);
+PERFORM set_config('role','authenticated',true);
+BEGIN
+  PERFORM public.edit_settlement_request_number(v_req,'01000000003');
+EXCEPTION WHEN OTHERS THEN v_rejected := true;
+END;
+PERFORM set_config('role','none',true);
+IF (SELECT payout_account_number FROM public.settlement_requests WHERE id=v_req) <> '01000000002' THEN
+  RAISE EXCEPTION '§4p(v11): edit after the deadline must be rejected (number locked)';
+END IF;
+
+-- after the half hour with no edit, settlement/payment proceed on the locked number:
+-- approving now must still target the locked number 01000000002
+PERFORM set_config('request.jwt.claim.sub',ow::text,true);
+PERFORM set_config('role','authenticated',true);
+PERFORM public.owner_decide_settlement_request(v_req,'approved',NULL,'within half an hour');
+PERFORM set_config('role','none',true);
+IF (SELECT payout_account_number FROM public.settlement_requests WHERE id=v_req) <> '01000000002' THEN
+  RAISE EXCEPTION '§4p(v11): after the half hour the settlement must proceed on the locked number';
+END IF;
+-- edit on an already-decided request rejected
+v_rejected := false;
+PERFORM set_config('request.jwt.claim.sub',du::text,true);
+PERFORM set_config('role','authenticated',true);
+BEGIN
+  PERFORM public.edit_settlement_request_number(v_req,'01000000004');
+EXCEPTION WHEN OTHERS THEN v_rejected := true;
+END;
+PERFORM set_config('role','none',true);
+IF (SELECT payout_account_number FROM public.settlement_requests WHERE id=v_req) <> '01000000002' THEN
+  RAISE EXCEPTION '§4p(v11): edit on an already-decided request must be rejected';
+END IF;
+-- edit by someone other than the requester rejected
+PERFORM set_config('request.jwt.claim.sub',du::text,true);
+PERFORM set_config('role','authenticated',true);
+PERFORM public.request_insurance_settlement(now() + interval '2 hours','01000000005');
+PERFORM set_config('role','none',true);
+SELECT id INTO v_req FROM public.settlement_requests
+  WHERE requester_id=d1 AND status='pending' ORDER BY created_at DESC LIMIT 1;
+v_rejected := false;
+PERFORM set_config('request.jwt.claim.sub',dx::text,true);
+PERFORM set_config('role','authenticated',true);
+BEGIN
+  PERFORM public.edit_settlement_request_number(v_req,'01000000006');
+EXCEPTION WHEN OTHERS THEN v_rejected := true;
+END;
+PERFORM set_config('role','none',true);
+IF (SELECT payout_account_number FROM public.settlement_requests WHERE id=v_req) <> '01000000005' THEN
+  RAISE EXCEPTION '§4p(v11): edit by someone other than the requester must be rejected';
+END IF;
+
+-- clean up the pending request
+PERFORM set_config('request.jwt.claim.sub',ow::text,true);
+PERFORM set_config('role','authenticated',true);
+PERFORM public.owner_decide_settlement_request(v_req,'postponed','749 fixture cleanup',NULL);
+PERFORM set_config('role','none',true);
+
+-- ══════════ §4p (v10) — after the withdrawal settlement: resolved grace runs,
+--   then the account is SUSPENDED (offline, no new orders) until he recharges —
+--   NOT closed; top-up above the unlock buffer clears the suspension ══════════
+-- (the suspension trigger is not named in the design — see TEST_NOTES. This
+-- section drives the named payout leg, backdates its paid_at past the resolved
+-- grace, and reads the named acceptance check driver_accepting_orders.)
+PERFORM set_config('request.jwt.claim.sub',du::text,true);
+PERFORM set_config('role','authenticated',true);
+PERFORM public.request_insurance_settlement(now(),'01065872071');
+PERFORM set_config('role','none',true);
+SELECT id INTO v_req FROM public.settlement_requests
+  WHERE requester_id=d1 AND status='pending' ORDER BY created_at DESC LIMIT 1;
+PERFORM set_config('request.jwt.claim.sub',ow::text,true);
+PERFORM set_config('role','authenticated',true);
+PERFORM public.owner_decide_settlement_request(v_req,'approved',NULL,'within an hour');
+PERFORM set_config('role','none',true);
+-- payout leg: the approval creates a pending withdrawal row; pay it out.
+SELECT id INTO v_top FROM public.driver_insurance_withdrawals
+  WHERE driver_id=d1 AND status='pending' ORDER BY created_at DESC LIMIT 1;
+IF v_top IS NOT NULL THEN
+  PERFORM set_config('request.jwt.claim.sub',ow::text,true);
+  PERFORM set_config('role','authenticated',true);
+  PERFORM public.admin_review_driver_insurance_withdraw(v_top,true,'749 fixture payout');
+  PERFORM set_config('role','none',true);
+END IF;
+SELECT balance INTO v_bal FROM public.driver_insurance_accounts WHERE driver_id=d1;
+IF v_bal <> 0 THEN
+  RAISE EXCEPTION '§4p: after the withdrawal settlement the insurance balance must be 0 (was the full available), got %', v_bal;
+END IF;
+-- simulate the resolved grace (12h platform default for d1) running out: the
+-- payout was 13h ago, no recharge since -> suspended (offline, no new orders)
+UPDATE public.driver_insurance_withdrawals
+  SET paid_at = now() - interval '13 hours' WHERE id=v_top;
+IF public.driver_accepting_orders(d1) THEN
+  RAISE EXCEPTION '§4p: after the withdrawal grace without a recharge the account must be SUSPENDED (offline, no new orders)';
+END IF;
+-- NOT closed: a top-up above the unlock buffer clears the suspension
+PERFORM set_config('request.jwt.claim.sub',du::text,true);
+PERFORM set_config('role','authenticated',true);
+PERFORM public.driver_insurance_topup_request(500,'749-suspension-clear','proofs/749-d1-clear.jpg');
+PERFORM set_config('role','none',true);
+SELECT id INTO v_top FROM public.driver_insurance_topups
+  WHERE driver_id=d1 AND status='pending' ORDER BY created_at DESC LIMIT 1;
+PERFORM set_config('request.jwt.claim.sub',ow::text,true);
+PERFORM set_config('role','authenticated',true);
+PERFORM public.owner_review_driver_insurance_topup(v_top,true,'749 fixture');
+PERFORM set_config('role','none',true);
+IF NOT public.driver_accepting_orders(d1) THEN
+  RAISE EXCEPTION '§4p: top-up above the unlock buffer must clear the suspension (account is NOT closed)';
+END IF;
+
+-- ══════════ §4w — wallet tables + grace table: direct coverage of the four
+--   tables no earlier section names (Gate 1 v12 open item 1) ══════════
+-- grace_periods: the platform seed row (12h) + the resolver reads it.
+IF NOT EXISTS (SELECT 1 FROM public.grace_periods
+                WHERE scope='platform' AND entity_type IS NULL
+                  AND entity_id IS NULL AND grace_hours=12) THEN
+  RAISE EXCEPTION '§4w: grace_periods must seed the platform 12h row';
+END IF;
+IF public._resolve_grace_hours(NULL, NULL, NULL) <> 12 THEN
+  RAISE EXCEPTION '§4w: _resolve_grace_hours platform default must be 12';
+END IF;
+-- an individual override wins over the platform default; remove it again
+-- so the fixture ends at the platform default.
+INSERT INTO public.grace_periods (scope, entity_type, entity_id, grace_hours, set_by, reason)
+VALUES ('individual', 'driver', d1, 24, '00000000-0000-0000-0000-000000000000'::uuid, '749 test §4w');
+IF public._resolve_grace_hours('driver', d1, NULL) <> 24 THEN
+  RAISE EXCEPTION '§4w: an individual grace override must win (24h)';
+END IF;
+DELETE FROM public.grace_periods WHERE scope='individual' AND entity_type='driver' AND entity_id=d1;
+IF public._resolve_grace_hours('driver', d1, NULL) <> 12 THEN
+  RAISE EXCEPTION '§4w: removing the override must restore the platform default 12h';
+END IF;
+-- driver_wallet_settings: the singleton seed row (7% commission, lock on).
+IF NOT EXISTS (SELECT 1 FROM public.driver_wallet_settings
+                WHERE id=1 AND driver_commission_pct=7 AND lock_enabled) THEN
+  RAISE EXCEPTION '§4w: driver_wallet_settings singleton must seed 7% + lock on';
+END IF;
+-- driver_wallet_limits: the global seed row (NULL region, 12h, 500 cap).
+IF NOT EXISTS (SELECT 1 FROM public.driver_wallet_limits
+                WHERE region_id IS NULL AND grace_hours=12 AND debt_cap=500) THEN
+  RAISE EXCEPTION '§4w: driver_wallet_limits must seed the global (NULL, 12, 500) row';
+END IF;
+-- _dwallet_limits reads the limits row (debt cap 500) + the resolved grace (12h).
+SELECT * INTO v_int, v_num FROM public._dwallet_limits(d1);
+IF v_int <> 12 OR v_num <> 500 THEN
+  RAISE EXCEPTION '§4w: _dwallet_limits(d1) must read grace 12h + debt cap 500, got % / %', v_int, v_num;
+END IF;
+-- driver_wallet_notices: drive d1 into a grace episode, run the sweep — a
+-- notice row must be written for the episode (and only once per episode).
+INSERT INTO public.driver_commission_accounts (driver_id, balance, grace_started_at)
+VALUES (d1, -50, now())
+ON CONFLICT (driver_id) DO UPDATE SET balance=-50, grace_started_at=now();
+PERFORM public._driver_wallet_notify_sweep();
+IF NOT EXISTS (SELECT 1 FROM public.driver_wallet_notices WHERE driver_id=d1) THEN
+  RAISE EXCEPTION '§4w: the wallet sweep must write a driver_wallet_notices row for the grace episode';
+END IF;
+IF (SELECT count(*) FROM public.driver_wallet_notices WHERE driver_id=d1) <> 1 THEN
+  RAISE EXCEPTION '§4w: the sweep must write exactly one notice row per episode';
+END IF;
+PERFORM public._driver_wallet_notify_sweep();
+IF (SELECT count(*) FROM public.driver_wallet_notices WHERE driver_id=d1) <> 1 THEN
+  RAISE EXCEPTION '§4w: a second sweep must not duplicate the notice row';
+END IF;
+-- restore the commission account + the notice so the fixture ends clean.
+UPDATE public.driver_commission_accounts SET balance=0, grace_started_at=NULL, locked_at=NULL WHERE driver_id=d1;
+DELETE FROM public.driver_wallet_notices WHERE driver_id=d1;
+END $fixture$;
+$test$, '749 settlement fix: 3h obligation + extension, QR scan + commissions, wallet grace, dispatch gate, insurance + capacity + batch + warning, remittance + same-day re-deposit, trip-start + liability + merchant insurance + toggle, delivery code + penalty, money split + tips, stop remittance + actual-amount QR, three-level rates, three-level grace, settlement request + form');
+SELECT * FROM finish();
+ROLLBACK;

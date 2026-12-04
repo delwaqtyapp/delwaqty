@@ -33,6 +33,7 @@ namespace Delwaqty.Pos.Core.Sales
             public string SellerTitle;       // مدير / مشرف / أستاذ - see SellerLabel
             public string SellerName;        // the person at the till
             public string DeviceName;        // the till the sale was rung on (owner decision)
+            public bool IsReprint;           // reprinted receipt (R4-C05): prints an 'إعادة طباعة' line
         }
 
         public static string MethodLabel(string method)
@@ -52,6 +53,7 @@ namespace Delwaqty.Pos.Core.Sales
         {
             var sb = new StringBuilder();
             sb.AppendLine(Center(ctx.StoreName ?? "دلوقتي"));
+            if (ctx.IsReprint) sb.AppendLine(Center("إعادة طباعة"));
             if (!string.IsNullOrWhiteSpace(ctx.StoreAddress)) sb.AppendLine(Center(ctx.StoreAddress));
             if (!string.IsNullOrWhiteSpace(ctx.StorePhone)) sb.AppendLine(Center("ت: " + ctx.StorePhone));
             sb.AppendLine(Line('-'));

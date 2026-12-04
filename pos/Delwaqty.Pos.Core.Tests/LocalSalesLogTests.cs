@@ -64,5 +64,78 @@ namespace Delwaqty.Pos.Core.Tests
             Assert.Equal(2, recent.Count);
             Assert.Contains(recent, e => e.OpId == "op-a" && e.Status == "completed");
         }
+
+        [Fact]
+        public void Rehydrate_RoundTrips_Lines_Discount_And_Payments()
+        {
+            var s = new SaleBuilder { ShiftId = "s", CustomerName = "عميل" };
+            s.AddLine(new SaleLine { ProductId = "p1", Name = "صنف أ", Qty = 2, UnitPrice = 25 });
+            s.AddLine(new SaleLine { Name = "صنف ب", Qty = 1, UnitPrice = 10, DiscountAmount = 2 });
+            s.SetDiscount(5);
+            s.AddPayment("cash", 30);
+            s.AddPayment("instapay", 23);
+            s.Close();
+            _log.Add(new LocalSalesLog.OutboxOpRef("op-r"), s);
+
+            var entry = _log.Get("op-r");
+            Assert.NotNull(entry);
+            var back = LocalSalesLog.RehydrateSale(entry);
+            Assert.NotNull(back);
+            Assert.Equal(2, back.Lines.Count);
+            Assert.Equal("صنف أ", back.Lines[0].Name);
+            Assert.Equal(2, back.Lines[0].Qty);
+            Assert.Equal(5, back.DiscountAmount);
+            Assert.Equal(2, back.Payments.Count);
+            Assert.Equal(53, back.Total);
+        }
+
+        [Fact]
+        public void Get_Returns_Null_For_Unknown_Op()
+        {
+            Assert.Null(_log.Get("no-such-op"));
+        }
+
+        [Fact]
+        public void Old_Rows_Without_Lines_Still_Read_And_Refuse_Reprint()
+        {
+            // A till that wrote rows before R4-C05 has no lines/discount
+            // columns: the journal must still read, and reprint must refuse.
+            var oldPath = Path.Combine(Path.GetTempPath(), "sales-old-" + Guid.NewGuid() + ".db");
+            try
+            {
+                using (var conn = new Microsoft.Data.Sqlite.SqliteConnection("Data Source=" + oldPath))
+                {
+                    conn.Open();
+                    using (var cmd = conn.CreateCommand())
+                    {
+                        cmd.CommandText =
+                            "CREATE TABLE local_sales (" +
+                            " op_id TEXT PRIMARY KEY," +
+                            " shift_id TEXT," +
+                            " total REAL NOT NULL," +
+                            " payments TEXT NOT NULL DEFAULT '[]'," +
+                            " customer_id TEXT," +
+                            " customer_name TEXT," +
+                            " status TEXT NOT NULL DEFAULT 'completed'," +
+                            " created_at TEXT NOT NULL);" +
+                            "INSERT INTO local_sales (op_id, shift_id, total, payments, status, created_at)" +
+                            " VALUES ('op-old', 's', 40, '[{\"Method\":\"cash\",\"Amount\":40}]', 'completed', '2026-12-04T08:00:00+00:00');";
+                        cmd.ExecuteNonQuery();
+                    }
+                }
+                using (var upgraded = new LocalSalesLog(oldPath))
+                {
+                    var entry = upgraded.Get("op-old");
+                    Assert.NotNull(entry);
+                    Assert.Equal(40, entry.Total);
+                    Assert.Null(LocalSalesLog.RehydrateSale(entry));
+                }
+            }
+            finally
+            {
+                Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+                if (File.Exists(oldPath)) File.Delete(oldPath);
+            }
+        }
     }
 }

@@ -4520,3 +4520,33 @@ An end-to-end A-to-Z audit of the Customer App surfaced widespread state-lifecyc
 ### Consequences
 - A region or place search containing `, ( ) " % _ \` now returns literal matches instead of a 400 or a widened filter.
 - No API, UI, migration, or behaviour change beyond the escaping; CI runs the new tests.
+
+
+---
+
+## ADR-143: Demo-shop removal tool — owner-only flag + complete purge
+
+**Date:** 2026-12-04
+**Status:** Accepted
+**Deciders:** Decided-items build team (owner decision 2026-12-04 08:01 EET; R4-08 coordinates)
+
+### Context
+The owner will clean the demo shops himself from the owner account when real operation starts — the tool must exist; nothing is deleted now. The old `admin_delete_merchant` (523) only deletes a shop with no dependents: it raises `merchant_has_dependents` for any shop with orders and only disables ordered products. There is no demo flag anywhere, and no complete purge exists. Round 4 finding R4-08 (test products visible in the public catalog) coordinates with this tool: the tool is the removal half; catalog visibility of test data is a separate item, not this PR.
+
+### Decision
+- **A demo flag, not a free-form delete.** Migration 726 adds `merchants.is_demo` (boolean, DEFAULT false). Only a flagged shop can be purged; `admin_set_merchant_demo()` (owner-only) marks/unmarks. The flag does not leak to the public catalog: `merchants_public` is an explicit-column view and does not select it, and `admin_list_merchants` returns `SETOF merchants` (`m.*`), so the flag flows to the admin list with no RPC change.
+- **Owner-only purge with four guards.** `admin_purge_demo_merchant(p_merchant_id, p_confirm_name)` refuses (never half-deletes) unless: the caller is the platform owner (`_is_owner_uid`); the shop is flagged demo (`NOT_DEMO`); the typed name equals the shop name exactly (`CONFIRM_MISMATCH`); no live orders (`LIVE_ORDERS`: pending/confirmed/preparing/ready/delivering); no approved payout request (`APPROVED_PAYOUT`); no `wallet_transactions` referencing a shop order or one of its refund requests (`WALLET_MOVEMENT`). The purge deletes the merchant row and everything shop-scoped — products (+ modifiers, inventory, favorites, POS stock moves and price history), offers, coupons, branches, categories, zones, hours, settings, profiles, reservations, reviews, POS sales, ledger, payout requests, and its orders (+ items, tracking, dispatch, refunds, payments, commissions, chat rooms/messages, incidents, handoff challenges, obligations, rides, delay events, driver earnings, edit/refusal events, complaints). The delete order follows the real FK graph (NO ACTION constraints on `delivery_incidents`, `driver_delay_events`, `driver_earnings`, `order_edit_events`, `refusal_events`, `order_dispatch`, `merchant_ledger`, `merchant_payout_requests`, `pos_sales`, `coupons`, `orders` and `pos_stock_moves` / `pos_price_history` product links were all checked; CASCADE/SET NULL links need no handling). A driver whose current delivery is a shop ride keeps their driver row — only the pointer is cleared. The answer reports per-table counts and an audit row is written.
+- **Money history is never rewritten.** The `WALLET_MOVEMENT` guard is the line: a purge deletes shop ledger/commission rows (shop-scoped test data), but the moment a wallet transaction touches a shop order or refund, the purge refuses and finance reviews by hand. An approved payout likewise blocks it. Pending/rejected payout requests are deleted with the shop (requests, not money moved).
+- **Left alone on purpose.** The merchant owner's user row (they may own other shops); per-user notifications (jsonb order references, not shop data); storage files (product images, logos) — a storage cleanup is a follow-up, the DB purge does not delete bucket objects.
+- **Admin UI (owner-gated, server-enforced).** The merchants list shows a demo badge; the tile menu gains mark/unmark demo and, for demo shops, "Remove demo shop completely", which opens a type-the-shop-name confirm dialog. Non-owners never see the actions (`adminIsOwnerProvider`); the RPCs re-check anyway.
+- **Small decision, this team:** the `is_demo` flag is NOT added to the `merchants_guard_sensitive_fields` block list. The merchants UPDATE policy already limits direct table writes to the shop's own owner, and marking alone is harmless — the purge still needs the platform owner. Touching a pinned security function (673's md5 pin) for a non-critical flag was judged not worth the re-pin obligation; the RPC is the enforcement point.
+
+### Rationale
+- A flag plus a guarded purge is the only safe shape for a destructive tool: the owner marks what is demo, types the name to confirm, and the server refuses every ambiguous case instead of deleting around it.
+- Deleting orders (rather than leaving them dangling, as 523 does) is what "completely" means: a demo shop's test orders, rides and commissions must not survive as ghost rows in the dashboard, finance screens and the public catalog.
+- The wallet guard exists because wallet transactions carry a `balance_after` chain (410): deleting a transaction row would silently falsify a customer's wallet history. Refusing is the only correct behaviour.
+
+### Consequences
+- Migration 726 + rollback + pgTAP test `726_demo_shop_removal_test.sql` (registered in `ci.yml` after the 676 line). The test covers every guard (FORBIDDEN / NOT_DEMO / CONFIRM_MISMATCH / LIVE_ORDERS / APPROVED_PAYOUT / WALLET_MOVEMENT), the full purge with counts, and that the owner user row and the driver row survive.
+- New Dart: `setMerchantDemo` / `purgeDemoMerchant` in the admin repository (domain + data + service, owner-gated in the service too), demo badge + menu + dialogs in `admin_merchants_page.dart`, 10 new l10n keys (EN + AR, hand-added to the generated files following the 682 pattern — no flutter CLI on this VM to regenerate).
+- Known limits: storage files are orphaned by the purge (follow-up storage cleanup); a shop with wallet movements or an approved payout cannot be purged until finance clears it by hand; nothing is deleted by this PR itself — the tool only exists until the owner uses it.

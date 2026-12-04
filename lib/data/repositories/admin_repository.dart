@@ -521,13 +521,13 @@ class AdminRepository implements admin.AdminRepository {
   @override
   Future<void> updateMerchantStatus(String merchantId, String status) async {
     try {
-      await _supabase
-          .from('merchants')
-          .update({
-            'status': status,
-            'updated_at': DateTime.now().toIso8601String(),
-          })
-          .eq('id', merchantId);
+      // 711: status is managed by the admin RPCs (merchants_guard_sensitive_fields);
+      // a direct table update is refused by RLS for region-less shops (ADM-004).
+      // The RPC enforces MERCHANT_SUSPEND, region-scoped, and audits the change.
+      await _supabase.rpc(
+        'admin_set_merchant_status',
+        params: {'p_merchant_id': merchantId, 'p_status': status},
+      );
     } catch (e) {
       throw AdminException('Failed to update merchant status: $e');
     }

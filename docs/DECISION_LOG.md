@@ -4520,3 +4520,42 @@ An end-to-end A-to-Z audit of the Customer App surfaced widespread state-lifecyc
 ### Consequences
 - A region or place search containing `, ( ) " % _ \` now returns literal matches instead of a 400 or a widened filter.
 - No API, UI, migration, or behaviour change beyond the escaping; CI runs the new tests.
+
+---
+
+## ADR-140: V1-002 — new merchant product defaults stock to 50
+
+**Date:** 2026-12-04
+**Status:** Accepted
+**Deciders:** QUICK-FIXES build team (gaps/features coordinator)
+
+### Context
+A new merchant's first product saved with no `stock_quantity`, so the column
+default (0) applied and its first orders failed: the product looked listed
+but could never be ordered. The form had no stock field at all.
+
+### Decision
+- **Stock field on the product form** (`merchant_product_form_page.dart`),
+  prefilled with `50` for a new product — the same fallback the stock
+  providers use for a stock-less row
+  (`merchant_stock_providers.dart`: `?? 50`).
+- **Digits-only input + required validation:** no new l10n key was needed
+  (only the empty case can fail validation); the merchant can still set `0`
+  deliberately for an out-of-stock product.
+- **The value is written on both paths:** `stock_quantity` is added to the
+  save map, which `createProduct`/`updateProduct` insert straight into
+  `products`, so create and edit both carry it.
+- **Editing an old stock-less product** defaults its stock to `50` on save,
+  so it becomes orderable instead of staying stuck at 0.
+
+### Rationale
+- 50 is the codebase's own seed fallback, not a new magic number.
+- A visible, editable field beats a silent server default: the merchant sees
+  and can change the starting stock.
+
+### Consequences
+- Widget test `test/features/provider/merchant/merchant_product_form_stock_test.dart`
+  proves the 50 default and that an empty stock blocks saving.
+  `flutter analyze` / `flutter test` are CI's authority: this PR was built
+  API-only (no local clone execution after the execution-risk check) and
+  local `flutter` runs were not performed.

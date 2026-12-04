@@ -1310,9 +1310,11 @@ Two gaps surfaced after ADR-043. (1) The Arabic home-location chip flattened Goo
 ### Decision
 
 1. **Hierarchy-chain geocoding** (location_provider.dart): extract static @visibleForTesting composeGoogleAddress (chain dministrative_area_level_2 ? level_3 ? sublocality_level_3 ? level_2 ? level_1 ? neighborhood, joined by ' - '; Arabic separator '? ', English ', '; dedup across and within the chain) and composeNominatimAddress (county, municipality, city, town, village, hamlet, city_district, suburb, quarter, neighbourhood, residential; named-place keys exempt when they contain digits; region = state/region; country deduped).
-2. **DB-backed biometric flag**: migration 22_user_biometric_enabled.sql adds is_biometric_enabled BOOLEAN NOT NULL DEFAULT false to users; User/UserModel carry @Default(false) bool isBiometricEnabled mapped in romSupabase (missing ? false) and exported by 	oSupabaseMap/	oUpdateMap.
+2. **DB-backed biometric flag**: migration 22_user_biometric_enabled.sql adds is_biometric_enabled BOOLEAN NOT NULL DEFAULT false to users; User/UserModel carry @Default(false) bool isBiometricEnabled mapped in 
+romSupabase (missing ? false) and exported by 	oSupabaseMap/	oUpdateMap.
 3. **Enable path**: AuthRepository.updateBiometricEnabled(userId, enabled) ? updateProfile ? updateBiometricEnabledUseCase ? AuthStateNotifier.updateBiometricEnabled (re-fetches the user, re-applies _resolveAuthenticated).
-4. **Per-user credential store**: new BiometricAuthStore keeps BiometricCredentials{email, password} JSON in lutter_secure_storage under uth_biometric_<userId> plus an uth_biometric_active_user marker; corrupt payloads decode to null. The DB flag is informational only � credentials live exclusively in secure storage.
+4. **Per-user credential store**: new BiometricAuthStore keeps BiometricCredentials{email, password} JSON in 
+lutter_secure_storage under uth_biometric_<userId> plus an uth_biometric_active_user marker; corrupt payloads decode to null. The DB flag is informational only � credentials live exclusively in secure storage.
 5. **Enrollment prompt** (login_page.dart): after a successful password login, if biometrics are available and the user has not enabled them, an AlertDialog offers enrollment (Arabic: `?? ???? ?? ????? ?????? ??????? ????? ????????`); confirm runs a local biometric prompt then persists credentials + sets the DB flag; suppressed after a biometric auto-login.
 6. **Startup auto-login** (splash_page.dart): when the session is not authenticated, _tryBiometricAutoLogin() reads the active credentials, prompts for the local biometric, then signs in with email + stored password. AuthError/AuthUnauthenticated/general failures clear the active marker; PlatformException falls through to the login page.
 
@@ -1327,7 +1329,8 @@ Two gaps surfaced after ADR-043. (1) The Arabic home-location chip flattened Goo
 
 - Arabic village addresses render with the Markaz?village chain when Google provides the components; the device test coordinate (building interior) still yields premise-only components, so the chip text there is unchanged � hierarchy output appears at open-sky village coordinates (verified by unit tests).
 - Login now persists credentials only when the user opts in; the active-user marker lets startup auto-login know exactly whose credentials to use, without the ADR-043 "first account with hasBiometric" heuristic.
-- Full suite grew to **599/599** (+8 store tests, +11 geocoding tests, +3 model delta); lutter analyze 0 errors / 0 warnings from touched files.
+- Full suite grew to **599/599** (+8 store tests, +11 geocoding tests, +3 model delta); 
+lutter analyze 0 errors / 0 warnings from touched files.
 - **On-device blockers**: DNP NX9's sensor reports state 4 (bad), so the real scan path throws PlatformException (pre-scan logic unit-tested); and the release APK cannot be signed until the user provides KEYSTORE_PASSWORD (debug signing used for the tested install).
 
 ---
@@ -4500,6 +4503,35 @@ An end-to-end A-to-Z audit of the Customer App surfaced widespread state-lifecyc
 
 ---
 
+## ADR-140: Flexible Selling Units — Base Unit, Ladders, and Settled Defaults
+
+**Date:** 2026-12-04
+**Status:** Accepted
+**Deciders:** Delwaqty owner (Abqarino) + Muse (selling-units coordinator)
+
+### Context
+Products in Egyptian shops sell by many units: by weight (kilo, half-kilo, quarter-kilo, ...), by money amount (5/10/15 EGP, like spice shops), by the bundle (ربطة), by the single piece, by pack/carton, and by the liter. The platform previously sold everything as a piece count at one price. The owner ordered (2026-12-04 08:16–08:23 EET) a market study first, then implementation of all of these units.
+
+### Decision
+- **One base unit per product.** Every product has ONE base unit (usually price-per-kilo); all other units convert from it. `products.price` is the price of ONE base unit.
+- **Fish sells by kilo only.** No piece-selling for fish (all official lists are per-kilo).
+- **الوقية is "كيلو وربع" (1250 g).** The weight ladder already contains the 1250 g rung; there is no separate "وقية" label.
+- **Half egg carton does not exist.** Carton 30, pack of 6, pack of 10, single only.
+- **Whole chicken is a fixed-price piece with a declared approximate weight** (e.g. "فرخة كاملة ≈ 2 كيلو"). Settlement on the final weighed weight is NOT built — it needs the owner's operating decision.
+- **Bundle = merchant's price + optional indicative weight.** The app never computes bundle weight.
+- **Client sends only the unit-row id.** The order item carries `{"unit": {"unit_id": "<uuid of product_selling_units row>"}}`; the server validates and prices. No `unit` key = legacy behavior.
+- **Money minimum:** per-product `min_money_amount` (default 10 EGP); below-minimum money selections are rejected server-side (`MONEY_BELOW_MINIMUM`).
+
+### Rationale
+- A single base unit keeps pricing, stock, and settlement in one consistent system instead of a separate price per unit.
+- The settled defaults come from the market study of real Egyptian shops (12 categories); they remove ambiguity that would otherwise block the merchant form and the customer picker.
+
+### Consequences
+- Migration 704 adds `product_selling_units`, `products.base_unit_kind` / `min_money_amount` / `stock_grams`, `products_public.selling_units`, and the `get_my_product_units` RPC. Migration 705 prices units server-side in `create_order`.
+- `products_public` grows from 16 to 19 columns (449 test updated). No stock, sku, or barcode columns are exposed.
+- Whole-chicken final-weight settlement remains an open owner decision; the v1 fixed-price piece must not be presented as settled by weight.
+---
+
 ## ADR-138: Region search uses the shared PostgREST escape helper
 
 **Date:** 2026-12-04
@@ -4550,35 +4582,6 @@ The design review (`~/workspace/delwaqty-design/PROPOSALS.md`) found the platfor
 - `flutter analyze`: 0 errors, 39 warnings (= baseline), 930 info (+2 info from the new test file's standard import).
 - Design guard: PASS, counts unchanged 263/596/255 — Batch 1 edits live in the guard-exempt `lib/core/theme/` and `lib/shared/widgets/` directories, so the guard cannot see them; the radius adoption is proven by the diff and the unchanged shell/search goldens. Later batches (screen files) move the counts down.
 - New golden showcase `test/theme/unified_design_golden_test.dart` (AR + EN) renders the default `GlassCard`, a V2 gradient button, a tabular price and an in-transit chip. 12 existing goldens updated after diff-image review (pending chips now V2 violet; penalties cards rounder with shadow); golden + touched widget run 129/129 green. No layout changes, no DB writes, no publish.
----
-
-## ADR-140: Flexible Selling Units — Base Unit, Ladders, and Settled Defaults
-
-**Date:** 2026-12-04
-**Status:** Accepted
-**Deciders:** Delwaqty owner (Abqarino) + Muse (selling-units coordinator)
-
-### Context
-Products in Egyptian shops sell by many units: by weight (kilo, half-kilo, quarter-kilo, ...), by money amount (5/10/15 EGP, like spice shops), by the bundle (ربطة), by the single piece, by pack/carton, and by the liter. The platform previously sold everything as a piece count at one price. The owner ordered (2026-12-04 08:16–08:23 EET) a market study first, then implementation of all of these units.
-
-### Decision
-- **One base unit per product.** Every product has ONE base unit (usually price-per-kilo); all other units convert from it. `products.price` is the price of ONE base unit.
-- **Fish sells by kilo only.** No piece-selling for fish (all official lists are per-kilo).
-- **الوقية is "كيلو وربع" (1250 g).** The weight ladder already contains the 1250 g rung; there is no separate "وقية" label.
-- **Half egg carton does not exist.** Carton 30, pack of 6, pack of 10, single only.
-- **Whole chicken is a fixed-price piece with a declared approximate weight** (e.g. "فرخة كاملة ≈ 2 كيلو"). Settlement on the final weighed weight is NOT built — it needs the owner's operating decision.
-- **Bundle = merchant's price + optional indicative weight.** The app never computes bundle weight.
-- **Client sends only the unit-row id.** The order item carries `{"unit": {"unit_id": "<uuid of product_selling_units row>"}}`; the server validates and prices. No `unit` key = legacy behavior.
-- **Money minimum:** per-product `min_money_amount` (default 10 EGP); below-minimum money selections are rejected server-side (`MONEY_BELOW_MINIMUM`).
-
-### Rationale
-- A single base unit keeps pricing, stock, and settlement in one consistent system instead of a separate price per unit.
-- The settled defaults come from the market study of real Egyptian shops (12 categories); they remove ambiguity that would otherwise block the merchant form and the customer picker.
-
-### Consequences
-- Migration 704 adds `product_selling_units`, `products.base_unit_kind` / `min_money_amount` / `stock_grams`, `products_public.selling_units`, and the `get_my_product_units` RPC. Migration 705 prices units server-side in `create_order`.
-- `products_public` grows from 16 to 19 columns (449 test updated). No stock, sku, or barcode columns are exposed.
-- Whole-chicken final-weight settlement remains an open owner decision; the v1 fixed-price piece must not be presented as settled by weight.
 ## ADR-141: InstaPay QR screen shows the sale amount (R4-C06)
 
 **Date:** 2026-12-04

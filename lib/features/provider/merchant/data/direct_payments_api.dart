@@ -127,6 +127,180 @@ class MerchantWallet {
   bool get locked => state == 'locked';
 }
 
+/// One settled order's money, as recorded in platform_commissions (730).
+/// dueBucket is 'drivers' (an open driver obligation owes the merchant),
+/// 'platform' (no open obligation and no ledger credit yet) or 'credited'
+/// (the obligation settled or a platform-ledger credit exists for the order).
+class EntitlementOrder {
+  const EntitlementOrder({
+    required this.orderId,
+    required this.orderRef,
+    required this.status,
+    required this.paymentMethod,
+    required this.gross,
+    required this.rate,
+    required this.commission,
+    required this.net,
+    required this.currency,
+    required this.dueBucket,
+    required this.ledgerCredited,
+    this.obligationStatus,
+    this.obligationAmount,
+    required this.createdAt,
+  });
+
+  factory EntitlementOrder.fromJson(Map<String, dynamic> row) =>
+      EntitlementOrder(
+        orderId: row['order_id'] as String,
+        orderRef: row['order_ref'] as String? ?? '',
+        status: row['status'] as String? ?? '',
+        paymentMethod: row['payment_method'] as String? ?? '',
+        gross: row['gross'] as num,
+        rate: row['rate'] as num,
+        commission: row['commission'] as num,
+        net: row['net'] as num,
+        currency: row['currency'] as String? ?? 'EGP',
+        dueBucket: row['due_bucket'] as String? ?? 'platform',
+        ledgerCredited: row['ledger_credited'] == true,
+        obligationStatus: row['obligation_status'] as String?,
+        obligationAmount: row['obligation_amount'] as num?,
+        createdAt: DateTime.parse(row['created_at'] as String),
+      );
+
+  final String orderId, orderRef, status, paymentMethod, currency, dueBucket;
+  final num gross, rate, commission, net;
+  final bool ledgerCredited;
+  final String? obligationStatus;
+  final num? obligationAmount;
+  final DateTime createdAt;
+
+  /// Still owed to the merchant for this order.
+  bool get isDue => dueBucket != 'credited';
+}
+
+/// Totals over the merchant's recorded orders (730).
+class EntitlementTotals {
+  const EntitlementTotals({
+    required this.ordersCount,
+    required this.grossTotal,
+    required this.commissionTotal,
+    required this.netTotal,
+    required this.dueDrivers,
+    required this.duePlatform,
+    required this.credited,
+    required this.netDue,
+  });
+
+  factory EntitlementTotals.fromJson(Map<String, dynamic> row) =>
+      EntitlementTotals(
+        ordersCount: row['orders_count'] as num,
+        grossTotal: row['gross_total'] as num,
+        commissionTotal: row['commission_total'] as num,
+        netTotal: row['net_total'] as num,
+        dueDrivers: row['due_drivers'] as num,
+        duePlatform: row['due_platform'] as num,
+        credited: row['credited'] as num,
+        netDue: row['net_due'] as num,
+      );
+
+  final num ordersCount,
+      grossTotal,
+      commissionTotal,
+      netTotal,
+      dueDrivers,
+      duePlatform,
+      credited,
+      netDue;
+}
+
+/// One platform-ledger entry (merchant_ledger): a credit is money the
+/// platform owes the merchant, a debit is money already paid out.
+class PlatformLedgerEntry {
+  const PlatformLedgerEntry({
+    required this.entryType,
+    required this.orderRef,
+    required this.amount,
+    this.description,
+    required this.createdAt,
+  });
+
+  factory PlatformLedgerEntry.fromJson(Map<String, dynamic> row) =>
+      PlatformLedgerEntry(
+        entryType: row['entry_type'] as String,
+        orderRef: row['order_ref'] as String? ?? '',
+        amount: row['amount'] as num,
+        description: row['description'] as String?,
+        createdAt: DateTime.parse(row['created_at'] as String),
+      );
+
+  final String entryType, orderRef;
+  final num amount;
+  final String? description;
+  final DateTime createdAt;
+
+  bool get isCredit => entryType == 'credit';
+}
+
+/// Everything the merchant is owed, in one read (730): the prepaid
+/// commission wallet, the platform settlement ledger, and the per-order
+/// commission rows with their due state. Read-only; moves no money.
+class MerchantEntitlements {
+  const MerchantEntitlements({
+    required this.merchantId,
+    required this.merchantName,
+    required this.settlementModel,
+    required this.prepaidBalance,
+    required this.prepaidState,
+    required this.prepaidLedger,
+    required this.platformBalance,
+    required this.platformEntries,
+    required this.orders,
+    required this.totals,
+  });
+
+  factory MerchantEntitlements.fromJson(Map<String, dynamic> row) {
+    final prepaid = Map<String, dynamic>.from(row['prepaid'] as Map);
+    final platform = Map<String, dynamic>.from(row['platform_ledger'] as Map);
+    return MerchantEntitlements(
+      merchantId: row['merchant_id'] as String,
+      merchantName: row['merchant_name'] as String? ?? '',
+      settlementModel: row['settlement_model'] as String? ?? '',
+      prepaidBalance: prepaid['balance'] as num,
+      prepaidState: (prepaid['state'] as Map)['state'] as String? ?? 'open',
+      prepaidLedger: (prepaid['ledger'] as List)
+          .map(
+            (e) =>
+                WalletLedgerEntry.fromJson(Map<String, dynamic>.from(e as Map)),
+          )
+          .toList(growable: false),
+      platformBalance: platform['balance'] as num,
+      platformEntries: (platform['entries'] as List)
+          .map(
+            (e) => PlatformLedgerEntry.fromJson(
+              Map<String, dynamic>.from(e as Map),
+            ),
+          )
+          .toList(growable: false),
+      orders: (row['orders'] as List)
+          .map(
+            (e) =>
+                EntitlementOrder.fromJson(Map<String, dynamic>.from(e as Map)),
+          )
+          .toList(growable: false),
+      totals: EntitlementTotals.fromJson(
+        Map<String, dynamic>.from(row['totals'] as Map),
+      ),
+    );
+  }
+
+  final String merchantId, merchantName, settlementModel, prepaidState;
+  final num prepaidBalance, platformBalance;
+  final List<WalletLedgerEntry> prepaidLedger;
+  final List<PlatformLedgerEntry> platformEntries;
+  final List<EntitlementOrder> orders;
+  final EntitlementTotals totals;
+}
+
 /// A platform receiving account (InstaPay / Vodafone Cash) for wallet top-ups.
 /// Read live from the existing active-accounts RPC; never stored in the app.
 class PlatformAccount {
@@ -356,6 +530,12 @@ class DirectPaymentsApi {
   Future<MerchantWallet> wallet({String? merchantId}) async =>
       MerchantWallet.fromJson(
         await _rpc('merchant_wallet_status', {'p_merchant_id': merchantId}),
+      );
+
+  /// What the merchant is owed, in one read (730). Read-only.
+  Future<MerchantEntitlements> entitlements({String? merchantId}) async =>
+      MerchantEntitlements.fromJson(
+        await _rpc('my_merchant_entitlements', {'p_merchant_id': merchantId}),
       );
 
   Future<List<CommissionTopup>> commissionTopups({String? merchantId}) async {

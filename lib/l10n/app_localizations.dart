@@ -1250,11 +1250,23 @@ abstract class AppLocalizations {
   /// **'Delivery status'**
   String get deliveryStatus;
 
+  /// No description provided for @driverAssigned.
+  ///
+  /// In en, this message translates to:
+  /// **'Driver assigned'**
+  String get driverAssigned;
+
   /// No description provided for @driverAssignedPending.
   ///
   /// In en, this message translates to:
   /// **'Driver will be assigned soon'**
   String get driverAssignedPending;
+
+  /// No description provided for @driverOnWay.
+  ///
+  /// In en, this message translates to:
+  /// **'Your driver is on the way'**
+  String get driverOnWay;
 
   /// No description provided for @driverSearchRetried.
   ///

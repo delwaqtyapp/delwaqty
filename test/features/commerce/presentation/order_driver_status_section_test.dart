@@ -33,6 +33,14 @@ void main() {
     status: 'matched',
   );
 
+  // The card fades in (AnimatedFadeIn: 300ms delay + 600ms fade). CI showed
+  // pumpAndSettle leaving that timer pending at teardown in the null-emission
+  // tests, so advance fake time past the animation explicitly instead.
+  Future<void> settle(WidgetTester tester) async {
+    await tester.pump(const Duration(milliseconds: 1000));
+    await tester.pump();
+  }
+
   Future<void> pumpSection(
     WidgetTester tester,
     Order order,
@@ -58,7 +66,7 @@ void main() {
         ),
       ),
     );
-    await tester.pumpAndSettle();
+    await settle(tester);
   }
 
   testWidgets(
@@ -69,7 +77,7 @@ void main() {
 
       await pumpSection(tester, orderWith(OrderStatus.inTransit), controller);
       controller.add(null);
-      await tester.pumpAndSettle();
+      await settle(tester);
 
       expect(find.text('السائق في الطريق إليك'), findsOneWidget);
       expect(find.text('سيتم تعيين السائق قريباً'), findsNothing);
@@ -85,7 +93,7 @@ void main() {
 
       await pumpSection(tester, orderWith(OrderStatus.inTransit), controller);
       controller.add(rideWithDriver());
-      await tester.pumpAndSettle();
+      await settle(tester);
 
       expect(find.text('السائق في الطريق إليك'), findsOneWidget);
       expect(find.text('كابتن أحمد'), findsOneWidget);
@@ -102,7 +110,7 @@ void main() {
 
       await pumpSection(tester, orderWith(OrderStatus.confirmed), controller);
       controller.add(null);
-      await tester.pumpAndSettle();
+      await settle(tester);
 
       expect(find.text('سيتم تعيين السائق قريباً'), findsOneWidget);
       expect(find.text('السائق في الطريق إليك'), findsNothing);
@@ -118,7 +126,7 @@ void main() {
 
       await pumpSection(tester, orderWith(OrderStatus.preparing), controller);
       controller.add(rideWithDriver());
-      await tester.pumpAndSettle();
+      await settle(tester);
 
       expect(find.text('تم تعيين السائق'), findsOneWidget);
       expect(find.text('كابتن أحمد'), findsOneWidget);

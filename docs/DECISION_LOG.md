@@ -4520,3 +4520,32 @@ An end-to-end A-to-Z audit of the Customer App surfaced widespread state-lifecyc
 ### Consequences
 - A region or place search containing `, ( ) " % _ \` now returns literal matches instead of a 400 or a widened filter.
 - No API, UI, migration, or behaviour change beyond the escaping; CI runs the new tests.
+
+
+---
+
+## Hours UI (V3-001): customer hours display — decision record
+
+**Date:** 2026-12-04
+**Status:** Accepted (PR pending review)
+**Deciders:** hours-ui team
+**ADR number:** to be assigned at merge time by the coordinator (the ADR map is contested — ADR-139 ×9, ADR-150 provisional — so no fresh number is claimed here).
+
+### Context
+Round 3 finding V3-001 (verified live): at 02:00 every restaurant shows "open" on the home screen because the badge reads the raw `merchants.is_open` flag and never looks at the weekly schedule; the customer fills the cart, reaches checkout, and only then the server refuses with `MERCHANT_CLOSED` (shops close at 23:00), shown as a generic "something went wrong" because `MERCHANT_CLOSED` has no Arabic translation. Reading A of the hours-ui item (the merchant hours editor) already exists on master (`merchant_storefront_page.dart`, `provider_set_working_hours`, migration 398), so this PR implements reading B only.
+
+### Decision
+- **Migration number 728** (renumbered from the prepared patch's 680): 680 collides — PR #572 (r4-admin R4-04) and PR #568 (R4-CAP-07) both already claim 680 in open PRs. Live scan at PR time: master max migration is 676; open-PR claims verified by file run to 727 (#596). 728 is the next free number above 712.
+- **Batch RPC, not per-merchant calls in the list:** new `public.working_hours_open_at_many(uuid[], timestamptz)` (migration 728) wraps the exact function `create_order` enforces (`working_hours_open_at`, migration 398), so the badge and checkout can never disagree about schedule semantics. NULL = no schedule rows (unconstrained, as in 398).
+- **Fail-soft:** if the batch RPC fails (server without 728 yet, or a transient error), the merchant list keeps the raw `is_open` flag instead of breaking; the checkout pre-check fails open per merchant. The server stays authoritative at `create_order` either way.
+- **No-schedule merchants stay unconstrained** in this PR (NULL → flag decides). The stricter "no hours/address = not open" rule is V3-003, a separate item that builds on this one.
+- **Checkout pre-check placement:** `_firstClosedMerchant` runs in `_placeOrder` after the address/location checks and before anything is placed, for every store in a multi-store checkout as a whole, so store A is never placed when store B is closed.
+
+### Rationale
+- Renumbering before review (not after) respects the head-freeze rule: once the PR has its 3 GOs its head must not change.
+- One shared pure decision (`merchantOpenNow`) for the list overlay and checkout keeps every surface agreeing on what "open" means.
+- A named Arabic closed message at checkout (`checkoutMerchantClosed` / `checkoutMerchantClosedGeneric`) fixes the generic-error symptom without touching `create_order`.
+
+### Consequences
+- The badge fix only takes effect once migration 728 is live (keeper/owner apply path after merge); the app works without it (fail-soft to the raw flag).
+- No money path changes; no merchant data is written; `create_order` is untouched.

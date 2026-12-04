@@ -37,26 +37,46 @@ void main() {
 
   group('unitPrice', () {
     test('weight: half kilo at 200 EGP/kg is 100 EGP', () {
-      const unit = SellingUnitConfig(id: 'u1', kind: SellingUnitKind.weight, grams: 500);
+      const unit = SellingUnitConfig(
+        id: 'u1',
+        kind: SellingUnitKind.weight,
+        grams: 500,
+      );
       expect(unitPrice(unit: unit, pricePerBaseUnit: 200), 100);
     });
     test('weight: kilo-and-a-quarter at 80 EGP/kg is 100 EGP', () {
-      const unit = SellingUnitConfig(id: 'u1', kind: SellingUnitKind.weight, grams: 1250);
+      const unit = SellingUnitConfig(
+        id: 'u1',
+        kind: SellingUnitKind.weight,
+        grams: 1250,
+      );
       expect(unitPrice(unit: unit, pricePerBaseUnit: 80), 100);
     });
     test('money: 10 EGP at 200 EGP/kg prices at ~10 EGP (50 g x 200)', () {
-      const unit = SellingUnitConfig(id: 'u1', kind: SellingUnitKind.money, amountEgp: 10);
+      const unit = SellingUnitConfig(
+        id: 'u1',
+        kind: SellingUnitKind.money,
+        amountEgp: 10,
+      );
       expect(unitPrice(unit: unit, pricePerBaseUnit: 200), 10);
     });
     test('money: 5 EGP at 200 EGP/kg prices at 6 EGP (30 g x 200)', () {
       // 5 EGP converts to 30 g (rounding); 30 g at 200 EGP/kg = 6 EGP.
       // The customer sees the 6 EGP price before confirming — never a
       // surprise at checkout.
-      const unit = SellingUnitConfig(id: 'u1', kind: SellingUnitKind.money, amountEgp: 5);
+      const unit = SellingUnitConfig(
+        id: 'u1',
+        kind: SellingUnitKind.money,
+        amountEgp: 5,
+      );
       expect(unitPrice(unit: unit, pricePerBaseUnit: 200), 6);
     });
     test('bundle: merchant price wins', () {
-      const unit = SellingUnitConfig(id: 'u1', kind: SellingUnitKind.bundle, fixedPriceEgp: 7);
+      const unit = SellingUnitConfig(
+        id: 'u1',
+        kind: SellingUnitKind.bundle,
+        fixedPriceEgp: 7,
+      );
       expect(unitPrice(unit: unit, pricePerBaseUnit: 200), 7);
     });
     test('piece: falls back to the base price', () {
@@ -64,48 +84,85 @@ void main() {
       expect(unitPrice(unit: unit, pricePerBaseUnit: 45), 45);
     });
     test('liter: 1 liter at 90 EGP/liter is 90 EGP', () {
-      const unit = SellingUnitConfig(id: 'u1', kind: SellingUnitKind.liter, liters: 1);
+      const unit = SellingUnitConfig(
+        id: 'u1',
+        kind: SellingUnitKind.liter,
+        liters: 1,
+      );
       expect(unitPrice(unit: unit, pricePerBaseUnit: 90), 90);
     });
     test('carton: merchant price wins, else base price', () {
-      const unit = SellingUnitConfig(id: 'u1', kind: SellingUnitKind.carton, itemCount: 30, fixedPriceEgp: 160);
+      const unit = SellingUnitConfig(
+        id: 'u1',
+        kind: SellingUnitKind.carton,
+        itemCount: 30,
+        fixedPriceEgp: 160,
+      );
       expect(unitPrice(unit: unit, pricePerBaseUnit: 160), 160);
     });
   });
 
   group('totalPrice', () {
     test('3 x half kilo at 200 EGP/kg is 300 EGP', () {
-      const unit = SellingUnitConfig(id: 'u1', kind: SellingUnitKind.weight, grams: 500);
+      const unit = SellingUnitConfig(
+        id: 'u1',
+        kind: SellingUnitKind.weight,
+        grams: 500,
+      );
       expect(totalPrice(unit: unit, pricePerBaseUnit: 200, quantity: 3), 300);
     });
   });
 
   group('gramsPerUnit', () {
     test('weight returns its grams', () {
-      const unit = SellingUnitConfig(id: 'u1', kind: SellingUnitKind.weight, grams: 250);
+      const unit = SellingUnitConfig(
+        id: 'u1',
+        kind: SellingUnitKind.weight,
+        grams: 250,
+      );
       expect(gramsPerUnit(unit: unit, pricePerBaseUnit: 200), 250);
     });
     test('money returns converted grams', () {
-      const unit = SellingUnitConfig(id: 'u1', kind: SellingUnitKind.money, amountEgp: 10);
+      const unit = SellingUnitConfig(
+        id: 'u1',
+        kind: SellingUnitKind.money,
+        amountEgp: 10,
+      );
       expect(gramsPerUnit(unit: unit, pricePerBaseUnit: 200), 50);
     });
     test('count units return 0 (they use stock_quantity)', () {
-      const unit = SellingUnitConfig(id: 'u1', kind: SellingUnitKind.bundle, fixedPriceEgp: 7);
+      const unit = SellingUnitConfig(
+        id: 'u1',
+        kind: SellingUnitKind.bundle,
+        fixedPriceEgp: 7,
+      );
       expect(gramsPerUnit(unit: unit, pricePerBaseUnit: 200), 0);
     });
   });
 
   group('validateUnit', () {
     test('weight off the ladder is invalid', () {
-      const unit = SellingUnitConfig(id: 'u1', kind: SellingUnitKind.weight, grams: 300);
+      const unit = SellingUnitConfig(
+        id: 'u1',
+        kind: SellingUnitKind.weight,
+        grams: 300,
+      );
       expect(validateUnit(unit), isNotNull);
     });
     test('weight on the ladder is valid', () {
-      const unit = SellingUnitConfig(id: 'u1', kind: SellingUnitKind.weight, grams: 1250);
+      const unit = SellingUnitConfig(
+        id: 'u1',
+        kind: SellingUnitKind.weight,
+        grams: 1250,
+      );
       expect(validateUnit(unit), isNull);
     });
     test('money off the ladder is invalid', () {
-      const unit = SellingUnitConfig(id: 'u1', kind: SellingUnitKind.money, amountEgp: 7);
+      const unit = SellingUnitConfig(
+        id: 'u1',
+        kind: SellingUnitKind.money,
+        amountEgp: 7,
+      );
       expect(validateUnit(unit), isNotNull);
     });
     test('bundle without a price is invalid', () {
@@ -113,7 +170,11 @@ void main() {
       expect(validateUnit(unit), isNotNull);
     });
     test('carton must be 30', () {
-      const unit = SellingUnitConfig(id: 'u1', kind: SellingUnitKind.carton, itemCount: 12);
+      const unit = SellingUnitConfig(
+        id: 'u1',
+        kind: SellingUnitKind.carton,
+        itemCount: 12,
+      );
       expect(validateUnit(unit), isNotNull);
     });
   });
@@ -133,27 +194,58 @@ void main() {
   group('defaultUnitLabelAr', () {
     test('1000 g is كيلو, 1250 g is كيلو وربع, 1500 g is كيلو ونص', () {
       expect(
-        defaultUnitLabelAr(const SellingUnitConfig(id: 'u', kind: SellingUnitKind.weight, grams: 1000)),
+        defaultUnitLabelAr(
+          const SellingUnitConfig(
+            id: 'u',
+            kind: SellingUnitKind.weight,
+            grams: 1000,
+          ),
+        ),
         'كيلو',
       );
       expect(
-        defaultUnitLabelAr(const SellingUnitConfig(id: 'u', kind: SellingUnitKind.weight, grams: 1250)),
+        defaultUnitLabelAr(
+          const SellingUnitConfig(
+            id: 'u',
+            kind: SellingUnitKind.weight,
+            grams: 1250,
+          ),
+        ),
         'كيلو وربع',
       );
       expect(
-        defaultUnitLabelAr(const SellingUnitConfig(id: 'u', kind: SellingUnitKind.weight, grams: 1500)),
+        defaultUnitLabelAr(
+          const SellingUnitConfig(
+            id: 'u',
+            kind: SellingUnitKind.weight,
+            grams: 1500,
+          ),
+        ),
         'كيلو ونص',
       );
     });
     test('money shows the amount', () {
       expect(
-        defaultUnitLabelAr(const SellingUnitConfig(id: 'u', kind: SellingUnitKind.money, amountEgp: 10)),
+        defaultUnitLabelAr(
+          const SellingUnitConfig(
+            id: 'u',
+            kind: SellingUnitKind.money,
+            amountEgp: 10,
+          ),
+        ),
         'بـ 10 جنيه',
       );
     });
     test('custom label wins', () {
       expect(
-        defaultUnitLabelAr(const SellingUnitConfig(id: 'u', kind: SellingUnitKind.bundle, fixedPriceEgp: 7, labelAr: 'ربطة كزبرة')),
+        defaultUnitLabelAr(
+          const SellingUnitConfig(
+            id: 'u',
+            kind: SellingUnitKind.bundle,
+            fixedPriceEgp: 7,
+            labelAr: 'ربطة كزبرة',
+          ),
+        ),
         'ربطة كزبرة',
       );
     });

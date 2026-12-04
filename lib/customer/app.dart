@@ -162,9 +162,10 @@ class _AppState extends ConsumerState<App> with WidgetsBindingObserver {
         builder: (context, child) => MinVersionGate(child: child),
         title: 'Delwaqty',
         debugShowCheckedModeBanner: false,
-        // Customer look frozen by owner decision: pre-1.1 text rhythm.
-        theme: AppTheme.lightTheme(arabicFirstText: false),
-        darkTheme: AppTheme.darkTheme(arabicFirstText: false),
+        // Owner approved unfreezing the customer app to the Arabic-first
+        // text rhythm (unified design proposal 3, 2026-12-04).
+        theme: AppTheme.lightTheme(),
+        darkTheme: AppTheme.darkTheme(),
         themeMode: themeMode,
         routerConfig: goRouter,
         locale: locale,

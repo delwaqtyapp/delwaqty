@@ -22446,6 +22446,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Link copied'**
   String get storeShareCopied;
+
+  /// No description provided for @acceptDeliveries.
+  ///
+  /// In en, this message translates to:
+  /// **'Accept deliveries'**
+  String get acceptDeliveries;
+
+  /// No description provided for @acceptingDeliveries.
+  ///
+  /// In en, this message translates to:
+  /// **'You accept new deliveries'**
+  String get acceptingDeliveries;
+
+  /// No description provided for @notAcceptingDeliveries.
+  ///
+  /// In en, this message translates to:
+  /// **'You don't accept new deliveries'**
+  String get notAcceptingDeliveries;
 }
 
 class _AppLocalizationsDelegate

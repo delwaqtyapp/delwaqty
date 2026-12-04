@@ -11979,4 +11979,13 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get storeShareCopied => 'اتنسخ اللينك';
+
+  @override
+  String get acceptDeliveries => 'قبول التوصيلات';
+
+  @override
+  String get acceptingDeliveries => 'تقبل التوصيلات الجديدة';
+
+  @override
+  String get notAcceptingDeliveries => 'لا تقبل التوصيلات الجديدة';
 }

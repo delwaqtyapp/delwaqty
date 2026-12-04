@@ -12106,4 +12106,13 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get storeShareCopied => 'Link copied';
+
+  @override
+  String get acceptDeliveries => 'Accept deliveries';
+
+  @override
+  String get acceptingDeliveries => 'You accept new deliveries';
+
+  @override
+  String get notAcceptingDeliveries => "You don't accept new deliveries";
 }

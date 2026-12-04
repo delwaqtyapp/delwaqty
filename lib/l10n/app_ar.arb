@@ -2928,6 +2928,14 @@
   "@posErrInvalidQty": {
     "description": "POS: posErrInvalidQty"
   },
+  "posErrMerchantSuspended": "المتجر موقوف — البيع متوقف. تواصل مع الإدارة.",
+  "@posErrMerchantSuspended": {
+    "description": "POS: posErrMerchantSuspended"
+  },
+  "posErrMerchantAccountSuspended": "حساب صاحب المتجر موقوف — البيع متوقف. تواصل مع الإدارة.",
+  "@posErrMerchantAccountSuspended": {
+    "description": "POS: posErrMerchantAccountSuspended"
+  },
   "posScanBarcode": "مسح الباركود",
   "@posScanBarcode": {
     "description": "POS: posScanBarcode"
@@ -4292,5 +4300,8 @@
   "storeShareTitle": "مشاركة المتجر",
   "storeShareScan": "امسح الكود عشان تفتح المتجر في دلوقتي",
   "storeShareCopyLink": "انسخ اللينك",
-  "storeShareCopied": "اتنسخ اللينك"
+  "storeShareCopied": "اتنسخ اللينك",
+  "acceptDeliveries": "قبول التوصيلات",
+  "acceptingDeliveries": "تقبل التوصيلات الجديدة",
+  "notAcceptingDeliveries": "لا تقبل التوصيلات الجديدة"
 }

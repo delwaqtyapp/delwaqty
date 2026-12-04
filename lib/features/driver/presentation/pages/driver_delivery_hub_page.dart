@@ -988,9 +988,11 @@ class _CapabilitiesBottomSheetState
             const SizedBox(height: 20),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
-              title: Text(l10n.online),
+              title: Text(l10n.acceptDeliveries),
               subtitle: Text(
-                _acceptsDeliveries ? l10n.youAreOnline : l10n.youAreOffline,
+                _acceptsDeliveries
+                    ? l10n.acceptingDeliveries
+                    : l10n.notAcceptingDeliveries,
               ),
               value: _acceptsDeliveries,
               onChanged: (v) => setState(() => _acceptsDeliveries = v),

@@ -75,17 +75,35 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('تم تأكيد الطلب'), findsOneWidget);
-      expect(find.text('تم تأكيد طلبك وبدأ المطعم بتحضيره.'), findsOneWidget);
+      expect(
+        find.text('تم تأكيد طلبك وبدأ المطعم بتحضيره.'),
+        findsOneWidget,
+      );
       expect(find.text('جاري التحضير'), findsOneWidget);
-      expect(find.text('المتجر يجهّز طلبك الآن'), findsOneWidget);
+      expect(
+        find.text('المتجر يجهّز طلبك الآن'),
+        findsOneWidget,
+      );
       expect(find.text('جاهز'), findsOneWidget);
-      expect(find.text('طلبك جاهز وبانتظار التوصيل'), findsOneWidget);
+      expect(
+        find.text('طلبك جاهز وبانتظار التوصيل'),
+        findsOneWidget,
+      );
       expect(find.text('في الطريق'), findsOneWidget);
-      expect(find.text('الكابتن في الطريق إليك بطلبك'), findsOneWidget);
+      expect(
+        find.text('الكابتن في الطريق إليك بطلبك'),
+        findsOneWidget,
+      );
       expect(find.text('تم التوصيل'), findsOneWidget);
-      expect(find.text('طلبك وصل، بالهنا والشفا'), findsOneWidget);
+      expect(
+        find.text('طلبك وصل، بالهنا والشفا'),
+        findsOneWidget,
+      );
       expect(find.text('تم إلغاء الطلب'), findsOneWidget);
-      expect(find.text('عذرًا، تم إلغاء الطلب'), findsOneWidget);
+      expect(
+        find.text('عذرًا، تم إلغاء الطلب'),
+        findsOneWidget,
+      );
 
       // Nothing English survives for these six statuses.
       expect(find.textContaining('Your order'), findsNothing);

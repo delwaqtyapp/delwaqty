@@ -4520,6 +4520,30 @@ An end-to-end A-to-Z audit of the Customer App surfaced widespread state-lifecyc
 ### Consequences
 - A region or place search containing `, ( ) " % _ \` now returns literal matches instead of a 400 or a widened filter.
 - No API, UI, migration, or behaviour change beyond the escaping; CI runs the new tests.
+
+## ADR-141: InstaPay QR screen shows the sale amount (R4-C06)
+
+**Date:** 2026-12-04
+**Status:** Accepted
+**Deciders:** R4-CASHIER build team
+
+### Context
+The InstaPay QR screen showed the code with no amount: the customer scanned and had to be told the total out loud, or typed it from memory. The sale window already knows the total (`_sale.Total`, discount included). The QR never prints (owner decision, Dec 3) and the window is modal, so the amount must live on the same screen, not on paper or in a second dialog.
+
+### Decision
+- `InstaPayQrWindow` gains a big `AmountText` line under the shop name (48pt bold, same `#111` as the shop name) and an optional `decimal amount = 0` constructor parameter; the line is hidden when the amount is 0 or less (empty cart).
+- `InstaPayQr.Show` gains an optional `decimal amount = 0` parameter and passes it through to the window.
+- `MainWindow.ShowInstaPayQr` (the single call site) passes the current sale total (`_sale.Total`).
+- Amount format follows the existing codebase convention: `ToString("0.##", InvariantCulture)` (same as `ReceiptBuilder.Fmt` and `TotalText`), plus the `ج.م` suffix so the customer-facing line is unambiguous on its own — the till shows bare numbers, but the customer sees this screen alone on the second monitor.
+
+### Rationale
+- The customer sees the exact amount to transfer next to the code they scan: no spoken total, no mistyped amount.
+- Optional parameters with default 0 keep every other caller compiling and keep the amount hidden whenever there is no sale.
+- Hiding the line (not showing 0) avoids a customer reading "0 ج.م" and transferring nothing.
+
+### Consequences
+- The QR screen now shows the amount whenever a sale is in progress; empty-cart QR shows no amount line.
+- No change to the print rule, the modal behaviour, or Esc / click-to-close (C07 builds on this branch for the close behaviour).
 ---
 
 ## ADR-144: The hub settings switch says what it does (R4-CAP-09)

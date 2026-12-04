@@ -518,10 +518,12 @@ namespace Delwaqty.Pos.Wpf
         /// <summary>
         /// Show the shop's InstaPay QR to the customer, full screen (owner decision: the
         /// QR never prints). The selling screen owns the button; this is what it calls.
+        /// The amount shown is the current sale total, discount included (R4-C06); the
+        /// QR window hides the amount line when the cart is empty.
         /// </summary>
         public void ShowInstaPayQr()
         {
-            InstaPayQr.Show(this, _dataDir);
+            InstaPayQr.Show(this, _dataDir, _sale.Total);
         }
 
         private void ShowQr_Click(object sender, RoutedEventArgs e) { ShowInstaPayQr(); }

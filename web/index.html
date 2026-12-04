@@ -70,7 +70,7 @@
         var m = file.match(/^Cairo-(\d+)\.ttf$/);
         if (m) return { family: 'Cairo', weight: m[1], url: href };
         if (file === 'MaterialIcons-Regular.otf') {
-          return { family: 'Material Icons', weight: '400', url: href };
+          return { family: 'MaterialIcons', weight: '400', url: href };
         }
         return null;
       }

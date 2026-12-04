@@ -51,6 +51,16 @@ void main() {
       );
     });
 
+    test('MaterialIcons faceFor family is the engine family MaterialIcons (no space)',
+        () {
+      // flutter_tools kMaterialFonts / FontManifest.json / IconData.fontFamily
+      // all use 'MaterialIcons' (no space). CSS family matching is literal:
+      // 'Material Icons' would land the FontFace under a family nothing in
+      // the app requests, so the icon font would be cache-warmed, not gated.
+      expect(html, contains("family: 'MaterialIcons'"));
+      expect(html, isNot(contains("family: 'Material Icons'")));
+    });
+
     test('engine boot waits on the font gate before first paint', () {
       expect(html, contains('__delwaqtyFontsReady'));
       expect(html, contains('onEntrypointLoaded'));

@@ -187,10 +187,20 @@ BEGIN
   ASSERT (v->>'ok')::boolean IS TRUE AND (v->>'delivery_fee')::numeric = 15
      AND (v->>'total_amount')::numeric = 115,
     format('706: accept did not set fee 15 / total 115 (%s)', v::text);
+  -- The order row is re-read as the merchant owner: the assigned captain
+  -- has no direct SELECT on orders (532: drivers read orders through the
+  -- driver_direct_orders() RPC), so this read as du returns no row and the
+  -- assert fails even though the RPC recorded the agreement.
+  PERFORM set_config('request.jwt.claim.sub', mu::text, true);
+  PERFORM set_config('request.jwt.claims', json_build_object('sub',mu,'role','authenticated')::text, true);
   ASSERT (SELECT delivery_price_status FROM public.orders WHERE id = oid) = 'agreed'
      AND (SELECT delivery_fee FROM public.orders WHERE id = oid) = 15
      AND (SELECT total_amount FROM public.orders WHERE id = oid) = 115,
     '706: the order row did not record the agreement';
+  -- The ride fare is the captain's own ride, so it is read back as du
+  -- (581 'rides participant read' covers the assigned driver).
+  PERFORM set_config('request.jwt.claim.sub', du::text, true);
+  PERFORM set_config('request.jwt.claims', json_build_object('sub',du,'role','authenticated')::text, true);
   ASSERT (SELECT fare FROM public.rides WHERE id = rid) = 15,
     '706: the ride fare did not follow the agreed price';
   -- agreed is final

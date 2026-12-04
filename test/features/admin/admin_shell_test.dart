@@ -39,6 +39,12 @@ void main() {
             return const AdminShell(child: SizedBox.expand());
           },
         ),
+        GoRoute(
+          path: '/admin/approvals',
+          builder: (context, state) {
+            return const AdminShell(child: SizedBox.expand());
+          },
+        ),
       ],
     );
     return ProviderScope(
@@ -147,4 +153,37 @@ void main() {
       '/admin/analytics',
     );
   });
+
+  testWidgets(
+    'tapping the wide-sidebar Approvals tile opens the Approval Center',
+    (tester) async {
+      // W-005: the sidebar Approvals link left the app on #/admin while the
+      // identical destination worked from the Members tile. This guards the
+      // tile wiring and the shell navigation call (the live-web behaviour
+      // still needs a re-drive to confirm).
+      tester.view.physicalSize = const Size(1400, 941);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(await harness());
+      await tester.pumpAndSettle();
+
+      await tester.scrollUntilVisible(
+        find.text('Approvals'),
+        200,
+        scrollable: find.descendant(
+          of: find.byKey(const Key('adminSidebarScroll')),
+          matching: find.byType(Scrollable),
+        ),
+      );
+      await tester.tap(find.text('Approvals'));
+      await tester.pumpAndSettle();
+
+      expect(
+        GoRouterState.of(tester.element(find.byType(AdminShell)))
+            .matchedLocation,
+        '/admin/approvals',
+      );
+    },
+  );
 }

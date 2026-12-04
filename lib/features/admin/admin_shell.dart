@@ -362,10 +362,20 @@ class _AdminShellState extends ConsumerState<AdminShell> {
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
 
   void _navigateTo(BuildContext context, String path) {
-    context.go(path);
+    // W-005: the sidebar/drawer is the only admin surface that navigated
+    // with `go`. Every other admin navigation (Members tiles, Quick Actions,
+    // Command Center) uses `push`, and `go` from the sidebar left the app
+    // on #/admin for /admin/approvals while the identical destination works
+    // via `push`. Align the shell on `push`.
+    // Close an open drawer FIRST: pushing while it is open would stack the
+    // new page on top of the drawer route, and popping afterwards would pop
+    // the new page instead of the drawer.
     if (_scaffoldKey.currentState?.isDrawerOpen ?? false) {
       Navigator.of(context).pop();
     }
+    // Tapping the already-active entry must not stack a duplicate page.
+    if (GoRouterState.of(context).matchedLocation == path) return;
+    context.push(path);
   }
 
   int _currentBottomIndex(BuildContext context) {

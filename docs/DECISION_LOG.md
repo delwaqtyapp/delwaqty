@@ -4593,3 +4593,65 @@ The finding is a wording bug, not a behaviour bug: the captain's mental model ("
 ### Consequences
 - Dart-only change: no migration, no rollback, no pgTAP test.
 - **Pending Verification (Environment Constraint):** The `flutter` CLI is not installed in this sandbox, so `dart format` / `flutter analyze` / `flutter test` have not been executed on these edits; CI is the authority.
+---
+
+## ADR-153: Post-Sale Transfer Proof Attach in the Windows Cashier
+
+**Renumbered from ADR-139:** #554 merged a different ADR-139 (Unified design, Batch 1) on master 282f1f35; this entry was ADR-139 on the branch and is renumbered to ADR-153 on rebase (ADR-145 claimed by #580/#587/#606, ADR-151 by #604/#605, ADR-152 by #608).
+
+**Date:** 2026-12-04
+**Status:** Accepted
+**Deciders:** Windows POS team (gaps/features track)
+
+### Context
+The sale-time payment-proof pipeline (migration 670, PR #469) is complete: the
+PaymentDialog takes the transfer reference and the customer's transfer picture,
+queues them in `payment_meta`, and the sync pass uploads the picture to the
+`cashier-payment-proofs` bucket and records both through
+`cashier_payment_proof_set`. But a proof can only be attached BEFORE the sale is
+confirmed. In real life the customer shows or sends the transfer screenshot
+AFTER the sale closes — then the cashier had no way to attach it, and the proof
+was lost. The sale-time dialog also holds a single picture per sale, so the
+second transfer payment of a split sale could never carry one.
+
+### Decision
+- **Attach after the sale, from the shift sales list:** the cashier selects a
+  completed sale and opens a new `AttachProofDialog` listing that sale's
+  transfer payments with their current state (reference / picture / complete).
+  The cashier enters the missing half (or both) for one payment; it is saved
+  in `payment_meta` and the next sync pass uploads it through the existing
+  `PaymentProofSync` / RPC path. No new server work: the RPC fills only empty
+  columns and answers `sale_not_found` for a sale that has not synced yet, so
+  the row waits and retries like any other.
+- **A recorded half cannot be re-entered:** the dialog disables the reference
+  box when a reference is already on record and the picture button when a
+  picture is, because the local save and the server both keep the old value —
+  asking for a new one would silently do nothing. An out-of-range reference
+  (outside 6..64) is refused with a message instead of being silently dropped.
+- **PMO D3 freeze respected:** the handler lives in a new partial file
+  (`MainWindow.ProofAttach.cs`); `MainWindow.xaml.cs`, `SyncEngine.cs` and
+  `SyncFlowTests.cs` are untouched. Only one button is added to `MainWindow.xaml`,
+  in a region the open money PR #511 does not touch (its XAML hunk is the
+  SyncBadge line ~81; the button sits by the void button ~line 563).
+- **Core support is two small reads:** `LocalSalesLog.SalePayments(opId)` (the
+  sale's payments in order, from the local journal) and
+  `PaymentMetaStore.TryGet(opId, index)` (what is already queued for a payment).
+
+### Rationale
+- Reusing the existing queue/RPC keeps one upload path instead of a second one,
+  and the fail-open rule holds: a picture can never hold a sale back, before or
+  after it closes.
+- The shift sales list is the only live per-sale surface in the till (the
+  extracted ShiftsTab/ReportsTab controls are unwired; #517 removes them), so
+  it is where a post-sale action belongs — next to the void button, the other
+  per-sale correction.
+
+### Consequences
+- A cashier can attach a proof minutes or days after the sale, and a split sale
+  can carry a proof per transfer payment.
+- Voided sales take no proof; sales with no transfer payment show a message.
+- No migration, no server change, no new bucket or RPC.
+- **Pending Verification (Environment Constraint):** the WPF app cannot run on
+  this Linux VM, so the dialog was verified by code review and the Pos.Core unit
+  tests only; the `pos-windows.yml` PR check (unit tests + WPF build) is the
+  authority, and the manual pass belongs on a real Windows PC with test data.

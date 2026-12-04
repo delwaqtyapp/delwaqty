@@ -561,6 +561,8 @@
                         </DataGrid>
                         <Button Content="إلغاء الفاتورة المحددة (مرتجع)" Padding="14,8" HorizontalAlignment="Left"
                                 Click="VoidSale_Click" Background="#B71C1C" Foreground="White"/>
+                        <Button Content="إرفاق إثبات تحويل للفاتورة المحددة" Padding="14,8" HorizontalAlignment="Left" Margin="0,8,0,0"
+                                Click="AttachProof_Click" Background="#1565C0" Foreground="White"/>
                     </StackPanel>
                 </Grid>
             </TabItem>

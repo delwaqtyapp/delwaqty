@@ -35,11 +35,10 @@ final adminsSearchProvider = FutureProvider.family<List<AdminAccount>, String>((
 });
 
 /// F24: the current user's effective permission codes, via the existing
-/// get_admin_permissions RPC (self-read is allowed). Note the owner is
-/// NOT in this set for FINANCIAL_VIEW / SETTINGS_VIEW -- the RPC's
-/// owner set (v_all) doesn't list them -- so gates must OR in
-/// adminIsOwnerProvider separately. The server still enforces every
-/// mutation; this is navigation only.
+/// get_admin_permissions RPC (self-read is allowed). Since 648/651 the
+/// RPC's owner set (v_all) lists all 49 codes, including FINANCIAL_VIEW
+/// and SETTINGS_VIEW; gates still OR in adminIsOwnerProvider separately.
+/// The server still enforces every mutation; this is navigation only.
 final myAdminPermissionsProvider = FutureProvider<Set<String>>((ref) async {
   final uid = Supabase.instance.client.auth.currentUser?.id;
   if (uid == null) return const {};

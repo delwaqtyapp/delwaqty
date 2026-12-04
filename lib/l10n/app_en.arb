@@ -4507,5 +4507,7 @@
   "storeShareTitle": "Share the store",
   "storeShareScan": "Scan the code to open the store in Delwaqty",
   "storeShareCopyLink": "Copy link",
-  "storeShareCopied": "Link copied"
+  "storeShareCopied": "Link copied",
+  "workRequestsNoAccess": "You don't have permission to review work requests",
+  "workRequestsDecisionsOwnerOnly": "Approval and rejection are owner-only"
 }

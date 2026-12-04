@@ -18,9 +18,9 @@ import 'package:delwaqty/l10n/app_localizations.dart';
 /// closed to the forbidden page. The server still enforces every
 /// mutation; this gate is navigation only.
 ///
-/// The owner always passes: get_admin_permissions does not list
-/// FINANCIAL_VIEW / SETTINGS_VIEW in the owner's effective set, so the
-/// owner check is OR-ed in explicitly.
+/// The owner always passes: since 648/651 get_admin_permissions lists
+/// all 49 codes in the owner's effective set, including FINANCIAL_VIEW
+/// and SETTINGS_VIEW; the owner check is still OR-ed in explicitly.
 class AdminPermissionGate extends ConsumerWidget {
   const AdminPermissionGate({
     required this.child,

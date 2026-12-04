@@ -435,6 +435,67 @@ void main() {
   );
 
   testWidgets(
+    'R4-C08 quick-create stock must be a positive integer (max 10000)',
+    (tester) async {
+      usePhone(tester);
+      await tester.pumpWidget(buildApp(const MerchantPosPage()));
+      await tester.pumpAndSettle();
+
+      final searchField = find.ancestor(
+        of: find.byIcon(Icons.search_rounded),
+        matching: find.byType(TextField),
+      );
+
+      // Unknown numeric code opens quick-create with the barcode attached.
+      await tester.enterText(searchField, '9999999');
+      await tester.testTextInput.receiveAction(TextInputAction.search);
+      await tester.pumpAndSettle();
+      expect(find.text('منتج جديد لهذا الباركود'), findsOneWidget);
+
+      final dialogFields = find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.byType(TextFormField),
+      );
+      expect(dialogFields, findsNWidgets(3));
+      final createButton = find.text('إنشاء وإضافة');
+
+      Future<void> submitStock(String stock) async {
+        await tester.enterText(dialogFields.at(0), 'سكر 1 كجم');
+        await tester.enterText(dialogFields.at(1), '25');
+        await tester.enterText(dialogFields.at(2), stock);
+        await tester.tap(createButton);
+        await tester.pumpAndSettle();
+      }
+
+      // Negative stock is rejected with a visible Arabic error; the dialog
+      // stays open and nothing is created.
+      await submitStock('-5');
+      expect(
+        find.text('الكمية لازم تكون رقم صحيح أكبر من صفر'),
+        findsOneWidget,
+      );
+      expect(find.text('منتج جديد لهذا الباركود'), findsOneWidget);
+
+      // A huge number is rejected with the cap in the message.
+      await submitStock('99999999999');
+      expect(
+        find.text('الكمية أكبر من الحد الأقصى (10000)'),
+        findsOneWidget,
+      );
+      expect(find.text('منتج جديد لهذا الباركود'), findsOneWidget);
+
+      // Arabic-Indic digits are accepted and converted: the dialog closes
+      // (creation proceeds; the repo call itself is out of scope here).
+      await submitStock('٥');
+      expect(find.text('منتج جديد لهذا الباركود'), findsNothing);
+      expect(
+        find.text('الكمية لازم تكون رقم صحيح أكبر من صفر'),
+        findsNothing,
+      );
+    },
+  );
+
+  testWidgets(
     'cart panel stays scrollable with the keyboard open at 390px (golden)',
     (tester) async {
       usePhone(tester);

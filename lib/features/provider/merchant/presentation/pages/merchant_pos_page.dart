@@ -38,6 +38,28 @@ class MerchantPosPage extends ConsumerStatefulWidget {
 /// Outcome of a tap/scan add attempt, so scan-to-add reports the truth.
 enum _ProductAddResult { added, stockLimited, cancelled }
 
+/// Quick-create stock cap (R4-C08, ADR-140): a single SKU in a neighbourhood
+/// grocery never legitimately holds more than this; anything above it is a
+/// fat-fingered number, not stock.
+const _maxQuickAddStock = 10000;
+
+/// Cashiers type on Arabic keyboards, so Arabic-Indic digits (٥، ١٠) are
+/// normal input. Convert Arabic-Indic (U+0660-U+0669) and Extended
+/// Arabic-Indic (U+06F0-U+06F9) digits to ASCII before parsing, so they are
+/// read as stock instead of silently becoming zero.
+String _normalizeStockDigits(String value) {
+  return value.replaceAllMapped(
+    RegExp('[٠-٩۰-۹]'),
+    (m) {
+      final code = m[0]!.codeUnitAt(0);
+      if (code >= 0x0660 && code <= 0x0669) {
+        return String.fromCharCode(0x30 + code - 0x0660);
+      }
+      return String.fromCharCode(0x30 + code - 0x06F0);
+    },
+  );
+}
+
 class _MerchantPosPageState extends ConsumerState<MerchantPosPage> {
   /// line key -> quantity. Key is the bare product id for plain lines, or
   /// 'productId|sortedOptionId1,sortedOptionId2,...' for lines with
@@ -281,7 +303,7 @@ class _MerchantPosPageState extends ConsumerState<MerchantPosPage> {
     final l10n = AppLocalizations.of(context);
     final nameCtrl = TextEditingController();
     final priceCtrl = TextEditingController();
-    final stockCtrl = TextEditingController(text: '0');
+    final stockCtrl = TextEditingController();
     final formKey = GlobalKey<FormState>();
     final confirmed = await showDialog<bool>(
       context: context,
@@ -345,6 +367,17 @@ class _MerchantPosPageState extends ConsumerState<MerchantPosPage> {
                     border: const OutlineInputBorder(),
                     isDense: true,
                   ),
+                  validator: (v) {
+                    final normalized = _normalizeStockDigits((v ?? '').trim());
+                    final parsed = int.tryParse(normalized);
+                    if (parsed == null || parsed <= 0) {
+                      return l10nDialog.invalidQuantity;
+                    }
+                    if (parsed > _maxQuickAddStock) {
+                      return l10nDialog.quantityTooLarge(_maxQuickAddStock);
+                    }
+                    return null;
+                  },
                 ),
               ],
             ),
@@ -390,7 +423,9 @@ class _MerchantPosPageState extends ConsumerState<MerchantPosPage> {
         'category': '',
         'image_url': '',
         'barcode': barcode,
-        'stock_quantity': int.tryParse(stockText) ?? 0,
+        // Validated above: a positive integer within the cap, Arabic
+        // digits already normalized. Never silently coerced to 0.
+        'stock_quantity': int.parse(_normalizeStockDigits(stockText)),
         'is_available': true,
         'is_featured': false,
       });

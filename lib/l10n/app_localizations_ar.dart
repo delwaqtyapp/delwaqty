@@ -1772,6 +1772,14 @@ class AppLocalizationsAr extends AppLocalizations {
   String get invalidPrice => 'الرجاء إدخال سعر صالح';
 
   @override
+  String get invalidQuantity => 'الكمية لازم تكون رقم صحيح أكبر من صفر';
+
+  @override
+  String quantityTooLarge(Object max) {
+    return 'الكمية أكبر من الحد الأقصى ($max)';
+  }
+
+  @override
   String get category => 'القسم';
 
   @override

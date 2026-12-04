@@ -4520,3 +4520,59 @@ An end-to-end A-to-Z audit of the Customer App surfaced widespread state-lifecyc
 ### Consequences
 - A region or place search containing `, ( ) " % _ \` now returns literal matches instead of a 400 or a widened filter.
 - No API, UI, migration, or behaviour change beyond the escaping; CI runs the new tests.
+
+---
+
+## ADR-140: Quick-create stock must be a positive integer (R4-C08, cashier)
+
+**Date:** 2026-12-04
+**Status:** Accepted
+**Deciders:** R4-C08 build team
+
+### Context
+Round 4 cashier finding R4-C08: in the POS quick-create dialog
+(`merchant_pos_page.dart`, `_quickAddProduct`), the price field is validated
+(must be > 0) but the quantity/stock field has no validation at all and the
+value is taken with `int.tryParse(...) ?? 0`. A negative number is accepted;
+Arabic-Indic digits (٥، ١٠) silently become 0; huge numbers are accepted. An
+item created with negative stock shows as "sold out" forever and can never be
+sold, even though the app said "created successfully".
+
+### Decision
+- The stock field gets a validator in the same style as the price field: it
+  must be a positive integer, 1..10000.
+- **Arabic digits are accepted and converted (preferred):** Arabic-Indic
+  digits (٠-٩) and Extended Arabic-Indic digits (۰-۹) are normalized to ASCII
+  before parsing, because the cashier types on an Arabic keyboard. They are
+  never silently coerced to 0.
+- **Cap: 10,000 units per item.** A single SKU in a neighbourhood grocery
+  never legitimately holds more than a few thousand units; 10,000 is far
+  above any real quick-create stock while catching fat-fingered huge numbers.
+- The submit path parses the normalized text (`int.parse` after validation)
+  instead of `int.tryParse(...) ?? 0`, so no value can ever silently become 0.
+- The field now opens empty (was pre-filled `0`, which is not a valid stock).
+- New l10n keys `invalidQuantity` and `quantityTooLarge` (Arabic + English,
+  generated localizations updated by hand).
+- Widget test covers: negative rejected, huge number rejected, Arabic digits
+  accepted (dialog closes, creation proceeds).
+
+### Rationale
+- The dialog already validates price the same way; matching that style keeps
+  one UX rule for the cashier instead of two.
+- Rejecting Arabic digits would punish the normal case (an Arabic keyboard);
+  converting them is a small normalization with no ambiguity.
+- A cap is needed because "any huge number" was part of the finding; 10,000
+  is generous for a grocery SKU and still catches typos like 99999999999.
+
+### Consequences
+- Quick-create can no longer produce a negative-stock or zero-stock product;
+  the merchant sees an Arabic error in the dialog instead of a false
+  "created successfully".
+- Server-side follow-up (not in this PR): `createProduct` inserts the
+  `stock_quantity` the client sends with no check, and no `CHECK
+  (stock_quantity >= 0)` was found on `products` via code search — a DB CHECK
+  or RPC validation would harden this for every other writer.
+- Test note: the new widget test opens quick-create through the typed-search
+  path (master behaviour). PR #532 (typed submit never opens quick-create)
+  changes that path; if #532 merges first, the test's dialog-opening step
+  must switch to the scanner manual-entry sheet.

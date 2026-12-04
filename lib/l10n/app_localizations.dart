@@ -3470,6 +3470,18 @@ abstract class AppLocalizations {
   /// **'Please enter a valid price'**
   String get invalidPrice;
 
+  /// No description provided for @invalidQuantity.
+  ///
+  /// In en, this message translates to:
+  /// **'Quantity must be a whole number greater than zero'**
+  String get invalidQuantity;
+
+  /// No description provided for @quantityTooLarge.
+  ///
+  /// In en, this message translates to:
+  /// **'Quantity is above the maximum ({max})'**
+  String quantityTooLarge(Object max);
+
   /// No description provided for @category.
   ///
   /// In en, this message translates to:

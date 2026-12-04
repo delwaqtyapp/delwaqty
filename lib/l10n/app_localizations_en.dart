@@ -1781,6 +1781,15 @@ class AppLocalizationsEn extends AppLocalizations {
   String get invalidPrice => 'Please enter a valid price';
 
   @override
+  String get invalidQuantity =>
+      'Quantity must be a whole number greater than zero';
+
+  @override
+  String quantityTooLarge(Object max) {
+    return 'Quantity is above the maximum ($max)';
+  }
+
+  @override
   String get category => 'Category';
 
   @override

@@ -4593,3 +4593,35 @@ The finding is a wording bug, not a behaviour bug: the captain's mental model ("
 ### Consequences
 - Dart-only change: no migration, no rollback, no pgTAP test.
 - **Pending Verification (Environment Constraint):** The `flutter` CLI is not installed in this sandbox, so `dart format` / `flutter analyze` / `flutter test` have not been executed on these edits; CI is the authority.
+
+---
+
+## ADR-146: W-fix follow-up — Cairo-800 joins the web font preload
+
+**Date:** 2026-12-04
+**Status:** Accepted
+**Deciders:** QUICK-FIXES build team (gaps/features coordinator)
+
+### Context
+#510 preloaded Cairo 400/500/600/700 in `web/index.html`, and its comment
+said 300/800/900 load on demand. Verified live:
+`AppTextStyles.price` and `priceHero` — every money figure in the app —
+use `FontWeight.w800`, and `assets/fonts/Cairo-800.ttf` exists and is
+declared in `pubspec.yaml` (weight 800). So the most prominent first-paint
+text (prices, dashboard hero figures) waited on an on-demand font while
+the preload list covered weights the theme uses less.
+
+### Decision
+- **Add the Cairo-800 preload** after the 700 line, and update the
+  comment (400/500/600/700 + 800 preloaded; 300/900 on demand).
+- **No other weight added:** 300/900 have no theme style.
+- **Test** reads `web/index.html` and asserts the preload lines for
+  400/500/600/700/800, so a future edit cannot silently drop one.
+
+### Rationale
+- One line, same mechanism as #510; the file it preloads already ships.
+
+### Consequences
+- `flutter analyze` / `flutter test` are CI's authority: this PR was built
+  API-only (no local clone execution after the execution-risk check) and
+  local `flutter` runs were not performed.

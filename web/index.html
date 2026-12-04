@@ -37,13 +37,15 @@
     (MaterialIcons) as tofu boxes while the webfonts arrive. These are the
     same asset URLs the engine fetches from FontManifest.json, so the
     engine's requests hit the cache. Preload only the text weights the
-    theme uses most (400/500/600/700); 300/800/900 load on demand. This
+    theme uses most (400/500/600/700) plus 800, which AppTextStyles.price
+    and priceHero use for every money figure; 300/900 load on demand. This
     shrinks the tofu window but cannot guarantee zero first-paint tofu:
     the engine may still paint before a FontFace resolves. -->
   <link rel="preload" href="assets/fonts/Cairo-400.ttf" as="font" type="font/ttf" crossorigin>
   <link rel="preload" href="assets/fonts/Cairo-500.ttf" as="font" type="font/ttf" crossorigin>
   <link rel="preload" href="assets/fonts/Cairo-600.ttf" as="font" type="font/ttf" crossorigin>
   <link rel="preload" href="assets/fonts/Cairo-700.ttf" as="font" type="font/ttf" crossorigin>
+  <link rel="preload" href="assets/fonts/Cairo-800.ttf" as="font" type="font/ttf" crossorigin>
   <link rel="preload" href="assets/fonts/MaterialIcons-Regular.otf" as="font" type="font/otf" crossorigin>
 </head>
 <body>

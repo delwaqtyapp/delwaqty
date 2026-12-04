@@ -4497,3 +4497,26 @@ An end-to-end A-to-Z audit of the Customer App surfaced widespread state-lifecyc
 - 58 files updated and 4 dead files removed across the Customer App and shared L10n/config files; L10n parity stands at 2,325 keys across English and Arabic with 0 duplicates.
 - **Pending Verification (Environment Constraint):** The `flutter` CLI is not installed in this `com.agy` sandbox, so `flutter analyze` and `flutter test` have not yet been executed on these edits and must be run in the Flutter SDK environment (`E:\app\flutter` or Termux).
 
+
+---
+
+## ADR-138: Region search uses the shared PostgREST escape helper
+
+**Date:** 2026-12-04
+**Status:** Accepted
+**Deciders:** Approved-queue build team
+
+### Context
+`SupabaseRegionDataSource` had its own `_escapeLike` that backslash-escaped `%`, `_`, `,`, `(` and `)`. Backslash escaping only works inside double-quoted PostgREST strings; the region search sends unquoted `or(...)` values, so a comma or parenthesis in the user's text still split or closed the filter (guaranteed 400, or a widened filter), and `\` and `"` were not handled at all. The shared helper `escapePostgrestLike` (`lib/data/datasources/remote/postgrest_escape.dart`, already used by the merchant and product searches since #499) handles this correctly: it doubles the backslash, backslash-escapes the LIKE wildcards, and replaces the unescapable structural characters `, ( ) "` with a space. The same file's `getGeoPlaces` interpolated the raw query with no escaping at all.
+
+### Decision
+- Delete the local `_escapeLike` in `supabase_region_data_source.dart` and route both `searchRegions` and `getGeoPlaces` through the shared `escapePostgrestLike` helper.
+- Cover the wiring with captured-request tests in `test/data/datasources/remote/postgrest_escape_test.dart` (region search and geo-places search with `a,b`, `a)b`, `50%`), mirroring the merchant/product tests.
+
+### Rationale
+- One escaping rule for every `or(...)` ilike search: a second local copy already drifted wrong once, and the drift was a user-input filter-injection bug.
+- `getGeoPlaces` had the same bug class with zero escaping; fixing it in the same change keeps the file consistent instead of leaving a known-bad twin behind.
+
+### Consequences
+- A region or place search containing `, ( ) " % _ \` now returns literal matches instead of a 400 or a widened filter.
+- No API, UI, migration, or behaviour change beyond the escaping; CI runs the new tests.

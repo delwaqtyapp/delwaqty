@@ -295,7 +295,18 @@ List<DrawerEntry> buildAdminDrawerEntries(
                     item.path == '/admin/profile'
                 ? DrawerPosition.settings
                 : DrawerPosition.body,
-            onTap: (ctx, _) => ctx.go(item.path),
+            onTap: (ctx, _) {
+              // W-fix follow-up: the glass menu was the second admin surface
+              // that navigated with `go` (#506 fixed only the sidebar's
+              // _navigateTo and its comment claimed the sidebar was the only
+              // one). `go` leaves the app on #/admin for /admin/approvals
+              // while the identical destination works via `push` — align
+              // the glass menu on `push`. Tapping the already-active entry
+              // must not stack a duplicate page. (The overlay itself is
+              // closed by GlassMenuPanel before this runs.)
+              if (GoRouterState.of(ctx).matchedLocation == item.path) return;
+              ctx.push(item.path);
+            },
           ),
   ];
 }
@@ -362,11 +373,13 @@ class _AdminShellState extends ConsumerState<AdminShell> {
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
 
   void _navigateTo(BuildContext context, String path) {
-    // W-005: the sidebar/drawer is the only admin surface that navigated
-    // with `go`. Every other admin navigation (Members tiles, Quick Actions,
-    // Command Center) uses `push`, and `go` from the sidebar left the app
-    // on #/admin for /admin/approvals while the identical destination works
-    // via `push`. Align the shell on `push`.
+    // W-005: the sidebar/drawer navigated with `go`. Every other admin
+    // navigation (Members tiles, Quick Actions, Command Center) uses
+    // `push`, and `go` from the sidebar left the app on #/admin for
+    // /admin/approvals while the identical destination works via `push`.
+    // Align the shell on `push`. The glass menu
+    // (buildAdminDrawerEntries) was the second `go` surface; it is
+    // aligned on `push` too (W-fix follow-up).
     // Close an open drawer FIRST: pushing while it is open would stack the
     // new page on top of the drawer route, and popping afterwards would pop
     // the new page instead of the drawer.

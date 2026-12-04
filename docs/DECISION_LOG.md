@@ -4540,3 +4540,41 @@ The finding is a wording bug, not a behaviour bug: the captain's mental model ("
 ### Consequences
 - Dart-only change: no migration, no rollback, no pgTAP test.
 - **Pending Verification (Environment Constraint):** The `flutter` CLI is not installed in this sandbox, so `dart format` / `flutter analyze` / `flutter test` have not been executed on these edits; CI is the authority.
+---
+
+## ADR-145: W-fix follow-up — the admin glass menu navigates with push, not go
+
+**Date:** 2026-12-04
+**Status:** Accepted
+**Deciders:** QUICK-FIXES build team (gaps/features coordinator)
+
+### Context
+#506 fixed the sidebar's `_navigateTo` to use `push` and its comment
+claimed the sidebar was the only admin surface that navigated with `go`.
+Verified live: that claim was inaccurate. `buildAdminDrawerEntries`
+(the floating glass menu behind `AdminMenuButton`) built every entry with
+`onTap: (ctx, _) => ctx.go(item.path)` — a second `go` surface, so its
+Approvals entry was plausibly dead the same way the sidebar's was
+(`go` left the app on #/admin for /admin/approvals while the identical
+destination works via `push`).
+
+### Decision
+- **Glass-menu entries navigate with `push`**, mirroring `_navigateTo`
+  exactly, including the same-route guard (tapping the active entry does
+  not stack a duplicate page). The overlay itself is closed by
+  `GlassMenuPanel` before the entry runs, so no drawer-close step is
+  needed here (unlike the sidebar drawer).
+- **The #506 comment is corrected** so the next reader is not misled.
+- **Out of scope:** the bottom nav (`_onBottomNavTap`, `context.go`) and
+  `router.go('/admin')` — branch switching, standard `go` use.
+
+### Rationale
+- Same mechanism, same fix: the codebase's own #506 evidence says `push`
+  is the working navigation for these entries.
+
+### Consequences
+- Widget tests in `admin_glass_menu_test.dart` prove the Approvals entry
+  navigates and the active-route tap does not duplicate.
+  `flutter analyze` / `flutter test` are CI's authority: this PR was built
+  API-only (no local clone execution after the execution-risk check) and
+  local `flutter` runs were not performed.

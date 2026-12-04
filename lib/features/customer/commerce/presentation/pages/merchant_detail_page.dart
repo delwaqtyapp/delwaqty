@@ -6,7 +6,6 @@ import 'package:go_router/go_router.dart';
 import 'package:delwaqty/features/customer/commerce/commerce_module.dart';
 import 'package:delwaqty/features/customer/commerce/domain/entities/merchant.dart';
 import 'package:delwaqty/features/customer/commerce/domain/entities/product.dart';
-import 'package:delwaqty/features/customer/commerce/domain/entities/catalog_category.dart';
 import 'package:delwaqty/features/customer/commerce/domain/entities/favorite.dart';
 import 'package:delwaqty/features/customer/commerce/domain/entities/review.dart';
 import 'package:delwaqty/features/customer/commerce/presentation/widgets/product_card.dart';
@@ -48,7 +47,7 @@ class _MerchantDetailPageState extends ConsumerState<MerchantDetailPage> {
 
   late Future<Merchant?> _merchantFuture;
   late Future<List<Product>> _allProductsFuture;
-  late Future<List<CatalogCategory>> _categoriesFuture;
+  late Future<List<String>> _categoriesFuture;
   late Future<List<Product>> _filteredProductsFuture;
   late Future<List<Review>> _reviewsFuture;
   Future<List<Merchant>>? _similarMerchantsFuture;
@@ -72,12 +71,11 @@ class _MerchantDetailPageState extends ConsumerState<MerchantDetailPage> {
   void _initFutures() {
     final merchantRepo = ref.read(merchantRepositoryProvider);
     final productRepo = ref.read(productRepositoryProvider);
-    final categoryRepo = ref.read(catalogCategoryRepositoryProvider);
     final reviewRepo = ref.read(reviewRepositoryProvider);
 
     _merchantFuture = merchantRepo.getMerchantById(widget.merchantId);
     _allProductsFuture = productRepo.getProducts(merchantId: widget.merchantId);
-    _categoriesFuture = categoryRepo.getCategories(widget.merchantId);
+    _categoriesFuture = _loadCategories();
     _filteredProductsFuture = productRepo.getProducts(
       merchantId: widget.merchantId,
       categoryId: _selectedCategoryId,
@@ -86,6 +84,16 @@ class _MerchantDetailPageState extends ConsumerState<MerchantDetailPage> {
       widget.merchantId,
       limit: 10,
     );
+  }
+
+  /// 721 (R4-09): the chips come from the merchant's full distinct category
+  /// set, loaded independently of the displayed product list — never from
+  /// the first product page, so the chips survive selection and cover
+  /// categories that appear past the first 20 products.
+  Future<List<String>> _loadCategories() {
+    return ref
+        .read(productRepositoryProvider)
+        .getProductCategories(widget.merchantId);
   }
 
   @override
@@ -700,7 +708,7 @@ class _MerchantDetailPageState extends ConsumerState<MerchantDetailPage> {
       padding: const EdgeInsets.only(top: 16),
       child: AnimatedFadeIn(
         delay: const Duration(milliseconds: 400),
-        child: FutureBuilder<List<CatalogCategory>>(
+        child: FutureBuilder<List<String>>(
           future: _categoriesFuture,
           builder: (context, catSnap) {
             if (catSnap.hasError) {
@@ -710,9 +718,7 @@ class _MerchantDetailPageState extends ConsumerState<MerchantDetailPage> {
                   art: GenieKind.error,
                   message: appErrorMessage(l10n, catSnap.error),
                   onRetry: () => setState(() {
-                    _categoriesFuture = ref
-                        .read(catalogCategoryRepositoryProvider)
-                        .getCategories(widget.merchantId);
+                    _categoriesFuture = _loadCategories();
                   }),
                 ),
               );
@@ -740,13 +746,13 @@ class _MerchantDetailPageState extends ConsumerState<MerchantDetailPage> {
                       }),
                     );
                   }
-                  final cat = categories[index - 1];
-                  final isSelected = _selectedCategoryId == cat.id;
+                  final category = categories[index - 1];
+                  final isSelected = _selectedCategoryId == category;
                   return _CategoryChip(
-                    label: cat.name,
+                    label: category,
                     isSelected: isSelected,
                     onTap: () => setState(() {
-                      _selectedCategoryId = isSelected ? null : cat.id;
+                      _selectedCategoryId = isSelected ? null : category;
                       _filteredProductsFuture = ref
                           .read(productRepositoryProvider)
                           .getProducts(
@@ -2021,3 +2027,4 @@ class _CategoryChip extends StatelessWidget {
     );
   }
 }
+

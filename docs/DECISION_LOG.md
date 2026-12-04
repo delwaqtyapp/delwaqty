@@ -4520,3 +4520,23 @@ An end-to-end A-to-Z audit of the Customer App surfaced widespread state-lifecyc
 ### Consequences
 - A region or place search containing `, ( ) " % _ \` now returns literal matches instead of a 400 or a widened filter.
 - No API, UI, migration, or behaviour change beyond the escaping; CI runs the new tests.
+
+
+---
+
+## ADR-140: Empty text messages are rejected by a trigger, not a CHECK (R4-10, migration 685)
+
+**Date:** 2026-12-04
+**Status:** Accepted
+**Deciders:** R4-CHAT build team
+
+### Context
+Round 4 (live 2026-12-04) proved the server stores an empty text message (`""` → 201). Messages are inserted directly through PostgREST, so only a server rule can close it. The app composer already trims and refuses empties; the only server-side text insert (emergency support request) already guards `btrim(p_message) <> ''`.
+
+### Decision
+- **A BEFORE INSERT OR UPDATE trigger raises `EMPTY_MESSAGE`, not a CHECK constraint.** Prod already holds at least one empty text row (the R4 test message in a closed test room); a CHECK would fail the apply on existing data, while the trigger governs new writes only, like the 620 clamp. The migration only reports the existing rows, never rewrites them.
+- **Scope is text only.** Media messages carry their content in the attachment; an empty caption is legitimate there.
+- **UPDATE is covered too**, so a sender cannot edit their own message down to empty.
+
+### Consequences
+- Migration 685 + rollback + pgTAP test `685_chat_empty_text_rejected_test.sql`.

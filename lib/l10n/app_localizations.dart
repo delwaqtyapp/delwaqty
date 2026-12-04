@@ -17330,6 +17330,120 @@ abstract class AppLocalizations {
   /// **'Could not send the refund request. Try again.'**
   String get refundErrorGeneric;
 
+  /// No description provided for @returnRequestTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Request a return'**
+  String get returnRequestTitle;
+
+  /// No description provided for @returnPolicyWarning.
+  ///
+  /// In en, this message translates to:
+  /// **'Cash is refunded only by returning the order. The goods must be in good condition and must not be food or drink. You bear both delivery costs: the original delivery and the return delivery.'**
+  String get returnPolicyWarning;
+
+  /// No description provided for @returnCashBackHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Goods price: {goods} EGP. The original delivery ({delivery} EGP) is not refunded; the return delivery is deducted from the refund.'**
+  String returnCashBackHint(String goods, String delivery);
+
+  /// No description provided for @returnFoodNotAllowed.
+  ///
+  /// In en, this message translates to:
+  /// **'Food and drink can\'t be returned.'**
+  String get returnFoodNotAllowed;
+
+  /// No description provided for @returnUseReturn.
+  ///
+  /// In en, this message translates to:
+  /// **'Cash orders are refunded only by return.'**
+  String get returnUseReturn;
+
+  /// No description provided for @returnRequestSent.
+  ///
+  /// In en, this message translates to:
+  /// **'Return request sent'**
+  String get returnRequestSent;
+
+  /// No description provided for @returnStatusPending.
+  ///
+  /// In en, this message translates to:
+  /// **'Return request under review'**
+  String get returnStatusPending;
+
+  /// No description provided for @returnStatusApproved.
+  ///
+  /// In en, this message translates to:
+  /// **'Return approved — cash back:'**
+  String get returnStatusApproved;
+
+  /// No description provided for @returnAwaitingHandover.
+  ///
+  /// In en, this message translates to:
+  /// **'Cash will be handed to you when the return is collected.'**
+  String get returnAwaitingHandover;
+
+  /// No description provided for @returnHanded.
+  ///
+  /// In en, this message translates to:
+  /// **'Cash handed back.'**
+  String get returnHanded;
+
+  /// No description provided for @adminReturnKind.
+  ///
+  /// In en, this message translates to:
+  /// **'Return (cash)'**
+  String get adminReturnKind;
+
+  /// No description provided for @adminRefundKind.
+  ///
+  /// In en, this message translates to:
+  /// **'Refund (wallet)'**
+  String get adminRefundKind;
+
+  /// No description provided for @adminReturnCondition.
+  ///
+  /// In en, this message translates to:
+  /// **'Goods are in good condition'**
+  String get adminReturnCondition;
+
+  /// No description provided for @adminReturnConditionRequired.
+  ///
+  /// In en, this message translates to:
+  /// **'Confirm the goods are in good condition first'**
+  String get adminReturnConditionRequired;
+
+  /// No description provided for @adminReturnFeeHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Return delivery fee (EGP)'**
+  String get adminReturnFeeHint;
+
+  /// No description provided for @adminReturnFeeRequired.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter the return delivery fee'**
+  String get adminReturnFeeRequired;
+
+  /// No description provided for @adminReturnApproveBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Cash back to the customer (goods minus return delivery):'**
+  String get adminReturnApproveBody;
+
+  /// No description provided for @adminReturnConfirmHanded.
+  ///
+  /// In en, this message translates to:
+  /// **'Confirm cash handed'**
+  String get adminReturnConfirmHanded;
+
+  /// No description provided for @adminReturnHanded.
+  ///
+  /// In en, this message translates to:
+  /// **'Cash handover recorded'**
+  String get adminReturnHanded;
+
   /// No description provided for @adminRefundRequests.
   ///
   /// In en, this message translates to:

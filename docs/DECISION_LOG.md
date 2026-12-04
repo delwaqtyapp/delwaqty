@@ -4520,3 +4520,32 @@ An end-to-end A-to-Z audit of the Customer App surfaced widespread state-lifecyc
 ### Consequences
 - A region or place search containing `, ( ) " % _ \` now returns literal matches instead of a 400 or a widened filter.
 - No API, UI, migration, or behaviour change beyond the escaping; CI runs the new tests.
+
+
+---
+
+## ADR-141: Cash return/refund flow — no cash refund except a return, customer bears both delivery costs
+
+**Date:** 2026-12-04
+**Status:** Accepted
+**Deciders:** Decided-items build team (owner decision 2026-12-04 07:53 EET; R4-05 customer-side enforcement added by the gaps coordinator 2026-12-04 09:03 EET)
+
+### Context
+The 457 refund path credits the customer wallet when an admin approves a refund, and the customer wallet is OFF by owner decision (customers pay cash only) — an approved cash refund today lands in a wallet the customer cannot spend. The owner decided (07:53 EET): no cash refund after the customer receives the order and pays cash, EXCEPT a return — the order must be in good condition and NOT food or drink; then the refund proceeds normally (goods price refunded) and the customer bears BOTH delivery costs (original delivery + return delivery). Round 4 finding R4-05 added that the policy must also be enforced customer-side: food and drink must not be returnable in the app, with a warning shown before the request.
+
+### Decision
+- **Cash orders use a return path, never the wallet path.** Migration 724 adds `request_cash_return()`, `admin_review_cash_return()`, `confirm_cash_return_handed()` and `order_return_eligibility()` on `refund_requests` (`kind` refund/return, `goods_amount`, `return_delivery_fee`, `cash_back`, `cash_handed_at/by`, `condition_ok`). `request_refund()` now answers `CASH_USE_RETURN` for cash orders and `admin_review_refund()` refuses return rows and legacy cash rows, so the wallet path cannot be used for a cash order from any client, old or new.
+- **Goods price only, both delivery costs on the customer.** Goods = order total minus delivery fee. On approval the admin confirms the goods are in good condition (`condition_ok`, required) and enters the return delivery fee (default: the order's own delivery fee); cash back = max(goods − return fee, 0). The original delivery fee is never refunded. No wallet credit; the order stays `payment_status='paid'` (the customer paid, the goods came back, the cash went back — tracked on the request row). The admin then records the handover with `confirm_cash_return_handed()`; one live request per order still applies, so no double-dip.
+- **Food/drink is decided by merchant type.** Types `food, restaurants, fast_food, restaurant, grocery, supermarket, fruits, meat, seafood, bakery, sweets, cafe, dairy, butcher, spices, drinks` are perishable and not returnable; everything else (clothing, electronics, furniture, flowers, …) is. The type check runs server-side at request and again at review (a type change between the two cannot smuggle a return through); the admin still verifies the goods condition by hand at review.
+- **Customer-side enforcement (R4-05).** The app calls `order_return_eligibility()` before offering a return: a food/drink order shows an explanation card and no button, an eligible order shows the return button, and the confirm dialog shows the policy warning with the real amounts (goods price, original delivery not refunded, return delivery deducted) before the customer confirms. The server re-checks everything, so an old client that skips the verdict still gets `FOOD_OR_DRINK` / `CASH_USE_RETURN`.
+- **14-day window and reason codes are unchanged** from the 457 refund path; the same `review_refund` financial permission reviews returns.
+
+### Rationale
+- Crediting a dead wallet is a silent loss for the customer: the money looks refunded in the admin queue while the customer can never spend it. Cash back in cash is the only refund that is real under cash-only checkout.
+- Charging the customer both delivery costs is the owner's rule, not a punishment detail: the original trip already happened and the return trip is caused by the return, so neither comes out of the merchant's or platform's pocket. Deducting the return fee from the cash back (instead of collecting it separately) keeps the handover to one cash movement.
+- Merchant type is the only reliable food/drink signal available: product categories are free text and order items are a jsonb snapshot. The set is deliberately wide (a grocery sells food even when the single item is not) because a wrongly allowed food return is worse than a wrongly refused one — the admin can still judge condition, but cannot un-perish food.
+
+### Consequences
+- Migration 724 + rollback + pgTAP test `724_cash_return_refund_test.sql` (registered in `ci.yml` after the 676 line). The three redefined functions are the 457/601 bodies plus the inserted gates only (verified by diff: +3/+6/+2 lines); pre-images are pinned by prosrc md5 in the migration's A0 gate and in the rollback.
+- New l10n keys (EN + AR, regenerated with Flutter 3.50.1): return request/policy/cash-back/food-not-allowed/status/admin return strings.
+- Known limits: the handover itself (who carries the cash back — captain on pickup or merchant) is recorded by the admin, not tracked as a trip; storage of the returned goods is the merchant's problem, not the app's; a food/drink order that was already approved for a wallet refund before 724 stays approved and is paid from the wallet path, not converted.

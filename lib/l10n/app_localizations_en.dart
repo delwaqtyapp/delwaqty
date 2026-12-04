@@ -6833,6 +6833,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get provider => 'Merchant';
 
   @override
+  String get providerHint => 'Optional — e.g. the bank name';
+
+  @override
   String get providerAdminLabel => 'Merchant (services)';
 
   @override
@@ -7301,6 +7304,20 @@ class AppLocalizationsEn extends AppLocalizations {
   String get receivingAccounts => 'Receiving Accounts';
 
   @override
+  String get receivingAccountsEmptyHint =>
+      'Add the first account so customers see it at top-up.';
+
+  @override
+  String get receivingNumberRequired => 'Enter the number that will receive';
+
+  @override
+  String get receivingWalletsEmptyHint =>
+      'Add a wallet for a region to see it here.';
+
+  @override
+  String get regionalReceivingWallets => 'Regional receiving wallets';
+
+  @override
   String get globalFinancialAudit => 'Global Financial Audit';
 
   @override
@@ -7492,19 +7509,41 @@ class AppLocalizationsEn extends AppLocalizations {
   String get displayNameLabel => 'Display name';
 
   @override
+  String get displayNameHint => 'E.g. InstaPay';
+
+  @override
+  String get displayNameRequired => 'Display name is required';
+
+  @override
   String get accountNameLabel => 'Account name';
+
+  @override
+  String get accountNameHint => 'The account holder\'s name';
 
   @override
   String get accountNumberLabel => 'Account number';
 
   @override
+  String get accountNumberHint => 'E.g. 01xxxxxxxxx';
+
+  @override
   String get walletNumberLabel => 'Wallet number';
+
+  @override
+  String get walletNumberHint => 'E.g. 01xxxxxxxxx';
 
   @override
   String get instructionsLabel => 'Instructions';
 
   @override
+  String get instructionsHint =>
+      'Optional — e.g. transfer from the same number';
+
+  @override
   String get regionIdLabel => 'Region ID (UUID)';
+
+  @override
+  String get regionRequired => 'Choose the region first';
 
   @override
   String get addLabel => 'Add';
@@ -12029,5 +12068,5 @@ class AppLocalizationsEn extends AppLocalizations {
   String get acceptingDeliveries => 'You accept new deliveries';
 
   @override
-  String get notAcceptingDeliveries => "You don't accept new deliveries";
+  String get notAcceptingDeliveries => 'You don\'t accept new deliveries';
 }

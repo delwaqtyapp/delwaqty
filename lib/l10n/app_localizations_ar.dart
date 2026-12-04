@@ -6786,6 +6786,9 @@ class AppLocalizationsAr extends AppLocalizations {
   String get provider => 'التاجر';
 
   @override
+  String get providerHint => 'اختياري — مثال: اسم البنك';
+
+  @override
   String get providerAdminLabel => 'تاجر (خدمات)';
 
   @override
@@ -7251,6 +7254,19 @@ class AppLocalizationsAr extends AppLocalizations {
   String get receivingAccounts => 'حسابات الاستلام';
 
   @override
+  String get receivingAccountsEmptyHint =>
+      'أضف أول حساب عشان يظهر هنا للعملاء عند الشحن.';
+
+  @override
+  String get receivingNumberRequired => 'اكتب الرقم اللي هيستقبل عليه';
+
+  @override
+  String get receivingWalletsEmptyHint => 'أضف محفظة لمنطقة عشان تظهر هنا.';
+
+  @override
+  String get regionalReceivingWallets => 'محافظ استلام المناطق';
+
+  @override
   String get globalFinancialAudit => 'التدقيق المالي الشامل';
 
   @override
@@ -7434,19 +7450,40 @@ class AppLocalizationsAr extends AppLocalizations {
   String get displayNameLabel => 'الاسم المعروض';
 
   @override
+  String get displayNameHint => 'مثال: انستا باي';
+
+  @override
+  String get displayNameRequired => 'الاسم المعروض مطلوب';
+
+  @override
   String get accountNameLabel => 'اسم الحساب';
+
+  @override
+  String get accountNameHint => 'اسم صاحب الحساب';
 
   @override
   String get accountNumberLabel => 'رقم الحساب';
 
   @override
+  String get accountNumberHint => 'مثال: 01xxxxxxxxx';
+
+  @override
   String get walletNumberLabel => 'رقم المحفظة';
+
+  @override
+  String get walletNumberHint => 'مثال: 01xxxxxxxxx';
 
   @override
   String get instructionsLabel => 'التعليمات';
 
   @override
+  String get instructionsHint => 'اختياري — مثال: حوّل من نفس الرقم';
+
+  @override
   String get regionIdLabel => 'معرّف المنطقة (UUID)';
+
+  @override
+  String get regionRequired => 'اختر المنطقة الأول';
 
   @override
   String get addLabel => 'إضافة';

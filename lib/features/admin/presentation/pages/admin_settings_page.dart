@@ -53,7 +53,7 @@ class _AdminSettingsPageState extends ConsumerState<AdminSettingsPage> {
   void _hydrate(Map<String, dynamic> data) {
     if (_hydrated || data.isEmpty) return;
     _hydrated = true;
-    // 747: a blank stored name renders as an empty field; treat it as missing.
+    // 748: a blank stored name renders as an empty field; treat it as missing.
     final rawAppName = data['app_name'] as String?;
     _appNameController.text = rawAppName == null || rawAppName.trim().isEmpty
         ? AppConstants.appName

@@ -48,11 +48,15 @@ void main() {
     // These were linked from the shell nav, Quick Actions, the member
     // operations centre and notification deep links while having NO
     // route, so every one of those taps produced "Page not found".
+    // /admin/approvals was registered but its sidebar link still did not
+    // navigate (W-005); keep it in this list so the destination can never
+    // silently lose its route again.
     for (final required in [
       '/admin/sanctions',
       '/admin/live-tracking',
       '/admin/escalations',
       '/admin/withdrawal-requests',
+      '/admin/approvals',
     ]) {
       expect(
         registered,

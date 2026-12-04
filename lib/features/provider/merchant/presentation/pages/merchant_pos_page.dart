@@ -208,6 +208,22 @@ class _MerchantPosPageState extends ConsumerState<MerchantPosPage> {
       ref.invalidate(merchantProductsProvider);
     } catch (e) {
       if (!mounted) return;
+      // No eligible cashier license: say so plainly and offer the way out
+      // (the license page) instead of a bare "sale failed".
+      if (e.toString().contains('CASHIER_LICENSE_REQUIRED')) {
+        ScaffoldMessenger.of(context).showTrackedSnackBar(
+          SnackBar(
+            content: Text(l10n.posErrLicenseRequired),
+            backgroundColor: AppColors.errorLight,
+            action: SnackBarAction(
+              label: l10n.cashierLicenseTitle,
+              onPressed: () =>
+                  context.push('/merchant-dashboard/cashier-license'),
+            ),
+          ),
+        );
+        return;
+      }
       ScaffoldMessenger.of(context).showTrackedSnackBar(
         SnackBar(
           content: Text(
@@ -1221,6 +1237,9 @@ String posSaleErrorText(BuildContext context, Object error) {
   }
   if (msg.contains('MERCHANT_SUSPENDED')) {
     return l10n.posErrMerchantSuspended;
+  }
+  if (msg.contains('CASHIER_LICENSE_REQUIRED')) {
+    return l10n.posErrLicenseRequired;
   }
   return appErrorText(context, error);
 }

@@ -3006,6 +3006,10 @@
   "@posErrMerchantAccountSuspended": {
     "description": "POS: posErrMerchantAccountSuspended"
   },
+  "posErrLicenseRequired": "The cashier subscription is missing or expired — renew it to keep selling.",
+  "@posErrLicenseRequired": {
+    "description": "POS: posErrLicenseRequired"
+  },
   "posScanBarcode": "Scan barcode",
   "@posScanBarcode": {
     "description": "POS: posScanBarcode"

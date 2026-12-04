@@ -19,10 +19,18 @@
 --   R5. (g) A grant that would leave the target with a permission set equal
 --       to the grantor's is refused; a strictly-smaller grant succeeds.
 --   R6. (h) A non-finance code to a target holding a finance code is
---       refused; a delegate granting a finance code is refused at the
---       owner-only gate (see the R6-2 comment: the R6 finance branch is
---       defence-in-depth behind that gate while FINANCIAL_* stay
---       owner-only, 603); the owner stays exempt from the shape rule.
+--       refused; a delegate WITHOUT an appointment right for a finance
+--       code is refused at R1 (G4 carve-out: the five finance codes are
+--       out of the owner-only gate, so R1 is the gate for them — a
+--       supervisor the owner authorised CAN grant them, D-63); a
+--       delegate WITH the right and holding the code CAN grant one
+--       (R6-2b); PLATFORM_REVENUE stays refused at the owner-only gate
+--       even with the right (R6-2c); the owner stays exempt from the
+--       shape rule.
+--   R5-TOCTOU. Grants to the same target serialise on an advisory xact
+--       lock (namespace 744); a lock held after a grant proves the
+--       serialisation is in place (true concurrency cannot be shown
+--       in a single-session pgTAP test).
 --   D.  (d)(e)(f)(j) _admin_exec_create: skipped level refused (R3);
 --       peer-region create refused (R3); the appointer's own region
 --       refused (R3); supervisor != appointer refused (R4); a delegate
@@ -83,6 +91,7 @@ DECLARE
   s6      uuid := gen_random_uuid();   -- holds ORDER_VIEW (owner R6-exemption target)
   s7      uuid := gen_random_uuid();   -- subordinate of g5
   s8      uuid := gen_random_uuid();   -- subordinate of g6
+  s9      uuid := gen_random_uuid();   -- subordinate of g4, holds nothing (G4)
   b1      uuid := gen_random_uuid();   -- backfill subject
   w1      uuid := gen_random_uuid();   -- RPC-test admin (throwaway)
   t_sup   uuid := gen_random_uuid();   -- create target, R4 case
@@ -112,6 +121,7 @@ BEGIN
     (s3,s3::text||'@example.invalid'),(s4,s4::text||'@example.invalid'),
     (s5,s5::text||'@example.invalid'),(s6,s6::text||'@example.invalid'),
     (s7,s7::text||'@example.invalid'),(s8,s8::text||'@example.invalid'),
+    (s9,s9::text||'@example.invalid'),
     (b1,b1::text||'@example.invalid'),(w1,w1::text||'@example.invalid'),
     (t_sup,t_sup::text||'@example.invalid'),(t_skip,t_skip::text||'@example.invalid'),
     (t_peer,t_peer::text||'@example.invalid'),(t_own,t_own::text||'@example.invalid'),
@@ -119,17 +129,18 @@ BEGIN
     (t_null,t_null::text||'@example.invalid'),(cX,cX::text||'@example.invalid');
   INSERT INTO public.users(id,email,role)
     SELECT id, email, 'customer' FROM auth.users
-    WHERE id IN (o,c1,g1,g2,g3,g4,g5,g6,s1,s2,s3,s4,s5,s6,s7,s8,b1,w1,
+    WHERE id IN (o,c1,g1,g2,g3,g4,g5,g6,s1,s2,s3,s4,s5,s6,s7,s8,s9,b1,w1,
                  t_sup,t_skip,t_peer,t_own,t_child,t_vil,t_null,cX)
     ON CONFLICT (id) DO NOTHING;
   UPDATE public.users SET role = 'owner' WHERE id = o;
   UPDATE public.users SET role = 'admin'
-    WHERE id IN (c1,g1,g2,g3,g4,g5,g6,s1,s2,s3,s4,s5,s6,s7,s8,b1,w1);
+    WHERE id IN (c1,g1,g2,g3,g4,g5,g6,s1,s2,s3,s4,s5,s6,s7,s8,s9,b1,w1);
   INSERT INTO public.admin_management(admin_id,supervisor_id,is_active,created_by) VALUES
     (c1,o,true,o),(g1,o,true,o),(g2,o,true,o),(g3,o,true,o),
     (g4,o,true,o),(g5,o,true,o),(g6,o,true,o),
     (s1,g1,true,o),(s2,g2,true,o),(s3,g3,true,o),(s4,g3,true,o),
     (s5,g4,true,o),(s6,o,true,o),(s7,g5,true,o),(s8,g6,true,o),
+    (s9,g4,true,o),
     (b1,o,true,o),(w1,o,true,o);
   INSERT INTO public.regions(id,code,type,name_ar,parent_region_id) VALUES
     (r0,'T744-0','country','اختبار ٠',NULL),
@@ -142,7 +153,7 @@ BEGIN
     (c1,r1,o),
     (g1,r1,o),(g2,r1,o),(g3,r1,o),(g4,r1,o),(g5,r1,o),(g6,r1,o),
     (s1,r1c,o),(s2,r1c,o),(s3,r1c,o),(s4,r1c,o),
-    (s5,r1c,o),(s6,r1c,o),(s7,r1c,o),(s8,r1c,o);
+    (s5,r1c,o),(s6,r1c,o),(s7,r1c,o),(s8,r1c,o),(s9,r1c,o);
   -- Explicit permission seeds (direct inserts, as in 603/649 fixtures).
   -- Each grantor holds ORDER_VIEW + MEMBER_VIEW scoped to r1 (which covers
   -- r1c via _region_within); c1 holds unscoped ADMIN_CREATE.
@@ -151,7 +162,7 @@ BEGIN
     (g1,'ORDER_VIEW',r1,o),(g1,'MEMBER_VIEW',r1,o),
     (g2,'ORDER_VIEW',r1,o),(g2,'MEMBER_VIEW',r1,o),
     (g3,'ORDER_VIEW',r1,o),(g3,'MEMBER_VIEW',r1,o),
-    (g4,'ORDER_VIEW',r1,o),(g4,'MEMBER_VIEW',r1,o),
+    (g4,'ORDER_VIEW',r1,o),(g4,'MEMBER_VIEW',r1,o),(g4,'FINANCIAL_VIEW',r1,o),
     (g5,'ORDER_VIEW',r1,o),(g5,'MEMBER_VIEW',r1,o),
     (g6,'ORDER_VIEW',r1,o),(g6,'MEMBER_VIEW',r1,o),
     (s3,'ORDER_VIEW',r1c,o),
@@ -163,6 +174,7 @@ BEGIN
   PERFORM public.grant_appointment_right(g1, 'ORDER_VIEW', NULL);
   PERFORM public.grant_appointment_right(g3, 'MEMBER_VIEW', NULL);
   PERFORM public.grant_appointment_right(g4, 'ORDER_VIEW', NULL);
+  PERFORM public.grant_appointment_right(g4, 'FINANCIAL_VIEW', NULL);
   PERFORM public.grant_appointment_right(g5, 'ORDER_VIEW', r2);
   PERFORM public.grant_appointment_right(g6, 'ORDER_VIEW', r1);
 
@@ -242,6 +254,15 @@ BEGIN
   IF public._delegable_permission('FINANCIAL_VIEW') THEN
     RAISE EXCEPTION '744 S6: FINANCIAL_VIEW must not be delegable';
   END IF;
+  -- S6b: FINANCIAL_VIEW is not _delegable (no backfill), but it IS
+  -- grantable by an authorised delegate: the G4 carve-out must be in
+  -- the live gate text, and PLATFORM_REVENUE must stay owner-only.
+  IF position('AND NOT public._finance_admin_code(p_permission)' in pg_get_functiondef('public.grant_admin_permission(uuid,text,uuid)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '744 S6: the G4 carve-out must be present in grant_admin_permission';
+  END IF;
+  IF NOT public._owner_only_permission('PLATFORM_REVENUE') THEN
+    RAISE EXCEPTION '744 S6: PLATFORM_REVENUE must stay owner-only';
+  END IF;
   -- S7: RPC execute posture (owner-only by check inside, callable by authenticated)
   IF NOT has_function_privilege('authenticated','public.grant_appointment_right(uuid,text,uuid)','EXECUTE') THEN
     RAISE EXCEPTION '744 S7: grant_appointment_right must be callable by authenticated';
@@ -264,6 +285,9 @@ BEGIN
   END IF;
   IF position('/* 744 R5/R6 */' in pg_get_functiondef('public.grant_admin_permission(uuid,text,uuid)'::regprocedure)) = 0 THEN
     RAISE EXCEPTION '744 S8: /* 744 R5/R6 */ must be present in grant_admin_permission';
+  END IF;
+  IF position('/* 744 G4 */' in pg_get_functiondef('public.grant_admin_permission(uuid,text,uuid)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '744 S8: /* 744 G4 */ must be present in grant_admin_permission';
   END IF;
   IF position('/* 649 */' in pg_get_functiondef('public._admin_exec_create(uuid,uuid,uuid,uuid,text)'::regprocedure)) = 0 THEN
     RAISE EXCEPTION '744 S8: 744 must not clobber the 649 block in _admin_exec_create';
@@ -391,6 +415,12 @@ BEGIN
                   WHERE admin_id = s4 AND permission = 'MEMBER_VIEW' AND region_id = r1c) THEN
     RAISE EXCEPTION '744 R5-2: a grant leaving a strictly smaller set must succeed';
   END IF;
+  -- R5-TOCTOU: the grant serialised on the advisory xact lock — a
+  -- 744-namespaced advisory lock is held for this transaction.
+  SELECT count(*) INTO n FROM pg_locks
+   WHERE locktype = 'advisory' AND pid = pg_backend_pid()
+     AND classid = 744 AND granted;
+  IF n < 1 THEN RAISE EXCEPTION '744 R5-TOCTOU: a 744 advisory lock must be held after a grant'; END IF;
 
   -- ===================== R6: finance-admin shape =====================
   -- R6-1: g4 grants ORDER_VIEW (non-finance) to s5, who holds
@@ -400,14 +430,40 @@ BEGIN
   PERFORM pg_temp.must_fail(
     format('SELECT public.grant_admin_permission(%L,%L,%L)', s5, 'ORDER_VIEW', r1c),
     '744 R6-1: non-finance code to a finance-code holder');
-  -- R6-2: a delegate granting a finance code is refused at the owner-only
-  -- gate, which sits before R1/R5/R6. The R6 finance branch is therefore
-  -- defence-in-depth behind that gate while FINANCIAL_* stay owner-only
-  -- (603 allowlist); it can only fire if the allowlist ever changes.
+  -- R6-2: a delegate WITHOUT an appointment right for a finance code is
+  -- refused at R1 — the G4 carve-out takes the five finance codes out of
+  -- the owner-only gate, so R1 is the gate for them (g1 holds no
+  -- FINANCIAL_VIEW appointment row; he does not hold the code either,
+  -- but R1 fires first).
   PERFORM pg_temp.as_user(g1);
   PERFORM pg_temp.must_fail(
     format('SELECT public.grant_admin_permission(%L,%L,%L)', s1, 'FINANCIAL_VIEW', r1c),
-    '744 R6-2: delegate cannot grant a finance code');
+    '744 R6-2: delegate without a finance appointment right');
+  -- R6-2c: PLATFORM_REVENUE stays refused at the owner-only gate even
+  -- when the delegate holds the code AND an appointment right for it.
+  -- s9 holds nothing, so R1/R5/R6 would all pass — the gate is the only
+  -- refusal left. (The owner grants g4 the code and the right first.)
+  PERFORM pg_temp.as_user(o);
+  PERFORM public.grant_admin_permission(g4, 'PLATFORM_REVENUE', r1);
+  PERFORM public.grant_appointment_right(g4, 'PLATFORM_REVENUE', NULL);
+  PERFORM pg_temp.as_user(g4);
+  PERFORM pg_temp.must_fail(
+    format('SELECT public.grant_admin_permission(%L,%L,%L)', s9, 'PLATFORM_REVENUE', r1c),
+    '744 R6-2c: PLATFORM_REVENUE stays owner-only');
+  IF EXISTS (SELECT 1 FROM public.admin_permission_grants
+              WHERE admin_id = s9 AND permission = 'PLATFORM_REVENUE') THEN
+    RAISE EXCEPTION '744 R6-2c: the refused PLATFORM_REVENUE grant must not land';
+  END IF;
+  -- R6-2b (G4 positive, D-63): g4 holds FINANCIAL_VIEW (seeded, r1) and
+  -- an unscoped appointment right for it, so he CAN grant it to s9,
+  -- who holds nothing. R5 passes (strictly smaller) and R6 passes
+  -- (s9 holds no non-finance code).
+  PERFORM pg_temp.as_user(g4);
+  PERFORM public.grant_admin_permission(s9, 'FINANCIAL_VIEW', r1c);
+  IF NOT EXISTS (SELECT 1 FROM public.admin_permission_grants
+                  WHERE admin_id = s9 AND permission = 'FINANCIAL_VIEW' AND region_id = r1c) THEN
+    RAISE EXCEPTION '744 R6-2b: an authorised delegate must be able to grant a finance code (G4)';
+  END IF;
   -- R6-3: the owner stays exempt from the shape rule (owner can compose
   -- anything; the UI warns).
   PERFORM pg_temp.as_user(o);

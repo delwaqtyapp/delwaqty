@@ -15,7 +15,11 @@
 --     grantor's; (R6) a finance admin holds ONLY finance codes
 --     (FINANCIAL_VIEW, FINANCIAL_SETTLEMENT_APPROVE, FINANCIAL_TOPUP_APPROVE,
 --     FINANCIAL_WALLET_MANAGE, FINANCIAL_COLLECT — PLATFORM_REVENUE stays
---     owner-only, DT-07);
+--     owner-only, DT-07); (G4) the five finance codes are carved out of
+--     the 603/610 owner-only gate, so R1 is the gate for them: a supervisor
+--     the owner authorised via an appointment right CAN grant them (D-63);
+--     PLATFORM_REVENUE and every other owner-only code stay refused
+--     at the gate.
 --   * _admin_exec_create (R3) requires the target region to be a DIRECT
 --     CHILD of one of the appointer's assigned regions (no skipping a
 --     level, no peer region, not the appointer's own region); (R4) the
@@ -295,6 +299,13 @@ DECLARE
 $A$;
   v_insert constant text := $I$  -- 744 R5/R6: the appointee must end with strictly fewer permissions
   -- than the grantor, and a finance admin holds only finance codes. /* 744 R5/R6 */
+  -- 744 R5-TOCTOU: serialise grants to the same target before the R5
+  -- read, so two concurrent grants cannot each pass R5 and together
+  -- leave the target with a set equal to the grantor's. Xact-scoped
+  -- advisory lock keyed on the target admin (namespace 744); it is
+  -- released at commit/rollback, and re-taking it in one transaction
+  -- is a no-op for the same session.
+  PERFORM pg_advisory_xact_lock(744, hashtext(p_admin_id::text));
   IF NOT v_owner THEN
     IF NOT EXISTS (
       SELECT 1
@@ -347,6 +358,54 @@ BEGIN
     RAISE EXCEPTION '744 postcheck failed for grant_admin_permission (R5/R6)';
   END IF;
 END $m744_grant_r56$;
+
+-- ------------------------------------------------------- H7: grant_admin_permission (G4 carve-out) --
+
+-- G4 (D-63): the five finance-admin codes are carved out of the 603/610
+-- owner-only gate, so R1 is the gate for them. A supervisor the owner
+-- authorised via an appointment right CAN grant a finance code (and must
+-- still hold the code himself — the holds-check below is unchanged).
+-- PLATFORM_REVENUE and every other owner-only code stay refused here.
+-- The gate text is REPLACED (not inserted before), so the rollback
+-- replaces it back with the original gate text.
+DO $m744_grant_g4$
+DECLARE
+  v_def text;
+  v_anchor constant text := $A$    IF public._owner_only_permission(p_permission) THEN
+      RAISE EXCEPTION 'forbidden: owner only permission' USING ERRCODE = '42501';
+    END IF;
+$A$;
+  v_insert constant text := $I$    -- 744 G4: the five finance-admin codes are carved out of the
+    -- owner-only gate (D-63: the finance admin is granted via
+    -- Settings/appointment, not by code). R1 below is the gate for
+    -- them: only a delegate holding an owner-granted appointment
+    -- right for the code may grant it. PLATFORM_REVENUE and every
+    -- other owner-only code stay refused here. /* 744 G4 */
+    IF public._owner_only_permission(p_permission)
+       AND NOT public._finance_admin_code(p_permission) THEN
+      RAISE EXCEPTION 'forbidden: owner only permission' USING ERRCODE = '42501';
+    END IF;
+$I$;
+BEGIN
+  IF to_regprocedure('public.grant_admin_permission(uuid,text,uuid)') IS NULL THEN
+    RAISE EXCEPTION '744 aborted: grant_admin_permission missing';
+  END IF;
+  IF to_regprocedure('public._finance_admin_code(text)') IS NULL THEN
+    RAISE EXCEPTION '744 aborted: _finance_admin_code missing';
+  END IF;
+  v_def := pg_get_functiondef(to_regprocedure('public.grant_admin_permission(uuid,text,uuid)'));
+  IF position('/* 744 G4 */' in v_def) > 0 THEN
+    RETURN; -- already applied
+  END IF;
+  IF (length(v_def) - length(replace(v_def, v_anchor, ''))) / length(v_anchor) <> 1 THEN
+    RAISE EXCEPTION '744 aborted: G4 anchor not found exactly once in grant_admin_permission - reconcile drift before patching';
+  END IF;
+  EXECUTE replace(v_def, v_anchor, v_insert);
+  v_def := pg_get_functiondef(to_regprocedure('public.grant_admin_permission(uuid,text,uuid)'));
+  IF position('/* 744 G4 */' in v_def) = 0 THEN
+    RAISE EXCEPTION '744 postcheck failed for grant_admin_permission (G4)';
+  END IF;
+END $m744_grant_g4$;
 
 -- The CREATE OR REPLACE / anchor patches keep existing grants, but these are
 -- internal helpers: state the ACL explicitly so a fresh apply and a re-apply

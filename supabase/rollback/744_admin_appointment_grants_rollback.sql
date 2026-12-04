@@ -1,8 +1,10 @@
 -- Rollback for 744: removes everything migration 744 added, in reverse order.
---   * the three anchor-patch blocks (R3/R4 from _admin_exec_create, R1 and
---     R5/R6 from grant_admin_permission) — each block is removed only if its
---     marker is present, and only if the inserted text occurs exactly once;
---     a postcheck then confirms the marker is gone (649 pattern);
+--   * the four anchor-patch blocks (R3/R4 from _admin_exec_create, R1,
+--     R5/R6 and G4 from grant_admin_permission) — R3/R4, R1 and R5/R6 are
+--     removed only if their marker is present, and only if the inserted
+--     text occurs exactly once; G4 is replaced back with the original
+--     gate text (the migration replaced the gate, it did not insert
+--     before it); a postcheck then confirms the marker is gone (649 pattern);
 --   * the owner-only RPCs grant_appointment_right / revoke_appointment_right;
 --   * the _finance_admin_code helper;
 --   * the admin_appointment_grants table (+ its unique index and RLS policy,
@@ -86,6 +88,13 @@ DECLARE
   v_def text;
   v_insert constant text := $I$  -- 744 R5/R6: the appointee must end with strictly fewer permissions
   -- than the grantor, and a finance admin holds only finance codes. /* 744 R5/R6 */
+  -- 744 R5-TOCTOU: serialise grants to the same target before the R5
+  -- read, so two concurrent grants cannot each pass R5 and together
+  -- leave the target with a set equal to the grantor's. Xact-scoped
+  -- advisory lock keyed on the target admin (namespace 744); it is
+  -- released at commit/rollback, and re-taking it in one transaction
+  -- is a no-op for the same session.
+  PERFORM pg_advisory_xact_lock(744, hashtext(p_admin_id::text));
   IF NOT v_owner THEN
     IF NOT EXISTS (
       SELECT 1
@@ -133,6 +142,42 @@ BEGIN
   v_def := pg_get_functiondef(to_regprocedure('public.grant_admin_permission(uuid,text,uuid)'));
   IF position('/* 744 R5/R6 */' in v_def) > 0 THEN
     RAISE EXCEPTION '744 rollback postcheck failed for grant_admin_permission (R5/R6)';
+  END IF;
+END $$;
+
+-- G4: restore the plain owner-only gate in grant_admin_permission.
+-- The migration REPLACED the gate text, so this block replaces the new
+-- text back with the original gate text (it is not a plain removal).
+DO $$
+DECLARE
+  v_def text;
+  v_new constant text := $I$    -- 744 G4: the five finance-admin codes are carved out of the
+    -- owner-only gate (D-63: the finance admin is granted via
+    -- Settings/appointment, not by code). R1 below is the gate for
+    -- them: only a delegate holding an owner-granted appointment
+    -- right for the code may grant it. PLATFORM_REVENUE and every
+    -- other owner-only code stay refused here. /* 744 G4 */
+    IF public._owner_only_permission(p_permission)
+       AND NOT public._finance_admin_code(p_permission) THEN
+      RAISE EXCEPTION 'forbidden: owner only permission' USING ERRCODE = '42501';
+    END IF;
+$I$;
+  v_old constant text := $O$    IF public._owner_only_permission(p_permission) THEN
+      RAISE EXCEPTION 'forbidden: owner only permission' USING ERRCODE = '42501';
+    END IF;
+$O$;
+BEGIN
+  v_def := pg_get_functiondef(to_regprocedure('public.grant_admin_permission(uuid,text,uuid)'));
+  IF position('/* 744 G4 */' in v_def) = 0 THEN
+    RETURN; -- not applied
+  END IF;
+  IF (length(v_def) - length(replace(v_def, v_new, ''))) / length(v_new) <> 1 THEN
+    RAISE EXCEPTION '744 rollback aborted: G4 block not found exactly once in grant_admin_permission';
+  END IF;
+  EXECUTE replace(v_def, v_new, v_old);
+  v_def := pg_get_functiondef(to_regprocedure('public.grant_admin_permission(uuid,text,uuid)'));
+  IF position('/* 744 G4 */' in v_def) > 0 THEN
+    RAISE EXCEPTION '744 rollback postcheck failed for grant_admin_permission (G4)';
   END IF;
 END $$;
 

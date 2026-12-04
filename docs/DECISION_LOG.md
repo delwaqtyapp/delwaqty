@@ -4564,3 +4564,53 @@ The finding is a wording bug, not a behaviour bug: the captain's mental model ("
 ### Consequences
 - Dart-only change: no migration, no rollback, no pgTAP test.
 - **Pending Verification (Environment Constraint):** The `flutter` CLI is not installed in this sandbox, so `dart format` / `flutter analyze` / `flutter test` have not been executed on these edits; CI is the authority.
+
+---
+
+## ADR-R4-M07: One cancel notification, in the customer's language (709)
+
+**Date:** 2026-12-04
+**Status:** Accepted
+**Deciders:** R4-MERCHANT build team (gaps/features)
+
+### Context
+Round 4 (merchant): a merchant rejection sent two pushes in the same
+second — `merchant_reject_order` inserted its own Arabic generic
+notification (no reason) and the status change fired the
+`notify_order_events` trigger, which inserted a second localized one
+with the reason. A customer self-cancel stored the raw code
+(`changed_mind`) and the trigger echoed it verbatim. New accounts got
+English notifications in an Arabic-first app because `users.language`
+defaults to `'en'`.
+
+### Decision
+- `merchant_reject_order` no longer inserts a notification. The trigger
+  is the single writer (the 503 precedent: `cancel_order` already
+  stopped sending its own notices for the same reason). The refund/coupon
+  sentences the RPC's notification carried move into the trigger, read
+  from the OLD row (the payment/coupon state before the cancel), so
+  nothing is lost.
+- The trigger localizes the customer cancel-reason codes the app sends
+  (`changed_mind` / `wrong_address` / `other`) in both languages instead
+  of echoing the raw code. Unknown reasons pass through unchanged.
+- `users.language` defaults to `'ar'` for new accounts. Existing users
+  are unchanged: the app has a language picker ("Choose the app
+  language"), so a stored `'en'` may be a real choice, not an artifact.
+  The signup trigger already defaults to `'ar'` when no language is
+  sent; the column default was the remaining `'en'` source for rows
+  created any other way.
+- No change to `_notification_audience_for`: verified correct — it
+  derives the audience from the deep link and the recipient's role. The
+  English notifications came from the `'en'` default, not the audience.
+- Surgical replaces use the 607/617 pattern (`pg_get_functiondef` +
+  count-asserted replace + EXECUTE), so a changed live body fails loudly
+  at apply time instead of silently corrupting.
+
+### Consequences
+- A rejection or cancel now produces exactly one customer notification,
+  with the reason and, when applicable, the refund/coupon sentences.
+- The R4 test merchant's own account still has `language='en'` stored;
+  he switches it in the app's language setting (or the testing team sets
+  it) — this migration does not rewrite anyone's stored language.
+- If a brand-new account still gets English notifications, the next
+  place to look is the language the app sends in its signup metadata.

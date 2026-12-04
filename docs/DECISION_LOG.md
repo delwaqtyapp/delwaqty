@@ -4520,3 +4520,19 @@ An end-to-end A-to-Z audit of the Customer App surfaced widespread state-lifecyc
 ### Consequences
 - A region or place search containing `, ( ) " % _ \` now returns literal matches instead of a 400 or a widened filter.
 - No API, UI, migration, or behaviour change beyond the escaping; CI runs the new tests.
+
+---
+
+## Round 4 owner-questions — decisions (2026-12-04)
+
+Decisions the owner made on the Round 4 questions, recorded here as dated
+operating decisions (not ADRs — the ADR numbering is contested, and these are
+operating decisions, not architecture decisions).
+
+- **Ghost admin** — Ghost admin (R4-03 admin, created 2026-11-21, active, zero permissions, no region, support room assigned): reassign its support room to an active admin, then deactivate the ghost admin.
+- **R4 NEG PRICE product** — R4 NEG PRICE product (price −5, stock 0, hidden, cannot be deleted from the app — FK): leave hidden; no DB delete.
+- **Withdrawal method** — Withdrawal method: InstaPay, Vodafone Cash, and bank transfer; the captain enters his own withdrawal details in his finance centre; the admin pays out and marks paid.
+- **Report follow-up owner** — Report follow-up owner: the country admin for the captain's region owns follow-up on captain problem reports; reports surface in the admin support queue.
+- **15 km limit display** — 15 km limit display: show the 15 km platform default read-only on the merchant zones screen; the merchant may NOT change it (whether he may change it is owner decision #15, still pending with the owner).
+- **Mobile cashier staff login** — Mobile cashier staff login: staff login — the owner creates staff accounts from the admin panel; staff log in with their own credentials; the owner can revoke access.
+- **Suspended-merchant test** — Suspended-merchant test: the test admin assigns the Egypt region to the test merchant, then suspends it from the admin panel — this tests the full suspend path without the owner's phone.

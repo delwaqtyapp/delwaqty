@@ -1310,7 +1310,7 @@ Two gaps surfaced after ADR-043. (1) The Arabic home-location chip flattened Goo
 ### Decision
 
 1. **Hierarchy-chain geocoding** (location_provider.dart): extract static @visibleForTesting composeGoogleAddress (chain dministrative_area_level_2 ? level_3 ? sublocality_level_3 ? level_2 ? level_1 ? neighborhood, joined by ' - '; Arabic separator '? ', English ', '; dedup across and within the chain) and composeNominatimAddress (county, municipality, city, town, village, hamlet, city_district, suburb, quarter, neighbourhood, residential; named-place keys exempt when they contain digits; region = state/region; country deduped).
-2. **DB-backed biometric flag**: migration 22_user_biometric_enabled.sql adds is_biometric_enabled BOOLEAN NOT NULL DEFAULT false to users; User/UserModel carry @Default(false) bool isBiometricEnabled mapped in romSupabase (missing ? false) and exported by 	oSupabaseMap/	oUpdateMap.
+2. **DB-backed biometric flag**: migration  22_user_biometric_enabled.sql adds is_biometric_enabled BOOLEAN NOT NULL DEFAULT false to users; User/UserModel carry @Default(false) bool isBiometricEnabled mapped in romSupabase (missing ? false) and exported by 	oSupabaseMap/	oUpdateMap.
 3. **Enable path**: AuthRepository.updateBiometricEnabled(userId, enabled) ? updateProfile ? updateBiometricEnabledUseCase ? AuthStateNotifier.updateBiometricEnabled (re-fetches the user, re-applies _resolveAuthenticated).
 4. **Per-user credential store**: new BiometricAuthStore keeps BiometricCredentials{email, password} JSON in lutter_secure_storage under uth_biometric_<userId> plus an uth_biometric_active_user marker; corrupt payloads decode to null. The DB flag is informational only � credentials live exclusively in secure storage.
 5. **Enrollment prompt** (login_page.dart): after a successful password login, if biometrics are available and the user has not enabled them, an AlertDialog offers enrollment (Arabic: `?? ???? ?? ????? ?????? ??????? ????? ????????`); confirm runs a local biometric prompt then persists credentials + sets the DB flag; suppressed after a biometric auto-login.
@@ -4550,9 +4550,7 @@ The design review (`~/workspace/delwaqty-design/PROPOSALS.md`) found the platfor
 - `flutter analyze`: 0 errors, 39 warnings (= baseline), 930 info (+2 info from the new test file's standard import).
 - Design guard: PASS, counts unchanged 263/596/255 — Batch 1 edits live in the guard-exempt `lib/core/theme/` and `lib/shared/widgets/` directories, so the guard cannot see them; the radius adoption is proven by the diff and the unchanged shell/search goldens. Later batches (screen files) move the counts down.
 - New golden showcase `test/theme/unified_design_golden_test.dart` (AR + EN) renders the default `GlassCard`, a V2 gradient button, a tabular price and an in-transit chip. 12 existing goldens updated after diff-image review (pending chips now V2 violet; penalties cards rounder with shadow); golden + touched widget run 129/129 green. No layout changes, no DB writes, no publish.
-  ---
-  
- ## ADR-141: InstaPay QR screen shows the sale amount (R4-C06)
+## ADR-141: InstaPay QR screen shows the sale amount (R4-C06)
 
 **Date:** 2026-12-04
 **Status:** Accepted
@@ -4575,9 +4573,33 @@ The InstaPay QR screen showed the code with no amount: the customer scanned and 
 ### Consequences
 - The QR screen now shows the amount whenever a sale is in progress; empty-cart QR shows no amount line.
 - No change to the print rule, the modal behaviour, or Esc / click-to-close (C07 builds on this branch for the close behaviour).
-  ---
-  
- ## ADR-144: The hub settings switch says what it does (R4-CAP-09)
+
+## ADR-142: InstaPay QR window auto-closes after 120 s (R4-C07)
+
+**Date:** 2026-12-04
+**Status:** Accepted
+**Deciders:** R4-CASHIER build team
+
+### Context
+The QR window stayed open until the cashier pressed Esc: after the customer paid and walked away, the till stayed blocked behind the modal QR screen (the window is modal by design — the sale cannot continue while it is up). There was no unattended close at all.
+
+### Decision
+- A `DispatcherTimer` ticks once a second from a 120 s countdown; at 0 it stops itself and closes the window.
+- The hint line shows the live countdown ("يغلق تلقائياً خلال N ثانية — اضغط Esc أو انقر في أي مكان للإغلاق"), starting at 120 on open.
+- Esc and click-to-close are unchanged; the timer is stopped when the window closes by any path (`Closed` handler).
+- 120 s so a customer can open InstaPay, scan and pay without the screen vanishing mid-payment.
+
+### Rationale
+- The window stays modal (the till is blocked while the QR is up, by design), so a timeout is the only unattended close: the till can never be stuck behind a forgotten QR screen.
+- A visible countdown tells the customer the screen will go away, instead of it vanishing without warning.
+- `DispatcherTimer` ticks on the UI thread, so updating the hint text needs no dispatching.
+
+### Consequences
+- An unattended QR screen closes itself after 120 s; the cashier's Esc / click paths work exactly as before.
+- Stacked on the C06 branch (`r4-c06`): this PR's base is `r4-c06` and is retargeted to `master` after #559 merges.
+---
+
+## ADR-144: The hub settings switch says what it does (R4-CAP-09)
 
 **Date:** 2026-12-04
 **Status:** Accepted
@@ -4595,8 +4617,41 @@ The finding is a wording bug, not a behaviour bug: the captain's mental model ("
 ### Consequences
 - Dart-only change: no migration, no rollback, no pgTAP test.
 - **Pending Verification (Environment Constraint):** The `flutter` CLI is not installed in this sandbox, so `dart format` / `flutter analyze` / `flutter test` have not been executed on these edits; CI is the authority.
+
 ---
-  
+
+## ADR-146: W-fix follow-up — Cairo-800 joins the web font preload
+
+**Date:** 2026-12-04
+**Status:** Accepted
+**Deciders:** QUICK-FIXES build team (gaps/features coordinator)
+
+### Context
+#510 preloaded Cairo 400/500/600/700 in `web/index.html`, and its comment
+said 300/800/900 load on demand. Verified live:
+`AppTextStyles.price` and `priceHero` — every money figure in the app —
+use `FontWeight.w800`, and `assets/fonts/Cairo-800.ttf` exists and is
+declared in `pubspec.yaml` (weight 800). So the most prominent first-paint
+text (prices, dashboard hero figures) waited on an on-demand font while
+the preload list covered weights the theme uses less.
+
+### Decision
+- **Add the Cairo-800 preload** after the 700 line, and update the
+  comment (400/500/600/700 + 800 preloaded; 300/900 on demand).
+- **No other weight added:** 300/900 have no theme style.
+- **Test** reads `web/index.html` and asserts the preload lines for
+  400/500/600/700/800, so a future edit cannot silently drop one.
+
+### Rationale
+- One line, same mechanism as #510; the file it preloads already ships.
+
+### Consequences
+- `flutter analyze` / `flutter test` are CI's authority: this PR was built
+  API-only (no local clone execution after the execution-risk check) and
+  local `flutter` runs were not performed.
+
+---
+
 ## ADR-145: Receiving-wallets screen redesign (owner-flagged)
 
 ## Context
@@ -4681,34 +4736,3 @@ raw method code.
   `PremiumEmptyState` stay in the repo for their other callers; this page
   only stops using them. The old `AlertDialog` code in this file is
   replaced, not deleted as a shared component.
----
-
-## ADR-146: W-fix follow-up — Cairo-800 joins the web font preload
-
-**Date:** 2026-12-04
-**Status:** Accepted
-**Deciders:** QUICK-FIXES build team (gaps/features coordinator)
-
-### Context
-#510 preloaded Cairo 400/500/600/700 in `web/index.html`, and its comment
-said 300/800/900 load on demand. Verified live:
-`AppTextStyles.price` and `priceHero` — every money figure in the app —
-use `FontWeight.w800`, and `assets/fonts/Cairo-800.ttf` exists and is
-declared in `pubspec.yaml` (weight 800). So the most prominent first-paint
-text (prices, dashboard hero figures) waited on an on-demand font while
-the preload list covered weights the theme uses less.
-
-### Decision
-- **Add the Cairo-800 preload** after the 700 line, and update the
-  comment (400/500/600/700 + 800 preloaded; 300/900 on demand).
-- **No other weight added:** 300/900 have no theme style.
-- **Test** reads `web/index.html` and asserts the preload lines for
-  400/500/600/700/800, so a future edit cannot silently drop one.
-
-### Rationale
-- One line, same mechanism as #510; the file it preloads already ships.
-
-### Consequences
-- `flutter analyze` / `flutter test` are CI's authority: this PR was built
-  API-only (no local clone execution after the execution-risk check) and
-  local `flutter` runs were not performed.

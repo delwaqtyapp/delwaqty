@@ -116,8 +116,7 @@ class SupabaseProductDataSource {
             .range(offset, offset + pageSize - 1);
         final rows = data as List;
         for (final row in rows) {
-          final category =
-              (row as Map<String, dynamic>)['category'] as String?;
+          final category = (row as Map<String, dynamic>)['category'] as String?;
           if (category != null && category.trim().isNotEmpty) {
             seen.add(category.trim());
           }

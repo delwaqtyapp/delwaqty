@@ -17,11 +17,8 @@ import 'package:delwaqty/shared/widgets/skeleton_loader.dart';
 /// from catalog_categories (platform UUID ids that can never match a
 /// product's free-text category) and not from the products on screen, so
 /// tapping a chip, searching or paging never collapses or shifts the row.
-final _categoriesProvider =
-    FutureProvider.autoDispose.family<List<String>, String>((
-      ref,
-      merchantId,
-    ) {
+final _categoriesProvider = FutureProvider.autoDispose
+    .family<List<String>, String>((ref, merchantId) {
       return ref
           .watch(productRepositoryProvider)
           .getProductCategories(merchantId);
@@ -306,9 +303,8 @@ class _RestaurantMenuPageState extends ConsumerState<RestaurantMenuPage> {
                         isSelected: selectedCategoryId == category,
                         onTap: () => ref
                             .read(
-                              restaurantMenuProvider(
-                                widget.merchantId,
-                              ).notifier,
+                              restaurantMenuProvider(widget.merchantId)
+                                  .notifier,
                             )
                             .setCategory(category),
                       ),
@@ -549,4 +545,3 @@ class _ProductListTile extends StatelessWidget {
     );
   }
 }
-

@@ -104,6 +104,7 @@ class _Products implements ProductRepository {
     }
     return seen.toList()..sort();
   }
+
   @override
   Future<List<Product>> searchProducts(
     String query, {
@@ -243,4 +244,3 @@ void main() {
     });
   }
 }
-

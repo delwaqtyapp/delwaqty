@@ -415,4 +415,3 @@ class _FakeHttpOverrides extends HttpOverrides {
   HttpClient createHttpClient(SecurityContext? context) =>
       _FakeHttpClient(bytes);
 }
-

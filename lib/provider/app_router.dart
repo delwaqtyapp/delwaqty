@@ -103,12 +103,19 @@ final providerGoRouterProvider = Provider<GoRouter>((ref) {
       }
       // Capability guard (UX layer; RLS/RPC remain the enforcement): a stale
       // deep link or notification must not open a surface the account type
-      // does not have (e.g. a plumber opening the cashier).
-      if (isAuth &&
-          !ref
-              .read(providerProfileProvider)
-              .allowsRoute(state.matchedLocation)) {
-        return '/merchant-dashboard';
+      // does not have (e.g. a plumber opening the cashier). The guard only
+      // applies once the account type is known: while the profile is still
+      // resolving it reads as "no capabilities", so failing closed here
+      // bounced every gated page (products, cashier, orders) back to the
+      // dashboard on first tap and on any later re-resolution, and evicted
+      // the user mid-tour. Pages already render their own loading state
+      // while the profile is neutral.
+      if (isAuth) {
+        final profile = ref.read(providerProfileProvider);
+        if (profile.isReady &&
+            !profile.allowsRoute(state.matchedLocation)) {
+          return '/merchant-dashboard';
+        }
       }
       return null;
     },

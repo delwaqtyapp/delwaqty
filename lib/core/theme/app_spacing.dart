@@ -172,6 +172,9 @@ abstract final class AppSpacing {
   /// Fully rounded border radius — 999px (used for pills / circles).
   static const double radiusFull = 999;
 
+  /// Pill border radius — 999px (chips, nav pills, fully rounded ends).
+  static const double radiusPill = 999;
+
   /// Convenience [BorderRadius] for small corners.
   static const BorderRadius borderRadiusSm = BorderRadius.all(
     Radius.circular(radiusSm),
@@ -200,6 +203,11 @@ abstract final class AppSpacing {
   /// Convenience [BorderRadius] for fully rounded corners.
   static const BorderRadius borderRadiusFull = BorderRadius.all(
     Radius.circular(radiusFull),
+  );
+
+  /// Convenience [BorderRadius] for pill corners.
+  static const BorderRadius borderRadiusPill = BorderRadius.all(
+    Radius.circular(radiusPill),
   );
 
   // ---------------------------------------------------------------------------

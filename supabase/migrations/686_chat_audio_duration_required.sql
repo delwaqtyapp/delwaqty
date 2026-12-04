@@ -8,8 +8,12 @@
 -- the sender claimed — including nothing.
 --
 -- Fix: a BEFORE INSERT OR UPDATE trigger raises AUDIO_DURATION_REQUIRED when
--- an audio message carries no positive whole-millisecond duration_ms in
--- meta_data. The duration is still sender-measured (the server cannot know
+-- a row that will render as a voice bubble carries no positive
+-- whole-millisecond duration_ms in meta_data. A row renders as voice when
+-- its message_type is 'audio' OR its audio_url is set (the client renders
+-- a voice bubble on either condition), so the guard fires on both — a NULL
+-- type (which fromJson defaults to 'text') with an audio_url, and a 'text'
+-- type with an audio_url, are voice rows too, not plain text. The duration is still sender-measured (the server cannot know
 -- the true length of an uploaded file); the trigger only guarantees the field
 -- exists and is sane, so no duration-less bubble can be stored again. A
 -- server-side max length is deliberately NOT added here: R4-02 (no voice
@@ -33,7 +37,7 @@ DECLARE
 BEGIN
   SELECT count(*) INTO v_bad
     FROM public.chat_messages
-   WHERE message_type = 'audio'
+   WHERE (COALESCE(message_type, 'text') = 'audio' OR audio_url IS NOT NULL)
      AND (meta_data IS NULL
           OR NOT (meta_data ? 'duration_ms')
           OR (meta_data ->> 'duration_ms') IS NULL
@@ -41,7 +45,7 @@ BEGIN
           OR (CASE WHEN (meta_data ->> 'duration_ms') ~ '^[0-9]+$'
                    THEN (meta_data ->> 'duration_ms')::bigint
                    ELSE 0 END) <= 0);
-  RAISE NOTICE '686: % existing audio messages carry no positive duration (left untouched)', v_bad;
+  RAISE NOTICE '686: % existing voice-rendering messages carry no positive duration (left untouched)', v_bad;
 END
 $scan686$;
 
@@ -51,12 +55,13 @@ CREATE OR REPLACE FUNCTION public.chat_messages_guard_audio_duration()
  SET search_path TO 'public', 'pg_temp'
 AS $function$
 BEGIN
-  -- 686: a voice message must carry a positive whole-millisecond duration.
+  -- 686: a row that renders as voice (type 'audio', or any audio_url set)
+  -- must carry a positive whole-millisecond duration.
   -- Server / definer paths (no JWT user) bypass, like the 620 clamp.
   IF auth.uid() IS NULL THEN
     RETURN NEW;
   END IF;
-  IF NEW.message_type = 'audio'
+  IF (COALESCE(NEW.message_type, 'text') = 'audio' OR NEW.audio_url IS NOT NULL)
    AND (NEW.meta_data IS NULL
         OR NOT (NEW.meta_data ? 'duration_ms')
         OR (NEW.meta_data ->> 'duration_ms') IS NULL

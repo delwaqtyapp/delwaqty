@@ -1,7 +1,8 @@
 -- Rollback-only. Requires migration 686.
 -- A voice message without a positive duration_ms is rejected on INSERT and
 -- on UPDATE; a voice message with a duration passes, and text messages are
--- unaffected.
+-- unaffected. Rows that render as voice through audio_url alone — a NULL
+-- type or a 'text' type with an audio_url — are rejected too (tests 9-10).
 begin;
 insert into auth.users(id,email,raw_user_meta_data) values
   (gen_random_uuid(),'zz686-cust@example.invalid','{"user_type":"customer","full_name":"zz686 c"}'::jsonb);
@@ -120,6 +121,32 @@ begin
   end;
   reset role;
   assert v_err = 'AUDIO_DURATION_REQUIRED', '686: non-numeric duration must be rejected, got ' || coalesce(v_err,'success');
+
+  -- 9. a null type with an audio_url renders as voice, so it needs a duration too
+  perform set_config('request.jwt.claims', json_build_object('sub',c,'role','authenticated')::text, true);
+  perform set_config('request.jwt.claim.sub', c::text, true);
+  set local role authenticated;
+  begin
+    insert into public.chat_messages(room_id,sender_id,message,message_type,audio_url,meta_data)
+      values (rm,c,'voice',null,'chat_attachments/x.m4a','{}'::jsonb);
+    v_err := null;
+  exception when others then v_err := sqlerrm;
+  end;
+  reset role;
+  assert v_err = 'AUDIO_DURATION_REQUIRED', '686: null-type audio_url without duration must be rejected, got ' || coalesce(v_err,'success');
+
+  -- 10. a 'text' type with an audio_url renders as voice, so it needs a duration too
+  perform set_config('request.jwt.claims', json_build_object('sub',c,'role','authenticated')::text, true);
+  perform set_config('request.jwt.claim.sub', c::text, true);
+  set local role authenticated;
+  begin
+    insert into public.chat_messages(room_id,sender_id,message,message_type,audio_url,meta_data)
+      values (rm,c,'voice','text','chat_attachments/x.m4a','{}'::jsonb);
+    v_err := null;
+  exception when others then v_err := sqlerrm;
+  end;
+  reset role;
+  assert v_err = 'AUDIO_DURATION_REQUIRED', '686: text-type audio_url without duration must be rejected, got ' || coalesce(v_err,'success');
 end
 $test$;
 rollback;

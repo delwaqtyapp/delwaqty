@@ -7,12 +7,14 @@ namespace Delwaqty.Pos.Wpf
     /// <summary>The customer-facing QR screen: the shop's own picture, as large as the screen allows.</summary>
     public partial class InstaPayQrWindow : Window
     {
-        public InstaPayQrWindow(BitmapImage qr, string storeName)
+        public InstaPayQrWindow(BitmapImage qr, string storeName, decimal amount = 0)
         {
             InitializeComponent();
             QrImage.Source = qr;
             ShopName.Text = string.IsNullOrWhiteSpace(storeName) ? "" : storeName.Trim();
             ShopName.Visibility = string.IsNullOrWhiteSpace(storeName) ? Visibility.Collapsed : Visibility.Visible;
+            AmountText.Text = amount > 0 ? amount.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) + " ج.م" : "";
+            AmountText.Visibility = amount > 0 ? Visibility.Visible : Visibility.Collapsed;
             MouseDown += (s, e) => Close();
         }
 

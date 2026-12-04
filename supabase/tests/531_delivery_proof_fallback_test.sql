@@ -65,6 +65,11 @@ BEGIN
  v:=public.complete_delivery_no_code(r,dr,p,'Customer absent');
  IF v->>'success' IS DISTINCT FROM 'true' OR v->>'flagged' IS DISTINCT FROM 'true' THEN RAISE EXCEPTION 'fallback completion: %',v;END IF;
  IF public.complete_delivery_no_code(r,dr,p,'Customer absent')->>'reason' IS DISTINCT FROM 'invalid_transition' THEN RAISE EXCEPTION 'replay';END IF;
+ -- 708: a cash ride settles only after the captain collects the cash, so
+ -- completion alone writes no earnings; the collect tap replays it once.
+ IF (SELECT count(*) FROM public.driver_earnings WHERE ride_id=r)<>0 THEN RAISE EXCEPTION '708: cash ride settled before collection';END IF;
+ v:=public.confirm_cash_collection('ride',r);
+ IF v->>'ok' IS DISTINCT FROM 'true' THEN RAISE EXCEPTION '708: collect failed: %',v;END IF;
  PERFORM set_config('role','none',true);
  IF (SELECT proof_method FROM public.rides WHERE id=r) IS DISTINCT FROM 'photo_no_code' THEN RAISE EXCEPTION 'method not recorded';END IF;
  IF (SELECT count(*) FROM public.driver_earnings WHERE ride_id=r)<>1 THEN RAISE EXCEPTION 'earnings not once';END IF;

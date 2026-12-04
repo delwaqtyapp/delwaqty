@@ -2680,7 +2680,7 @@ Every delivered APK was ~420 MB (debug, fat ABI). That blocked internal distribu
 **Deciders:** Lead Software Architect (autonomous, per user mandate)
 
 ### Context
-The OpenCode configuration pointed `provider.omniroute` at `http://localhost:20128/v1` but the OmniRoute server was never running, no provider connections were configured, and the default model `omniroute/mcode/mimo-auto` returned **HTTP 401 (No active credentials for provider: mcode)** — meaning the working OpenCode model config was actually broken. The laptop also had a valid OpenRouter key (`sk-or-v1-435…`) stashed only inside a stale `oxalpha` provider block in `opencode.json`.
+The OpenCode configuration pointed `provider.omniroute` at `http://localhost:20128/v1` but the OmniRoute server was never running, no provider connections were configured, and the default model `omniroute/mcode/mimo-auto` returned **HTTP 401 (No active credentials for provider: mcode)** — meaning the working OpenCode model config was actually broken. The laptop also had a valid OpenRouter key (`[REDACTED]…`) stashed only inside a stale `oxalpha` provider block in `opencode.json`.
 
 ### Decision
 1. **Run OmniRoute v3.8.50 locally as the AI gateway** (`~/.omniroute` data dir), started by `E:\app\devtools\start-omniroute.ps1` with a Startup shortcut (auto-recovery on login; script is idempotent — skips if port 20128 already listens).
@@ -2698,7 +2698,7 @@ The OpenCode configuration pointed `provider.omniroute` at `http://localhost:201
 ### Consequences
 - `curl http://localhost:20128/v1/models` (Bearer gateway key) → 200, **1796 models**; chat completions succeed on `auto/best-coding` & friends.
 - `omniroute health` = healthy; providers all `active`.
-- OpenCode now uses `omniroute/auto/best-coding` by default; the gateway key `sk-f6ed4d7ee178e258-1a3aa6-12a74cb1` in `opencode.json` is unchanged and valid.
+- OpenCode now uses `omniroute/auto/best-coding` by default; the gateway key `[REDACTED]` in `opencode.json` is unchanged and valid.
 - Autostart is machine-local (Startup folder) — re-create it if the laptop profile path changes.
 - Android APK OOM (dexing) remains an independent dev-ops backlog item; untouched here.
 
@@ -4524,7 +4524,80 @@ An end-to-end A-to-Z audit of the Customer App surfaced widespread state-lifecyc
 
 ---
 
-## ADR-141: Receiving-wallets screen redesign (owner-flagged)
+## ADR-139: Unified design, Batch 1 — theme tokens (one glass surface, one V2 purple, one Arabic-first font)
+
+**Date:** 2026-12-04
+**Status:** Accepted
+**Deciders:** Owner Abqarino (approved the design mockups 2026-12-04 08:08 EET, "جامد نفذ")
+
+### Context
+The design review (`~/workspace/delwaqty-design/PROPOSALS.md`) found the platform visually inconsistent: `GlassCard` defaulted to radius 16 while the token says `radiusCard` 24; two brand purples lived side by side (V2 `#5B3DF0`/`#8B5CF6` and old M3 `primaryLight #6750A4`); merchant and service color tables duplicated the same values; the customer app was frozen on the non-Arabic text rhythm (`arabicFirstText: false`) while the other apps used Arabic-first; and the shared widgets themselves carried raw radii (`app_shell.dart`, `app_search_bar.dart`). Design-guard counts on master `09b6f258`: raw colors 263, raw radii 596, raw font sizes 255 (baseline 281/604/256).
+
+### Decision
+- **`GlassCard` is the single surface:** default `borderRadius` is now `AppSpacing.radiusCard` (24) and it paints `AppElevation.shadowCard` by default via a new `boxShadow` param (shadow sits on an outer `Container`; a shadow inside the `ClipRRect` would be clipped away). The search panel in `home_top_area.dart` opts out (`boxShadow: AppElevation.shadowNone`) because it already carries its own bespoke outer shadow — the default doubled it and tinted the glass through the backdrop blur.
+- **One brand purple:** `AppColors.primaryLight` (`#6750A4`) is deleted. Its two call sites move to the V2 identity (`app_theme.dart` tertiary → `brandViolet`; `gradient_background.dart` → `brandPurple` alpha 0.15). Zero remaining references.
+- **One category-color table:** the 5-field merchant table is deleted; its five call sites in `merchant_detail_page.dart` re-point to the identical-value service fields. No string-keyed map was introduced — the enum-switched call sites would gain null-lookup fragility for zero benefit.
+- **One Arabic-first rhythm:** the `arabicFirstText: false` override is removed from `lib/customer/app.dart`, unfreezing the customer app per proposal 3 as approved by the owner.
+- **Radii become tokens:** the 14 raw radii in `app_shell.dart` and the raw 16 in `app_search_bar.dart` map to `AppSpacing` tokens (named where one fits exactly; the 4px grid `dNN` where the exact value must be preserved; new `radiusPill = 999`). The search bar takes the token intent (`radiusSearch` 22) — the one deliberate visual change in that file.
+- **Deletion classification (AGENTS.md §12.1):** `primaryLight` is a superseded constant with a superior replacement in place (V2 purple), so it is deleted rather than kept. The merchant color table is Production Dead Code by duplication (every value an exact duplicate of the service table), so it is deleted with its call sites re-pointed to identical values.
+
+### Rationale
+- Tokens, not literals, are the only way 194 hand-decorated files converge on one look without touching any layout: radius, shadow, color and rhythm are visual-only changes, and the golden suite proves no layout shift.
+- Deleting the duplicate table instead of aliasing it removes the drift risk (two tables that must be kept in sync by hand); the service table is already the complete set.
+- The search-panel opt-out is the conservative call: a doubled shadow changed 62–68% of the panel's pixels, so the panel keeps its existing shadow and stays pixel-identical.
+
+### Consequences
+- `flutter analyze`: 0 errors, 39 warnings (= baseline), 930 info (+2 info from the new test file's standard import).
+- Design guard: PASS, counts unchanged 263/596/255 — Batch 1 edits live in the guard-exempt `lib/core/theme/` and `lib/shared/widgets/` directories, so the guard cannot see them; the radius adoption is proven by the diff and the unchanged shell/search goldens. Later batches (screen files) move the counts down.
+- New golden showcase `test/theme/unified_design_golden_test.dart` (AR + EN) renders the default `GlassCard`, a V2 gradient button, a tabular price and an in-transit chip. 12 existing goldens updated after diff-image review (pending chips now V2 violet; penalties cards rounder with shadow); golden + touched widget run 129/129 green. No layout changes, no DB writes, no publish.
+  ---
+  
+ ## ADR-141: InstaPay QR screen shows the sale amount (R4-C06)
+
+**Date:** 2026-12-04
+**Status:** Accepted
+**Deciders:** R4-CASHIER build team
+
+### Context
+The InstaPay QR screen showed the code with no amount: the customer scanned and had to be told the total out loud, or typed it from memory. The sale window already knows the total (`_sale.Total`, discount included). The QR never prints (owner decision, Dec 3) and the window is modal, so the amount must live on the same screen, not on paper or in a second dialog.
+
+### Decision
+- `InstaPayQrWindow` gains a big `AmountText` line under the shop name (48pt bold, same `#111` as the shop name) and an optional `decimal amount = 0` constructor parameter; the line is hidden when the amount is 0 or less (empty cart).
+- `InstaPayQr.Show` gains an optional `decimal amount = 0` parameter and passes it through to the window.
+- `MainWindow.ShowInstaPayQr` (the single call site) passes the current sale total (`_sale.Total`).
+- Amount format follows the existing codebase convention: `ToString("0.##", InvariantCulture)` (same as `ReceiptBuilder.Fmt` and `TotalText`), plus the `ج.م` suffix so the customer-facing line is unambiguous on its own — the till shows bare numbers, but the customer sees this screen alone on the second monitor.
+
+### Rationale
+- The customer sees the exact amount to transfer next to the code they scan: no spoken total, no mistyped amount.
+- Optional parameters with default 0 keep every other caller compiling and keep the amount hidden whenever there is no sale.
+- Hiding the line (not showing 0) avoids a customer reading "0 ج.م" and transferring nothing.
+
+### Consequences
+- The QR screen now shows the amount whenever a sale is in progress; empty-cart QR shows no amount line.
+- No change to the print rule, the modal behaviour, or Esc / click-to-close (C07 builds on this branch for the close behaviour).
+  ---
+  
+ ## ADR-144: The hub settings switch says what it does (R4-CAP-09)
+
+**Date:** 2026-12-04
+**Status:** Accepted
+**Deciders:** R4-CAPTAIN build team
+
+### Context
+Round 4 (captain team, live on prod 2026-12-04): the delivery-hub settings sheet has a switch titled "متصل / Online" with the subtitle "أنت متصل الآن / أنت غير متصل". The switch's value is `_acceptsDeliveries` — it toggles the driver's `accepts_deliveries` flag (saved via `updateDriverCapabilities`), and has nothing to do with online status. A captain switching it off believes he is offline while his online status is untouched.
+
+### Decision
+Relabel only: title "قبول التوصيلات / Accept deliveries", subtitle "تقبل التوصيلات الجديدة / لا تقبل التوصيلات الجديدة". No behaviour change — the switch still toggles `accepts_deliveries` exactly as before. The `online` / `youAreOnline` / `youAreOffline` strings stay in use elsewhere (presence UI) and are untouched.
+
+### Rationale
+The finding is a wording bug, not a behaviour bug: the captain's mental model ("I am offline") contradicted what the app did. Renaming the switch to the thing it actually controls fixes the model without touching dispatch logic.
+
+### Consequences
+- Dart-only change: no migration, no rollback, no pgTAP test.
+- **Pending Verification (Environment Constraint):** The `flutter` CLI is not installed in this sandbox, so `dart format` / `flutter analyze` / `flutter test` have not been executed on these edits; CI is the authority.
+---
+  
+## ADR-145: Receiving-wallets screen redesign (owner-flagged)
 
 ## Context
 
@@ -4610,21 +4683,32 @@ raw method code.
   replaced, not deleted as a shared component.
 ---
 
-## ADR-144: The hub settings switch says what it does (R4-CAP-09)
+## ADR-146: W-fix follow-up — Cairo-800 joins the web font preload
 
 **Date:** 2026-12-04
 **Status:** Accepted
-**Deciders:** R4-CAPTAIN build team
+**Deciders:** QUICK-FIXES build team (gaps/features coordinator)
 
 ### Context
-Round 4 (captain team, live on prod 2026-12-04): the delivery-hub settings sheet has a switch titled "متصل / Online" with the subtitle "أنت متصل الآن / أنت غير متصل". The switch's value is `_acceptsDeliveries` — it toggles the driver's `accepts_deliveries` flag (saved via `updateDriverCapabilities`), and has nothing to do with online status. A captain switching it off believes he is offline while his online status is untouched.
+#510 preloaded Cairo 400/500/600/700 in `web/index.html`, and its comment
+said 300/800/900 load on demand. Verified live:
+`AppTextStyles.price` and `priceHero` — every money figure in the app —
+use `FontWeight.w800`, and `assets/fonts/Cairo-800.ttf` exists and is
+declared in `pubspec.yaml` (weight 800). So the most prominent first-paint
+text (prices, dashboard hero figures) waited on an on-demand font while
+the preload list covered weights the theme uses less.
 
 ### Decision
-Relabel only: title "قبول التوصيلات / Accept deliveries", subtitle "تقبل التوصيلات الجديدة / لا تقبل التوصيلات الجديدة". No behaviour change — the switch still toggles `accepts_deliveries` exactly as before. The `online` / `youAreOnline` / `youAreOffline` strings stay in use elsewhere (presence UI) and are untouched.
+- **Add the Cairo-800 preload** after the 700 line, and update the
+  comment (400/500/600/700 + 800 preloaded; 300/900 on demand).
+- **No other weight added:** 300/900 have no theme style.
+- **Test** reads `web/index.html` and asserts the preload lines for
+  400/500/600/700/800, so a future edit cannot silently drop one.
 
 ### Rationale
-The finding is a wording bug, not a behaviour bug: the captain's mental model ("I am offline") contradicted what the app did. Renaming the switch to the thing it actually controls fixes the model without touching dispatch logic.
+- One line, same mechanism as #510; the file it preloads already ships.
 
 ### Consequences
-- Dart-only change: no migration, no rollback, no pgTAP test.
-- **Pending Verification (Environment Constraint):** The `flutter` CLI is not installed in this sandbox, so `dart format` / `flutter analyze` / `flutter test` have not been executed on these edits; CI is the authority.
+- `flutter analyze` / `flutter test` are CI's authority: this PR was built
+  API-only (no local clone execution after the execution-risk check) and
+  local `flutter` runs were not performed.

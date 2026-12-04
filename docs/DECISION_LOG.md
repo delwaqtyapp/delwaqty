@@ -4550,6 +4550,29 @@ The design review (`~/workspace/delwaqty-design/PROPOSALS.md`) found the platfor
 - `flutter analyze`: 0 errors, 39 warnings (= baseline), 930 info (+2 info from the new test file's standard import).
 - Design guard: PASS, counts unchanged 263/596/255 — Batch 1 edits live in the guard-exempt `lib/core/theme/` and `lib/shared/widgets/` directories, so the guard cannot see them; the radius adoption is proven by the diff and the unchanged shell/search goldens. Later batches (screen files) move the counts down.
 - New golden showcase `test/theme/unified_design_golden_test.dart` (AR + EN) renders the default `GlassCard`, a V2 gradient button, a tabular price and an in-transit chip. 12 existing goldens updated after diff-image review (pending chips now V2 violet; penalties cards rounder with shadow); golden + touched widget run 129/129 green. No layout changes, no DB writes, no publish.
+## ADR-141: InstaPay QR screen shows the sale amount (R4-C06)
+
+**Date:** 2026-12-04
+**Status:** Accepted
+**Deciders:** R4-CASHIER build team
+
+### Context
+The InstaPay QR screen showed the code with no amount: the customer scanned and had to be told the total out loud, or typed it from memory. The sale window already knows the total (`_sale.Total`, discount included). The QR never prints (owner decision, Dec 3) and the window is modal, so the amount must live on the same screen, not on paper or in a second dialog.
+
+### Decision
+- `InstaPayQrWindow` gains a big `AmountText` line under the shop name (48pt bold, same `#111` as the shop name) and an optional `decimal amount = 0` constructor parameter; the line is hidden when the amount is 0 or less (empty cart).
+- `InstaPayQr.Show` gains an optional `decimal amount = 0` parameter and passes it through to the window.
+- `MainWindow.ShowInstaPayQr` (the single call site) passes the current sale total (`_sale.Total`).
+- Amount format follows the existing codebase convention: `ToString("0.##", InvariantCulture)` (same as `ReceiptBuilder.Fmt` and `TotalText`), plus the `ج.م` suffix so the customer-facing line is unambiguous on its own — the till shows bare numbers, but the customer sees this screen alone on the second monitor.
+
+### Rationale
+- The customer sees the exact amount to transfer next to the code they scan: no spoken total, no mistyped amount.
+- Optional parameters with default 0 keep every other caller compiling and keep the amount hidden whenever there is no sale.
+- Hiding the line (not showing 0) avoids a customer reading "0 ج.م" and transferring nothing.
+
+### Consequences
+- The QR screen now shows the amount whenever a sale is in progress; empty-cart QR shows no amount line.
+- No change to the print rule, the modal behaviour, or Esc / click-to-close (C07 builds on this branch for the close behaviour).
 ---
 
 ## ADR-144: The hub settings switch says what it does (R4-CAP-09)

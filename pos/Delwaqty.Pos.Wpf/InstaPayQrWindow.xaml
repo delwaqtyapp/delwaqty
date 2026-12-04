@@ -13,6 +13,8 @@
         <StackPanel Grid.Row="0" HorizontalAlignment="Center" Margin="0,0,0,12">
             <TextBlock x:Name="ShopName" FontSize="34" FontWeight="Bold"
                        HorizontalAlignment="Center" Foreground="#111"/>
+            <TextBlock x:Name="AmountText" FontSize="48" FontWeight="Bold"
+                       HorizontalAlignment="Center" Foreground="#111" Margin="0,10,0,0"/>
             <TextBlock Text="امسح الكود وحوّل المبلغ على إنستاباي" FontSize="26"
                        HorizontalAlignment="Center" Foreground="#333" Margin="0,6,0,0"/>
         </StackPanel>

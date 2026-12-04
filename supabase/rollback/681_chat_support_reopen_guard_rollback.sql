@@ -7,7 +7,7 @@
 -- That is the pre-681 behaviour, restored deliberately.
 --
 -- Both directions are pinned: the body being replaced must be the 681 body
--- (md5 bce8cad1493cfcc4bbb92085b52ae239), and the restored body must hash back
+-- (md5 66b2ad6742ce2a5df1ac65fec78905d1), and the restored body must hash back
 -- to the live pre-image md5 ced7f493387fc49529a33a1d4ede33f5 (length 596).
 -- Run as the migration owner (postgres). No top-level BEGIN/COMMIT.
 
@@ -15,7 +15,7 @@ DO $rollback$
 DECLARE
   v_oid oid := 'public.chat_rooms_fixup_update()'::regprocedure;
   v_src text;
-  c_681_md5 constant text := 'bce8cad1493cfcc4bbb92085b52ae239';
+  c_681_md5 constant text := '66b2ad6742ce2a5df1ac65fec78905d1';
   c_pre_md5 constant text := 'ced7f493387fc49529a33a1d4ede33f5';
   v_old text := $fn$CREATE OR REPLACE FUNCTION public.chat_rooms_fixup_update()
  RETURNS trigger

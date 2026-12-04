@@ -4520,3 +4520,26 @@ An end-to-end A-to-Z audit of the Customer App surfaced widespread state-lifecyc
 ### Consequences
 - A region or place search containing `, ( ) " % _ \` now returns literal matches instead of a 400 or a widened filter.
 - No API, UI, migration, or behaviour change beyond the escaping; CI runs the new tests.
+---
+
+## ADR-148: Notifications arrive in Arabic, with real reasons (R4-CAP-13)
+
+**Date:** 2026-12-04
+**Status:** Accepted
+**Deciders:** R4-CAPTAIN build team
+
+### Context
+Round 4 (captain team, live on prod 2026-12-04): notifications arrive in English with raw codes — "Your order was cancelled" with body "changed_mind", "New message" for chat. Two causes: (1) `notify_order_events` (503) pastes `orders.cancelled_reason` into the notification body verbatim, in both languages — the column holds a stable code, not display text; (2) `users.language DEFAULT 'en'`, and the app never tells the server which language it uses. `_notify_user` picks the notification language from `users.language`, so every user reads as English — even though the app itself already defaults to Arabic and the chat notifier (619) already has Arabic text. The English the users saw was the server's choice, not the app's.
+
+### Decision
+- Migration 686: `notify_order_events` maps the three known cancel codes to AR/EN (same wording as the app's `cancelReason*` strings); an unknown or empty reason gets the generic text — the same rule 503 already applied to admin cancels: never show untranslated system text. The merchant/driver cancel texts were already proper AR/EN and are untouched, as is 619.
+- `users.language` default becomes 'ar' (Egypt-first, matching the app). Existing rows are NOT backfilled: the stored value was never a real preference (nothing ever wrote it), and a blind flip would also flip genuine English users. The app sync below fixes each user on their next launch.
+- New `set_my_language` RPC (caller-scoped, 'ar'/'en' only). The app calls it from `LocaleNotifier` — on sign-in, on warm start while signed in, and on every language toggle — and from `AdminLocaleNotifier` the same way. Best effort only: a language sync must never break the app, and the RPC is a no-op while signed out.
+
+### Rationale
+- The mapping lives server-side because the trigger writes the notification: the app cannot localize a body it never sees.
+- Per-user sync (not a backfill) is the only way to respect the users who genuinely picked English in the app — the server cannot tell them apart from the never-set majority.
+
+### Consequences
+- Pre-image pinned from the 503 body (md5 f3799f95865432daa79362ea29f5b656, length 7625); the migration aborts on drift and the security reviewer confirms the pin against live prod before apply.
+- **Pending Verification (Environment Constraint):** The `flutter` CLI is not installed in this sandbox, so `dart format` / `flutter analyze` / `flutter test` have not been executed on these edits; CI is the authority.

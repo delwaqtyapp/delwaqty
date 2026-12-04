@@ -1439,6 +1439,33 @@ class AppLocalizationsEn extends AppLocalizations {
   String get deliversTo => 'Delivers to';
 
   @override
+  String get dispatchTitle => 'Dispatch';
+
+  @override
+  String get dispatchSubtitle => 'Orders waiting for a captain';
+
+  @override
+  String get noUndispatchedOrders => 'No orders waiting for dispatch';
+
+  @override
+  String get assignCaptain => 'Assign a captain';
+
+  @override
+  String get chooseCaptain => 'Choose a captain';
+
+  @override
+  String get noOnlineCaptains => 'No captains online right now';
+
+  @override
+  String get dispatchAssigned => 'Order assigned to the captain';
+
+  @override
+  String get dispatchFailed => 'Could not assign the order';
+
+  @override
+  String get lastKnownLocation => 'Last known location';
+
+  @override
   String zoneDeliveryFee(Object currency, Object fee) {
     return 'Delivery: $fee $currency';
   }

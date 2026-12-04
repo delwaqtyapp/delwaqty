@@ -1431,6 +1431,33 @@ class AppLocalizationsAr extends AppLocalizations {
   String get deliversTo => 'يوصل إلى';
 
   @override
+  String get dispatchTitle => 'توجيه الطلبات';
+
+  @override
+  String get dispatchSubtitle => 'طلبات بانتظار كابتن';
+
+  @override
+  String get noUndispatchedOrders => 'لا توجد طلبات بانتظار التوجيه';
+
+  @override
+  String get assignCaptain => 'إسناد كابتن';
+
+  @override
+  String get chooseCaptain => 'اختر كابتن';
+
+  @override
+  String get noOnlineCaptains => 'لا يوجد كباتن متصلون الآن';
+
+  @override
+  String get dispatchAssigned => 'تم إسناد الطلب إلى الكابتن';
+
+  @override
+  String get dispatchFailed => 'تعذّر إسناد الطلب';
+
+  @override
+  String get lastKnownLocation => 'آخر موقع معروف';
+
+  @override
   String zoneDeliveryFee(Object currency, Object fee) {
     return 'التوصيل: $fee $currency';
   }

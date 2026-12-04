@@ -148,6 +148,11 @@ final List<_AdminNavGroup> _adminGroups = [
         label: (l) => l.adminDeliveries,
       ),
       _AdminNavItem(
+        path: '/admin/dispatch',
+        icon: Icons.assignment_ind_outlined,
+        label: (l) => l.dispatchTitle,
+      ),
+      _AdminNavItem(
         path: '/admin/drivers',
         icon: Icons.local_shipping_rounded,
         label: (l) => l.adminDrivers,

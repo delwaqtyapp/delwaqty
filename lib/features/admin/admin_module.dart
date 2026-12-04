@@ -22,6 +22,7 @@ import 'package:delwaqty/features/admin/location_tracking/presentation/pages/adm
 import 'package:delwaqty/features/admin/presentation/pages/admin_analytics_page.dart';
 import 'package:delwaqty/features/admin/presentation/pages/service_performance_page.dart';
 import 'package:delwaqty/features/admin/presentation/pages/admin_deliveries_page.dart';
+import 'package:delwaqty/features/admin/presentation/pages/admin_dispatch_page.dart';
 import 'package:delwaqty/features/admin/presentation/pages/admin_push_notifications_page.dart';
 import 'package:delwaqty/features/admin/presentation/pages/admin_verifications_page.dart';
 import 'package:delwaqty/features/admin/presentation/pages/admin_work_requests_page.dart';
@@ -246,6 +247,11 @@ class AdminModule extends FeatureModule {
           path: 'deliveries',
           pageBuilder: (context, state) =>
               _adminPage(const AdminDeliveriesPage()),
+        ),
+        GoRoute(
+          path: 'dispatch',
+          pageBuilder: (context, state) =>
+              _adminPage(const AdminDispatchPage()),
         ),
         GoRoute(
           path: 'push-notifications',

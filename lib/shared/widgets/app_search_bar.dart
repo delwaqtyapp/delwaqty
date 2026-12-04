@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:delwaqty/core/theme/app_spacing.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 
 class AppSearchBar extends StatelessWidget {
@@ -25,7 +26,7 @@ class AppSearchBar extends StatelessWidget {
       height: 52,
       decoration: BoxDecoration(
         color: colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(AppSpacing.radiusSearch),
       ),
       child: TextField(
         controller: controller,

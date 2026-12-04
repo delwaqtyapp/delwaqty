@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
+import 'package:delwaqty/core/theme/app_elevation.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
 import 'package:delwaqty/core/theme/app_text_styles.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -1153,6 +1154,10 @@ class _SearchPanelState extends ConsumerState<_SearchPanel> {
         padding: const EdgeInsets.all(AppSpacing.d12),
         borderRadius: 26,
         blurAmount: 40,
+        // No card shadow here: the outer DecoratedBox above already carries
+        // this panel's shadow; the GlassCard default would double it and
+        // tint the glass through the backdrop blur.
+        boxShadow: AppElevation.shadowNone,
         backgroundColor: isDark
             ? Colors.white.withValues(alpha: 0.24)
             : Colors.white.withValues(alpha: 0.62),

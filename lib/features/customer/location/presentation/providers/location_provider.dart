@@ -53,18 +53,50 @@ const _geocodeCap = Duration(seconds: 6);
 const _nativeGeocodeCap = Duration(seconds: 5);
 
 class UserLocationNotifier extends AsyncNotifier<UserLocation?> {
+  DateTime? _lastRefreshAttempt;
+
+  /// Minimum gap between automatic refreshes (start, app resume) so a quick
+  /// background/foreground flip does not wake the GNSS again.
+  static const resumeRefreshMinGap = Duration(minutes: 2);
+
   @override
   Future<UserLocation?> build() async {
     ref.watch(localeProvider);
+    _lastRefreshAttempt = DateTime.now();
     return _determinePosition();
   }
 
-  Future<UserLocation?> refreshDeep() {
-    return _determinePosition(deepPrecision: true);
+  /// Refreshes the fix and publishes it to [state]. A failed refresh (null)
+  /// keeps the previous fix: a transient timeout must not erase a good one.
+  Future<UserLocation?> refreshDeep() async {
+    final value = await _determinePosition(deepPrecision: true);
+    if (value != null) {
+      _lastRefreshAttempt = DateTime.now();
+      state = AsyncData(value);
+    }
+    return value;
   }
 
-  Future<UserLocation?> refreshQuick() {
-    return _determinePosition();
+  /// Refreshes the fix and publishes it to [state] (see [refreshDeep]).
+  Future<UserLocation?> refreshQuick() async {
+    final value = await _determinePosition();
+    if (value != null) {
+      _lastRefreshAttempt = DateTime.now();
+      state = AsyncData(value);
+    }
+    return value;
+  }
+
+  /// Refresh on app resume, throttled: at most one attempt per
+  /// [resumeRefreshMinGap], and never while another refresh is running.
+  Future<UserLocation?> refreshOnResume() {
+    if (state.isLoading) return Future.value(state.value);
+    final last = _lastRefreshAttempt;
+    if (last != null && DateTime.now().difference(last) < resumeRefreshMinGap) {
+      return Future.value(state.value);
+    }
+    _lastRefreshAttempt = DateTime.now();
+    return refreshQuick();
   }
 
   Future<UserLocation?> refreshDeepLocked() async {

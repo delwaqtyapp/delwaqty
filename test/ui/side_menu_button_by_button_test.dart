@@ -95,6 +95,7 @@ class _FakeOrderRepository implements OrderRepository {
     double? deliveryLongitude,
     String? paymentMethod,
     String? specialInstructions,
+    String? checkoutGroupId,
   }) => throw UnimplementedError();
 
   @override

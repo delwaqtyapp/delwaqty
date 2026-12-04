@@ -27,8 +27,10 @@ BEGIN;
 -- ─── 1. views ─────────────────────────────────────────────────────────
 DO $$
 BEGIN
+  -- 673: merchants_public gained fulfillment_type on top of the live 22
+  -- columns (the 22nd is busy_until): 22 -> 23.
   ASSERT (SELECT count(*) FROM information_schema.columns
-          WHERE table_schema='public' AND table_name='merchants_public') = 21;
+          WHERE table_schema='public' AND table_name='merchants_public') = 23;
   ASSERT (SELECT count(*) FROM information_schema.columns
           WHERE table_schema='public' AND table_name='products_public') = 16;
   ASSERT (SELECT c.reloptions::text FROM pg_class c

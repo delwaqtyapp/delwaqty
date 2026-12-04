@@ -129,11 +129,12 @@ void main() {
         merchantName: 'M',
         item: item('c1', 10, 2),
       );
-      final cart = await repo.addToCart(
+      final carts = await repo.addToCart(
         merchantId: 'm',
         merchantName: 'M',
         item: item('c2', 25, 1),
       );
+      final cart = carts.single;
       expect(cart.items.length, 1);
       expect(cart.items.single.quantity, 3);
       expect(cart.items.single.unitPrice, 25);

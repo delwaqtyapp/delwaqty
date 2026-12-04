@@ -6,6 +6,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:delwaqty/data/datasources/local/shared_preferences_service.dart';
 import 'package:delwaqty/features/customer/location/presentation/providers/location_provider.dart';
 import 'package:delwaqty/services/logger/app_logger.dart';
 
@@ -793,6 +794,90 @@ void main() {
     test('returns null for an empty address map', () async {
       final result = UserLocationNotifier.composeNominatimAddress({}, 'ar');
       expect(result, isNull);
+    });
+  });
+
+  group('refresh publishes state', () {
+    void stubFix(double lat, double lng, double accuracy) {
+      when(() => mockPlatform.isLocationServiceEnabled())
+          .thenAnswer((_) async => true);
+      when(() => mockPlatform.checkPermission())
+          .thenAnswer((_) async => LocationPermission.whileInUse);
+      when(
+        () => mockPlatform.getLastKnownPosition(
+          forceLocationManager: any(named: 'forceLocationManager'),
+        ),
+      ).thenAnswer((_) async => androidPositionWith(lat, lng, accuracy));
+    }
+
+    Future<ProviderContainer> makeContainer() async {
+      final prefs = await SharedPreferences.getInstance();
+      final container = ProviderContainer(
+        overrides: [
+          loggerProvider.overrideWithValue(mockLogger),
+          sharedPreferencesProvider.overrideWithValue(
+            SharedPreferencesService(prefs),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      return container;
+    }
+
+    test('refreshQuick publishes the new fix to state', () async {
+      stubFix(30.05, 31.23, 100.0);
+      final container = await makeContainer();
+      final first = await container.read(userLocationProvider.future);
+      expect(first, isNotNull);
+
+      stubFix(29.97, 32.55, 90.0);
+      final result = await container
+          .read(userLocationProvider.notifier)
+          .refreshQuick();
+
+      expect(result, isNotNull);
+      expect(result!.latitude, 29.97);
+      final stateValue = container.read(userLocationProvider).value;
+      expect(stateValue?.latitude, 29.97);
+    });
+
+    test('a failed refresh keeps the previous fix in state', () async {
+      stubFix(30.05, 31.23, 100.0);
+      final container = await makeContainer();
+      await container.read(userLocationProvider.future);
+
+      when(() => mockPlatform.isLocationServiceEnabled())
+          .thenAnswer((_) async => false);
+      final result = await container
+          .read(userLocationProvider.notifier)
+          .refreshQuick();
+
+      expect(result, isNull);
+      final stateValue = container.read(userLocationProvider).value;
+      expect(stateValue?.latitude, 30.05);
+    });
+
+    test('refreshOnResume right after start is throttled', () async {
+      var serviceChecks = 0;
+      when(() => mockPlatform.isLocationServiceEnabled()).thenAnswer((_) async {
+        serviceChecks++;
+        return true;
+      });
+      when(() => mockPlatform.checkPermission())
+          .thenAnswer((_) async => LocationPermission.whileInUse);
+      when(
+        () => mockPlatform.getLastKnownPosition(
+          forceLocationManager: any(named: 'forceLocationManager'),
+        ),
+      ).thenAnswer((_) async => androidPositionWith(30.05, 31.23, 100.0));
+      final container = await makeContainer();
+      await container.read(userLocationProvider.future);
+
+      // The build attempt was moments ago: a resume must not re-hit the
+      // platform.
+      expect(serviceChecks, 1);
+      await container.read(userLocationProvider.notifier).refreshOnResume();
+      expect(serviceChecks, 1);
     });
   });
 }

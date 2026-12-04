@@ -67,6 +67,11 @@ class AdminRepository implements admin.AdminRepository {
     }
   }
 
+  /// Named driver columns: national_id_number and background_check_status
+  /// are not readable by clients, so a star select would fail.
+  static const _driverColumns =
+      'id,user_id,full_name,phone,vehicle_type,vehicle_plate,vehicle_color,is_online,status,is_verified,rating,total_trips,total_deliveries,current_latitude,current_longitude,created_at,earnings_balance';
+
   // ─── Active Drivers ───────────────────────────────────────
 
   @override
@@ -74,7 +79,7 @@ class AdminRepository implements admin.AdminRepository {
     try {
       final response = await _supabase
           .from('drivers')
-          .select()
+          .select(_driverColumns)
           .eq('is_online', true)
           .order('updated_at', ascending: false);
 
@@ -96,7 +101,7 @@ class AdminRepository implements admin.AdminRepository {
     int offset = 0,
   }) async {
     try {
-      var query = _supabase.from('drivers').select();
+      var query = _supabase.from('drivers').select(_driverColumns);
 
       if (search != null && search.isNotEmpty) {
         query = query.or(

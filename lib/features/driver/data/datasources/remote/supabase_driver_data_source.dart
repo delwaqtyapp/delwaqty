@@ -23,6 +23,11 @@ class SupabaseDriverDataSource {
   static const String _driversTable = 'drivers';
   static const String _deliveriesTable = 'deliveries';
 
+  /// Named columns: national_id_number and background_check_status are not
+  /// readable by clients.
+  static const _driverProfileColumns =
+      'id,user_id,full_name,phone,vehicle_type,vehicle_plate,vehicle_color,is_online,status,is_verified,rating,total_trips,total_deliveries,current_latitude,current_longitude,created_at,earnings_balance,onboarding_completed,onboarding_step,verification_status';
+
   DriverProfile _profileFromRow(Map<String, dynamic> row) {
     final statusStr = row['status'] as String? ?? 'offline';
     final status = DriverStatus.values.firstWhere(
@@ -81,7 +86,7 @@ class SupabaseDriverDataSource {
     try {
       final data = await _client
           .from(_driversTable)
-          .select()
+          .select(_driverProfileColumns)
           .eq('user_id', userId)
           .maybeSingle();
       if (data == null) return null;
@@ -122,7 +127,7 @@ class SupabaseDriverDataSource {
       final driverId = (res as Map)['driver_id'] as String;
       final data = await _client
           .from(_driversTable)
-          .select()
+          .select(_driverProfileColumns)
           .eq('id', driverId)
           .single();
       return _profileFromRow(data);

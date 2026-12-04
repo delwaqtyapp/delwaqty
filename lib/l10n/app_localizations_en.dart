@@ -4299,6 +4299,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get chatSwipeToCancel => 'Swipe left to cancel';
 
   @override
+  String get chatSwipeToCancelRtl => 'Swipe right to cancel';
+
+  @override
   String get chatNoSearchResults => 'No messages match your search';
 
   @override
@@ -8864,6 +8867,17 @@ class AppLocalizationsEn extends AppLocalizations {
   String get otaRetry => 'Try again';
 
   @override
+  String get minVersionTitle => 'Please update the app';
+
+  @override
+  String get minVersionBody =>
+      'This version is too old to keep working. Update now to continue.';
+
+  @override
+  String get minVersionNoBuild =>
+      'The new version is not ready yet. Try again in a moment.';
+
+  @override
   String get whatsappLaunchUnavailable =>
       'WhatsApp could not open. Copy the code and send it manually.';
 
@@ -9349,6 +9363,45 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get cartConflictStartNew => 'Start new cart';
+
+  @override
+  String get cartConflictMultiTitle => 'Add from another store?';
+
+  @override
+  String cartConflictMultiMessage(String merchantName) {
+    return 'Your cart has items from $merchantName. You can add from this store too - only 5 EGP extra delivery for the extra store.';
+  }
+
+  @override
+  String get cartConflictMultiAdd => 'Add from another store (+5 EGP)';
+
+  @override
+  String get cartMultiStoreFeeNote => '+5 EGP delivery for every extra store';
+
+  @override
+  String get cartOtherStoresLabel => 'Your cart has items from other stores';
+
+  @override
+  String checkoutOrdersPartialFailure(int count) {
+    return 'Orders from $count stores went through, but the rest hit a problem. The placed ones are in My Orders.';
+  }
+
+  @override
+  String get checkoutOrdersAlreadyPlaced =>
+      'These orders were already placed. You\'ll find them in My Orders.';
+
+  @override
+  String get fulfillmentTypeLabel => 'Fulfillment type';
+
+  @override
+  String get fulfillmentTypeDelivery => 'Delivery';
+
+  @override
+  String get fulfillmentTypeShipping => 'Shipping';
+
+  @override
+  String get fulfillmentTypeHelper =>
+      'A store that ships to governorates never shares a cart with other stores.';
 
   @override
   String get appSection => 'App';
@@ -10266,13 +10319,22 @@ class AppLocalizationsEn extends AppLocalizations {
   String get homeSearchHint => 'Search food, markets...';
 
   @override
-  String get homeSearchExamplePizza => 'Pizza';
+  String get homeSearchRecentTitle => 'Recently searched';
 
   @override
-  String get homeSearchExampleBurger => 'Burger';
+  String get homeSearchRecentClear => 'Clear';
 
   @override
-  String get homeSearchExampleKoshari => 'Koshari';
+  String get homeSearchSuggestTitle => 'Suggestions';
+
+  @override
+  String get homeSearchSectionCategories => 'Categories';
+
+  @override
+  String get homeSearchSectionMerchants => 'Stores & services';
+
+  @override
+  String get homeSearchRemoveRecent => 'Remove from history';
 
   @override
   String get homeLocationCollapse => 'Hide location';

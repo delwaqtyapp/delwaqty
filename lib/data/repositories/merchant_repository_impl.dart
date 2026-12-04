@@ -54,6 +54,15 @@ class MerchantRepositoryImpl implements MerchantRepository {
   }
 
   @override
+  Future<Map<String, FulfillmentType>> getFulfillmentTypes(
+    Set<String> ids,
+  ) async {
+    // Already fail-soft at the data source; keep it that way here: the
+    // multi-store guard treats an id missing from the map as unknown.
+    return _dataSource.getFulfillmentTypes(ids);
+  }
+
+  @override
   Future<List<Merchant>> getFeaturedMerchants() async {
     try {
       return await _dataSource.getFeaturedMerchants();

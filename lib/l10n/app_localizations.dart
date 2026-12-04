@@ -8228,6 +8228,12 @@ abstract class AppLocalizations {
   /// **'Swipe left to cancel'**
   String get chatSwipeToCancel;
 
+  /// No description provided for @chatSwipeToCancelRtl.
+  ///
+  /// In en, this message translates to:
+  /// **'Swipe right to cancel'**
+  String get chatSwipeToCancelRtl;
+
   /// No description provided for @chatNoSearchResults.
   ///
   /// In en, this message translates to:
@@ -16694,6 +16700,24 @@ abstract class AppLocalizations {
   /// **'Try again'**
   String get otaRetry;
 
+  /// No description provided for @minVersionTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Please update the app'**
+  String get minVersionTitle;
+
+  /// No description provided for @minVersionBody.
+  ///
+  /// In en, this message translates to:
+  /// **'This version is too old to keep working. Update now to continue.'**
+  String get minVersionBody;
+
+  /// No description provided for @minVersionNoBuild.
+  ///
+  /// In en, this message translates to:
+  /// **'The new version is not ready yet. Try again in a moment.'**
+  String get minVersionNoBuild;
+
   /// No description provided for @whatsappLaunchUnavailable.
   ///
   /// In en, this message translates to:
@@ -17575,6 +17599,72 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Start new cart'**
   String get cartConflictStartNew;
+
+  /// No description provided for @cartConflictMultiTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Add from another store?'**
+  String get cartConflictMultiTitle;
+
+  /// No description provided for @cartConflictMultiMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'Your cart has items from {merchantName}. You can add from this store too - only 5 EGP extra delivery for the extra store.'**
+  String cartConflictMultiMessage(String merchantName);
+
+  /// No description provided for @cartConflictMultiAdd.
+  ///
+  /// In en, this message translates to:
+  /// **'Add from another store (+5 EGP)'**
+  String get cartConflictMultiAdd;
+
+  /// No description provided for @cartMultiStoreFeeNote.
+  ///
+  /// In en, this message translates to:
+  /// **'+5 EGP delivery for every extra store'**
+  String get cartMultiStoreFeeNote;
+
+  /// No description provided for @cartOtherStoresLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Your cart has items from other stores'**
+  String get cartOtherStoresLabel;
+
+  /// No description provided for @checkoutOrdersPartialFailure.
+  ///
+  /// In en, this message translates to:
+  /// **'Orders from {count} stores went through, but the rest hit a problem. The placed ones are in My Orders.'**
+  String checkoutOrdersPartialFailure(int count);
+
+  /// No description provided for @checkoutOrdersAlreadyPlaced.
+  ///
+  /// In en, this message translates to:
+  /// **'These orders were already placed. You\'ll find them in My Orders.'**
+  String get checkoutOrdersAlreadyPlaced;
+
+  /// No description provided for @fulfillmentTypeLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Fulfillment type'**
+  String get fulfillmentTypeLabel;
+
+  /// No description provided for @fulfillmentTypeDelivery.
+  ///
+  /// In en, this message translates to:
+  /// **'Delivery'**
+  String get fulfillmentTypeDelivery;
+
+  /// No description provided for @fulfillmentTypeShipping.
+  ///
+  /// In en, this message translates to:
+  /// **'Shipping'**
+  String get fulfillmentTypeShipping;
+
+  /// No description provided for @fulfillmentTypeHelper.
+  ///
+  /// In en, this message translates to:
+  /// **'A store that ships to governorates never shares a cart with other stores.'**
+  String get fulfillmentTypeHelper;
 
   /// No description provided for @appSection.
   ///
@@ -19196,23 +19286,41 @@ abstract class AppLocalizations {
   /// **'Search food, markets...'**
   String get homeSearchHint;
 
-  /// No description provided for @homeSearchExamplePizza.
+  /// No description provided for @homeSearchRecentTitle.
   ///
   /// In en, this message translates to:
-  /// **'Pizza'**
-  String get homeSearchExamplePizza;
+  /// **'Recently searched'**
+  String get homeSearchRecentTitle;
 
-  /// No description provided for @homeSearchExampleBurger.
+  /// No description provided for @homeSearchRecentClear.
   ///
   /// In en, this message translates to:
-  /// **'Burger'**
-  String get homeSearchExampleBurger;
+  /// **'Clear'**
+  String get homeSearchRecentClear;
 
-  /// No description provided for @homeSearchExampleKoshari.
+  /// No description provided for @homeSearchSuggestTitle.
   ///
   /// In en, this message translates to:
-  /// **'Koshari'**
-  String get homeSearchExampleKoshari;
+  /// **'Suggestions'**
+  String get homeSearchSuggestTitle;
+
+  /// No description provided for @homeSearchSectionCategories.
+  ///
+  /// In en, this message translates to:
+  /// **'Categories'**
+  String get homeSearchSectionCategories;
+
+  /// No description provided for @homeSearchSectionMerchants.
+  ///
+  /// In en, this message translates to:
+  /// **'Stores & services'**
+  String get homeSearchSectionMerchants;
+
+  /// No description provided for @homeSearchRemoveRecent.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove from history'**
+  String get homeSearchRemoveRecent;
 
   /// No description provided for @homeLocationCollapse.
   ///

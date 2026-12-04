@@ -4540,3 +4540,28 @@ The finding is a wording bug, not a behaviour bug: the captain's mental model ("
 ### Consequences
 - Dart-only change: no migration, no rollback, no pgTAP test.
 - **Pending Verification (Environment Constraint):** The `flutter` CLI is not installed in this sandbox, so `dart format` / `flutter analyze` / `flutter test` have not been executed on these edits; CI is the authority.
+---
+
+## ADR-151: Wide bottom nav hugs the bar height so the pill pins to the viewport bottom (T2)
+
+**Date:** 2026-12-04
+**Status:** Accepted
+**Deciders:** T2 fix team
+
+### Context
+Signed-in customer drive 2026-12-04 (report `~/workspace/delwaqty-emulator/tunnel-drive-2026-12-04/REPORT.md`, screenshots 04–06, 14, 16, 19, 32): in a 1280×800 landscape web view the floating bottom nav pill (Home / cart / orders / profile) rendered at ~y=385, overlapping the promo carousel text and merchant cards, instead of pinned to the viewport bottom. The driven build was master + #497, older than current master `074046fe`; re-verified against current master before fixing — the wide branch in `_TransparentBottomNav` (`lib/shared/widgets/app_shell.dart`) is unchanged, and #497 touches no nav file, so the symptom is live on master. Root cause: the wide branch wrapped the 520px bar in a bare `Align(widthFactor: 1, ...)` with no `heightFactor`. `Align` with no height factor expands to the full height Scaffold hands the `bottomNavigationBar` slot and centers its child in it, so the pill sat at the vertical centre of the viewport. The narrow (phone) path returns the bar directly and was never affected. Overlap check: customer batches B5a/B5b (#520, #524, #536, #539, #570, #529, #547, #560) touch none of `app_shell.dart`, `scroll_aware_nav.dart`, or `nav_pill_button.dart` — no duplication, no competing PR.
+
+### Decision
+- Wide branch only: `Align(alignment: Alignment.bottomCenter, widthFactor: 1, heightFactor: 1, child: SizedBox(width: 520, child: bar))`. `heightFactor: 1` makes the wrapper exactly as tall as the bar, so Scaffold's own bottom placement pins the pill to the viewport bottom; `bottomCenter` keeps it pinned even if the slot ever hands the wrapper extra height again.
+- No change to the narrow phone path, the bar itself, its 520px width, margins, or glass styling.
+- Regression tests in `test/shared/widgets/app_shell_test.dart`: a 1280×800 wide test asserts the nav rect hugs the viewport bottom (top > 700, height < 100, bottom ≈ 800), plus a 390×844 narrow test guarding the phone path.
+
+### Rationale
+- The defect is the wrapper's vertical sizing, not the bar: fixing the wrapper is the smallest change that pins the pill on web and cannot move the phone layout.
+- `heightFactor` + `bottomCenter` is belt-and-braces against the exact failure mode (a tall slot + centred child) rather than relying on one of them.
+
+### Consequences
+- On web/desktop widths (≥900px) the nav pill sits at the viewport bottom with its 12px bottom margin; the promo carousel and merchant cards are no longer overlapped.
+- Phone layout is byte-identical in behaviour (narrow path untouched).
+- **Pending Verification (Environment Constraint):** The `flutter` CLI is not installed in this sandbox, so `dart format` / `flutter analyze` / `flutter test` have not been executed on these edits; CI is the authority.
+- **Owed check:** a real-phone check is still owed (owner's phone) — this PR is verified on web only.

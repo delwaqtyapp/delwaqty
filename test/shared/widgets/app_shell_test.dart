@@ -77,6 +77,15 @@ void main() {
     );
   }
 
+  // The nav bar widget is private; locate it by runtime type name.
+  Rect bottomNavRect(WidgetTester tester) {
+    final navFinder = find.byWidgetPredicate(
+      (w) => w.runtimeType.toString() == '_TransparentBottomNav',
+    );
+    expect(navFinder, findsOneWidget);
+    return tester.getRect(navFinder);
+  }
+
   testWidgets('back on a non-home tab returns to the home tab', (tester) async {
     await tester.pumpWidget(buildTestApp());
     router.go('/search');
@@ -154,5 +163,43 @@ void main() {
     await tester.pump();
 
     expect(popCalls, contains('SystemNavigator.pop'));
+  });
+
+  testWidgets('wide web layout pins the bottom nav to the viewport bottom (T2)', (
+    tester,
+  ) async {
+    // 1280x800 landscape web viewport, the tunnel-drive size.
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(buildTestApp());
+    await tester.pumpAndSettle();
+
+    // Before the fix the wide wrapper was a bare Align with no heightFactor:
+    // it expanded to the full slot height and centered the pill in it, so
+    // the nav sat mid-screen (~y=385) instead of at the viewport bottom.
+    final rect = bottomNavRect(tester);
+    expect(rect.top, greaterThan(700));
+    expect(rect.height, lessThan(100));
+    expect(rect.bottom, closeTo(800, 1.0));
+  });
+
+  testWidgets('narrow phone layout keeps the bottom nav at the viewport bottom', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(buildTestApp());
+    await tester.pumpAndSettle();
+
+    final rect = bottomNavRect(tester);
+    expect(rect.top, greaterThan(700));
+    expect(rect.height, lessThan(100));
+    expect(rect.bottom, closeTo(844, 1.0));
   });
 }

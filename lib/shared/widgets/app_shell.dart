@@ -322,8 +322,22 @@ class _TransparentBottomNav extends StatelessWidget {
         ),
       ),
     );
+    // Wide (web/desktop): the 520px pill is centered horizontally, but the
+    // wrapper must hug the bar's own height. A bare Align with no
+    // heightFactor expands to the full height Scaffold hands the
+    // bottomNavigationBar slot and centers its child in it — that put the
+    // pill mid-screen (~y=385 in a 1280x800 web view, T2) instead of pinned
+    // to the viewport bottom. heightFactor 1 makes the Align exactly as tall
+    // as the bar, so Scaffold's own bottom placement does the pinning;
+    // bottomCenter keeps it pinned even if the slot ever hands it extra
+    // height again. The narrow (phone) path below is untouched.
     return wide
-        ? Align(widthFactor: 1, child: SizedBox(width: 520, child: bar))
+        ? Align(
+            alignment: Alignment.bottomCenter,
+            widthFactor: 1,
+            heightFactor: 1,
+            child: SizedBox(width: 520, child: bar),
+          )
         : bar;
   }
 }

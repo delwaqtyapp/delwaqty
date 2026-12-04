@@ -243,7 +243,7 @@ class _DeliveryHubBodyState extends ConsumerState<_DeliveryHubBody> {
                     delay: const Duration(milliseconds: 25),
                     child: _ReadinessCard(
                       readiness: readiness,
-                      onGoOnline: _toggleOnline,
+                      onGoOnline: _goOnline,
                       onOpenSettings: () =>
                           _showCapabilitiesSheet(context, ref),
                       onAddVehicle: () => context.push('/driver/vehicles'),
@@ -397,6 +397,9 @@ class _DeliveryHubBodyState extends ConsumerState<_DeliveryHubBody> {
 
   void _toggleOnline() =>
       ref.read(driverOnlineProvider(_driverId).notifier).toggle();
+
+  void _goOnline() =>
+      ref.read(driverOnlineProvider(_driverId).notifier).goOnline();
 
   void _showCapabilitiesSheet(BuildContext context, WidgetRef ref) {
     showModalBottomSheet<void>(

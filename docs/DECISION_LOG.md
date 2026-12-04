@@ -4520,3 +4520,29 @@ An end-to-end A-to-Z audit of the Customer App surfaced widespread state-lifecyc
 ### Consequences
 - A region or place search containing `, ( ) " % _ \` now returns literal matches instead of a 400 or a widened filter.
 - No API, UI, migration, or behaviour change beyond the escaping; CI runs the new tests.
+
+---
+
+## ADR-140: Top-up receiving-account card unwraps the nested receiver shape
+
+**Date:** 2026-12-04
+**Status:** Accepted
+**Deciders:** Top-up receiver-card fix team
+
+### Context
+`resolve_receiver_for_account` returns the account fields nested, never flat: `{source: 'regional_admin', receiver: {wallet_number, account_name, provider, ...}}` when a regional admin wallet exists, or `{source: 'platform', receivers: [{display_name, account_name, account_number, wallet_number, instructions}, ...]}` otherwise. The data source, the repository and `receiverProvider` pass that map through untouched, but `_buildReceivingAccountCard` in `lib/features/provider/financial/presentation/pages/topup_request_page.dart` read `wallet_number`, `account_number`, `account_name` and `display_name` at the top level, where those keys never exist. Both number and name came out empty, so the card returned `SizedBox.shrink()` — the receiving-account card was always hidden, in both shapes, and payers on the top-up page could never see where to pay. This is the R4-02 finding (top-up page shows methods with no account numbers).
+
+### Decision
+- Unwrap in the card, in one place, with `_resolveReceivingAccount`: return `data['receiver']` when present, else the first entry of `data['receivers']`, else the map itself unchanged (so a flat shape, if one ever arrives, keeps working). The card's existing `wallet_number ?? account_number` and `account_name ?? display_name` picks then work as written; no other line of the card changes.
+- Show the FIRST platform receiver. Whether one or all platform accounts should be shown is a design-team question; this PR deliberately does not build an all-accounts list.
+- Cover both shapes with widget tests in `test/features/provider/financial/topup_request_page_test.dart` (regional receiver renders number + name + provider; platform list renders the first receiver only; empty platform list hides the card).
+- No migration: this is a UI/provider fix only; no database change.
+
+### Rationale
+- Unwrapping in the card keeps `receiverProvider`'s contract (the raw RPC map) unchanged for any other consumer, and touches exactly the place that misread the shape.
+- First-receiver is the simplest correct behaviour while the owner is adding his platform accounts: the payer sees one account to pay to instead of none. Listing all accounts is a design decision, not a bug fix.
+
+### Consequences
+- The receiving-account card now renders on the top-up page for both the regional-admin and the platform shapes, with the copy button and instructions where the shape provides them.
+- No API, migration, or behaviour change beyond the card now appearing; CI runs the new tests.
+- Note: ADR-139 is the in-flight OTA PR (#523); this entry is ADR-140 so the two appends do not collide.

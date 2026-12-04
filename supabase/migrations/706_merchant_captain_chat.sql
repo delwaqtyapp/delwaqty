@@ -45,6 +45,13 @@
 --      until the agreement UI lands (UI review NO-GO on #516).
 --   G. reassignment resets an agreed price to proposed (the new captain must
 --      accept); the platform price itself stands.
+--   H. the close path: _order_chat_close_now raises a transaction-local flag
+--      (681's reopen-flag pattern) so chat_rooms_fixup_update lets a server
+--      close through in the pgTAP harness, where psql connects as postgres =
+--      the function owner and the trigger's session_user test collapses (the
+--      captain's close returned success while status/closed_at stayed open).
+--      Direct client writes are unaffected: the 681 reopen freeze and the
+--      non-admin revert still apply to them.
 --
 -- create_order is NOT changed: before agreement the stored total is internal
 -- only and the customer never sees a delivery-inclusive bill.
@@ -57,6 +64,8 @@
 --   _order_chat_rated            e9778bd8e531698158c877482239d9ae / 983  (521)
 --   order_chat_close             5a3b171920a5a53d6490d3236c576f8f / 1651 (521)
 --   _order_chat_sync_driver      83cc9436cc766eccd9e67c2747da70ca / 768  (521)
+--   chat_rooms_fixup_update      66b2ad6742ce2a5df1ac65fec78905d1 / 1747 (681)
+--   _order_chat_close_now        37349364c1171628c30e74689e4dff4f / 361  (521)
 --
 -- Rollback: supabase/rollback/706_merchant_captain_chat_rollback.sql
 -- No top-level BEGIN/COMMIT here (the applier wraps the batch).
@@ -407,6 +416,143 @@ $function$;
 REVOKE ALL ON FUNCTION public.merchant_driver_chat_open(uuid) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.merchant_driver_chat_open(uuid) TO authenticated;
 
+-- ─── H. the close path: let a server close through the fixup trigger ──────
+-- 706: the captain could not close the price chat (pgTAP: 'the captain could
+-- not close the price chat'). Root cause is NOT order_chat_close (706) or
+-- _order_chat_close_now (521): both are correct, and the close returned
+-- success. The culprit is the second chat_rooms BEFORE UPDATE trigger,
+-- chat_rooms_fixup_update, whose "am I inside a SECURITY DEFINER function?"
+-- test (current_user IS DISTINCT FROM session_user) collapses whenever the
+-- session user IS the function owner: the pgTAP harness connects psql as
+-- postgres, the function owner, so current_user = session_user = postgres
+-- even inside the definer close, and the trigger treated the server close
+-- as a direct client write and reverted status/closed_at (the UPDATE still
+-- counted 1 row, so close_now returned true -- a silent non-persist; 521's
+-- own test never asserted status after a close, so the defect was latent).
+-- Production PostgREST is unaffected (session_user = authenticator), but the
+-- trigger's definer detection is wrong whenever session_user = owner, so the
+-- fix follows 681's own precedent instead of swapping the test: 681's
+-- reopen RPC raises a transaction-local flag (chat.reopen_via_rpc) that the
+-- trigger honours, because a blanket current_user test would ALSO let direct
+-- updates from a psql-as-postgres session through and break 681's
+-- reopen-freeze test. _order_chat_close_now (the single choke point for
+-- every server close: order_chat_close, the open RPCs' auto-close, cron)
+-- raises chat.close_via_rpc around its UPDATE, and the trigger honours it.
+-- The 681 reopen freeze and flag are carried forward verbatim; direct client
+-- writes are unaffected.
+--
+-- Pre-image pins (prosrc md5 / length, computed from the 681 / 521 file
+-- text; the guard below re-checks them live and fails closed on drift):
+--   chat_rooms_fixup_update  66b2ad6742ce2a5df1ac65fec78905d1 / 1747 (681)
+--   _order_chat_close_now    37349364c1171628c30e74689e4dff4f / 361  (521)
+-- Sequencing: #551 (683) also rewrites chat_rooms_fixup_update with the
+-- 521-body pin; whichever of 683 / 706 merges first wins, and the other
+-- must re-anchor its pin onto the first one's post-image (same rule as
+-- ADR-168 vs #596).
+
+DO $fixup706$
+BEGIN
+  IF md5((SELECT prosrc FROM pg_proc WHERE oid = 'public.chat_rooms_fixup_update()'::regprocedure)) <> '66b2ad6742ce2a5df1ac65fec78905d1'
+     OR length((SELECT prosrc FROM pg_proc WHERE oid = 'public.chat_rooms_fixup_update()'::regprocedure)) <> 1747 THEN
+    RAISE EXCEPTION '706 fixup: chat_rooms_fixup_update is not the 681 body; review by hand';
+  END IF;
+  IF md5((SELECT prosrc FROM pg_proc WHERE oid = 'public._order_chat_close_now(uuid,text,uuid)'::regprocedure)) <> '37349364c1171628c30e74689e4dff4f'
+     OR length((SELECT prosrc FROM pg_proc WHERE oid = 'public._order_chat_close_now(uuid,text,uuid)'::regprocedure)) <> 361 THEN
+    RAISE EXCEPTION '706 fixup: _order_chat_close_now is not the 521 body; review by hand';
+  END IF;
+END
+$fixup706$;
+
+-- _order_chat_close_now (521 body + 706): raise the close flag around the
+-- UPDATE so chat_rooms_fixup_update lets the server close through. The
+-- flag is transaction-local and only this SECURITY DEFINER helper raises
+-- it; a PostgREST client cannot set chat.* settings (same pattern as
+-- 681's chat.reopen_via_rpc).
+CREATE OR REPLACE FUNCTION public._order_chat_close_now(p_room_id uuid, p_reason text, p_by uuid)
+ RETURNS boolean
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_n integer;
+BEGIN
+  -- 706: raise the close flag so chat_rooms_fixup_update lets this server
+  -- close through (its session_user test collapses when the session user
+  -- is the function owner, e.g. psql as postgres in the pgTAP harness).
+  PERFORM set_config('chat.close_via_rpc', 'true', true);
+  UPDATE public.chat_rooms
+     SET is_active = false, status = 'closed', closed_at = COALESCE(closed_at, now()),
+         closed_by = p_by, closed_reason = p_reason, updated_at = now()
+   WHERE id = p_room_id AND room_type = 'order' AND (is_active OR status <> 'closed');
+  GET DIAGNOSTICS v_n = ROW_COUNT;
+  PERFORM set_config('chat.close_via_rpc', '', true);
+  RETURN v_n > 0;
+END;
+$function$;
+
+-- chat_rooms_fixup_update (681 body + 706): honour the close flag. The
+-- session_user test, the auth.uid() pass-through, the 681 reopen flag and
+-- the reopen freeze are unchanged.
+CREATE OR REPLACE FUNCTION public.chat_rooms_fixup_update()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+BEGIN
+  IF current_user IS DISTINCT FROM session_user THEN
+    RETURN NEW;
+  END IF;
+  -- Server-origin (cron / service role, no JWT user) is trusted, like complaints_fixup_insert.
+  IF auth.uid() IS NULL THEN
+    RETURN NEW;
+  END IF;
+  -- 706: the sanctioned close path is _order_chat_close_now, whose UPDATE
+  -- runs inside a SECURITY DEFINER function. Behind PostgREST the definer
+  -- bypass above passes it through (current_user = owner != session_user),
+  -- but when the RPC is called from a session whose session_user IS the owner
+  -- (psql as postgres, pg_cron) the freeze below would neuter the server's
+  -- own close: the close returned success while status/closed_at stayed
+  -- open. The helper sets this transaction-local flag around its UPDATE
+  -- (same pattern as 681's chat.reopen_via_rpc); a PostgREST client cannot
+  -- set chat.* settings, so only the helper can raise it.
+  IF current_setting('chat.close_via_rpc', true) = 'true' THEN
+    RETURN NEW;
+  END IF;
+  -- 681 FIX: the sanctioned reopen path is reopen_support_chat, whose UPDATE
+  -- runs inside a SECURITY DEFINER function. Behind PostgREST the definer
+  -- bypass passes through (current_user = owner != session_user), but when
+  -- the RPC is called from a session whose session_user IS the owner
+  -- (psql as postgres, pg_cron) the freeze below would neuter the RPC's
+  -- own UPDATE. The RPC sets this transaction-local flag around its UPDATE
+  -- (same pattern as storage.allow_delete_query); a PostgREST client cannot
+  -- set app.* settings, so only the RPC can raise it.
+  IF current_setting('chat.reopen_via_rpc', true) = 'true' THEN
+    RETURN NEW;
+  END IF;
+  -- 681: a closed room never reopens by direct update, for any caller.
+  -- Reopening goes through reopen_support_chat (admin in scope, audited,
+  -- participants notified). The freeze covers admins too: no shipped admin
+  -- flow reopens by direct update, and an admin silent reopen is exactly
+  -- the hole R4-03 found.
+  IF NOT OLD.is_active AND NEW.is_active THEN
+    NEW.is_active := OLD.is_active;
+    NEW.status := OLD.status;
+    NEW.closed_at := OLD.closed_at;
+  END IF;
+  IF NOT public.is_admin() THEN
+    NEW.priority := OLD.priority;
+    NEW.status := OLD.status;
+    NEW.assigned_admin_id := OLD.assigned_admin_id;
+    NEW.assigned_at := OLD.assigned_at;
+    NEW.escalated_at := OLD.escalated_at;
+    NEW.escalated_from_admin_id := OLD.escalated_from_admin_id;
+    NEW.closed_at := OLD.closed_at;
+  END IF;
+  RETURN NEW;
+END;
+$function$;
+
 -- Direct client writes cannot touch the price-agreement columns (521 pattern:
 -- definer RPCs run as postgres, so they pass; a PostgREST UPDATE runs as
 -- authenticated/anon and is reverted; admins pass through like 521's guard).
@@ -756,6 +902,16 @@ BEGIN
   END IF;
   IF position('merchant_driver' in pg_get_functiondef('public.order_chat_close(uuid)'::regprocedure)) = 0 THEN
     RAISE EXCEPTION '706: order_chat_close lost the merchant_driver branch';
+  END IF;
+  IF position('chat.close_via_rpc' in pg_get_functiondef('public.chat_rooms_fixup_update()'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '706: fixup_update lost the close flag';
+  END IF;
+  IF position('chat.close_via_rpc' in pg_get_functiondef('public._order_chat_close_now(uuid,text,uuid)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '706: close_now lost the close flag';
+  END IF;
+  IF position('chat.reopen_via_rpc' in pg_get_functiondef('public.chat_rooms_fixup_update()'::regprocedure)) = 0
+     OR position('NOT OLD.is_active AND NEW.is_active' in pg_get_functiondef('public.chat_rooms_fixup_update()'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '706: fixup_update lost the 681 reopen freeze';
   END IF;
 END
 $post706$;

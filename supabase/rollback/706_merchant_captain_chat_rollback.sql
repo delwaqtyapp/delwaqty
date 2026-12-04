@@ -3,7 +3,9 @@
 -- Restores the six patched function bodies to their pinned live pre-images
 -- (dispatch = baseline, accept = 217, start_trip = 614, rated/close/sync =
 -- 521), drops the 706 RPCs, triggers and columns, and restores the chat kind
--- CHECK to ('merchant', 'delivery').
+-- CHECK to ('merchant', 'delivery'). Also restores the two section-H bodies
+-- (chat_rooms_fixup_update to the 681 body, _order_chat_close_now to the 521
+-- body), so the close flag leaves with the feature.
 --
 -- Both directions are pinned: a body being reversed must be the 706 body,
 -- and the restored body must hash back to the live pre-image. The
@@ -20,6 +22,73 @@ DECLARE
   v_src text;
   c_close_706_md5 constant text := '99bb05cb5a4fd1abbfacc5ed5cb46935';
   c_close_pre_md5 constant text := '5a3b171920a5a53d6490d3236c576f8f';
+  c_fixup_706_md5 constant text := '240ded0dfb0ad562e0aae2c1e19757be';
+  c_fixup_pre_md5 constant text := '66b2ad6742ce2a5df1ac65fec78905d1';
+  c_closenow_706_md5 constant text := '260642c5081bfdfdb0665e40cde704c3';
+  c_closenow_pre_md5 constant text := '37349364c1171628c30e74689e4dff4f';
+  v_old_fixup text := $fn$CREATE OR REPLACE FUNCTION public.chat_rooms_fixup_update()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+BEGIN
+  IF current_user IS DISTINCT FROM session_user THEN
+    RETURN NEW;
+  END IF;
+  -- Server-origin (cron / service role, no JWT user) is trusted, like complaints_fixup_insert.
+  IF auth.uid() IS NULL THEN
+    RETURN NEW;
+  END IF;
+  -- 681 FIX: the sanctioned reopen path is reopen_support_chat, whose UPDATE
+  -- runs inside a SECURITY DEFINER function. Behind PostgREST the definer
+  -- bypass passes through (current_user = owner != session_user), but when
+  -- the RPC is called from a session whose session_user IS the owner
+  -- (psql as postgres, pg_cron) the freeze below would neuter the RPC's
+  -- own UPDATE. The RPC sets this transaction-local flag around its UPDATE
+  -- (same pattern as storage.allow_delete_query); a PostgREST client cannot
+  -- set app.* settings, so only the RPC can raise it.
+  IF current_setting('chat.reopen_via_rpc', true) = 'true' THEN
+    RETURN NEW;
+  END IF;
+  -- 681: a closed room never reopens by direct update, for any caller.
+  -- Reopening goes through reopen_support_chat (admin in scope, audited,
+  -- participants notified). The freeze covers admins too: no shipped admin
+  -- flow reopens by direct update, and an admin silent reopen is exactly
+  -- the hole R4-03 found.
+  IF NOT OLD.is_active AND NEW.is_active THEN
+    NEW.is_active := OLD.is_active;
+    NEW.status := OLD.status;
+    NEW.closed_at := OLD.closed_at;
+  END IF;
+  IF NOT public.is_admin() THEN
+    NEW.priority := OLD.priority;
+    NEW.status := OLD.status;
+    NEW.assigned_admin_id := OLD.assigned_admin_id;
+    NEW.assigned_at := OLD.assigned_at;
+    NEW.escalated_at := OLD.escalated_at;
+    NEW.escalated_from_admin_id := OLD.escalated_from_admin_id;
+    NEW.closed_at := OLD.closed_at;
+  END IF;
+  RETURN NEW;
+END;
+$function$;$fn$;
+  v_old_closenow text := $fn$CREATE OR REPLACE FUNCTION public._order_chat_close_now(p_room_id uuid, p_reason text, p_by uuid)
+ RETURNS boolean
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_n integer;
+BEGIN
+  UPDATE public.chat_rooms
+     SET is_active = false, status = 'closed', closed_at = COALESCE(closed_at, now()),
+         closed_by = p_by, closed_reason = p_reason, updated_at = now()
+   WHERE id = p_room_id AND room_type = 'order' AND (is_active OR status <> 'closed');
+  GET DIAGNOSTICS v_n = ROW_COUNT;
+  RETURN v_n > 0;
+END;
+$function$;$fn$;
   v_old_close text := $fn$CREATE OR REPLACE FUNCTION public.order_chat_close(p_room_id uuid)
  RETURNS void
  LANGUAGE plpgsql
@@ -149,6 +218,40 @@ BEGIN
     END IF;
   END IF;
 
+  -- section H: restore chat_rooms_fixup_update to the 681 body
+  v_src := (SELECT prosrc FROM pg_proc WHERE oid = 'public.chat_rooms_fixup_update()'::regprocedure);
+  IF md5(v_src) = c_fixup_pre_md5 THEN
+    RAISE NOTICE '706 rollback: chat_rooms_fixup_update already restored';
+  ELSE
+    IF md5(v_src) <> c_fixup_706_md5 THEN
+      RAISE EXCEPTION '706 rollback: chat_rooms_fixup_update body (md5 %) is not the 706 body (%); review by hand',
+        md5(v_src), c_fixup_706_md5;
+    END IF;
+    EXECUTE v_old_fixup;
+    v_src := (SELECT prosrc FROM pg_proc WHERE oid = 'public.chat_rooms_fixup_update()'::regprocedure);
+    IF md5(v_src) <> c_fixup_pre_md5 OR length(v_src) <> 1747 THEN
+      RAISE EXCEPTION '706 rollback: the restored chat_rooms_fixup_update (md5 %, length %) is not the pinned pre-image (% / 1747)',
+        md5(v_src), length(v_src), c_fixup_pre_md5;
+    END IF;
+  END IF;
+
+  -- section H: restore _order_chat_close_now to the 521 body
+  v_src := (SELECT prosrc FROM pg_proc WHERE oid = 'public._order_chat_close_now(uuid,text,uuid)'::regprocedure);
+  IF md5(v_src) = c_closenow_pre_md5 THEN
+    RAISE NOTICE '706 rollback: _order_chat_close_now already restored';
+  ELSE
+    IF md5(v_src) <> c_closenow_706_md5 THEN
+      RAISE EXCEPTION '706 rollback: _order_chat_close_now body (md5 %) is not the 706 body (%); review by hand',
+        md5(v_src), c_closenow_706_md5;
+    END IF;
+    EXECUTE v_old_closenow;
+    v_src := (SELECT prosrc FROM pg_proc WHERE oid = 'public._order_chat_close_now(uuid,text,uuid)'::regprocedure);
+    IF md5(v_src) <> c_closenow_pre_md5 OR length(v_src) <> 361 THEN
+      RAISE EXCEPTION '706 rollback: the restored _order_chat_close_now (md5 %, length %) is not the pinned pre-image (% / 361)',
+        md5(v_src), length(v_src), c_closenow_pre_md5;
+    END IF;
+  END IF;
+
   -- drop the 706 objects
   DROP TRIGGER IF EXISTS trg_guard_delivery_pricing ON public.platform_settings;
   DROP FUNCTION IF EXISTS public.guard_delivery_pricing();
@@ -192,6 +295,13 @@ BEGIN
   END IF;
   IF position('merchant_driver' in pg_get_functiondef('public._order_chat_rated(uuid,text)'::regprocedure)) > 0 THEN
     RAISE EXCEPTION '706 rollback: rated still knows merchant_driver';
+  END IF;
+  IF position('chat.close_via_rpc' in pg_get_functiondef('public.chat_rooms_fixup_update()'::regprocedure)) > 0
+     OR position('chat.close_via_rpc' in pg_get_functiondef('public._order_chat_close_now(uuid,text,uuid)'::regprocedure)) > 0 THEN
+    RAISE EXCEPTION '706 rollback: the close flag survived';
+  END IF;
+  IF position('681:' in pg_get_functiondef('public.chat_rooms_fixup_update()'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '706 rollback: fixup_update is not the 681 body';
   END IF;
 END
 $rollback706$;

@@ -66,7 +66,9 @@ void main() {
 
     test('no flutter_bootstrap.js script tag remains (inline bootstrap)',
         () {
-      expect(html, isNot(contains('flutter_bootstrap.js')));
+      // The HTML comment still names flutter_bootstrap.js (it explains the
+      // replacement), so assert on the script tag, not the bare string.
+      expect(html, isNot(contains('<script src="flutter_bootstrap.js"')));
     });
   });
 }

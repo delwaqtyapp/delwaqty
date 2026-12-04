@@ -14,6 +14,7 @@ import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
 import 'package:delwaqty/features/_shared/campaigns/domain/entities/campaign.dart';
 import 'package:delwaqty/features/_shared/campaigns/presentation/campaign_providers.dart';
+import 'package:delwaqty/data/datasources/remote/supabase_coupon_data_source.dart';
 import 'package:delwaqty/shared/notifications/notification_channels.dart';
 import 'package:delwaqty/features/customer/location/presentation/providers/location_provider.dart';
 import 'package:delwaqty/shared/widgets/animated_fade_in.dart';
@@ -883,6 +884,10 @@ class _PromoCarouselState extends ConsumerState<_PromoCarousel> {
   @override
   Widget build(BuildContext context) {
     final campaignsAsync = ref.watch(activeCampaignsProvider);
+    // 725: promo codes are postponed — coupon campaign cards stay hidden
+    // while the server flag is off. Other campaign types still show.
+    final promoCodesEnabled =
+        ref.watch(promoCodesEnabledProvider).value ?? false;
 
     return campaignsAsync.when(
       skipLoadingOnRefresh: true,
@@ -890,8 +895,13 @@ class _PromoCarouselState extends ConsumerState<_PromoCarousel> {
       loading: () => const _PromoCarouselLoading(),
       error: (_, _) => const SizedBox.shrink(),
       data: (campaigns) {
-        if (campaigns.isEmpty) return const SizedBox.shrink();
-        final count = campaigns.length;
+        final visible = promoCodesEnabled
+            ? campaigns
+            : campaigns
+                  .where((c) => c.campaignType != CampaignType.coupon)
+                  .toList();
+        if (visible.isEmpty) return const SizedBox.shrink();
+        final count = visible.length;
         _syncAutoPlay(count);
         return AnimatedFadeIn(
           delay: const Duration(milliseconds: 450),
@@ -906,7 +916,7 @@ class _PromoCarouselState extends ConsumerState<_PromoCarousel> {
                     itemCount: count,
                     onPageChanged: (i) => setState(() => _current = i),
                     itemBuilder: (context, index) {
-                      final campaign = campaigns[index];
+                      final campaign = visible[index];
                       return GestureDetector(
                         onTap: () => _handleTap(context, campaign),
                         child: Padding(

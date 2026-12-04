@@ -4520,3 +4520,31 @@ An end-to-end A-to-Z audit of the Customer App surfaced widespread state-lifecyc
 ### Consequences
 - A region or place search containing `, ( ) " % _ \` now returns literal matches instead of a 400 or a widened filter.
 - No API, UI, migration, or behaviour change beyond the escaping; CI runs the new tests.
+
+
+---
+
+## ADR-142: Promo codes postponed until after launch — server flag-gated, UI hidden behind the same flag
+
+**Date:** 2026-12-04
+**Status:** Accepted
+**Deciders:** Decided-items build team (owner decision 2026-12-04 08:01 EET)
+
+### Context
+Promo/coupon codes are POSTPONED until after launch by owner decision — they must not be usable at launch, and they must not be built out as a launch feature. The coupon system already lives in the product: the `coupons` / `promo_codes` tables, `apply_coupon`, `redeem_coupon` (called by `create_order` at checkout), `validate_promo`, checkout coupon fields (one per store, 672), coupon rewards and coupon campaign cards on home. Round 4 also found live discount banners on home with no coupons/offers behind them, so a visible coupon entry point that cannot work would look broken as well as dead.
+
+### Decision
+- **Nothing is deleted (AGENTS.md 12.1: dormant infrastructure).** The coupon system is dormant infrastructure for a post-launch capability: the code, the tables and the rows stay. Every path is gated behind one flag instead of being removed.
+- **One flag, server-side.** Migration 725 adds `platform_settings.promo_codes_enabled` (boolean, DEFAULT false) and `promo_codes_enabled()`. While the flag is off, `apply_coupon` / `redeem_coupon` / `validate_promo` answer `PROMO_POSTPONED` / `promo_postponed` / `postponed`. `redeem_coupon` is the server checkout path (`create_order` calls it), so no order can redeem a code from any client, old or new, while the flag is off. The `coupons` / `promo_codes` SELECT policies also require the flag, so the app's coupon reads return nothing while it is off. Admin manage policies are untouched.
+- **The UI hides behind the same flag (small decision, this team).** A `promoCodesEnabledProvider` (`FutureProvider`, reads the `promo_codes_enabled()` RPC, defaults false on any error — ships dark) gates the three customer-facing entry points: the checkout coupon fields (single-store and per-store blocks), coupon-kind rewards (`coupon`, `promo_code`, `code_copy` — offers and free delivery still show), and coupon campaign cards on home (other campaign types still show). The RPC is the same function the server gates use, so the app can never disagree with the server about the flag; an unauthenticated or failing read hides the UI, never shows a dead field.
+- **Re-enabling after launch is one UPDATE** of `platform_settings.promo_codes_enabled`; the UI reappears on its own because it reads the same flag. No code restore is needed.
+
+### Rationale
+- Deleting the coupon system would destroy a working post-launch capability and force a rebuild; a flag keeps it dormant and re-enableable in one statement.
+- Server gates are the enforcement (an old client cannot redeem); UI hiding is presentation (a customer never sees a field that can only error). Both read the same flag so they cannot drift apart.
+- Reading the flag through the `promo_codes_enabled()` RPC instead of the `platform_settings` table avoids the 564 `platform_public_config` view question entirely: the RPC is SECURITY DEFINER, granted to `authenticated`, and answers regardless of the view's column list.
+
+### Consequences
+- Migration 725 + rollback + pgTAP test `725_promo_codes_postponed_test.sql` (registered in `ci.yml` after the 676 line). The three redefined functions are the pre-725 bodies plus the inserted gate only (verified by diff: `redeem_coupon` = 415 body + 3 lines, `validate_promo` = baseline body + 3 lines, `apply_coupon` = baseline body reformatted + gate; pre-images pinned by prosrc md5 in the migration's A0 gate and in the rollback, all recomputed from the repo and matching, including lengths 1416 / 3294 / 1243).
+- New Dart: `promoCodesEnabledProvider` in `lib/data/datasources/remote/supabase_coupon_data_source.dart`; gating in `checkout_page.dart`, `rewards_page.dart`, `home_page.dart`. No new l10n keys; no API change for the admin.
+- Known limits: a cart that already carries a coupon code from before 725 fails at `create_order` with the postponed reason (the server refuses); the merchant-side coupon management screens are untouched (admin manage policies still allow them, the codes just cannot be redeemed).

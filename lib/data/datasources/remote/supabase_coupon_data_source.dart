@@ -11,6 +11,21 @@ final supabaseCouponDataSourceProvider = Provider<SupabaseCouponDataSource>((
   return SupabaseCouponDataSource(ref.watch(supabaseClientProvider));
 });
 
+/// True only when the server promo flag is on (725). Ships dark: while the
+/// flag is false the checkout coupon fields, coupon rewards and coupon
+/// campaign cards render nothing. The server re-checks the flag on every
+/// coupon RPC, so this is UI only.
+final promoCodesEnabledProvider = FutureProvider.autoDispose<bool>((ref) async {
+  try {
+    final res = await ref
+        .watch(supabaseClientProvider)
+        .rpc('promo_codes_enabled');
+    return res == true;
+  } catch (_) {
+    return false;
+  }
+});
+
 class SupabaseCouponDataSource {
   SupabaseCouponDataSource(this._client);
   final SupabaseClient _client;

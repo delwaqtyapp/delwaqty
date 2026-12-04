@@ -4,7 +4,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/features/_shared/rewards/presentation/rewards_providers.dart';
 import 'package:delwaqty/features/_shared/rewards/domain/entities/member_reward.dart';
+import 'package:delwaqty/data/datasources/remote/supabase_coupon_data_source.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
+
+/// Reward benefit kinds that are promo codes (725): hidden while the server
+/// promo flag is off. Offers and free delivery still show.
+const _couponBenefitKinds = {'coupon', 'promo_code', 'code_copy'};
 
 class RewardsPage extends ConsumerWidget {
   const RewardsPage({super.key});
@@ -13,6 +18,10 @@ class RewardsPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
     final rewardsAsync = ref.watch(myRewardsProvider);
+    // 725: promo codes are postponed — coupon-kind rewards stay hidden
+    // while the server flag is off. The server refuses the coupon paths.
+    final promoCodesEnabled =
+        ref.watch(promoCodesEnabledProvider).value ?? false;
 
     return Scaffold(
       appBar: AppBar(title: Text(l10n.rewards)),
@@ -35,7 +44,12 @@ class RewardsPage extends ConsumerWidget {
           ),
         ),
         data: (rewards) {
-          if (rewards.isEmpty) {
+          final visibleRewards = promoCodesEnabled
+              ? rewards
+              : rewards
+                    .where((r) => !_couponBenefitKinds.contains(r.benefitKind))
+                    .toList();
+          if (visibleRewards.isEmpty) {
             return Center(
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
@@ -68,10 +82,10 @@ class RewardsPage extends ConsumerWidget {
           }
           return ListView.separated(
             padding: const EdgeInsets.all(16),
-            itemCount: rewards.length,
+            itemCount: visibleRewards.length,
             separatorBuilder: (_, _) => const SizedBox(height: 12),
             itemBuilder: (context, index) {
-              final reward = rewards[index];
+              final reward = visibleRewards[index];
               return _RewardCard(reward: reward, l10n: l10n);
             },
           );

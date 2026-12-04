@@ -4520,3 +4520,26 @@ An end-to-end A-to-Z audit of the Customer App surfaced widespread state-lifecyc
 ### Consequences
 - A region or place search containing `, ( ) " % _ \` now returns literal matches instead of a 400 or a widened filter.
 - No API, UI, migration, or behaviour change beyond the escaping; CI runs the new tests.
+---
+
+## ADR-149: The trips counter moves when a trip is earned (R4-CAP-14)
+
+**Date:** 2026-12-04
+**Status:** Accepted
+**Deciders:** R4-CAPTAIN build team
+
+### Context
+Round 4 (captain team, live on prod 2026-12-04): `drivers.total_trips` / `total_deliveries` stay 0 despite successful deliveries. Nothing ever bumps them: `_record_delivery_earnings` writes the `type='trip'` row in `driver_earnings` (the one place a completed trip is recorded exactly once) and stops there, and the 413 guard rightly blocks direct writes ("managed by the delivery/trip engine") — but there is no engine code behind the guard. The stats RPCs (225) read the ledger, so the dashboard's ledger numbers were right while the counters were stale by design.
+
+### Decision
+- Migration 688: a trigger on `driver_earnings` INSERT (`type='trip'`, `ride_id` NOT NULL) bumps `total_trips` by 1, and `total_deliveries` by 1 when the ride is a delivery (`service_type IS DISTINCT FROM 'ride'` — a passenger ride counts as a trip, not a delivery). The trigger function is SECURITY DEFINER: it IS the delivery/trip engine, so the 413 guard (which blocks authenticated/anon) lets it through, while direct writes from clients stay blocked.
+- A one-time backfill sets both counters from completed rides, so captains who already delivered stop showing 0. The ledger (completed rides) is the source of truth; any existing value was stale by design.
+- No Dart change: the dashboard already reads `total_trips` from `drivers` (`getDashboardStats`); the counters simply stop being 0.
+
+### Rationale
+- Keying the bump off the earnings row (not the ride status change) is what makes it exactly-once: `_record_delivery_earnings` is idempotent per ride, so one trip row means one completed trip, and the trigger inherits that guarantee.
+- The rollback drops the trigger and function but does NOT reverse the backfill: the counters keep their corrected values and just stop moving — resetting them to 0 would destroy corrected history.
+
+### Consequences
+- No function is redefined here, so there is no pre-image to pin; the security reviewer confirms the new trigger against live prod before apply.
+- **Pending Verification (Environment Constraint):** The `flutter` CLI is not installed in this sandbox, so `dart format` / `flutter analyze` / `flutter test` have not been executed on these edits; CI is the authority.

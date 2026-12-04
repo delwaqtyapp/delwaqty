@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:delwaqty/features/customer/commerce/commerce_module.dart';
+import 'package:delwaqty/features/customer/commerce/domain/services/merchant_open_now.dart';
 import 'package:delwaqty/features/customer/commerce/domain/entities/cart.dart'
     as commerce;
 import 'package:delwaqty/features/customer/commerce/domain/entities/coupon.dart';
@@ -763,6 +764,40 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
   bool _createOrderErrorHasCode(Object error, String code) =>
       error.toString().contains(code);
 
+  /// The first cart whose merchant is closed right now (manual flag or
+  /// weekly schedule), or null when every cart's merchant accepts orders.
+  /// Reads the merchant row (flag) and the server schedule function
+  /// (working_hours_open_at, migration 398) per merchant. Any read failure
+  /// resolves to "open" for that merchant: this is a pre-flight UX guard,
+  /// the server stays authoritative at create_order (MERCHANT_CLOSED).
+  Future<String?> _firstClosedMerchant(List<commerce.Cart> carts) async {
+    final client = Supabase.instance.client;
+    for (final cart in carts) {
+      try {
+        final row = await client
+            .from('merchants_public')
+            .select('is_open')
+            .eq('id', cart.merchantId)
+            .maybeSingle();
+        final scheduleOpen =
+            await client.rpc(
+                  'working_hours_open_at',
+                  params: {'p_merchant_id': cart.merchantId},
+                )
+                as bool?;
+        if (!merchantOpenNow(
+          isOpenFlag: (row?['is_open'] as bool?) ?? false,
+          scheduleOpen: scheduleOpen,
+        )) {
+          return cart.merchantName;
+        }
+      } catch (_) {
+        continue;
+      }
+    }
+    return null;
+  }
+
   /// Validates and applies a coupon to ONE store's cart. The server
   /// reprices the order (create_order -> redeem_coupon) and is
   /// authoritative for the discount; the value here is a display estimate.
@@ -851,6 +886,21 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
     if (_deliveryLocation == null) {
       ScaffoldMessenger.of(context)
           .showTrackedSnackBar(SnackBar(content: Text(l10n.pickLocationOnMap)));
+      return;
+    }
+    // V3-001: never let the customer reach the confirm step for a store
+    // that is already closed -- the server would refuse the order with
+    // MERCHANT_CLOSED after the cart was filled. Checked up front, for
+    // every store in the checkout, before anything is placed.
+    final closedMerchant = await _firstClosedMerchant(carts);
+    if (closedMerchant != null) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showTrackedSnackBar(
+        SnackBar(
+          content: Text(l10n.checkoutMerchantClosed(closedMerchant)),
+          backgroundColor: cs.error,
+        ),
+      );
       return;
     }
     setState(() => _isPlacing = true);

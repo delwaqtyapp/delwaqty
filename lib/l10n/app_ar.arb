@@ -2759,6 +2759,19 @@
   "@checkoutMerchantUnavailable": {
     "description": "Checkout RPC error mapping"
   },
+  "checkoutMerchantClosed": "{merchant} مغلق حالياً، جرّب تاني في مواعيد العمل",
+  "@checkoutMerchantClosed": {
+    "description": "Checkout RPC error mapping",
+    "placeholders": {
+      "merchant": {
+        "type": "String"
+      }
+    }
+  },
+  "checkoutMerchantClosedGeneric": "هذا المتجر مغلق حالياً، جرّب تاني في مواعيد العمل",
+  "@checkoutMerchantClosedGeneric": {
+    "description": "Checkout RPC error mapping"
+  },
   "checkoutEmptyCartError": "سلة التسوق فارغة",
   "@checkoutEmptyCartError": {
     "description": "Checkout RPC error mapping"

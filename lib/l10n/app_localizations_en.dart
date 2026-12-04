@@ -8345,6 +8345,15 @@ class AppLocalizationsEn extends AppLocalizations {
       'This store is unavailable right now';
 
   @override
+  String checkoutMerchantClosed(String merchant) {
+    return '$merchant is closed right now. Please try again during working hours.';
+  }
+
+  @override
+  String get checkoutMerchantClosedGeneric =>
+      'This store is closed right now. Please try again during working hours.';
+
+  @override
   String get checkoutEmptyCartError => 'Your cart is empty';
 
   @override

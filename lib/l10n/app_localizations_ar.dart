@@ -8274,6 +8274,15 @@ class AppLocalizationsAr extends AppLocalizations {
   String get checkoutMerchantUnavailable => 'هذا المتجر غير متاح حالياً';
 
   @override
+  String checkoutMerchantClosed(String merchant) {
+    return '$merchant مغلق حالياً، جرّب تاني في مواعيد العمل';
+  }
+
+  @override
+  String get checkoutMerchantClosedGeneric =>
+      'هذا المتجر مغلق حالياً، جرّب تاني في مواعيد العمل';
+
+  @override
   String get checkoutEmptyCartError => 'سلة التسوق فارغة';
 
   @override

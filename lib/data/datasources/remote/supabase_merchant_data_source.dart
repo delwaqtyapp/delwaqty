@@ -6,6 +6,7 @@ import 'package:delwaqty/services/logger/app_logger.dart';
 import 'package:delwaqty/data/datasources/remote/postgrest_escape.dart';
 import 'package:delwaqty/features/customer/commerce/domain/entities/merchant.dart';
 import 'package:delwaqty/features/customer/commerce/domain/entities/search_filter.dart';
+import 'package:delwaqty/features/customer/commerce/domain/services/merchant_open_now.dart';
 
 final supabaseMerchantDataSourceProvider = Provider<SupabaseMerchantDataSource>(
   (ref) {
@@ -84,14 +85,64 @@ class SupabaseMerchantDataSource {
           .order('rating', ascending: false)
           .range(offset, offset + limit - 1);
 
-      return (data as List)
+      final merchants = (data as List)
           .map((row) => _fromRow(_rowToMap(row)))
           .whereType<Merchant>()
           .toList();
+      return _withScheduleOpen(merchants);
     } catch (e, stack) {
       _logger.e('Failed to get merchants', e, stack);
       rethrow;
     }
+  }
+
+  /// Schedule answers for a set of merchants, from the batch wrapper
+  /// (migration 728). Returns merchant id -> working_hours_open_at, where
+  /// null means the merchant has no schedule rows (unconstrained, 398).
+  /// A failure maps to an empty map, so the overlay below keeps the raw
+  /// flag: a server without 728 (or a transient failure) must not break
+  /// the merchant list, it only loses the schedule correction.
+  Future<Map<String, bool?>> _scheduleOpenNow(Set<String> ids) async {
+    if (ids.isEmpty) return const {};
+    try {
+      final data = await _client.rpc(
+        'working_hours_open_at_many',
+        params: {'p_merchant_ids': ids.toList()},
+      );
+      return {
+        for (final row in data as List)
+          (row as Map)['merchant_id'] as String:
+              (row['is_open_now'] as bool?),
+      };
+    } catch (e, stack) {
+      _logger.e('Failed to read working-hours status: $ids', e, stack);
+      return const {};
+    }
+  }
+
+  /// Overlays the weekly schedule onto the raw is_open flag, so every
+  /// surface that renders a Merchant (home badge, open-only filter,
+  /// detail page, add-to-cart guard) agrees with checkout instead of
+  /// showing "open" at 02:00 for a store that closed at 23:00 (V3-001).
+  /// An id missing from the RPC answer keeps its raw flag.
+  Future<List<Merchant>> _withScheduleOpen(List<Merchant> merchants) async {
+    if (merchants.isEmpty) return merchants;
+    final schedule = await _scheduleOpenNow({
+      for (final m in merchants) m.id,
+    });
+    if (schedule.isEmpty) return merchants;
+    return [
+      for (final m in merchants)
+        if (schedule.containsKey(m.id))
+          m.copyWith(
+            isOpenNow: merchantOpenNow(
+              isOpenFlag: m.isOpenNow,
+              scheduleOpen: schedule[m.id],
+            ),
+          )
+        else
+          m,
+    ];
   }
 
   /// 672: fulfillment types for the multi-store guard. Not part of
@@ -131,7 +182,9 @@ class SupabaseMerchantDataSource {
       if (data == null) return null;
       // Fail closed: a retired/unsupported merchant type is not found,
       // never a generic merchant.
-      return _fromRow(_rowToMap(data));
+      final merchant = _fromRow(_rowToMap(data));
+      if (merchant == null) return null;
+      return (await _withScheduleOpen([merchant])).first;
     } catch (e, stack) {
       _logger.e('Failed to get merchant: $id', e, stack);
       rethrow;
@@ -148,10 +201,11 @@ class SupabaseMerchantDataSource {
           .neq('type', 'pharmacy')
           .order('rating', ascending: false)
           .limit(10);
-      return (data as List)
+      final merchants = (data as List)
           .map((row) => _fromRow(_rowToMap(row)))
           .whereType<Merchant>()
           .toList();
+      return _withScheduleOpen(merchants);
     } catch (e, stack) {
       _logger.e('Failed to get featured merchants', e, stack);
       rethrow;
@@ -168,10 +222,11 @@ class SupabaseMerchantDataSource {
           .neq('type', 'pharmacy')
           .order('rating', ascending: false)
           .limit(20);
-      return (data as List)
+      final merchants = (data as List)
           .map((row) => _fromRow(_rowToMap(row)))
           .whereType<Merchant>()
           .toList();
+      return _withScheduleOpen(merchants);
     } catch (e, stack) {
       _logger.e('Failed to search merchants: $query', e, stack);
       rethrow;
@@ -186,10 +241,11 @@ class SupabaseMerchantDataSource {
           .eq('type', type.name)
           .neq('type', 'pharmacy')
           .order('rating', ascending: false);
-      return (data as List)
+      final merchants = (data as List)
           .map((row) => _fromRow(_rowToMap(row)))
           .whereType<Merchant>()
           .toList();
+      return _withScheduleOpen(merchants);
     } catch (e, stack) {
       _logger.e('Failed to get merchants by type: ${type.name}', e, stack);
       rethrow;

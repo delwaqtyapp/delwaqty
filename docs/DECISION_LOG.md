@@ -4520,3 +4520,21 @@ An end-to-end A-to-Z audit of the Customer App surfaced widespread state-lifecyc
 ### Consequences
 - A region or place search containing `, ( ) " % _ \` now returns literal matches instead of a 400 or a widened filter.
 - No API, UI, migration, or behaviour change beyond the escaping; CI runs the new tests.
+
+## ADR-143: The drivers filter matches the driver row, not only the account role (R4-05, migration 723)
+
+### Context
+The dashboard counts 5 drivers (rows in the drivers table), but the members list with the "driver" filter showed only 3: `member_ops_list` filtered with `u.role = p_role`, so the two drivers whose account role is a legacy value (one is `delivery`, created 2026-11-22) never appeared. An admin searching for a captain by filter could not find them at all.
+
+### Decision
+- Migration 723 (in-place anchor patch, 652 pattern): when `p_role` is `driver`, a user with a drivers row matches even when their account role is something else. The role itself is deliberately NOT rewritten: `delivery` may still be referenced by older clients, and the filter is the honest place to reconcile the two sources.
+- The merchant / provider filters keep the role-only pattern: no mismatch is evidenced for them, and changing them without evidence would widen those filters.
+
+### Rationale
+- The list's job is to find people by what they ARE (a driver row exists), not by a role label that predates the current vocabulary. The dashboard already counts drivers by row, so the filter now agrees with the dashboard.
+- A data backfill (rewriting `delivery` → `driver` on users) would touch live user records and could break older clients that still read the legacy role; the filter fix changes no stored data.
+
+### Consequences
+- The drivers filter returns every user with a drivers row, plus every user whose role is `driver` (even without a row). The customer/merchant filters and the unfiltered list are unchanged.
+- If a merchant/provider role mismatch is ever evidenced, the same one-line pattern applies there.
+- ADR number note: this is ADR-143 on the assumption that #518 merges as ADR-139, #525 as ADR-140, #558 as ADR-141, and #572 as ADR-142 first; a different merge order only reorders ADRs, the numbers stay unique.

@@ -236,7 +236,9 @@ BEGIN
   ASSERT v_ok IS TRUE, '690 F: the void did not return ok';
   SELECT status INTO v_status FROM public.pos_sales WHERE id = v_sale;
   ASSERT v_status = 'voided', format('690 F: sale status is %s, expected voided', v_status);
+  PERFORM set_config('role','none',true);
   SELECT stock_quantity INTO v_stock FROM public.products WHERE id = prod;
+  PERFORM set_config('role','authenticated',true);
   -- 100 - 2 (A) - 1 (D) + 2 (void restores A's lines) = 99.
   ASSERT v_stock = 99, format('690 F: stock is %s, expected 99', v_stock);
   PERFORM set_config('role','none',true);

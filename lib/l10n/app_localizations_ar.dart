@@ -11895,4 +11895,15 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get storeShareCopied => 'اتنسخ اللينك';
+
+  @override
+  String get withdrawalMethod => 'طريقة الاستلام';
+
+  @override
+  String get withdrawalPaymentDetails =>
+      'بيانات الدفع (رقم الحساب / إنستاباي / المحفظة)';
+
+  @override
+  String get withdrawalDetailsRequired =>
+      'اكتب بيانات الدفع عشان نقدر نبعت لك فلوسك';
 }

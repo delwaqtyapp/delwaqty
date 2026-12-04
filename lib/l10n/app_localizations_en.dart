@@ -12021,4 +12021,15 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get storeShareCopied => 'Link copied';
+
+  @override
+  String get withdrawalMethod => 'Payout method';
+
+  @override
+  String get withdrawalPaymentDetails =>
+      'Payment details (account / InstaPay / wallet number)';
+
+  @override
+  String get withdrawalDetailsRequired =>
+      'Enter your payment details so we can send your money';
 }

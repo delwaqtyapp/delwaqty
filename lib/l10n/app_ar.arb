@@ -4257,5 +4257,8 @@
   "storeShareTitle": "مشاركة المتجر",
   "storeShareScan": "امسح الكود عشان تفتح المتجر في دلوقتي",
   "storeShareCopyLink": "انسخ اللينك",
-  "storeShareCopied": "اتنسخ اللينك"
+  "storeShareCopied": "اتنسخ اللينك",
+  "withdrawalMethod": "طريقة الاستلام",
+  "withdrawalPaymentDetails": "بيانات الدفع (رقم الحساب / إنستاباي / المحفظة)",
+  "withdrawalDetailsRequired": "اكتب بيانات الدفع عشان نقدر نبعت لك فلوسك"
 }

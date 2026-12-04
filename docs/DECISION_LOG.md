@@ -4520,3 +4520,27 @@ An end-to-end A-to-Z audit of the Customer App surfaced widespread state-lifecyc
 ### Consequences
 - A region or place search containing `, ( ) " % _ \` now returns literal matches instead of a 400 or a widened filter.
 - No API, UI, migration, or behaviour change beyond the escaping; CI runs the new tests.
+---
+
+## ADR-142: A withdrawal request carries the payment data (R4-CAP-07)
+
+**Date:** 2026-12-04
+**Status:** Accepted
+**Deciders:** R4-CAPTAIN build team
+
+### Context
+Round 4 (captain team, live on prod 2026-12-04): the withdrawal dialog asks for the amount only, the RPC takes amount + a hardcoded method (`bank`), and `withdrawal_requests` has no column for payment data at all. Even an approved withdrawal has nowhere a number to send the money to. No real withdrawal was ever sent in testing — it would have created a pending finance request.
+
+### Decision
+- `withdrawal_requests` gains `payment_details` text (free-form: bank account / InstaPay handle / wallet number). The METHOD list itself is owner decision #9 and is deliberately NOT hard-coded anywhere; the existing `method` column keeps carrying the method string.
+- `request_withdrawal` (680) gains `p_payment_details` (5th arg, default NULL): trimmed, capped at 500 chars, stored on the request row. The RPC stays permissive for old clients that omit it; the new captain dialog requires details client-side before sending.
+- The signature change follows the 423 pattern (DROP the 4-arg form, CREATE the 5-arg form); named-parameter and 4-arg positional callers keep working.
+
+### Rationale
+- The server stays permissive so older app builds keep working; the new dialog is where the requirement lives, because the dialog is what the captain actually sees.
+- Free-form method + details avoids deciding the method list in code while the owner decision is pending; when the owner picks the list, the dialog field becomes a picker and the RPC needs no change.
+
+### Consequences
+- An approved withdrawal now has a number to pay to; finance no longer has to chase the captain for it.
+- Pre-image pinned from the 423 body (md5 03084368fdb54b0b454b2fc3a39187d8, length 3861); the migration aborts on drift and the security reviewer confirms the pin against live prod before apply.
+- **Pending Verification (Environment Constraint):** The `flutter` CLI is not installed in this sandbox, so `dart format` / `flutter analyze` / `flutter test` have not been executed on these edits; CI is the authority.

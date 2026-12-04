@@ -57,5 +57,11 @@ class DispatchRepositoryImpl implements DispatchRepository {
     String driverId,
     double amount, {
     String method = 'bank',
-  }) => _dataSource.requestWithdrawal(driverId, amount, method: method);
+    String? paymentDetails,
+  }) => _dataSource.requestWithdrawal(
+    driverId,
+    amount,
+    method: method,
+    paymentDetails: paymentDetails,
+  );
 }

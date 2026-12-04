@@ -4507,5 +4507,8 @@
   "storeShareTitle": "Share the store",
   "storeShareScan": "Scan the code to open the store in Delwaqty",
   "storeShareCopyLink": "Copy link",
-  "storeShareCopied": "Link copied"
+  "storeShareCopied": "Link copied",
+  "withdrawalMethod": "Payout method",
+  "withdrawalPaymentDetails": "Payment details (account / InstaPay / wallet number)",
+  "withdrawalDetailsRequired": "Enter your payment details so we can send your money"
 }

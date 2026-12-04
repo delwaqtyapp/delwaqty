@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart'
@@ -57,6 +58,12 @@ class _MerchantProductFormPageState
   final _priceController = TextEditingController();
   final _barcodeController = TextEditingController();
   final _categoryController = TextEditingController();
+  // V1-002: a new product used to save with no stock_quantity, i.e. the
+  // column default 0, so its first orders failed. The form now carries the
+  // stock and defaults it to 50 — the same fallback the stock providers use
+  // when a row has no stock (merchant_stock_providers.dart). The merchant
+  // can lower it to 0 deliberately for an out-of-stock product.
+  final _stockController = TextEditingController(text: '50');
   // Ordered gallery; first image is the main one (products.image_url).
   List<String> _images = [];
   // Storage path of every image uploaded in this session, to clean up when the
@@ -99,6 +106,11 @@ class _MerchantProductFormPageState
       _priceController.text = (product['price'] as num?)?.toString() ?? '';
       _barcodeController.text = product['barcode'] as String? ?? '';
       _categoryController.text = product['category'] as String? ?? '';
+      // An old product saved before the stock field existed has no stock:
+      // editing it defaults the stock to 50 on save (same as a new product),
+      // so the product becomes orderable instead of staying stuck at 0.
+      _stockController.text =
+          (product['stock_quantity'] as num?)?.toInt().toString() ?? '50';
       final mainImage = (product['image_url'] as String? ?? '').trim();
       var gallery = <String>[];
       var galleryLoaded = false;
@@ -317,6 +329,7 @@ class _MerchantProductFormPageState
     _priceController.dispose();
     _barcodeController.dispose();
     _categoryController.dispose();
+    _stockController.dispose();
     super.dispose();
   }
 
@@ -475,6 +488,23 @@ class _MerchantProductFormPageState
               },
             ),
             const SizedBox(height: 16),
+            TextFormField(
+              controller: _stockController,
+              decoration: InputDecoration(
+                labelText: l10n.stockQuantity,
+                hintText: '50',
+                border: const OutlineInputBorder(),
+              ),
+              keyboardType: TextInputType.number,
+              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+              validator: (value) {
+                if (value == null || value.trim().isEmpty) {
+                  return l10n.fieldRequired;
+                }
+                return null;
+              },
+            ),
+            const SizedBox(height: 16),
             _buildBarcodeField(l10n),
             const SizedBox(height: 16),
             TextFormField(
@@ -607,6 +637,8 @@ class _MerchantProductFormPageState
         'description': _descriptionController.text.trim(),
         'price': double.parse(_priceController.text.trim()),
         'category': _categoryController.text.trim(),
+        // V1-002: digitsOnly + required above, so this parse cannot fail.
+        'stock_quantity': int.parse(_stockController.text.trim()),
         // "No image" is NULL everywhere (same as set_product_images).
         'image_url': _images.isEmpty ? null : _images.first,
         'is_available': _isAvailable,

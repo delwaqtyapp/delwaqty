@@ -8036,6 +8036,12 @@ abstract class AppLocalizations {
   /// **'Sending media...'**
   String get sendingMedia;
 
+  /// No description provided for @sendFile.
+  ///
+  /// In en, this message translates to:
+  /// **'Send File'**
+  String get sendFile;
+
   /// No description provided for @sendImage.
   ///
   /// In en, this message translates to:
@@ -14155,6 +14161,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'This file type isn\'t supported. Choose a photo'**
   String get unsupportedImageType;
+
+  /// No description provided for @unsupportedFileType.
+  ///
+  /// In en, this message translates to:
+  /// **'This file type isn\'t supported. Choose a PDF, text, image or video file'**
+  String get unsupportedFileType;
 
   /// No description provided for @imageTooLarge.
   ///
@@ -22287,7 +22299,7 @@ abstract class AppLocalizations {
   /// No description provided for @notAcceptingDeliveries.
   ///
   /// In en, this message translates to:
-  /// **'You don't accept new deliveries'**
+  /// **'You don\'t accept new deliveries'**
   String get notAcceptingDeliveries;
 }
 

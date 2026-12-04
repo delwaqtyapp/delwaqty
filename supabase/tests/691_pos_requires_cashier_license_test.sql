@@ -14,6 +14,8 @@
 --
 -- The license rows use the 340 columns only (license_key, plan, status,
 -- expires_at); grace_days defaults to 3.
+-- Fixture writes below run as postgres (role 'none'); sale calls always
+-- run as the merchant (role restored immediately after each write).
 
 BEGIN;
 
@@ -46,6 +48,11 @@ BEGIN
   PERFORM set_config('request.jwt.claim.sub', own::text, true);
   PERFORM set_config('request.jwt.claims', json_build_object('sub',own,'role','authenticated')::text, true);
   PERFORM set_config('role','authenticated',true);
+  -- Fixture writes below run as postgres (role 'none'): the 479/673
+  -- merchants guard refuses direct status changes as 'authenticated', and
+  -- direct license-table writes belong to fixtures, not to the merchant.
+  -- Sale calls always run as the merchant (role restored immediately
+  -- after each write).
 
   -- ─── A. no license at all ────────────────────────────────────────────
   v_err := NULL;
@@ -59,8 +66,10 @@ BEGIN
     format('691 A: a shop with no license sold anyway (err: %s)', v_err);
 
   -- ─── B. active trial license ─────────────────────────────────────────
+  PERFORM set_config('role','none',true);
   INSERT INTO public.cashier_licenses(merchant_id, license_key, plan, status, expires_at)
     VALUES (mer, '691-trial-' || left(mer::text, 8), 'trial', 'active', now() + interval '30 days');
+  PERFORM set_config('role','authenticated',true);
   v_err := NULL;
   BEGIN
     v_res := public.pos_create_sale(mer,
@@ -73,9 +82,11 @@ BEGIN
   ASSERT v_ok IS TRUE, '691 B: licensed sale did not return ok';
 
   -- ─── C. license expired 10 days ago (past the 3-day grace) ───────────
+  PERFORM set_config('role','none',true);
   UPDATE public.cashier_licenses
      SET status = 'expired', expires_at = now() - interval '10 days'
    WHERE merchant_id = mer;
+  PERFORM set_config('role','authenticated',true);
   v_err := NULL;
   BEGIN
     PERFORM public.pos_create_sale(mer,
@@ -87,9 +98,11 @@ BEGIN
     format('691 C: a shop past its grace sold anyway (err: %s)', v_err);
 
   -- ─── D. expired yesterday: still inside grace ────────────────────────
+  PERFORM set_config('role','none',true);
   UPDATE public.cashier_licenses
      SET status = 'expired', expires_at = now() - interval '1 day'
    WHERE merchant_id = mer;
+  PERFORM set_config('role','authenticated',true);
   v_err := NULL;
   BEGIN
     v_res := public.pos_create_sale(mer,
@@ -102,9 +115,11 @@ BEGIN
   ASSERT v_ok IS TRUE, '691 D: in-grace sale did not return ok';
 
   -- ─── E. lifetime license (expires_at NULL) ───────────────────────────
+  PERFORM set_config('role','none',true);
   UPDATE public.cashier_licenses
      SET status = 'active', expires_at = NULL
    WHERE merchant_id = mer;
+  PERFORM set_config('role','authenticated',true);
   v_err := NULL;
   BEGIN
     v_res := public.pos_create_sale(mer,
@@ -120,8 +135,10 @@ BEGIN
   -- No license row at all, merchant suspended: the 690 suspension gate
   -- fires first, so this must raise MERCHANT_SUSPENDED, not
   -- CASHIER_LICENSE_REQUIRED.
+  PERFORM set_config('role','none',true);
   DELETE FROM public.cashier_licenses WHERE merchant_id = mer;
   UPDATE public.merchants SET status = 'suspended' WHERE id = mer;
+  PERFORM set_config('role','authenticated',true);
   v_err := NULL;
   BEGIN
     PERFORM public.pos_create_sale(mer,
@@ -131,7 +148,9 @@ BEGIN
   END;
   ASSERT v_err LIKE '%MERCHANT_SUSPENDED%',
     format('691 F: a suspended merchant with no license raised the license error instead (err: %s)', v_err);
+  PERFORM set_config('role','none',true);
   UPDATE public.merchants SET status = 'active' WHERE id = mer;
+  PERFORM set_config('role','authenticated',true);
 
   PERFORM set_config('role','none',true);
 END $$;

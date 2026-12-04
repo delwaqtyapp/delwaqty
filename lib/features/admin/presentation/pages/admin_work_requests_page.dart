@@ -15,6 +15,8 @@ import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
 import 'package:delwaqty/features/admin/admin_shell.dart';
 import 'package:delwaqty/features/admin/financial/presentation/providers/admin_financial_providers.dart';
+import 'package:delwaqty/features/admin_management/presentation/providers/admin_management_providers.dart'
+    show myAdminPermissionsProvider;
 import 'package:delwaqty/features/admin/presentation/providers/id_verification_providers.dart';
 import 'package:delwaqty/features/admin/presentation/providers/work_request_providers.dart';
 import 'package:delwaqty/features/admin/presentation/widgets/id_verification_review.dart';
@@ -29,11 +31,11 @@ import 'package:delwaqty/shared/widgets/premium_empty_state.dart';
 /// The merged Applications page (PR2): every work request with every
 /// submitted field and every uploaded document, one tap away.
 ///
-/// The 555 gate is owner-only until the owner explicitly grants
-/// MEMBER_MODERATE, so this page is owner-only client-side too: non-owners
-/// get the workRequestsOwnerOnly empty state and none of the entry points
-/// (quick-actions urgent boxes, Members tile, Settings tile) render for
-/// them. decide_work_request stays owner-only server-side.
+/// The server lists work requests for the owner or a MEMBER_MODERATE
+/// holder (555); only decide_work_request is owner-only. This page
+/// matches: an admin without MEMBER_MODERATE gets the no-access empty
+/// state, a reviewer sees the list but no approve/reject buttons, and
+/// the detail sheet says decisions are owner-only.
 class AdminWorkRequestsPage extends ConsumerStatefulWidget {
   const AdminWorkRequestsPage({
     super.key,
@@ -151,6 +153,12 @@ class _AdminWorkRequestsPageState extends ConsumerState<AdminWorkRequestsPage> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final isOwner = ref.watch(adminIsOwnerProvider).value ?? false;
+    // 689: the server lists work requests for MEMBER_MODERATE holders
+    // (555); only the decision is owner-only. Fail open while the
+    // permission lookup loads — the server enforces the real gate.
+    final canReview =
+        ref.watch(myAdminPermissionsProvider).valueOrNull?.contains('MEMBER_MODERATE') ??
+        true;
     // Each RPC is watched only on the tab that needs it: the tabs use
     // different status vocabularies and neither call should fire for the
     // other tab.
@@ -180,12 +188,12 @@ class _AdminWorkRequestsPageState extends ConsumerState<AdminWorkRequestsPage> {
           ),
         ],
       ),
-      body: !isOwner
+      body: !(isOwner || canReview)
           ? PremiumEmptyState(
               art: GenieKind.verifyPending,
               icon: Icons.work_outline_rounded,
               title: l10n.adminWorkRequests,
-              message: l10n.workRequestsOwnerOnly,
+              message: l10n.workRequestsNoAccess,
             )
           : Column(
               children: [
@@ -958,6 +966,13 @@ class _WorkRequestDetailSheetState
                     ],
                   );
                 },
+              ),
+            ],
+            if (!isOwner && status == 'pending') ...[
+              const SizedBox(height: AppSpacing.lg),
+              Text(
+                l10n.workRequestsDecisionsOwnerOnly,
+                style: Theme.of(context).textTheme.bodySmall,
               ),
             ],
           ],

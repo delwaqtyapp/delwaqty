@@ -4257,5 +4257,7 @@
   "storeShareTitle": "مشاركة المتجر",
   "storeShareScan": "امسح الكود عشان تفتح المتجر في دلوقتي",
   "storeShareCopyLink": "انسخ اللينك",
-  "storeShareCopied": "اتنسخ اللينك"
+  "storeShareCopied": "اتنسخ اللينك",
+  "workRequestsNoAccess": "ليس لديك صلاحية مراجعة الطلبات",
+  "workRequestsDecisionsOwnerOnly": "القبول والرفض للمالك فقط"
 }

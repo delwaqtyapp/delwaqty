@@ -4200,6 +4200,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get sendingMedia => 'Sending media...';
 
   @override
+  String get sendFile => 'Send File';
+
+  @override
   String get sendImage => 'Send Image';
 
   @override
@@ -7422,6 +7425,10 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get unsupportedImageType =>
       'This file type isn\'t supported. Choose a photo';
+
+  @override
+  String get unsupportedFileType =>
+      'This file type isn\'t supported. Choose a PDF, text, image or video file';
 
   @override
   String get imageTooLarge => 'The photo is too big. It must be 5 MB or less';
@@ -12029,5 +12036,5 @@ class AppLocalizationsEn extends AppLocalizations {
   String get acceptingDeliveries => 'You accept new deliveries';
 
   @override
-  String get notAcceptingDeliveries => "You don't accept new deliveries";
+  String get notAcceptingDeliveries => 'You don\'t accept new deliveries';
 }

@@ -2,6 +2,7 @@ import 'package:delwaqty/core/utils/rpc_result.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:delwaqty/services/supabase/supabase_service.dart';
+import 'package:delwaqty/features/customer/driver/domain/entities/driver_incident.dart';
 import 'package:delwaqty/features/customer/driver/domain/entities/driver_stats.dart';
 
 final supabaseDispatchDataSourceProvider = Provider<SupabaseDispatchDataSource>(
@@ -156,6 +157,19 @@ class SupabaseDispatchDataSource {
       ),
     );
     return map['withdrawal_id'] as String? ?? '';
+  }
+
+  /// The caller's own problem reports with status and resolution (681).
+  /// The RPC returns a plain jsonb array, not the {ok: ...} envelope, so
+  /// no _checkRpc here — an empty array is a valid answer.
+  Future<List<DriverIncident>> getMyIncidents() async {
+    final raw = await _client.rpc('get_my_delivery_incidents');
+    final items = raw as List? ?? const [];
+    return items
+        .map(
+          (e) => DriverIncident.fromJson(Map<String, dynamic>.from(e as Map)),
+        )
+        .toList();
   }
 }
 

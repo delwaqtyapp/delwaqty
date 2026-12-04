@@ -1,4 +1,5 @@
 import 'package:delwaqty/features/customer/driver/data/datasources/remote/supabase_dispatch_data_source.dart';
+import 'package:delwaqty/features/customer/driver/domain/entities/driver_incident.dart';
 import 'package:delwaqty/features/customer/driver/domain/entities/driver_stats.dart';
 import 'package:delwaqty/features/customer/driver/domain/repositories/dispatch_repository.dart';
 
@@ -58,4 +59,7 @@ class DispatchRepositoryImpl implements DispatchRepository {
     double amount, {
     String method = 'bank',
   }) => _dataSource.requestWithdrawal(driverId, amount, method: method);
+
+  @override
+  Future<List<DriverIncident>> getMyIncidents() => _dataSource.getMyIncidents();
 }

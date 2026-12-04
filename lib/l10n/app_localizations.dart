@@ -22271,6 +22271,36 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Link copied'**
   String get storeShareCopied;
+
+  /// No description provided for @myIncidents.
+  ///
+  /// In en, this message translates to:
+  /// **'My reports'**
+  String get myIncidents;
+
+  /// No description provided for @noIncidents.
+  ///
+  /// In en, this message translates to:
+  /// **'No reports yet'**
+  String get noIncidents;
+
+  /// No description provided for @incidentOpen.
+  ///
+  /// In en, this message translates to:
+  /// **'Open'**
+  String get incidentOpen;
+
+  /// No description provided for @incidentResolved.
+  ///
+  /// In en, this message translates to:
+  /// **'Resolved'**
+  String get incidentResolved;
+
+  /// No description provided for @incidentResolution.
+  ///
+  /// In en, this message translates to:
+  /// **'Resolution'**
+  String get incidentResolution;
 }
 
 class _AppLocalizationsDelegate

@@ -11895,4 +11895,19 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get storeShareCopied => 'اتنسخ اللينك';
+
+  @override
+  String get myIncidents => 'بلاغاتي';
+
+  @override
+  String get noIncidents => 'لا توجد بلاغات';
+
+  @override
+  String get incidentOpen => 'مفتوح';
+
+  @override
+  String get incidentResolved => 'تمت المعالجة';
+
+  @override
+  String get incidentResolution => 'المعالجة';
 }

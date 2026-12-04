@@ -4507,5 +4507,10 @@
   "storeShareTitle": "Share the store",
   "storeShareScan": "Scan the code to open the store in Delwaqty",
   "storeShareCopyLink": "Copy link",
-  "storeShareCopied": "Link copied"
+  "storeShareCopied": "Link copied",
+  "myIncidents": "My reports",
+  "noIncidents": "No reports yet",
+  "incidentOpen": "Open",
+  "incidentResolved": "Resolved",
+  "incidentResolution": "Resolution"
 }

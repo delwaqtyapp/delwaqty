@@ -12021,4 +12021,19 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get storeShareCopied => 'Link copied';
+
+  @override
+  String get myIncidents => 'My reports';
+
+  @override
+  String get noIncidents => 'No reports yet';
+
+  @override
+  String get incidentOpen => 'Open';
+
+  @override
+  String get incidentResolved => 'Resolved';
+
+  @override
+  String get incidentResolution => 'Resolution';
 }

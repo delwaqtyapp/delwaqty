@@ -1,3 +1,4 @@
+import 'package:delwaqty/features/customer/driver/domain/entities/driver_incident.dart';
 import 'package:delwaqty/features/customer/driver/domain/entities/driver_stats.dart';
 
 abstract interface class DispatchRepository {
@@ -33,4 +34,6 @@ abstract interface class DispatchRepository {
     double amount, {
     String method,
   });
+
+  Future<List<DriverIncident>> getMyIncidents();
 }

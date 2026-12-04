@@ -6,9 +6,7 @@ import 'package:delwaqty/features/provider/financial/presentation/providers/fina
 import 'package:delwaqty/l10n/app_localizations.dart';
 
 Widget _app(Map<String, dynamic> receiverData) => ProviderScope(
-  overrides: [
-    receiverProvider.overrideWith((_) async => receiverData),
-  ],
+  overrides: [receiverProvider.overrideWith((_) async => receiverData)],
   child: MaterialApp(
     localizationsDelegates: AppLocalizations.localizationsDelegates,
     supportedLocales: AppLocalizations.supportedLocales,
@@ -65,12 +63,7 @@ void main() {
   });
 
   testWidgets('empty platform receivers list hides the card', (t) async {
-    await t.pumpWidget(
-      _app(const {
-        'source': 'platform',
-        'receivers': [],
-      }),
-    );
+    await t.pumpWidget(_app(const {'source': 'platform', 'receivers': []}));
     await t.pumpAndSettle();
     expect(find.byIcon(Icons.account_balance_rounded), findsNothing);
     expect(find.byType(SelectableText), findsNothing);

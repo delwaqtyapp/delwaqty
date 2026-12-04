@@ -151,9 +151,7 @@ class _TopupRequestPageState extends ConsumerState<TopupRequestPage> {
                 .toString()
                 .trim();
         final providerLabel = (receiver['provider'] ?? '').toString().trim();
-        final instructions = (receiver['instructions'] ?? '')
-            .toString()
-            .trim();
+        final instructions = (receiver['instructions'] ?? '').toString().trim();
         if (accountNumber.isEmpty && accountName.isEmpty) {
           return const SizedBox.shrink();
         }

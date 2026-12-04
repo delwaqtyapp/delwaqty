@@ -26,7 +26,9 @@
 -- appointment-grant row, so nobody's existing workflow breaks on apply
 -- day. No backfill for owner-only codes: the owner grants those rights
 -- deliberately afterwards (e.g. a supervisor gets the finance-admin
--- grant right). granted_by on backfilled rows is the owner.
+-- grant right). granted_by on backfilled rows is the owner. If no owner
+-- account exists, the backfill is SKIPPED with a NOTICE instead of
+-- failing the migration; the owner grants rights deliberately afterwards.
 -- Design: docs/DECISION_LOG.md ADR-165. Decisions: D-62, D-63, D-71, DT-07.
 -- Anchor patches of the LIVE bodies (649/658/603 pattern): each block
 -- aborts unless its anchor is present exactly once and the 744 marker is
@@ -57,8 +59,10 @@ BEGIN
      OR to_regclass('public.users') IS NULL THEN
     RAISE EXCEPTION '744 aborted: a table 744 reads is missing';
   END IF;
+  -- No owner: only the H4 backfill needs one, and it skips itself with a
+  -- NOTICE (below); the rest of the migration does not need an owner.
   IF NOT EXISTS (SELECT 1 FROM public.users WHERE role = 'owner') THEN
-    RAISE EXCEPTION '744 aborted: no owner account found for the backfill';
+    RAISE NOTICE '744: no owner account found — the H4 backfill will be skipped';
   END IF;
 END
 $a0$;
@@ -182,7 +186,8 @@ DECLARE
 BEGIN
   SELECT id INTO v_owner FROM public.users WHERE role = 'owner' ORDER BY created_at ASC LIMIT 1;
   IF v_owner IS NULL THEN
-    RAISE EXCEPTION '744 backfill aborted: no owner account';
+    RAISE NOTICE '744 backfill skipped: no owner account';
+    RETURN;
   END IF;
   INSERT INTO public.admin_appointment_grants (admin_id, permission, region_id, granted_by)
   SELECT g.admin_id, g.permission, g.region_id, v_owner

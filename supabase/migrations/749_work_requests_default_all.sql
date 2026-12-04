@@ -1,4 +1,4 @@
--- 695: the work-requests list without a filter must mean "all" (R4-07).
+-- 749: the work-requests list without a filter must mean "all" (R4-07).
 --
 -- The admin opens the work-requests list without choosing a status and finds
 -- it empty, thinking there are no requests, while 3 approved requests exist
@@ -20,7 +20,7 @@
 -- Method: CREATE OR REPLACE on list_work_requests only (same signature
 -- shape, so grants are preserved). A0 refuses unless the live body is the
 -- 555 body (pending default + the 'all' branch + the review gate).
--- Rollback: supabase/rollback/695_work_requests_default_all_rollback.sql
+-- Rollback: supabase/rollback/749_work_requests_default_all_rollback.sql
 -- No top-level BEGIN/COMMIT here (the applier wraps the batch).
 
 DO $a0$
@@ -63,12 +63,12 @@ $f$;
 DO $post$
 BEGIN
   IF position('DEFAULT ''all''' in pg_get_functiondef('public.list_work_requests(text)'::regprocedure)) = 0 THEN
-    RAISE EXCEPTION '695: list_work_requests did not take the all default';
+    RAISE EXCEPTION '749: list_work_requests did not take the all default';
   END IF;
   IF position('_can_review_applications' in pg_get_functiondef('public.list_work_requests(text)'::regprocedure)) = 0 THEN
-    RAISE EXCEPTION '695: list_work_requests lost its review gate';
+    RAISE EXCEPTION '749: list_work_requests lost its review gate';
   END IF;
   IF NOT has_function_privilege('authenticated', 'public.list_work_requests(text)', 'EXECUTE') THEN
-    RAISE EXCEPTION '695: authenticated lost EXECUTE on list_work_requests';
+    RAISE EXCEPTION '749: authenticated lost EXECUTE on list_work_requests';
   END IF;
 END $post$;

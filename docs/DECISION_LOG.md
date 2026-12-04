@@ -4521,13 +4521,15 @@ An end-to-end A-to-Z audit of the Customer App surfaced widespread state-lifecyc
 - A region or place search containing `, ( ) " % _ \` now returns literal matches instead of a 400 or a widened filter.
 - No API, UI, migration, or behaviour change beyond the escaping; CI runs the new tests.
 
-## ADR-145: The work-requests list without a filter means "all" (R4-07, migration 695)
+---
+
+## ADR-170: The work-requests list without a filter means "all" (R4-07, migration 749)
 
 ### Context
 The admin opens the work-requests list without choosing a status and finds it empty, thinking there are no requests, while 3 approved requests exist that only appear when "approved" is chosen explicitly. `list_work_requests` defaulted `p_status` to `'pending'`, so a no-argument call returned only the pending bucket — empty on prod today — and the admin page itself opened on `'pending'` too. "No filter" did not mean "all".
 
 ### Decision
-- Migration 695: `list_work_requests(p_status text DEFAULT 'all')`. The WHERE clause already handles `'all'` (and NULL); only the default changes. The `_can_review_applications` gate, the columns, and the 200-row limit are untouched. Explicit `'pending'` still returns only pending.
+- Migration 749: `list_work_requests(p_status text DEFAULT 'all')`. The WHERE clause already handles `'all'` (and NULL); only the default changes. The `_can_review_applications` gate, the columns, and the 200-row limit are untouched. Explicit `'pending'` still returns only pending.
 - Dart (same PR): the admin page opens on `'all'` — both the initial `_status` and the tab-switch reset (`'all'` is valid for both tabs' RPCs, so the reset keeps its vocabulary-safety purpose). The two provider doc comments now say `'all'` (default).
 
 ### Rationale
@@ -4537,4 +4539,4 @@ The admin opens the work-requests list without choosing a status and finds it em
 ### Consequences
 - The list opens showing every request (newest first); the status chips still narrow to pending / approved / rejected / cancelled.
 - The pending badge counts are unaffected (they read `pending_work_request_counts`, a separate RPC).
-- ADR number note: this is ADR-145 on the assumption that #518 merges as ADR-139, #525 as ADR-140, #558 as ADR-141, #572 as ADR-142, #574 as ADR-143, and #578 as ADR-144 first; a different merge order only reorders ADRs, the numbers stay unique.
+- ADR number note: ADR-170 per DT-18 (#580 renumbers from 145; #602 keeps 145 per DT-17). Migration 695 -> 749 (695 banned; 747 is D-16's, 748 is #594's).

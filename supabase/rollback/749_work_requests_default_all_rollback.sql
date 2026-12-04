@@ -1,4 +1,4 @@
--- 695 rollback: restore the 'pending' default on list_work_requests
+-- 749 rollback: restore the 'pending' default on list_work_requests
 -- (R4-07). No top-level BEGIN/COMMIT here (the applier wraps the batch).
 
 DO $a0$
@@ -7,7 +7,7 @@ BEGIN
     RAISE EXCEPTION 'A0: list_work_requests missing';
   END IF;
   IF position('DEFAULT ''all''' in pg_get_functiondef('public.list_work_requests(text)'::regprocedure)) = 0 THEN
-    RAISE EXCEPTION '695 rollback: the all default is not applied - nothing to roll back';
+    RAISE EXCEPTION '749 rollback: the all default is not applied - nothing to roll back';
   END IF;
 END $a0$;
 
@@ -35,6 +35,6 @@ $f$;
 DO $post$
 BEGIN
   IF position('DEFAULT ''pending''' in pg_get_functiondef('public.list_work_requests(text)'::regprocedure)) = 0 THEN
-    RAISE EXCEPTION '695 rollback: the pending default was not restored';
+    RAISE EXCEPTION '749 rollback: the pending default was not restored';
   END IF;
 END $post$;

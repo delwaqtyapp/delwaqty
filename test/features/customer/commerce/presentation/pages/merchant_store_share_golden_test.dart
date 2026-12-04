@@ -95,6 +95,17 @@ class _Products implements ProductRepository {
   @override
   Future<List<Product>> getFeaturedProducts(String merchantId) async => [];
   @override
+  Future<List<String>> getProductCategories(String merchantId) async {
+    final seen = <String>{};
+    for (final product in _products) {
+      if (product.categoryId.trim().isNotEmpty) {
+        seen.add(product.categoryId.trim());
+      }
+    }
+    return seen.toList()..sort();
+  }
+
+  @override
   Future<List<Product>> searchProducts(
     String query, {
     String? merchantId,

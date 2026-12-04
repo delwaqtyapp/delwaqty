@@ -4681,3 +4681,24 @@ the preload list covered weights the theme uses less.
 - `flutter analyze` / `flutter test` are CI's authority: this PR was built
   API-only (no local clone execution after the execution-risk check) and
   local `flutter` runs were not performed.
+
+---
+
+## ADR-147: Fill missing product categories from the merchant type; chips from the merchant's own products (R4-09)
+
+### Context
+Round 4 customer testing found category empty in 11 of 12 products. Two causes, both verified on master: customer category chips come from `catalog_categories` (platform UUID ids) while `products.category` is merchant free text — the filter could never match — and the merchant product form leaves category NULL unless the merchant types one. No other app code creates `catalog_categories` rows for merchants (only the admin creates platform categories), so changing the chip source strands nothing merchant-facing.
+
+### Decision
+- SQL (migration 721): backfill NULL/blank `products.category` from the merchant type (`'food'` -> `'restaurant'`, any other type passes through), plus a BEFORE INSERT trigger filling NULL/blank categories the same way. An explicit category is never overwritten. Rollback drops the trigger/function only; filled categories stay (they are real data now).
+- Dart: `MerchantDetailPage` and `RestaurantMenuPage` derive their category chips from the merchant's full distinct category set (`ProductRepository.getProductCategories`), loaded once and independently of the filtered/paginated product list, instead of `catalogCategoryRepositoryProvider`. The server-side filter keeps using the existing `categoryId` parameter (`.eq('category', ...)`) — which now works, because the categories are real text values. Chip labels show the category text itself. No `catalog_categories` rows are read by these pages any more.
+- pgTAP test 721 pins the trigger mapping (food -> restaurant, cafe -> cafe, blank filled, explicit kept) and the backfill UPDATE on pre-existing bare rows. The merchant-store golden test is unaffected: its fake products have an empty category, so the chips section still renders nothing.
+
+### Rationale
+- The chip list must describe the products on screen. Loading the full distinct category set once guarantees the chips and the filter agree, and the backfill/trigger guarantees the products carry a category in the first place.
+
+### Consequences
+- Category chips now appear for merchants whose products have categories; tapping one filters by that category text.
+- Category chips stay stable across category selection, search and pagination, and cover categories that appear past the first 20 products.
+- New products without a category inherit the merchant's type as their category.
+- No API change; CI runs the new pgTAP test.

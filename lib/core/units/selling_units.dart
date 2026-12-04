@@ -1,0 +1,336 @@
+/// Flexible selling units — pure unit math, labels, and validation.
+///
+/// Source of truth: ~/workspace/delwaqty-selling-units/MARKET_STUDY.md.
+/// Golden rule: every product has ONE base unit (usually price per kilo);
+/// all other units convert from it. `products.price` is the price of ONE
+/// base unit.
+///
+/// This file has NO imports from the app (no Flutter, no Riverpod, no
+/// Supabase) so it can be unit-tested anywhere, including on CI without a
+/// device. UI and server code must call these helpers instead of
+/// re-implementing the math — one implementation, one rounding rule.
+///
+/// Conventions:
+/// - Money is [double] in EGP, rounded to 2 decimals for display/pricing.
+/// - Weight is [int] grams. Money -> weight rounds to the nearest 10 g.
+/// - [unitPrice] is the price of ONE unit of the given [SellingUnitConfig].
+/// - [quantity] is the count of that unit (e.g. 2 x "نص كيلو").
+library;
+
+/// The kinds of selling unit a product can offer.
+///
+/// Mirrors the `unit_kind` values in migration 704 (`product_selling_units`).
+enum SellingUnitKind {
+  /// Base weight unit is the kilo; this row is one rung of the weight ladder
+  /// (50 g .. 5 kg). `grams` is set, `pricePerBaseUnit` is per kilo.
+  weight,
+
+  /// Sold by a money amount (5 / 10 / 15 / 20 / 25 / 50 / 100 EGP).
+  /// `amountEgp` is set; grams are derived from the per-kilo price.
+  money,
+
+  /// A bundle (ربطة): merchant sets a price, optionally an indicative
+  /// weight. The app never computes bundle weight.
+  bundle,
+
+  /// One piece (وحدة واحدة). `fixedPriceEgp` may override the base price;
+  /// `approxWeightGrams` is the declared weight for big items.
+  piece,
+
+  /// A pack of [itemCount] pieces (eggs: 6 / 10 / 30).
+  pack,
+
+  /// A carton (كرتونة بيض = 30 pieces). [itemCount] is 30.
+  carton,
+
+  /// A liter (oil / milk). Independent unit — no kilo conversion.
+  /// `liters` is set, `pricePerBaseUnit` is per liter.
+  liter,
+}
+
+/// One enabled selling-unit row for a product.
+///
+/// `id` is the `product_selling_units` row id (the only thing the client
+/// sends to the server: `{"unit": {"unit_id": id}}` inside a create_order
+/// item). Server validates the row belongs to the product.
+class SellingUnitConfig {
+  const SellingUnitConfig({
+    required this.id,
+    required this.kind,
+    this.grams,
+    this.amountEgp,
+    this.itemCount,
+    this.liters,
+    this.fixedPriceEgp,
+    this.approxWeightGrams,
+    this.labelAr,
+    this.isDefault = false,
+  });
+
+  final String id;
+  final SellingUnitKind kind;
+
+  /// Weight rows: grams in this unit (50 .. 5000).
+  final int? grams;
+
+  /// Money rows: the EGP amount of this unit (5 / 10 / 15 / 20 / 25 / 50 / 100).
+  final double? amountEgp;
+
+  /// Pack / carton rows: how many pieces this unit holds (6 / 10 / 30).
+  final int? itemCount;
+
+  /// Liter rows: how many liters this unit is (usually 1).
+  final double? liters;
+
+  /// Bundle / piece rows: merchant price for one unit. Null means "use the
+  /// product's base price" (`products.price`).
+  final double? fixedPriceEgp;
+
+  /// Bundle / piece rows: indicative weight, for display only.
+  /// Never used in pricing.
+  final int? approxWeightGrams;
+
+  /// Arabic label override (e.g. "ربطة كزبرة"). Null means the default
+  /// label for the kind/value is used.
+  final String? labelAr;
+
+  /// The unit the picker selects by default for this product.
+  final bool isDefault;
+}
+
+/// The weight ladder (grams), from the market study.
+/// Includes 1250 g = "كيلو وربع" (the الوقية — open question 2, decided:
+/// no separate "وقية" label, the ladder rung covers it).
+const List<int> weightLadderGrams = <int>[
+  50,
+  100,
+  125,
+  250,
+  500,
+  750,
+  1000,
+  1250,
+  1500,
+  2000,
+  3000,
+  5000,
+];
+
+/// The money ladder (EGP), from the market study.
+const List<double> moneyLadderEgp = <double>[
+  5,
+  10,
+  15,
+  20,
+  25,
+  50,
+  100,
+];
+
+/// Default minimum money amount per product (EGP), from the study.
+/// Merchant-changeable (`products.min_money_amount`).
+const double defaultMinMoneyAmountEgp = 10;
+
+/// The kinds that consume stock in grams (`products.stock_grams`).
+const List<SellingUnitKind> gramStockKinds = <SellingUnitKind>[
+  SellingUnitKind.weight,
+  SellingUnitKind.money,
+];
+
+/// The kinds that consume stock in pieces (`products.stock_quantity`).
+const List<SellingUnitKind> countStockKinds = <SellingUnitKind>[
+  SellingUnitKind.bundle,
+  SellingUnitKind.piece,
+  SellingUnitKind.pack,
+  SellingUnitKind.carton,
+  SellingUnitKind.liter,
+];
+
+/// Round a money value to 2 decimals (EGP), half away from zero.
+double roundEgp(double value) => (value * 100).round() / 100;
+
+/// Round a gram amount to the nearest 10 g (study rule for money -> weight).
+/// Minimum 10 g — a money amount that converts to less than 10 g is still
+/// 10 g (and the price is computed from those 10 g, so the customer never
+/// pays less than the money amount for more weight than they bought).
+int roundGramsToNearest10(double grams) {
+  final int rounded = (grams / 10).round() * 10;
+  return rounded < 10 ? 10 : rounded;
+}
+
+/// Convert a money amount into grams at a given price per kilo.
+/// Example: 10 EGP at 200 EGP/kg -> 50 g.
+int moneyToGrams(double amountEgp, double pricePerKilo) {
+  if (pricePerKilo <= 0) return 0;
+  if (amountEgp <= 0) return 0;
+  return roundGramsToNearest10(amountEgp / pricePerKilo * 1000);
+}
+
+/// Price of one unit of [unit] at [pricePerBaseUnit] (the product's
+/// `products.price` — price of ONE base unit).
+///
+/// - weight: price_per_kilo x grams / 1000.
+/// - money: grams are derived first (see [moneyToGrams]), then priced as
+///   weight — so the price is ≈ the amount (± rounding), never below it.
+/// - bundle / piece: merchant fixed price if set, else the base price.
+/// - pack / carton: fixed price if set, else base price (the product's base
+///   price IS the price of one pack/carton when the base unit is pack/carton).
+/// - liter: price_per_liter x liters.
+double unitPrice({
+  required SellingUnitConfig unit,
+  required double pricePerBaseUnit,
+}) {
+  switch (unit.kind) {
+    case SellingUnitKind.weight:
+      final int g = unit.grams ?? 0;
+      return roundEgp(pricePerBaseUnit * g / 1000);
+    case SellingUnitKind.money:
+      final int g = moneyToGrams(unit.amountEgp ?? 0, pricePerBaseUnit);
+      return roundEgp(pricePerBaseUnit * g / 1000);
+    case SellingUnitKind.bundle:
+    case SellingUnitKind.piece:
+    case SellingUnitKind.pack:
+    case SellingUnitKind.carton:
+      return roundEgp(unit.fixedPriceEgp ?? pricePerBaseUnit);
+    case SellingUnitKind.liter:
+      return roundEgp(pricePerBaseUnit * (unit.liters ?? 1));
+  }
+}
+
+/// Grams consumed from `stock_grams` by one unit of [unit].
+/// Returns 0 for count-based units (they consume `stock_quantity`).
+int gramsPerUnit({
+  required SellingUnitConfig unit,
+  required double pricePerBaseUnit,
+}) {
+  switch (unit.kind) {
+    case SellingUnitKind.weight:
+      return unit.grams ?? 0;
+    case SellingUnitKind.money:
+      return moneyToGrams(unit.amountEgp ?? 0, pricePerBaseUnit);
+    case SellingUnitKind.bundle:
+    case SellingUnitKind.piece:
+    case SellingUnitKind.pack:
+    case SellingUnitKind.carton:
+    case SellingUnitKind.liter:
+      return 0;
+  }
+}
+
+/// Total price for [quantity] units of [unit].
+double totalPrice({
+  required SellingUnitConfig unit,
+  required double pricePerBaseUnit,
+  required int quantity,
+}) =>
+    roundEgp(unitPrice(unit: unit, pricePerBaseUnit: pricePerBaseUnit) * quantity);
+
+/// Whether [unit] is a valid row for a product whose base unit kind is
+/// [baseUnitKind]. A money row is only valid on a weight-base product
+/// (money converts to weight); a liter row only on a liter-base product.
+bool isUnitValidForBase(SellingUnitKind unitKind, String baseUnitKind) {
+  switch (baseUnitKind) {
+    case 'weight':
+      return unitKind == SellingUnitKind.weight ||
+          unitKind == SellingUnitKind.money ||
+          unitKind == SellingUnitKind.piece;
+    case 'piece':
+      return unitKind == SellingUnitKind.piece ||
+          unitKind == SellingUnitKind.bundle ||
+          unitKind == SellingUnitKind.pack;
+    case 'liter':
+      return unitKind == SellingUnitKind.liter;
+    case 'carton':
+      return unitKind == SellingUnitKind.carton ||
+          unitKind == SellingUnitKind.pack ||
+          unitKind == SellingUnitKind.piece;
+    case 'bundle':
+      return unitKind == SellingUnitKind.bundle ||
+          unitKind == SellingUnitKind.piece;
+    default:
+      return false;
+  }
+}
+
+/// Validate a [SellingUnitConfig] row. Returns an error string, or null if
+/// the row is valid. Mirrors the 704 CHECK constraints so the client can
+/// catch bad input before sending it.
+String? validateUnit(SellingUnitConfig unit) {
+  switch (unit.kind) {
+    case SellingUnitKind.weight:
+      if (unit.grams == null) return 'weight unit needs grams';
+      if (!weightLadderGrams.contains(unit.grams)) {
+        return 'grams must be one of the weight ladder rungs';
+      }
+      return null;
+    case SellingUnitKind.money:
+      if (unit.amountEgp == null) return 'money unit needs an amount';
+      if (!moneyLadderEgp.contains(unit.amountEgp)) {
+        return 'amount must be one of the money ladder values';
+      }
+      return null;
+    case SellingUnitKind.bundle:
+      if (unit.fixedPriceEgp == null || unit.fixedPriceEgp! <= 0) {
+        return 'bundle needs a price';
+      }
+      return null;
+    case SellingUnitKind.piece:
+      return null;
+    case SellingUnitKind.pack:
+      if (unit.itemCount == null || unit.itemCount! <= 0) {
+        return 'pack needs a piece count';
+      }
+      return null;
+    case SellingUnitKind.carton:
+      if (unit.itemCount != 30) return 'a carton is 30 eggs';
+      return null;
+    case SellingUnitKind.liter:
+      if (unit.liters == null || unit.liters! <= 0) {
+        return 'liter unit needs a volume';
+      }
+      return null;
+  }
+}
+
+/// Default Arabic label for a unit, used when [SellingUnitConfig.labelAr]
+/// is not set. Display only — never used in pricing or storage.
+String defaultUnitLabelAr(SellingUnitConfig unit) {
+  final String? custom = unit.labelAr;
+  if (custom != null && custom.isNotEmpty) return custom;
+  switch (unit.kind) {
+    case SellingUnitKind.weight:
+      final int g = unit.grams ?? 0;
+      if (g >= 1000 && g % 1000 == 0) {
+        final int k = g ~/ 1000;
+        return k == 1 ? 'كيلو' : '$k كيلو';
+      }
+      if (g == 1250) return 'كيلو وربع';
+      if (g == 1500) return 'كيلو ونص';
+      if (g == 750) return 'تلات أرباع كيلو';
+      return '$g جرام';
+    case SellingUnitKind.money:
+      return 'بـ ${unit.amountEgp?.toStringAsFixed(0) ?? ''} جنيه';
+    case SellingUnitKind.bundle:
+      return 'ربطة';
+    case SellingUnitKind.piece:
+      return 'وحدة واحدة';
+    case SellingUnitKind.pack:
+      return 'عبوة ${unit.itemCount ?? ''}';
+    case SellingUnitKind.carton:
+      return 'كرتونة';
+    case SellingUnitKind.liter:
+      final double l = unit.liters ?? 1;
+      return l == 1 ? 'لتر' : '$l لتر';
+  }
+}
+
+/// Short weight display for a money conversion, e.g. "≈ 50 جرام".
+/// Shown next to the money option before the customer confirms.
+String moneyWeightPreviewAr(double amountEgp, double pricePerKilo) {
+  final int g = moneyToGrams(amountEgp, pricePerKilo);
+  if (g >= 1000) {
+    final double kg = g / 1000;
+    return '≈ ${kg.toStringAsFixed(kg == kg.roundToDouble() ? 0 : 2)} كيلو';
+  }
+  return '≈ $g جرام';
+}

@@ -47,7 +47,7 @@ String? extractOrderChatCode(Object e) {
 
 /// Which RPC closes an order chat for this caller. Admins go through
 /// close_support_chat (521 handles order rooms under admin scope);
-/// order_chat_close only accepts the merchant owner / assigned driver.
+/// order_chat_close accepts any participant (684).
 /// Null = not an order room (legacy direct update).
 String? orderChatCloseRpc({required bool isAdmin, required bool isOrderRoom}) {
   if (!isOrderRoom) return null;

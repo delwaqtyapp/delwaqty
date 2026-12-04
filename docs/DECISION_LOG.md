@@ -4520,3 +4520,27 @@ An end-to-end A-to-Z audit of the Customer App surfaced widespread state-lifecyc
 ### Consequences
 - A region or place search containing `, ( ) " % _ \` now returns literal matches instead of a 400 or a widened filter.
 - No API, UI, migration, or behaviour change beyond the escaping; CI runs the new tests.
+---
+
+## ADR-146: Any participant may close an order chat (R4-CAP-11)
+
+**Date:** 2026-12-04
+**Status:** Accepted
+**Deciders:** R4-CAPTAIN build team
+
+### Context
+Round 4 (captain team, live on prod 2026-12-04): the delivery chat cannot be closed by anyone — the merchant gets 400, the customer gets 400, and the chat stays open until the 24h auto-close. Root cause in `order_chat_close` (521): the customer was explicitly barred AND the closer had to BE the counterpart (merchant owner for a merchant chat, driver for a delivery chat). A merchant on a delivery-kind chat is neither, so nobody could close it.
+
+### Decision
+- Any participant may close (`v_uid = ANY (participant_ids)`); non-participants still get 'Not authorized'. The closer's role is derived — 'customer' for the customer, 'driver'/'merchant' for the counterpart, 'participant' otherwise — and recorded as `closed_reason` and in the audit log.
+- `chat_rooms_closed_reason_check` gains 'customer' and 'participant' (it previously allowed only merchant/driver/admin/...). The cron auto-close reasons are unchanged.
+- The hardcoded-English 'Chat Closed' notification becomes `_notify_user` AR/EN, sent to the OTHER party (or parties) — the closer is not notified about their own close. The old row's `sender_id` is not carried over (`_notify_user` has no sender field); the closer stays in the audit log.
+- App: no behaviour change — it already calls `order_chat_close` for non-admins. Only the stale doc comment in `order_chat_api.dart` is fixed.
+
+### Rationale
+- Closing is a participant's right, not the counterpart's privilege: the customer started the chat and should be able to end it, and the merchant on a delivery chat is a legitimate party even though the driver is the counterpart.
+- Notifying the other side (instead of only the customer, in English) is what makes the close visible to the person who did not act.
+
+### Consequences
+- Pre-image pinned from the 521 body (md5 5a3b171920a5a53d6490d3236c576f8f, length 1651); the migration aborts on drift and the security reviewer confirms the pin against live prod before apply.
+- **Pending Verification (Environment Constraint):** The `flutter` CLI is not installed in this sandbox, so `dart format` / `flutter analyze` / `flutter test` have not been executed on these edits; CI is the authority.

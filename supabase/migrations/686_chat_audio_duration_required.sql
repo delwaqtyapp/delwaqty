@@ -45,7 +45,6 @@ BEGIN
 END
 $scan686$;
 
-
 CREATE OR REPLACE FUNCTION public.chat_messages_guard_audio_duration()
  RETURNS trigger
  LANGUAGE plpgsql
@@ -72,6 +71,7 @@ END;
 $function$;
 
 REVOKE ALL ON FUNCTION public.chat_messages_guard_audio_duration() FROM PUBLIC, anon, authenticated;
+
 DROP TRIGGER IF EXISTS trg_chat_messages_guard_audio_duration ON public.chat_messages;
 CREATE TRIGGER trg_chat_messages_guard_audio_duration
   BEFORE INSERT OR UPDATE ON public.chat_messages
@@ -84,9 +84,9 @@ BEGIN
   )) > 0, '686: chat_messages_guard_audio_duration is not the 686 body';
   ASSERT EXISTS (
     SELECT 1 FROM pg_trigger
-    WHERE tgname = 'trg_chat_messages_guard_audio_duration'
-    AND tgrelid = 'public.chat_messages'::regclass
-    AND NOT tgisinternal
+      WHERE tgname = 'trg_chat_messages_guard_audio_duration'
+      AND tgrelid = 'public.chat_messages'::regclass
+      AND NOT tgisinternal
   ), '686: trg_chat_messages_guard_audio_duration was not created';
 END
 $post686$;

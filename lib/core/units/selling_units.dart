@@ -117,15 +117,7 @@ const List<int> weightLadderGrams = <int>[
 ];
 
 /// The money ladder (EGP), from the market study.
-const List<double> moneyLadderEgp = <double>[
-  5,
-  10,
-  15,
-  20,
-  25,
-  50,
-  100,
-];
+const List<double> moneyLadderEgp = <double>[5, 10, 15, 20, 25, 50, 100];
 
 /// Default minimum money amount per product (EGP), from the study.
 /// Merchant-changeable (`products.min_money_amount`).
@@ -222,8 +214,9 @@ double totalPrice({
   required SellingUnitConfig unit,
   required double pricePerBaseUnit,
   required int quantity,
-}) =>
-    roundEgp(unitPrice(unit: unit, pricePerBaseUnit: pricePerBaseUnit) * quantity);
+}) => roundEgp(
+  unitPrice(unit: unit, pricePerBaseUnit: pricePerBaseUnit) * quantity,
+);
 
 /// Whether [unit] is a valid row for a product whose base unit kind is
 /// [baseUnitKind]. A money row is only valid on a weight-base product

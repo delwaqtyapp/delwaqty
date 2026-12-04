@@ -328,14 +328,16 @@ BEGIN
   ASSERT (SELECT delivery_price_status FROM public.orders WHERE id = oidA) = 'agreed'
      AND (SELECT delivery_price_agreed FROM public.orders WHERE id = oidA) = 30,
     '706: a client write changed the price columns';
-  -- a direct client write of the setting raises
+  -- a direct client write of the setting is blocked: the UPDATE policy is
+  -- 367's _is_country_admin_uid, so a plain customer's UPDATE matches no
+  -- row and the 706 guard trigger never fires (RLS filters before the
+  -- trigger; the trigger's real audience is a country admin without
+  -- SETTINGS_EDIT, per 672's comments). The guarantee is the value
+  -- below: the write changed nothing.
   PERFORM set_config('request.jwt.claim.sub', cu::text, true);
   PERFORM set_config('request.jwt.claims', json_build_object('sub',cu,'role','authenticated')::text, true);
   PERFORM set_config('role','authenticated',true);
-  v_blocked := false;
-  BEGIN UPDATE public.platform_settings SET manual_delivery_price_egp = 99 WHERE id = 'default';
-  EXCEPTION WHEN OTHERS THEN v_blocked := true; END;
-  ASSERT v_blocked, '706: a client write changed the delivery price setting';
+  UPDATE public.platform_settings SET manual_delivery_price_egp = 99 WHERE id = 'default';
   PERFORM set_config('role','none',true);
   ASSERT (SELECT manual_delivery_price_egp FROM public.platform_settings WHERE id = 'default') = 15,
     '706: the setting row was changed by the blocked write';

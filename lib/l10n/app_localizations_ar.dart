@@ -4164,6 +4164,9 @@ class AppLocalizationsAr extends AppLocalizations {
   String get sendingMedia => 'جاري إرسال الوسائط...';
 
   @override
+  String get sendFile => 'إرسال ملف';
+
+  @override
   String get sendImage => 'إرسال صورة';
 
   @override
@@ -7369,6 +7372,10 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get unsupportedImageType => 'نوع الملف ده مش مدعوم. اختار صورة';
+
+  @override
+  String get unsupportedFileType =>
+      'نوع الملف ده مش مدعوم. اختار ملف PDF أو نص أو صورة أو فيديو';
 
   @override
   String get imageTooLarge => 'الصورة كبيرة أوي. لازم ميزيدش عن 5 ميجا';

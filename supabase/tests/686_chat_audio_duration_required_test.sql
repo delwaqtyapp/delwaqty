@@ -94,6 +94,32 @@ begin
   end;
   reset role;
   assert v_err is null, '686: text must pass: ' || coalesce(v_err,'');
+
+  -- 7. a null duration_ms is rejected (key present, value null)
+  perform set_config('request.jwt.claims', json_build_object('sub',c,'role','authenticated')::text, true);
+  perform set_config('request.jwt.claim.sub', c::text, true);
+  set local role authenticated;
+  begin
+    insert into public.chat_messages(room_id,sender_id,message,message_type,audio_url,meta_data)
+      values (rm,c,'voice','audio','chat_attachments/x.m4a','{"duration_ms":null}'::jsonb);
+    v_err := null;
+  exception when others then v_err := sqlerrm;
+  end;
+  reset role;
+  assert v_err = 'AUDIO_DURATION_REQUIRED', '686: null duration must be rejected, got ' || coalesce(v_err,'success');
+
+  -- 8. a non-numeric duration_ms is rejected (no cast error)
+  perform set_config('request.jwt.claims', json_build_object('sub',c,'role','authenticated')::text, true);
+  perform set_config('request.jwt.claim.sub', c::text, true);
+  set local role authenticated;
+  begin
+    insert into public.chat_messages(room_id,sender_id,message,message_type,audio_url,meta_data)
+      values (rm,c,'voice','audio','chat_attachments/x.m4a','{"duration_ms":"abc"}'::jsonb);
+    v_err := null;
+  exception when others then v_err := sqlerrm;
+  end;
+  reset role;
+  assert v_err = 'AUDIO_DURATION_REQUIRED', '686: non-numeric duration must be rejected, got ' || coalesce(v_err,'success');
 end
 $test$;
 rollback;

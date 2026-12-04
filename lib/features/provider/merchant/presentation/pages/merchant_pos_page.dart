@@ -21,6 +21,7 @@ import 'package:delwaqty/features/provider/merchant/domain/pos_product_lookup.da
 import 'package:delwaqty/features/provider/merchant/merchant_module.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/pages/barcode_scanner_page.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/providers/merchant_providers.dart';
+import 'package:delwaqty/features/provider/merchant/presentation/pages/pos_sales_history_sheet.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/shared/widgets/app_shell.dart';
 
@@ -229,6 +230,18 @@ class _MerchantPosPageState extends ConsumerState<MerchantPosPage> {
             ? AppColors.errorLight
             : AppColors.successLight,
       ),
+    );
+  }
+
+  /// Today's sales for this shop, newest first, in a bottom sheet.
+  /// Read-only for now: the void button (returns flow) arrives with the
+  /// receipt+void PR, after money fix 692 merges (PMO D2). Reopening the
+  /// sheet re-reads the list.
+  Future<void> _showSalesHistory(String merchantId) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => PosSalesHistorySheet(merchantId: merchantId),
     );
   }
 
@@ -443,6 +456,15 @@ class _MerchantPosPageState extends ConsumerState<MerchantPosPage> {
       appBar: AppBar(
         title: Text(l10n.posCashier),
         actions: [
+          IconButton(
+            tooltip: l10n.posSalesHistory,
+            icon: const Icon(Icons.receipt_long_rounded),
+            onPressed: () async {
+              final id = await ref.read(providerMerchantIdProvider.future);
+              if (!mounted) return;
+              _showSalesHistory(id);
+            },
+          ),
           IconButton(
             tooltip: l10n.posScanBarcode,
             icon: const Icon(Icons.qr_code_scanner_rounded),

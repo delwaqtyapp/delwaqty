@@ -4564,3 +4564,50 @@ The finding is a wording bug, not a behaviour bug: the captain's mental model ("
 ### Consequences
 - Dart-only change: no migration, no rollback, no pgTAP test.
 - **Pending Verification (Environment Constraint):** The `flutter` CLI is not installed in this sandbox, so `dart format` / `flutter analyze` / `flutter test` have not been executed on these edits; CI is the authority.
+
+---
+
+## ADR-R4-M06: Stock has one rule — zero stock means not available (732)
+
+**Date:** 2026-12-04
+**Status:** Accepted
+**Deciders:** R4-MERCHANT build team (gaps/features)
+
+### Context
+Round 4 (merchant): stock lies two ways. Zeroing stock from the stock
+screen hides the product, while a new zero-stock product stays visible
+"available"; and the stock screen reads 9 while the true stock is 7.
+Root cause, verified in the code: the baseline trigger
+`trg_auto_sync_product_inventory` fires only on `UPDATE OF is_available`,
+so it never runs when `create_order` decrements
+`products.stock_quantity` — the inventory row goes stale. And it copies
+`is_available` into the inventory row, so a product created with stock 0
+(the column default) is born "available" in both tables.
+
+### Decision
+- The trigger becomes `BEFORE INSERT OR UPDATE OF stock_quantity,
+  is_available` on `products` (function `auto_sync_product_inventory`,
+  same name): it forces `is_available=false` when stock hits 0 (and is
+  not unlimited), and it syncs the inventory row (stock + is_in_stock) on
+  every stock or availability change.
+- The trigger never turns availability back on by itself: a deliberately
+  hidden product stays hidden when its stock changes. The stock RPCs
+  (`set_stock_absolute` / `adjust_stock`, 617) set `is_available`
+  explicitly when they restock.
+- The NULL-stock (unlimited) convention is unchanged: an unlimited
+  product still seeds its inventory row at 50, as the old trigger did.
+- One-time backfill makes every existing row pair agree; it is one-way
+  by design (it only fixed rows that disagreed).
+- This is the display/count inconsistency only. The missing stock field
+  in the product form (V1-002) belongs to the quick-fixes team and is not
+  duplicated here.
+
+### Consequences
+- The stock screen, the merchant products list and the customer listing
+  now agree: a zero-stock product is out of stock everywhere, and the
+  count an order decrements is the count the stock screen shows.
+- The availability switch on the merchant products page cannot enable a
+  zero-stock product any more (the trigger forces it back; the page
+  re-reads and shows it unavailable). The merchant's recourse is to
+  restock from the stock screen. A small "restock first" hint on that
+  switch is a possible follow-up, not part of this fix.

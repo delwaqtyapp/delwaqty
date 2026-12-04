@@ -14852,6 +14852,12 @@ abstract class AppLocalizations {
   /// **'We couldn\'t load this product\'s photos. Retry before editing them.'**
   String get productImagesLoadFailed;
 
+  /// No description provided for @productImagesSaveFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'We couldn\'t save the product\'s photos. Please save again.'**
+  String get productImagesSaveFailed;
+
   /// No description provided for @productImagesAdd.
   ///
   /// In en, this message translates to:

@@ -307,6 +307,7 @@ jobs:
           -f supabase/tests/477_verified_badge_test.sql
           -f supabase/tests/479_storefront_guarded_fields_test.sql
           -f supabase/tests/480_badge_auto_clear_test.sql
+          -f supabase/tests/682_merchant_rating_zero_default_test.sql
           -f supabase/tests/481_document_locks_and_badge_status_test.sql
           -f supabase/tests/478_identity_documents_policies_test.sql
           -f supabase/tests/523_admin_write_permissions_test.sql

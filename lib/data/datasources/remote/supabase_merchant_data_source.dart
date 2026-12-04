@@ -6,6 +6,7 @@ import 'package:delwaqty/services/logger/app_logger.dart';
 import 'package:delwaqty/data/datasources/remote/postgrest_escape.dart';
 import 'package:delwaqty/features/customer/commerce/domain/entities/merchant.dart';
 import 'package:delwaqty/features/customer/commerce/domain/entities/search_filter.dart';
+import 'package:delwaqty/features/customer/commerce/domain/services/merchant_open_now.dart';
 
 final supabaseMerchantDataSourceProvider = Provider<SupabaseMerchantDataSource>(
   (ref) {
@@ -235,7 +236,13 @@ Merchant? parseMerchantRow(Map<String, dynamic> row) {
     description: row['description'] as String?,
     isVerified: (row['status'] as String?) == 'active',
     isFeatured: (row['is_featured'] as bool?) ?? false,
-    isOpenNow: (row['is_open'] as bool?) ?? false,
+    isOpenNow: merchantOpenNow(
+      isOpenFlag: (row['is_open'] as bool?) ?? false,
+      address: row['address'] as String?,
+      // No schedule source on this path yet (V3-001 overlay): null keeps
+      // the 398 "unconstrained" behaviour; the address rule still applies.
+      scheduleOpen: null,
+    ),
     deliveryFee: (row['delivery_fee'] as num?)?.toDouble(),
     minimumOrder: (row['min_order'] as num?)?.toDouble(),
     estimatedDeliveryMinutes: (row['delivery_time_min'] as num?)?.toInt(),

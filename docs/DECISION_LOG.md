@@ -4520,3 +4520,58 @@ An end-to-end A-to-Z audit of the Customer App surfaced widespread state-lifecyc
 ### Consequences
 - A region or place search containing `, ( ) " % _ \` now returns literal matches instead of a 400 or a widened filter.
 - No API, UI, migration, or behaviour change beyond the escaping; CI runs the new tests.
+
+---
+
+## ADR-141: V1-047 + v3-003 — new stores start unrated (0); incomplete shops never show open
+
+**Date:** 2026-12-04
+**Status:** Accepted
+**Deciders:** QUICK-FIXES build team (gaps/features coordinator)
+
+### Context
+Every new store was auto-provisioned with rating 5.0
+(`_provision_business_target` wrote 5.0 into both the merchants and the
+service_providers INSERT), so the SIM TEST SHOP, the zz-demo shops and
+ShowMasr showed "5.0 stars" with 0 reviews and 0 orders. The same
+incomplete shop also showed as open with no address and no hours. The
+prepared v3-003 patch was written against a future tree (V3-001 helper,
+newer checkout page) and did not apply to live master: the
+`merchantOpenNow` helper and the checkout open-check do not exist there.
+
+### Decision
+- **Migration 682** (from the prepared patch, verbatim): redefines
+  `_provision_business_target` so both INSERTs write `0.0`, and corrects
+  live rows whose 5.0 was never earned (`rating = 5.0 AND total_reviews = 0`
+  / `rating_count = 0`). A real 5.0 earned from reviews is untouched.
+  The migration pins the live 438 body by md5 and aborts on drift; the DB
+  keeper re-verifies the pin against prod before applying. Rollback +
+  pgTAP test ship with it; the test is wired into `ci.yml`.
+- **New `merchantOpenNow` helper** with the address rule added, but the
+  schedule semantics of 398 PRESERVED (no schedule rows = unconstrained):
+  the V3-001 schedule overlay is not on master, so null-means-closed
+  would close every schedule-less merchant. The schedule half of V3-003
+  flips when the overlay lands (noted in the helper's doc comment).
+- **Single funnel:** `parseMerchantRow` (every merchant read goes through
+  it) now computes `isOpenNow` via the helper with `scheduleOpen: null`.
+  No checkout change: no open-check exists on master.
+- **No migration-number collision:** 682 is free on live master (max 675)
+  and no open PR claims it.
+
+### Rationale
+- The fake rating is a server-side provisioning lie, so the fix belongs in
+  the provisioning function + a data correction, not in the UI.
+- Porting the patch's null-means-closed schedule rule without a schedule
+  source would have closed every legitimate schedule-less shop.
+
+### Consequences
+- Unit tests for the helper and for `parseMerchantRow` (address rule)
+  ship in this PR; the pgTAP test covers the migration.
+  `flutter analyze` / `flutter test` are CI's authority: this PR was built
+  API-only (no local clone execution after the execution-risk check) and
+  local `flutter` runs were not performed.
+- ASSUMED (not independently verifiable API-only): the 682 preimage pin
+  (md5 `dca21b5c4058f0922a35b426308b2312`, length 3365) matches the live
+  prod function body. VERIFIED at file level: migration 438 writes 5.0 in
+  both branches. The migration aborts on drift, and the DB keeper
+  re-verifies the pin before any apply.

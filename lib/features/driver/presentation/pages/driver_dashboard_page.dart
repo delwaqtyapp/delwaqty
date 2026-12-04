@@ -335,6 +335,17 @@ class _OnlineHeader extends ConsumerWidget {
     final theme = Theme.of(context);
     final onlineState = ref.watch(driverOnlineProvider(profile.id));
     final isOnline = onlineState.value ?? false;
+    // 716: the switch card used to claim "ready for orders" whenever the
+    // captain was online, even while dispatch skipped him (deliveries off,
+    // no vehicle, unverified, no GPS). Only downgrade the claim when the
+    // server says so; while the read is loading or failed, keep the old
+    // optimistic text instead of flickering.
+    final readinessAsync = ref.watch(
+      driverDispatchReadinessProvider(profile.id),
+    );
+    final readySubtitle = (readinessAsync.asData?.value.eligible ?? true)
+        ? l10n.onlineReadyForOrders
+        : l10n.notReceivingOrders;
 
     ref.listen<AsyncValue<bool>>(driverOnlineProvider(profile.id), (
       prev,
@@ -391,9 +402,7 @@ class _OnlineHeader extends ConsumerWidget {
                   ),
                 ),
                 Text(
-                  isOnline
-                      ? l10n.onlineReadyForOrders
-                      : l10n.offlineTapToGoOnline,
+                  isOnline ? readySubtitle : l10n.offlineTapToGoOnline,
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: theme.colorScheme.onPrimary.withValues(alpha: 0.85),
                   ),

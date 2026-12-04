@@ -15,6 +15,7 @@ import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
 import 'package:delwaqty/features/customer/delivery/presentation/providers/delivery_providers.dart';
 import 'package:delwaqty/features/customer/delivery/domain/entities/delivery_order.dart';
 import 'package:delwaqty/features/customer/driver/domain/entities/ride_offer.dart';
+import 'package:delwaqty/features/customer/driver/domain/entities/driver_stats.dart';
 import 'package:delwaqty/features/customer/driver/presentation/providers/dispatch_providers.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/shared/widgets/app_shell.dart';
@@ -203,12 +204,16 @@ class _DeliveryHubBodyState extends ConsumerState<_DeliveryHubBody> {
 
     final statsAsync = ref.watch(driverStatsProvider(_driverId));
     final activeDeliveryAsync = ref.watch(activeDeliveryProvider(_driverId));
+    final readinessAsync = ref.watch(
+      driverDispatchReadinessProvider(_driverId),
+    );
 
     return RefreshIndicator(
       onRefresh: () async {
         ref.invalidate(driverStatsProvider(_driverId));
         ref.invalidate(activeDeliveryProvider(_driverId));
         ref.invalidate(driverCapabilitiesProvider(_driverId));
+        ref.invalidate(driverDispatchReadinessProvider(_driverId));
       },
       child: ListView(
         padding: EdgeInsets.fromLTRB(
@@ -227,6 +232,30 @@ class _DeliveryHubBodyState extends ConsumerState<_DeliveryHubBody> {
             ),
           ),
           const SizedBox(height: 16),
+          readinessAsync.when(
+            data: (readiness) {
+              if (!online || readiness.eligible) {
+                return const SizedBox.shrink();
+              }
+              return Column(
+                children: [
+                  AnimatedFadeIn(
+                    delay: const Duration(milliseconds: 25),
+                    child: _ReadinessCard(
+                      readiness: readiness,
+                      onGoOnline: _goOnline,
+                      onOpenSettings: () =>
+                          _showCapabilitiesSheet(context, ref),
+                      onAddVehicle: () => context.push('/driver/vehicles'),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                ],
+              );
+            },
+            loading: () => const SizedBox.shrink(),
+            error: (_, _) => const SizedBox.shrink(),
+          ),
           activeDeliveryAsync.when(
             loading: () => const SizedBox.shrink(),
             error: (e, _) => _HubErrorCard(
@@ -365,6 +394,12 @@ class _DeliveryHubBodyState extends ConsumerState<_DeliveryHubBody> {
       );
     }
   }
+
+  void _toggleOnline() =>
+      ref.read(driverOnlineProvider(_driverId).notifier).toggle();
+
+  void _goOnline() =>
+      ref.read(driverOnlineProvider(_driverId).notifier).goOnline();
 
   void _showCapabilitiesSheet(BuildContext context, WidgetRef ref) {
     showModalBottomSheet<void>(
@@ -1079,6 +1114,7 @@ class _CapabilitiesBottomSheetState
             maxWeight: _maxWeight,
           );
       ref.invalidate(driverCapabilitiesProvider(widget.driverId));
+      ref.invalidate(driverDispatchReadinessProvider(widget.driverId));
       navigator.pop();
     } catch (e) {
       if (mounted) {
@@ -1107,6 +1143,91 @@ class _HubErrorCard extends StatelessWidget {
             Expanded(child: Text(message)),
             const SizedBox(width: 8),
             TextButton(onPressed: onRetry, child: Text(l10n.retry)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 716: the captain looks "online and ready" while dispatch silently
+/// skips him (accepts_deliveries off, no vehicle, unverified, no GPS).
+/// Name the exact failing check and its fix action instead. Shown only
+/// while online and not eligible; while offline the _OfflineHubHint owns
+/// the message, and while eligible there is nothing to fix.
+class _ReadinessCard extends StatelessWidget {
+  const _ReadinessCard({
+    required this.readiness,
+    required this.onGoOnline,
+    required this.onOpenSettings,
+    required this.onAddVehicle,
+  });
+
+  final DriverDispatchReadiness readiness;
+  final VoidCallback onGoOnline;
+  final VoidCallback onOpenSettings;
+  final VoidCallback onAddVehicle;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    final String message;
+    final String? actionLabel;
+    final VoidCallback? onAction;
+    switch (readiness.firstBlocker) {
+      case 'not_verified':
+        message = l10n.accountNotVerified;
+        actionLabel = null;
+        onAction = null;
+      case 'no_vehicle':
+        message = l10n.noActiveVehicle;
+        actionLabel = l10n.addVehicle;
+        onAction = onAddVehicle;
+      case 'deliveries_off':
+        message = l10n.deliveriesOff;
+        actionLabel = l10n.settings;
+        onAction = onOpenSettings;
+      case 'no_location':
+        message = l10n.locationUnavailable;
+        actionLabel = l10n.goOnline;
+        onAction = onGoOnline;
+      default:
+        message = l10n.notReceivingOrders;
+        actionLabel = null;
+        onAction = null;
+    }
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(
+                  Icons.warning_amber_rounded,
+                  color: theme.colorScheme.error,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    message,
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            if (onAction != null && actionLabel != null) ...[
+              const SizedBox(height: 12),
+              FilledButton.tonalIcon(
+                onPressed: onAction,
+                icon: const Icon(Icons.arrow_forward_rounded, size: 18),
+                label: Text(actionLabel),
+              ),
+            ],
           ],
         ),
       ),

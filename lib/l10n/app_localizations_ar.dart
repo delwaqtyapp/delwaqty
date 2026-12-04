@@ -11895,4 +11895,18 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get storeShareCopied => 'اتنسخ اللينك';
+
+  @override
+
+  @override
+  String get notReceivingOrders => 'أنت متصل بس مش بيوصلك طلبات';
+
+  @override
+  String get accountNotVerified => 'حسابك لسه مش موثّق';
+
+  @override
+  String get noActiveVehicle => 'مفيش مركبة نشطة';
+
+  @override
+  String get deliveriesOff => 'التوصيل مقفول';
 }

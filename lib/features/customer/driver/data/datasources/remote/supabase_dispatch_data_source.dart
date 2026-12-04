@@ -115,6 +115,21 @@ class SupabaseDispatchDataSource {
     );
   }
 
+  /// Dispatch readiness (migration 716): the driver-level half of the
+  /// dispatch_delivery (011) predicate. Vehicle category and radius are
+  /// per-ride and are not evaluated server-side here.
+  Future<DriverDispatchReadiness> getDispatchReadiness(
+    String driverId,
+  ) async {
+    final map = _checkRpc(
+      await _client.rpc(
+        'get_driver_dispatch_readiness',
+        params: {'p_driver_id': driverId},
+      ),
+    );
+    return DriverDispatchReadiness.fromJson(map);
+  }
+
   Future<List<DriverEarning>> getEarnings(
     String driverId, {
     int limit = 30,

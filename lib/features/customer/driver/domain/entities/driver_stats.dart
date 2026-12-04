@@ -92,3 +92,41 @@ class DriverEarningsSummary {
     currency: 'EGP',
   );
 }
+
+/// Dispatch readiness (migration 716): the driver-level half of the
+/// dispatch_delivery (011) predicate, read live from
+/// get_driver_dispatch_readiness. [eligible] means dispatch can offer this
+/// captain a delivery ride; [firstBlocker] names the first failing check
+/// ('offline', 'not_verified', 'no_vehicle', 'deliveries_off',
+/// 'no_location') or is null when eligible. Vehicle category match and
+/// radius are per-ride and are not evaluated here.
+class DriverDispatchReadiness {
+  const DriverDispatchReadiness({
+    required this.eligible,
+    required this.online,
+    required this.verified,
+    required this.hasActiveVehicle,
+    required this.acceptsDeliveries,
+    required this.hasLocation,
+    this.firstBlocker,
+  });
+
+  factory DriverDispatchReadiness.fromJson(Map<String, dynamic> json) =>
+      DriverDispatchReadiness(
+        eligible: json['eligible'] as bool? ?? false,
+        online: json['online'] as bool? ?? false,
+        verified: json['verified'] as bool? ?? false,
+        hasActiveVehicle: json['has_active_vehicle'] as bool? ?? false,
+        acceptsDeliveries: json['accepts_deliveries'] as bool? ?? false,
+        hasLocation: json['has_location'] as bool? ?? false,
+        firstBlocker: json['first_blocker'] as String?,
+      );
+
+  final bool eligible;
+  final bool online;
+  final bool verified;
+  final bool hasActiveVehicle;
+  final bool acceptsDeliveries;
+  final bool hasLocation;
+  final String? firstBlocker;
+}

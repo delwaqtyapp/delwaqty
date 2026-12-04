@@ -22,6 +22,8 @@ abstract interface class DispatchRepository {
 
   Future<DriverEarningsSummary> getEarningsSummary(String driverId);
 
+  Future<DriverDispatchReadiness> getDispatchReadiness(String driverId);
+
   Future<List<DriverEarning>> getEarnings(
     String driverId, {
     int limit = 30,

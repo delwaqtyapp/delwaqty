@@ -28,6 +28,14 @@ final driverEarningsSummaryProvider =
     FutureProvider.family<DriverEarningsSummary, String>((ref, id) {
       return ref.watch(dispatchRepositoryProvider).getEarningsSummary(id);
     });
+
+/// Dispatch readiness (migration 716): why this captain does (or does not)
+/// receive delivery offers. The hub and the dashboard read it; a failed
+/// read hides the card instead of blocking the page.
+final driverDispatchReadinessProvider =
+    FutureProvider.family<DriverDispatchReadiness, String>((ref, id) {
+      return ref.watch(dispatchRepositoryProvider).getDispatchReadiness(id);
+    });
 final driverLivePositionProvider = StateProvider.family<Position?, String>(
   (ref, id) => null,
 );

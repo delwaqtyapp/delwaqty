@@ -71,7 +71,7 @@ INSERT INTO public.reviews(merchant_id, product_id, user_id, rating)
 INSERT INTO public.favorites(user_id, product_id)
   SELECT customer_id, p_a_id FROM t726;
 INSERT INTO public.merchant_ledger(merchant_id, order_id, entry_type, amount, currency)
-  SELECT m_a_id, o_a_id, 'sale', 200, 'EGP' FROM t726;
+  SELECT m_a_id, o_a_id, 'credit', 200, 'EGP' FROM t726;
 INSERT INTO public.merchant_payout_requests(merchant_id, amount, currency, status, requested_by)
   SELECT m_a_id, 50, 'EGP', 'pending', owner_id FROM t726;
 INSERT INTO public.orders(id, user_id, merchant_id, status, payment_status, payment_method,

@@ -26,6 +26,31 @@ namespace Delwaqty.Pos.Core.Tests
         }
 
         [Fact]
+        public void Discount_Never_Exceeds_The_Subtotal()
+        {
+            var s = new SaleBuilder();
+            s.AddLine(Line("زيت", 1, 45));
+            s.SetDiscount(100);
+            Assert.Equal(45, s.DiscountAmount); // clamped, like the server (631)
+            Assert.Equal(0, s.Total);
+            s.SetDiscount(10);
+            Assert.Equal(10, s.DiscountAmount);
+            Assert.Equal(35, s.Total);
+        }
+
+        [Fact]
+        public void A_Rejected_Transfer_Reference_Is_Kept_On_The_Payment()
+        {
+            var s = new SaleBuilder();
+            s.AddLine(Line("زيت", 1, 100));
+            s.AddPayment("instapay", 100);
+            s.NoteDroppedTransferRef("instapay", "12");
+            Assert.Equal("12", s.Payments[0].DroppedTransferRef);
+            Assert.Null(s.Payments[0].TransferRef); // nothing was sent
+            s.NoteDroppedTransferRef("cash", "12"); // no cash payment: no-op
+        }
+
+        [Fact]
         public void Split_Cash_And_Deferred_Requires_Customer()
         {
             var s = new SaleBuilder();

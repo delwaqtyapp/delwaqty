@@ -2680,7 +2680,7 @@ Every delivered APK was ~420 MB (debug, fat ABI). That blocked internal distribu
 **Deciders:** Lead Software Architect (autonomous, per user mandate)
 
 ### Context
-The OpenCode configuration pointed `provider.omniroute` at `http://localhost:20128/v1` but the OmniRoute server was never running, no provider connections were configured, and the default model `omniroute/mcode/mimo-auto` returned **HTTP 401 (No active credentials for provider: mcode)** — meaning the working OpenCode model config was actually broken. The laptop also had a valid OpenRouter key (`sk-or-v1-435…`) stashed only inside a stale `oxalpha` provider block in `opencode.json`.
+The OpenCode configuration pointed `provider.omniroute` at `http://localhost:20128/v1` but the OmniRoute server was never running, no provider connections were configured, and the default model `omniroute/mcode/mimo-auto` returned **HTTP 401 (No active credentials for provider: mcode)** — meaning the working OpenCode model config was actually broken. The laptop also had a valid OpenRouter key (`[REDACTED]…`) stashed only inside a stale `oxalpha` provider block in `opencode.json`.
 
 ### Decision
 1. **Run OmniRoute v3.8.50 locally as the AI gateway** (`~/.omniroute` data dir), started by `E:\app\devtools\start-omniroute.ps1` with a Startup shortcut (auto-recovery on login; script is idempotent — skips if port 20128 already listens).
@@ -2698,7 +2698,7 @@ The OpenCode configuration pointed `provider.omniroute` at `http://localhost:201
 ### Consequences
 - `curl http://localhost:20128/v1/models` (Bearer gateway key) → 200, **1796 models**; chat completions succeed on `auto/best-coding` & friends.
 - `omniroute health` = healthy; providers all `active`.
-- OpenCode now uses `omniroute/auto/best-coding` by default; the gateway key `sk-f6ed4d7ee178e258-1a3aa6-12a74cb1` in `opencode.json` is unchanged and valid.
+- OpenCode now uses `omniroute/auto/best-coding` by default; the gateway key `[REDACTED]` in `opencode.json` is unchanged and valid.
 - Autostart is machine-local (Startup folder) — re-create it if the laptop profile path changes.
 - Android APK OOM (dexing) remains an independent dev-ops backlog item; untouched here.
 

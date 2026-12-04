@@ -4682,6 +4682,66 @@ the preload list covered weights the theme uses less.
   API-only (no local clone execution after the execution-risk check) and
   local `flutter` runs were not performed.
 
+
+---
+
+## ADR-155: Closed support rooms reopen only through an audited admin RPC (R4-03, migration 681)
+
+**Date:** 2026-12-04
+**Status:** Accepted
+**Deciders:** R4-CHAT build team
+
+### Context
+Round 4 (live 2026-12-04) proved any participant could silently reopen a closed support room with a direct UPDATE (`is_active=true`): no audit row, no notification, and the old `auto_delete_at` kept ticking. The fixup trigger (521) froze `status`/`closed_at`/assignment for non-admins but never mentioned `is_active`.
+
+### Decision
+- **The reopen freeze covers admins too, not just non-admins.** No shipped flow reopens by direct update (verified: no reopen UI or code path; closes set `is_active=false` only), and an admin silent reopen is the same hole with a different caller. Server paths that legitimately write the flag (SECURITY DEFINER RPCs, cron, service role) already pass the trigger through unchanged.
+- **Reopening is an admin-in-scope act via `reopen_support_chat`, never a participant act.** A participant who needs help again opens a new room (the existing `createRoom` flow). The RPC reassigns the room to the reopening admin (`status='assigned'`).
+- **Reopen clears `auto_delete_at`.** A reopened room starts a fresh lifecycle; keeping the old purge deadline would silently delete a live conversation on its old schedule.
+- **Reopen notifies every other participant** (AR/EN via `_notify_user`, deep link to the room), not just the customer as the close does — the reopen affects all of them.
+- **Order rooms never reopen** (`ORDER_CHAT_CLOSED`): their close is terminal by rule (delivered+rated / cancelled / 1-day).
+
+### Rationale
+- Freezing only non-admins would have left the exact R4-03 repro available to any admin's direct update, and the admin close path already has an audited RPC to mirror.
+- Clearing `auto_delete_at` instead of preserving it follows the finding: the stale deadline was part of the harm, not neutral state.
+
+### Consequences
+- Any client (including old app versions) that tries `is_active=true` on a closed room now silently keeps the room closed; the only reopen is the RPC.
+- Migration 681 + rollback + pgTAP test `681_chat_support_reopen_guard_test.sql`; pre-image pinned (521 body md5 `ced7f493387fc49529a33a1d4ede33f5`, length 596, computed from the 521 file text — the security reviewer must confirm it against live prod before applying).
+
+---
+
+### Fix — 2026-12-04 (rebase onto master 282f1f35; B1b)
+
+- pgTAP red was two bugs, both reproduced on a local faithful CI database
+  (supabase/postgres 15.20, all 354 master migrations + 681): (1) the 681
+  test fixture never established a closed room — the baseline insert
+  triggers rewrite it (`fixup_insert` forces `status='open'` + clears the
+  assignment/close time, then `auto_route` assigns it), so the section-1/2
+  asserts read the trigger's rewrite, not the freeze; fixed in the test by
+  forcing the closed state after insert with the JWT cleared. (2) The 681
+  freeze also neutered `reopen_support_chat`'s own UPDATE when
+  `session_user` is the function owner (psql as postgres, pg_cron) — behind
+  PostgREST the definer bypass passes through, but not there; fixed in the
+  migration with a transaction-local `chat.reopen_via_rpc` flag (same
+  pattern as `storage.allow_delete_query`), set/cleared by the RPC around
+  its UPDATE and checked by the trigger.
+- ADR-139 → ADR-146 → ADR-155: the entry was ADR-139 originally, then
+  ADR-146 on the rebase onto master 282f1f35 because master already has a
+  different ADR-139 (Batch 1 theme tokens). It is ADR-155 now because
+  ADR-146 is also claimed by #565 (W-fix follow-up), which is head-frozen
+  with green CI + 3/3 GO and cannot move — so #522 renumbers before its
+  review trio. ADR-155 was verified free live 2026-12-04: master max is
+  ADR-144, and every open PR claiming ADR-145–154 was checked
+  (145: #563/#579/#580/#587/#606; 146: #565/#581/#583/#593; 147: #570/#582/#590;
+  148: #585/#588; 149: #586/#594; 150: #589/#592; 151: #604/#605/#607;
+  152: #608; 153: #542; 154: #523) — 155 is the lowest free number above
+  master's max that no open PR claims.
+- Merge order: #522 merges FIRST. #551 (683) rewrites the same
+  `chat_rooms_fixup_update` with the same pre-image pin; it must re-anchor
+  onto 681's post-image and carry the `chat.reopen_via_rpc` flag forward,
+  or its rewrite would drop the flag and break the reopen RPC again.
+
 ---
 
 ## ADR-165: Admin hierarchy enforcement — per-permission appointment rights (migration 744)

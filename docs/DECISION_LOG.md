@@ -4520,3 +4520,26 @@ An end-to-end A-to-Z audit of the Customer App surfaced widespread state-lifecyc
 ### Consequences
 - A region or place search containing `, ( ) " % _ \` now returns literal matches instead of a 400 or a widened filter.
 - No API, UI, migration, or behaviour change beyond the escaping; CI runs the new tests.
+---
+
+## ADR-147: A delivery offer stays open 45 seconds (R4-CAP-12)
+
+**Date:** 2026-12-04
+**Status:** Accepted
+**Deciders:** R4-CAPTAIN build team
+
+### Context
+Round 4 (captain team, live on prod 2026-12-04): a delivery offer gives the captain 20 seconds to read it and decide — and it hides both addresses until he accepts. 20 seconds is not enough to read the offer, check the area and decide, so offers expire unseen and the order goes back to searching.
+
+### Decision
+- Migration 685: the offer window is 45 seconds in both places that set it — `_dispatch_delivery_internal` (the INSERT and the re-offer UPDATE) and the `ride_requests.expires_at` column default, so any path creating an offer without an explicit expiry gets 45s too.
+- The address part of the finding is covered by open PR #351 (migration 581, offer RPC returns area-only); this PR is the window extension only.
+- No Dart change: the offer sheet reads the server's `expires_at` for its countdown, so the new window reaches the app with no client change.
+
+### Rationale
+- 45 seconds is long enough to read the offer and the area and decide, and short enough that a non-responding captain does not hold the order hostage — the redispatch loop re-offers to the next captains after expiry.
+- Changing the column default as well as the function keeps the two sources of the window in agreement; the function's explicit values are what dispatch actually uses.
+
+### Consequences
+- Pre-image pinned from the baseline body (md5 3ee9283454543444953d5de41ddd8275, length 4304); the migration aborts on drift and the security reviewer confirms the pin against live prod before apply.
+- **Pending Verification (Environment Constraint):** The `flutter` CLI is not installed in this sandbox, so `dart format` / `flutter analyze` / `flutter test` have not been executed on these edits; CI is the authority.

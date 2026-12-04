@@ -153,7 +153,20 @@ DO $$ DECLARE t record; v jsonb; v_n int; BEGIN
   v := public.admin_purge_demo_merchant(t.m_c_id, 'zz726 demo C');
   ASSERT (v->>'code') = 'LIVE_ORDERS',
     '726E: a pending order must block the purge';
-  UPDATE public.orders SET status = 'cancelled' WHERE id = t.o_c_id;
+  -- Cancel via the cancel_order() RPC (migrations 185/194), not a raw
+  -- UPDATE: orders_guard_sensitive() (migration 390) forbids direct
+  -- pending -> cancelled writes — cancellation is an RPC-only transition
+  -- by design, and the RPC runs SECURITY DEFINER so the guard's
+  -- table-owner bypass applies. The customer owns this order, it is
+  -- still pending, and he has no prior monthly cancels, so the
+  -- allowance rules pass and no suspension fires.
+  PERFORM set_config('request.jwt.claim.sub', t.customer_id::text, true);
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', t.customer_id, 'role', 'authenticated')::text, true);
+  v := public.cancel_order(t.o_c_id, 'zz726 cancel');
+  ASSERT (v->>'ok')::boolean,
+    '726E: the customer must be able to cancel the pending order';
+  PERFORM set_config('request.jwt.claim.sub', t.owner_id::text, true);
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', t.owner_id, 'role', 'authenticated')::text, true);
   v := public.admin_purge_demo_merchant(t.m_c_id, 'zz726 demo C');
   ASSERT (v->>'ok')::boolean,
     '726E: cancelling the live order must unblock the purge';

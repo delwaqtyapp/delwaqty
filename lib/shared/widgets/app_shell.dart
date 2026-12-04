@@ -330,7 +330,11 @@ class _TransparentBottomNav extends StatelessWidget {
       ),
     );
     return wide
-        ? Align(widthFactor: 1, child: SizedBox(width: 520, child: bar))
+        ? Align(
+            widthFactor: 1,
+            heightFactor: 1,
+            child: SizedBox(width: 520, child: bar),
+          )
         : bar;
   }
 }

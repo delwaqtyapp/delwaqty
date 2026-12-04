@@ -81,7 +81,7 @@
                 <Button x:Name="SwitchStaffButton" Content="تغيير الموظف" Click="SwitchStaff_Click"
                         Padding="10,2" Margin="8,0,0,0" VerticalAlignment="Center"
                         DockPanel.Dock="Left" Background="#37474F" Foreground="White"/>
-                <TextBlock x:Name="SyncBadge" Text="غير متصل" Foreground="#FFAB91" VerticalAlignment="Center" DockPanel.Dock="Left">
+                <TextBlock x:Name="SyncBadge" Text="غير متصل" Foreground="#FFAB91" VerticalAlignment="Center" DockPanel.Dock="Left" Cursor="Hand" ToolTip="اضغط لعرض الفواتير">
                     <TextBlock.Style>
                         <!-- Dark pill so the colors set from code (green/orange, gold) stay legible on the day header. Empty text draws no pill. -->
                         <Style TargetType="TextBlock">

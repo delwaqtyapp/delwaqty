@@ -4520,3 +4520,26 @@ An end-to-end A-to-Z audit of the Customer App surfaced widespread state-lifecyc
 ### Consequences
 - A region or place search containing `, ( ) " % _ \` now returns literal matches instead of a 400 or a widened filter.
 - No API, UI, migration, or behaviour change beyond the escaping; CI runs the new tests.
+
+
+---
+
+## ADR-141: Voice messages must carry a positive duration; the server does not measure it (R4-11, migration 686)
+
+**Date:** 2026-12-04
+**Status:** Accepted
+**Deciders:** R4-CHAT build team
+
+### Context
+Round 4 (live 2026-12-04) proved the server stores a voice message with no `duration_ms` at all. The app always stamps the duration (`_stopRecordingSend` measures from `_recordStartedAt`, set whenever a recording starts; the only audio-send path in the app is that one), but the server trusted the sender's claim — including its absence.
+
+### Decision
+- **A BEFORE INSERT OR UPDATE trigger raises `AUDIO_DURATION_REQUIRED` unless `meta_data.duration_ms` is a positive whole-millisecond value.** The duration is still sender-measured: the server cannot know the true length of an uploaded file, so the trigger guarantees the field exists and is sane, not that it is true.
+- **No server-side maximum length here.** R4-02 (no voice max) is the quick-fixes team's voice item; this item only closes the missing-duration hole.
+- **Trigger, not CHECK**, for the same reason as ADR-140: prod already holds a duration-less audio row (the R4 test message), and a CHECK would fail the apply. Existing rows are reported, never rewritten, and keep rendering with no duration label (the pre-existing display for legacy voice notes).
+- **No client change in this PR.** The app already stamps the duration on every reachable voice-send path, so the trigger cannot reject a real in-app send; a client guard for the unreachable null case would be dead code.
+
+### Consequences
+- Migration 686 + rollback + pgTAP test `686_chat_audio_duration_required_test.sql`.
+
+---

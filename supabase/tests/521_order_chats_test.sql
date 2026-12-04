@@ -209,6 +209,11 @@ BEGIN
   IF NOT (v->>'ok')::boolean THEN RAISE EXCEPTION 'rate after delivery failed: %', v; END IF;
   PERFORM set_config('role','none',true);
   IF (SELECT closed_reason FROM public.chat_rooms WHERE id = mroom) IS DISTINCT FROM 'delivered_and_rated' THEN RAISE EXCEPTION 'rating did not close the chat'; END IF;
+  -- 683: reopening a closed room by direct update is frozen for any caller
+  -- with a JWT, so these server-side resets clear the JWT first (auth.uid()
+  -- NULL), exactly like the cron section above. A client reopen stays
+  -- refused; the 683 test proves it.
+  PERFORM set_config('request.jwt.claim.sub', '', true);
   UPDATE public.chat_rooms SET is_active = true, status = 'open', closed_at = NULL, closed_reason = NULL WHERE id = mroom;
   DELETE FROM public.chat_ratings WHERE room_id = mroom;
   IF public._order_chat_close_reason(mroom) IS NOT NULL THEN RAISE EXCEPTION 'unrated chat due after rating removed'; END IF;

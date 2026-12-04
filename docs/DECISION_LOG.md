@@ -4593,3 +4593,43 @@ The finding is a wording bug, not a behaviour bug: the captain's mental model ("
 ### Consequences
 - Dart-only change: no migration, no rollback, no pgTAP test.
 - **Pending Verification (Environment Constraint):** The `flutter` CLI is not installed in this sandbox, so `dart format` / `flutter analyze` / `flutter test` have not been executed on these edits; CI is the authority.
+
+
+---
+
+## ADR-143: A direct-update close stamps itself in the trigger (R4-08, migration 683)
+
+**Date:** 2026-12-04
+**Status:** Accepted
+**Deciders:** R4-CHAT build team
+
+### Context
+Round 4 (live 2026-12-04) proved a direct-update close leaves the room `status='assigned'` with `closed_at` NULL, while the admin close stamps both. The app's own `closeRoom` (support rooms) is a direct UPDATE setting `is_active=false` + `auto_delete_at` — no status, no close time, no unassign — and the fixup trigger froze those very fields for non-admins, so the close could never record its own evidence. Any client, old app version, or raw call can do the same update.
+
+### Decision
+- **The trigger stamps the close.** On a true → false transition it sets `status='closed'`, `closed_at=COALESCE(old, now())`, and clears the assignment — for every caller, admin included, matching `close_support_chat`. Outside a close transition the old freezes stand, so a non-admin still cannot fake a status, a close time, or an assignment with a plain update.
+- **No `closed_by` stamping.** The admin close leaves `closed_by` untouched for support rooms too (it only records it for order rooms), and the order-column guard re-freezes it for non-admins anyway — so this fix stays consistent with the admin close instead of inventing a new field value.
+- **No `auto_delete_at` stamping.** The admin close does not set it either (only the client `closeRoom` does); the purge schedule is out of this item's scope.
+- **Order rooms keep RPC-only close.** The guard trigger runs after this one and re-freezes the close columns for non-admin order rooms, so this change cannot open a direct-close path for them.
+- **Sequencing with 681.** Both migrations rewrite `chat_rooms_fixup_update`; this one is written against the pre-681 body with a 521 pin gate, so it applies cleanly if it lands first. Whichever merges second re-anchors (pin + body) onto the merged function.
+
+### Consequences
+- Migration 683 + rollback + pgTAP test `683_chat_direct_close_stamps_test.sql`.
+
+### Fix — 2026-12-04 (rebase onto master 282f1f35; B1b)
+
+- pgTAP red was the 521 test, not the 683 test: 683's close-stamp fires
+  inside `order_chat_rate` (a direct UPDATE that closes the room), leaving
+  the rated room `status='closed'`; the 521 test's server-side reopen then
+  left a half-open room (`is_active=true`, `status='closed'`) that
+  `_order_chat_close_reason` reads as closed. Fixed in the 521 test by
+  clearing the JWT before the reopen UPDATEs (the pattern #522 added) so
+  the triggers pass through. The 683 test's own fixture had the same class
+  of bug (baseline `fixup_insert` forces `priority='low'`, so the 'high'
+  value never landed); fixed by forcing `priority='high'` after insert
+  with the JWT cleared. Migration 683 unchanged.
+- Merge order: #551 merges SECOND, after #522. Both rewrite
+  `chat_rooms_fixup_update` with the same pre-image pin (`ced7f493…`);
+  after 681 merges, 683 must re-anchor onto 681's post-image and carry the
+  `chat.reopen_via_rpc` flag forward in its rewritten fixup, or the 683
+  rewrite would drop the flag and break `reopen_support_chat`.

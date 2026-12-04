@@ -24,6 +24,11 @@ import 'package:delwaqty/features/provider/merchant/presentation/providers/merch
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/shared/widgets/app_shell.dart';
 
+/// Max pieces per cart line (R4-C09): the server rejects any sale line with
+/// qty above 50 (migration 234 `_price_order_line` INVALID_QUANTITY), so
+/// the cart enforces the same bound per line key before the sale is sent.
+const int _maxPosQtyPerLine = 50;
+
 /// In-store cashier (POS): pick products, build a cart, and complete the
 /// sale through the server-priced pos_create_sale RPC (migration 201).
 /// Pricing, stock decrement and commission all happen server-side; the
@@ -79,6 +84,7 @@ class _MerchantPosPageState extends ConsumerState<MerchantPosPage> {
   /// happened so callers (scan-to-add) report the truth: a cancelled
   /// modifier sheet or a stock limit is NOT an add.
   Future<_ProductAddResult> _onProductTap(Map<String, dynamic> product) async {
+    final l10n = AppLocalizations.of(context);
     final id = product['id'] as String;
     final stock = (product['stock_quantity'] as num?)?.toInt() ?? 0;
     if (_qtyForProduct(id) >= stock) return _ProductAddResult.stockLimited;
@@ -90,6 +96,10 @@ class _MerchantPosPageState extends ConsumerState<MerchantPosPage> {
     }
     if (!mounted) return _ProductAddResult.cancelled;
     if (groups.isEmpty) {
+      if ((_cart[id] ?? 0) >= _maxPosQtyPerLine) {
+        _showSnack(l10n.posErrInvalidQty, isError: true);
+        return _ProductAddResult.cancelled;
+      }
       setState(() => _cart[id] = (_cart[id] ?? 0) + 1);
       return _ProductAddResult.added;
     }
@@ -110,6 +120,10 @@ class _MerchantPosPageState extends ConsumerState<MerchantPosPage> {
           labels.add(o.displayName);
         }
       }
+    }
+    if ((_cart[key] ?? 0) >= _maxPosQtyPerLine) {
+      _showSnack(l10n.posErrInvalidQty, isError: true);
+      return _ProductAddResult.cancelled;
     }
     setState(() {
       _cart[key] = (_cart[key] ?? 0) + 1;
@@ -587,7 +601,8 @@ class _MerchantPosPageState extends ConsumerState<MerchantPosPage> {
                   _cartOptionLabel.remove(lineKey);
                   _cartSurcharge.remove(lineKey);
                 } else {
-                  _cart[lineKey] = qty;
+                  _cart[lineKey] =
+                      qty > _maxPosQtyPerLine ? _maxPosQtyPerLine : qty;
                 }
               }),
               onClear: () => setState(() {
@@ -903,7 +918,8 @@ class _CartPanel extends StatelessWidget {
                                       (p['stock_quantity'] as num?)?.toInt() ??
                                       0;
                                   final cur = cart[line.key] ?? 0;
-                                  if (cur < stock) {
+                                  if (cur < stock &&
+                                      cur < _maxPosQtyPerLine) {
                                     onQtyChanged(line.key, cur + 1);
                                   }
                                 },

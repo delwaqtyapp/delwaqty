@@ -189,6 +189,12 @@ DO $$ DECLARE t record; v jsonb; v_n int; BEGIN
      AND (v->'deleted'->>'products')::int = 1
      AND (v->'deleted'->>'rides')::int = 1,
     '726D: counts must report 1 merchant / 1 order / 1 product / 1 ride';
+  -- Verification reads run as postgres again: the authenticated role has
+  -- no SELECT grant on these tables (that is the point of the RLS
+  -- negative harness), so the counts below would fail with
+  -- "permission denied for table products". The RPC behaviour above was
+  -- already exercised as authenticated; only the read-back changes role.
+  RESET ROLE;
   SELECT count(*) INTO v_n FROM public.merchants WHERE id = t.m_a_id;
   ASSERT v_n = 0, '726D: the merchant row must be gone';
   SELECT count(*) INTO v_n FROM public.products WHERE merchant_id = t.m_a_id;

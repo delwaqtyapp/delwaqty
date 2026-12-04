@@ -3000,6 +3000,14 @@
   "@posErrInvalidQty": {
     "description": "POS: posErrInvalidQty"
   },
+  "posErrMerchantSuspended": "This shop is suspended — selling is stopped. Contact support.",
+  "@posErrMerchantSuspended": {
+    "description": "POS: posErrMerchantSuspended"
+  },
+  "posErrMerchantAccountSuspended": "The shop owner's account is suspended — selling is stopped. Contact support.",
+  "@posErrMerchantAccountSuspended": {
+    "description": "POS: posErrMerchantAccountSuspended"
+  },
   "posScanBarcode": "Scan barcode",
   "@posScanBarcode": {
     "description": "POS: posScanBarcode"

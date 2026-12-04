@@ -103,8 +103,12 @@ class ChatRepositoryImpl implements ChatRepository {
   }
 
   @override
-  Future<List<ChatMessage>> getMessages(String roomId, {int limit = 50}) {
-    return _dataSource.getMessages(roomId, limit: limit);
+  Future<List<ChatMessage>> getMessages(
+    String roomId, {
+    int limit = 50,
+    DateTime? before,
+  }) {
+    return _dataSource.getMessages(roomId, limit: limit, before: before);
   }
 
   @override

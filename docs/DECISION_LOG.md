@@ -4540,3 +4540,52 @@ The finding is a wording bug, not a behaviour bug: the captain's mental model ("
 ### Consequences
 - Dart-only change: no migration, no rollback, no pgTAP test.
 - **Pending Verification (Environment Constraint):** The `flutter` CLI is not installed in this sandbox, so `dart format` / `flutter analyze` / `flutter test` have not been executed on these edits; CI is the authority.
+---
+
+## ADR-143: Chat pagination — the live window is the newest 50, older pages load on demand
+
+**Date:** 2026-12-04
+**Status:** Accepted
+**Deciders:** QUICK-FIXES build team (gaps/features coordinator)
+
+### Context
+Round 4 confirmed live: a 55-message chat showed only messages 001–050;
+the newest 5 never arrived. Both reads capped oldest-first at 50:
+`getMessages` (`.order('created_at').limit(50)`) and `messageStream`
+(the same cap), and the room page reads only the stream.
+
+### Decision
+- **Newest-first window:** `messageStream` now orders `created_at`
+  descending with limit 50 and re-sorts to chronological in the map, so
+  the live window is the NEWEST 50 and downstream still reads
+  oldest-to-newest. `getMessages` takes the same order plus an optional
+  `before` cursor (strictly older than the cursor) for older pages; the
+  repository interface passes it through.
+- **Page-local paging state** in `support_chat_room_page.dart` (not a new
+  provider): `_olderMessages` / `_hasMoreOlder` / `_loadingOlder`, a
+  "Load more" row at the top of the list (existing `l10n.loadMore`), and a
+  pure `mergeChatPages` helper (dedupe by id at the seam). The button shows
+  only outside search and only when an older page can exist (live window
+  full, or older pages already loaded); a short page ends paging.
+- **Failure is visible:** a failed older-page load shows the error in a
+  snackbar and keeps the button for a retry; loaded messages are untouched.
+
+### Rationale
+- The stream must stay the live source (typing, read receipts, new-message
+  follow all hang off it); paging the REST query alongside it is the
+  smallest change that reaches the whole history.
+- Page-local state keeps the change inside the one screen that needs it;
+  no other consumer of `chatMessagesProvider` exists.
+
+### Consequences
+- Unit tests cover `mergeChatPages`. The descending stream order and the
+  `before` cursor are verified by CI + the Round 4 re-test (55-message
+  room), not by a unit test — no fake Supabase query builder exists for
+  them.
+- Known edge: two messages sharing one `created_at` microsecond at the
+  page seam could be skipped by the strict `<` cursor; the merge dedupe
+  covers overlap, not that tie. Timestamps carry microsecond precision,
+  so the risk is negligible.
+  `flutter analyze` / `flutter test` are CI's authority: this PR was built
+  API-only (no local clone execution after the execution-risk check) and
+  local `flutter` runs were not performed.

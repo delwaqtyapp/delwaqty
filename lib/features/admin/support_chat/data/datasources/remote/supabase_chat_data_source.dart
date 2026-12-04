@@ -140,12 +140,21 @@ class SupabaseChatDataSource {
         });
   }
 
-  Future<List<ChatMessage>> getMessages(String roomId, {int limit = 50}) async {
-    final rows = await _client
-        .from('chat_messages')
-        .select()
-        .eq('room_id', roomId)
-        .order('created_at')
+  Future<List<ChatMessage>> getMessages(
+    String roomId, {
+    int limit = 50,
+    DateTime? before,
+  }) async {
+    // Newest-first page: the old oldest-first query returned the FIRST 50
+    // rows, so in a 55-message chat the newest 5 never arrived (Round 4:
+    // 55 sent, only 001-050 visible). With [before] set this is the next
+    // older page (strictly older than the cursor).
+    final base = _client.from('chat_messages').select().eq('room_id', roomId);
+    final filtered = before == null
+        ? base
+        : base.lt('created_at', before.toIso8601String());
+    final rows = await filtered
+        .order('created_at', ascending: false)
         .limit(limit);
     final list = rows.map((r) => ChatMessage.fromJson(r)).toList()
       ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
@@ -231,11 +240,15 @@ class SupabaseChatDataSource {
   }
 
   Stream<List<ChatMessage>> messageStream(String roomId) {
+    // Newest-first window: the old oldest-first query capped the live
+    // stream at the FIRST 50 rows, so the newest messages of a long chat
+    // never arrived (Round 4). The map below re-sorts to chronological
+    // order, so downstream still reads oldest-to-newest.
     return _client
         .from('chat_messages')
         .stream(primaryKey: ['id'])
         .eq('room_id', roomId)
-        .order('created_at')
+        .order('created_at', ascending: false)
         .limit(50)
         .map((rows) {
           final list =

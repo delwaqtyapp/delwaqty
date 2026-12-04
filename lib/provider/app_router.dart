@@ -112,8 +112,7 @@ final providerGoRouterProvider = Provider<GoRouter>((ref) {
       // while the profile is neutral.
       if (isAuth) {
         final profile = ref.read(providerProfileProvider);
-        if (profile.isReady &&
-            !profile.allowsRoute(state.matchedLocation)) {
+        if (profile.isReady && !profile.allowsRoute(state.matchedLocation)) {
           return '/merchant-dashboard';
         }
       }

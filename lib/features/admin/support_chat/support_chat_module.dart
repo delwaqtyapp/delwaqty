@@ -35,6 +35,16 @@ class SupportChatModule extends FeatureModule {
         return SupportChatRoomPage(roomId: roomId);
       },
     ),
+    // 722 (R4-07): close-chat notifications link order rooms here instead of
+    // the support-room path. Same page — it already branches on
+    // roomType == 'order' — reached through the order's own URL.
+    GoRoute(
+      path: '/orders/:orderId/chat/:roomId',
+      builder: (context, state) {
+        final roomId = state.pathParameters['roomId']!;
+        return SupportChatRoomPage(roomId: roomId);
+      },
+    ),
     GoRoute(
       path: '/support/chat-permissions',
       builder: (context, state) => const ChatPermissionsPage(),

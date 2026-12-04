@@ -52,6 +52,34 @@ void main() {
       );
     });
 
+    test('order chat route allows customer and provider only (722)', () {
+      const route = '/orders/order-1/chat/room-2';
+      expect(
+        NotificationChannels.isAllowed(route, context: AppContext.customer),
+        isTrue,
+      );
+      expect(
+        NotificationChannels.isAllowed(route, context: AppContext.provider),
+        isTrue,
+      );
+      expect(
+        NotificationChannels.isAllowed(route, context: AppContext.admin),
+        isFalse,
+      );
+      expect(
+        NotificationChannels.isAllowed(route, context: AppContext.driver),
+        isFalse,
+      );
+      // The decline notification's tracking link resolves in the same apps.
+      expect(
+        NotificationChannels.isAllowed(
+          '/market/orders/order-1/tracking',
+          context: AppContext.customer,
+        ),
+        isTrue,
+      );
+    });
+
     test('allows customer market order and merchant deep links', () {
       expect(
         NotificationChannels.isAllowed(

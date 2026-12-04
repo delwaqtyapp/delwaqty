@@ -6,6 +6,29 @@ void main() {
   group('NotificationRouteResolver', () {
     test('resolve returns the deep link when allowed', () {
       expect(NotificationRouteResolver.resolve(deepLink: '/orders'), '/orders');
+      // 722 (R4-07): the order chat deep link passes through unchanged.
+      expect(
+        NotificationRouteResolver.resolve(
+          deepLink: '/orders/order-1/chat/room-2',
+        ),
+        '/orders/order-1/chat/room-2',
+      );
+      // 722 fix: the decline link is the /market tracking route, which
+      // exists as GoRoute 'orders/:orderId/tracking' under '/market'
+      // (CommerceModule) — a pass-through assertion alone proves no route.
+      expect(
+        NotificationRouteResolver.resolve(
+          deepLink: '/market/orders/order-1/tracking',
+        ),
+        '/market/orders/order-1/tracking',
+      );
+      expect(
+        NotificationRouteResolver.resolve(
+          deepLink: '/orders/order-1/chat/room-2',
+          context: AppContext.admin,
+        ),
+        isNull,
+      );
       expect(
         NotificationRouteResolver.resolve(
           deepLink: '/admin/complaints',

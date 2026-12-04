@@ -4540,3 +4540,20 @@ The finding is a wording bug, not a behaviour bug: the captain's mental model ("
 ### Consequences
 - Dart-only change: no migration, no rollback, no pgTAP test.
 - **Pending Verification (Environment Constraint):** The `flutter` CLI is not installed in this sandbox, so `dart format` / `flutter analyze` / `flutter test` have not been executed on these edits; CI is the authority.
+
+## ADR-147: Close-chat and decline notifications link to the order, not the support room (R4-07)
+
+### Context
+Round 4 customer testing found close-chat notifications linking order rooms to `/support/room/<roomId>`, and the merchant-decline notification had no deep link at all. Verified on master: `order_chat_close` (521) and `close_support_chat` (521) both notify with deep_link `/support/room/<roomId>` even for order rooms, and `merchant_reject_order` (613) inserts the decline notification without a `deep_link` column. The room page at `/support/room/:roomId` already branches on `roomType == 'order'`, and the app's own order-chat buttons use that route — so the fix is the link semantics, not the page.
+
+### Decision
+- SQL (migration 722): `order_chat_close` links to `/orders/<orderId>/chat/<roomId>`; `close_support_chat` links to the order chat route when `room_type = 'order'` and keeps `/support/room/<roomId>` for support rooms; `merchant_reject_order` gains the deep link `/market/orders/<orderId>/tracking`. Notification copy is untouched (the admin-close copy saying "support chat" for an order room is a separate copy issue, not this finding). Pre-image preconditions pin the old link text (or an already-applied `722:` marker), so drift aborts the migration.
+- Dart: a new GoRoute `/orders/:orderId/chat/:roomId` in `SupportChatModule` renders the same `SupportChatRoomPage` (it already handles order rooms); a `NotificationChannel` for that route in customer/provider contexts pins the route (the broader `/orders` channel already prefix-matches it). The resolver needs no change — 4-segment paths pass through unchanged.
+- pgTAP test 722 closes a merchant room (merchant), a delivery room (admin via `close_support_chat`), and a support room, and rejects a pending order, asserting each notification's deep link. Rollback restores the 521/613 bodies verbatim.
+
+### Rationale
+- A notification tap must land the customer where the notification is about: the order chat for a closed order chat, the order tracking page for a declined order. The support-room path still renders an order room (the page branches), but it shows the wrong context and the wrong back-navigation; the order route is the canonical address for order chats.
+
+### Consequences
+- Tapping a close-chat notification opens the order chat; tapping a decline notification opens order tracking.
+- No API or behaviour change beyond the links; CI runs the new pgTAP test and the new Dart channel/resolver tests.

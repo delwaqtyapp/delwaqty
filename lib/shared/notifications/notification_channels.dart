@@ -77,6 +77,13 @@ class NotificationChannels {
       '/orders',
       contexts: {AppContext.customer, AppContext.provider},
     ),
+    // 722 (R4-07): close-chat notifications link order rooms to this route.
+    // (The '/orders' channel above already prefix-matches it; this entry pins
+    // the route explicitly so it survives any future narrowing of '/orders'.)
+    NotificationChannel(
+      '/orders/:orderId/chat/:roomId',
+      contexts: {AppContext.customer, AppContext.provider},
+    ),
     NotificationChannel(
       '/profile',
       contexts: {AppContext.customer, AppContext.driver, AppContext.provider},

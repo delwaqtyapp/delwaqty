@@ -4540,3 +4540,22 @@ The finding is a wording bug, not a behaviour bug: the captain's mental model ("
 ### Consequences
 - Dart-only change: no migration, no rollback, no pgTAP test.
 - **Pending Verification (Environment Constraint):** The `flutter` CLI is not installed in this sandbox, so `dart format` / `flutter analyze` / `flutter test` have not been executed on these edits; CI is the authority.
+
+## ADR-145: Catalog visibility rule — stock-aware products_public, hide-only triggers (R4-08)
+
+### Context
+Round 4 customer testing found test products visible in the public catalog, including a zero-stock product shown as "available". Root causes, all verified on master: `products_public` (449) passed `products.is_available` through with no stock awareness; `create_order` decrements `products.stock_quantity` and refuses at 0 with `INSUFFICIENT_STOCK`, but nothing ever flipped `is_available` when tracked stock hit 0; `trg_auto_sync_product_inventory` syncs products -> `product_inventory` only, never the reverse; and the view had no rule for test products at all. (The decided-items team's demo-shop removal tool owns deleting demo data; this ADR is only the visibility rule.)
+
+### Decision
+- `products_public` reports `is_available` = stored flag AND tracked stock > 0 (NULL stock = untracked/unlimited, per `create_order`), and excludes products whose `name` or `name_ar` starts with `[TEST]`. Same 16 columns, `security_barrier` kept, grants preserved by `CREATE OR REPLACE VIEW` — the redteam gate (no `stock_quantity` column in the view) still passes.
+- Trigger on `products` (AFTER UPDATE OF `stock_quantity`): hides the product when tracked stock hits 0. Trigger on `product_inventory` (AFTER INSERT/UPDATE OF `stock_quantity, is_in_stock`): hides the product when its inventory row is empty or flagged not in stock. Both hide-only and guarded (the product UPDATE matches 0 rows when already hidden), so the forward sync trigger cannot ping-pong back through them, and a merchant's deliberate hide is never overridden.
+- Backfill hides products that are already empty by either measure. Stock 0 is unorderable today, so this removes dead listings, not sellable ones; a merchant re-enables by editing stock or `is_available`.
+- pgTAP test 715 pins the view shape, the stock-aware availability, the `[TEST]` exclusion, both triggers, hide-only restock behaviour, and merchant re-enable. Rollback restores the 449 view and drops the triggers.
+
+### Rationale
+- The catalog is a promise: a product shown "available" must be orderable. Hiding at the view + trigger level fixes every reader at once (customer app, search, guest menu) instead of patching each UI.
+- Hide-only is the safe direction: it can never accidentally publish a product the merchant meant to keep hidden, and it never fights the merchant's own flag.
+
+### Consequences
+- Zero-stock and `[TEST]` products disappear from the public catalog; merchants re-enable by editing stock or toggling availability.
+- No API, UI, or Dart change; CI runs the new pgTAP test.

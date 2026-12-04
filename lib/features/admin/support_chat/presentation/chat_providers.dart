@@ -74,6 +74,21 @@ final chatMessagesProvider = StreamProvider.family<List<ChatMessage>, String>((
   return repo.messageStream(roomId);
 });
 
+/// Merges an older page (chronological) in front of the live window
+/// (chronological), dropping any id that appears twice. The live window
+/// slides as new messages arrive, so an older page fetched with a `before`
+/// cursor can overlap it by one message at the seam.
+List<ChatMessage> mergeChatPages({
+  required List<ChatMessage> older,
+  required List<ChatMessage> live,
+}) {
+  final seen = <String>{};
+  return [
+    for (final m in [...older, ...live])
+      if (seen.add(m.id)) m,
+  ];
+}
+
 // Single room lookup (for closed/active state, assigned admin, etc.)
 final chatRoomProvider = FutureProvider.family<ChatRoom, String>((
   ref,

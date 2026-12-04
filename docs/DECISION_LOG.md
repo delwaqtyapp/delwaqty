@@ -4520,3 +4520,24 @@ An end-to-end A-to-Z audit of the Customer App surfaced widespread state-lifecyc
 ### Consequences
 - A region or place search containing `, ( ) " % _ \` now returns literal matches instead of a 400 or a widened filter.
 - No API, UI, migration, or behaviour change beyond the escaping; CI runs the new tests.
+
+## ADR-146: The admin live-tracking map reads driver_locations (R4-10)
+
+### Context
+The admin's live-tracking map was empty, but the reason had changed since the exhaustive ADM-010 analysis (which said no captain was online): the test captain DOES have a fresh position (2026-12-04 06:36 UTC, downtown Cairo), but it is written in `driver_locations` while the admin live-tracking data source read `location_updates` — a table nothing writes to any more (0 rows). The fix is not "wait for a position" but "read from the correct table". (The member drawer's own location path, `memberDriverLocationProvider`, already read `driver_locations` — only the live-tracking map screen read the empty table.)
+
+### Decision
+- `SupabaseLocationDataSource`: the read methods (`getActiveDrivers`, `getUserLocations`, `getLatestLocation`) now read `driver_locations` instead of `location_updates`. A `driver_locations` row has no `id`/`user_id`/`recorded_at`, so the mapping is: id = driver id, user = the `drivers` row's `user_id` (two-step lookup, mirroring `memberDriverLocationProvider` — no foreign-key assumption), timestamp = `updated_at`, moving = speed > 0. Malformed rows are skipped, not fatal (same F4 contract). The 6-hour freshness window and the 200-row limit are unchanged.
+- `upsertLocation` / `locationStream` stay on `location_updates` (legacy): nothing in the captain flow writes there and nothing in the admin app reads it any more; changing them would be unverified scope. They are marked as legacy in the class comment.
+- No migration: this is a client read-path fix only.
+- Verified, no change needed: the captain app already broadcasts heading/speed — `DriverOnlineNotifier._renew` passes `position.heading`/`position.speed` to `driver_update_location`, which accepts and stores them. The fresh row's empty heading/speed/ride_id is device data (a stationary fix reports no heading/speed; no active ride), not a code gap.
+
+### Rationale
+- The live table is the one the heartbeat upserts every 45 s; reading the dead table could never show a position no matter how many captains went online.
+- Two-step lookup instead of an embedded PostgREST join: the code does not assume a foreign key from `driver_locations.driver_id` to `drivers.id`, and it matches the pattern the member drawer already uses successfully as the admin.
+
+### Consequences
+- The live-tracking map shows captains with positions newer than 6 hours; a captain whose position is older stays hidden, as before.
+- `driver_locations` keeps only the latest position per driver, so per-user location history is gone (the old table kept history, but nothing wrote it). A historical trail would need a new writer, not a read fix.
+- Overlap note: zones-dispatch holds the ADM-010 area but is BLOCKED (execution-risk) and opened no PR; its diagnosis predates the fresh position. This PR implements the Round 4 finding, not a competing dispatch fix.
+- ADR number note: this is ADR-146 on the assumption that #518 merges as ADR-139, #525 as ADR-140, #558 as ADR-141, #572 as ADR-142, #574 as ADR-143, #578 as ADR-144, and #580 as ADR-145 first; a different merge order only reorders ADRs, the numbers stay unique.

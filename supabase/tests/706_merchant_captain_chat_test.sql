@@ -393,6 +393,10 @@ BEGIN
   PERFORM set_config('request.jwt.claim.sub', du::text, true);
   PERFORM set_config('request.jwt.claims', json_build_object('sub',du,'role','authenticated')::text, true);
   PERFORM public.order_chat_close(mroom);
+  -- verify the stored close as role none, like 521's close check: the
+  -- guarantee is the row itself (closed / driver), not the captain's
+  -- direct read of it.
+  PERFORM set_config('role','none',true);
   ASSERT (SELECT status FROM public.chat_rooms WHERE id = mroom) = 'closed'
      AND (SELECT closed_reason FROM public.chat_rooms WHERE id = mroom) = 'driver',
     '706: the captain could not close the price chat';

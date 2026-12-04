@@ -4520,3 +4520,26 @@ An end-to-end A-to-Z audit of the Customer App surfaced widespread state-lifecyc
 ### Consequences
 - A region or place search containing `, ( ) " % _ \` now returns literal matches instead of a 400 or a widened filter.
 - No API, UI, migration, or behaviour change beyond the escaping; CI runs the new tests.
+
+---
+
+## ADR-142: Order delivery estimates are the flat 15 EGP (R4-10)
+
+**Date:** 2026-12-04
+**Status:** Accepted
+**Deciders:** R4-CUSTOMER build team
+
+### Context
+Round 4 (customer) found two delivery price engines: `create_order` charges a flat 15 EGP for food orders, while `estimate_delivery_fee` returned a distance price (food 5 km -> 23.50, grocery 5 km -> 28.50, grocery 10 km -> 46.00). No customer screen calls the estimate for orders today, but any screen wired to it later would show one price and charge another, against the owner's flat-15 decision.
+
+### Decision
+- Migration 717: `estimate_delivery_fee` returns the flat 15.00 EGP (base 15, distance 0, weight 0, multiplier 1, EGP) for `food_delivery` and `grocery_delivery`, at any distance and any priority.
+- Courier and every other service type keep the distance formula: the courier fare IS the distance quote and `request_courier_delivery` stores it as the amount the driver collects.
+- No client change: the only Dart caller is the courier quote path, which passes `courier` and is unaffected.
+
+### Rationale
+- Fixing the function (rather than editing the `delivery_pricing` rows) means a future admin edit to a pricing row cannot silently reintroduce a second order price.
+- Deleting the estimate function was rejected: `request_courier_delivery` and the Dart courier quote depend on it.
+
+### Consequences
+- pgTAP test `717_estimate_flat15_order_delivery_test.sql` pins food/grocery at 15.00 at 5 and 10 km, courier at the distance price (32.00 for 3 km with the seeded row), and unknown service types still failing closed. Rollback restores the baseline definition verbatim.

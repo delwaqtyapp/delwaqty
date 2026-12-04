@@ -4564,3 +4564,36 @@ The finding is a wording bug, not a behaviour bug: the captain's mental model ("
 ### Consequences
 - Dart-only change: no migration, no rollback, no pgTAP test.
 - **Pending Verification (Environment Constraint):** The `flutter` CLI is not installed in this sandbox, so `dart format` / `flutter analyze` / `flutter test` have not been executed on these edits; CI is the authority.
+---
+
+## ADR-151: Web first paint waits for the icon + text fonts (T5 / W-008)
+
+**Date:** 2026-12-04
+**Status:** Accepted
+**Deciders:** T5 fix team
+
+### Context
+Tunnel drive 2026-12-04 (customer web build, master + #497): merchant-card and category icons render as tofu boxes (missing glyph) for seconds after each navigation/reload, then resolve to proper icons (shots 04–05 vs 06, 14, 19, 32). After one reload the categories showed generic purple icons instead of photos (shot 19). Cosmetic but recurring on every navigation. Re-verified against current master 074046fe before fixing — the cause is still present there.
+
+Root cause, verified (not guessed):
+- Every icon in the app is a Material icon (`Icons.*`, centralised in `lib/core/theme/app_icons.dart`; merchant-card type icons in `merchant_card.dart`, category-tile icons in `category_visuals.dart` via `merchantCategoryIcon`). One font — `MaterialIcons-Regular.otf` — decides whether any icon renders or shows tofu.
+- The `web/index.html` preloads only warm the HTTP cache; a preload never puts a font in `document.fonts`. The engine loads its fonts via its own FontFace after boot and paints its first frames before they resolve — so every cold start (and T4's auth-restore bounce makes effectively every launch a cold start) opens with tofu icons and tofu Arabic text until the fonts arrive.
+- The Cairo preloads were ALSO broken: they pointed at `assets/fonts/Cairo-*.ttf`, which does not exist in the built web output. Pubspec fonts ship at `assets/assets/fonts/Cairo-*.ttf` (FontManifest.json records the asset key `assets/fonts/…`, resolved against the `assets/` base) — verified in the driven build output `web-builds/customer/`, where `assets/fonts/` holds only `MaterialIcons-Regular.otf`. That is the "Cairo fonts 404 in all four builds" side observation: the preloads warmed nothing, so every Cairo weight loaded on demand after boot.
+- Shot 19's "generic purple icons instead of photos" is the same font, not a second bug: `Category3dTileIcon` shows its Material-icon layer while the remote (Unsplash) photo loads, so while the font is missing the placeholder itself is tofu; once the font arrives it is a proper icon. No change to the tile or its photo fallback is needed.
+
+### Decision
+- **Fix the Cairo preload hrefs** to `assets/assets/fonts/Cairo-<weight>.ttf` (400/500/600/700; MaterialIcons href was already correct and is unchanged).
+- **Load, don't just preload:** a head script FontFace-loads every preloaded font into `document.fonts` as soon as the page parses (in parallel with the engine download), deriving family/weight from the preload links themselves.
+- **Gate first paint on the fonts:** `web/index.html` replaces the default `flutter_bootstrap.js` script tag with the documented inline bootstrap (`{{flutter_js}}` + `{{flutter_build_config}}`, replaced by the tool at build time — verified supported by Flutter 3.50.1, the SDK this repo builds with) and its `onEntrypointLoaded` awaits the font gate before `initializeEngine()` / `runApp()`. The service-worker setting is preserved exactly as the default bootstrap emits it (offline-first builds only; a null version means no settings).
+- **Fail-open, always:** one bad font never aborts the others (per-face catch), and a 3s timeout lets boot proceed — a slow or missing font may show brief tofu, but it can never block the app from starting.
+- **Complements, does not duplicate, #565 (Cairo-800 preload, 3/3 GO, head f7bd6917):** the gate loads whatever the preload links declare, so 800 joins the gate automatically when #565 lands — no code change needed here. This PR does not add the 800 line and does not touch #565.
+- **Test** `test/web_font_gate_test.dart` asserts the corrected hrefs, the absence of the 404 href, and the gate's presence (FontFace + `onEntrypointLoaded` + timeout + no `flutter_bootstrap.js` tag).
+
+### Rationale
+- Preload alone is provably insufficient (it cannot put a font in `document.fonts`); only gating the first paint removes the tofu window deterministically.
+- Deriving the gate's font list from the preload links keeps the two in sync by construction — #565's 800 line is picked up for free.
+
+### Consequences
+- Web-only change: `web/index.html` + one test + this ADR. No Dart, migration, or behaviour change.
+- **#565 interplay (rebase warning):** #565's test asserts the OLD (404) Cairo hrefs, and its 800 line uses the old href. Whichever PR merges second needs a rebase that keeps the corrected `assets/assets/fonts/` hrefs — including #565's 800 line and its test expectations. Flagged in the PR body.
+- **Pending Verification (Environment Constraint):** the `flutter` CLI is not installed in this sandbox, so `dart format` / `flutter analyze` / `flutter test` have not been executed on these edits; CI is the authority. The inline-bootstrap mechanism itself was verified against the Flutter 3.50.1 SDK (`WebTemplate` replaces `{{flutter_js}}` / `{{flutter_build_config}}` / `{{flutter_service_worker_version}}` in `web/index.html`; `_flutter.loader.load({onEntrypointLoaded})` is the supported customisation point).

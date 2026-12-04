@@ -73,6 +73,114 @@ namespace Delwaqty.Pos.Core.Tests
         }
 
         [Fact]
+        public async System.Threading.Tasks.Task Push_Surfaces_Sales_Without_Commission()
+        {
+            var saleOpId = Guid.NewGuid().ToString();
+            var stub = new StubHandler().Ok(
+                "{\"ok\":true,\"results\":[{\"op_id\":\"" + saleOpId + "\",\"ok\":true," +
+                "\"sale_id\":\"s-9\",\"total\":66,\"commission_missing\":true}]," +
+                "\"commission_missing\":[\"s-9\"]}");
+            var client = new SyncClient("https://x.supabase.co", "anon", new HttpClient(stub));
+            using (var store = new OutboxStore(_path))
+            {
+                var s = new SaleBuilder();
+                s.AddLine(new SaleLine { Name = "زيت عافية", Qty = 2, UnitPrice = 33 });
+                s.AddPayment("cash", 66);
+                s.Close();
+                var op = OutboxPayloads.Sale(s);
+                store.Enqueue(new OutboxOp(op.Type, op.PayloadJson) { OpId = saleOpId });
+                var engine = new SyncEngine(store, client, "m-1");
+                var res = await engine.FlushAsync();
+                Assert.Equal(1, res.Synced);
+                // Flagged twice in one answer (own result + top level): listed once.
+                Assert.Single(res.CommissionMissingSaleIds);
+                Assert.Equal("s-9", res.CommissionMissingSaleIds[0]);
+                // The sale's own result also maps it to the local op id, so
+                // the till can point at the invoice in the journal.
+                Assert.Equal(saleOpId, res.CommissionMissingOpIds["s-9"]);
+            }
+        }
+
+        [Fact]
+        public async System.Threading.Tasks.Task Push_Surfaces_Server_Approved_Totals()
+        {
+            var saleOpId = Guid.NewGuid().ToString();
+            var stub = new StubHandler().Ok(
+                "{\"ok\":true,\"results\":[{\"op_id\":\"" + saleOpId + "\",\"ok\":true," +
+                "\"sale_id\":\"s-2\",\"total\":60}]}");
+            var client = new SyncClient("https://x.supabase.co", "anon", new HttpClient(stub));
+            using (var store = new OutboxStore(_path))
+            {
+                var s = new SaleBuilder();
+                s.AddLine(new SaleLine { Name = "زيت عافية", Qty = 2, UnitPrice = 33 });
+                s.AddPayment("cash", 66);
+                s.Close();
+                var op = OutboxPayloads.Sale(s);
+                store.Enqueue(new OutboxOp(op.Type, op.PayloadJson) { OpId = saleOpId });
+                var engine = new SyncEngine(store, client, "m-1");
+                var res = await engine.FlushAsync();
+                Assert.Equal(1, res.Synced);
+                Assert.Single(res.AdjustedTotals);
+                Assert.Equal(saleOpId, res.AdjustedTotals[0].Key);
+                Assert.Equal(60, res.AdjustedTotals[0].Value);
+            }
+        }
+
+        [Fact]
+        public async System.Threading.Tasks.Task Push_Surfaces_Sale_Without_Commission_Flag_Only()
+        {
+            // Older server answer: per-op flag, no top-level list.
+            var saleOpId = Guid.NewGuid().ToString();
+            var stub = new StubHandler().Ok(
+                "{\"ok\":true,\"results\":[{\"op_id\":\"" + saleOpId + "\",\"ok\":true," +
+                "\"sale_id\":\"s-9\",\"total\":66,\"commission_missing\":true}]}");
+            var client = new SyncClient("https://x.supabase.co", "anon", new HttpClient(stub));
+            using (var store = new OutboxStore(_path))
+            {
+                var s = new SaleBuilder();
+                s.AddLine(new SaleLine { Name = "زيت عافية", Qty = 2, UnitPrice = 33 });
+                s.AddPayment("cash", 66);
+                s.Close();
+                var op = OutboxPayloads.Sale(s);
+                store.Enqueue(new OutboxOp(op.Type, op.PayloadJson) { OpId = saleOpId });
+                var engine = new SyncEngine(store, client, "m-1");
+                var res = await engine.FlushAsync();
+                Assert.Equal(1, res.Synced);
+                Assert.Single(res.CommissionMissingSaleIds);
+                Assert.Equal("s-9", res.CommissionMissingSaleIds[0]);
+                Assert.Equal(saleOpId, res.CommissionMissingOpIds["s-9"]);
+            }
+        }
+
+        [Fact]
+        public async System.Threading.Tasks.Task Push_Surfaces_Sale_Without_Commission_List_Only()
+        {
+            // Older server answer: top-level list, no per-op flag — the sale
+            // surfaces, but with no local op id to map it to.
+            var saleOpId = Guid.NewGuid().ToString();
+            var stub = new StubHandler().Ok(
+                "{\"ok\":true,\"results\":[{\"op_id\":\"" + saleOpId + "\",\"ok\":true," +
+                "\"sale_id\":\"s-9\",\"total\":66}]," +
+                "\"commission_missing\":[\"s-9\"]}");
+            var client = new SyncClient("https://x.supabase.co", "anon", new HttpClient(stub));
+            using (var store = new OutboxStore(_path))
+            {
+                var s = new SaleBuilder();
+                s.AddLine(new SaleLine { Name = "زيت عافية", Qty = 2, UnitPrice = 33 });
+                s.AddPayment("cash", 66);
+                s.Close();
+                var op = OutboxPayloads.Sale(s);
+                store.Enqueue(new OutboxOp(op.Type, op.PayloadJson) { OpId = saleOpId });
+                var engine = new SyncEngine(store, client, "m-1");
+                var res = await engine.FlushAsync();
+                Assert.Equal(1, res.Synced);
+                Assert.Single(res.CommissionMissingSaleIds);
+                Assert.Equal("s-9", res.CommissionMissingSaleIds[0]);
+                Assert.Empty(res.CommissionMissingOpIds);
+            }
+        }
+
+        [Fact]
         public async System.Threading.Tasks.Task Network_Failure_Keeps_Everything_Pending()
         {
             var stub = new StubHandler(); // no scripted response -> 404

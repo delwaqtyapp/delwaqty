@@ -72,6 +72,10 @@ BEGIN
   PERFORM set_config('request.jwt.claim.sub', own::text, true);
   PERFORM set_config('request.jwt.claims', json_build_object('sub',own,'role','authenticated')::text, true);
   PERFORM set_config('role','authenticated',true);
+  -- Status UPDATEs below run as postgres (role 'none'): the 479/673
+  -- merchants guard and the 597 users guard both refuse direct status
+  -- changes as 'authenticated'. Sale/void calls always run as the
+  -- merchant (role restored immediately after each UPDATE).
 
   -- ─── A. the normal case still works ──────────────────────────────────
   v_err := NULL;
@@ -96,7 +100,9 @@ BEGIN
   -- ─── H. the gate beats idempotency ───────────────────────────────────
   -- Re-submitting A's key while suspended must raise, not replay the
   -- idempotent success: the 690 gate sits before the idempotency lookup.
+  PERFORM set_config('role','none',true);
   UPDATE public.merchants SET status = 'suspended' WHERE id = mer;
+  PERFORM set_config('role','authenticated',true);
   v_err := NULL;
   BEGIN
     PERFORM public.pos_create_sale(mer,
@@ -106,10 +112,14 @@ BEGIN
   END;
   ASSERT v_err LIKE '%MERCHANT_SUSPENDED%',
     format('690 H: re-submitting key 690-A while suspended replayed the sale instead of raising (err: %s)', v_err);
+  PERFORM set_config('role','none',true);
   UPDATE public.merchants SET status = 'active' WHERE id = mer;
+  PERFORM set_config('role','authenticated',true);
 
   -- ─── B. suspended merchant row cannot sell ───────────────────────────
+  PERFORM set_config('role','none',true);
   UPDATE public.merchants SET status = 'suspended' WHERE id = mer;
+  PERFORM set_config('role','authenticated',true);
   v_err := NULL;
   BEGIN
     PERFORM public.pos_create_sale(mer,
@@ -119,10 +129,14 @@ BEGIN
   END;
   ASSERT v_err LIKE '%MERCHANT_SUSPENDED%',
     format('690 B: a suspended merchant sold anyway (err: %s)', v_err);
+  PERFORM set_config('role','none',true);
   UPDATE public.merchants SET status = 'active' WHERE id = mer;
+  PERFORM set_config('role','authenticated',true);
 
   -- ─── C. suspended owner account cannot sell ──────────────────────────
+  PERFORM set_config('role','none',true);
   UPDATE public.users SET account_status = 'suspended' WHERE id = own;
+  PERFORM set_config('role','authenticated',true);
   v_err := NULL;
   BEGIN
     PERFORM public.pos_create_sale(mer,
@@ -132,10 +146,14 @@ BEGIN
   END;
   ASSERT v_err LIKE '%MERCHANT_ACCOUNT_SUSPENDED%',
     format('690 C: a suspended owner sold anyway (err: %s)', v_err);
+  PERFORM set_config('role','none',true);
   UPDATE public.users SET account_status = 'active' WHERE id = own;
+  PERFORM set_config('role','authenticated',true);
 
   -- ─── D. restricted owner still sells (deliberately soft) ─────────────
+  PERFORM set_config('role','none',true);
   UPDATE public.users SET account_status = 'restricted' WHERE id = own;
+  PERFORM set_config('role','authenticated',true);
   v_err := NULL;
   BEGIN
     v_res := public.pos_create_sale(mer,
@@ -146,10 +164,14 @@ BEGIN
   END;
   ASSERT v_err IS NULL, format('690 D: a restricted owner could not sell (%s)', v_err);
   ASSERT v_ok IS TRUE, '690 D: restricted sale did not return ok';
+  PERFORM set_config('role','none',true);
   UPDATE public.users SET account_status = 'active' WHERE id = own;
+  PERFORM set_config('role','authenticated',true);
 
   -- ─── E. banned owner cannot sell ─────────────────────────────────────
+  PERFORM set_config('role','none',true);
   UPDATE public.users SET account_status = 'banned' WHERE id = own;
+  PERFORM set_config('role','authenticated',true);
   v_err := NULL;
   BEGIN
     PERFORM public.pos_create_sale(mer,
@@ -159,10 +181,14 @@ BEGIN
   END;
   ASSERT v_err LIKE '%MERCHANT_ACCOUNT_SUSPENDED%',
     format('690 E: a banned owner sold anyway (err: %s)', v_err);
+  PERFORM set_config('role','none',true);
   UPDATE public.users SET account_status = 'active' WHERE id = own;
+  PERFORM set_config('role','authenticated',true);
 
   -- ─── I. rejected merchant cannot sell ────────────────────────────────
+  PERFORM set_config('role','none',true);
   UPDATE public.merchants SET status = 'rejected' WHERE id = mer;
+  PERFORM set_config('role','authenticated',true);
   v_err := NULL;
   BEGIN
     PERFORM public.pos_create_sale(mer,
@@ -172,10 +198,14 @@ BEGIN
   END;
   ASSERT v_err LIKE '%MERCHANT_SUSPENDED%',
     format('690 I: a rejected merchant sold anyway (err: %s)', v_err);
+  PERFORM set_config('role','none',true);
   UPDATE public.merchants SET status = 'active' WHERE id = mer;
+  PERFORM set_config('role','authenticated',true);
 
   -- ─── J. deactivated owner cannot sell ────────────────────────────────
+  PERFORM set_config('role','none',true);
   UPDATE public.users SET account_status = 'deactivated' WHERE id = own;
+  PERFORM set_config('role','authenticated',true);
   v_err := NULL;
   BEGIN
     PERFORM public.pos_create_sale(mer,
@@ -185,10 +215,14 @@ BEGIN
   END;
   ASSERT v_err LIKE '%MERCHANT_ACCOUNT_SUSPENDED%',
     format('690 J: a deactivated owner sold anyway (err: %s)', v_err);
+  PERFORM set_config('role','none',true);
   UPDATE public.users SET account_status = 'active' WHERE id = own;
+  PERFORM set_config('role','authenticated',true);
 
   -- ─── F. void is gated the same way ───────────────────────────────────
+  PERFORM set_config('role','none',true);
   UPDATE public.merchants SET status = 'suspended' WHERE id = mer;
+  PERFORM set_config('role','authenticated',true);
   v_err := NULL;
   BEGIN
     PERFORM public.pos_void_sale(v_sale, '690-F');
@@ -196,7 +230,9 @@ BEGIN
   END;
   ASSERT v_err LIKE '%MERCHANT_SUSPENDED%',
     format('690 F: a suspended merchant voided anyway (err: %s)', v_err);
+  PERFORM set_config('role','none',true);
   UPDATE public.merchants SET status = 'active' WHERE id = mer;
+  PERFORM set_config('role','authenticated',true);
   v_err := NULL;
   BEGIN
     v_res := public.pos_void_sale(v_sale, '690-F-restore');
@@ -207,7 +243,9 @@ BEGIN
   ASSERT v_ok IS TRUE, '690 F: the void did not return ok';
   SELECT status INTO v_status FROM public.pos_sales WHERE id = v_sale;
   ASSERT v_status = 'voided', format('690 F: sale status is %s, expected voided', v_status);
+  PERFORM set_config('role','none',true);
   SELECT stock_quantity INTO v_stock FROM public.products WHERE id = prod;
+  PERFORM set_config('role','authenticated',true);
   -- 100 - 2 (A) - 1 (D) + 2 (void restores A's lines) = 99.
   ASSERT v_stock = 99, format('690 F: stock is %s, expected 99', v_stock);
   PERFORM set_config('role','none',true);
@@ -219,7 +257,9 @@ BEGIN
   -- ─── H (companion). re-voiding the voided sale while suspended ───────
   -- The void gate sits before the already-voided shortcut too, so this
   -- must raise MERCHANT_SUSPENDED, not return already_voided: true.
+  PERFORM set_config('role','none',true);
   UPDATE public.merchants SET status = 'suspended' WHERE id = mer;
+  PERFORM set_config('role','authenticated',true);
   v_err := NULL;
   BEGIN
     PERFORM public.pos_void_sale(v_sale, '690-F2');
@@ -227,13 +267,17 @@ BEGIN
   END;
   ASSERT v_err LIKE '%MERCHANT_SUSPENDED%',
     format('690 H: re-voiding a voided sale while suspended returned already_voided instead of raising (err: %s)', v_err);
+  PERFORM set_config('role','none',true);
   UPDATE public.merchants SET status = 'active' WHERE id = mer;
+  PERFORM set_config('role','authenticated',true);
 
   -- ─── G. a pending merchant still sells ───────────────────────────────
   -- Approval is enforced by the work-request path; the sale gate only
   -- blocks suspended/rejected, so pending sells. Runs after F so F's
   -- stock math (100 - 2 (A) - 1 (D) + 2 (void) = 99) is untouched.
+  PERFORM set_config('role','none',true);
   UPDATE public.merchants SET status = 'pending' WHERE id = mer;
+  PERFORM set_config('role','authenticated',true);
   v_err := NULL;
   BEGIN
     v_res := public.pos_create_sale(mer,
@@ -244,7 +288,9 @@ BEGIN
   END;
   ASSERT v_err IS NULL, format('690 G: a pending merchant could not sell (%s)', v_err);
   ASSERT v_ok IS TRUE, '690 G: pending sale did not return ok';
+  PERFORM set_config('role','none',true);
   UPDATE public.merchants SET status = 'active' WHERE id = mer;
+  PERFORM set_config('role','authenticated',true);
 
   PERFORM set_config('role','none',true);
 END $$;

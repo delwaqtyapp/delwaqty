@@ -143,5 +143,33 @@ namespace Delwaqty.Pos.Core.Tests
             using (var db = new PosLocalDb(DbPath))
                 Assert.Equal(1, db.Outbox.PendingCount());
         }
+
+        [Fact]
+        public void CommissionMissing_Survives_Restart_Until_Acknowledged()
+        {
+            // 698: the server never re-reports a pushed sale (631), so an
+            // unacknowledged alert must survive an app restart — and clear
+            // only on acknowledgement.
+            using (var db = new PosLocalDb(DbPath))
+            {
+                db.CommissionMissing.Record("sale-1", "op-1");
+                db.CommissionMissing.Record("sale-2", null);
+                db.CommissionMissing.Record("sale-1", "op-1"); // dedup: still two
+                Assert.Equal(2, db.CommissionMissing.All().Count);
+                // A later record that knows the op id fills it in.
+                db.CommissionMissing.Record("sale-2", "op-2");
+            }
+            using (var db = new PosLocalDb(DbPath))
+            {
+                var all = db.CommissionMissing.All();
+                Assert.Equal(2, all.Count);
+                Assert.Equal("sale-1", all[0].SaleId);
+                Assert.Equal("op-1", all[0].OpId);
+                Assert.Equal("op-2", all[1].OpId);
+                db.CommissionMissing.Clear();
+            }
+            using (var db = new PosLocalDb(DbPath))
+                Assert.Empty(db.CommissionMissing.All());
+        }
     }
 }

@@ -66,6 +66,7 @@ INSERT INTO auth.users(id, email, raw_user_meta_data)
 UPDATE public.users SET role = 'customer', user_type = 'customer', verification_status = 'approved'
   WHERE id IN (SELECT inv FROM t727_loop UNION ALL SELECT inee FROM t727_loop);
 GRANT SELECT ON t727_loop TO authenticated;
+GRANT SELECT ON t727_loop TO service_role;
 GRANT SELECT ON t727 TO authenticated;
 DO $$ DECLARE t record; v jsonb; v_code text; v_code2 text; v_ok boolean;
   v_res jsonb; v_oid uuid; v_n int; i int; v_loop_inv uuid;

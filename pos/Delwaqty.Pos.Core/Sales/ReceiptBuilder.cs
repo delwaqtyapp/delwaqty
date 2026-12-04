@@ -76,7 +76,11 @@ namespace Delwaqty.Pos.Core.Sales
             if (sale.DiscountAmount > 0) sb.AppendLine(RowTotal("الخصم", -sale.DiscountAmount));
             sb.AppendLine(RowTotal("الإجمالي المستحق", sale.Total));
             foreach (var p in sale.Payments)
+            {
                 sb.AppendLine(RowTotal(MethodLabel(p.Method), p.Amount));
+                if (!string.IsNullOrWhiteSpace(p.DroppedTransferRef))
+                    sb.AppendLine("رقم عملية غير مألوف (لم يُرسل): " + p.DroppedTransferRef.Trim());
+            }
             if (sale.DeferredAmount > 0.001m)
                 sb.AppendLine(RowTotal("متبقي آجل", sale.DeferredAmount));
             if (!string.IsNullOrWhiteSpace(ctx.CashierNote)) sb.AppendLine(ctx.CashierNote);

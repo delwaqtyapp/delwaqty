@@ -74,6 +74,20 @@ namespace Delwaqty.Pos.Core.Sync
             public int RepricedLines;
             /// <summary>Lines the server could not price (kept the client price; quarantined).</summary>
             public int ClientPricedLines;
+            /// <summary>Server sale ids whose commission the server could not
+            /// record (no active rule, 631): the money gap stays invisible
+            /// unless the till says so. Deduplicated.</summary>
+            public readonly List<string> CommissionMissingSaleIds = new List<string>();
+            /// <summary>(local sale op id, server-approved total) pairs whose
+            /// server total differs from the till's — the server clamped the
+            /// discount or repriced lines, and the journal must follow it.</summary>
+            public readonly List<KeyValuePair<string, decimal>> AdjustedTotals = new List<KeyValuePair<string, decimal>>();
+            /// <summary>Local op id per commission-less server sale id, when
+            /// the sale's own result carried the flag (631): the journal's
+            /// reference column shows the local op id, so the till can point
+            /// at the invoice. Top-level-only entries have no local id.</summary>
+            public readonly Dictionary<string, string> CommissionMissingOpIds =
+                new Dictionary<string, string>();
             public readonly List<OpFailure> Failures = new List<OpFailure>();
             /// <summary>(local id, server id) pairs adopted this flush — the UI
             /// remaps its sales journal from these.</summary>
@@ -300,6 +314,29 @@ namespace Delwaqty.Pos.Core.Sync
             await PushBatch(copy, result, failedIds).ConfigureAwait(false);
         }
 
+        /// <summary>The total the till computed for a sale op, from its payload — null when unreadable.</summary>
+        private static decimal? ClientTotalOf(OutboxOp op)
+        {
+            try
+            {
+                using (var doc = JsonDocument.Parse(op.PayloadJson))
+                {
+                    if (doc.RootElement.TryGetProperty("total", out var t) && t.ValueKind == JsonValueKind.Number)
+                        return t.GetDecimal();
+                }
+            }
+            catch { }
+            return null;
+        }
+
+        /// <summary>Add a sale id to a missing-list once: the same sale is
+        /// flagged twice in one answer (its own result and the top level).</summary>
+        private static void AddMissing(List<string> list, string id)
+        {
+            if (list == null || string.IsNullOrEmpty(id)) return;
+            if (!list.Contains(id)) list.Add(id);
+        }
+
         /// <summary>Push one batch; returns true when every op in it synced.</summary>
         private async Task<bool> PushBatch(List<OutboxOp> pushable, FlushResult result, HashSet<string> failedIds)
         {
@@ -342,6 +379,30 @@ namespace Delwaqty.Pos.Core.Sync
                                 result.RepricedLines += rp.GetInt32();
                             if (r.TryGetProperty("client_priced", out var cp) && cp.ValueKind == JsonValueKind.Number)
                                 result.ClientPricedLines += cp.GetInt32();
+                            // A sale whose commission the server could not record
+                            // is flagged on its own result too (631).
+                            if (r.TryGetProperty("commission_missing", out var cm) && cm.ValueKind == JsonValueKind.True)
+                            {
+                                var saleSid = r.TryGetProperty("sale_id", out var sEl) && sEl.ValueKind == JsonValueKind.String
+                                    ? sEl.GetString() : null;
+                                if (!string.IsNullOrEmpty(saleSid))
+                                {
+                                    AddMissing(result.CommissionMissingSaleIds, saleSid);
+                                    if (opId != null && !result.CommissionMissingOpIds.ContainsKey(saleSid))
+                                        result.CommissionMissingOpIds[saleSid] = opId;
+                                }
+                            }
+                            // The server returns its own approved total per sale:
+                            // when it differs from the till's, the discount was
+                            // clamped (or lines repriced) and the journal must
+                            // follow the server, not the till.
+                            if (r.TryGetProperty("total", out var tot) && tot.ValueKind == JsonValueKind.Number)
+                            {
+                                var op = pushable.FirstOrDefault(o => o.OpId == opId);
+                                var clientTotal = op == null ? (decimal?)null : ClientTotalOf(op);
+                                if (clientTotal.HasValue && Math.Abs(tot.GetDecimal() - clientTotal.Value) > 0.01m)
+                                    result.AdjustedTotals.Add(new KeyValuePair<string, decimal>(opId, tot.GetDecimal()));
+                            }
                         }
                         else if (opId != null)
                         {
@@ -349,6 +410,16 @@ namespace Delwaqty.Pos.Core.Sync
                             result.Failures.Add(new OpFailure { OpId = opId, Reason = reason });
                         }
                     }
+                }
+                // The server also lists every commission-less sale at the top
+                // level (631). Either shape alone is enough; both are read so
+                // an older server answer still surfaces the gap.
+                if (doc.RootElement.TryGetProperty("commission_missing", out var missing) &&
+                    missing.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var id in missing.EnumerateArray())
+                        if (id.ValueKind == JsonValueKind.String && !string.IsNullOrEmpty(id.GetString()))
+                            AddMissing(result.CommissionMissingSaleIds, id.GetString());
                 }
             }
             foreach (var op in pushable)

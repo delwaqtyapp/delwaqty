@@ -114,6 +114,17 @@ namespace Delwaqty.Pos.Wpf
                     MessageBoxButton.OK, MessageBoxImage.Information);
                 tendered = remainder;
             }
+            else if (method != "cash" && tendered > remainder)
+            {
+                // A transfer, a card or a deferred amount never gives change:
+                // an overpayment here used to reach Close() and die there with
+                // an English error. Refuse it at entry, in Arabic, before
+                // anything is recorded.
+                MessageBox.Show(this, "المبلغ أكبر من المطلوب (" + remainder.ToString("0.##") +
+                    "). التحويل والكارت والآجل لا يرجّعوا باقي — اكتب المبلغ المطلوب بالظبط.",
+                    "الدفع", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
             try { _sale.AddPayment(method, tendered); }
             catch (ArgumentException ex)
             {
@@ -175,14 +186,19 @@ namespace Delwaqty.Pos.Wpf
             var transfer = TransferMethod();
             var reference = (TransferRefBox == null ? null : TransferRefBox.Text) ?? "";
             // A transfer sale is never blocked by its proof. An odd-looking number gets one
-            // question; if the cashier goes on, a number the server would refuse (outside
-            // 6..64) is left off and the sale still closes.
+            // question; if the cashier goes on, the sale closes without a reference — but
+            // the number is kept on the payment and printed on the receipt as rejected,
+            // so it never silently vanishes.
             reference = reference.Trim();
+            string droppedRef = null;
             if (transfer != null && reference.Length > 0 && (reference.Length < 6 || reference.Length > 64))
             {
-                if (MessageBox.Show(this, "رقم العملية غير مألوف، تكمل؟", "الدفع",
+                if (MessageBox.Show(this, "رقم العملية اللي كتبته (" + reference + ") مش مظبوط — لازم من 6 لـ 64 حرف.\n" +
+                        "لو كمّلت، البيع هيتقفل من غير رقم عملية، والرقم هيتسجّل في الفاتورة كـ \"غير مألوف\".",
+                        "الدفع",
                         MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
                     return;
+                droppedRef = reference;
                 reference = "";
             }
             if (transfer != null && (reference.Trim().Length > 0 || _proofPath != null))
@@ -194,6 +210,7 @@ namespace Delwaqty.Pos.Wpf
                     return;
                 }
             }
+            if (transfer != null && droppedRef != null) _sale.NoteDroppedTransferRef(transfer, droppedRef);
             try { _sale.Close(); }
             catch (InvalidOperationException ex)
             {

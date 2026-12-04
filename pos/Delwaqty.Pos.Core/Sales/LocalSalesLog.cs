@@ -143,6 +143,20 @@ namespace Delwaqty.Pos.Core.Sales
             }
         }
 
+        /// <summary>Take the server-approved total for a sale: the server may
+        /// have clamped the discount or repriced lines, and the journal must
+        /// follow the server, not the till.</summary>
+        public void UpdateTotal(string opId, decimal total)
+        {
+            using (var cmd = Cmd())
+            {
+                cmd.CommandText = "UPDATE local_sales SET total = $t WHERE op_id = $id;";
+                cmd.Parameters.AddWithValue("$t", total);
+                cmd.Parameters.AddWithValue("$id", opId);
+                cmd.ExecuteNonQuery();
+            }
+        }
+
         public List<Entry> SalesForShift(string shiftId)
         {
             var list = new List<Entry>();

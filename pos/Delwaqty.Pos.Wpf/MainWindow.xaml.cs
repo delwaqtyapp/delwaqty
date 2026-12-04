@@ -92,6 +92,11 @@ namespace Delwaqty.Pos.Wpf
             _auth = new AuthClient(PosConfig.SupabaseUrl, PosConfig.SupabaseAnonKey, _http.Client);
             _products = new RetailCatalogCache(Path.Combine(_dataDir, "products.db"));
             _localDb = new PosLocalDb(Path.Combine(_dataDir, "pos.db"));
+            // 698: unacknowledged commission alerts survive a restart — the
+            // server never re-reports a pushed sale (631), so the local
+            // record is the only copy until the cashier acknowledges it.
+            foreach (var e in _localDb.CommissionMissing.All())
+                _commissionMissingSales.Add(new KeyValuePair<string, string>(e.SaleId, e.OpId));
             _engine = new SyncEngine(_localDb.Outbox, _sync, state.MerchantId);
             _licenseRefresher = new LicenseRefresher(activation, _sync);
             _mode = LicenseGuard.Evaluate(state, DateTimeOffset.UtcNow);
@@ -393,6 +398,11 @@ namespace Delwaqty.Pos.Wpf
             if (decimal.TryParse(DiscountBox.Text, out d))
             {
                 try { _sale.SetDiscount(d); } catch (ArgumentOutOfRangeException) { }
+                // SetDiscount clamps to the subtotal: show the clamped value
+                // back, so the box never shows a discount the sale does not have.
+                // Only on a real clamp — writing back on every keystroke would
+                // eat a "." the cashier is still typing.
+                if (d != _sale.DiscountAmount) DiscountBox.Text = _sale.DiscountAmount.ToString("0.##");
                 RefreshTotal();
             }
         }
@@ -508,10 +518,12 @@ namespace Delwaqty.Pos.Wpf
         /// <summary>
         /// Show the shop's InstaPay QR to the customer, full screen (owner decision: the
         /// QR never prints). The selling screen owns the button; this is what it calls.
+        /// The amount shown is the current sale total, discount included (R4-C06); the
+        /// QR window hides the amount line when the cart is empty.
         /// </summary>
         public void ShowInstaPayQr()
         {
-            InstaPayQr.Show(this, _dataDir);
+            InstaPayQr.Show(this, _dataDir, _sale.Total);
         }
 
         private void ShowQr_Click(object sender, RoutedEventArgs e) { ShowInstaPayQr(); }
@@ -878,9 +890,35 @@ namespace Delwaqty.Pos.Wpf
 
                 var flush = await _engine.FlushAsync();
                 SyncFailureReport.Append(_dataDir, flush.Failures, DateTimeOffset.UtcNow, _loggedFailures);
+                // The status line combines every message instead of letting
+                // one overwrite the other, and the commission count is the
+                // ACCUMULATED unacknowledged total, not this flush's count.
+                var statusParts = new List<string>();
                 if (flush.RepricedLines > 0 || flush.ClientPricedLines > 0)
-                    StatusText.Text = "السيرفر حدّث " + flush.RepricedLines + " سعراً؛ " +
-                        flush.ClientPricedLines + " صنفاً بسعرك (قيد المراجعة)";
+                    statusParts.Add("السيرفر حدّث " + flush.RepricedLines + " سعراً؛ " +
+                        flush.ClientPricedLines + " صنفاً بسعرك (قيد المراجعة)");
+                foreach (var id in flush.CommissionMissingSaleIds)
+                {
+                    string opId = null;
+                    flush.CommissionMissingOpIds.TryGetValue(id, out opId);
+                    RecordMissingSale(id, opId);
+                }
+                if (_commissionMissingSales.Count > 0)
+                    statusParts.Add("في " + _commissionMissingSales.Count +
+                        " فاتورة اترفعت من غير عمولة مسجلة — راجعها مع الإدارة.");
+                if (statusParts.Count > 0)
+                    StatusText.Text = string.Join("؛ ", statusParts);
+                if (flush.AdjustedTotals.Count > 0)
+                {
+                    // The server approved different totals (discount clamped or
+                    // lines repriced): the journal follows the server, and the
+                    // cashier hears about it instead of finding it at close.
+                    foreach (var pair in flush.AdjustedTotals) _localDb.Sales.UpdateTotal(pair.Key, pair.Value);
+                    StatusText.Text = "السيرفر اعتمد إجمالياً مختلفاً لـ " + flush.AdjustedTotals.Count +
+                        " فاتورة (الخصم اتقصّ للحد المسموح أو الأسعار اتعدلت) — راجع دفتر المبيعات.";
+                    RefreshShiftSales();
+                    RefreshExpectedCash();
+                }
 
                 // #117: adopt the server shift ids the flush resolved; remap
                 // the local journal so shifts group by the server id.
@@ -978,6 +1016,38 @@ namespace Delwaqty.Pos.Wpf
 
         private bool _badgeHooked;
 
+        /// <summary>Unacknowledged commission-less sales: server sale id +
+        /// the local op id whose journal row it is (null when the entry came
+        /// from the top-level list only). Kept in memory AND in
+        /// PosLocalDb.CommissionMissing, cleared only on acknowledgement.</summary>
+        private List<KeyValuePair<string, string>> _commissionMissingSales = new List<KeyValuePair<string, string>>();
+
+        /// <summary>Remember one commission-less sale, in memory and on disk,
+        /// once. Fills in the local op id when a later flush knows it.</summary>
+        private void RecordMissingSale(string saleId, string opId)
+        {
+            var existing = _commissionMissingSales.FindIndex(m => m.Key == saleId);
+            if (existing < 0)
+            {
+                _commissionMissingSales.Add(new KeyValuePair<string, string>(saleId, opId));
+                _localDb.CommissionMissing.Record(saleId, opId);
+            }
+            else if (opId != null && _commissionMissingSales[existing].Value == null)
+            {
+                _commissionMissingSales[existing] = new KeyValuePair<string, string>(saleId, opId);
+                _localDb.CommissionMissing.Record(saleId, opId);
+            }
+        }
+
+        /// <summary>The reference the cashier matches against the journal's
+        /// "المرجع" column (first 8 of the local op id). A top-level-only
+        /// entry has no local id — fall back to the server sale id.</summary>
+        private static string MissingRef(KeyValuePair<string, string> m)
+        {
+            var id = string.IsNullOrEmpty(m.Value) ? m.Key : m.Value;
+            return id.Substring(0, Math.Min(8, id.Length));
+        }
+
         private void UpdateSyncBadge()
         {
             var pending = _localDb.Outbox.PendingCount();
@@ -985,23 +1055,51 @@ namespace Delwaqty.Pos.Wpf
             // A transfer picture the till could not send must not vanish quietly (670).
             var lostProofs = _localDb.Outbox.PaymentMeta.UnuploadedProofCount();
             if (lostProofs > 0) SyncBadge.Text += " · إثبات غير مرفوع: " + lostProofs;
+            if (_commissionMissingSales.Count > 0) SyncBadge.Text += " · عمولة ناقصة: " + _commissionMissingSales.Count;
             if (!_badgeHooked)
             {
                 _badgeHooked = true;
                 SyncBadge.MouseLeftButtonUp += (s, e) =>
                 {
-                    if (_localDb.Outbox.PaymentMeta.UnuploadedProofCount() == 0) return;
-                    if (MessageBox.Show(this, "إثباتات تحويل لم تُرفع (الصورة أو رقم العملية). البيع لم يتأثر. إخفاء هذا التنبيه؟",
-                            "الإثبات", MessageBoxButton.YesNo, MessageBoxImage.Information) == MessageBoxResult.Yes)
+                    if (_localDb.Outbox.PaymentMeta.UnuploadedProofCount() > 0)
                     {
-                        _localDb.Outbox.PaymentMeta.AcknowledgeProofFailures();
-                        UpdateSyncBadge();
+                        if (MessageBox.Show(this, "إثباتات تحويل لم تُرفع (الصورة أو رقم العملية). البيع لم يتأثر. إخفاء هذا التنبيه؟",
+                                "الإثبات", MessageBoxButton.YesNo, MessageBoxImage.Information) == MessageBoxResult.Yes)
+                        {
+                            _localDb.Outbox.PaymentMeta.AcknowledgeProofFailures();
+                            UpdateSyncBadge();
+                        }
+                        // No return: the commission dialog below must still
+                        // show — it was unreachable while proofs were pending.
+                    }
+                    if (_commissionMissingSales.Count > 0)
+                    {
+                        // The journal's "المرجع" column shows the local op id,
+                        // so the dialog lists that (first 10 + overflow count:
+                        // a plain MessageBox has no scroll).
+                        var shown = _commissionMissingSales.Take(10).ToList();
+                        var refs = string.Join("\n", shown.Select(m => MissingRef(m)).ToArray());
+                        var text = "فاتورات اترفعت من غير عمولة مسجلة (مفيش قاعدة عمولة سارية):\n" + refs;
+                        if (_commissionMissingSales.Count > 10)
+                            text += "\nو " + (_commissionMissingSales.Count - 10) + " فاتورة أخرى.";
+                        text += "\n\nالبيع نفسه سليم — العمولة بس اللي محتاجة تتسجل يدوياً من الإدارة. إخفاء هذا التنبيه؟";
+                        if (MessageBox.Show(this, text,
+                                "عمولة ناقصة", MessageBoxButton.YesNo, MessageBoxImage.Information) == MessageBoxResult.Yes)
+                        {
+                            _commissionMissingSales.Clear();
+                            _localDb.CommissionMissing.Clear();
+                            UpdateSyncBadge();
+                        }
                     }
                 };
             }
-            SyncBadge.Foreground = pending == 0
-                ? System.Windows.Media.Brushes.LightGreen
-                : System.Windows.Media.Brushes.Orange;
+            // A held commission alert is never "all clear": gold outranks the
+            // pending-ops orange, and green means nothing is outstanding.
+            SyncBadge.Foreground = _commissionMissingSales.Count > 0
+                ? System.Windows.Media.Brushes.Gold
+                : pending == 0
+                    ? System.Windows.Media.Brushes.LightGreen
+                    : System.Windows.Media.Brushes.Orange;
             RefreshStatusStrip();
         }
 

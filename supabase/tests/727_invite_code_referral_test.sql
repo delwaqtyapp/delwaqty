@@ -235,6 +235,14 @@ DO $$ DECLARE t record; v jsonb; v_code text; v_code2 text; v_ok boolean;
   FOR i IN 1..50 LOOP
     v_loop_inv := gen_random_uuid();
     v_loop_inee := gen_random_uuid();
+    -- The loop users are random uuids, so they need user rows first:
+    -- orders.user_id has an FK to public.users (created by the
+    -- auth.users trigger, same pattern as the file setup).
+    INSERT INTO auth.users(id, email, raw_user_meta_data)
+      VALUES (v_loop_inv, 'zz727-loop-inv-' || v_loop_inv::text || '@example.invalid', '{"user_type":"customer"}'::jsonb),
+             (v_loop_inee, 'zz727-loop-inee-' || v_loop_inee::text || '@example.invalid', '{"user_type":"customer"}'::jsonb);
+    UPDATE public.users SET role = 'customer', user_type = 'customer', verification_status = 'approved'
+      WHERE id IN (v_loop_inv, v_loop_inee);
     INSERT INTO public.referrals(inviter_id, invitee_id, code, invited_at)
       VALUES (v_loop_inv, v_loop_inee, 'ZZ727C', now() - interval '1 hour');
     INSERT INTO public.orders(id, user_id, merchant_id, status, payment_status, payment_method,

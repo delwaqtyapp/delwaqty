@@ -81,6 +81,19 @@ begin
   end;
   reset role;
   assert v_err is null, '685: media message must pass: ' || coalesce(v_err,'');
+
+  -- 6. an empty message with a null type is rejected too (defaults to text)
+  perform set_config('request.jwt.claims', json_build_object('sub',c,'role','authenticated')::text, true);
+  perform set_config('request.jwt.claim.sub', c::text, true);
+  set local role authenticated;
+  begin
+    insert into public.chat_messages(room_id,sender_id,message,message_type)
+      values (rm,c,'',null);
+    v_err := null;
+  exception when others then v_err := sqlerrm;
+  end;
+  reset role;
+  assert v_err = 'EMPTY_MESSAGE', '685: empty message with null type must be rejected, got ' || coalesce(v_err,'success');
 end
 $test$;
 rollback;

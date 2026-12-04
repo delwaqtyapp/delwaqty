@@ -636,7 +636,7 @@ String _obligationKindLabel(AppLocalizations l10n, String kind) =>
       'commission' => l10n.obligationCommission,
       'reversal' => l10n.obligationReversal,
       // kinds are CHECK-constrained to the three above; unreachable.
-      _ => l10n.obligationGoods,
+      _ => l10n.adjustment,
     };
 
 String _shortDate(DateTime d) =>
@@ -765,7 +765,7 @@ class _DriverFinancesDialog extends ConsumerWidget {
                                 ),
                               ),
                               Text(
-                                '${ob.amount.toStringAsFixed(2)} ${l10n.currencySymbol}',
+                                '${ob.kind == 'reversal' ? '-' : ''}${ob.amount.toStringAsFixed(2)} ${l10n.currencySymbol}',
                                 style: const TextStyle(
                                   fontWeight: FontWeight.bold,
                                 ),
@@ -776,7 +776,7 @@ class _DriverFinancesDialog extends ConsumerWidget {
                             '${ob.owedTo == 'merchant' ? l10n.owedToMerchant : l10n.owedToPlatform} · ${l10n.directDueDate} ${_shortDate(ob.dueAt)}',
                             style: theme.textTheme.bodySmall,
                           ),
-                          if (ob.owedTo == 'platform')
+                          if (ob.owedTo == 'platform' && ob.kind != 'reversal')
                             Align(
                               alignment: AlignmentDirectional.centerEnd,
                               child: TextButton(

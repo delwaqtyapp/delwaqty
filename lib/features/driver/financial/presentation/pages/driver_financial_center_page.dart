@@ -384,7 +384,7 @@ String _obligationKindLabel(AppLocalizations l10n, String kind) =>
       'commission' => l10n.obligationCommission,
       'reversal' => l10n.obligationReversal,
       // kinds are CHECK-constrained to the three above; unreachable.
-      _ => l10n.obligationGoods,
+      _ => l10n.adjustment,
     };
 
 String _shortDate(DateTime d) =>
@@ -448,7 +448,7 @@ class _DebtCard extends StatelessWidget {
                           child: Text(_obligationKindLabel(l10n, o.kind)),
                         ),
                         Text(
-                          '${o.amount.toStringAsFixed(2)} $symbol',
+                          '${o.kind == 'reversal' ? '-' : ''}${o.amount.toStringAsFixed(2)} $symbol',
                           style: const TextStyle(fontWeight: FontWeight.bold),
                         ),
                       ],
@@ -457,7 +457,7 @@ class _DebtCard extends StatelessWidget {
                       '${o.owedTo == 'merchant' ? l10n.owedToMerchant : l10n.owedToPlatform} · ${l10n.directDueDate} ${_shortDate(o.dueAt)}',
                       style: theme.textTheme.bodySmall,
                     ),
-                    if (o.owedTo == 'platform')
+                    if (o.owedTo == 'platform' && o.kind != 'reversal')
                       Align(
                         alignment: AlignmentDirectional.centerEnd,
                         child: TextButton(

@@ -6,8 +6,8 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 /// same gate as the work-request applications inbox); decide_id_verification
 /// stays owner-only, and this page is owner-only client-side too.
 
-/// Verification requests in one status bucket: 'pending' (default),
-/// 'verified', 'rejected' or 'all'.
+/// Verification requests in one status bucket: 'all' (default),
+/// 'pending', 'verified' or 'rejected'.
 final idVerificationsProvider = FutureProvider.autoDispose
     .family<List<Map<String, dynamic>>, String>((ref, status) async {
       final res = await Supabase.instance.client.rpc(

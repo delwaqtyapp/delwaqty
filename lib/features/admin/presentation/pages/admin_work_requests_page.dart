@@ -64,7 +64,7 @@ class AdminWorkRequestsPage extends ConsumerStatefulWidget {
 class _AdminWorkRequestsPageState extends ConsumerState<AdminWorkRequestsPage> {
   static const _types = ['merchant', 'provider', 'driver'];
 
-  String _status = 'pending';
+  String _status = 'all';
   String _type = 'all';
   String _tab = 'applications';
   bool _focusHandled = false;
@@ -215,7 +215,7 @@ class _AdminWorkRequestsPageState extends ConsumerState<AdminWorkRequestsPage> {
                             // The tabs use different status vocabularies
                             // (approved/cancelled vs verified): a foreign
                             // status must never reach the other tab's RPC.
-                            _status = 'pending';
+                            _status = 'all';
                           }),
                         ),
                     ],

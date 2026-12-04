@@ -20,9 +20,16 @@ class _FakeAuthNotifier extends AuthStateNotifier {
 const _homeLabel = 'HOME_STUB';
 const _searchLabel = 'SEARCH_STUB';
 
+double? capturedShellBodyPaddingBottom;
+
 Widget _stub(String label) {
   return Scaffold(
-    body: Center(child: Text(label, style: const TextStyle(fontSize: 24))),
+    body: Builder(
+      builder: (context) {
+        capturedShellBodyPaddingBottom = MediaQuery.paddingOf(context).bottom;
+        return Center(child: Text(label, style: const TextStyle(fontSize: 24)));
+      },
+    ),
   );
 }
 
@@ -154,5 +161,19 @@ void main() {
     await tester.pump();
 
     expect(popCalls, contains('SystemNavigator.pop'));
+  });
+
+  testWidgets('wide viewport: shell body bottom padding stays small (W-007)', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    capturedShellBodyPaddingBottom = null;
+    await tester.pumpWidget(buildTestApp());
+    await tester.pumpAndSettle();
+    expect(capturedShellBodyPaddingBottom, isNotNull);
+    expect(capturedShellBodyPaddingBottom!, lessThan(100));
   });
 }

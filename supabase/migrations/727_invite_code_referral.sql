@@ -7,7 +7,7 @@
 -- the inviter knowing: no reason, no expiry date and no notification is ever
 -- exposed — the eligibility check simply answers false.
 --
--- Reading of the decision (recorded in ADR-144):
+-- Reading of the decision (recorded in ADR-168):
 --   * "first 50 invites" = the first 50 inviters, ranked by their first
 --     referral (invited_at, then id). Registration stays open after 50;
 --     only the benefit is capped.

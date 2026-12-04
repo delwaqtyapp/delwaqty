@@ -1310,9 +1310,11 @@ Two gaps surfaced after ADR-043. (1) The Arabic home-location chip flattened Goo
 ### Decision
 
 1. **Hierarchy-chain geocoding** (location_provider.dart): extract static @visibleForTesting composeGoogleAddress (chain dministrative_area_level_2 ? level_3 ? sublocality_level_3 ? level_2 ? level_1 ? neighborhood, joined by ' - '; Arabic separator '? ', English ', '; dedup across and within the chain) and composeNominatimAddress (county, municipality, city, town, village, hamlet, city_district, suburb, quarter, neighbourhood, residential; named-place keys exempt when they contain digits; region = state/region; country deduped).
-2. **DB-backed biometric flag**: migration  22_user_biometric_enabled.sql adds is_biometric_enabled BOOLEAN NOT NULL DEFAULT false to users; User/UserModel carry @Default(false) bool isBiometricEnabled mapped in romSupabase (missing ? false) and exported by 	oSupabaseMap/	oUpdateMap.
+2. **DB-backed biometric flag**: migration 22_user_biometric_enabled.sql adds is_biometric_enabled BOOLEAN NOT NULL DEFAULT false to users; User/UserModel carry @Default(false) bool isBiometricEnabled mapped in 
+romSupabase (missing ? false) and exported by 	oSupabaseMap/	oUpdateMap.
 3. **Enable path**: AuthRepository.updateBiometricEnabled(userId, enabled) ? updateProfile ? updateBiometricEnabledUseCase ? AuthStateNotifier.updateBiometricEnabled (re-fetches the user, re-applies _resolveAuthenticated).
-4. **Per-user credential store**: new BiometricAuthStore keeps BiometricCredentials{email, password} JSON in lutter_secure_storage under uth_biometric_<userId> plus an uth_biometric_active_user marker; corrupt payloads decode to null. The DB flag is informational only � credentials live exclusively in secure storage.
+4. **Per-user credential store**: new BiometricAuthStore keeps BiometricCredentials{email, password} JSON in 
+lutter_secure_storage under uth_biometric_<userId> plus an uth_biometric_active_user marker; corrupt payloads decode to null. The DB flag is informational only � credentials live exclusively in secure storage.
 5. **Enrollment prompt** (login_page.dart): after a successful password login, if biometrics are available and the user has not enabled them, an AlertDialog offers enrollment (Arabic: `?? ???? ?? ????? ?????? ??????? ????? ????????`); confirm runs a local biometric prompt then persists credentials + sets the DB flag; suppressed after a biometric auto-login.
 6. **Startup auto-login** (splash_page.dart): when the session is not authenticated, _tryBiometricAutoLogin() reads the active credentials, prompts for the local biometric, then signs in with email + stored password. AuthError/AuthUnauthenticated/general failures clear the active marker; PlatformException falls through to the login page.
 
@@ -1327,7 +1329,8 @@ Two gaps surfaced after ADR-043. (1) The Arabic home-location chip flattened Goo
 
 - Arabic village addresses render with the Markaz?village chain when Google provides the components; the device test coordinate (building interior) still yields premise-only components, so the chip text there is unchanged � hierarchy output appears at open-sky village coordinates (verified by unit tests).
 - Login now persists credentials only when the user opts in; the active-user marker lets startup auto-login know exactly whose credentials to use, without the ADR-043 "first account with hasBiometric" heuristic.
-- Full suite grew to **599/599** (+8 store tests, +11 geocoding tests, +3 model delta); lutter analyze 0 errors / 0 warnings from touched files.
+- Full suite grew to **599/599** (+8 store tests, +11 geocoding tests, +3 model delta); 
+lutter analyze 0 errors / 0 warnings from touched files.
 - **On-device blockers**: DNP NX9's sensor reports state 4 (bad), so the real scan path throws PlatformException (pre-scan logic unit-tested); and the release APK cannot be signed until the user provides KEYSTORE_PASSWORD (debug signing used for the tested install).
 
 ---
@@ -2680,7 +2683,7 @@ Every delivered APK was ~420 MB (debug, fat ABI). That blocked internal distribu
 **Deciders:** Lead Software Architect (autonomous, per user mandate)
 
 ### Context
-The OpenCode configuration pointed `provider.omniroute` at `http://localhost:20128/v1` but the OmniRoute server was never running, no provider connections were configured, and the default model `omniroute/mcode/mimo-auto` returned **HTTP 401 (No active credentials for provider: mcode)** — meaning the working OpenCode model config was actually broken. The laptop also had a valid OpenRouter key (`sk-or-v1-435…`) stashed only inside a stale `oxalpha` provider block in `opencode.json`.
+The OpenCode configuration pointed `provider.omniroute` at `http://localhost:20128/v1` but the OmniRoute server was never running, no provider connections were configured, and the default model `omniroute/mcode/mimo-auto` returned **HTTP 401 (No active credentials for provider: mcode)** — meaning the working OpenCode model config was actually broken. The laptop also had a valid OpenRouter key (`[REDACTED]…`) stashed only inside a stale `oxalpha` provider block in `opencode.json`.
 
 ### Decision
 1. **Run OmniRoute v3.8.50 locally as the AI gateway** (`~/.omniroute` data dir), started by `E:\app\devtools\start-omniroute.ps1` with a Startup shortcut (auto-recovery on login; script is idempotent — skips if port 20128 already listens).
@@ -2698,7 +2701,7 @@ The OpenCode configuration pointed `provider.omniroute` at `http://localhost:201
 ### Consequences
 - `curl http://localhost:20128/v1/models` (Bearer gateway key) → 200, **1796 models**; chat completions succeed on `auto/best-coding` & friends.
 - `omniroute health` = healthy; providers all `active`.
-- OpenCode now uses `omniroute/auto/best-coding` by default; the gateway key `sk-f6ed4d7ee178e258-1a3aa6-12a74cb1` in `opencode.json` is unchanged and valid.
+- OpenCode now uses `omniroute/auto/best-coding` by default; the gateway key `[REDACTED]` in `opencode.json` is unchanged and valid.
 - Autostart is machine-local (Startup folder) — re-create it if the laptop profile path changes.
 - Android APK OOM (dexing) remains an independent dev-ops backlog item; untouched here.
 
@@ -4500,6 +4503,35 @@ An end-to-end A-to-Z audit of the Customer App surfaced widespread state-lifecyc
 
 ---
 
+## ADR-140: Flexible Selling Units — Base Unit, Ladders, and Settled Defaults
+
+**Date:** 2026-12-04
+**Status:** Accepted
+**Deciders:** Delwaqty owner (Abqarino) + Muse (selling-units coordinator)
+
+### Context
+Products in Egyptian shops sell by many units: by weight (kilo, half-kilo, quarter-kilo, ...), by money amount (5/10/15 EGP, like spice shops), by the bundle (ربطة), by the single piece, by pack/carton, and by the liter. The platform previously sold everything as a piece count at one price. The owner ordered (2026-12-04 08:16–08:23 EET) a market study first, then implementation of all of these units.
+
+### Decision
+- **One base unit per product.** Every product has ONE base unit (usually price-per-kilo); all other units convert from it. `products.price` is the price of ONE base unit.
+- **Fish sells by kilo only.** No piece-selling for fish (all official lists are per-kilo).
+- **الوقية is "كيلو وربع" (1250 g).** The weight ladder already contains the 1250 g rung; there is no separate "وقية" label.
+- **Half egg carton does not exist.** Carton 30, pack of 6, pack of 10, single only.
+- **Whole chicken is a fixed-price piece with a declared approximate weight** (e.g. "فرخة كاملة ≈ 2 كيلو"). Settlement on the final weighed weight is NOT built — it needs the owner's operating decision.
+- **Bundle = merchant's price + optional indicative weight.** The app never computes bundle weight.
+- **Client sends only the unit-row id.** The order item carries `{"unit": {"unit_id": "<uuid of product_selling_units row>"}}`; the server validates and prices. No `unit` key = legacy behavior.
+- **Money minimum:** per-product `min_money_amount` (default 10 EGP); below-minimum money selections are rejected server-side (`MONEY_BELOW_MINIMUM`).
+
+### Rationale
+- A single base unit keeps pricing, stock, and settlement in one consistent system instead of a separate price per unit.
+- The settled defaults come from the market study of real Egyptian shops (12 categories); they remove ambiguity that would otherwise block the merchant form and the customer picker.
+
+### Consequences
+- Migration 704 adds `product_selling_units`, `products.base_unit_kind` / `min_money_amount` / `stock_grams`, `products_public.selling_units`, and the `get_my_product_units` RPC. Migration 705 prices units server-side in `create_order`.
+- `products_public` grows from 16 to 19 columns (449 test updated). No stock, sku, or barcode columns are exposed.
+- Whole-chicken final-weight settlement remains an open owner decision; the v1 fixed-price piece must not be presented as settled by weight.
+---
+
 ## ADR-138: Region search uses the shared PostgREST escape helper
 
 **Date:** 2026-12-04
@@ -4521,7 +4553,136 @@ An end-to-end A-to-Z audit of the Customer App surfaced widespread state-lifecyc
 - A region or place search containing `, ( ) " % _ \` now returns literal matches instead of a 400 or a widened filter.
 - No API, UI, migration, or behaviour change beyond the escaping; CI runs the new tests.
 
-## ADR-144: Invite-code referral — first 50 inviters earn free weekly delivery
+
+---
+
+## ADR-139: Unified design, Batch 1 — theme tokens (one glass surface, one V2 purple, one Arabic-first font)
+
+**Date:** 2026-12-04
+**Status:** Accepted
+**Deciders:** Owner Abqarino (approved the design mockups 2026-12-04 08:08 EET, "جامد نفذ")
+
+### Context
+The design review (`~/workspace/delwaqty-design/PROPOSALS.md`) found the platform visually inconsistent: `GlassCard` defaulted to radius 16 while the token says `radiusCard` 24; two brand purples lived side by side (V2 `#5B3DF0`/`#8B5CF6` and old M3 `primaryLight #6750A4`); merchant and service color tables duplicated the same values; the customer app was frozen on the non-Arabic text rhythm (`arabicFirstText: false`) while the other apps used Arabic-first; and the shared widgets themselves carried raw radii (`app_shell.dart`, `app_search_bar.dart`). Design-guard counts on master `09b6f258`: raw colors 263, raw radii 596, raw font sizes 255 (baseline 281/604/256).
+
+### Decision
+- **`GlassCard` is the single surface:** default `borderRadius` is now `AppSpacing.radiusCard` (24) and it paints `AppElevation.shadowCard` by default via a new `boxShadow` param (shadow sits on an outer `Container`; a shadow inside the `ClipRRect` would be clipped away). The search panel in `home_top_area.dart` opts out (`boxShadow: AppElevation.shadowNone`) because it already carries its own bespoke outer shadow — the default doubled it and tinted the glass through the backdrop blur.
+- **One brand purple:** `AppColors.primaryLight` (`#6750A4`) is deleted. Its two call sites move to the V2 identity (`app_theme.dart` tertiary → `brandViolet`; `gradient_background.dart` → `brandPurple` alpha 0.15). Zero remaining references.
+- **One category-color table:** the 5-field merchant table is deleted; its five call sites in `merchant_detail_page.dart` re-point to the identical-value service fields. No string-keyed map was introduced — the enum-switched call sites would gain null-lookup fragility for zero benefit.
+- **One Arabic-first rhythm:** the `arabicFirstText: false` override is removed from `lib/customer/app.dart`, unfreezing the customer app per proposal 3 as approved by the owner.
+- **Radii become tokens:** the 14 raw radii in `app_shell.dart` and the raw 16 in `app_search_bar.dart` map to `AppSpacing` tokens (named where one fits exactly; the 4px grid `dNN` where the exact value must be preserved; new `radiusPill = 999`). The search bar takes the token intent (`radiusSearch` 22) — the one deliberate visual change in that file.
+- **Deletion classification (AGENTS.md §12.1):** `primaryLight` is a superseded constant with a superior replacement in place (V2 purple), so it is deleted rather than kept. The merchant color table is Production Dead Code by duplication (every value an exact duplicate of the service table), so it is deleted with its call sites re-pointed to identical values.
+
+### Rationale
+- Tokens, not literals, are the only way 194 hand-decorated files converge on one look without touching any layout: radius, shadow, color and rhythm are visual-only changes, and the golden suite proves no layout shift.
+- Deleting the duplicate table instead of aliasing it removes the drift risk (two tables that must be kept in sync by hand); the service table is already the complete set.
+- The search-panel opt-out is the conservative call: a doubled shadow changed 62–68% of the panel's pixels, so the panel keeps its existing shadow and stays pixel-identical.
+
+### Consequences
+- `flutter analyze`: 0 errors, 39 warnings (= baseline), 930 info (+2 info from the new test file's standard import).
+- Design guard: PASS, counts unchanged 263/596/255 — Batch 1 edits live in the guard-exempt `lib/core/theme/` and `lib/shared/widgets/` directories, so the guard cannot see them; the radius adoption is proven by the diff and the unchanged shell/search goldens. Later batches (screen files) move the counts down.
+- New golden showcase `test/theme/unified_design_golden_test.dart` (AR + EN) renders the default `GlassCard`, a V2 gradient button, a tabular price and an in-transit chip. 12 existing goldens updated after diff-image review (pending chips now V2 violet; penalties cards rounder with shadow); golden + touched widget run 129/129 green. No layout changes, no DB writes, no publish.
+## ADR-141: InstaPay QR screen shows the sale amount (R4-C06)
+
+**Date:** 2026-12-04
+**Status:** Accepted
+**Deciders:** R4-CASHIER build team
+
+### Context
+The InstaPay QR screen showed the code with no amount: the customer scanned and had to be told the total out loud, or typed it from memory. The sale window already knows the total (`_sale.Total`, discount included). The QR never prints (owner decision, Dec 3) and the window is modal, so the amount must live on the same screen, not on paper or in a second dialog.
+
+### Decision
+- `InstaPayQrWindow` gains a big `AmountText` line under the shop name (48pt bold, same `#111` as the shop name) and an optional `decimal amount = 0` constructor parameter; the line is hidden when the amount is 0 or less (empty cart).
+- `InstaPayQr.Show` gains an optional `decimal amount = 0` parameter and passes it through to the window.
+- `MainWindow.ShowInstaPayQr` (the single call site) passes the current sale total (`_sale.Total`).
+- Amount format follows the existing codebase convention: `ToString("0.##", InvariantCulture)` (same as `ReceiptBuilder.Fmt` and `TotalText`), plus the `ج.م` suffix so the customer-facing line is unambiguous on its own — the till shows bare numbers, but the customer sees this screen alone on the second monitor.
+
+### Rationale
+- The customer sees the exact amount to transfer next to the code they scan: no spoken total, no mistyped amount.
+- Optional parameters with default 0 keep every other caller compiling and keep the amount hidden whenever there is no sale.
+- Hiding the line (not showing 0) avoids a customer reading "0 ج.م" and transferring nothing.
+
+### Consequences
+- The QR screen now shows the amount whenever a sale is in progress; empty-cart QR shows no amount line.
+- No change to the print rule, the modal behaviour, or Esc / click-to-close (C07 builds on this branch for the close behaviour).
+
+## ADR-142: InstaPay QR window auto-closes after 120 s (R4-C07)
+
+**Date:** 2026-12-04
+**Status:** Accepted
+**Deciders:** R4-CASHIER build team
+
+### Context
+The QR window stayed open until the cashier pressed Esc: after the customer paid and walked away, the till stayed blocked behind the modal QR screen (the window is modal by design — the sale cannot continue while it is up). There was no unattended close at all.
+
+### Decision
+- A `DispatcherTimer` ticks once a second from a 120 s countdown; at 0 it stops itself and closes the window.
+- The hint line shows the live countdown ("يغلق تلقائياً خلال N ثانية — اضغط Esc أو انقر في أي مكان للإغلاق"), starting at 120 on open.
+- Esc and click-to-close are unchanged; the timer is stopped when the window closes by any path (`Closed` handler).
+- 120 s so a customer can open InstaPay, scan and pay without the screen vanishing mid-payment.
+
+### Rationale
+- The window stays modal (the till is blocked while the QR is up, by design), so a timeout is the only unattended close: the till can never be stuck behind a forgotten QR screen.
+- A visible countdown tells the customer the screen will go away, instead of it vanishing without warning.
+- `DispatcherTimer` ticks on the UI thread, so updating the hint text needs no dispatching.
+
+### Consequences
+- An unattended QR screen closes itself after 120 s; the cashier's Esc / click paths work exactly as before.
+- Stacked on the C06 branch (`r4-c06`): this PR's base is `r4-c06` and is retargeted to `master` after #559 merges.
+---
+
+## ADR-144: The hub settings switch says what it does (R4-CAP-09)
+
+**Date:** 2026-12-04
+**Status:** Accepted
+**Deciders:** R4-CAPTAIN build team
+
+### Context
+Round 4 (captain team, live on prod 2026-12-04): the delivery-hub settings sheet has a switch titled "متصل / Online" with the subtitle "أنت متصل الآن / أنت غير متصل". The switch's value is `_acceptsDeliveries` — it toggles the driver's `accepts_deliveries` flag (saved via `updateDriverCapabilities`), and has nothing to do with online status. A captain switching it off believes he is offline while his online status is untouched.
+
+### Decision
+Relabel only: title "قبول التوصيلات / Accept deliveries", subtitle "تقبل التوصيلات الجديدة / لا تقبل التوصيلات الجديدة". No behaviour change — the switch still toggles `accepts_deliveries` exactly as before. The `online` / `youAreOnline` / `youAreOffline` strings stay in use elsewhere (presence UI) and are untouched.
+
+### Rationale
+The finding is a wording bug, not a behaviour bug: the captain's mental model ("I am offline") contradicted what the app did. Renaming the switch to the thing it actually controls fixes the model without touching dispatch logic.
+
+### Consequences
+- Dart-only change: no migration, no rollback, no pgTAP test.
+- **Pending Verification (Environment Constraint):** The `flutter` CLI is not installed in this sandbox, so `dart format` / `flutter analyze` / `flutter test` have not been executed on these edits; CI is the authority.
+
+---
+
+## ADR-146: W-fix follow-up — Cairo-800 joins the web font preload
+
+**Date:** 2026-12-04
+**Status:** Accepted
+**Deciders:** QUICK-FIXES build team (gaps/features coordinator)
+
+### Context
+#510 preloaded Cairo 400/500/600/700 in `web/index.html`, and its comment
+said 300/800/900 load on demand. Verified live:
+`AppTextStyles.price` and `priceHero` — every money figure in the app —
+use `FontWeight.w800`, and `assets/fonts/Cairo-800.ttf` exists and is
+declared in `pubspec.yaml` (weight 800). So the most prominent first-paint
+text (prices, dashboard hero figures) waited on an on-demand font while
+the preload list covered weights the theme uses less.
+
+### Decision
+- **Add the Cairo-800 preload** after the 700 line, and update the
+  comment (400/500/600/700 + 800 preloaded; 300/900 on demand).
+- **No other weight added:** 300/900 have no theme style.
+- **Test** reads `web/index.html` and asserts the preload lines for
+  400/500/600/700/800, so a future edit cannot silently drop one.
+
+### Rationale
+- One line, same mechanism as #510; the file it preloads already ships.
+
+### Consequences
+- `flutter analyze` / `flutter test` are CI's authority: this PR was built
+  API-only (no local clone execution after the execution-risk check) and
+  local `flutter` runs were not performed.
+
+## ADR-168: Invite-code referral — first 50 inviters earn free weekly delivery
 
 **Date:** 2026-12-04
 **Status:** Accepted

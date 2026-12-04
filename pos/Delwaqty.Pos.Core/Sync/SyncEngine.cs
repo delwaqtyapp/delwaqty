@@ -78,6 +78,10 @@ namespace Delwaqty.Pos.Core.Sync
             /// record (no active rule, 631): the money gap stays invisible
             /// unless the till says so. Deduplicated.</summary>
             public readonly List<string> CommissionMissingSaleIds = new List<string>();
+            /// <summary>(local sale op id, server-approved total) pairs whose
+            /// server total differs from the till's — the server clamped the
+            /// discount or repriced lines, and the journal must follow it.</summary>
+            public readonly List<KeyValuePair<string, decimal>> AdjustedTotals = new List<KeyValuePair<string, decimal>>();
             /// <summary>Local op id per commission-less server sale id, when
             /// the sale's own result carried the flag (631): the journal's
             /// reference column shows the local op id, so the till can point
@@ -310,6 +314,21 @@ namespace Delwaqty.Pos.Core.Sync
             await PushBatch(copy, result, failedIds).ConfigureAwait(false);
         }
 
+        /// <summary>The total the till computed for a sale op, from its payload — null when unreadable.</summary>
+        private static decimal? ClientTotalOf(OutboxOp op)
+        {
+            try
+            {
+                using (var doc = JsonDocument.Parse(op.PayloadJson))
+                {
+                    if (doc.RootElement.TryGetProperty("total", out var t) && t.ValueKind == JsonValueKind.Number)
+                        return t.GetDecimal();
+                }
+            }
+            catch { }
+            return null;
+        }
+
         /// <summary>Add a sale id to a missing-list once: the same sale is
         /// flagged twice in one answer (its own result and the top level).</summary>
         private static void AddMissing(List<string> list, string id)
@@ -372,6 +391,17 @@ namespace Delwaqty.Pos.Core.Sync
                                     if (opId != null && !result.CommissionMissingOpIds.ContainsKey(saleSid))
                                         result.CommissionMissingOpIds[saleSid] = opId;
                                 }
+                            }
+                            // The server returns its own approved total per sale:
+                            // when it differs from the till's, the discount was
+                            // clamped (or lines repriced) and the journal must
+                            // follow the server, not the till.
+                            if (r.TryGetProperty("total", out var tot) && tot.ValueKind == JsonValueKind.Number)
+                            {
+                                var op = pushable.FirstOrDefault(o => o.OpId == opId);
+                                var clientTotal = op == null ? (decimal?)null : ClientTotalOf(op);
+                                if (clientTotal.HasValue && Math.Abs(tot.GetDecimal() - clientTotal.Value) > 0.01m)
+                                    result.AdjustedTotals.Add(new KeyValuePair<string, decimal>(opId, tot.GetDecimal()));
                             }
                         }
                         else if (opId != null)

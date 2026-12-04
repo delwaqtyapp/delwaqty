@@ -2998,6 +2998,14 @@
   "@posErrInvalidQty": {
     "description": "POS: posErrInvalidQty"
   },
+  "posErrMerchantSuspended": "This shop is suspended — selling is stopped. Contact support.",
+  "@posErrMerchantSuspended": {
+    "description": "POS: posErrMerchantSuspended"
+  },
+  "posErrMerchantAccountSuspended": "The shop owner's account is suspended — selling is stopped. Contact support.",
+  "@posErrMerchantAccountSuspended": {
+    "description": "POS: posErrMerchantAccountSuspended"
+  },
   "posScanBarcode": "Scan barcode",
   "@posScanBarcode": {
     "description": "POS: posScanBarcode"
@@ -4512,5 +4520,8 @@
   "storeShareTitle": "Share the store",
   "storeShareScan": "Scan the code to open the store in Delwaqty",
   "storeShareCopyLink": "Copy link",
-  "storeShareCopied": "Link copied"
+  "storeShareCopied": "Link copied",
+  "acceptDeliveries": "Accept deliveries",
+  "acceptingDeliveries": "You accept new deliveries",
+  "notAcceptingDeliveries": "You don't accept new deliveries"
 }

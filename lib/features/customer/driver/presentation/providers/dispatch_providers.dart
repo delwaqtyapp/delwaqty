@@ -24,6 +24,13 @@ final driverEarningsProvider =
     FutureProvider.family<List<DriverEarning>, String>((ref, id) {
       return ref.watch(dispatchRepositoryProvider).getEarnings(id);
     });
+
+/// Open debts for one captain (migration 718): the finance centre shows the
+/// captain's own; the admin drivers page shows any captain's.
+final driverObligationsSummaryProvider =
+    FutureProvider.family<DriverObligationsSummary, String>((ref, id) {
+      return ref.watch(dispatchRepositoryProvider).getObligationsSummary(id);
+    });
 final driverEarningsSummaryProvider =
     FutureProvider.family<DriverEarningsSummary, String>((ref, id) {
       return ref.watch(dispatchRepositoryProvider).getEarningsSummary(id);

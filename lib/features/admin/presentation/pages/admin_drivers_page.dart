@@ -14,6 +14,8 @@ import 'package:delwaqty/shared/widgets/glass_card.dart';
 import 'package:delwaqty/shared/widgets/premium_empty_state.dart';
 import 'package:delwaqty/shared/widgets/app_loader.dart';
 import 'package:delwaqty/features/admin/admin_shell.dart';
+import 'package:delwaqty/features/customer/driver/domain/entities/driver_stats.dart';
+import 'package:delwaqty/features/customer/driver/presentation/providers/dispatch_providers.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 
 class AdminDriversPage extends ConsumerStatefulWidget {
@@ -71,6 +73,19 @@ class _AdminDriversPageState extends ConsumerState<AdminDriversPage> {
         );
       }
     }
+  }
+
+  // 718: per-captain money — earnings from get_driver_earnings_summary
+  // (617, already country-admin capable) and debts from
+  // get_driver_obligations_summary (718). No table reads: driver_earnings
+  // RLS hides rows from everyone except the owner, so the admin must go
+  // through the RPCs.
+  Future<void> _showDriverFinances(String driverId, String name) async {
+    await showDialog<void>(
+      context: context,
+      builder: (_) =>
+          _DriverFinancesDialog(driverId: driverId, driverName: name),
+    );
   }
 
   AdminDriversQuery _currentQuery() => AdminDriversQuery(
@@ -254,6 +269,10 @@ class _AdminDriversPageState extends ConsumerState<AdminDriversPage> {
                                 l10n: l10n,
                                 onVerify: () =>
                                     _reviewDriver(driver['id'] as String),
+                                onFinances: () => _showDriverFinances(
+                                  model.id,
+                                  model.fullName,
+                                ),
                                 onSuspend: () async {
                                   final l10n = AppLocalizations.of(context);
                                   final messenger = ScaffoldMessenger.of(
@@ -379,6 +398,7 @@ class AdminDriverGlassTile extends StatelessWidget {
     required this.l10n,
     required this.onVerify,
     required this.onSuspend,
+    required this.onFinances,
   });
 
   final Map<String, dynamic> driver;
@@ -386,6 +406,7 @@ class AdminDriverGlassTile extends StatelessWidget {
   final AppLocalizations l10n;
   final VoidCallback onVerify;
   final VoidCallback onSuspend;
+  final VoidCallback onFinances;
 
   @override
   Widget build(BuildContext context) {
@@ -538,6 +559,14 @@ class AdminDriverGlassTile extends StatelessWidget {
           Row(
             mainAxisAlignment: MainAxisAlignment.end,
             children: [
+              TextButton.icon(
+                onPressed: onFinances,
+                icon: const Icon(Icons.wallet_rounded, size: 18),
+                label: Text(l10n.earnings),
+                style: TextButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                ),
+              ),
               if (verificationStatus != 'verified')
                 TextButton.icon(
                   onPressed: onVerify,
@@ -594,6 +623,206 @@ class _DriverInfoChip extends StatelessWidget {
             label,
             style: Theme.of(context).textTheme.labelSmall
                 ?.copyWith(fontWeight: FontWeight.w600, color: color),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+String _obligationKindLabel(AppLocalizations l10n, String kind) =>
+    switch (kind) {
+      'goods' => l10n.obligationGoods,
+      'commission' => l10n.obligationCommission,
+      'reversal' => l10n.obligationReversal,
+      // kinds are CHECK-constrained to the three above; unreachable.
+      _ => l10n.obligationGoods,
+    };
+
+String _shortDate(DateTime d) =>
+    '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
+/// 718: what one captain earned and owes, for the admin. Earnings come from
+/// get_driver_earnings_summary (617, already country-admin capable); debts
+/// from get_driver_obligations_summary (718). The admin issues the
+/// settlement code here; the code itself is handed to the captain off-app,
+/// so it is shown once in a dialog, not stored anywhere.
+class _DriverFinancesDialog extends ConsumerWidget {
+  const _DriverFinancesDialog({
+    required this.driverId,
+    required this.driverName,
+  });
+
+  final String driverId;
+  final String driverName;
+
+  Future<void> _issueCode(
+    BuildContext context,
+    WidgetRef ref,
+    String obligationId,
+  ) async {
+    final l10n = AppLocalizations.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final code = await ref
+          .read(dispatchRepositoryProvider)
+          .createSettlementCode(obligationId);
+      if (!context.mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text(l10n.settlementCode),
+          content: Text(
+            code,
+            textAlign: TextAlign.center,
+            style: Theme.of(ctx).textTheme.headlineMedium?.copyWith(
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          actions: [
+            FilledButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: Text(l10n.ok),
+            ),
+          ],
+        ),
+      );
+    } catch (e) {
+      if (!context.mounted) return;
+      messenger.showTrackedSnackBar(
+        SnackBar(content: Text(appErrorText(context, e))),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    final earningsAsync = ref.watch(driverEarningsSummaryProvider(driverId));
+    final obligationsAsync = ref.watch(
+      driverObligationsSummaryProvider(driverId),
+    );
+    return AlertDialog(
+      title: Text(driverName),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            earningsAsync.when(
+              data: (s) => Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _FinancesRow(
+                    label: l10n.driverTripNetEarnings,
+                    value:
+                        '${s.tripNet.toStringAsFixed(2)} ${l10n.currencySymbol}',
+                  ),
+                  _FinancesRow(
+                    label: l10n.driverTotalEarnings,
+                    value:
+                        '${s.total.toStringAsFixed(2)} ${l10n.currencySymbol}',
+                  ),
+                ],
+              ),
+              loading: () => const SizedBox.shrink(),
+              error: (e, _) => Text(appErrorText(context, e)),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              l10n.amountYouOwe,
+              style: theme.textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            obligationsAsync.when(
+              data: (o) => Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '${o.openTotal.toStringAsFixed(2)} ${l10n.currencySymbol}',
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  if (o.earliestDueAt != null)
+                    Text(
+                      '${l10n.directDueDate}: ${_shortDate(o.earliestDueAt!)}',
+                      style: theme.textTheme.bodySmall,
+                    ),
+                  ...o.obligations.map(
+                    (ob) => Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  _obligationKindLabel(l10n, ob.kind),
+                                ),
+                              ),
+                              Text(
+                                '${ob.amount.toStringAsFixed(2)} ${l10n.currencySymbol}',
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ],
+                          ),
+                          Text(
+                            '${ob.owedTo == 'merchant' ? l10n.owedToMerchant : l10n.owedToPlatform} · ${l10n.directDueDate} ${_shortDate(ob.dueAt)}',
+                            style: theme.textTheme.bodySmall,
+                          ),
+                          if (ob.owedTo == 'platform')
+                            Align(
+                              alignment: AlignmentDirectional.centerEnd,
+                              child: TextButton(
+                                onPressed: () =>
+                                    _issueCode(context, ref, ob.id),
+                                child: Text(l10n.issueSettlementCode),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              loading: () => const SizedBox.shrink(),
+              error: (e, _) => Text(appErrorText(context, e)),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(l10n.cancel),
+        ),
+      ],
+    );
+  }
+}
+
+class _FinancesRow extends StatelessWidget {
+  const _FinancesRow({required this.label, required this.value});
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Row(
+        children: [
+          Expanded(child: Text(label)),
+          Text(
+            value,
+            style: const TextStyle(fontWeight: FontWeight.bold),
           ),
         ],
       ),

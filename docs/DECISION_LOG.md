@@ -4520,3 +4520,30 @@ An end-to-end A-to-Z audit of the Customer App surfaced widespread state-lifecyc
 ### Consequences
 - A region or place search containing `, ( ) " % _ \` now returns literal matches instead of a 400 or a widened filter.
 - No API, UI, migration, or behaviour change beyond the escaping; CI runs the new tests.
+
+---
+
+## ADR-150: Captain money agrees on the ledger; get_my_financial_summary is not changed (C2)
+
+**Date:** 2026-12-04
+**Status:** Accepted
+**Deciders:** Captain build team
+**Note:** ADR number provisional - the coordinator assigns the final number at merge time if 150 is taken (144-149 are already claimed by open PRs: 144 #577, 145 #587/#579, 146 #581, 147 #582, 148 #585/#588, 149 #586).
+
+### Context
+- The finance centre headline "wallet balance" came from get_my_financial_summary (065) -> wallets.balance (probe: 0.00 EGP), while the dashboard, performance and earnings-summary RPCs (225/231/617) read the driver_earnings ledger (27.90, later 41.85). Trip credits never write wallets; only request_withdrawal debits counters. The finance-centre page already loaded the ledger and contradicted its own top card.
+- 6 open driver_obligations rows / 153.15 EGP (probe) appeared in no screen. Settlement existed server-side only (admin_create_settlement_code + driver_confirm_settlement, 161 + 570 lockout, + merchant_confirm_obligation_paid) with zero Dart callers.
+- The admin drivers page had no earnings/balance/obligation/wallet/financial mention, while get_driver_earnings_summary (617) already allows country admin.
+
+### Decision
+- The finance centre shows the driver_earnings ledger balance (get_driver_wallet_detail) as its wallet-balance card and ledger rows as recent transactions. get_my_financial_summary is NOT changed.
+- New RPC get_driver_obligations_summary (718, self or country-admin) backs the captain's debt card (with a confirm-settlement dialog) and the admin per-captain earnings + obligations view (with an issue-settlement-code button).
+
+### Rationale
+- 607 pins get_my_financial_summary's body; changing it is money-track territory and would fight the 607 pgTAP anchor.
+- The ledger is already the source of truth for the dashboard, performance and earnings-summary RPCs (225/231/617); the finance centre now reads the same source instead of a second one.
+
+### Consequences
+- Dashboard, earnings and finance-centre balances agree (one source).
+- No migration change to wallets or get_my_financial_summary; no money moved.
+- Open PR #544 (r4-cap05, 678) adds its own get_my_driver_obligations for the captain's debts page; the two RPCs overlap on the captain's own list and can be unified at a later rebase.

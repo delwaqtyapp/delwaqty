@@ -2801,6 +2801,18 @@
   "posVodafoneCash": "Vodafone Cash",
   "posSaleFailed": "Sale failed",
   "posNoProducts": "No sellable products yet",
+  "posSalesHistory": "Today's sales",
+  "@posSalesHistory": {
+    "description": "POS: posSalesHistory"
+  },
+  "posSaleVoided": "Sale voided",
+  "@posSaleVoided": {
+    "description": "POS: posSaleVoided"
+  },
+  "posNoSalesToday": "No sales today yet",
+  "@posNoSalesToday": {
+    "description": "POS: posNoSalesToday"
+  },
   "each": "each",
   "@each": {
     "description": "Unit-price suffix on a cart line, e.g. '25 EGP each'"

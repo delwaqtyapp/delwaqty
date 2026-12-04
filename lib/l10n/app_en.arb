@@ -2839,6 +2839,19 @@
   "@checkoutMerchantUnavailable": {
     "description": "Checkout RPC error mapping"
   },
+  "checkoutMerchantClosed": "{merchant} is closed right now. Please try again during working hours.",
+  "@checkoutMerchantClosed": {
+    "description": "Checkout RPC error mapping",
+    "placeholders": {
+      "merchant": {
+        "type": "String"
+      }
+    }
+  },
+  "checkoutMerchantClosedGeneric": "This store is closed right now. Please try again during working hours.",
+  "@checkoutMerchantClosedGeneric": {
+    "description": "Checkout RPC error mapping"
+  },
   "checkoutEmptyCartError": "Your cart is empty",
   "@checkoutEmptyCartError": {
     "description": "Checkout RPC error mapping"

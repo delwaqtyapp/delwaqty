@@ -5603,6 +5603,44 @@ class AppLocalizationsAr extends AppLocalizations {
   String get driverTotalEarnings => 'إجمالي المكاسب';
 
   @override
+  String get amountYouOwe => 'المبلغ اللي عليك';
+
+  @override
+  String get obligationGoods => 'ثمن البضاعة';
+
+  @override
+  String get obligationCommission => 'عمولة المنصة';
+
+  @override
+  String get obligationReversal => 'قيد عكسي';
+
+  @override
+  String get owedToPlatform => 'مستحق للمنصة';
+
+  @override
+  String get owedToMerchant => 'مستحق للتاجر';
+
+  @override
+  String get confirmSettlement => 'تأكيد التسوية';
+
+  @override
+  String get settlementCode => 'كود التسوية';
+
+  @override
+  String get enterSettlementCode => 'دخّل كود التسوية';
+
+  @override
+  String get issueSettlementCode => 'إصدار كود تسوية';
+
+  @override
+  String get settlementWrongCode =>
+      'الكود غلط. راجع الكود اللي الإدمن ادّهولك وحاول تاني.';
+
+  @override
+  String get settlementLocked =>
+      'محاولات غلط كتير. الدين ده مقفول 10 دقايق. استنى، أو اطلب كود جديد من الإدمن.';
+
+  @override
   String get grossEarnings => 'إجمالي المكاسب الخام';
 
   @override

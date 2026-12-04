@@ -33,4 +33,10 @@ abstract interface class DispatchRepository {
     double amount, {
     String method,
   });
+
+  Future<DriverObligationsSummary> getObligationsSummary(String driverId);
+
+  Future<void> confirmSettlement(String obligationId, String code);
+
+  Future<String> createSettlementCode(String obligationId);
 }

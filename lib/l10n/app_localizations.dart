@@ -10808,6 +10808,78 @@ abstract class AppLocalizations {
   /// **'Total earnings'**
   String get driverTotalEarnings;
 
+  /// No description provided for @amountYouOwe.
+  ///
+  /// In en, this message translates to:
+  /// **'Amount you owe'**
+  String get amountYouOwe;
+
+  /// No description provided for @obligationGoods.
+  ///
+  /// In en, this message translates to:
+  /// **'Goods amount'**
+  String get obligationGoods;
+
+  /// No description provided for @obligationCommission.
+  ///
+  /// In en, this message translates to:
+  /// **'Platform commission'**
+  String get obligationCommission;
+
+  /// No description provided for @obligationReversal.
+  ///
+  /// In en, this message translates to:
+  /// **'Reversal'**
+  String get obligationReversal;
+
+  /// No description provided for @owedToPlatform.
+  ///
+  /// In en, this message translates to:
+  /// **'Owed to the platform'**
+  String get owedToPlatform;
+
+  /// No description provided for @owedToMerchant.
+  ///
+  /// In en, this message translates to:
+  /// **'Owed to the merchant'**
+  String get owedToMerchant;
+
+  /// No description provided for @confirmSettlement.
+  ///
+  /// In en, this message translates to:
+  /// **'Confirm settlement'**
+  String get confirmSettlement;
+
+  /// No description provided for @settlementCode.
+  ///
+  /// In en, this message translates to:
+  /// **'Settlement code'**
+  String get settlementCode;
+
+  /// No description provided for @enterSettlementCode.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter the settlement code'**
+  String get enterSettlementCode;
+
+  /// No description provided for @issueSettlementCode.
+  ///
+  /// In en, this message translates to:
+  /// **'Issue settlement code'**
+  String get issueSettlementCode;
+
+  /// No description provided for @settlementWrongCode.
+  ///
+  /// In en, this message translates to:
+  /// **'Wrong code. Check the code the admin gave you and try again.'**
+  String get settlementWrongCode;
+
+  /// No description provided for @settlementLocked.
+  ///
+  /// In en, this message translates to:
+  /// **'Too many wrong codes. This debt is locked for 10 minutes. Wait, or ask the admin for a new code.'**
+  String get settlementLocked;
+
   /// No description provided for @grossEarnings.
   ///
   /// In en, this message translates to:

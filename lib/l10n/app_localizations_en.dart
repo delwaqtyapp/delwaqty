@@ -5641,6 +5641,44 @@ class AppLocalizationsEn extends AppLocalizations {
   String get driverTotalEarnings => 'Total earnings';
 
   @override
+  String get amountYouOwe => 'Amount you owe';
+
+  @override
+  String get obligationGoods => 'Goods amount';
+
+  @override
+  String get obligationCommission => 'Platform commission';
+
+  @override
+  String get obligationReversal => 'Reversal';
+
+  @override
+  String get owedToPlatform => 'Owed to the platform';
+
+  @override
+  String get owedToMerchant => 'Owed to the merchant';
+
+  @override
+  String get confirmSettlement => 'Confirm settlement';
+
+  @override
+  String get settlementCode => 'Settlement code';
+
+  @override
+  String get enterSettlementCode => 'Enter the settlement code';
+
+  @override
+  String get issueSettlementCode => 'Issue settlement code';
+
+  @override
+  String get settlementWrongCode =>
+      'Wrong code. Check the code the admin gave you and try again.';
+
+  @override
+  String get settlementLocked =>
+      'Too many wrong codes. This debt is locked for 10 minutes. Wait, or ask the admin for a new code.';
+
+  @override
   String get grossEarnings => 'Gross Earnings';
 
   @override

@@ -58,4 +58,16 @@ class DispatchRepositoryImpl implements DispatchRepository {
     double amount, {
     String method = 'bank',
   }) => _dataSource.requestWithdrawal(driverId, amount, method: method);
+
+  @override
+  Future<DriverObligationsSummary> getObligationsSummary(String driverId) =>
+      _dataSource.getObligationsSummary(driverId);
+
+  @override
+  Future<void> confirmSettlement(String obligationId, String code) =>
+      _dataSource.confirmSettlement(obligationId, code);
+
+  @override
+  Future<String> createSettlementCode(String obligationId) =>
+      _dataSource.createSettlementCode(obligationId);
 }

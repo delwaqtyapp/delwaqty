@@ -157,6 +157,47 @@ class SupabaseDispatchDataSource {
     );
     return map['withdrawal_id'] as String? ?? '';
   }
+
+  /// Open-debt summary for one captain (migration 718). The captain reads
+  /// his own; a country admin reads any captain's (same gate as
+  /// get_driver_earnings_summary, 617).
+  Future<DriverObligationsSummary> getObligationsSummary(
+    String driverId,
+  ) async {
+    final map = _checkRpc(
+      await _client.rpc(
+        'get_driver_obligations_summary',
+        params: {'p_driver_id': driverId},
+      ),
+    );
+    return DriverObligationsSummary.fromJson(map);
+  }
+
+  /// The captain closes one platform-owed debt with the 4-digit code the
+  /// admin issued (161 + 570 lockout: 5 wrong codes lock the obligation
+  /// for 10 minutes). Throws [DispatchException] carrying the server reason
+  /// (INVALID_CODE, LOCKED, INVALID_STATE, NOT_FOUND, FORBIDDEN).
+  Future<void> confirmSettlement(String obligationId, String code) async {
+    _checkRpc(
+      await _client.rpc(
+        'driver_confirm_settlement',
+        params: {'p_obligation_id': obligationId, 'p_code': code},
+      ),
+    );
+  }
+
+  /// The admin issues (or re-issues) the 4-digit settlement code for one
+  /// open platform-owed obligation (161; re-issuing resets the 570 attempt
+  /// counter and lock). Returns the code, to hand to the captain off-app.
+  Future<String> createSettlementCode(String obligationId) async {
+    final map = _checkRpc(
+      await _client.rpc(
+        'admin_create_settlement_code',
+        params: {'p_obligation_id': obligationId},
+      ),
+    );
+    return map['code'] as String? ?? '';
+  }
 }
 
 class DispatchException implements Exception {

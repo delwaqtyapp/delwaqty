@@ -49,6 +49,7 @@ END;
 $function$;
 
 REVOKE ALL ON FUNCTION public.chat_messages_guard_empty_text() FROM PUBLIC, anon, authenticated;
+
 DROP TRIGGER IF EXISTS trg_chat_messages_guard_empty_text ON public.chat_messages;
 CREATE TRIGGER trg_chat_messages_guard_empty_text
   BEFORE INSERT OR UPDATE ON public.chat_messages
@@ -62,8 +63,8 @@ BEGIN
   ASSERT EXISTS (
     SELECT 1 FROM pg_trigger
       WHERE tgname = 'trg_chat_messages_guard_empty_text'
-      AND tgrelid = 'public.chat_messages'::regclass
-      AND NOT tgisinternal
+       AND tgrelid = 'public.chat_messages'::regclass
+       AND NOT tgisinternal
   ), '685: trg_chat_messages_guard_empty_text was not created';
 END
 $post685$;

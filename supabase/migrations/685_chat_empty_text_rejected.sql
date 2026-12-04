@@ -1,11 +1,10 @@
--- 685: an empty text message is rejected (R4-10).
+-- 685: the server rejects an empty text message (R4-10).
 --
--- R4-10 (low, live 2026-12-04): sending a message with only whitespace
--- returned 201 and stored the row, which then rendered as a blank bubble
--- in the chat. The app itself does not expose a way to send a blank
--- message — support_chat_room_page guards the send button with
--- _messageController.text.trim().isNotEmpty — but the server accepted
--- whatever the sender claimed, including nothing validated the text.
+-- R4-10 (low, live 2026-12-04): sending a text message with "" returned 201
+-- and stored an empty bubble, visible to the other side. The app itself never
+-- sends one (the composer trims and returns early), but the server accepted it
+-- from any other path: messages are inserted directly through PostgREST, and
+-- nothing validated the text.
 --
 -- Fix: a BEFORE INSERT OR UPDATE trigger raises EMPTY_MESSAGE when a text
 -- message has no non-blank content. Media messages are out of scope on
@@ -19,6 +18,7 @@
 -- Server-origin paths (auth.uid() NULL: cron / service role) bypass the guard,
 -- as in 620: those are the paths that author system notices.
 -- Re-runnable. No top-level BEGIN/COMMIT.
+
 DO $scan685$
 DECLARE
   v_bad bigint;
@@ -48,7 +48,6 @@ BEGIN
 END;
 $function$;
 
-
 REVOKE ALL ON FUNCTION public.chat_messages_guard_empty_text() FROM PUBLIC, anon, authenticated;
 DROP TRIGGER IF EXISTS trg_chat_messages_guard_empty_text ON public.chat_messages;
 CREATE TRIGGER trg_chat_messages_guard_empty_text
@@ -62,9 +61,9 @@ BEGIN
   )) > 0, '685: chat_messages_guard_empty_text is not the 685 body';
   ASSERT EXISTS (
     SELECT 1 FROM pg_trigger
-    WHERE tgname = 'trg_chat_messages_guard_empty_text'
-    AND tgrelid = 'public.chat_messages'::regclass
-    AND NOT tgisinternal
+      WHERE tgname = 'trg_chat_messages_guard_empty_text'
+      AND tgrelid = 'public.chat_messages'::regclass
+      AND NOT tgisinternal
   ), '685: trg_chat_messages_guard_empty_text was not created';
 END
 $post685$;

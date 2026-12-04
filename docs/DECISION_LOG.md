@@ -4520,3 +4520,26 @@ An end-to-end A-to-Z audit of the Customer App surfaced widespread state-lifecyc
 ### Consequences
 - A region or place search containing `, ( ) " % _ \` now returns literal matches instead of a 400 or a widened filter.
 - No API, UI, migration, or behaviour change beyond the escaping; CI runs the new tests.
+---
+
+## ADR-145: The completion message shows the net earnings (R4-CAP-10)
+
+**Date:** 2026-12-04
+**Status:** Accepted
+**Deciders:** R4-CAPTAIN build team
+
+### Context
+Round 4 (captain team, live on prod 2026-12-04): a delivery completes and the app shows "you earned 15 EGP" — but the net is 13.95 EGP after the 7% platform commission. Two causes stacked: both `complete_delivery` and `complete_delivery_no_code` returned `'fare', r.fare` (the gross), and the app built the message from `order.fare` anyway, ignoring the RPC's return value entirely — while `_record_delivery_earnings` had already written the net as the `type='trip'` row in `driver_earnings`.
+
+### Decision
+- Migration 683: after `_record_delivery_earnings`, both functions read the `type='trip'` row back (matching `ride_id` or, when the order-scoped accrual already ran, `order_id`) and return it as `net_earnings` alongside the unchanged `fare`. Falls back to the gross fare if no row exists.
+- App: `completeDelivery` returns the net when present (fare as fallback), and the detail page uses that value in the completion message, falling back to `order.fare` when the server sent neither.
+- The no-code RPC also returns `net_earnings`, but the no-code flow (`NoCodeDeliveryPage`) shows no earnings message today, so its app surface is unchanged; the value is there for when it does.
+
+### Rationale
+- The net is already computed and stored server-side; returning it is a read, not a new calculation, so the message can never disagree with the ledger.
+- Keeping `fare` in the response and the `order.fare` fallback means an older server or an older app build degrades to today's behaviour instead of breaking.
+
+### Consequences
+- Pre-images pinned from the 614 bodies (complete_delivery md5 3ab563a452b91f944ef01189e1be3b59, len 1495; complete_delivery_no_code md5 ca9b7090a286177dafd176ef56819917, len 2217); the migration aborts on drift and the security reviewer confirms the pins against live prod before apply.
+- **Pending Verification (Environment Constraint):** The `flutter` CLI is not installed in this sandbox, so `dart format` / `flutter analyze` / `flutter test` have not been executed on these edits; CI is the authority.

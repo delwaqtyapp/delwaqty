@@ -1,4 +1,5 @@
 import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
 import 'dart:convert';
@@ -106,7 +107,12 @@ Uri otaFreshUri(String url, {int? requestId}) {
 }
 
 /// Finds the latest release tag via the GitHub API (never cached).
+/// Web never checks: OTA installs an APK through the Android installer,
+/// which does not exist on web (the web build is served fresh on every
+/// load), and the release-download host answers without CORS headers, so
+/// the manifest fetch below would fail in the browser on every startup.
 Future<String?> _fetchLatestTag() async {
+  if (kIsWeb) return null;
   try {
     final response = await http
         .get(otaFreshUri(kOtaApiLatest))
@@ -130,7 +136,11 @@ Future<OtaManifest?> fetchOtaManifest() async {
 }
 
 /// Fetches the OTA manifest pinned to a specific release tag.
+/// Web never fetches: see [_fetchLatestTag]. Callers already treat a null
+/// manifest as "no update" (fail-closed), so this changes no web behaviour
+/// other than removing the blocked request.
 Future<OtaManifest?> fetchOtaManifestForTag(String tag) async {
+  if (kIsWeb) return null;
   try {
     final uri = otaFreshUri('$kOtaDownloadBaseUrl$tag/versions.json');
     final response = await http.get(uri).timeout(const Duration(seconds: 12));

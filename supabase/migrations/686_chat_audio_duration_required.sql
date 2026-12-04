@@ -36,11 +36,15 @@ BEGIN
    WHERE message_type = 'audio'
      AND (meta_data IS NULL
           OR NOT (meta_data ? 'duration_ms')
+          OR (meta_data ->> 'duration_ms') IS NULL
           OR (meta_data ->> 'duration_ms') !~ '^[0-9]+$'
-          OR (meta_data ->> 'duration_ms')::bigint <= 0);
+          OR (CASE WHEN (meta_data ->> 'duration_ms') ~ '^[0-9]+$'
+                   THEN (meta_data ->> 'duration_ms')::bigint
+                   ELSE 0 END) <= 0);
   RAISE NOTICE '686: % existing audio messages carry no positive duration (left untouched)', v_bad;
 END
 $scan686$;
+
 
 CREATE OR REPLACE FUNCTION public.chat_messages_guard_audio_duration()
  RETURNS trigger
@@ -54,10 +58,13 @@ BEGIN
     RETURN NEW;
   END IF;
   IF NEW.message_type = 'audio'
-     AND (NEW.meta_data IS NULL
-          OR NOT (NEW.meta_data ? 'duration_ms')
-          OR (NEW.meta_data ->> 'duration_ms') !~ '^[0-9]+$'
-          OR (NEW.meta_data ->> 'duration_ms')::bigint <= 0) THEN
+   AND (NEW.meta_data IS NULL
+        OR NOT (NEW.meta_data ? 'duration_ms')
+        OR (NEW.meta_data ->> 'duration_ms') IS NULL
+        OR (NEW.meta_data ->> 'duration_ms') !~ '^[0-9]+$'
+        OR (CASE WHEN (NEW.meta_data ->> 'duration_ms') ~ '^[0-9]+$'
+                 THEN (NEW.meta_data ->> 'duration_ms')::bigint
+                 ELSE 0 END) <= 0) THEN
     RAISE EXCEPTION 'AUDIO_DURATION_REQUIRED';
   END IF;
   RETURN NEW;
@@ -65,7 +72,6 @@ END;
 $function$;
 
 REVOKE ALL ON FUNCTION public.chat_messages_guard_audio_duration() FROM PUBLIC, anon, authenticated;
-
 DROP TRIGGER IF EXISTS trg_chat_messages_guard_audio_duration ON public.chat_messages;
 CREATE TRIGGER trg_chat_messages_guard_audio_duration
   BEFORE INSERT OR UPDATE ON public.chat_messages
@@ -78,9 +84,9 @@ BEGIN
   )) > 0, '686: chat_messages_guard_audio_duration is not the 686 body';
   ASSERT EXISTS (
     SELECT 1 FROM pg_trigger
-     WHERE tgname = 'trg_chat_messages_guard_audio_duration'
-       AND tgrelid = 'public.chat_messages'::regclass
-       AND NOT tgisinternal
+    WHERE tgname = 'trg_chat_messages_guard_audio_duration'
+    AND tgrelid = 'public.chat_messages'::regclass
+    AND NOT tgisinternal
   ), '686: trg_chat_messages_guard_audio_duration was not created';
 END
 $post686$;

@@ -262,9 +262,15 @@ DO $$ DECLARE t record; v jsonb; v_code text; v_code2 text; v_ok boolean;
   PERFORM set_config('request.jwt.claims', json_build_object('sub', t.invitee5_id, 'role', 'authenticated')::text, true);
   v := public.register_referral(v_code2);
   ASSERT (v->>'ok')::boolean, '727F: inviter5 registration must succeed';
+  -- Fixture row as service_role (see C): no direct authenticated INSERT
+  -- into orders passes RLS in the live schema (user_id = auth.uid() is
+  -- not sufficient — register_referral as invitee5 succeeded right above,
+  -- yet the identical-row INSERT below failed), so fixture rows bypass.
+  PERFORM set_config('role', 'service_role', true);
   INSERT INTO public.orders(id, user_id, merchant_id, status, payment_status, payment_method,
     subtotal, delivery_fee, total_amount)
     VALUES (gen_random_uuid(), t.invitee5_id, t.m_id, 'delivered', 'paid', 'cash', 100, 20, 120);
+  PERFORM set_config('role', 'authenticated', true);
   PERFORM set_config('request.jwt.claim.sub', t.inviter5_id::text, true);
   PERFORM set_config('request.jwt.claims', json_build_object('sub', t.inviter5_id, 'role', 'authenticated')::text, true);
   -- Setup check (as service_role, RLS bypassed): at least 50 inviters

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:timezone/data/latest.dart' as tzdata;
@@ -294,6 +295,13 @@ class _MerchantWalletPageState extends ConsumerState<MerchantWalletPage> {
                         ],
                       ),
                     ),
+                  ),
+                  const SizedBox(height: AppSpacing.lg),
+                  FilledButton.tonalIcon(
+                    onPressed: () =>
+                        context.push('/merchant-dashboard/entitlements'),
+                    icon: const Icon(Icons.account_balance_outlined),
+                    label: Text(l.entitlementsTitle),
                   ),
                   const SizedBox(height: AppSpacing.lg),
                   PendingHandoffsSection(

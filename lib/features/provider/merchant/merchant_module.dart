@@ -11,6 +11,7 @@ import 'package:delwaqty/features/provider/merchant/domain/repositories/merchant
 import 'package:delwaqty/features/provider/merchant/presentation/pages/merchant_dashboard_page.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/pages/merchant_orders_page.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/pages/cashier_license_page.dart';
+import 'package:delwaqty/features/provider/merchant/presentation/pages/merchant_entitlements_page.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/pages/merchant_payouts_page.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/pages/merchant_pos_page.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/pages/merchant_products_page.dart';
@@ -94,6 +95,12 @@ class MerchantModule extends FeatureModule {
             GoRoute(
               path: 'payouts',
               builder: (context, state) => const MerchantPayoutsPage(),
+            ),
+            GoRoute(
+              path: 'entitlements',
+              builder: (context, state) => MerchantEntitlementsPage(
+                merchantId: state.uri.queryParameters['merchantId'],
+              ),
             ),
             GoRoute(
               path: 'cashier-license',

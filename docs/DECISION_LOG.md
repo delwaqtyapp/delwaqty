@@ -4564,3 +4564,48 @@ The finding is a wording bug, not a behaviour bug: the captain's mental model ("
 ### Consequences
 - Dart-only change: no migration, no rollback, no pgTAP test.
 - **Pending Verification (Environment Constraint):** The `flutter` CLI is not installed in this sandbox, so `dart format` / `flutter analyze` / `flutter test` have not been executed on these edits; CI is the authority.
+
+---
+
+## ADR-R4-M02: Merchant entitlements / settlement screen (730)
+
+**Date:** 2026-12-04
+**Status:** Accepted
+**Deciders:** R4-MERCHANT build team (gaps/features)
+
+### Context
+Round 4 (merchant): after a delivered, cash-collected order the 3% commission
+is recorded in `platform_commissions` (net 48.50 EGP on a 50 EGP subtotal) but
+no merchant-visible balance shows it — the platform-ledger credit is written
+only for non-`direct` settlement models and the prepaid wallet posts
+commission only for direct-transfer orders. The merchant wallet page showed
+balance 0 and an empty ledger.
+
+### Decision
+- Add one read-only aggregate RPC, `my_merchant_entitlements` (730): prepaid
+  wallet balance + ledger, platform-ledger balance + entries, and per-order
+  commission rows with a due bucket (`drivers` / `platform` / `credited`).
+  It moves no money and writes nothing.
+- Add a merchant entitlements screen (`/merchant-dashboard/entitlements`)
+  linked from the wallet page, showing net due, from whom, and what is
+  already credited or settled, order by order.
+- Due means: direct model + open driver obligation → due from the driver;
+  obligation settled or ledger credit present → credited; otherwise due from
+  the platform. The raw obligation status and ledger flag are exposed per
+  order so the numbers are auditable, not just totals.
+
+### Rationale
+- The money was already recorded in three places; the fix is a read that
+  joins them, not a new money flow — so it cannot move, duplicate or lose
+  money, and it works for both settlement models without changing either.
+- A screen that only shows totals would repeat the original complaint (a
+  number with no provenance); the per-order breakdown is the point.
+
+### Consequences
+- A direct-model merchant finally sees the 48.50 EGP net per delivered cash
+  order and who owes it. No money flow changes; payout requests still go
+  through the existing payouts screen.
+- Known follow-up, NOT fixed here: cash-order commission is never deducted
+  from the prepaid wallet, so after the driver pays the merchant the 1.50 EGP
+  commission stays owed with no collection path. That needs an owner/product
+  decision; it is recorded here rather than silently built.

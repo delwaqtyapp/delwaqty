@@ -16316,6 +16316,12 @@ abstract class AppLocalizations {
   /// **'Could not check your invitations. Try again.'**
   String get appInvitationsLoadFailed;
 
+  /// No description provided for @appInvitationsWebNotAvailable.
+  ///
+  /// In en, this message translates to:
+  /// **'App downloads are not available in the browser.'**
+  String get appInvitationsWebNotAvailable;
+
   /// No description provided for @appInvitationUnavailable.
   ///
   /// In en, this message translates to:

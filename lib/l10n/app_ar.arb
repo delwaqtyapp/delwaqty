@@ -3072,6 +3072,7 @@
   "appInvitationsSubtitle": "صلاحيتك المعتمدة لها تطبيق مخصص. حمّله من هنا وسجّل الدخول بنفس حسابك.",
   "appInvitationsEmpty": "لا توجد دعوات مفعّلة لهذا الحساب. تظهر التطبيقات هنا بعد اعتماد صلاحيتك وتفعيلها.",
   "appInvitationsLoadFailed": "تعذّر التحقق من دعواتك. حاول مرة أخرى.",
+  "appInvitationsWebNotAvailable": "تحميل التطبيقات غير متاح في المتصفح.",
   "appInvitationUnavailable": "هذه الدعوة لم تعد مفعّلة. تواصل مع الدعم إذا احتجت مساعدة.",
   "appInvitationProvider": "دلوقتي للتجار والمتاجر",
   "appInvitationDriver": "دلوقتي للتوصيل",

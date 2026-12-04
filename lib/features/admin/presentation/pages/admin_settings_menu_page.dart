@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -577,7 +578,9 @@ class _AdminSettingsMenuPageState extends ConsumerState<AdminSettingsMenuPage> {
     OtaCheckResult? checkResult;
     try {
       final pkg = await PackageInfo.fromPlatform();
-      final m = await fetchOtaManifest();
+      // On the web there is no APK to install, so the About dialog never
+      // offers an update; skip the manifest read there too.
+      final m = kIsWeb ? null : await fetchOtaManifest();
       final channel = m?.forFlavor(flavor);
       final current = int.tryParse(pkg.buildNumber) ?? 0;
       final latest = channel?.version ?? current;
@@ -619,20 +622,24 @@ class _AdminSettingsMenuPageState extends ConsumerState<AdminSettingsMenuPage> {
               ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
         ),
         const SizedBox(height: 12),
-        FilledButton.icon(
-          onPressed: () async {
-            Navigator.of(context).pop();
-            await showUpdateAvailableAndDownload(
-              context: context,
-              flavor: flavor,
-              result: checkResult!,
-            );
-          },
-          icon: const Icon(Icons.system_update_alt_rounded),
-          label: Text(
-            needsUpdate ? l10n.updateAvailableNow : l10n.checkForUpdate,
+        // Web never installs an APK (the download flow needs dart:io and the
+        // Android installer), so the update button stays hidden there; the
+        // web build is always current. See ADR-139.
+        if (!kIsWeb)
+          FilledButton.icon(
+            onPressed: () async {
+              Navigator.of(context).pop();
+              await showUpdateAvailableAndDownload(
+                context: context,
+                flavor: flavor,
+                result: checkResult!,
+              );
+            },
+            icon: const Icon(Icons.system_update_alt_rounded),
+            label: Text(
+              needsUpdate ? l10n.updateAvailableNow : l10n.checkForUpdate,
+            ),
           ),
-        ),
       ],
     );
   }

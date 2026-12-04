@@ -5,6 +5,7 @@ APKs are cryptographically verified by Android apksigner. Immutable assets from
 all development generations remain available for clients with cached manifests.
 """
 import argparse
+import base64
 import copy
 import hashlib
 import json
@@ -33,7 +34,11 @@ REUSE_HASHES = {
     'driver': '603094dbe40b81faf9cbdaa024be319c0e4f7d99c409a3fb8bd27e3db0a5b8f2',
     'provider': 'fe366738e63884ea45119112cd9b3c1b8b5cfb4939356ee71ebf41360eae4255',
 }
-PUBLISHER_FILES = {'.github/workflows/publish-development.yml', 'tool/publish_development.py'}
+PUBLISHER_FILES = {
+    '.github/workflows/publish-development.yml',
+    'tool/publish_development.py',
+    'tool/test_publish_development.py',
+}
 
 
 def gh(*args, releases=False):
@@ -129,6 +134,44 @@ def release_manifest(release):
                          '-H', 'Accept: application/octet-stream', releases=True))
 
 
+def manifest_text(manifest):
+    """Exact bytes of the published manifest (release asset and git copy agree)."""
+    return json.dumps(manifest, ensure_ascii=False, indent=2) + '\n'
+
+
+def git_manifest_sha():
+    """SHA of the versions.json committed in the builds repo, or None."""
+    try:
+        current = json.loads(gh(
+            'api', f'repos/{RELEASE_REPO}/contents/versions.json?ref=master',
+            releases=True))
+    except subprocess.CalledProcessError:
+        return None
+    return current.get('sha') if isinstance(current, dict) else None
+
+
+def publish_manifest_to_git(manifest, build):
+    """Commit versions.json to the builds repo so web clients can read it
+    directly (raw.githubusercontent.com sends CORS headers; the release
+    asset host does not). Called after the release-asset upload is verified
+    and before the release leaves draft, so a failure here fails the publish
+    instead of publishing a manifest the web cannot read."""
+    content = base64.b64encode(manifest_text(manifest).encode('utf-8')).decode('ascii')
+    args = ['api', f'repos/{RELEASE_REPO}/contents/versions.json', '--method', 'PUT',
+            '-f', f'message=Publish versions.json for development build {build}',
+            '-f', f'content={content}', '-f', 'branch=master']
+    sha = git_manifest_sha()
+    if sha:
+        args += ['-f', f'sha={sha}']
+    gh(*args, releases=True)
+    check = json.loads(gh(
+        'api', f'repos/{RELEASE_REPO}/contents/versions.json?ref=master',
+        releases=True))
+    published = base64.b64decode(''.join(check['content'].split()))
+    if published != manifest_text(manifest).encode('utf-8'):
+        raise SystemExit('Git manifest round-trip mismatch')
+
+
 def require_current_master(sha):
     if gh('api', f'repos/{REPO}/commits/master', '--jq', '.sha') != sha:
         raise SystemExit('Refusing stale CI commit: master moved')
@@ -204,7 +247,7 @@ def main():
                 raise SystemExit('Different payload at an existing build code')
         manifest = build_manifest(old, run['headSha'], entries)
         manifest_path = root / 'versions.json'
-        manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + '\n')
+        manifest_path.write_text(manifest_text(manifest))
         if release is None:
             # No --target: the head commit lives in the code repo, not in the
             # builds repo; the tag points at the builds repo default branch.
@@ -231,6 +274,11 @@ def main():
            '-D', str(check), releases=True)
         if json.loads((check / 'versions.json').read_text()) != manifest:
             raise SystemExit('Round-trip manifest mismatch')
+        # The web build reads the manifest directly from the repo (the
+        # release asset host answers without CORS headers); commit the same
+        # bytes to the builds repo before the release goes live, so the
+        # direct read never serves a stale manifest.
+        publish_manifest_to_git(manifest, build)
         gh('release', 'edit', tag, '-R', RELEASE_REPO, '--draft=false',
            '--prerelease=false', '--latest', '--title', 'Development build',
            '--notes',

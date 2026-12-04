@@ -1,3 +1,5 @@
+import base64
+import json
 import subprocess
 from pathlib import Path
 import unittest
@@ -100,6 +102,59 @@ class PublisherSafetyTest(unittest.TestCase):
         self.assertIn('cancel-in-progress: false', workflow)
         self.assertIn('GITHUB_WORKFLOW_REF', Path(publisher.__file__).read_text())
 
+
+    def test_manifest_text_is_exact_release_bytes(self):
+        manifest = self.manifest(8)
+        self.assertEqual(
+            publisher.manifest_text(manifest),
+            json.dumps(manifest, ensure_ascii=False, indent=2) + '\n',
+        )
+
+    def test_publisher_files_covers_publisher_tests(self):
+        self.assertIn('tool/test_publish_development.py', publisher.PUBLISHER_FILES)
+
+    @patch.object(publisher, 'gh')
+    def test_manifest_git_commit_creates_when_missing(self, gh):
+        manifest = self.manifest(8)
+        expected = base64.b64encode(
+            publisher.manifest_text(manifest).encode('utf-8')).decode('ascii')
+        # The real gh() returns the raw response text; json.loads runs on it.
+        gh.side_effect = [
+            subprocess.CalledProcessError(1, ['gh', 'api']),
+            json.dumps({'content': {'sha': 'new-sha'}}),
+            json.dumps({'content': expected}),
+        ]
+        publisher.publish_manifest_to_git(manifest, 8)
+        put = gh.call_args_list[1][0]
+        self.assertIn('--method', put)
+        self.assertIn('PUT', put)
+        self.assertIn(f'content={expected}', put)
+        self.assertFalse(any(str(a).startswith('sha=') for a in put))
+
+    @patch.object(publisher, 'gh')
+    def test_manifest_git_commit_updates_with_sha_when_present(self, gh):
+        manifest = self.manifest(8)
+        expected = base64.b64encode(
+            publisher.manifest_text(manifest).encode('utf-8')).decode('ascii')
+        gh.side_effect = [
+            json.dumps({'sha': 'old-sha'}),
+            json.dumps({'content': {'sha': 'new-sha'}}),
+            json.dumps({'content': expected}),
+        ]
+        publisher.publish_manifest_to_git(manifest, 8)
+        put = gh.call_args_list[1][0]
+        self.assertIn('sha=old-sha', put)
+
+    @patch.object(publisher, 'gh')
+    def test_manifest_git_round_trip_mismatch_fails(self, gh):
+        manifest = self.manifest(8)
+        gh.side_effect = [
+            json.dumps({'sha': 'old-sha'}),
+            json.dumps({'content': {'sha': 'new-sha'}}),
+            json.dumps({'content': base64.b64encode(b'{}').decode('ascii')}),
+        ]
+        with self.assertRaises(SystemExit):
+            publisher.publish_manifest_to_git(manifest, 8)
 
 if __name__ == '__main__':
     unittest.main()

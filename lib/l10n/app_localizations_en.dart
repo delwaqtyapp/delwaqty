@@ -7816,6 +7816,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'We couldn\'t load this product\'s photos. Retry before editing them.';
 
   @override
+  String get productImagesSaveFailed =>
+      'We couldn\'t save the product\'s photos. Please save again.';
+
+  @override
   String get productImagesAdd => 'Add photos';
 
   @override

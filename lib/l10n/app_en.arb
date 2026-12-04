@@ -2585,6 +2585,7 @@
   "@productImagesCount": {"placeholders": {"count": {"type": "String"}, "max": {"type": "String"}}},
   "productImagesHint": "Long-press and drag to reorder. The first photo is the main one.",
   "productImagesLoadFailed": "We couldn't load this product's photos. Retry before editing them.",
+  "productImagesSaveFailed": "We couldn't save the product's photos. Please save again.",
   "productImagesAdd": "Add photos",
   "productImagesMainBadge": "Main",
   "productImagesRemove": "Remove photo",

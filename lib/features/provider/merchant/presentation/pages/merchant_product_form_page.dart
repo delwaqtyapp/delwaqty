@@ -638,16 +638,42 @@ class _MerchantProductFormPageState
       // Write the ordered gallery (also sets products.image_url to image #1).
       // Skipped when there is nothing to write, so products without photos
       // behave exactly as before.
+      //
+      // V1-211: the gallery write is a separate step from the product write
+      // and it used to share the generic catch below, so a failed setImages
+      // left a half-saved product (row saved, gallery lost) behind a
+      // "something went wrong" that named neither. The gallery failure now
+      // has its own visible error and the save stays on the form for a
+      // retry; a brand-new product is removed again (compensating delete)
+      // so no half-saved product ever lingers in the catalog. An edit keeps
+      // its saved data (only the gallery retry is owed).
       if (shouldWriteGallery(
         dirty: _galleryDirty,
         loaded: _galleryLoaded,
         images: _images,
       )) {
-        await ref
-            .read(supabaseProductImagesDataSourceProvider)
-            .setImages(productId, _images);
-        _galleryDirty = false;
-        _galleryLoaded = true;
+        try {
+          await ref
+              .read(supabaseProductImagesDataSourceProvider)
+              .setImages(productId, _images);
+          _galleryDirty = false;
+          _galleryLoaded = true;
+        } catch (_) {
+          if (!wasEditing) {
+            // Best effort: a failed delete must not mask the gallery error.
+            try {
+              await repo.deleteProduct(productId);
+            } catch (_) {}
+            _persistedId = null;
+          }
+          if (mounted) {
+            context.showAppSnackBar(
+              l10n.productImagesSaveFailed,
+              isError: true,
+            );
+          }
+          return;
+        }
       }
 
       if (mounted) {

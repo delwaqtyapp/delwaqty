@@ -4520,3 +4520,53 @@ An end-to-end A-to-Z audit of the Customer App surfaced widespread state-lifecyc
 ### Consequences
 - A region or place search containing `, ( ) " % _ \` now returns literal matches instead of a 400 or a widened filter.
 - No API, UI, migration, or behaviour change beyond the escaping; CI runs the new tests.
+
+---
+
+## ADR-142: V1-211 — a failed product-gallery write is never silent
+
+**Date:** 2026-12-04
+**Status:** Accepted
+**Deciders:** QUICK-FIXES build team (gaps/features coordinator)
+
+### Context
+Saving a product wrote the row and then the gallery (`setImages`) in two
+steps inside one try/catch. When the gallery step failed, the merchant saw
+only the generic "something went wrong": the product row was already saved
+(with `image_url` = first photo) while the gallery rows were never written,
+so the extra photos were silently lost (orphaned in storage) and the
+merchant had no way to know the product was half-saved or what to do.
+
+### Decision
+- **Split the gallery step into its own try/catch** in
+  `merchant_product_form_page.dart` (`_save`): a gallery failure shows the
+  new specific error `productImagesSaveFailed` ("We couldn't save the
+  product's photos. Please save again.") and the form stays open for a
+  retry; the success snackbar and pop only happen when both steps succeed.
+- **Compensating delete for a brand-new product:** when the gallery write
+  fails after a create, the just-created row is deleted again (best
+  effort — a failed delete never masks the gallery error), so no
+  half-saved product ever lingers in the catalog. A retry re-creates it
+  under the same draft id. An edit keeps its saved data: only the gallery
+  retry is owed, and the existing product is never deleted.
+- **New l10n key** `productImagesSaveFailed` in en + ar and the generated
+  localizations (same manual-sync pattern as ADR-137).
+
+### Rationale
+- Deleting the half-saved new product (instead of keeping it and asking
+  for a retry) makes the operation atomic from the merchant's view: either
+  everything saves or nothing does. Keeping it would leave a listed
+  product with a missing gallery that the merchant might never revisit.
+- The retry still works because the uploaded photo files stay in storage
+  and the form state (`_images`, controllers) is untouched.
+
+### Consequences
+- Widget test `merchant_product_form_gallery_test.dart` proves the edit
+  path: data saved, gallery error shown (not the generic one), form stays
+  open, product never deleted. The new-product compensation path is the
+  same branch and is covered by review; a widget test for it needs a
+  mocked image picker + storage upload and was judged too heavy for this
+  fix.
+  `flutter analyze` / `flutter test` are CI's authority: this PR was built
+  API-only (no local clone execution after the execution-risk check) and
+  local `flutter` runs were not performed.

@@ -7756,6 +7756,10 @@ class AppLocalizationsAr extends AppLocalizations {
       'تعذر تحميل صور هذا المنتج. أعد المحاولة قبل تعديلها.';
 
   @override
+  String get productImagesSaveFailed =>
+      'تعذّر حفظ صور المنتج. حاول الحفظ مرة أخرى.';
+
+  @override
   String get productImagesAdd => 'إضافة صور';
 
   @override

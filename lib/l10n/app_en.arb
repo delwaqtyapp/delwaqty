@@ -4515,5 +4515,8 @@
   "storeShareTitle": "Share the store",
   "storeShareScan": "Scan the code to open the store in Delwaqty",
   "storeShareCopyLink": "Copy link",
-  "storeShareCopied": "Link copied"
+  "storeShareCopied": "Link copied",
+  "acceptDeliveries": "Accept deliveries",
+  "acceptingDeliveries": "You accept new deliveries",
+  "notAcceptingDeliveries": "You don't accept new deliveries"
 }

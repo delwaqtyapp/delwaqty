@@ -16,6 +16,7 @@ import 'package:delwaqty/features/provider/merchant/presentation/pages/merchant_
 import 'package:delwaqty/features/provider/merchant/presentation/pages/merchant_products_page.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/pages/merchant_inventory_page.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/pages/merchant_storefront_page.dart';
+import 'package:delwaqty/features/provider/merchant/presentation/pages/merchant_restaurant_settings_page.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/pages/merchant_product_form_page.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/pages/merchant_product_modifiers_page.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/pages/merchant_offers_page.dart';
@@ -104,6 +105,11 @@ class MerchantModule extends FeatureModule {
               builder: (context, state) => const MerchantStorefrontPage(),
             ),
             GoRoute(
+              path: 'restaurant-settings',
+              builder: (context, state) =>
+                  const MerchantRestaurantSettingsPage(),
+            ),
+            GoRoute(
               path: 'inventory',
               builder: (context, state) => const MerchantInventoryPage(),
             ),
@@ -162,6 +168,12 @@ class MerchantModule extends FeatureModule {
       label: (ctx) => AppLocalizations.of(ctx).storefront,
       icon: Icons.storefront_outlined,
       onTap: (ctx, _) => ctx.push('/merchant-dashboard/storefront'),
+    ),
+    DrawerEntry(
+      id: 'merchant-restaurant-settings',
+      label: (ctx) => AppLocalizations.of(ctx).restaurantSettings,
+      icon: Icons.restaurant_outlined,
+      onTap: (ctx, _) => ctx.push('/merchant-dashboard/restaurant-settings'),
     ),
     DrawerEntry(
       id: 'merchant-branches',

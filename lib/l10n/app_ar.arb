@@ -4260,5 +4260,9 @@
   "storeShareCopied": "اتنسخ اللينك",
   "acceptDeliveries": "قبول التوصيلات",
   "acceptingDeliveries": "تقبل التوصيلات الجديدة",
-  "notAcceptingDeliveries": "لا تقبل التوصيلات الجديدة"
+  "notAcceptingDeliveries": "لا تقبل التوصيلات الجديدة",
+  "restaurantSettings": "إعدادات المطعم",
+  "restaurantSettingsExplain": "لما تشغّل القبول التلقائي، طلبات الكاش الجديدة بتتأكد لوحدها من غير ما تدوس تأكيد. طلبات التحويل والمحفظة والكارت بتفضل مستنية تأكيدك.",
+  "restaurantAutoAccept": "قبول الطلبات تلقائيًا",
+  "restaurantAutoAcceptHelp": "طلبات الكاش بس، والتحويل والكارت بيستنوا تأكيدك"
 }

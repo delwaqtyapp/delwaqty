@@ -4564,3 +4564,43 @@ The finding is a wording bug, not a behaviour bug: the captain's mental model ("
 ### Consequences
 - Dart-only change: no migration, no rollback, no pgTAP test.
 - **Pending Verification (Environment Constraint):** The `flutter` CLI is not installed in this sandbox, so `dart format` / `flutter analyze` / `flutter test` have not been executed on these edits; CI is the authority.
+
+---
+
+## ADR-R4-M11: The merchant can see and change auto-accept (712)
+
+**Date:** 2026-12-04
+**Status:** Accepted
+**Deciders:** R4-MERCHANT build team (gaps/features)
+
+### Context
+Round 4 (merchant): no restaurant settings row exists at all — the
+merchant does not know whether his order auto-accepts or waits for his
+tap. `restaurant_settings` exists and `create_order` (526) already
+honours `auto_accept_orders` for cash orders (a cash order is confirmed
+at checkout when the flag is on; transfer/wallet/card orders always
+wait for the merchant), but no row is ever created and there is no
+merchant RPC or UI for it.
+
+### Decision
+- One row per merchant: a dedupe (keep the most recently updated row)
+  plus a unique index on `restaurant_settings(merchant_id)`.
+- `get_my_restaurant_settings()` / `set_my_restaurant_settings(...)`
+  RPCs, owner-only, resolving the caller's merchant server-side (as the
+  storefront RPCs do). Get answers `auto_accept_orders=false` when no
+  row exists yet — the same default `create_order` sees. Set upserts
+  the single row.
+- A restaurant settings page (route `/merchant-dashboard/
+  restaurant-settings`, drawer entry next to Storefront) with the
+  auto-accept toggle and a plain explanation of what it does, including
+  that it covers cash orders only.
+- Scope is deliberately the auto-accept flag only: the table's other
+  columns (reservations, dine-in, prep time...) are separate features
+  with no finding behind them; the RPCs and the page can grow to them
+  later. `merchant_profiles.auto_accept_orders` is a different column
+  that `create_order` does NOT read; it is left alone.
+
+### Consequences
+- The merchant sees the current auto-accept state on opening the page
+  and can flip it; cash orders follow the flag from the next checkout.
+  Non-cash orders are unaffected by the toggle, and the page says so.

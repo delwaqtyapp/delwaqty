@@ -23,7 +23,8 @@ CREATE TEMP TABLE t726 AS SELECT gen_random_uuid() AS owner_id,
   gen_random_uuid() AS m_e_id,
   gen_random_uuid() AS p_a_id, gen_random_uuid() AS o_a_id,
   gen_random_uuid() AS o_c_id, gen_random_uuid() AS o_e_id,
-  gen_random_uuid() AS r_a_id, gen_random_uuid() AS wtx_id;
+  gen_random_uuid() AS r_a_id, gen_random_uuid() AS wtx_id,
+  gen_random_uuid() AS driver_id;
 INSERT INTO auth.users(id, email, raw_user_meta_data)
   SELECT owner_id, 'zz726-owner@example.invalid', '{"user_type":"owner"}'::jsonb FROM t726
   UNION ALL SELECT admin_id, 'zz726-admin@example.invalid', '{"user_type":"admin"}'::jsonb FROM t726
@@ -91,22 +92,22 @@ INSERT INTO public.rides(id, rider_id, merchant_id, order_id, pickup_latitude, p
 INSERT INTO public.platform_commissions(member_id, reference_type, reference_id,
   gross_amount, commission_rate, commission_amount, net_amount, currency, status)
   SELECT owner_id, 'order', o_a_id, 220, 7, 15.4, 204.6, 'EGP', 'computed' FROM t726;
+INSERT INTO public.drivers(id, user_id, full_name, current_delivery_id)
+  SELECT driver_id, customer_id, 'zz726 driver', r_a_id FROM t726;
 INSERT INTO public.driver_delay_events(ride_id, order_id, driver_id, reported_by, reason, within_allowance, monthly_count)
-  SELECT r_a_id, o_a_id, gen_random_uuid(), 'zz726', 'zz726', true, 1 FROM t726;
+  SELECT r_a_id, o_a_id, driver_id, 'driver', 'zz726', true, 1 FROM t726;
 INSERT INTO public.driver_earnings(driver_id, ride_id, order_id, amount)
-  SELECT gen_random_uuid(), r_a_id, o_a_id, 10 FROM t726;
+  SELECT driver_id, r_a_id, o_a_id, 10 FROM t726;
 INSERT INTO public.order_edit_events(order_id, user_id, added_subtotal)
   SELECT o_a_id, customer_id, 0 FROM t726;
 INSERT INTO public.refusal_events(user_id, order_id)
   SELECT customer_id, o_a_id FROM t726;
-INSERT INTO public.complaints(order_id, description)
-  SELECT o_a_id, 'zz726 complaint' FROM t726;
+INSERT INTO public.complaints(order_id, complainant_id, complaint_type, subject, description)
+  SELECT o_a_id, customer_id, 'merchant', 'zz726 complaint', 'zz726 complaint' FROM t726;
 INSERT INTO public.pos_stock_moves(merchant_id, product_id, kind, qty)
   SELECT m_a_id, p_a_id, 'sale', 1 FROM t726;
 INSERT INTO public.pos_price_history(merchant_id, product_id, new_price)
   SELECT m_a_id, p_a_id, 100 FROM t726;
-INSERT INTO public.drivers(id, user_id, full_name, current_delivery_id)
-  SELECT gen_random_uuid(), gen_random_uuid(), 'zz726 driver', r_a_id FROM t726;
 INSERT INTO public.merchant_payout_requests(merchant_id, amount, currency, status, requested_by)
   SELECT m_d_id, 10, 'EGP', 'approved', owner_id FROM t726;
 INSERT INTO public.wallets(user_id, balance, currency)

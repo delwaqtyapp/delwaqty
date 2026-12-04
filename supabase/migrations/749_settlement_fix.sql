@@ -1,0 +1,3329 @@
+-- 749: settlement fix — R5-OF-01 (dispatch blocked by overdue cash obligations).
+--
+-- Design v12 (~/workspace/delwaqty-settlement-fix/DESIGN.md), APPROVED by the
+-- owner 01:35 EET 2026-12-05 (v11 was approved 00:47; v12 revises the
+-- §4q-vs-§4n excess rule per his 01:21 decision). Base: master e8917ec1
+-- (re-anchored 2026-12-05 ~01:40 EET — Gate 1 on v12 FAILED 01:36 on the
+-- stale 2baa6310 base; all other checks PASSED). ADR-170.
+-- Numbers: migration 749, ADR-170. (748 is TAKEN by #594 — never use it.
+-- Never use banned 694-697, 699, 701-703.)
+--
+-- What this builds, in the design's build order (§4k step 1):
+--   (a) captain insurance account + reservations + capacity check (§4l-4m,
+--       incl. the under-insured reservation cap);
+--   (b) captain commission account (§4e) + three-level commission rates +
+--       resolver (§4f) + three-level grace + resolver + owner RPCs (§4f2) +
+--       QR remittance — the token carries the ACTUAL amount the merchant
+--       entered, v9 (§4c) + auto-recharge + remittance (merchant gets all
+--       cash, insurance restored) + same-day re-deposit + money split
+--       (goods subtotal only) + tips ledger (no commission, ever) +
+--       stop remittance with the two paths, v9 (§4n);
+--   (c) guarantee payout (§4o) + stop remittance as the immediate,
+--       merchant-triggered guarantee payout (§4n/§4o);
+--   (d) wallet ops — top-up via transfer+screenshot+owner; withdrawal via
+--       the settlement request with account number + two confirmations +
+--       half-hour edit window, v11 (§4p);
+--   (e) batching + dispatch warning (§4q);
+--   (f) trip-start QR + packaging check + 10 EGP penalty + liability +
+--       customer-refusal deduction + customer delivery code (§4s-4t);
+--   (g) merchant insurance + owner toggle (§4u-4v).
+--
+-- Hard rules honoured (see DESIGN.md §4 + task):
+--   * NO top-level BEGIN/COMMIT (migration lint — migrations from 470 have none).
+--   * NO unquoted PostgREST values escaped with backslash — values are
+--     stripped of , ( ) " before use where they reach PostgREST-facing text
+--     (see _749_clean_text, used on free-text inputs stored in ledger rows).
+--   * The 5% delivery-quote leg is REMOVED from _direct_commission_post (Q-5).
+--     The 'commission' obligation row is NO LONGER created. The goods
+--     obligation is owed_to='merchant' always, due_at = cash_collected_at +
+--     3 hours (fixed platform constant — NO merchants.remittance_window_hours
+--     column). The goods obligation amount is the goods subtotal ONLY (never
+--     the 15 EGP delivery fee, never tips).
+--   * Stop-remittance settlement is WALLET-TO-WALLET (captain's insurance ->
+--     merchant's wallet); the platform NEVER pays from its own funds.
+--   * Tips: captain gets them in full, NO platform commission, ever.
+--   * The remittance QR token carries the ACTUAL amount the merchant entered
+--     (validated > 0 and <= open obligations total).
+--   * The shop QR (merchants.shop_qr_token) is DROPPED — not built.
+--   * The direct withdrawal RPCs (driver_insurance_withdraw_request,
+--     merchant_insurance_withdraw_request, merchant_confirm_wallet_operation)
+--     are NOT built — withdrawal is the settlement request only.
+--   * The v6 owner_set_commission_rates is NOT built — the three-level
+--     setter replaces it.
+--   * Existing functions are patched with the anchor/replace + exactly-once
+--     guard pattern used by 708 — never rewritten wholesale. The old live
+--     image is pinned in a comment before each replace (function md5 +
+--     length are read live in the A0 block and recorded in the postcheck
+--     NOTICE; md5(prosrc) does not reproduce from file text, per 708/616,
+--     so pins are read from live, not computed here).
+--   * Idempotency: ledger posts unique per (order, kind); a second scan of
+--     the same token is a no-op; a second release is a no-op.
+--   * Seeds: commission_rates (platform, driver, NULL, 7) and (platform,
+--     merchant, NULL, 3); grace_periods (platform, NULL, NULL, 12).
+--     The 5% leg is NOT seeded.
+--   * All six §5 choices are decided (Q-1 3h+30min/day system-controlled;
+--     Q-2 12h grace three-level flexible; Q-3 operating slot 7%; Q-4 top-up
+--     transfer+screenshot+owner, withdrawal via settlement request; Q-5 5%
+--     removed, three-level rates; Q-6 nudge only).
+--
+-- ASSUMPTIONS (defaults where the design left a Gate-1 confirmation open;
+-- each is flagged ASSUMPTION-749-n and listed in build/ASSUMPTIONS.md):
+--   A1 stop-remittance merchant credit destination: a NEW merchant_cash_balances
+--      row (goods money, not a commission — NOT merchant_commission_accounts,
+--      NOT a revived model-A merchant_ledger goods credit).
+--   A2 shortfall exceeding available insurance (RESOLVED 01:21 EET — owner's
+--      decision): admin notified + case to dispute; merchant's credit is
+--      CAPPED at the captain's available insurance; the excess is the
+--      MERCHANT's loss (he accepted the under-insured captain after BOTH
+--      notifications — warning + floating, §4q). The platform bears NOTHING.
+--   A3 grace_hours columns in the limits tables: KEPT as documentation/seed
+--      source; the resolver reads grace_periods only.
+--   A4 settlement-request payout channel: transfer to the submitted
+--      payout_account_number via the existing *_insurance_withdrawals path
+--      (status 'paid' when sent).
+--   A5 partial-amount parameter on request_insurance_settlement: NO (amount =
+--      full available insurance at request time).
+--   A6 governorate/region id source: users.region_id (merchant owner user /
+--      driver user), the same source _mwallet_limits (533) already uses.
+--   A7 _driver_insurance_available returns (balance, reserved, available) via
+--      OUT params, as designed; call sites read o_available.
+--   A8 no live order-accept RPC exists in the reference files, so the
+--      reservation is created by the NEW driver_reserve_for_order /
+--      driver_accept_batch RPCs, which the app accept flow must call.
+--   A9 customer 'delivering' notification: fires AUTOMATICALLY via the
+--      sync_linked_delivery_order trigger (217) when the ride goes inTrip
+--      (verification finding 2) — no notification is sent from the 749
+--      trip-start RPC and no customer user-id column is needed in SQL.
+--  A10 order_items columns (order_id, product_id, quantity) + products.price
+--      are assumed for the merchant insurance suggestion query (§4u).
+--  A11 orders.status 'ready' is assumed as the pre-dispatch status for
+--      refused batch orders returning to the queue; 'returned' is assumed
+--      for a refused/returned order. A refused order WITH a linked ride
+--      keeps the ride flow's status (only batch_id is cleared) — Gate 1
+--      confirms the refused-order ride handling.
+--  A12 the guarantee payout posts both commissions (flagged assumption in
+--      §4o: the sale is complete, both sides' profits are realised).
+--  A13 driver/merchant region for the resolvers is read at call time from
+--      users.region_id; a missing region falls back to the platform row.
+--  A14 _merchant_lock_state now reads the resolved grace via the patched
+--      _mwallet_limits (§4f2: every 12h reads the resolver).
+--  A15 no local Postgres exists in this build VM, so this file was NOT
+--      executed against a live DB here; Gate 1 must run it against the
+--      staging DB and the pgTAP plan (§4i) before merge.
+--  A16 merchant_stop_remittance 'cash' path: shortfall column records the
+--      cash-covered shortfall and cash_topup_amount the same value, while
+--      settled_amount is the full expected amount (§4i test wording).
+--  A17 the customer credit leg of a merchant-insurance refund follows the
+--      EXISTING refund flow (cash-refund policy D-16 / batch B7a); the
+--      insurance is only the FUNDING source, not a new refund policy.
+--  A18 RESOLVED 2026-12-05 ~01:40 EET (re-anchor): start_trip does NOT
+--      accept the token — _verify_delivery_handoff (144) checks ONLY the
+--      delivery_handoff_challenges pickup code, never merchant_trip_tokens,
+--      so the PERFORM in captain_confirm_trip_start silently discarded
+--      start_trip's INVALID_OR_LOCKED_PICKUP_CODE and the ride never went
+--      inTrip. Fixed with the P-TRIP anchor patch below (helper
+--      _749_trip_token_ok + the pickup check accepts a live trip token for
+--      the ride's batch as the OTP proof; the 706 price guard is untouched).
+--      Test §4s (A18) asserts the ride goes inTrip on one token scan.
+--  A19 TENSION RESOLVED 01:21 EET (owner's decision): §4q says the merchant
+--      bears under-insured risk; §4n said the platform absorbs the excess.
+--      The owner decided the MERCHANT bears the excess (the platform sent him
+--      BOTH a warning notification AND a floating notification before he
+--      accepted). This file follows the resolution (merchant's credit capped
+--      at the captain's available insurance; excess is the merchant's loss;
+--      platform bears nothing).
+--  A20 _region_governorate_id walks parent_region_id up to the governorate
+--      ancestor (regions types per 030). public.is_admin() and
+--      public.write_audit(...) are used as in 065/533; Gate 1 confirms
+--      both signatures live.
+--  A21 merchant_staff shape (merchant_id, user_id, role) is assumed for the
+--      cashier/branch_manager trip-token authorization (verification
+--      finding 3); kitchen is EXCLUDED; no new permission code invented.
+--      The information_schema guard keeps the RPC safe if the table is absent.
+--  A22 legacy limits: only merchant_wallet_limits exists live (only seeded
+--      row (NULL, 12, 500)); driver_wallet_limits is created by this
+--      migration. The DB holder must list live per-region rows at Gate 1.
+--  A23 driver_accept_batch reserves per order in sequence; if a later order
+--      fails the strict reserve, earlier reservations stay held (the
+--      captain releases them via driver_release_insurance_for_order).
+--  A24 rates seed 7/3 confirmed as repo seed values (049); live values are
+--      unreadable via anon (RLS) — Gate 1 confirms live via admin panel /
+--      DB holder (verification finding 7).
+--
+-- Rollback: drop the 749 tables/functions (see DESIGN.md §4j) and restore
+-- the patched functions from their pre-749 definitions (kept in the repo
+-- history: 533 + 708 + 161 + 614 + 706 as applied on master e8917ec1).
+-- No data migration: existing open obligations keep their old due_at/owed_to.
+
+-- ── A0: preconditions (fail loudly if the live body drifted) ───────────────
+DO $a0$
+DECLARE
+  v_def text;
+BEGIN
+  IF to_regprocedure('public._record_order_settlement(uuid)') IS NULL THEN
+    RAISE EXCEPTION '749 A0: _record_order_settlement(uuid) is missing';
+  END IF;
+  IF to_regprocedure('public._record_delivery_earnings(uuid)') IS NULL THEN
+    RAISE EXCEPTION '749 A0: _record_delivery_earnings(uuid) is missing';
+  END IF;
+  IF to_regprocedure('public._dispatch_delivery_internal(uuid,numeric,integer)') IS NULL THEN
+    RAISE EXCEPTION '749 A0: _dispatch_delivery_internal(uuid,numeric,integer) is missing';
+  END IF;
+  IF to_regprocedure('public._direct_commission_post(uuid)') IS NULL THEN
+    RAISE EXCEPTION '749 A0: _direct_commission_post(uuid) is missing';
+  END IF;
+  IF to_regprocedure('public._mwallet_limits(uuid)') IS NULL THEN
+    RAISE EXCEPTION '749 A0: _mwallet_limits(uuid) is missing';
+  END IF;
+  IF to_regprocedure('public.start_trip(uuid,uuid,text)') IS NULL THEN
+    RAISE EXCEPTION '749 A0: start_trip(uuid,uuid,text) is missing';
+  END IF;
+  IF to_regprocedure('public._is_owner_uid(uuid)') IS NULL THEN
+    RAISE EXCEPTION '749 A0: _is_owner_uid(uuid) is missing';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+                  WHERE table_schema = 'public' AND table_name = 'orders'
+                    AND column_name = 'cash_collected_at') THEN
+    RAISE EXCEPTION '749 A0: orders.cash_collected_at is missing (apply 392 first)';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+                  WHERE table_schema = 'public' AND table_name = 'orders'
+                    AND column_name = 'subtotal') THEN
+    RAISE EXCEPTION '749 A0: orders.subtotal is missing';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+                  WHERE table_schema = 'public' AND table_name = 'driver_obligations'
+                    AND column_name = 'settled_via') THEN
+    RAISE EXCEPTION '749 A0: driver_obligations.settled_via is missing (apply 161 first)';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+                  WHERE table_schema = 'public' AND table_name = 'merchants'
+                    AND column_name = 'settlement_model') THEN
+    RAISE EXCEPTION '749 A0: merchants.settlement_model is missing (apply 161 first)';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+                  WHERE table_schema = 'public' AND table_name = 'users'
+                    AND column_name = 'region_id') THEN
+    RAISE EXCEPTION '749 A0: users.region_id is missing (region source for resolvers)';
+  END IF;
+  -- Pin the old live images (read from live, per 708/616: md5(prosrc) does
+  -- not reproduce from file text). Recorded here so the postcheck NOTICE
+  -- and the merge review can compare before/after.
+  FOR v_def IN
+    SELECT pg_get_functiondef(oid) FROM pg_proc
+     WHERE oid IN ('public._record_order_settlement(uuid)'::regprocedure,
+                   'public._record_delivery_earnings(uuid)'::regprocedure,
+                   'public._dispatch_delivery_internal(uuid,numeric,integer)'::regprocedure,
+                   'public._direct_commission_post(uuid)'::regprocedure,
+                   'public._mwallet_limits(uuid)'::regprocedure,
+                   'public.start_trip(uuid,uuid,text)'::regprocedure)
+  LOOP
+    RAISE NOTICE '749 A0 live pin: md5=% len=%',
+      md5(v_def), length(v_def);
+  END LOOP;
+  -- The 708 gate must still be present (749 patches around it, never over it).
+  v_def := pg_get_functiondef('public._record_order_settlement(uuid)'::regprocedure);
+  IF position('708: cash settles only after the captain collects the cash' in v_def) = 0 THEN
+    RAISE EXCEPTION '749 A0: 708 gate missing from _record_order_settlement (body drifted)';
+  END IF;
+  v_def := pg_get_functiondef('public._record_delivery_earnings(uuid)'::regprocedure);
+  IF position('708: cash settles only after the captain collects the cash' in v_def) = 0 THEN
+    RAISE EXCEPTION '749 A0: 708 gate missing from _record_delivery_earnings (body drifted)';
+  END IF;
+  -- P-TRIP base: start_trip must be the 614 body + the 706 price guard
+  -- (706 patched it after 614); the patch anchors on the pickup check below it.
+  v_def := pg_get_functiondef('public.start_trip(uuid,uuid,text)'::regprocedure);
+  IF position('706: the captain cannot pick up' in v_def) = 0 THEN
+    RAISE EXCEPTION '749 A0: 706 price guard missing from start_trip (body drifted)';
+  END IF;
+END $a0$;
+
+-- ── Shared helpers ─────────────────────────────────────────────────────────
+-- Strip characters that must never reach an unquoted PostgREST value or a
+-- ledger reason: , ( ) " — the 749 lesson (unquoted values cannot be escaped
+-- with a backslash, so the characters are stripped first).
+CREATE OR REPLACE FUNCTION public._749_clean_text(p_text text)
+ RETURNS text LANGUAGE sql IMMUTABLE SET search_path TO 'public', 'pg_temp'
+AS $function$
+  SELECT left(translate(COALESCE(p_text, ''), ',()"', ''), 300);
+$function$;
+REVOKE ALL ON FUNCTION public._749_clean_text(text) FROM PUBLIC, anon, authenticated;
+
+-- Region source for the resolvers (ASSUMPTION A6/A13): users.region_id, the
+-- same source _mwallet_limits (533) already uses.
+CREATE OR REPLACE FUNCTION public._merchant_region(p_merchant uuid)
+ RETURNS uuid LANGUAGE sql STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+  SELECT u.region_id FROM public.merchants m
+   JOIN public.users u ON u.id = m.owner_user_id WHERE m.id = p_merchant;
+$function$;
+REVOKE ALL ON FUNCTION public._merchant_region(uuid) FROM PUBLIC, anon, authenticated;
+
+CREATE OR REPLACE FUNCTION public._driver_region(p_driver uuid)
+ RETURNS uuid LANGUAGE sql STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+  SELECT u.region_id FROM public.drivers d
+   JOIN public.users u ON u.id = d.user_id WHERE d.id = p_driver;
+$function$;
+REVOKE ALL ON FUNCTION public._driver_region(uuid) FROM PUBLIC, anon, authenticated;
+
+CREATE OR REPLACE FUNCTION public._order_goods_value(p_order_id uuid)
+ RETURNS numeric LANGUAGE sql STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+  SELECT COALESCE(subtotal, 0) FROM public.orders WHERE id = p_order_id;
+$function$;
+REVOKE ALL ON FUNCTION public._order_goods_value(uuid) FROM PUBLIC, anon, authenticated;
+
+-- ── §4v: owner toggle — insurance_settings (owner-only, no client grants) ──
+CREATE TABLE IF NOT EXISTS public.insurance_settings (
+  id smallint PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+  insurance_enabled boolean NOT NULL DEFAULT true,
+  merchant_insurance_minimum numeric(12,2) NOT NULL DEFAULT 200 CHECK (merchant_insurance_minimum >= 0),
+  captain_insurance_minimum numeric(12,2) NOT NULL DEFAULT 500 CHECK (captain_insurance_minimum >= 0),
+  updated_by uuid,
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+INSERT INTO public.insurance_settings (id) VALUES (1) ON CONFLICT (id) DO NOTHING;
+REVOKE ALL ON TABLE public.insurance_settings FROM PUBLIC, anon, authenticated;
+ALTER TABLE public.insurance_settings ENABLE ROW LEVEL SECURITY;
+
+CREATE OR REPLACE FUNCTION public._insurance_enabled()
+ RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+  SELECT COALESCE(insurance_enabled, true) FROM public.insurance_settings WHERE id = 1;
+$function$;
+REVOKE ALL ON FUNCTION public._insurance_enabled() FROM PUBLIC, anon, authenticated;
+
+CREATE OR REPLACE FUNCTION public.owner_set_insurance_enabled(p_enabled boolean, p_reason text)
+ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+BEGIN
+  IF auth.uid() IS NULL OR NOT public._is_owner_uid(auth.uid()) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
+  IF p_enabled IS NULL OR char_length(btrim(COALESCE(p_reason, ''))) < 3 THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'INVALID');
+  END IF;
+  UPDATE public.insurance_settings SET insurance_enabled = p_enabled,
+    updated_by = auth.uid(), updated_at = now() WHERE id = 1;
+  PERFORM public.write_audit('INSURANCE_TOGGLE', 'insurance_settings', '1',
+    jsonb_build_object('enabled', p_enabled, 'reason', public._749_clean_text(p_reason)));
+  RETURN jsonb_build_object('ok', true, 'insurance_enabled', p_enabled);
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.owner_set_insurance_minimums(p_merchant_min numeric, p_captain_min numeric)
+ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+BEGIN
+  IF auth.uid() IS NULL OR NOT public._is_owner_uid(auth.uid()) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
+  IF p_merchant_min IS NULL OR p_merchant_min < 0 OR p_captain_min IS NULL OR p_captain_min < 0 THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'INVALID');
+  END IF;
+  UPDATE public.insurance_settings SET merchant_insurance_minimum = round(p_merchant_min, 2),
+    captain_insurance_minimum = round(p_captain_min, 2),
+    updated_by = auth.uid(), updated_at = now() WHERE id = 1;
+  PERFORM public.write_audit('INSURANCE_MINIMUMS', 'insurance_settings', '1',
+    jsonb_build_object('merchant_min', p_merchant_min, 'captain_min', p_captain_min));
+  RETURN jsonb_build_object('ok', true);
+END;
+$function$;
+
+-- ── §4f: commission_rates — THREE-LEVEL (platform → governorate → individual)
+CREATE TABLE IF NOT EXISTS public.commission_rates (
+  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  scope text NOT NULL CHECK (scope IN ('platform', 'governorate', 'individual')),
+  entity_type text NOT NULL CHECK (entity_type IN ('driver', 'merchant', 'shop', 'service')),
+  entity_id uuid,
+  rate_pct numeric(5,2) NOT NULL CHECK (rate_pct BETWEEN 0 AND 50),
+  set_by uuid NOT NULL,
+  set_at timestamptz NOT NULL DEFAULT now(),
+  reason text CHECK (reason IS NULL OR length(reason) <= 300),
+  CHECK ((scope = 'platform' AND entity_id IS NULL) OR scope <> 'platform')
+);
+CREATE UNIQUE INDEX IF NOT EXISTS commission_rates_scope_entity_uidx
+  ON public.commission_rates (scope, entity_type, (COALESCE(entity_id, '00000000-0000-0000-0000-000000000000'::uuid)));
+REVOKE ALL ON TABLE public.commission_rates FROM PUBLIC, anon, authenticated;
+ALTER TABLE public.commission_rates ENABLE ROW LEVEL SECURITY;
+
+-- Most specific wins: individual → governorate → platform. Never hardcoded;
+-- errors if no platform row exists (seeded at migration time, §4f).
+CREATE OR REPLACE FUNCTION public._resolve_commission_rate(p_entity_type text, p_entity_id uuid, p_governorate_id uuid)
+ RETURNS numeric LANGUAGE plpgsql STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE v_rate numeric;
+BEGIN
+  IF p_entity_id IS NOT NULL THEN
+    SELECT rate_pct INTO v_rate FROM public.commission_rates
+     WHERE scope = 'individual' AND entity_type = p_entity_type AND entity_id = p_entity_id;
+    IF v_rate IS NOT NULL THEN RETURN v_rate; END IF;
+  END IF;
+  -- Verification finding 4: users.region_id may be any hierarchy level
+  -- (governorate/markaz/city/district/area), so the governorate override
+  -- lookup normalises it to the governorate ancestor first.
+  IF p_governorate_id IS NOT NULL THEN
+    SELECT rate_pct INTO v_rate FROM public.commission_rates
+     WHERE scope = 'governorate' AND entity_type = p_entity_type
+       AND entity_id = public._region_governorate_id(p_governorate_id);
+    IF v_rate IS NOT NULL THEN RETURN v_rate; END IF;
+  END IF;
+  SELECT rate_pct INTO v_rate FROM public.commission_rates
+   WHERE scope = 'platform' AND entity_type = p_entity_type AND entity_id IS NULL;
+  IF v_rate IS NULL THEN
+    RAISE EXCEPTION '749: no platform commission rate for % (seed missing)', p_entity_type;
+  END IF;
+  RETURN v_rate;
+END;
+$function$;
+REVOKE ALL ON FUNCTION public._resolve_commission_rate(text, uuid, uuid) FROM PUBLIC, anon, authenticated;
+
+CREATE OR REPLACE FUNCTION public.owner_set_commission_rate(p_scope text, p_entity_type text, p_entity_id uuid, p_rate_pct numeric, p_reason text)
+ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+BEGIN
+  IF auth.uid() IS NULL OR NOT public._is_owner_uid(auth.uid()) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
+  IF p_scope NOT IN ('platform', 'governorate', 'individual')
+     OR p_entity_type NOT IN ('driver', 'merchant', 'shop', 'service')
+     OR p_rate_pct IS NULL OR p_rate_pct NOT BETWEEN 0 AND 50 THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'INVALID');
+  END IF;
+  IF p_scope = 'platform' AND p_entity_id IS NOT NULL THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'PLATFORM_ENTITY_MUST_BE_NULL');
+  END IF;
+  IF p_scope IN ('governorate', 'individual') AND p_entity_id IS NULL THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'ENTITY_REQUIRED');
+  END IF;
+  IF p_scope = 'governorate' AND NOT EXISTS (SELECT 1 FROM public.regions WHERE id = p_entity_id) THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'NO_REGION');
+  END IF;
+  IF p_scope = 'individual' AND p_entity_type = 'driver' AND NOT EXISTS (SELECT 1 FROM public.drivers WHERE id = p_entity_id) THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND');
+  END IF;
+  IF p_scope = 'individual' AND p_entity_type = 'merchant' AND NOT EXISTS (SELECT 1 FROM public.merchants WHERE id = p_entity_id) THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND');
+  END IF;
+  INSERT INTO public.commission_rates (scope, entity_type, entity_id, rate_pct, set_by, reason)
+  VALUES (p_scope, p_entity_type, p_entity_id, round(p_rate_pct, 2), auth.uid(), public._749_clean_text(p_reason))
+  ON CONFLICT (scope, entity_type, (COALESCE(entity_id, '00000000-0000-0000-0000-000000000000'::uuid)))
+  DO UPDATE SET rate_pct = EXCLUDED.rate_pct, set_by = auth.uid(), set_at = now(), reason = EXCLUDED.reason;
+  PERFORM public.write_audit('COMMISSION_RATE_SET', 'commission_rates', COALESCE(p_entity_id::text, p_entity_type),
+    jsonb_build_object('scope', p_scope, 'entity_type', p_entity_type, 'rate_pct', p_rate_pct));
+  RETURN jsonb_build_object('ok', true);
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.owner_set_platform_rate(p_entity_type text, p_rate_pct numeric, p_reason text)
+ RETURNS jsonb LANGUAGE sql SECURITY DEFINER SET search_path TO 'public', 'pg_temp'
+AS $function$
+  SELECT public.owner_set_commission_rate('platform', p_entity_type, NULL, p_rate_pct, p_reason);
+$function$;
+
+CREATE OR REPLACE FUNCTION public.owner_set_governorate_rate(p_entity_type text, p_governorate_id uuid, p_rate_pct numeric, p_reason text)
+ RETURNS jsonb LANGUAGE sql SECURITY DEFINER SET search_path TO 'public', 'pg_temp'
+AS $function$
+  SELECT public.owner_set_commission_rate('governorate', p_entity_type, p_governorate_id, p_rate_pct, p_reason);
+$function$;
+
+CREATE OR REPLACE FUNCTION public.owner_set_individual_rate(p_entity_type text, p_entity_id uuid, p_rate_pct numeric, p_reason text)
+ RETURNS jsonb LANGUAGE sql SECURITY DEFINER SET search_path TO 'public', 'pg_temp'
+AS $function$
+  SELECT public.owner_set_commission_rate('individual', p_entity_type, p_entity_id, p_rate_pct, p_reason);
+$function$;
+
+-- ── §4f2: grace_periods — THREE-LEVEL (platform → region → individual) ─────
+CREATE TABLE IF NOT EXISTS public.grace_periods (
+  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  scope text NOT NULL CHECK (scope IN ('platform', 'region', 'individual')),
+  entity_type text CHECK (entity_type IS NULL OR entity_type IN ('driver', 'merchant', 'shop', 'service')),
+  entity_id uuid,
+  grace_hours integer NOT NULL CHECK (grace_hours BETWEEN 1 AND 720),
+  set_by uuid NOT NULL,
+  set_at timestamptz NOT NULL DEFAULT now(),
+  reason text CHECK (reason IS NULL OR length(reason) <= 300),
+  CHECK ((scope = 'platform' AND entity_id IS NULL) OR scope <> 'platform'),
+  CHECK ((scope = 'platform' AND entity_type IS NULL AND entity_id IS NULL)
+      OR (scope = 'platform' AND entity_type IS NOT NULL AND entity_id IS NULL)
+      OR scope <> 'platform')
+);
+CREATE UNIQUE INDEX IF NOT EXISTS grace_periods_scope_entity_uidx
+  ON public.grace_periods (scope, (COALESCE(entity_type, '')), (COALESCE(entity_id, '00000000-0000-0000-0000-000000000000'::uuid)));
+REVOKE ALL ON TABLE public.grace_periods FROM PUBLIC, anon, authenticated;
+ALTER TABLE public.grace_periods ENABLE ROW LEVEL SECURITY;
+
+-- Most specific wins: individual → region → platform per-category →
+-- platform global default (12h, seeded). A grace change applies only to
+-- clocks started after the change (the episode fixes its grace at start).
+CREATE OR REPLACE FUNCTION public._resolve_grace_hours(p_entity_type text, p_entity_id uuid, p_region_id uuid)
+ RETURNS integer LANGUAGE plpgsql STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE v_h integer;
+BEGIN
+  IF p_entity_id IS NOT NULL THEN
+    SELECT grace_hours INTO v_h FROM public.grace_periods
+     WHERE scope = 'individual' AND entity_type = p_entity_type AND entity_id = p_entity_id;
+    IF v_h IS NOT NULL THEN RETURN v_h; END IF;
+  END IF;
+  IF p_region_id IS NOT NULL THEN
+    SELECT grace_hours INTO v_h FROM public.grace_periods
+     WHERE scope = 'region' AND entity_type = p_entity_type AND entity_id = p_region_id;
+    IF v_h IS NOT NULL THEN RETURN v_h; END IF;
+  END IF;
+  IF p_entity_type IS NOT NULL THEN
+    SELECT grace_hours INTO v_h FROM public.grace_periods
+     WHERE scope = 'platform' AND entity_type = p_entity_type AND entity_id IS NULL;
+    IF v_h IS NOT NULL THEN RETURN v_h; END IF;
+  END IF;
+  SELECT grace_hours INTO v_h FROM public.grace_periods
+   WHERE scope = 'platform' AND entity_type IS NULL AND entity_id IS NULL;
+  IF v_h IS NULL THEN
+    RAISE EXCEPTION '749: no platform grace row (seed missing)';
+  END IF;
+  RETURN v_h;
+END;
+$function$;
+REVOKE ALL ON FUNCTION public._resolve_grace_hours(text, uuid, uuid) FROM PUBLIC, anon, authenticated;
+
+CREATE OR REPLACE FUNCTION public.owner_set_grace_hours(p_scope text, p_entity_type text, p_entity_id uuid, p_grace_hours integer, p_reason text)
+ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+BEGIN
+  IF auth.uid() IS NULL OR NOT public._is_owner_uid(auth.uid()) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
+  IF p_scope NOT IN ('platform', 'region', 'individual')
+     OR (p_entity_type IS NOT NULL AND p_entity_type NOT IN ('driver', 'merchant', 'shop', 'service'))
+     OR p_grace_hours IS NULL OR p_grace_hours NOT BETWEEN 1 AND 720 THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'INVALID');
+  END IF;
+  IF p_scope = 'platform' AND p_entity_id IS NOT NULL THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'PLATFORM_ENTITY_MUST_BE_NULL');
+  END IF;
+  IF p_scope IN ('region', 'individual') AND p_entity_id IS NULL THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'ENTITY_REQUIRED');
+  END IF;
+  IF p_scope = 'region' AND NOT EXISTS (SELECT 1 FROM public.regions WHERE id = p_entity_id) THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'NO_REGION');
+  END IF;
+  IF p_scope = 'individual' AND p_entity_type = 'driver' AND NOT EXISTS (SELECT 1 FROM public.drivers WHERE id = p_entity_id) THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND');
+  END IF;
+  IF p_scope = 'individual' AND p_entity_type = 'merchant' AND NOT EXISTS (SELECT 1 FROM public.merchants WHERE id = p_entity_id) THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND');
+  END IF;
+  INSERT INTO public.grace_periods (scope, entity_type, entity_id, grace_hours, set_by, reason)
+  VALUES (p_scope, p_entity_type, p_entity_id, p_grace_hours, auth.uid(), public._749_clean_text(p_reason))
+  ON CONFLICT (scope, (COALESCE(entity_type, '')), (COALESCE(entity_id, '00000000-0000-0000-0000-000000000000'::uuid)))
+  DO UPDATE SET grace_hours = EXCLUDED.grace_hours, set_by = auth.uid(), set_at = now(), reason = EXCLUDED.reason;
+  PERFORM public.write_audit('GRACE_SET', 'grace_periods', COALESCE(p_entity_id::text, p_entity_type, 'global'),
+    jsonb_build_object('scope', p_scope, 'entity_type', p_entity_type, 'grace_hours', p_grace_hours));
+  RETURN jsonb_build_object('ok', true);
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.owner_set_platform_grace(p_entity_type text, p_grace_hours integer, p_reason text)
+ RETURNS jsonb LANGUAGE sql SECURITY DEFINER SET search_path TO 'public', 'pg_temp'
+AS $function$
+  SELECT public.owner_set_grace_hours('platform', p_entity_type, NULL, p_grace_hours, p_reason);
+$function$;
+
+CREATE OR REPLACE FUNCTION public.owner_set_region_grace(p_entity_type text, p_region_id uuid, p_grace_hours integer, p_reason text)
+ RETURNS jsonb LANGUAGE sql SECURITY DEFINER SET search_path TO 'public', 'pg_temp'
+AS $function$
+  SELECT public.owner_set_grace_hours('region', p_entity_type, p_region_id, p_grace_hours, p_reason);
+$function$;
+
+CREATE OR REPLACE FUNCTION public.owner_set_individual_grace(p_entity_type text, p_entity_id uuid, p_grace_hours integer, p_reason text)
+ RETURNS jsonb LANGUAGE sql SECURITY DEFINER SET search_path TO 'public', 'pg_temp'
+AS $function$
+  SELECT public.owner_set_grace_hours('individual', p_entity_type, p_entity_id, p_grace_hours, p_reason);
+$function$;
+
+-- ── §4e: captain commission account (mirror of the merchant's 533 account) ──
+CREATE TABLE IF NOT EXISTS public.driver_commission_accounts (
+  driver_id uuid PRIMARY KEY,
+  balance numeric(12,2) NOT NULL DEFAULT 0,
+  grace_started_at timestamptz,
+  locked_at timestamptz,
+  lock_count integer NOT NULL DEFAULT 0,
+  override_until timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS public.driver_commission_ledger (
+  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  driver_id uuid NOT NULL,
+  kind text NOT NULL CHECK (kind IN ('topup','commission','commission_reversal','adjust','trip_start_no_scan_penalty')),
+  order_id uuid,
+  amount numeric(12,2) NOT NULL CHECK (amount <> 0),
+  balance_after numeric(12,2) NOT NULL,
+  reason text,
+  actor_id uuid,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CHECK ((kind IN ('topup','adjust')) OR order_id IS NOT NULL)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS driver_commission_ledger_order_kind_uidx
+  ON public.driver_commission_ledger (order_id, kind) WHERE order_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS driver_commission_ledger_driver_idx
+  ON public.driver_commission_ledger (driver_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS public.driver_commission_topups (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  driver_id uuid NOT NULL,
+  amount numeric(12,2) NOT NULL CHECK (amount > 0 AND amount <= 1000000),
+  reference text CHECK (reference IS NULL OR length(reference) <= 120),
+  proof_path text CHECK (proof_path IS NULL OR length(proof_path) <= 300),
+  status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','rejected')),
+  requested_by uuid NOT NULL,
+  reviewed_by uuid,
+  reviewed_at timestamptz,
+  review_reason text CHECK (review_reason IS NULL OR length(review_reason) <= 300),
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS driver_commission_topups_status_idx
+  ON public.driver_commission_topups (status, created_at);
+
+CREATE TABLE IF NOT EXISTS public.driver_wallet_notices (
+  driver_id uuid NOT NULL,
+  episode_start timestamptz NOT NULL,
+  state text NOT NULL,
+  sent_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (driver_id, episode_start, state)
+);
+
+CREATE TABLE IF NOT EXISTS public.driver_wallet_settings (
+  id smallint PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+  driver_commission_pct numeric(5,2) NOT NULL DEFAULT 7 CHECK (driver_commission_pct BETWEEN 0 AND 50),
+  unlock_buffer numeric(10,2) NOT NULL DEFAULT 0 CHECK (unlock_buffer >= 0),
+  warn_lead_hours integer NOT NULL DEFAULT 2 CHECK (warn_lead_hours BETWEEN 0 AND 48),
+  lock_enabled boolean NOT NULL DEFAULT true,
+  override_hours integer NOT NULL DEFAULT 24 CHECK (override_hours BETWEEN 1 AND 168),
+  updated_by uuid,
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+INSERT INTO public.driver_wallet_settings (id) VALUES (1) ON CONFLICT (id) DO NOTHING;
+
+-- ASSUMPTION A3: grace_hours is KEPT here as documentation/seed source;
+-- the lock-state functions read the RESOLVED grace (grace_periods) only.
+CREATE TABLE IF NOT EXISTS public.driver_wallet_limits (
+  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  region_id uuid REFERENCES public.regions(id) ON DELETE CASCADE,
+  grace_hours integer NOT NULL CHECK (grace_hours BETWEEN 1 AND 168),
+  debt_cap numeric(10,2) NOT NULL CHECK (debt_cap BETWEEN 0 AND 100000),
+  updated_by uuid,
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS driver_wallet_limits_region_uidx
+  ON public.driver_wallet_limits ((COALESCE(region_id, '00000000-0000-0000-0000-000000000000'::uuid)));
+INSERT INTO public.driver_wallet_limits (region_id, grace_hours, debt_cap)
+SELECT NULL, 12, 500 WHERE NOT EXISTS (SELECT 1 FROM public.driver_wallet_limits WHERE region_id IS NULL);
+
+DO $$
+DECLARE t text;
+BEGIN
+  FOREACH t IN ARRAY ARRAY['driver_commission_accounts','driver_commission_ledger','driver_commission_topups',
+    'driver_wallet_notices','driver_wallet_settings','driver_wallet_limits'] LOOP
+    EXECUTE format('REVOKE ALL ON TABLE public.%I FROM PUBLIC, anon, authenticated', t);
+    EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY', t);
+  END LOOP;
+END $$;
+
+-- Captain reads his own commission account + ledger rows.
+CREATE POLICY IF NOT EXISTS driver_commission_read_own ON public.driver_commission_accounts
+  FOR SELECT USING (EXISTS (SELECT 1 FROM public.drivers d WHERE d.id = driver_id AND d.user_id = auth.uid()));
+CREATE POLICY IF NOT EXISTS driver_commission_ledger_read_own ON public.driver_commission_ledger
+  FOR SELECT USING (EXISTS (SELECT 1 FROM public.drivers d WHERE d.id = driver_id AND d.user_id = auth.uid()));
+
+CREATE OR REPLACE FUNCTION public._dwallet_append_only()
+ RETURNS trigger LANGUAGE plpgsql SET search_path TO 'public','pg_temp'
+AS $function$
+BEGIN
+  RAISE EXCEPTION 'driver wallet history is append-only';
+END;
+$function$;
+REVOKE ALL ON FUNCTION public._dwallet_append_only() FROM PUBLIC, anon, authenticated;
+DROP TRIGGER IF EXISTS dcl_append_only ON public.driver_commission_ledger;
+CREATE TRIGGER dcl_append_only BEFORE UPDATE OR DELETE ON public.driver_commission_ledger
+  FOR EACH ROW EXECUTE FUNCTION public._dwallet_append_only();
+DROP TRIGGER IF EXISTS dcl_no_truncate ON public.driver_commission_ledger;
+CREATE TRIGGER dcl_no_truncate BEFORE TRUNCATE ON public.driver_commission_ledger
+  FOR EACH STATEMENT EXECUTE FUNCTION public._dwallet_append_only();
+
+-- grace_hours is the RESOLVED grace (§4f2); debt_cap still comes from here.
+CREATE OR REPLACE FUNCTION public._dwallet_limits(p_driver uuid, OUT o_grace_hours integer, OUT o_debt_cap numeric)
+ LANGUAGE plpgsql STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE v_region uuid;
+BEGIN
+  v_region := public._driver_region(p_driver);
+  SELECT l.debt_cap INTO o_debt_cap FROM public.driver_wallet_limits l WHERE l.region_id = v_region;
+  IF o_debt_cap IS NULL THEN
+    SELECT l.debt_cap INTO o_debt_cap FROM public.driver_wallet_limits l WHERE l.region_id IS NULL;
+  END IF;
+  o_debt_cap := COALESCE(o_debt_cap, 500);
+  o_grace_hours := public._resolve_grace_hours('driver', p_driver, v_region);
+END;
+$function$;
+REVOKE ALL ON FUNCTION public._dwallet_limits(uuid) FROM PUBLIC, anon, authenticated;
+
+CREATE OR REPLACE FUNCTION public._driver_lock_state(p_driver uuid)
+ RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  a public.driver_commission_accounts%ROWTYPE;
+  s public.driver_wallet_settings%ROWTYPE;
+  v_grace integer; v_cap numeric; v_debt numeric; v_end timestamptz; v_state text;
+BEGIN
+  SELECT * INTO a FROM public.driver_commission_accounts WHERE driver_id = p_driver;
+  IF NOT FOUND OR a.grace_started_at IS NULL THEN
+    RETURN jsonb_build_object('state', 'open', 'balance', COALESCE(a.balance, 0), 'debt', 0);
+  END IF;
+  SELECT * INTO s FROM public.driver_wallet_settings WHERE id = 1;
+  SELECT o_grace_hours, o_debt_cap INTO v_grace, v_cap FROM public._dwallet_limits(p_driver);
+  v_debt := GREATEST(-a.balance, 0);
+  v_end := a.grace_started_at + make_interval(hours => v_grace);
+  IF s.lock_enabled IS NOT TRUE OR (a.override_until IS NOT NULL AND a.override_until > now()) THEN
+    v_state := 'grace';
+  ELSIF v_debt <= 0 THEN
+    v_state := 'grace';
+  ELSIF now() >= v_end OR v_debt >= v_cap THEN
+    v_state := 'locked';
+  ELSIF now() >= v_end - make_interval(hours => s.warn_lead_hours) OR v_debt >= 0.8 * v_cap THEN
+    v_state := 'warning';
+  ELSE
+    v_state := 'grace';
+  END IF;
+  RETURN jsonb_build_object('state', v_state, 'balance', a.balance, 'debt', v_debt,
+    'grace_ends_at', v_end, 'debt_cap', v_cap, 'grace_hours', v_grace, 'episode_start', a.grace_started_at);
+END;
+$function$;
+REVOKE ALL ON FUNCTION public._driver_lock_state(uuid) FROM PUBLIC, anon, authenticated;
+
+-- Posts one ledger entry under the account row lock; idempotent per (order, kind).
+CREATE OR REPLACE FUNCTION public._dwallet_post(p_driver uuid, p_kind text, p_amount numeric, p_order uuid, p_reason text, p_actor uuid)
+ RETURNS numeric LANGUAGE plpgsql SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE a public.driver_commission_accounts%ROWTYPE; v_new numeric; v_buf numeric; v_id bigint;
+BEGIN
+  IF p_amount IS NULL OR p_amount = 0 THEN RETURN NULL; END IF;
+  INSERT INTO public.driver_commission_accounts (driver_id) VALUES (p_driver) ON CONFLICT (driver_id) DO NOTHING;
+  SELECT * INTO a FROM public.driver_commission_accounts WHERE driver_id = p_driver FOR UPDATE;
+  v_new := a.balance + p_amount;
+  INSERT INTO public.driver_commission_ledger (driver_id, kind, order_id, amount, balance_after, reason, actor_id)
+  VALUES (p_driver, p_kind, p_order, p_amount, v_new, public._749_clean_text(p_reason), p_actor)
+  ON CONFLICT (order_id, kind) WHERE order_id IS NOT NULL DO NOTHING
+  RETURNING id INTO v_id;
+  IF v_id IS NULL THEN RETURN NULL; END IF;
+  SELECT unlock_buffer INTO v_buf FROM public.driver_wallet_settings WHERE id = 1;
+  UPDATE public.driver_commission_accounts SET
+    balance = v_new,
+    grace_started_at = CASE WHEN v_new < 0 AND grace_started_at IS NULL THEN now()
+                            WHEN v_new >= COALESCE(v_buf, 0) THEN NULL ELSE grace_started_at END,
+    locked_at = CASE WHEN v_new >= COALESCE(v_buf, 0) THEN NULL ELSE locked_at END,
+    override_until = CASE WHEN v_new >= COALESCE(v_buf, 0) THEN NULL ELSE override_until END,
+    updated_at = now()
+  WHERE driver_id = p_driver;
+  RETURN v_new;
+END;
+$function$;
+REVOKE ALL ON FUNCTION public._dwallet_post(uuid, text, numeric, uuid, text, uuid) FROM PUBLIC, anon, authenticated;
+
+CREATE OR REPLACE FUNCTION public.driver_accepting_orders(p_driver_id uuid)
+ RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+  SELECT COALESCE((SELECT d.status = 'online'
+                          AND (public._driver_lock_state(d.id)->>'state') IS DISTINCT FROM 'locked'
+                          AND NOT public._driver_insurance_withdrawal_suspended(d.id)
+                     FROM public.drivers d WHERE d.id = p_driver_id), false);
+$function$;
+
+CREATE OR REPLACE FUNCTION public.driver_request_commission_topup(p_amount numeric, p_reference text DEFAULT NULL, p_proof_path text DEFAULT NULL)
+ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE v_d uuid; v_id uuid;
+BEGIN
+  IF auth.uid() IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'UNAUTHENTICATED'); END IF;
+  SELECT id INTO v_d FROM public.drivers WHERE user_id = auth.uid();
+  IF v_d IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_A_DRIVER'); END IF;
+  IF p_amount IS NULL OR p_amount <= 0 OR p_amount > 1000000 THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'INVALID_AMOUNT');
+  END IF;
+  IF p_proof_path IS NULL OR btrim(p_proof_path) = '' THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'PROOF_REQUIRED');
+  END IF;
+  IF split_part(p_proof_path, '/', 1) IS DISTINCT FROM auth.uid()::text THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'INVALID_PROOF');
+  END IF;
+  PERFORM 1 FROM public.drivers WHERE id = v_d FOR UPDATE;
+  IF (SELECT count(*) FROM public.driver_commission_topups WHERE driver_id = v_d AND status = 'pending') >= 5 THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'TOO_MANY_PENDING');
+  END IF;
+  INSERT INTO public.driver_commission_topups (driver_id, amount, reference, proof_path, requested_by)
+  VALUES (v_d, round(p_amount, 2), left(p_reference, 120), left(p_proof_path, 300), auth.uid())
+  RETURNING id INTO v_id;
+  INSERT INTO public.notifications (user_id, title, body, type, data, priority, send_push)
+  SELECT u.id, 'طلب شحن رصيد عمولة من كابتن', 'كابتن طلب شحن رصيد العمولة ' || round(p_amount, 2)::text || ' جنيه.',
+         'commission_topup_request', jsonb_build_object('topup_id', v_id), 'normal', true
+    FROM public.users u WHERE u.role = 'owner';
+  RETURN jsonb_build_object('ok', true, 'id', v_id);
+END;
+$function$;
+
+-- Owner approves/rejects (top-up is transfer + proof screenshot, §4p; the
+-- OWNER adds the deposit from his account — never the requester himself).
+CREATE OR REPLACE FUNCTION public.admin_review_driver_commission_topup(p_topup_id uuid, p_approve boolean, p_reason text DEFAULT NULL)
+ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE t public.driver_commission_topups%ROWTYPE; v_new numeric; v_user uuid;
+BEGIN
+  IF auth.uid() IS NULL OR NOT public._is_owner_uid(auth.uid()) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
+  SELECT * INTO t FROM public.driver_commission_topups WHERE id = p_topup_id FOR UPDATE;
+  IF NOT FOUND THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND'); END IF;
+  SELECT user_id INTO v_user FROM public.drivers WHERE id = t.driver_id;
+  IF v_user = auth.uid() THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
+  IF t.status <> 'pending' THEN RETURN jsonb_build_object('ok', false, 'code', 'INVALID_STATE'); END IF;
+  UPDATE public.driver_commission_topups SET status = CASE WHEN p_approve THEN 'approved' ELSE 'rejected' END,
+    reviewed_by = auth.uid(), reviewed_at = now(), review_reason = left(p_reason, 300) WHERE id = p_topup_id;
+  IF p_approve THEN
+    v_new := public._dwallet_post(t.driver_id, 'topup', t.amount, NULL, 'topup ' || left(t.id::text, 8), auth.uid());
+  END IF;
+  INSERT INTO public.notifications (user_id, title, body, type, data, priority, send_push)
+  VALUES (v_user, CASE WHEN p_approve THEN 'تم شحن رصيد العمولة' ELSE 'تم رفض طلب شحن الرصيد' END,
+          CASE WHEN p_approve THEN 'اتضاف ' || t.amount::text || ' جنيه لرصيد العمولة.' ELSE 'طلب الشحن اترفض.' END,
+          'commission_topup', jsonb_build_object('topup_id', t.id, 'approved', p_approve), 'normal', true);
+  RETURN jsonb_build_object('ok', true, 'balance', v_new);
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.owner_unlock_driver(p_driver_id uuid, p_reason text)
+ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE v_h integer;
+BEGIN
+  IF auth.uid() IS NULL OR NOT public._is_owner_uid(auth.uid()) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
+  IF char_length(btrim(COALESCE(p_reason, ''))) < 3 THEN RETURN jsonb_build_object('ok', false, 'code', 'REASON_REQUIRED'); END IF;
+  SELECT override_hours INTO v_h FROM public.driver_wallet_settings WHERE id = 1;
+  UPDATE public.driver_commission_accounts SET override_until = now() + make_interval(hours => v_h), updated_at = now()
+   WHERE driver_id = p_driver_id AND grace_started_at IS NOT NULL;
+  IF NOT FOUND THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_IN_DEBT'); END IF;
+  INSERT INTO public.notifications (user_id, title, body, type, data, priority, send_push)
+  SELECT d.user_id, 'المنصة فتحت حسابك مؤقتاً', 'سدّد رصيد العمولة خلال ' || v_h::text || ' ساعة علشان الحساب يفضل مفتوح.', 'wallet_unlocked',
+         jsonb_build_object('driver_id', d.id), 'high', true FROM public.drivers d WHERE d.id = p_driver_id AND d.user_id IS NOT NULL;
+  RETURN jsonb_build_object('ok', true, 'hours', v_h);
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.owner_adjust_driver_commission_account(p_driver_id uuid, p_amount numeric, p_reason text)
+ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE v_new numeric;
+BEGIN
+  IF auth.uid() IS NULL OR NOT public._is_owner_uid(auth.uid()) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
+  IF p_amount IS NULL OR p_amount = 0 OR abs(p_amount) > 1000000 OR char_length(btrim(COALESCE(p_reason, ''))) < 3 THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'INVALID');
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.drivers WHERE id = p_driver_id) THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND'); END IF;
+  v_new := public._dwallet_post(p_driver_id, 'adjust', round(p_amount, 2), NULL, left(btrim(p_reason), 300), auth.uid());
+  RETURN jsonb_build_object('ok', true, 'balance', v_new);
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.owner_set_driver_wallet_limits(p_region_id uuid, p_grace_hours integer, p_debt_cap numeric)
+ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+BEGIN
+  IF auth.uid() IS NULL OR NOT public._is_owner_uid(auth.uid()) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
+  IF p_grace_hours IS NULL OR p_grace_hours NOT BETWEEN 1 AND 168 OR p_debt_cap IS NULL OR p_debt_cap NOT BETWEEN 0 AND 100000 THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'OUT_OF_RANGE');
+  END IF;
+  IF p_region_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM public.regions WHERE id = p_region_id) THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'NO_REGION');
+  END IF;
+  INSERT INTO public.driver_wallet_limits (region_id, grace_hours, debt_cap, updated_by)
+  VALUES (p_region_id, p_grace_hours, round(p_debt_cap, 2), auth.uid())
+  ON CONFLICT ((COALESCE(region_id, '00000000-0000-0000-0000-000000000000'::uuid)))
+  DO UPDATE SET grace_hours = EXCLUDED.grace_hours, debt_cap = EXCLUDED.debt_cap, updated_by = auth.uid(), updated_at = now();
+  -- ASSUMPTION A3: the grace_hours written here is the seed/documentation
+  -- value only; the live grace is the resolved grace in grace_periods.
+  -- (A NULL region is the global default row — no region grace to seed.)
+  IF p_region_id IS NOT NULL THEN
+    INSERT INTO public.grace_periods (scope, entity_type, entity_id, grace_hours, set_by, reason)
+    VALUES ('region', 'driver', p_region_id, p_grace_hours, auth.uid(), 'seeded from driver_wallet_limits')
+    ON CONFLICT (scope, (COALESCE(entity_type, '')), (COALESCE(entity_id, '00000000-0000-0000-0000-000000000000'::uuid)))
+    DO NOTHING;
+  END IF;
+  RETURN jsonb_build_object('ok', true);
+END;
+$function$;
+
+-- Grace/lock sweep for captains (mirror of 533 _wallet_notify_sweep): the
+-- notification shows the RESOLVED grace hours (§4f2), never a hardcoded 12.
+CREATE OR REPLACE FUNCTION public._driver_wallet_notify_sweep()
+ RETURNS integer LANGUAGE plpgsql SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE r RECORD; v_state jsonb; v_s text; v_user uuid; v_n integer := 0; v_ins integer;
+BEGIN
+  FOR r IN SELECT a.driver_id, a.grace_started_at FROM public.driver_commission_accounts a WHERE a.grace_started_at IS NOT NULL LOOP
+   BEGIN
+    v_state := public._driver_lock_state(r.driver_id);
+    v_s := v_state->>'state';
+    SELECT user_id INTO v_user FROM public.drivers WHERE id = r.driver_id;
+    IF v_s IN ('grace', 'warning', 'locked') THEN
+      INSERT INTO public.driver_wallet_notices (driver_id, episode_start, state) VALUES (r.driver_id, r.grace_started_at, v_s)
+      ON CONFLICT DO NOTHING;
+      GET DIAGNOSTICS v_ins = ROW_COUNT;
+      IF v_ins > 0 THEN
+        v_n := v_n + 1;
+        INSERT INTO public.notifications (user_id, title, body, type, data, priority, send_push)
+        VALUES (v_user,
+          CASE v_s WHEN 'grace' THEN 'رصيد العمولة تحت الصفر' WHEN 'warning' THEN 'الحساب هيتقفل قريب' ELSE 'الحساب اتقفل لنقص رصيد العمولة' END,
+          CASE v_s WHEN 'locked' THEN 'اشحن رصيد العمولة عشان الحساب يفتح تاني.'
+                   ELSE 'محفظتك فاضية — قدامك ' || (v_state->>'grace_hours') || ' ساعة تشحن، وإلا حسابك هيبقى offline ومش هتستقبل طلبات' END,
+          'wallet_' || v_s, jsonb_build_object('driver_id', r.driver_id), 'high', true);
+        IF v_s = 'locked' THEN
+          INSERT INTO public.notifications (user_id, title, body, type, data, priority, send_push)
+          SELECT u.id, 'كابتن اتقفل لنقص رصيد العمولة', 'مديونية ' || (v_state->>'debt') || ' جنيه.', 'wallet_locked_owner',
+                 jsonb_build_object('driver_id', r.driver_id), 'normal', true FROM public.users u WHERE u.role = 'owner';
+        END IF;
+      END IF;
+      IF v_s = 'locked' THEN
+        UPDATE public.driver_commission_accounts SET locked_at = COALESCE(locked_at, now()),
+               lock_count = lock_count + CASE WHEN locked_at IS NULL THEN 1 ELSE 0 END WHERE driver_id = r.driver_id;
+        -- A locked captain goes offline (dispatch requires status='online').
+        -- He toggles himself back online after topping up; the lock only blocks.
+        UPDATE public.drivers SET status = 'offline' WHERE id = r.driver_id AND status = 'online';
+      END IF;
+    END IF;
+   EXCEPTION WHEN OTHERS THEN
+    RAISE WARNING '749 driver wallet sweep driver %: %', r.driver_id, SQLERRM;
+   END;
+  END LOOP;
+  RETURN v_n;
+END;
+$function$;
+REVOKE ALL ON FUNCTION public._driver_wallet_notify_sweep() FROM PUBLIC, anon, authenticated;
+
+-- Lock enforcement on assignment (mirror of 533 _trg_wallet_lock_orders):
+-- a locked / withdrawal-suspended captain cannot be assigned a ride/order.
+CREATE OR REPLACE FUNCTION public._trg_driver_lock_assignment()
+ RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE v_d uuid;
+BEGIN
+  v_d := NEW.driver_id;
+  IF v_d IS NOT NULL AND OLD.driver_id IS DISTINCT FROM NEW.driver_id THEN
+    IF (public._driver_lock_state(v_d)->>'state') = 'locked'
+       OR public._driver_insurance_withdrawal_suspended(v_d) THEN
+      RAISE EXCEPTION 'WALLET_LOCKED';
+    END IF;
+  END IF;
+  RETURN NEW;
+END;
+$function$;
+REVOKE ALL ON FUNCTION public._trg_driver_lock_assignment() FROM PUBLIC, anon, authenticated;
+DROP TRIGGER IF EXISTS aa_driver_lock_rides ON public.rides;
+CREATE TRIGGER aa_driver_lock_rides BEFORE UPDATE OF driver_id ON public.rides
+  FOR EACH ROW EXECUTE FUNCTION public._trg_driver_lock_assignment();
+DROP TRIGGER IF EXISTS aa_driver_lock_orders ON public.orders;
+CREATE TRIGGER aa_driver_lock_orders BEFORE UPDATE OF driver_id ON public.orders
+  FOR EACH ROW EXECUTE FUNCTION public._trg_driver_lock_assignment();
+
+-- ── ASSUMPTION A1: merchant_cash_balances (goods money, NOT a commission) ───
+-- The merchant's wallet for goods money moved wallet-to-wallet from the
+-- captain's insurance (stop remittance shortfall, guarantee payout, customer
+-- refusal compensation). NOT merchant_commission_accounts (that is the 3%
+-- wallet) and NOT a revived model-A merchant_ledger goods credit.
+CREATE TABLE IF NOT EXISTS public.merchant_cash_balances (
+  merchant_id uuid PRIMARY KEY,
+  balance numeric(12,2) NOT NULL DEFAULT 0 CHECK (balance >= 0),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS public.merchant_cash_ledger (
+  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  merchant_id uuid NOT NULL,
+  kind text NOT NULL CHECK (kind IN ('stop_remittance_shortfall','guarantee_payout','customer_refusal','merchant_borne_excess','adjust')),
+  order_id uuid,
+  amount numeric(12,2) NOT NULL CHECK (amount <> 0),
+  balance_after numeric(12,2) NOT NULL,
+  reason text,
+  actor_id uuid,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS merchant_cash_ledger_order_kind_uidx
+  ON public.merchant_cash_ledger (order_id, kind) WHERE order_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS merchant_cash_ledger_merchant_idx
+  ON public.merchant_cash_ledger (merchant_id, created_at DESC);
+REVOKE ALL ON TABLE public.merchant_cash_balances FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON TABLE public.merchant_cash_ledger FROM PUBLIC, anon, authenticated;
+ALTER TABLE public.merchant_cash_balances ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.merchant_cash_ledger ENABLE ROW LEVEL SECURITY;
+CREATE POLICY IF NOT EXISTS merchant_cash_balances_read_own ON public.merchant_cash_balances
+  FOR SELECT USING (EXISTS (SELECT 1 FROM public.merchants m WHERE m.id = merchant_id AND m.owner_user_id = auth.uid()));
+CREATE POLICY IF NOT EXISTS merchant_cash_ledger_read_own ON public.merchant_cash_ledger
+  FOR SELECT USING (EXISTS (SELECT 1 FROM public.merchants m WHERE m.id = merchant_id AND m.owner_user_id = auth.uid()));
+
+CREATE OR REPLACE FUNCTION public._merchant_cash_credit(p_merchant uuid, p_amount numeric, p_order uuid, p_kind text, p_reason text, p_actor uuid)
+ RETURNS numeric LANGUAGE plpgsql SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE v_new numeric; v_id bigint;
+BEGIN
+  IF p_amount IS NULL OR p_amount = 0 THEN RETURN NULL; END IF;
+  INSERT INTO public.merchant_cash_balances (merchant_id) VALUES (p_merchant) ON CONFLICT (merchant_id) DO NOTHING;
+  SELECT balance INTO v_new FROM public.merchant_cash_balances WHERE merchant_id = p_merchant FOR UPDATE;
+  v_new := COALESCE(v_new, 0) + p_amount;
+  INSERT INTO public.merchant_cash_ledger (merchant_id, kind, order_id, amount, balance_after, reason, actor_id)
+  VALUES (p_merchant, p_kind, p_order, p_amount, v_new, public._749_clean_text(p_reason), p_actor)
+  ON CONFLICT (order_id, kind) WHERE order_id IS NOT NULL DO NOTHING
+  RETURNING id INTO v_id;
+  IF v_id IS NULL THEN RETURN NULL; END IF;
+  UPDATE public.merchant_cash_balances SET balance = v_new, updated_at = now() WHERE merchant_id = p_merchant;
+  RETURN v_new;
+END;
+$function$;
+REVOKE ALL ON FUNCTION public._merchant_cash_credit(uuid, numeric, uuid, text, text, uuid) FROM PUBLIC, anon, authenticated;
+
+-- ── §4l: captain insurance account (the deposit + capacity) ────────────────
+CREATE TABLE IF NOT EXISTS public.driver_insurance_accounts (
+  driver_id uuid PRIMARY KEY,
+  balance numeric(12,2) NOT NULL DEFAULT 0 CHECK (balance >= 0),
+  reserved numeric(12,2) NOT NULL DEFAULT 0 CHECK (reserved >= 0),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CHECK (reserved <= balance)
+);
+CREATE TABLE IF NOT EXISTS public.driver_insurance_ledger (
+  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  driver_id uuid NOT NULL,
+  kind text NOT NULL CHECK (kind IN ('topup','withdraw','reserve','release','guarantee_payout','adjust')),
+  order_id uuid,
+  amount numeric(12,2) NOT NULL CHECK (amount <> 0),
+  balance_after numeric(12,2) NOT NULL,
+  reserved_after numeric(12,2) NOT NULL,
+  reason text,
+  actor_id uuid,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS driver_insurance_ledger_order_kind_uidx
+  ON public.driver_insurance_ledger (order_id, kind) WHERE order_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS driver_insurance_ledger_driver_idx
+  ON public.driver_insurance_ledger (driver_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS public.driver_insurance_reservations (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  driver_id uuid NOT NULL,
+  order_id uuid NOT NULL,
+  amount numeric(12,2) NOT NULL CHECK (amount >= 0),
+  status text NOT NULL DEFAULT 'held' CHECK (status IN ('held','released','consumed')),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  released_at timestamptz,
+  consumed_at timestamptz,
+  UNIQUE (order_id)
+);
+CREATE INDEX IF NOT EXISTS driver_insurance_reservations_driver_idx
+  ON public.driver_insurance_reservations (driver_id, status);
+
+CREATE TABLE IF NOT EXISTS public.driver_insurance_topups (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  driver_id uuid NOT NULL,
+  amount numeric(12,2) NOT NULL CHECK (amount > 0 AND amount <= 1000000),
+  reference text CHECK (reference IS NULL OR length(reference) <= 120),
+  proof_path text CHECK (proof_path IS NULL OR length(proof_path) <= 300),
+  status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','rejected')),
+  requested_by uuid NOT NULL,
+  reviewed_by uuid,
+  reviewed_at timestamptz,
+  review_reason text CHECK (review_reason IS NULL OR length(review_reason) <= 300),
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS driver_insurance_topups_status_idx
+  ON public.driver_insurance_topups (status, created_at);
+
+CREATE TABLE IF NOT EXISTS public.driver_insurance_withdrawals (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  driver_id uuid NOT NULL,
+  amount numeric(12,2) NOT NULL CHECK (amount > 0),
+  status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','rejected','paid')),
+  requested_by uuid NOT NULL,
+  reviewed_by uuid,
+  reviewed_at timestamptz,
+  review_reason text CHECK (review_reason IS NULL OR length(review_reason) <= 300),
+  paid_at timestamptz,
+  recharge_grace_ends_at timestamptz,
+  settlement_request_id uuid,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS driver_insurance_withdrawals_driver_idx
+  ON public.driver_insurance_withdrawals (driver_id, status);
+
+DO $$
+DECLARE t text;
+BEGIN
+  FOREACH t IN ARRAY ARRAY['driver_insurance_accounts','driver_insurance_ledger','driver_insurance_reservations',
+    'driver_insurance_topups','driver_insurance_withdrawals'] LOOP
+    EXECUTE format('REVOKE ALL ON TABLE public.%I FROM PUBLIC, anon, authenticated', t);
+    EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY', t);
+  END LOOP;
+END $$;
+-- The captain reads his own insurance rows (accounts, ledger, reservations,
+-- top-ups, withdrawals); the owner/admin reads all via SECURITY DEFINER RPCs.
+CREATE POLICY IF NOT EXISTS driver_insurance_account_read_own ON public.driver_insurance_accounts
+  FOR SELECT USING (EXISTS (SELECT 1 FROM public.drivers d WHERE d.id = driver_id AND d.user_id = auth.uid()));
+CREATE POLICY IF NOT EXISTS driver_insurance_ledger_read_own ON public.driver_insurance_ledger
+  FOR SELECT USING (EXISTS (SELECT 1 FROM public.drivers d WHERE d.id = driver_id AND d.user_id = auth.uid()));
+CREATE POLICY IF NOT EXISTS driver_insurance_reservations_read_own ON public.driver_insurance_reservations
+  FOR SELECT USING (EXISTS (SELECT 1 FROM public.drivers d WHERE d.id = driver_id AND d.user_id = auth.uid()));
+
+CREATE OR REPLACE FUNCTION public._dinsurance_append_only()
+ RETURNS trigger LANGUAGE plpgsql SET search_path TO 'public','pg_temp'
+AS $function$
+BEGIN
+  RAISE EXCEPTION 'driver insurance history is append-only';
+END;
+$function$;
+REVOKE ALL ON FUNCTION public._dinsurance_append_only() FROM PUBLIC, anon, authenticated;
+DROP TRIGGER IF EXISTS dil_append_only ON public.driver_insurance_ledger;
+CREATE TRIGGER dil_append_only BEFORE UPDATE OR DELETE ON public.driver_insurance_ledger
+  FOR EACH ROW EXECUTE FUNCTION public._dinsurance_append_only();
+DROP TRIGGER IF EXISTS dil_no_truncate ON public.driver_insurance_ledger;
+CREATE TRIGGER dil_no_truncate BEFORE TRUNCATE ON public.driver_insurance_ledger
+  FOR EACH STATEMENT EXECUTE FUNCTION public._dinsurance_append_only();
+
+-- The three numbers: available = balance - reserved.
+CREATE OR REPLACE FUNCTION public._driver_insurance_available(p_driver uuid,
+  OUT o_balance numeric, OUT o_reserved numeric, OUT o_available numeric)
+ LANGUAGE plpgsql STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+BEGIN
+  SELECT balance, reserved INTO o_balance, o_reserved
+    FROM public.driver_insurance_accounts WHERE driver_id = p_driver;
+  o_balance := COALESCE(o_balance, 0);
+  o_reserved := COALESCE(o_reserved, 0);
+  o_available := o_balance - o_reserved;
+END;
+$function$;
+REVOKE ALL ON FUNCTION public._driver_insurance_available(uuid) FROM PUBLIC, anon, authenticated;
+
+CREATE OR REPLACE FUNCTION public._driver_insurance_status(p_driver uuid)
+ RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE v_b numeric; v_r numeric; v_a numeric; v_min numeric;
+BEGIN
+  SELECT o_balance, o_reserved, o_available INTO v_b, v_r, v_a FROM public._driver_insurance_available(p_driver);
+  SELECT captain_insurance_minimum INTO v_min FROM public.insurance_settings WHERE id = 1;
+  RETURN jsonb_build_object('ok', true, 'driver_id', p_driver, 'balance', v_b,
+    'reserved', v_r, 'available', v_a, 'minimum', COALESCE(v_min, 500),
+    'enabled', public._insurance_enabled(),
+    'withdrawal_suspended', public._driver_insurance_withdrawal_suspended(p_driver));
+END;
+$function$;
+
+-- Strict reserve: all-or-nothing. Returns false when available < amount.
+CREATE OR REPLACE FUNCTION public._driver_insurance_reserve(p_driver uuid, p_order uuid, p_amount numeric)
+ RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE a public.driver_insurance_accounts%ROWTYPE; v_id bigint;
+BEGIN
+  IF p_amount IS NULL OR p_amount < 0 THEN RETURN false; END IF;
+  IF p_amount = 0 THEN RETURN true; END IF;
+  INSERT INTO public.driver_insurance_accounts (driver_id) VALUES (p_driver) ON CONFLICT (driver_id) DO NOTHING;
+  SELECT * INTO a FROM public.driver_insurance_accounts WHERE driver_id = p_driver FOR UPDATE;
+  IF a.balance - a.reserved < p_amount THEN RETURN false; END IF;
+  INSERT INTO public.driver_insurance_reservations (driver_id, order_id, amount, status)
+  VALUES (p_driver, p_order, round(p_amount, 2), 'held')
+  ON CONFLICT (order_id) DO NOTHING RETURNING id INTO v_id;
+  IF v_id IS NULL THEN
+    -- A reservation already exists for this order (replay): treat as held.
+    RETURN EXISTS (SELECT 1 FROM public.driver_insurance_reservations
+                    WHERE order_id = p_order AND driver_id = p_driver AND status = 'held');
+  END IF;
+  UPDATE public.driver_insurance_accounts SET reserved = reserved + round(p_amount, 2), updated_at = now()
+   WHERE driver_id = p_driver;
+  INSERT INTO public.driver_insurance_ledger (driver_id, kind, order_id, amount, balance_after, reserved_after, reason)
+  VALUES (p_driver, 'reserve', p_order, round(p_amount, 2), a.balance, a.reserved + round(p_amount, 2), 'order acceptance')
+  ON CONFLICT (order_id, kind) WHERE order_id IS NOT NULL DO NOTHING;
+  RETURN true;
+END;
+$function$;
+REVOKE ALL ON FUNCTION public._driver_insurance_reserve(uuid, uuid, numeric) FROM PUBLIC, anon, authenticated;
+
+-- Capped reserve (under-insured assignment, §4m/§4q): reserves at most the
+-- available insurance; the uncovered part is never reserved (merchant's risk).
+-- Returns the amount actually reserved (0..p_amount).
+CREATE OR REPLACE FUNCTION public._driver_insurance_reserve_capped(p_driver uuid, p_order uuid, p_amount numeric)
+ RETURNS numeric LANGUAGE plpgsql SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE a public.driver_insurance_accounts%ROWTYPE; v_cap numeric; v_id bigint;
+BEGIN
+  IF p_amount IS NULL OR p_amount <= 0 THEN RETURN 0; END IF;
+  INSERT INTO public.driver_insurance_accounts (driver_id) VALUES (p_driver) ON CONFLICT (driver_id) DO NOTHING;
+  SELECT * INTO a FROM public.driver_insurance_accounts WHERE driver_id = p_driver FOR UPDATE;
+  v_cap := LEAST(round(p_amount, 2), GREATEST(a.balance - a.reserved, 0));
+  INSERT INTO public.driver_insurance_reservations (driver_id, order_id, amount, status)
+  VALUES (p_driver, p_order, v_cap, 'held')
+  ON CONFLICT (order_id) DO NOTHING RETURNING id INTO v_id;
+  IF v_id IS NULL THEN
+    SELECT amount INTO v_cap FROM public.driver_insurance_reservations
+     WHERE order_id = p_order AND driver_id = p_driver AND status = 'held';
+    RETURN COALESCE(v_cap, 0);
+  END IF;
+  IF v_cap > 0 THEN
+    UPDATE public.driver_insurance_accounts SET reserved = reserved + v_cap, updated_at = now()
+     WHERE driver_id = p_driver;
+    INSERT INTO public.driver_insurance_ledger (driver_id, kind, order_id, amount, balance_after, reserved_after, reason)
+    VALUES (p_driver, 'reserve', p_order, v_cap, a.balance, a.reserved + v_cap, 'order acceptance (capped at available insurance)')
+    ON CONFLICT (order_id, kind) WHERE order_id IS NOT NULL DO NOTHING;
+  END IF;
+  RETURN v_cap;
+END;
+$function$;
+REVOKE ALL ON FUNCTION public._driver_insurance_reserve_capped(uuid, uuid, numeric) FROM PUBLIC, anon, authenticated;
+
+-- Idempotent release (auto-recharge, §4n): a second release is a no-op.
+CREATE OR REPLACE FUNCTION public._driver_insurance_release(p_driver uuid, p_order uuid)
+ RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE r public.driver_insurance_reservations%ROWTYPE; a public.driver_insurance_accounts%ROWTYPE;
+BEGIN
+  SELECT * INTO r FROM public.driver_insurance_reservations WHERE order_id = p_order AND driver_id = p_driver FOR UPDATE;
+  IF NOT FOUND OR r.status <> 'held' THEN RETURN false; END IF;
+  SELECT * INTO a FROM public.driver_insurance_accounts WHERE driver_id = p_driver FOR UPDATE;
+  UPDATE public.driver_insurance_reservations SET status = 'released', released_at = now()
+   WHERE order_id = p_order;
+  UPDATE public.driver_insurance_accounts SET reserved = GREATEST(reserved - r.amount, 0), updated_at = now()
+   WHERE driver_id = p_driver;
+  INSERT INTO public.driver_insurance_ledger (driver_id, kind, order_id, amount, balance_after, reserved_after, reason)
+  VALUES (p_driver, 'release', p_order, -r.amount, a.balance, GREATEST(a.reserved - r.amount, 0), 'remittance QR scan / cancellation / return')
+  ON CONFLICT (order_id, kind) WHERE order_id IS NOT NULL DO NOTHING;
+  RETURN true;
+END;
+$function$;
+REVOKE ALL ON FUNCTION public._driver_insurance_release(uuid, uuid) FROM PUBLIC, anon, authenticated;
+
+-- Consume: guarantee payout path (§4o/§4n). Debits the balance AND consumes
+-- the reservation. Only if balance >= amount (guaranteed by §4l's hard rule
+-- for reserved orders; callers cap + flag when it is not).
+CREATE OR REPLACE FUNCTION public._driver_insurance_consume(p_driver uuid, p_order uuid, p_amount numeric)
+ RETURNS numeric LANGUAGE plpgsql SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE r public.driver_insurance_reservations%ROWTYPE; a public.driver_insurance_accounts%ROWTYPE; v_take numeric;
+BEGIN
+  IF p_amount IS NULL OR p_amount <= 0 THEN RETURN 0; END IF;
+  INSERT INTO public.driver_insurance_accounts (driver_id) VALUES (p_driver) ON CONFLICT (driver_id) DO NOTHING;
+  SELECT * INTO a FROM public.driver_insurance_accounts WHERE driver_id = p_driver FOR UPDATE;
+  v_take := LEAST(round(p_amount, 2), a.balance);
+  IF v_take <= 0 THEN RETURN 0; END IF;
+  SELECT * INTO r FROM public.driver_insurance_reservations WHERE order_id = p_order AND driver_id = p_driver FOR UPDATE;
+  IF FOUND AND r.status = 'held' THEN
+    UPDATE public.driver_insurance_reservations SET status = 'consumed', consumed_at = now() WHERE order_id = p_order;
+    UPDATE public.driver_insurance_accounts
+       SET balance = balance - v_take, reserved = GREATEST(reserved - LEAST(r.amount, v_take), 0), updated_at = now()
+     WHERE driver_id = p_driver;
+  ELSE
+    UPDATE public.driver_insurance_accounts SET balance = balance - v_take, updated_at = now() WHERE driver_id = p_driver;
+  END IF;
+  INSERT INTO public.driver_insurance_ledger (driver_id, kind, order_id, amount, balance_after, reserved_after, reason)
+  VALUES (p_driver, 'guarantee_payout', p_order, -v_take, a.balance - v_take,
+          GREATEST(a.reserved - CASE WHEN FOUND AND r.status = 'held' THEN LEAST(r.amount, v_take) ELSE 0 END, 0),
+          'guarantee payout to merchant')
+  ON CONFLICT (order_id, kind) WHERE order_id IS NOT NULL DO NOTHING;
+  RETURN v_take;
+END;
+$function$;
+REVOKE ALL ON FUNCTION public._driver_insurance_consume(uuid, uuid, numeric) FROM PUBLIC, anon, authenticated;
+
+-- Top-up request: transfer to the platform's InstaPay/Vodafone Cash number
+-- (01065872071) + proof screenshot; the OWNER adds the deposit (§4p).
+-- A lone sub-minimum deposit from zero is rejected; incremental top-ups that
+-- reach the minimum are accepted (ASSUMPTION, see ASSUMPTIONS.md).
+CREATE OR REPLACE FUNCTION public.driver_insurance_topup_request(p_amount numeric, p_reference text DEFAULT NULL, p_proof_path text DEFAULT NULL)
+ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE v_d uuid; v_id uuid; v_min numeric; v_bal numeric;
+BEGIN
+  IF auth.uid() IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'UNAUTHENTICATED'); END IF;
+  SELECT id INTO v_d FROM public.drivers WHERE user_id = auth.uid();
+  IF v_d IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_A_DRIVER'); END IF;
+  IF p_amount IS NULL OR p_amount <= 0 OR p_amount > 1000000 THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'INVALID_AMOUNT');
+  END IF;
+  IF p_proof_path IS NULL OR btrim(p_proof_path) = '' THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'PROOF_REQUIRED');
+  END IF;
+  IF split_part(p_proof_path, '/', 1) IS DISTINCT FROM auth.uid()::text THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'INVALID_PROOF');
+  END IF;
+  SELECT captain_insurance_minimum INTO v_min FROM public.insurance_settings WHERE id = 1;
+  v_min := COALESCE(v_min, 500);
+  SELECT COALESCE(balance, 0) INTO v_bal FROM public.driver_insurance_accounts WHERE driver_id = v_d;
+  IF COALESCE(v_bal, 0) + round(p_amount, 2) < v_min THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'INSURANCE_BELOW_MINIMUM', 'minimum', v_min);
+  END IF;
+  IF (SELECT count(*) FROM public.driver_insurance_topups WHERE driver_id = v_d AND status = 'pending') >= 5 THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'TOO_MANY_PENDING');
+  END IF;
+  INSERT INTO public.driver_insurance_topups (driver_id, amount, reference, proof_path, requested_by)
+  VALUES (v_d, round(p_amount, 2), left(p_reference, 120), left(p_proof_path, 300), auth.uid())
+  RETURNING id INTO v_id;
+  INSERT INTO public.notifications (user_id, title, body, type, data, priority, send_push)
+  SELECT u.id, 'طلب شحن فلوس تأمين من كابتن', 'كابتن طلب شحن فلوس التأمين ' || round(p_amount, 2)::text || ' جنيه.',
+         'insurance_topup_request', jsonb_build_object('topup_id', v_id), 'normal', true
+    FROM public.users u WHERE u.role = 'owner';
+  RETURN jsonb_build_object('ok', true, 'id', v_id);
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.owner_review_driver_insurance_topup(p_topup_id uuid, p_approve boolean, p_reason text DEFAULT NULL)
+ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE t public.driver_insurance_topups%ROWTYPE; a public.driver_insurance_accounts%ROWTYPE; v_user uuid;
+BEGIN
+  IF auth.uid() IS NULL OR NOT public._is_owner_uid(auth.uid()) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
+  SELECT * INTO t FROM public.driver_insurance_topups WHERE id = p_topup_id FOR UPDATE;
+  IF NOT FOUND THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND'); END IF;
+  SELECT user_id INTO v_user FROM public.drivers WHERE id = t.driver_id;
+  IF v_user = auth.uid() THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
+  IF t.status <> 'pending' THEN RETURN jsonb_build_object('ok', false, 'code', 'INVALID_STATE'); END IF;
+  UPDATE public.driver_insurance_topups SET status = CASE WHEN p_approve THEN 'approved' ELSE 'rejected' END,
+    reviewed_by = auth.uid(), reviewed_at = now(), review_reason = left(p_reason, 300) WHERE id = p_topup_id;
+  IF p_approve THEN
+    -- Same-day re-deposit (§4n): the balance is the SUM of all approved
+    -- top-ups — a new deposit NEVER overwrites the previous one (no 'drop').
+    INSERT INTO public.driver_insurance_accounts (driver_id, balance) VALUES (t.driver_id, 0)
+    ON CONFLICT (driver_id) DO NOTHING;
+    SELECT * INTO a FROM public.driver_insurance_accounts WHERE driver_id = t.driver_id FOR UPDATE;
+    UPDATE public.driver_insurance_accounts SET balance = balance + t.amount, updated_at = now() WHERE driver_id = t.driver_id;
+    INSERT INTO public.driver_insurance_ledger (driver_id, kind, order_id, amount, balance_after, reserved_after, reason, actor_id)
+    VALUES (t.driver_id, 'topup', NULL, t.amount, a.balance + t.amount, a.reserved, 'insurance topup ' || left(t.id::text, 8), auth.uid());
+  END IF;
+  INSERT INTO public.notifications (user_id, title, body, type, data, priority, send_push)
+  VALUES (v_user, CASE WHEN p_approve THEN 'تم شحن فلوس التأمين' ELSE 'تم رفض طلب شحن التأمين' END,
+          CASE WHEN p_approve THEN 'تم شحن فلوس التأمين — ' || t.amount::text || ' جنيه — تقدر تبدأ شغل.' ELSE 'طلب شحن التأمين اترفض.' END,
+          'insurance_topup', jsonb_build_object('topup_id', t.id, 'approved', p_approve), 'normal', true);
+  RETURN jsonb_build_object('ok', true);
+END;
+$function$;
+
+-- Payout leg for the settlement request (§4p/ASSUMPTION A4): the withdrawal
+-- row is created at settlement-request approval (status 'pending'); this RPC
+-- is the payout step — on approval the balance decreases, the ledger gets
+-- 'withdraw', status becomes 'paid' when the money is sent to
+-- payout_account_number. Only the FREE (available) insurance can be withdrawn.
+CREATE OR REPLACE FUNCTION public.admin_review_driver_insurance_withdraw(p_withdrawal_id uuid, p_approve boolean, p_reason text DEFAULT NULL)
+ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE w public.driver_insurance_withdrawals%ROWTYPE; a public.driver_insurance_accounts%ROWTYPE; v_user uuid; v_grace integer;
+BEGIN
+  IF auth.uid() IS NULL OR NOT (public._is_owner_uid(auth.uid()) OR public.is_admin()) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
+  SELECT * INTO w FROM public.driver_insurance_withdrawals WHERE id = p_withdrawal_id FOR UPDATE;
+  IF NOT FOUND THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND'); END IF;
+  IF w.status <> 'pending' THEN RETURN jsonb_build_object('ok', false, 'code', 'INVALID_STATE'); END IF;
+  SELECT user_id INTO v_user FROM public.drivers WHERE id = w.driver_id;
+  IF p_approve THEN
+    SELECT * INTO a FROM public.driver_insurance_accounts WHERE driver_id = w.driver_id FOR UPDATE;
+    IF a.balance - a.reserved < w.amount THEN
+      RETURN jsonb_build_object('ok', false, 'code', 'INSURANCE_RESERVED',
+        'available', a.balance - a.reserved, 'requested', w.amount);
+    END IF;
+    v_grace := public._resolve_grace_hours('driver', w.driver_id, public._driver_region(w.driver_id));
+    UPDATE public.driver_insurance_accounts SET balance = balance - w.amount, updated_at = now() WHERE driver_id = w.driver_id;
+    INSERT INTO public.driver_insurance_ledger (driver_id, kind, order_id, amount, balance_after, reserved_after, reason, actor_id)
+    VALUES (w.driver_id, 'withdraw', NULL, -w.amount, a.balance - w.amount, a.reserved, 'insurance settlement payout', auth.uid());
+    UPDATE public.driver_insurance_withdrawals SET status = 'paid', reviewed_by = auth.uid(), reviewed_at = now(),
+      review_reason = left(p_reason, 300), paid_at = now(),
+      recharge_grace_ends_at = now() + make_interval(hours => v_grace)
+     WHERE id = p_withdrawal_id;
+    INSERT INTO public.notifications (user_id, title, body, type, data, priority, send_push)
+    VALUES (v_user, 'تم تحويل فلوس التأمين', 'اتحول ' || w.amount::text || ' جنيه على الرقم اللي بعتّه. قدامك ' || v_grace::text || ' ساعة تشحن تاني وإلا الحساب هيبقى offline.',
+            'insurance_settlement_paid', jsonb_build_object('withdrawal_id', w.id, 'grace_hours', v_grace), 'high', true);
+  ELSE
+    UPDATE public.driver_insurance_withdrawals SET status = 'rejected', reviewed_by = auth.uid(), reviewed_at = now(),
+      review_reason = left(p_reason, 300) WHERE id = p_withdrawal_id;
+    INSERT INTO public.notifications (user_id, title, body, type, data, priority, send_push)
+    VALUES (v_user, 'تم رفض تحويل فلوس التأمين', 'تحويل فلوس التأمين اترفض.', 'insurance_settlement_paid',
+            jsonb_build_object('withdrawal_id', w.id, 'approved', false), 'normal', true);
+  END IF;
+  RETURN jsonb_build_object('ok', true);
+END;
+$function$;
+
+-- Suspended after a withdrawal settlement + resolved grace with no recharge
+-- (§4p): NOT a closure — a top-up back above the minimum clears it, because
+-- the check below is balance-based.
+CREATE OR REPLACE FUNCTION public._driver_insurance_withdrawal_suspended(p_driver uuid)
+ RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+  SELECT EXISTS (
+    SELECT 1 FROM public.driver_insurance_withdrawals w
+     WHERE w.driver_id = p_driver AND w.status = 'paid'
+       AND w.recharge_grace_ends_at IS NOT NULL AND w.recharge_grace_ends_at < now()
+       AND COALESCE((SELECT balance FROM public.driver_insurance_accounts a WHERE a.driver_id = p_driver), 0)
+           < COALESCE((SELECT captain_insurance_minimum FROM public.insurance_settings WHERE id = 1), 500)
+  );
+$function$;
+
+-- ── §4e (tips): separate ledger, NO commission, ever ───────────────────────
+CREATE TABLE IF NOT EXISTS public.driver_tips_ledger (
+  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  driver_id uuid NOT NULL,
+  order_id uuid,
+  source text NOT NULL CHECK (source IN ('customer', 'merchant')),
+  amount numeric(12,2) NOT NULL CHECK (amount > 0),
+  balance_after numeric(12,2) NOT NULL,
+  reason text,
+  actor_id uuid,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS driver_tips_ledger_driver_idx
+  ON public.driver_tips_ledger (driver_id, created_at DESC);
+REVOKE ALL ON TABLE public.driver_tips_ledger FROM PUBLIC, anon, authenticated;
+ALTER TABLE public.driver_tips_ledger ENABLE ROW LEVEL SECURITY;
+CREATE POLICY IF NOT EXISTS driver_tips_read_own ON public.driver_tips_ledger
+  FOR SELECT USING (EXISTS (SELECT 1 FROM public.drivers d WHERE d.id = driver_id AND d.user_id = auth.uid()));
+
+-- A tip is never deducted from, and never added to, the remittance amount;
+-- it never touches the commission account, the insurance account, or the
+-- goods obligation. There is no 'commission' kind in this ledger by design.
+CREATE OR REPLACE FUNCTION public.driver_record_tip(p_order_id uuid, p_amount numeric, p_source text)
+ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE v_d uuid; v_bal numeric;
+BEGIN
+  IF auth.uid() IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'UNAUTHENTICATED'); END IF;
+  IF p_amount IS NULL OR p_amount <= 0 OR p_amount > 1000000 THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'INVALID_AMOUNT');
+  END IF;
+  IF p_source NOT IN ('customer', 'merchant') THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'INVALID_SOURCE');
+  END IF;
+  -- The caller is the customer (p_source='customer') or the merchant
+  -- (p_source='merchant'); the captain is resolved from the order.
+  IF p_order_id IS NOT NULL THEN
+    SELECT driver_id INTO v_d FROM public.orders WHERE id = p_order_id;
+    IF v_d IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND'); END IF;
+    IF p_source = 'customer' THEN
+      -- The customer user-id column on orders is not in the reference files
+      -- (Gate 1 confirms customer_id vs user_id), so the payer check is
+      -- app-side here; the server records the tip as given. See A9.
+      NULL;
+    ELSIF NOT EXISTS (SELECT 1 FROM public.merchants m WHERE m.id = (SELECT merchant_id FROM public.orders WHERE id = p_order_id) AND m.owner_user_id = auth.uid()) THEN
+      RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN');
+    END IF;
+  ELSE
+    -- Shop-to-captain tip with no order: the caller must be a merchant; the
+    -- captain is the merchant's currently assigned driver — not resolvable
+    -- here, so a shop tip always carries an order. Rejected without one.
+    RETURN jsonb_build_object('ok', false, 'code', 'ORDER_REQUIRED');
+  END IF;
+  SELECT COALESCE(sum(amount), 0) INTO v_bal FROM public.driver_tips_ledger WHERE driver_id = v_d;
+  INSERT INTO public.driver_tips_ledger (driver_id, order_id, source, amount, balance_after, reason, actor_id)
+  VALUES (v_d, p_order_id, p_source, round(p_amount, 2), v_bal + round(p_amount, 2), 'tip — no commission, ever', auth.uid());
+  RETURN jsonb_build_object('ok', true, 'driver_id', v_d, 'tips_balance', v_bal + round(p_amount, 2));
+END;
+$function$;
+
+-- ── §4a: one automatic +30-minute extension PER DAY (system-controlled) ────
+CREATE TABLE IF NOT EXISTS public.driver_remittance_extensions (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  driver_id uuid NOT NULL,
+  obligation_id uuid NOT NULL REFERENCES public.driver_obligations(id),
+  granted_at timestamptz NOT NULL DEFAULT now(),
+  new_due_at timestamptz NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS driver_remittance_extensions_one_per_day_uidx
+  ON public.driver_remittance_extensions (driver_id, (DATE(granted_at)));
+CREATE INDEX IF NOT EXISTS driver_remittance_extensions_obligation_idx
+  ON public.driver_remittance_extensions (obligation_id);
+REVOKE ALL ON TABLE public.driver_remittance_extensions FROM PUBLIC, anon, authenticated;
+ALTER TABLE public.driver_remittance_extensions ENABLE ROW LEVEL SECURITY;
+
+CREATE OR REPLACE FUNCTION public.driver_request_remittance_extension(p_obligation_id uuid)
+ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE ob public.driver_obligations%ROWTYPE; v_d uuid; v_new timestamptz; v_m_user uuid;
+BEGIN
+  IF auth.uid() IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'UNAUTHENTICATED'); END IF;
+  SELECT id INTO v_d FROM public.drivers WHERE user_id = auth.uid();
+  IF v_d IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_A_DRIVER'); END IF;
+  SELECT * INTO ob FROM public.driver_obligations WHERE id = p_obligation_id FOR UPDATE;
+  IF NOT FOUND OR ob.driver_id <> v_d THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND'); END IF;
+  IF ob.status <> 'open' THEN RETURN jsonb_build_object('ok', false, 'code', 'INVALID_STATE'); END IF;
+  IF ob.due_at <= now() THEN RETURN jsonb_build_object('ok', false, 'code', 'OBLIGATION_OVERDUE'); END IF;
+  IF EXISTS (SELECT 1 FROM public.driver_remittance_extensions
+              WHERE driver_id = v_d AND DATE(granted_at) = DATE(now())) THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'EXTENSION_ALREADY_USED_TODAY');
+  END IF;
+  v_new := ob.due_at + interval '30 minutes';
+  UPDATE public.driver_obligations SET due_at = v_new, updated_at = now() WHERE id = p_obligation_id;
+  INSERT INTO public.driver_remittance_extensions (driver_id, obligation_id, new_due_at)
+  VALUES (v_d, p_obligation_id, v_new);
+  SELECT owner_user_id INTO v_m_user FROM public.merchants WHERE id = ob.merchant_id;
+  INSERT INTO public.notifications (user_id, title, body, type, data, send_push)
+  VALUES (v_m_user, 'الكابتن مدّد نص ساعة',
+          'الكابتن مدّد نص ساعة — الميعاد الجديد ' || to_char(v_new AT TIME ZONE 'Africa/Cairo', 'DD/MM HH24:MI'),
+          'remittance_extension', jsonb_build_object('obligation_id', p_obligation_id, 'new_due_at', v_new), 'normal', true);
+  RETURN jsonb_build_object('ok', true, 'new_due_at', v_new);
+END;
+$function$;
+
+-- ── §4b/§4i: settlement bookkeeping columns on driver_obligations ──────────
+ALTER TABLE public.driver_obligations
+  ADD COLUMN IF NOT EXISTS settled_amount numeric CHECK (settled_amount IS NULL OR settled_amount >= 0),
+  ADD COLUMN IF NOT EXISTS shortfall numeric CHECK (shortfall IS NULL OR shortfall >= 0),
+  ADD COLUMN IF NOT EXISTS actual_amount numeric CHECK (actual_amount IS NULL OR actual_amount >= 0),
+  ADD COLUMN IF NOT EXISTS cash_topup_amount numeric CHECK (cash_topup_amount IS NULL OR cash_topup_amount >= 0);
+
+-- ── Shared settlement helpers (used by the QR scan, stop remittance, and ───
+--    the guarantee payout — one debit/credit path, three triggers) ───────────
+CREATE OR REPLACE FUNCTION public._749_settle_obligation(p_obligation_id uuid, p_settled_via text,
+  p_actual_amount numeric, p_settled_amount numeric, p_shortfall numeric, p_cash_topup numeric)
+ RETURNS void LANGUAGE plpgsql SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+BEGIN
+  UPDATE public.driver_obligations SET status = 'settled', settled_at = now(),
+    settled_via = p_settled_via, actual_amount = p_actual_amount,
+    settled_amount = p_settled_amount, shortfall = p_shortfall, cash_topup_amount = p_cash_topup,
+    updated_at = now()
+   WHERE id = p_obligation_id AND status = 'open';
+END;
+$function$;
+REVOKE ALL ON FUNCTION public._749_settle_obligation(uuid, text, numeric, numeric, numeric, numeric) FROM PUBLIC, anon, authenticated;
+
+-- Both commissions post on the settled GOODS total (the sale happened):
+-- captain at the resolved driver rate, merchant at the resolved merchant
+-- rate via _direct_commission_post (5% leg removed by 749, §4f). The
+-- merchant leg fires when the direct payment is confirmed; the direct call
+-- below covers rows already confirmed (idempotent per (order, kind)).
+CREATE OR REPLACE FUNCTION public._749_post_remittance_commissions(p_driver uuid, p_merchant uuid, p_order uuid, p_goods_total numeric)
+ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE v_dr numeric; v_mr numeric; v_dc numeric; v_mc numeric;
+BEGIN
+  IF p_order IS NULL OR p_goods_total IS NULL OR p_goods_total <= 0 THEN
+    RETURN jsonb_build_object('ok', true, 'skipped', true);
+  END IF;
+  v_dr := public._resolve_commission_rate('driver', p_driver, public._driver_region(p_driver));
+  v_dc := round(p_goods_total * v_dr / 100, 2);
+  PERFORM public._dwallet_post(p_driver, 'commission', -v_dc, p_order, 'remittance QR scan', NULL);
+  IF EXISTS (SELECT 1 FROM public.order_direct_payments WHERE order_id = p_order) THEN
+    UPDATE public.order_direct_payments SET state = 'confirmed', updated_at = now()
+     WHERE order_id = p_order AND state <> 'confirmed';
+    PERFORM public._direct_commission_post(p_order);
+    v_mr := public._resolve_commission_rate('merchant', p_merchant, public._merchant_region(p_merchant));
+    v_mc := round(p_goods_total * v_mr / 100, 2);
+  ELSE
+    v_mr := NULL; v_mc := NULL;
+  END IF;
+  RETURN jsonb_build_object('ok', true, 'driver_rate', v_dr, 'driver_commission', v_dc,
+    'merchant_rate', v_mr, 'merchant_commission', v_mc);
+END;
+$function$;
+REVOKE ALL ON FUNCTION public._749_post_remittance_commissions(uuid, uuid, uuid, numeric) FROM PUBLIC, anon, authenticated;
+
+-- ── §4c: remittance tokens (one row per QR shown; single-use, 10 min) ──────
+CREATE TABLE IF NOT EXISTS public.merchant_remittance_tokens (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  merchant_id uuid NOT NULL,
+  token text NOT NULL UNIQUE,
+  amount numeric(12,2) NOT NULL CHECK (amount > 0),
+  expires_at timestamptz NOT NULL,
+  used_at timestamptz,
+  created_by uuid NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS merchant_remittance_tokens_merchant_idx
+  ON public.merchant_remittance_tokens (merchant_id, created_at DESC);
+REVOKE ALL ON TABLE public.merchant_remittance_tokens FROM PUBLIC, anon, authenticated;
+ALTER TABLE public.merchant_remittance_tokens ENABLE ROW LEVEL SECURITY;
+
+-- The merchant counts the cash first (§4h) and enters the ACTUAL amount
+-- that arrived (v9). The token carries that actual amount — never the
+-- expected amount on the captain's screen. Validated > 0 and <= the open
+-- obligations total for this merchant (the per-captain check re-runs at scan).
+CREATE OR REPLACE FUNCTION public.merchant_create_remittance_token(p_actual_amount numeric)
+ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE v_m uuid; v_open numeric; v_tok text;
+BEGIN
+  IF auth.uid() IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'UNAUTHENTICATED'); END IF;
+  SELECT id INTO v_m FROM public.merchants WHERE owner_user_id = auth.uid();
+  IF v_m IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_A_MERCHANT'); END IF;
+  IF p_actual_amount IS NULL OR p_actual_amount <= 0 THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'INVALID_AMOUNT');
+  END IF;
+  SELECT COALESCE(sum(amount), 0) INTO v_open FROM public.driver_obligations
+   WHERE merchant_id = v_m AND kind = 'goods' AND status = 'open';
+  IF v_open <= 0 THEN RETURN jsonb_build_object('ok', false, 'code', 'NO_OPEN_OBLIGATIONS'); END IF;
+  IF round(p_actual_amount, 2) > v_open THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'AMOUNT_TOO_HIGH', 'open_total', v_open);
+  END IF;
+  v_tok := encode(gen_random_bytes(18), 'hex');
+  INSERT INTO public.merchant_remittance_tokens (merchant_id, token, amount, expires_at, created_by)
+  VALUES (v_m, v_tok, round(p_actual_amount, 2), now() + interval '10 minutes', auth.uid());
+  RETURN jsonb_build_object('ok', true, 'token', v_tok, 'amount', round(p_actual_amount, 2),
+    'expires_at', now() + interval '10 minutes');
+END;
+$function$;
+
+-- The heart of the fix (§4c/§4n): one transaction settles the obligations
+-- up to the token's ACTUAL amount, posts both commissions, releases the
+-- insurance reservations (auto-recharge), and confirms the handoffs.
+-- Shortfall (token amount < open total) is settled from the captain's
+-- insurance wallet-to-wallet (stop-remittance path (a), §4n) — the captain
+-- agreed to scan the QR for the actual amount.
+CREATE OR REPLACE FUNCTION public.captain_confirm_remittance_qr(p_token text)
+ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  tok public.merchant_remittance_tokens%ROWTYPE;
+  v_d uuid; v_m uuid; v_m_user uuid; v_d_user uuid;
+  v_total numeric := 0; v_cash_left numeric; v_settled numeric := 0;
+  v_short_total numeric := 0; v_consumed_total numeric := 0; v_excess_total numeric := 0;
+  ob RECORD; v_cash numeric; v_short numeric; v_consumed numeric; v_excess numeric;
+  v_ins jsonb;
+BEGIN
+  IF auth.uid() IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'UNAUTHENTICATED'); END IF;
+  SELECT id, user_id INTO v_d, v_d_user FROM public.drivers WHERE user_id = auth.uid();
+  IF v_d IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_A_DRIVER'); END IF;
+  IF p_token IS NULL OR btrim(p_token) = '' THEN RETURN jsonb_build_object('ok', false, 'code', 'TOKEN_INVALID'); END IF;
+  SELECT * INTO tok FROM public.merchant_remittance_tokens WHERE token = btrim(p_token) FOR UPDATE;
+  IF NOT FOUND THEN RETURN jsonb_build_object('ok', false, 'code', 'TOKEN_INVALID'); END IF;
+  -- Idempotent: a second scan of the same token is a no-op.
+  IF tok.used_at IS NOT NULL THEN
+    RETURN jsonb_build_object('ok', true, 'already', true, 'amount', tok.amount, 'merchant_id', tok.merchant_id);
+  END IF;
+  IF tok.expires_at < now() THEN RETURN jsonb_build_object('ok', false, 'code', 'TOKEN_EXPIRED'); END IF;
+  v_m := tok.merchant_id;
+  SELECT COALESCE(sum(amount), 0) INTO v_total FROM public.driver_obligations
+   WHERE driver_id = v_d AND merchant_id = v_m AND kind = 'goods' AND status = 'open';
+  IF v_total <= 0 THEN RETURN jsonb_build_object('ok', false, 'code', 'NO_OPEN_OBLIGATIONS'); END IF;
+  IF tok.amount > v_total THEN RETURN jsonb_build_object('ok', false, 'code', 'AMOUNT_TOO_HIGH', 'open_total', v_total); END IF;
+
+  UPDATE public.merchant_remittance_tokens SET used_at = now() WHERE id = tok.id;
+  v_cash_left := tok.amount;
+
+  FOR ob IN SELECT * FROM public.driver_obligations
+             WHERE driver_id = v_d AND merchant_id = v_m AND kind = 'goods' AND status = 'open'
+             ORDER BY due_at ASC, created_at ASC FOR UPDATE LOOP
+    v_cash := LEAST(v_cash_left, ob.amount);
+    v_short := ob.amount - v_cash;
+    v_cash_left := v_cash_left - v_cash;
+    v_settled := v_settled + ob.amount;
+    IF v_short = 0 THEN
+      PERFORM public._749_settle_obligation(ob.id, 'merchant_qr_scan', v_cash, ob.amount, 0, 0);
+    ELSE
+      -- Stop-remittance path (a): the shortfall moves from the captain's
+      -- insurance directly to the merchant's wallet, CAPPED at the captain's
+      -- available insurance (RESOLVED 01:21 EET — the excess is the
+      -- merchant's loss; the platform bears nothing; admin notified of the
+      -- dispute, but the merchant is NOT credited the excess).
+      v_consumed := public._driver_insurance_consume(v_d, ob.order_id, v_short);
+      v_excess := v_short - v_consumed;
+      v_consumed_total := v_consumed_total + v_consumed;
+      v_short_total := v_short_total + v_short;
+      v_excess_total := v_excess_total + v_excess;
+      PERFORM public._merchant_cash_credit(v_m, v_consumed, ob.order_id, 'stop_remittance_shortfall',
+        'stop remittance shortfall — QR scan', NULL);
+      IF v_excess > 0 THEN
+        INSERT INTO public.merchant_cash_ledger (merchant_id, kind, order_id, amount, balance_after, reason, actor_id)
+        SELECT v_m, 'merchant_borne_excess', ob.order_id, v_excess,
+               COALESCE((SELECT balance FROM public.merchant_cash_balances WHERE merchant_id = v_m), 0),
+               'merchant bore the excess — accepted the under-insured captain after the warning + floating notification', NULL
+         WHERE NOT EXISTS (SELECT 1 FROM public.merchant_cash_ledger
+                            WHERE order_id = ob.order_id AND kind = 'merchant_borne_excess');
+        INSERT INTO public.notifications (user_id, title, body, type, data, priority, send_push)
+        SELECT u.id, 'نقص تأمين — حالة نزاع', 'الكابتن ورد أقل من المطلوب والتأمين مش مغطي النقص (' || v_excess::text || ' جنيه). النقص ده على التاجر — هو وافق على الكابتن بعد التنبيهين.',
+               'insurance_shortfall_dispute', jsonb_build_object('driver_id', v_d, 'merchant_id', v_m, 'order_id', ob.order_id, 'excess', v_excess), 'high', true
+          FROM public.users u WHERE u.role = 'owner';
+      END IF;
+      PERFORM public._749_settle_obligation(ob.id, 'stop_remittance', v_cash, v_cash, v_short, 0);
+    END IF;
+    -- Auto-recharge (§4n): the reservation releases, capacity comes back.
+    IF ob.order_id IS NOT NULL THEN
+      PERFORM public._driver_insurance_release(v_d, ob.order_id);
+      UPDATE public.direct_handoffs SET merchant_confirmed_at = COALESCE(merchant_confirmed_at, now()),
+        driver_confirmed_at = COALESCE(driver_confirmed_at, now()), state = 'both_confirmed'
+       WHERE order_id = ob.order_id AND state NOT IN ('both_confirmed', 'complaint', 'resolved');
+      -- Merchant receipt confirmation → the merchant's 3% posts (§4c/§4e).
+      PERFORM public._749_post_remittance_commissions(v_d, v_m, ob.order_id, ob.amount);
+    END IF;
+  END LOOP;
+
+  SELECT owner_user_id INTO v_m_user FROM public.merchants WHERE id = v_m;
+  INSERT INTO public.notifications (user_id, title, body, type, data, send_push)
+  VALUES (v_m_user, 'استلمت فلوسك من الكابتن',
+          'استلمت ' || (tok.amount + v_consumed_total)::text || ' جنيه من الكابتن — تم خصم 3% عمولة.' ||
+          CASE WHEN v_excess_total > 0 THEN ' النقص اللي فوق تأمين الكابتن (' || v_excess_total::text || ' جنيه) عليك — انت وافقت على الكابتن بعد التنبيهين.' ELSE '' END,
+          'remittance_received', jsonb_build_object('driver_id', v_d, 'settled_total', v_settled, 'merchant_borne_excess', v_excess_total), true);
+  INSERT INTO public.notifications (user_id, title, body, type, data, send_push)
+  VALUES (v_d_user, 'سلّمت الفلوس للتاجر',
+          'سلّمت الفلوس للتاجر — تم خصم 7% عمولة — محفظة التأمين اتشحنت تاني.',
+          'remittance_delivered', jsonb_build_object('merchant_id', v_m, 'settled_total', v_settled), true);
+  SELECT jsonb_build_object('ok', true, 'settled_total', v_settled,
+    'cash_received', tok.amount, 'shortfall_from_insurance', v_short_total,
+    'merchant_borne_excess', v_excess_total,
+    'insurance', jsonb_build_object('balance', (SELECT o_balance FROM public._driver_insurance_available(v_d)),
+      'reserved', (SELECT o_reserved FROM public._driver_insurance_available(v_d)),
+      'available', (SELECT o_available FROM public._driver_insurance_available(v_d)))) INTO v_ins;
+  RETURN v_ins;
+END;
+$function$;
+
+-- ── §4n/§4o: stop remittance — merchant-triggered, immediate ──────────────
+-- p_mode 'insurance' (path (a)): shortfall from the captain's insurance to
+-- the merchant's wallet. p_mode 'cash' (path (b)): the captain paid the
+-- shortfall from his own pocket in cash — NO insurance deduction, NO platform
+-- wallet credit; the merchant already has the full cash in hand.
+CREATE OR REPLACE FUNCTION public.merchant_stop_remittance(p_obligation_id uuid, p_actual_amount numeric, p_reason text, p_mode text)
+ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  ob public.driver_obligations%ROWTYPE; v_m uuid; v_short numeric;
+  v_consumed numeric; v_excess numeric; v_d_user uuid; v_m_user uuid;
+BEGIN
+  IF auth.uid() IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'UNAUTHENTICATED'); END IF;
+  SELECT id INTO v_m FROM public.merchants WHERE owner_user_id = auth.uid();
+  IF v_m IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_A_MERCHANT'); END IF;
+  IF p_mode NOT IN ('insurance', 'cash') THEN RETURN jsonb_build_object('ok', false, 'code', 'INVALID_MODE'); END IF;
+  IF char_length(btrim(COALESCE(p_reason, ''))) < 3 THEN RETURN jsonb_build_object('ok', false, 'code', 'REASON_REQUIRED'); END IF;
+  IF p_actual_amount IS NULL OR p_actual_amount <= 0 THEN RETURN jsonb_build_object('ok', false, 'code', 'INVALID_AMOUNT'); END IF;
+  SELECT * INTO ob FROM public.driver_obligations WHERE id = p_obligation_id FOR UPDATE;
+  IF NOT FOUND OR ob.merchant_id <> v_m THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND'); END IF;
+  IF ob.status <> 'open' THEN RETURN jsonb_build_object('ok', false, 'code', 'INVALID_STATE'); END IF;
+  IF ob.kind <> 'goods' THEN RETURN jsonb_build_object('ok', false, 'code', 'INVALID_KIND'); END IF;
+  IF round(p_actual_amount, 2) > ob.amount THEN RETURN jsonb_build_object('ok', false, 'code', 'AMOUNT_TOO_HIGH'); END IF;
+  IF round(p_actual_amount, 2) = ob.amount THEN
+    RETURN jsonb_build_object('ok', true, 'already', true, 'code', 'NO_SHORTFALL');
+  END IF;
+  v_short := ob.amount - round(p_actual_amount, 2);
+
+  IF p_mode = 'insurance' THEN
+    v_consumed := public._driver_insurance_consume(ob.driver_id, ob.order_id, v_short);
+    v_excess := v_short - v_consumed;
+    PERFORM public._merchant_cash_credit(v_m, v_consumed, ob.order_id, 'stop_remittance_shortfall',
+      'stop remittance — ' || public._749_clean_text(p_reason), auth.uid());
+    IF v_excess > 0 THEN
+      -- RESOLVED 01:21 EET: the merchant's credit is CAPPED at the captain's
+      -- available insurance; the excess is the MERCHANT's loss (he accepted
+      -- the under-insured captain after BOTH notifications — warning +
+      -- floating, §4q). The platform bears NOTHING. The excess is recorded
+      -- as an informational ledger row (balance unchanged) + admin notified.
+      INSERT INTO public.merchant_cash_ledger (merchant_id, kind, order_id, amount, balance_after, reason, actor_id)
+      SELECT v_m, 'merchant_borne_excess', ob.order_id, v_excess,
+             COALESCE((SELECT balance FROM public.merchant_cash_balances WHERE merchant_id = v_m), 0),
+             'merchant bore the excess — accepted the under-insured captain after the warning + floating notification', auth.uid()
+       WHERE NOT EXISTS (SELECT 1 FROM public.merchant_cash_ledger
+                          WHERE order_id = ob.order_id AND kind = 'merchant_borne_excess');
+      INSERT INTO public.notifications (user_id, title, body, type, data, priority, send_push)
+      SELECT u.id, 'نقص تأمين — حالة نزاع', 'وقف توريد: التأمين مش مغطي النقص (' || v_excess::text || ' جنيه). النقص ده على التاجر — هو وافق على الكابتن بعد التنبيهين.',
+             'insurance_shortfall_dispute', jsonb_build_object('driver_id', ob.driver_id, 'merchant_id', v_m, 'order_id', ob.order_id, 'excess', v_excess), 'high', true
+        FROM public.users u WHERE u.role = 'owner';
+    END IF;
+    PERFORM public._749_settle_obligation(ob.id, 'stop_remittance', round(p_actual_amount, 2), round(p_actual_amount, 2), v_short, 0);
+  ELSE
+    -- Path (b): settled in full in cash — no insurance deduction, no credit.
+    PERFORM public._749_settle_obligation(ob.id, 'stop_remittance_cash', round(p_actual_amount, 2), ob.amount, v_short, v_short);
+  END IF;
+
+  IF ob.order_id IS NOT NULL THEN
+    PERFORM public._driver_insurance_release(ob.driver_id, ob.order_id);
+    UPDATE public.direct_handoffs SET merchant_confirmed_at = COALESCE(merchant_confirmed_at, now()),
+      driver_confirmed_at = COALESCE(driver_confirmed_at, now()), state = 'both_confirmed'
+     WHERE order_id = ob.order_id AND state NOT IN ('both_confirmed', 'complaint', 'resolved');
+    PERFORM public._749_post_remittance_commissions(ob.driver_id, v_m, ob.order_id, ob.amount);
+  END IF;
+  SELECT user_id INTO v_d_user FROM public.drivers WHERE id = ob.driver_id;
+  SELECT owner_user_id INTO v_m_user FROM public.merchants WHERE id = v_m;
+  IF p_mode = 'insurance' THEN
+    INSERT INTO public.notifications (user_id, title, body, type, data, send_push)
+    VALUES (v_m_user, 'تم تسوية النقص', 'تم تسوية النقص — ' || v_consumed::text || ' جنيه اتخصمت من تأمين الكابتن واتضافت لمحفظتك.' ||
+            CASE WHEN v_excess > 0 THEN ' النقص اللي فوق تأمين الكابتن (' || v_excess::text || ' جنيه) عليك — انت وافقت على الكابتن بعد التنبيهين.' ELSE '' END,
+            'stop_remittance', jsonb_build_object('obligation_id', ob.id, 'shortfall', v_short, 'merchant_borne_excess', v_excess), true);
+    INSERT INTO public.notifications (user_id, title, body, type, data, send_push)
+    VALUES (v_d_user, 'تم خصم من فلوس التأمين', 'تم خصم ' || v_consumed::text || ' جنيه من فلوس التأمين — وردت أقل من المطلوب.',
+            'stop_remittance', jsonb_build_object('obligation_id', ob.id, 'shortfall', v_short), true);
+  ELSE
+    INSERT INTO public.notifications (user_id, title, body, type, data, send_push)
+    VALUES (v_m_user, 'تم الاستلام كاش بالكامل', 'الكابتن دفع النقص كاش — استلمت فلوسك بالكامل.',
+            'stop_remittance_cash', jsonb_build_object('obligation_id', ob.id, 'shortfall', v_short), true);
+    INSERT INTO public.notifications (user_id, title, body, type, data, send_push)
+    VALUES (v_d_user, 'تمت التسوية كاش', 'دفعت النقص كاش للتاجر — مفيش خصم من التأمين.',
+            'stop_remittance_cash', jsonb_build_object('obligation_id', ob.id, 'shortfall', v_short), true);
+  END IF;
+  RETURN jsonb_build_object('ok', true, 'settled_via',
+    CASE WHEN p_mode = 'insurance' THEN 'stop_remittance' ELSE 'stop_remittance_cash' END,
+    'shortfall', v_short,
+    'credited_from_insurance', CASE WHEN p_mode = 'insurance' THEN v_consumed ELSE 0 END,
+    'merchant_borne_excess', CASE WHEN p_mode = 'insurance' THEN v_excess ELSE 0 END);
+END;
+$function$;
+
+-- ── §4o: merchant guarantee — admin-triggered at the suspension review ─────
+-- Wallet-to-wallet: captain's insurance → merchant's wallet. The platform
+-- never pays from its own funds. Skips already-settled obligations, so a
+-- stop remittance never double-pays at the suspension review.
+CREATE OR REPLACE FUNCTION public.admin_settle_from_insurance(p_obligation_id uuid, p_reason text)
+ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  ob public.driver_obligations%ROWTYPE; v_consumed numeric; v_excess numeric;
+  v_d_user uuid; v_m_user uuid;
+BEGIN
+  IF auth.uid() IS NULL OR NOT (public._is_owner_uid(auth.uid()) OR public.is_admin()) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
+  IF char_length(btrim(COALESCE(p_reason, ''))) < 3 THEN RETURN jsonb_build_object('ok', false, 'code', 'REASON_REQUIRED'); END IF;
+  SELECT * INTO ob FROM public.driver_obligations WHERE id = p_obligation_id FOR UPDATE;
+  IF NOT FOUND THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND'); END IF;
+  IF ob.status = 'settled' THEN RETURN jsonb_build_object('ok', true, 'already', true, 'settled_via', ob.settled_via); END IF;
+  IF ob.status <> 'open' THEN RETURN jsonb_build_object('ok', false, 'code', 'INVALID_STATE'); END IF;
+  IF ob.kind <> 'goods' THEN RETURN jsonb_build_object('ok', false, 'code', 'INVALID_KIND'); END IF;
+  v_consumed := public._driver_insurance_consume(ob.driver_id, ob.order_id, ob.amount);
+  v_excess := ob.amount - v_consumed;
+  -- RESOLVED 01:21 EET: the merchant's credit is CAPPED at the captain's
+  -- available insurance; the excess is the MERCHANT's loss (he accepted the
+  -- under-insured captain after BOTH notifications — warning + floating).
+  -- The platform bears NOTHING.
+  PERFORM public._merchant_cash_credit(ob.merchant_id, v_consumed, ob.order_id, 'guarantee_payout',
+    'guarantee payout — ' || public._749_clean_text(p_reason), auth.uid());
+  IF v_excess > 0 THEN
+    INSERT INTO public.merchant_cash_ledger (merchant_id, kind, order_id, amount, balance_after, reason, actor_id)
+    SELECT ob.merchant_id, 'merchant_borne_excess', ob.order_id, v_excess,
+           COALESCE((SELECT balance FROM public.merchant_cash_balances WHERE merchant_id = ob.merchant_id), 0),
+           'merchant bore the excess — accepted the under-insured captain after the warning + floating notification', auth.uid()
+     WHERE NOT EXISTS (SELECT 1 FROM public.merchant_cash_ledger
+                        WHERE order_id = ob.order_id AND kind = 'merchant_borne_excess');
+    INSERT INTO public.notifications (user_id, title, body, type, data, priority, send_push)
+    SELECT u.id, 'نقص تأمين — حالة نزاع', 'ضمان تاجر: التأمين مش مغطي المبلغ (' || v_excess::text || ' جنيه). النقص ده على التاجر — هو وافق على الكابتن بعد التنبيهين.',
+           'insurance_shortfall_dispute', jsonb_build_object('driver_id', ob.driver_id, 'merchant_id', ob.merchant_id, 'order_id', ob.order_id, 'excess', v_excess), 'high', true
+      FROM public.users u WHERE u.role = 'owner';
+  END IF;
+  PERFORM public._749_settle_obligation(ob.id, 'insurance_guarantee', 0, v_consumed, v_excess, 0);
+  IF ob.order_id IS NOT NULL THEN
+    PERFORM public._driver_insurance_release(ob.driver_id, ob.order_id);
+    UPDATE public.direct_handoffs SET merchant_confirmed_at = COALESCE(merchant_confirmed_at, now()),
+      driver_confirmed_at = COALESCE(driver_confirmed_at, now()), state = 'both_confirmed'
+     WHERE order_id = ob.order_id AND state NOT IN ('both_confirmed', 'complaint', 'resolved');
+    -- ASSUMPTION A12: the sale is complete, so both commissions post.
+    PERFORM public._749_post_remittance_commissions(ob.driver_id, ob.merchant_id, ob.order_id, ob.amount);
+  END IF;
+  SELECT user_id INTO v_d_user FROM public.drivers WHERE id = ob.driver_id;
+  SELECT owner_user_id INTO v_m_user FROM public.merchants WHERE id = ob.merchant_id;
+  INSERT INTO public.notifications (user_id, title, body, type, data, send_push)
+  VALUES (v_m_user, 'تم تعويضك من فلوس تأمين الكابتن', 'تم تعويضك ' || v_consumed::text || ' جنيه من فلوس تأمين الكابتن.' ||
+          CASE WHEN v_excess > 0 THEN ' النقص اللي فوق تأمين الكابتن (' || v_excess::text || ' جنيه) عليك — انت وافقت على الكابتن بعد التنبيهين.' ELSE '' END,
+          'insurance_guarantee', jsonb_build_object('obligation_id', ob.id, 'merchant_borne_excess', v_excess), true);
+  INSERT INTO public.notifications (user_id, title, body, type, data, send_push)
+  VALUES (v_d_user, 'تم خصم من فلوس التأمين', 'تم خصم ' || v_consumed::text || ' جنيه من فلوس التأمين عشان ما وردتش فلوس التاجر.',
+          'insurance_guarantee', jsonb_build_object('obligation_id', ob.id), true);
+  RETURN jsonb_build_object('ok', true, 'paid', v_consumed, 'consumed_from_insurance', v_consumed, 'merchant_borne_excess', v_excess);
+END;
+$function$;
+
+-- ── §4p: settlement request (طلب تسوية) — the ONLY withdrawal path, v11 ────
+-- Top-up is transfer + proof screenshot + owner adds it (§4p, §4l/§4u).
+-- Withdrawal: the requester picks the time (today / tomorrow / specific /
+-- IMMEDIATELY), submits the account number he wants to receive on (after
+-- TWO confirmation messages in the app), the owner/admin approves fully or
+-- postpones WITH a reason, and replies with a transfer timeframe. Half-hour
+-- edit window on the number; after it, the request locks and payment starts.
+CREATE TABLE IF NOT EXISTS public.settlement_requests (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  requester_id uuid NOT NULL,
+  requester_type text NOT NULL CHECK (requester_type IN ('driver', 'merchant')),
+  amount numeric(12,2) NOT NULL CHECK (amount > 0),
+  requested_at timestamptz NOT NULL,
+  requested_time text NOT NULL CHECK (requested_time IN ('today', 'tomorrow', 'specific', 'immediate')),
+  payout_account_number text NOT NULL CHECK (length(btrim(payout_account_number)) >= 5),
+  edit_deadline timestamptz NOT NULL DEFAULT (now() + interval '30 minutes'),
+  promised_transfer_window text CHECK (promised_transfer_window IS NULL OR length(promised_transfer_window) <= 120),
+  status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'postponed')),
+  postponement_reason text CHECK (postponement_reason IS NULL OR length(postponement_reason) <= 300),
+  decided_by uuid,
+  decided_at timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS settlement_requests_one_pending_uidx
+  ON public.settlement_requests (requester_id) WHERE status = 'pending';
+CREATE INDEX IF NOT EXISTS settlement_requests_status_idx
+  ON public.settlement_requests (status, created_at DESC);
+REVOKE ALL ON TABLE public.settlement_requests FROM PUBLIC, anon, authenticated;
+ALTER TABLE public.settlement_requests ENABLE ROW LEVEL SECURITY;
+CREATE POLICY IF NOT EXISTS settlement_requests_read_own ON public.settlement_requests
+  FOR SELECT USING (
+    (requester_type = 'driver' AND EXISTS (SELECT 1 FROM public.drivers d WHERE d.id = requester_id AND d.user_id = auth.uid()))
+    OR (requester_type = 'merchant' AND EXISTS (SELECT 1 FROM public.merchants m WHERE m.id = requester_id AND m.owner_user_id = auth.uid()))
+  );
+
+-- ASSUMPTION A5: NO partial-amount parameter — amount = full available
+-- insurance at request time.
+CREATE OR REPLACE FUNCTION public.request_insurance_settlement(p_requested_at timestamptz, p_payout_account_number text)
+ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE v_d uuid; v_m uuid; v_type text; v_amt numeric; v_time text; v_id uuid; v_acct text;
+BEGIN
+  IF auth.uid() IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'UNAUTHENTICATED'); END IF;
+  SELECT id INTO v_d FROM public.drivers WHERE user_id = auth.uid();
+  SELECT id INTO v_m FROM public.merchants WHERE owner_user_id = auth.uid();
+  IF v_d IS NOT NULL THEN
+    v_type := 'driver';
+    SELECT o_available INTO v_amt FROM public._driver_insurance_available(v_d);
+  ELSIF v_m IS NOT NULL THEN
+    v_type := 'merchant';
+    SELECT COALESCE(balance, 0) INTO v_amt FROM public.merchant_insurance_accounts WHERE merchant_id = v_m;
+  ELSE
+    RETURN jsonb_build_object('ok', false, 'code', 'NOT_A_DRIVER_OR_MERCHANT');
+  END IF;
+  IF p_requested_at IS NULL OR p_requested_at < now() - interval '5 minutes' THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'REQUESTED_AT_IN_PAST');
+  END IF;
+  v_acct := btrim(COALESCE(p_payout_account_number, ''));
+  IF char_length(v_acct) < 5 THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'ACCOUNT_NUMBER_REQUIRED');
+  END IF;
+  IF v_amt IS NULL OR v_amt <= 0 THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'NO_AVAILABLE_INSURANCE');
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.settlement_requests
+              WHERE requester_id = COALESCE(v_d, v_m) AND status = 'pending') THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'PENDING_REQUEST_EXISTS');
+  END IF;
+  -- requested_time derived from requested_at (Africa/Cairo calendar day):
+  -- 'immediate' within 5 minutes of submission, else today/tomorrow/specific.
+  IF p_requested_at <= now() + interval '5 minutes' THEN v_time := 'immediate';
+  ELSIF (p_requested_at AT TIME ZONE 'Africa/Cairo')::date = (now() AT TIME ZONE 'Africa/Cairo')::date THEN v_time := 'today';
+  ELSIF (p_requested_at AT TIME ZONE 'Africa/Cairo')::date = ((now() AT TIME ZONE 'Africa/Cairo')::date + 1) THEN v_time := 'tomorrow';
+  ELSE v_time := 'specific'; END IF;
+  INSERT INTO public.settlement_requests (requester_id, requester_type, amount, requested_at, requested_time,
+    payout_account_number, edit_deadline)
+  VALUES (COALESCE(v_d, v_m), v_type, round(v_amt, 2), p_requested_at, v_time, v_acct, now() + interval '30 minutes')
+  RETURNING id INTO v_id;
+  INSERT INTO public.notifications (user_id, title, body, type, data, priority, send_push)
+  SELECT u.id, 'طلب تسوية تأمين جديد', 'طلب تسوية تأمين بمبلغ ' || round(v_amt, 2)::text || ' جنيه.',
+         'settlement_request', jsonb_build_object('request_id', v_id), 'normal', true
+    FROM public.users u WHERE u.role = 'owner';
+  RETURN jsonb_build_object('ok', true, 'id', v_id, 'amount', round(v_amt, 2), 'requested_time', v_time);
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.owner_decide_settlement_request(p_request_id uuid, p_decision text, p_reason text DEFAULT NULL, p_transfer_window text DEFAULT NULL)
+ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  r public.settlement_requests%ROWTYPE; v_user uuid; v_wid uuid; v_grace integer;
+BEGIN
+  IF auth.uid() IS NULL OR NOT (public._is_owner_uid(auth.uid()) OR public.is_admin()) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
+  IF p_decision NOT IN ('approved', 'postponed') THEN RETURN jsonb_build_object('ok', false, 'code', 'INVALID_DECISION'); END IF;
+  SELECT * INTO r FROM public.settlement_requests WHERE id = p_request_id FOR UPDATE;
+  IF NOT FOUND THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND'); END IF;
+  IF r.status <> 'pending' THEN RETURN jsonb_build_object('ok', false, 'code', 'INVALID_STATE'); END IF;
+  IF p_decision = 'postponed' AND char_length(btrim(COALESCE(p_reason, ''))) < 3 THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'REASON_REQUIRED');
+  END IF;
+  IF p_decision = 'approved' AND char_length(btrim(COALESCE(p_transfer_window, ''))) < 3 THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'TRANSFER_WINDOW_REQUIRED');
+  END IF;
+  IF r.requester_type = 'driver' THEN
+    SELECT user_id INTO v_user FROM public.drivers WHERE id = r.requester_id;
+  ELSE
+    SELECT owner_user_id INTO v_user FROM public.merchants WHERE id = r.requester_id;
+  END IF;
+  IF p_decision = 'approved' THEN
+    UPDATE public.settlement_requests SET status = 'approved', decided_by = auth.uid(), decided_at = now(),
+      promised_transfer_window = left(btrim(p_transfer_window), 120) WHERE id = p_request_id;
+    -- Payout leg (ASSUMPTION A4): a row in the corresponding
+    -- *_insurance_withdrawals table, 'pending' until the money is sent;
+    -- the transfer goes to payout_account_number.
+    IF r.requester_type = 'driver' THEN
+      INSERT INTO public.driver_insurance_withdrawals (driver_id, amount, status, requested_by, settlement_request_id)
+      VALUES (r.requester_id, r.amount, 'pending', v_user, p_request_id) RETURNING id INTO v_wid;
+      v_grace := public._resolve_grace_hours('driver', r.requester_id, public._driver_region(r.requester_id));
+    ELSE
+      INSERT INTO public.merchant_insurance_withdrawals (merchant_id, amount, status, requested_by, settlement_request_id)
+      VALUES (r.requester_id, r.amount, 'pending', v_user, p_request_id) RETURNING id INTO v_wid;
+      v_grace := public._resolve_grace_hours('merchant', r.requester_id, public._merchant_region(r.requester_id));
+    END IF;
+    INSERT INTO public.notifications (user_id, title, body, type, data, priority, send_push)
+    VALUES (v_user, 'تمت الموافقة على طلب التسوية',
+            'هنحوّل لك فلوس التأمين خلال ' || btrim(p_transfer_window) || '. قدامك ' || v_grace::text || ' ساعة تشحن تاني بعد التحويل وإلا الحساب هيبقى offline.',
+            'settlement_approved', jsonb_build_object('request_id', p_request_id, 'withdrawal_id', v_wid, 'transfer_window', p_transfer_window), 'high', true);
+    RETURN jsonb_build_object('ok', true, 'withdrawal_id', v_wid);
+  ELSE
+    UPDATE public.settlement_requests SET status = 'postponed', decided_by = auth.uid(), decided_at = now(),
+      postponement_reason = left(btrim(p_reason), 300) WHERE id = p_request_id;
+    INSERT INTO public.notifications (user_id, title, body, type, data, priority, send_push)
+    VALUES (v_user, 'تم تأجيل طلب التسوية', 'تم تأجيل طلب التسوية: ' || left(btrim(p_reason), 300),
+            'settlement_postponed', jsonb_build_object('request_id', p_request_id), 'normal', true);
+    RETURN jsonb_build_object('ok', true);
+  END IF;
+END;
+$function$;
+
+-- Half-hour edit window: only the requester, only while pending, only
+-- before edit_deadline. After the deadline the request locks and the
+-- settlement/payment proceeds on the locked number.
+CREATE OR REPLACE FUNCTION public.edit_settlement_request_number(p_request_id uuid, p_new_number text)
+ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE r public.settlement_requests%ROWTYPE; v_ok boolean := false; v_new text;
+BEGIN
+  IF auth.uid() IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'UNAUTHENTICATED'); END IF;
+  SELECT * INTO r FROM public.settlement_requests WHERE id = p_request_id FOR UPDATE;
+  IF NOT FOUND THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND'); END IF;
+  IF r.requester_type = 'driver' THEN
+    v_ok := EXISTS (SELECT 1 FROM public.drivers d WHERE d.id = r.requester_id AND d.user_id = auth.uid());
+  ELSE
+    v_ok := EXISTS (SELECT 1 FROM public.merchants m WHERE m.id = r.requester_id AND m.owner_user_id = auth.uid());
+  END IF;
+  IF NOT v_ok THEN RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN'); END IF;
+  IF r.status <> 'pending' THEN RETURN jsonb_build_object('ok', false, 'code', 'INVALID_STATE'); END IF;
+  IF now() >= r.edit_deadline THEN RETURN jsonb_build_object('ok', false, 'code', 'EDIT_WINDOW_CLOSED'); END IF;
+  v_new := btrim(COALESCE(p_new_number, ''));
+  IF char_length(v_new) < 5 THEN RETURN jsonb_build_object('ok', false, 'code', 'ACCOUNT_NUMBER_REQUIRED'); END IF;
+  UPDATE public.settlement_requests SET payout_account_number = v_new WHERE id = p_request_id;
+  RETURN jsonb_build_object('ok', true);
+END;
+$function$;
+
+-- ── §4u: merchant insurance account (guarantees the CUSTOMER) ─────────────
+CREATE TABLE IF NOT EXISTS public.merchant_insurance_accounts (
+  merchant_id uuid PRIMARY KEY,
+  balance numeric(12,2) NOT NULL DEFAULT 0 CHECK (balance >= 0),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS public.merchant_insurance_ledger (
+  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  merchant_id uuid NOT NULL,
+  kind text NOT NULL CHECK (kind IN ('topup','withdraw','refund_payout','adjust')),
+  order_id uuid,
+  amount numeric(12,2) NOT NULL CHECK (amount <> 0),
+  balance_after numeric(12,2) NOT NULL,
+  reason text,
+  actor_id uuid,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS merchant_insurance_ledger_order_kind_uidx
+  ON public.merchant_insurance_ledger (order_id, kind) WHERE order_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS merchant_insurance_ledger_merchant_idx
+  ON public.merchant_insurance_ledger (merchant_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS public.merchant_insurance_topups (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  merchant_id uuid NOT NULL,
+  amount numeric(12,2) NOT NULL CHECK (amount > 0 AND amount <= 1000000),
+  reference text CHECK (reference IS NULL OR length(reference) <= 120),
+  proof_path text CHECK (proof_path IS NULL OR length(proof_path) <= 300),
+  status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','rejected')),
+  requested_by uuid NOT NULL,
+  reviewed_by uuid,
+  reviewed_at timestamptz,
+  review_reason text CHECK (review_reason IS NULL OR length(review_reason) <= 300),
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS merchant_insurance_topups_status_idx
+  ON public.merchant_insurance_topups (status, created_at);
+
+CREATE TABLE IF NOT EXISTS public.merchant_insurance_withdrawals (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  merchant_id uuid NOT NULL,
+  amount numeric(12,2) NOT NULL CHECK (amount > 0),
+  status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','rejected','paid')),
+  requested_by uuid NOT NULL,
+  reviewed_by uuid,
+  reviewed_at timestamptz,
+  review_reason text CHECK (review_reason IS NULL OR length(review_reason) <= 300),
+  paid_at timestamptz,
+  recharge_grace_ends_at timestamptz,
+  settlement_request_id uuid,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS merchant_insurance_withdrawals_merchant_idx
+  ON public.merchant_insurance_withdrawals (merchant_id, status);
+
+DO $$
+DECLARE t text;
+BEGIN
+  FOREACH t IN ARRAY ARRAY['merchant_insurance_accounts','merchant_insurance_ledger',
+    'merchant_insurance_topups','merchant_insurance_withdrawals'] LOOP
+    EXECUTE format('REVOKE ALL ON TABLE public.%I FROM PUBLIC, anon, authenticated', t);
+    EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY', t);
+  END LOOP;
+END $$;
+CREATE POLICY IF NOT EXISTS merchant_insurance_account_read_own ON public.merchant_insurance_accounts
+  FOR SELECT USING (EXISTS (SELECT 1 FROM public.merchants m WHERE m.id = merchant_id AND m.owner_user_id = auth.uid()));
+CREATE POLICY IF NOT EXISTS merchant_insurance_ledger_read_own ON public.merchant_insurance_ledger
+  FOR SELECT USING (EXISTS (SELECT 1 FROM public.merchants m WHERE m.id = merchant_id AND m.owner_user_id = auth.uid()));
+
+CREATE OR REPLACE FUNCTION public._minsurance_append_only()
+ RETURNS trigger LANGUAGE plpgsql SET search_path TO 'public','pg_temp'
+AS $function$
+BEGIN
+  RAISE EXCEPTION 'merchant insurance history is append-only';
+END;
+$function$;
+REVOKE ALL ON FUNCTION public._minsurance_append_only() FROM PUBLIC, anon, authenticated;
+DROP TRIGGER IF EXISTS mil_append_only ON public.merchant_insurance_ledger;
+CREATE TRIGGER mil_append_only BEFORE UPDATE OR DELETE ON public.merchant_insurance_ledger
+  FOR EACH ROW EXECUTE FUNCTION public._minsurance_append_only();
+DROP TRIGGER IF EXISTS mil_no_truncate ON public.merchant_insurance_ledger;
+CREATE TRIGGER mil_no_truncate BEFORE TRUNCATE ON public.merchant_insurance_ledger
+  FOR EACH STATEMENT EXECUTE FUNCTION public._minsurance_append_only();
+
+-- Suggested amount: the price of his most-ordered product (one meal) in the
+-- last 30 days; the 200 EGP minimum when he has no orders yet. The merchant
+-- may put higher or lower — only the minimum is a hard rule.
+-- ASSUMPTION A10: order_items(order_id, product_id, quantity) + products.price.
+CREATE OR REPLACE FUNCTION public._merchant_insurance_suggestion(p_merchant uuid)
+ RETURNS numeric LANGUAGE plpgsql STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE v_price numeric; v_min numeric;
+BEGIN
+  SELECT merchant_insurance_minimum INTO v_min FROM public.insurance_settings WHERE id = 1;
+  v_min := COALESCE(v_min, 200);
+  IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'order_items') THEN
+    SELECT p.price INTO v_price FROM public.order_items oi
+      JOIN public.products p ON p.id = oi.product_id
+      JOIN public.orders o ON o.id = oi.order_id
+     WHERE o.merchant_id = p_merchant AND o.created_at >= now() - interval '30 days'
+     GROUP BY p.id, p.price ORDER BY SUM(oi.quantity) DESC NULLS LAST, COUNT(*) DESC LIMIT 1;
+  END IF;
+  RETURN GREATEST(COALESCE(v_price, v_min), v_min);
+END;
+$function$;
+REVOKE ALL ON FUNCTION public._merchant_insurance_suggestion(uuid) FROM PUBLIC, anon, authenticated;
+
+CREATE OR REPLACE FUNCTION public.merchant_insurance_status(p_merchant_id uuid DEFAULT NULL)
+ RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE v_m uuid; v_bal numeric; v_min numeric; v_grace integer;
+BEGIN
+  IF p_merchant_id IS NOT NULL THEN v_m := p_merchant_id;
+  ELSE SELECT id INTO v_m FROM public.merchants WHERE owner_user_id = auth.uid(); END IF;
+  IF v_m IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND'); END IF;
+  IF p_merchant_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM public.merchants m WHERE m.id = v_m AND m.owner_user_id = auth.uid())
+     AND NOT public._is_owner_uid(auth.uid()) THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN');
+  END IF;
+  SELECT COALESCE(balance, 0) INTO v_bal FROM public.merchant_insurance_accounts WHERE merchant_id = v_m;
+  SELECT merchant_insurance_minimum INTO v_min FROM public.insurance_settings WHERE id = 1;
+  v_grace := public._resolve_grace_hours('merchant', v_m, public._merchant_region(v_m));
+  RETURN jsonb_build_object('ok', true, 'merchant_id', v_m, 'balance', COALESCE(v_bal, 0),
+    'minimum', COALESCE(v_min, 200), 'suggested', public._merchant_insurance_suggestion(v_m),
+    'below_minimum', COALESCE(v_bal, 0) < COALESCE(v_min, 200),
+    'nudge_hours', v_grace, 'enabled', public._insurance_enabled(),
+    'withdrawal_suspended', public._merchant_insurance_withdrawal_suspended(v_m));
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.merchant_insurance_topup_request(p_amount numeric, p_reference text DEFAULT NULL, p_proof_path text DEFAULT NULL)
+ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE v_m uuid; v_id uuid; v_min numeric; v_bal numeric;
+BEGIN
+  IF auth.uid() IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'UNAUTHENTICATED'); END IF;
+  SELECT id INTO v_m FROM public.merchants WHERE owner_user_id = auth.uid();
+  IF v_m IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_A_MERCHANT'); END IF;
+  IF p_amount IS NULL OR p_amount <= 0 OR p_amount > 1000000 THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'INVALID_AMOUNT');
+  END IF;
+  IF p_proof_path IS NULL OR btrim(p_proof_path) = '' THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'PROOF_REQUIRED');
+  END IF;
+  IF split_part(p_proof_path, '/', 1) IS DISTINCT FROM auth.uid()::text THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'INVALID_PROOF');
+  END IF;
+  SELECT merchant_insurance_minimum INTO v_min FROM public.insurance_settings WHERE id = 1;
+  v_min := COALESCE(v_min, 200);
+  SELECT COALESCE(balance, 0) INTO v_bal FROM public.merchant_insurance_accounts WHERE merchant_id = v_m;
+  IF COALESCE(v_bal, 0) + round(p_amount, 2) < v_min THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'INSURANCE_BELOW_MINIMUM', 'minimum', v_min);
+  END IF;
+  IF (SELECT count(*) FROM public.merchant_insurance_topups WHERE merchant_id = v_m AND status = 'pending') >= 5 THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'TOO_MANY_PENDING');
+  END IF;
+  INSERT INTO public.merchant_insurance_topups (merchant_id, amount, reference, proof_path, requested_by)
+  VALUES (v_m, round(p_amount, 2), left(p_reference, 120), left(p_proof_path, 300), auth.uid())
+  RETURNING id INTO v_id;
+  INSERT INTO public.notifications (user_id, title, body, type, data, priority, send_push)
+  SELECT u.id, 'طلب شحن تأمين تاجر', 'تاجر طلب شحن فلوس التأمين ' || round(p_amount, 2)::text || ' جنيه.',
+         'insurance_topup_request', jsonb_build_object('topup_id', v_id), 'normal', true
+    FROM public.users u WHERE u.role = 'owner';
+  RETURN jsonb_build_object('ok', true, 'id', v_id);
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.owner_review_merchant_insurance_topup(p_topup_id uuid, p_approve boolean, p_reason text DEFAULT NULL)
+ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE t public.merchant_insurance_topups%ROWTYPE; a public.merchant_insurance_accounts%ROWTYPE; v_owner uuid;
+BEGIN
+  IF auth.uid() IS NULL OR NOT public._is_owner_uid(auth.uid()) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
+  SELECT * INTO t FROM public.merchant_insurance_topups WHERE id = p_topup_id FOR UPDATE;
+  IF NOT FOUND THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND'); END IF;
+  SELECT owner_user_id INTO v_owner FROM public.merchants WHERE id = t.merchant_id;
+  IF v_owner = auth.uid() THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
+  IF t.status <> 'pending' THEN RETURN jsonb_build_object('ok', false, 'code', 'INVALID_STATE'); END IF;
+  UPDATE public.merchant_insurance_topups SET status = CASE WHEN p_approve THEN 'approved' ELSE 'rejected' END,
+    reviewed_by = auth.uid(), reviewed_at = now(), review_reason = left(p_reason, 300) WHERE id = p_topup_id;
+  IF p_approve THEN
+    INSERT INTO public.merchant_insurance_accounts (merchant_id, balance) VALUES (t.merchant_id, 0)
+    ON CONFLICT (merchant_id) DO NOTHING;
+    SELECT * INTO a FROM public.merchant_insurance_accounts WHERE merchant_id = t.merchant_id FOR UPDATE;
+    UPDATE public.merchant_insurance_accounts SET balance = balance + t.amount, updated_at = now() WHERE merchant_id = t.merchant_id;
+    INSERT INTO public.merchant_insurance_ledger (merchant_id, kind, order_id, amount, balance_after, reason, actor_id)
+    VALUES (t.merchant_id, 'topup', NULL, t.amount, a.balance + t.amount, 'insurance topup ' || left(t.id::text, 8), auth.uid());
+  END IF;
+  INSERT INTO public.notifications (user_id, title, body, type, data, priority, send_push)
+  VALUES (v_owner, CASE WHEN p_approve THEN 'تم شحن فلوس التأمين' ELSE 'تم رفض طلب شحن التأمين' END,
+          CASE WHEN p_approve THEN 'اتضاف ' || t.amount::text || ' جنيه لفلوس تأمين المحل.' ELSE 'طلب شحن التأمين اترفض.' END,
+          'insurance_topup', jsonb_build_object('topup_id', t.id, 'approved', p_approve), 'normal', true);
+  RETURN jsonb_build_object('ok', true);
+END;
+$function$;
+
+-- Payout leg for the merchant settlement request (mirror of the driver leg).
+CREATE OR REPLACE FUNCTION public.admin_review_merchant_insurance_withdraw(p_withdrawal_id uuid, p_approve boolean, p_reason text DEFAULT NULL)
+ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE w public.merchant_insurance_withdrawals%ROWTYPE; a public.merchant_insurance_accounts%ROWTYPE; v_owner uuid; v_grace integer;
+BEGIN
+  IF auth.uid() IS NULL OR NOT (public._is_owner_uid(auth.uid()) OR public.is_admin()) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
+  SELECT * INTO w FROM public.merchant_insurance_withdrawals WHERE id = p_withdrawal_id FOR UPDATE;
+  IF NOT FOUND THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND'); END IF;
+  IF w.status <> 'pending' THEN RETURN jsonb_build_object('ok', false, 'code', 'INVALID_STATE'); END IF;
+  SELECT owner_user_id INTO v_owner FROM public.merchants WHERE id = w.merchant_id;
+  IF p_approve THEN
+    SELECT * INTO a FROM public.merchant_insurance_accounts WHERE merchant_id = w.merchant_id FOR UPDATE;
+    IF COALESCE(a.balance, 0) < w.amount THEN
+      RETURN jsonb_build_object('ok', false, 'code', 'INSUFFICIENT_INSURANCE',
+        'balance', COALESCE(a.balance, 0), 'requested', w.amount);
+    END IF;
+    v_grace := public._resolve_grace_hours('merchant', w.merchant_id, public._merchant_region(w.merchant_id));
+    UPDATE public.merchant_insurance_accounts SET balance = balance - w.amount, updated_at = now() WHERE merchant_id = w.merchant_id;
+    INSERT INTO public.merchant_insurance_ledger (merchant_id, kind, order_id, amount, balance_after, reason, actor_id)
+    VALUES (w.merchant_id, 'withdraw', NULL, -w.amount, a.balance - w.amount, 'insurance settlement payout', auth.uid());
+    UPDATE public.merchant_insurance_withdrawals SET status = 'paid', reviewed_by = auth.uid(), reviewed_at = now(),
+      review_reason = left(p_reason, 300), paid_at = now(),
+      recharge_grace_ends_at = now() + make_interval(hours => v_grace)
+     WHERE id = p_withdrawal_id;
+    INSERT INTO public.notifications (user_id, title, body, type, data, priority, send_push)
+    VALUES (v_owner, 'تم تحويل فلوس التأمين', 'اتحول ' || w.amount::text || ' جنيه على الرقم اللي بعتّه. قدامك ' || v_grace::text || ' ساعة تشحن تاني.',
+            'insurance_settlement_paid', jsonb_build_object('withdrawal_id', w.id, 'grace_hours', v_grace), 'high', true);
+  ELSE
+    UPDATE public.merchant_insurance_withdrawals SET status = 'rejected', reviewed_by = auth.uid(), reviewed_at = now(),
+      review_reason = left(p_reason, 300) WHERE id = p_withdrawal_id;
+    INSERT INTO public.notifications (user_id, title, body, type, data, priority, send_push)
+    VALUES (v_owner, 'تم رفض تحويل فلوس التأمين', 'تحويل فلوس التأمين اترفض.', 'insurance_settlement_paid',
+            jsonb_build_object('withdrawal_id', w.id, 'approved', false), 'normal', true);
+  END IF;
+  RETURN jsonb_build_object('ok', true);
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public._merchant_insurance_withdrawal_suspended(p_merchant uuid)
+ RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+  SELECT EXISTS (
+    SELECT 1 FROM public.merchant_insurance_withdrawals w
+     WHERE w.merchant_id = p_merchant AND w.status = 'paid'
+       AND w.recharge_grace_ends_at IS NOT NULL AND w.recharge_grace_ends_at < now()
+       AND COALESCE((SELECT balance FROM public.merchant_insurance_accounts a WHERE a.merchant_id = p_merchant), 0)
+           < COALESCE((SELECT merchant_insurance_minimum FROM public.insurance_settings WHERE id = 1), 200)
+  );
+$function$;
+
+-- Customer refund funded by the merchant's insurance (§4u/§4t): the refund
+-- is on the GOODS price only — never a tip (tips were the captain's).
+-- Capped by the balance; an insufficient balance blocks with the shortfall.
+-- The customer credit itself follows the existing refund flow (cash-refund
+-- policy D-16 / batch B7a); the insurance is the FUNDING source, not a new
+-- refund policy — see ASSUMPTIONS.md (A17).
+CREATE OR REPLACE FUNCTION public.admin_settle_customer_refund_from_merchant_insurance(p_order_id uuid, p_amount numeric, p_reason text)
+ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE o public.orders%ROWTYPE; a public.merchant_insurance_accounts%ROWTYPE;
+BEGIN
+  IF auth.uid() IS NULL OR NOT (public._is_owner_uid(auth.uid()) OR public.is_admin()) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
+  IF p_amount IS NULL OR p_amount <= 0 THEN RETURN jsonb_build_object('ok', false, 'code', 'INVALID_AMOUNT'); END IF;
+  IF char_length(btrim(COALESCE(p_reason, ''))) < 3 THEN RETURN jsonb_build_object('ok', false, 'code', 'REASON_REQUIRED'); END IF;
+  SELECT * INTO o FROM public.orders WHERE id = p_order_id FOR UPDATE;
+  IF NOT FOUND OR o.merchant_id IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND'); END IF;
+  SELECT * INTO a FROM public.merchant_insurance_accounts WHERE merchant_id = o.merchant_id FOR UPDATE;
+  IF COALESCE(a.balance, 0) < round(p_amount, 2) THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'INSUFFICIENT_INSURANCE',
+      'balance', COALESCE(a.balance, 0), 'shortfall', round(p_amount, 2) - COALESCE(a.balance, 0));
+  END IF;
+  UPDATE public.merchant_insurance_accounts SET balance = balance - round(p_amount, 2), updated_at = now()
+   WHERE merchant_id = o.merchant_id;
+  INSERT INTO public.merchant_insurance_ledger (merchant_id, kind, order_id, amount, balance_after, reason, actor_id)
+  VALUES (o.merchant_id, 'refund_payout', p_order_id, -round(p_amount, 2), a.balance - round(p_amount, 2),
+          'customer refund — ' || public._749_clean_text(p_reason), auth.uid())
+  ON CONFLICT (order_id, kind) WHERE order_id IS NOT NULL DO NOTHING;
+  UPDATE public.orders SET payment_status = 'refunded' WHERE id = p_order_id AND payment_status = 'paid';
+  INSERT INTO public.notifications (user_id, title, body, type, data, send_push)
+  SELECT m.owner_user_id, 'تم خصم استرداد من فلوس التأمين',
+         'اتخصم ' || round(p_amount, 2)::text || ' جنيه من فلوس تأمين المحل — استرداد عميل.',
+         'insurance_refund', jsonb_build_object('order_id', p_order_id, 'amount', p_amount), 'normal', true
+    FROM public.merchants m WHERE m.id = o.merchant_id;
+  RETURN jsonb_build_object('ok', true, 'refunded', round(p_amount, 2));
+END;
+$function$;
+
+-- ── §4q: multi-drop batching + §4m capacity reservation at acceptance ──────
+ALTER TABLE public.orders ADD COLUMN IF NOT EXISTS batch_id uuid;
+ALTER TABLE public.orders ADD COLUMN IF NOT EXISTS delivery_code text;
+ALTER TABLE public.orders ADD COLUMN IF NOT EXISTS delivery_code_used_at timestamptz;
+CREATE UNIQUE INDEX IF NOT EXISTS orders_delivery_code_uidx
+  ON public.orders (delivery_code) WHERE delivery_code IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS public.delivery_batches (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  merchant_id uuid NOT NULL,
+  driver_id uuid,
+  status text NOT NULL DEFAULT 'assigned' CHECK (status IN ('assigned','delivering','completed','cancelled')),
+  insurance_warning_accepted boolean NOT NULL DEFAULT false,
+  insurance_shortfall numeric(12,2) NOT NULL DEFAULT 0 CHECK (insurance_shortfall >= 0),
+  started_at timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  completed_at timestamptz
+);
+CREATE INDEX IF NOT EXISTS delivery_batches_merchant_idx ON public.delivery_batches (merchant_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS delivery_batches_driver_idx ON public.delivery_batches (driver_id, created_at DESC);
+ALTER TABLE public.orders ADD CONSTRAINT IF NOT EXISTS orders_batch_id_fk
+  FOREIGN KEY (batch_id) REFERENCES public.delivery_batches(id) ON DELETE SET NULL;
+REVOKE ALL ON TABLE public.delivery_batches FROM PUBLIC, anon, authenticated;
+ALTER TABLE public.delivery_batches ENABLE ROW LEVEL SECURITY;
+CREATE POLICY IF NOT EXISTS delivery_batches_read_merchant ON public.delivery_batches
+  FOR SELECT USING (EXISTS (SELECT 1 FROM public.merchants m WHERE m.id = merchant_id AND m.owner_user_id = auth.uid()));
+CREATE POLICY IF NOT EXISTS delivery_batches_read_driver ON public.delivery_batches
+  FOR SELECT USING (EXISTS (SELECT 1 FROM public.drivers d WHERE d.id = driver_id AND d.user_id = auth.uid()));
+
+-- The merchant groups ready orders into a batch (5, 6, 10 at once — his
+-- choice, no fixed size). The dispatch assigns the batch to ONE captain.
+CREATE OR REPLACE FUNCTION public.merchant_create_delivery_batch(p_order_ids uuid[], p_driver_id uuid DEFAULT NULL)
+ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE v_m uuid; v_b uuid; v_oid uuid; v_n integer := 0; v_goods numeric := 0;
+BEGIN
+  IF auth.uid() IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'UNAUTHENTICATED'); END IF;
+  SELECT id INTO v_m FROM public.merchants WHERE owner_user_id = auth.uid();
+  IF v_m IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_A_MERCHANT'); END IF;
+  IF p_order_ids IS NULL OR array_length(p_order_ids, 1) IS NULL OR array_length(p_order_ids, 1) = 0 THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'NO_ORDERS');
+  END IF;
+  IF p_driver_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM public.drivers WHERE id = p_driver_id) THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND');
+  END IF;
+  INSERT INTO public.delivery_batches (merchant_id, driver_id) VALUES (v_m, p_driver_id) RETURNING id INTO v_b;
+  FOREACH v_oid IN ARRAY p_order_ids LOOP
+    UPDATE public.orders SET batch_id = v_b
+     WHERE id = v_oid AND merchant_id = v_m AND batch_id IS NULL;
+    IF FOUND THEN
+      v_n := v_n + 1;
+      v_goods := v_goods + COALESCE(public._order_goods_value(v_oid), 0);
+    END IF;
+  END LOOP;
+  IF v_n = 0 THEN
+    DELETE FROM public.delivery_batches WHERE id = v_b;
+    RETURN jsonb_build_object('ok', false, 'code', 'NO_ORDERS');
+  END IF;
+  RETURN jsonb_build_object('ok', true, 'batch_id', v_b, 'orders', v_n, 'goods_total', v_goods);
+END;
+$function$;
+
+-- Dispatch warning (§4q): the merchant accepts an under-insured captain
+-- knowing the shortfall — HE bears the risk AND the excess (RESOLVED 01:21
+-- EET). Recorded on the batch row. The merchant was warned with BOTH a
+-- warning notification AND a floating notification (إشعار عائم — a
+-- persistent/floating alert rendered by the app's dispatch screen from this
+-- batch row's shortfall, staying visible until he acts); the notification
+-- row below is the audit record that he was warned and accepted.
+CREATE OR REPLACE FUNCTION public.merchant_accept_underinsured_captain(p_batch_id uuid, p_driver_id uuid)
+ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE b public.delivery_batches%ROWTYPE; v_m uuid; v_m_user uuid; v_goods numeric; v_avail numeric;
+BEGIN
+  IF auth.uid() IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'UNAUTHENTICATED'); END IF;
+  SELECT id, owner_user_id INTO v_m, v_m_user FROM public.merchants WHERE owner_user_id = auth.uid();
+  IF v_m IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_A_MERCHANT'); END IF;
+  SELECT * INTO b FROM public.delivery_batches WHERE id = p_batch_id FOR UPDATE;
+  IF NOT FOUND OR b.merchant_id <> v_m THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND'); END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.drivers WHERE id = p_driver_id) THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND');
+  END IF;
+  SELECT COALESCE(sum(subtotal), 0) INTO v_goods FROM public.orders WHERE batch_id = p_batch_id;
+  SELECT o_available INTO v_avail FROM public._driver_insurance_available(p_driver_id);
+  UPDATE public.delivery_batches SET driver_id = p_driver_id,
+    insurance_warning_accepted = true, insurance_shortfall = GREATEST(v_goods - COALESCE(v_avail, 0), 0)
+   WHERE id = p_batch_id;
+  INSERT INTO public.notifications (user_id, title, body, type, data, send_push)
+  SELECT d.user_id, 'التأمين مش مغطي المبلغ',
+         'المبلغ أعلى من فلوس التأمين اللي في محفظتك بـ ' || GREATEST(v_goods - COALESCE(v_avail, 0), 0)::text || ' جنيه — وافقت تتحمل المخاطرة.',
+         'insurance_warning', jsonb_build_object('batch_id', p_batch_id, 'shortfall', GREATEST(v_goods - COALESCE(v_avail, 0), 0)), 'high', true
+    FROM public.drivers d WHERE d.id = p_driver_id;
+  INSERT INTO public.notifications (user_id, title, body, type, data, send_push)
+  VALUES (v_m_user, 'وافقت على كابتن تأمينه مش مغطي المبلغ',
+          'وافقت على الكابتن ده وتأمينه مش مغطي المبلغ — النقص ' || GREATEST(v_goods - COALESCE(v_avail, 0), 0)::text || ' جنيه عليك لو الكابتن ورد أقل. المنصة بعتتلك إشعار تحذير وإشعار عائم قبل ما توافق.',
+          'insurance_warning', jsonb_build_object('batch_id', p_batch_id, 'shortfall', GREATEST(v_goods - COALESCE(v_avail, 0), 0)), 'high', true);
+  RETURN jsonb_build_object('ok', true, 'goods_total', v_goods, 'available', COALESCE(v_avail, 0),
+    'shortfall', GREATEST(v_goods - COALESCE(v_avail, 0), 0));
+END;
+$function$;
+
+-- Reservation at acceptance (§4m, ASSUMPTION A8: no live accept RPC exists
+-- in the reference files, so the app accept flow calls this RPC).
+-- Strict: insufficient available insurance rejects with INSURANCE_INSUFFICIENT
+-- and tells the captain how much more he needs (§4r). Non-cash orders do
+-- not reserve. A 6-digit delivery code is generated per order here.
+CREATE OR REPLACE FUNCTION public.driver_reserve_for_order(p_order_id uuid)
+ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE o public.orders%ROWTYPE; v_d uuid; v_goods numeric; v_ok boolean; v_code text; v_tries integer := 0;
+BEGIN
+  IF auth.uid() IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'UNAUTHENTICATED'); END IF;
+  SELECT id INTO v_d FROM public.drivers WHERE user_id = auth.uid();
+  IF v_d IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_A_DRIVER'); END IF;
+  SELECT * INTO o FROM public.orders WHERE id = p_order_id FOR UPDATE;
+  IF NOT FOUND OR o.driver_id <> v_d THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND'); END IF;
+  IF NOT public._insurance_enabled() THEN
+    RETURN jsonb_build_object('ok', true, 'insurance_disabled', true);
+  END IF;
+  IF lower(COALESCE(o.payment_method, '')) <> 'cash' THEN
+    RETURN jsonb_build_object('ok', true, 'non_cash', true);
+  END IF;
+  v_goods := public._order_goods_value(p_order_id);
+  v_ok := public._driver_insurance_reserve(v_d, p_order_id, v_goods);
+  IF NOT v_ok THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'INSURANCE_INSUFFICIENT',
+      'needed', v_goods,
+      'shortfall', v_goods - COALESCE((SELECT o_available FROM public._driver_insurance_available(v_d)), 0));
+  END IF;
+  -- 6-digit delivery code, random, unique, one-time use, never repeats (§4t).
+  IF o.delivery_code IS NULL THEN
+    LOOP
+      v_code := lpad((floor(random() * 900000) + 100000)::int::text, 6, '0');
+      UPDATE public.orders SET delivery_code = v_code WHERE id = p_order_id AND delivery_code IS NULL;
+      EXIT WHEN FOUND;
+      v_tries := v_tries + 1;
+      IF v_tries > 20 THEN RETURN jsonb_build_object('ok', false, 'code', 'CODE_GEN_FAILED'); END IF;
+    END LOOP;
+  END IF;
+  RETURN jsonb_build_object('ok', true, 'reserved', v_goods);
+END;
+$function$;
+
+-- Batch accept: one reservation per order (strict — the whole batch or a
+-- clear rejection). Under-insured batches go through
+-- merchant_accept_underinsured_captain + the capped reserve below.
+CREATE OR REPLACE FUNCTION public.driver_accept_batch(p_batch_id uuid)
+ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE b public.delivery_batches%ROWTYPE; v_d uuid; o RECORD; v_total numeric := 0; v_avail numeric;
+  v_code text; v_tries integer;
+BEGIN
+  IF auth.uid() IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'UNAUTHENTICATED'); END IF;
+  SELECT id INTO v_d FROM public.drivers WHERE user_id = auth.uid();
+  IF v_d IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_A_DRIVER'); END IF;
+  SELECT * INTO b FROM public.delivery_batches WHERE id = p_batch_id FOR UPDATE;
+  IF NOT FOUND OR b.driver_id <> v_d THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND'); END IF;
+  IF b.status <> 'assigned' THEN RETURN jsonb_build_object('ok', false, 'code', 'INVALID_STATE'); END IF;
+  IF NOT public._insurance_enabled() THEN RETURN jsonb_build_object('ok', true, 'insurance_disabled', true); END IF;
+  SELECT COALESCE(sum(subtotal), 0) INTO v_total FROM public.orders
+   WHERE batch_id = p_batch_id AND lower(COALESCE(payment_method, '')) = 'cash';
+  SELECT o_available INTO v_avail FROM public._driver_insurance_available(v_d);
+  IF COALESCE(v_avail, 0) < v_total AND NOT b.insurance_warning_accepted THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'INSURANCE_INSUFFICIENT',
+      'needed', v_total, 'shortfall', v_total - COALESCE(v_avail, 0));
+  END IF;
+  FOR o IN SELECT id FROM public.orders WHERE batch_id = p_batch_id
+            AND lower(COALESCE(payment_method, '')) = 'cash' ORDER BY created_at LOOP
+    IF b.insurance_warning_accepted THEN
+      PERFORM public._driver_insurance_reserve_capped(v_d, o.id, public._order_goods_value(o.id));
+    ELSE
+      IF NOT public._driver_insurance_reserve(v_d, o.id, public._order_goods_value(o.id)) THEN
+        RETURN jsonb_build_object('ok', false, 'code', 'INSURANCE_INSUFFICIENT', 'order_id', o.id);
+      END IF;
+    END IF;
+    -- 6-digit delivery code per order (§4t); batch orders may not carry
+    -- driver_id yet, so the code is generated here, not via
+    -- driver_reserve_for_order (which requires the assigned driver).
+    IF NOT EXISTS (SELECT 1 FROM public.orders WHERE id = o.id AND delivery_code IS NOT NULL) THEN
+      v_tries := 0;
+      LOOP
+        v_code := lpad((floor(random() * 900000) + 100000)::int::text, 6, '0');
+        UPDATE public.orders SET delivery_code = v_code WHERE id = o.id AND delivery_code IS NULL
+          AND NOT EXISTS (SELECT 1 FROM public.orders x WHERE x.delivery_code = v_code);
+        EXIT WHEN FOUND;
+        v_tries := v_tries + 1;
+        IF v_tries > 20 THEN RETURN jsonb_build_object('ok', false, 'code', 'CODE_GEN_FAILED'); END IF;
+      END LOOP;
+    END IF;
+  END LOOP;
+  RETURN jsonb_build_object('ok', true, 'batch_id', p_batch_id, 'goods_total', v_total);
+END;
+$function$;
+
+-- Release helper for cancellations / returns (app calls it from the cancel
+-- and return flows; the QR scan releases via _driver_insurance_release).
+CREATE OR REPLACE FUNCTION public.driver_release_insurance_for_order(p_order_id uuid)
+ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE o public.orders%ROWTYPE; v_d uuid;
+BEGIN
+  IF auth.uid() IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'UNAUTHENTICATED'); END IF;
+  SELECT * INTO o FROM public.orders WHERE id = p_order_id;
+  IF NOT FOUND THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND'); END IF;
+  SELECT id INTO v_d FROM public.drivers WHERE user_id = auth.uid();
+  IF v_d IS NOT NULL AND o.driver_id <> v_d AND NOT public._is_owner_uid(auth.uid()) THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN');
+  END IF;
+  PERFORM public._driver_insurance_release(COALESCE(v_d, o.driver_id), p_order_id);
+  RETURN jsonb_build_object('ok', true);
+END;
+$function$;
+
+-- ── §4s: trip-start QR + packaging check ───────────────────────────────────
+CREATE TABLE IF NOT EXISTS public.merchant_trip_tokens (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  merchant_id uuid NOT NULL,
+  batch_id uuid REFERENCES public.delivery_batches(id),
+  token text NOT NULL UNIQUE,
+  expires_at timestamptz NOT NULL,
+  used_at timestamptz,
+  created_by uuid NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS merchant_trip_tokens_batch_idx
+  ON public.merchant_trip_tokens (batch_id, created_at DESC);
+REVOKE ALL ON TABLE public.merchant_trip_tokens FROM PUBLIC, anon, authenticated;
+ALTER TABLE public.merchant_trip_tokens ENABLE ROW LEVEL SECURITY;
+
+CREATE OR REPLACE FUNCTION public.merchant_create_trip_token(p_batch_id uuid)
+ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE v_m uuid; b public.delivery_batches%ROWTYPE; v_tok text; v_is_staff boolean := false;
+BEGIN
+  IF auth.uid() IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'UNAUTHENTICATED'); END IF;
+  SELECT * INTO b FROM public.delivery_batches WHERE id = p_batch_id;
+  IF NOT FOUND THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND'); END IF;
+  v_m := b.merchant_id;
+  -- Authorized: the merchant owner OR staff with role cashier/branch_manager
+  -- (verification finding 3: staff auth is role-based, 442; kitchen is
+  -- EXCLUDED; no new permission code is invented). The merchant_staff table
+  -- shape (merchant_id, user_id, role) is a Gate-1 confirmation — the
+  -- information_schema guard below keeps this safe if the table is absent.
+  IF EXISTS (SELECT 1 FROM public.merchants m WHERE m.id = v_m AND m.owner_user_id = auth.uid()) THEN
+    NULL;
+  ELSIF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'merchant_staff')
+        AND EXISTS (SELECT 1 FROM public.merchant_staff s
+                     WHERE s.merchant_id = v_m AND s.user_id = auth.uid()
+                       AND s.role IN ('cashier', 'branch_manager')) THEN
+    v_is_staff := true;
+  ELSE
+    RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN');
+  END IF;
+  IF b.status NOT IN ('assigned', 'delivering') THEN RETURN jsonb_build_object('ok', false, 'code', 'INVALID_STATE'); END IF;
+  v_tok := encode(gen_random_bytes(18), 'hex');
+  INSERT INTO public.merchant_trip_tokens (merchant_id, batch_id, token, expires_at, created_by)
+  VALUES (v_m, p_batch_id, v_tok, now() + interval '10 minutes', auth.uid());
+  RETURN jsonb_build_object('ok', true, 'token', v_tok, 'expires_at', now() + interval '10 minutes');
+END;
+$function$;
+
+-- The scan is the captain's signature that the packaging is good (§4t):
+-- accepted orders start their trip, refused orders return to the merchant's
+-- queue. VERIFICATION FINDING 2 — REUSE the existing pickup machine, do NOT
+-- invent a parallel transition: each accepted order's ride is driven through
+-- public.start_trip(p_ride_id, p_driver_id, p_otp) (614, arrived→inTrip),
+-- with the 749 trip token in place of the OTP as the pickup proof; the
+-- sync_linked_delivery_order trigger (217) maps inTrip→orders 'delivering',
+-- and the customer 'delivering' notification + i18n fire automatically
+-- (135 + 495) — NO new notification is sent here, and NO direct
+-- orders.status write is made for a linked delivery (503 blocks it with
+-- USE_ASSIGNED_DELIVERY_FLOW). A batch loops its rides through the same
+-- machine. Orders with NO linked ride (no-ride deliveries) are set to
+-- 'delivering' directly. The linked-ride transition runs through start_trip
+-- with the token as the OTP proof — see the P-TRIP anchor patch below (A18
+-- RESOLVED: _verify_delivery_handoff checks only the pickup challenge code,
+-- so the patch lets a live trip token verify the pickup).
+CREATE OR REPLACE FUNCTION public.captain_confirm_trip_start(p_token text, p_accepted_order_ids uuid[])
+ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  tok public.merchant_trip_tokens%ROWTYPE; v_d uuid; v_d_user uuid; v_m_user uuid;
+  b public.delivery_batches%ROWTYPE; v_oid uuid; v_ride uuid; v_accepted integer := 0; v_refused integer := 0;
+BEGIN
+  IF auth.uid() IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'UNAUTHENTICATED'); END IF;
+  SELECT id, user_id INTO v_d, v_d_user FROM public.drivers WHERE user_id = auth.uid();
+  IF v_d IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_A_DRIVER'); END IF;
+  IF p_token IS NULL OR btrim(p_token) = '' THEN RETURN jsonb_build_object('ok', false, 'code', 'TOKEN_INVALID'); END IF;
+  SELECT * INTO tok FROM public.merchant_trip_tokens WHERE token = btrim(p_token) FOR UPDATE;
+  IF NOT FOUND THEN RETURN jsonb_build_object('ok', false, 'code', 'TOKEN_INVALID'); END IF;
+  IF tok.used_at IS NOT NULL THEN
+    RETURN jsonb_build_object('ok', true, 'already', true, 'batch_id', tok.batch_id);
+  END IF;
+  IF tok.expires_at < now() THEN RETURN jsonb_build_object('ok', false, 'code', 'TOKEN_EXPIRED'); END IF;
+  SELECT * INTO b FROM public.delivery_batches WHERE id = tok.batch_id FOR UPDATE;
+  IF NOT FOUND OR b.merchant_id <> tok.merchant_id OR b.driver_id <> v_d THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'TOKEN_INVALID');
+  END IF;
+  UPDATE public.merchant_trip_tokens SET used_at = now() WHERE id = tok.id;
+  -- Accepted orders: drive the existing rides transition (token replaces OTP);
+  -- liability transfers at the scan (§4t). The reservations already held
+  -- from acceptance (§4m) stay held until the remittance QR scan (§4n).
+  FOREACH v_oid IN ARRAY COALESCE(p_accepted_order_ids, ARRAY[]::uuid[]) LOOP
+    SELECT id INTO v_ride FROM public.rides WHERE order_id = v_oid AND driver_id = v_d;
+    IF v_ride IS NOT NULL THEN
+      PERFORM public.start_trip(v_ride, v_d, p_token);
+    ELSE
+      UPDATE public.orders SET status = 'delivering'
+       WHERE id = v_oid AND batch_id = tok.batch_id AND driver_id = v_d
+         AND NOT EXISTS (SELECT 1 FROM public.rides r WHERE r.order_id = v_oid);
+    END IF;
+    v_accepted := v_accepted + 1;
+  END LOOP;
+  -- Refused / reduced orders: back to the merchant's queue, not the captain's.
+  -- batch_id is always cleared; status returns to 'ready' only when no ride
+  -- is linked (a linked ride's status belongs to the ride flow — Gate 1
+  -- confirms the refused-order ride handling, see ASSUMPTIONS.md A11).
+  FOR v_oid IN SELECT id FROM public.orders WHERE batch_id = tok.batch_id
+                AND (p_accepted_order_ids IS NULL OR NOT (id = ANY (p_accepted_order_ids))) LOOP
+    UPDATE public.orders SET batch_id = NULL,
+      status = CASE WHEN EXISTS (SELECT 1 FROM public.rides r WHERE r.order_id = v_oid)
+                    THEN status ELSE 'ready' END
+     WHERE id = v_oid;
+    v_refused := v_refused + 1;
+  END LOOP;
+  UPDATE public.delivery_batches SET status = 'delivering', started_at = COALESCE(started_at, now())
+   WHERE id = tok.batch_id;
+  SELECT owner_user_id INTO v_m_user FROM public.merchants WHERE id = tok.merchant_id;
+  INSERT INTO public.notifications (user_id, title, body, type, data, send_push)
+  VALUES (v_m_user, 'الكابتن بدأ الرحلة', 'الكابتن بدأ الرحلة — ' || v_accepted::text || ' طلبات.' ||
+          CASE WHEN v_refused > 0 THEN ' ورفض ' || v_refused::text || ' طلبات.' ELSE '' END,
+          'trip_started', jsonb_build_object('batch_id', tok.batch_id, 'accepted', v_accepted, 'refused', v_refused), true);
+  RETURN jsonb_build_object('ok', true, 'batch_id', tok.batch_id, 'accepted', v_accepted, 'refused', v_refused);
+END;
+$function$;
+
+-- ── §4t: customer delivery code + 10 EGP no-scan penalty + refusal ────────
+-- The customer gives the 6-digit code (or shows a QR); the captain enters /
+-- scans it to confirm delivery. Consumed on first use — never works twice.
+-- Penalty trigger: at this confirmation, if no trip-start token was used
+-- for the batch, 10 EGP is deducted from the merchant's wallet AND 10 EGP
+-- from the captain's wallet (ledger kind 'trip_start_no_scan_penalty' for
+-- the captain; 'adjust' for the merchant — the 533 ledger kind list has no
+-- penalty kind, so the merchant leg posts as an audited adjust).
+CREATE OR REPLACE FUNCTION public.captain_confirm_delivery_code(p_order_id uuid, p_code text)
+ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE o public.orders%ROWTYPE; v_d uuid; v_scanned boolean; v_m_user uuid; v_d_user uuid;
+BEGIN
+  IF auth.uid() IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'UNAUTHENTICATED'); END IF;
+  SELECT id, user_id INTO v_d, v_d_user FROM public.drivers WHERE user_id = auth.uid();
+  IF v_d IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_A_DRIVER'); END IF;
+  SELECT * INTO o FROM public.orders WHERE id = p_order_id FOR UPDATE;
+  IF NOT FOUND OR o.driver_id <> v_d THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND'); END IF;
+  IF o.delivery_code IS NULL OR o.delivery_code <> btrim(COALESCE(p_code, '')) THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'INVALID_CODE');
+  END IF;
+  IF o.delivery_code_used_at IS NOT NULL THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'CODE_ALREADY_USED');
+  END IF;
+  UPDATE public.orders SET delivery_code_used_at = now() WHERE id = p_order_id;
+  -- Penalty: no trip-start scan for this batch.
+  v_scanned := false;
+  IF o.batch_id IS NOT NULL THEN
+    v_scanned := EXISTS (SELECT 1 FROM public.merchant_trip_tokens
+                          WHERE batch_id = o.batch_id AND used_at IS NOT NULL);
+  END IF;
+  IF o.batch_id IS NOT NULL AND NOT v_scanned THEN
+    PERFORM public._mwallet_post(o.merchant_id, 'adjust', -10, p_order_id,
+      'trip_start_no_scan_penalty — no trip-start QR scan', NULL);
+    PERFORM public._dwallet_post(v_d, 'trip_start_no_scan_penalty', -10, p_order_id,
+      'trip_start_no_scan_penalty — no trip-start QR scan', NULL);
+    SELECT owner_user_id INTO v_m_user FROM public.merchants WHERE id = o.merchant_id;
+    INSERT INTO public.notifications (user_id, title, body, type, data, send_push)
+    VALUES (v_m_user, 'تم خصم 10 جنيه — ما تمش مسح QR بدء الرحلة',
+            'تم خصم 10 جنيه من محفظتك عشان الكابتن ما مسحش QR بدء الرحلة.', 'trip_start_penalty',
+            jsonb_build_object('order_id', p_order_id), 'normal', true);
+    INSERT INTO public.notifications (user_id, title, body, type, data, send_push)
+    VALUES (v_d_user, 'تم خصم 10 جنيه — ما مسحتش QR بدء الرحلة',
+            'تم خصم 10 جنيه من محفظتك عشان ما مسحتش QR بدء الرحلة قبل ما تتحرك.', 'trip_start_penalty',
+            jsonb_build_object('order_id', p_order_id), 'normal', true);
+  END IF;
+  RETURN jsonb_build_object('ok', true, 'penalty_applied', (o.batch_id IS NOT NULL AND NOT v_scanned));
+END;
+$function$;
+
+-- Customer refusal of an open order (§4t): the captain's fault (he accepted
+-- it without checking) — UNLESS the merchant takes it back with no problem,
+-- in which case there is NO deduction. The admin reviews the case and calls
+-- this RPC only when the merchant refuses to take it back (or the goods are
+-- lost/spoiled): the goods value is deducted from the captain's insurance
+-- and the merchant is made whole from it. If the customer already PAID, the
+-- refund comes from the MERCHANT's insurance (§4u) via
+-- admin_settle_customer_refund_from_merchant_insurance (called separately
+-- by the admin after this RPC; the customer credit follows the existing
+-- refund flow — see A17).
+CREATE OR REPLACE FUNCTION public.admin_settle_customer_refusal(p_order_id uuid, p_amount numeric, p_reason text)
+ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE o public.orders%ROWTYPE; v_consumed numeric; v_excess numeric; v_d_user uuid; v_m_user uuid;
+BEGIN
+  IF auth.uid() IS NULL OR NOT (public._is_owner_uid(auth.uid()) OR public.is_admin()) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
+  IF p_amount IS NULL OR p_amount <= 0 THEN RETURN jsonb_build_object('ok', false, 'code', 'INVALID_AMOUNT'); END IF;
+  IF char_length(btrim(COALESCE(p_reason, ''))) < 3 THEN RETURN jsonb_build_object('ok', false, 'code', 'REASON_REQUIRED'); END IF;
+  SELECT * INTO o FROM public.orders WHERE id = p_order_id FOR UPDATE;
+  IF NOT FOUND OR o.driver_id IS NULL OR o.merchant_id IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND'); END IF;
+  v_consumed := public._driver_insurance_consume(o.driver_id, p_order_id, round(p_amount, 2));
+  v_excess := round(p_amount, 2) - v_consumed;
+  PERFORM public._merchant_cash_credit(o.merchant_id, v_consumed, p_order_id, 'customer_refusal',
+    'customer refusal — ' || public._749_clean_text(p_reason), auth.uid());
+  IF v_excess > 0 THEN
+    INSERT INTO public.notifications (user_id, title, body, type, data, priority, send_push)
+    SELECT u.id, 'نقص تأمين — حالة نزاع', 'رفض عميل: التأمين مش مغطي المبلغ (' || v_excess::text || ' جنيه).',
+           'insurance_shortfall_dispute', jsonb_build_object('driver_id', o.driver_id, 'merchant_id', o.merchant_id, 'order_id', p_order_id, 'excess', v_excess), 'high', true
+      FROM public.users u WHERE u.role = 'owner';
+  END IF;
+  -- ASSUMPTION A11: 'returned' is the refused/returned order status.
+  UPDATE public.orders SET status = 'returned' WHERE id = p_order_id;
+  PERFORM public._driver_insurance_release(o.driver_id, p_order_id);
+  SELECT user_id INTO v_d_user FROM public.drivers WHERE id = o.driver_id;
+  SELECT owner_user_id INTO v_m_user FROM public.merchants WHERE id = o.merchant_id;
+  INSERT INTO public.notifications (user_id, title, body, type, data, send_push)
+  VALUES (v_d_user, 'تم خصم من فلوس التأمين', 'تم خصم ' || v_consumed::text || ' جنيه من فلوس التأمين — الطلب كان مفتوح والعميل رفض يستلمه.',
+          'customer_refusal', jsonb_build_object('order_id', p_order_id, 'amount', v_consumed), true);
+  INSERT INTO public.notifications (user_id, title, body, type, data, send_push)
+  VALUES (v_m_user, 'تم تعويضك من فلوس تأمين الكابتن', 'تم تعويضك ' || v_consumed::text || ' جنيه من فلوس تأمين الكابتن.',
+          'customer_refusal', jsonb_build_object('order_id', p_order_id, 'amount', v_consumed), true);
+  RETURN jsonb_build_object('ok', true, 'deducted', v_consumed, 'uncovered_excess', v_excess);
+END;
+$function$;
+
+-- ── Verification finding 4: governorate ancestor walk ──────────────────────
+-- public.regions (030): types governorate/markaz/city/district/area, 27
+-- governorates seeded with deterministic UUIDs. Person region is
+-- users.region_id (nullable); drivers/merchants have NO region column.
+-- This walks parent_region_id up to the governorate ancestor (NULL when the
+-- region is unknown or the chain is broken — the resolver then falls back
+-- to the platform row).
+CREATE OR REPLACE FUNCTION public._region_governorate_id(p_region_id uuid)
+ RETURNS uuid LANGUAGE plpgsql STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE v_cur uuid := p_region_id; v_type text; v_parent uuid; v_i integer := 0;
+BEGIN
+  IF p_region_id IS NULL THEN RETURN NULL; END IF;
+  LOOP
+    SELECT type, parent_region_id INTO v_type, v_parent FROM public.regions WHERE id = v_cur;
+    IF NOT FOUND THEN RETURN NULL; END IF;
+    IF v_type = 'governorate' THEN RETURN v_cur; END IF;
+    IF v_parent IS NULL THEN RETURN NULL; END IF;
+    v_cur := v_parent;
+    v_i := v_i + 1;
+    IF v_i > 10 THEN RETURN NULL; END IF;
+  END LOOP;
+END;
+$function$;
+REVOKE ALL ON FUNCTION public._region_governorate_id(uuid) FROM PUBLIC, anon, authenticated;
+
+-- Verification finding 5 / ASSUMPTION A3: grace_hours columns are KEPT as
+-- documentation/seed source; the resolver reads grace_periods only.
+COMMENT ON COLUMN public.merchant_wallet_limits.grace_hours IS
+  '749 DEPRECATED as a live read: kept as the pre-749 seed source only; the live grace is the resolved grace in grace_periods (§4f2).';
+COMMENT ON COLUMN public.driver_wallet_limits.grace_hours IS
+  '749 DEPRECATED as a live read: kept as the pre-749 seed source only; the live grace is the resolved grace in grace_periods (§4f2).';
+
+-- ── Patches (708 anchor/replace + exactly-once guard pattern) ─────────────
+-- P-ORD: _record_order_settlement — goods to merchant, due +3h from
+-- collection, subtotal only, no model-A ledger credit for cash, no
+-- 'commission' obligation row.
+DO $p_ord$
+DECLARE
+  v_def text; v_new text;
+  v_a1 constant text := $q$        SELECT settlement_remittance_due_hours INTO v_due_hours
+          FROM public._settlement_settings();
+        v_due_hours := COALESCE(v_due_hours, 24);$q$;
+  v_r1 constant text := $q$        -- 749: fixed 3h remittance window (Q-1 DECIDED 22:21 EET, §4a).
+        -- The platform setting settlement_remittance_due_hours is no longer
+        -- used for the goods leg; it stays as a fallback only for
+        -- obligations created before 749.
+        v_due_hours := 3;$q$;
+  v_a2 constant text := $q$        v_goods_pre := GREATEST(
+          COALESCE(o.total_amount, 0) + COALESCE(o.platform_credit_applied, 0)
+          - COALESCE(o.delivery_fee, 0), 0);$q$;
+  v_r2 constant text := $q$        -- 749: goods obligation is the goods subtotal ONLY (§4b/§4n) —
+        -- never the 15 EGP delivery fee, never tips. The 395 gift is
+        -- still netted below (v_goods = v_goods_pre - v_credit).
+        v_goods_pre := GREATEST(COALESCE(o.subtotal, 0), 0);$q$;
+  v_a3 constant text := $q$            (o.driver_id, NULL, p_order_id, o.merchant_id, 'goods',
+             v_goods, v_currency,
+             CASE WHEN v_merchant_model = 'direct' THEN 'merchant' ELSE 'platform' END,
+             now() + make_interval(hours => v_due_hours))$q$;
+  v_r3 constant text := $q$            (o.driver_id, NULL, p_order_id, o.merchant_id, 'goods',
+             v_goods, v_currency,
+             'merchant',
+             COALESCE(o.cash_collected_at, now()) + interval '3 hours')$q$;
+  v_a4 constant text := $q$        IF v_merchant_model IS DISTINCT FROM 'direct' THEN$q$;
+  v_r4 constant text := $q$        -- 749: the model-A merchant_ledger credit for the goods leg STOPS
+        -- for cash goods (§4b) — the merchant receives the cash directly
+        -- from the captain, so the platform does not owe him the goods
+        -- money. The ledger stays for online/non-cash orders, unchanged.
+        IF v_merchant_model IS DISTINCT FROM 'direct' AND NOT v_is_cash THEN$q$;
+  v_a5 constant text := $q$  -- Driver-side commission on cash orders is debt until remitted.
+  IF v_is_cash AND v_driver_commission > 0 THEN
+    SELECT settlement_remittance_due_hours INTO v_due_hours
+      FROM public._settlement_settings();
+    INSERT INTO public.driver_obligations
+      (driver_id, ride_id, order_id, merchant_id, kind, amount, currency,
+       owed_to, due_at)
+    VALUES
+      (o.driver_id, NULL, p_order_id, o.merchant_id, 'commission',
+       v_driver_commission, v_currency, 'platform',
+       now() + make_interval(hours => COALESCE(v_due_hours, 24)))
+    ON CONFLICT (order_id, kind) WHERE ride_id IS NULL AND order_id IS NOT NULL DO NOTHING;
+  END IF;$q$;
+  v_r5 constant text := $q$  -- 749: the 'commission' obligation row is NO LONGER created (§4e, Q-5).
+  -- The captain no longer owes the platform a fare commission as a debt;
+  -- his commission is the 7% wallet deduction at the QR scan
+  -- (captain_confirm_remittance_qr → _dwallet_post). The platform_commissions
+  -- recorded rows above keep being written for accounting.$q$;
+BEGIN
+  v_def := pg_get_functiondef('public._record_order_settlement(uuid)'::regprocedure);
+  IF position('749: fixed 3h remittance window' in v_def) > 0 THEN
+    RAISE NOTICE '749: _record_order_settlement already patched';
+    RETURN;
+  END IF;
+  IF NOT (SELECT prosecdef FROM pg_proc WHERE oid = 'public._record_order_settlement(uuid)'::regprocedure) THEN
+    RAISE EXCEPTION '749: _record_order_settlement is not SECURITY DEFINER';
+  END IF;
+  IF (length(v_def) - length(replace(v_def, v_a1, ''))) / length(v_a1) <> 1 THEN
+    RAISE EXCEPTION '749: _record_order_settlement anchor A1 not found exactly once (body drifted)';
+  END IF;
+  IF (length(v_def) - length(replace(v_def, v_a2, ''))) / length(v_a2) <> 1 THEN
+    RAISE EXCEPTION '749: _record_order_settlement anchor A2 not found exactly once (body drifted)';
+  END IF;
+  IF (length(v_def) - length(replace(v_def, v_a3, ''))) / length(v_a3) <> 1 THEN
+    RAISE EXCEPTION '749: _record_order_settlement anchor A3 not found exactly once (body drifted)';
+  END IF;
+  IF (length(v_def) - length(replace(v_def, v_a4, ''))) / length(v_a4) <> 1 THEN
+    RAISE EXCEPTION '749: _record_order_settlement anchor A4 not found exactly once (body drifted)';
+  END IF;
+  IF (length(v_def) - length(replace(v_def, v_a5, ''))) / length(v_a5) <> 1 THEN
+    RAISE EXCEPTION '749: _record_order_settlement anchor A5 not found exactly once (body drifted)';
+  END IF;
+  v_new := replace(replace(replace(replace(replace(v_def, v_a1, v_r1), v_a2, v_r2), v_a3, v_r3), v_a4, v_r4), v_a5, v_r5);
+  EXECUTE v_new;
+  IF position('749: fixed 3h remittance window' in pg_get_functiondef('public._record_order_settlement(uuid)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '749: _record_order_settlement patch did not land';
+  END IF;
+END $p_ord$;
+
+-- P-RIDE: _record_delivery_earnings — same five changes, ride-scoped.
+DO $p_ride$
+DECLARE
+  v_def text; v_new text;
+  v_a1 constant text := $q$          SELECT settlement_remittance_due_hours INTO v_due_hours
+            FROM public._settlement_settings();
+          v_due_hours := COALESCE(v_due_hours, 24);$q$;
+  v_r1 constant text := $q$          -- 749: fixed 3h remittance window (Q-1 DECIDED 22:21 EET, §4a).
+          v_due_hours := 3;$q$;
+  v_a2 constant text := $q$          v_goods_pre := GREATEST(
+            COALESCE(v_order.total_amount, 0) + COALESCE(v_order.platform_credit_applied, 0)
+            - COALESCE(v_order.delivery_fee, 0), 0);$q$;
+  v_r2 constant text := $q$          -- 749: goods obligation is the goods subtotal ONLY (§4b/§4n) —
+          -- never the 15 EGP delivery fee, never tips. The 395 gift is
+          -- still netted below (v_goods = v_goods_pre - v_credit).
+          v_goods_pre := GREATEST(COALESCE(v_order.subtotal, 0), 0);$q$;
+  v_a3 constant text := $q$              (r.driver_id, p_ride_id, v_order.id, v_order.merchant_id, 'goods',
+               v_goods, v_currency,
+               CASE WHEN v_merchant_model = 'direct' THEN 'merchant' ELSE 'platform' END,
+               now() + make_interval(hours => v_due_hours))$q$;
+  v_r3 constant text := $q$              (r.driver_id, p_ride_id, v_order.id, v_order.merchant_id, 'goods',
+               v_goods, v_currency,
+               'merchant',
+               COALESCE(v_order.cash_collected_at, now()) + interval '3 hours')$q$;
+  v_a4 constant text := $q$          IF v_merchant_model IS DISTINCT FROM 'direct' THEN$q$;
+  v_r4 constant text := $q$          -- 749: the model-A merchant_ledger credit for the goods leg STOPS
+          -- for cash goods (§4b) — the merchant receives the cash directly
+          -- from the captain. The ledger stays for online/non-cash orders.
+          IF v_merchant_model IS DISTINCT FROM 'direct' AND NOT v_is_cash THEN$q$;
+  v_a5 constant text := $q$  -- Cash rides of any kind: the platform's driver-side commission is debt
+  -- until remitted (pure cash rides have no goods obligation).
+  IF v_is_cash AND v_driver_commission > 0 THEN
+    SELECT settlement_remittance_due_hours INTO v_due_hours
+      FROM public._settlement_settings();
+    INSERT INTO public.driver_obligations
+      (driver_id, ride_id, order_id, merchant_id, kind, amount, currency,
+       owed_to, due_at)
+    VALUES
+      (r.driver_id, p_ride_id, r.order_id, r.merchant_id, 'commission',
+       v_driver_commission, v_currency, 'platform',
+       now() + make_interval(hours => COALESCE(v_due_hours, 24)))
+    ON CONFLICT (ride_id, kind) WHERE ride_id IS NOT NULL DO NOTHING;
+  END IF;$q$;
+  v_r5 constant text := $q$  -- 749: the 'commission' obligation row is NO LONGER created (§4e, Q-5).
+  -- The captain no longer owes the platform a fare commission as a debt;
+  -- his commission is the 7% wallet deduction at the QR scan
+  -- (captain_confirm_remittance_qr → _dwallet_post). The platform_commissions
+  -- recorded rows above keep being written for accounting.$q$;
+BEGIN
+  v_def := pg_get_functiondef('public._record_delivery_earnings(uuid)'::regprocedure);
+  IF position('749: fixed 3h remittance window' in v_def) > 0 THEN
+    RAISE NOTICE '749: _record_delivery_earnings already patched';
+    RETURN;
+  END IF;
+  IF NOT (SELECT prosecdef FROM pg_proc WHERE oid = 'public._record_delivery_earnings(uuid)'::regprocedure) THEN
+    RAISE EXCEPTION '749: _record_delivery_earnings is not SECURITY DEFINER';
+  END IF;
+  IF (length(v_def) - length(replace(v_def, v_a1, ''))) / length(v_a1) <> 1 THEN
+    RAISE EXCEPTION '749: _record_delivery_earnings anchor A1 not found exactly once (body drifted)';
+  END IF;
+  IF (length(v_def) - length(replace(v_def, v_a2, ''))) / length(v_a2) <> 1 THEN
+    RAISE EXCEPTION '749: _record_delivery_earnings anchor A2 not found exactly once (body drifted)';
+  END IF;
+  IF (length(v_def) - length(replace(v_def, v_a3, ''))) / length(v_a3) <> 1 THEN
+    RAISE EXCEPTION '749: _record_delivery_earnings anchor A3 not found exactly once (body drifted)';
+  END IF;
+  IF (length(v_def) - length(replace(v_def, v_a4, ''))) / length(v_a4) <> 1 THEN
+    RAISE EXCEPTION '749: _record_delivery_earnings anchor A4 not found exactly once (body drifted)';
+  END IF;
+  IF (length(v_def) - length(replace(v_def, v_a5, ''))) / length(v_a5) <> 1 THEN
+    RAISE EXCEPTION '749: _record_delivery_earnings anchor A5 not found exactly once (body drifted)';
+  END IF;
+  v_new := replace(replace(replace(replace(replace(v_def, v_a1, v_r1), v_a2, v_r2), v_a3, v_r3), v_a4, v_r4), v_a5, v_r5);
+  EXECUTE v_new;
+  IF position('749: fixed 3h remittance window' in pg_get_functiondef('public._record_delivery_earnings(uuid)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '749: _record_delivery_earnings patch did not land';
+  END IF;
+END $p_ride$;
+
+-- P-DIRECT: _direct_commission_post — resolved merchant rate + 5% leg removed.
+DO $p_dir$
+DECLARE
+  v_def text; v_new text;
+  v_a1 constant text := $q$  v_m := round(COALESCE(o.subtotal, 0) * s.merchant_commission_pct / 100, 2);$q$;
+  v_r1 constant text := $q$  -- 749: the merchant rate is the RESOLVED three-level rate (§4f), never
+  -- the settings column (the column seeds the platform row at migration time).
+  v_m := round(COALESCE(o.subtotal, 0) * public._resolve_commission_rate('merchant', o.merchant_id, public._merchant_region(o.merchant_id)) / 100, 2);$q$;
+  v_a2 constant text := $q$  IF o.driver_id IS NOT NULL THEN
+    SELECT q.fee INTO v_base FROM public.order_delivery_quotes q WHERE q.order_id = p_order_id AND q.status = 'accepted';
+    v_base := COALESCE(v_base, o.delivery_fee, 0);
+    v_d := round(v_base * s.delivery_commission_pct / 100, 2);
+    PERFORM public._mwallet_post(o.merchant_id, 'delivery_commission', -v_d, p_order_id, 'order delivered', NULL);
+  END IF;$q$;
+  v_r2 constant text := $q$  -- 749: the 5% delivery-quote leg is REMOVED (Q-5 DECIDED 00:15 EET).
+  -- The merchant pays the resolved merchant rate (default 3% at the
+  -- platform level) on the subtotal ONLY.$q$;
+BEGIN
+  v_def := pg_get_functiondef('public._direct_commission_post(uuid)'::regprocedure);
+  IF position('749: the merchant rate is the RESOLVED three-level rate' in v_def) > 0 THEN
+    RAISE NOTICE '749: _direct_commission_post already patched';
+    RETURN;
+  END IF;
+  IF NOT (SELECT prosecdef FROM pg_proc WHERE oid = 'public._direct_commission_post(uuid)'::regprocedure) THEN
+    RAISE EXCEPTION '749: _direct_commission_post is not SECURITY DEFINER';
+  END IF;
+  IF (length(v_def) - length(replace(v_def, v_a1, ''))) / length(v_a1) <> 1 THEN
+    RAISE EXCEPTION '749: _direct_commission_post anchor A1 not found exactly once (body drifted)';
+  END IF;
+  IF (length(v_def) - length(replace(v_def, v_a2, ''))) / length(v_a2) <> 1 THEN
+    RAISE EXCEPTION '749: _direct_commission_post anchor A2 not found exactly once (body drifted)';
+  END IF;
+  v_new := replace(replace(v_def, v_a1, v_r1), v_a2, v_r2);
+  EXECUTE v_new;
+  IF position('749: the merchant rate is the RESOLVED three-level rate' in pg_get_functiondef('public._direct_commission_post(uuid)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '749: _direct_commission_post patch did not land';
+  END IF;
+END $p_dir$;
+
+-- P-MWALLET: _mwallet_limits — the merchant grace now reads the resolver (§4f2).
+DO $p_mw$
+DECLARE
+  v_def text; v_new text;
+  v_a1 constant text := $q$  o_grace_hours := COALESCE(o_grace_hours, 12);
+  o_debt_cap := COALESCE(o_debt_cap, 500);$q$;
+  v_r1 constant text := $q$  o_debt_cap := COALESCE(o_debt_cap, 500);
+  -- 749: the grace is the RESOLVED three-level grace (§4f2). The
+  -- limits-table grace_hours is the pre-749 seed source only (kept as
+  -- documentation, ASSUMPTION A3) and is no longer read.
+  o_grace_hours := public._resolve_grace_hours('merchant', p_merchant, v_region);$q$;
+BEGIN
+  v_def := pg_get_functiondef('public._mwallet_limits(uuid)'::regprocedure);
+  IF position('749: the grace is the RESOLVED three-level grace' in v_def) > 0 THEN
+    RAISE NOTICE '749: _mwallet_limits already patched';
+    RETURN;
+  END IF;
+  IF (length(v_def) - length(replace(v_def, v_a1, ''))) / length(v_a1) <> 1 THEN
+    RAISE EXCEPTION '749: _mwallet_limits anchor not found exactly once (body drifted)';
+  END IF;
+  v_new := replace(v_def, v_a1, v_r1);
+  EXECUTE v_new;
+  IF position('749: the grace is the RESOLVED three-level grace' in pg_get_functiondef('public._mwallet_limits(uuid)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '749: _mwallet_limits patch did not land';
+  END IF;
+END $p_mw$;
+
+-- P-DISPATCH: _dispatch_delivery_internal — gate kept, re-aimed at the 3h
+-- merchant deadline + insurance capacity check (§4d/§4m) + withdrawal
+-- suspension (§4p). Ceiling 1000 and escalation clocks are unchanged.
+DO $p_disp$
+DECLARE
+  v_def text; v_new text;
+  v_a1 constant text := $q$  v_ceiling numeric;$q$;
+  v_r1 constant text := $q$  v_ceiling numeric;
+  v_goods_value numeric;$q$;
+  v_a2 constant text := $q$  IF v_is_cash THEN
+    SELECT settlement_driver_cash_ceiling INTO v_ceiling
+      FROM public._settlement_settings();
+    v_ceiling := COALESCE(v_ceiling, 1000);
+  END IF;$q$;
+  v_r2 constant text := $q$  IF v_is_cash THEN
+    SELECT settlement_driver_cash_ceiling INTO v_ceiling
+      FROM public._settlement_settings();
+    v_ceiling := COALESCE(v_ceiling, 1000);
+  END IF;
+  -- 749: goods value for the capacity check (§4m): the linked order's goods
+  -- subtotal (delivery fee excluded). NULL for pure rides (no goods).
+  IF v_is_cash THEN
+    SELECT COALESCE(o.subtotal, 0) INTO v_goods_value FROM public.orders o WHERE o.id = v_ride.order_id;
+  END IF;$q$;
+  v_a3 constant text := $q$      -- Settlement gate (cash only): no overdue open obligation and the
+      -- weighted open total (open=1x, disputed=0.5x) stays within the ceiling.
+      AND (
+        NOT v_is_cash
+        OR (
+          NOT EXISTS (
+            SELECT 1 FROM public.driver_obligations ob
+             WHERE ob.driver_id = d.id AND ob.status = 'open' AND ob.due_at < now()
+          )
+          AND COALESCE((
+            SELECT sum(CASE WHEN ob.status = 'open' THEN ob.amount ELSE ob.amount / 2 END)
+              FROM public.driver_obligations ob
+             WHERE ob.driver_id = d.id AND ob.status IN ('open','disputed')
+          ), 0) <= v_ceiling
+        )
+      )$q$;
+  v_r3 constant text := $q$      -- Settlement gate (cash only): no overdue open obligation and the
+      -- weighted open total (open=1x, disputed=0.5x) stays within the ceiling.
+      -- 749: the gate is KEPT and re-aimed (§4d): due_at is now the fixed
+      -- 3h merchant deadline (§4a), and a third condition is added — the
+      -- insurance capacity check (§4m): available insurance >= the order's
+      -- goods value. Under-insured captains are skipped, not blocked. When
+      -- the owner toggle is OFF, the capacity check is skipped (the dispatch
+      -- falls back to the old gate). A withdrawal-suspended captain (§4p)
+      -- is not offered cash orders.
+      AND (
+        NOT v_is_cash
+        OR (
+          NOT EXISTS (
+            SELECT 1 FROM public.driver_obligations ob
+             WHERE ob.driver_id = d.id AND ob.status = 'open' AND ob.due_at < now()
+          )
+          AND COALESCE((
+            SELECT sum(CASE WHEN ob.status = 'open' THEN ob.amount ELSE ob.amount / 2 END)
+              FROM public.driver_obligations ob
+             WHERE ob.driver_id = d.id AND ob.status IN ('open','disputed')
+          ), 0) <= v_ceiling
+          AND NOT public._driver_insurance_withdrawal_suspended(d.id)
+          AND (
+            NOT public._insurance_enabled()
+            OR v_goods_value IS NULL
+            OR (SELECT o_available FROM public._driver_insurance_available(d.id)) >= v_goods_value
+          )
+        )
+      )$q$;
+BEGIN
+  v_def := pg_get_functiondef('public._dispatch_delivery_internal(uuid,numeric,integer)'::regprocedure);
+  IF position('749: the gate is KEPT and re-aimed' in v_def) > 0 THEN
+    RAISE NOTICE '749: _dispatch_delivery_internal already patched';
+    RETURN;
+  END IF;
+  IF NOT (SELECT prosecdef FROM pg_proc WHERE oid = 'public._dispatch_delivery_internal(uuid,numeric,integer)'::regprocedure) THEN
+    RAISE EXCEPTION '749: _dispatch_delivery_internal is not SECURITY DEFINER';
+  END IF;
+  IF (length(v_def) - length(replace(v_def, v_a1, ''))) / length(v_a1) <> 1 THEN
+    RAISE EXCEPTION '749: _dispatch_delivery_internal anchor A1 not found exactly once (body drifted)';
+  END IF;
+  IF (length(v_def) - length(replace(v_def, v_a2, ''))) / length(v_a2) <> 1 THEN
+    RAISE EXCEPTION '749: _dispatch_delivery_internal anchor A2 not found exactly once (body drifted)';
+  END IF;
+  IF (length(v_def) - length(replace(v_def, v_a3, ''))) / length(v_a3) <> 1 THEN
+    RAISE EXCEPTION '749: _dispatch_delivery_internal anchor A3 not found exactly once (body drifted)';
+  END IF;
+  v_new := replace(replace(replace(v_def, v_a1, v_r1), v_a2, v_r2), v_a3, v_r3);
+  EXECUTE v_new;
+  IF position('749: the gate is KEPT and re-aimed' in pg_get_functiondef('public._dispatch_delivery_internal(uuid,numeric,integer)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '749: _dispatch_delivery_internal patch did not land';
+  END IF;
+END $p_disp$;
+
+-- P-TRIP helper: is this text a live 749 trip-start token for this ride's
+-- batch? (A18 — start_trip accepts the token as the pickup OTP proof.)
+-- Deliberately NOT checking used_at: captain_confirm_trip_start marks the
+-- token used BEFORE calling start_trip (and calls start_trip once per
+-- accepted order in the batch), so by the time this runs the token IS used.
+-- Single-use is enforced by captain_confirm_trip_start (a second call
+-- returns 'already'); the ride-status guard in start_trip stops a replayed
+-- token re-driving a transition. Expiry IS checked (10-minute tokens).
+CREATE OR REPLACE FUNCTION public._749_trip_token_ok(p_ride_id uuid, p_token text)
+ RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+  SELECT EXISTS (
+    SELECT 1 FROM public.merchant_trip_tokens t
+     JOIN public.delivery_batches b ON b.id = t.batch_id
+     JOIN public.orders o ON o.batch_id = b.id
+     JOIN public.rides r ON r.order_id = o.id
+    WHERE r.id = p_ride_id
+      AND b.driver_id = r.driver_id
+      AND t.token = btrim(p_token)
+      AND t.expires_at > now()
+  );
+$function$;
+REVOKE ALL ON FUNCTION public._749_trip_token_ok(uuid, text) FROM PUBLIC, anon, authenticated;
+
+-- P-TRIP: start_trip — the 749 trip token is the pickup proof (§4s, A18).
+-- _verify_delivery_handoff (144) checks ONLY the delivery_handoff_challenges
+-- pickup code, so without this patch the PERFORM in captain_confirm_trip_start
+-- silently discarded start_trip's INVALID_OR_LOCKED_PICKUP_CODE and a linked
+-- ride never went inTrip (the customer never saw 'delivering'). The token is
+-- checked FIRST so a valid scan never touches (or locks) the challenge row.
+-- The 706 price guard above the pickup check is untouched.
+DO $p_trip$
+DECLARE
+  v_def text; v_new text;
+  v_a1 constant text := $q$  IF NOT public._verify_delivery_handoff(p_ride_id,'pickup',p_otp) THEN
+    RETURN jsonb_build_object('success',false,'reason','INVALID_OR_LOCKED_PICKUP_CODE');
+  END IF;$q$;
+  v_r1 constant text := $q$  -- 749: the trip-start QR token is the pickup proof for batched orders
+  -- (A18): a live merchant_trip_tokens token for this ride's batch verifies
+  -- the pickup exactly like the delivery-handoff challenge code — the token
+  -- replaces the OTP. The token is checked FIRST so a valid scan never
+  -- touches (or locks) the challenge row. Single-use is enforced by
+  -- captain_confirm_trip_start (it marks the token used before calling
+  -- start_trip; a second call returns 'already'), and the ride-status
+  -- guard above stops a replayed token re-driving a transition. The 706
+  -- price guard above is untouched.
+  IF NOT public._749_trip_token_ok(p_ride_id, p_otp)
+     AND NOT public._verify_delivery_handoff(p_ride_id,'pickup',p_otp) THEN
+    RETURN jsonb_build_object('success',false,'reason','INVALID_OR_LOCKED_PICKUP_CODE');
+  END IF;$q$;
+BEGIN
+  v_def := pg_get_functiondef('public.start_trip(uuid,uuid,text)'::regprocedure);
+  IF position('749: the trip-start QR token is the pickup proof' in v_def) > 0 THEN
+    RAISE NOTICE '749: start_trip already patched';
+    RETURN;
+  END IF;
+  IF NOT (SELECT prosecdef FROM pg_proc WHERE oid = 'public.start_trip(uuid,uuid,text)'::regprocedure) THEN
+    RAISE EXCEPTION '749: start_trip is not SECURITY DEFINER';
+  END IF;
+  IF (length(v_def) - length(replace(v_def, v_a1, ''))) / length(v_a1) <> 1 THEN
+    RAISE EXCEPTION '749: start_trip anchor A1 not found exactly once (body drifted)';
+  END IF;
+  v_new := replace(v_def, v_a1, v_r1);
+  EXECUTE v_new;
+  IF position('749: the trip-start QR token is the pickup proof' in pg_get_functiondef('public.start_trip(uuid,uuid,text)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '749: start_trip patch did not land';
+  END IF;
+END $p_trip$;
+
+-- ── Grants (client RPCs; owner/admin gates live inside the functions) ─────
+DO $$
+DECLARE f text;
+BEGIN
+  FOREACH f IN ARRAY ARRAY[
+    'owner_set_insurance_enabled(boolean,text)','owner_set_insurance_minimums(numeric,numeric)',
+    'owner_set_commission_rate(text,text,uuid,numeric,text)','owner_set_platform_rate(text,numeric,text)',
+    'owner_set_governorate_rate(text,uuid,numeric,text)','owner_set_individual_rate(text,uuid,numeric,text)',
+    'owner_set_grace_hours(text,text,uuid,integer,text)','owner_set_platform_grace(text,integer,text)',
+    'owner_set_region_grace(text,uuid,integer,text)','owner_set_individual_grace(text,uuid,integer,text)',
+    'driver_accepting_orders(uuid)','driver_request_commission_topup(numeric,text,text)',
+    'admin_review_driver_commission_topup(uuid,boolean,text)','owner_unlock_driver(uuid,text)',
+    'owner_adjust_driver_commission_account(uuid,numeric,text)','owner_set_driver_wallet_limits(uuid,integer,numeric)',
+    'driver_insurance_topup_request(numeric,text,text)','owner_review_driver_insurance_topup(uuid,boolean,text)',
+    'admin_review_driver_insurance_withdraw(uuid,boolean,text)','driver_record_tip(uuid,numeric,text)',
+    'driver_request_remittance_extension(uuid)','merchant_create_remittance_token(numeric)',
+    'captain_confirm_remittance_qr(text)','merchant_stop_remittance(uuid,numeric,text,text)',
+    'admin_settle_from_insurance(uuid,text)','request_insurance_settlement(timestamptz,text)',
+    'owner_decide_settlement_request(uuid,text,text,text)','edit_settlement_request_number(uuid,text)',
+    'merchant_insurance_status(uuid)','merchant_insurance_topup_request(numeric,text,text)',
+    'owner_review_merchant_insurance_topup(uuid,boolean,text)','admin_review_merchant_insurance_withdraw(uuid,boolean,text)',
+    'admin_settle_customer_refund_from_merchant_insurance(uuid,numeric,text)',
+    'merchant_create_delivery_batch(uuid[],uuid)','merchant_accept_underinsured_captain(uuid,uuid)',
+    'driver_reserve_for_order(uuid)','driver_accept_batch(uuid)','driver_release_insurance_for_order(uuid)',
+    'merchant_create_trip_token(uuid)','captain_confirm_trip_start(text,uuid[])',
+    'captain_confirm_delivery_code(uuid,text)','admin_settle_customer_refusal(uuid,numeric,text)'] LOOP
+    EXECUTE format('REVOKE ALL ON FUNCTION public.%s FROM PUBLIC, anon', f);
+    EXECUTE format('GRANT EXECUTE ON FUNCTION public.%s TO authenticated', f);
+  END LOOP;
+END $$;
+REVOKE ALL ON FUNCTION public._driver_wallet_notify_sweep() FROM PUBLIC, anon, authenticated;
+
+-- ── Seeds ──────────────────────────────────────────────────────────────────
+-- Commission rates (platform level): captain 7%, merchant 3% (repo seed
+-- values confirmed, 049: driver 7.00, merchant 3.00 — verification finding 7;
+-- live values are unreadable via anon and must be confirmed at Gate 1 via
+-- the admin panel / DB holder). The 5% leg is NOT seeded. set_by is the zero
+-- UUID for seed rows (no owner uid exists at migration time).
+INSERT INTO public.commission_rates (scope, entity_type, entity_id, rate_pct, set_by, reason)
+SELECT 'platform', 'driver', NULL, 7, '00000000-0000-0000-0000-000000000000'::uuid, 'migration 749 seed'
+WHERE NOT EXISTS (SELECT 1 FROM public.commission_rates WHERE scope = 'platform' AND entity_type = 'driver' AND entity_id IS NULL);
+INSERT INTO public.commission_rates (scope, entity_type, entity_id, rate_pct, set_by, reason)
+SELECT 'platform', 'merchant', NULL, 3, '00000000-0000-0000-0000-000000000000'::uuid, 'migration 749 seed'
+WHERE NOT EXISTS (SELECT 1 FROM public.commission_rates WHERE scope = 'platform' AND entity_type = 'merchant' AND entity_id IS NULL);
+-- Grace periods: platform global default 12h (Q-2 DECIDED 00:32 EET).
+INSERT INTO public.grace_periods (scope, entity_type, entity_id, grace_hours, set_by, reason)
+SELECT 'platform', NULL, NULL, 12, '00000000-0000-0000-0000-000000000000'::uuid, 'migration 749 seed — Q-2 default 12h'
+WHERE NOT EXISTS (SELECT 1 FROM public.grace_periods WHERE scope = 'platform' AND entity_type IS NULL AND entity_id IS NULL);
+-- Legacy per-region grace rows: only merchant_wallet_limits exists live
+-- (finding 5 — only seeded row is (NULL, 12, 500); driver_wallet_limits is
+-- created by this migration). Seed whatever per-region rows exist; the DB
+-- holder must list live per-region rows at Gate 1.
+INSERT INTO public.grace_periods (scope, entity_type, entity_id, grace_hours, set_by, reason)
+SELECT 'region', 'merchant', region_id, grace_hours, '00000000-0000-0000-0000-000000000000'::uuid, 'seeded from merchant_wallet_limits (749)'
+FROM public.merchant_wallet_limits WHERE region_id IS NOT NULL
+ON CONFLICT (scope, (COALESCE(entity_type, '')), (COALESCE(entity_id, '00000000-0000-0000-0000-000000000000'::uuid))) DO NOTHING;
+
+-- ── Postcheck ──────────────────────────────────────────────────────────────
+DO $post$
+DECLARE v_def text;
+BEGIN
+  IF position('749: fixed 3h remittance window' in pg_get_functiondef('public._record_order_settlement(uuid)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '749 postcheck: _record_order_settlement patch missing';
+  END IF;
+  IF position('749: fixed 3h remittance window' in pg_get_functiondef('public._record_delivery_earnings(uuid)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '749 postcheck: _record_delivery_earnings patch missing';
+  END IF;
+  IF position('Driver-side commission on cash orders is debt until remitted' in pg_get_functiondef('public._record_order_settlement(uuid)'::regprocedure)) > 0 THEN
+    RAISE EXCEPTION '749 postcheck: _record_order_settlement still creates the commission obligation';
+  END IF;
+  IF position('Cash rides of any kind: the platform''s driver-side commission is debt' in pg_get_functiondef('public._record_delivery_earnings(uuid)'::regprocedure)) > 0 THEN
+    RAISE EXCEPTION '749 postcheck: _record_delivery_earnings still creates the commission obligation';
+  END IF;
+  IF position('749: the merchant rate is the RESOLVED three-level rate' in pg_get_functiondef('public._direct_commission_post(uuid)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '749 postcheck: _direct_commission_post patch missing';
+  END IF;
+  IF position('delivery_commission'', -v_d' in pg_get_functiondef('public._direct_commission_post(uuid)'::regprocedure)) > 0 THEN
+    RAISE EXCEPTION '749 postcheck: _direct_commission_post still posts the 5% leg';
+  END IF;
+  IF position('749: the grace is the RESOLVED three-level grace' in pg_get_functiondef('public._mwallet_limits(uuid)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '749 postcheck: _mwallet_limits patch missing';
+  END IF;
+  IF position('749: the gate is KEPT and re-aimed' in pg_get_functiondef('public._dispatch_delivery_internal(uuid,numeric,integer)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '749 postcheck: _dispatch_delivery_internal patch missing';
+  END IF;
+  IF position('749: the trip-start QR token is the pickup proof' in pg_get_functiondef('public.start_trip(uuid,uuid,text)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '749 postcheck: start_trip P-TRIP patch missing';
+  END IF;
+  IF position('706: the captain cannot pick up' in pg_get_functiondef('public.start_trip(uuid,uuid,text)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '749 postcheck: 706 price guard lost in start_trip';
+  END IF;
+  IF position('708: cash settles only after the captain collects the cash' in pg_get_functiondef('public._record_order_settlement(uuid)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '749 postcheck: 708 gate lost in _record_order_settlement';
+  END IF;
+  IF position('708: cash settles only after the captain collects the cash' in pg_get_functiondef('public._record_delivery_earnings(uuid)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '749 postcheck: 708 gate lost in _record_delivery_earnings';
+  END IF;
+  IF NOT (SELECT prosecdef FROM pg_proc WHERE oid = 'public._record_order_settlement(uuid)'::regprocedure) THEN
+    RAISE EXCEPTION '749 postcheck: _record_order_settlement lost SECURITY DEFINER';
+  END IF;
+  IF NOT (SELECT prosecdef FROM pg_proc WHERE oid = 'public._record_delivery_earnings(uuid)'::regprocedure) THEN
+    RAISE EXCEPTION '749 postcheck: _record_delivery_earnings lost SECURITY DEFINER';
+  END IF;
+  IF NOT (SELECT prosecdef FROM pg_proc WHERE oid = 'public._dispatch_delivery_internal(uuid,numeric,integer)'::regprocedure) THEN
+    RAISE EXCEPTION '749 postcheck: _dispatch_delivery_internal lost SECURITY DEFINER';
+  END IF;
+  IF NOT (SELECT prosecdef FROM pg_proc WHERE oid = 'public._direct_commission_post(uuid)'::regprocedure) THEN
+    RAISE EXCEPTION '749 postcheck: _direct_commission_post lost SECURITY DEFINER';
+  END IF;
+  -- Seeds resolve to the decided defaults.
+  IF public._resolve_commission_rate('driver', NULL, NULL) <> 7 THEN
+    RAISE EXCEPTION '749 postcheck: platform driver rate is not 7';
+  END IF;
+  IF public._resolve_commission_rate('merchant', NULL, NULL) <> 3 THEN
+    RAISE EXCEPTION '749 postcheck: platform merchant rate is not 3';
+  END IF;
+  IF public._resolve_grace_hours(NULL, NULL, NULL) <> 12 THEN
+    RAISE EXCEPTION '749 postcheck: platform grace is not 12';
+  END IF;
+  IF NOT public._insurance_enabled() THEN
+    RAISE EXCEPTION '749 postcheck: insurance toggle is not ON by default';
+  END IF;
+  -- New objects exist.
+  IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'aa_driver_lock_rides') THEN
+    RAISE EXCEPTION '749 postcheck: aa_driver_lock_rides trigger missing';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'aa_driver_lock_orders') THEN
+    RAISE EXCEPTION '749 postcheck: aa_driver_lock_orders trigger missing';
+  END IF;
+  IF to_regprocedure('public.captain_confirm_remittance_qr(text)') IS NULL THEN
+    RAISE EXCEPTION '749 postcheck: captain_confirm_remittance_qr missing';
+  END IF;
+  IF to_regprocedure('public.merchant_stop_remittance(uuid,numeric,text,text)') IS NULL THEN
+    RAISE EXCEPTION '749 postcheck: merchant_stop_remittance missing';
+  END IF;
+  IF to_regprocedure('public.request_insurance_settlement(timestamptz,text)') IS NULL THEN
+    RAISE EXCEPTION '749 postcheck: request_insurance_settlement missing';
+  END IF;
+  IF to_regprocedure('public.captain_confirm_trip_start(text,uuid[])') IS NULL THEN
+    RAISE EXCEPTION '749 postcheck: captain_confirm_trip_start missing';
+  END IF;
+  IF to_regprocedure('public._749_trip_token_ok(uuid,text)') IS NULL THEN
+    RAISE EXCEPTION '749 postcheck: _749_trip_token_ok missing';
+  END IF;
+  RAISE NOTICE '749 postcheck: OK — settlement fix applied (ADR-170)';
+END $post$;

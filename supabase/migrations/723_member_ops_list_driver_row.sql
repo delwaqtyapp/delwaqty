@@ -1,4 +1,4 @@
--- 721: the drivers filter must match the driver row, not only the account
+-- 723: the drivers filter must match the driver row, not only the account
 -- role (R4-05).
 --
 -- The dashboard counts 5 drivers (rows in the drivers table), but the
@@ -16,7 +16,7 @@
 --
 -- Method: in-place anchor patch of the live body (as 652 does): exact anchor
 -- checked, drift aborts, re-runnable no-op. Rollback:
--- supabase/rollback/721_member_ops_list_driver_row_rollback.sql
+-- supabase/rollback/723_member_ops_list_driver_row_rollback.sql
 -- No top-level BEGIN/COMMIT here (the applier wraps the batch).
 
 DO $a0$
@@ -29,18 +29,18 @@ BEGIN
   END IF;
 END $a0$;
 
-CREATE TYPE pg_temp.p721_rep AS (anchor text, replacement text, expected int);
+CREATE TYPE pg_temp.p723_rep AS (anchor text, replacement text, expected int);
 
 -- Anchor-patches the LIVE function body. Every anchor must occur exactly
 -- the expected number of times (or the patch is already in: the replacement
 -- is present and the anchor is not), else abort: reconcile drift first.
-CREATE FUNCTION pg_temp.p721_fn(p_sig text, p_reps pg_temp.p721_rep[]) RETURNS void
+CREATE FUNCTION pg_temp.p723_fn(p_sig text, p_reps pg_temp.p723_rep[]) RETURNS void
 LANGUAGE plpgsql AS $f$
 DECLARE
   v_oid regprocedure := to_regprocedure(p_sig);
-  v_def text; v_new text; r pg_temp.p721_rep; n int; m int;
+  v_def text; v_new text; r pg_temp.p723_rep; n int; m int;
 BEGIN
-  IF v_oid IS NULL THEN RAISE EXCEPTION '721 aborted: % missing', p_sig; END IF;
+  IF v_oid IS NULL THEN RAISE EXCEPTION '723 aborted: % missing', p_sig; END IF;
   v_def := pg_get_functiondef(v_oid);
   v_new := v_def;
   FOREACH r IN ARRAY p_reps LOOP
@@ -48,32 +48,32 @@ BEGIN
     m := (length(v_new) - length(replace(v_new, r.replacement, ''))) / length(r.replacement);
     IF m >= 1 AND (n = 0 OR position(r.anchor in r.replacement) > 0) THEN CONTINUE; END IF; -- already applied
     IF n <> r.expected THEN
-      RAISE EXCEPTION '721 aborted: anchor found % times (expected %) in %: %', n, r.expected, p_sig, left(r.anchor, 80);
+      RAISE EXCEPTION '723 aborted: anchor found % times (expected %) in %: %', n, r.expected, p_sig, left(r.anchor, 80);
     END IF;
     v_new := replace(v_new, r.anchor, r.replacement);
   END LOOP;
   IF v_new <> v_def THEN EXECUTE v_new; END IF;
 END $f$;
 
-SELECT pg_temp.p721_fn('public.member_ops_list(text,text,text,text,text,text,uuid,text,text,timestamptz,uuid,integer,integer)', ARRAY[
+SELECT pg_temp.p723_fn('public.member_ops_list(text,text,text,text,text,text,uuid,text,text,timestamptz,uuid,integer,integer)', ARRAY[
   ($a$     AND (p_role IS NULL OR u.role = p_role)$a$,
    $i$     AND (p_role IS NULL OR u.role = p_role
-          OR (p_role = 'driver' AND EXISTS (SELECT 1 FROM public.drivers d WHERE d.user_id = u.id)) /* 721 */)$i$, 1)
-]::pg_temp.p721_rep[]);
+          OR (p_role = 'driver' AND EXISTS (SELECT 1 FROM public.drivers d WHERE d.user_id = u.id)) /* 723 */)$i$, 1)
+]::pg_temp.p723_rep[]);
 
-DROP FUNCTION pg_temp.p721_fn(text, pg_temp.p721_rep[]);
-DROP TYPE pg_temp.p721_rep;
+DROP FUNCTION pg_temp.p723_fn(text, pg_temp.p723_rep[]);
+DROP TYPE pg_temp.p723_rep;
 
 DO $post$
 BEGIN
-  IF position('/* 721 */' in pg_get_functiondef('public.member_ops_list(text,text,text,text,text,text,uuid,text,text,timestamptz,uuid,integer,integer)'::regprocedure)) = 0 THEN
-    RAISE EXCEPTION '721: member_ops_list lost the driver-row clause';
+  IF position('/* 723 */' in pg_get_functiondef('public.member_ops_list(text,text,text,text,text,text,uuid,text,text,timestamptz,uuid,integer,integer)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '723: member_ops_list lost the driver-row clause';
   END IF;
   IF position('public._is_country_admin_uid(v_uid)' in pg_get_functiondef('public.member_ops_list(text,text,text,text,text,text,uuid,text,text,timestamptz,uuid,integer,integer)'::regprocedure)) = 0
      AND position('v_admin_scoped' in pg_get_functiondef('public.member_ops_list(text,text,text,text,text,text,uuid,text,text,timestamptz,uuid,integer,integer)'::regprocedure)) = 0 THEN
-    RAISE EXCEPTION '721: member_ops_list lost its scope check';
+    RAISE EXCEPTION '723: member_ops_list lost its scope check';
   END IF;
   IF NOT has_function_privilege('authenticated', 'public.member_ops_list(text,text,text,text,text,text,uuid,text,text,timestamptz,uuid,integer,integer)', 'EXECUTE') THEN
-    RAISE EXCEPTION '721: authenticated lost EXECUTE on member_ops_list';
+    RAISE EXCEPTION '723: authenticated lost EXECUTE on member_ops_list';
   END IF;
 END $post$;

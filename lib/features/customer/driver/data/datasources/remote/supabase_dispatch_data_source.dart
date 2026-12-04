@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:delwaqty/services/supabase/supabase_service.dart';
 import 'package:delwaqty/features/customer/driver/domain/entities/driver_stats.dart';
+import 'package:delwaqty/features/customer/driver/domain/entities/driver_obligation.dart';
+import 'package:delwaqty/features/customer/driver/domain/entities/receiving_account.dart';
 
 final supabaseDispatchDataSourceProvider = Provider<SupabaseDispatchDataSource>(
   (ref) {
@@ -156,6 +158,45 @@ class SupabaseDispatchDataSource {
       ),
     );
     return map['withdrawal_id'] as String? ?? '';
+  }
+
+  /// The caller's own open obligations, soonest due first (678), plus the
+  /// total open amount. Empty when the captain owes nothing.
+  Future<({List<DriverObligation> obligations, double totalOpen})>
+  getMyObligations() async {
+    final row = _checkRpc(
+      await _client.rpc(
+        'get_my_driver_obligations',
+        params: {'p_status': 'open'},
+      ),
+    );
+    final items = row['obligations'] as List? ?? const [];
+    return (
+      obligations: items
+          .map(
+            (e) =>
+                DriverObligation.fromJson(Map<String, dynamic>.from(e as Map)),
+          )
+          .toList(growable: false),
+      totalOpen: (row['total_open'] as num? ?? 0).toDouble(),
+    );
+  }
+
+  /// Platform receiving accounts for paying an open captain debt (677).
+  /// The server returns identifiers only to captains with an open
+  /// obligation; anyone else gets method/display_name only, so rows without
+  /// a number are dropped here and never shown.
+  Future<List<ReceivingAccount>> getReceivingAccounts() async {
+    final row = _checkRpc(
+      await _client.rpc('get_active_receiving_accounts', params: const {}),
+    );
+    final accounts = row['accounts'] as List? ?? const [];
+    return accounts
+        .map(
+          (e) => ReceivingAccount.fromJson(Map<String, dynamic>.from(e as Map)),
+        )
+        .where((a) => a.hasNumber)
+        .toList(growable: false);
   }
 }
 

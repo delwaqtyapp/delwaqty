@@ -4520,3 +4520,27 @@ An end-to-end A-to-Z audit of the Customer App surfaced widespread state-lifecyc
 ### Consequences
 - A region or place search containing `, ( ) " % _ \` now returns literal matches instead of a 400 or a widened filter.
 - No API, UI, migration, or behaviour change beyond the escaping; CI runs the new tests.
+
+---
+
+## ADR-140: The captain gets a debts screen — open debts with due dates (R4-CAP-05)
+
+**Date:** 2026-12-04
+**Status:** Accepted
+**Deciders:** R4-CAPTAIN build team
+
+### Context
+Round 4 (captain team, live on prod 2026-12-04): no screen in the captain app reads `driver_obligations` at all. A captain learns of a debt only from one notification sent after collection; if he misses it, the debt is invisible anywhere. The test captain holds 6 open rows (153.15 EGP, first due 15:33 EET 2026-12-04).
+
+### Decision
+- New RPC `get_my_driver_obligations` (678): the caller's own open obligations, soonest due first, with amount, kind, owed_to, due date and the open total. Caller-scoped via `auth.uid()`; non-drivers get an empty list.
+- New `DriverDebtsPage` at `/driver/debts`, linked from a "My debts" tile on the dashboard: total open debt on top, one row per debt (kind, amount, due date/time, overdue badge), and the payment numbers from 677 underneath. Nothing on the page pays, chases or clears a debt.
+
+### Rationale
+- A read-only RPC keeps the debts surface minimal: no table or policy changes, no new write path, no money movement.
+- The page reuses the 677 payment-numbers display so the captain sees what he owes and where to pay it in one place. The two shared l10n keys and the `getReceivingAccounts` data-source method are byte-identical to the CAP-04 PR so either merge order stays clean.
+
+### Consequences
+- A captain can now see every open debt and its due date without waiting for a notification.
+- **Pending Verification (Environment Constraint):** The `flutter` CLI is not installed in this sandbox, so `dart format` / `flutter analyze` / `flutter test` have not been executed on these edits; CI is the authority.
+

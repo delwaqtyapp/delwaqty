@@ -694,6 +694,18 @@ class _ActionGrid extends StatelessWidget {
             ),
           ],
         ),
+        const SizedBox(height: 12),
+        Row(
+          children: [
+            Expanded(
+              child: _ActionCard(
+                icon: Icons.receipt_long_rounded,
+                label: l10n.myDebts,
+                onTap: () => context.push('/driver/debts'),
+              ),
+            ),
+          ],
+        ),
       ],
     );
   }

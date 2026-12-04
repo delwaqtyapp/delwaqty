@@ -26,8 +26,7 @@ Widget _stub(String label) {
   return Scaffold(
     body: Builder(
       builder: (context) {
-        capturedShellBodyPaddingBottom =
-            MediaQuery.paddingOf(context).bottom;
+        capturedShellBodyPaddingBottom = MediaQuery.paddingOf(context).bottom;
         return Center(child: Text(label, style: const TextStyle(fontSize: 24)));
       },
     ),

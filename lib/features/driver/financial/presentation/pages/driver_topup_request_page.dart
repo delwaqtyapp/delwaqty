@@ -9,6 +9,7 @@ import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/features/provider/financial/presentation/providers/financial_providers.dart';
+import 'package:delwaqty/features/provider/financial/presentation/widgets/receiving_account_card.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 
 class DriverTopupRequestPage extends ConsumerStatefulWidget {
@@ -153,6 +154,8 @@ class _DriverTopupRequestPageState
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
+          ReceivingAccountCard(method: _method),
+          const SizedBox(height: 12),
           TextField(
             controller: _amountController,
             keyboardType: TextInputType.number,

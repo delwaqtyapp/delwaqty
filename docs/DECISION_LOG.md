@@ -4520,3 +4520,25 @@ An end-to-end A-to-Z audit of the Customer App surfaced widespread state-lifecyc
 ### Consequences
 - A region or place search containing `, ( ) " % _ \` now returns literal matches instead of a 400 or a widened filter.
 - No API, UI, migration, or behaviour change beyond the escaping; CI runs the new tests.
+
+## ADR-141: Top-up pages show the account to send the money to (R4-02, migration 679)
+
+### Context
+The Round 4 admin test found the top-up page showing payment methods with no account number under them, so a top-up cannot be paid in practice. Three tables are involved, and the wiring was wrong in two places:
+- The numbers live in `financial_receiving_accounts` (2 active rows live, read by `get_active_receiving_accounts`), but the resolvers the top-up pages actually call — `resolve_receiver_for_account` (merchant/captain) and `resolve_topup_receivers` (customer wallet) — read ONLY `platform_receiving_accounts`, which is EMPTY (0 rows live). Both resolvers returned no receivers at all.
+- The merchant page read the receiver's numbers off the top level of `resolve_receiver_for_account`'s result, where they never are (they sit under `receiver` / `receivers`), so its card stayed hidden even if a receiver had been returned. The captain's page never showed a receiving account at all.
+
+### Decision
+- Migration 679: both resolvers fall back to the active `financial_receiving_accounts` rows, mapped to the platform shape (`method_type` ← `method`, `account_number`/`wallet_number` ← `account_identifier`), whenever `platform_receiving_accounts` has no active row. Platform rows keep precedence: the moment the owner adds platform accounts through the admin panel (owner decision #13), those are what the pages show. `CREATE OR REPLACE` only; no function signature, grant, or policy changes.
+- Dart: new shared `ReceivingAccountCard` widget (`lib/features/provider/financial/presentation/widgets/receiving_account_card.dart`) that unwraps the nested `receiver` / `receivers` shape and shows the receiver matching the selected payment method (else the first). The merchant page uses it instead of its private `_buildReceivingAccountCard` (deleted: replaced by the shared widget, same UI — AGENTS.md §12.1, superior replacement exists); the captain's page shows it first in the form. The customer wallet page already renders the receiver list correctly and is untouched.
+- The numbers themselves must be present in `financial_receiving_accounts` — the owner-confirmed receiving number (01065872071, InstaPay + Vodafone Cash) is entered from the admin side, not by this PR.
+
+### Rationale
+- One fallback in the resolvers fixes all three top-up pages at once (merchant, captain, customer wallet), instead of three separate table wirings.
+- Platform rows keep precedence, so the admin panel's platform accounts (owner decision #13) override the fallback the day they exist — no second migration needed.
+- The shared card keeps the merchant and captain pages rendering the same account card from the same code, so the two pages cannot drift apart again.
+
+### Consequences
+- Top-up pages show the account number, name, provider, and instructions for the selected method, with a copy button; when no receiver exists at all the card stays hidden as before.
+- If the owner later adds platform receiving accounts, the pages switch to them automatically.
+- ADR number note: this is ADR-141 on the assumption that #518 merges as ADR-139 and #525 as ADR-140 first; a different merge order only reorders ADRs, the numbers stay unique.

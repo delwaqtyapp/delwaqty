@@ -14,13 +14,22 @@
 --   G. A wallet_transactions row referencing a shop order blocks the purge
 --      (WALLET_MOVEMENT).
 --   H. The shop owner's user row survives the purge.
+--   I. Hide / restore (owner decision D-84 + 2026-12-05 01:31 scope
+--      resolution: both options live in 726): the is_demo_hidden column
+--      exists, NOT NULL, default false, no backfill; a non-owner gets
+--      FORBIDDEN; hiding a non-demo or missing shop is NOT_DEMO; a hidden
+--      demo shop leaves merchants_public but stays in admin_list_merchants
+--      with is_demo_hidden true; hiding twice is ALREADY_HIDDEN; restore
+--      brings it back to merchants_public; restoring a visible shop is
+--      NOT_HIDDEN; purging a hidden shop succeeds and it can never be
+--      restored afterwards.
 BEGIN;
 CREATE TEMP TABLE t726 AS SELECT gen_random_uuid() AS owner_id,
   gen_random_uuid() AS admin_id,
   gen_random_uuid() AS customer_id,
   gen_random_uuid() AS m_a_id, gen_random_uuid() AS m_b_id,
   gen_random_uuid() AS m_c_id, gen_random_uuid() AS m_d_id,
-  gen_random_uuid() AS m_e_id,
+  gen_random_uuid() AS m_e_id, gen_random_uuid() AS m_f_id,
   gen_random_uuid() AS p_a_id, gen_random_uuid() AS o_a_id,
   gen_random_uuid() AS o_c_id, gen_random_uuid() AS o_e_id,
   gen_random_uuid() AS r_a_id, gen_random_uuid() AS wtx_id,
@@ -50,10 +59,14 @@ INSERT INTO public.merchants(id, owner_user_id, name, email, type, status, is_op
     'clothing', 'active', true, 20, 0, 30, 5.0 FROM t726
   UNION ALL
   SELECT m_e_id, owner_id, 'zz726 demo E', 'zz726-owner@example.invalid',
+    'clothing', 'active', true, 20, 0, 30, 5.0 FROM t726
+  UNION ALL
+  SELECT m_f_id, owner_id, 'zz726 demo F', 'zz726-owner@example.invalid',
     'clothing', 'active', true, 20, 0, 30, 5.0 FROM t726;
 UPDATE public.merchants SET is_demo = true WHERE id IN
   (SELECT m_a_id FROM t726 UNION ALL SELECT m_c_id FROM t726
-   UNION ALL SELECT m_d_id FROM t726 UNION ALL SELECT m_e_id FROM t726);
+   UNION ALL SELECT m_d_id FROM t726 UNION ALL SELECT m_e_id FROM t726
+   UNION ALL SELECT m_f_id FROM t726);
 INSERT INTO public.products(id, merchant_id, name, price, is_available, stock_quantity)
   SELECT p_a_id, m_a_id, 'zz726 shirt', 100, true, 5 FROM t726;
 INSERT INTO public.product_inventory(product_id, merchant_id, stock_quantity)
@@ -238,6 +251,70 @@ DO $$ DECLARE t record; v jsonb; v_n int; BEGIN
   -- H. the shop owner's user row survives.
   SELECT count(*) INTO v_n FROM public.users WHERE id = t.owner_id;
   ASSERT v_n = 1, '726H: the owner user row must survive the purge';
+
+  -- I. hide / restore. Column checks run as postgres first (the
+  -- authenticated role must not be assumed to read information_schema
+  -- defaults the same way); the RPC calls then run as authenticated
+  -- with the owner / admin JWTs, exactly like sections A–G.
+  SELECT count(*) INTO v_n FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'merchants'
+      AND column_name = 'is_demo_hidden' AND is_nullable = 'NO'
+      AND column_default = 'false';
+  ASSERT v_n = 1, '726I: is_demo_hidden must exist, NOT NULL, default false';
+  SELECT count(*) INTO v_n FROM public.merchants WHERE is_demo_hidden IS TRUE;
+  ASSERT v_n = 0, '726I: no shop is hidden before anyone hides one';
+  SET LOCAL ROLE authenticated;
+  PERFORM set_config('request.jwt.claim.sub', t.admin_id::text, true);
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', t.admin_id, 'role', 'authenticated')::text, true);
+  v := public.admin_hide_demo_merchant(t.m_f_id);
+  ASSERT (v->>'code') = 'FORBIDDEN',
+    '726I: a non-owner admin must not hide a demo shop';
+  v := public.admin_restore_demo_merchant(t.m_f_id);
+  ASSERT (v->>'code') = 'FORBIDDEN',
+    '726I: a non-owner admin must not restore a demo shop';
+  PERFORM set_config('request.jwt.claim.sub', t.owner_id::text, true);
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', t.owner_id, 'role', 'authenticated')::text, true);
+  v := public.admin_hide_demo_merchant(t.m_b_id);
+  ASSERT (v->>'code') = 'NOT_DEMO',
+    '726I: hiding a non-demo shop must refuse';
+  v := public.admin_restore_demo_merchant(t.m_b_id);
+  ASSERT (v->>'code') = 'NOT_DEMO',
+    '726I: restoring a non-demo shop must refuse';
+  v := public.admin_hide_demo_merchant(gen_random_uuid());
+  ASSERT (v->>'code') = 'NOT_DEMO',
+    '726I: hiding a missing shop must refuse';
+  v := public.admin_hide_demo_merchant(t.m_f_id);
+  ASSERT (v->>'ok')::boolean AND (v->>'is_demo_hidden')::boolean,
+    '726I: the owner must be able to hide a demo shop';
+  SELECT count(*) INTO v_n FROM public.merchants_public WHERE id = t.m_f_id;
+  ASSERT v_n = 0, '726I: a hidden demo shop must not appear in merchants_public';
+  SELECT count(*) INTO v_n FROM public.admin_list_merchants(NULL, NULL)
+    WHERE id = t.m_f_id AND is_demo_hidden IS TRUE;
+  ASSERT v_n = 1, '726I: a hidden demo shop must stay in the admin list with is_demo_hidden true';
+  v := public.admin_hide_demo_merchant(t.m_f_id);
+  ASSERT (v->>'code') = 'ALREADY_HIDDEN',
+    '726I: hiding twice must refuse';
+  v := public.admin_restore_demo_merchant(t.m_f_id);
+  ASSERT (v->>'ok')::boolean AND NOT (v->>'is_demo_hidden')::boolean,
+    '726I: the owner must be able to restore a hidden demo shop';
+  SELECT count(*) INTO v_n FROM public.merchants_public WHERE id = t.m_f_id;
+  ASSERT v_n = 1, '726I: a restored demo shop must reappear in merchants_public';
+  SELECT count(*) INTO v_n FROM public.admin_list_merchants(NULL, NULL)
+    WHERE id = t.m_f_id AND is_demo_hidden IS FALSE;
+  ASSERT v_n = 1, '726I: a restored demo shop must read is_demo_hidden false in the admin list';
+  v := public.admin_restore_demo_merchant(t.m_f_id);
+  ASSERT (v->>'code') = 'NOT_HIDDEN',
+    '726I: restoring a visible shop must refuse';
+  v := public.admin_hide_demo_merchant(t.m_f_id);
+  ASSERT (v->>'ok')::boolean,
+    '726I: hiding again before the purge must succeed';
+  v := public.admin_purge_demo_merchant(t.m_f_id, 'zz726 demo F');
+  ASSERT (v->>'ok')::boolean,
+    '726I: purging a hidden demo shop must succeed';
+  v := public.admin_restore_demo_merchant(t.m_f_id);
+  ASSERT (v->>'code') = 'NOT_DEMO',
+    '726I: restoring a purged shop must refuse';
+  RESET ROLE;
 END $$;
 RESET ROLE;
 SELECT 'PASS726: demo-shop removal tool' result;

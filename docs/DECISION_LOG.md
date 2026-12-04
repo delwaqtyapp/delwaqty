@@ -4564,3 +4564,36 @@ The finding is a wording bug, not a behaviour bug: the captain's mental model ("
 ### Consequences
 - Dart-only change: no migration, no rollback, no pgTAP test.
 - **Pending Verification (Environment Constraint):** The `flutter` CLI is not installed in this sandbox, so `dart format` / `flutter analyze` / `flutter test` have not been executed on these edits; CI is the authority.
+
+---
+
+## ADR-R4-M08: The storefront save no longer sends admin-managed fields (app-only)
+
+**Date:** 2026-12-04
+**Status:** Accepted
+**Deciders:** R4-MERCHANT build team (gaps/features)
+
+### Context
+Round 4 (merchant): the delivery-fee fields are read-only in the
+storefront form, yet the save still SUBMITS them — and `update_my_storefront`
+(479) 403s the whole save when a submitted admin-managed value differs
+from the stored one. So a stale read (the admin changed a fee after the
+merchant opened the form) fails even an unrelated name/address edit. The
+same hole applied to `p_type`: the form never edits the type, it only
+re-sends the read-back value, and the guard 403s when the admin changed
+it.
+
+### Decision
+- `StorefrontNotifier.save` stops sending `p_delivery_fee`, `p_min_order`,
+  `p_delivery_time_min` and `p_type`. The 13-arg overload defaults them
+  all to NULL ("keep"), so omitting them resolves to it unambiguously
+  (the 11-arg overload has no `p_type`) and the save can never 403 on a
+  stale read. The fields stay visible (read-only) in the form.
+- No server change: the 479 guard stays exactly as it is — it still
+  protects the fields from any client that does send them.
+
+### Consequences
+- Name/address/logo/phone edits save even when the admin changed a fee
+  or the type in the meantime. The merchant can no longer change those
+  four values from this form at all — that was already true in practice
+  (read-only UI + server guard); now the save does not pretend otherwise.

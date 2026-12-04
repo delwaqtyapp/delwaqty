@@ -157,13 +157,19 @@ class StorefrontNotifier {
 
   final Ref _ref;
 
+  // R4-M08: the admin-managed fields (delivery fee, min order, delivery
+  // time, type) are read-only in the form and guarded server-side (479):
+  // sending them back fails the WHOLE save with 403 when the stored value
+  // changed since the read, even for an unrelated name/address edit.
+  // They are display-only now; the 13-arg overload defaults them to NULL
+  // ("keep"), so omitting them resolves to it unambiguously (the 11-arg
+  // overload has no p_type) and the save can never 403 on a stale read.
   Future<void> save(StorefrontData data) async {
     final client = _ref.read(supabaseClientProvider);
     await client.rpc(
       'update_my_storefront',
       params: {
         'p_name': data.name,
-        'p_type': data.type,
         'p_description': data.description,
         'p_logo_url': data.logoUrl,
         'p_cover_url': data.coverUrl,
@@ -171,9 +177,6 @@ class StorefrontNotifier {
         'p_address': data.address,
         'p_latitude': data.latitude,
         'p_longitude': data.longitude,
-        'p_delivery_fee': data.deliveryFee,
-        'p_min_order': data.minOrder,
-        'p_delivery_time_min': data.deliveryTimeMin,
       },
     );
     _ref.invalidate(storefrontProvider);

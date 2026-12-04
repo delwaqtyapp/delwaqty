@@ -332,27 +332,37 @@ void main() {
       expect(find.text('route:/merchant-dashboard/reviews'), findsOneWidget);
     });
 
-    testWidgets('loading profile fails closed but keeps dashboard and money', (
+    testWidgets('loading profile defers the guard until ready (W-012)', (
       tester,
     ) async {
+      // W-012: the capability guard applies only once the profile is ready.
+      // While it is still resolving, gated routes stay open and the pages
+      // render their own loading state; the old fail-closed redirect evicted
+      // the user mid-tour and looped onboarding. RLS/RPC remain the real
+      // enforcement; `allowsRoute` itself still fails closed (see
+      // fail_closed_test.dart).
       final (c, _) = authedContainer(ProviderProfile.loading());
       final router = await pumpApp(tester, c);
 
-      await expectBounces(tester, router, '/provider-services');
-      await expectBounces(tester, router, '/provider-orders');
-      await expectBounces(tester, router, '/provider-cashier');
+      await expectStays(tester, router, '/provider-services');
+      await expectStays(tester, router, '/provider-orders');
+      await expectStays(tester, router, '/provider-cashier');
       await expectStays(tester, router, '/merchant-dashboard');
       await expectStays(tester, router, '/provider-financial-center');
     });
 
-    testWidgets('failed profile lookup fails closed the same way', (
+    testWidgets('failed profile lookup defers the guard the same way', (
       tester,
     ) async {
+      // W-012: same as loading — the guard never applies to a profile that
+      // never becomes ready, so gated routes stay and the pages show their
+      // own loading/retry state. Enforcement once known is covered by the
+      // account-switch test below.
       final (c, _) = authedContainer(ProviderProfile.failed());
       final router = await pumpApp(tester, c);
 
-      await expectBounces(tester, router, '/provider-services');
-      await expectBounces(tester, router, '/provider-bookings');
+      await expectStays(tester, router, '/provider-services');
+      await expectStays(tester, router, '/provider-bookings');
       await expectStays(tester, router, '/merchant-dashboard');
       await expectStays(tester, router, '/provider-financial-center');
     });

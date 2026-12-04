@@ -62,7 +62,7 @@ BEGIN
   )) > 0, '685: chat_messages_guard_empty_text is not the 685 body';
   ASSERT EXISTS (
     SELECT 1 FROM pg_trigger
-      WHERE tgname = 'trg_chat_messages_guard_empty_text'
+     WHERE tgname = 'trg_chat_messages_guard_empty_text'
        AND tgrelid = 'public.chat_messages'::regclass
        AND NOT tgisinternal
   ), '685: trg_chat_messages_guard_empty_text was not created';

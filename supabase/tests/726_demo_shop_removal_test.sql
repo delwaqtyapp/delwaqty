@@ -70,8 +70,6 @@ INSERT INTO public.reviews(merchant_id, product_id, user_id, rating)
   SELECT m_a_id, p_a_id, customer_id, 5 FROM t726;
 INSERT INTO public.favorites(user_id, product_id)
   SELECT customer_id, p_a_id FROM t726;
-INSERT INTO public.merchant_ledger(merchant_id, order_id, entry_type, amount, currency)
-  SELECT m_a_id, o_a_id, 'credit', 200, 'EGP' FROM t726;
 INSERT INTO public.merchant_payout_requests(merchant_id, amount, currency, status, requested_by)
   SELECT m_a_id, 50, 'EGP', 'pending', owner_id FROM t726;
 INSERT INTO public.orders(id, user_id, merchant_id, status, payment_status, payment_method,
@@ -79,6 +77,8 @@ INSERT INTO public.orders(id, user_id, merchant_id, status, payment_status, paym
   SELECT o_a_id, customer_id, m_a_id, 'delivered', 'paid', 'cash', 200, 20, 220 FROM t726
   UNION ALL SELECT o_c_id, customer_id, m_c_id, 'pending', 'pending', 'cash', 100, 20, 120 FROM t726
   UNION ALL SELECT o_e_id, customer_id, m_e_id, 'delivered', 'paid', 'cash', 100, 20, 120 FROM t726;
+INSERT INTO public.merchant_ledger(merchant_id, order_id, entry_type, amount, currency)
+  SELECT m_a_id, o_a_id, 'credit', 200, 'EGP' FROM t726;
 INSERT INTO public.order_items(order_id, product_id, quantity, unit_price, total_price)
   SELECT o_a_id, p_a_id, 2, 100, 200 FROM t726;
 INSERT INTO public.order_tracking(order_id, status)
@@ -222,3 +222,4 @@ END $$;
 RESET ROLE;
 SELECT 'PASS726: demo-shop removal tool' result;
 ROLLBACK;
+

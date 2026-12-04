@@ -613,8 +613,14 @@ class _MerchantPosPageState extends ConsumerState<MerchantPosPage> {
                 ],
               );
             }
+            // W-007: stretch (not start) so both panes get the full body
+            // height. With `start` the panes sized to their content and the
+            // cart pane's fixed charge bar overflowed the short landscape
+            // web view by 217px. Stretched, the cart Column is exactly the
+            // body height, its Expanded ListView absorbs the slack, and the
+            // charge bar pins to the bottom.
             return Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Expanded(flex: 3, child: productsPane),
                 const VerticalDivider(width: 1),

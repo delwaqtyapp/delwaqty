@@ -4520,3 +4520,42 @@ An end-to-end A-to-Z audit of the Customer App surfaced widespread state-lifecyc
 ### Consequences
 - A region or place search containing `, ( ) " % _ \` now returns literal matches instead of a 400 or a widened filter.
 - No API, UI, migration, or behaviour change beyond the escaping; CI runs the new tests.
+
+## ADR-139: Typed POS search submit never quick-creates (R4-C08; FINDINGS R4-C07)
+
+**Date:** 2026-12-04
+
+**Status:** Accepted
+
+**Deciders:** R4-cashier build team (gaps/features)
+
+### Context
+
+In the mobile POS search field, submitting a typed value of 4+ digits
+opened the quick-create product dialog even when the cashier meant to
+search (part of a phone number, a price). The typed value was treated
+as a barcode worth creating, so a cashier looking for something ended
+up in front of a creation form. Round 4 caught it live (FINDINGS R4-C07).
+
+### Decision
+
+- Typed submit routes to `_onBarcode` only on an exact barcode match in
+  the store's products; anything else stays a search (the grid is already
+  filtered by `onChanged`).
+- Quick-create stays available from a real camera scan and from the manual
+  entry sheet in the scanner — both funnel through `_onBarcode` with a
+  scanned code, where creating an unknown barcode is the point.
+- No new strings; the change is a branch removal plus a comment.
+
+### Rationale
+
+Search and scan are different intents; conflating them made the till
+interrupt a search with a creation form. The scanner paths keep the
+day-one usability for a grocery with no catalog.
+
+### Consequences
+
+- A cashier can no longer quick-create by typing an unknown barcode into
+  search; they scan it (or use the scanner's manual entry) instead.
+- Widget test added: submitting `1234` opens no dialog and the cart
+  stays empty.

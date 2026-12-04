@@ -723,7 +723,9 @@ class OrderDriverStatusSection extends ConsumerWidget {
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
 
-    final ride = ref.watch(orderDeliveryRideProvider(order.id)).valueOrNull;
+    final ride = ref
+        .watch(orderDeliveryRideProvider(order.id))
+        .maybeWhen(data: (ride) => ride, orElse: () => null);
     final driverName = ride?.driverName?.trim();
     final hasDriver = ride?.driverId != null;
     final onWay =

@@ -1,4 +1,4 @@
--- 696: the platform app name must not be blank (R4-11).
+-- 747: the platform app name must not be blank (R4-11).
 --
 -- Round 4 admin testing found the settings page showing an empty app name:
 -- the live platform_settings row (id='default') holds app_name = ''.
@@ -18,7 +18,7 @@
 -- Method: one conditional UPDATE, re-runnable no-op. A0 refuses unless the
 -- table + column exist, the default row exists, and the column default is
 -- still 'Delwaqty' (the backfill value must match it).
--- Rollback: supabase/rollback/696_platform_settings_app_name_backfill_rollback.sql
+-- Rollback: supabase/rollback/747_platform_settings_app_name_backfill_rollback.sql
 -- No top-level BEGIN/COMMIT here (the applier wraps the batch).
 
 DO $a0$
@@ -26,15 +26,15 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM information_schema.columns
                   WHERE table_schema = 'public' AND table_name = 'platform_settings'
                     AND column_name = 'app_name' AND data_type = 'text') THEN
-    RAISE EXCEPTION '696 A0: platform_settings.app_name (text) missing';
+    RAISE EXCEPTION '747 A0: platform_settings.app_name (text) missing';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM public.platform_settings WHERE id = 'default') THEN
-    RAISE EXCEPTION '696 A0: platform_settings default row missing';
+    RAISE EXCEPTION '747 A0: platform_settings default row missing';
   END IF;
   IF position('Delwaqty' in coalesce((SELECT column_default FROM information_schema.columns
                   WHERE table_schema = 'public' AND table_name = 'platform_settings'
                     AND column_name = 'app_name'), '')) = 0 THEN
-    RAISE EXCEPTION '696 A0: app_name column default is not Delwaqty - reconcile drift first';
+    RAISE EXCEPTION '747 A0: app_name column default is not Delwaqty - reconcile drift first';
   END IF;
 END $a0$;
 
@@ -47,6 +47,6 @@ DO $post$
 BEGIN
   IF EXISTS (SELECT 1 FROM public.platform_settings
               WHERE id = 'default' AND btrim(app_name) = '') THEN
-    RAISE EXCEPTION '696: default-row app_name is still blank after the backfill';
+    RAISE EXCEPTION '747: default-row app_name is still blank after the backfill';
   END IF;
 END $post$;

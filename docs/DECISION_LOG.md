@@ -4541,15 +4541,17 @@ The finding is a wording bug, not a behaviour bug: the captain's mental model ("
 - Dart-only change: no migration, no rollback, no pgTAP test.
 - **Pending Verification (Environment Constraint):** The `flutter` CLI is not installed in this sandbox, so `dart format` / `flutter analyze` / `flutter test` have not been executed on these edits; CI is the authority.
 
+---
+
 ## ADR-149: A blank stored app name is repaired and can never render empty (R4-11)
 
 ### Context
 Round 4 admin testing found the settings page showing an empty app name: the live `platform_settings` row (`id='default'`) holds `app_name = ''`. The column DEFAULT is `'Delwaqty'` (`001_initial_schema`, which also seeds the row as `('default', 'Delwaqty', ...)`), and the settings page's F46 validation already refuses an empty name on save, so the `''` predates that validation and no save can produce it anymore — but the stored `''` is still what the page hydrates and what the app reads.
 
 ### Decision
-- SQL (migration 696): backfill the default row to `'Delwaqty'` where `btrim(app_name) = ''` (empty or whitespace-only). A custom non-blank name is never touched. One conditional UPDATE, re-runnable no-op. A0 refuses unless the table + column exist, the default row exists, and the column default is still `'Delwaqty'` (the backfill value must match it); the postcheck asserts no blank remains. Rollback restores `''` only where the value is still the backfilled `'Delwaqty'`.
+- SQL (migration 747): backfill the default row to `'Delwaqty'` where `btrim(app_name) = ''` (empty or whitespace-only). A custom non-blank name is never touched. One conditional UPDATE, re-runnable no-op. A0 refuses unless the table + column exist, the default row exists, and the column default is still `'Delwaqty'` (the backfill value must match it); the postcheck asserts no blank remains. Rollback restores `''` only where the value is still the backfilled `'Delwaqty'`.
 - Dart: the settings page `_hydrate` treats a blank `app_name` as missing and falls back to `AppConstants.appName` (`'Delwaqty'`), so a blank can never render as an empty field again even before the backfill lands. Saving then upserts the fallback, self-healing the row.
-- pgTAP test 696 stages the blank state, applies the backfill statement, asserts the repair, the re-run no-op, a custom name preserved, a whitespace-only name repaired, and the column default pinned; everything rolled back.
+- pgTAP test 747 stages the blank state, applies the backfill statement, asserts the repair, the re-run no-op, a custom name preserved, a whitespace-only name repaired, and the column default pinned; everything rolled back.
 
 ### Rationale
 - Repair at the source: the stored value is what every reader sees, so the backfill fixes the settings page and any other reader at once; the display guard covers the window before the backfill lands and any future blank.
@@ -4558,4 +4560,4 @@ Round 4 admin testing found the settings page showing an empty app name: the liv
 ### Consequences
 - The settings page shows 'Delwaqty' instead of an empty app-name field.
 - No API or behaviour change beyond the name; CI runs the new pgTAP test.
-- ADR number note: this is ADR-149 on the assumption that #590 merges as ADR-147 and #588 as ADR-148 first; a different merge order only reorders ADRs, the numbers stay unique.
+- ADR number note: ADR-149 is this PR's number per DT-15; #586 also claims 149 (R4-CAP-14) - first-to-merge wins (DT-17 C).

@@ -1,4 +1,4 @@
--- Rollback for 696_platform_settings_app_name_backfill.sql (R4-11).
+-- Rollback for 747_platform_settings_app_name_backfill.sql (R4-11).
 -- Restores the blank app_name the backfill repaired, but ONLY where the
 -- value is still the backfilled 'Delwaqty' - a custom name an admin set
 -- meanwhile is never clobbered. Re-runnable.

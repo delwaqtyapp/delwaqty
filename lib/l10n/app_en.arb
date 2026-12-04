@@ -4510,5 +4510,9 @@
   "storeShareCopied": "Link copied",
   "acceptDeliveries": "Accept deliveries",
   "acceptingDeliveries": "You accept new deliveries",
-  "notAcceptingDeliveries": "You don't accept new deliveries"
+  "notAcceptingDeliveries": "You don't accept new deliveries",
+  "restaurantSettings": "Restaurant settings",
+  "restaurantSettingsExplain": "When auto-accept is on, new cash orders are confirmed automatically without you tapping accept. Transfer, wallet and card orders still wait for your confirmation.",
+  "restaurantAutoAccept": "Auto-accept orders",
+  "restaurantAutoAcceptHelp": "Cash orders only. Transfers and cards still wait for your confirmation."
 }

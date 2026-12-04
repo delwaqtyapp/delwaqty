@@ -4520,3 +4520,25 @@ An end-to-end A-to-Z audit of the Customer App surfaced widespread state-lifecyc
 ### Consequences
 - A region or place search containing `, ( ) " % _ \` now returns literal matches instead of a 400 or a widened filter.
 - No API, UI, migration, or behaviour change beyond the escaping; CI runs the new tests.
+
+## ADR-142: A member file shows the member's real region, never the scope root (R4-04, migration 680)
+
+### Context
+The Round 4 admin test opened a merchant's file and found it written that he is in region "Egypt", while the member's real record has no region at all (26 of 28 members are regionless). Two display fields lied, in opposite ways, because they reused the permission scope instead of the member's real region:
+- `get_member_profile` returns `location.region_id` from `v_region`, which is wrapped in `_ops_scope_region` for the permission checks (NULL maps to the root region), while `region_name` comes from the preference join, which finds nothing — so the file showed `{region_id: the Egypt root, region_name: null}`.
+- `get_member_ops_profile` (the drawer behind the member file) returns `region.label` from the preference; a preference of the root region itself — the default, not a real governorate — renders as "Egypt".
+- Meanwhile the guard that decides sanctions sees the real (absent) region and refuses, so the file promised an action the admin could not take.
+
+### Decision
+- Migration 680 (in-place anchor patches of the 361 bodies, 652 pattern; drift aborts, re-runnable no-op): both RPCs now report the member's REAL region — the newest preference — and treat the root region itself as "no region" (NULL id and name / NULL region object), because the root is the default, not a place the member is in. A member with a real region (Alexandria) is unchanged.
+- Display only: every permission check keeps the scoped region (`_ops_scope_region`), so who can view or act on a member does not change. The guard side is a separate item (ADM-001 / migration 684, R4-15).
+
+### Rationale
+- The finding itself offers two cures — show "no region" honestly, or fix the guard. The guard fix is already prepared as 684; this PR does the honest-display half, so the file stops misleading the admin while 684 lands.
+- The root-as-no-region rule is the same rule the guard already uses in spirit (655: an unresolved row sits at the root); the display just stops presenting that internal default as a fact about the member.
+- Anchor patches instead of full rewrites: the bodies are large and shared with other work (R4-20's access flags live in the same function); patching only the two display fields keeps the diff reviewable and the drift check explicit.
+
+### Consequences
+- A regionless member's file shows no region (the drawer renders its existing "-" for a missing region); a root-preference member shows the same; a regioned member is unchanged.
+- If a member genuinely has only the country as their region, the file now says "no region" — that is the honest statement until a governorate is recorded for them.
+- ADR number note: this is ADR-142 on the assumption that #518 merges as ADR-139, #525 as ADR-140, and #558 as ADR-141 first; a different merge order only reorders ADRs, the numbers stay unique.

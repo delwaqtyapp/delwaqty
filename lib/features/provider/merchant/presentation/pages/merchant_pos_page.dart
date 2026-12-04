@@ -1216,5 +1216,11 @@ String posSaleErrorText(BuildContext context, Object error) {
   if (msg.contains('INVALID_QTY') || msg.contains('INVALID_QUANTITY')) {
     return l10n.posErrInvalidQty;
   }
+  if (msg.contains('MERCHANT_ACCOUNT_SUSPENDED')) {
+    return l10n.posErrMerchantAccountSuspended;
+  }
+  if (msg.contains('MERCHANT_SUSPENDED')) {
+    return l10n.posErrMerchantSuspended;
+  }
   return appErrorText(context, error);
 }

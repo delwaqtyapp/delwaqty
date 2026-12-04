@@ -12,6 +12,14 @@ final refundRequestForOrderProvider =
       (ref, orderId) => RefundRequestsApi().latestForOrder(orderId),
     );
 
+/// Server verdict on whether this order can be returned for cash (724).
+/// The app checks it before offering a return, so a food/drink order never
+/// shows a return button and the warning is shown with the real amounts.
+final cashReturnEligibilityProvider =
+    FutureProvider.family<ReturnEligibility?, String>(
+      (ref, orderId) => RefundRequestsApi().returnEligibility(orderId),
+    );
+
 /// Whether the customer can ask for a refund on this order right now. The
 /// server re-checks everything (delivered, paid, 14-day window).
 bool canRequestRefund(Order order, RefundRequest? latest) {
@@ -37,6 +45,8 @@ String refundErrorText(AppLocalizations l10n, Object e) {
   return switch (code) {
     'ALREADY_REQUESTED' => l10n.refundErrorAlready,
     'WINDOW_EXPIRED' => l10n.refundErrorWindow,
+    'FOOD_OR_DRINK' => l10n.returnFoodNotAllowed,
+    'CASH_USE_RETURN' => l10n.returnUseReturn,
     'NOT_DELIVERED' ||
     'NOT_REFUNDABLE' ||
     'TOO_MANY_REQUESTS' => l10n.refundErrorNotEligible,
@@ -57,7 +67,11 @@ class RefundRequestSection extends ConsumerStatefulWidget {
 class _RefundRequestSectionState extends ConsumerState<RefundRequestSection> {
   bool _busy = false;
 
-  Future<({String code, String? details})?> _ask(AppLocalizations l10n) {
+  Future<({String code, String? details})?> _ask(
+    AppLocalizations l10n, {
+    required bool isReturn,
+    ReturnEligibility? eligibility,
+  }) {
     var code = refundReasonCodes.first;
     final details = TextEditingController();
     return showDialog<({String code, String? details})>(
@@ -66,12 +80,26 @@ class _RefundRequestSectionState extends ConsumerState<RefundRequestSection> {
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setLocal) => GlassDialog(
           genieAsset: GenieKind.error.path,
-          title: Text(l10n.refundRequestTitle),
+          title: Text(
+            isReturn ? l10n.returnRequestTitle : l10n.refundRequestTitle,
+          ),
           content: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                if (isReturn) ...[
+                  Text(l10n.returnPolicyWarning),
+                  const SizedBox(height: 8),
+                  if (eligibility?.goodsAmount != null)
+                    Text(
+                      l10n.returnCashBackHint(
+                        (eligibility!.goodsAmount!).toStringAsFixed(2),
+                        (eligibility.deliveryFee ?? 0).toStringAsFixed(2),
+                      ),
+                    ),
+                  const SizedBox(height: 12),
+                ],
                 RadioGroup<String>(
                   groupValue: code,
                   onChanged: (v) => setLocal(() => code = v ?? code),
@@ -104,7 +132,9 @@ class _RefundRequestSectionState extends ConsumerState<RefundRequestSection> {
               onPressed: () =>
                   Navigator.of(ctx)
                       .pop((code: code, details: details.text.trim())),
-              child: Text(l10n.refundSubmit),
+              child: Text(
+                isReturn ? l10n.returnRequestTitle : l10n.refundSubmit,
+              ),
             ),
           ],
         ),
@@ -112,19 +142,39 @@ class _RefundRequestSectionState extends ConsumerState<RefundRequestSection> {
     );
   }
 
-  Future<void> _submit() async {
+  Future<void> _submit({
+    required bool isReturn,
+    ReturnEligibility? eligibility,
+  }) async {
     final l10n = AppLocalizations.of(context);
-    final picked = await _ask(l10n);
+    final picked = await _ask(
+      l10n,
+      isReturn: isReturn,
+      eligibility: eligibility,
+    );
     if (picked == null || !mounted) return;
     setState(() => _busy = true);
     try {
-      await RefundRequestsApi().request(
-        orderId: widget.order.id,
-        reasonCode: picked.code,
-        details: picked.details,
-      );
+      final api = RefundRequestsApi();
+      if (isReturn) {
+        await api.requestCashReturn(
+          orderId: widget.order.id,
+          reasonCode: picked.code,
+          details: picked.details,
+        );
+      } else {
+        await api.request(
+          orderId: widget.order.id,
+          reasonCode: picked.code,
+          details: picked.details,
+        );
+      }
       ref.invalidate(refundRequestForOrderProvider(widget.order.id));
-      if (mounted) context.showAppSnackBar(l10n.refundRequestSent);
+      if (mounted) {
+        context.showAppSnackBar(
+          isReturn ? l10n.returnRequestSent : l10n.refundRequestSent,
+        );
+      }
     } catch (e) {
       if (mounted) {
         context.showAppSnackBar(refundErrorText(l10n, e), isError: true);
@@ -132,6 +182,26 @@ class _RefundRequestSectionState extends ConsumerState<RefundRequestSection> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  String _latestText(AppLocalizations l10n, RefundRequest latest) {
+    if (latest.isReturn) {
+      return switch (latest.status) {
+        'pending' => l10n.returnStatusPending,
+        'approved' =>
+          '${l10n.returnStatusApproved} ${(latest.cashBack ?? latest.amount).toStringAsFixed(2)}'
+              '${latest.cashHanded ? ' — ${l10n.returnHanded}' : ' — ${l10n.returnAwaitingHandover}'}',
+        _ =>
+          '${l10n.refundStatusRejected}${(latest.reviewNote ?? '').isEmpty ? '' : ': ${latest.reviewNote}'}',
+      };
+    }
+    return switch (latest.status) {
+      'pending' => l10n.refundStatusPending,
+      'approved' =>
+        '${l10n.refundStatusApproved} ${(latest.approvedAmount ?? latest.amount).toStringAsFixed(2)}',
+      _ =>
+        '${l10n.refundStatusRejected}${(latest.reviewNote ?? '').isEmpty ? '' : ': ${latest.reviewNote}'}',
+    };
   }
 
   @override
@@ -145,26 +215,52 @@ class _RefundRequestSectionState extends ConsumerState<RefundRequestSection> {
         ?.value;
     final lines = <Widget>[];
     if (latest != null) {
-      final text = switch (latest.status) {
-        'pending' => l10n.refundStatusPending,
-        'approved' =>
-          '${l10n.refundStatusApproved} ${(latest.approvedAmount ?? latest.amount).toStringAsFixed(2)}',
-        _ =>
-          '${l10n.refundStatusRejected}${(latest.reviewNote ?? '').isEmpty ? '' : ': ${latest.reviewNote}'}',
-      };
       lines.add(
         Card(
           child: ListTile(
             leading: const Icon(Icons.currency_exchange_rounded),
-            title: Text(text),
+            title: Text(_latestText(l10n, latest)),
           ),
         ),
       );
     }
-    if (canRequestRefund(order, latest)) {
+    // Cash orders never refund to the wallet: the only path is a return
+    // (724). The server verdict decides whether the button shows at all, so
+    // a food/drink order shows an explanation instead of a dead button.
+    if (order.paymentMethod == 'cash') {
+      final eligibility = ref
+          .watch(cashReturnEligibilityProvider(order.id))
+          .asData
+          ?.value;
+      if (eligibility != null && latest == null) {
+        if (eligibility.eligible) {
+          lines.add(
+            OutlinedButton.icon(
+              onPressed: _busy
+                  ? null
+                  : () => _submit(isReturn: true, eligibility: eligibility),
+              icon: const Icon(Icons.keyboard_return_rounded),
+              label: Text(l10n.returnRequestTitle),
+            ),
+          );
+        } else if (eligibility.code == 'FOOD_OR_DRINK') {
+          lines.add(
+            Card(
+              child: ListTile(
+                leading: const Icon(Icons.no_food_rounded),
+                title: Text(l10n.returnFoodNotAllowed),
+              ),
+            ),
+          );
+        }
+      } else if (eligibility == null) {
+        // Still loading the verdict: the latest-request card above (if any)
+        // already shows; the button appears once the server answers.
+      }
+    } else if (canRequestRefund(order, latest)) {
       lines.add(
         OutlinedButton.icon(
-          onPressed: _busy ? null : _submit,
+          onPressed: _busy ? null : () => _submit(isReturn: false),
           icon: const Icon(Icons.currency_exchange_rounded),
           label: Text(l10n.refundRequestTitle),
         ),

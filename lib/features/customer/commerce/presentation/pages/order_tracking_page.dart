@@ -123,9 +123,10 @@ class _OrderTrackingPageState extends ConsumerState<OrderTrackingPage>
                   OrderStatus.confirmed,
                   OrderStatus.preparing,
                   OrderStatus.ready,
+                  OrderStatus.pickedUp,
                   OrderStatus.inTransit,
                 }.contains(order.status))
-                  const _DriverSection(),
+                  OrderDriverStatusSection(order: order),
               ],
             ),
           );
@@ -705,14 +706,34 @@ class _EstimatedArrivalSection extends StatelessWidget {
   }
 }
 
-class _DriverSection extends StatelessWidget {
-  const _DriverSection();
+/// Driver card on the tracking page (R4-03). The old card was a static const
+/// that always said "driver will be assigned soon", even while the live map
+/// below it showed the captain moving towards the customer. The card now
+/// reads the order's delivery ride: a known driver is shown by name with the
+/// real state, and an in-transit/picked-up order never claims the driver is
+/// "yet to be assigned" — the driver has the order by then.
+class OrderDriverStatusSection extends ConsumerWidget {
+  const OrderDriverStatusSection({super.key, required this.order});
+
+  final Order order;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
+
+    final ride = ref
+        .watch(orderDeliveryRideProvider(order.id))
+        .maybeWhen(data: (ride) => ride, orElse: () => null);
+    final driverName = ride?.driverName?.trim();
+    final hasDriver = ride?.driverId != null;
+    final onWay =
+        order.status == OrderStatus.inTransit ||
+        order.status == OrderStatus.pickedUp;
+    final statusText = hasDriver
+        ? (onWay ? l10n.driverOnWay : l10n.driverAssigned)
+        : (onWay ? l10n.driverOnWay : l10n.driverAssignedPending);
 
     return AnimatedFadeIn(
       delay: const Duration(milliseconds: 300),
@@ -749,11 +770,15 @@ class _DriverSection extends StatelessWidget {
                         ),
                         const SizedBox(height: 2),
                         Text(
-                          l10n.driverAssignedPending,
+                          statusText,
                           style: textTheme.bodyLarge?.copyWith(
                             fontWeight: FontWeight.bold,
                           ),
                         ),
+                        if (driverName != null && driverName.isNotEmpty) ...[
+                          const SizedBox(height: 2),
+                          Text(driverName, style: textTheme.bodyMedium),
+                        ],
                       ],
                     ),
                   ),

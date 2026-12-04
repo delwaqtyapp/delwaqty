@@ -4500,23 +4500,25 @@ An end-to-end A-to-Z audit of the Customer App surfaced widespread state-lifecyc
 
 ---
 
-## ADR-138: Region search uses the shared PostgREST escape helper
+## ADR-141: Tracking driver card reads the real ride state (R4-03)
 
 **Date:** 2026-12-04
 **Status:** Accepted
-**Deciders:** Approved-queue build team
+**Deciders:** R4-CUSTOMER build team
 
 ### Context
-`SupabaseRegionDataSource` had its own `_escapeLike` that backslash-escaped `%`, `_`, `,`, `(` and `)`. Backslash escaping only works inside double-quoted PostgREST strings; the region search sends unquoted `or(...)` values, so a comma or parenthesis in the user's text still split or closed the filter (guaranteed 400, or a widened filter), and `\` and `"` were not handled at all. The shared helper `escapePostgrestLike` (`lib/data/datasources/remote/postgrest_escape.dart`, already used by the merchant and product searches since #499) handles this correctly: it doubles the backslash, backslash-escapes the LIKE wildcards, and replaces the unescapable structural characters `, ( ) "` with a space. The same file's `getGeoPlaces` interpolated the raw query with no escaping at all.
+Round 4 (customer) found the tracking page contradicting itself: while the live map showed the captain moving towards the customer, the driver card above it said "سيتم تعيين السائق قريباً". `_DriverSection` in `order_tracking_page.dart` was a static const card that never read the ride or the driver, and it rendered for confirmed/preparing/ready/inTransit alike.
 
 ### Decision
-- Delete the local `_escapeLike` in `supabase_region_data_source.dart` and route both `searchRegions` and `getGeoPlaces` through the shared `escapePostgrestLike` helper.
-- Cover the wiring with captured-request tests in `test/data/datasources/remote/postgrest_escape_test.dart` (region search and geo-places search with `a,b`, `a)b`, `50%`), mirroring the merchant/product tests.
+- Replace the static `_DriverSection` with a public `OrderDriverStatusSection(order:)` that watches `orderDeliveryRideProvider(order.id)` (the same stream the rating card already uses).
+- The card shows the driver by name when one is assigned; the status line is `driverOnWay` once the order is picked up or in transit, `driverAssigned` when a driver is known but the order is still being prepared, and `driverAssignedPending` only while no driver is known and the order has not left the store.
+- The card now also renders for `pickedUp` (previously omitted although the driver has the order by then). Two new l10n keys (`driverAssigned`, `driverOnWay`) were added to both ARB files and the generated localizations.
+- No new raw colors, radii, or font sizes: the card reuses the previous layout tokens.
 
 ### Rationale
-- One escaping rule for every `or(...)` ilike search: a second local copy already drifted wrong once, and the drift was a user-input filter-injection bug.
-- `getGeoPlaces` had the same bug class with zero escaping; fixing it in the same change keeps the file consistent instead of leaving a known-bad twin behind.
+- The ride stream is the only in-app source that knows the assigned driver; the order entity itself carries no driver fields, so reading the stream (rather than adding a denormalised driver column) keeps one source of truth.
+- An in-transit order can never truthfully say the driver is "yet to be assigned": the fallback for a missing ride event in that state is "on the way", not "pending".
 
 ### Consequences
-- A region or place search containing `, ( ) " % _ \` now returns literal matches instead of a 400 or a widened filter.
-- No API, UI, migration, or behaviour change beyond the escaping; CI runs the new tests.
+- Widget tests in `test/features/commerce/presentation/order_driver_status_section_test.dart` cover all four states (in-transit without ride, in-transit with driver, confirmed without driver, preparing with driver).
+- The page still shows the pending text for confirmed/preparing/ready orders with no known driver, so no behaviour changes before assignment.

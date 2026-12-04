@@ -603,7 +603,13 @@ class AppLocalizationsAr extends AppLocalizations {
   String get deliveryStatus => 'حالة التوصيل';
 
   @override
+  String get driverAssigned => 'تم تعيين السائق';
+
+  @override
   String get driverAssignedPending => 'سيتم تعيين السائق قريباً';
+
+  @override
+  String get driverOnWay => 'السائق في الطريق إليك';
 
   @override
   String get driverSearchRetried => 'جاري البحث عن سائق مرة أخرى';

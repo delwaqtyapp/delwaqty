@@ -607,7 +607,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get deliveryStatus => 'Delivery status';
 
   @override
+  String get driverAssigned => 'Driver assigned';
+
+  @override
   String get driverAssignedPending => 'Driver will be assigned soon';
+
+  @override
+  String get driverOnWay => 'Your driver is on the way';
 
   @override
   String get driverSearchRetried => 'Searching for a driver again';

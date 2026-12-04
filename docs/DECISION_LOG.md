@@ -4520,3 +4520,28 @@ An end-to-end A-to-Z audit of the Customer App surfaced widespread state-lifecyc
 ### Consequences
 - A region or place search containing `, ( ) " % _ \` now returns literal matches instead of a 400 or a widened filter.
 - No API, UI, migration, or behaviour change beyond the escaping; CI runs the new tests.
+---
+
+## ADR-143: A problem report is visible to its reporter and routed to the owner (R4-CAP-08)
+
+**Date:** 2026-12-04
+**Status:** Accepted
+**Deciders:** R4-CAPTAIN build team
+
+### Context
+Round 4 (captain team, live on prod 2026-12-04): the captain reports a problem, sees "reported", and then nothing. His own read of `delivery_incidents` fails with 403 — RLS is enabled on the table and it has NO SELECT policy at all (and no SELECT grant for `authenticated`) — and no party is notified, so the report sits unseen. The admin queue (`list_delivery_incidents`) exists but nobody is told a report arrived.
+
+### Decision
+- A reporter SELECT policy (`reporter_user_id = auth.uid()`) plus a SELECT grant for `authenticated`: the reporter reads his own rows, nothing else.
+- New `get_my_delivery_incidents` RPC: the caller's own reports with kind, note, status and resolution, newest first. The captain app gets a "My reports" page (`/driver/incidents`) linked from the dashboard.
+- `report_delivery_incident` (681) notifies the earliest owner account with the incident kind. Resolving stays admin-only (`resolve_delivery_incident` untouched); the captain sees the resolution through the RPC above.
+- Who owns follow-up long-term is an owner question, surfaced in the PR — the owner notice is the routing until he decides; the admin queue is the second channel.
+
+### Rationale
+- The owner is the only guaranteed follower-up today; notifying him is the smallest routing that guarantees a human sees the report. The admin queue already existed and was not enough on its own because nobody was told.
+- The RPC (not direct table reads) is the app's read path, matching how the captain app reads debts/earnings; the policy exists so the read is possible at all and so no other captain can see a report.
+
+### Consequences
+- A captain can finally see his report and whether it was resolved, and with what resolution.
+- Pre-image pinned from the baseline body (md5 f922ed756d2dc09b5b81c246a003c86a, length 1271); the migration aborts on drift and the security reviewer confirms the pin against live prod before apply.
+- **Pending Verification (Environment Constraint):** The `flutter` CLI is not installed in this sandbox, so `dart format` / `flutter analyze` / `flutter test` have not been executed on these edits; CI is the authority.

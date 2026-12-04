@@ -4257,5 +4257,10 @@
   "storeShareTitle": "مشاركة المتجر",
   "storeShareScan": "امسح الكود عشان تفتح المتجر في دلوقتي",
   "storeShareCopyLink": "انسخ اللينك",
-  "storeShareCopied": "اتنسخ اللينك"
+  "storeShareCopied": "اتنسخ اللينك",
+  "myIncidents": "بلاغاتي",
+  "noIncidents": "لا توجد بلاغات",
+  "incidentOpen": "مفتوح",
+  "incidentResolved": "تمت المعالجة",
+  "incidentResolution": "المعالجة"
 }

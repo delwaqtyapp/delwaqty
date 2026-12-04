@@ -3,7 +3,8 @@
 -- Run after migration 704. Fixtures and rows roll back.
 -- Verifies: the table/columns/view/RPC exist; the weight and money ladders
 -- are enforced; one row per (product, kind, value); one default per
--- product; RLS lets only the merchant owner manage a product's units;
+-- product; RLS lets only the merchant owner manage a product's units,
+-- including a positive owner INSERT/UPDATE/DELETE as authenticated;
 -- get_my_product_units refuses strangers and anon; products_public shows
 -- active units for active merchants only and never exposes stock.
 BEGIN;
@@ -87,6 +88,12 @@ BEGIN
     RAISE EXCEPTION '12-egg carton was accepted (a carton is 30)';
   EXCEPTION WHEN check_violation THEN NULL;
   END;
+  BEGIN
+    INSERT INTO public.product_selling_units(id, product_id, unit_kind, item_count)
+      VALUES (gen_random_uuid(), p2, 'carton', NULL);
+    RAISE EXCEPTION 'carton with NULL item_count was accepted';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
 
   -- 4. Valid rows insert; one row per (product, kind, value).
   INSERT INTO public.product_selling_units(id, product_id, unit_kind, grams, is_default, sort_order)
@@ -105,6 +112,12 @@ BEGIN
     INSERT INTO public.product_selling_units(id, product_id, unit_kind, grams, is_default)
       VALUES (gen_random_uuid(), p1, 'weight', 250, true);
     RAISE EXCEPTION 'second default was accepted';
+  EXCEPTION WHEN unique_violation THEN NULL;
+  END;
+  BEGIN
+    INSERT INTO public.product_selling_units(id, product_id, unit_kind, item_count, fixed_price_egp)
+      VALUES (gen_random_uuid(), p2, 'carton', 30, 160);
+    RAISE EXCEPTION 'duplicate carton row was accepted';
   EXCEPTION WHEN unique_violation THEN NULL;
   END;
 
@@ -133,7 +146,14 @@ BEGIN
   BEGIN
     PERFORM public.get_my_product_units(p1);
     RAISE EXCEPTION 'stranger read another merchant''s units';
-  EXCEPTION WHEN raise_exception THEN NULL;
+  EXCEPTION WHEN raise_exception THEN
+    -- The sentinel above is itself raise_exception: swallow the
+    -- handler ONLY when the RPC raised the expected NOT_YOUR_PRODUCT.
+    -- A leaking RPC raises the sentinel instead, and it is re-raised
+    -- so the test fails (the old handler swallowed both).
+    IF SQLERRM <> 'NOT_YOUR_PRODUCT' THEN
+      RAISE;
+    END IF;
   END;
   IF NOT has_function_privilege(
        'authenticated', 'public.get_my_product_units(uuid)', 'EXECUTE') THEN
@@ -151,5 +171,32 @@ BEGIN
     RAISE EXCEPTION 'stranger inserted a unit row (RLS not enforced)';
   EXCEPTION WHEN insufficient_privilege THEN NULL;
   END;
+
+  -- 8. RLS: the owner CAN insert/update/delete a unit row as
+  --    authenticated (the positive write path — §3–§4 run as the
+  --    applier and bypass RLS, so they cannot prove it).
+  PERFORM set_config('request.jwt.claim.sub', cu::text, true);
+  INSERT INTO public.product_selling_units(id, product_id, unit_kind, grams, sort_order)
+    VALUES (gen_random_uuid(), p1, 'weight', 250, 3);
+  SELECT count(*) INTO v_cnt FROM public.product_selling_units
+   WHERE product_id = p1;
+  IF v_cnt <> 3 THEN
+    RAISE EXCEPTION 'owner direct read as authenticated saw % rows, expected 3', v_cnt;
+  END IF;
+  UPDATE public.product_selling_units SET sort_order = 9
+   WHERE product_id = p1 AND unit_kind = 'weight' AND grams = 250;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'owner update as authenticated touched no row';
+  END IF;
+  DELETE FROM public.product_selling_units
+   WHERE product_id = p1 AND unit_kind = 'weight' AND grams = 250;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'owner delete as authenticated removed no row';
+  END IF;
+  SELECT count(*) INTO v_cnt FROM public.product_selling_units
+   WHERE product_id = p1;
+  IF v_cnt <> 2 THEN
+    RAISE EXCEPTION 'owner delete left % rows for p1, expected 2', v_cnt;
+  END IF;
 END $$;
 ROLLBACK;

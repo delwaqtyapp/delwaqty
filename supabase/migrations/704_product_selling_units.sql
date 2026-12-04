@@ -34,6 +34,19 @@
 --      column-privilege entries to the 471 snapshot; the pin is retaken
 --      after the columns land (no products grant/policy change in 704).
 --
+-- Write path (CODE review round 2, B1/B2): the §D policy first used a
+-- subquery on products.merchant_id evaluated as the caller — 556
+-- grants authenticated SELECT (id) only on products, so every owner
+-- got 42501. The policy now uses public._product_merchant_id() (449
+-- definer helper), the exact fix 449:504-512 and 556 applied to the
+-- modifier and lead-time policies. And 704 grants SELECT/INSERT/
+-- UPDATE/DELETE explicitly: 667's default ACL gives authenticated
+-- only rxtm on a new table, so without the grant the owner-write
+-- design has no write path. The 641 RPC-only shape was NOT used:
+-- 704's design is direct owner writes gated by the RLS policy (the
+-- pgTAP test exercises INSERT/UPDATE/DELETE as authenticated), and
+-- there is no set_* RPC to route writes through.
+--
 -- Open-question defaults encoded here (flagged, owner sign-off still open
 -- on #5):
 --   (1) fish by the piece: NOT included (kilo only).
@@ -88,7 +101,7 @@ CREATE TABLE IF NOT EXISTS public.product_selling_units (
     (unit_kind = 'pack' AND item_count IS NOT NULL
       AND grams IS NULL AND amount_egp IS NULL AND liters IS NULL)
     OR
-    (unit_kind = 'carton' AND item_count = 30
+    (unit_kind = 'carton' AND item_count IS NOT NULL AND item_count = 30
       AND grams IS NULL AND amount_egp IS NULL AND liters IS NULL)
     OR
     (unit_kind = 'liter' AND liters IS NOT NULL
@@ -123,6 +136,10 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_product_selling_units_pack
   ON public.product_selling_units (product_id, item_count) WHERE unit_kind = 'pack';
 CREATE UNIQUE INDEX IF NOT EXISTS uq_product_selling_units_liter
   ON public.product_selling_units (product_id, liters) WHERE unit_kind = 'liter';
+-- A carton is always 30 items, so one carton row per product (the
+-- product_id-only key is the carton analogue of the per-kind indexes).
+CREATE UNIQUE INDEX IF NOT EXISTS uq_product_selling_units_carton
+  ON public.product_selling_units (product_id) WHERE unit_kind = 'carton';
 CREATE UNIQUE INDEX IF NOT EXISTS uq_product_selling_units_bundle_piece
   ON public.product_selling_units (product_id, unit_kind)
   WHERE unit_kind IN ('bundle', 'piece') AND label_ar IS NULL;
@@ -209,16 +226,29 @@ GRANT SELECT ON public.products_public TO anon, authenticated;
 -- ─── D. RLS on product_selling_units ───
 ALTER TABLE public.product_selling_units ENABLE ROW LEVEL SECURITY;
 
+-- The merchant lookup runs through public._product_merchant_id()
+-- (449, SECURITY DEFINER): a policy expression is evaluated as the
+-- caller, and 556 grants authenticated SELECT (id) only on products,
+-- so a subquery on products.merchant_id raises 42501 for every caller
+-- (449:504-512 and 556 fixed the same anti-pattern for modifiers and
+-- product_lead_times).
 DROP POLICY IF EXISTS product_selling_units_owner_manage
   ON public.product_selling_units;
 CREATE POLICY product_selling_units_owner_manage
   ON public.product_selling_units
   FOR ALL
   TO authenticated
-  USING (public.is_merchant_owner(
-    (SELECT merchant_id FROM public.products WHERE id = product_id)))
-  WITH CHECK (public.is_merchant_owner(
-    (SELECT merchant_id FROM public.products WHERE id = product_id)));
+  USING (public.is_merchant_owner(public._product_merchant_id(product_id)))
+  WITH CHECK (public.is_merchant_owner(public._product_merchant_id(product_id)));
+
+-- Write grants (B2): 667's default ACL on a new table gives
+-- authenticated only rxtm (no INSERT/UPDATE/DELETE), so the owner
+-- write path needs explicit grants; the §D policy gates them. This
+-- is the direct-write shape, NOT the 641 RPC-only shape (see
+-- header): product_selling_units has no set_* RPC, and the test
+-- exercises direct INSERT/UPDATE/DELETE as authenticated.
+REVOKE ALL ON public.product_selling_units FROM PUBLIC, anon, authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.product_selling_units TO authenticated;
 
 -- Customers never touch this table directly; they read units through
 -- products_public. No SELECT policy for other roles: the default-deny

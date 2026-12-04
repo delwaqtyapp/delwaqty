@@ -68,7 +68,7 @@ class _AdminReceivingWalletsPageState
       if (!scope.unrestricted) {
         roots = await ref.read(adminScopeRootsProvider.future);
         allowedIds = scope.regionIds;
-        if (roots.length == 1) initialRegion = roots.first;
+        if (roots?.length == 1) initialRegion = roots?.first;
       }
     } catch (_) {
       roots = const [];

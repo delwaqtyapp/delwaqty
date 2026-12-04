@@ -56,7 +56,8 @@ UPDATE public.merchants SET is_demo = true WHERE id IN
 INSERT INTO public.products(id, merchant_id, name, price, is_available, stock_quantity)
   SELECT p_a_id, m_a_id, 'zz726 shirt', 100, true, 5 FROM t726;
 INSERT INTO public.product_inventory(product_id, merchant_id, stock_quantity)
-  SELECT p_a_id, m_a_id, 5 FROM t726;
+  SELECT p_a_id, m_a_id, 5 FROM t726
+  ON CONFLICT (product_id) DO UPDATE SET stock_quantity = EXCLUDED.stock_quantity;
 INSERT INTO public.product_modifier_groups(id, product_id, name)
   SELECT gen_random_uuid(), p_a_id, 'zz726 size' FROM t726;
 INSERT INTO public.product_modifiers(product_id, name, price_adjustment)

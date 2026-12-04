@@ -13508,7 +13508,6 @@ abstract class AppLocalizations {
   /// **'Demo mark removed'**
   String get demoShopUnmarked;
 
-
   /// No description provided for @deleted.
   ///
   /// In en, this message translates to:

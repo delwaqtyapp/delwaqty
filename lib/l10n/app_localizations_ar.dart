@@ -7022,7 +7022,6 @@ class AppLocalizationsAr extends AppLocalizations {
 
   String get demoShopUnmarked => 'تم إلغاء التعليم كمتجر تجريبي';
 
-
   @override
   String get deleted => 'تم الحذف بنجاح';
 

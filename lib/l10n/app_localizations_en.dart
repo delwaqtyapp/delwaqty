@@ -7069,7 +7069,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   String get demoShopUnmarked => 'Demo mark removed';
 
-
   @override
   String get deleted => 'Deleted successfully';
 

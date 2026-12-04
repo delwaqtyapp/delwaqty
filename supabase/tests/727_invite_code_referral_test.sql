@@ -99,6 +99,11 @@ DO $$ DECLARE t record; v jsonb; v_code text; v_code2 text; v_ok boolean;
   ASSERT (v->>'invite_count')::int = 2, '727C: invite count must be 2';
   ASSERT (v->>'eligible')::boolean IS NOT TRUE, '727C: nobody ordered yet';
   -- invitee1 orders (fixture row, in-month); invitee2 still has not.
+  -- Fixture rows are written as service_role (RLS bypass): an orders
+  -- INSERT requires the row's own user, and referral rows allow no
+  -- authenticated writes at all. The jwt sub stays the inviter's, so the
+  -- referral_status() check between the inserts reads the same user.
+  PERFORM set_config('role', 'service_role', true);
   INSERT INTO public.orders(id, user_id, merchant_id, status, payment_status, payment_method,
     subtotal, delivery_fee, total_amount)
     VALUES (t.o_e1_id, t.invitee1_id, t.m_id, 'delivered', 'paid', 'cash', 100, 20, 120);
@@ -107,6 +112,9 @@ DO $$ DECLARE t record; v jsonb; v_code text; v_code2 text; v_ok boolean;
   INSERT INTO public.orders(id, user_id, merchant_id, status, payment_status, payment_method,
     subtotal, delivery_fee, total_amount)
     VALUES (gen_random_uuid(), t.invitee2_id, t.m_id, 'delivered', 'paid', 'cash', 100, 20, 120);
+  PERFORM set_config('role', 'authenticated', true);
+  PERFORM set_config('request.jwt.claim.sub', t.inviter_id::text, true);
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', t.inviter_id, 'role', 'authenticated')::text, true);
   v := public.referral_status();
   ASSERT (v->>'eligible')::boolean, '727C: all invitees ordered in-month -> eligible';
 
@@ -168,26 +176,34 @@ DO $$ DECLARE t record; v jsonb; v_code text; v_code2 text; v_ok boolean;
 
   -- ── E. window cases (separate inviters, direct rows) ───────────────
   -- E1: invitee3's only order predates joining -> does not count.
+  -- Fixture rows as service_role (see C).
+  PERFORM set_config('role', 'service_role', true);
   INSERT INTO public.referrals(inviter_id, invitee_id, code, invited_at)
     VALUES (t.inviter3_id, t.invitee3_id, 'ZZ727E', now());
   INSERT INTO public.orders(id, user_id, merchant_id, status, payment_status, payment_method,
     subtotal, delivery_fee, total_amount, created_at)
     VALUES (t.o_e3_id, t.invitee3_id, t.m_id, 'delivered', 'paid', 'cash', 100, 20, 120, now() - interval '1 day');
+  PERFORM set_config('role', 'authenticated', true);
   PERFORM set_config('request.jwt.claim.sub', t.inviter3_id::text, true);
   PERFORM set_config('request.jwt.claims', json_build_object('sub', t.inviter3_id, 'role', 'authenticated')::text, true);
   v := public.referral_status();
   ASSERT (v->>'eligible')::boolean IS NOT TRUE, '727E: a pre-joining order must not count';
   -- E2: invitee4 ordered in-month, but 40 days after joining -> window over.
+  -- Fixture rows as service_role (see C).
+  PERFORM set_config('role', 'service_role', true);
   INSERT INTO public.referrals(inviter_id, invitee_id, code, invited_at)
     VALUES (t.inviter4_id, t.invitee4_id, 'ZZ727F', now() - interval '40 days');
   INSERT INTO public.orders(id, user_id, merchant_id, status, payment_status, payment_method,
     subtotal, delivery_fee, total_amount, created_at)
     VALUES (t.o_e4_id, t.invitee4_id, t.m_id, 'delivered', 'paid', 'cash', 100, 20, 120, now() - interval '35 days');
+  PERFORM set_config('role', 'authenticated', true);
   PERFORM set_config('request.jwt.claim.sub', t.inviter4_id::text, true);
   PERFORM set_config('request.jwt.claims', json_build_object('sub', t.inviter4_id, 'role', 'authenticated')::text, true);
   v := public.referral_status();
   ASSERT (v->>'eligible')::boolean IS NOT TRUE, '727E: window over after 30 days';
   -- E3: invitee2b joined 40 days ago and ordered 35 days after joining.
+  -- Fixture rows as service_role (see C).
+  PERFORM set_config('role', 'service_role', true);
   INSERT INTO public.referrals(inviter_id, invitee_id, code, invited_at)
     VALUES (t.inviter2_id, t.invitee2a_id, 'ZZ727G', now() - interval '10 days'),
            (t.inviter2_id, t.invitee2b_id, 'ZZ727G', now() - interval '40 days');
@@ -197,6 +213,7 @@ DO $$ DECLARE t record; v jsonb; v_code text; v_code2 text; v_ok boolean;
   INSERT INTO public.orders(id, user_id, merchant_id, status, payment_status, payment_method,
     subtotal, delivery_fee, total_amount, created_at)
     VALUES (t.o_e2b_id, t.invitee2b_id, t.m_id, 'delivered', 'paid', 'cash', 100, 20, 120, now() - interval '5 days');
+  PERFORM set_config('role', 'authenticated', true);
   PERFORM set_config('request.jwt.claim.sub', t.inviter2_id::text, true);
   PERFORM set_config('request.jwt.claims', json_build_object('sub', t.inviter2_id, 'role', 'authenticated')::text, true);
   v := public.referral_status();
@@ -213,6 +230,8 @@ DO $$ DECLARE t record; v jsonb; v_code text; v_code2 text; v_ok boolean;
   -- ── F. first-50 cap (last: it re-ranks the test inviter past 50) ────
   -- inviter5 is fresh (window open, week unused, invitee ordered in-month):
   -- the ONLY thing standing between them and the benefit is the cap.
+  -- Fixture rows as service_role (see C).
+  PERFORM set_config('role', 'service_role', true);
   FOR i IN 1..50 LOOP
     v_loop_inv := gen_random_uuid();
     v_loop_inee := gen_random_uuid();
@@ -222,6 +241,7 @@ DO $$ DECLARE t record; v jsonb; v_code text; v_code2 text; v_ok boolean;
       subtotal, delivery_fee, total_amount)
       VALUES (gen_random_uuid(), v_loop_inee, t.m_id, 'delivered', 'paid', 'cash', 100, 20, 120);
   END LOOP;
+  PERFORM set_config('role', 'authenticated', true);
   PERFORM set_config('request.jwt.claim.sub', t.inviter5_id::text, true);
   PERFORM set_config('request.jwt.claims', json_build_object('sub', t.inviter5_id, 'role', 'authenticated')::text, true);
   v_code2 := public.get_or_create_referral_code();

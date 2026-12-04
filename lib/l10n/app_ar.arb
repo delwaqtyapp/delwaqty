@@ -479,6 +479,22 @@
   "percentageOff": "خصم {value}%",
   "fixedOff": "خصم {amount} {currency}",
   "deliveryZones": "مناطق التوصيل",
+  "addDeliveryZone": "أضف منطقة توصيل",
+  "editDeliveryZone": "تعديل منطقة التوصيل",
+  "zoneName": "اسم المنطقة",
+  "zoneRadiusKm": "نطاق التوصيل (كم)",
+  "zoneSaved": "تم حفظ المنطقة",
+  "zoneDeleted": "تم حذف المنطقة",
+  "zoneDefaultNote": "الافتراضي للمنصة: {km} كم. الطلبات خارج مناطقك تخضع لهذا الحد.",
+  "@zoneDefaultNote": {
+    "placeholders": {
+      "km": {
+        "type": "int"
+      }
+    }
+  },
+  "estimatedMinutesLabel": "الوقت التقديري (دقيقة)",
+  "invalidNumber": "أدخل رقمًا صحيحًا",
   "deliversTo": "يوصل إلى",
   "zoneDeliveryFee": "التوصيل: {fee} {currency}",
   "zoneMinOrder": "الحد الأدنى: {amount} {currency}",

@@ -2810,6 +2810,60 @@ abstract class AppLocalizations {
   /// **'Delivery Zones'**
   String get deliveryZones;
 
+  /// No description provided for @addDeliveryZone.
+  ///
+  /// In en, this message translates to:
+  /// **'Add delivery zone'**
+  String get addDeliveryZone;
+
+  /// No description provided for @editDeliveryZone.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit delivery zone'**
+  String get editDeliveryZone;
+
+  /// No description provided for @zoneName.
+  ///
+  /// In en, this message translates to:
+  /// **'Zone name'**
+  String get zoneName;
+
+  /// No description provided for @zoneRadiusKm.
+  ///
+  /// In en, this message translates to:
+  /// **'Radius (km)'**
+  String get zoneRadiusKm;
+
+  /// No description provided for @zoneSaved.
+  ///
+  /// In en, this message translates to:
+  /// **'Zone saved'**
+  String get zoneSaved;
+
+  /// No description provided for @zoneDeleted.
+  ///
+  /// In en, this message translates to:
+  /// **'Zone deleted'**
+  String get zoneDeleted;
+
+  /// No description provided for @zoneDefaultNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Platform default: {km} km. Orders beyond your zones use this limit.'**
+  String zoneDefaultNote(int km);
+
+  /// No description provided for @estimatedMinutesLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Estimated time (minutes)'**
+  String get estimatedMinutesLabel;
+
+  /// No description provided for @invalidNumber.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a valid number'**
+  String get invalidNumber;
+
   /// No description provided for @deliversTo.
   ///
   /// In en, this message translates to:

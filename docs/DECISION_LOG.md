@@ -4520,3 +4520,85 @@ An end-to-end A-to-Z audit of the Customer App surfaced widespread state-lifecyc
 ### Consequences
 - A region or place search containing `, ( ) " % _ \` now returns literal matches instead of a 400 or a widened filter.
 - No API, UI, migration, or behaviour change beyond the escaping; CI runs the new tests.
+
+
+---
+
+## ADR-139: Merchant delivery-zones screen + migration 679 (R4-M03)
+
+**Date:** 2026-12-04
+**Status:** Accepted
+**Deciders:** Zones-dispatch-api build team
+
+### Context
+`DeliveryZoneRepository` (create/update/delete/get) exists and is registered
+as `deliveryZoneRepositoryProvider`, but the ONLY presentation caller was the
+customer-side `DeliveryZoneCard`: zero merchant presentation code called it,
+so a merchant could not manage delivery zones at all. The write path itself
+was also closed server-side: `delivery_zones` has RLS enabled with ONLY two
+public SELECT policies in the live baseline (000_baseline.sql:19723-19724,
+`delivery_zones_select_public` and `dz_view`), and no INSERT / UPDATE /
+DELETE policy for merchants anywhere in `supabase/migrations` — so a
+merchant PostgREST insert was denied by RLS even though the table grants
+allow it (R4-M03 root cause, verified live on the baseline blob). The 15 km
+platform default exists (migration 672,
+`platform_settings.default_max_delivery_radius_km` DEFAULT 15); the gap was
+that the merchant could not see it.
+
+### Decision
+- One PR for the screen + the migration: they are one coherent change (the
+  screen is dead without the policies; the policies are useless without
+  the screen).
+- Build `MerchantDeliveryZonesPage` (`/merchant-dashboard/zones`, drawer
+  entry) on the existing `DeliveryZoneRepository` — no new data layer —
+  modeled on `MerchantBranchesPage` (list, bottom-sheet form, swipe delete,
+  active toggle). Zone create/edit/delete go through the repository.
+- Migration 679 adds the three merchant-self write policies
+  (`delivery_zones_insert/update/delete_merchant`), mirroring
+  `branches_*_merchant` from 359 and using the owner-only helper
+  `public._is_merchant_owner_only(merchant_id)` (no admin pass-through).
+  The two public SELECT policies are untouched. Rollback drops the three
+  policies; pgTAP test covers owner write, foreign-merchant refusal,
+  customer refusal and surviving public SELECT; CI runs the new test.
+- The screen shows the platform default READ-ONLY as the documented
+  built-in 15 km constant (D-Z3): it is NOT read live from
+  `platform_settings`, because migration 564 made that table admin-only
+  and 564's own roll-out note says a non-admin read returns empty and
+  falls back to the built-in default (15 km); `platform_public_config`
+  does not carry the radius either. Whether the merchant may change the
+  default is owner decision #15 — NOT decided here. If the owner later
+  changes the default, this banner goes stale until the value is
+  published to the public config (follow-up, not this PR).
+
+### Rationale
+- The repository already implements every operation; building a second
+  data layer would duplicate it and drift.
+- 359's branches policies are the proven merchant-self shape (owner-only
+  helper, no admin pass-through); copying them keeps the RLS posture
+  uniform instead of inventing a new one for zones.
+- Showing a live value the merchant cannot read would be a lie: the
+  built-in 15 km is the value 564 itself documents for non-admin clients.
+
+### Consequences
+- Merchants can create, edit, delete and toggle delivery zones from the
+  app; writes by a non-owner merchant or a customer are refused by RLS.
+- The zones screen shows the platform default (15 km) read-only.
+- Migration number 679: 678 was claimed by open PR #525 while this work
+  was in flight, so this team renumbered (later PR renumbers rule).
+
+- Renumber 2026-12-04 ~11:20 EET: migration 679 → 715. 679 was taken by
+  open PR #558 (r4-admin R4-02, created 07:59:31Z, 2 minutes before #561);
+  #558 keeps 679 per the later-PR-renumbers rule. 715 verified free live
+  (master max 676; no open PR claims 715; 713 claimed by #560, 714
+  reserved by this team's sibling dispatch item). ADR-139 number
+  unchanged (collides with #522/#542/#532/#518; renumbered at merge time
+  by the second PR to merge).
+
+- Renumber 2026-12-04 ~11:55 EET: migration 715 → 720. 715 was taken by
+  open PR #587 (R4-08 stock-aware catalog visibility, created 11:37:53 EET);
+  #587 keeps 715 per the later-PR-renumbers rule (coordinator decision).
+  720 verified free live (master max 676; full scan of 104 open PRs:
+  713 #560, 714 #588, 715 #587, 716 #591/#593, 717 #547, 718 #574/#592,
+  719 #578). No pg_get_functiondef call exists in the migration, rollback
+  or pgTAP test (checked live on the 715 head) — the only function check
+  is the safe to_regprocedure(...) form, so no r4-admin 22P02 fix applies.

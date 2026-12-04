@@ -1428,6 +1428,35 @@ class AppLocalizationsAr extends AppLocalizations {
   String get deliveryZones => 'مناطق التوصيل';
 
   @override
+  String get addDeliveryZone => 'أضف منطقة توصيل';
+
+  @override
+  String get editDeliveryZone => 'تعديل منطقة التوصيل';
+
+  @override
+  String get zoneName => 'اسم المنطقة';
+
+  @override
+  String get zoneRadiusKm => 'نطاق التوصيل (كم)';
+
+  @override
+  String get zoneSaved => 'تم حفظ المنطقة';
+
+  @override
+  String get zoneDeleted => 'تم حذف المنطقة';
+
+  @override
+  String zoneDefaultNote(int km) {
+    return 'الافتراضي للمنصة: $km كم. الطلبات خارج مناطقك تخضع لهذا الحد.';
+  }
+
+  @override
+  String get estimatedMinutesLabel => 'الوقت التقديري (دقيقة)';
+
+  @override
+  String get invalidNumber => 'أدخل رقمًا صحيحًا';
+
+  @override
   String get deliversTo => 'يوصل إلى';
 
   @override

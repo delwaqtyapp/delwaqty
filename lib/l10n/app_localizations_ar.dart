@@ -7996,6 +7996,21 @@ class AppLocalizationsAr extends AppLocalizations {
       'تمت مراجعة طلب النشاط الإضافي الخاص بك.';
 
   @override
+  String get notifOrderPreparingBody => 'المتجر يجهّز طلبك الآن';
+
+  @override
+  String get notifOrderReadyBody => 'طلبك جاهز وبانتظار التوصيل';
+
+  @override
+  String get notifOrderOnWayBody => 'الكابتن في الطريق إليك بطلبك';
+
+  @override
+  String get notifOrderDeliveredBody => 'طلبك وصل، بالهنا والشفا';
+
+  @override
+  String get notifOrderCancelledBody => 'عذرًا، تم إلغاء الطلب';
+
+  @override
   String get clearCartTitle => 'إفراغ السلة؟';
 
   @override

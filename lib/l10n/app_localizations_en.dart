@@ -8061,6 +8061,24 @@ class AppLocalizationsEn extends AppLocalizations {
       'Your additional service line request was reviewed.';
 
   @override
+  String get notifOrderPreparingBody =>
+      'The store is preparing your order now';
+
+  @override
+  String get notifOrderReadyBody =>
+      'Your order is ready and waiting for delivery';
+
+  @override
+  String get notifOrderOnWayBody =>
+      'The courier is on the way to you with your order';
+
+  @override
+  String get notifOrderDeliveredBody => 'Your order has arrived. Enjoy!';
+
+  @override
+  String get notifOrderCancelledBody => 'Sorry, the order was cancelled';
+
+  @override
   String get clearCartTitle => 'Clear cart?';
 
   @override

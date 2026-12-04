@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:delwaqty/core/localization/locale_provider.dart';
+import 'package:delwaqty/domain/usecases/user/get_user.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/shared/widgets/gradient_background.dart';
 
@@ -88,6 +89,25 @@ class _LanguagePageState extends ConsumerState<LanguagePage> {
                         await ref
                             .read(localeProvider.notifier)
                             .setLocale(Locale(selected));
+                        // R4-02: keep the server-side notification language
+                        // in step with the app language. Order notifications
+                        // (including push) are stored in users.language, which
+                        // nothing updated when the app language changed — so
+                        // an Arabic-app customer kept receiving them in
+                        // English. Best-effort: the app language already
+                        // applied above, and RLS allows the user to update
+                        // their own profile row.
+                        try {
+                          final user = await ref
+                              .read(getCurrentUserUseCaseProvider)
+                              .call();
+                          await ref
+                              .read(userRepositoryProvider)
+                              .updateLanguage(
+                                userId: user.id,
+                                language: selected,
+                              );
+                        } catch (_) {}
                       }
                       if (mounted) _close();
                     },

@@ -42,6 +42,29 @@ class NotificationLocalizer {
     if (lower.contains('service') && lower.contains('rejected')) {
       return l10n.notifServiceRejectedTitle;
     }
+    // R4-02: order-status notifications are stored in English (see 495) and
+    // the localizer had no order branch at all, so an Arabic-app customer saw
+    // every order update in English. Match on the stored English wording
+    // (both "is confirmed" and "was confirmed" spellings occur live).
+    if (lower.contains('order') && lower.contains('confirm')) {
+      return l10n.orderConfirmed;
+    }
+    if (lower.contains('order') && lower.contains('prepar')) {
+      return l10n.preparing;
+    }
+    if (lower.contains('order') && lower.contains('ready')) {
+      return l10n.ready;
+    }
+    if (lower.contains('order') && lower.contains('on the way')) {
+      return l10n.outForDelivery;
+    }
+    if (lower.contains('order') && lower.contains('deliver')) {
+      return l10n.delivered;
+    }
+    if (lower.contains('order') &&
+        (lower.contains('cancelled') || lower.contains('canceled'))) {
+      return l10n.orderCancelled;
+    }
 
     return raw;
   }
@@ -74,6 +97,28 @@ class NotificationLocalizer {
     }
     if (lower.contains('top-up') && lower.contains('approved')) {
       return l10n.notifTopupApprovedBody;
+    }
+    // R4-02: order-status bodies, same stored English wording as the titles
+    // above (migration 495). A cancellation body that is a raw reason code
+    // (e.g. "changed_mind") is left as-is: localising reason codes is R2B-12,
+    // a separate finding.
+    if (lower.contains('confirmed your order')) {
+      return l10n.orderConfirmedMessage;
+    }
+    if (lower.contains('preparing your order')) {
+      return l10n.notifOrderPreparingBody;
+    }
+    if (lower.contains('ready and waiting for delivery')) {
+      return l10n.notifOrderReadyBody;
+    }
+    if (lower.contains('on the way to you with your order')) {
+      return l10n.notifOrderOnWayBody;
+    }
+    if (lower.contains('has arrived')) {
+      return l10n.notifOrderDeliveredBody;
+    }
+    if (lower.contains('order was cancelled')) {
+      return l10n.notifOrderCancelledBody;
     }
 
     return raw;

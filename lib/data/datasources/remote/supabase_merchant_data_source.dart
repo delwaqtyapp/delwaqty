@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:delwaqty/services/supabase/supabase_service.dart';
 import 'package:delwaqty/services/logger/app_logger.dart';
+import 'package:delwaqty/data/datasources/remote/postgrest_escape.dart';
 import 'package:delwaqty/features/customer/commerce/domain/entities/merchant.dart';
 import 'package:delwaqty/features/customer/commerce/domain/entities/search_filter.dart';
 
@@ -159,10 +160,11 @@ class SupabaseMerchantDataSource {
 
   Future<List<Merchant>> searchMerchants(String query) async {
     try {
+      final safe = escapePostgrestLike(query);
       final data = await _client
           .from(_tableName)
           .select(_publicColumns.join(', '))
-          .or('name.ilike.%$query%,description.ilike.%$query%')
+          .or('name.ilike.%$safe%,description.ilike.%$safe%')
           .neq('type', 'pharmacy')
           .order('rating', ascending: false)
           .limit(20);

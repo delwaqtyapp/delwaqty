@@ -4520,3 +4520,21 @@ An end-to-end A-to-Z audit of the Customer App surfaced widespread state-lifecyc
 ### Consequences
 - A region or place search containing `, ( ) " % _ \` now returns literal matches instead of a 400 or a widened filter.
 - No API, UI, migration, or behaviour change beyond the escaping; CI runs the new tests.
+
+## ADR-144: The default permission template promises no owner-only codes (R4-06, migration 719)
+
+### Context
+The default template (`_default_admin_permissions`, 651) hands every active admin 22 codes, including five admin-management codes — ADMIN_ASSIGN, ADMIN_ROLE_ASSIGN, ADMIN_REGION_ASSIGN, ADMIN_SUPERVISOR_ASSIGN, ADMIN_SUSPEND — that can never work for any non-owner admin: migration 534 wrapped all fourteen admin-management functions in a hard owner-only gate, and no wrapper consults those codes (ADM-002). So the permission matrix showed every admin as holding powers that always answer "forbidden: owner only".
+
+### Decision
+- Migration 719: remove the five codes from `_default_admin_permissions()` (22 → 17 codes). They stay valid codes (the vocabulary is unchanged), and an explicit grant still counts in `has_permission` — this only stops the system from granting them to every admin by default. The owner is unaffected (owner passes every check before the defaults are consulted).
+- Real delegation of these codes is ADM-002's prepared fix (migration 683): once the wrappers consult the codes, an admin will need an explicit grant to manage other admins — which is exactly what removing them from the defaults prepares.
+
+### Rationale
+- A template that promises powers the holder can never use is worse than no template: the admin tries, gets "forbidden: owner only", and files it as a bug — which is how R4-06 was found.
+- Removing them from the defaults does not remove the codes: `get_permission_matrix` still lists them under `owner_only`, and an explicit grant (owner/supervisor decision) still works through `has_permission`.
+
+### Consequences
+- A non-owner admin's effective set (and the matrix `defaults`) drops the five codes; `MEMBER_VIEW` and the other real defaults are unchanged.
+- After 683 lands, managing other admins requires an explicit grant of the mapped code — the defaults no longer smuggle those powers in.
+- ADR number note: this is ADR-144 on the assumption that #518 merges as ADR-139, #525 as ADR-140, #558 as ADR-141, #572 as ADR-142, and #574 as ADR-143 first; a different merge order only reorders ADRs, the numbers stay unique.

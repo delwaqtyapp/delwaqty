@@ -4507,5 +4507,9 @@
   "storeShareTitle": "Share the store",
   "storeShareScan": "Scan the code to open the store in Delwaqty",
   "storeShareCopyLink": "Copy link",
-  "storeShareCopied": "Link copied"
+  "storeShareCopied": "Link copied",
+  "notReceivingOrders": "You are online but not receiving orders",
+  "accountNotVerified": "Your account is not verified yet",
+  "noActiveVehicle": "No active vehicle",
+  "deliveriesOff": "Deliveries are turned off"
 }

@@ -22271,6 +22271,31 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Link copied'**
   String get storeShareCopied;
+
+
+  /// No description provided for @notReceivingOrders.
+  ///
+  /// In en, this message translates to:
+  /// **'You are online but not receiving orders'**
+  String get notReceivingOrders;
+
+  /// No description provided for @accountNotVerified.
+  ///
+  /// In en, this message translates to:
+  /// **'Your account is not verified yet'**
+  String get accountNotVerified;
+
+  /// No description provided for @noActiveVehicle.
+  ///
+  /// In en, this message translates to:
+  /// **'No active vehicle'**
+  String get noActiveVehicle;
+
+  /// No description provided for @deliveriesOff.
+  ///
+  /// In en, this message translates to:
+  /// **'Deliveries are turned off'**
+  String get deliveriesOff;
 }
 
 class _AppLocalizationsDelegate

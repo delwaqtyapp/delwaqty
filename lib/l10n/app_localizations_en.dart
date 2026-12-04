@@ -12021,4 +12021,18 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get storeShareCopied => 'Link copied';
+
+  @override
+
+  @override
+  String get notReceivingOrders => 'You are online but not receiving orders';
+
+  @override
+  String get accountNotVerified => 'Your account is not verified yet';
+
+  @override
+  String get noActiveVehicle => 'No active vehicle';
+
+  @override
+  String get deliveriesOff => 'Deliveries are turned off';
 }

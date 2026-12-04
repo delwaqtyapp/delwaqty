@@ -4257,5 +4257,9 @@
   "storeShareTitle": "مشاركة المتجر",
   "storeShareScan": "امسح الكود عشان تفتح المتجر في دلوقتي",
   "storeShareCopyLink": "انسخ اللينك",
-  "storeShareCopied": "اتنسخ اللينك"
+  "storeShareCopied": "اتنسخ اللينك",
+  "notReceivingOrders": "أنت متصل بس مش بيوصلك طلبات",
+  "accountNotVerified": "حسابك لسه مش موثّق",
+  "noActiveVehicle": "مفيش مركبة نشطة",
+  "deliveriesOff": "التوصيل مقفول"
 }

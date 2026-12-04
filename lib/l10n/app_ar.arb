@@ -4269,5 +4269,8 @@
   "storeShareTitle": "مشاركة المتجر",
   "storeShareScan": "امسح الكود عشان تفتح المتجر في دلوقتي",
   "storeShareCopyLink": "انسخ اللينك",
-  "storeShareCopied": "اتنسخ اللينك"
+  "storeShareCopied": "اتنسخ اللينك",
+  "acceptDeliveries": "قبول التوصيلات",
+  "acceptingDeliveries": "تقبل التوصيلات الجديدة",
+  "notAcceptingDeliveries": "لا تقبل التوصيلات الجديدة"
 }

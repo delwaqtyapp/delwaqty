@@ -4608,3 +4608,23 @@ raw method code.
   `PremiumEmptyState` stay in the repo for their other callers; this page
   only stops using them. The old `AlertDialog` code in this file is
   replaced, not deleted as a shared component.
+---
+
+## ADR-144: The hub settings switch says what it does (R4-CAP-09)
+
+**Date:** 2026-12-04
+**Status:** Accepted
+**Deciders:** R4-CAPTAIN build team
+
+### Context
+Round 4 (captain team, live on prod 2026-12-04): the delivery-hub settings sheet has a switch titled "متصل / Online" with the subtitle "أنت متصل الآن / أنت غير متصل". The switch's value is `_acceptsDeliveries` — it toggles the driver's `accepts_deliveries` flag (saved via `updateDriverCapabilities`), and has nothing to do with online status. A captain switching it off believes he is offline while his online status is untouched.
+
+### Decision
+Relabel only: title "قبول التوصيلات / Accept deliveries", subtitle "تقبل التوصيلات الجديدة / لا تقبل التوصيلات الجديدة". No behaviour change — the switch still toggles `accepts_deliveries` exactly as before. The `online` / `youAreOnline` / `youAreOffline` strings stay in use elsewhere (presence UI) and are untouched.
+
+### Rationale
+The finding is a wording bug, not a behaviour bug: the captain's mental model ("I am offline") contradicted what the app did. Renaming the switch to the thing it actually controls fixes the model without touching dispatch logic.
+
+### Consequences
+- Dart-only change: no migration, no rollback, no pgTAP test.
+- **Pending Verification (Environment Constraint):** The `flutter` CLI is not installed in this sandbox, so `dart format` / `flutter analyze` / `flutter test` have not been executed on these edits; CI is the authority.

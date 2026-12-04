@@ -32,29 +32,113 @@
   <title>delwaqty</title>
   <link rel="manifest" href="manifest.json">
 
-  <!-- W-004 / W-008: warm the font cache before the engine boots so the
-    first frame does not paint Arabic text (Cairo) or placeholder icons
-    (MaterialIcons) as tofu boxes while the webfonts arrive. These are the
-    same asset URLs the engine fetches from FontManifest.json, so the
-    engine's requests hit the cache. Preload only the text weights the
-    theme uses most (400/500/600/700); 300/800/900 load on demand. This
-    shrinks the tofu window but cannot guarantee zero first-paint tofu:
-    the engine may still paint before a FontFace resolves. -->
-  <link rel="preload" href="assets/fonts/Cairo-400.ttf" as="font" type="font/ttf" crossorigin>
-  <link rel="preload" href="assets/fonts/Cairo-500.ttf" as="font" type="font/ttf" crossorigin>
-  <link rel="preload" href="assets/fonts/Cairo-600.ttf" as="font" type="font/ttf" crossorigin>
-  <link rel="preload" href="assets/fonts/Cairo-700.ttf" as="font" type="font/ttf" crossorigin>
+  <!-- T5 / W-008: the first paint must never be tofu. Two fixes, one file.
+    1. CORRECT PRELOAD URLS — pubspec fonts ship at
+       assets/assets/fonts/Cairo-*.ttf in the built web output
+       (FontManifest.json records the asset key "assets/fonts/…", resolved
+       against the assets/ base), while MaterialIcons ships at
+       assets/fonts/MaterialIcons-Regular.otf. The old Cairo preloads used
+       assets/fonts/Cairo-*.ttf, which 404s — they warmed nothing, which is
+       why every Cairo weight loaded on demand after boot on every cold
+       start (the "Cairo fonts 404" side observation).
+    2. LOAD, DON'T JUST PRELOAD — <link rel="preload"> only warms the HTTP
+       cache; it never puts a font in document.fonts, so the engine still
+       painted its first frames before its own FontFace resolved: tofu
+       Material icons on merchant cards and category tiles (every icon in
+       the app is a Material icon), and tofu Arabic text. The gate script
+       below FontFace-loads every preloaded font into document.fonts, and
+       the engine waits for it before its first paint. Complements #565
+       (Cairo-800 preload): the gate loads whatever the preload links
+       declare, so 800 joins the gate automatically when #565 lands. -->
+  <link rel="preload" href="assets/assets/fonts/Cairo-400.ttf" as="font" type="font/ttf" crossorigin>
+  <link rel="preload" href="assets/assets/fonts/Cairo-500.ttf" as="font" type="font/ttf" crossorigin>
+  <link rel="preload" href="assets/assets/fonts/Cairo-600.ttf" as="font" type="font/ttf" crossorigin>
+  <link rel="preload" href="assets/assets/fonts/Cairo-700.ttf" as="font" type="font/ttf" crossorigin>
   <link rel="preload" href="assets/fonts/MaterialIcons-Regular.otf" as="font" type="font/otf" crossorigin>
+  <script>
+    // T5 / W-008 font gate: FontFace-load every preloaded font into
+    // document.fonts as soon as this page parses (in parallel with the
+    // engine download), and expose a promise the bootstrap awaits before
+    // the first paint. Fail-open by design: one bad font never aborts the
+    // others, and a 3s timeout lets boot proceed — a slow or missing font
+    // may show brief tofu, but it can never block the app from starting.
+    window.__delwaqtyFontsReady = (function () {
+      var TIMEOUT_MS = 3000;
+      function faceFor(link) {
+        var href = link.getAttribute('href') || '';
+        var file = href.split('/').pop() || '';
+        var m = file.match(/^Cairo-(\d+)\.ttf$/);
+        if (m) return { family: 'Cairo', weight: m[1], url: href };
+        if (file === 'MaterialIcons-Regular.otf') {
+          return { family: 'Material Icons', weight: '400', url: href };
+        }
+        return null;
+      }
+      function loadAll() {
+        try {
+          if (typeof FontFace === 'undefined' || !document.fonts) {
+            return Promise.resolve();
+          }
+          var faces = [];
+          var links = document.querySelectorAll('link[rel="preload"][as="font"]');
+          for (var i = 0; i < links.length; i++) {
+            var spec = faceFor(links[i]);
+            if (!spec) continue;
+            faces.push(
+              new FontFace(spec.family, 'url(' + spec.url + ')', { weight: spec.weight })
+            );
+          }
+          if (!faces.length) return Promise.resolve();
+          return Promise.all(
+            faces.map(function (face) {
+              return face.load().then(function (loaded) {
+                document.fonts.add(loaded);
+              }).catch(function (err) {
+                console.warn('Delwaqty: webfont failed to load, continuing without it.', err);
+              });
+            })
+          ).then(function () { return document.fonts.ready; });
+        } catch (e) {
+          return Promise.resolve();
+        }
+      }
+      var gate = loadAll();
+      var timeout = new Promise(function (resolve) {
+        setTimeout(function () {
+          console.warn('Delwaqty: webfont gate timed out, booting without waiting for fonts.');
+          resolve();
+        }, TIMEOUT_MS);
+      });
+      return Promise.race([gate, timeout]).catch(function () {});
+    })();
+  </script>
 </head>
 <body>
-  <!--
-    You can customize the "flutter_bootstrap.js" script.
-    This is useful to provide a custom configuration to the Flutter loader
-    or to give the user feedback during the initialization process.
-
-    For more details:
-    * https://docs.flutter.dev/platform-integration/web/initialization
-  -->
-  <script src="flutter_bootstrap.js" async></script>
+  <!-- Flutter web bootstrap, customised (documented pattern:
+    docs.flutter.dev/platform-integration/web/initialization): the default
+    flutter_bootstrap.js is replaced inline so the engine waits for the
+    T5 / W-008 font gate before its first paint. {{flutter_js}} and
+    {{flutter_build_config}} are replaced by the tool at build time.
+    The service-worker setting is kept exactly as the default bootstrap
+    emits it (offline-first builds only — null version means no settings,
+    same as the default). -->
+  <script>
+    {{flutter_js}}
+    {{flutter_build_config}}
+    (function () {
+      var swVersion = {{flutter_service_worker_version}};
+      var loadOptions = {
+        onEntrypointLoaded: async function (engineInitializer) {
+          try { await window.__delwaqtyFontsReady; } catch (e) { /* fail open */ }
+          const appRunner = await engineInitializer.initializeEngine();
+          await appRunner.runApp();
+        }
+      };
+      if (swVersion) {
+        loadOptions.serviceWorkerSettings = { serviceWorkerVersion: swVersion };
+      }
+      _flutter.loader.load(loadOptions);
+    })();
+  </script>
 </body>
 </html>

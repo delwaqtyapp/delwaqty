@@ -22271,6 +22271,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Link copied'**
   String get storeShareCopied;
+
+  /// No description provided for @noRatingYet.
+  ///
+  /// In en, this message translates to:
+  /// **'No ratings yet'**
+  String get noRatingYet;
 }
 
 class _AppLocalizationsDelegate

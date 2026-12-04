@@ -12021,4 +12021,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get storeShareCopied => 'Link copied';
+
+  @override
+  String get noRatingYet => 'No ratings yet';
 }

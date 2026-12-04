@@ -11895,4 +11895,7 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get storeShareCopied => 'اتنسخ اللينك';
+
+  @override
+  String get noRatingYet => 'لا يوجد تقييم بعد';
 }

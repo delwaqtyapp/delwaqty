@@ -633,7 +633,12 @@ class _PerformanceGrid extends StatelessWidget {
                       width: width,
                       child: _MiniStat(
                         label: l10n.rating,
-                        value: rating!.toStringAsFixed(1),
+                        // Ratings are 1–5 stars, so 0.0 can only mean no
+                        // rating yet — never show "0.0" as if the captain
+                        // had been rated zero (R4-CAP-15).
+                        value: rating! == 0
+                            ? l10n.noRatingYet
+                            : rating!.toStringAsFixed(1),
                       ),
                     ),
                 ],

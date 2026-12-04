@@ -498,6 +498,22 @@
   "percentageOff": "{value}% off",
   "fixedOff": "{amount} {currency} off",
   "deliveryZones": "Delivery Zones",
+  "addDeliveryZone": "Add delivery zone",
+  "editDeliveryZone": "Edit delivery zone",
+  "zoneName": "Zone name",
+  "zoneRadiusKm": "Radius (km)",
+  "zoneSaved": "Zone saved",
+  "zoneDeleted": "Zone deleted",
+  "zoneDefaultNote": "Platform default: {km} km. Orders beyond your zones use this limit.",
+  "@zoneDefaultNote": {
+    "placeholders": {
+      "km": {
+        "type": "int"
+      }
+    }
+  },
+  "estimatedMinutesLabel": "Estimated time (minutes)",
+  "invalidNumber": "Enter a valid number",
   "deliversTo": "Delivers to",
   "zoneDeliveryFee": "Delivery: {fee} {currency}",
   "zoneMinOrder": "Min. order: {amount} {currency}",

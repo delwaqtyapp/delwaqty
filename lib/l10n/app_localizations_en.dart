@@ -1436,6 +1436,35 @@ class AppLocalizationsEn extends AppLocalizations {
   String get deliveryZones => 'Delivery Zones';
 
   @override
+  String get addDeliveryZone => 'Add delivery zone';
+
+  @override
+  String get editDeliveryZone => 'Edit delivery zone';
+
+  @override
+  String get zoneName => 'Zone name';
+
+  @override
+  String get zoneRadiusKm => 'Radius (km)';
+
+  @override
+  String get zoneSaved => 'Zone saved';
+
+  @override
+  String get zoneDeleted => 'Zone deleted';
+
+  @override
+  String zoneDefaultNote(int km) {
+    return 'Platform default: $km km. Orders beyond your zones use this limit.';
+  }
+
+  @override
+  String get estimatedMinutesLabel => 'Estimated time (minutes)';
+
+  @override
+  String get invalidNumber => 'Enter a valid number';
+
+  @override
   String get deliversTo => 'Delivers to';
 
   @override

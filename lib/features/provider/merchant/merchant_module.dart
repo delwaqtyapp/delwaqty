@@ -20,6 +20,7 @@ import 'package:delwaqty/features/provider/merchant/presentation/pages/merchant_
 import 'package:delwaqty/features/provider/merchant/presentation/pages/merchant_product_modifiers_page.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/pages/merchant_offers_page.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/pages/merchant_branches_page.dart';
+import 'package:delwaqty/features/provider/merchant/presentation/pages/merchant_delivery_zones_page.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/pages/merchant_reservations_page.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/pages/merchant_reviews_page.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/pages/provider_banners_page.dart';
@@ -142,6 +143,10 @@ class MerchantModule extends FeatureModule {
               builder: (context, state) => const MerchantBranchesPage(),
             ),
             GoRoute(
+              path: 'zones',
+              builder: (context, state) => const MerchantDeliveryZonesPage(),
+            ),
+            GoRoute(
               path: 'reservations',
               builder: (context, state) => const MerchantReservationsPage(),
             ),
@@ -168,6 +173,12 @@ class MerchantModule extends FeatureModule {
       label: (ctx) => AppLocalizations.of(ctx).branches,
       icon: Icons.location_city_outlined,
       onTap: (ctx, _) => ctx.push('/merchant-dashboard/branches'),
+    ),
+    DrawerEntry(
+      id: 'merchant-zones',
+      label: (ctx) => AppLocalizations.of(ctx).deliveryZones,
+      icon: Icons.map_outlined,
+      onTap: (ctx, _) => ctx.push('/merchant-dashboard/zones'),
     ),
     DrawerEntry(
       id: 'provider-availability',

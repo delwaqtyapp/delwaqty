@@ -1873,10 +1873,18 @@ class _StickyCartBar extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final cartAsync = ref.watch(cartProvider);
-    final cart = cartAsync.value;
-
-    if (cart == null || cart.items.isEmpty) return const SizedBox.shrink();
+    // This store's own cart first; with the multi-store cart the customer
+    // may be carrying other stores' carts, and those get an aggregate bar
+    // instead of hiding the way to the cart.
+    final own = ref.watch(cartForMerchantProvider(merchantId));
+    final others = ref
+        .watch(activeCartsProvider)
+        .where((c) => c.merchantId != merchantId)
+        .toList();
+    if (own == null && others.isEmpty) return const SizedBox.shrink();
+    final cart = own;
+    final otherCount = others.fold<int>(0, (sum, c) => sum + c.items.length);
+    final otherTotal = others.fold<double>(0, (sum, c) => sum + c.total);
 
     return Container(
       padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
@@ -1906,7 +1914,7 @@ class _StickyCartBar extends ConsumerWidget {
                 borderRadius: BorderRadius.circular(AppSpacing.radiusFull),
               ),
               child: Text(
-                '${cart.items.length}',
+                '${cart?.items.length ?? otherCount}',
                 style: context.textTheme.labelMedium?.copyWith(
                   color: Colors.white,
                   fontWeight: FontWeight.w700,
@@ -1920,7 +1928,8 @@ class _StickyCartBar extends ConsumerWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    cart.merchantName,
+                    cart?.merchantName ??
+                        AppLocalizations.of(context).cartOtherStoresLabel,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: context.textTheme.bodySmall?.copyWith(
@@ -1928,7 +1937,7 @@ class _StickyCartBar extends ConsumerWidget {
                     ),
                   ),
                   Text(
-                    '${cart.total.toStringAsFixed(0)} ${AppLocalizations.of(context).currencySymbol}',
+                    '${(cart?.total ?? otherTotal).toStringAsFixed(0)} ${AppLocalizations.of(context).currencySymbol}',
                     style: context.textTheme.titleMedium?.copyWith(
                       fontWeight: FontWeight.w800,
                       color: context.colorScheme.primary,

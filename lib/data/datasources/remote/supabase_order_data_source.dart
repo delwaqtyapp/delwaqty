@@ -243,6 +243,10 @@ class SupabaseOrderDataSource {
     String? specialInstructions,
     String? couponCode,
     String? idempotencyKey,
+    // 672: links the per-store orders of one multi-store checkout. NULL on
+    // a single-store checkout; the server only reads it when the
+    // multi_store_cart flag is on and owns every rule around it.
+    String? checkoutGroupId,
   }) async {
     try {
       if (_userId == null) throw Exception('User not authenticated');
@@ -270,6 +274,10 @@ class SupabaseOrderDataSource {
           'p_coupon_code': couponCode,
           'p_special_instructions': specialInstructions,
           'p_idempotency_key': idempotencyKey,
+          // Only sent when set: a pre-672 server knows no such parameter
+          // and would fail the whole call. It is set only when the flag
+          // RPC answered true, which itself requires 672.
+          if (checkoutGroupId != null) 'p_checkout_group_id': checkoutGroupId,
         },
       );
       final map = Map<String, dynamic>.from(res as Map);

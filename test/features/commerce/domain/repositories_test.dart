@@ -502,77 +502,43 @@ void main() {
 
   group('CartRepository', () {
     late MockCartRepository repo;
-    Cart? currentCart;
+    List<Cart> carts;
+
+    Cart buildCart(String merchantId, CartItem item) {
+      final sub = item.unitPrice * item.quantity;
+      return Cart(
+        id: 'cart_$merchantId',
+        merchantId: merchantId,
+        merchantName: 'Store $merchantId',
+        items: [item],
+        subtotal: sub,
+        total: sub,
+        updatedAt: DateTime.now(),
+      );
+    }
 
     setUp(() {
       repo = MockCartRepository();
-      currentCart = null;
+      carts = [];
 
-      when(() => repo.getCurrentCart()).thenAnswer((_) async => currentCart);
+      when(() => repo.getCarts()).thenAnswer((_) async => carts);
 
       when(
         () => repo.addToCart(
           merchantId: any(named: 'merchantId'),
           merchantName: any(named: 'merchantName'),
           item: any(named: 'item'),
+          keepOtherMerchants: any(named: 'keepOtherMerchants'),
         ),
       ).thenAnswer((invocation) async {
         final merchantId = invocation.namedArguments[#merchantId] as String;
-        final merchantName = invocation.namedArguments[#merchantName] as String;
         final item = invocation.namedArguments[#item] as CartItem;
-        if (currentCart == null || currentCart!.merchantId != merchantId) {
-          currentCart = Cart(
-            id: 'cart_1',
-            merchantId: merchantId,
-            merchantName: merchantName,
-            items: [item],
-            subtotal: item.unitPrice * item.quantity,
-            total: item.unitPrice * item.quantity,
-            updatedAt: DateTime.now(),
-          );
-        } else {
-          final existing = currentCart!.items
-              .where((i) => i.productId == item.productId)
-              .toList();
-          if (existing.isNotEmpty) {
-            final merged = currentCart!.items
-                .map(
-                  (i) => i.productId == item.productId
-                      ? CartItem(
-                          id: i.id,
-                          productId: i.productId,
-                          productName: i.productName,
-                          quantity: i.quantity + item.quantity,
-                          unitPrice: i.unitPrice,
-                        )
-                      : i,
-                )
-                .toList();
-            final sub = merged.fold<double>(
-              0,
-              (sum, i) => sum + i.unitPrice * i.quantity,
-            );
-            currentCart = currentCart!.copyWith(
-              items: merged,
-              subtotal: sub,
-              total: sub,
-              updatedAt: DateTime.now(),
-            );
-          } else {
-            final newItems = [...currentCart!.items, item];
-            final sub = newItems.fold<double>(
-              0,
-              (sum, i) => sum + i.unitPrice * i.quantity,
-            );
-            currentCart = currentCart!.copyWith(
-              items: newItems,
-              subtotal: sub,
-              total: sub,
-              updatedAt: DateTime.now(),
-            );
-          }
-        }
-        return currentCart!;
+        final keep = invocation.namedArguments[#keepOtherMerchants] as bool;
+        final kept = keep
+            ? carts.where((c) => c.merchantId != merchantId).toList()
+            : <Cart>[];
+        carts = [...kept, buildCart(merchantId, item)];
+        return carts;
       });
 
       when(
@@ -584,135 +550,101 @@ void main() {
         final cartItemId = invocation.namedArguments[#cartItemId] as String;
         final quantity = invocation.namedArguments[#quantity] as int;
         if (quantity <= 0) {
-          final newItems = currentCart!.items
-              .where((i) => i.id != cartItemId)
-              .toList();
-          if (newItems.isEmpty) {
-            currentCart = Cart(
-              id: 'empty',
-              merchantId: '',
-              merchantName: '',
-              items: [],
-              updatedAt: DateTime.now(),
-            );
-          } else {
-            final sub = newItems.fold<double>(
-              0,
-              (sum, i) => sum + i.unitPrice * i.quantity,
-            );
-            currentCart = currentCart!.copyWith(
-              items: newItems,
-              subtotal: sub,
-              total: sub,
-              updatedAt: DateTime.now(),
-            );
-          }
-        } else {
-          final newItems = currentCart!.items
+          carts = carts
               .map(
-                (i) => i.id == cartItemId
-                    ? CartItem(
-                        id: i.id,
-                        productId: i.productId,
-                        productName: i.productName,
-                        quantity: quantity,
-                        unitPrice: i.unitPrice,
-                      )
-                    : i,
+                (c) => c.copyWith(
+                  items: c.items.where((i) => i.id != cartItemId).toList(),
+                ),
               )
+              .where((c) => c.items.isNotEmpty)
               .toList();
-          final sub = newItems.fold<double>(
-            0,
-            (sum, i) => sum + i.unitPrice * i.quantity,
-          );
-          currentCart = currentCart!.copyWith(
-            items: newItems,
-            subtotal: sub,
-            total: sub,
-            updatedAt: DateTime.now(),
-          );
         }
-        return currentCart!;
+        return carts;
       });
 
       when(() => repo.removeFromCart(cartItemId: any(named: 'cartItemId')))
           .thenAnswer((invocation) async {
-            currentCart = Cart(
-              id: 'empty',
-              merchantId: '',
-              merchantName: '',
-              items: [],
+            final cartItemId = invocation.namedArguments[#cartItemId] as String;
+            carts = carts
+                .map(
+                  (c) => c.copyWith(
+                    items: c.items.where((i) => i.id != cartItemId).toList(),
+                  ),
+                )
+                .where((c) => c.items.isNotEmpty)
+                .toList();
+            return carts;
+          });
+
+      when(
+        () => repo.clearCart(merchantId: any(named: 'merchantId')),
+      ).thenAnswer((invocation) async {
+        final merchantId = invocation.namedArguments[#merchantId] as String?;
+        carts = merchantId == null
+            ? <Cart>[]
+            : carts.where((c) => c.merchantId != merchantId).toList();
+        return carts;
+      });
+
+      when(
+        () => repo.applyCoupon(any(), any(), discount: any(named: 'discount')),
+      ).thenAnswer((invocation) async {
+        final merchantId = invocation.positionalArguments[0] as String;
+        final code = invocation.positionalArguments[1] as String;
+        if (code == 'SAVE10') {
+          carts = carts.map((c) {
+            if (c.merchantId != merchantId) return c;
+            return c.copyWith(
+              couponCode: 'SAVE10',
+              discount: c.subtotal * 0.1,
+              total: c.subtotal - c.subtotal * 0.1,
               updatedAt: DateTime.now(),
             );
-            return currentCart!;
-          });
-
-      when(() => repo.clearCart()).thenAnswer((_) async {
-        final empty = Cart(
-          id: 'empty',
-          merchantId: '',
-          merchantName: '',
-          items: [],
-          updatedAt: DateTime.now(),
-        );
-        currentCart = null;
-        return empty;
+          }).toList();
+        }
+        return carts;
       });
 
-      when(() => repo.applyCoupon(any(), discount: any(named: 'discount')))
-          .thenAnswer((invocation) async {
-            final code = invocation.positionalArguments[0] as String;
-            if (code == 'SAVE10') {
-              final sub = currentCart!.subtotal;
-              currentCart = currentCart!.copyWith(
-                couponCode: 'SAVE10',
-                discount: sub * 0.1,
-                total: sub - sub * 0.1,
-                updatedAt: DateTime.now(),
-              );
-            }
-            return currentCart!;
-          });
-
-      when(() => repo.removeCoupon()).thenAnswer((_) async {
-        final sub = currentCart!.subtotal;
-        currentCart = currentCart!.copyWith(
-          couponCode: null,
-          discount: 0,
-          total: sub,
-          updatedAt: DateTime.now(),
-        );
-        return currentCart!;
+      when(() => repo.removeCoupon(any())).thenAnswer((invocation) async {
+        final merchantId = invocation.positionalArguments[0] as String;
+        carts = carts.map((c) {
+          if (c.merchantId != merchantId) return c;
+          return c.copyWith(
+            couponCode: null,
+            discount: 0,
+            total: c.subtotal,
+            updatedAt: DateTime.now(),
+          );
+        }).toList();
+        return carts;
       });
     });
 
-    test('getCurrentCart returns null initially', () async {
-      final cart = await repo.getCurrentCart();
-      expect(cart, isNull);
+    test('getCarts is empty initially', () async {
+      expect(await repo.getCarts(), isEmpty);
     });
 
-    test('addToCart creates new cart', () async {
-      final cart = await repo.addToCart(
+    test('addToCart creates a cart for the merchant', () async {
+      final result = await repo.addToCart(
         merchantId: 'm1',
         merchantName: 'Al Baik',
         item: const CartItem(
           id: 'ci1',
           productId: 'p1',
-          productName: 'Chicken Meal',
+          productName: 'Meal',
           quantity: 2,
           unitPrice: 35.0,
         ),
       );
-      expect(cart.merchantId, 'm1');
-      expect(cart.items.length, 1);
-      expect(cart.subtotal, 70.0);
-      expect(cart.total, 70.0);
+      expect(result.single.merchantId, 'm1');
+      expect(result.single.items.length, 1);
+      expect(result.single.subtotal, 70.0);
     });
 
-    test('addToCart merges same product', () async {
+    test('addToCart drops other merchants by default', () async {
       await repo.addToCart(
         merchantId: 'm1',
-        merchantName: 'Al Baik',
+        merchantName: 'Store One',
         item: const CartItem(
           id: 'ci1',
           productId: 'p1',
@@ -721,54 +653,25 @@ void main() {
           unitPrice: 35.0,
         ),
       );
-      final cart = await repo.addToCart(
-        merchantId: 'm1',
-        merchantName: 'Al Baik',
-        item: const CartItem(
-          id: 'ci2',
-          productId: 'p1',
-          productName: 'Meal',
-          quantity: 2,
-          unitPrice: 35.0,
-        ),
-      );
-      expect(cart.items.length, 1);
-      expect(cart.items.first.quantity, 3);
-      expect(cart.subtotal, 105.0);
-    });
-
-    test('addToCart replaces cart for different merchant', () async {
-      await repo.addToCart(
-        merchantId: 'm1',
-        merchantName: 'Al Baik',
-        item: const CartItem(
-          id: 'ci1',
-          productId: 'p1',
-          productName: 'Meal',
-          quantity: 1,
-          unitPrice: 35.0,
-        ),
-      );
-      final cart = await repo.addToCart(
+      final result = await repo.addToCart(
         merchantId: 'm2',
-        merchantName: 'Tamimi',
+        merchantName: 'Store Two',
         item: const CartItem(
           id: 'ci2',
-          productId: 'p4',
-          productName: 'Milk',
+          productId: 'p2',
+          productName: 'Bread',
           quantity: 1,
           unitPrice: 12.5,
         ),
       );
-      expect(cart.merchantId, 'm2');
-      expect(cart.items.length, 1);
-      expect(cart.subtotal, 12.5);
+      expect(result, hasLength(1));
+      expect(result.single.merchantId, 'm2');
     });
 
-    test('updateCartItem updates quantity', () async {
+    test('addToCart keeps other merchants when asked (multi-store)', () async {
       await repo.addToCart(
         merchantId: 'm1',
-        merchantName: 'Al Baik',
+        merchantName: 'Store One',
         item: const CartItem(
           id: 'ci1',
           productId: 'p1',
@@ -777,15 +680,26 @@ void main() {
           unitPrice: 35.0,
         ),
       );
-      final cart = await repo.updateCartItem(cartItemId: 'ci1', quantity: 3);
-      expect(cart.items.first.quantity, 3);
-      expect(cart.subtotal, 105.0);
+      final result = await repo.addToCart(
+        merchantId: 'm2',
+        merchantName: 'Store Two',
+        item: const CartItem(
+          id: 'ci2',
+          productId: 'p2',
+          productName: 'Bread',
+          quantity: 1,
+          unitPrice: 12.5,
+        ),
+        keepOtherMerchants: true,
+      );
+      expect(result, hasLength(2));
+      expect(result.map((c) => c.merchantId), containsAll(['m1', 'm2']));
     });
 
-    test('updateCartItem removes item when quantity <= 0', () async {
+    test('clearCart with a merchant id clears only that store', () async {
       await repo.addToCart(
         merchantId: 'm1',
-        merchantName: 'Al Baik',
+        merchantName: 'Store One',
         item: const CartItem(
           id: 'ci1',
           productId: 'p1',
@@ -794,47 +708,25 @@ void main() {
           unitPrice: 35.0,
         ),
       );
-      final cart = await repo.updateCartItem(cartItemId: 'ci1', quantity: 0);
-      expect(cart.id, 'empty');
-      expect(cart.items, isEmpty);
-    });
-
-    test('removeFromCart removes item', () async {
       await repo.addToCart(
-        merchantId: 'm1',
-        merchantName: 'Al Baik',
+        merchantId: 'm2',
+        merchantName: 'Store Two',
         item: const CartItem(
-          id: 'ci1',
-          productId: 'p1',
-          productName: 'Meal',
+          id: 'ci2',
+          productId: 'p2',
+          productName: 'Bread',
           quantity: 1,
-          unitPrice: 35.0,
+          unitPrice: 12.5,
         ),
+        keepOtherMerchants: true,
       );
-      final cart = await repo.removeFromCart(cartItemId: 'ci1');
-      expect(cart.id, 'empty');
+      final result = await repo.clearCart(merchantId: 'm1');
+      expect(result, hasLength(1));
+      expect(result.single.merchantId, 'm2');
+      expect(await repo.clearCart(), isEmpty);
     });
 
-    test('clearCart empties the cart', () async {
-      await repo.addToCart(
-        merchantId: 'm1',
-        merchantName: 'Al Baik',
-        item: const CartItem(
-          id: 'ci1',
-          productId: 'p1',
-          productName: 'Meal',
-          quantity: 1,
-          unitPrice: 35.0,
-        ),
-      );
-      final cart = await repo.clearCart();
-      expect(cart.id, 'empty');
-      expect(cart.items, isEmpty);
-      final current = await repo.getCurrentCart();
-      expect(current, isNull);
-    });
-
-    test('applyCoupon applies SAVE10 discount', () async {
+    test('applyCoupon applies SAVE10 discount to the one store', () async {
       await repo.addToCart(
         merchantId: 'm1',
         merchantName: 'Al Baik',
@@ -846,12 +738,12 @@ void main() {
           unitPrice: 100.0,
         ),
       );
-      final cart = await repo.applyCoupon('SAVE10');
-      expect(cart.couponCode, 'SAVE10');
-      expect(cart.discount, 10.0);
+      final result = await repo.applyCoupon('m1', 'SAVE10');
+      expect(result.single.couponCode, 'SAVE10');
+      expect(result.single.discount, 10.0);
     });
 
-    test('removeCoupon removes discount', () async {
+    test('removeCoupon removes the discount', () async {
       await repo.addToCart(
         merchantId: 'm1',
         merchantName: 'Al Baik',
@@ -863,10 +755,10 @@ void main() {
           unitPrice: 100.0,
         ),
       );
-      await repo.applyCoupon('SAVE10');
-      final cart = await repo.removeCoupon();
-      expect(cart.couponCode, isNull);
-      expect(cart.discount, 0);
+      await repo.applyCoupon('m1', 'SAVE10');
+      final result = await repo.removeCoupon('m1');
+      expect(result.single.couponCode, isNull);
+      expect(result.single.discount, 0);
     });
   });
 

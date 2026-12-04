@@ -140,17 +140,18 @@ Future<void> orderAgain(
       return;
     }
     if (!context.mounted) return;
-    final proceed = await confirmCartMerchantSwitch(
+    final decision = await confirmCartMerchantSwitch(
       context: context,
       ref: ref,
       merchantId: order.merchantId,
     );
-    if (!proceed) return;
+    if (decision == CartSwitchDecision.cancel) return;
     final cart = ref.read(cartProvider.notifier);
     for (final item in plan.items) {
       await cart.addToCart(
         merchantId: order.merchantId,
         merchantName: order.merchantName,
+        keepOtherMerchants: decision.keepsOtherMerchants,
         item: item,
       );
     }

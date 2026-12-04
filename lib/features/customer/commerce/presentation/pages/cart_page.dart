@@ -15,7 +15,7 @@ import 'package:delwaqty/shared/widgets/app_loader.dart';
 import 'package:delwaqty/shared/widgets/error_state.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
 
-final _cartFutureProvider = Provider<AsyncValue<Cart?>>((ref) {
+final _cartFutureProvider = Provider<AsyncValue<List<Cart>>>((ref) {
   return ref.watch(cartProvider);
 });
 
@@ -36,7 +36,9 @@ class CartPage extends ConsumerWidget {
     final textTheme = context.textTheme;
     final cartAsync = ref.watch(_cartFutureProvider);
 
-    final hasItems = cartAsync.value?.items.isNotEmpty ?? false;
+    final hasItems = (cartAsync.value ?? const <Cart>[]).any(
+      (c) => c.items.isNotEmpty,
+    );
 
     return Scaffold(
       appBar: AppBar(
@@ -83,8 +85,9 @@ class CartPage extends ConsumerWidget {
         ],
       ),
       body: cartAsync.when(
-        data: (cart) {
-          if (cart == null || cart.items.isEmpty) {
+        data: (carts) {
+          final active = carts.where((c) => c.items.isNotEmpty).toList();
+          if (active.isEmpty) {
             return EmptyState(
               art: GenieKind.emptyCart,
               icon: Icons.shopping_cart_outlined,
@@ -95,11 +98,59 @@ class CartPage extends ConsumerWidget {
             );
           }
 
-          final minOrderAsync = ref.watch(cartMerchantMinOrderProvider);
-          final shortfall = minOrderShortfall(
-            cart.subtotal,
-            minOrderAsync.asData?.value,
+          final multi = active.length > 1;
+
+          // Every store's minimum must be met before checkout; the server
+          // enforces the same floor per order (create_order), this only
+          // surfaces it earlier. One cart keeps the single-store message.
+          String? shortfallText;
+          for (final cart in active) {
+            final minOrderAsync = ref.watch(
+              cartMerchantMinOrderProvider(cart.merchantId),
+            );
+            final shortfall = minOrderShortfall(
+              cart.subtotal,
+              minOrderAsync.asData?.value,
+            );
+            if (shortfall != null) {
+              final base = l10n.addMoreToReachMinOrder(
+                shortfall.toStringAsFixed(0),
+                l10n.egp,
+              );
+              shortfallText = multi ? '${cart.merchantName}: $base' : base;
+              break;
+            }
+          }
+
+          final subtotal = active.fold<double>(0, (sum, c) => sum + c.subtotal);
+          final deliveryFee = active.fold<double>(
+            0,
+            (sum, c) => sum + c.deliveryFee,
           );
+          final discount = active.fold<double>(0, (sum, c) => sum + c.discount);
+          final total = active.fold<double>(0, (sum, c) => sum + c.total);
+
+          // One flat list: per-store headers and subtotals wrap the same
+          // item cards a single-store cart shows on its own.
+          final children = <Widget>[];
+          var fadeIndex = 0;
+          for (final cart in active) {
+            if (multi) {
+              children.add(_StoreSectionHeader(cart: cart));
+            }
+            for (final item in cart.items) {
+              children.add(
+                AnimatedFadeIn(
+                  delay: Duration(milliseconds: 80 * fadeIndex),
+                  child: _CartItemCard(item: item),
+                ),
+              );
+              fadeIndex++;
+            }
+            if (multi) {
+              children.add(_StoreSubtotalRow(cart: cart));
+            }
+          }
 
           return Column(
             children: [
@@ -108,121 +159,10 @@ class CartPage extends ConsumerWidget {
               // with many items the list still takes the room and scrolls.
               Flexible(
                 fit: FlexFit.loose,
-                child: ListView.builder(
+                child: ListView(
                   shrinkWrap: true,
                   padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-                  itemCount: cart.items.length,
-                  itemBuilder: (context, index) {
-                    final item = cart.items[index];
-                    return AnimatedFadeIn(
-                      delay: Duration(milliseconds: 80 * index),
-                      child: Dismissible(
-                        key: ValueKey(item.id),
-                        direction: DismissDirection.endToStart,
-                        background: Container(
-                          alignment: AlignmentDirectional.centerEnd,
-                          padding: const EdgeInsetsDirectional.only(end: 24),
-                          margin: const EdgeInsets.only(bottom: 8),
-                          decoration: BoxDecoration(
-                            color: colorScheme.error,
-                            borderRadius: BorderRadius.circular(16),
-                          ),
-                          child: Icon(
-                            Icons.delete_outline,
-                            color: colorScheme.onError,
-                          ),
-                        ),
-                        onDismissed: (_) async {
-                          await ref
-                              .read(cartProvider.notifier)
-                              .removeItem(item.id);
-                        },
-                        child: Card(
-                          margin: const EdgeInsets.only(bottom: 8),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(16),
-                          ),
-                          elevation: 0,
-                          color: colorScheme.surfaceContainerLow,
-                          child: Padding(
-                            padding: const EdgeInsets.all(16),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  item.productName,
-                                  style: textTheme.titleMedium?.copyWith(
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                                if (item.variantName != null) ...[
-                                  const SizedBox(height: 4),
-                                  Text(
-                                    item.variantName!,
-                                    style: textTheme.bodySmall?.copyWith(
-                                      color: colorScheme.onSurfaceVariant,
-                                    ),
-                                  ),
-                                ],
-                                const SizedBox(height: 4),
-                                Text(
-                                  '${item.unitPrice.toStringAsFixed(0)} ${l10n.egp} ${l10n.each}',
-                                  style: textTheme.bodySmall?.copyWith(
-                                    color: colorScheme.onSurfaceVariant,
-                                  ),
-                                ),
-                                const SizedBox(height: 12),
-                                Row(
-                                  children: [
-                                    _QuantityButton(
-                                      icon: Icons.remove_circle_outline,
-                                      tooltip: AppLocalizations.of(context)
-                                          .decrease,
-                                      onPressed: () async {
-                                        if (item.quantity <= 1) {
-                                          await ref
-                                              .read(cartProvider.notifier)
-                                              .removeItem(item.id);
-                                        } else {
-                                          await ref
-                                              .read(cartProvider.notifier)
-                                              .updateQuantity(
-                                                cartItemId: item.id,
-                                                quantity: item.quantity - 1,
-                                              );
-                                        }
-                                      },
-                                    ),
-                                    const SizedBox(width: 16),
-                                    Text(
-                                      '${item.quantity}',
-                                      style: textTheme.titleSmall?.copyWith(
-                                        fontWeight: FontWeight.bold,
-                                      ),
-                                    ),
-                                    const SizedBox(width: 16),
-                                    _QuantityButton(
-                                      icon: Icons.add_circle_outline,
-                                      tooltip: AppLocalizations.of(context)
-                                          .increase,
-                                      onPressed: () async {
-                                        await ref
-                                            .read(cartProvider.notifier)
-                                            .updateQuantity(
-                                              cartItemId: item.id,
-                                              quantity: item.quantity + 1,
-                                            );
-                                      },
-                                    ),
-                                  ],
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    );
-                  },
+                  children: children,
                 ),
               ),
               Container(
@@ -243,29 +183,65 @@ class CartPage extends ConsumerWidget {
                     children: [
                       _SummaryRow(
                         label: l10n.subtotal,
-                        value:
-                            '${cart.subtotal.toStringAsFixed(0)} ${l10n.egp}',
+                        value: '${subtotal.toStringAsFixed(0)} ${l10n.egp}',
                       ),
-                      if (cart.deliveryFee > 0)
+                      if (deliveryFee > 0)
                         _SummaryRow(
                           label: l10n.deliveryFee,
                           value:
-                              '${cart.deliveryFee.toStringAsFixed(0)} ${l10n.egp}',
+                              '${deliveryFee.toStringAsFixed(0)} ${l10n.egp}',
                         ),
-                      if (cart.discount > 0)
+                      if (discount > 0)
                         _SummaryRow(
                           label: l10n.discount,
-                          value:
-                              '-${cart.discount.toStringAsFixed(0)} ${l10n.egp}',
+                          value: '-${discount.toStringAsFixed(0)} ${l10n.egp}',
                           color: colorScheme.primary,
                         ),
                       Divider(color: colorScheme.outlineVariant),
                       _SummaryRow(
                         label: l10n.total,
-                        value: '${cart.total.toStringAsFixed(0)} ${l10n.egp}',
+                        value: '${total.toStringAsFixed(0)} ${l10n.egp}',
                         isBold: true,
                       ),
-                      if (shortfall != null) ...[
+                      if (multi) ...[
+                        const SizedBox(height: 8),
+                        // The +5 per extra store is computed by the server at
+                        // checkout; the cart states it up front (672).
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 10,
+                          ),
+                          decoration: BoxDecoration(
+                            color: colorScheme.primaryContainer.withValues(
+                              alpha: 0.35,
+                            ),
+                            borderRadius: BorderRadius.circular(
+                              AppSpacing.radiusLg,
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(
+                                Icons.storefront_outlined,
+                                size: 18,
+                                color: colorScheme.primary,
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  l10n.cartMultiStoreFeeNote,
+                                  style: textTheme.bodySmall?.copyWith(
+                                    color: colorScheme.onSurface,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                      if (shortfallText != null) ...[
                         const SizedBox(height: 8),
                         Container(
                           width: double.infinity,
@@ -291,10 +267,7 @@ class CartPage extends ConsumerWidget {
                               const SizedBox(width: 8),
                               Expanded(
                                 child: Text(
-                                  l10n.addMoreToReachMinOrder(
-                                    shortfall.toStringAsFixed(0),
-                                    l10n.egp,
-                                  ),
+                                  shortfallText,
                                   style: textTheme.bodySmall?.copyWith(
                                     color: colorScheme.onSurface,
                                   ),
@@ -308,7 +281,7 @@ class CartPage extends ConsumerWidget {
                       SizedBox(
                         width: double.infinity,
                         child: FilledButton(
-                          onPressed: shortfall != null
+                          onPressed: shortfallText != null
                               ? null
                               : () => context.push('/market/checkout'),
                           child: Text(l10n.proceedToCheckout),
@@ -328,6 +301,198 @@ class CartPage extends ConsumerWidget {
           message: appErrorText(context, e),
           onRetry: () => ref.invalidate(cartProvider),
           retryLabel: l10n.retry,
+        ),
+      ),
+    );
+  }
+}
+
+/// The store name over its section of a multi-store cart (672). A
+/// single-store cart shows no header, same as before.
+class _StoreSectionHeader extends ConsumerWidget {
+  const _StoreSectionHeader({required this.cart});
+
+  final Cart cart;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final colorScheme = context.colorScheme;
+    final textTheme = context.textTheme;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8, top: 4),
+      child: Row(
+        children: [
+          Icon(Icons.storefront, size: 18, color: colorScheme.primary),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              cart.merchantName,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          ),
+          // Clear just this store; the app-bar action still clears all.
+          IconButton(
+            tooltip: AppLocalizations.of(context).clearCart,
+            icon: Icon(
+              Icons.delete_outline,
+              size: 20,
+              color: colorScheme.error,
+            ),
+            onPressed: () async {
+              await ref
+                  .read(cartProvider.notifier)
+                  .clear(merchantId: cart.merchantId);
+            },
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _StoreSubtotalRow extends StatelessWidget {
+  const _StoreSubtotalRow({required this.cart});
+
+  final Cart cart;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final colorScheme = context.colorScheme;
+    final textTheme = context.textTheme;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12, top: 2),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text(
+            l10n.subtotal,
+            style: textTheme.bodySmall?.copyWith(
+              color: colorScheme.onSurfaceVariant,
+            ),
+          ),
+          Text(
+            '${cart.subtotal.toStringAsFixed(0)} ${l10n.egp}',
+            style: textTheme.bodySmall?.copyWith(
+              color: colorScheme.onSurfaceVariant,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// One cart line: swipe to remove, +/- quantity. Identical for every store
+/// section and for a single-store cart.
+class _CartItemCard extends ConsumerWidget {
+  const _CartItemCard({required this.item});
+
+  final CartItem item;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context);
+    final colorScheme = context.colorScheme;
+    final textTheme = context.textTheme;
+    return Dismissible(
+      key: ValueKey(item.id),
+      direction: DismissDirection.endToStart,
+      background: Container(
+        alignment: AlignmentDirectional.centerEnd,
+        padding: const EdgeInsetsDirectional.only(end: 24),
+        margin: const EdgeInsets.only(bottom: 8),
+        decoration: BoxDecoration(
+          color: colorScheme.error,
+          borderRadius: BorderRadius.circular(16),
+        ),
+        child: Icon(Icons.delete_outline, color: colorScheme.onError),
+      ),
+      onDismissed: (_) async {
+        await ref.read(cartProvider.notifier).removeItem(item.id);
+      },
+      child: Card(
+        margin: const EdgeInsets.only(bottom: 8),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        elevation: 0,
+        color: colorScheme.surfaceContainerLow,
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                item.productName,
+                style: textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              if (item.variantName != null) ...[
+                const SizedBox(height: 4),
+                Text(
+                  item.variantName!,
+                  style: textTheme.bodySmall?.copyWith(
+                    color: colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+              const SizedBox(height: 4),
+              Text(
+                '${item.unitPrice.toStringAsFixed(0)} ${l10n.egp} ${l10n.each}',
+                style: textTheme.bodySmall?.copyWith(
+                  color: colorScheme.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  _QuantityButton(
+                    icon: Icons.remove_circle_outline,
+                    tooltip: AppLocalizations.of(context).decrease,
+                    onPressed: () async {
+                      if (item.quantity <= 1) {
+                        await ref
+                            .read(cartProvider.notifier)
+                            .removeItem(item.id);
+                      } else {
+                        await ref
+                            .read(cartProvider.notifier)
+                            .updateQuantity(
+                              cartItemId: item.id,
+                              quantity: item.quantity - 1,
+                            );
+                      }
+                    },
+                  ),
+                  const SizedBox(width: 16),
+                  Text(
+                    '${item.quantity}',
+                    style: textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  const SizedBox(width: 16),
+                  _QuantityButton(
+                    icon: Icons.add_circle_outline,
+                    tooltip: AppLocalizations.of(context).increase,
+                    onPressed: () async {
+                      await ref
+                          .read(cartProvider.notifier)
+                          .updateQuantity(
+                            cartItemId: item.id,
+                            quantity: item.quantity + 1,
+                          );
+                    },
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );

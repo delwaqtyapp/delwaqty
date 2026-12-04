@@ -6,7 +6,7 @@ import 'package:delwaqty/core/theme/app_text_styles.dart';
 import 'package:delwaqty/features/customer/commerce/presentation/providers/cart_providers.dart';
 
 export 'package:delwaqty/features/customer/commerce/presentation/providers/cart_providers.dart'
-    show cartProvider, currentCartProvider;
+    show cartProvider, activeCartsProvider, cartForMerchantProvider;
 
 class CartBadge extends ConsumerWidget {
   const CartBadge({required this.onTap, super.key});
@@ -15,8 +15,7 @@ class CartBadge extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final cartAsync = ref.watch(cartProvider);
-    final count = cartAsync.value?.items.length ?? 0;
+    final count = ref.watch(cartItemCountProvider);
 
     return Stack(
       clipBehavior: Clip.none,

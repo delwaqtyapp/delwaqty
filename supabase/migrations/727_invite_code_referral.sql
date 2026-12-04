@@ -132,14 +132,18 @@ DECLARE
   v_first_id uuid;
   v_rank int;
 BEGIN
-  SELECT min(invited_at), min(id) INTO v_first_at, v_first_id
-    FROM public.referrals WHERE inviter_id = p_inviter;
+  -- First referral = earliest invited_at, tie-break smallest id.
+  -- (min(id) is invalid: min(uuid) does not exist in Postgres, and the
+  -- two mins could come from different rows.)
+  SELECT invited_at, id INTO v_first_at, v_first_id
+    FROM public.referrals WHERE inviter_id = p_inviter
+    ORDER BY invited_at, id LIMIT 1;
   IF v_first_at IS NULL THEN
     RETURN NULL;
   END IF;
   SELECT count(*) + 1 INTO v_rank FROM (
-    SELECT inviter_id, min(invited_at) AS f, min(id) AS m
-      FROM public.referrals GROUP BY inviter_id
+    SELECT DISTINCT ON (inviter_id) inviter_id, invited_at AS f, id AS m
+      FROM public.referrals ORDER BY inviter_id, invited_at, id
   ) g
   WHERE (g.f, g.m) < (v_first_at, v_first_id);
   RETURN v_rank;

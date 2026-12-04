@@ -955,7 +955,7 @@ class _InviteCodeCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final status = ref.watch(referralStatusProvider).valueOrNull;
+    final status = ref.watch(referralStatusProvider).asData?.value;
     if (status == null || status.code.isEmpty) {
       return const SizedBox.shrink();
     }

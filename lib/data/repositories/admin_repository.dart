@@ -732,6 +732,49 @@ class AdminRepository implements admin.AdminRepository {
   }
 
   @override
+  Future<List<Map<String, dynamic>>> getUndispatchedOrders() async {
+    try {
+      // Same shape as getOrders, plus the dispatch columns the page
+      // needs. PENDING_DISPATCH + no driver + not terminal, oldest
+      // first: the longest-waiting order is the most urgent.
+      final response = await _supabase
+          .from('orders')
+          .select('''
+        id, merchant_id, driver_id, total_amount, status, dispatch_status,
+        delivery_address, created_at,
+        users!inner(id, full_name, email)
+      ''')
+          .eq('dispatch_status', 'PENDING_DISPATCH')
+          .isFilter('driver_id', null)
+          .not('status', 'in', '(delivered,cancelled)')
+          .order('created_at', ascending: true);
+
+      final rows = List<Map<String, dynamic>>.from(response as List);
+      final merchantIds = <String>{
+        for (final r in rows)
+          if (r['merchant_id'] != null) r['merchant_id'] as String,
+      };
+      final contactsById = await _merchantContactsById(merchantIds);
+
+      return [
+        for (final r in rows)
+          if (r['merchant_id'] == null)
+            {...r, 'merchants': null}
+          else if (contactsById.containsKey(r['merchant_id']))
+            {
+              ...r,
+              'merchants': {
+                'id': r['merchant_id'],
+                'name': contactsById[r['merchant_id']]!['name'],
+              },
+            },
+      ];
+    } catch (e) {
+      throw AdminException('Failed to fetch undispatched orders: $e');
+    }
+  }
+
+  @override
   Future<Map<String, dynamic>> updateOrderStatus(
     String orderId,
     String status,
@@ -880,6 +923,26 @@ class AdminRepository implements admin.AdminRepository {
       return Map<String, dynamic>.from(res as Map);
     } catch (e) {
       throw AdminException('Failed to update delivery status: $e');
+    }
+  }
+
+  @override
+  Future<Map<String, dynamic>> assignOrderDriver(
+    String orderId,
+    String driverId,
+  ) async {
+    try {
+      // 714: the RPC owns authorization, region scope, the driver
+      // gates and audit. It reports failures as {ok:false, code} —
+      // returned raw (like updateDeliveryStatus) so the service can
+      // surface the exact code instead of a generic error.
+      final res = await _supabase.rpc(
+        'admin_assign_order_driver',
+        params: {'p_order_id': orderId, 'p_driver_id': driverId},
+      );
+      return Map<String, dynamic>.from(res as Map);
+    } catch (e) {
+      throw AdminException('Failed to assign order driver: $e');
     }
   }
 

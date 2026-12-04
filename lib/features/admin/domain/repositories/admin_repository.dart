@@ -77,6 +77,18 @@ abstract class AdminRepository {
     String status, {
     String? reason,
   });
+
+  /// Returns the admin_assign_order_driver RPC result ({ok, code,
+  /// dispatch_status, ride_id}); the RPC owns authorization, region
+  /// scope, the driver gates and audit.
+  Future<Map<String, dynamic>> assignOrderDriver(
+    String orderId,
+    String driverId,
+  );
+
+  /// Orders waiting for a captain: dispatch_status PENDING_DISPATCH,
+  /// no driver yet, not delivered/cancelled, oldest first.
+  Future<List<Map<String, dynamic>>> getUndispatchedOrders();
   Future<Map<String, dynamic>> getAnalytics({DateTime? from, DateTime? to});
   Future<List<VerificationRequest>> getVerificationRequests();
 

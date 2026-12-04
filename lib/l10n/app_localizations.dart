@@ -2816,6 +2816,60 @@ abstract class AppLocalizations {
   /// **'Delivers to'**
   String get deliversTo;
 
+  /// No description provided for @dispatchTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Dispatch'**
+  String get dispatchTitle;
+
+  /// No description provided for @dispatchSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Orders waiting for a captain'**
+  String get dispatchSubtitle;
+
+  /// No description provided for @noUndispatchedOrders.
+  ///
+  /// In en, this message translates to:
+  /// **'No orders waiting for dispatch'**
+  String get noUndispatchedOrders;
+
+  /// No description provided for @assignCaptain.
+  ///
+  /// In en, this message translates to:
+  /// **'Assign a captain'**
+  String get assignCaptain;
+
+  /// No description provided for @chooseCaptain.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a captain'**
+  String get chooseCaptain;
+
+  /// No description provided for @noOnlineCaptains.
+  ///
+  /// In en, this message translates to:
+  /// **'No captains online right now'**
+  String get noOnlineCaptains;
+
+  /// No description provided for @dispatchAssigned.
+  ///
+  /// In en, this message translates to:
+  /// **'Order assigned to the captain'**
+  String get dispatchAssigned;
+
+  /// No description provided for @dispatchFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not assign the order'**
+  String get dispatchFailed;
+
+  /// No description provided for @lastKnownLocation.
+  ///
+  /// In en, this message translates to:
+  /// **'Last known location'**
+  String get lastKnownLocation;
+
   /// No description provided for @zoneDeliveryFee.
   ///
   /// In en, this message translates to:

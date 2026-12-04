@@ -216,6 +216,15 @@ class AdminService {
     }
   }
 
+  Future<List<Map<String, dynamic>>> getUndispatchedOrders() async {
+    try {
+      return await _repository.getUndispatchedOrders();
+    } catch (e) {
+      debugPrint('AdminService.getUndispatchedOrders error: $e');
+      throw AdminServiceException(e.toString());
+    }
+  }
+
   /// Never throws. ok is true only when the RPC says so; otherwise [code]
   /// is the RPC code (or ERROR when the call itself failed).
   Future<OrderStatusResult> updateOrderStatus(
@@ -355,6 +364,21 @@ class AdminService {
     } catch (e) {
       debugPrint('AdminService.updateDeliveryStatus error: $e');
       return const DeliveryStatusResult(ok: false, code: 'ERROR');
+    }
+  }
+
+  /// Never throws. ok is true only when the RPC says so; otherwise [code]
+  /// is the RPC code (or ERROR when the call itself failed).
+  Future<OrderStatusResult> assignOrderDriver(
+    String orderId,
+    String driverId,
+  ) async {
+    try {
+      final res = await _repository.assignOrderDriver(orderId, driverId);
+      return OrderStatusResult.fromRpc(res);
+    } catch (e) {
+      debugPrint('AdminService.assignOrderDriver error: $e');
+      return const OrderStatusResult(ok: false, code: 'ERROR');
     }
   }
 

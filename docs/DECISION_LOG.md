@@ -4540,3 +4540,89 @@ The finding is a wording bug, not a behaviour bug: the captain's mental model ("
 ### Consequences
 - Dart-only change: no migration, no rollback, no pgTAP test.
 - **Pending Verification (Environment Constraint):** The `flutter` CLI is not installed in this sandbox, so `dart format` / `flutter analyze` / `flutter test` have not been executed on these edits; CI is the authority.
+
+
+---
+
+## ADR-148: Admin dispatch UI + admin_assign_order_driver (714)
+
+**Date:** 2026-12-04
+**Status:** Accepted
+**Deciders:** Zones-dispatch-api build team
+
+### Context
+Dispatch is merchant-side only (`merchant_dispatch_order_driver`, 335,
+auto-offer wave) or captain-side (`accept_order`, 230, the captain
+accepts a pending offer). An admin has `updateOrderStatus` /
+`admin_update_delivery_status` (602) but no way to put a captain on an
+order sitting undispatched — e.g. a merchant dispatch that found no
+drivers (ride searching, dispatch_status still PENDING_DISPATCH) or an
+order nobody dispatched yet. Live tracking is a separate, already-true
+fact (ADM-010): the captain 45 s heartbeat writes `driver_locations`
+and the admin reads it via `memberDriverLocationProvider`; positions
+are missing only because no captain is online. The old live-tracking
+screen reads the wrong table (`location_updates`, R4-10) — re-pointing
+it is a separate small fix, NOT done here.
+
+### Decision
+- One PR for the page + the migration: they are one coherent change
+  (the page is dead without the RPC; the RPC is unreachable without
+  the page).
+- Build `AdminDispatchPage` (`/admin/dispatch`, Operations-group nav
+  entry after Deliveries) listing undispatched orders
+  (dispatch_status PENDING_DISPATCH, no driver, not terminal, oldest
+  first) with a captain picker. The picker lists online verified
+  captains (`getActiveDrivers`) and shows each captain's last-known
+  position via `memberDriverLocationProvider` (`driver_locations`),
+  never `location_updates` (D-D3). Assign is confirmed in a dialog
+  first (ADR-134: confirmation on irreversible actions); there is no
+  reassign in v1.
+- Migration 714 adds `admin_assign_order_driver(p_order_id,
+  p_driver_id)`, mirroring 602 / accept_order / 335: ORDER_DISPATCH
+  (a real code in the admin permission catalog) + region scope per 665
+  (the order's merchant region, `_merchant_region_id`, with
+  `_admin_write_scope` and `admin_has_row_permission`); driver gates
+  per D-D2 (verified, active, online via `is_online`, active vehicle
+  per 416, no other active ride); reuses the order's searching ride
+  when one exists, otherwise creates the rides row exactly as 335
+  does; expires live offers on the ride; marks the order ASSIGNED with
+  accept_order's #22 status rule; audits `DISPATCH_ASSIGN` via
+  `log_admin_action`. Failures return `{ok:false, code}` (never
+  raised), the 602 shape. Rollback drops the function; pgTAP test
+  covers permission, order guards, all five driver guards, region
+  scope, both happy paths (ride created / ride reused + offer
+  expired), the audit row, and anon execution refusal; CI runs the
+  new test.
+- Migration number 714 was verified free live at PR time (master max
+  676; open PRs claim 677–683, 684–689, 690–693, 695, 706–708, 709,
+  710, 711, 712, 713, 717 — 680 is taken by #568, 711 by #545, 712 by
+  #576, 713 by #560; 714 is the next free number above 712 that is
+  neither taken nor reserved). ADR-148 is the next free ADR (master
+  max 138; open PRs claim 139–147).
+- The 15 km platform default is NOT read live anywhere in this PR:
+  migration 564 made `platform_settings` admin-only, so a live read
+  is out of scope here; the dispatch page needs no radius value.
+
+### Rationale
+- Direct assign (D-D1) instead of an auto-offer wave: the admin is
+  choosing a specific captain for a stuck order, and a wave would
+  re-offer to captains who already ignored it.
+- Server-side driver gates instead of client-side filtering alone:
+  the picker shows online verified captains, but only the RPC can
+  see a captain's active ride or vehicle at assign time.
+- No reassign in v1: reassign needs a cancel/compensate story for
+  the first captain's ride; until that is designed, ALREADY_ASSIGNED
+  is the honest refusal.
+
+### Consequences
+- An admin holding ORDER_DISPATCH for the order's region can now
+  clear the undispatched backlog from `/admin/dispatch`; every assign
+  is audited as DISPATCH_ASSIGN.
+- A captain assigned by an admin sees the order exactly as if they
+  had accepted it (ride matched, order ASSIGNED); `accept_order`
+  then returns STALE for that order, so no double-assign race.
+- Known follow-ups, NOT in this PR: reassign (needs a design);
+  re-pointing the live-tracking screen at `driver_locations` (R4-10);
+  the 553-anchored ci.yml line and the DECISION_LOG append share
+  their anchor with sibling open PRs — whichever merges second
+  re-anchors.

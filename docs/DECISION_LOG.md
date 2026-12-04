@@ -4564,3 +4564,42 @@ The finding is a wording bug, not a behaviour bug: the captain's mental model ("
 ### Consequences
 - Dart-only change: no migration, no rollback, no pgTAP test.
 - **Pending Verification (Environment Constraint):** The `flutter` CLI is not installed in this sandbox, so `dart format` / `flutter analyze` / `flutter test` have not been executed on these edits; CI is the authority.
+
+---
+
+## ADR-R4-M10: A double-confirm is refused and says so (734)
+
+**Date:** 2026-12-04
+**Status:** Accepted
+**Deciders:** R4-MERCHANT build team (gaps/features)
+
+### Context
+Round 4 (merchant): double-confirming an order passed silently. Two
+causes, both verified in the code: `update_order_status` answered
+`ok:true` when asked to set the status the order already has, and the
+merchant app confirmed/prepared/readied orders with a DIRECT table
+update — the orders guard trigger only validates when the status
+CHANGES, so a repeat confirm was a silent 204. (The card hides the
+confirm button once confirmed, so the double tap is a race on a stale
+list — but the server must not bless it.)
+
+### Decision
+- The RPC's same-status branch now answers `ok:false` with
+  `ALREADY_IN_STATUS` instead of `ok:true` (surgical replace, 607/617
+  pattern; anchor verified byte-for-byte against the live 503 text).
+- The app routes confirm/preparing/ready/delivering through the RPC.
+  It validates the transition chain, `DRIVER_REQUIRED` and
+  `USE_ASSIGNED_DELIVERY_FLOW` — the same rules the trigger enforces —
+  so the routed path is strictly safer than the direct update it
+  replaces. `'delivered'` and `'cancelled'` keep their existing RPC
+  branches (`merchant_complete_order` / `merchant_reject_order`).
+- The orders page tells the merchant "the order is already in this
+  status" (new l10n key) instead of showing success.
+- The trigger is deliberately NOT hardened: it cannot distinguish "set
+  to the same status" from "untouched".
+
+### Consequences
+- A repeat tap (double-tap race or stale list) now shows an honest
+  "already in this status" message and changes nothing. Other callers
+  of `update_order_status` see the same truthful code instead of a
+  false `ok:true` for a no-op call.

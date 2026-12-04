@@ -263,13 +263,19 @@ class SupabaseMerchantDashboardDataSource {
         }
         return;
       }
-      await _client
-          .from('orders')
-          .update({
-            'status': status,
-            'updated_at': DateTime.now().toIso8601String(),
-          })
-          .eq('id', orderId);
+      // R4-M10: the forward steps go through the RPC too. A direct table
+      // update returns silently on a repeat confirm (the guard only
+      // validates when the status changes); the RPC validates the
+      // transition and answers ALREADY_IN_STATUS for a repeat tap.
+      final res = await _client.rpc(
+        'update_order_status',
+        params: {'p_order_id': orderId, 'p_status': status},
+      );
+      final ok = res is Map && res['ok'] == true;
+      if (!ok) {
+        final code = res is Map ? res['code'] : null;
+        throw StateError('update_order_status failed: $code');
+      }
     } catch (e) {
       _logger.e('Failed to update order status', e);
       rethrow;

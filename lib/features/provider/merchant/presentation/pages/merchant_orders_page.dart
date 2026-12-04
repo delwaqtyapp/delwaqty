@@ -214,7 +214,11 @@ class _MerchantOrdersPageState extends ConsumerState<MerchantOrdersPage> {
                               if (context.mounted) {
                                 messenger.showTrackedSnackBar(
                                   SnackBar(
-                                    content: Text(appErrorText(context, e)),
+                                    content: Text(
+                                      e.toString().contains('ALREADY_IN_STATUS')
+                                          ? l10n.orderAlreadyInStatus
+                                          : appErrorText(context, e),
+                                    ),
                                   ),
                                 );
                               }

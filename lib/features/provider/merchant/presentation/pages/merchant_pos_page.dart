@@ -525,17 +525,19 @@ class _MerchantPosPageState extends ConsumerState<MerchantPosPage> {
                     ),
                     onChanged: (v) => setState(() => _searchQuery = v),
                     // Scanner, manual sheet and typed submit all funnel
-                    // through the same handler. A typed value counts as a
-                    // barcode when it matches a product barcode exactly, or
-                    // when it is a bare numeric code worth quick-creating
-                    // (a name search stays a search: onChanged already
-                    // filters the grid).
+                    // through the same handler — but a typed submit is a
+                    // search first: only an exact barcode match routes to
+                    // it. A bare numeric code that matches nothing stays a
+                    // search (onChanged already filters the grid); it must
+                    // never open quick-create (R4-C08: typing 4 digits +
+                    // Enter opened "create product" instead of searching).
+                    // Quick-create stays available from a real scan and
+                    // from the manual sheet, which both funnel through
+                    // [_onBarcode] with a scanned code.
                     onSubmitted: (v) {
                       final q = normalizeBarcode(v);
                       if (q.isEmpty) return;
-                      final looksLikeCode = RegExp(r'^\d{4,}$').hasMatch(q);
-                      if (findProductByBarcode(_allProducts, q) != null ||
-                          looksLikeCode) {
+                      if (findProductByBarcode(_allProducts, q) != null) {
                         _searchCtrl.clear();
                         setState(() => _searchQuery = '');
                         _onBarcode(q);

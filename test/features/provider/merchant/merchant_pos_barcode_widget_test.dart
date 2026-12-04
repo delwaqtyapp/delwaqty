@@ -134,6 +134,31 @@ void main() {
     expect(find.textContaining('38.50'), findsWidgets);
   });
 
+  testWidgets(
+    'submitting a typed 4-digit code that matches nothing stays a search (R4-C08)',
+    (tester) async {
+      usePhone(tester);
+      await tester.pumpWidget(buildApp(const MerchantPosPage()));
+      await tester.pumpAndSettle();
+
+      final searchField = find.ancestor(
+        of: find.byIcon(Icons.search_rounded),
+        matching: find.byType(TextField),
+      );
+      await tester.enterText(searchField, '1234');
+      await tester.testTextInput.receiveAction(TextInputAction.search);
+      await tester.pumpAndSettle();
+
+      // No quick-create dialog: a typed code that matches no barcode is a
+      // search, not a product to create. The grid shows the search empty
+      // state, the text stays in the field, and the cart stays empty.
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.text('لا توجد منتجات قابلة للبيع بعد'), findsOneWidget);
+      expect(find.text('1234'), findsOneWidget);
+      expect(find.text('اضغط على منتج لإضافته'), findsOneWidget);
+    },
+  );
+
   testWidgets('tapping a product adds it to the cart (golden)', (tester) async {
     usePhone(tester);
     await tester.pumpWidget(buildApp(const MerchantPosPage()));

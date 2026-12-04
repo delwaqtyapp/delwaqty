@@ -1,4 +1,5 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:delwaqty/data/datasources/remote/postgrest_escape.dart';
 import 'package:delwaqty/features/_shared/regions/domain/entities/region.dart';
 import 'package:delwaqty/features/_shared/regions/domain/entities/geo_entity.dart';
 import 'package:delwaqty/features/_shared/regions/domain/entities/spatial_resolution.dart';
@@ -127,10 +128,11 @@ class SupabaseRegionDataSource implements RegionDataSource {
           // The raw query used to be interpolated straight into the
           // PostgREST `or` filter, so a comma/parenthesis in the user's
           // text broke the filter grammar (guaranteed 400) and could
-          // widen it into an unintended filter.
+          // widen it into an unintended filter. The shared helper escapes
+          // it the same way the merchant and product searches do.
           .or(
-            'name_ar.ilike.%${_escapeLike(query)}%,'
-            'name_en.ilike.%${_escapeLike(query)}%',
+            'name_ar.ilike.%${escapePostgrestLike(query)}%,'
+            'name_en.ilike.%${escapePostgrestLike(query)}%',
           )
           .limit(20);
       return rows.map(_fromRow).toList();
@@ -184,7 +186,7 @@ class SupabaseRegionDataSource implements RegionDataSource {
         request = request.eq('type', type);
       }
       if (query != null && query.trim().isNotEmpty) {
-        final q = query.trim();
+        final q = escapePostgrestLike(query.trim());
         request = request.or('name_ar.ilike.%$q%,name_en.ilike.%$q%');
       }
       final rows = await request.order('name_en').limit(50);
@@ -252,12 +254,3 @@ class SupabaseRegionDataSource implements RegionDataSource {
     );
   }
 }
-
-/// Escapes the characters PostgREST's `or(...)` grammar treats specially
-/// so a user-typed comma, parenthesis or percent cannot alter the filter.
-String _escapeLike(String value) => value
-    .replaceAll('%', r'\%')
-    .replaceAll('_', r'\_')
-    .replaceAll(',', r'\,')
-    .replaceAll('(', r'\(')
-    .replaceAll(')', r'\)');

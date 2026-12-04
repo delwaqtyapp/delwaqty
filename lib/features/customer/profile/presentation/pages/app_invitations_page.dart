@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:delwaqty/core/config/app_mode_provider.dart';
@@ -21,9 +22,13 @@ final invitationDownloaderProvider =
               downloadLatestApk(flavor, onProgress: onProgress),
     );
 
-/// Fetches the release manifest used to compare installed versions.
+/// Fetches the release manifest used to compare installed versions. On the
+/// web the manifest is readable directly, but this page exists to download
+/// and install APKs, which a browser cannot do — so on web it stays unread
+/// and the page shows a "not available in the browser" note instead of
+/// offering downloads that can only fail. See ADR-139.
 final invitationManifestProvider = Provider<Future<OtaManifest?> Function()>(
-  (ref) => fetchOtaManifest,
+  (ref) => kIsWeb ? () async => null : fetchOtaManifest,
 );
 
 class AppInvitationsPage extends ConsumerStatefulWidget {
@@ -356,6 +361,16 @@ class _AppInvitationsPageState extends ConsumerState<AppInvitationsPage>
       );
     }
     if (_manifest == null) {
+      // On the web the manifest is never read (APK downloads are not a web
+      // feature), so a null manifest there means "not available", not a
+      // failure: show the web note and never offer a retry, since re-reading
+      // the same null provider could never succeed. See ADR-139.
+      if (kIsWeb) {
+        return Text(
+          l10n.appInvitationsWebNotAvailable,
+          style: context.textTheme.bodySmall,
+        );
+      }
       // The release manifest could not be read: the installed/current state
       // is unknown, so offer a retry instead of a bare Download.
       return Row(

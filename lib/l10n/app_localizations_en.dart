@@ -8653,6 +8653,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'Could not check your invitations. Try again.';
 
   @override
+  String get appInvitationsWebNotAvailable =>
+      'App downloads are not available in the browser.';
+
+  @override
   String get appInvitationUnavailable =>
       'This invitation is no longer active. Contact support if you need help.';
 

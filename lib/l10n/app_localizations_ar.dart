@@ -8577,6 +8577,10 @@ class AppLocalizationsAr extends AppLocalizations {
       'تعذّر التحقق من دعواتك. حاول مرة أخرى.';
 
   @override
+  String get appInvitationsWebNotAvailable =>
+      'تحميل التطبيقات غير متاح في المتصفح.';
+
+  @override
   String get appInvitationUnavailable =>
       'هذه الدعوة لم تعد مفعّلة. تواصل مع الدعم إذا احتجت مساعدة.';
 

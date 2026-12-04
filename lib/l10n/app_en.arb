@@ -3146,6 +3146,7 @@
   "appInvitationsSubtitle": "Your approved role has its own app. Download it here and sign in with the same account.",
   "appInvitationsEmpty": "There are no active app invitations for this account. Approved roles appear here after activation.",
   "appInvitationsLoadFailed": "Could not check your invitations. Try again.",
+  "appInvitationsWebNotAvailable": "App downloads are not available in the browser.",
   "appInvitationUnavailable": "This invitation is no longer active. Contact support if you need help.",
   "appInvitationProvider": "Delwaqty Merchant",
   "appInvitationDriver": "Delwaqty Delivery",

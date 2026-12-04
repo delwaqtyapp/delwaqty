@@ -25,6 +25,9 @@ const kOtaApiLatest =
     'https://api.github.com/repos/delwaqtyapp/delwaqty-builds/releases/latest';
 const kOtaDownloadBaseUrl =
     'https://github.com/delwaqtyapp/delwaqty-builds/releases/download/';
+const kOtaRawManifestUrl =
+    'https://raw.githubusercontent.com/delwaqtyapp/delwaqty-builds/'
+    'master/versions.json';
 const kOtaFallbackInterval = Duration(hours: 8);
 
 class OtaChannelConfig {
@@ -106,13 +109,22 @@ Uri otaFreshUri(String url, {int? requestId}) {
   );
 }
 
+/// The URL the manifest is read from. On the web the release-download host
+/// answers without CORS headers, so no browser fetch to it can ever succeed;
+/// the web build reads the same manifest directly from the repo instead
+/// (raw.githubusercontent.com sends `Access-Control-Allow-Origin: *`), from
+/// the copy the publisher commits to the builds repo on every publish. The
+/// development channel has a single manifest, so the web read always takes
+/// the current published copy on master. Native keeps the release asset,
+/// pinned to the release tag.
+Uri otaManifestUriForTag(String tag, {required bool isWeb}) => isWeb
+    ? Uri.parse(kOtaRawManifestUrl)
+    : Uri.parse('$kOtaDownloadBaseUrl$tag/versions.json');
+
 /// Finds the latest release tag via the GitHub API (never cached).
-/// Web never checks: OTA installs an APK through the Android installer,
-/// which does not exist on web (the web build is served fresh on every
-/// load), and the release-download host answers without CORS headers, so
-/// the manifest fetch below would fail in the browser on every startup.
+/// The API host answers with `Access-Control-Allow-Origin: *`, so this
+/// works from a browser too, and the web manifest read needs the tag.
 Future<String?> _fetchLatestTag() async {
-  if (kIsWeb) return null;
   try {
     final response = await http
         .get(otaFreshUri(kOtaApiLatest))
@@ -135,14 +147,16 @@ Future<OtaManifest?> fetchOtaManifest() async {
   return fetchOtaManifestForTag(tag);
 }
 
-/// Fetches the OTA manifest pinned to a specific release tag.
-/// Web never fetches: see [_fetchLatestTag]. Callers already treat a null
-/// manifest as "no update" (fail-closed), so this changes no web behaviour
-/// other than removing the blocked request.
+/// Fetches the OTA manifest pinned to a specific release tag. On the web the
+/// manifest is read directly from the repo (see [otaManifestUriForTag]);
+/// the release-download URL can never work from a browser. The tag is
+/// ignored on web: the development channel has a single manifest, and the
+/// web read takes the current published copy on master.
 Future<OtaManifest?> fetchOtaManifestForTag(String tag) async {
-  if (kIsWeb) return null;
   try {
-    final uri = otaFreshUri('$kOtaDownloadBaseUrl$tag/versions.json');
+    final uri = otaFreshUri(
+      otaManifestUriForTag(tag, isWeb: kIsWeb).toString(),
+    );
     final response = await http.get(uri).timeout(const Duration(seconds: 12));
     if (response.statusCode != 200) return null;
     final json = jsonDecode(response.body);
@@ -154,9 +168,20 @@ Future<OtaManifest?> fetchOtaManifestForTag(String tag) async {
 }
 
 /// Compares the installed build against the latest channel config.
+/// On the web this never offers an update: the web build is served fresh on
+/// every load and there is no APK to install. The manifest itself can still
+/// be read directly on web (see [fetchOtaManifestForTag]) for callers that
+/// display the latest version.
 Future<OtaCheckResult> checkForOtaUpdate(AppFlavor flavor) async {
   final packageInfo = await PackageInfo.fromPlatform();
   final current = int.tryParse(packageInfo.buildNumber) ?? 0;
+  if (kIsWeb) {
+    return OtaCheckResult(
+      current: current,
+      latest: current,
+      needsUpdate: false,
+    );
+  }
   final tag = await _fetchLatestTag();
   final manifest = tag == null ? null : await fetchOtaManifestForTag(tag);
   if (manifest == null) {

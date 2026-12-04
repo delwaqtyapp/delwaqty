@@ -4593,3 +4593,67 @@ The finding is a wording bug, not a behaviour bug: the captain's mental model ("
 ### Consequences
 - Dart-only change: no migration, no rollback, no pgTAP test.
 - **Pending Verification (Environment Constraint):** The `flutter` CLI is not installed in this sandbox, so `dart format` / `flutter analyze` / `flutter test` have not been executed on these edits; CI is the authority.
+
+## ADR-154: The OTA client reads versions.json directly on web
+
+**Renumbered:** originally recorded as ADR-139 in PR #523; renumbered to ADR-153 on rebase onto master 282f1f35 (2026-12-04) because master already carries a different ADR-139 (Unified design, Batch 1 — #554); renumbered again to ADR-154 on 2026-12-04 because PR #542 also claims ADR-153 and #542's head is frozen (second to merge renumbers). ADR-154 is the next free number above master's live max (144) and above the ADR-145 / ADR-151 / ADR-152 / ADR-153 claims by #580/#587/#606, #604/#605, #608, #542. The `See ADR-139` comments in this PR's Dart code refer to this entry.
+
+**Date:** 2026-12-04
+**Status:** Accepted
+**Deciders:** Approved-queue build team
+
+### Context
+On startup every web app fetched `versions.json` from
+`github.com/delwaqtyapp/delwaqty-builds/releases/download/...` and the browser
+blocked it (W-OTA): that URL 302s to `release-assets.githubusercontent.com`,
+whose responses carry no `Access-Control-Allow-Origin` header, so no browser
+fetch to it can ever succeed. PR #509 (merged) stopped the web fetch
+entirely with a `kIsWeb` early return, which removed the console error but
+left the web with no manifest at all. The approved-queue OTA item instead
+requires the client to read the manifest directly. Verified live: the GitHub
+API asset-download path 302s to the same header-less host (also unusable
+from a browser), while `raw.githubusercontent.com` does send
+`Access-Control-Allow-Origin: *`. But `versions.json` existed only as a
+release asset — it was never committed to the builds repo's git, so the raw
+URL had nothing to serve.
+
+### Decision
+- Client (`lib/services/ota/ota_update_manager.dart`): on the web the
+  manifest is read directly from
+  `raw.githubusercontent.com/delwaqtyapp/delwaqty-builds/master/versions.json`
+  (new pure selector `otaManifestUriForTag`, unit-tested both branches);
+  native keeps the release asset pinned to the release tag. The
+  `_fetchLatestTag` early return from #509 is removed: the GitHub API host
+  is CORS-safe and the tag is needed by `fetchOtaManifest` on web.
+- Publisher (`tool/publish_development.py`): after the release-asset upload
+  is verified and before the release leaves draft, the same manifest bytes
+  are committed to the builds repo (`contents` API, `RELEASES_TOKEN` has
+  `contents:write` there) and verified by a read-back, so the direct read
+  never serves a stale manifest. A failure here fails the publish.
+- The web never gets an install offer: `checkForOtaUpdate` returns
+  `needsUpdate: false` on web (the web build is served fresh; there is no
+  APK to install), the admin About dialog hides its update button on web,
+  and the invitations page keeps the manifest unread on web (its whole flow
+  is downloading/installing APKs, which a browser cannot do). The
+  pre-existing dead `downloadLatestApk` path on web is untouched.
+
+### Rationale
+- Reading directly removes the blocked request AND gives the web a real
+  manifest for display callers, instead of skipping the read.
+- Committing the manifest in the publisher (not by hand) keeps the git copy
+  and the release asset identical by construction, and failing the publish
+  on a git failure keeps them from drifting apart.
+- Gating the offer, not the read, keeps every web caller safe: a manifest
+  that says "newer version exists" must never open an install dialog whose
+  download cannot work on web.
+
+### Consequences
+- Web startup/resume makes one CORS-clean manifest read (admin About and
+  invitations callers use it); the startup check itself still offers
+  nothing on web.
+- The publisher gains a builds-repo git write on every publish; its
+  regression tests cover the new step (create/update/mismatch). The
+  publisher tests run in the Publish workflow, not in CI — reviewers must
+  run them there or locally before the next publish.
+- `tool/test_publish_development.py` joins `PUBLISHER_FILES` so the
+  artifact-reuse gate still admits a publisher-only diff.

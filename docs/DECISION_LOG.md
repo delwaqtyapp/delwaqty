@@ -4681,3 +4681,39 @@ the preload list covered weights the theme uses less.
 - `flutter analyze` / `flutter test` are CI's authority: this PR was built
   API-only (no local clone execution after the execution-risk check) and
   local `flutter` runs were not performed.
+
+---
+
+## ADR-165: Admin hierarchy enforcement — per-permission appointment rights (migration 744)
+
+**Date:** 2026-12-04
+**Status:** Accepted
+**Deciders:** hierarchy-enforcement track (Decision Team DT-09)
+
+### Context
+Three gaps in the admin hierarchy (ledger D-62, D-63, D-71). First, holding a delegable permission implied being able to grant it: there was no separate, owner-controlled record of who may grant which code, so appointment rights passed down the chain in effect (G3). Second, `_admin_exec_create` checked region containment, not level: a governorate admin could create an admin in a village region directly, skipping the markaz, and could name a different supervisor inside his branch (G1). Third, nothing stopped an appointer granting a subordinate a permission set equal to his own, and nothing enforced the finance-admin role shape — a finance-code holder could also hold (and grant) other codes (G2, G5). Owner-only codes could not be granted by any delegate at all, but D-63/D-71 require that a supervisor the owner explicitly authorises CAN grant the finance-admin permission via Settings (G4). The 49-code vocabulary is unchanged; no new permission codes.
+
+### Decision
+- **New table `admin_appointment_grants`** (`admin_id`, `permission`, `region_id` NULL = everywhere in the admin's scope, `granted_by`, `granted_at`). Uniqueness is a unique expression index `uni_admin_appt_grant` on `(admin_id, permission, COALESCE(region_id, nil-uuid))` — no primary key on an expression (Postgres ERROR 42809, 603 pattern). RLS ENABLED + FORCED; INSERT/UPDATE/DELETE revoked from authenticated/PUBLIC/anon; SELECT policy: the owner sees all rows, an admin sees only his own rows (the appointment screen reads this table).
+- **Owner-only writes.** New RPCs `grant_appointment_right(uuid, text, uuid DEFAULT NULL)` / `revoke_appointment_right(uuid, text, uuid DEFAULT NULL)` — `SECURITY DEFINER`, forbidden (42501) unless `auth.uid()` is the owner, writing audit rows `ADMIN_APPOINTMENT_RIGHT_GRANTED` / `ADMIN_APPOINTMENT_RIGHT_REVOKED`. A delegate can never create an appointment-grant row, so appointment rights never transfer (R2, D-62). `grant_admin_permission` never touches the table.
+- **Backfill (in the migration, explicit and auditable).** Every active admin holding an EXPLICIT grant of a delegable code gets the matching appointment-grant row, region-scoped as the grant is, with `granted_by` = the owner. This preserves exactly today's behaviour for the 24 delegable codes — nobody's existing workflow breaks on apply day — while making the rights explicit, per-permission, and owner-revocable from then on. No backfill for owner-only codes: the owner grants those rights deliberately afterwards (e.g. a supervisor gets the finance-admin grant right).
+- **R1 — grant authority (D-71).** In `grant_admin_permission`, a non-owner grantor must hold an `admin_appointment_grants` row for (grantor, P) with region NULL or covering the target region (`_region_within`). Holding P stays as a second, separate condition: you cannot grant a code you do not hold, but holding it is no longer sufficient. Owner path unchanged.
+- **R3 — strictly below, one level (D-71).** In `_admin_exec_create`, for a non-owner actor the target region (when given) must be a DIRECT CHILD of one of the actor's assigned regions (`regions.parent_region_id` = an assigned region). Governorate → markaz → village falls out of the tree; skipping a level, a peer region, and the actor's own region are refused. Owner exempt. Region-less creates stay owner-only, as today.
+- **R4 — supervisor is the appointer (D-62).** In `_admin_exec_create`, for a non-owner actor `p_supervisor_id` must be NULL or the actor himself. Owner exempt. The supervisor can be reassigned afterwards through the existing owner-gated `change_admin_supervisor` path.
+- **R5 — strictly fewer permissions (D-62).** In `grant_admin_permission`, refuse the grant if, after it, the target's EXPLICIT permission-code set would be a superset of (or equal to) the grantor's explicit code set. Explicit grants only (the default matrix does not count — 649/658 precedent). Owner exempt.
+- **R6 — finance-admin role shape (D-63).** Helper `_finance_admin_code(text)` names the five finance-admin codes: `FINANCIAL_VIEW`, `FINANCIAL_SETTLEMENT_APPROVE`, `FINANCIAL_TOPUP_APPROVE`, `FINANCIAL_WALLET_MANAGE`, `FINANCIAL_COLLECT`. In `grant_admin_permission`, refuse a finance code to a target holding any non-finance code, and refuse a non-finance code to a target holding any finance code — a finance admin holds ONLY finance codes. Owner exempt (owner can compose anything; the UI warns). `PLATFORM_REVENUE` is NOT in the bundle (the owner's revenue view stays owner-only, DT-07). A finance admin appoints nobody: he holds no appointment-grant rows for anything (R1 + no backfill for finance codes + the owner simply never grants him one), and R3/R4 would refuse his creates anyway, since he holds no `ADMIN_CREATE` grant and no appointment rights.
+- **Mechanics.** Anchor patches (649/658/676 pattern): each patch aborts unless its anchor occurs exactly once and the 744 marker is absent (re-runnable no-op); no top-level BEGIN/COMMIT in the migration. Rollback strips the three patch blocks, drops the RPCs, the helper and the table (the backfill rows go with the table), and restates the ACLs.
+
+### Rationale
+- Appointment authority must be a fact the owner wrote, not a side effect of holding a code: per-permission, per-admin, owner-sourced rows make it visible on the appointment screen and revocable without touching the admin's own permissions.
+- The backfill (rather than a cold start) keeps apply day behaviour-preserving: every grant a delegate could make the day before, he can still make the day after — now backed by an explicit row the owner can see and revoke.
+- Level, supervisor, and set-size are enforced in the execs, not the UI: the UI reflects the rules (direct-child regions only, appointer as supervisor) but the server refuses otherwise, so no client can bypass them.
+- The finance-admin shape is enforced at grant time in both directions, so a finance admin can never accumulate a mixed set through any sequence of grants.
+
+### Consequences
+- A delegate without an appointment row for P cannot grant P, even though he holds P; the owner grants/revokes rights through `grant_appointment_right` / `revoke_appointment_right` (Settings → appoint-admin screen).
+- A regional admin creates admins exactly one level below himself, with himself as supervisor; skipped-level, peer-region, and own-region creates are refused (42501).
+- No appointee can end up with a permission set equal to or larger than the grantor's; a finance admin holds only the five finance codes.
+- Files: `supabase/migrations/744_admin_appointment_grants.sql`, `supabase/rollback/744_admin_appointment_grants_rollback.sql`, `supabase/tests/744_admin_appointment_grants_test.sql` (41 labelled checks: structure, owner-only RPCs, no direct writes, R1, owner controls, R5, R6, R3/R4 creates, RLS SELECT, backfill-query proof), `ci.yml` (one test line after the 708 line).
+- Apply: by the DB holder, after merge, single transaction + ledger row, postcheck (674/675 pattern). Apply after 675; no dependency on 676. H2 (745) applies after 676.
+- The pgTAP backfill section proves the backfill QUERY correct by re-running it against fixture grants; it cannot prove the apply-time run, because the test's fixtures post-date the apply.

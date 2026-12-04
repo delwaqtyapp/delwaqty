@@ -42,7 +42,13 @@ class IntroTimeline {
 }
 
 class DelwaIntroScene extends StatefulWidget {
-  const DelwaIntroScene({super.key});
+  const DelwaIntroScene({super.key, this.onFinished});
+
+  /// Called once when the intro animation finishes, instead of the
+  /// historical hard `go('/login')`: the splash page owns the next route
+  /// and only moves once the auth restore has settled (T3/T4). When null,
+  /// the old behaviour is kept so any other caller is unaffected.
+  final VoidCallback? onFinished;
 
   @override
   State<DelwaIntroScene> createState() => _DelwaIntroSceneState();
@@ -120,6 +126,10 @@ class _DelwaIntroSceneState extends State<DelwaIntroScene>
   void _go() {
     if (!mounted || _navigated) return;
     _navigated = true;
+    if (widget.onFinished != null) {
+      widget.onFinished!();
+      return;
+    }
     context.go('/login');
   }
 

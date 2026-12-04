@@ -5,7 +5,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:delwaqty/core/module/feature_registry.dart';
-import 'package:delwaqty/core/auth/admin_access.dart';
+import 'package:delwaqty/core/router/auth_redirect.dart';
+import 'package:delwaqty/core/router/post_auth_route.dart';
+import 'package:delwaqty/core/config/app_mode_provider.dart';
 import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
 import 'package:delwaqty/features/_shared/device_lock/device_lock_provider.dart';
@@ -36,93 +38,21 @@ final goRouterProvider = Provider<GoRouter>((ref) {
 
   final router = GoRouter(
     navigatorKey: rootNavigatorKey,
-    initialLocation: '/splash',
+    // A cold start on a real screen (a deep link, or a reload on a content
+    // route) boots directly on that screen: the redirect holds the member
+    // there while the auth restore settles. Any other launch plays the
+    // intro and the splash page routes once the restore settles.
+    initialLocation: resolveInitialLocation(launchPath: readLaunchPath()),
     refreshListenable: refreshNotifier,
     redirect: (context, state) {
-      final authState = ref.read(authStateProvider);
-      final isAuth = authState is AuthAuthenticated;
-      final isGuest = authState is AuthGuest;
-      final isPendingVerification =
-          authState is AuthEmailConfirmationRequired ||
-          authState is AuthPhoneVerification;
-      final isVerificationPending = authState is AuthPendingVerification;
-      final canAccess = isAuth || isGuest || isPendingVerification;
-
-      final isSplash = state.matchedLocation == '/splash';
-      final isOnboarding = state.matchedLocation == '/onboarding';
-      final isWelcome = state.matchedLocation == '/welcome';
-      final isAuthRoute =
-          state.matchedLocation == '/login' ||
-          state.matchedLocation == '/register' ||
-          state.matchedLocation == '/forgot-password' ||
-          state.matchedLocation == '/terms' ||
-          state.matchedLocation == resetPasswordRoute;
-      final isVerificationPendingRoute =
-          state.matchedLocation == '/pending-verification';
-
-      final restrictedRoutes = [
-        '/market/checkout',
-        '/market/orders',
-        '/market/favorites',
-        '/orders',
-        '/my-reservations',
-        '/profile/addresses',
-      ];
-      final isRestricted = restrictedRoutes.any(
-        (r) => state.matchedLocation.startsWith(r),
+      return resolveAuthRedirect(
+        authState: ref.read(authStateProvider),
+        location: state.matchedLocation,
+        recoveryPending: ref.read(passwordRecoveryPendingProvider),
+        deviceLock: ref.read(deviceLockProvider),
+        isWeb: kIsWeb,
+        postAuthRoute: postAuthRoute(ref.read(appFlavorProvider)),
       );
-
-      final isAdminRoute = state.matchedLocation.startsWith('/admin');
-      final isAdmin =
-          isAuth &&
-          authState.whenOrNull(authenticated: (user) => user.isAdmin) == true;
-
-      if (isSplash || isOnboarding) return null;
-
-      // A recovery link signed a temporary session in: stay on the
-      // set-new-password screen until it is finished or cancelled.
-      final recoveryPending = ref.read(passwordRecoveryPendingProvider);
-      if (recoveryPending || state.matchedLocation == resetPasswordRoute) {
-        return recoveryRedirect(
-          pending: recoveryPending,
-          location: state.matchedLocation,
-        );
-      }
-
-      // App Lock gate: re-verify on every cold start when a device account
-      // (locally stored credentials) exists.
-      final lock = ref.read(deviceLockProvider);
-      // App Lock is a device-credential gate; it does not apply to web
-      // sessions (B01: the gate was locking admin web users out).
-      if (!kIsWeb && lock.isLocked) {
-        return deviceLockRedirect(
-          isWeb: kIsWeb,
-          lock: lock,
-          location: state.matchedLocation,
-        );
-      }
-
-      if (isVerificationPending && !isVerificationPendingRoute) {
-        return '/pending-verification';
-      }
-
-      if (isPendingVerification && !isAuthRoute) {
-        return '/register';
-      }
-
-      if (!canAccess && !isAuthRoute && !isWelcome) {
-        return '/welcome';
-      }
-      if (isGuest && isRestricted) {
-        return '/login';
-      }
-      if (isAdminRoute && !isAdmin) {
-        return '/home';
-      }
-      if (isAuth && isAuthRoute) {
-        return '/home';
-      }
-      return null;
     },
     routes: [
       ...registry.allStandaloneRoutes,

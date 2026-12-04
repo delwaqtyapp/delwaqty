@@ -4564,3 +4564,46 @@ The finding is a wording bug, not a behaviour bug: the captain's mental model ("
 ### Consequences
 - Dart-only change: no migration, no rollback, no pgTAP test.
 - **Pending Verification (Environment Constraint):** The `flutter` CLI is not installed in this sandbox, so `dart format` / `flutter analyze` / `flutter test` have not been executed on these edits; CI is the authority.
+---
+
+## ADR-145: The router must not decide before the auth restore settles (T3/T4)
+
+**Date:** 2026-12-04
+**Status:** Accepted
+**Deciders:** Router/auth fix team (T3+T4)
+
+### Context
+Signed-in customer drive 2026-12-04 (`~/workspace/delwaqty-emulator/tunnel-drive-2026-12-04/REPORT.md`, build master + #497, older than master `074046fe`): on every cold start the app showed `#/welcome` or `#/login` for ~10-20s before settling on `#/home`, taps in that window were eaten, and pushed routes (category, product detail) did not survive a relaunch. A merchant page popped back to `#/home` on mouse-wheel scroll, after ~17s idle, and on tapping the featured merchant card. Deep links to `#/market/merchant/...` only stuck after the restore settled (~15s); earlier they bounced to `#/welcome`, then `#/home`, losing the target.
+
+Root cause, verified against live master `074046fe` (router/intro/auth code unchanged since 2026-12-01/11-28, so the driven symptoms reproduce on current master):
+- `authStateProvider` builds as `AuthState.initial()`; the restore (`checkAuthStatus`, started after backend bootstrap) takes ~10-20s+ (bootstrap up to 20s, token refresh, `requireProviderDocuments` RPC, profile fetch with a 12s timeout).
+- The `GoRouter` redirect treated any undecided state (`initial`/`loading`/`error` — none of them is `AuthAuthenticated`/`AuthGuest`/verification) as signed-out: `!canAccess` returned `/welcome` for any content route. Every redirect evaluation during the restore — including any late auth transition such as a token-refresh re-check setting the state back to `loading` — yanked the member off whatever page they were on.
+- The intro (`DelwaIntroScene._go`) unconditionally did `context.go('/login')` when its 5.6s animation ended, regardless of auth state or of the URL the app launched with; `initialLocation: '/splash'` had already discarded the browser's deep link.
+- The welcome page has no auto-navigation, so the `/welcome` -> `/home` hop in the drive went via `/login` (`isAuth && isAuthRoute -> /home`).
+
+One root cause, one PR: the router and the intro decide before the auth restore settles.
+
+### Decision
+- New pure function `resolveAuthRedirect` (`lib/core/router/auth_redirect.dart`): while the restore has not settled (`initial`/`loading`/`error`), return null — the member stays exactly where they are. All other rules are unchanged, except a signed-in member on `/welcome` is now sent on to the post-auth route (same as on an auth route), so `/welcome` can serve as a waiting room without stranding anyone. `app_router.dart` delegates its redirect to it (and the admin-route fallback now returns the flavour-correct post-auth route, identical `/home` for the customer app).
+- `resolveInitialLocation` + `readLaunchPath` (same file): a cold start on a real screen (a deep link such as `/market/merchant/<id>`) boots directly on that screen — the redirect holds the member there while the restore settles. Any other launch plays the intro. Skipping the intro on a deep-link launch is deliberate: a notification/deep-link tap promises the target screen, not a 5.6s brand film.
+- `DelwaIntroScene` takes an optional `onFinished` callback instead of hard-coding `go('/login')`; when null, the old behaviour is kept so any other caller is unaffected.
+- `SplashPage` becomes a `ConsumerStatefulWidget`: it navigates exactly once, only after BOTH the intro and a settled auth state, to the settled destination (authenticated/guest -> post-auth route, unauthenticated -> `/welcome`, pending verification -> `/pending-verification`, email/phone verification -> `/register`). A 25s safety timer sends the member to `/welcome` if the restore hangs; the redirect sends a late-authenticated member on from there.
+- Covered by unit tests in `test/core/router/auth_redirect_test.dart` (undecided-auth matrix, settled-auth matrix, recovery/lock priority, initial-location matrix).
+
+### Out of scope in this PR (verified, not duplicated)
+- Home search / W-006: the search route is owned by batched PR #520 (B5a), which modifies `home_top_area.dart`, `search_module.dart`, `commerce_module.dart` and adds `search_results_page.dart` — including the fact that `/search` and `/market/search` both build `CartPage()` today. This PR touches none of those files.
+- "View Full Menu": no defect is visible on current master — the button is a `FilledButton` wired to `context.push('/restaurant/<id>')`, the route is registered in `restaurant_module.dart`, and `RestaurantDetailPage` has no auto-pop or redirect. The dead tap in the driven (older) build could not be reproduced statically; the auth-race fix removes the redirect evaluation that could swallow a push, and the button needs a fresh live drive to re-verify. No speculative change was made to it.
+- Mouse-drag not scrolling the merchant page: no scroll-triggered navigation exists in `MerchantDetailPage` (no scroll listener navigates; `RefreshIndicator` only refreshes). Needs a fresh live drive to confirm after this fix lands.
+- The driver/provider routers (`lib/driver/app_router.dart`, `lib/provider/app_router.dart`) duplicate the same undecided-auth redirect pattern and also hard-code `initialLocation: '/splash'`; they need their own follow-up PRs — this PR is customer-only.
+- No migration, no l10n, no DB change, no money. `docs/DECISION_LOG.md` entry is ADR-145 (next free above master max 144; moves on conflict).
+
+### Rationale
+- Deciding "signed out" from a state that literally means "not known yet" is the whole bug; making undecided mean "wait" fixes the cold-start flash, the deep-link loss, and the mid-session yank with one rule, in one place.
+- Pure redirect functions are unit-testable without pumping the app; the previous redirect had only conceptual tests that did not exercise the real code.
+- Keeping the intro on plain launches and skipping it only on deep-link launches preserves the brand moment where it costs nothing and removes it where it blocks the target.
+
+### Consequences
+- Signed-in cold start: intro -> home directly (no welcome/login flash, no eaten taps). Signed-out cold start: intro -> welcome. Deep link (`#/market/merchant/...`) survives a relaunch: the page renders while the restore settles, then stays (signed in) or goes to `/welcome` (signed out).
+- A late auth transition (token refresh, re-check) can no longer yank the member off a page: the redirect returns null while the state is loading.
+- Sign-in/out still resets the provider scope (`AuthScopeGate`); a scope reset recreates the router, and a reset while on `/login` still replays the intro — pre-existing behaviour, unchanged by this PR.
+- **Pending Verification (Environment Constraint):** The `flutter` CLI is not installed in this sandbox, so `dart format` / `flutter analyze` / `flutter test` have not been executed on these edits; CI is the authority.

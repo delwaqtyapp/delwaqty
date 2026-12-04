@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:delwaqty/data/datasources/remote/postgrest_escape.dart';
+import 'package:delwaqty/data/datasources/remote/supabase_merchant_data_source.dart';
 import 'package:delwaqty/data/datasources/remote/supabase_product_data_source.dart';
 import 'package:delwaqty/services/logger/app_logger.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -98,6 +99,46 @@ void main() {
           supabase,
           AppLogger(),
         ).searchProducts('50%');
+        expect(
+          orParam(captured.single),
+          r'(name.ilike.%50\%%,description.ilike.%50\%%)',
+        );
+      },
+    );
+
+    test('merchant search with "a,b" sends one or() condition', () async {
+      await SupabaseMerchantDataSource(
+        supabase,
+        AppLogger(),
+      ).searchMerchants('a,b');
+      expect(captured, hasLength(1));
+      // PostgREST wraps the or value in its own parens; inside them the
+      // whole filter is exactly two ilike conditions joined by one
+      // structural comma, and the value carries no structural characters.
+      expect(
+        orParam(captured.single),
+        '(name.ilike.%a b%,description.ilike.%a b%)',
+      );
+    });
+
+    test('merchant search with "a)b" cannot close the or() group', () async {
+      await SupabaseMerchantDataSource(
+        supabase,
+        AppLogger(),
+      ).searchMerchants('a)b');
+      expect(
+        orParam(captured.single),
+        '(name.ilike.%a b%,description.ilike.%a b%)',
+      );
+    });
+
+    test(
+      'merchant search with "50%" escapes the wildcard on the wire',
+      () async {
+        await SupabaseMerchantDataSource(
+          supabase,
+          AppLogger(),
+        ).searchMerchants('50%');
         expect(
           orParam(captured.single),
           r'(name.ilike.%50\%%,description.ilike.%50\%%)',

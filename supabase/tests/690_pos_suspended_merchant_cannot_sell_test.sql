@@ -80,8 +80,10 @@ BEGIN
   ASSERT v_err IS NULL, format('690 A: an active merchant could not sell (%s)', v_err);
   ASSERT v_ok IS TRUE, '690 A: sale did not return ok';
   ASSERT v_total = 100, format('690 A: total is %s, expected 100', v_total);
+  PERFORM set_config('role','none',true);
   SELECT count(*) INTO v_comm FROM public.platform_commissions
    WHERE reference_type = 'pos_sale' AND reference_id = v_sale AND status = 'computed';
+  PERFORM set_config('role','authenticated',true);
   ASSERT v_comm = 1, '690 A: the commission row was not written';
 
   -- ─── H. the gate beats idempotency ───────────────────────────────────
@@ -201,8 +203,10 @@ BEGIN
   SELECT stock_quantity INTO v_stock FROM public.products WHERE id = prod;
   -- 100 - 2 (A) - 1 (D) + 2 (void restores A's lines) = 99.
   ASSERT v_stock = 99, format('690 F: stock is %s, expected 99', v_stock);
+  PERFORM set_config('role','none',true);
   SELECT count(*) INTO v_comm FROM public.platform_commissions
    WHERE reference_type = 'pos_sale' AND reference_id = v_sale AND status = 'reversed';
+  PERFORM set_config('role','authenticated',true);
   ASSERT v_comm = 1, '690 F: the commission row was not reversed';
 
   -- ─── H (companion). re-voiding the voided sale while suspended ───────

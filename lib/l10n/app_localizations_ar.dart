@@ -9132,6 +9132,21 @@ class AppLocalizationsAr extends AppLocalizations {
   String get refundErrorGeneric => 'تعذر إرسال طلب الاسترداد. حاول مرة أخرى.';
 
   @override
+  String get referralTitle => 'ادعُ أصدقاءك';
+
+  @override
+  String get referralInviteCodeHint => 'كود الدعوة (اختياري)';
+
+  @override
+  String get referralCopyCode => 'نسخ الكود';
+
+  @override
+  String get referralCodeCopied => 'تم نسخ الكود';
+
+  @override
+  String get referralFreeDeliveryActive => 'توصيل مجاني هذا الأسبوع';
+
+  @override
   String get adminRefundRequests => 'طلبات الاسترداد';
 
   @override

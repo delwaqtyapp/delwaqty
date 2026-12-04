@@ -9217,6 +9217,21 @@ class AppLocalizationsEn extends AppLocalizations {
       'Could not send the refund request. Try again.';
 
   @override
+  String get referralTitle => 'Invite friends';
+
+  @override
+  String get referralInviteCodeHint => 'Invite code (optional)';
+
+  @override
+  String get referralCopyCode => 'Copy code';
+
+  @override
+  String get referralCodeCopied => 'Code copied';
+
+  @override
+  String get referralFreeDeliveryActive => 'Free delivery this week';
+
+  @override
   String get adminRefundRequests => 'Refund requests';
 
   @override

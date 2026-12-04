@@ -17330,6 +17330,36 @@ abstract class AppLocalizations {
   /// **'Could not send the refund request. Try again.'**
   String get refundErrorGeneric;
 
+  /// No description provided for @referralTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Invite friends'**
+  String get referralTitle;
+
+  /// No description provided for @referralInviteCodeHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Invite code (optional)'**
+  String get referralInviteCodeHint;
+
+  /// No description provided for @referralCopyCode.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy code'**
+  String get referralCopyCode;
+
+  /// No description provided for @referralCodeCopied.
+  ///
+  /// In en, this message translates to:
+  /// **'Code copied'**
+  String get referralCodeCopied;
+
+  /// No description provided for @referralFreeDeliveryActive.
+  ///
+  /// In en, this message translates to:
+  /// **'Free delivery this week'**
+  String get referralFreeDeliveryActive;
+
   /// No description provided for @adminRefundRequests.
   ///
   /// In en, this message translates to:

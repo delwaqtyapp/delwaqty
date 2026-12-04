@@ -4540,3 +4540,46 @@ The finding is a wording bug, not a behaviour bug: the captain's mental model ("
 ### Consequences
 - Dart-only change: no migration, no rollback, no pgTAP test.
 - **Pending Verification (Environment Constraint):** The `flutter` CLI is not installed in this sandbox, so `dart format` / `flutter analyze` / `flutter test` have not been executed on these edits; CI is the authority.
+---
+
+## ADR-139: V1-010 — search "see all" opens a real results page
+
+**Date:** 2026-12-04
+**Status:** Accepted
+**Deciders:** QUICK-FIXES build team (gaps/features coordinator)
+
+### Context
+Tapping "see all" in the home search panel, or submitting the search field,
+navigated to `/search` (and `/market/search`), and both routes built
+`CartPage` — the customer saw their cart instead of search results.
+
+### Decision
+- **New `SearchResultsPage`** (`lib/features/customer/search/presentation/pages/search_results_page.dart`):
+  an editable search field on top plus the panel's matches uncapped
+  (categories, merchants, providers, products). It reuses the panel's exact
+  matching rules and navigation targets from `category_visuals.dart` and
+  `home_domain.dart` so results agree with the preview.
+- **Both routes now build it:** `/search` in `search_module.dart` and
+  `/market/search` in `commerce_module.dart`, with the query carried in
+  `state.extra`.
+- **Panel passes the query:** the three `go('/search', ...)` call sites in
+  `home_top_area.dart` now pass `extra: q` alongside `remember: q`.
+- **No new l10n keys:** the page reuses `search`, `searchHint`,
+  `searchMerchantsProducts`, `searchNoResults`, `searchNoResultsMessage`,
+  `homeSearchSectionCategories`, `homeSearchSectionMerchants`.
+- **Scope kept small:** `SearchModule` keeps its cart tab name/icon (the
+  branch also serves `/cart`); a product-search RPC error yields no product
+  rows rather than an error banner — merchants/categories still render.
+
+### Rationale
+- Mirroring the panel's matching rules (instead of a new search backend)
+  keeps the preview and the full page consistent with zero new RPCs.
+- `extra` is the existing panel mechanism for carrying data to a route
+  (already used for provider objects); no route-signature change needed.
+
+### Consequences
+- Widget test `test/features/customer/search/search_results_page_test.dart`
+  proves `/search` builds `SearchResultsPage` with the carried query and a
+  product row. `flutter analyze` / `flutter test` are CI's authority: this
+  PR was built API-only (no local clone execution after the execution-risk
+  check) and local `flutter` runs were not performed.

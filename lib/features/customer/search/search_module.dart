@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:delwaqty/core/module/feature_module.dart';
 import 'package:delwaqty/features/customer/commerce/presentation/pages/cart_page.dart';
+import 'package:delwaqty/features/customer/search/presentation/pages/search_results_page.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 
 class SearchModule extends FeatureModule {
@@ -35,7 +36,8 @@ class SearchModule extends FeatureModule {
         GoRoute(
           path: '/search',
           name: 'search',
-          builder: (context, state) => const CartPage(),
+          builder: (context, state) =>
+              SearchResultsPage(initialQuery: state.extra as String?),
         ),
       ],
     );

@@ -1208,7 +1208,11 @@ class _SearchPanelState extends ConsumerState<_SearchPanel> {
                         ),
                         onChanged: _setQuery,
                         onSubmitted: (_) =>
-                            _go('/search', remember: _query.trim()),
+                            _go(
+                              '/search',
+                              extra: _query.trim(),
+                              remember: _query.trim(),
+                            ),
                       ),
                     ),
                     IconButton(
@@ -1769,7 +1773,7 @@ class _Results extends ConsumerWidget {
           _SearchRow(
             leading: const _IconSquare(Icons.manage_search_rounded),
             title: l10n.homeSearchSeeAll,
-            onTap: () => go('/search', remember: q),
+            onTap: () => go('/search', extra: q, remember: q),
           ),
         ],
       );
@@ -1787,7 +1791,7 @@ class _Results extends ConsumerWidget {
         _SearchRow(
           leading: const _IconSquare(Icons.manage_search_rounded),
           title: l10n.homeSearchSeeAll,
-          onTap: () => go('/search', remember: q),
+          onTap: () => go('/search', extra: q, remember: q),
         ),
       ],
     );

@@ -30,6 +30,7 @@ import 'package:delwaqty/features/customer/commerce/presentation/pages/merchant_
 import 'package:delwaqty/features/customer/commerce/presentation/pages/product_detail_page.dart';
 import 'package:delwaqty/features/customer/commerce/presentation/pages/cart_page.dart';
 import 'package:delwaqty/features/customer/commerce/presentation/pages/checkout_page.dart';
+import 'package:delwaqty/features/customer/search/presentation/pages/search_results_page.dart';
 import 'package:delwaqty/features/customer/commerce/presentation/pages/orders_page.dart';
 import 'package:delwaqty/features/customer/commerce/presentation/pages/order_tracking_page.dart';
 import 'package:delwaqty/features/customer/commerce/presentation/pages/order_completed_page.dart';
@@ -145,7 +146,11 @@ class CommerceModule extends FeatureModule {
           path: 'checkout',
           builder: (context, state) => const CheckoutPage(),
         ),
-        GoRoute(path: 'search', builder: (context, state) => const CartPage()),
+        GoRoute(
+          path: 'search',
+          builder: (context, state) =>
+              SearchResultsPage(initialQuery: state.extra as String?),
+        ),
         GoRoute(
           path: 'orders',
           builder: (context, state) => const OrdersPage(),

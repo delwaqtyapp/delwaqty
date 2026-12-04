@@ -232,6 +232,7 @@ jobs:
           -f supabase/tests/674_campaign_feed_optional_region_test.sql
           -f supabase/tests/675_admin_authority_requires_active_account_test.sql
           -f supabase/tests/676_offer_approval_exec_test.sql
+          -f supabase/tests/687_money_approvals_delegated_test.sql
           -f supabase/tests/621_admin_delete_chat_scope_test.sql
           -f supabase/tests/622_review_reviewer_avatar_test.sql
           -f supabase/tests/623_wallet_order_payment_test.sql

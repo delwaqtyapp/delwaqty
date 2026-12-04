@@ -12021,4 +12021,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get storeShareCopied => 'Link copied';
+
+  @override
+  String get debtPaymentAccounts => 'Debt payment numbers';
+
+  @override
+  String get debtPaymentAccountsHint =>
+      'Pay your debt to any of these numbers and keep the transfer proof.';
 }

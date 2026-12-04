@@ -1,4 +1,5 @@
 import 'package:delwaqty/features/customer/driver/domain/entities/driver_stats.dart';
+import 'package:delwaqty/features/customer/driver/domain/entities/receiving_account.dart';
 
 abstract interface class DispatchRepository {
   Future<bool> getOnline(String driverId);
@@ -33,4 +34,8 @@ abstract interface class DispatchRepository {
     double amount, {
     String method,
   });
+
+  /// Platform receiving accounts for paying an open captain debt (677).
+  /// Only accounts with a payment number are returned.
+  Future<List<ReceivingAccount>> getReceivingAccounts();
 }

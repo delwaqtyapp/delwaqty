@@ -4520,3 +4520,29 @@ An end-to-end A-to-Z audit of the Customer App surfaced widespread state-lifecyc
 ### Consequences
 - A region or place search containing `, ( ) " % _ \` now returns literal matches instead of a 400 or a widened filter.
 - No API, UI, migration, or behaviour change beyond the escaping; CI runs the new tests.
+
+---
+
+## ADR-139: Indebted captains see the platform's receiving-account numbers (R4-CAP-04)
+
+**Date:** 2026-12-04
+**Status:** Accepted
+**Deciders:** R4-CAPTAIN build team
+
+### Context
+Round 4 (captain team, live on prod 2026-12-04): after a cash delivery a captain owes goods + 7% commission (51.05 EGP per 50 EGP order), but `get_active_receiving_accounts` masked `account_identifier` for everyone except `manage_receiving_accounts` holders and merchants (601 H2). The captain saw method names without numbers and could not pay even when willing. The receiving numbers exist in `financial_receiving_accounts` (`account_identifier` is NOT NULL) — only the gate hid them.
+
+### Decision
+- `get_active_receiving_accounts` (677) returns the full row — identifier + instructions — also to a driver who has at least one OPEN `driver_obligations` row. A captain with no open debt still sees method/display_name only.
+- The captain app shows the numbers on the earnings (wallet) screen in a "Debt payment numbers" card, rendered only when the server returns numbered accounts; rows without a number are never shown.
+
+### Rationale
+- The gate stays narrow on purpose: the 601 anti-harvesting rationale is preserved — the numbers go only to people who currently owe money on them, not to every authenticated account.
+- Merchants and `manage_receiving_accounts` holders are untouched; the masked branch, signature, SECURITY DEFINER flag, search_path and grants are unchanged.
+
+### Consequences
+- An indebted captain can now pay his debt from the numbers shown in-app; a debt-free captain sees no change.
+- The identifier is data, not code: if a receiving-account row is ever deactivated or its identifier blanked, the card hides that row.
+- Pre-image pinned from the 601 body (md5 cce7433ae7167730db4d3d33e4bd4034, length 1704); the migration aborts on drift and the security reviewer confirms the pin against live prod before apply.
+- **Pending Verification (Environment Constraint):** The `flutter` CLI is not installed in this sandbox, so `dart format` / `flutter analyze` / `flutter test` have not been executed on these edits; CI is the authority.
+

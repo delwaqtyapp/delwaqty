@@ -4520,3 +4520,27 @@ An end-to-end A-to-Z audit of the Customer App surfaced widespread state-lifecyc
 ### Consequences
 - A region or place search containing `, ( ) " % _ \` now returns literal matches instead of a 400 or a widened filter.
 - No API, UI, migration, or behaviour change beyond the escaping; CI runs the new tests.
+
+---
+
+## ADR-141: A captain cancel tells the customer the captain cancelled (R4-CAP-06, notice half)
+
+**Date:** 2026-12-04
+**Status:** Accepted
+**Deciders:** R4-CAPTAIN build team
+
+### Context
+Round 4 (captain team, live on prod 2026-12-04): a captain accepted order "b", then cancelled; the order went back to "ready" and searched for a captain, but the customer got no notice at all from the cancel itself. The only cancellation notice the customer ever saw was from cancelling the order themselves afterwards: "Your order was cancelled" with the raw body `changed_mind` — blaming the customer, with the wrong reason, for the captain's cancel.
+
+### Decision
+- `cancel_ride_lifecycle` (679) notifies the customer in its driver-cancel branch (via `_notify_user`, Arabic/English by `users.language`): the captain cancelled the delivery and another captain is being sought; the order itself was not cancelled. Idempotency key `driver-cancel-<ride_id>`.
+- The exclusion rule is UNCHANGED: the cancelling captain is still never re-offered the same ride. Whether the permanent exclusion stays is owner decision #12; this PR does not touch it. The redispatch, order status and trip events are untouched.
+
+### Rationale
+- The notice is the missing half of the bug the customer actually sees. The exclusion half needs an owner decision, so it is surfaced, not smuggled in.
+- `_notify_user` swallows its own failures, so a notification failure can never block the cancel itself.
+
+### Consequences
+- A customer whose captain cancels now hears, in their own language, that the captain cancelled and the order is being reassigned — instead of silence followed by a notice that blames them.
+- Pre-image pinned from the baseline body (md5 89e175d7e4c7f7023881338201a5d7d5, length 4062); the migration aborts on drift and the security reviewer confirms the pin against live prod before apply.
+- **Pending Verification (Environment Constraint):** The `flutter` CLI is not installed in this sandbox, so `dart format` / `flutter analyze` / `flutter test` have not been executed on these edits; CI is the authority.

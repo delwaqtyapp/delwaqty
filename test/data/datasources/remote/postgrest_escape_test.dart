@@ -167,16 +167,13 @@ void main() {
       );
     });
 
-    test(
-      'region search with "50%" escapes the wildcard on the wire',
-      () async {
-        await SupabaseRegionDataSource(supabase).searchRegions('50%');
-        expect(
-          orParam(captured.single),
-          r'(name_ar.ilike.%50\%%,name_en.ilike.%50\%%)',
-        );
-      },
-    );
+    test('region search with "50%" escapes the wildcard on the wire', () async {
+      await SupabaseRegionDataSource(supabase).searchRegions('50%');
+      expect(
+        orParam(captured.single),
+        r'(name_ar.ilike.%50\%%,name_en.ilike.%50\%%)',
+      );
+    });
 
     test('geo places search with "a,b" sends one or() condition', () async {
       await SupabaseRegionDataSource(supabase).getGeoPlaces(query: 'a,b');

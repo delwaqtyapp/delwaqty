@@ -45,6 +45,24 @@ void main() {
       test('returns null for valid email with subdomain', () {
         expect(AppValidators.email('user@mail.example.com'), isNull);
       });
+
+      test('returns null for plus-addressed email (W-001)', () {
+        expect(
+          AppValidators.email('delwaqty.app+sim-customer@gmail.com'),
+          isNull,
+        );
+      });
+
+      test('returns null for plus-addressed email with dots (W-001)', () {
+        expect(AppValidators.email('first.last+tag@example.com'), isNull);
+      });
+
+      test('loginIdentifier accepts a plus-addressed email (W-001)', () {
+        expect(
+          AppValidators.loginIdentifier('delwaqty.app+sim-customer@gmail.com'),
+          isNull,
+        );
+      });
     });
 
     group('phone', () {

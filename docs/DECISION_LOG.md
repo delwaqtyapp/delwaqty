@@ -4564,3 +4564,32 @@ The finding is a wording bug, not a behaviour bug: the captain's mental model ("
 ### Consequences
 - Dart-only change: no migration, no rollback, no pgTAP test.
 - **Pending Verification (Environment Constraint):** The `flutter` CLI is not installed in this sandbox, so `dart format` / `flutter analyze` / `flutter test` have not been executed on these edits; CI is the authority.
+
+---
+
+## ADR-R4-M05: The merchant can remove the store logo / cover (731)
+
+**Date:** 2026-12-04
+**Status:** Accepted
+**Deciders:** R4-MERCHANT build team (gaps/features)
+
+### Context
+Round 4 (merchant): clearing the logo field and saving answers "saved
+successfully" but the old logo stays — the only working removal was a direct
+table edit. `update_my_storefront` does `logo_url = COALESCE(p_logo_url,
+logo_url)`, so NULL means "keep" and there is no way to say "clear".
+
+### Decision
+- Add one narrow RPC, `clear_my_storefront_image(p_kind)` (731), for the
+  caller's own merchant: `'logo'` or `'cover'` sets that column to NULL.
+  Owner-only, idempotent, invalid kind refused.
+- Add explicit remove buttons under the logo and cover previews on the
+  storefront page, calling the RPC. The save flow is untouched: clearing
+  the text field and saving still keeps the old image, because that is what
+  NULL means in the save RPC, and `update_my_storefront` (with its pinned
+  overloads and the app's resend-unchanged-values contract) is not changed.
+
+### Consequences
+- Logo and cover can finally be removed from inside the app. A locked /
+  in-debt merchant is still blocked by the wallet-lock trigger, exactly as
+  a storefront save would be — no new bypass.

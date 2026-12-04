@@ -179,6 +179,15 @@ class StorefrontNotifier {
     _ref.invalidate(storefrontProvider);
   }
 
+  /// Removes the logo or cover (R4-M05): update_my_storefront can only keep
+  /// or replace the image, never clear it (NULL means "keep"), so clearing
+  /// goes through the dedicated RPC.
+  Future<void> clearImage(String kind) async {
+    final client = _ref.read(supabaseClientProvider);
+    await client.rpc('clear_my_storefront_image', params: {'p_kind': kind});
+    _ref.invalidate(storefrontProvider);
+  }
+
   Future<void> saveHours(List<WorkingHoursDay> days) async {
     final client = _ref.read(supabaseClientProvider);
     await client.rpc(
@@ -432,6 +441,35 @@ class _MerchantStorefrontPageState
     });
   }
 
+  Future<void> _removeImage({required bool isLogo}) async {
+    final l10n = AppLocalizations.of(context);
+    if (_saving) return;
+    setState(() => _saving = true);
+    try {
+      await ref
+          .read(storefrontNotifierProvider)
+          .clearImage(isLogo ? 'logo' : 'cover');
+      if (!mounted) return;
+      setState(() {
+        if (isLogo) {
+          _logoUrl.clear();
+        } else {
+          _coverUrl = null;
+        }
+      });
+      ScaffoldMessenger.of(
+        context,
+      ).showTrackedSnackBar(SnackBar(content: Text(l10n.updatedSuccessfully)));
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showTrackedSnackBar(SnackBar(content: Text(appErrorText(context, e))));
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
   Future<void> _save() async {
     final l10n = AppLocalizations.of(context);
     if (!(_formKey.currentState?.validate() ?? false)) return;
@@ -600,6 +638,17 @@ class _MerchantStorefrontPageState
                       ),
                     ),
                   ),
+                if (_logoUrl.text.trim().isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: TextButton.icon(
+                      onPressed: _saving
+                          ? null
+                          : () => _removeImage(isLogo: true),
+                      icon: const Icon(Icons.delete_outline_rounded),
+                      label: Text(l10n.storefrontRemoveLogo),
+                    ),
+                  ),
                 if (_coverUrl != null && _coverUrl!.isNotEmpty)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 8),
@@ -612,6 +661,17 @@ class _MerchantStorefrontPageState
                         fit: BoxFit.cover,
                         errorBuilder: (_, _, _) => const SizedBox.shrink(),
                       ),
+                    ),
+                  ),
+                if (_coverUrl != null && _coverUrl!.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: TextButton.icon(
+                      onPressed: _saving
+                          ? null
+                          : () => _removeImage(isLogo: false),
+                      icon: const Icon(Icons.delete_outline_rounded),
+                      label: Text(l10n.storefrontRemoveCover),
                     ),
                   ),
                 Row(

@@ -4200,6 +4200,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get sendingMedia => 'Sending media...';
 
   @override
+  String get sendFile => 'Send File';
+
+  @override
   String get sendImage => 'Send Image';
 
   @override
@@ -7418,6 +7421,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get errorForbidden => 'You do not have permission to do that.';
+
+  @override
+  String get unsupportedFileType =>
+      'This file type isn\'t supported. Choose a PDF, text, image or video file';
 
   @override
   String get unsupportedImageType =>

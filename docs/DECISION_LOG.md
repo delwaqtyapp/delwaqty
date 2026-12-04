@@ -4520,3 +4520,28 @@ An end-to-end A-to-Z audit of the Customer App surfaced widespread state-lifecyc
 ### Consequences
 - A region or place search containing `, ( ) " % _ \` now returns literal matches instead of a 400 or a widened filter.
 - No API, UI, migration, or behaviour change beyond the escaping; CI runs the new tests.
+
+
+---
+
+## ADR-142: Chat file uploads send the real content type; the bucket list is the allowlist (R4-04)
+
+**Date:** 2026-12-04
+**Status:** Accepted
+**Deciders:** R4-CHAT build team
+
+### Context
+Round 4 (live 2026-12-04) proved sending a file in chat always fails: the app uploaded general files as `application/octet-stream`, and the `chat_attachments` bucket rejects that type (415). Images/video/audio worked because the page hard-codes their types. The bucket's allowed list (migration 093) is: image/png, image/jpeg, image/webp, image/gif, video/mp4, video/webm, audio/mpeg, audio/mp4, audio/x-m4a, audio/ogg, application/pdf, text/plain.
+
+### Decision
+- **Detect the type from the file extension** (`chatAttachmentContentType` in `lib/core/utils/upload_content_type.dart`), mapping exactly the bucket's allowed list. The data source is the last line of defence: a caller that still passes the octet-stream default gets the type detected there, and an unsupported extension is refused with an error instead of uploaded.
+- **Wire the existing generic-file path.** The attach menu gains a File entry (FilePicker, restricted to the bucket's extensions). The picked file's type decides the message type (image/video/file) so existing rendering stays correct. The file name is the caption for generic files.
+- **No picked audio.** A picked audio file has no measured duration, and 686 rejects voice messages without one; voice notes keep going through the recorder, which stamps the duration.
+- **No download/open UI in this PR.** A generic file message renders as its file-name caption (the pre-existing fallthrough); opening the file from the bubble is a follow-up, not this fix.
+
+### Rationale
+- The bucket list, not a guess, decides which extensions are offered: anything else would 415 at upload time.
+- Refusing unsupported files client-side (with `unsupportedFileType`) plus the data-source throw covers both the UI path and any future caller.
+
+### Consequences
+- Client-only PR (no migration): detector + data source + chat page + 2 l10n keys (`sendFile`, `unsupportedFileType`, hand-synced across ARB + generated files) + unit tests in `test/core/utils/upload_content_type_test.dart`.

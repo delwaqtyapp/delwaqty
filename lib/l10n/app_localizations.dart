@@ -8036,6 +8036,12 @@ abstract class AppLocalizations {
   /// **'Sending media...'**
   String get sendingMedia;
 
+  /// No description provided for @sendFile.
+  ///
+  /// In en, this message translates to:
+  /// **'Send File'**
+  String get sendFile;
+
   /// No description provided for @sendImage.
   ///
   /// In en, this message translates to:
@@ -14149,6 +14155,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'You do not have permission to do that.'**
   String get errorForbidden;
+
+  /// No description provided for @unsupportedFileType.
+  ///
+  /// In en, this message translates to:
+  /// **'This file type isn\'t supported. Choose a PDF, text, image or video file'**
+  String get unsupportedFileType;
 
   /// No description provided for @unsupportedImageType.
   ///

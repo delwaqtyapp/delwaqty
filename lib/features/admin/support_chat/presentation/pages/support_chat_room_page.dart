@@ -10,6 +10,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart' as intl;
 import 'package:record/record.dart';
@@ -19,6 +20,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' hide User;
 import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/core/utils/avatar_initial.dart';
+import 'package:delwaqty/core/utils/upload_content_type.dart';
 import 'package:delwaqty/shared/widgets/error_state.dart';
 import 'package:delwaqty/features/admin/support_chat/presentation/chat_providers.dart';
 import 'package:delwaqty/features/admin/support_chat/data/order_chat_api.dart';
@@ -1214,6 +1216,9 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
           case 'video':
             await _pickAndSendVideo();
             break;
+          case 'file':
+            await _pickAndSendFile();
+            break;
         }
       },
       itemBuilder: (context) => [
@@ -1235,6 +1240,16 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
                 Icon(Icons.videocam_outlined, color: cs.primary),
                 const SizedBox(width: 8),
                 Text(l10n.sendVideo),
+              ],
+            ),
+          ),
+          PopupMenuItem(
+            value: 'file',
+            child: Row(
+              children: [
+                Icon(Icons.attach_file_outlined, color: cs.primary),
+                const SizedBox(width: 8),
+                Text(l10n.sendFile),
               ],
             ),
           ),
@@ -1459,6 +1474,61 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
     );
   }
 
+  Future<void> _pickAndSendFile() async {
+    final l10n = AppLocalizations.of(context);
+    // R4-04: only the extensions the chat_attachments bucket accepts (see
+    // chatAttachmentContentType). Audio is left out on purpose: a picked
+    // audio file has no measured duration, and 686 rejects voice messages
+    // without one; voice notes keep going through the recorder, which
+    // stamps the duration.
+    final picked = await FilePicker.pickFile(
+      type: FileType.custom,
+      allowedExtensions: const [
+        'jpg',
+        'jpeg',
+        'png',
+        'webp',
+        'gif',
+        'mp4',
+        'webm',
+        'pdf',
+        'txt',
+      ],
+    );
+    if (picked == null || picked.path == null) return;
+    final file = File(picked.path!);
+    if (!file.existsSync()) return;
+    final bytes = await file.readAsBytes();
+    if (bytes.isEmpty) return;
+    final contentType = chatAttachmentContentType(picked.name);
+    if (contentType == null) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showTrackedSnackBar(
+          SnackBar(content: Text(l10n.unsupportedFileType)),
+        );
+      }
+      return;
+    }
+    final messageType = contentType.startsWith('image/')
+        ? 'image'
+        : contentType.startsWith('video/')
+            ? 'video'
+            : 'file';
+    await _sendBytes(
+      l10n: l10n,
+      user: _currentUser(),
+      fileName: picked.name,
+      bytes: bytes,
+      contentType: contentType,
+      messageType: messageType,
+      mediaCaption: messageType == 'file'
+          ? picked.name
+          : messageType == 'image'
+              ? l10n.sendImage
+              : l10n.sendVideo,
+    );
+  }
+
   User? _currentUser() {
     final authState = ref.read(authStateProvider);
     return authState is AuthAuthenticated ? authState.user : null;
@@ -1474,12 +1544,26 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
     Map<String, dynamic>? extraMeta,
   }) async {
     final bytes = await file.readAsBytes();
+    // R4-04: never send application/octet-stream — the chat_attachments
+    // bucket rejects it (415). A non-audio file gets its real type from the
+    // file name; an unsupported type is refused with a notice, not uploaded.
+    final resolvedType = audio
+        ? 'audio/mp4'
+        : chatAttachmentContentType(file.path.split('/').last);
+    if (resolvedType == null) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showTrackedSnackBar(
+          SnackBar(content: Text(l10n.unsupportedFileType)),
+        );
+      }
+      return;
+    }
     await _sendBytes(
       l10n: l10n,
       user: user,
       fileName: file.path.split('/').last,
       bytes: bytes,
-      contentType: audio ? 'audio/mp4' : 'application/octet-stream',
+      contentType: resolvedType,
       messageType: messageType,
       mediaCaption: mediaCaption,
       extraMeta: extraMeta,

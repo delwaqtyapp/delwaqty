@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:delwaqty/core/utils/upload_content_type.dart';
 import 'package:delwaqty/features/admin/support_chat/domain/entities/chat_room.dart';
 import 'package:delwaqty/features/admin/support_chat/domain/entities/chat_message.dart';
 
@@ -30,6 +31,15 @@ class SupabaseChatDataSource {
     required Uint8List bytes,
     String contentType = 'application/octet-stream',
   }) async {
+    // R4-04: the chat_attachments bucket rejects application/octet-stream
+    // (415), so a caller that does not know the type gets it detected from
+    // the file name here; an unsupported type is refused instead of uploaded.
+    final resolved = contentType == 'application/octet-stream'
+        ? chatAttachmentContentType(fileName)
+        : contentType;
+    if (resolved == null) {
+      throw ArgumentError('Unsupported chat attachment type: $fileName');
+    }
     final safeName = fileName.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
     final path = '$roomId/${DateTime.now().millisecondsSinceEpoch}_$safeName';
     await _client.storage
@@ -37,7 +47,7 @@ class SupabaseChatDataSource {
         .uploadBinary(
           path,
           bytes,
-          fileOptions: FileOptions(contentType: contentType, upsert: true),
+          fileOptions: FileOptions(contentType: resolved, upsert: true),
         );
     return path;
   }

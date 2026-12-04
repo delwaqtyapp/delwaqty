@@ -2680,7 +2680,7 @@ Every delivered APK was ~420 MB (debug, fat ABI). That blocked internal distribu
 **Deciders:** Lead Software Architect (autonomous, per user mandate)
 
 ### Context
-The OpenCode configuration pointed `provider.omniroute` at `http://localhost:20128/v1` but the OmniRoute server was never running, no provider connections were configured, and the default model `omniroute/mcode/mimo-auto` returned **HTTP 401 (No active credentials for provider: mcode)** — meaning the working OpenCode model config was actually broken. The laptop also had a valid OpenRouter key (`sk-or-v1-435…`) stashed only inside a stale `oxalpha` provider block in `opencode.json`.
+The OpenCode configuration pointed `provider.omniroute` at `http://localhost:20128/v1` but the OmniRoute server was never running, no provider connections were configured, and the default model `omniroute/mcode/mimo-auto` returned **HTTP 401 (No active credentials for provider: mcode)** — meaning the working OpenCode model config was actually broken. The laptop also had a valid OpenRouter key (`[REDACTED]…`) stashed only inside a stale `oxalpha` provider block in `opencode.json`.
 
 ### Decision
 1. **Run OmniRoute v3.8.50 locally as the AI gateway** (`~/.omniroute` data dir), started by `E:\app\devtools\start-omniroute.ps1` with a Startup shortcut (auto-recovery on login; script is idempotent — skips if port 20128 already listens).
@@ -2698,7 +2698,7 @@ The OpenCode configuration pointed `provider.omniroute` at `http://localhost:201
 ### Consequences
 - `curl http://localhost:20128/v1/models` (Bearer gateway key) → 200, **1796 models**; chat completions succeed on `auto/best-coding` & friends.
 - `omniroute health` = healthy; providers all `active`.
-- OpenCode now uses `omniroute/auto/best-coding` by default; the gateway key `sk-f6ed4d7ee178e258-1a3aa6-12a74cb1` in `opencode.json` is unchanged and valid.
+- OpenCode now uses `omniroute/auto/best-coding` by default; the gateway key `[REDACTED]` in `opencode.json` is unchanged and valid.
 - Autostart is machine-local (Startup folder) — re-create it if the laptop profile path changes.
 - Android APK OOM (dexing) remains an independent dev-ops backlog item; untouched here.
 
@@ -4521,6 +4521,35 @@ An end-to-end A-to-Z audit of the Customer App surfaced widespread state-lifecyc
 - A region or place search containing `, ( ) " % _ \` now returns literal matches instead of a 400 or a widened filter.
 - No API, UI, migration, or behaviour change beyond the escaping; CI runs the new tests.
 
+
+---
+
+## ADR-139: Unified design, Batch 1 — theme tokens (one glass surface, one V2 purple, one Arabic-first font)
+
+**Date:** 2026-12-04
+**Status:** Accepted
+**Deciders:** Owner Abqarino (approved the design mockups 2026-12-04 08:08 EET, "جامد نفذ")
+
+### Context
+The design review (`~/workspace/delwaqty-design/PROPOSALS.md`) found the platform visually inconsistent: `GlassCard` defaulted to radius 16 while the token says `radiusCard` 24; two brand purples lived side by side (V2 `#5B3DF0`/`#8B5CF6` and old M3 `primaryLight #6750A4`); merchant and service color tables duplicated the same values; the customer app was frozen on the non-Arabic text rhythm (`arabicFirstText: false`) while the other apps used Arabic-first; and the shared widgets themselves carried raw radii (`app_shell.dart`, `app_search_bar.dart`). Design-guard counts on master `09b6f258`: raw colors 263, raw radii 596, raw font sizes 255 (baseline 281/604/256).
+
+### Decision
+- **`GlassCard` is the single surface:** default `borderRadius` is now `AppSpacing.radiusCard` (24) and it paints `AppElevation.shadowCard` by default via a new `boxShadow` param (shadow sits on an outer `Container`; a shadow inside the `ClipRRect` would be clipped away). The search panel in `home_top_area.dart` opts out (`boxShadow: AppElevation.shadowNone`) because it already carries its own bespoke outer shadow — the default doubled it and tinted the glass through the backdrop blur.
+- **One brand purple:** `AppColors.primaryLight` (`#6750A4`) is deleted. Its two call sites move to the V2 identity (`app_theme.dart` tertiary → `brandViolet`; `gradient_background.dart` → `brandPurple` alpha 0.15). Zero remaining references.
+- **One category-color table:** the 5-field merchant table is deleted; its five call sites in `merchant_detail_page.dart` re-point to the identical-value service fields. No string-keyed map was introduced — the enum-switched call sites would gain null-lookup fragility for zero benefit.
+- **One Arabic-first rhythm:** the `arabicFirstText: false` override is removed from `lib/customer/app.dart`, unfreezing the customer app per proposal 3 as approved by the owner.
+- **Radii become tokens:** the 14 raw radii in `app_shell.dart` and the raw 16 in `app_search_bar.dart` map to `AppSpacing` tokens (named where one fits exactly; the 4px grid `dNN` where the exact value must be preserved; new `radiusPill = 999`). The search bar takes the token intent (`radiusSearch` 22) — the one deliberate visual change in that file.
+- **Deletion classification (AGENTS.md §12.1):** `primaryLight` is a superseded constant with a superior replacement in place (V2 purple), so it is deleted rather than kept. The merchant color table is Production Dead Code by duplication (every value an exact duplicate of the service table), so it is deleted with its call sites re-pointed to identical values.
+
+### Rationale
+- Tokens, not literals, are the only way 194 hand-decorated files converge on one look without touching any layout: radius, shadow, color and rhythm are visual-only changes, and the golden suite proves no layout shift.
+- Deleting the duplicate table instead of aliasing it removes the drift risk (two tables that must be kept in sync by hand); the service table is already the complete set.
+- The search-panel opt-out is the conservative call: a doubled shadow changed 62–68% of the panel's pixels, so the panel keeps its existing shadow and stays pixel-identical.
+
+### Consequences
+- `flutter analyze`: 0 errors, 39 warnings (= baseline), 930 info (+2 info from the new test file's standard import).
+- Design guard: PASS, counts unchanged 263/596/255 — Batch 1 edits live in the guard-exempt `lib/core/theme/` and `lib/shared/widgets/` directories, so the guard cannot see them; the radius adoption is proven by the diff and the unchanged shell/search goldens. Later batches (screen files) move the counts down.
+- New golden showcase `test/theme/unified_design_golden_test.dart` (AR + EN) renders the default `GlassCard`, a V2 gradient button, a tabular price and an in-transit chip. 12 existing goldens updated after diff-image review (pending chips now V2 violet; penalties cards rounder with shadow); golden + touched widget run 129/129 green. No layout changes, no DB writes, no publish.
 ---
 
 ## ADR-140: Flexible Selling Units — Base Unit, Ladders, and Settled Defaults

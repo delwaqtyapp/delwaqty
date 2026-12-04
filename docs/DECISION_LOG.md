@@ -4573,6 +4573,30 @@ The InstaPay QR screen showed the code with no amount: the customer scanned and 
 ### Consequences
 - The QR screen now shows the amount whenever a sale is in progress; empty-cart QR shows no amount line.
 - No change to the print rule, the modal behaviour, or Esc / click-to-close (C07 builds on this branch for the close behaviour).
+
+## ADR-142: InstaPay QR window auto-closes after 120 s (R4-C07)
+
+**Date:** 2026-12-04
+**Status:** Accepted
+**Deciders:** R4-CASHIER build team
+
+### Context
+The QR window stayed open until the cashier pressed Esc: after the customer paid and walked away, the till stayed blocked behind the modal QR screen (the window is modal by design — the sale cannot continue while it is up). There was no unattended close at all.
+
+### Decision
+- A `DispatcherTimer` ticks once a second from a 120 s countdown; at 0 it stops itself and closes the window.
+- The hint line shows the live countdown ("يغلق تلقائياً خلال N ثانية — اضغط Esc أو انقر في أي مكان للإغلاق"), starting at 120 on open.
+- Esc and click-to-close are unchanged; the timer is stopped when the window closes by any path (`Closed` handler).
+- 120 s so a customer can open InstaPay, scan and pay without the screen vanishing mid-payment.
+
+### Rationale
+- The window stays modal (the till is blocked while the QR is up, by design), so a timeout is the only unattended close: the till can never be stuck behind a forgotten QR screen.
+- A visible countdown tells the customer the screen will go away, instead of it vanishing without warning.
+- `DispatcherTimer` ticks on the UI thread, so updating the hint text needs no dispatching.
+
+### Consequences
+- An unattended QR screen closes itself after 120 s; the cashier's Esc / click paths work exactly as before.
+- Stacked on the C06 branch (`r4-c06`): this PR's base is `r4-c06` and is retargeted to `master` after #559 merges.
 ---
 
 ## ADR-144: The hub settings switch says what it does (R4-CAP-09)
@@ -4593,6 +4617,38 @@ The finding is a wording bug, not a behaviour bug: the captain's mental model ("
 ### Consequences
 - Dart-only change: no migration, no rollback, no pgTAP test.
 - **Pending Verification (Environment Constraint):** The `flutter` CLI is not installed in this sandbox, so `dart format` / `flutter analyze` / `flutter test` have not been executed on these edits; CI is the authority.
+
+---
+
+## ADR-146: W-fix follow-up — Cairo-800 joins the web font preload
+
+**Date:** 2026-12-04
+**Status:** Accepted
+**Deciders:** QUICK-FIXES build team (gaps/features coordinator)
+
+### Context
+#510 preloaded Cairo 400/500/600/700 in `web/index.html`, and its comment
+said 300/800/900 load on demand. Verified live:
+`AppTextStyles.price` and `priceHero` — every money figure in the app —
+use `FontWeight.w800`, and `assets/fonts/Cairo-800.ttf` exists and is
+declared in `pubspec.yaml` (weight 800). So the most prominent first-paint
+text (prices, dashboard hero figures) waited on an on-demand font while
+the preload list covered weights the theme uses less.
+
+### Decision
+- **Add the Cairo-800 preload** after the 700 line, and update the
+  comment (400/500/600/700 + 800 preloaded; 300/900 on demand).
+- **No other weight added:** 300/900 have no theme style.
+- **Test** reads `web/index.html` and asserts the preload lines for
+  400/500/600/700/800, so a future edit cannot silently drop one.
+
+### Rationale
+- One line, same mechanism as #510; the file it preloads already ships.
+
+### Consequences
+- `flutter analyze` / `flutter test` are CI's authority: this PR was built
+  API-only (no local clone execution after the execution-risk check) and
+  local `flutter` runs were not performed.
 
 ## ADR-154: The OTA client reads versions.json directly on web
 

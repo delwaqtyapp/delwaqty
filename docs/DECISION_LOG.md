@@ -4520,3 +4520,46 @@ An end-to-end A-to-Z audit of the Customer App surfaced widespread state-lifecyc
 ### Consequences
 - A region or place search containing `, ( ) " % _ \` now returns literal matches instead of a 400 or a widened filter.
 - No API, UI, migration, or behaviour change beyond the escaping; CI runs the new tests.
+
+---
+
+## ADR-147: W-fix follow-up — the #505 single-copy email regex had a second copy
+
+**Date:** 2026-12-04
+**Status:** Accepted
+**Deciders:** QUICK-FIXES build team (gaps/features coordinator)
+
+### Context
+#505's single-copy email regex claim was never verified repo-wide
+(code search was rate-limited twice). Verified now, via the GitHub code
+search API with six targeted queries: the claim was INACCURATE.
+`forgot_password_page.dart:32` had its own email regex,
+`RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$')` — a looser pattern than the
+single copy (it accepted a 1-letter TLD, an 8+-letter TLD, and any
+non-space local part). `AppValidators.email` is used by register +
+login-security; the forgot page was the only other copy.
+
+### Decision
+- **Delete the local pattern** and validate with the single copy:
+  `validator: (v) => AppValidators.email(v) == null ? null :
+  l10n.forgotPasswordEmailInvalid`. The page keeps its own error string,
+  so the displayed message is unchanged for both empty and invalid input.
+- **No other copy found:** `emailRegex` and the `a-zA-Z]{2,7}` tail match
+  only `validators.dart`; `validateEmail`/`isValidEmail` match only docs
+  (a pseudocode sketch in SECURITY_MODEL.md and a stale PROJECT_TREE.md
+  mention of a `string_extensions.dart` that does not exist); `isEmail`
+  matches nothing; the old-pattern fragment matches only the forgot page
+  (now fixed). The server-side login-identifier rule (migrations 439–441)
+  is a different layer by design, not a client copy.
+
+### Rationale
+- One regex for email validity means a W-001-style fix (plus-addressing)
+  can never again land in one form and be missed in the other.
+
+### Consequences
+- Widget test `forgot_password_page_test.dart` proves the switch with the
+  distinguishing case: `user@dom.c` is rejected now (the old pattern
+  accepted it).
+  `flutter analyze` / `flutter test` are CI's authority: this PR was built
+  API-only (no local clone execution after the execution-risk check) and
+  local `flutter` runs were not performed.

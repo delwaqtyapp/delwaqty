@@ -65,11 +65,16 @@ void main() {
     },
   ];
 
-  Widget buildApp(Widget home) {
+  Widget buildApp(
+    Widget home, {
+    List<Map<String, dynamic>>? productsOverride,
+  }) {
     return ProviderScope(
       overrides: [
         providerMerchantIdProvider.overrideWith((_) async => 'm1'),
-        merchantProductsProvider.overrideWith((_) async => products),
+        merchantProductsProvider.overrideWith(
+          (_) async => productsOverride ?? products,
+        ),
       ],
       child: MaterialApp(
         debugShowCheckedModeBanner: false,
@@ -148,6 +153,47 @@ void main() {
       matchesGoldenFile('goldens/merchant_pos_cart_ar.png'),
     );
   });
+
+  testWidgets(
+    'cart line quantity stops at 50 even with a stock of 100 (R4-C09)',
+    (tester) async {
+      usePhone(tester);
+      await tester.pumpWidget(
+        buildApp(
+          const MerchantPosPage(),
+          productsOverride: [
+            {
+              'id': 'pbulk',
+              'name': 'سكر 1 كجم',
+              'price': 2.0,
+              'stock_quantity': 100,
+              'is_available': true,
+              'barcode': '6223000999',
+              'image_url': '',
+              'category': 'بقالة',
+            },
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('سكر 1 كجم'));
+      await tester.pumpAndSettle();
+      expect(find.text('1'), findsWidgets);
+
+      final plus = find.byIcon(Icons.add_circle_outline);
+      for (var i = 0; i < 60; i++) {
+        await tester.tap(plus);
+        await tester.pump();
+      }
+      await tester.pumpAndSettle();
+
+      // The server rejects any sale line above 50 pieces
+      // (INVALID_QUANTITY), so the cart never lets a line pass 50.
+      expect(find.text('50'), findsOneWidget);
+      expect(find.text('51'), findsNothing);
+    },
+  );
 
   testWidgets('product form shows the barcode field with a scan button', (
     tester,

@@ -4520,3 +4520,28 @@ An end-to-end A-to-Z audit of the Customer App surfaced widespread state-lifecyc
 ### Consequences
 - A region or place search containing `, ( ) " % _ \` now returns literal matches instead of a 400 or a widened filter.
 - No API, UI, migration, or behaviour change beyond the escaping; CI runs the new tests.
+
+## ADR-140: Cart line quantity capped at 50 client-side (R4-C09)
+
+**Date:** 2026-12-04
+**Status:** Accepted
+**Deciders:** R4-CASHIER build team
+
+### Context
+The cart let a line grow past 50 pieces and the server only rejected it at payment (`INVALID_QUANTITY` from migration 234 `_price_order_line`, per sale-line entry): the merchant built a whole cart, then the sale failed at the till. The bound is per sale-line entry on the server, so the client cap must be per cart line key (a bare product id, or `productId|sortedOptionIds` for a modifier variant), not per product total.
+
+### Decision
+- Add a file-level `const int _maxPosQtyPerLine = 50` in `merchant_pos_page.dart` (usable by both `_MerchantPosPageState` and `_CartPanel`, same library).
+- `_onProductTap` refuses to add past the cap on both paths (plain product and modifier variant) and shows the existing `posErrInvalidQty` message — the same message the server would send — returning `cancelled`.
+- The cart line `+` button stops at the cap, silently like the stock cap.
+- `onQtyChanged` clamps defensively (`qty > 50` → `50`) so no caller can push a line past the bound.
+- No new l10n strings (avoids ARB-anchor conflicts with the in-flight history PR #513 and the unmerged 692 keys).
+
+### Rationale
+- The failure moves from payment time to the moment the merchant taps: the sale can no longer be built and then rejected.
+- Per-line-key matches the server's per-entry rule exactly, so a product with two modifier variants can still hold 50 + 50, exactly as the server allows.
+- Reusing `posErrInvalidQty` keeps the message identical to the server failure the merchant would otherwise see.
+
+### Consequences
+- A line can never exceed 50 pieces from any UI path (tap, `+` button, or `onQtyChanged` caller).
+- Covered by a widget test: a stock-100 product tapped `+` 60 times stays at qty `50` and never shows `51`.

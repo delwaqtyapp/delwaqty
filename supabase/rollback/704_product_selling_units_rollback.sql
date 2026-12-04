@@ -39,3 +39,9 @@ ALTER TABLE public.products
   DROP COLUMN IF EXISTS min_money_amount;
 ALTER TABLE public.products
   DROP COLUMN IF EXISTS base_unit_kind;
+
+-- 5. Re-pin products to the restored (pre-704) column set so the 471 pin
+--    check passes again (563 rollback pattern).
+INSERT INTO public.cashier_policy_pins(table_name, pin)
+VALUES ('products', public._cashier_policy_set_md5('products'))
+ON CONFLICT (table_name) DO UPDATE SET pin = EXCLUDED.pin, pinned_at = now();

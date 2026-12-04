@@ -10,7 +10,7 @@
 -- patch set claims 676-703 (unmerged); 704/705 avoid a collision with it.
 -- If that set is abandoned, a renumber to 676/677 is a search-replace.
 --
--- What this migration does (all additive; nothing redefined, no pins):
+-- What this migration does (all additive; nothing redefined):
 --   1. New table `product_selling_units` — one row per unit a product
 --      sells by (weight rung, money amount, bundle, piece, pack, carton,
 --      liter). A row is the ONLY thing the client sends to the server
@@ -30,6 +30,9 @@
 --      units only through `products_public` (active rows only).
 --   6. The old `products_public` body is kept byte-for-byte inside this
 --      file (section C, marked) so the rollback is a plain restore.
+--   7. Re-pin products in cashier_policy_pins (§F): the §B columns add
+--      column-privilege entries to the 471 snapshot; the pin is retaken
+--      after the columns land (no products grant/policy change in 704).
 --
 -- Open-question defaults encoded here (flagged, owner sign-off still open
 -- on #5):
@@ -252,3 +255,26 @@ $function$;
 
 REVOKE ALL ON FUNCTION public.get_my_product_units(uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.get_my_product_units(uuid) TO authenticated;
+
+-- ─── F. 471 pin: re-pin products after the §B column additions ───
+-- The three new columns (base_unit_kind, min_money_amount, stock_grams)
+-- add column-privilege entries to the pinned snapshot (471 hashes the
+-- per-column privileges of anon/authenticated), so the 471 snapshot
+-- drifts. 704 grants nothing on public.products and changes no products
+-- policy or RLS flag, so the new columns carry the table's inherited
+-- privileges only: anon has no SELECT on products at all and
+-- authenticated has SELECT on id only (556: REVOKE SELECT, then GRANT
+-- SELECT (id)) — nothing on the new columns for either role. A pin
+-- update is a deliberate, reviewed act (556/563/604 pattern); without
+-- it cashier_policy_pin_drift() reports products forever and the 471
+-- pgTAP test fails at '471 r'.
+INSERT INTO public.cashier_policy_pins(table_name, pin)
+VALUES ('products', public._cashier_policy_set_md5('products'))
+ON CONFLICT (table_name) DO UPDATE SET pin = EXCLUDED.pin, pinned_at = now();
+
+-- Postcheck: no 471 pin drifts after this migration.
+DO $$
+BEGIN
+  ASSERT NOT EXISTS (SELECT 1 FROM public.cashier_policy_pin_drift()),
+    '704: a 471 policy pin drifted (re-pin missing or incomplete)';
+END $$;

@@ -54,6 +54,18 @@ INSERT INTO public.merchants(id, owner_user_id, name, email, type, status, is_op
     'clothing', 'active', true, 20, 0, 30, 5.0 FROM t727;
 INSERT INTO public.products(id, merchant_id, name, price, is_available, stock_quantity)
   SELECT p_id, m_id, 'zz727 item', 100, true, 100 FROM t727;
+-- The F loop needs 50 extra inviters + invitees as real users (orders FK).
+-- They are created here, as the session role: service_role has no INSERT
+-- grant on auth.users, so they cannot be created inside the DO block.
+CREATE TEMP TABLE t727_loop AS
+  SELECT gen_random_uuid() AS inv, gen_random_uuid() AS inee FROM generate_series(1, 50) g;
+INSERT INTO auth.users(id, email, raw_user_meta_data)
+  SELECT inv, 'zz727-loop-inv-' || inv::text || '@example.invalid', '{"user_type":"customer"}'::jsonb FROM t727_loop
+  UNION ALL
+  SELECT inee, 'zz727-loop-inee-' || inee::text || '@example.invalid', '{"user_type":"customer"}'::jsonb FROM t727_loop;
+UPDATE public.users SET role = 'customer', user_type = 'customer', verification_status = 'approved'
+  WHERE id IN (SELECT inv FROM t727_loop UNION ALL SELECT inee FROM t727_loop);
+GRANT SELECT ON t727_loop TO authenticated;
 GRANT SELECT ON t727 TO authenticated;
 DO $$ DECLARE t record; v jsonb; v_code text; v_code2 text; v_ok boolean;
   v_res jsonb; v_oid uuid; v_n int; i int; v_loop_inv uuid;
@@ -230,19 +242,11 @@ DO $$ DECLARE t record; v jsonb; v_code text; v_code2 text; v_ok boolean;
   -- ── F. first-50 cap (last: it re-ranks the test inviter past 50) ────
   -- inviter5 is fresh (window open, week unused, invitee ordered in-month):
   -- the ONLY thing standing between them and the benefit is the cap.
-  -- Fixture rows as service_role (see C).
+  -- Fixture rows as service_role (see C). The loop users were created in
+  -- the setup (auth.users INSERTs need the session role: service_role has
+  -- no INSERT grant on auth.users).
   PERFORM set_config('role', 'service_role', true);
-  FOR i IN 1..50 LOOP
-    v_loop_inv := gen_random_uuid();
-    v_loop_inee := gen_random_uuid();
-    -- The loop users are random uuids, so they need user rows first:
-    -- orders.user_id has an FK to public.users (created by the
-    -- auth.users trigger, same pattern as the file setup).
-    INSERT INTO auth.users(id, email, raw_user_meta_data)
-      VALUES (v_loop_inv, 'zz727-loop-inv-' || v_loop_inv::text || '@example.invalid', '{"user_type":"customer"}'::jsonb),
-             (v_loop_inee, 'zz727-loop-inee-' || v_loop_inee::text || '@example.invalid', '{"user_type":"customer"}'::jsonb);
-    UPDATE public.users SET role = 'customer', user_type = 'customer', verification_status = 'approved'
-      WHERE id IN (v_loop_inv, v_loop_inee);
+  FOR v_loop_inv, v_loop_inee IN SELECT inv, inee FROM t727_loop LOOP
     INSERT INTO public.referrals(inviter_id, invitee_id, code, invited_at)
       VALUES (v_loop_inv, v_loop_inee, 'ZZ727C', now() - interval '1 hour');
     INSERT INTO public.orders(id, user_id, merchant_id, status, payment_status, payment_method,

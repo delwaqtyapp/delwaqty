@@ -15284,6 +15284,36 @@ abstract class AppLocalizations {
   /// **'Your additional service line request was reviewed.'**
   String get notifServiceRejectedBody;
 
+  /// No description provided for @notifOrderPreparingBody.
+  ///
+  /// In en, this message translates to:
+  /// **'The store is preparing your order now'**
+  String get notifOrderPreparingBody;
+
+  /// No description provided for @notifOrderReadyBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Your order is ready and waiting for delivery'**
+  String get notifOrderReadyBody;
+
+  /// No description provided for @notifOrderOnWayBody.
+  ///
+  /// In en, this message translates to:
+  /// **'The courier is on the way to you with your order'**
+  String get notifOrderOnWayBody;
+
+  /// No description provided for @notifOrderDeliveredBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Your order has arrived. Enjoy!'**
+  String get notifOrderDeliveredBody;
+
+  /// No description provided for @notifOrderCancelledBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Sorry, the order was cancelled'**
+  String get notifOrderCancelledBody;
+
   /// No description provided for @clearCartTitle.
   ///
   /// In en, this message translates to:

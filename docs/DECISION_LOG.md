@@ -4520,3 +4520,28 @@ An end-to-end A-to-Z audit of the Customer App surfaced widespread state-lifecyc
 ### Consequences
 - A region or place search containing `, ( ) " % _ \` now returns literal matches instead of a 400 or a widened filter.
 - No API, UI, migration, or behaviour change beyond the escaping; CI runs the new tests.
+
+---
+
+## ADR-143: Order notifications speak the app's language (R4-02)
+
+**Date:** 2026-12-04
+**Status:** Accepted
+**Deciders:** R4-CUSTOMER build team
+
+### Context
+Round 4 (customer) found every order-status notification in English inside a fully Arabic app ("Your order was confirmed ✅", "Your order is being prepared 👨‍🍳", ...). Root cause is twofold: `users.language` DEFAULTs to `'en'` (DB column, client model, signup defaults) while the app runs Arabic, and `NotificationLocalizer` had no order-status branch at all — it translated support/chat/verification/top-up only, so order rows rendered exactly as stored. Worse, `LocaleNotifier.setLocale` never called the (dead) `updateLanguage` repository method, so the server kept storing English even after the user picked Arabic in the app; push notifications use the stored text.
+
+### Decision
+- Migration 713: `users.language` DEFAULT `'en'` → `'ar'`. Existing rows are untouched — a user who genuinely chose English keeps it.
+- `NotificationLocalizer` gains order-status title/body branches matching the stored English wording from migration 495 (both "is confirmed" and "was confirmed" spellings occur live), reusing the existing status keys for titles and five new `notifOrder*Body` keys for bodies.
+- `LanguagePage` Apply now also syncs the profile language via `updateLanguage` (best-effort; RLS already allows a user to update their own profile row), so future notifications — including push — follow the app language.
+- Deliberately NOT changed: the client `?? 'en'` model fallbacks and the auth default param (near-dead code once the DB supplies the value; changing them would churn pinned tests for no user-visible effect), and no bulk flip of existing `'en'` rows (that would override genuine English choices).
+
+### Rationale
+- The localizer is the established pattern in this codebase (support/chat/verification already translate stored English at display time); it fixes the in-app centre for every existing user immediately, regardless of what their profile says.
+- The default + Apply sync fix the stored language (and therefore push) for new users and for anyone who touches the language setting, without touching anyone's existing choice.
+
+### Consequences
+- Known limit: users whose profile already says `'en'` keep receiving English *push* notifications until they re-pick a language; their in-app centre is Arabic from this PR via the localizer.
+- Widget tests in `test/shared/notifications/notification_localizer_test.dart` cover all six statuses plus the unknown-text passthrough. pgTAP test `713_user_language_default_ar_test.sql` pins the default and both `_notify_user` branches.

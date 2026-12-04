@@ -4760,7 +4760,7 @@ raw method code.
   section title). `flutter gen-l10n` must run and the regenerated
   `app_localizations*.dart` files must be committed in the same PR.
 - A new widget golden (`admin_receiving_wallets_add_platform_ar.png`) is
-  generated at PR time and reviewed before merge.
+  generated and reviewed before merge.
 
 ## Deletion classification (§12.1)
 

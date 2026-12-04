@@ -5,6 +5,7 @@ import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/core/theme/app_elevation.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
 import 'package:delwaqty/core/theme/app_text_styles.dart';
+import 'package:delwaqty/core/theme/app_theme.dart';
 import 'package:delwaqty/features/_shared/regions/domain/entities/region.dart';
 import 'package:delwaqty/features/_shared/regions/presentation/providers/region_providers.dart';
 import 'package:delwaqty/features/_shared/regions/presentation/widgets/region_picker_sheet.dart';
@@ -133,6 +134,15 @@ class _AdminReceivingWalletsPageState
 
     return Scaffold(
       appBar: AppBar(
+        // Explicit title style: the theme's appBarTheme.titleTextStyle is a
+        // bare AppTextStyles token (no fontFamily), so the Arabic title
+        // would render tofu. Same size/weight/color as the theme entry,
+        // plus Cairo. Theme file itself untouched.
+        titleTextStyle: AppTextStyles.titleLarge.copyWith(
+          color: Theme.of(context).colorScheme.onSurface,
+          fontWeight: FontWeight.w800,
+          fontFamily: AppFontFamily.cairo,
+        ),
         title: Text(l10n.receivingAccounts),
         actions: [
           IconButton(

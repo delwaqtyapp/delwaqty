@@ -52,8 +52,15 @@ void main() {
   ) async {
     await _openSheet(tester);
 
-    expect(find.text('انستا باي'), findsOneWidget);
+    // The closed dropdown shows only the selected method; open it to see
+    // both methods, then re-select InstaPay to close it again.
+    await tester.tap(find.byType(DropdownButtonFormField<String>));
+    await tester.pumpAndSettle();
+    expect(find.text('انستا باي'), findsWidgets);
     expect(find.text('فودافون كاش'), findsOneWidget);
+    await tester.tap(find.text('انستا باي').last);
+    await tester.pumpAndSettle();
+
     expect(find.text('مثال: انستا باي'), findsOneWidget);
     expect(find.text('مثال: 01xxxxxxxxx'), findsOneWidget);
     expect(find.text('رقم الحساب'), findsOneWidget);

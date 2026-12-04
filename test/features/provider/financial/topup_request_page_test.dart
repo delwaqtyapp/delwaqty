@@ -20,9 +20,7 @@ String _shownNumber(WidgetTester t) =>
     t.widget<SelectableText>(find.byType(SelectableText)).data ?? '';
 
 void main() {
-  testWidgets('regional receiver shape shows the wallet number and name', (
-    t,
-  ) async {
+  testWidgets('regional shape renders number and name', (t) async {
     await t.pumpWidget(
       _app(const {
         'source': 'regional_admin',
@@ -40,9 +38,7 @@ void main() {
     expect(_shownNumber(t), '01000000001');
   });
 
-  testWidgets('platform receivers shape shows the first receiver', (
-    t,
-  ) async {
+  testWidgets('platform shape renders the first receiver', (t) async {
     await t.pumpWidget(
       _app(const {
         'source': 'platform',

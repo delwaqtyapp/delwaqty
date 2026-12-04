@@ -312,6 +312,7 @@ jobs:
           -f supabase/tests/523_admin_write_permissions_test.sql
           -f supabase/tests/521_order_chats_test.sql
           -f supabase/tests/525_area_admin_test.sql
+          -f supabase/tests/733_merchant_total_orders_test.sql
           -f supabase/tests/admin_demote_clears_grants_553_regression.sql
           -f supabase/tests/708_cash_settlement_after_collection_test.sql 2>&1 | tee "$RUNNER_TEMP/pgtap.log"
         shell: bash

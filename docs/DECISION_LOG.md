@@ -4564,3 +4564,42 @@ The finding is a wording bug, not a behaviour bug: the captain's mental model ("
 ### Consequences
 - Dart-only change: no migration, no rollback, no pgTAP test.
 - **Pending Verification (Environment Constraint):** The `flutter` CLI is not installed in this sandbox, so `dart format` / `flutter analyze` / `flutter test` have not been executed on these edits; CI is the authority.
+
+---
+
+## ADR-R4-M09: The orders counter is maintained by the delivery transition (733)
+
+**Date:** 2026-12-04
+**Status:** Accepted
+**Deciders:** R4-MERCHANT build team (gaps/features)
+
+### Context
+Round 4 (merchant): a shop with delivered + paid orders shows "0
+orders". Root cause, verified in the code: `merchants.total_orders` is
+never incremented by any writer — the guard
+(`trg_merchant_guard_sensitive`) says it is "managed by the order
+engine", but no engine writes it. The admin side reads the same column
+through the `merchants_public` view, so it shows the same stuck zero.
+
+### Decision
+- A trigger on `orders AFTER UPDATE OF status` maintains the counter:
+  any status -> `delivered` increments the merchant's `total_orders` by
+  one; `delivered` -> anything decrements it (floor 0), so the column
+  stays equal to the count of delivered orders; re-writing the same
+  status changes nothing.
+- Semantic: delivered orders count (fulfilment complete). Payment status
+  is a settlement concern, not a track-record one.
+- The trigger function is `SECURITY DEFINER`, so the merchants guard
+  (which only blocks `current_user` `'authenticated'`/`'anon'`
+  non-admins) lets the update through — the same mechanism
+  `update_my_storefront` already relies on.
+- One-time backfill sets every merchant's counter to its true delivered
+  count (one-way by design).
+- OVERLAP NOTE: this one fix covers both the merchant and the admin
+  displays, since both read `merchants.total_orders`. The r4-admin team
+  must NOT build a second counter fix for R4-09.
+
+### Consequences
+- The shop page and the admin merchants view now show the true delivered
+  count. No app change was needed: both displays already read this
+  column — it was the column that lied, not the displays.

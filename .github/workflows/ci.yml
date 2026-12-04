@@ -120,6 +120,8 @@ jobs:
         run: node --test tool/edge_create_admin_test.cjs
       - name: Publisher safety tests
         run: python3 -m unittest discover -s tool -p test_publish_development.py
+      - name: Prune safety tests
+        run: python3 -m unittest discover -s tool -p test_prune_development.py
       - name: Run tests with coverage
         run: flutter test --coverage
       - name: Upload coverage
@@ -448,3 +450,4 @@ jobs:
           name: delwaqty-${{ matrix.flavor }}-release-${{ github.run_number }}
           path: build/app/outputs/flutter-apk/app-${{ matrix.flavor }}-release.apk
           retention-days: 3
+

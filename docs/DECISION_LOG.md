@@ -4520,3 +4520,44 @@ An end-to-end A-to-Z audit of the Customer App surfaced widespread state-lifecyc
 ### Consequences
 - A region or place search containing `, ( ) " % _ \` now returns literal matches instead of a 400 or a widened filter.
 - No API, UI, migration, or behaviour change beyond the escaping; CI runs the new tests.
+
+---
+
+## ADR-144: V1-091 — voice notes re-mint their signed URL at playback time
+
+**Date:** 2026-12-04
+**Status:** Accepted
+**Deciders:** QUICK-FIXES build team (gaps/features coordinator)
+
+### Context
+`ChatAudioMessage` minted its signed URL once in `initState`
+(`createSignedUrl(path, 3600)`) and played that stored URL on tap. An
+hour after the bubble was built the URL was expired, so the note looked
+playable but played nothing (Round 4: voice dies after 1h while appearing
+to work).
+
+### Decision
+- **Re-fetch at playback time:** `_toggle` mints a fresh signed URL
+  immediately before `play`. The `initState` mint stays: it only decides
+  whether the bubble looks playable. The 3600s TTL is unchanged — no
+  longer TTL was needed once the mint moved to tap time.
+- **Playback failures are visible:** a failed mint or a failed `play`
+  shows the error in a snackbar instead of failing silently, and a
+  player-stream error can no longer take the bubble down (`onError`
+  on the state subscription).
+- **Scope:** voice only. `ChatAttachmentImage` in the same file mints once
+  in `initState` too, so an image tapped after 1h hits the same expiry;
+  that is a separate follow-up for the coordinator to route, not this PR.
+
+### Rationale
+- Minting at tap time fixes the expiry for any age of message with no
+  server change and no longer-lived URLs lying around.
+
+### Consequences
+- Widget test `chat_voice_expiry_test.dart` proves the tap mints again
+  (signedUrl call count 1 → 2). The native player is absent in tests, so
+  playback itself fails there after the mint — the mint is what the test
+  proves; live playback is a Round 4 re-test item.
+  `flutter analyze` / `flutter test` are CI's authority: this PR was built
+  API-only (no local clone execution after the execution-risk check) and
+  local `flutter` runs were not performed.

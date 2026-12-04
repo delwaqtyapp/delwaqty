@@ -89,9 +89,9 @@ BEGIN
   )) > 0, '686: chat_messages_guard_audio_duration is not the 686 body';
   ASSERT EXISTS (
     SELECT 1 FROM pg_trigger
-      WHERE tgname = 'trg_chat_messages_guard_audio_duration'
-      AND tgrelid = 'public.chat_messages'::regclass
-      AND NOT tgisinternal
+    WHERE tgname = 'trg_chat_messages_guard_audio_duration'
+       AND tgrelid = 'public.chat_messages'::regclass
+       AND NOT tgisinternal
   ), '686: trg_chat_messages_guard_audio_duration was not created';
 END
 $post686$;

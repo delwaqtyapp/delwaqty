@@ -42,3 +42,5 @@ attestation server-side. Arming ANY op cuts staff access immediately.
 - `merchant_staff_events` is append-only; `password_digest`,
   `sync_state`, `sync_op`, `sync_generation` are never exposed to
   anon/authenticated (column-level SELECT).
+
+First login for a new staff member (first password): see [cashier-first-password.md](cashier-first-password.md) — step-by-step for the owner and the staff member. This file covers sync and recovery only.

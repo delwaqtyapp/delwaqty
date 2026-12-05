@@ -312,8 +312,11 @@ BEGIN
  -- What is proven here now, and not what used to be: the captain's delete is
  -- refused by the trigger and the object survives it. The row count the policy
  -- would have returned is gone from this test on purpose. The SQLSTATE is pinned
- -- to P0001, the deliberate raise, so a delete that quietly succeeded - or failed
- -- for an unrelated reason - fails this test instead of passing it.
+ -- to 42501, which is the code the storage protection trigger raises with (read
+ -- off a real run, not assumed), so a delete that quietly succeeded - or failed
+ -- for an unrelated reason - fails this test instead of passing it. The object
+ -- surviving is the assertion that carries the proof; the code only says which
+ -- layer answered.
  PERFORM set_config('request.jwt.claim.sub',ux::text,true);
  PERFORM set_config('role','authenticated',true);
  v_state:=NULL;
@@ -323,7 +326,7 @@ BEGIN
   GET STACKED DIAGNOSTICS v_state = RETURNED_SQLSTATE;
  END;
  PERFORM set_config('role','none',true);
- ASSERT v_state='P0001','10g: the delete must be refused by the storage trigger (P0001), got '||coalesce(v_state,'no error');
+ ASSERT v_state='42501','10g: the delete must be refused by the storage trigger (42501), got '||coalesce(v_state,'no error');
  ASSERT (SELECT count(*) FROM storage.objects WHERE bucket_id='driver-documents' AND name=pid)=1,'10g: the approved ID object is still there';
  ASSERT public._driver_doc_object_locked_790('driver-documents',pid),'10g: 790 still marks the approved object locked';
  ASSERT NOT public._driver_doc_object_locked_790('driver-documents','driver_identity/'||x::text||'/unreviewed.jpg'),'10g control: an unreviewed object is not locked';

@@ -37,6 +37,19 @@ namespace Delwaqty.Pos.Core.Tests
         }
 
         [Fact]
+        public void Receipt_Names_A_Rejected_Transfer_Reference()
+        {
+            var s = new SaleBuilder();
+            s.AddLine(new SaleLine { Name = "زيت", Qty = 1, UnitPrice = 100 });
+            s.AddPayment("instapay", 100);
+            s.NoteDroppedTransferRef("instapay", "XYZ99");
+            s.Close();
+            var text = ReceiptBuilder.Build(Ctx(), s);
+            Assert.Contains("غير مألوف", text);
+            Assert.Contains("XYZ99", text);
+        }
+
+        [Fact]
         public void Deferred_Receipt_Names_The_Customer_And_The_Remainder()
         {
             var s = new SaleBuilder();

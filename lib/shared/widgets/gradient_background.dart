@@ -18,7 +18,7 @@ class GradientBackground extends StatelessWidget {
                 AppColors.surfaceDark,
               ]
             : [
-                AppColors.primaryLight.withValues(alpha: 0.15),
+                AppColors.brandPurple.withValues(alpha: 0.15),
                 AppColors.surfaceLight,
               ]);
 

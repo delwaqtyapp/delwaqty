@@ -13,6 +13,12 @@ concurrency:
 env:
   FLUTTER_VERSION: '3.50.1'
   JAVA_VERSION: '17'
+  # A pull request compiles the ARM64 ABI only: the four APK jobs are the
+  # bulk of a run's runner minutes and a PR needs compile proof, not a
+  # shippable binary. A push to master still builds 32-bit as well
+  # (android-arm) because the development publisher ships that run's
+  # *-release-* artifacts, so a 32-bit-only break cannot reach a phone.
+  APK_TARGET_PLATFORMS: ${{ github.event_name == 'push' && 'android-arm,android-arm64' || 'android-arm64' }}
 jobs:
   # Cheap PRs: APK builds and pgTAP are expensive (~45 of ~55 min per head).
   # On a PR they run only when the diff can affect them (android/, pubspec,
@@ -38,7 +44,12 @@ jobs:
           fi
           files=$(git diff --name-only "origin/$BASE_REF...HEAD")
           echo "$files"
-          if echo "$files" | grep -qE '^(android/|build\.yaml$|l10n\.yaml$|analysis_options\.yaml$|pubspec\.(yaml|lock)$|\.github/workflows/|assets/|tool/)'; then a=true; else a=false; fi
+          # 2026-12-05: a PR that only edits .github/workflows/ (almost every DB PR adds its
+          # pgTAP line to ci.yml) used to set android=true and so built all four APKs,
+          # 32 of the 47 job-minutes a PR head cost. Workflow edits cannot break Dart
+          # compilation, so they no longer trigger the builds. Anything that can break it
+          # still does, and a Dart change always builds all four flavors.
+          if echo "$files" | grep -qE '^(android/|ios/|lib/|test/|build\.yaml$|l10n\.yaml$|analysis_options\.yaml$|pubspec\.(yaml|lock)$|assets/|tool/)'; then a=true; else a=false; fi
           if echo "$files" | grep -qE '^(supabase/|\.github/workflows/)'; then d=true; else d=false; fi
           # 609 (review item 25): a PR changing only lib/ RPC call sites used
           # to skip the DB gate entirely. Run pgTAP when a changed Dart file
@@ -207,6 +218,10 @@ jobs:
           -f supabase/tests/591_revoke_legacy_money_surface_test.sql
           -f supabase/tests/592_admin_update_merchant_delivery_policy_test.sql
           -f supabase/tests/594_my_order_commission_ride_rows_test.sql
+          -f supabase/tests/690_pos_suspended_merchant_cannot_sell_test.sql
+          -f supabase/tests/691_pos_requires_cashier_license_test.sql
+          -f supabase/tests/692_pos_cash_tendered_change_test.sql
+          -f supabase/tests/693_pos_transfer_reference_test.sql
           -f supabase/tests/595_settlement_fail_loud_test.sql
           -f supabase/tests/598_coupon_value_checks_test.sql
           -f supabase/tests/616_commission_silent_rates_test.sql
@@ -232,7 +247,9 @@ jobs:
           -f supabase/tests/674_campaign_feed_optional_region_test.sql
           -f supabase/tests/675_admin_authority_requires_active_account_test.sql
           -f supabase/tests/676_offer_approval_exec_test.sql
-          -f supabase/tests/685_offer_window_45s_test.sql
+          -f supabase/tests/726_demo_shop_removal_test.sql
+          -f supabase/tests/687_money_approvals_delegated_test.sql
+          -f supabase/tests/706_merchant_captain_chat_test.sql
           -f supabase/tests/621_admin_delete_chat_scope_test.sql
           -f supabase/tests/622_review_reviewer_avatar_test.sql
           -f supabase/tests/623_wallet_order_payment_test.sql
@@ -313,7 +330,13 @@ jobs:
           -f supabase/tests/523_admin_write_permissions_test.sql
           -f supabase/tests/521_order_chats_test.sql
           -f supabase/tests/525_area_admin_test.sql
-          -f supabase/tests/admin_demote_clears_grants_553_regression.sql 2>&1 | tee "$RUNNER_TEMP/pgtap.log"
+          -f supabase/tests/admin_demote_clears_grants_553_regression.sql
+          -f supabase/tests/708_cash_settlement_after_collection_test.sql
+          -f supabase/tests/681_chat_support_reopen_guard_test.sql
+          -f supabase/tests/704_product_selling_units_test.sql
+          -f supabase/tests/744_admin_appointment_grants_test.sql
+          -f supabase/tests/685_offer_window_45s_test.sql
+          -f supabase/tests/757_products_pin_repin_test.sql 2>&1 | tee "$RUNNER_TEMP/pgtap.log"
         shell: bash
       - name: Fail on any pgTAP "not ok"
         run: |
@@ -377,7 +400,7 @@ jobs:
       - name: Build debug APK
         run: |
           for attempt in 1 2 3; do
-            if flutter build apk --debug --flavor ${{ matrix.flavor }} -t lib/${{ matrix.flavor }}/main.dart; then
+            if flutter build apk --debug --target-platform "$APK_TARGET_PLATFORMS" --flavor ${{ matrix.flavor }} -t lib/${{ matrix.flavor }}/main.dart; then
               exit 0
             fi
             echo "Debug build attempt $attempt failed; retrying after backoff..."
@@ -394,7 +417,7 @@ jobs:
           MAPS_API_KEY: ${{ secrets.MAPS_API_KEY }}
         run: |
           for attempt in 1 2 3; do
-            if flutter build apk --release --target-platform android-arm,android-arm64 --flavor ${{ matrix.flavor }} -t lib/${{ matrix.flavor }}/main.dart; then
+            if flutter build apk --release --target-platform "$APK_TARGET_PLATFORMS" --flavor ${{ matrix.flavor }} -t lib/${{ matrix.flavor }}/main.dart; then
               exit 0
             fi
             echo "Release build attempt $attempt failed; retrying after backoff..."
@@ -406,14 +429,15 @@ jobs:
         if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
         run: |
           python3 - "build/app/outputs/flutter-apk/app-${{ matrix.flavor }}-release.apk" <<'PYEOF'
-          import sys, zipfile
+          import os, sys, zipfile
           z = zipfile.ZipFile(sys.argv[1])
           man = z.read('AndroidManifest.xml')
           so = b''.join(z.read(n) for n in z.namelist() if n.startswith('lib/') and n.endswith('libapp.so'))
           def u16(b, s): return s.encode('utf-16-le') in b or s.encode() in b
           problems = []
           names = z.namelist()
-          for need in ('lib/arm64-v8a/libapp.so', 'lib/armeabi-v7a/libapp.so', 'lib/arm64-v8a/libflutter.so', 'lib/armeabi-v7a/libflutter.so'):
+          abis = ['arm64-v8a'] if os.environ.get('APK_TARGET_PLATFORMS', '').strip() == 'android-arm64' else ['arm64-v8a', 'armeabi-v7a']
+          for need in ['lib/%s/%s' % (abi, lib) for abi in abis for lib in ('libapp.so', 'libflutter.so')]:
               if need not in names:
                   problems.append('missing ' + need)
           if any(n.startswith('lib/x86') for n in names):

@@ -54,6 +54,15 @@ namespace Delwaqty.Pos.Core.Tests
             Assert.Equal(0, result.SaleCount);
             Assert.Equal(0, result.ExpectedCash);
         }
+        [Fact]
+        public void UpdateTotal_Takes_The_Server_Approved_Total()
+        {
+            _log.Add(new LocalSalesLog.OutboxOpRef("op-1"), Sale("shift-1", 100, ("cash", 100)));
+            _log.UpdateTotal("op-1", 90m);
+            var entry = _log.Recent(10).First(e => e.OpId == "op-1");
+            Assert.Equal(90, entry.Total);
+        }
+
 
         [Fact]
         public void Recent_Returns_Newest_First()

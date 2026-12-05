@@ -12146,4 +12146,16 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get documentExpiryMissing => 'مفيش تاريخ انتهاء';
+
+  @override
+  String get offersOnHold => 'ضيف رقم موبايل أو جدّد مستندك عشان الطلبات ترجع';
+
+  @override
+  String get addPhoneNumber => 'ضيف رقم الموبايل';
+
+  @override
+  String get renewDocument => 'جدّد المستند';
+
+  @override
+  String get setExpiryDate => 'حدّد تاريخ الانتهاء';
 }

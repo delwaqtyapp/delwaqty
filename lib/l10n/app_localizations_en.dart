@@ -12282,4 +12282,17 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get documentExpiryMissing => 'No expiry set';
+
+  @override
+  String get offersOnHold =>
+      'Add a phone number or renew your document to turn offers back on';
+
+  @override
+  String get addPhoneNumber => 'Add phone number';
+
+  @override
+  String get renewDocument => 'Renew document';
+
+  @override
+  String get setExpiryDate => 'Set expiry';
 }

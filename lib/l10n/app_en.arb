@@ -4620,5 +4620,9 @@
   "rereviewRequired": "Needs re-review",
   "expiryRequired": "Set the document expiry before approving",
   "plateShared": "This plate is also on another captain's vehicle",
-  "documentExpiryMissing": "No expiry set"
+  "documentExpiryMissing": "No expiry set",
+  "offersOnHold": "Add a phone number or renew your document to turn offers back on",
+  "addPhoneNumber": "Add phone number",
+  "renewDocument": "Renew document",
+  "setExpiryDate": "Set expiry"
 }

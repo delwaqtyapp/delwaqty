@@ -56,6 +56,10 @@ String driverApplicationReasonText(AppLocalizations l10n, String? reason) {
       return l10n.phoneRequired;
     case 'EXPIRY_REQUIRED':
       return l10n.expiryRequired;
+    case 'INVALID_INPUT':
+      return l10n.expiryRequired;
+    case 'DOCUMENT_NOT_FOUND':
+      return l10n.noDocuments;
     case 'DRIVER_NOT_FOUND':
       return l10n.driverNotFound;
     case 'FORBIDDEN':
@@ -204,6 +208,35 @@ class _DriverApplicationReviewSheetState
       'p_driver_id': widget.driverId,
       'p_status': result.status,
       'p_note': result.note,
+    }, successText: l10n.updatedSuccessfully);
+  }
+
+  /// Documents whose expiry an admin confirms (791). The captain never types a
+  /// date - the server ignores his - so the admin sets it here.
+  static const _expiryDocTypes = {
+    'driving_license',
+    'vehicle_registration',
+    'insurance',
+  };
+
+  Future<void> _setExpiry(String docType, String? current) async {
+    final l10n = AppLocalizations.of(context);
+    final now = DateTime.now();
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: DateTime.tryParse(current ?? '') ?? now,
+      firstDate: DateTime(now.year - 5),
+      lastDate: DateTime(now.year + 10),
+    );
+    if (picked == null || !mounted) return;
+    final date =
+        '${picked.year.toString().padLeft(4, '0')}-'
+        '${picked.month.toString().padLeft(2, '0')}-'
+        '${picked.day.toString().padLeft(2, '0')}';
+    await _runRpc(l10n, 'admin_set_driver_document_expiry', {
+      'p_driver_id': widget.driverId,
+      'p_doc_type': docType,
+      'p_expires_at': date,
     }, successText: l10n.updatedSuccessfully);
   }
 
@@ -720,17 +753,29 @@ class _DriverApplicationReviewSheetState
               _docTypeLabel(l10n, _asMap(row)['doc_type'] as String?),
             ),
             subtitle: Text(_docSubtitle(l10n, _asMap(row))),
-            trailing: (() {
-              final path = _asMap(row)['file_url'] as String? ?? '';
-              if (path.isEmpty) return null;
-              final bucket =
-                  (_asMap(row)['bucket'] as String?) ?? 'driver-documents';
-              return IconButton(
-                tooltip: l10n.viewDocument,
-                icon: const Icon(Icons.open_in_new_rounded, size: 18),
-                onPressed: () => _openDocument(bucket, path),
-              );
-            })(),
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (_expiryDocTypes.contains(_asMap(row)['doc_type']))
+                  IconButton(
+                    tooltip: l10n.setExpiryDate,
+                    icon: const Icon(Icons.event_available_outlined, size: 18),
+                    onPressed: () => _setExpiry(
+                      _asMap(row)['doc_type'] as String,
+                      _asMap(row)['expires_at'] as String?,
+                    ),
+                  ),
+                if ((_asMap(row)['file_url'] as String? ?? '').isNotEmpty)
+                  IconButton(
+                    tooltip: l10n.viewDocument,
+                    icon: const Icon(Icons.open_in_new_rounded, size: 18),
+                    onPressed: () => _openDocument(
+                      (_asMap(row)['bucket'] as String?) ?? 'driver-documents',
+                      _asMap(row)['file_url'] as String,
+                    ),
+                  ),
+              ],
+            ),
           ),
       ],
     );

@@ -168,7 +168,18 @@ String? captainOnboardingErrorText(AppLocalizations l10n, Object? error) {
         ? hint
         : l10n.identityDocumentMissing;
   }
+  if (message.contains('OFFERS_ON_HOLD')) {
+    return (hint != null && hint.isNotEmpty) ? hint : l10n.offersOnHold;
+  }
   return null;
+}
+
+/// True when the offers switch was refused because the captain has to add a
+/// phone number or renew a document first (791): the two things the captain can
+/// act on, each with its own screen.
+bool isOffersOnHoldError(Object? error) {
+  final message = _readStringField(error, 'message') ?? error.toString();
+  return message.contains('OFFERS_ON_HOLD');
 }
 
 /// Localized, user-safe text for [error]. Never contains the raw exception.

@@ -22751,6 +22751,30 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'No expiry set'**
   String get documentExpiryMissing;
+
+  /// No description provided for @offersOnHold.
+  ///
+  /// In en, this message translates to:
+  /// **'Add a phone number or renew your document to turn offers back on'**
+  String get offersOnHold;
+
+  /// No description provided for @addPhoneNumber.
+  ///
+  /// In en, this message translates to:
+  /// **'Add phone number'**
+  String get addPhoneNumber;
+
+  /// No description provided for @renewDocument.
+  ///
+  /// In en, this message translates to:
+  /// **'Renew document'**
+  String get renewDocument;
+
+  /// No description provided for @setExpiryDate.
+  ///
+  /// In en, this message translates to:
+  /// **'Set expiry'**
+  String get setExpiryDate;
 }
 
 class _AppLocalizationsDelegate

@@ -88,4 +88,9 @@ BEGIN
 END $rb$;
 
 DROP FUNCTION IF EXISTS public.my_block_reason();
+-- Both signatures, on purpose. 861 ships the three-argument form; the two-argument form only
+-- exists on a database that took an earlier draft. Dropping the old one alone would be a no-op
+-- that reports success - IF EXISTS makes it silent - and would leave a stray overload behind,
+-- which also makes any one-argument call fail as "not unique".
+DROP FUNCTION IF EXISTS public.driver_block_reason(uuid, numeric, boolean);
 DROP FUNCTION IF EXISTS public.driver_block_reason(uuid, numeric);

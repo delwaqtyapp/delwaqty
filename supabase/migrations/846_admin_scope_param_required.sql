@@ -51,8 +51,21 @@ BEGIN
       RAISE EXCEPTION '846 aborted: % missing', v_sig;
     END IF;
     v_def := pg_get_functiondef(to_regprocedure(v_sig));
-    IF position(v_marker in v_def) > 0 OR position(v_default in v_def) = 0 THEN
-      CONTINUE; -- already applied
+    -- Skip only a function that is verifiably in the post-846 state: no
+    -- 'descendants' default, a NULL default present, and for the four that
+    -- get a SCOPE_REQUIRED check, the marker too. Anything else (a default
+    -- that drifted to some other expression, a missing marker) is not
+    -- silently skipped.
+    IF position(v_default in v_def) = 0 THEN
+      IF position(v_null in v_def) > 0
+         AND (v_sig NOT IN ('public._admin_exec_create(uuid,uuid,uuid,uuid,text)',
+                            'public._admin_exec_region(uuid,uuid,uuid,text)',
+                            'public._legacy_admin_assign_region_by_id(text,uuid,text)',
+                            'public._legacy_assign_admin_region(text,text,text)')
+              OR position(v_marker in v_def) > 0) THEN
+        CONTINUE; -- already applied
+      END IF;
+      RAISE EXCEPTION '846 aborted: % has neither the 846 state nor the expected old scope default - reconcile drift before patching', v_sig;
     END IF;
     IF (length(v_def) - length(replace(v_def, v_default, ''))) / length(v_default) <> 1 THEN
       RAISE EXCEPTION '846 aborted: scope default not found exactly once in % - reconcile drift before patching', v_sig;

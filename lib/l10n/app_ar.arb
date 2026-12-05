@@ -4344,5 +4344,7 @@
   "adminScopeHint": "اختار واحد. مفيش اختيار افتراضي.",
   "adminScopeRootWarning": "المشرف ده هيشوف كل المناطق، مش المنطقة دي بس.",
   "adminScopeRootConfirm": "ادّي صلاحية كل المناطق",
-  "adminScopeRequiredError": "حدد الصلاحية: المنطقة دي بس، ولا المنطقة دي وكل اللي تحتها؟"
+  "adminScopeRequiredError": "حدد الصلاحية: المنطقة دي بس، ولا المنطقة دي وكل اللي تحتها؟",
+  "adminScopeRegionLoadFailed": "معرفناش نجيب المنطقة دي. مفيش حاجة اتغيرت. جرّب تاني.",
+  "adminMemberSaveNotApplied": "محصلش حفظ لإن الشاشة اتغيرت وإنت بتحفظ. افتح العضو تاني وجرّب تاني."
 }

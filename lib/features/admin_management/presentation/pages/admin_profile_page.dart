@@ -764,16 +764,16 @@ class _AdminProfilePageState extends ConsumerState<AdminManagementProfilePage> {
     if (!context.mounted) return;
     // No default: the admin granting access states the reach, and is told
     // plainly when that reach is every region.
-    final scope = await askAdminScope(context, region: pickedRegion!);
-    if (scope == null) return;
+    final confirmed = await askAdminScope(context, region: pickedRegion!);
+    if (confirmed == null) return;
     await _runWithSnack(
       () => ref
           .read(adminActionProvider.notifier)
           .assignRegion(
             id: account.id,
             adminId: account.id,
-            regionId: picked,
-            scope: scope,
+            regionId: confirmed.regionId,
+            scope: confirmed.scope,
           ),
       loc.adminMgmtRegionUpdated,
     );

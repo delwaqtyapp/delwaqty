@@ -21,7 +21,7 @@ Region _region({String? parent}) => Region(
 Future<void> _open(
   WidgetTester tester,
   Region region,
-  List<String?> out,
+  List<ConfirmedScope?> out,
 ) async {
   await tester.pumpWidget(
     MaterialApp(
@@ -48,7 +48,7 @@ void main() {
   testWidgets('nothing is selected and confirm is disabled until a choice', (
     tester,
   ) async {
-    final out = <String?>[];
+    final out = <ConfirmedScope?>[];
     await _open(tester, _region(), out);
     expect(_confirm(tester).onPressed, isNull);
     expect(find.byKey(const Key('adminScopeRootWarning')), findsNothing);
@@ -60,7 +60,7 @@ void main() {
   testWidgets('root + descendants says every region and names the grant', (
     tester,
   ) async {
-    final out = <String?>[];
+    final out = <ConfirmedScope?>[];
     await _open(tester, _region(), out);
     await tester.tap(find.text('This region and everything below it'));
     await tester.pumpAndSettle();
@@ -71,11 +71,12 @@ void main() {
     expect(find.text('Give access to every region'), findsOneWidget);
     await tester.tap(find.byKey(const Key('adminScopeConfirm')));
     await tester.pumpAndSettle();
-    expect(out, ['descendants']);
+    expect(out.single?.scope, 'descendants');
+    expect(out.single?.regionId, 'r1');
   });
 
   testWidgets('root + self shows no every-region warning', (tester) async {
-    final out = <String?>[];
+    final out = <ConfirmedScope?>[];
     await _open(tester, _region(), out);
     await tester.tap(find.text('This region only'));
     await tester.pumpAndSettle();
@@ -83,19 +84,21 @@ void main() {
     expect(find.text('Give access to every region'), findsNothing);
     await tester.tap(find.byKey(const Key('adminScopeConfirm')));
     await tester.pumpAndSettle();
-    expect(out, ['self']);
+    expect(out.single?.scope, 'self');
+    expect(out.single?.regionId, 'r1');
   });
 
   testWidgets('a non-root region with descendants shows no warning', (
     tester,
   ) async {
-    final out = <String?>[];
+    final out = <ConfirmedScope?>[];
     await _open(tester, _region(parent: 'p'), out);
     await tester.tap(find.text('This region and everything below it'));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('adminScopeRootWarning')), findsNothing);
     await tester.tap(find.byKey(const Key('adminScopeConfirm')));
     await tester.pumpAndSettle();
-    expect(out, ['descendants']);
+    expect(out.single?.scope, 'descendants');
+    expect(out.single?.regionId, 'r1');
   });
 }

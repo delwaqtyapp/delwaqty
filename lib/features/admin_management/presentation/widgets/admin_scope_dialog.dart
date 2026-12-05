@@ -13,6 +13,17 @@ const kAdminScopeDescendants = 'descendants';
 /// level on the server (`_is_country_admin_uid`): the admin sees every region.
 bool regionIsRoot(Region region) => region.parentRegionId == null;
 
+/// What the admin confirmed: this region, with this reach. The region id comes
+/// from the dialog itself, so a caller that writes [regionId] writes the region
+/// the admin was shown, never one read again from form state afterwards.
+@immutable
+class ConfirmedScope {
+  const ConfirmedScope({required this.regionId, required this.scope});
+
+  final String regionId;
+  final String scope;
+}
+
 /// Asks the admin who is granting access how far it reaches over [region].
 ///
 /// There is no default: neither choice is selected when the dialog opens and
@@ -20,18 +31,24 @@ bool regionIsRoot(Region region) => region.parentRegionId == null;
 /// the choice is 'descendants', the dialog says plainly that the admin will
 /// see every region, and the confirm button says what it grants.
 ///
-/// Returns 'self' or 'descendants', or null when the admin backs out.
-Future<String?> askAdminScope(BuildContext context, {required Region region}) {
-  return showDialog<String>(
+/// Returns the confirmed region and scope, or null when the admin backs out.
+Future<ConfirmedScope?> askAdminScope(
+  BuildContext context, {
+  required Region region,
+}) async {
+  final scope = await showDialog<String>(
     context: context,
     builder: (_) => AdminScopeDialog(region: region),
   );
+  if (scope == null) return null;
+  return ConfirmedScope(regionId: region.id, scope: scope);
 }
 
 /// Same, for a region known only by id. Fails closed: when the region cannot
 /// be read, nothing is granted, because the dialog could not say truthfully
-/// how wide the grant is.
-Future<String?> askAdminScopeForRegionId(
+/// how wide the grant is. A failed read is dropped from the provider cache (it
+/// would otherwise keep answering "missing") and the admin is told to retry.
+Future<ConfirmedScope?> askAdminScopeForRegionId(
   BuildContext context,
   WidgetRef ref, {
   required String regionId,
@@ -42,7 +59,16 @@ Future<String?> askAdminScopeForRegionId(
   } catch (_) {
     region = null;
   }
-  if (region == null || !context.mounted) return null;
+  if (!context.mounted) return null;
+  if (region == null) {
+    ref.invalidate(regionByIdProvider(regionId));
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(AppLocalizations.of(context).adminScopeRegionLoadFailed),
+      ),
+    );
+    return null;
+  }
   return askAdminScope(context, region: region);
 }
 

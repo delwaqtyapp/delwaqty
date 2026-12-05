@@ -3137,8 +3137,8 @@ class MemberAdminRoleAndPermissionsSectionState
     );
     if (region == null || !mounted) return;
     // No default: say how far this reach goes before anything is written.
-    final scope = await askAdminScope(context, region: region);
-    if (scope == null || !mounted) return;
+    final confirmed = await askAdminScope(context, region: region);
+    if (confirmed == null || !mounted) return;
 
     final basic = widget.profile['basic'] as Map<String, dynamic>? ?? {};
     final email = (basic['email'] as String?)?.trim() ?? '';
@@ -3153,8 +3153,8 @@ class MemberAdminRoleAndPermissionsSectionState
           'assign_admin_region',
           params: {
             'p_admin_id': widget.memberId,
-            'p_region_id': region.id,
-            'p_scope': scope,
+            'p_region_id': confirmed.regionId,
+            'p_scope': confirmed.scope,
           },
         );
       } on PostgrestException {
@@ -3162,8 +3162,8 @@ class MemberAdminRoleAndPermissionsSectionState
           'admin_assign_region_by_id',
           params: {
             'p_email': identifier,
-            'p_region_id': region.id,
-            'p_scope': scope,
+            'p_region_id': confirmed.regionId,
+            'p_scope': confirmed.scope,
           },
         );
       }

@@ -453,6 +453,7 @@ Future<void> _openCreateDialog(BuildContext context, WidgetRef ref) async {
   String? supervisorId;
   String? regionId;
   String? selectedRegionName;
+  var submitting = false;
   final formKey = GlobalKey<FormState>();
   final adminsFuture = ref.read(adminsListProvider.future);
 
@@ -546,6 +547,8 @@ Future<void> _openCreateDialog(BuildContext context, WidgetRef ref) async {
                   label: loc.adminMgmtSelectRegion,
                   selectedName: selectedRegionName,
                   onTap: () async {
+                    // The region is fixed once a create is in flight.
+                    if (submitting) return;
                     final picked = await RegionPickerSheet.show(
                       ctx,
                       selectedRegionId: regionId,
@@ -570,26 +573,42 @@ Future<void> _openCreateDialog(BuildContext context, WidgetRef ref) async {
           ),
           FilledButton(
             onPressed: () async {
+              if (submitting) return;
               if (!formKey.currentState!.validate()) return;
-              // No default: a region needs a stated reach.
+              // Everything the request carries is read ONCE, here, before any
+              // await. The scope the admin confirms and the region the request
+              // sends both come from this one value, so the form changing
+              // underneath cannot split them. No default: a region needs a
+              // stated reach.
+              final email = emailCtrl.text.trim();
+              final password = passCtrl.text;
+              final fullName = nameCtrl.text.trim();
+              final supervisor = supervisorId;
+              String? confirmedRegionId = regionId;
               String? scope;
-              if (regionId != null) {
-                scope = await askAdminScopeForRegionId(
+              setSt(() => submitting = true);
+              if (confirmedRegionId != null) {
+                final confirmed = await askAdminScopeForRegionId(
                   ctx,
                   ref,
-                  regionId: regionId!,
+                  regionId: confirmedRegionId,
                 );
-                if (scope == null) return;
+                if (confirmed == null) {
+                  if (ctx.mounted) setSt(() => submitting = false);
+                  return;
+                }
+                confirmedRegionId = confirmed.regionId;
+                scope = confirmed.scope;
               }
               try {
                 await ref
                     .read(adminManagementRepositoryProvider)
                     .createAdmin(
-                      email: emailCtrl.text.trim(),
-                      password: passCtrl.text,
-                      fullName: nameCtrl.text.trim(),
-                      supervisorId: supervisorId,
-                      regionId: regionId,
+                      email: email,
+                      password: password,
+                      fullName: fullName,
+                      supervisorId: supervisor,
+                      regionId: confirmedRegionId,
                       scope: scope,
                     );
                 if (ctx.mounted) Navigator.of(ctx).pop();
@@ -615,6 +634,8 @@ Future<void> _openCreateDialog(BuildContext context, WidgetRef ref) async {
                     ),
                   );
                 }
+              } finally {
+                if (ctx.mounted) setSt(() => submitting = false);
               }
             },
             child: Text(loc.adminMgmtCreate),

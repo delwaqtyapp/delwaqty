@@ -9,7 +9,7 @@
 -- shift id back); the same float changes nothing; a closed shift is never
 -- touched; the close carries a late correction and computes expected cash on
 -- it, recording what it replaced; a close without a figure, with a negative
--- figure, or through the old five-argument form behaves as before.
+-- figure, or without the float argument behaves as before.
 BEGIN;
 DO $$
 DECLARE
@@ -30,12 +30,12 @@ BEGIN
     json_build_object('sub', v_owner, 'role', 'authenticated')::text, true);
 
   -- 837 A: signatures and grants
-  ASSERT to_regprocedure('public.cashier_daily_close(uuid,uuid,numeric,numeric,uuid,text)') IS NOT NULL,
+  ASSERT to_regprocedure('public.cashier_daily_close(uuid,uuid,numeric,uuid,text,numeric)') IS NOT NULL,
     '837 A: the six-argument close is missing';
-  ASSERT to_regprocedure('public.cashier_daily_close(uuid,uuid,numeric,uuid,text)') IS NOT NULL,
-    '837 A: the five-argument close is missing';
+  ASSERT to_regprocedure('public.cashier_daily_close(uuid,uuid,numeric,uuid,text)') IS NULL,
+    '837 A: a five-argument close survived next to the six-argument one';
   ASSERT NOT has_function_privilege('anon',
-    'public.cashier_daily_close(uuid,uuid,numeric,numeric,uuid,text)', 'EXECUTE'),
+    'public.cashier_daily_close(uuid,uuid,numeric,uuid,text,numeric)', 'EXECUTE'),
     '837 A: anon can close shifts';
 
   -- 837 b: the first open, at zero (the first sale opens it that way)
@@ -68,9 +68,9 @@ BEGIN
   SELECT opening_float INTO v_f FROM public.pos_shifts WHERE id = v_shift;
   ASSERT v_f = 500, '837 d: an unchanged replay moved the float';
 
-  -- 837 e: close through the old five-argument form, then replay after the close
+  -- 837 e: close the way an older till does, without the float argument, then replay after the close
   v_r := public.cashier_daily_close(v_m, v_shift, 500);
-  ASSERT (v_r->>'ok')::boolean, '837 e: five-argument close refused: ' || v_r::text;
+  ASSERT (v_r->>'ok')::boolean, '837 e: close without the float refused: ' || v_r::text;
   ASSERT (v_r->>'expected_cash')::numeric = 500, '837 e: expected cash on the corrected float, got ' || (v_r->>'expected_cash');
   ASSERT (SELECT totals->'opening_float_corrected_from' FROM public.pos_shifts WHERE id = v_shift) = 'null'::jsonb,
     '837 e: a close that changed nothing must not claim a correction';
@@ -87,7 +87,7 @@ BEGIN
     'type','shift_open','op_id',v_op2,'created_offline_at',now(),
     'payload', jsonb_build_object('opening_float', 0))));
   v_shift2 := (v_r->'results'->0->>'shift_id')::uuid;
-  v_r := public.cashier_daily_close(v_m, v_shift2, 300, 300, NULL, NULL);
+  v_r := public.cashier_daily_close(v_m, v_shift2, 300, NULL, NULL, 300);
   ASSERT (v_r->>'ok')::boolean, '837 g: close refused: ' || v_r::text;
   ASSERT (v_r->>'expected_cash')::numeric = 300,
     '837 g: expected cash must use the float the close carried, got ' || (v_r->>'expected_cash');
@@ -113,7 +113,7 @@ BEGIN
     'type','shift_open','op_id',v_op4,'created_offline_at',now(),
     'payload', jsonb_build_object('opening_float', 20))));
   v_shift := (v_r->'results'->0->>'shift_id')::uuid;
-  v_r := public.cashier_daily_close(v_m, v_shift, 20, -5, NULL, NULL);
+  v_r := public.cashier_daily_close(v_m, v_shift, 20, NULL, NULL, -5);
   ASSERT (v_r->>'expected_cash')::numeric = 20, '837 i: a negative figure must be ignored, got ' || (v_r->>'expected_cash');
   SELECT opening_float INTO v_f FROM public.pos_shifts WHERE id = v_shift;
   ASSERT v_f = 20, '837 i: a negative figure was applied, got ' || v_f;

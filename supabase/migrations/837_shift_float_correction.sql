@@ -20,9 +20,11 @@
 --   2. cashier_daily_close gains p_opening_float: the till sends the figure it
 --      holds, and the server applies it before computing expected cash. After
 --      the opening synced the till's op id is remapped to the server shift id,
---      so this is the only path that carries a late correction. The old
---      five-argument form stays as a thin wrapper for older tills. The new
---      parameter has no default so a call without it can only mean the old form.
+--      so this is the only path that carries a late correction. The new
+--      parameter is last and defaulted, so a call without it (an older till,
+--      sending named arguments) works exactly as before. The five-argument
+--      overload is dropped, not kept beside it: two overloads of one money
+--      function is how a caller ends up on the wrong body.
 --      The close records opening_float_corrected_from in totals when it changed
 --      the figure.
 --
@@ -651,7 +653,9 @@ BEGIN
 END;
 $function$;
 
-CREATE OR REPLACE FUNCTION public.cashier_daily_close(p_merchant_id uuid, p_shift_id uuid, p_closing_cash numeric, p_opening_float numeric, p_device_id uuid DEFAULT NULL::uuid, p_device_secret text DEFAULT NULL::text)
+DROP FUNCTION public.cashier_daily_close(uuid, uuid, numeric, uuid, text);
+
+CREATE OR REPLACE FUNCTION public.cashier_daily_close(p_merchant_id uuid, p_shift_id uuid, p_closing_cash numeric, p_device_id uuid DEFAULT NULL::uuid, p_device_secret text DEFAULT NULL::text, p_opening_float numeric DEFAULT NULL::numeric)
  RETURNS jsonb
  LANGUAGE plpgsql
  SECURITY DEFINER
@@ -753,24 +757,8 @@ BEGIN
 END;
 $function$;
 
-CREATE OR REPLACE FUNCTION public.cashier_daily_close(p_merchant_id uuid, p_shift_id uuid, p_closing_cash numeric, p_device_id uuid DEFAULT NULL::uuid, p_device_secret text DEFAULT NULL::text)
- RETURNS jsonb
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO 'public', 'pg_temp'
-AS $function$
-BEGIN
-  -- 837: the five-argument form keeps working for older tills. It closes with
-  -- no opening-float figure, which is exactly what it did before.
-  RETURN public.cashier_daily_close(p_merchant_id, p_shift_id, p_closing_cash, NULL::numeric,
-                                    p_device_id, p_device_secret);
-END;
-$function$;
-
-REVOKE ALL ON FUNCTION public.cashier_daily_close(uuid, uuid, numeric, numeric, uuid, text) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.cashier_daily_close(uuid, uuid, numeric, numeric, uuid, text) TO authenticated;
-REVOKE ALL ON FUNCTION public.cashier_daily_close(uuid, uuid, numeric, uuid, text) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.cashier_daily_close(uuid, uuid, numeric, uuid, text) TO authenticated;
+REVOKE ALL ON FUNCTION public.cashier_daily_close(uuid, uuid, numeric, uuid, text, numeric) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.cashier_daily_close(uuid, uuid, numeric, uuid, text, numeric) TO authenticated;
 REVOKE ALL ON FUNCTION public.cashier_sync_push(uuid, jsonb, uuid, text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.cashier_sync_push(uuid, jsonb, uuid, text) TO authenticated;
 
@@ -782,14 +770,13 @@ BEGIN
    WHERE oid = to_regprocedure('public.cashier_sync_push(uuid,jsonb,uuid,text)');
   ASSERT md5(v_src) = '9eefe3f5d4983c5801d31aaa22a4a7f1' AND length(v_src) = 32534, '837 post: sync_push body';
   SELECT prosrc INTO v_src FROM pg_proc
-   WHERE oid = to_regprocedure('public.cashier_daily_close(uuid,uuid,numeric,numeric,uuid,text)');
+   WHERE oid = to_regprocedure('public.cashier_daily_close(uuid,uuid,numeric,uuid,text,numeric)');
   ASSERT md5(v_src) = 'b5a02ce2d41829d4254e5bb5ffc9d3ac' AND length(v_src) = 5315, '837 post: 6-arg daily_close body';
-  SELECT prosrc INTO v_src FROM pg_proc
-   WHERE oid = to_regprocedure('public.cashier_daily_close(uuid,uuid,numeric,uuid,text)');
-  ASSERT md5(v_src) = 'a94e4b48e8f4bbe4bff5b72b18c1fd8c' AND length(v_src) = 319, '837 post: 5-arg wrapper body';
-  ASSERT NOT has_function_privilege('anon', 'public.cashier_daily_close(uuid,uuid,numeric,numeric,uuid,text)', 'EXECUTE'),
+  ASSERT to_regprocedure('public.cashier_daily_close(uuid,uuid,numeric,uuid,text)') IS NULL,
+    '837 post: the five-argument close survived next to the six-argument one';
+  ASSERT NOT has_function_privilege('anon', 'public.cashier_daily_close(uuid,uuid,numeric,uuid,text,numeric)', 'EXECUTE'),
     '837 post: anon can close shifts';
-  ASSERT has_function_privilege('authenticated', 'public.cashier_daily_close(uuid,uuid,numeric,numeric,uuid,text)', 'EXECUTE'),
+  ASSERT has_function_privilege('authenticated', 'public.cashier_daily_close(uuid,uuid,numeric,uuid,text,numeric)', 'EXECUTE'),
     '837 post: authenticated cannot close shifts';
 END
 $post$;

@@ -2,7 +2,7 @@
 --
 -- A rollback pins the bodies the migration installs. The PR that changes a body
 -- re-pins its rollback in the same commit. The guard below holds the 837 bodies
--- (sync_push 9eefe3f5d4983c5801d31aaa22a4a7f1/32534; 6-arg close b5a02ce2d41829d4254e5bb5ffc9d3ac/5315; 5-arg wrapper a94e4b48e8f4bbe4bff5b72b18c1fd8c/319).
+-- (sync_push 9eefe3f5d4983c5801d31aaa22a4a7f1/32534; six-argument close b5a02ce2d41829d4254e5bb5ffc9d3ac/5315).
 -- A database holding anything else was revised after 837 and needs its own rollback.
 --
 -- Restoring means a corrected opening float is again lost without a word when the
@@ -24,13 +24,11 @@ BEGIN
   ASSERT v_src IS NOT NULL AND md5(v_src) = '9eefe3f5d4983c5801d31aaa22a4a7f1' AND length(v_src) = 32534,
     '837 rollback: cashier_sync_push is not the 837 body';
   SELECT prosrc INTO v_src FROM pg_proc
-   WHERE oid = to_regprocedure('public.cashier_daily_close(uuid,uuid,numeric,numeric,uuid,text)');
+   WHERE oid = to_regprocedure('public.cashier_daily_close(uuid,uuid,numeric,uuid,text,numeric)');
   ASSERT v_src IS NOT NULL AND md5(v_src) = 'b5a02ce2d41829d4254e5bb5ffc9d3ac' AND length(v_src) = 5315,
     '837 rollback: the six-argument cashier_daily_close is not the 837 body';
-  SELECT prosrc INTO v_src FROM pg_proc
-   WHERE oid = to_regprocedure('public.cashier_daily_close(uuid,uuid,numeric,uuid,text)');
-  ASSERT v_src IS NOT NULL AND md5(v_src) = 'a94e4b48e8f4bbe4bff5b72b18c1fd8c' AND length(v_src) = 319,
-    '837 rollback: the five-argument cashier_daily_close is not the 837 wrapper';
+  ASSERT to_regprocedure('public.cashier_daily_close(uuid,uuid,numeric,uuid,text)') IS NULL,
+    '837 rollback: a five-argument cashier_daily_close exists; the database is not in the 837 state';
 END
 $guard$;
 
@@ -629,6 +627,8 @@ BEGIN
 END;
 $function$;
 
+DROP FUNCTION public.cashier_daily_close(uuid, uuid, numeric, uuid, text, numeric);
+
 CREATE OR REPLACE FUNCTION public.cashier_daily_close(p_merchant_id uuid, p_shift_id uuid, p_closing_cash numeric, p_device_id uuid DEFAULT NULL::uuid, p_device_secret text DEFAULT NULL::text)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -719,8 +719,6 @@ BEGIN
 END;
 $function$;
 
-DROP FUNCTION public.cashier_daily_close(uuid, uuid, numeric, numeric, uuid, text);
-
 REVOKE ALL ON FUNCTION public.cashier_daily_close(uuid, uuid, numeric, uuid, text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.cashier_daily_close(uuid, uuid, numeric, uuid, text) TO authenticated;
 REVOKE ALL ON FUNCTION public.cashier_sync_push(uuid, jsonb, uuid, text) FROM PUBLIC, anon;
@@ -736,7 +734,7 @@ BEGIN
   SELECT prosrc INTO v_src FROM pg_proc
    WHERE oid = to_regprocedure('public.cashier_daily_close(uuid,uuid,numeric,uuid,text)');
   ASSERT md5(v_src) = 'cdf650311f7667ab2ec97fbe99ee38cf' AND length(v_src) = 4504, '837 rollback post: daily_close body';
-  ASSERT to_regprocedure('public.cashier_daily_close(uuid,uuid,numeric,numeric,uuid,text)') IS NULL,
+  ASSERT to_regprocedure('public.cashier_daily_close(uuid,uuid,numeric,uuid,text,numeric)') IS NULL,
     '837 rollback post: the six-argument close survived';
 END
 $post$;

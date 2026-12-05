@@ -9311,6 +9311,13 @@ class AppLocalizationsEn extends AppLocalizations {
       'Credit this amount to the customer\'s wallet:';
 
   @override
+  String get adminRefundBearerTitle => 'Who bears this refund?';
+
+  @override
+  String get adminRefundBearerBody =>
+      'The customer is credited from the wallet either way. Choose who carries it.';
+
+  @override
   String get adminRefundRejectHint => 'Reason shown to the customer';
 
   @override

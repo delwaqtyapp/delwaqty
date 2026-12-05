@@ -57,25 +57,31 @@ class _AdminRefundRequestsPageState extends State<AdminRefundRequestsPage> {
   Future<void> _approve(Map<String, dynamic> row) async {
     final l10n = AppLocalizations.of(context);
     final amount = (row['amount'] as num).toStringAsFixed(2);
-    final ok = await showDialog<bool>(
+    final bearer = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text(l10n.approve),
-        content: Text('${l10n.adminRefundApproveBody} $amount'),
+        title: Text(l10n.adminRefundBearerTitle),
+        content: Text(
+          '${l10n.adminRefundApproveBody} $amount\n\n${l10n.adminRefundBearerBody}',
+        ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
+            onPressed: () => Navigator.of(ctx).pop(),
             child: Text(l10n.cancel),
           ),
+          OutlinedButton(
+            onPressed: () => Navigator.of(ctx).pop('merchant'),
+            child: Text(l10n.merchant),
+          ),
           FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: Text(l10n.approve),
+            onPressed: () => Navigator.of(ctx).pop('platform'),
+            child: Text(l10n.dashGroupPlatform),
           ),
         ],
       ),
     );
-    if (ok != true || !mounted) return;
-    await _review(row, approve: true);
+    if (bearer == null || !mounted) return;
+    await _review(row, approve: true, bearer: bearer);
   }
 
   Future<void> _reject(Map<String, dynamic> row) async {
@@ -115,6 +121,7 @@ class _AdminRefundRequestsPageState extends State<AdminRefundRequestsPage> {
     Map<String, dynamic> row, {
     required bool approve,
     String? note,
+    String? bearer,
   }) async {
     final l10n = AppLocalizations.of(context);
     try {
@@ -122,6 +129,7 @@ class _AdminRefundRequestsPageState extends State<AdminRefundRequestsPage> {
         requestId: row['id'] as String,
         approve: approve,
         note: note,
+        bearer: bearer,
       );
       if (!mounted) return;
       context.showAppSnackBar(

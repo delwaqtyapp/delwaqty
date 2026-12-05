@@ -17522,6 +17522,18 @@ abstract class AppLocalizations {
   /// **'Credit this amount to the customer\'s wallet:'**
   String get adminRefundApproveBody;
 
+  /// No description provided for @adminRefundBearerTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Who bears this refund?'**
+  String get adminRefundBearerTitle;
+
+  /// No description provided for @adminRefundBearerBody.
+  ///
+  /// In en, this message translates to:
+  /// **'The customer is credited from the wallet either way. Choose who carries it.'**
+  String get adminRefundBearerBody;
+
   /// No description provided for @adminRefundRejectHint.
   ///
   /// In en, this message translates to:

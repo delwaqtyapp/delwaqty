@@ -3334,6 +3334,8 @@
   "adminRefundRequests": "طلبات الاسترداد",
   "adminRefundNone": "لا توجد طلبات استرداد معلقة",
   "adminRefundApproveBody": "إضافة هذا المبلغ إلى محفظة العميل:",
+  "adminRefundBearerTitle": "مين هيتحمّل الاسترداد ده؟",
+  "adminRefundBearerBody": "محفظة العميل هتتضاف في الحالتين. اختار مين هيتحمّل المبلغ.",
   "adminRefundRejectHint": "السبب الذي سيراه العميل",
   "adminRefundNoteRequired": "السبب مطلوب للرفض",
   "adminRefundApproved": "تم قبول الاسترداد وإضافة المبلغ",

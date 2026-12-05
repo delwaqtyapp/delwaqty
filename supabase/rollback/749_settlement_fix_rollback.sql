@@ -10,7 +10,7 @@
 -- leg again, and the merchant guarantee, the insurance capacity check, the
 -- QR-scan proof, the trip-start QR, the tips ledger, stop remittance, the
 -- three-level rates/graces, and the settlement request are all gone. The
--- dispatch gate goes back to the platform window (not the merchant's 3h).
+-- dispatch gate goes back to the platform window (not the merchant's 2h).
 -- That is the pre-749 behaviour, restored deliberately.
 --
 -- Run as the migration owner (postgres). No top-level BEGIN/COMMIT.
@@ -26,10 +26,14 @@
 -- _direct_commission_post, _merchant_lock_state, and
 -- _dispatch_delivery_internal, and the pre-749 bodies they restore to.
 -- The drops in sections 1-3 need no anchoring and are safe to run as-is.
+-- Section 4a-bis is a fifth body restore and sits inside the two functions
+-- section 4a already patches: it puts the commission back into the earnings
+-- INSERT of _record_order_settlement and _record_delivery_earnings, which
+-- 749's gross-earnings patch changed after 4a's anchors were satisfied.
 --
 -- WHAT IS *NOT* DROPPED HERE (and why — §4j v6/v10, design §4l/§4p):
 -- - merchants.remittance_window_hours: NEVER ADDED by 749 (the window is a
---   fixed 3h platform constant, §4a). There is nothing to drop.
+--   fixed 2h platform constant, §4a). There is nothing to drop.
 -- - merchants.shop_qr_token: NEVER ADDED by 749 (Q-4 chose the settlement
 --   request, not cash-at-shop, §4p). There is nothing to drop, and no
 --   shop-QR RPCs to restore.
@@ -187,8 +191,9 @@ DECLARE
     'owner_review_driver_insurance_topup',
     'admin_review_driver_insurance_withdraw',
     'admin_settle_from_insurance',
-    -- Remittance extension (§4a)
+    -- Remittance extension (§4a): the request and the merchant's grant
     'driver_request_remittance_extension',
+    'merchant_grant_remittance_extension',
     -- Tips (§4e)
     'driver_record_tip',
     -- Trip-start QR + liability (§4s/§4t)
@@ -214,8 +219,14 @@ DECLARE
     'edit_settlement_request_number',
     -- Integration: helpers + batch/delivery RPCs the first draft missed
     '_749_clean_text',
+    '_749_driver_withdrawal_region',
+    '_749_merchant_withdrawal_region',
+    '_749_obligation_region',
+    '_749_order_debit_region',
+    '_749_order_merchant_region',
     '_749_post_remittance_commissions',
     '_749_settle_obligation',
+    '_749_settlement_request_region',
     '_dinsurance_append_only',
     '_driver_insurance_reserve_capped',
     '_driver_insurance_status',
@@ -257,10 +268,10 @@ $rollback$;
 -- obligation row (_record_order_settlement + _record_delivery_earnings)
 -- ============================================================
 -- 749 (P-ORD / P-RIDE) patched five anchors in each function:
---   A1: settlement_remittance_due_hours SELECT -> fixed 3h (Q-1).
+--   A1: settlement_remittance_due_hours SELECT -> fixed 2h (Q-1).
 --   A2: goods = total_amount + platform_credit - delivery_fee -> subtotal only.
 --   A3: goods INSERT (owed_to CASE + due now()+v_due_hours) ->
---       owed_to='merchant', due = cash_collected_at + 3h.
+--       owed_to='merchant', due = cash_collected_at + 2h.
 --   A4: model-A merchant_ledger credit condition -> + AND NOT v_is_cash.
 --   A5: 'commission' obligation INSERT -> removed (comment only).
 -- The rollback reverses each anchor (r -> a) with exactly-once
@@ -274,11 +285,11 @@ $rollback$;
 DO $rollback$
 DECLARE
   v_def text;
-  c_r1 constant text := $q$        -- 749: fixed 3h remittance window (Q-1 DECIDED 22:21 EET, §4a).
+  c_r1 constant text := $q$        -- 749: fixed 2h remittance window (Q-1 DECIDED 22:21 EET, §4a).
         -- The platform setting settlement_remittance_due_hours is no longer
         -- used for the goods leg; it stays as a fallback only for
         -- obligations created before 749.
-        v_due_hours := 3;$q$;
+        v_due_hours := 2;$q$;
   c_a1 constant text := $q$        SELECT settlement_remittance_due_hours INTO v_due_hours
           FROM public._settlement_settings();
         v_due_hours := COALESCE(v_due_hours, 24);$q$;
@@ -292,7 +303,7 @@ DECLARE
   c_r3 constant text := $q$            (o.driver_id, NULL, p_order_id, o.merchant_id, 'goods',
              v_goods, v_currency,
              'merchant',
-             COALESCE(o.cash_collected_at, now()) + interval '3 hours')$q$;
+             COALESCE(o.cash_collected_at, now()) + interval '2 hours')$q$;
   c_a3 constant text := $q$            (o.driver_id, NULL, p_order_id, o.merchant_id, 'goods',
              v_goods, v_currency,
              CASE WHEN v_merchant_model = 'direct' THEN 'merchant' ELSE 'platform' END,
@@ -322,7 +333,7 @@ DECLARE
     ON CONFLICT (order_id, kind) WHERE ride_id IS NULL AND order_id IS NOT NULL DO NOTHING;
   END IF;$q$;
 BEGIN
-  IF position($q$749: fixed 3h remittance window$q$ in pg_get_functiondef('public._record_order_settlement(uuid)'::regprocedure)) = 0 THEN
+  IF position($q$749: fixed 2h remittance window$q$ in pg_get_functiondef('public._record_order_settlement(uuid)'::regprocedure)) = 0 THEN
     RAISE NOTICE '749 rollback: _record_order_settlement already reverted (749 marker absent)';
     RETURN;
   END IF;
@@ -344,7 +355,7 @@ BEGIN
   END IF;
   EXECUTE replace(replace(replace(replace(replace(v_def, c_r1, c_a1), c_r2, c_a2), c_r3, c_a3), c_r4, c_a4), c_r5, c_a5);
   v_def := pg_get_functiondef('public._record_order_settlement(uuid)'::regprocedure);
-  IF position($q$749: fixed 3h remittance window$q$ in v_def) > 0 THEN
+  IF position($q$749: fixed 2h remittance window$q$ in v_def) > 0 THEN
     RAISE EXCEPTION '749 rollback postcheck failed: 749 text still present in _record_order_settlement';
   END IF;
   IF position(c_a1 in v_def) = 0 THEN
@@ -368,8 +379,8 @@ $rollback$;
 DO $rollback$
 DECLARE
   v_def text;
-  c_r1 constant text := $q$          -- 749: fixed 3h remittance window (Q-1 DECIDED 22:21 EET, §4a).
-          v_due_hours := 3;$q$;
+  c_r1 constant text := $q$          -- 749: fixed 2h remittance window (Q-1 DECIDED 22:21 EET, §4a).
+          v_due_hours := 2;$q$;
   c_a1 constant text := $q$          SELECT settlement_remittance_due_hours INTO v_due_hours
             FROM public._settlement_settings();
           v_due_hours := COALESCE(v_due_hours, 24);$q$;
@@ -383,7 +394,7 @@ DECLARE
   c_r3 constant text := $q$              (r.driver_id, p_ride_id, v_order.id, v_order.merchant_id, 'goods',
                v_goods, v_currency,
                'merchant',
-               COALESCE(v_order.cash_collected_at, now()) + interval '3 hours')$q$;
+               COALESCE(v_order.cash_collected_at, now()) + interval '2 hours')$q$;
   c_a3 constant text := $q$              (r.driver_id, p_ride_id, v_order.id, v_order.merchant_id, 'goods',
                v_goods, v_currency,
                CASE WHEN v_merchant_model = 'direct' THEN 'merchant' ELSE 'platform' END,
@@ -413,7 +424,7 @@ DECLARE
     ON CONFLICT (ride_id, kind) WHERE ride_id IS NOT NULL DO NOTHING;
   END IF;$q$;
 BEGIN
-  IF position($q$749: fixed 3h remittance window$q$ in pg_get_functiondef('public._record_delivery_earnings(uuid)'::regprocedure)) = 0 THEN
+  IF position($q$749: fixed 2h remittance window$q$ in pg_get_functiondef('public._record_delivery_earnings(uuid)'::regprocedure)) = 0 THEN
     RAISE NOTICE '749 rollback: _record_delivery_earnings already reverted (749 marker absent)';
     RETURN;
   END IF;
@@ -435,7 +446,7 @@ BEGIN
   END IF;
   EXECUTE replace(replace(replace(replace(replace(v_def, c_r1, c_a1), c_r2, c_a2), c_r3, c_a3), c_r4, c_a4), c_r5, c_a5);
   v_def := pg_get_functiondef('public._record_delivery_earnings(uuid)'::regprocedure);
-  IF position($q$749: fixed 3h remittance window$q$ in v_def) > 0 THEN
+  IF position($q$749: fixed 2h remittance window$q$ in v_def) > 0 THEN
     RAISE EXCEPTION '749 rollback postcheck failed: 749 text still present in _record_delivery_earnings';
   END IF;
   IF position(c_a1 in v_def) = 0 THEN
@@ -455,6 +466,145 @@ BEGIN
   END IF;
 END
 $rollback$;
+
+-- ============================================================
+-- Section 4a-bis — put the commission back into the two earnings
+-- INSERTs: _record_order_settlement(uuid) and
+-- _record_delivery_earnings(uuid)
+-- ============================================================
+-- 749's last change to these two bodies was the gross-earnings patch (its own
+-- DO $gross_earnings$ block in the migration). It replaced the net
+-- "... less N% platform commission" INSERT in BOTH functions with a GROSS
+-- INSERT, because the captain is charged commission once, in his prepaid
+-- wallet at the QR scan. Section 4a above restores the 2h window, the goods
+-- basis, the merchant-ledger leg and the commission obligation row, and it
+-- does NOT touch these two INSERTs. So without this section a rollback leaves
+-- earnings recording gross instead of net: half of the double-charge fix
+-- still standing after the rollback, and the withdrawable balance
+-- (SUM(driver_earnings.amount)) too high by the commission on every trip.
+--
+-- The two functions this section restores, one at a time:
+--   public._record_order_settlement(uuid)   — the order path, 'Order delivery fee'
+--   public._record_delivery_earnings(uuid)  — the ride path,  'Delivery fare'
+--
+-- Anchors are the exact GROSS text 749 wrote; each replacement is the exact
+-- pre-749 NET text. The pre-749 text is not a reconstruction: it is the same
+-- constant 749 anchored on, so 749 could only have applied on a body that
+-- matched it byte for byte.
+--
+-- Postchecks: the 749 marker is gone from both bodies, the net INSERT is back
+-- exactly once in each, and each body digests back to its own prod pre-749
+-- value, pinned per function on md5(pg_get_functiondef(...)) — the digest
+-- 749's own guards read, and stable against search_path and comment-format
+-- differences that md5(prosrc) picks up:
+--
+--   _record_order_settlement(uuid)   prod pre-749  0ad8d1d672ca88fb976521ca8050cd2c
+--                                    post-749      4f48c9e8263a994b24d07d77c63ffea9
+--   _record_delivery_earnings(uuid)  prod pre-749  fd478213da7dff1aae918da26752ebf3
+--                                    post-749      9ee6644cbc20b92eb86d948b106c52aa
+--
+-- The post-749 values are here so a reader can tell a body that is still
+-- patched from one that is not; the rollback only asserts the pre-749 values.
+-- Do not confuse them with cda11033edef554be925ca6c3cc82e59 and
+-- 1c66822d3c90c8ecdf9994641b0dd9ea: those are the AFTER-749-THEN-INCOMPLETE-
+-- ROLLBACK state, which is the bug this section fixes, and they are not an
+-- expectation anywhere.
+
+DO $gross_revert$
+DECLARE
+  v_def text;
+  v_md5 text;
+  c_r1 constant text := $q$  -- 749: GROSS. The single commission charge is the prepaid wallet debit at
+  -- the QR scan; deducting it here as well charged the captain twice.
+  INSERT INTO public.driver_earnings (driver_id, order_id, type, amount, currency, description)
+  VALUES (o.driver_id, p_order_id, 'trip', v_gross, v_currency,
+          'Order delivery fee ' || v_gross::text || ' (commission charged once in the prepaid wallet at the QR scan)')
+  ON CONFLICT (order_id) WHERE order_id IS NOT NULL DO NOTHING;$q$;
+  c_a1 constant text := $q$  INSERT INTO public.driver_earnings (driver_id, order_id, type, amount, currency, description)
+  VALUES (o.driver_id, p_order_id, 'trip', v_gross - v_commission, v_currency,
+          'Order delivery fee ' || v_gross::text || ' less ' || v_rate::text || '% platform commission')
+  ON CONFLICT (order_id) WHERE order_id IS NOT NULL DO NOTHING;$q$;
+  c_r2 constant text := $q$  -- 749: GROSS, same reason as the order path.
+  INSERT INTO public.driver_earnings (driver_id, ride_id, type, amount, currency, description)
+  VALUES (r.driver_id, p_ride_id, 'trip', v_gross, v_currency,
+          'Delivery fare ' || v_gross::text || ' (commission charged once in the prepaid wallet at the QR scan)')
+  ON CONFLICT (ride_id) WHERE ride_id IS NOT NULL DO NOTHING;$q$;
+  c_a2 constant text := $q$  INSERT INTO public.driver_earnings (driver_id, ride_id, type, amount, currency, description)
+  VALUES (r.driver_id, p_ride_id, 'trip', v_gross - v_commission, v_currency,
+          'Delivery fare ' || v_gross::text || ' less ' || v_rate::text || '% platform commission')
+  ON CONFLICT (ride_id) WHERE ride_id IS NOT NULL DO NOTHING;$q$;
+  c_r3 constant text := $q$  -- 749: the delivery-time row uses the SAME resolver the QR debit uses,
+  -- so a governorate or per-captain rate reaches the accounting row too.
+  v_rate := public._resolve_commission_rate('driver', v_driver_uid, public._driver_region(v_driver_uid));
+  IF v_rate IS NULL THEN
+    RAISE EXCEPTION 'COMMISSION_RATE_MISSING driver/% USING ERRCODE = ''P0001''', v_driver_uid;
+  END IF;$q$;
+  c_a3 constant text := $q$  v_rate := public.get_commission_rate('driver', NULL, v_driver_uid);$q$;
+BEGIN
+  -- order path
+  v_def := pg_get_functiondef('public._record_order_settlement(uuid)'::regprocedure);
+  IF position('commission charged once in the prepaid wallet' in v_def) > 0 THEN
+    IF (length(v_def) - length(replace(v_def, c_r1, ''))) / length(c_r1) <> 1 THEN
+      RAISE EXCEPTION '749 rollback aborted: gross-earnings anchor (orders) not found exactly once (body drifted)';
+    END IF;
+    EXECUTE replace(v_def, c_r1, c_a1);
+  ELSE
+    RAISE NOTICE '749 rollback: _record_order_settlement gross-earnings patch already reverted';
+  END IF;
+
+  -- ride path
+  v_def := pg_get_functiondef('public._record_delivery_earnings(uuid)'::regprocedure);
+  IF position('commission charged once in the prepaid wallet' in v_def) > 0 THEN
+    IF (length(v_def) - length(replace(v_def, c_r2, ''))) / length(c_r2) <> 1 THEN
+      RAISE EXCEPTION '749 rollback aborted: gross-earnings anchor (rides) not found exactly once (body drifted)';
+    END IF;
+    EXECUTE replace(v_def, c_r2, c_a2);
+  ELSE
+    RAISE NOTICE '749 rollback: _record_delivery_earnings gross-earnings patch already reverted';
+  END IF;
+
+
+  -- 749 also swapped the driver-rate resolver in this body (§4f). Restore
+  -- the 590 single-source call; the pre-749 body has no resolver branch.
+  v_def := pg_get_functiondef('public._record_delivery_earnings(uuid)'::regprocedure);
+  IF position(c_r3 in v_def) > 0 THEN
+    IF (length(v_def) - length(replace(v_def, c_r3, ''))) / length(c_r3) <> 1 THEN
+      RAISE EXCEPTION '749 rollback aborted: driver-rate anchor not found exactly once (body drifted)';
+    END IF;
+    EXECUTE replace(v_def, c_r3, c_a3);
+  END IF;
+
+  -- postcheck 1: no gross-earnings marker survives in either body
+  IF position('commission charged once in the prepaid wallet' in
+              pg_get_functiondef('public._record_order_settlement(uuid)'::regprocedure)) > 0
+     OR position('commission charged once in the prepaid wallet' in
+                pg_get_functiondef('public._record_delivery_earnings(uuid)'::regprocedure)) > 0 THEN
+    RAISE EXCEPTION '749 rollback postcheck failed: an earnings function still records the gross fare';
+  END IF;
+
+  -- postcheck 2: the pre-749 net INSERT is back, exactly once, in each body
+  v_def := pg_get_functiondef('public._record_order_settlement(uuid)'::regprocedure);
+  IF (length(v_def) - length(replace(v_def, c_a1, ''))) / length(c_a1) <> 1 THEN
+    RAISE EXCEPTION '749 rollback postcheck failed: the pre-749 net earnings INSERT is not back in _record_order_settlement';
+  END IF;
+  v_def := pg_get_functiondef('public._record_delivery_earnings(uuid)'::regprocedure);
+  IF (length(v_def) - length(replace(v_def, c_a2, ''))) / length(c_a2) <> 1 THEN
+    RAISE EXCEPTION '749 rollback postcheck failed: the pre-749 net earnings INSERT is not back in _record_delivery_earnings';
+  END IF;
+
+  -- postcheck 3: each body digests back to its own prod pre-749 value
+  v_md5 := md5(pg_get_functiondef('public._record_order_settlement(uuid)'::regprocedure));
+  IF v_md5 IS DISTINCT FROM '0ad8d1d672ca88fb976521ca8050cd2c' THEN
+    RAISE EXCEPTION '749 rollback postcheck failed: _record_order_settlement is not back to its prod pre-749 body (pg_get_functiondef md5 %, expected 0ad8d1d672ca88fb976521ca8050cd2c)', v_md5;
+  END IF;
+  v_md5 := md5(pg_get_functiondef('public._record_delivery_earnings(uuid)'::regprocedure));
+  IF v_md5 IS DISTINCT FROM 'fd478213da7dff1aae918da26752ebf3' THEN
+    RAISE EXCEPTION '749 rollback postcheck failed: _record_delivery_earnings is not back to its prod pre-749 body (pg_get_functiondef md5 %, expected fd478213da7dff1aae918da26752ebf3)', v_md5;
+  END IF;
+
+  RAISE NOTICE '749 rollback: gross-earnings patch reverted in _record_order_settlement and _record_delivery_earnings';
+END
+$gross_revert$;
 
 -- ============================================================
 -- Section 4b — restore the 5% delivery-quote leg in
@@ -652,7 +802,7 @@ DECLARE
   c_r3 constant text := $q$      -- Settlement gate (cash only): no overdue open obligation and the
       -- weighted open total (open=1x, disputed=0.5x) stays within the ceiling.
       -- 749: the gate is KEPT and re-aimed (§4d): due_at is now the fixed
-      -- 3h merchant deadline (§4a), and a third condition is added — the
+      -- 2h merchant deadline (§4a), and a third condition is added — the
       -- insurance capacity check (§4m): available insurance >= the order's
       -- goods value. Under-insured captains are skipped, not blocked. When
       -- the owner toggle is OFF, the capacity check is skipped (the dispatch
@@ -911,7 +1061,7 @@ BEGIN
       '_driver_insurance_release', '_driver_insurance_consume',
       'driver_insurance_topup_request', 'owner_review_driver_insurance_topup',
       'admin_review_driver_insurance_withdraw',
-      'driver_request_remittance_extension', 'driver_record_tip',
+      'driver_request_remittance_extension', 'merchant_grant_remittance_extension', 'driver_record_tip',
       'merchant_create_trip_token', 'captain_confirm_trip_start',
       'admin_settle_customer_refusal', '_749_trip_token_ok',
       '_749_no_scan_penalty', '_749_no_scan_penalty_for_ride',
@@ -924,8 +1074,11 @@ BEGIN
       'owner_set_insurance_minimums', 'request_insurance_settlement',
       'owner_decide_settlement_request', 'edit_settlement_request_number',
       'admin_settle_from_insurance',
-      '_749_clean_text', '_749_post_remittance_commissions',
-      '_749_settle_obligation', '_dinsurance_append_only',
+      '_749_clean_text', '_749_driver_withdrawal_region',
+      '_749_merchant_withdrawal_region', '_749_obligation_region',
+      '_749_order_debit_region', '_749_order_merchant_region',
+      '_749_post_remittance_commissions', '_749_settle_obligation',
+      '_749_settlement_request_region', '_dinsurance_append_only',
       '_driver_insurance_reserve_capped', '_driver_insurance_status',
       '_driver_insurance_withdrawal_suspended', '_driver_region',
       '_dwallet_append_only', '_insurance_enabled', '_merchant_cash_credit',

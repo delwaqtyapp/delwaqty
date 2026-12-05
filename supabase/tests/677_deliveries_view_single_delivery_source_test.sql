@@ -81,7 +81,7 @@ BEGIN
   -- B: a passenger trip cannot be inserted at all (23514 check violation),
   -- so no 'ride' row can ever sit in the counted set.
   PERFORM pg_temp.must_fail(
-    format('INSERT INTO public.rides(id,rider_id,ride_type,service_type,status,fare) VALUES (%L,%L,''car'',''ride'',''searching'',40)',
+    format('INSERT INTO public.rides(id,rider_id,ride_type,service_type,status,fare,pickup_latitude,pickup_longitude,pickup_address,dropoff_latitude,dropoff_longitude,dropoff_address) VALUES (%L,%L,''car'',''ride'',''searching'',40,30.5,31.6,''p'',30.1,31.2,''d'')',
            r_passenger, rider),
     'B: passenger ride inserted despite rides_delivery_services_only', '23514');
 

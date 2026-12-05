@@ -336,6 +336,17 @@ class SupabaseDeliveryDataSource {
     );
   }
 
+  /// 792: the captain is at the customer. Idempotent on the server, so a
+  /// repeat tap is harmless and nothing in the model has to change.
+  Future<void> driverArrivedAtDropoff(String rideId, String driverId) async {
+    _checkRpc(
+      await _client.rpc(
+        'driver_arrive_at_dropoff',
+        params: {'p_ride_id': rideId, 'p_driver_id': driverId},
+      ),
+    );
+  }
+
   Future<void> startDelivery(String rideId, String driverId, String otp) async {
     _checkRpc(
       await _client.rpc(

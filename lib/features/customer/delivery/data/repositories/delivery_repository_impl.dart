@@ -49,6 +49,10 @@ class DeliveryRepositoryImpl implements DeliveryRepository {
       _dataSource.driverArrivedAtPickup(rideId, driverId);
 
   @override
+  Future<void> driverArrivedAtDropoff(String rideId, String driverId) =>
+      _dataSource.driverArrivedAtDropoff(rideId, driverId);
+
+  @override
   Future<void> startDelivery(String rideId, String driverId, String otp) =>
       _dataSource.startDelivery(rideId, driverId, otp);
 

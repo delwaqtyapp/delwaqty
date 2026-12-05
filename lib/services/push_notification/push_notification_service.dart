@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -443,12 +444,23 @@ class PushNotificationService {
       final deviceId = _deviceId ?? await DeviceIdentity.getOrCreate();
       _deviceId = deviceId;
 
+      // The version the phone is actually running, so the send-push function
+      // can tell an old build from a current one (792).
+      String? appVersion;
+      try {
+        final info = await PackageInfo.fromPlatform();
+        appVersion = '${info.version}+${info.buildNumber}';
+      } catch (e) {
+        _logger.e('Failed to read the app version for the push token', e);
+      }
+
       await client.rpc(
         'register_device_token',
         params: {
           'p_token': token,
           'p_platform': _platformName(),
           'p_device_id': deviceId,
+          'p_app_version': appVersion,
           'p_app': _ref.read(appFlavorProvider).name,
         },
       );
@@ -472,6 +484,16 @@ class PushNotificationService {
           'refresh_token_heartbeat',
           params: {'p_token': token, 'p_device_id': deviceId},
         );
+        // A token the server no longer holds as active (dropped, rotated, or
+        // never registered) is registered again here instead of staying dead
+        // until the next launch (792).
+        final state = await client.rpc<dynamic>(
+          'check_device_token',
+          params: {'p_token': token},
+        );
+        if (state is String && state != 'active') {
+          await _saveToken(token);
+        }
       } catch (e) {
         _logger.e('Failed to refresh push heartbeat', e);
       }

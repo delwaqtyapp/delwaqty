@@ -441,8 +441,12 @@ BEGIN
 END $$;
 
 -- ============ 5) NB-6: staff_settings flips are audited ================
-UPDATE public.merchants SET staff_settings = '{"cashier_custom_lines":true}'
- WHERE id = (SELECT cafe FROM zz446);
+-- 448 moved this setting off merchants and onto merchant_staff_settings, and
+-- re-pointed the audit trigger at the new table. The first opt-in is an INSERT
+-- with no prior row: 448's audit function treats INSERT with a non-empty
+-- settings object as a change, old = NULL, which is what section 5 asserts.
+INSERT INTO public.merchant_staff_settings (merchant_id, settings)
+VALUES ((SELECT cafe FROM zz446), '{"cashier_custom_lines":true}'::jsonb);
 DO $$
 BEGIN
   ASSERT EXISTS (SELECT 1 FROM public.merchant_staff_events e

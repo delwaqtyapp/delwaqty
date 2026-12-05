@@ -20,6 +20,7 @@ DECLARE o uuid := gen_random_uuid(); x uuid := gen_random_uuid(); ad uuid := gen
         oc uuid := gen_random_uuid(); op uuid := gen_random_uuid(); orr uuid := gen_random_uuid();
         od uuid := gen_random_uuid(); opd uuid := gen_random_uuid(); ocap uuid := gen_random_uuid();
         oth uuid := gen_random_uuid();
+        dr uuid := gen_random_uuid();
 BEGIN
   INSERT INTO public.users(id, email, full_name, role) VALUES
     (o, o::text||'@example.invalid', 'Cancel Shop Owner', 'customer'),
@@ -32,7 +33,9 @@ BEGIN
            (m2, x, 'Other Shop', 15, 20, 'active', true);
   INSERT INTO public.products(id, merchant_id, name, price, category, stock_quantity)
     VALUES (p1, m1, 'Cancel fixture product', 10, 'Fixture category', 10);
-  INSERT INTO public.coupons(id, used_count) VALUES (c1, 1);
+  -- coupons.code and coupons.discount_value are NOT NULL on the real schema
+  INSERT INTO public.coupons(id, code, discount_type, discount_value, used_count)
+    VALUES (c1, 'FIXTURE-801-' || left(c1::text, 8), 'percentage', 10, 1);
   INSERT INTO public.coupon_redemptions(coupon_id, user_id) VALUES (c1, cu);
   INSERT INTO public.orders(id, user_id, merchant_id, status, subtotal, total_amount,
                             payment_status, coupon_id, stock_decremented)
@@ -45,7 +48,10 @@ BEGIN
            (oth, cu, m2, 'confirmed', 10, 10, 'pending', NULL, false);
   INSERT INTO public.order_items(order_id, product_id, quantity, unit_price, total_price)
     VALUES (oc, p1, 2, 10, 20);
-  UPDATE public.orders SET driver_id = gen_random_uuid() WHERE id = ocap;
+  -- orders.driver_id has a foreign key to drivers(id), so the accepted
+  -- captain has to be a real row, not a random uuid.
+  INSERT INTO public.drivers(id, full_name) VALUES (dr, 'Fixture captain');
+  UPDATE public.orders SET driver_id = dr WHERE id = ocap;
   INSERT INTO _t801 VALUES (o, x, ad, cu, m1, m2, p1, c1, oc, op, orr, od, opd, ocap, oth);
 END
 $f$;
@@ -116,12 +122,24 @@ $f$;
 $t$, 'an accepted captain answers CAPTAIN_ASSIGNED and the order is left alone');
 
 -- the real thing: the shop cancels a confirmed order
-SELECT is((SELECT public.merchant_cancel_order(
-             (SELECT o_conf FROM _t801), 'الصنف خلص من المخزن') FROM _t801
-           WHERE set_config('request.jwt.claim.sub', owner_id::text, true) IS NOT NULL
-             AND set_config('role', 'authenticated', true) IS NOT NULL
-             AND set_config('role', 'postgres', true) IS NOT NULL) ->> 'ok',
-  'true', 'the shop owner cancels an order it had already accepted');
+-- set_config order matters, so this runs in a block instead of a WHERE chain:
+-- SQL does not promise left-to-right evaluation of the AND arms, and the last
+-- set_config must not fire before the call.
+SELECT lives_ok($t$
+DO $f$
+DECLARE t _t801%ROWTYPE; v jsonb;
+BEGIN
+  SELECT * INTO t FROM _t801;
+  PERFORM set_config('request.jwt.claim.sub', t.owner_id::text, true);
+  PERFORM set_config('role', 'authenticated', true);
+  v := public.merchant_cancel_order(t.o_conf, 'الصنف خلص من المخزن');
+  PERFORM set_config('role', 'postgres', true);
+  IF v ->> 'ok' IS DISTINCT FROM 'true' THEN
+    RAISE EXCEPTION 'the shop owner could not cancel an accepted order: %', v;
+  END IF;
+END
+$f$;
+$t$, 'the shop owner cancels an order it had already accepted');
 SELECT is((SELECT status FROM public.orders WHERE id = (SELECT o_conf FROM _t801)),
   'cancelled', 'the order is cancelled');
 SELECT is((SELECT cancelled_by FROM public.orders WHERE id = (SELECT o_conf FROM _t801)),

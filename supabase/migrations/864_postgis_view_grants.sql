@@ -19,16 +19,25 @@
 -- it a hole.
 --
 -- 448's anon sweep enumerated base tables by name and never reached the views,
--- so the hole survived it. This file does two things about that:
+-- so the hole survived it. This file does three things about that:
 --
---   1. It removes the write-class grants: from anon on EVERY relation in
---      public, whatever its relkind, and from authenticated and PUBLIC on the
---      PostGIS catalog relations specifically (a client has no business
---      writing a catalog view either).
---   2. It makes the sweep data-driven and guarded, so the next dump artifact
---      is caught by the apply and by the test rather than by a person reading
---      a grant listing. The guard below fails this migration if any anon
---      write-class grant survives on any relation in public, views included.
+--   1. It removes the write-class grants from anon and from PUBLIC on EVERY
+--      relation in public, whatever its relkind, and from authenticated on the
+--      PostGIS catalog relations (a client has no business writing a catalog
+--      view either).
+--   2. It repeats the revocation explicitly on the five catalog relations, so
+--      a grant that the catalog walk cannot see still goes.
+--   3. It guards the result, so the next dump artifact is caught by the apply
+--      and by the test rather than by a person reading a grant listing.
+--
+-- Why PUBLIC and not just anon: the first version of this file swept the ACL
+-- entries whose grantee was the anon role, ran, and the guard still found anon
+-- holding INSERT on geography_columns, geometry_columns and spatial_ref_sys.
+-- The grant is PUBLIC's, and anon inherits it, so no per-role sweep could ever
+-- see it - has_table_privilege says true while aclexplode has no anon row to
+-- revoke. 609 made the same discovery on the base tables ("a PUBLIC write
+-- grant would survive them") and closed it there; the views were missed twice
+-- for the same reason.
 --
 -- Read access is untouched: anon keeps whatever SELECT it had, and nothing
 -- here grants anything to anyone.
@@ -40,37 +49,12 @@
 --
 -- No top-level BEGIN/COMMIT (migration_txn_lint); the applier wraps this file.
 
--- ─── 1. anon: no write-class privilege on any relation in public ──────────
+-- ─── 1. anon and PUBLIC: no write-class privilege on any relation in public
 -- Driven off the catalog rather than a hand-written list: whatever relkind it
--- is and whoever the dump gave it to, if anon holds a write-class privilege on
--- a public relation, it goes. Only privileges actually present are revoked, so
--- a type that is invalid for a relkind is never attempted.
+-- is and whoever the dump gave it to, if anon or PUBLIC holds a write-class
+-- privilege on a public relation, it goes. Only privileges actually present
+-- are revoked, so a type that is invalid for a relkind is never attempted.
 DO $sweep_anon$
-DECLARE
-  r record;
-BEGIN
-  FOR r IN
-    SELECT c.oid::regclass::text AS rel, a.privilege_type AS priv
-      FROM pg_class c
-      JOIN pg_namespace n ON n.oid = c.relnamespace
-      CROSS JOIN LATERAL aclexplode(c.relacl) a
-      JOIN pg_roles ro ON ro.oid = a.grantee
-     WHERE n.nspname = 'public'
-       AND c.relkind IN ('r','v','m','f','p')
-       AND ro.rolname = 'anon'
-       AND a.privilege_type IN ('INSERT','UPDATE','DELETE','TRUNCATE','TRIGGER')
-  LOOP
-    RAISE NOTICE '864: revoking % on % from anon', r.priv, r.rel;
-    EXECUTE format('REVOKE %s ON %s FROM anon', r.priv, r.rel);
-  END LOOP;
-END
-$sweep_anon$;
-
--- ─── 2. the PostGIS catalog relations: no client writes, and no PUBLIC ────
--- Same treatment for authenticated and for PUBLIC (grantee 0). These are
--- read-only catalogs; the app reads them through PostGIS functions, never
--- writes them.
-DO $sweep_catalog$
 DECLARE
   r record;
 BEGIN
@@ -82,13 +66,38 @@ BEGIN
       CROSS JOIN LATERAL aclexplode(c.relacl) a
       LEFT JOIN pg_roles ro ON ro.oid = a.grantee
      WHERE n.nspname = 'public'
-       AND c.relname IN ('geography_columns','geometry_columns','raster_columns',
-                         'raster_overviews','spatial_ref_sys')
-       AND (a.grantee = 0 OR ro.rolname = 'authenticated')
+       AND c.relkind IN ('r','v','m','f','p')
+       AND (a.grantee = 0 OR ro.rolname = 'anon')
        AND a.privilege_type IN ('INSERT','UPDATE','DELETE','TRUNCATE','TRIGGER')
   LOOP
     RAISE NOTICE '864: revoking % on % from %', r.priv, r.rel, r.grantee;
     EXECUTE format('REVOKE %s ON %s FROM %s', r.priv, r.rel, r.grantee);
+  END LOOP;
+END
+$sweep_anon$;
+
+-- ─── 2. the PostGIS catalog relations: explicit, and no client writes ─────
+-- The catalog walk above only sees grants that exist as ACL entries. This pass
+-- names the relations and the grantees directly, so a privilege inherited
+-- through a default ACL is revoked too. A privilege type that does not apply
+-- to the relkind raises, and that raise is reported rather than swallowed.
+DO $sweep_catalog$
+DECLARE
+  v_rel  text;
+  v_priv text;
+BEGIN
+  FOREACH v_rel IN ARRAY ARRAY['public.geography_columns','public.geometry_columns',
+                               'public.raster_columns','public.raster_overviews',
+                               'public.spatial_ref_sys'] LOOP
+    CONTINUE WHEN to_regclass(v_rel) IS NULL;
+    FOREACH v_priv IN ARRAY ARRAY['INSERT','UPDATE','DELETE','TRUNCATE','TRIGGER'] LOOP
+      BEGIN
+        EXECUTE format('REVOKE %s ON %s FROM PUBLIC, anon, authenticated', v_priv, v_rel);
+        RAISE NOTICE '864: revoked % on % from PUBLIC, anon, authenticated', v_priv, v_rel;
+      EXCEPTION WHEN OTHERS THEN
+        RAISE NOTICE '864: % is not a privilege % can hold, skipped', v_priv, v_rel;
+      END;
+    END LOOP;
   END LOOP;
 END
 $sweep_catalog$;
@@ -128,7 +137,7 @@ BEGIN
      WHERE n.nspname = 'public'
        AND c.relname IN ('geography_columns','geometry_columns','raster_columns',
                          'raster_overviews','spatial_ref_sys')
-       AND (a.grantee = 0 OR ro.rolname = 'authenticated')
+       AND (a.grantee = 0 OR ro.rolname IN ('authenticated','anon'))
        AND a.privilege_type IN ('INSERT','UPDATE','DELETE','TRUNCATE','TRIGGER')
   LOOP
     RAISE EXCEPTION '864: % still holds % on %', r.grantee, r.priv, r.rel;

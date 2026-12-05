@@ -87,9 +87,7 @@ class ReceivingAccountCard extends ConsumerWidget {
                         tooltip: l10n.copyAccountNumber,
                         icon: const Icon(Icons.copy_rounded, size: 20),
                         onPressed: () {
-                          Clipboard.setData(
-                            ClipboardData(text: accountNumber),
-                          );
+                          Clipboard.setData(ClipboardData(text: accountNumber));
                           ScaffoldMessenger.of(context).showTrackedSnackBar(
                             SnackBar(content: Text(l10n.copyAccountNumber)),
                           );

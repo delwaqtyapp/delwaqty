@@ -97,8 +97,15 @@ BEGIN
   -- the capability (ADMIN_CREATE) and the gate for appointing others
   -- (ADMIN_ASSIGN). Without this the P1 appointment below is refused by
   -- _admin_exec_create before 767's own guard is ever reached.
+  -- Section S then reconfigures m1 after P1 has made it an admin, and that
+  -- branch of the wrapper goes through _admin_exec_region, which requires an
+  -- explicit ADMIN_REGION_ASSIGN grant covering the region. Like ADMIN_ASSIGN
+  -- it is in _default_admin_permissions(), so has_permission() answers true
+  -- and the explicit-grant rule still refuses d1. Without this row S is
+  -- refused before it can prove the replace-set stays inside r1c.
   INSERT INTO public.admin_permission_grants(admin_id,permission,region_id,granted_by) VALUES
     (d1,'ADMIN_CREATE',r1,o),
+    (d1,'ADMIN_REGION_ASSIGN',r1,o),
     (d1,'ADMIN_ASSIGN',r1,o),
     (d1,'MEMBER_VIEW',r1,o),
     (d1,'MEMBER_WARN',r1,o),

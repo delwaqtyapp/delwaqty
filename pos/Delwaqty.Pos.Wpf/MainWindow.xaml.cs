@@ -398,6 +398,11 @@ namespace Delwaqty.Pos.Wpf
             if (decimal.TryParse(DiscountBox.Text, out d))
             {
                 try { _sale.SetDiscount(d); } catch (ArgumentOutOfRangeException) { }
+                // SetDiscount clamps to the subtotal: show the clamped value
+                // back, so the box never shows a discount the sale does not have.
+                // Only on a real clamp — writing back on every keystroke would
+                // eat a "." the cashier is still typing.
+                if (d != _sale.DiscountAmount) DiscountBox.Text = _sale.DiscountAmount.ToString("0.##");
                 RefreshTotal();
             }
         }
@@ -513,10 +518,12 @@ namespace Delwaqty.Pos.Wpf
         /// <summary>
         /// Show the shop's InstaPay QR to the customer, full screen (owner decision: the
         /// QR never prints). The selling screen owns the button; this is what it calls.
+        /// The amount shown is the current sale total, discount included (R4-C06); the
+        /// QR window hides the amount line when the cart is empty.
         /// </summary>
         public void ShowInstaPayQr()
         {
-            InstaPayQr.Show(this, _dataDir);
+            InstaPayQr.Show(this, _dataDir, _sale.Total);
         }
 
         private void ShowQr_Click(object sender, RoutedEventArgs e) { ShowInstaPayQr(); }
@@ -861,6 +868,17 @@ namespace Delwaqty.Pos.Wpf
                         " فاتورة اترفعت من غير عمولة مسجلة — راجعها مع الإدارة.");
                 if (statusParts.Count > 0)
                     StatusText.Text = string.Join("؛ ", statusParts);
+                if (flush.AdjustedTotals.Count > 0)
+                {
+                    // The server approved different totals (discount clamped or
+                    // lines repriced): the journal follows the server, and the
+                    // cashier hears about it instead of finding it at close.
+                    foreach (var pair in flush.AdjustedTotals) _localDb.Sales.UpdateTotal(pair.Key, pair.Value);
+                    StatusText.Text = "السيرفر اعتمد إجمالياً مختلفاً لـ " + flush.AdjustedTotals.Count +
+                        " فاتورة (الخصم اتقصّ للحد المسموح أو الأسعار اتعدلت) — راجع دفتر المبيعات.";
+                    RefreshShiftSales();
+                    RefreshExpectedCash();
+                }
 
                 // #117: adopt the server shift ids the flush resolved; remap
                 // the local journal so shifts group by the server id.

@@ -8,6 +8,7 @@ import 'package:delwaqty/core/module/feature_module.dart';
 import 'package:delwaqty/core/module/feature_registry.dart';
 import 'package:delwaqty/core/module/shell_customization.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
+import 'package:delwaqty/core/theme/app_spacing.dart';
 import 'package:delwaqty/domain/entities/user.dart';
 import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
@@ -74,7 +75,7 @@ class AppShell extends ConsumerWidget {
           elevation: 0,
           insetPadding: const EdgeInsets.symmetric(horizontal: 32),
           child: ClipRRect(
-            borderRadius: BorderRadius.circular(32),
+            borderRadius: BorderRadius.circular(AppSpacing.d32),
             child: BackdropFilter(
               filter: ImageFilter.blur(sigmaX: 28, sigmaY: 28),
               child: Container(
@@ -84,7 +85,7 @@ class AppShell extends ConsumerWidget {
                   color: isDark
                       ? Colors.black.withValues(alpha: 0.55)
                       : Colors.white.withValues(alpha: 0.78),
-                  borderRadius: BorderRadius.circular(32),
+                  borderRadius: BorderRadius.circular(AppSpacing.d32),
                   border: Border.all(
                     color: isDark
                         ? Colors.white.withValues(alpha: 0.14)
@@ -112,7 +113,9 @@ class AppShell extends ConsumerWidget {
                         shape: BoxShape.circle,
                       ),
                       child: ClipRRect(
-                        borderRadius: BorderRadius.circular(14),
+                        borderRadius: BorderRadius.circular(
+                          AppSpacing.radiusServiceCard,
+                        ),
                         child: Image(
                           image: Assets.egypt.delwaqtyLogoMark.provider(),
                           width: 52,
@@ -148,7 +151,9 @@ class AppShell extends ConsumerWidget {
                             style: OutlinedButton.styleFrom(
                               padding: const EdgeInsets.symmetric(vertical: 10),
                               shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(14),
+                                borderRadius: BorderRadius.circular(
+                                  AppSpacing.radiusServiceCard,
+                                ),
                               ),
                             ),
                             child: Text(AppLocalizations.of(ctx).cancel),
@@ -165,7 +170,9 @@ class AppShell extends ConsumerWidget {
                               backgroundColor: cs.error,
                               padding: const EdgeInsets.symmetric(vertical: 10),
                               shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(14),
+                                borderRadius: BorderRadius.circular(
+                                  AppSpacing.radiusServiceCard,
+                                ),
                               ),
                             ),
                             child: Text(AppLocalizations.of(ctx).exitAppTitle),
@@ -264,7 +271,7 @@ class _TransparentBottomNav extends StatelessWidget {
     final bar = Container(
       margin: EdgeInsets.fromLTRB(wide ? 0 : 16, 0, wide ? 0 : 16, 12),
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(28),
+        borderRadius: BorderRadius.circular(AppSpacing.radiusSheet),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(alpha: isDark ? 0.4 : 0.08),
@@ -274,7 +281,7 @@ class _TransparentBottomNav extends StatelessWidget {
         ],
       ),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(26),
+        borderRadius: BorderRadius.circular(AppSpacing.radiusDialog),
         child: BackdropFilter(
           // Frosted glass matching the customer search bar: a light sigma-8
           // blur stays smooth on low-end phones, and the translucent
@@ -286,7 +293,7 @@ class _TransparentBottomNav extends StatelessWidget {
               color: isDark
                   ? Colors.white.withValues(alpha: 0.1)
                   : Colors.white.withValues(alpha: 0.72),
-              borderRadius: BorderRadius.circular(26),
+              borderRadius: BorderRadius.circular(AppSpacing.radiusDialog),
               border: Border.all(
                 color: isDark
                     ? Colors.white.withValues(alpha: 0.28)
@@ -323,7 +330,11 @@ class _TransparentBottomNav extends StatelessWidget {
       ),
     );
     return wide
-        ? Align(widthFactor: 1, child: SizedBox(width: 520, child: bar))
+        ? Align(
+            widthFactor: 1,
+            heightFactor: 1,
+            child: SizedBox(width: 520, child: bar),
+          )
         : bar;
   }
 }
@@ -365,7 +376,7 @@ class GlassMenuPanel extends StatelessWidget {
         .toList();
 
     return ClipRRect(
-      borderRadius: BorderRadius.circular(26),
+      borderRadius: BorderRadius.circular(AppSpacing.radiusDialog),
       child: BackdropFilter(
         filter: ImageFilter.blur(sigmaX: 40, sigmaY: 40),
         child: Container(
@@ -375,7 +386,7 @@ class GlassMenuPanel extends StatelessWidget {
             color: isDark
                 ? Colors.white.withValues(alpha: 0.34)
                 : Colors.white.withValues(alpha: 0.58),
-            borderRadius: BorderRadius.circular(26),
+            borderRadius: BorderRadius.circular(AppSpacing.radiusDialog),
             border: Border.all(
               color: isDark
                   ? Colors.white.withValues(alpha: 0.12)
@@ -435,7 +446,9 @@ class GlassMenuPanel extends StatelessWidget {
                                 title: Text(l10n.logout),
                                 content: Text(l10n.areYouSureYouWantToLogout),
                                 shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(20),
+                                  borderRadius: BorderRadius.circular(
+                                    AppSpacing.d20,
+                                  ),
                                 ),
                                 actions: [
                                   TextButton(
@@ -648,7 +661,7 @@ class GlassMenuPanel extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
       decoration: BoxDecoration(
         color: color.withValues(alpha: 0.14),
-        borderRadius: BorderRadius.circular(999),
+        borderRadius: BorderRadius.circular(AppSpacing.radiusPill),
         border: Border.all(color: color.withValues(alpha: 0.4), width: 0.5),
       ),
       child: Row(
@@ -783,9 +796,9 @@ class GlassMenuItemTile extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
       child: Material(
         color: Colors.transparent,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(AppSpacing.radiusServiceCard),
         child: InkWell(
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(AppSpacing.radiusServiceCard),
           onTap: onTap,
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),

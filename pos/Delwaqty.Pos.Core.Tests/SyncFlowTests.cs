@@ -102,6 +102,31 @@ namespace Delwaqty.Pos.Core.Tests
         }
 
         [Fact]
+        public async System.Threading.Tasks.Task Push_Surfaces_Server_Approved_Totals()
+        {
+            var saleOpId = Guid.NewGuid().ToString();
+            var stub = new StubHandler().Ok(
+                "{\"ok\":true,\"results\":[{\"op_id\":\"" + saleOpId + "\",\"ok\":true," +
+                "\"sale_id\":\"s-2\",\"total\":60}]}");
+            var client = new SyncClient("https://x.supabase.co", "anon", new HttpClient(stub));
+            using (var store = new OutboxStore(_path))
+            {
+                var s = new SaleBuilder();
+                s.AddLine(new SaleLine { Name = "زيت عافية", Qty = 2, UnitPrice = 33 });
+                s.AddPayment("cash", 66);
+                s.Close();
+                var op = OutboxPayloads.Sale(s);
+                store.Enqueue(new OutboxOp(op.Type, op.PayloadJson) { OpId = saleOpId });
+                var engine = new SyncEngine(store, client, "m-1");
+                var res = await engine.FlushAsync();
+                Assert.Equal(1, res.Synced);
+                Assert.Single(res.AdjustedTotals);
+                Assert.Equal(saleOpId, res.AdjustedTotals[0].Key);
+                Assert.Equal(60, res.AdjustedTotals[0].Value);
+            }
+        }
+
+        [Fact]
         public async System.Threading.Tasks.Task Push_Surfaces_Sale_Without_Commission_Flag_Only()
         {
             // Older server answer: per-op flag, no top-level list.

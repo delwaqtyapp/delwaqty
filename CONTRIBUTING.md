@@ -32,10 +32,46 @@ sprint N: <description>
 
 ## Pull Request Process
 
-1. **Create branch** from `master`:
+1. **Create branch** from the real `master` head, not from a local ref that may
+   be stale:
+   ```bash
+   git fetch origin +refs/heads/master:refs/remotes/origin/master
+   git checkout -b feature/my-feature origin/master
    ```
-   git checkout -b feature/my-feature master
+
+   `git fetch origin master` can answer "Already up to date" against a frozen
+   `refs/remotes/origin/master` and leave you cutting from a commit hundreds
+   behind. A plain fetch that says "Already up to date" is not evidence of
+   anything.
+
+   The same trap catches a branch that has been force-pushed: `git fetch origin
+   <branch>` does not move a remote-tracking ref whose history was rewritten, it
+   silently keeps the old sha. So if you have ever fetched a force-pushed branch
+   the ordinary way, your ref is stale and your reading of it was wrong, even
+   though the command said nothing. That is what the `+refs/heads/...` above is
+   for.
+
+   Check the base against the API before you build on it:
+   ```bash
+   HEAD_SHA=$(curl -s https://api.github.com/repos/delwaqtyapp/delwaqty/branches/master | jq -r '.commit.sha // empty')
+   if [ -z "$HEAD_SHA" ]; then
+     echo "could not read master's head from the API (rate limited, or offline): check the base by hand before building on it" >&2
+   else
+     git merge-base --is-ancestor "$HEAD_SHA" HEAD ||
+       ( echo "branch cut from a stale master: $HEAD_SHA is not an ancestor of HEAD" >&2; exit 1 )
+   fi
    ```
+
+   The `if` is not decoration: a rate-limited or failed lookup returns nothing,
+   and an empty answer has to read as "could not check", never as "your branch
+   is stale". The `( ... exit 1 )` is a subshell on purpose: it returns non-zero
+   to whatever called it without closing an interactive shell, because a rule
+   that kills someone's terminal is a rule they work around.
+
+   This is not hypothetical: two branches were cut from a `master` ref frozen at
+   `606f3bde`, their test registrations were written as `psql` flags instead of
+   into `ci.yml`, and nothing ran. A branch cut from a stale ref is still
+   MERGEABLE and can still be green.
 
 2. **Make changes** and run tests:
    ```
@@ -60,6 +96,64 @@ sprint N: <description>
 7. **Request review** from maintainer
 
 8. **Merge** after approval
+
+## Reading an object's current behaviour
+
+For any object's current behaviour, find the **highest-numbered migration that
+contains the object's full definition**, read that, then apply every later edit
+to it in order. Not "the highest migration that mentions it": 788 only edits
+`create_order` in one statement, while its full definition is 221, so an agent
+that stops at 788 has one statement and none of the body. Not the first file
+that looks canonical, and never `000_baseline`.
+
+The baseline is not master. Three reviews got this wrong in one night: one read
+221 for `create_order` when 623 is live, one restated the baseline's
+`driver_documents_*` storage policies when 405 had already replaced their bare
+`is_admin()` bypass with a region and permission gate, and one trusted a header
+that claimed an idempotency the file did not have. In the storage case the
+policies kept their names and only the predicate widened, so nothing failed and
+every active admin got read and delete on drivers' identity papers.
+
+Two commands answer it:
+
+```bash
+# the full definition: the highest-numbered file that DEFINES the object
+git grep -n "FUNCTION public.create_order" -- supabase/migrations | tail -5
+# then every later edit to it, oldest first
+git log --reverse --format='%h %s' -- supabase/migrations | grep -i create_order
+
+# storage policies: search for the POLICY NAME, not for the table it sits on.
+# A policy keeps its name when only its predicate changes, and searching for
+# driver_documents finds the table, not the policy 405 rewrote.
+git grep -n "POLICY driver_documents" -- supabase/migrations | tail -5
+```
+
+## Migration numbers are assigned at merge, not in the PR
+
+A migration's number is given at merge time, by whoever merges, in merge order:
+the highest number on live master plus one, skipping numbers already claimed by
+open PRs. Same rule as ADRs, for the same reason.
+
+So a PR body that says "this is 820" is telling the reader what the file is
+called today. It is not what the file will be called on master. The rename
+happens as part of the merge, and the PR that lands second gets the next free
+number.
+
+The rename is not only the two filenames. Everything that refers to the
+migration by name moves with it: its rollback file, its entry in
+`tool/check_rollback_coverage.py`'s `ENFORCED` list, harness scripts and
+fixtures, and any guard that names it. A rename that leaves a caller behind
+fails at the worst possible moment - when someone runs the rollback, or when a
+guard silently stops covering the migration it was written for.
+
+Two open PRs claiming one number is not a conflict to resolve. It is the system
+working: neither keeps the number, both are renumbered in the order they land,
+and the two authors have nothing to negotiate.
+
+The alternative does not work. Renumbering every open PR above master's current
+high-water mark, today, does not settle anything: those PRs then collide with
+each other, and master moves again while they wait. A batch renumber is the same
+race with more cars in it. Number at merge, one at a time.
 
 ## Code Standards
 

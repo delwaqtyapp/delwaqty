@@ -25,7 +25,7 @@ DO $rollback$
 DECLARE
   v_oid oid := 'public.request_withdrawal(uuid,double precision,text,text,text)'::regprocedure;
   v_src text;
-  c_762_md5 constant text := '5201bcb4fed5b6e1df897066411db0fc';
+  c_762_md5 constant text := 'cd171627ebb1658f067cffaf681a31d3';
   c_pre_md5 constant text := '03084368fdb54b0b454b2fc3a39187d8';
   v_old text := $fn$CREATE FUNCTION public.request_withdrawal(p_driver_id uuid, p_amount double precision, p_method text DEFAULT 'bank'::text, p_idempotency_key text DEFAULT NULL::text)
  RETURNS jsonb

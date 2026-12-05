@@ -98,8 +98,8 @@ SELECT ok(NOT public.has_permission('MEMBER_SUSPEND', NULL, NULL),
 SELECT throws_ok(
   $q$SELECT public.admin_assign_region_by_id('nobody@example.invalid',
         '00000000-0000-4000-8000-0000000000e2'::uuid, 'self')$q$,
-  'P0001', 'FORBIDDEN',
-  '875 governorate: a Giza admin cannot assign anyone to another region');
+  '42501', 'forbidden: owner only',
+  '875 governorate: a Giza admin does not hold the region-assign code, so the call stops at owner-only');
 SELECT throws_ok(
   $q$SELECT public.create_admin_account('00000000-0000-4000-8000-0000000000b1'::uuid,
         NULL, NULL, 'self')$q$,

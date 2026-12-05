@@ -56,6 +56,7 @@ SELECT z, z::text||'@example.invalid','749 fixture','customer'
 FROM unnest(ARRAY[ow,ad,c,mu,mu2,du,dx,cu]) z ON CONFLICT(id) DO NOTHING;
 UPDATE public.users SET role='owner' WHERE id=ow;
 UPDATE public.users SET role='admin' WHERE id=ad;
+INSERT INTO public.admin_management(admin_id, supervisor_id, is_active) VALUES (ad, ow, true);
 INSERT INTO public.regions(id,code,type,name_ar,name_en) VALUES
   (rg_cairo, rg_cairo::text, 'governorate','القاهرة','Cairo'),
   (rg_alex,  rg_alex::text,  'governorate','الإسكندرية','Alexandria'),

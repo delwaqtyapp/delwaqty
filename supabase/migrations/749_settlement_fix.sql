@@ -1823,6 +1823,7 @@ DECLARE
   v_d_user uuid; v_m_user uuid;
 BEGIN
   IF auth.uid() IS NULL OR NOT (public._is_owner_uid(auth.uid()) OR public.is_admin()) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
+  IF NOT public._insurance_enabled() THEN RETURN jsonb_build_object('ok', true, 'insurance_disabled', true); END IF;
   IF char_length(btrim(COALESCE(p_reason, ''))) < 3 THEN RETURN jsonb_build_object('ok', false, 'code', 'REASON_REQUIRED'); END IF;
   SELECT * INTO ob FROM public.driver_obligations WHERE id = p_obligation_id FOR UPDATE;
   IF NOT FOUND THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND'); END IF;
@@ -2309,6 +2310,7 @@ AS $function$
 DECLARE o public.orders%ROWTYPE; a public.merchant_insurance_accounts%ROWTYPE; v_prev numeric;
 BEGIN
   IF auth.uid() IS NULL OR NOT (public._is_owner_uid(auth.uid()) OR public.is_admin()) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
+  IF NOT public._insurance_enabled() THEN RETURN jsonb_build_object('ok', true, 'insurance_disabled', true); END IF;
   IF p_amount IS NULL OR p_amount <= 0 THEN RETURN jsonb_build_object('ok', false, 'code', 'INVALID_AMOUNT'); END IF;
   IF char_length(btrim(COALESCE(p_reason, ''))) < 3 THEN RETURN jsonb_build_object('ok', false, 'code', 'REASON_REQUIRED'); END IF;
   SELECT * INTO o FROM public.orders WHERE id = p_order_id FOR UPDATE;
@@ -2774,6 +2776,7 @@ AS $function$
 DECLARE o public.orders%ROWTYPE; v_consumed numeric; v_excess numeric; v_d_user uuid; v_m_user uuid; v_prev numeric;
 BEGIN
   IF auth.uid() IS NULL OR NOT (public._is_owner_uid(auth.uid()) OR public.is_admin()) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
+  IF NOT public._insurance_enabled() THEN RETURN jsonb_build_object('ok', true, 'insurance_disabled', true); END IF;
   IF p_amount IS NULL OR p_amount <= 0 THEN RETURN jsonb_build_object('ok', false, 'code', 'INVALID_AMOUNT'); END IF;
   IF char_length(btrim(COALESCE(p_reason, ''))) < 3 THEN RETURN jsonb_build_object('ok', false, 'code', 'REASON_REQUIRED'); END IF;
   SELECT * INTO o FROM public.orders WHERE id = p_order_id FOR UPDATE;

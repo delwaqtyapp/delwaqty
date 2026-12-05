@@ -225,6 +225,10 @@ BEGIN
  PERFORM set_config('role','authenticated',true);
  a:=public.admin_review_driver_identity(x,true,'29001012345601',NULL);
  ASSERT a->>'success'='true','10: X identity approved: '||a::text;
+  IF to_regprocedure('public.admin_set_driver_document_expiry(uuid,text,date)') IS NOT NULL THEN
+   EXECUTE format('SELECT public.admin_set_driver_document_expiry(%L,%L,current_date+365)',x,'driving_license') INTO a;
+   EXECUTE format('SELECT public.admin_set_driver_document_expiry(%L,%L,current_date+365)',x,'vehicle_registration') INTO a;
+  END IF;
  a:=public.review_driver_application(x,true,NULL);
  ASSERT a->>'success'='true','10: X approved: '||a::text;
  PERFORM set_config('role','none',true);
@@ -285,6 +289,65 @@ BEGIN
  PERFORM set_config('role','none',true);
  ASSERT (SELECT storage_bucket='driver-documents' AND file_url=p AND status='pending' FROM public.driver_documents WHERE driver_id=y AND doc_type='identity'),'10e: replacement row points at driver-documents';
  ASSERT public._driver_identity_on_file(y),'10e: replacement counts as the ID on file';
+END $$;
+
+-- 11. approving needs the right to open the documents: DRIVER_APPROVE without DRIVER_VERIFY is refused.
+DO $$
+DECLARE
+ uz uuid:=gen_random_uuid(); ua uuid:=gen_random_uuid(); uo uuid:=gen_random_uuid(); reg uuid:=gen_random_uuid();
+ z uuid; a jsonb; p text;
+BEGIN
+ INSERT INTO auth.users(id,email) VALUES(uz,uz::text||'@example.invalid'),(ua,ua::text||'@example.invalid'),(uo,uo::text||'@example.invalid');
+ INSERT INTO public.users(id,email,role,role_key) VALUES
+  (uz,uz::text||'@example.invalid','delivery',NULL),(ua,ua::text||'@example.invalid','admin',NULL),(uo,uo::text||'@example.invalid','owner','owner')
+  ON CONFLICT(id) DO UPDATE SET role=excluded.role,role_key=excluded.role_key;
+ UPDATE public.users SET user_type='delivery',verification_status='pending',account_status='active',status='active' WHERE id=uz;
+ UPDATE public.users SET user_type='admin',verification_status='approved',account_status='active',status='active' WHERE id=ua;
+ INSERT INTO public.regions(id,code,type,name_ar,name_en) VALUES(reg,'ZZ790R','city','790R','zz790R');
+ INSERT INTO public.admin_management(admin_id,supervisor_id,is_active) VALUES(ua,uo,true);
+ INSERT INTO public.admin_region_assignments(admin_id,region_id,scope) VALUES(ua,reg,'self');
+ INSERT INTO public.user_region_preferences(user_id,region_id,source) VALUES(uz,reg,'manual');
+ INSERT INTO public.admin_permission_grants(admin_id,permission,granted_by) VALUES(ua,'DRIVER_APPROVE',uo);
+ PERFORM set_config('request.jwt.claim.sub',uz::text,true);
+ PERFORM set_config('role','authenticated',true);
+ a:=public.driver_complete_registration('Captain Z','01077770003','motorcycle','TZ1',NULL);
+ PERFORM set_config('role','none',true);
+ z:=(a->>'driver_id')::uuid;
+ p:='driver_licenses/'||z::text||'/a.jpg'; INSERT INTO storage.objects(bucket_id,name) VALUES('driver-documents',p);
+ INSERT INTO public.driver_documents(driver_id,doc_type,file_url,status) VALUES(z,'driving_license',p,'pending');
+ p:='driver_vehicles/'||z::text||'/a.jpg'; INSERT INTO storage.objects(bucket_id,name) VALUES('driver-documents',p);
+ INSERT INTO public.driver_documents(driver_id,doc_type,file_url,status) VALUES(z,'vehicle_registration',p,'pending');
+ p:='driver_identity/'||z::text||'/a.jpg'; INSERT INTO storage.objects(bucket_id,name) VALUES('driver-documents',p);
+ INSERT INTO public.driver_documents(driver_id,doc_type,file_url,status) VALUES(z,'identity',p,'pending');
+ -- the owner prepares everything an approval needs
+ PERFORM set_config('request.jwt.claim.sub',uo::text,true);
+ PERFORM set_config('role','authenticated',true);
+ a:=public.admin_review_driver_identity(z,true,'29001012345602',NULL);
+ ASSERT a->>'success'='true','11: owner approves the ID: '||a::text;
+  IF to_regprocedure('public.admin_set_driver_document_expiry(uuid,text,date)') IS NOT NULL THEN
+   EXECUTE format('SELECT public.admin_set_driver_document_expiry(%L,%L,current_date+365)',z,'driving_license') INTO a;
+   EXECUTE format('SELECT public.admin_set_driver_document_expiry(%L,%L,current_date+365)',z,'vehicle_registration') INTO a;
+  END IF;
+ PERFORM set_config('role','none',true);
+ -- DRIVER_APPROVE alone: refused everywhere the documents are involved
+ PERFORM set_config('request.jwt.claim.sub',ua::text,true);
+ PERFORM set_config('role','authenticated',true);
+ a:=public.review_driver_application(z,true,NULL);
+ ASSERT a->>'success'='false' AND a->>'reason'='FORBIDDEN','11: approve without DRIVER_VERIFY is refused: '||a::text;
+ a:=public.admin_review_driver_identity(z,true,'29001012345602',NULL);
+ ASSERT a->>'reason'='FORBIDDEN','11: ID review without DRIVER_VERIFY is refused: '||a::text;
+ a:=public.admin_record_driver_background_check(z,'passed','checked');
+ ASSERT a->>'reason'='FORBIDDEN','11: background check without DRIVER_VERIFY is refused: '||a::text;
+ PERFORM set_config('role','none',true);
+ ASSERT (SELECT NOT is_verified FROM public.drivers WHERE id=z),'11: still not verified after the refusals';
+ -- positive control: the same admin, same region, once DRIVER_VERIFY is granted
+ INSERT INTO public.admin_permission_grants(admin_id,permission,granted_by) VALUES(ua,'DRIVER_VERIFY',uo);
+ PERFORM set_config('request.jwt.claim.sub',ua::text,true);
+ PERFORM set_config('role','authenticated',true);
+ a:=public.review_driver_application(z,true,NULL);
+ ASSERT a->>'success'='true','11: approve works once DRIVER_VERIFY is granted: '||a::text;
+ PERFORM set_config('role','none',true);
+ ASSERT (SELECT is_verified FROM public.drivers WHERE id=z),'11: verified after the granted approval';
 END $$;
 
 SELECT '790 assertions passed; fixtures rolled back' AS result;

@@ -401,6 +401,51 @@ BEGIN
  PERFORM set_config('role','none',true);
 END $$;
 
+-- 13. grace and notice cover all three documents; offers return only when none is missing
+DO $$
+DECLARE
+ um uuid:=gen_random_uuid(); uo uuid:=gen_random_uuid(); m uuid; a jsonb; p text; n int; b text;
+BEGIN
+ INSERT INTO auth.users(id,email) VALUES(um,um::text||'@example.invalid'),(uo,uo::text||'@example.invalid');
+ INSERT INTO public.users(id,email,role,role_key) VALUES
+  (um,um::text||'@example.invalid','delivery',NULL),(uo,uo::text||'@example.invalid','owner','owner')
+  ON CONFLICT(id) DO UPDATE SET role=excluded.role,role_key=excluded.role_key;
+ UPDATE public.users SET user_type='delivery',verification_status='pending',account_status='active',status='active' WHERE id=um;
+ PERFORM set_config('request.jwt.claim.sub',um::text,true);
+ PERFORM set_config('role','authenticated',true);
+ a:=public.driver_complete_registration('Captain M','01077770006','motorcycle','TM1',NULL);
+ PERFORM set_config('role','none',true);
+ m:=(a->>'driver_id')::uuid;
+ -- verified before the rules, with no document at all
+ UPDATE public.drivers SET is_verified=true,verification_status='verified',accepts_deliveries=true,identity_grace_until=now()-interval '1 day' WHERE id=m;
+ n:=public.enforce_driver_identity_grace();
+ ASSERT n>=1,'13: enforcement ran';
+ ASSERT (SELECT identity_suspended_at IS NOT NULL AND NOT accepts_deliveries AND is_verified FROM public.drivers WHERE id=m),'13: suspended from offers, still verified';
+ SELECT body INTO b FROM public.notifications WHERE idempotency_key='driver_identity_suspended_790:'||m;
+ ASSERT b LIKE '%رخصة القيادة%' AND b LIKE '%رخصة المركبة%' AND b LIKE '%صورة البطاقة الشخصية%','13: the notice names all three missing documents: '||coalesce(b,'null');
+ -- uploads only the ID, the owner approves it: still missing licence and registration, so offers stay off
+ p:='driver_identity/'||m::text||'/a.jpg'; INSERT INTO storage.objects(bucket_id,name) VALUES('driver-documents',p);
+ INSERT INTO public.driver_documents(driver_id,doc_type,file_url,status) VALUES(m,'identity',p,'pending');
+ PERFORM set_config('request.jwt.claim.sub',uo::text,true);
+ PERFORM set_config('role','authenticated',true);
+ a:=public.admin_review_driver_identity(m,true,'29001012345603',NULL);
+ ASSERT a->>'success'='true','13: ID approved: '||a::text;
+ PERFORM set_config('role','none',true);
+ ASSERT public.driver_missing_documents_790(m)=ARRAY['driving_license','vehicle_registration'],'13: licence and registration still missing';
+ ASSERT (SELECT identity_suspended_at IS NOT NULL AND NOT accepts_deliveries FROM public.drivers WHERE id=m),'13: ID alone does not restore offers';
+ -- uploads the rest, the owner approves again: offers return
+ p:='driver_licenses/'||m::text||'/a.jpg'; INSERT INTO storage.objects(bucket_id,name) VALUES('driver-documents',p);
+ INSERT INTO public.driver_documents(driver_id,doc_type,file_url,status) VALUES(m,'driving_license',p,'pending');
+ p:='driver_vehicles/'||m::text||'/a.jpg'; INSERT INTO storage.objects(bucket_id,name) VALUES('driver-documents',p);
+ INSERT INTO public.driver_documents(driver_id,doc_type,file_url,status) VALUES(m,'vehicle_registration',p,'pending');
+ PERFORM set_config('request.jwt.claim.sub',uo::text,true);
+ PERFORM set_config('role','authenticated',true);
+ a:=public.admin_review_driver_identity(m,true,'29001012345603',NULL);
+ ASSERT a->>'success'='true','13: ID approved again: '||a::text;
+ PERFORM set_config('role','none',true);
+ ASSERT (SELECT identity_suspended_at IS NULL AND accepts_deliveries AND identity_grace_until IS NULL FROM public.drivers WHERE id=m),'13: nothing missing, offers restored';
+END $$;
+
 SELECT '790 assertions passed; fixtures rolled back' AS result;
 
 ROLLBACK;

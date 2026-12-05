@@ -109,6 +109,7 @@ DROP FUNCTION IF EXISTS public.admin_record_driver_background_check(uuid,text,te
 DROP FUNCTION IF EXISTS public.driver_approval_documents_ready(uuid);
 DROP FUNCTION IF EXISTS public.admin_driver_document_gaps_790();
 DROP FUNCTION IF EXISTS public.driver_missing_documents_790(uuid);
+DROP FUNCTION IF EXISTS public._driver_missing_docs_ar_790(text[]);
 DROP FUNCTION IF EXISTS public._driver_admin_gate_790(uuid);
 DROP FUNCTION IF EXISTS public._driver_identity_on_file(uuid);
 DROP FUNCTION IF EXISTS public._driver_adopt_work_request_id(uuid);

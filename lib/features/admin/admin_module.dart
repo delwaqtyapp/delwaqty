@@ -42,6 +42,7 @@ import 'package:delwaqty/features/admin/presentation/widgets/admin_permission_ga
 import 'package:delwaqty/features/admin/presentation/pages/admin_commission_management_page.dart';
 import 'package:delwaqty/features/admin/presentation/pages/admin_provider_pricing_page.dart';
 import 'package:delwaqty/features/admin/presentation/pages/admin_approvals_center_page.dart';
+import 'package:delwaqty/features/admin/presentation/pages/admin_offers_approval_page.dart';
 import 'package:delwaqty/features/admin/presentation/pages/admin_quick_actions_page.dart';
 import 'package:delwaqty/features/admin/presentation/pages/admin_profile_page.dart';
 import 'package:delwaqty/features/admin/presentation/pages/admin_hierarchy_page.dart';
@@ -283,6 +284,11 @@ class AdminModule extends FeatureModule {
           path: 'approvals',
           pageBuilder: (context, state) =>
               _adminPage(const AdminApprovalsCenterPage()),
+        ),
+        GoRoute(
+          path: 'offers-approval',
+          pageBuilder: (context, state) =>
+              _adminPage(const AdminOffersApprovalPage()),
         ),
         GoRoute(
           path: 'complaints',

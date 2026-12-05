@@ -1,12 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
+import 'package:delwaqty/core/theme/app_spacing.dart';
+import 'package:delwaqty/core/theme/app_text_styles.dart';
 import 'package:delwaqty/features/_shared/campaigns/domain/entities/campaign.dart';
 import 'package:delwaqty/features/_shared/campaigns/domain/entities/managed_campaign.dart';
 import 'package:delwaqty/features/_shared/campaigns/presentation/campaign_providers.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 
 /// Displays a signed thumbnail for a campaign banner image path.
+///
+/// A missing image shows a neutral brand-tinted glass placeholder, never a
+/// flat grey tile and never an emoji.
 class CampaignBannerThumbnail extends ConsumerWidget {
   const CampaignBannerThumbnail({
     super.key,
@@ -31,7 +36,7 @@ class CampaignBannerThumbnail extends ConsumerWidget {
       data: (url) {
         if (url == null || url.isEmpty) return _placeholder(context);
         return ClipRRect(
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
           child: Image.network(
             url,
             width: width,
@@ -47,17 +52,19 @@ class CampaignBannerThumbnail extends ConsumerWidget {
   }
 
   Widget _placeholder(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
     return Container(
       width: width,
       height: height,
       decoration: BoxDecoration(
-        color: colorScheme.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(10),
+        color: AppColors.brandPurple.withValues(alpha: 0.1),
+        borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
+        border: Border.all(
+          color: AppColors.brandPurple.withValues(alpha: 0.25),
+        ),
       ),
-      child: Icon(
+      child: const Icon(
         Icons.view_carousel_rounded,
-        color: colorScheme.onSurfaceVariant,
+        color: AppColors.brandPurple,
       ),
     );
   }
@@ -77,16 +84,12 @@ class CampaignStatusBadge extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
       decoration: BoxDecoration(
         color: color.withValues(alpha: 0.14),
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(AppSpacing.radiusXxl),
         border: Border.all(color: color.withValues(alpha: 0.35)),
       ),
       child: Text(
         label,
-        style: TextStyle(
-          color: color,
-          fontSize: 12,
-          fontWeight: FontWeight.w600,
-        ),
+        style: AppTextStyles.labelMedium.copyWith(color: color),
       ),
     );
   }
@@ -96,9 +99,9 @@ class CampaignStatusBadge extends StatelessWidget {
       case CampaignStatus.published:
         return (l10n.active, AppColors.successLight);
       case CampaignStatus.pendingReview:
-        return (l10n.pendingReview, AppColors.warningLight);
+        return (l10n.pendingReview, AppColors.warningTextLight);
       case CampaignStatus.paused:
-        return (l10n.inactive, Colors.orange);
+        return (l10n.inactive, AppColors.warningLight);
       case CampaignStatus.approved:
         return (l10n.statusApproved, AppColors.infoLight);
       case CampaignStatus.rejected:
@@ -108,11 +111,11 @@ class CampaignStatusBadge extends StatelessWidget {
           AppColors.errorLight,
         );
       case CampaignStatus.draft:
-        return (l10n.draft, Colors.blueGrey);
+        return (l10n.draft, AppColors.textMuted);
       case CampaignStatus.scheduled:
       case CampaignStatus.expired:
       case CampaignStatus.archived:
-        return (status.dbName, Colors.grey);
+        return (status.dbName, AppColors.textMuted);
     }
   }
 }
@@ -138,7 +141,7 @@ class CampaignScopeBadge extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
       decoration: BoxDecoration(
         color: color.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(AppSpacing.radiusXxl),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -151,14 +154,7 @@ class CampaignScopeBadge extends StatelessWidget {
             color: color,
           ),
           const SizedBox(width: 4),
-          Text(
-            label,
-            style: TextStyle(
-              color: color,
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
+          Text(label, style: AppTextStyles.labelMedium.copyWith(color: color)),
         ],
       ),
     );

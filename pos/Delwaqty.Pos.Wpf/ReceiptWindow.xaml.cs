@@ -57,16 +57,32 @@ namespace Delwaqty.Pos.Wpf
 
         private void Print_Click(object sender, RoutedEventArgs e)
         {
-            try
+            PrintReceipt();
+        }
+
+        /// <summary>
+        /// No print dialog on the sale path: the printer was chosen once and is
+        /// remembered, and the paper is the 80mm roll. The dialog only comes back
+        /// when this device has no printer saved, or the saved one is gone.
+        /// </summary>
+        private void PrintReceipt()
+        {
+            string error;
+            var outcome = ReceiptPrinter.Print(this, BuildPaper, "Delwaqty Cashier receipt", out error);
+            if (outcome == PrintOutcome.Failed)
             {
-                var dlg = new PrintDialog();
-                if (dlg.ShowDialog() != true) return;
-                dlg.PrintVisual(BuildPaper(dlg.PrintableAreaWidth), "Delwaqty Cashier receipt");
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show(this, "تعذرت الطباعة: " + ex.Message, "الإيصال",
+                MessageBox.Show(this, "تعذرت الطباعة: " + error, "الإيصال",
                     MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+        }
+
+        /// <summary>Change the printer between sales, not in the middle of one.</summary>
+        private void Printer_Click(object sender, RoutedEventArgs e)
+        {
+            if (ReceiptPrinter.Choose(this))
+            {
+                MessageBox.Show(this, "تم اختيار الطابعة: " + ReceiptPrinter.SavedName(), "الطابعة",
+                    MessageBoxButton.OK, MessageBoxImage.Information);
             }
         }
 
@@ -76,7 +92,15 @@ namespace Delwaqty.Pos.Wpf
         /// </summary>
         private FrameworkElement BuildPaper(double printableWidth)
         {
-            var panel = new StackPanel { Margin = new Thickness(8), Width = printableWidth };
+            // Width on a WPF element excludes its margin, so both sides come off the
+            // page first; the extra 2 DIP is slack for the last column's rounding.
+            var available = Math.Max(120.0, printableWidth - 18);
+            var panel = new StackPanel
+            {
+                Margin = new Thickness(8),
+                Width = available,
+                HorizontalAlignment = HorizontalAlignment.Center,
+            };
 
             var logo = HeaderImage();
             string firstLine = null, restText = _receipt;
@@ -110,12 +134,41 @@ namespace Delwaqty.Pos.Wpf
             {
                 Text = restText,
                 FontFamily = new FontFamily("Courier New"),
-                FontSize = 13,
+                FontSize = FittedFontSize(available),
             });
 
             panel.Measure(new Size(printableWidth, double.PositiveInfinity));
             panel.Arrange(new Rect(panel.DesiredSize));
             return panel;
+        }
+
+        /// <summary>
+        /// The size at which ReceiptBuilder's 42 columns fit the paper. 13pt overflows a
+        /// 72mm printable area and every line wraps, which is what made a printed receipt
+        /// hard to read next to the screen. Measured once at 100pt, then scaled.
+        /// </summary>
+        private double FittedFontSize(double available)
+        {
+            const double probe = 100.0;
+            var family = new FontFamily("Courier New");
+            double measured;
+            try
+            {
+                var text = new FormattedText(
+                    new string('0', Delwaqty.Pos.Core.Sales.ReceiptBuilder.Width),
+                    System.Globalization.CultureInfo.InvariantCulture,
+                    FlowDirection.LeftToRight,
+                    new Typeface(family, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal),
+                    probe,
+                    Brushes.Black,
+                    VisualTreeHelper.GetDpi(this).PixelsPerDip);
+                measured = text.WidthIncludingTrailingWhitespace;
+            }
+            catch
+            {
+                measured = Delwaqty.Pos.Core.Sales.ReceiptBuilder.Width * 0.6 * probe;
+            }
+            return Delwaqty.Pos.Core.Printing.RollPaper.FitFontSize(available, measured, probe, 13.0);
         }
 
         /// <summary>The header picture for the chosen mode: same slot and size for both logos, none for 'none'.</summary>

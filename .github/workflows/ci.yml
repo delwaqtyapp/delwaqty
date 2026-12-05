@@ -105,6 +105,9 @@ jobs:
         run: |
           python3 tool/check_rollback_sql.py --self-test
           python3 tool/check_rollback_sql.py
+          # Parsing is not completeness: 749's rollback parsed fine and still
+          # left a cron job and a trigger pointing at dropped functions.
+          python3 tool/check_rollback_coverage.py
   test:
     name: Test
     runs-on: ubuntu-latest

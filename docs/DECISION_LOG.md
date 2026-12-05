@@ -1,3 +1,9 @@
+<!-- FROZEN ARCHIVE — ADRs 1-168. DO NOT APPEND OR EDIT.
+New decisions go in docs/adr/ADR-NNN.md (one file per ADR, bare-number
+filename). Corrections only by a superseding ADR in docs/adr/, never by
+editing this file. Narrow exception: security redaction of a leaked
+secret, by the security track, logged in the Review Guard log.
+Convention: docs/adr/README.md. -->
 # Architectural Decision Log
 
 This document records significant architectural decisions made during the development of Delwaqty. Each decision includes context, rationale, and consequences.
@@ -4744,87 +4750,110 @@ Round 4 (live 2026-12-04) proved any participant could silently reopen a closed 
 
 ---
 
-## ADR-145: Receiving-wallets screen redesign (owner-flagged)
+## ADR-168: Merchant↔Captain Chat + Delivery-Price Agreement (migration 706)
 
-## Context
+**Date:** 2026-12-04
+**Status:** Accepted
+**Deciders:** Merchant-captain-chat build team (gaps/features coordinator)
 
-The owner flagged the admin receiving-wallets screen on 2026-12-04 with
-three phone screenshots: a duplicated title, a technical UUID field, the
-method type in English (`bank_transfer`), a messy layout with the mascot
-art crowding the dialog, and empty grey fields with no guidance. The
-screen also blocks the owner's own pending step: adding the platform
-receiving accounts (InstaPay + Vodafone Cash) so top-ups can show them.
+### Context
+Owner decision 2026-12-04 08:00 EET: the merchant and the captain agree on the delivery price BEFORE the bill is shown to the customer. No merchant↔captain chat exists today; the bill is currently shown at checkout with the merchant's delivery fee (`create_order` sets `delivery_fee = merchants.delivery_fee`). Round 4 also found a captain can NEVER carry two orders (the `driver_busy` check in `accept_ride_request` (217) and the busy-driver exclusion in `_dispatch_delivery_internal` (baseline)), despite the owner's YES to multi-order carrying from the same merchant. Delivery price is fixed at 15 EGP platform-wide, with an owner setting to enable automatic pricing from Google or set the price manually.
 
-Two dialogs live on this page, and the owner tapped the wrong one: the
-owner-only platform dialog hides behind a small icon button, while the
-prominent "+ المحفظة" button opens the per-region wallet dialog (UUID
-field, free-text method defaulting to `bank_transfer`). The empty states
-also showed the wrong message: the success text "تمت إضافة حساب الاستلام"
-on an empty list. Regional list rows showed the raw region UUID and the
-raw method code.
+### Decision
+- **Channel: per-order room, `room_type='order'`, new `order_chat_kind='merchant_driver'`**, participants = merchant owner + assigned captain (the customer is NOT a participant). This reuses the whole 521 order-chat machine (close rules, unique index, guard trigger, sender-role clamp 620, room page, realtime, 619 notify trigger — all participant-gated, so the customer is excluded by construction). A per-(merchant, captain) pair room was rejected: the agreement is per order, and one room per order keeps close/rating semantics identical to the other order chats.
+- **Agreement state on `orders`**: `delivery_price_status` pending → proposed → agreed, plus proposed/agreed price, time and actor. `create_order` is NOT changed: before agreement the stored total is internal only and the customer never sees a delivery-inclusive bill. On accept, `delivery_fee` becomes the agreed price plus the preserved server surcharge (multi-store +5, 673) and `total_amount` is recomputed exactly as `create_order` computes it; the linked rides' fare follows.
+- **Platform setting on `platform_settings` (672 pattern)**: `delivery_pricing_mode` manual (default) / `google_auto`, `manual_delivery_price_egp` default 15, setter RPC + guard trigger requiring SETTINGS_EDIT at platform scope. Manual mode resolves the price server-side (any client price ignored). Google-auto mode: the merchant app prices the merchant→customer road distance with the existing Google Directions API (`MapsService.getRoute`) + the existing `estimate_delivery_fee('food_delivery', …)`; the server validates the proposed price against its own haversine estimate (band: estimate .. 3× estimate, 0..500 EGP), because the database cannot call Google and a client price must never be trusted alone.
+- **Pickup guard (backward-compatible — UI review fix on #516)**: `start_trip` (614 body) returns `PRICE_NOT_AGREED` only while a price proposal is outstanding (status `proposed`), so no bill can be collected unagreed once the merchant has proposed. Orders with no proposal yet (`pending`) pick up exactly as before 706, so the existing captain flow keeps working until the agreement UI lands. Backfill: orders already past the agreement point (captain assigned, or status ready/picked_up/in_transit/delivered) start agreed at their stored fee, so in-flight orders are never blocked.
+- **Multi-order**: the busy exclusion and the `driver_busy` check now only block when the other active ride belongs to a DIFFERENT merchant (or to no merchant, e.g. courier — courier rides stay single). Same-merchant rides are capped at 3 active at once. Reassignment resets an agreed price to proposed (the new captain must accept); the platform price itself stands.
+- **Agreed is final**: no re-propose after agreement (a later owner price change applies to new proposals only).
 
-## Decision
+### Rationale
+- Per-order rooms keep every existing order-chat guarantee (close on delivered+rated, 1-day auto-close, driver-swap on reassignment, phone hiding) without a second lifecycle.
+- Not touching `create_order` avoids re-verifying the money-critical checkout path; once the merchant proposes, the pickup guard blocks until the captain accepts, so a proposed price can never be collected unagreed. Before any proposal exists, pickup proceeds on the stored fee exactly as before 706.
+- The Google-auto band (estimate .. 3×) accepts real road distance (always ≥ straight line) while bounding a forged price; the 0..500 cap mirrors the 465 delivery-pricing bounds.
+- The 3-ride cap bounds a captain accumulating same-merchant orders while still allowing the owner's "more than one" case.
 
-- Both add dialogs become bottom sheets, following the app's own
-  `RegionPickerSheet` idiom: drag handle, title row with close, form,
-  V2-gradient primary button (`brandGradientStart → brandGradientEnd`,
-  `radiusButton`, `shadowGlow`).
-- Platform sheet: method dropdown (InstaPay / Vodafone Cash, Arabic
-  labels); only the number field the selected method needs is shown
-  (account number for InstaPay, wallet number for Vodafone Cash); every
-  field carries a short example hint; an empty display name or a missing
-  receiving number shows a message instead of silently doing nothing.
-- Regional sheet: the UUID text field is gone — the region is picked by
-  NAME with the established `RegionPickerSheet`, scoped to the admin's own
-  regions (`adminRegionScopeProvider` / `adminScopeRootsProvider`) and
-  auto-selected when the admin has exactly one region; method is a
-  dropdown with Arabic labels for all three methods.
-- Page: for the owner, the platform add becomes the prominent extended
-  button and the regional add becomes the small secondary one (the
-  hierarchy was backwards); the second section is retitled "محافظ استلام
-  المناطق" (it duplicated the page title "حسابات الاستلام"); method codes
-  render as Arabic labels in both lists; regional rows show the region
-  NAME (via `regionByIdProvider`) instead of the raw UUID; empty states
-  carry the correct message plus an Add action.
-- Rows migrate from `PremiumCard` to `GlassCard` (radius 24) per
-  proposal 1; all text uses `AppTextStyles`, all radii/colors use
-  `AppSpacing`/`AppColors` tokens; `design_guard` counts do not rise.
-- No RPC or data-model change: the same `ownerCreateReceivingAccount` /
-  `admin_create_receiving_wallet` calls with the same parameters. The
-  number field a method does not need is sent as an empty string, exactly
-  as today when the user leaves it blank.
+### Consequences
+- Migration 706 (+ pgTAP test + rollback + ci.yml line). Follow-up PRs: chat UI, price-agreement UI + admin setting, customer status strings + bill gating.
+- Review round 2 (2026-12-04): the pickup guard was narrowed from "not agreed" to "proposal outstanding" (UI NO-GO fix), and the pgTAP fixture now inserts the `drivers` rows before the `orders` rows (the `orders_driver_id_fkey` is not deferrable, so the old order failed CI with exit code 3). ADR renumbered 138 → 139 → 168: #514 took ADR-138 on master; master's ADR-139 (Unified design, Batch 1) merged first.
+- The chat pagination 50-message cap (Round 4) is a separate gaps item; this chat reuses the same data source and inherits its fix.
+- The auto-price formula depends on an active `delivery_pricing` row for `food_delivery`; without one, auto proposals fail closed with `PRICING_UNAVAILABLE`.
 
-## Rationale
 
-- A UUID is not something a person can type; a region must be picked by
-  name from the admin's own scope. A free-text method field invites raw
-  codes (`bank_transfer`) into the database; a dropdown with Arabic labels
-  cannot.
-- Showing both number fields and letting the user guess which one matters
-  was the core confusion; showing exactly one per method removes the
-  question by construction.
-- The prominent button must open the dialog the owner actually needs;
-  the regional dialog stays available as the secondary action.
-- The top-up receiving-card display bug (the card never shows) is NOT
-  fixed here — it lives in `wallet_topup_page.dart` and belongs to the
-  gaps track; this PR touches only the admin page.
+---
 
-## Consequences
+## ADR-143: Demo-shop removal tool — owner-only flag + complete purge
 
-- The owner can add the two platform receiving accounts from his phone
-  without guessing any field; region admins pick regions by name.
-- If the admin-scope RPC fails while opening the regional sheet, the
-  region picker fails closed (nothing selectable) instead of letting the
-  admin type an arbitrary UUID; the page refresh button reloads the scope.
-- 12 new l10n keys (hints, validation messages, empty-state messages,
-  section title). `flutter gen-l10n` must run and the regenerated
-  `app_localizations*.dart` files must be committed in the same PR.
-- A new widget golden (`admin_receiving_wallets_add_platform_ar.png`) is
-  generated and reviewed before merge.
+**Date:** 2026-12-04
+**Status:** Accepted
+**Deciders:** Decided-items build team (owner decision 2026-12-04 08:01 EET; R4-08 coordinates)
 
-## Deletion classification (§12.1)
+### Context
+The owner will clean the demo shops himself from the owner account when real operation starts — the tool must exist; nothing is deleted now. The old `admin_delete_merchant` (523) only deletes a shop with no dependents: it raises `merchant_has_dependents` for any shop with orders and only disables ordered products. There is no demo flag anywhere, and no complete purge exists. Round 4 finding R4-08 (test products visible in the public catalog) coordinates with this tool: the tool is the removal half; catalog visibility of test data is a separate item, not this PR.
 
-- No shared component is deleted. `PremiumCard` and the deprecated
-  `PremiumEmptyState` stay in the repo for their other callers; this page
-  only stops using them. The old `AlertDialog` code in this file is
-  replaced, not deleted as a shared component.
+Update (2026-12-05, scope resolution 01:31 EET): Owner decision D-84 (2026-12-04 18:30:15 EET «اعمل الاختيارين»): demo-shop removal offers BOTH a reversible hide (with restore) and a permanent delete (type-the-shop-name). The hide half lives IN migration 726 before #571 merges — no separate hide migration number, no separate ADR.
+
+### Decision
+- **A demo flag, not a free-form delete.** Migration 726 adds `merchants.is_demo` (boolean, DEFAULT false). Only a flagged shop can be purged; `admin_set_merchant_demo()` (owner-only) marks/unmarks. The flag does not leak to the public catalog: `merchants_public` is an explicit-column view and does not select it, and `admin_list_merchants` returns `SETOF merchants` (`m.*`), so the flag flows to the admin list with no RPC change.
+- **Owner-only purge with four guards.** `admin_purge_demo_merchant(p_merchant_id, p_confirm_name)` refuses (never half-deletes) unless: the caller is the platform owner (`_is_owner_uid`); the shop is flagged demo (`NOT_DEMO`); the typed name equals the shop name exactly (`CONFIRM_MISMATCH`); no live orders (`LIVE_ORDERS`: pending/confirmed/preparing/ready/delivering); no approved payout request (`APPROVED_PAYOUT`); no `wallet_transactions` referencing a shop order or one of its refund requests (`WALLET_MOVEMENT`). The purge deletes the merchant row and everything shop-scoped — products (+ modifiers, inventory, favorites, POS stock moves and price history), offers, coupons, branches, categories, zones, hours, settings, profiles, reservations, reviews, POS sales, ledger, payout requests, and its orders (+ items, tracking, dispatch, refunds, payments, commissions, chat rooms/messages, incidents, handoff challenges, obligations, rides, delay events, driver earnings, edit/refusal events, complaints). The delete order follows the real FK graph (NO ACTION constraints on `delivery_incidents`, `driver_delay_events`, `driver_earnings`, `order_edit_events`, `refusal_events`, `order_dispatch`, `merchant_ledger`, `merchant_payout_requests`, `pos_sales`, `coupons`, `orders` and `pos_stock_moves` / `pos_price_history` product links were all checked; CASCADE/SET NULL links need no handling). A driver whose current delivery is a shop ride keeps their driver row — only the pointer is cleared. The answer reports per-table counts and an audit row is written.
+- **Money history is never rewritten.** The `WALLET_MOVEMENT` guard is the line: a purge deletes shop ledger/commission rows (shop-scoped test data), but the moment a wallet transaction touches a shop order or refund, the purge refuses and finance reviews by hand. An approved payout likewise blocks it. Pending/rejected payout requests are deleted with the shop (requests, not money moved).
+- **Left alone on purpose.** The merchant owner's user row (they may own other shops); per-user notifications (jsonb order references, not shop data); storage files (product images, logos) — a storage cleanup is a follow-up, the DB purge does not delete bucket objects.
+- **Admin UI (owner-gated, server-enforced).** The merchants list shows a demo badge; the tile menu gains mark/unmark demo and, for demo shops, "Remove demo shop completely", which opens a type-the-shop-name confirm dialog. Non-owners never see the actions (`adminIsOwnerProvider`); the RPCs re-check anyway.
+- **Small decision, this team:** the `is_demo` flag is NOT added to the `merchants_guard_sensitive_fields` block list. The merchants UPDATE policy already limits direct table writes to the shop's own owner, and marking alone is harmless — the purge still needs the platform owner. Touching a pinned security function (673's md5 pin) for a non-critical flag was judged not worth the re-pin obligation; the RPC is the enforcement point.
+- **Hide is a second, independent flag, not un-setting `is_demo`.** Migration 726 also adds `merchants.is_demo_hidden` (boolean NOT NULL DEFAULT false). No backfill — every existing demo shop starts visible. Hiding cannot reuse `admin_set_merchant_demo`: that flag means "is a demo shop", not "is hidden from customers"; un-setting it would un-demo the shop and lose the restore path. Hiding is a second flag on the same row.
+- **Read path (customers):** `merchants_public` excludes hidden demo shops (`AND NOT (is_demo AND is_demo_hidden)` in the view WHERE), so a hidden shop disappears from browse/search/storefront exactly like a deleted one — but the row survives and restore brings it back. The view does NOT select the flag; customers never see it. The view definition is 673's pinned live shape (526 `busy_until` expression + `fulfillment_type`) plus the hide WHERE term only, guarded by a drift gate that aborts unless the current view is that shape.
+- **Read path (owner):** `admin_list_merchants` returns `SETOF merchants` (`m.*`, 371), so `is_demo_hidden` flows to the admin list with no RPC change — verified against 371 at build time. The owner dashboard splits visible / hidden on it.
+- **Write path:** `admin_hide_demo_merchant(p_merchant_id)` / `admin_restore_demo_merchant(p_merchant_id)`, owner-only, reusing 726's VERIFIED owner check `public._is_owner_uid(v_uid)` (the P5 draft's `public.is_owner(auth.uid())` was an unverified placeholder and is NOT used anywhere in 726). Guards: `FORBIDDEN` (non-owner), `NOT_DEMO` (not a demo shop — a missing row also answers `NOT_DEMO`, there is nothing to hide or restore), `ALREADY_HIDDEN` (hide twice), `NOT_HIDDEN` (restore a visible shop). An audit row is written on every hide/restore (`DEMO_SHOP_HIDDEN` / `DEMO_SHOP_RESTORED`).
+- **Separation:** hiding never purges (no row deletion, no cascade); purging a hidden shop is allowed (purge guards unchanged — a hidden shop is still a demo shop); a purged shop can never be restored.
+- **Alternatives considered (hide = unset `is_demo` / hide = overload `status` / client-side-only hide):** all rejected, per the P5 ADR-TBD-demo-shop-hide draft — un-setting `is_demo` loses the demo list and the purge guards; `status` drives the real-shop lifecycle; customers read `merchants_public` directly, so a client-side filter would not hide the shop from anyone.
+
+### Rationale
+- A flag plus a guarded purge is the only safe shape for a destructive tool: the owner marks what is demo, types the name to confirm, and the server refuses every ambiguous case instead of deleting around it.
+- Deleting orders (rather than leaving them dangling, as 523 does) is what "completely" means: a demo shop's test orders, rides and commissions must not survive as ghost rows in the dashboard, finance screens and the public catalog.
+- The wallet guard exists because wallet transactions carry a `balance_after` chain (410): deleting a transaction row would silently falsify a customer's wallet history. Refusing is the only correct behaviour.
+
+### Consequences
+- Migration 726 + rollback + pgTAP test `726_demo_shop_removal_test.sql` (registered in `ci.yml` after the 676 line). The test covers every guard (FORBIDDEN / NOT_DEMO / CONFIRM_MISMATCH / LIVE_ORDERS / APPROVED_PAYOUT / WALLET_MOVEMENT), the full purge with counts, and that the owner user row and the driver row survive.
+- New Dart: `setMerchantDemo` / `purgeDemoMerchant` in the admin repository (domain + data + service, owner-gated in the service too), demo badge + menu + dialogs in `admin_merchants_page.dart`, 10 new l10n keys (EN + AR, hand-added to the generated files following the 682 pattern — no flutter CLI on this VM to regenerate).
+- Known limits: storage files are orphaned by the purge (follow-up storage cleanup); a shop with wallet movements or an approved payout cannot be purged until finance clears it by hand; nothing is deleted by this PR itself — the tool only exists until the owner uses it.
+
+- Migration 726 + rollback + pgTAP test `726_demo_shop_removal_test.sql` now cover BOTH halves. The test gains section I (18 asserts): column exists / NOT NULL / default false / no backfill; FORBIDDEN for a non-owner hide/restore; NOT_DEMO for non-demo and missing shops; hidden shop absent from `merchants_public` but present in `admin_list_merchants` with `is_demo_hidden` true; ALREADY_HIDDEN; restore returns the shop to `merchants_public`; NOT_HIDDEN; purge of a hidden shop succeeds and restore afterwards refuses (NOT_DEMO).
+- New Dart (already in the P5 package): `hideDemoMerchant` / `restoreDemoMerchant` in `demo_shop_removal_api.dart` call `admin_hide_demo_merchant` / `admin_restore_demo_merchant`; until 726 is merged + applied the calls throw and the UI leaves the row + counter unchanged (by design). The purge half needs only 726.
+
+
+
+---
+
+## ADR-165: Admin hierarchy enforcement — per-permission appointment rights (migration 744)
+
+**Date:** 2026-12-04
+**Status:** Accepted
+**Deciders:** hierarchy-enforcement track (Decision Team DT-09)
+
+### Context
+Three gaps in the admin hierarchy (ledger D-62, D-63, D-71). First, holding a delegable permission implied being able to grant it: there was no separate, owner-controlled record of who may grant which code, so appointment rights passed down the chain in effect (G3). Second, `_admin_exec_create` checked region containment, not level: a governorate admin could create an admin in a village region directly, skipping the markaz, and could name a different supervisor inside his branch (G1). Third, nothing stopped an appointer granting a subordinate a permission set equal to his own, and nothing enforced the finance-admin role shape — a finance-code holder could also hold (and grant) other codes (G2, G5). Owner-only codes could not be granted by any delegate at all, but D-63/D-71 require that a supervisor the owner explicitly authorises CAN grant the finance-admin permission via Settings (G4). The 49-code vocabulary is unchanged; no new permission codes.
+
+### Decision
+- **New table `admin_appointment_grants`** (`admin_id`, `permission`, `region_id` NULL = everywhere in the admin's scope, `granted_by`, `granted_at`). Uniqueness is a unique expression index `uni_admin_appt_grant` on `(admin_id, permission, COALESCE(region_id, nil-uuid))` — no primary key on an expression (Postgres ERROR 42809, 603 pattern). RLS ENABLED + FORCED; INSERT/UPDATE/DELETE revoked from authenticated/PUBLIC/anon; SELECT policy: the owner sees all rows, an admin sees only his own rows (the appointment screen reads this table).
+- **Owner-only writes.** New RPCs `grant_appointment_right(uuid, text, uuid DEFAULT NULL)` / `revoke_appointment_right(uuid, text, uuid DEFAULT NULL)` — `SECURITY DEFINER`, forbidden (42501) unless `auth.uid()` is the owner, writing audit rows `ADMIN_APPOINTMENT_RIGHT_GRANTED` / `ADMIN_APPOINTMENT_RIGHT_REVOKED`. A delegate can never create an appointment-grant row, so appointment rights never transfer (R2, D-62). `grant_admin_permission` never touches the table.
+- **Backfill (in the migration, explicit and auditable).** Every active admin holding an EXPLICIT grant of a delegable code gets the matching appointment-grant row, region-scoped as the grant is, with `granted_by` = the owner. This preserves exactly today's behaviour for the 24 delegable codes — nobody's existing workflow breaks on apply day — while making the rights explicit, per-permission, and owner-revocable from then on. No backfill for owner-only codes: the owner grants those rights deliberately afterwards (e.g. a supervisor gets the finance-admin grant right).
+- **R1 — grant authority (D-71).** In `grant_admin_permission`, a non-owner grantor must hold an `admin_appointment_grants` row for (grantor, P) with region NULL or covering the target region (`_region_within`). Holding P stays as a second, separate condition: you cannot grant a code you do not hold, but holding it is no longer sufficient. Owner path unchanged.
+- **R3 — strictly below, one level (D-71).** In `_admin_exec_create`, for a non-owner actor the target region (when given) must be a DIRECT CHILD of one of the actor's assigned regions (`regions.parent_region_id` = an assigned region). Governorate → markaz → village falls out of the tree; skipping a level, a peer region, and the actor's own region are refused. Owner exempt. Region-less creates stay owner-only, as today.
+- **R4 — supervisor is the appointer (D-62).** In `_admin_exec_create`, for a non-owner actor `p_supervisor_id` must be NULL or the actor himself. Owner exempt. The supervisor can be reassigned afterwards through the existing owner-gated `change_admin_supervisor` path.
+- **R5 — strictly fewer permissions (D-62).** In `grant_admin_permission`, refuse the grant if, after it, the target's EXPLICIT permission-code set would be a superset of (or equal to) the grantor's explicit code set. Explicit grants only (the default matrix does not count — 649/658 precedent). Owner exempt.
+- **R6 — finance-admin role shape (D-63).** Helper `_finance_admin_code(text)` names the five finance-admin codes: `FINANCIAL_VIEW`, `FINANCIAL_SETTLEMENT_APPROVE`, `FINANCIAL_TOPUP_APPROVE`, `FINANCIAL_WALLET_MANAGE`, `FINANCIAL_COLLECT`. In `grant_admin_permission`, refuse a finance code to a target holding any non-finance code, and refuse a non-finance code to a target holding any finance code — a finance admin holds ONLY finance codes. Owner exempt (owner can compose anything; the UI warns). `PLATFORM_REVENUE` is NOT in the bundle (the owner's revenue view stays owner-only, DT-07). A finance admin appoints nobody: he holds no appointment-grant rows for anything (R1 + no backfill for finance codes + the owner simply never grants him one), and R3/R4 would refuse his creates anyway, since he holds no `ADMIN_CREATE` grant and no appointment rights.
+- **Mechanics.** Anchor patches (649/658/676 pattern): each patch aborts unless its anchor occurs exactly once and the 744 marker is absent (re-runnable no-op); no top-level BEGIN/COMMIT in the migration. Rollback strips the three patch blocks, drops the RPCs, the helper and the table (the backfill rows go with the table), and restates the ACLs.
+
+### Rationale
+- Appointment authority must be a fact the owner wrote, not a side effect of holding a code: per-permission, per-admin, owner-sourced rows make it visible on the appointment screen and revocable without touching the admin's own permissions.
+- The backfill (rather than a cold start) keeps apply day behaviour-preserving: every grant a delegate could make the day before, he can still make the day after — now backed by an explicit row the owner can see and revoke.
+- Level, supervisor, and set-size are enforced in the execs, not the UI: the UI reflects the rules (direct-child regions only, appointer as supervisor) but the server refuses otherwise, so no client can bypass them.
+- The finance-admin shape is enforced at grant time in both directions, so a finance admin can never accumulate a mixed set through any sequence of grants.
+
+### Consequences
+- A delegate without an appointment row for P cannot grant P, even though he holds P; the owner grants/revokes rights through `grant_appointment_right` / `revoke_appointment_right` (Settings → appoint-admin screen).
+- A regional admin creates admins exactly one level below himself, with himself as supervisor; skipped-level, peer-region, and own-region creates are refused (42501).
+- No appointee can end up with a permission set equal to or larger than the grantor's; a finance admin holds only the five finance codes.
+- Files: `supabase/migrations/744_admin_appointment_grants.sql`, `supabase/rollback/744_admin_appointment_grants_rollback.sql`, `supabase/tests/744_admin_appointment_grants_test.sql` (41 labelled checks: structure, owner-only RPCs, no direct writes, R1, owner controls, R5, R6, R3/R4 creates, RLS SELECT, backfill-query proof), `ci.yml` (one test line after the 708 line).
+- Apply: by the DB holder, after merge, single transaction + ledger row, postcheck (674/675 pattern). Apply after 675; no dependency on 676. H2 (745) applies after 676.
+- The pgTAP backfill section proves the backfill QUERY correct by re-running it against fixture grants; it cannot prove the apply-time run, because the test's fixtures post-date the apply.

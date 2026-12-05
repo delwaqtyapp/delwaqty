@@ -51,7 +51,14 @@ BEGIN
   UPDATE public.commission_rules SET is_active = false
    WHERE entity_type = 'account_type' AND entity_key IN ('merchant','driver','provider');
 
-  -- ── N5a: flagged sale, still no rule → backfill reports still_missing ──
+  -- ── N5a: a historical sale with no commission row → backfill reports still_missing ──
+  -- 888: a sale recorded now settles at the owner's stated 3% at level default,
+  -- so the till no longer produces a commission_missing sale. The backfill
+  -- exists for the rows recorded before that fallback, so the fixture states
+  -- which world it is describing and builds the historical one on purpose:
+  -- the sale, no commission row, and the COMMISSION_MISSING audit entry the
+  -- old till wrote. The sale call itself is still asserted, to pin that the
+  -- new behaviour is the default rate and not a flag.
   PERFORM set_config('request.jwt.claim.sub', mo::text, true);
   PERFORM set_config('role','authenticated',true);
   v_r := public.cashier_sync_push(m1, jsonb_build_array(
@@ -60,8 +67,15 @@ BEGIN
         'items', jsonb_build_array(jsonb_build_object('product_id',NULL,'qty',2,'unit_price',10,'name','X','discount_amount',0,'is_weight_based',false)),
         'payments', jsonb_build_array(jsonb_build_object('method','cash','amount',20))))));
   PERFORM set_config('role','none',true);
-  ASSERT (v_r->'results'->0->>'commission_missing')::boolean IS TRUE, '607 setup: sale not flagged: ' || v_r::text;
+  ASSERT (v_r->'results'->0->>'ok')::boolean IS TRUE, '607 setup: sale failed: ' || v_r::text;
+  ASSERT (v_r->'results'->0->>'commission_missing')::boolean IS FALSE,
+    '607 setup: a sale recorded now must settle at the default rate, not be flagged: ' || v_r::text;
   v_sid := (v_r->'results'->0->>'sale_id')::uuid;
+  DELETE FROM public.platform_commissions WHERE reference_type='pos_sale' AND reference_id=v_sid;
+  INSERT INTO public.audit_log (actor, actor_role, scope, action, resource, resource_id, after, reason)
+  VALUES (mo, 'merchant', 'GLOBAL', 'COMMISSION_MISSING', 'pos_sale', v_sid::text,
+          jsonb_build_object('merchant_id', m1, 'total', 20),
+          '607 fixture: sale recorded while no rate existed');
 
   PERFORM set_config('request.jwt.claim.sub', o::text, true);
   PERFORM set_config('role','authenticated',true);

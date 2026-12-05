@@ -3,8 +3,15 @@
 -- products pin + access surface only); nothing is written except a
 -- re-pin inside the rolled-back transaction (§4). Verifies: no 471 pin
 -- drifts, the products pin row equals the live md5, the security
--- invariants the A0 guards (RLS on, anon nothing, authenticated
--- SELECT(id) only), and that re-pinning is idempotent.
+-- invariants the A0 guards (RLS on, FORCE RLS off, the exact 5-policy
+-- set, anon nothing incl. TRUNCATE/REFERENCES/TRIGGER, authenticated
+-- SELECT(id) only; authenticated INSERT/UPDATE/DELETE are the intended
+-- marketplace surface and are NOT refused — the owner-restricted write
+-- policies must exist instead; refused: TRUNCATE/REFERENCES/TRIGGER
+-- table privileges for both roles, REFERENCES column privilege for
+-- authenticated), and that re-pinning is idempotent. §3 mirrors A0
+-- exactly (same checks, same order); any A0 change must be mirrored
+-- in §3, and vice versa.
 -- NOTE: this test runs in CI, where 704 is the repo 704 (correct) and
 -- 757 is a no-op re-pin. The wrong-704 drift it fixes exists only on
 -- prod; a successful migration application IS the proof the re-pin
@@ -64,6 +71,8 @@ SELECT lives_ok($s3$
   $s3$, '§2: products pin row equals the live md5');
 
 -- §3: the products surface invariants (the 757 A0 guards).
+-- Mirrors A0 EXACTLY: same checks, same order, same messages (with the
+-- §3: prefix). Any A0 change must be mirrored here, and vice versa.
 SELECT lives_ok($s4$
   BEGIN
     DECLARE
@@ -72,10 +81,16 @@ SELECT lives_ok($s4$
       IF NOT (SELECT relrowsecurity FROM pg_class WHERE oid = 'public.products'::regclass) THEN
         RAISE EXCEPTION '§3: RLS is OFF on public.products';
       END IF;
+      IF (SELECT relforcerowsecurity FROM pg_class WHERE oid = 'public.products'::regclass) THEN
+        RAISE EXCEPTION '§3: FORCE RLS is ON on public.products';
+      END IF;
       IF has_table_privilege('anon', 'public.products', 'SELECT')
          OR has_table_privilege('anon', 'public.products', 'INSERT')
          OR has_table_privilege('anon', 'public.products', 'UPDATE')
-         OR has_table_privilege('anon', 'public.products', 'DELETE') THEN
+         OR has_table_privilege('anon', 'public.products', 'DELETE')
+         OR has_table_privilege('anon', 'public.products', 'TRUNCATE')
+         OR has_table_privilege('anon', 'public.products', 'REFERENCES')
+         OR has_table_privilege('anon', 'public.products', 'TRIGGER') THEN
         RAISE EXCEPTION '§3: anon has a table privilege on public.products';
       END IF;
       SELECT string_agg(a.attname, ',') INTO v_bad
@@ -99,14 +114,38 @@ SELECT lives_ok($s4$
       IF v_bad IS NOT NULL THEN
         RAISE EXCEPTION '§3: authenticated can SELECT extra products columns (%)', v_bad;
       END IF;
-      IF has_table_privilege('authenticated', 'public.products', 'INSERT')
-         OR has_table_privilege('authenticated', 'public.products', 'UPDATE')
-         OR has_table_privilege('authenticated', 'public.products', 'DELETE') THEN
-        RAISE EXCEPTION '§3: authenticated has a table write privilege on public.products';
+      SELECT string_agg(a.attname, ',') INTO v_bad
+        FROM pg_attribute a
+       WHERE a.attrelid = 'public.products'::regclass AND a.attnum > 0 AND NOT a.attisdropped
+         AND has_column_privilege('authenticated', 'public.products'::regclass, a.attnum, 'REFERENCES');
+      IF v_bad IS NOT NULL THEN
+        RAISE EXCEPTION '§3: authenticated has a column REFERENCES privilege on public.products (%)', v_bad;
       END IF;
+      -- Authenticated's column INSERT/UPDATE and table
+      -- INSERT/UPDATE/DELETE are the INTENDED marketplace surface
+      -- (merchants manage their own products, owner-restricted by
+      -- the policies asserted below) and are deliberately NOT
+      -- refused here — the old "no write privilege" refusal would
+      -- REFUSE on prod, where authenticated holds them by design
+      -- (live prod verification 2026-12-05 11:09–11:16 EET).
+      -- Refused for authenticated: TRUNCATE / REFERENCES / TRIGGER
+      -- table privileges — NOT part of the intended surface.
+      IF has_table_privilege('authenticated', 'public.products', 'TRUNCATE')
+         OR has_table_privilege('authenticated', 'public.products', 'REFERENCES')
+         OR has_table_privilege('authenticated', 'public.products', 'TRIGGER') THEN
+        RAISE EXCEPTION '§3: authenticated has a table TRUNCATE/REFERENCES/TRIGGER privilege on public.products';
+      END IF;
+      IF (SELECT COALESCE(string_agg(policyname || ':' || cmd, ',' ORDER BY policyname, cmd), '<none>')
+            FROM pg_policies WHERE schemaname = 'public' AND tablename = 'products')
+         <> 'Merchant owners can manage products:ALL,Products are viewable by everyone:SELECT,products_delete_merchant:DELETE,products_insert_merchant:INSERT,products_update_merchant:UPDATE' THEN
+        RAISE EXCEPTION '§3: products policy set differs from the expected 5 policies';
+      END IF;
+      RAISE NOTICE '§3: products policies (name:cmd:permissive:roles:USING:WITH CHECK): %',
+        (SELECT COALESCE(string_agg(policyname || ':' || cmd || ':permissive=' || permissive::text || ':roles=' || roles::text || ':USING=' || COALESCE(qual, '<null>') || ':WITH CHECK=' || COALESCE(with_check, '<null>'), E'\n  ' ORDER BY policyname, cmd), '<none>')
+           FROM pg_policies WHERE schemaname = 'public' AND tablename = 'products');
     END;
   END;
-  $s4$, '§3: products surface invariants (RLS, anon none, authenticated id-only)');
+  $s4$, '§3: products surface invariants (RLS, force-RLS off, anon none, authenticated id-only, policy set)');
 
 -- §4: re-pinning products again changes nothing (idempotent).
 SELECT lives_ok($s5$

@@ -38,6 +38,11 @@ BEGIN
            (du, du::text || '@example.invalid', 'driver',   'Fixture Captain', '+2010601' || lpad((random()*99999)::int::text,5,'0')),
            (ow, ow::text || '@example.invalid', 'owner',    'Fixture Owner', '+2010601' || lpad((random()*99999)::int::text,5,'0'))
     ON CONFLICT (id) DO NOTHING;
+  -- handle_new_user() fires on the auth.users insert above and creates each public.users row as a
+  -- customer with no region, so a plain ON CONFLICT DO NOTHING would keep that default and the
+  -- fixture would run as customers. The fixture sets what it needs here, as the other suites do:
+  -- _is_owner_uid() is only "role = 'owner'", and the scoped-admin case needs the region.
+    ON CONFLICT (id) DO UPDATE SET role = EXCLUDED.role, full_name = EXCLUDED.full_name;
 
   INSERT INTO public.merchants(id, owner_user_id, name, status, delivery_fee, latitude, longitude)
     VALUES (m, mo, 'Fixture Shop 833', 'active', 20, 30.0, 31.0);
@@ -195,6 +200,11 @@ BEGIN
            (du, du::text || '@example.invalid', 'driver',   'D2', '+2010602' || lpad((random()*99999)::int::text,5,'0')),
            (ow, ow::text || '@example.invalid', 'owner',    'O2', '+2010602' || lpad((random()*99999)::int::text,5,'0'))
     ON CONFLICT (id) DO NOTHING;
+  -- handle_new_user() fires on the auth.users insert above and creates each public.users row as a
+  -- customer with no region, so a plain ON CONFLICT DO NOTHING would keep that default and the
+  -- fixture would run as customers. The fixture sets what it needs here, as the other suites do:
+  -- _is_owner_uid() is only "role = 'owner'", and the scoped-admin case needs the region.
+    ON CONFLICT (id) DO UPDATE SET role = EXCLUDED.role, full_name = EXCLUDED.full_name;
   INSERT INTO public.merchants(id, owner_user_id, name, status, delivery_fee, latitude, longitude)
     VALUES (m, mo, 'Fixture Shop 833b', 'active', 20, 30.0, 31.0);
   INSERT INTO public.drivers(id, user_id, full_name, status, is_verified, is_active, accepts_deliveries)
@@ -266,6 +276,12 @@ BEGIN
            (ad,  ad::text  || '@example.invalid', 'admin',    'A3',  '+2010603' || lpad((random()*99999)::int::text,5,'0'), rg),
            (ad2, ad2::text || '@example.invalid', 'admin',    'A3b', '+2010603' || lpad((random()*99999)::int::text,5,'0'), rg)
     ON CONFLICT (id) DO NOTHING;
+  -- handle_new_user() fires on the auth.users insert above and creates each public.users row as a
+  -- customer with no region, so a plain ON CONFLICT DO NOTHING would keep that default and the
+  -- fixture would run as customers. The fixture sets what it needs here, as the other suites do:
+  -- _is_owner_uid() is only "role = 'owner'", and the scoped-admin case needs the region.
+    ON CONFLICT (id) DO UPDATE SET role = EXCLUDED.role, full_name = EXCLUDED.full_name,
+                                 region_id = EXCLUDED.region_id;
   INSERT INTO public.admin_management(admin_id, supervisor_id, is_active) VALUES (ad, ow, true), (ad2, ow, true);
   INSERT INTO public.admin_region_assignments(admin_id, region_id, scope) VALUES (ad, rg, 'self'), (ad2, rg, 'self');
   -- ad holds both codes in his region; ad2 holds none.

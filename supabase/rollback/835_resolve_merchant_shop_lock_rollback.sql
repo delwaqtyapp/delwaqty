@@ -18,9 +18,19 @@
 -- 617's rollback guards on, so rolling 835 back first leaves 617's guard
 -- matching again and the two rollbacks chain in the right order.
 --
--- No top-level BEGIN/COMMIT (the applier wraps the batch).
+-- One file, one call, no hand-splitting. The restore is a TOP-LEVEL
+-- CREATE OR REPLACE: an earlier version had it inside the DO block, and the
+-- Management API splits a DO block at a nested CREATE OR REPLACE FUNCTION, so
+-- the file only ran when a person split it by hand. 803 had the same defect.
+-- The guard and the postcheck stay DO blocks because neither contains DDL, and
+-- the whole file runs in one transaction, so a guard that raises stops the
+-- restore from committing.
 
-DO $rollback$
+BEGIN;
+
+-- Guard: the database must hold the 835 body. Otherwise the function was
+-- revised somewhere and this rollback is not the right one for it.
+DO $guard$
 DECLARE
   v_oid oid := to_regprocedure('public.resolve_my_merchant()');
   v_src text;
@@ -37,7 +47,10 @@ BEGIN
   END IF;
   ASSERT md5(v_src) = c_body_md5 AND length(v_src) = c_body_len,
     '835 rollback: resolve_my_merchant body drifted; this rollback was written for the 835 body only';
+END
+$guard$;
 
+-- Restore the pre-835 body.
 CREATE OR REPLACE FUNCTION public.resolve_my_merchant()
  RETURNS uuid
  LANGUAGE plpgsql
@@ -140,5 +153,19 @@ begin
 
   return null;
 end;
-$function$
-END $rollback$;
+$function$;
+
+-- Postcheck: the body in place is the pre-image this rollback pins.
+DO $verify$
+DECLARE
+  v_src text;
+BEGIN
+  SELECT prosrc INTO v_src FROM pg_proc WHERE oid = to_regprocedure('public.resolve_my_merchant()');
+  ASSERT v_src IS NOT NULL
+     AND md5(v_src) = '9186fcf6a4404e6c19397738f8b5b5d4'
+     AND length(v_src) = 2995,
+    '835 rollback: the restored body is not the pre-835 body';
+END
+$verify$;
+
+COMMIT;

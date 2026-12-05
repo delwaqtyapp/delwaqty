@@ -107,6 +107,11 @@ abstract class Merchant with _$Merchant {
     int? estimatedDeliveryMinutes,
     double? deliveryFee,
     double? minimumOrder,
+
+    /// Shop-wide discount percent (P5; data migration TBD): null means the
+    /// shop has no discount. Read from merchants_public.discount_percent
+    /// once the migration lands; payloads without the column decode as null.
+    double? discountPercent,
     @Default([]) List<String> tags,
     required DateTime createdAt,
     DateTime? updatedAt,
@@ -114,6 +119,19 @@ abstract class Merchant with _$Merchant {
 
   factory Merchant.fromJson(Map<String, dynamic> json) =>
       _$MerchantFromJson(json);
+}
+
+/// Formats a discount percent without trailing zeros: 15 -> '15',
+/// 7.5 -> '7.5', 12.25 -> '12.25'. Shared by the merchant discount
+/// settings page and the customer-facing discount badge so the banner %
+/// and the applied % always print the same (SPEC §3.4, single source
+/// of truth).
+String formatDiscountPercent(double value) {
+  var text = value.toStringAsFixed(2);
+  while (text.contains('.') && (text.endsWith('0') || text.endsWith('.'))) {
+    text = text.substring(0, text.length - 1);
+  }
+  return text;
 }
 
 /// True when a serialized merchant payload carries a currently supported

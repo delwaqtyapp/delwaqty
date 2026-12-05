@@ -247,6 +247,33 @@ class MerchantCard extends StatelessWidget {
                           ),
                         ),
                       ),
+                    // P5 (§3.4): the shop's real discount %, same value the
+                    // bill applies — the banner % and the applied % match
+                    // because both read Merchant.discountPercent.
+                    if (merchant.discountPercent != null &&
+                        merchant.discountPercent! > 0)
+                      Positioned(
+                        bottom: 8,
+                        left: 8,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppColors.brandPurple,
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Text(
+                            l10n.discountPercent(
+                              formatDiscountPercent(merchant.discountPercent!),
+                            ),
+                            style: AppTextStyles.labelSmall.copyWith(
+                              color: theme.colorScheme.onPrimary,
+                            ),
+                          ),
+                        ),
+                      ),
                     Positioned(
                       bottom: 8,
                       right: 8,

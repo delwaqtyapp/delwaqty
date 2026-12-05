@@ -653,6 +653,15 @@ class _MerchantDashboardPageState extends ConsumerState<MerchantDashboardPage> {
           color: AppColors.warningLight,
           onTap: () => context.push('/merchant-dashboard/offers'),
         ),
+      // P5 (§3.4): shop discount % — same offers capability: a merchant
+      // who may run offers may set his shop's discount.
+      if (caps.contains(ProviderCapability.offers))
+        _QuickActionItem(
+          title: l10n.shopDiscount,
+          icon: Icons.percent_rounded,
+          color: AppColors.brandPurple,
+          onTap: () => context.push('/merchant-dashboard/discount'),
+        ),
       if (caps.contains(ProviderCapability.banners))
         _QuickActionItem(
           title: l10n.adminBannersTitle,

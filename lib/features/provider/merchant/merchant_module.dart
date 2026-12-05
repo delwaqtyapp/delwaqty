@@ -18,6 +18,7 @@ import 'package:delwaqty/features/provider/merchant/presentation/pages/merchant_
 import 'package:delwaqty/features/provider/merchant/presentation/pages/merchant_storefront_page.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/pages/merchant_product_form_page.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/pages/merchant_product_modifiers_page.dart';
+import 'package:delwaqty/features/provider/merchant/presentation/pages/merchant_discount_settings_page.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/pages/merchant_offers_page.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/pages/merchant_branches_page.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/pages/merchant_reservations_page.dart';
@@ -132,6 +133,10 @@ class MerchantModule extends FeatureModule {
             GoRoute(
               path: 'offers',
               builder: (context, state) => const MerchantOffersPage(),
+            ),
+            GoRoute(
+              path: 'discount',
+              builder: (context, state) => const MerchantDiscountSettingsPage(),
             ),
             GoRoute(
               path: 'banners',

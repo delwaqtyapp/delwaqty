@@ -9,6 +9,8 @@ import 'package:delwaqty/features/customer/home_services/domain/entities/service
 import 'package:delwaqty/data/repositories/category_repository_impl.dart';
 import 'package:delwaqty/data/repositories/cached_service_booking_repository.dart';
 import 'package:delwaqty/features/customer/home/domain/discovery_distance.dart';
+import 'package:delwaqty/features/customer/location/presentation/providers/location_provider.dart';
+import 'package:delwaqty/services/supabase/supabase_service.dart';
 
 final nearbyMerchantsProvider = FutureProvider<List<Merchant>>((ref) async {
   final repo = ref.watch(merchantRepositoryProvider);
@@ -170,5 +172,85 @@ final discoveryEntriesProvider = FutureProvider<List<DiscoveryEntry>>((
         return rb.compareTo(ra);
       });
       return entries.take(20).toList();
+  }
+});
+
+/// A merchant in the «الأعلى تقييماً في منطقتك» ranking. The rating and the
+/// count come from the `top_rated_merchants` RPC, which recomputes them from
+/// the reviews table on every call — never from the stored
+/// `merchants.rating` / `total_reviews` columns (V1-047 fake 5.0).
+class TopRatedMerchant {
+  const TopRatedMerchant({
+    required this.id,
+    required this.name,
+    required this.type,
+    required this.imageUrl,
+    required this.rating,
+    required this.reviewCount,
+    required this.deliveredOrders,
+    required this.distanceKm,
+    required this.isOpen,
+    required this.deliveryFee,
+  });
+
+  factory TopRatedMerchant.fromRow(Map<String, dynamic> row) {
+    return TopRatedMerchant(
+      id: row['merchant_id'] as String,
+      name: row['name'] as String? ?? '',
+      type: row['type'] as String? ?? '',
+      imageUrl: row['image_url'] as String?,
+      rating: (row['rating'] as num?)?.toDouble() ?? 0.0,
+      reviewCount: (row['review_count'] as num?)?.toInt() ?? 0,
+      deliveredOrders: (row['delivered_orders'] as num?)?.toInt() ?? 0,
+      distanceKm: (row['distance_km'] as num?)?.toDouble() ?? 0.0,
+      isOpen: row['is_open'] as bool? ?? false,
+      deliveryFee: (row['delivery_fee'] as num?)?.toDouble() ?? 0.0,
+    );
+  }
+
+  final String id;
+  final String name;
+  final String type;
+  final String? imageUrl;
+  final double rating;
+  final int reviewCount;
+  final int deliveredOrders;
+  final double distanceKm;
+  final bool isOpen;
+  final double deliveryFee;
+}
+
+/// The top-rated merchants around the customer, ranked by the
+/// `top_rated_merchants` RPC. Returns [] when the position is unknown or the
+/// RPC fails — the section hides, the home page never breaks. Watching the
+/// location provider re-runs this as soon as a fix arrives.
+final topRatedMerchantsProvider =
+    FutureProvider<List<TopRatedMerchant>>((ref) async {
+  final radius = await ref.watch(discoveryRadiusKmProvider.future);
+  final locState = ref.read(userLocationProvider);
+  final UserLocation? location;
+  if (locState.hasValue) {
+    location = locState.value;
+  } else {
+    location = null;
+  }
+  // Subscribed so a fix arriving later re-runs this provider.
+  ref.watch(userLocationProvider);
+  if (location == null) return const <TopRatedMerchant>[];
+  try {
+    final client = ref.read(supabaseClientProvider);
+    final rows = await client.rpc(
+      'top_rated_merchants',
+      params: {
+        'p_lat': location.latitude,
+        'p_lon': location.longitude,
+        'p_radius_km': radius,
+      },
+    ) as List<dynamic>;
+    return rows
+        .map((r) => TopRatedMerchant.fromRow(r as Map<String, dynamic>))
+        .toList();
+  } catch (_) {
+    return const <TopRatedMerchant>[];
   }
 });

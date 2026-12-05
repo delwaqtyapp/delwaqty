@@ -347,6 +347,7 @@ jobs:
             supabase/tests/admin_demote_clears_grants_553_regression.sql
             supabase/tests/708_cash_settlement_after_collection_test.sql
             supabase/tests/681_chat_support_reopen_guard_test.sql
+            supabase/tests/790_captain_onboarding_trust_test.sql
             supabase/tests/704_product_selling_units_test.sql
             supabase/tests/858_cashier_pull_available_only_test.sql
             supabase/tests/744_admin_appointment_grants_test.sql

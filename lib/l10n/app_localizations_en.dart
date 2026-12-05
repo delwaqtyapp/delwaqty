@@ -12166,7 +12166,178 @@ class AppLocalizationsEn extends AppLocalizations {
   String get notAcceptingDeliveries => 'You don\'t accept new deliveries';
 
   @override
+  String get driverApplicationTitle => 'Driver application';
+
+  @override
+  String get plateOnRegistration => 'Plate on the registration';
+
+  @override
+  String get plateOnProfile => 'Plate on the profile';
+
+  @override
+  String get plateMismatch =>
+      'The plate on the profile does not match the registration photo';
+
+  @override
+  String get duplicateIdentityBanner => 'Possible duplicate captain';
+
+  @override
+  String get duplicatePhoneMatches =>
+      'Another captain has the same phone number';
+
+  @override
+  String get duplicateNationalIdMatches =>
+      'Another captain has the same national ID';
+
+  @override
+  String get identityReviewTitle => 'Review identity';
+
+  @override
+  String get nationalIdHint => '14 digits, typed from the photo';
+
+  @override
+  String get nationalIdInvalid => 'The national ID must be 14 digits';
+
+  @override
+  String get nationalIdRequired =>
+      'Record the national ID number before approving';
+
+  @override
+  String get identityDocumentMissing => 'No identity document on file';
+
+  @override
+  String get duplicateNationalId =>
+      'This national ID already belongs to another captain';
+
+  @override
+  String get duplicateIdentity =>
+      'Another captain already has this phone or national ID';
+
+  @override
+  String get identityOnFile => 'Identity document';
+
+  @override
+  String get identityGraceUntil => 'Identity grace until';
+
+  @override
+  String get identitySuspended =>
+      'New offers are stopped until the identity is approved';
+
+  @override
+  String get backgroundCheckTitle => 'Background check';
+
+  @override
+  String get backgroundCheckNotChecked => 'Not checked';
+
+  @override
+  String get backgroundCheckInProgress => 'In progress';
+
+  @override
+  String get backgroundCheckClean => 'Checked - clear';
+
+  @override
+  String get backgroundCheckNotClean => 'Checked - not clear';
+
+  @override
+  String get backgroundCheckRecord => 'Record background check';
+
+  @override
+  String get backgroundCheckStatus => 'Result';
+
+  @override
+  String get backgroundCheckNote => 'Note';
+
+  @override
+  String get backgroundNoteMissing =>
+      'A note is required for a background check';
+
+  @override
+  String get rejectReasonMissing => 'A reason is required to reject';
+
+  @override
+  String get insuranceExpires => 'Expires';
+
+  @override
+  String get insuranceExpired => 'Insurance expired';
+
+  @override
+  String get readyToApproveHint =>
+      'The application is missing required documents';
+
+  @override
+  String get activeVehicleRequired => 'An active vehicle is required';
+
+  @override
+  String get driverNotFound => 'Captain not found';
+
+  @override
+  String get noPermission => 'You do not have permission for this';
+
+  @override
+  String get backgroundStatusInvalid => 'Pick a valid background check result';
+
+  @override
+  String get notRecorded => 'Not recorded';
+
+  @override
+  String get rereviewRequired => 'Needs re-review';
+
+  @override
+  String get expiryRequired => 'Set the document expiry before approving';
+
+  @override
+  String get plateShared => 'This plate is also on another captain\'s vehicle';
+
+  @override
+  String get documentExpiryMissing => 'No expiry set';
+
+  @override
+  String get offersOnHold =>
+      'Add a phone number or renew your document to turn offers back on';
+
+  @override
+  String get addPhoneNumber => 'Add phone number';
+
+  @override
+  String get renewDocument => 'Renew document';
+
+  @override
+  String get setExpiryDate => 'Set expiry';
+
+  @override
+  String get missingDocuments => 'Missing documents';
+
+  @override
   String homeMoreCategories(int count) {
     return '+$count';
   }
+
+  @override
+  String get customerRefusedAction => 'Customer refused the delivery';
+
+  @override
+  String get customerRefusedTitle => 'Customer refused the delivery';
+
+  @override
+  String get customerRefusedBody =>
+      'The customer will not take the order. The delivery fee stays with them, the rest is refunded, and the platform pays you the delivery fee.';
+
+  @override
+  String get customerRefusedNoteHint => 'Note (optional, up to 300 characters)';
+
+  @override
+  String get customerRefusedRecorded =>
+      'Recorded. The delivery fee is counted for you and the platform pays it.';
+
+  @override
+  String get customerRefusedAlready =>
+      'This refusal was already reported. Nothing else was done.';
+
+  @override
+  String get customerRefusedDeliveryProven =>
+      'The customer scanned the delivery code, so the order counts as delivered. A refusal cannot be reported.';
+
+  @override
+  String get customerRefusedFailed =>
+      'Could not record the refusal. Try again.';
 }

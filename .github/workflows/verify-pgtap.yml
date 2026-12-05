@@ -150,6 +150,27 @@ jobs:
           psql "postgresql://postgres:postgres@localhost:54322/postgres"
           -v ON_ERROR_STOP=1
           -c "insert into public.commission_rules(entity_type,entity_key,rate,currency,effective_from,is_active) select 'account_type','merchant',3,'EGP',date '2026-01-01',true where not exists (select 1 from public.commission_rules where entity_type='account_type' and entity_key='merchant' and is_active) union all select 'account_type','driver',7,'EGP',date '2026-01-01',true where not exists (select 1 from public.commission_rules where entity_type='account_type' and entity_key='driver' and is_active) union all select 'account_type','provider',7,'EGP',date '2026-01-01',true where not exists (select 1 from public.commission_rules where entity_type='account_type' and entity_key='provider' and is_active);"
+      - name: Diagnostic - the five extension relations after 891
+        # Temporary, like the rest of this file. 449's anon sweep still fails and
+        # its message names the relations; this says who owns them and what the
+        # migration role was, which is the half a test cannot report.
+        run: |
+          psql "postgresql://postgres:postgres@localhost:54322/postgres" -At -F ' | ' <<'SQL' || true
+          select 'who', current_user, current_setting('is_superuser');
+          select 'rel', c.relname, c.relkind, pg_get_userbyid(c.relowner),
+                 has_table_privilege('anon', c.oid, 'TRIGGER'),
+                 has_table_privilege('anon', c.oid, 'REFERENCES'),
+                 has_table_privilege('authenticated', c.oid, 'TRUNCATE')
+            from pg_class c join pg_namespace n on n.oid = c.relnamespace
+           where n.nspname = 'public'
+             and c.relname in ('geography_columns','geometry_columns','spatial_ref_sys','tap_funky','pg_all_foreign_keys')
+           order by c.relname;
+          select 'grant', grantee, table_name, privilege_type
+            from information_schema.role_table_grants
+           where table_schema = 'public' and grantee in ('anon','authenticated')
+             and privilege_type in ('REFERENCES','TRIGGER','TRUNCATE')
+           order by 2,3,4;
+          SQL
       - name: Run every SQL test under supabase/tests
         # Every .sql file under supabase/tests runs because it exists. There is no
         # list of tests to keep in step with the tree: adding a test is adding a

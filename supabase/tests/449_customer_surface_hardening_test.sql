@@ -214,6 +214,8 @@ RESET ROLE;
 
 -- ─── 6. trims + sweep + merchant_profiles ─────────────────────────────
 DO $$
+DECLARE
+  v_bad text;
 BEGIN
   ASSERT NOT has_table_privilege('authenticated', 'public.merchants', 'INSERT');
   ASSERT NOT has_table_privilege('authenticated', 'public.merchants', 'DELETE');
@@ -233,12 +235,25 @@ BEGIN
   ASSERT NOT has_table_privilege('authenticated', 'public.merchant_profiles', 'TRUNCATE');
   ASSERT NOT has_table_privilege('authenticated', 'public.merchant_profiles', 'TRIGGER');
   ASSERT NOT has_table_privilege('authenticated', 'public.merchant_profiles', 'REFERENCES');
-  ASSERT NOT EXISTS (SELECT 1 FROM information_schema.role_table_grants
-          WHERE table_schema='public' AND grantee='anon'
-            AND privilege_type IN ('REFERENCES','TRIGGER'));
-  ASSERT NOT EXISTS (SELECT 1 FROM information_schema.role_table_grants
-          WHERE table_schema='public' AND grantee='authenticated'
-            AND privilege_type='TRUNCATE');
+  -- A bare 'assertion failed' here cost a run: it says a sweep failed but not
+  -- what it found, and the answer - which relation, which privilege, who owns it
+  -- - is the whole of the diagnosis. Both sweeps name their residue.
+  SELECT string_agg(g.table_name || ':' || g.privilege_type || ' (owner '
+                    || pg_get_userbyid(c.relowner) || ')', ', ' ORDER BY g.table_name)
+    INTO v_bad
+    FROM information_schema.role_table_grants g
+    JOIN pg_class c ON c.relname = g.table_name
+    JOIN pg_namespace n ON n.oid = c.relnamespace AND n.nspname = 'public'
+   WHERE g.table_schema = 'public' AND g.grantee = 'anon'
+     AND g.privilege_type IN ('REFERENCES','TRIGGER');
+  ASSERT v_bad IS NULL, 'anon still holds REFERENCES/TRIGGER in public: ' || v_bad;
+
+  SELECT string_agg(g.table_name || ':' || g.privilege_type, ', ' ORDER BY g.table_name)
+    INTO v_bad
+    FROM information_schema.role_table_grants g
+   WHERE g.table_schema = 'public' AND g.grantee = 'authenticated'
+     AND g.privilege_type = 'TRUNCATE';
+  ASSERT v_bad IS NULL, 'authenticated still holds TRUNCATE in public: ' || v_bad;
 END $$;
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claims', jsonb_build_object('sub', (select owner from zz449))::text, true) \g /dev/null

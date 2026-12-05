@@ -282,41 +282,91 @@ namespace Delwaqty.Pos.Wpf
         }
 
         /// <summary>
-        /// Resolve the account's shop (resolve_my_merchant) and read its public
-        /// profile. Null means the account has no merchant yet: the cashier then
-        /// runs local-only until the account becomes a merchant.
+        /// The shop lookup, with its two different failures kept apart: an account
+        /// with no merchant at all (NoShop, the standalone buyer) and a lookup that
+        /// could not answer (Error: refused, unreachable, timed out or unreadable).
+        /// They used to collapse into one null, which is how a till whose profile
+        /// read was refused ran a whole day believing it was a standalone buyer.
         /// </summary>
-        public async Task<ShopProfile> LoadShopAsync()
+        public sealed class ShopResolution
         {
-            if (!SignedIn) return null;
+            public ShopProfile Shop;
+            public bool NoShop;
+            public string Error;
+            public bool Resolved { get { return Shop != null; } }
+        }
+
+        /// <summary>
+        /// Resolve the account's shop and read its profile. The id still comes from
+        /// resolve_my_merchant (it owns the multi-shop selection); the profile comes
+        /// from get_my_merchant_profile(p_merchant_id), a definer RPC. It cannot be a
+        /// PostgREST read any more: migration 556 revoked SELECT on merchants from
+        /// authenticated (only id is left), so the old read was refused with 42501
+        /// for every account.
+        /// </summary>
+        public async Task<ShopResolution> ResolveShopAsync()
+        {
+            if (!SignedIn) return new ShopResolution { NoShop = true };
+            string idJson;
             try
             {
-                var idJson = await Rpc.RpcAsync("resolve_my_merchant", "{}").ConfigureAwait(true);
-                var raw = (idJson ?? "").Trim().Trim(QuoteChar);
-                Guid id;
-                if (!Guid.TryParse(raw, out id)) return null;
-                var shopId = id.ToString("D");
-                var json = await Rpc.RestGetAsync("merchants?select=id,name,type,phone,address&id=eq." + shopId)
-                    .ConfigureAwait(true);
-                using (var doc = JsonDocument.Parse(json))
+                idJson = await Rpc.RpcAsync("resolve_my_merchant", "{}").ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                return new ShopResolution { Error = "resolve_my_merchant: " + ex.Message };
+            }
+            var raw = (idJson ?? "").Trim().Trim(QuoteChar);
+            Guid id;
+            if (!Guid.TryParse(raw, out id)) return new ShopResolution { NoShop = true };
+            var shopId = id.ToString("D");
+            string profileJson;
+            try
+            {
+                profileJson = await Rpc.RpcAsync("get_my_merchant_profile",
+                    "{\"p_merchant_id\":\"" + shopId + "\"}").ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                return new ShopResolution { Error = "get_my_merchant_profile: " + ex.Message };
+            }
+            try
+            {
+                var body = string.IsNullOrWhiteSpace(profileJson) ? "null" : profileJson;
+                using (var doc = JsonDocument.Parse(body))
                 {
-                    if (doc.RootElement.ValueKind != JsonValueKind.Array || doc.RootElement.GetArrayLength() == 0)
-                        return null;
-                    var el = doc.RootElement[0];
-                    return new ShopProfile
+                    if (doc.RootElement.ValueKind != JsonValueKind.Object)
+                        // resolve_my_merchant named a shop this account cannot read back.
+                        return new ShopResolution { Error = "PROFILE_NOT_READABLE" };
+                    var el = doc.RootElement;
+                    return new ShopResolution
                     {
-                        Id = shopId,
-                        Name = Str(el, "name"),
-                        Type = Str(el, "type"),
-                        Phone = Str(el, "phone"),
-                        Address = Str(el, "address"),
+                        Shop = new ShopProfile
+                        {
+                            Id = shopId,
+                            Name = Str(el, "name"),
+                            Type = Str(el, "type"),
+                            Phone = Str(el, "phone"),
+                            Address = Str(el, "address"),
+                        },
                     };
                 }
             }
-            catch
+            catch (JsonException ex)
             {
-                return null;
+                return new ShopResolution { Error = "profile parse: " + ex.Message };
             }
+        }
+
+        /// <summary>
+        /// Profile only, for callers that only need the shop. Null means either
+        /// "no shop" or "could not read it"; a caller that must tell them apart
+        /// uses ResolveShopAsync.
+        /// </summary>
+        public async Task<ShopProfile> LoadShopAsync()
+        {
+            var res = await ResolveShopAsync().ConfigureAwait(true);
+            return res == null ? null : res.Shop;
         }
 
         private const char QuoteChar = (char)34;

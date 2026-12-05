@@ -741,17 +741,23 @@ REVOKE ALL ON FUNCTION public._dwallet_post(uuid, text, numeric, uuid, text, uui
 -- Suspended after a withdrawal settlement + resolved grace with no recharge
 -- (§4p): NOT a closure — a top-up back above the minimum clears it, because
 -- the check below is balance-based.
+-- NOTE (LESSON-011): plpgsql, NOT sql — its tables (driver_insurance_accounts
+-- line 1024, driver_insurance_withdrawals line 1079) are created LATER in this
+-- file; a LANGUAGE sql body would fail at CREATE with 42P01. Do not "simplify"
+-- this back to LANGUAGE sql.
 CREATE OR REPLACE FUNCTION public._driver_insurance_withdrawal_suspended(p_driver uuid)
- RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER
+ RETURNS boolean LANGUAGE plpgsql STABLE SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
 AS $function$
-  SELECT EXISTS (
+BEGIN
+  RETURN EXISTS (
     SELECT 1 FROM public.driver_insurance_withdrawals w
      WHERE w.driver_id = p_driver AND w.status = 'paid'
        AND w.recharge_grace_ends_at IS NOT NULL AND w.recharge_grace_ends_at < now()
        AND COALESCE((SELECT balance FROM public.driver_insurance_accounts a WHERE a.driver_id = p_driver), 0)
            < COALESCE((SELECT captain_insurance_minimum FROM public.insurance_settings WHERE id = 1), 500)
   );
+END;
 $function$;
 
 CREATE OR REPLACE FUNCTION public.driver_accepting_orders(p_driver_id uuid)

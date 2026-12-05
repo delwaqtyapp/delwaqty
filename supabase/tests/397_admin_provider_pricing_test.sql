@@ -814,6 +814,13 @@ select gen_random_uuid(), (select provider_a_user from _t397),
        30.0444, 31.2357
   from generate_series(1, 205) g;
 
+create temporary table _t397_expected as
+  select id from public.service_providers
+   where name like 'zz-test-397p-bulk%'
+   order by lower(name), id
+   offset 200 limit 1;
+grant select on _t397_expected to authenticated;
+
 set local role authenticated;
 select set_config('request.jwt.claim.sub', (select country_admin_id::text from _t397), true);
 do $test$
@@ -839,11 +846,9 @@ begin
     'pages cover 205 distinct rows (201st reachable), got ' || coalesce(array_length(v_ids, 1), 0);
 
   -- stable order: page 5's first row is the 201st of lower(name), id
-  select id into v_expected
-    from public.service_providers
-   where name like 'zz-test-397p-bulk%'
-   order by lower(name), id
-   offset 200 limit 1;
+  -- 556: authenticated cannot read service_providers; the expected row is
+  -- computed as the owner role before the role switch and read from a temp table.
+  select id into v_expected from _t397_expected;
   v_res := public.admin_list_provider_pricing('zz-test-397p-bulk', null, 50, 200);
   assert (v_res->'items'->0->>'provider_id')::uuid = v_expected,
     'offset 200 first row = 201st by lower(name), id';

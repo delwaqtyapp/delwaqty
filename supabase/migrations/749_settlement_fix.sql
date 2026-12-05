@@ -1781,17 +1781,41 @@ ALTER TABLE public.driver_obligations
 
 -- ── Shared settlement helpers (used by the QR scan, stop remittance, and ───
 --    the guarantee payout — one debit/credit path, three triggers) ───────────
+-- The one settle primitive every path uses, and therefore the one place that
+-- can guarantee the commission is charged once.
+--
+-- Why here and not in the callers (owner ruling 2026-12-05, fourth round): the
+-- charge used to hang on captain_confirm_remittance_qr, which needs a merchant
+-- remittance token, and the driver app has no scanner - a real handover is the
+-- captain's "سلّمت الكاش للمحل" and the shop's "استلمت", both confirm_handoff
+-- (533), which settles nothing. So on the path the product actually takes, the
+-- 7% was never charged at all. Hanging the post on the primitive instead means
+-- the charge follows settlement wherever it happens: the QR scan, merchant
+-- stop-remittance, admin settle-from-insurance, and 833's confirm_handoff
+-- extension, which calls this function and so inherits the charge without
+-- having to remember it.
+--
+-- It cannot double-charge: _749_post_remittance_commissions is idempotent per
+-- (order, kind) on driver_commission_ledger's unique index, so the explicit
+-- calls that remain in the three callers become no-ops on the second attempt.
 CREATE OR REPLACE FUNCTION public._749_settle_obligation(p_obligation_id uuid, p_settled_via text,
   p_actual_amount numeric, p_settled_amount numeric, p_shortfall numeric, p_cash_topup numeric)
  RETURNS void LANGUAGE plpgsql SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
 AS $function$
+DECLARE ob public.driver_obligations%ROWTYPE;
 BEGIN
   UPDATE public.driver_obligations SET status = 'settled', settled_at = now(),
     settled_via = p_settled_via, actual_amount = p_actual_amount,
     settled_amount = p_settled_amount, shortfall = p_shortfall, cash_topup_amount = p_cash_topup,
     updated_at = now()
-   WHERE id = p_obligation_id AND status = 'open';
+   WHERE id = p_obligation_id AND status = 'open'
+  RETURNING * INTO ob;
+  -- Only a row that actually transitioned, and only the goods leg: the sale
+  -- completed, so both commissions post on the settled goods total.
+  IF FOUND AND ob.kind = 'goods' AND ob.order_id IS NOT NULL THEN
+    PERFORM public._749_post_remittance_commissions(ob.driver_id, ob.merchant_id, ob.order_id, ob.amount);
+  END IF;
 END;
 $function$;
 REVOKE ALL ON FUNCTION public._749_settle_obligation(uuid, text, numeric, numeric, numeric, numeric) FROM PUBLIC, anon, authenticated;

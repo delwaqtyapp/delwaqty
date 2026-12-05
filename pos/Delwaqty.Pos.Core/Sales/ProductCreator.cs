@@ -29,6 +29,37 @@ namespace Delwaqty.Pos.Core.Sales
             _localOnly = localOnly;
         }
 
+        /// <summary>
+        /// The id the server already has for this barcode, or null. The publish sweep
+        /// asks before it creates: a create whose reply was lost has already committed
+        /// on the server, and creating again would give the shop two of the same item.
+        /// </summary>
+        public async Task<string> FindByBarcodeAsync(string barcode)
+        {
+            var canonical = CanonicalBarcode(barcode);
+            if (canonical == null || string.IsNullOrWhiteSpace(_merchantId)) return null;
+            var query = "products?select=id&merchant_id=eq." + Uri.EscapeDataString(_merchantId) +
+                        "&barcode=eq." + Uri.EscapeDataString(canonical) + "&limit=1";
+            // No catch: a read that cannot answer must never be read as "no such
+            // product". The throw leaves the item local and the next tick asks again.
+            var json = await _client.RestReadAsync(query).ConfigureAwait(false);
+            try
+            {
+                using (var doc = JsonDocument.Parse(string.IsNullOrWhiteSpace(json) ? "[]" : json))
+                {
+                    if (doc.RootElement.ValueKind != JsonValueKind.Array || doc.RootElement.GetArrayLength() == 0)
+                        return null;
+                    var el = doc.RootElement[0];
+                    JsonElement idEl;
+                    return el.TryGetProperty("id", out idEl) ? idEl.GetString() : null;
+                }
+            }
+            catch (JsonException)
+            {
+                return null;
+            }
+        }
+
         /// <summary>The local id prefix the publish sweep looks for.</summary>
         public const string LocalIdPrefix = "local-";
 
@@ -47,14 +78,8 @@ namespace Delwaqty.Pos.Core.Sales
             decimal price, int stock, string barcode)
         {
             var canonical = CanonicalBarcode(barcode);
-            if (cache != null && canonical != null)
-            {
-                foreach (var hit in cache.Search(canonical, 5))
-                {
-                    if (hit.Product != null && string.Equals(hit.Product.Barcode, canonical, StringComparison.Ordinal))
-                        throw new InvalidOperationException("duplicate barcode: " + canonical);
-                }
-            }
+            if (cache != null && canonical != null && cache.ByBarcode(canonical) != null)
+                throw new InvalidOperationException("duplicate barcode: " + canonical);
             var localId = LocalIdPrefix + Guid.NewGuid().ToString("N");
             if (cache != null)
             {

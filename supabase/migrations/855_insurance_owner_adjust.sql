@@ -16,25 +16,36 @@
 -- Lock order: only the single account row, FOR UPDATE, first and alone. No other
 -- lock is taken, so this adds no second ordering to 749's helpers.
 --
--- Depends on 749 and 853 (platform_feature_enabled). Replaces nothing.
+-- Depends on 749 and 853 (platform_feature_enabled). Replaces nothing. Adds one
+-- nullable column and one guard trigger to platform_settings (ceiling).
 
-CREATE TABLE IF NOT EXISTS public.platform_settings (
-  key text PRIMARY KEY,
-  value numeric,                       -- NULL = not set (for the ceiling: no ceiling)
-  title_ar text NOT NULL,
-  updated_by uuid,
-  updated_at timestamptz NOT NULL DEFAULT now()
-);
-ALTER TABLE public.platform_settings ENABLE ROW LEVEL SECURITY;
-DROP POLICY IF EXISTS platform_settings_read ON public.platform_settings;
-CREATE POLICY platform_settings_read ON public.platform_settings FOR SELECT TO authenticated USING (true);
-REVOKE ALL ON public.platform_settings FROM PUBLIC, anon, authenticated;
-GRANT SELECT ON public.platform_settings TO authenticated;
+-- The ceiling lives on the existing platform_settings row (id 'default'), which
+-- is where the admin panel already keeps platform-level numbers. A deliberate
+-- choice: the alternative, a new key/value table, would give the platform two
+-- places to hold a number. NULL means no ceiling, and there is no default.
+ALTER TABLE public.platform_settings
+  ADD COLUMN IF NOT EXISTS insurance_adjust_ceiling numeric CHECK (insurance_adjust_ceiling IS NULL OR insurance_adjust_ceiling > 0);
+COMMENT ON COLUMN public.platform_settings.insurance_adjust_ceiling IS
+  'Largest insurance balance correction the owner may post in one call (EGP). NULL = no ceiling.';
 
--- No default and no ceiling until the owner sets one.
-INSERT INTO public.platform_settings (key, value, title_ar)
-VALUES ('insurance_adjust_ceiling', NULL, 'أقصى مبلغ لتعديل رصيد تأمين في المرة الواحدة (فاضي = من غير حد)')
-ON CONFLICT (key) DO NOTHING;
+-- platform_settings is writable by any country admin under its existing RLS, so
+-- the ceiling gets its own guard: only the owner may change this column.
+CREATE OR REPLACE FUNCTION public._trg_insurance_ceiling_owner_only()
+ RETURNS trigger LANGUAGE plpgsql
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+BEGIN
+  IF NEW.insurance_adjust_ceiling IS DISTINCT FROM OLD.insurance_adjust_ceiling
+     AND auth.uid() IS NOT NULL AND NOT public._is_owner_uid(auth.uid()) THEN
+    RAISE EXCEPTION 'FORBIDDEN';
+  END IF;
+  RETURN NEW;
+END;
+$function$;
+DROP TRIGGER IF EXISTS ps_insurance_ceiling_owner_only ON public.platform_settings;
+CREATE TRIGGER ps_insurance_ceiling_owner_only BEFORE UPDATE ON public.platform_settings
+  FOR EACH ROW EXECUTE FUNCTION public._trg_insurance_ceiling_owner_only();
+REVOKE ALL ON FUNCTION public._trg_insurance_ceiling_owner_only() FROM PUBLIC, anon, authenticated;
 
 CREATE TABLE IF NOT EXISTS public.insurance_adjustments (
   id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -64,8 +75,8 @@ CREATE TRIGGER ia_append_only BEFORE UPDATE OR DELETE ON public.insurance_adjust
   FOR EACH ROW EXECUTE FUNCTION public._trg_insurance_adjustments_append_only();
 REVOKE ALL ON FUNCTION public._trg_insurance_adjustments_append_only() FROM PUBLIC, anon, authenticated;
 
--- Owner sets a numeric setting. Whitelisted keys only; NULL clears it.
-CREATE OR REPLACE FUNCTION public.set_platform_setting(p_key text, p_value numeric, p_reason text)
+-- Owner sets or clears the ceiling. NULL clears it.
+CREATE OR REPLACE FUNCTION public.set_insurance_adjust_ceiling(p_value numeric, p_reason text)
  RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
 AS $function$
@@ -78,16 +89,16 @@ BEGIN
   IF p_value IS NOT NULL AND p_value <= 0 THEN
     RETURN jsonb_build_object('ok', false, 'code', 'INVALID_VALUE');
   END IF;
-  SELECT value INTO v_old FROM public.platform_settings WHERE key = p_key FOR UPDATE;
-  IF NOT FOUND THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND'); END IF;
-  UPDATE public.platform_settings SET value = p_value, updated_by = auth.uid(), updated_at = now() WHERE key = p_key;
-  PERFORM public.write_audit('PLATFORM_SETTING', 'platform_settings', p_key,
+  INSERT INTO public.platform_settings (id) VALUES ('default') ON CONFLICT (id) DO NOTHING;
+  SELECT insurance_adjust_ceiling INTO v_old FROM public.platform_settings WHERE id = 'default' FOR UPDATE;
+  UPDATE public.platform_settings SET insurance_adjust_ceiling = p_value, updated_at = now() WHERE id = 'default';
+  PERFORM public.write_audit('INSURANCE_ADJUST_CEILING', 'platform_settings', 'default',
     jsonb_build_object('actor', auth.uid(), 'old', v_old, 'new', p_value, 'reason', left(btrim(p_reason), 300)));
-  RETURN jsonb_build_object('ok', true, 'key', p_key, 'value', p_value);
+  RETURN jsonb_build_object('ok', true, 'value', p_value);
 END;
 $function$;
-REVOKE ALL ON FUNCTION public.set_platform_setting(text, numeric, text) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.set_platform_setting(text, numeric, text) TO authenticated;
+REVOKE ALL ON FUNCTION public.set_insurance_adjust_ceiling(numeric, text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.set_insurance_adjust_ceiling(numeric, text) TO authenticated;
 
 -- What the confirm screen shows: who the holder is, what they hold, what the
 -- balance becomes. Owner only. Writes nothing.
@@ -109,7 +120,7 @@ BEGIN
   ELSE
     RETURN jsonb_build_object('ok', false, 'code', 'INVALID_PARTY');
   END IF;
-  SELECT value INTO v_ceiling FROM public.platform_settings WHERE key = 'insurance_adjust_ceiling';
+  SELECT insurance_adjust_ceiling INTO v_ceiling FROM public.platform_settings WHERE id = 'default';
   RETURN jsonb_build_object('ok', true, 'name', v_name, 'balance', COALESCE(v_bal, 0),
     'reserved', COALESCE(v_res, 0), 'amount', p_amount,
     'balance_after', COALESCE(v_bal, 0) + COALESCE(p_amount, 0),
@@ -160,7 +171,7 @@ BEGIN
     RETURN jsonb_build_object('ok', false, 'code', 'KEY_REUSED');
   END IF;
 
-  SELECT value INTO v_ceiling FROM public.platform_settings WHERE key = 'insurance_adjust_ceiling';
+  SELECT insurance_adjust_ceiling INTO v_ceiling FROM public.platform_settings WHERE id = 'default';
   IF v_ceiling IS NOT NULL AND abs(v_amt) > v_ceiling THEN
     RETURN jsonb_build_object('ok', false, 'code', 'ABOVE_CEILING', 'ceiling', v_ceiling);
   END IF;

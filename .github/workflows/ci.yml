@@ -337,6 +337,7 @@ jobs:
           -f supabase/tests/708_cash_settlement_after_collection_test.sql
           -f supabase/tests/749_settlement_fix_test.sql
           -f supabase/tests/803_exec_grant_and_write_gates_test.sql
+          -f supabase/tests/816_platform_coupon_dues_test.sql
           -f supabase/tests/681_chat_support_reopen_guard_test.sql
           -f supabase/tests/704_product_selling_units_test.sql
           -f supabase/tests/744_admin_appointment_grants_test.sql

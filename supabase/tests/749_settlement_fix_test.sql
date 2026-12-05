@@ -35,7 +35,7 @@
 --   * NO shop-QR cases (dropped in v10). NO merchants.remittance_window_hours
 --     case (the column was never added; §4a fixed 2h platform constant).
 BEGIN;
-SELECT plan(52);
+SELECT plan(53);
 SELECT lives_ok($setup$
 DO $do$
 DECLARE
@@ -5384,5 +5384,68 @@ END
 $do$;
 $s_c3$, '749 §4c3 the settlement settles the delivery-time platform_commissions row');
 
+SELECT lives_ok($s_arm$
+DO $do$
+DECLARE
+  c uuid := (SELECT v FROM _749_fx WHERE k = 'c');
+  m1 uuid := (SELECT v FROM _749_fx WHERE k = 'm1');
+  nu uuid := gen_random_uuid();
+  nd uuid := gen_random_uuid();
+  o_ins uuid := gen_random_uuid();
+  o_upd uuid := gen_random_uuid();
+  v_blocked boolean := false;
+  v_msg text;
+BEGIN
+-- ══════════ §4q-arm — the reservation trigger's two arms are not symmetric.
+--   INSERT with a captain already attached WARNS on a short cover and lets the
+--   row through: no product path creates an order with a driver, so the row is
+--   a bulk import or an admin SQL fix, and a warning leaves a trail where a
+--   refusal would only stop fixtures. UPDATE OF driver_id REFUSES the same
+--   captain: that is the path every real assignment takes (accept_order 230,
+--   accept_ride_request 217), and an uncovered captain holding cash is the risk
+--   this trigger exists to stop. This section fails if someone makes INSERT
+--   refuse again, and it fails if someone makes UPDATE stop refusing. ══════════
+INSERT INTO auth.users(id,email) VALUES (nu, nu::text||'@example.invalid');
+INSERT INTO public.users(id,email,full_name,role)
+  VALUES (nu, nu::text||'@example.invalid','749 uncovered captain','driver');
+INSERT INTO public.drivers(id,user_id,full_name,is_active,is_verified,verification_status)
+  VALUES (nd, nu, '749 uncovered captain', true, true, 'verified');
+UPDATE public.drivers SET status='online', location_updated_at=now(),
+  current_latitude=0, current_longitude=0, accepts_deliveries=true WHERE id=nd;
+-- no driver_insurance_accounts row for nd: available cover is zero.
+
+-- the INSERT arm: succeeds, warns, reserves nothing
+INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,
+  payment_method,subtotal,delivery_fee,total_amount)
+VALUES (o_ins,c,m1,nd,'confirmed','pending','cash',100,15,115);
+IF EXISTS (SELECT 1 FROM public.driver_insurance_reservations WHERE order_id = o_ins) THEN
+  RAISE EXCEPTION '§4q-arm: an INSERT with no cover must not leave a reservation behind';
+END IF;
+IF (SELECT driver_id FROM public.orders WHERE id = o_ins) IS DISTINCT FROM nd THEN
+  RAISE EXCEPTION '§4q-arm: the INSERT arm must let the row through with its captain';
+END IF;
+
+-- the UPDATE arm: the same captain, assigned the way the product assigns
+INSERT INTO public.orders(id,user_id,merchant_id,status,payment_status,
+  payment_method,subtotal,delivery_fee,total_amount)
+VALUES (o_upd,c,m1,'confirmed','pending','cash',100,15,115);
+BEGIN
+  UPDATE public.orders SET driver_id = nd WHERE id = o_upd;
+EXCEPTION WHEN check_violation THEN v_blocked := true; v_msg := SQLERRM;
+END;
+IF NOT v_blocked THEN
+  RAISE EXCEPTION '§4q-arm: an UPDATE assigning a captain with no goods cover must be refused';
+END IF;
+IF v_msg NOT LIKE 'INSURANCE_INSUFFICIENT%' THEN
+  RAISE EXCEPTION '§4q-arm: the UPDATE refusal must be INSURANCE_INSUFFICIENT, got %', v_msg;
+END IF;
+IF (SELECT driver_id FROM public.orders WHERE id = o_upd) IS NOT NULL THEN
+  RAISE EXCEPTION '§4q-arm: the refused assignment must leave the order unassigned';
+END IF;
+END
+$do$;
+$s_arm$, '749 §4q-arm INSERT warns on short cover, UPDATE refuses the assignment');
+
 SELECT * FROM finish();
 ROLLBACK;
+

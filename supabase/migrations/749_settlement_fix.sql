@@ -36,7 +36,7 @@
 --   * The 5% delivery-quote leg is REMOVED from _direct_commission_post (Q-5).
 --     The 'commission' obligation row is NO LONGER created. The goods
 --     obligation is owed_to='merchant' always, due_at = cash_collected_at +
---     3 hours (fixed platform constant — NO merchants.remittance_window_hours
+--     2 hours (fixed platform constant — NO merchants.remittance_window_hours
 --     column). The goods obligation amount is the goods subtotal ONLY (never
 --     the 15 EGP delivery fee, never tips).
 --   * Stop-remittance settlement is WALLET-TO-WALLET (captain's insurance ->
@@ -3468,7 +3468,7 @@ DECLARE
   v_r3 constant text := $q$            (o.driver_id, NULL, p_order_id, o.merchant_id, 'goods',
              v_goods, v_currency,
              'merchant',
-             COALESCE(o.cash_collected_at, now()) + interval '3 hours')$q$;
+             COALESCE(o.cash_collected_at, now()) + interval '2 hours')$q$;
   v_a4 constant text := $q$        IF v_merchant_model IS DISTINCT FROM 'direct' THEN$q$;
   v_r4 constant text := $q$        -- 749: the model-A merchant_ledger credit for the goods leg STOPS
         -- for cash goods (§4b) — the merchant receives the cash directly
@@ -3547,7 +3547,7 @@ DECLARE
   v_r3 constant text := $q$              (r.driver_id, p_ride_id, v_order.id, v_order.merchant_id, 'goods',
                v_goods, v_currency,
                'merchant',
-               COALESCE(v_order.cash_collected_at, now()) + interval '3 hours')$q$;
+               COALESCE(v_order.cash_collected_at, now()) + interval '2 hours')$q$;
   v_a4 constant text := $q$          IF v_merchant_model IS DISTINCT FROM 'direct' THEN$q$;
   v_r4 constant text := $q$          -- 749: the model-A merchant_ledger credit for the goods leg STOPS
           -- for cash goods (§4b) — the merchant receives the cash directly

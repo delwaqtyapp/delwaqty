@@ -11,6 +11,10 @@
 --   gifted     subtotal 100, coupon  0, delivery 15, gift 20, total  95 ->  80
 --   both       subtotal 100, coupon 10, delivery 15, gift 20, total  85 ->  70
 --
+-- 708 gates all of it: cash settles only after the captain collects it, so
+-- every fixture stamps cash_collected_at and one case proves an unstamped
+-- order writes nothing.
+--
 -- Without 886, the couponed case returns 100 and the both case returns 80 -
 -- both of them the list subtotal minus the gift, which is 749's line. The plain
 -- and gifted cases pass either way, which is exactly why they are here: they
@@ -49,22 +53,38 @@ BEGIN
    WHERE NOT EXISTS (SELECT 1 FROM public.commission_rates
                       WHERE scope = 'platform' AND entity_type = 'driver' AND entity_id IS NULL);
 
+  -- 708: cash settles only after the captain collects it. Without this stamp
+  -- _record_order_settlement returns before writing anything, so every fixture
+  -- below is stamped at collection time.
   -- Plain: nothing but goods and delivery.
   INSERT INTO public.orders(id,user_id,merchant_id,merchant_name,driver_id,status,payment_status,payment_method,
-                            subtotal,discount,delivery_fee,platform_credit_applied,total_amount)
-    VALUES (o_plain, c, m1, 'Obligation Base Fixture', dr, 'delivered', 'pending', 'cash', 100, 0, 15, 0, 115);
+                            subtotal,discount,delivery_fee,platform_credit_applied,total_amount,cash_collected_at)
+    VALUES (o_plain, c, m1, 'Obligation Base Fixture', dr, 'delivered', 'pending', 'cash', 100, 0, 15, 0, 115, now());
   -- Couponed: the merchant's own 10 off. The captain never gave it.
   INSERT INTO public.orders(id,user_id,merchant_id,merchant_name,driver_id,status,payment_status,payment_method,
-                            subtotal,discount,delivery_fee,platform_credit_applied,total_amount)
-    VALUES (o_coupon, c, m1, 'Obligation Base Fixture', dr, 'delivered', 'pending', 'cash', 100, 10, 15, 0, 105);
+                            subtotal,discount,delivery_fee,platform_credit_applied,total_amount,cash_collected_at)
+    VALUES (o_coupon, c, m1, 'Obligation Base Fixture', dr, 'delivered', 'pending', 'cash', 100, 10, 15, 0, 105, now());
   -- Gifted: the platform funds 20.
   INSERT INTO public.orders(id,user_id,merchant_id,merchant_name,driver_id,status,payment_status,payment_method,
-                            subtotal,discount,delivery_fee,platform_credit_applied,total_amount)
-    VALUES (o_gift, c, m1, 'Obligation Base Fixture', dr, 'delivered', 'pending', 'cash', 100, 0, 15, 20, 95);
+                            subtotal,discount,delivery_fee,platform_credit_applied,total_amount,cash_collected_at)
+    VALUES (o_gift, c, m1, 'Obligation Base Fixture', dr, 'delivered', 'pending', 'cash', 100, 0, 15, 20, 95, now());
   -- Both at once.
   INSERT INTO public.orders(id,user_id,merchant_id,merchant_name,driver_id,status,payment_status,payment_method,
-                            subtotal,discount,delivery_fee,platform_credit_applied,total_amount)
-    VALUES (o_both, c, m1, 'Obligation Base Fixture', dr, 'delivered', 'pending', 'cash', 100, 10, 15, 20, 85);
+                            subtotal,discount,delivery_fee,platform_credit_applied,total_amount,cash_collected_at)
+    VALUES (o_both, c, m1, 'Obligation Base Fixture', dr, 'delivered', 'pending', 'cash', 100, 10, 15, 20, 85, now());
+
+  -- ─── unstamped: no collection, no settlement (708) ──────────────────────
+  -- Without this case the fixtures would look correct while the gate was the
+  -- only thing the assertion measured.
+  DECLARE o_nocash uuid := gen_random_uuid();
+  BEGIN
+    INSERT INTO public.orders(id,user_id,merchant_id,merchant_name,driver_id,status,payment_status,payment_method,
+                              subtotal,discount,delivery_fee,platform_credit_applied,total_amount)
+      VALUES (o_nocash, c, m1, 'Obligation Base Fixture', dr, 'delivered', 'pending', 'cash', 100, 0, 15, 0, 115);
+    PERFORM public._record_order_settlement(o_nocash);
+    SELECT amount INTO v FROM public.driver_obligations WHERE order_id = o_nocash AND kind = 'goods';
+    ASSERT v IS NULL, '886/gate: an uncollected cash order must not create an obligation, got '||coalesce(v::text,'<none>');
+  END;
 
   -- ─── plain: 115 collected, 15 kept, 100 remitted ────────────────────────
   PERFORM public._record_order_settlement(o_plain);

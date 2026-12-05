@@ -1,28 +1,42 @@
--- 797: resolve_my_merchant() takes the cashier shop lock.
+-- Rollback for 835: resolve_my_merchant() goes back to its pre-835 body.
 --
--- The gap this closes. Two paths create a merchant for an account that has no
--- shop: cashier_create_shop (796) and this resolver's own insert branch. Only
--- 796 took the advisory lock, so for a merchant, provider, owner or admin
--- account with no shop, a startup resolve and a create call (or two devices
--- resolving at once) could both read "no shop" and both insert. Nothing
--- rejects the second row: merchants.owner_user_id carries a non-unique index
--- (idx_merchants_owner) and no trigger checks ownership. The till then links to
--- the id cashier_create_shop returned, while a later resolve returns the
--- earliest-created shop, so the shop's cashier data splits across two ids.
+-- A rollback pins the body the migration installs. The PR that changes a body
+-- re-pins that body's rollback in the same commit. No child PR re-pins an
+-- ancestor's rollback; it inherits the re-pinned file.
 --
--- The fix is one statement: take the same key 796 takes, before any read of
--- the caller's shops, so the two paths serialize on the account. It is taken
--- for every caller, including the provider branch that never inserts, so the
--- key means the same thing everywhere.
+-- The pin below is the 835 body (md5 1eaff56f669f9bf9b1bfb7125d0f4030, length 3495), computed from the
+-- migration file's own text with the same extraction the 690/693/796 rollbacks
+-- use (bytes between AS $function$ and $function$;). A database holding a
+-- different body refuses this rollback: the function was revised somewhere, and
+-- the revision needs its own rollback.
 --
--- Not a unique index on merchants.owner_user_id: a provider can legitimately
--- own more than one shop (the provider branch below picks one by category), so
--- a uniqueness constraint would be a behaviour change, not a fix.
+-- Restoring the pre-835 body means the shop lock is gone again, so concurrent
+-- first calls for one account can again create two shops. That is the state
+-- 796 alone leaves behind; it is not made worse.
 --
--- The body is the definition production runs today, with the lock added and
--- nothing else touched. The rollback pins this body and restores that one.
+-- The restored body (md5 9186fcf6a4404e6c19397738f8b5b5d4) is the same body
+-- 617's rollback guards on, so rolling 835 back first leaves 617's guard
+-- matching again and the two rollbacks chain in the right order.
 --
 -- No top-level BEGIN/COMMIT (the applier wraps the batch).
+
+DO $rollback$
+DECLARE
+  v_oid oid := to_regprocedure('public.resolve_my_merchant()');
+  v_src text;
+  c_body_md5 constant text := '1eaff56f669f9bf9b1bfb7125d0f4030';
+  c_body_len constant integer := 3495;
+BEGIN
+  IF v_oid IS NULL THEN
+    RAISE NOTICE '835 rollback: resolve_my_merchant is absent; nothing to restore';
+    RETURN;
+  END IF;
+  SELECT prosrc INTO v_src FROM pg_proc WHERE oid = v_oid;
+  IF v_src IS NULL THEN
+    RETURN;
+  END IF;
+  ASSERT md5(v_src) = c_body_md5 AND length(v_src) = c_body_len,
+    '835 rollback: resolve_my_merchant body drifted; this rollback was written for the 835 body only';
 
 CREATE OR REPLACE FUNCTION public.resolve_my_merchant()
  RETURNS uuid
@@ -43,14 +57,6 @@ begin
   if v_uid is null then
     return null;
   end if;
-
-  -- 797: the cashier's create path (796) serializes on this same key. Without
-  -- it a startup resolve and a create-my-shop call, or two devices, can both
-  -- read "no shop" and both insert. merchants.owner_user_id has no unique
-  -- constraint, so nothing rejects the second row and later resolves can pick
-  -- the other shop. One shop per account is the contract; this is where it is
-  -- enforced.
-  perform pg_catalog.pg_advisory_xact_lock(hashtext('cashier_shop:' || v_uid::text)::bigint);
 
   select id, full_name, email, phone, role, user_type, verification_status,
          active_provider_category
@@ -134,4 +140,5 @@ begin
 
   return null;
 end;
-$function$;
+$function$
+END $rollback$;

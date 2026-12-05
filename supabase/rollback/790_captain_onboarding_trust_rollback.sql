@@ -12,7 +12,7 @@
 -- Run as the migration owner (postgres). No top-level BEGIN/COMMIT.
 
 DO $pre$
-DECLARE c_790_md5 constant text := '1c099ce160c501274b63e018e6145aec';
+DECLARE c_790_md5 constant text := '3c112a8821eb73838d3055f033c3f649';
 BEGIN
  IF md5((SELECT prosrc FROM pg_proc WHERE oid='public.review_driver_application(uuid,boolean,text)'::regprocedure)) <> c_790_md5 THEN
   RAISE EXCEPTION '790 rollback: review_driver_application is not the 790 body; refusing to overwrite a later change';
@@ -86,6 +86,13 @@ END
 $post$;
 
 SELECT cron.unschedule('driver-identity-grace-790');
+DROP POLICY IF EXISTS driver_doc_objects_no_update_790 ON storage.objects;
+DROP POLICY IF EXISTS driver_doc_objects_no_delete_790 ON storage.objects;
+DROP FUNCTION IF EXISTS public._driver_doc_object_locked_790(text,text);
+DROP INDEX IF EXISTS public.driver_documents_verified_obj_790_idx;
+DROP TRIGGER IF EXISTS driver_documents_bucket_790 ON public.driver_documents;
+DROP FUNCTION IF EXISTS public.driver_documents_bucket_790();
+DROP FUNCTION IF EXISTS public._driver_wr_id_rejected_790(uuid,text);
 DROP TRIGGER IF EXISTS driver_documents_rereview_790 ON public.driver_documents;
 DROP TRIGGER IF EXISTS vehicles_rereview_790 ON public.vehicles;
 DROP FUNCTION IF EXISTS public.driver_documents_rereview_790();

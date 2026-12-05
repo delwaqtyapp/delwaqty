@@ -57,6 +57,7 @@ CREATE INDEX IF NOT EXISTS drivers_national_id_790_idx ON public.drivers (nation
 CREATE OR REPLACE FUNCTION public.drivers_duplicate_guard_790()
  RETURNS trigger
  LANGUAGE plpgsql
+ SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
 AS $function$
 DECLARE k text;
@@ -105,9 +106,10 @@ BEGIN
      OR NEW.rereview_reason IS DISTINCT FROM OLD.rereview_reason THEN
    RAISE EXCEPTION 'identity grace and re-review fields are managed by the admin RPCs';
   END IF;
-  IF NEW.identity_suspended_at IS NOT NULL AND NEW.accepts_deliveries AND NOT OLD.accepts_deliveries THEN
-   RAISE EXCEPTION 'IDENTITY_DOCUMENT_REQUIRED' USING HINT='ارفع صورة البطاقة وانتظر موافقة الإدارة عشان الطلبات ترجع';
-  END IF;
+ END IF;
+ -- Every writer, including definer RPCs such as update_driver_capabilities.
+ IF NEW.identity_suspended_at IS NOT NULL AND NEW.accepts_deliveries AND NOT OLD.accepts_deliveries THEN
+  RAISE EXCEPTION 'IDENTITY_DOCUMENT_REQUIRED' USING HINT='ارفع صورة البطاقة وانتظر موافقة الإدارة عشان الطلبات ترجع';
  END IF;
  RETURN NEW;
 END; $function$;
@@ -131,7 +133,8 @@ CREATE OR REPLACE FUNCTION public.driver_documents_rereview_790()
 AS $function$
 BEGIN
  IF NEW.doc_type IN ('driving_license','vehicle_registration','identity')
-    AND OLD.status='verified' AND NEW.file_url IS DISTINCT FROM OLD.file_url THEN
+    AND OLD.status='verified'
+    AND (NEW.file_url IS DISTINCT FROM OLD.file_url OR (NEW.doc_type='identity' AND NEW.status='pending')) THEN
   IF NEW.doc_type='identity' THEN
    UPDATE public.drivers SET is_verified=false, verification_status='pending',
      rereview_required_at=now(), rereview_reason='identity file replaced after approval; verification withdrawn',
@@ -154,8 +157,56 @@ END; $function$;
 REVOKE ALL ON FUNCTION public.driver_documents_rereview_790() FROM PUBLIC, anon, authenticated;
 DROP TRIGGER IF EXISTS driver_documents_rereview_790 ON public.driver_documents;
 CREATE TRIGGER driver_documents_rereview_790
- AFTER UPDATE OF file_url ON public.driver_documents
+ AFTER UPDATE OF file_url, status ON public.driver_documents
  FOR EACH ROW EXECUTE FUNCTION public.driver_documents_rereview_790();
+
+-- A replaced ID keeps the bucket its new file was validated in (upsert_driver_document
+-- does not reset storage_bucket, so an adopted row would look for it in the wrong bucket).
+CREATE OR REPLACE FUNCTION public.driver_documents_bucket_790()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+BEGIN
+ IF NEW.doc_type='identity' AND NEW.file_url IS DISTINCT FROM OLD.file_url
+    AND NEW.storage_bucket IS NOT DISTINCT FROM OLD.storage_bucket AND NEW.storage_bucket<>'driver-documents'
+    AND EXISTS(SELECT 1 FROM storage.objects o WHERE o.bucket_id='driver-documents' AND o.name=NEW.file_url) THEN
+  NEW.storage_bucket := 'driver-documents';
+ END IF;
+ RETURN NEW;
+END; $function$;
+REVOKE ALL ON FUNCTION public.driver_documents_bucket_790() FROM PUBLIC, anon, authenticated;
+DROP TRIGGER IF EXISTS driver_documents_bucket_790 ON public.driver_documents;
+CREATE TRIGGER driver_documents_bucket_790
+ BEFORE UPDATE OF file_url ON public.driver_documents
+ FOR EACH ROW EXECUTE FUNCTION public.driver_documents_bucket_790();
+
+-- The bytes of an approved document cannot change under the same key: the
+-- captain cannot UPDATE (upsert over) or DELETE (then re-insert) a storage
+-- object that a verified licence, registration or ID row points to. A
+-- replacement is a new key, a new row and a fresh verification. Restrictive, so
+-- it holds whatever permissive policies exist. service_role bypasses RLS.
+CREATE INDEX IF NOT EXISTS driver_documents_verified_obj_790_idx ON public.driver_documents (file_url) WHERE status='verified';
+CREATE OR REPLACE FUNCTION public._driver_doc_object_locked_790(p_bucket text, p_name text)
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+ SELECT p_bucket IN ('driver-documents','identity-documents')
+   AND EXISTS(SELECT 1 FROM public.driver_documents x WHERE x.file_url=p_name AND x.storage_bucket=p_bucket
+     AND x.status='verified' AND x.doc_type IN ('driving_license','vehicle_registration','identity'));
+$function$;
+REVOKE ALL ON FUNCTION public._driver_doc_object_locked_790(text,text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public._driver_doc_object_locked_790(text,text) TO authenticated, service_role;
+DROP POLICY IF EXISTS driver_doc_objects_no_update_790 ON storage.objects;
+CREATE POLICY driver_doc_objects_no_update_790 ON storage.objects AS RESTRICTIVE FOR UPDATE TO authenticated
+ USING (NOT public._driver_doc_object_locked_790(bucket_id,name))
+ WITH CHECK (NOT public._driver_doc_object_locked_790(bucket_id,name));
+DROP POLICY IF EXISTS driver_doc_objects_no_delete_790 ON storage.objects;
+CREATE POLICY driver_doc_objects_no_delete_790 ON storage.objects AS RESTRICTIVE FOR DELETE TO authenticated
+ USING (NOT public._driver_doc_object_locked_790(bucket_id,name));
 
 CREATE OR REPLACE FUNCTION public.vehicles_rereview_790()
  RETURNS trigger
@@ -185,6 +236,18 @@ CREATE TRIGGER vehicles_rereview_790
 -- whose file exists in its bucket, OR the national ID photo the captain
 -- already gave in a work_requests application (identity-documents bucket,
 -- request not rejected or cancelled). The original file is kept in place.
+-- An ID photo the admin already rejected stays rejected, even while its work request is open.
+CREATE OR REPLACE FUNCTION public._driver_wr_id_rejected_790(p_driver_id uuid, p_path text)
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+ SELECT EXISTS(SELECT 1 FROM public.driver_documents r WHERE r.driver_id=p_driver_id AND r.doc_type='identity'
+   AND r.status='rejected' AND r.storage_bucket='identity-documents' AND r.file_url=p_path);
+$function$;
+REVOKE ALL ON FUNCTION public._driver_wr_id_rejected_790(uuid,text) FROM PUBLIC, anon, authenticated;
+
 CREATE OR REPLACE FUNCTION public._driver_identity_on_file(p_driver_id uuid)
  RETURNS boolean
  LANGUAGE sql
@@ -197,7 +260,7 @@ AS $function$
    AND doc.status IN ('pending','verified')
    AND (doc.expires_at IS NULL OR doc.expires_at >= current_date))
   OR EXISTS(SELECT 1 FROM public.drivers d
-   JOIN public.work_requests w ON w.user_id=d.user_id AND w.status IN ('pending','approved') AND w.id_card_path IS NOT NULL
+   JOIN public.work_requests w ON w.user_id=d.user_id AND w.status IN ('pending','approved') AND w.id_card_path IS NOT NULL AND NOT public._driver_wr_id_rejected_790(d.id,w.id_card_path)
    JOIN storage.objects obj ON obj.bucket_id='identity-documents' AND obj.name=w.id_card_path
    WHERE d.id=p_driver_id);
 $function$;
@@ -217,7 +280,7 @@ BEGIN
   RETURN false;
  END IF;
  SELECT w.id_card_path INTO pth FROM public.drivers d
-   JOIN public.work_requests w ON w.user_id=d.user_id AND w.status IN ('pending','approved') AND w.id_card_path IS NOT NULL
+   JOIN public.work_requests w ON w.user_id=d.user_id AND w.status IN ('pending','approved') AND w.id_card_path IS NOT NULL AND NOT public._driver_wr_id_rejected_790(d.id,w.id_card_path)
    JOIN storage.objects obj ON obj.bucket_id='identity-documents' AND obj.name=w.id_card_path
   WHERE d.id=p_driver_id ORDER BY w.created_at DESC LIMIT 1;
  IF pth IS NULL THEN RETURN false; END IF;
@@ -251,7 +314,7 @@ BEGIN
  IF auth.uid() IS NULL OR NOT public.is_admin() THEN RETURN 'FORBIDDEN'; END IF;
  SELECT * INTO d FROM public.drivers WHERE id=p_driver_id;
  IF NOT FOUND THEN RETURN 'DRIVER_NOT_FOUND'; END IF;
- IF NOT public._admin_write_scope(public._ops_scope_region(public._member_region_id(d.user_id))) THEN
+ IF NOT public._storage_doc_admin_scope(d.user_id,'DRIVER_VERIFY') THEN
   RETURN 'FORBIDDEN';
  END IF;
  RETURN NULL;
@@ -346,7 +409,8 @@ BEGIN
  END IF;
  SELECT * INTO d FROM public.drivers WHERE id=p_driver_id FOR UPDATE;
  IF NOT FOUND THEN RETURN jsonb_build_object('success',false,'reason','DRIVER_NOT_FOUND'); END IF;
- IF NOT public._admin_write_scope(public._ops_scope_region(public._member_region_id(d.user_id))) THEN
+ -- 790: approving needs the right to open the documents (DRIVER_VERIFY in scope).
+ IF NOT public._storage_doc_admin_scope(d.user_id,'DRIVER_VERIFY') THEN
   RETURN jsonb_build_object('success',false,'reason','FORBIDDEN');
  END IF;
  IF p_approve IS NULL THEN RETURN jsonb_build_object('success',false,'reason','INVALID_DECISION'); END IF;
@@ -377,6 +441,13 @@ BEGIN
   IF btrim(COALESCE(p_reason,''))='' THEN RETURN jsonb_build_object('success',false,'reason','REASON_REQUIRED'); END IF;
  END IF;
  IF p_approve THEN
+  -- 790: approval never leaves a verified captain without a verified licence,
+  -- registration and ID. The ID given in a work request becomes a document row first.
+  PERFORM public._driver_adopt_work_request_id(p_driver_id);
+  IF (SELECT count(DISTINCT x.doc_type) FROM public.driver_documents x WHERE x.driver_id=p_driver_id
+        AND x.status IN ('pending','verified') AND x.doc_type IN ('driving_license','vehicle_registration','identity')) < 3 THEN
+   RETURN jsonb_build_object('success',false,'reason','REQUIRED_DOCUMENTS_MISSING');
+  END IF;
   UPDATE public.driver_documents SET status='verified',
     reviewed_at=now(), rejection_reason=NULL
     WHERE driver_id=p_driver_id AND status='pending';
@@ -389,6 +460,7 @@ BEGIN
  UPDATE public.drivers SET is_verified=p_approve,
    verification_status=CASE WHEN p_approve THEN 'verified' ELSE 'rejected' END,
    identity_grace_until=CASE WHEN p_approve THEN NULL ELSE identity_grace_until END,
+   accepts_deliveries=CASE WHEN p_approve AND identity_suspended_at IS NOT NULL THEN true ELSE accepts_deliveries END,
    identity_suspended_at=CASE WHEN p_approve THEN NULL ELSE identity_suspended_at END,
    rereview_required_at=CASE WHEN p_approve THEN NULL ELSE rereview_required_at END,
    rereview_reason=CASE WHEN p_approve THEN NULL ELSE rereview_reason END,
@@ -428,7 +500,8 @@ BEGIN
  SELECT file_url, storage_bucket INTO idf, idb FROM public.driver_documents WHERE driver_id=p_driver_id AND doc_type='identity' ORDER BY created_at DESC LIMIT 1;
  IF idf IS NULL THEN
   SELECT w.id_card_path, 'identity-documents' INTO idf, idb FROM public.work_requests w
-   WHERE w.user_id=d.user_id AND w.status IN ('pending','approved') AND w.id_card_path IS NOT NULL ORDER BY w.created_at DESC LIMIT 1;
+   WHERE w.user_id=d.user_id AND w.status IN ('pending','approved') AND w.id_card_path IS NOT NULL
+     AND NOT public._driver_wr_id_rejected_790(d.id,w.id_card_path) ORDER BY w.created_at DESC LIMIT 1;
  END IF;
  SELECT coalesce((SELECT expires_at FROM public.driver_documents WHERE driver_id=p_driver_id AND doc_type='insurance' ORDER BY created_at DESC LIMIT 1), v.insurance_expires_at) INTO ins;
  k := public._driver_phone_key(d.phone);

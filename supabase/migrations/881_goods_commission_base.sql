@@ -1,0 +1,224 @@
+-- 881: the merchant commission base is the gross goods value, and every
+--      commission rate comes from the one resolver.
+--
+-- WHAT WAS WRONG. The merchant leg charged commission on three different
+-- figures depending on which writer ran:
+--   * _record_order_settlement (595:367) and _record_delivery_earnings
+--     (595:117) wrote the platform_commissions row on orders.subtotal — the
+--     list price, before the merchant's own coupon;
+--   * _direct_commission_post (749-patched; the base line is 616:211) debited
+--     the merchant wallet on orders.subtotal too;
+--   * _749_post_remittance_commissions (749:2002) charged on the settled goods
+--     obligation, which is the gift-netted figure.
+-- So on a cash order with a platform gift the wallet debit and the recorded
+-- row disagreed by the gift, and on a couponed order by the coupon. Nobody
+-- reconciles the two, which is why the disagreement stayed invisible.
+--
+-- THE BASE (owner decision 2026-12-05). Commission is charged on the goods the
+-- merchant is paid for: after his own coupon, before the platform's gift
+-- credit. The gift is the platform's money and cannot shrink what he pays
+-- commission on; a coupon is his own price, so it does. That is the figure 395
+-- documented and 533 computes inline as v_goods_pre:
+--     GREATEST(total_amount + platform_credit_applied - delivery_fee, 0)
+-- It lives in one helper, public._goods_commission_base, and all four writers
+-- call it. Four copies would be four places to forget.
+--
+-- THE RATE. One resolver: _resolve_commission_rate (749), everywhere. The two
+-- settlement writers still read get_commission_rate (commission_rules), which
+-- carries per-account and service-category overrides the resolver cannot
+-- express; those stop applying and the resolver's individual and governorate
+-- overrides start. The values are identical today — platform merchant 3 and
+-- driver 7 in both tables (commission_rates seeded at 749:4220-4223, the
+-- commission_rules seed in ci.yml) — so no merchant is charged differently on
+-- any path that exists now.
+--
+-- WHAT DOES CHANGE IN MONEY: a gift order now pays commission on the goods
+-- value instead of on the gift-netted obligation, and a couponed order now pays
+-- on subtotal minus discount instead of subtotal. Both are the point.
+--
+-- The functions are patched, not rewritten: each anchor must appear exactly
+-- once in the live body, and the postcheck at the end proves every patch
+-- landed. 749's own A0 pins showed why — md5(prosrc) does not reproduce from
+-- file text, so the guard is the anchor count, read live.
+
+-- ── The one base ───────────────────────────────────────────────────────────
+CREATE OR REPLACE FUNCTION public._goods_commission_base(p_order uuid)
+ RETURNS numeric LANGUAGE sql STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+  -- The goods value the merchant is paid for: after his own coupon, before the
+  -- platform's gift credit. Same figure as 533's inline v_goods_pre and 395's
+  -- pre-credit goods. 0 when the order has no pricing on it, so a caller can
+  -- fall back to the settled amount it was handed.
+  SELECT COALESCE((
+    SELECT GREATEST(
+             COALESCE(o.total_amount, 0)
+           + COALESCE(o.platform_credit_applied, 0)
+           - COALESCE(o.delivery_fee, 0), 0)
+      FROM public.orders o
+     WHERE o.id = p_order), 0);
+$function$;
+REVOKE ALL ON FUNCTION public._goods_commission_base(uuid) FROM PUBLIC, anon, authenticated;
+COMMENT ON FUNCTION public._goods_commission_base(uuid) IS
+  '881: merchant commission base = goods after the merchant''s coupon, before the platform gift credit';
+
+-- ── The four writers ───────────────────────────────────────────────────────
+DO $p_order$
+DECLARE
+  v_def text; v_new text;
+  v_a1 constant text := $q$  v_rate := public.get_commission_rate('driver', NULL, v_driver_uid);$q$;
+  v_r1 constant text := $q$  v_rate := public._resolve_commission_rate('driver', o.driver_id, public._driver_region(o.driver_id));$q$;
+  v_a2 constant text := $q$      v_gross := COALESCE(o.subtotal, 0);
+      v_rate := public.get_commission_rate('merchant', v_merchant_type, v_merchant_uid);$q$;
+  v_r2 constant text := $q$      v_gross := public._goods_commission_base(p_order_id);
+      v_rate := public._resolve_commission_rate('merchant', o.merchant_id, public._merchant_region(o.merchant_id));$q$;
+BEGIN
+  v_def := pg_get_functiondef('public._record_order_settlement(uuid)'::regprocedure);
+  IF position('public._goods_commission_base' in v_def) > 0 THEN
+    RAISE NOTICE '881: _record_order_settlement already patched';
+    RETURN;
+  END IF;
+  IF (length(v_def) - length(replace(v_def, v_a1, ''))) / length(v_a1) <> 1 THEN
+    RAISE EXCEPTION '881: _record_order_settlement driver-rate anchor not found exactly once (body drifted)';
+  END IF;
+  IF (length(v_def) - length(replace(v_def, v_a2, ''))) / length(v_a2) <> 1 THEN
+    RAISE EXCEPTION '881: _record_order_settlement merchant-base anchor not found exactly once (body drifted)';
+  END IF;
+  v_new := replace(replace(v_def, v_a1, v_r1), v_a2, v_r2);
+  EXECUTE v_new;
+  IF position('public._goods_commission_base(p_order_id)' in pg_get_functiondef('public._record_order_settlement(uuid)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '881: _record_order_settlement patch did not land';
+  END IF;
+END $p_order$;
+
+DO $p_ride$
+DECLARE
+  v_def text; v_new text;
+  v_a1 constant text := $q$        v_gross := COALESCE(v_order.subtotal, 0);
+        v_rate := public.get_commission_rate('merchant', v_merchant_type, v_merchant_uid);$q$;
+  v_r1 constant text := $q$        v_gross := public._goods_commission_base(v_order.id);
+        v_rate := public._resolve_commission_rate('merchant', v_order.merchant_id, public._merchant_region(v_order.merchant_id));$q$;
+BEGIN
+  v_def := pg_get_functiondef('public._record_delivery_earnings(uuid)'::regprocedure);
+  IF position('public._goods_commission_base' in v_def) > 0 THEN
+    RAISE NOTICE '881: _record_delivery_earnings already patched';
+    RETURN;
+  END IF;
+  IF (length(v_def) - length(replace(v_def, v_a1, ''))) / length(v_a1) <> 1 THEN
+    RAISE EXCEPTION '881: _record_delivery_earnings merchant-base anchor not found exactly once (body drifted)';
+  END IF;
+  v_new := replace(v_def, v_a1, v_r1);
+  EXECUTE v_new;
+  IF position('public._goods_commission_base(v_order.id)' in pg_get_functiondef('public._record_delivery_earnings(uuid)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '881: _record_delivery_earnings patch did not land';
+  END IF;
+END $p_ride$;
+
+DO $p_direct$
+DECLARE
+  v_def text; v_new text;
+  v_a1 constant text := $q$  v_m := round(COALESCE(o.subtotal, 0) * v_m_rate / 100, 2);$q$;
+  v_r1 constant text := $q$  v_m := round(public._goods_commission_base(p_order_id) * v_m_rate / 100, 2);$q$;
+BEGIN
+  v_def := pg_get_functiondef('public._direct_commission_post(uuid)'::regprocedure);
+  IF position('public._goods_commission_base' in v_def) > 0 THEN
+    RAISE NOTICE '881: _direct_commission_post already patched';
+    RETURN;
+  END IF;
+  IF (length(v_def) - length(replace(v_def, v_a1, ''))) / length(v_a1) <> 1 THEN
+    RAISE EXCEPTION '881: _direct_commission_post base anchor not found exactly once (body drifted)';
+  END IF;
+  v_new := replace(v_def, v_a1, v_r1);
+  EXECUTE v_new;
+  IF position('public._goods_commission_base(p_order_id)' in pg_get_functiondef('public._direct_commission_post(uuid)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '881: _direct_commission_post patch did not land';
+  END IF;
+END $p_direct$;
+
+DO $p_remit$
+DECLARE
+  v_def text; v_new text;
+  v_a0 constant text := $q$DECLARE v_dr numeric; v_mr numeric; v_dc numeric; v_mc numeric; v_base numeric; v_mw numeric;$q$;
+  v_r0 constant text := $q$DECLARE v_dr numeric; v_mr numeric; v_dc numeric; v_mc numeric; v_base numeric; v_mw numeric; v_gross_goods numeric;$q$;
+  v_a1 constant text := $q$  IF p_order IS NULL OR p_goods_total IS NULL OR p_goods_total <= 0 THEN
+    RETURN jsonb_build_object('ok', true, 'skipped', true);
+  END IF;$q$;
+  v_r1 constant text := $q$  -- 881: the base is the order's gross goods value, not the settled
+  -- obligation. p_goods_total survives only as the fallback for an order row
+  -- with no pricing on it; a settled shortfall is never the base, because the
+  -- commission is on the sale, not on the part of it that was settled.
+  IF p_order IS NULL THEN
+    RETURN jsonb_build_object('ok', true, 'skipped', true);
+  END IF;
+  v_gross_goods := public._goods_commission_base(p_order);
+  IF v_gross_goods <= 0 THEN
+    v_gross_goods := COALESCE(p_goods_total, 0);
+  END IF;
+  IF v_gross_goods <= 0 THEN
+    RETURN jsonb_build_object('ok', true, 'skipped', true);
+  END IF;$q$;
+  v_a2 constant text := $q$  v_mc := round(p_goods_total * v_mr / 100, 2);$q$;
+  v_r2 constant text := $q$  v_mc := round(v_gross_goods * v_mr / 100, 2);$q$;
+  v_a3 constant text := $q$          'order', p_order, p_goods_total, v_mr,
+          v_mc, p_goods_total - v_mc, 'EGP', 'settled', now())$q$;
+  v_r3 constant text := $q$          'order', p_order, v_gross_goods, v_mr,
+          v_mc, v_gross_goods - v_mc, 'EGP', 'settled', now())$q$;
+BEGIN
+  v_def := pg_get_functiondef('public._749_post_remittance_commissions(uuid,uuid,uuid,numeric)'::regprocedure);
+  IF position('public._goods_commission_base' in v_def) > 0 THEN
+    RAISE NOTICE '881: _749_post_remittance_commissions already patched';
+    RETURN;
+  END IF;
+  IF (length(v_def) - length(replace(v_def, v_a0, ''))) / length(v_a0) <> 1 THEN
+    RAISE EXCEPTION '881: _749_post_remittance_commissions DECLARE anchor not found exactly once';
+  END IF;
+  IF (length(v_def) - length(replace(v_def, v_a1, ''))) / length(v_a1) <> 1 THEN
+    RAISE EXCEPTION '881: _749_post_remittance_commissions guard anchor not found exactly once';
+  END IF;
+  IF (length(v_def) - length(replace(v_def, v_a2, ''))) / length(v_a2) <> 1 THEN
+    RAISE EXCEPTION '881: _749_post_remittance_commissions rate anchor not found exactly once';
+  END IF;
+  IF (length(v_def) - length(replace(v_def, v_a3, ''))) / length(v_a3) <> 1 THEN
+    RAISE EXCEPTION '881: _749_post_remittance_commissions row anchor not found exactly once';
+  END IF;
+  v_new := replace(replace(replace(replace(v_def, v_a0, v_r0), v_a1, v_r1), v_a2, v_r2), v_a3, v_r3);
+  EXECUTE v_new;
+  IF position('public._goods_commission_base(p_order)' in pg_get_functiondef('public._749_post_remittance_commissions(uuid,uuid,uuid,numeric)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '881: _749_post_remittance_commissions patch did not land';
+  END IF;
+END $p_remit$;
+
+-- ── Postchecks ─────────────────────────────────────────────────────────────
+DO $check$
+DECLARE
+  v_bad text[] := ARRAY[]::text[];
+BEGIN
+  -- Every writer that charges merchant commission reads the one base.
+  IF position('public._goods_commission_base' in pg_get_functiondef('public._record_order_settlement(uuid)'::regprocedure)) = 0 THEN
+    v_bad := v_bad || '_record_order_settlement does not use _goods_commission_base';
+  END IF;
+  IF position('public._goods_commission_base' in pg_get_functiondef('public._record_delivery_earnings(uuid)'::regprocedure)) = 0 THEN
+    v_bad := v_bad || '_record_delivery_earnings does not use _goods_commission_base';
+  END IF;
+  IF position('public._goods_commission_base' in pg_get_functiondef('public._direct_commission_post(uuid)'::regprocedure)) = 0 THEN
+    v_bad := v_bad || '_direct_commission_post does not use _goods_commission_base';
+  END IF;
+  IF position('public._goods_commission_base' in pg_get_functiondef('public._749_post_remittance_commissions(uuid,uuid,uuid,numeric)'::regprocedure)) = 0 THEN
+    v_bad := v_bad || '_749_post_remittance_commissions does not use _goods_commission_base';
+  END IF;
+  -- No commission path reads orders.subtotal any more.
+  IF position('o.subtotal' in pg_get_functiondef('public._record_order_settlement(uuid)'::regprocedure)) > 0
+     OR position('v_order.subtotal' in pg_get_functiondef('public._record_delivery_earnings(uuid)'::regprocedure)) > 0
+     OR position('o.subtotal' in pg_get_functiondef('public._direct_commission_post(uuid)'::regprocedure)) > 0 THEN
+    v_bad := v_bad || 'a commission path still reads orders.subtotal';
+  END IF;
+  -- One resolver: no commission path reads the 590 single source.
+  IF position('get_commission_rate(' in pg_get_functiondef('public._record_order_settlement(uuid)'::regprocedure)) > 0
+     OR position('get_commission_rate(' in pg_get_functiondef('public._record_delivery_earnings(uuid)'::regprocedure)) > 0
+     OR position('get_commission_rate(' in pg_get_functiondef('public._direct_commission_post(uuid)'::regprocedure)) > 0 THEN
+    v_bad := v_bad || 'a commission path still reads get_commission_rate (commission_rules)';
+  END IF;
+  IF array_length(v_bad, 1) > 0 THEN
+    RAISE EXCEPTION '881 postcheck: %', array_to_string(v_bad, '; ');
+  END IF;
+END $check$;

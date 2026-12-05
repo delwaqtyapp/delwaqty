@@ -22,7 +22,10 @@
 --                               cancellation_compensation (849)          -> compensations
 --   driver_commission_ledger    topup, commission, commission_reversal, adjust,
 --                               trip_start_no_scan_penalty               -> dues
---   A new kind with no bucket mapping fails the CHECK at insert, loudly.
+--   Bucket is decided per ledger (driver_earnings: cancellation_compensation -> compensations,
+--   everything else -> earnings), so no kind can be left without one. merchant_cash_ledger also
+--   allows 'payout' (749): it is a cash movement of that ledger and sits in compensations. At apply,
+--   every kind the live CHECKs allow must be on a known list or the migration aborts.
 --
 -- HEADLINE RULES (owner, 5 Dec)
 --   available = GREATEST(owed_to_you - dues, 0). Never negative; the shortfall is its own column.
@@ -95,6 +98,40 @@ BEGIN
 END
 $a0$;
 
+-- ───────────────────── every live kind must be a known one ──────────────
+-- The bucket of each ledger is decided per ledger (a driver_earnings row is
+-- 'compensations' only for cancellation_compensation; every other row of every other
+-- ledger has its ledger's single bucket). That mapping is complete by construction, but a
+-- NEW kind should still be looked at by a person. So: read every kind the live CHECKs
+-- allow and abort if one is not in the list below. Add the kind, decide its bucket, rerun.
+DO $known$
+DECLARE r record; lit text; bad text := '';
+BEGIN
+  FOR r IN SELECT * FROM (VALUES
+    ('public.merchant_ledger',            'entry_type', ARRAY['credit','debit','reversal']),
+    ('public.merchant_cash_ledger',       'kind',       ARRAY['stop_remittance_shortfall','guarantee_payout','customer_refusal','merchant_borne_excess','adjust','payout']),
+    ('public.merchant_commission_ledger', 'kind',       ARRAY['topup','commission','delivery_commission','commission_reversal','delivery_commission_reversal','adjust']),
+    ('public.driver_earnings',            'type',       ARRAY['trip','bonus','tip','withdrawal','adjustment','cancellation_compensation']),
+    ('public.driver_commission_ledger',   'kind',       ARRAY['topup','commission','commission_reversal','adjust','trip_start_no_scan_penalty'])
+  ) v(tbl, col, known) LOOP
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint
+                    WHERE conrelid = r.tbl::regclass AND contype = 'c'
+                      AND pg_get_constraintdef(oid) ~ ('\(' || r.col || ' = ANY')) THEN
+      RAISE EXCEPTION '851 kinds: % has no CHECK on %, so its kinds cannot be verified', r.tbl, r.col;
+    END IF;
+    FOR lit IN SELECT DISTINCT m[1]
+                 FROM pg_constraint c, regexp_matches(pg_get_constraintdef(c.oid), '''([^'']+)''::text', 'g') m
+                WHERE c.conrelid = r.tbl::regclass AND c.contype = 'c'
+                  AND pg_get_constraintdef(c.oid) ~ ('\(' || r.col || ' = ANY') LOOP
+      IF NOT (lit = ANY (r.known)) THEN bad := bad || r.tbl || ':' || lit || ' '; END IF;
+    END LOOP;
+  END LOOP;
+  IF bad <> '' THEN
+    RAISE EXCEPTION '851 kinds: live kinds with no decided bucket: %', bad;
+  END IF;
+END
+$known$;
+
 -- ───────────────────── pre-migration snapshot, per account ───────────────
 -- Held in a session temp table (dropped explicitly after the reconcile, so it does not
 -- depend on the runner's transaction wrapping). The reconcile below compares the
@@ -121,40 +158,43 @@ CREATE TEMP TABLE _851_pre AS
 -- Platform-paid credit to the merchant for a customer gift credit on an order.
 -- Written by the money path only (second half), never by a person.
 DO $k$
-DECLARE c text;
+DECLARE c text; def text; kinds text[];
 BEGIN
-  SELECT conname INTO STRICT c FROM pg_constraint
+  SELECT conname, pg_get_constraintdef(oid) INTO STRICT c, def FROM pg_constraint
    WHERE conrelid = 'public.merchant_cash_ledger'::regclass AND contype = 'c'
      AND pg_get_constraintdef(oid) LIKE '%guarantee_payout%';
+  -- The list is read from the live CHECK, never retyped, so a kind added after the
+  -- original table (749 added 'payout') cannot be dropped by this rewrite.
+  SELECT array_agg(t.m[1] ORDER BY t.ord) INTO kinds
+    FROM regexp_matches(def, '''([^'']+)''::text', 'g') WITH ORDINALITY AS t(m, ord);
+  IF kinds IS NULL OR NOT ('payout' = ANY(kinds)) OR NOT ('guarantee_payout' = ANY(kinds)) THEN
+    RAISE EXCEPTION '851: merchant_cash_ledger kind CHECK was not read as expected: %', def;
+  END IF;
+  IF NOT ('gift_cover' = ANY(kinds)) THEN kinds := kinds || 'gift_cover'::text; END IF;
   EXECUTE format('ALTER TABLE public.merchant_cash_ledger DROP CONSTRAINT %I', c);
+  EXECUTE format('ALTER TABLE public.merchant_cash_ledger ADD CONSTRAINT merchant_cash_ledger_kind_check CHECK (kind IN (%s))',
+                 (SELECT string_agg(quote_literal(k), ',') FROM unnest(kinds) k));
 END
 $k$;
-ALTER TABLE public.merchant_cash_ledger ADD CONSTRAINT merchant_cash_ledger_kind_check
-  CHECK (kind IN ('stop_remittance_shortfall','guarantee_payout','customer_refusal',
-                  'merchant_borne_excess','adjust','gift_cover'));
 
 -- ───────────────────── bucket columns (generated, stored) ────────────────
 -- A generated column is computed by the table rewrite, so the append-only triggers
 -- on these tables (they block UPDATE and DELETE) are never involved.
 ALTER TABLE public.merchant_ledger
   ADD COLUMN IF NOT EXISTS bucket text GENERATED ALWAYS AS (
-    CASE WHEN entry_type IN ('credit','debit','reversal') THEN 'earnings' END) STORED;
+    'earnings'::text) STORED;
 ALTER TABLE public.merchant_cash_ledger
   ADD COLUMN IF NOT EXISTS bucket text GENERATED ALWAYS AS (
-    CASE WHEN kind IN ('stop_remittance_shortfall','guarantee_payout','customer_refusal',
-                       'merchant_borne_excess','adjust','gift_cover') THEN 'compensations' END) STORED;
+    'compensations'::text) STORED;
 ALTER TABLE public.merchant_commission_ledger
   ADD COLUMN IF NOT EXISTS bucket text GENERATED ALWAYS AS (
-    CASE WHEN kind IN ('topup','commission','delivery_commission','commission_reversal',
-                       'delivery_commission_reversal','adjust') THEN 'dues' END) STORED;
+    'dues'::text) STORED;
 ALTER TABLE public.driver_earnings
   ADD COLUMN IF NOT EXISTS bucket text GENERATED ALWAYS AS (
-    CASE WHEN type IN ('trip','bonus','tip','withdrawal','adjustment') THEN 'earnings'
-         WHEN type = 'cancellation_compensation' THEN 'compensations' END) STORED;
+    CASE WHEN type = 'cancellation_compensation' THEN 'compensations' ELSE 'earnings' END) STORED;
 ALTER TABLE public.driver_commission_ledger
   ADD COLUMN IF NOT EXISTS bucket text GENERATED ALWAYS AS (
-    CASE WHEN kind IN ('topup','commission','commission_reversal','adjust',
-                       'trip_start_no_scan_penalty') THEN 'dues' END) STORED;
+    'dues'::text) STORED;
 
 -- ADD COLUMN IF NOT EXISTS skips silently when a column of that name already exists.
 -- Prove each one is OURS: generated, stored.

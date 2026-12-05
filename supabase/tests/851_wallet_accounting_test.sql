@@ -3,12 +3,12 @@
 -- the shop-cancel compensation the money path writes.
 -- Run after migration 851. Synthetic fixtures; everything rolls back.
 -- NOT covered here, because they run only while the migration applies: the reconcile
--- abort and the pin-drift RAISEs. Those were exercised by hand against a stub schema.
+-- abort, the live-kinds-must-be-known abort and the pin-drift RAISEs. Those were exercised by hand against a stub schema.
 BEGIN;
-SELECT plan(33);
+SELECT plan(37);
 
 CREATE TEMP TABLE _t851 (
-  m1_uid uuid, m2_uid uuid, c1_uid uuid, c2_uid uuid, cust uuid,
+  m1_uid uuid, m2_uid uuid, c1_uid uuid, c2_uid uuid, c3_uid uuid, cust uuid,
   m1 uuid, m2 uuid, d1 uuid, d2 uuid, d3 uuid,
   o_cash uuid, o_card uuid, o_dcard uuid,
   ca uuid, cb uuid, cc uuid, cd uuid, ce uuid, cf uuid,
@@ -19,7 +19,7 @@ SELECT lives_ok($t$
 DO $f$
 DECLARE
   m1u uuid := gen_random_uuid(); m2u uuid := gen_random_uuid();
-  c1u uuid := gen_random_uuid(); c2u uuid := gen_random_uuid(); cu uuid := gen_random_uuid();
+  c1u uuid := gen_random_uuid(); c2u uuid := gen_random_uuid(); c3u uuid := gen_random_uuid(); cu uuid := gen_random_uuid();
   m1 uuid := gen_random_uuid(); m2 uuid := gen_random_uuid();
   d1 uuid := gen_random_uuid(); d2 uuid := gen_random_uuid(); d3 uuid := gen_random_uuid();
   oc uuid := gen_random_uuid(); od uuid := gen_random_uuid(); odd uuid := gen_random_uuid();
@@ -34,13 +34,14 @@ BEGIN
     (m2u, m2u::text||'@example.invalid', 'Shop Two', 'merchant'),
     (c1u, c1u::text||'@example.invalid', 'Captain One', 'driver'),
     (c2u, c2u::text||'@example.invalid', 'Captain Two', 'driver'),
+    (c3u, c3u::text||'@example.invalid', 'Captain Three', 'driver'),
     (cu,  cu::text||'@example.invalid',  'Customer', 'customer')
     ON CONFLICT (id) DO UPDATE SET role = EXCLUDED.role;
   INSERT INTO public.merchants(id, owner_user_id, name, delivery_fee, min_order, status, is_open) VALUES
     (m1, m1u, 'Wallet Shop One', 15, 20, 'active', true),
     (m2, m2u, 'Wallet Shop Two', 15, 20, 'active', true);
   INSERT INTO public.drivers(id, user_id, full_name) VALUES
-    (d1, c1u, 'Wallet Captain One'), (d2, c2u, 'Wallet Captain Two'), (d3, c2u, 'Wallet Captain Three');
+    (d1, c1u, 'Wallet Captain One'), (d2, c2u, 'Wallet Captain Two'), (d3, c3u, 'Wallet Captain Three');
   INSERT INTO public.orders(id, user_id, merchant_id, driver_id, status, payment_method, subtotal, delivery_fee, total_amount, payment_status) VALUES
     (oc,  cu, m1, d1, 'delivered', 'cash', 200, 15, 215, 'paid'),
     (od,  cu, m1, d1, 'delivered', 'card', 100, 15, 115, 'paid'),
@@ -83,7 +84,7 @@ BEGIN
     (rd, NULL, cd, 'searching', 30.0, 31.0, 30.1, 31.1, NULL),
     (re, d1,   ce, 'matched', 30.0, 31.0, 30.1, 31.1, NULL),
     (rf, d1,   cf, 'inTrip', 30.0, 31.0, 30.1, 31.1, now());
-  INSERT INTO _t851 VALUES (m1u, m2u, c1u, c2u, cu, m1, m2, d1, d2, d3, oc, od, odd,
+  INSERT INTO _t851 VALUES (m1u, m2u, c1u, c2u, c3u, cu, m1, m2, d1, d2, d3, oc, od, odd,
                             ca, cb, cc, cd, ce, cf, ra, rb, rc, rd, re, rf, bt);
 END
 $f$;
@@ -113,6 +114,17 @@ SELECT lives_ok($t$ INSERT INTO public.merchant_cash_ledger(merchant_id, kind, o
   'gift_cover is an accepted merchant_cash_ledger kind');
 SELECT is((SELECT bucket FROM public.merchant_cash_ledger WHERE kind = 'gift_cover' AND merchant_id = (SELECT m2 FROM _t851)),
   'compensations', 'gift_cover is bucketed compensations');
+
+-- 749's merchant payout path must still work with 851's constraints in place
+SELECT lives_ok($t$ INSERT INTO public.merchant_cash_ledger(merchant_id, kind, order_id, amount, balance_after)
+                    VALUES ((SELECT m1 FROM _t851), 'payout', NULL, -5, 25) $t$,
+  'a kind=payout row (749 merchant_request_cash_payout) inserts with the bucket column in place');
+SELECT is((SELECT bucket FROM public.merchant_cash_ledger WHERE kind = 'payout' AND merchant_id = (SELECT m1 FROM _t851)),
+  'compensations', 'a payout row is bucketed (the cash ledger has one bucket)');
+SELECT ok((SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'merchant_cash_ledger_kind_check') LIKE '%''payout''%',
+  'the kind CHECK still allows payout');
+SELECT ok((SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'merchant_cash_ledger_kind_check') LIKE '%''gift_cover''%',
+  'the kind CHECK allows gift_cover as well as every kind it allowed before');
 
 -- ---------- client denial ----------
 SELECT set_config('role', 'authenticated', true);

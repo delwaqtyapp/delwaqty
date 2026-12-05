@@ -38,10 +38,25 @@ ALTER TABLE public.merchant_commission_ledger DROP COLUMN IF EXISTS bucket;
 ALTER TABLE public.driver_earnings            DROP COLUMN IF EXISTS bucket;
 ALTER TABLE public.driver_commission_ledger   DROP COLUMN IF EXISTS bucket;
 
-ALTER TABLE public.merchant_cash_ledger DROP CONSTRAINT IF EXISTS merchant_cash_ledger_kind_check;
-ALTER TABLE public.merchant_cash_ledger ADD CONSTRAINT merchant_cash_ledger_kind_check
-  CHECK (kind IN ('stop_remittance_shortfall','guarantee_payout','customer_refusal',
-                  'merchant_borne_excess','adjust'));
+-- Restore the kind CHECK from the LIVE list minus gift_cover (never a retyped list: 749's
+-- 'payout' and anything added since must survive).
+DO $k$
+DECLARE c text; def text; kinds text[];
+BEGIN
+  SELECT conname, pg_get_constraintdef(oid) INTO STRICT c, def FROM pg_constraint
+   WHERE conrelid = 'public.merchant_cash_ledger'::regclass AND contype = 'c'
+     AND pg_get_constraintdef(oid) LIKE '%guarantee_payout%';
+  SELECT array_agg(t.m[1] ORDER BY t.ord) INTO kinds
+    FROM regexp_matches(def, '''([^'']+)''::text', 'g') WITH ORDINALITY AS t(m, ord)
+   WHERE t.m[1] <> 'gift_cover';
+  IF kinds IS NULL OR NOT ('payout' = ANY(kinds)) THEN
+    RAISE EXCEPTION '851 rollback: kind CHECK not read as expected: %', def;
+  END IF;
+  EXECUTE format('ALTER TABLE public.merchant_cash_ledger DROP CONSTRAINT %I', c);
+  EXECUTE format('ALTER TABLE public.merchant_cash_ledger ADD CONSTRAINT %I CHECK (kind IN (%s))',
+                 c, (SELECT string_agg(quote_literal(k), ',') FROM unnest(kinds) k));
+END
+$k$;
 
 DO $post$
 BEGIN

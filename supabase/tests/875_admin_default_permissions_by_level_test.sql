@@ -99,15 +99,17 @@ SELECT throws_ok(
   '42501', 'forbidden: owner only',
   '875 governorate: creating an admin stays owner-only');
 
--- ---- nobody gains: every level's set is inside the flat 22 ----
+-- ---- nobody gains: every level's set is inside the widest one ----
+-- 877 dropped the flat 22-code list this used to compare against, so the
+-- universe is the country set, which 875 made the widest rung on the ladder.
 SELECT ok(NOT EXISTS (
          SELECT 1 FROM unnest(ARRAY[
            '00000000-0000-4000-8000-0000000000b1',
            '00000000-0000-4000-8000-0000000000b2',
            '00000000-0000-4000-8000-0000000000b3']::uuid[]) u(uid),
            unnest(public._default_admin_permissions_for(u.uid)) code
-          WHERE code <> ALL (public._default_admin_permissions())),
-       '875 every level default is a code that was already in the flat 22');
+          WHERE code <> ALL (public._level_default_permissions('country'))),
+       '875 every level default is a code the widest level already had');
 
 -- ---- the panel tells the truth about this admin ----
 SELECT ok(NOT ((public.get_admin_permissions('00000000-0000-4000-8000-0000000000b1')

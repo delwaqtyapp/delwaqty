@@ -1,5 +1,8 @@
 -- Run after migration 651. Fixtures rolled back.
---   A. _default_admin_permissions has 22 codes, no ADMIN_CREATE, all valid;
+--   A. the flat 22-code list is gone (877), and every code the ladder hands out
+--      is a code the gate knows. Before 877 this section asserted the flat list
+--      itself: 22 codes, no ADMIN_CREATE. 877 removed the function, so what is
+--      worth asserting now is that it stays removed and the ladder stays valid.
 --   B. get_admin_permissions for an active admin lists every default code
 --      (display matches what has_permission grants);
 --   C. get_permission_matrix: admins only, 49 codes, owner_only split right.
@@ -33,18 +36,18 @@ BEGIN
   INSERT INTO public.regions(id,code,type,name_ar,parent_region_id) VALUES (r1,'T651-1','city','اختبار',NULL);
   INSERT INTO public.admin_region_assignments(admin_id,region_id,created_by,scope) VALUES (a1,r1,o,'descendants');
 
-  d := public._default_admin_permissions();
-  IF array_length(d,1) <> 22 THEN
-    RAISE EXCEPTION '651 A: expected 22 default codes, got %', array_length(d,1);
+  -- A. the flat list is gone (877), and the ladder is the only source.
+  IF to_regprocedure('public._default_admin_permissions()') IS NOT NULL THEN
+    RAISE EXCEPTION '651 A: the flat default list must stay gone (877)';
   END IF;
-  IF 'ADMIN_CREATE' = ANY(d) THEN
-    RAISE EXCEPTION '651 A: ADMIN_CREATE must not be a default (649)';
-  END IF;
-  FOREACH c IN ARRAY d LOOP
+  FOREACH c IN ARRAY public._level_default_permissions('country') LOOP
     IF NOT public._valid_permission(c) THEN
-      RAISE EXCEPTION '651 A: default code % is not a valid permission', c;
+      RAISE EXCEPTION '651 A: level code % is not a valid permission', c;
     END IF;
   END LOOP;
+  IF 'ADMIN_CREATE' = ANY(public._level_default_permissions('country')) THEN
+    RAISE EXCEPTION '651 A: ADMIN_CREATE must not be a default (649)';
+  END IF;
 
   -- B. the admin sees exactly its defaults as effective
   PERFORM pg_temp.as_user(a1);

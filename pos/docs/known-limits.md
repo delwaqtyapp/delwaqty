@@ -21,11 +21,14 @@ Honest list, so nobody finds them in front of a customer.
   warns on start.
 - Windows runtime behavior has not yet been proven on a real PC. Run
   `windows-proof-checklist.md` once with test data before any real shop day.
-- Every 60 s the app pulls the full product and customer list (no
-  incremental pull yet). Fine for a test merchant; heavy for a large catalog.
-- A product deleted or hidden on the platform stays sellable on the PC until
-  the local cache is cleared, and the shown stock can jump back for up to a
-  minute after offline sales (the pull overwrites it with the server value).
+- The app polls for changes every 15 s (857): products and customers by their
+  updated_at, the debt ledger by its row id. A till that was off for more than
+  30 days comes back with a full pull instead of an empty one, and that first
+  poll is still the whole catalogue.
+- A product deleted on the platform leaves the PC within one poll, as a
+  tombstone (857); a product hidden on the platform leaves with the next pull
+  (858). The shown stock can still jump back for up to 15 s after an offline
+  sale, because the pull overwrites it with the server value.
 - Numbers sent as text by the server are parsed with the PC's culture; the
   server sends JSON numbers, so this is expected to be harmless, not tested on
   an Arabic-locale Windows PC.

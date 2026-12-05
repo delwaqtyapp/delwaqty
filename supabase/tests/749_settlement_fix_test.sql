@@ -656,6 +656,11 @@ IF NOT EXISTS (SELECT 1 FROM public.driver_insurance_ledger
   WHERE driver_id=d1 AND order_id=o AND kind='guarantee_payout') THEN
   RAISE EXCEPTION '§4o: guarantee payout must write a guarantee_payout ledger row';
 END IF;
+-- LESSON-025: a settled obligation survives as an audit row
+-- (_749_settle_obligation only UPDATEs status) and the FK
+-- driver_obligations_order_id_fkey has no ON DELETE CASCADE — delete the
+-- obligation row before deleting the order (same at every cleanup site).
+DELETE FROM public.driver_obligations WHERE order_id=o;
 DELETE FROM public.orders WHERE id=o;
 
 -- ══════════ §4m/§4q — capacity: available < goods -> NOT offered; >= -> offered;
@@ -842,6 +847,7 @@ END IF;
 IF (SELECT balance - reserved FROM public.driver_insurance_accounts WHERE driver_id=d2) <> 500 THEN
   RAISE EXCEPTION '§4n: auto-recharge must restore the full 500 available';
 END IF;
+DELETE FROM public.driver_obligations WHERE order_id=o;
 DELETE FROM public.orders WHERE id=o;
 
 -- ══════════ §4n — same-day re-deposit: old deposit reserved + new deposit counts;
@@ -902,6 +908,7 @@ SELECT balance, reserved INTO v_bal, v_res FROM public.driver_insurance_accounts
 IF v_bal <> 800 OR v_res <> 0 THEN
   RAISE EXCEPTION '§4n: BOTH deposits must return on remittance (bal % res %) — no drop', v_bal, v_res;
 END IF;
+DELETE FROM public.driver_obligations WHERE order_id=o;
 DELETE FROM public.orders WHERE id=o;
 
 -- ══════════ §4s — trip-start QR + packaging: valid token starts trip, orders
@@ -1057,8 +1064,14 @@ IF NOT EXISTS (SELECT 1 FROM public.trip_events WHERE ride_id=r2 AND event_type=
 END IF;
 DELETE FROM public.trip_events WHERE ride_id IN (r, r2);
 DELETE FROM public.rides WHERE id IN (r, r2);
+-- LESSON-025: the trip token row references this batch (no ON DELETE CASCADE)
+DELETE FROM public.merchant_trip_tokens WHERE batch_id=v_batch;
 DELETE FROM public.delivery_batches WHERE id=v_batch;
 DELETE FROM public.orders WHERE id IN (o,ob2);
+-- LESSON-025: the sweep below also deletes the m2 batch that was never
+-- trip-scanned (its status is still 'assigned') — its trip token row must go
+-- first or the FK merchant_trip_tokens_batch_id_fkey blocks the sweep.
+DELETE FROM public.merchant_trip_tokens WHERE batch_id IN (SELECT id FROM public.delivery_batches WHERE merchant_id IN (m1,m2) AND status='assigned');
 DELETE FROM public.delivery_batches WHERE merchant_id IN (m1,m2) AND status='assigned';
 
 -- ══════════ §4t — liability + customer refusal: captain bears the cost of an open
@@ -1438,6 +1451,8 @@ IF (SELECT count(*) FROM public.merchant_commission_ledger
 END IF;
 DELETE FROM public.orders WHERE id=o;
 DELETE FROM public.rides WHERE id=r;
+-- LESSON-025: the trip token row references this batch (no ON DELETE CASCADE)
+DELETE FROM public.merchant_trip_tokens WHERE batch_id=v_batch;
 DELETE FROM public.delivery_batches WHERE id=v_batch;
 
 -- ══════════ §4q-RPC — batch RPCs + merchant insurance status + owner adjust ══════════
@@ -1909,6 +1924,7 @@ END IF;
 IF EXISTS (SELECT 1 FROM public.driver_obligations WHERE order_id=o AND amount=15) THEN
   RAISE EXCEPTION '§4n: the 15 EGP delivery fee must never be an obligation';
 END IF;
+DELETE FROM public.driver_obligations WHERE order_id=o;
 DELETE FROM public.orders WHERE id=o;
 
 -- ══════════ §4e — tips: 20 EGP tip on a 220 order posts 20 to the tips ledger
@@ -1985,6 +2001,7 @@ END IF;
 IF (SELECT balance FROM public.driver_commission_accounts WHERE driver_id=d1) <> v_bal - 15.40 THEN
   RAISE EXCEPTION '§4e: captain 7%% with a tip must still be on 220 only';
 END IF;
+DELETE FROM public.driver_obligations WHERE order_id=o;
 DELETE FROM public.orders WHERE id=o;
 
 -- ══════════ §4n/§4o — stop remittance: remit 300 on a 400 obligation via
@@ -2255,6 +2272,7 @@ END IF;
 IF (SELECT balance FROM public.driver_insurance_accounts WHERE driver_id=d1) <> v_bal - 100 THEN
   RAISE EXCEPTION '§4n(v9): path (a) must debit captain insurance by the 100 shortfall';
 END IF;
+DELETE FROM public.driver_obligations WHERE order_id=o;
 DELETE FROM public.orders WHERE id=o;
 -- path (b): stop with p_mode='cash' — actual 300 + 100 from pocket -> settled IN FULL
 o := gen_random_uuid();
@@ -2307,6 +2325,7 @@ PERFORM set_config('role','none',true);
 IF (SELECT settled_via FROM public.driver_obligations WHERE order_id=o AND kind='goods') <> 'stop_remittance_cash' THEN
   RAISE EXCEPTION '§4n(v9): cash-mode stop on a settled obligation must be rejected';
 END IF;
+DELETE FROM public.driver_obligations WHERE order_id=o;
 DELETE FROM public.orders WHERE id=o;
 -- cash mode with actual == expected is a no-op
 o := gen_random_uuid();
@@ -2402,6 +2421,7 @@ IF (SELECT balance FROM public.merchant_commission_accounts WHERE merchant_id=m1
   RAISE EXCEPTION '§4f: post-change deduction must use the new 5%% rate (11.00), balance %',
     (SELECT balance FROM public.merchant_commission_accounts WHERE merchant_id=m1);
 END IF;
+DELETE FROM public.driver_obligations WHERE order_id=o;
 DELETE FROM public.orders WHERE id=o;
 -- bounds 0–50 rejected outside
 v_rejected := false;

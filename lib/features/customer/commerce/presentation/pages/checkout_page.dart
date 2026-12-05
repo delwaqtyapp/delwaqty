@@ -331,7 +331,7 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
     // Wallet tile subtitle: the customer's current balance. While it is
     // loading (or the customer is signed out) the tile shows the plain
     // label, never a made-up amount.
-    final walletBalance = walletAsync.valueOrNull;
+    final walletBalance = walletAsync.value;
     final walletSubtitle = walletBalance == null
         ? l10n.availableBalance
         : '${l10n.availableBalance}: '

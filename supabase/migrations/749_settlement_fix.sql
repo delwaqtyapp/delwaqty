@@ -1505,7 +1505,7 @@ BEGIN
   INSERT INTO public.driver_remittance_extensions (driver_id, obligation_id, new_due_at)
   VALUES (v_d, p_obligation_id, v_new);
   SELECT owner_user_id INTO v_m_user FROM public.merchants WHERE id = ob.merchant_id;
-  INSERT INTO public.notifications (user_id, title, body, type, data, send_push)
+  INSERT INTO public.notifications (user_id, title, body, type, data, priority, send_push)
   VALUES (v_m_user, 'الكابتن مدّد نص ساعة',
           'الكابتن مدّد نص ساعة — الميعاد الجديد ' || to_char(v_new AT TIME ZONE 'Africa/Cairo', 'DD/MM HH24:MI'),
           'remittance_extension', jsonb_build_object('obligation_id', p_obligation_id, 'new_due_at', v_new), 'normal', true);
@@ -2335,7 +2335,7 @@ BEGIN
           'customer refund — ' || public._749_clean_text(p_reason), auth.uid())
   ON CONFLICT (order_id, kind) WHERE order_id IS NOT NULL DO NOTHING;
   UPDATE public.orders SET payment_status = 'refunded' WHERE id = p_order_id AND payment_status = 'paid';
-  INSERT INTO public.notifications (user_id, title, body, type, data, send_push)
+  INSERT INTO public.notifications (user_id, title, body, type, data, priority, send_push)
   SELECT m.owner_user_id, 'تم خصم استرداد من فلوس التأمين',
          'اتخصم ' || round(p_amount, 2)::text || ' جنيه من فلوس تأمين المحل — استرداد عميل.',
          'insurance_refund', jsonb_build_object('order_id', p_order_id, 'amount', p_amount), 'normal', true
@@ -2442,12 +2442,12 @@ BEGIN
   UPDATE public.delivery_batches SET driver_id = p_driver_id,
     insurance_warning_accepted = true, insurance_shortfall = GREATEST(v_goods - COALESCE(v_avail, 0), 0)
    WHERE id = p_batch_id;
-  INSERT INTO public.notifications (user_id, title, body, type, data, send_push)
+  INSERT INTO public.notifications (user_id, title, body, type, data, priority, send_push)
   SELECT d.user_id, 'التأمين مش مغطي المبلغ',
          'المبلغ أعلى من فلوس التأمين اللي في محفظتك بـ ' || GREATEST(v_goods - COALESCE(v_avail, 0), 0)::text || ' جنيه — وافقت تتحمل المخاطرة.',
          'insurance_warning', jsonb_build_object('batch_id', p_batch_id, 'shortfall', GREATEST(v_goods - COALESCE(v_avail, 0), 0)), 'high', true
     FROM public.drivers d WHERE d.id = p_driver_id;
-  INSERT INTO public.notifications (user_id, title, body, type, data, send_push)
+  INSERT INTO public.notifications (user_id, title, body, type, data, priority, send_push)
   VALUES (v_m_user, 'وافقت على كابتن تأمينه مش مغطي المبلغ',
           'وافقت على الكابتن ده وتأمينه مش مغطي المبلغ — النقص ' || GREATEST(v_goods - COALESCE(v_avail, 0), 0)::text || ' جنيه عليك لو الكابتن ورد أقل. المنصة بعتتلك إشعار تحذير وإشعار عائم قبل ما توافق.',
           'insurance_warning', jsonb_build_object('batch_id', p_batch_id, 'shortfall', GREATEST(v_goods - COALESCE(v_avail, 0), 0)), 'high', true);
@@ -2744,11 +2744,11 @@ BEGIN
     PERFORM public._dwallet_post(v_d, 'trip_start_no_scan_penalty', -10, p_order_id,
       'trip_start_no_scan_penalty — no trip-start QR scan', NULL);
     SELECT owner_user_id INTO v_m_user FROM public.merchants WHERE id = o.merchant_id;
-    INSERT INTO public.notifications (user_id, title, body, type, data, send_push)
+    INSERT INTO public.notifications (user_id, title, body, type, data, priority, send_push)
     VALUES (v_m_user, 'تم خصم 10 جنيه — ما تمش مسح QR بدء الرحلة',
             'تم خصم 10 جنيه من محفظتك عشان الكابتن ما مسحش QR بدء الرحلة.', 'trip_start_penalty',
             jsonb_build_object('order_id', p_order_id), 'normal', true);
-    INSERT INTO public.notifications (user_id, title, body, type, data, send_push)
+    INSERT INTO public.notifications (user_id, title, body, type, data, priority, send_push)
     VALUES (v_d_user, 'تم خصم 10 جنيه — ما مسحتش QR بدء الرحلة',
             'تم خصم 10 جنيه من محفظتك عشان ما مسحتش QR بدء الرحلة قبل ما تتحرك.', 'trip_start_penalty',
             jsonb_build_object('order_id', p_order_id), 'normal', true);

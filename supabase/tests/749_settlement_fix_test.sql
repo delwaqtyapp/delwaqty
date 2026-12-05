@@ -3728,6 +3728,15 @@ IF (SELECT count(*) FROM public.notifications
   WHERE user_id=mu2 AND type='remittance_received' AND body LIKE '%تم خصم 3% عمولة%') <> v_ntf + 1 THEN
   RAISE EXCEPTION '§4c/A25: the remittance notification must say the 3%% was deducted (it was)';
 END IF;
+-- Return contract (Q2, owner 12:19): the notification's CASE reads the
+-- returned merchant_commission — a skipped call carries NO such key.
+v := public._749_post_remittance_commissions(d1, m2, o, 0);
+IF NOT coalesce((v->>'skipped')::boolean, false) THEN
+  RAISE EXCEPTION '§4e/A25: a zero-goods call must return skipped, got %', v::text;
+END IF;
+IF v ? 'merchant_commission' THEN
+  RAISE EXCEPTION '§4e/A25: a skipped call must carry NO merchant_commission key, got %', v::text;
+END IF;
 -- clean up: driver_earnings first — _record_order_settlement inserts one
 -- (FK driver_earnings_order_id_fkey is RESTRICT, so the order DELETE fails
 -- without it); the ledger/platform rows carry no FK to orders and stay,

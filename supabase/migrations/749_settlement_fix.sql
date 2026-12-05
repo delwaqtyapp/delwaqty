@@ -1564,12 +1564,16 @@ REVOKE ALL ON FUNCTION public._749_settle_obligation(uuid, text, numeric, numeri
 
 -- Both commissions post on the settled GOODS total (the sale happened):
 -- captain at the resolved driver rate, merchant at the resolved merchant
--- rate (5% leg removed by 749, §4f). When a direct-payment row exists it
--- is confirmed and _direct_commission_post posts the merchant leg; when
--- there is NO such row (the normal cash order — the row exists only in
--- the direct-payment flow, 528) the merchant leg posts DIRECTLY here
--- (round 26, LESSON-039 / A25: the merchant pays 3% on EVERY sale,
--- §4c/§4e/§4f Q-5). Both legs are idempotent per (order, kind).
+-- rate (5% leg removed by 749, §4f). The merchant leg ALWAYS posts
+-- DIRECTLY here, for every order — cash or direct (owner model, voice
+-- 12:19 EET 2026-12-05: cash is never touched by the platform; the
+-- deduction comes from the pre-charged wallets at the QR scan). There is
+-- NO dependence on the direct-payments row or on _direct_commission_post:
+-- the row, when present, is only confirmed (state machine), and
+-- _direct_commission_post is never called from 749 — its live
+-- preconditions (order 'delivered' AND row state 'confirmed', 616)
+-- silently skip the merchant 3% otherwise (the exact silent-skip class
+-- of A25/LESSON-030/039). Both legs are idempotent per (order, kind).
 CREATE OR REPLACE FUNCTION public._749_post_remittance_commissions(p_driver uuid, p_merchant uuid, p_order uuid, p_goods_total numeric)
  RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
@@ -1582,29 +1586,27 @@ BEGIN
   v_dr := public._resolve_commission_rate('driver', p_driver, public._driver_region(p_driver));
   v_dc := round(p_goods_total * v_dr / 100, 2);
   PERFORM public._dwallet_post(p_driver, 'commission', -v_dc, p_order, 'remittance QR scan', NULL);
+  -- The direct-payments row, when it exists, is only confirmed (state
+  -- machine) — it never gates the money (owner model 12:19).
   IF EXISTS (SELECT 1 FROM public.order_direct_payments WHERE order_id = p_order) THEN
     UPDATE public.order_direct_payments SET state = 'confirmed', updated_at = now()
      WHERE order_id = p_order AND state <> 'confirmed';
-    PERFORM public._direct_commission_post(p_order);
-    v_mr := public._resolve_commission_rate('merchant', p_merchant, public._merchant_region(p_merchant));
-    v_mc := round(p_goods_total * v_mr / 100, 2);
-  ELSE
-    -- A25 (round 26): no direct-payment row — the normal cash order.
-    -- Post the merchant leg directly (same shape as the merchant leg of
-    -- _direct_commission_post, 616: _mwallet_post 'commission' + the
-    -- platform_commissions 'order' row). _mwallet_post is idempotent per
-    -- (order, kind) (533), so a double call cannot double-deduct.
-    v_mr := public._resolve_commission_rate('merchant', p_merchant, public._merchant_region(p_merchant));
-    v_mc := round(p_goods_total * v_mr / 100, 2);
-    PERFORM public._mwallet_post(p_merchant, 'commission', -v_mc, p_order, 'remittance QR scan', NULL);
-    INSERT INTO public.platform_commissions
-      (member_id, reference_type, reference_id, gross_amount, commission_rate,
-       commission_amount, net_amount, currency, status, fulfilled_at)
-    VALUES ((SELECT owner_user_id FROM public.merchants WHERE id = p_merchant),
-            'order', p_order, p_goods_total, v_mr,
-            v_mc, p_goods_total - v_mc, 'EGP', 'settled', now())
-    ON CONFLICT (reference_type, reference_id) DO NOTHING;
   END IF;
+  -- Merchant leg: ALWAYS direct, every order (round 26 restructure,
+  -- owner clarification 12:19 — zero dependence on the direct-payments
+  -- row or on _direct_commission_post's preconditions). _mwallet_post is
+  -- idempotent per (order, kind) (533), so a double call cannot
+  -- double-deduct.
+  v_mr := public._resolve_commission_rate('merchant', p_merchant, public._merchant_region(p_merchant));
+  v_mc := round(p_goods_total * v_mr / 100, 2);
+  PERFORM public._mwallet_post(p_merchant, 'commission', -v_mc, p_order, 'remittance QR scan', NULL);
+  INSERT INTO public.platform_commissions
+    (member_id, reference_type, reference_id, gross_amount, commission_rate,
+     commission_amount, net_amount, currency, status, fulfilled_at)
+  VALUES ((SELECT owner_user_id FROM public.merchants WHERE id = p_merchant),
+          'order', p_order, p_goods_total, v_mr,
+          v_mc, p_goods_total - v_mc, 'EGP', 'settled', now())
+  ON CONFLICT (reference_type, reference_id) DO NOTHING;
   RETURN jsonb_build_object('ok', true, 'driver_rate', v_dr, 'driver_commission', v_dc,
     'merchant_rate', v_mr, 'merchant_commission', v_mc);
 END;
@@ -1674,6 +1676,7 @@ DECLARE
   v_short_total numeric := 0; v_consumed_total numeric := 0; v_excess_total numeric := 0;
   ob RECORD; v_cash numeric; v_short numeric; v_consumed numeric; v_excess numeric;
   v_ins jsonb; v_ins_off boolean;
+  v_comm jsonb; v_mc_total numeric := 0;
 BEGIN
   IF auth.uid() IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'UNAUTHENTICATED'); END IF;
   SELECT id, user_id INTO v_d, v_d_user FROM public.drivers WHERE user_id = auth.uid();
@@ -1742,16 +1745,25 @@ BEGIN
         driver_confirmed_at = COALESCE(driver_confirmed_at, now()), state = 'both_confirmed'
        WHERE order_id = ob.order_id AND state NOT IN ('both_confirmed', 'complaint', 'resolved');
       -- Merchant receipt confirmation → the merchant's 3% posts (§4c/§4e).
-      PERFORM public._749_post_remittance_commissions(v_d, v_m, ob.order_id, ob.amount);
+      -- Q2 (round 26, owner 12:19): the notification below must claim the
+      -- deduction ONLY if it actually posted — read the returned
+      -- merchant_commission, never assume it.
+      v_comm := public._749_post_remittance_commissions(v_d, v_m, ob.order_id, ob.amount);
+      v_mc_total := v_mc_total + COALESCE((v_comm->>'merchant_commission')::numeric, 0);
     END IF;
   END LOOP;
 
   SELECT owner_user_id INTO v_m_user FROM public.merchants WHERE id = v_m;
   INSERT INTO public.notifications (user_id, title, body, type, data, send_push)
   VALUES (v_m_user, 'استلمت فلوسك من الكابتن',
-          'استلمت ' || (tok.amount + v_consumed_total)::text || ' جنيه من الكابتن — تم خصم 3% عمولة.' ||
+          'استلمت ' || (tok.amount + v_consumed_total)::text || ' جنيه من الكابتن' ||
+          CASE WHEN v_mc_total > 0 THEN ' — تم خصم 3% عمولة.' ELSE ' — لم يتم خصم عمولة.' END ||
           CASE WHEN v_excess_total > 0 THEN CASE WHEN v_ins_off THEN ' النقص (' || v_excess_total::text || ' جنيه) عليك — ميزة التأمين مغلقة حالياً والتاجر مش مغطى بالتأمين.' ELSE ' النقص اللي فوق تأمين الكابتن (' || v_excess_total::text || ' جنيه) عليك — انت وافقت على الكابتن بعد التنبيهين.' END ELSE '' END,
           'remittance_received', jsonb_build_object('driver_id', v_d, 'settled_total', v_settled, 'merchant_borne_excess', v_excess_total), true);
+  -- The captain's 7% claim stays unconditional (Q2): the driver leg posts
+  -- unconditionally at the top of _749_post_remittance_commissions for
+  -- every settled obligation (ob.amount > 0, so the skipped path cannot
+  -- occur here) — the claim is always true, unlike the merchant leg.
   INSERT INTO public.notifications (user_id, title, body, type, data, send_push)
   VALUES (v_d_user, 'سلّمت الفلوس للتاجر',
           'سلّمت الفلوس للتاجر — تم خصم 7% عمولة — محفظة التأمين اتشحنت تاني.',

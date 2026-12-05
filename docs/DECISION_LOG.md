@@ -4854,7 +4854,7 @@ Three gaps in the admin hierarchy (ledger D-62, D-63, D-71). First, holding a de
 
 ---
 
-## ADR-170: The work-requests list without a filter means "all" (R4-07, migration 749)
+## ADR-170: The work-requests list without a filter means "all" (R4-07, migration 808)
 
 ### Context
 The admin opens the work-requests list without choosing a status and finds it empty, thinking there are no requests, while 3 approved requests exist that only appear when "approved" is chosen explicitly. `list_work_requests` defaulted `p_status` to `'pending'`, so a no-argument call returned only the pending bucket — empty on prod today — and the admin page itself opened on `'pending'` too. "No filter" did not mean "all".
@@ -4870,4 +4870,4 @@ The admin opens the work-requests list without choosing a status and finds it em
 ### Consequences
 - The list opens showing every request (newest first); the status chips still narrow to pending / approved / rejected / cancelled.
 - The pending badge counts are unaffected (they read `pending_work_request_counts`, a separate RPC).
-- ADR number note: ADR-170 per DT-18 (#580 renumbers from 145; #602 keeps 145 per DT-17). Migration 695 -> 749 (695 banned; 747 is D-16's, 748 is #594's).
+- ADR number note: ADR-170 per DT-18 (#580 renumbers from 145; #602 keeps 145 per DT-17). Migration 695 -> 808 (695 banned; 747 is D-16's, 748 is #594's).

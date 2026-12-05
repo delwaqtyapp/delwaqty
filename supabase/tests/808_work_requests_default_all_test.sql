@@ -1,4 +1,4 @@
--- 749: list_work_requests without a filter returns all requests (R4-07).
+-- 808: list_work_requests without a filter returns all requests (R4-07).
 -- Fixtures rolled back. Counts are scoped to the fixture user ids: other
 -- suites' rows must not affect the assertions.
 BEGIN;
@@ -37,7 +37,7 @@ SELECT set_config('request.jwt.claims',
   '{"sub":"49500444-1111-4444-8444-111111111749","role":"authenticated"}',
   true);
 
--- 1: no argument now returns all three (before 749 it returned only the
+-- 1: no argument now returns all three (before 808 it returned only the
 -- one pending row).
 SELECT is(
   (SELECT count(*) FROM public.list_work_requests()
@@ -45,7 +45,7 @@ SELECT is(
                       '49500444-3333-4444-8444-111111111749',
                       '49500444-4444-4444-8444-111111111749')),
   3::bigint,
-  '749: list_work_requests with no argument returns all requests');
+  '808: list_work_requests with no argument returns all requests');
 
 -- 2-4: explicit filters still narrow.
 SELECT is(
@@ -76,11 +76,11 @@ SELECT set_config('role', 'postgres', true);
 SELECT ok(
   position('DEFAULT ''all''' in
     pg_get_functiondef('public.list_work_requests(text)'::regprocedure)) > 0,
-  '749: list_work_requests carries the all default');
+  '808: list_work_requests carries the all default');
 SELECT ok(
   position('_can_review_applications' in
     pg_get_functiondef('public.list_work_requests(text)'::regprocedure)) > 0,
-  '749: list_work_requests keeps its review gate');
+  '808: list_work_requests keeps its review gate');
 
 SELECT * FROM finish();
 ROLLBACK;

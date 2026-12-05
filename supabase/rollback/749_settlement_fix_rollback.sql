@@ -486,21 +486,27 @@ $rollback$;
 -- matched it byte for byte.
 --
 -- Postchecks: the 749 marker is gone from both bodies, the net INSERT is back
--- exactly once in each, and both bodies digest back to the prod pre-749 pair
--- 0ad8d1d672ca88fb976521ca8050cd2c and fd478213da7dff1aae918da26752ebf3. The
--- digest is compared as a SET over the two functions, because those two values
--- were reported as a pair without being bound to a name; md5(prosrc) and
--- md5(pg_get_functiondef()) are both tried, so whichever digest the pre-image
--- was pinned with is the one that has to match, and the failure message prints
--- both arrays.
+-- exactly once in each, and each body digests back to its own prod pre-749
+-- value, pinned per function on md5(pg_get_functiondef(...)) — the digest
+-- 749's own guards read, and stable against search_path and comment-format
+-- differences that md5(prosrc) picks up:
+--
+--   _record_order_settlement(uuid)   prod pre-749  0ad8d1d672ca88fb976521ca8050cd2c
+--                                    post-749      4f48c9e8263a994b24d07d77c63ffea9
+--   _record_delivery_earnings(uuid)  prod pre-749  fd478213da7dff1aae918da26752ebf3
+--                                    post-749      9ee6644cbc20b92eb86d948b106c52aa
+--
+-- The post-749 values are here so a reader can tell a body that is still
+-- patched from one that is not; the rollback only asserts the pre-749 values.
+-- Do not confuse them with cda11033edef554be925ca6c3cc82e59 and
+-- 1c66822d3c90c8ecdf9994641b0dd9ea: those are the AFTER-749-THEN-INCOMPLETE-
+-- ROLLBACK state, which is the bug this section fixes, and they are not an
+-- expectation anywhere.
 
 DO $gross_revert$
 DECLARE
   v_def text;
-  v_prosrc text[];
-  v_defmd5 text[];
-  v_want constant text[] := ARRAY['0ad8d1d672ca88fb976521ca8050cd2c',
-                                  'fd478213da7dff1aae918da26752ebf3']::text[];
+  v_md5 text;
   c_r1 constant text := $q$  -- 749: GROSS. The single commission charge is the prepaid wallet debit at
   -- the QR scan; deducting it here as well charged the captain twice.
   INSERT INTO public.driver_earnings (driver_id, order_id, type, amount, currency, description)
@@ -557,18 +563,14 @@ BEGIN
     RAISE EXCEPTION '749 rollback postcheck failed: the pre-749 net earnings INSERT is not back in _record_delivery_earnings';
   END IF;
 
-  -- postcheck 3: both bodies digest back to the prod pre-749 pair
-  SELECT array_agg(d ORDER BY d) INTO v_prosrc FROM (
-    SELECT md5(prosrc) AS d FROM pg_proc
-     WHERE oid IN ('public._record_order_settlement(uuid)'::regprocedure,
-                   'public._record_delivery_earnings(uuid)'::regprocedure)) s;
-  SELECT array_agg(d ORDER BY d) INTO v_defmd5 FROM (
-    SELECT md5(pg_get_functiondef(oid)) AS d FROM pg_proc
-     WHERE oid IN ('public._record_order_settlement(uuid)'::regprocedure,
-                   'public._record_delivery_earnings(uuid)'::regprocedure)) s;
-  IF v_prosrc IS DISTINCT FROM v_want AND v_defmd5 IS DISTINCT FROM v_want THEN
-    RAISE EXCEPTION '749 rollback postcheck failed: the earnings bodies are not back to the prod pair (prosrc %, functiondef %)',
-      v_prosrc, v_defmd5;
+  -- postcheck 3: each body digests back to its own prod pre-749 value
+  v_md5 := md5(pg_get_functiondef('public._record_order_settlement(uuid)'::regprocedure));
+  IF v_md5 IS DISTINCT FROM '0ad8d1d672ca88fb976521ca8050cd2c' THEN
+    RAISE EXCEPTION '749 rollback postcheck failed: _record_order_settlement is not back to its prod pre-749 body (pg_get_functiondef md5 %, expected 0ad8d1d672ca88fb976521ca8050cd2c)', v_md5;
+  END IF;
+  v_md5 := md5(pg_get_functiondef('public._record_delivery_earnings(uuid)'::regprocedure));
+  IF v_md5 IS DISTINCT FROM 'fd478213da7dff1aae918da26752ebf3' THEN
+    RAISE EXCEPTION '749 rollback postcheck failed: _record_delivery_earnings is not back to its prod pre-749 body (pg_get_functiondef md5 %, expected fd478213da7dff1aae918da26752ebf3)', v_md5;
   END IF;
 
   RAISE NOTICE '749 rollback: gross-earnings patch reverted in _record_order_settlement and _record_delivery_earnings';

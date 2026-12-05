@@ -4392,5 +4392,6 @@
   "customerRefusedRecorded": "اتسجل. رسوم التوصيل بتتحسب لك والمنصة بتدفعها.",
   "customerRefusedAlready": "الرفض متسجل قبل كده، ومفيش حاجة تانية اتعملت.",
   "customerRefusedDeliveryProven": "العميل مسح كود الاستلام، فالطلب اتسلم. مينفعش تسجل رفض.",
-  "customerRefusedFailed": "مقدرناش نسجل الرفض. جرب تاني."
+  "customerRefusedFailed": "مقدرناش نسجل الرفض. جرب تاني.",
+  "workRequestAreaAdminApproveUnavailable": "الموافقة مقفولة لحد ما شاشات مدير المنطقة تجهز: لو وافقت دلوقتي هيتعمل حساب محدش هيشوفه. سيب الطلب معلّق."
 }

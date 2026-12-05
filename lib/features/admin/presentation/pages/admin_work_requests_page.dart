@@ -819,6 +819,7 @@ class _WorkRequestDetailSheetState
           );
         }
         final status = r['status']?.toString() ?? 'pending';
+        final areaAdmin = r['account_type']?.toString() == 'area_admin';
         final phone = (r['contact_phone']?.toString() ?? '').isNotEmpty
             ? r['contact_phone'].toString()
             : r['phone']?.toString();
@@ -928,8 +929,15 @@ class _WorkRequestDetailSheetState
                     onPressed: _busy ? null : () => _decide(approve: false),
                     child: Text(l10n.reject),
                   );
+                  // Approving an area_admin request is switched off until the
+                  // screens a new area admin lands on exist: the decision
+                  // creates the profile (525) but nothing in the apps shows
+                  // or uses it yet. Re-enable only once those screens ship.
+                  // Reject stays available.
                   final approve = FilledButton(
-                    onPressed: _busy ? null : () => _decide(approve: true),
+                    onPressed: _busy || areaAdmin
+                        ? null
+                        : () => _decide(approve: true),
                     child: _busy
                         ? const SizedBox(
                             width: 18,
@@ -959,6 +967,15 @@ class _WorkRequestDetailSheetState
                   );
                 },
               ),
+              if (areaAdmin) ...[
+                const SizedBox(height: AppSpacing.sm),
+                // Without this line a disabled Approve looks like a bug.
+                Text(
+                  l10n.workRequestAreaAdminApproveUnavailable,
+                  key: const Key('workRequestAreaAdminApproveUnavailable'),
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ],
             ],
           ],
         );

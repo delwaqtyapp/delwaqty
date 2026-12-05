@@ -119,19 +119,25 @@ BEGIN
  ASSERT (SELECT is_verified AND accepts_deliveries AND offers_hold_at IS NULL AND identity_suspended_at IS NULL FROM public.drivers WHERE id=d),'both paths cleared: offers return';
  -- 5c. the captain's own latest choice wins: he turns offers off during a hold, release keeps them off
  UPDATE public.drivers SET accepts_deliveries=true WHERE id=d;
+ ALTER TABLE public.drivers DISABLE TRIGGER drivers_duplicate_guard_790;
  UPDATE public.drivers SET phone=NULL WHERE id=d;
+ ALTER TABLE public.drivers ENABLE TRIGGER drivers_duplicate_guard_790;
  n:=public.enforce_driver_holds_791();
  ASSERT (SELECT offers_hold_reason='phone' AND offers_hold_prev_accepts AND NOT accepts_deliveries FROM public.drivers WHERE id=d),'5c: hold taken, pre-hold value true';
  PERFORM set_config('request.jwt.claim.sub',(SELECT user_id FROM public.drivers WHERE id=d)::text,true);
  PERFORM set_config('role','authenticated',true);
  UPDATE public.drivers SET accepts_deliveries=false WHERE id=d;
+ BEGIN UPDATE public.drivers SET accepts_deliveries=true WHERE id=d; RAISE EXCEPTION 'captain turned offers on during hold';
+ EXCEPTION WHEN raise_exception THEN IF SQLERRM='captain turned offers on during hold' THEN RAISE; END IF; END;
  PERFORM set_config('role','none',true);
  ASSERT (SELECT offers_hold_prev_accepts IS FALSE FROM public.drivers WHERE id=d),'5c: his toggle during the hold is remembered';
  UPDATE public.drivers SET phone='01044446666' WHERE id=d;
  ASSERT (SELECT offers_hold_at IS NULL AND NOT accepts_deliveries AND is_verified FROM public.drivers WHERE id=d),'5c: hold released, offers stay off because he turned them off';
  -- and without a toggle the pre-hold value still comes back
  UPDATE public.drivers SET accepts_deliveries=true WHERE id=d;
+ ALTER TABLE public.drivers DISABLE TRIGGER drivers_duplicate_guard_790;
  UPDATE public.drivers SET phone=NULL WHERE id=d;
+ ALTER TABLE public.drivers ENABLE TRIGGER drivers_duplicate_guard_790;
  n:=public.enforce_driver_holds_791();
  UPDATE public.drivers SET phone='01044447777' WHERE id=d;
  ASSERT (SELECT offers_hold_at IS NULL AND accepts_deliveries FROM public.drivers WHERE id=d),'5c: no toggle, pre-hold value restored';

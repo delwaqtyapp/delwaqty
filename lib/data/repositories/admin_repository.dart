@@ -660,6 +660,40 @@ class AdminRepository implements admin.AdminRepository {
     }
   }
 
+  // 726: demo-shop removal tool. The RPCs answer jsonb {ok, code, ...};
+  // the server enforces owner-only, so a non-owner gets FORBIDDEN.
+  @override
+  Future<Map<String, dynamic>> setMerchantDemo(
+    String merchantId,
+    bool isDemo,
+  ) async {
+    try {
+      final response = await _supabase.rpc(
+        'admin_set_merchant_demo',
+        params: {'p_merchant_id': merchantId, 'p_is_demo': isDemo},
+      );
+      return Map<String, dynamic>.from(response as Map);
+    } catch (e) {
+      throw AdminException('Failed to mark demo shop: $e');
+    }
+  }
+
+  @override
+  Future<Map<String, dynamic>> purgeDemoMerchant(
+    String merchantId,
+    String confirmName,
+  ) async {
+    try {
+      final response = await _supabase.rpc(
+        'admin_purge_demo_merchant',
+        params: {'p_merchant_id': merchantId, 'p_confirm_name': confirmName},
+      );
+      return Map<String, dynamic>.from(response as Map);
+    } catch (e) {
+      throw AdminException('Failed to purge demo shop: $e');
+    }
+  }
+
   // ─── Orders ───────────────────────────────────────────────
 
   @override

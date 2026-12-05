@@ -101,10 +101,24 @@ namespace Delwaqty.Pos.Core.Sync
                 "{\"p_merchant_id\":" + JsonString(merchantId) + ",\"p_ops\":" + opsArrayJson + DeviceTail() + "}");
         }
 
-        public Task<string> Pull(string merchantId, string sinceIso)
+        /// <summary>Full pull: no cursors at all (857 keeps this shape for a first run).</summary>
+        public Task<string> Pull(string merchantId, string productsSince)
+        {
+            return Pull(merchantId, productsSince, null, null);
+        }
+
+        /// <summary>
+        /// 857: the incremental pull. The parameter is p_since, not p_products_since -
+        /// that is the name the server has used since the first version of this
+        /// function, and renaming it here would break every till already installed.
+        /// </summary>
+        public Task<string> Pull(string merchantId, string productsSince, string customersSince, long? ledgerAfter)
         {
             var body = "{\"p_merchant_id\":" + JsonString(merchantId);
-            if (sinceIso != null) body += ",\"p_since\":" + JsonString(sinceIso);
+            if (productsSince != null) body += ",\"p_since\":" + JsonString(productsSince);
+            if (customersSince != null) body += ",\"p_customers_since\":" + JsonString(customersSince);
+            if (ledgerAfter != null) body += ",\"p_ledger_after\":" +
+                ledgerAfter.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
             return RpcAsync("cashier_sync_pull", body + "}");
         }
 

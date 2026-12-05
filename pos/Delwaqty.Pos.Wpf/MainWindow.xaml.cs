@@ -71,6 +71,9 @@ namespace Delwaqty.Pos.Wpf
         private string _serverShiftId;    // real pos_shifts id once the shift_open synced
         private decimal _currentFloat;
         private readonly DispatcherTimer _syncTimer;
+        /// <summary>857: pulls changes every 15 seconds. Separate from _syncTimer so the
+        /// push and the license refresh keep their 60-second cadence.</summary>
+        private readonly DispatcherTimer _pullTimer;
 
         // Who is at the till. Null until the app hands over the switch (it does, at
         // startup), and the owner whenever nobody signed in as staff.
@@ -118,6 +121,9 @@ namespace Delwaqty.Pos.Wpf
             _syncTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(PosConfig.SyncIntervalSeconds) };
             _syncTimer.Tick += async (s, e) => await SyncNow();
             _syncTimer.Start();
+            _pullTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(PosConfig.PullIntervalSeconds) };
+            _pullTimer.Tick += async (s, e) => await PullTickAsync();
+            _pullTimer.Start();
 #endif
             _clockTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
             _clockTimer.Tick += (s, e) => ClockText.Text = DateTime.Now.ToString("yyyy/MM/dd HH:mm");
@@ -132,7 +138,7 @@ namespace Delwaqty.Pos.Wpf
             Loaded += async (s, e) => await SyncNow();
             Loaded += async (s, e) => await OfferUpdateIfAvailable();
 #endif
-            Closed += (s, e) => { _syncTimer?.Stop(); _clockTimer.Stop(); _localDb.Dispose(); };
+            Closed += (s, e) => { _syncTimer?.Stop(); _pullTimer?.Stop(); _clockTimer.Stop(); _localDb.Dispose(); };
             ApplyMode();
         }
 
@@ -987,25 +993,8 @@ namespace Delwaqty.Pos.Wpf
                     }
                 }
 
-                var pull = await _sync.Pull(_state.MerchantId, null);
-                // 858: the till pulls without a cursor, so this is a full pull. This line is
-                // reached only after the RPC returned (an error or timeout throws above).
-                var summary = PullApplier.Apply(pull, _products, true);
-                if (summary.Removed.Count > 0)
-                    SyncFailureReport.AppendNote(_dataDir, "removed " + summary.Removed.Count +
-                        " not sold anymore: " + string.Join("; ", summary.Removed), DateTimeOffset.UtcNow);
-                if (summary.Warning != null)
-                    SyncFailureReport.AppendNote(_dataDir, "empty product list, nothing removed", DateTimeOffset.UtcNow);
-                _customers = summary.CustomerList;
-                CustomersGrid.ItemsSource = _customers;
-                if (summary.OpenShiftId != null && _currentShiftId == null)
-                {
-                    // A shift opened on another device: adopt it locally.
-                    _currentShiftId = summary.OpenShiftId;
-                    _serverShiftId = summary.OpenShiftId;
-                    SaveShiftState();
-                    RefreshShiftUi();
-                }
+                var summary = await PullOnceAsync();
+                ApplyPullUi(summary);
                 SyncDetailText.Text = "آخر مزامنة: " + DateTime.Now.ToString("HH:mm:ss") +
                     " — أصناف: " + summary.Products + "، عملاء: " + summary.Customers +
                     (summary.Warning != null ? "\n⚠ " + summary.Warning : "") +
@@ -1021,6 +1010,76 @@ namespace Delwaqty.Pos.Wpf
             {
                 _syncing = false;
                 UpdateSyncBadge();
+            }
+        }
+
+        /// <summary>
+        /// One pull, with the cursor the last successful one left (857). Returns the
+        /// summary so the caller can put it on screen.
+        /// </summary>
+        private async System.Threading.Tasks.Task<PullApplier.Summary> PullOnceAsync()
+        {
+            var cursor = _localDb.PullCursor.Read(_state.MerchantId);
+            var pull = await _sync.Pull(_state.MerchantId, cursor.ProductsSince, cursor.CustomersSince, cursor.LedgerAfter);
+            // A full pull only when the till really has no cursor. With a cursor the
+            // product list is a change set, so absence from it removes nothing; a
+            // deletion arrives as a tombstone instead (857).
+            var summary = PullApplier.Apply(pull, _products, cursor.IsEmpty);
+            // The cursor moves ONLY on ok:true. A pull that failed, or that came back
+            // without an ok, leaves the old cursor in place, so the next poll asks for
+            // the same window again instead of skipping what it never applied.
+            if (summary.Ok && summary.Cursor != null)
+                _localDb.PullCursor.Save(_state.MerchantId, summary.Cursor);
+            return summary;
+        }
+
+        /// <summary>What a pull changes on screen, whether it came from the sync tick
+        /// or from the 15-second poll.</summary>
+        private void ApplyPullUi(PullApplier.Summary summary)
+        {
+            if (summary == null) return;
+            if (summary.Removed.Count > 0)
+                SyncFailureReport.AppendNote(_dataDir, "removed " + summary.Removed.Count +
+                    " not sold anymore: " + string.Join("; ", summary.Removed), DateTimeOffset.UtcNow);
+            if (summary.Tombstoned.Count > 0)
+                SyncFailureReport.AppendNote(_dataDir, "deleted on the server, dropped here: " +
+                    summary.Tombstoned.Count, DateTimeOffset.UtcNow);
+            if (summary.Warning != null)
+                SyncFailureReport.AppendNote(_dataDir, "empty product list, nothing removed", DateTimeOffset.UtcNow);
+            _customers = summary.CustomerList;
+            CustomersGrid.ItemsSource = _customers;
+            if (summary.OpenShiftId != null && _currentShiftId == null)
+            {
+                // A shift opened on another device: adopt it locally.
+                _currentShiftId = summary.OpenShiftId;
+                _serverShiftId = summary.OpenShiftId;
+                SaveShiftState();
+                RefreshShiftUi();
+            }
+        }
+
+        /// <summary>
+        /// 857: the 15-second poll. Pull only - no push, no license refresh, no clock
+        /// work, because those belong to the 60-second sync tick. A failure here stays
+        /// quiet and is reported by that tick: a till that flashed an error every 15
+        /// seconds while the internet was down would be worse than one that waits.
+        /// </summary>
+        private async System.Threading.Tasks.Task PullTickAsync()
+        {
+            if (_syncing || _state.LocalOnly || _localDb.RepairState != null) return;
+            _syncing = true;
+            try
+            {
+                if (!await EnsureSession()) return;
+                ApplyPullUi(await PullOnceAsync());
+            }
+            catch (Exception)
+            {
+                // The 60-second tick reports it. Selling continues either way.
+            }
+            finally
+            {
+                _syncing = false;
             }
         }
 

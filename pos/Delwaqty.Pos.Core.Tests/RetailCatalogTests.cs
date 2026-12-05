@@ -175,6 +175,36 @@ namespace Delwaqty.Pos.Core.Tests
         }
 
         [Fact]
+        public void A_Tombstone_Drops_The_Product_And_The_Cursor_Is_Only_Trusted_On_Ok()
+        {
+            var path = Path.Combine(Path.GetTempPath(), "retail-857-" + System.Guid.NewGuid() + ".db");
+            var cache = Seeded(path);
+            try
+            {
+                var s = PullApplier.Apply(
+                    "{\"ok\":true,\"products\":[],\"products_deleted\":[{\"id\":\"b\",\"deleted_at\":\"2026-12-05T19:00:00Z\"}]," +
+                    "\"cursor\":{\"products_since\":\"2026-12-05T19:00:00Z\",\"customers_since\":\"2026-12-05T18:00:00Z\",\"ledger_after\":7}}",
+                    cache, false);
+                // The tombstone is the only way a hard-deleted product reaches the till.
+                Assert.Null(cache.ById("b"));
+                Assert.Single(s.Tombstoned);
+                // A changed-since pull removes nothing by absence, tombstone or not.
+                Assert.Empty(s.Removed);
+                Assert.True(s.Ok);
+                Assert.Equal("2026-12-05T19:00:00Z", s.Cursor.ProductsSince);
+                Assert.Equal("2026-12-05T18:00:00Z", s.Cursor.CustomersSince);
+                Assert.Equal(7L, s.Cursor.LedgerAfter.Value);
+
+                // ok:false still carries a cursor in this payload on purpose: a till that
+                // saved it would skip a window it never applied.
+                var bad = PullApplier.Apply(
+                    "{\"ok\":false,\"products\":[],\"cursor\":{\"products_since\":\"2030-01-01T00:00:00Z\"}}", cache, false);
+                Assert.False(bad.Ok);
+            }
+            finally { cache.Dispose(); Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools(); File.Delete(path); }
+        }
+
+        [Fact]
         public void Partial_Or_Failed_Or_Cursor_Pulls_Never_Reconcile()
         {
             var path = Path.Combine(Path.GetTempPath(), "retail-858c-" + System.Guid.NewGuid() + ".db");

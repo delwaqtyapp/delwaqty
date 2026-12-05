@@ -89,6 +89,29 @@ namespace Delwaqty.Pos.Core.Tests
 
 
         [Fact]
+        public void NextInvoiceNo_Is_Gregorian_Whatever_The_Device_Culture_Is()
+        {
+            // ar-SA is the culture whose default calendar is Umm al-Qura on Windows,
+            // where "yyyy" renders 1448 for a 2026 day and the day's numbering starts
+            // over. The prefix must be the Gregorian day on every device.
+            var previous = System.Threading.Thread.CurrentThread.CurrentCulture;
+            try
+            {
+                System.Threading.Thread.CurrentThread.CurrentCulture =
+                    new System.Globalization.CultureInfo("ar-SA");
+                var when = new DateTimeOffset(2026, 12, 5, 10, 0, 0, TimeSpan.FromHours(2));
+                var no = _log.NextInvoiceNo(when);
+                Assert.StartsWith("20261205-", no);
+                // And the sequence is the same number the next sale gets.
+                Assert.Equal("20261205-001", no);
+            }
+            finally
+            {
+                System.Threading.Thread.CurrentThread.CurrentCulture = previous;
+            }
+        }
+
+        [Fact]
         public void Recent_Returns_Newest_First()
         {
             _log.Add(new LocalSalesLog.OutboxOpRef("op-a"), Sale("s", 10, ("cash", 10)));

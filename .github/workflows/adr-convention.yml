@@ -16,6 +16,12 @@ on:
       - "tool/adr_tools.py"
       - ".github/workflows/adr-convention.yml"
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  # A newer push on the same PR cancels the older run of this shape check.
+  # Master pushes are not part of this workflow's trigger.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   adr-convention:
     runs-on: ubuntu-latest

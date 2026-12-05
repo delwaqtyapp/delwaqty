@@ -99,8 +99,12 @@ sprint N: <description>
 
 ## Reading an object's current behaviour
 
-For any object's current behaviour, read the **highest-numbered migration that
-touches it**. Not the first one that looks canonical, and never `000_baseline`.
+For any object's current behaviour, find the **highest-numbered migration that
+contains the object's full definition**, read that, then apply every later edit
+to it in order. Not "the highest migration that mentions it": 788 only edits
+`create_order` in one statement, while its full definition is 221, so an agent
+that stops at 788 has one statement and none of the body. Not the first file
+that looks canonical, and never `000_baseline`.
 
 The baseline is not master. Three reviews got this wrong in one night: one read
 221 for `create_order` when 623 is live, one restated the baseline's
@@ -113,8 +117,15 @@ every active admin got read and delete on drivers' identity papers.
 Two commands answer it:
 
 ```bash
-git grep -n "driver_documents" -- supabase/migrations | tail -5   # highest number wins
-git log -1 --format='%h %s' -- supabase/migrations/405_storage_region_scope_hardening.sql
+# the full definition: the highest-numbered file that DEFINES the object
+git grep -n "FUNCTION public.create_order" -- supabase/migrations | tail -5
+# then every later edit to it, oldest first
+git log --reverse --format='%h %s' -- supabase/migrations | grep -i create_order
+
+# storage policies: search for the POLICY NAME, not for the table it sits on.
+# A policy keeps its name when only its predicate changes, and searching for
+# driver_documents finds the table, not the policy 405 rewrote.
+git grep -n "POLICY driver_documents" -- supabase/migrations | tail -5
 ```
 
 ## Migration numbers are assigned at merge, not in the PR
@@ -127,6 +138,13 @@ So a PR body that says "this is 820" is telling the reader what the file is
 called today. It is not what the file will be called on master. The rename
 happens as part of the merge, and the PR that lands second gets the next free
 number.
+
+The rename is not only the two filenames. Everything that refers to the
+migration by name moves with it: its rollback file, its entry in
+`tool/check_rollback_coverage.py`'s `ENFORCED` list, harness scripts and
+fixtures, and any guard that names it. A rename that leaves a caller behind
+fails at the worst possible moment - when someone runs the rollback, or when a
+guard silently stops covering the migration it was written for.
 
 Two open PRs claiming one number is not a conflict to resolve. It is the system
 working: neither keeps the number, both are renumbered in the order they land,

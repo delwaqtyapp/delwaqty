@@ -147,14 +147,19 @@ namespace Delwaqty.Pos.Core.Tests
             // read that as "no such product" it would create a second item, and if
             // it read a transport failure as "absent" it would do the same. Both
             // must throw so the item stays local and the next tick asks again.
-            var stub = new StubHandler()
-                .Respond(System.Net.HttpStatusCode.Forbidden, "{\"code\":\"42501\",\"message\":\"not authorized\"}")
-                .Fail(new HttpRequestException("offline"));
-            var client = new SyncClient("https://x.supabase.co", "anon", new HttpClient(stub));
-            var creator = new ProductCreator(client, "m-1");
-            var refused = await Assert.ThrowsAsync<RpcException>(() => creator.FindByBarcodeAsync("6221"));
+            // Two stubs, because StubHandler serves a queued throw before a queued
+            // response: one handler cannot express "answer 403 first, then go dead".
+            var refusal = new StubHandler()
+                .Respond(System.Net.HttpStatusCode.Forbidden, "{\"code\":\"42501\",\"message\":\"not authorized\"}");
+            var refusedClient = new SyncClient("https://x.supabase.co", "anon", new HttpClient(refusal));
+            var refused = await Assert.ThrowsAsync<RpcException>(
+                () => new ProductCreator(refusedClient, "m-1").FindByBarcodeAsync("6221"));
             Assert.Equal(403, refused.StatusCode);
-            await Assert.ThrowsAsync<HttpRequestException>(() => creator.FindByBarcodeAsync("6221"));
+
+            var dead = new StubHandler().Fail(new HttpRequestException("offline"));
+            var deadClient = new SyncClient("https://x.supabase.co", "anon", new HttpClient(dead));
+            await Assert.ThrowsAsync<HttpRequestException>(
+                () => new ProductCreator(deadClient, "m-1").FindByBarcodeAsync("6221"));
         }
 
         [Fact]

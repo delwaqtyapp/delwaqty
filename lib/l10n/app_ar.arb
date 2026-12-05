@@ -190,6 +190,8 @@
   "nearbySubtitle": "أفضل الخيارات حول موقعك الحالي",
   "closest": "الأقرب",
   "topRated": "الأعلى تقييمًا",
+  "topRatedEmpty": "لا توجد متاجر مقيّمة في منطقتك بعد",
+  "topRatedInYourArea": "الأعلى تقييماً في منطقتك",
   "egyptStatementTitle": "مصر",
   "egyptStatementTagline": "دائماً بتقدم للعالم",
   "greetingSubtitle": "دائماً معك ... كل احتياجاتك في مكان واحد",

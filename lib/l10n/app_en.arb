@@ -191,6 +191,8 @@
   "nearbySubtitle": "Best options near your location",
   "closest": "Nearest",
   "topRated": "Top Rated",
+  "topRatedEmpty": "No rated shops in your area yet",
+  "topRatedInYourArea": "Top rated in your area",
   "egyptStatementTitle": "Egypt",
   "egyptStatementTagline": "Always moving the world forward",
   "greetingSubtitle": "Always with you ... all your needs in one place",

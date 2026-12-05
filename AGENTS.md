@@ -37,13 +37,23 @@ Maintain `SESSION_STATUS.md` at the project root. Always reflect:
 
 ## 3. Decision Logging
 
-Every architectural decision MUST be written to:
+Every architectural decision MUST be written as ONE file per decision:
 
 ```
-docs/DECISION_LOG.md
+docs/adr/ADR-NNN.md
 ```
 
-Follow the existing ADR format (Context / Decision / Rationale / Consequences).
+- The number NNN is assigned by the Review Guard at Gate 1 (max ADR
+  on live master + 1, skipping numbers claimed by open PRs).
+  Never pick a number yourself.
+- Bare number only: `ADR-156.md` — uppercase ADR, no leading zeros,
+  no title suffix, lowercase `.md`. The first line MUST be
+  `## ADR-NNN: <title>` with the same number as the filename.
+- `docs/DECISION_LOG.md` is a FROZEN archive (ADRs 1–168). Never
+  append to it or edit it. Corrections only by a superseding ADR
+  in `docs/adr/`, never by editing the archive.
+- Follow the existing ADR format (Context / Decision / Rationale /
+  Consequences). Full convention: `docs/adr/README.md`.
 
 ## 4. Roadmap Changes
 
@@ -127,7 +137,7 @@ Every major milestone MUST produce:
 - [ ] Commit
 - [ ] Git Push
 - [ ] Sprint Report (in `docs/HANDOFF/`)
-- [ ] Updated Documentation (HANDOFF, ROADMAP, DECISION_LOG)
+- [ ] Updated Documentation (HANDOFF, ROADMAP, docs/adr/ — or the frozen DECISION_LOG archive for ADRs 1–168)
 - [ ] Updated `SESSION_STATUS.md`
 
 ## 12. Refactoring
@@ -148,7 +158,7 @@ Before deleting ANY code, module, service, engine, utility, or abstraction:
 1. Classify it into one of the three categories above.
 2. If it is Dormant Infrastructure or Core Platform Layer, it must NOT be deleted unless:
    - A superior replacement already exists in the codebase
-   - The reason is documented in `docs/DECISION_LOG.md`
+   - The reason is documented in an ADR (`docs/adr/ADR-NNN.md`; ADRs 1–168 live in the frozen archive `docs/DECISION_LOG.md`)
 3. Never delete code simply because it is unused today.
 
 ## 13. Coding Standards

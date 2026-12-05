@@ -1792,9 +1792,13 @@ INSERT INTO public.driver_obligations(driver_id,order_id,merchant_id,kind,amount
 VALUES (d2,o,m1,'goods',100,'merchant',now() - interval '3 days');
 v_rejected := false;
 v := NULL;
--- adc, not ad: this obligation's captain has no resolvable region, so the gate
--- resolves to the country root and a Cairo admin is correctly out of scope.
-PERFORM set_config('request.jwt.claim.sub',(SELECT f.v FROM _749_fx f WHERE f.k='adc')::text,true);
+-- The money RPC's authority gate runs BEFORE the toggle: a caller who fails
+-- it gets FORBIDDEN and never reaches the insurance_disabled branch. d2 is an
+-- Alexandria captain, and neither fixture admin covers Alexandria (ad is
+-- Cairo, adc is the country root, and these governorates are roots of their
+-- own), so the caller is the OWNER - the one actor the function documents as
+-- passing both gates - and the assertion is about the toggle, not about scope.
+PERFORM set_config('request.jwt.claim.sub',(SELECT f.v FROM _749_fx f WHERE f.k='ow')::text,true);
 PERFORM set_config('role','authenticated',true);
 BEGIN
   v := public.admin_settle_from_insurance(
@@ -2311,10 +2315,12 @@ BEGIN
   IF NOT public._749_no_scan_penalty_admin_due(o) THEN
     RAISE EXCEPTION '§4s3: a batched order with no trip-start scan must be detected as penalty-due';
   END IF;
-  -- and the admin RPC still refuses to close an order-linked ride. adc so the
-  -- call reaches the body: the assertion is about LINKED_TO_ORDER, and a
-  -- FORBIDDEN from an out-of-scope admin would pass for the wrong reason.
-  PERFORM set_config('request.jwt.claim.sub',(SELECT f.v FROM _749_fx f WHERE f.k='adc')::text,true);
+  -- and the admin RPC still refuses to close an order-linked ride. The caller
+  -- is the OWNER because ORDER_MANAGE is not in _default_admin_permissions()
+  -- and neither fixture admin holds a grant for it: an admin would be refused
+  -- at the permission gate, and a FORBIDDEN would pass for the wrong reason.
+  -- The guard under test (LINKED_TO_ORDER) is unconditional on the caller.
+  PERFORM set_config('request.jwt.claim.sub',(SELECT f.v FROM _749_fx f WHERE f.k='ow')::text,true);
   PERFORM set_config('role','authenticated',true);
   v := public.admin_update_delivery_status(r,'completed','749 fixture: admin cleanup');
   PERFORM set_config('role','none',true);
@@ -2477,6 +2483,9 @@ END IF;
 IF (SELECT driver_id FROM public.delivery_batches WHERE id=v_batch) <> d1 THEN
   RAISE EXCEPTION '§4q-RPC: failed second accept must not reassign the batch';
 END IF;
+-- fixture: the sections above spend d1's available insurance and the batch
+-- accepted just now holds 100 more, so top up before reserving 60.
+UPDATE public.driver_insurance_accounts SET balance = balance + 1000 WHERE driver_id = d1;
 -- reserve for a single order: 60 goods, code generated, available down 60
 o := gen_random_uuid();
 INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,
@@ -3856,6 +3865,9 @@ IF NOT v_rejected AND EXISTS (SELECT 1 FROM public.settlement_requests
   RAISE EXCEPTION '§4p: zero available insurance must be rejected';
 END IF;
 
+-- fixture: the sections above spend d1's available insurance, and a request
+-- takes the FULL available, so give the account headroom before this case.
+UPDATE public.driver_insurance_accounts SET balance = balance + 1000 WHERE driver_id = d1;
 -- second pending request from the same requester rejected
 PERFORM set_config('request.jwt.claim.sub',du::text,true);
 PERFORM set_config('role','authenticated',true);
@@ -3908,6 +3920,9 @@ END IF;
 IF (SELECT count(*) FROM public.notifications WHERE user_id=du) <= v_cnt THEN
   RAISE EXCEPTION '§4p: postponed request must notify the requester with the reason';
 END IF;
+-- fixture: the sections above spend d1's available insurance, and a request
+-- takes the FULL available, so give the account headroom before this case.
+UPDATE public.driver_insurance_accounts SET balance = balance + 1000 WHERE driver_id = d1;
 -- he may submit a new request after a postponement
 PERFORM set_config('request.jwt.claim.sub',du::text,true);
 PERFORM set_config('role','authenticated',true);
@@ -3934,6 +3949,9 @@ PERFORM set_config('role','none',true);
 IF (SELECT status FROM public.settlement_requests WHERE id=v_req) <> 'approved' THEN
   RAISE EXCEPTION '§4p: decision on an already-decided request must be rejected';
 END IF;
+-- fixture: the sections above spend d1's available insurance, and a request
+-- takes the FULL available, so give the account headroom before this case.
+UPDATE public.driver_insurance_accounts SET balance = balance + 1000 WHERE driver_id = d1;
 -- non-owner cannot call the decision RPC
 PERFORM set_config('request.jwt.claim.sub',du::text,true);
 PERFORM set_config('role','authenticated',true);
@@ -4000,6 +4018,9 @@ IF NOT v_rejected AND EXISTS (SELECT 1 FROM public.settlement_requests
   RAISE EXCEPTION '§4p(v11): empty payout_account_number must be rejected';
 END IF;
 
+-- fixture: the sections above spend d1's available insurance, and a request
+-- takes the FULL available, so give the account headroom before this case.
+UPDATE public.driver_insurance_accounts SET balance = balance + 1000 WHERE driver_id = d1;
 -- requested_time='immediate' has requested_at = now
 PERFORM set_config('request.jwt.claim.sub',du::text,true);
 PERFORM set_config('role','authenticated',true);
@@ -4044,6 +4065,9 @@ PERFORM set_config('role','none',true);
 IF (SELECT promised_transfer_window FROM public.settlement_requests WHERE id=v_req) <> 'within an hour' THEN
   RAISE EXCEPTION '§4p(v11): approval must set promised_transfer_window';
 END IF;
+-- fixture: the sections above spend d1's available insurance, and a request
+-- takes the FULL available, so give the account headroom before this case.
+UPDATE public.driver_insurance_accounts SET balance = balance + 1000 WHERE driver_id = d1;
 -- edit WITHIN the half-hour window succeeds (fresh pending request)
 PERFORM set_config('request.jwt.claim.sub',du::text,true);
 PERFORM set_config('role','authenticated',true);
@@ -4092,6 +4116,9 @@ PERFORM set_config('role','none',true);
 IF (SELECT payout_account_number FROM public.settlement_requests WHERE id=v_req) <> '01000000002' THEN
   RAISE EXCEPTION '§4p(v11): edit on an already-decided request must be rejected';
 END IF;
+-- fixture: the sections above spend d1's available insurance, and a request
+-- takes the FULL available, so give the account headroom before this case.
+UPDATE public.driver_insurance_accounts SET balance = balance + 1000 WHERE driver_id = d1;
 -- edit by someone other than the requester rejected
 PERFORM set_config('request.jwt.claim.sub',du::text,true);
 PERFORM set_config('role','authenticated',true);

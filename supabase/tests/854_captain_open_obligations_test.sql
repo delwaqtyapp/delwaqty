@@ -53,8 +53,11 @@ BEGIN
   -- ── fixtures ─────────────────────────────────────────────────────────────
   INSERT INTO auth.users(id,email)
     SELECT x, x::text||'@example.invalid' FROM unnest(ARRAY[cu,mu,mu2,du,dx]) x;
+  -- on_auth_user_created -> handle_new_user() already wrote these rows with the
+  -- same id and email, so this insert is the role/name pass, not the creation.
   INSERT INTO public.users(id,email,full_name,role)
-    SELECT x, x::text||'@example.invalid','854 fixture','customer' FROM unnest(ARRAY[cu,mu,mu2,du,dx]) x;
+    SELECT x, x::text||'@example.invalid','854 fixture','customer' FROM unnest(ARRAY[cu,mu,mu2,du,dx]) x
+    ON CONFLICT (id) DO NOTHING;
   UPDATE public.users SET role='merchant' WHERE id IN (mu,mu2);
   UPDATE public.users SET role='driver' WHERE id = du;
 

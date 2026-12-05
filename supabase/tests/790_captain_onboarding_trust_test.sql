@@ -69,15 +69,28 @@ BEGIN
  a:=public.admin_record_driver_background_check(d,'passed','checked by admin, clean');
  ASSERT a->>'success'='true','background check recorded';
  PERFORM set_config('role','none',true);
- ASSERT (SELECT background_check_status='passed' AND background_check_decided_at IS NOT NULL AND background_check_decided_by=admin_uid AND background_check_note IS NOT NULL FROM public.drivers WHERE id=d),'decision stored with date, who, note';
+ ASSERT (SELECT background_check_status='passed' FROM public.drivers WHERE id=d),'decision status on the driver row';
+ ASSERT (SELECT decided_by=admin_uid AND note IS NOT NULL AND decided_at IS NOT NULL FROM public.driver_background_checks_790 WHERE driver_id=d),'decision stored with date, who, note';
+ PERFORM set_config('request.jwt.claim.sub',admin_uid::text,true);
+ PERFORM set_config('role','authenticated',true);
+ ASSERT (public.admin_driver_application_view(d)->'background_check'->>'note')='checked by admin, clean','the view still returns the note under the same key';
+ ASSERT (public.admin_driver_application_view(d)->'background_check'->>'decided_by')=admin_uid::text,'the view still returns decided_by under the same key';
+ PERFORM set_config('role','none',true);
+ -- 4b. the review note is not a column of the client-readable driver row, so no
+ -- row-level read path can carry it (own profile, ride party, or admin).
+ ASSERT NOT EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='drivers'
+   AND column_name IN ('background_check_note','background_check_decided_at','background_check_decided_by')),'no review note columns on public.drivers';
+ ASSERT NOT EXISTS(SELECT 1 FROM public.drivers x WHERE id=d AND row_to_json(x)::text LIKE '%background_check_note%'),'the captain row carries no note field';
 
  -- 5. the captain cannot write the decision or grace fields
  PERFORM set_config('request.jwt.claim.sub',u::text,true);
  PERFORM set_config('role','authenticated',true);
- BEGIN UPDATE public.drivers SET background_check_note='clean' WHERE id=d; RAISE EXCEPTION 'note write allowed';
- EXCEPTION WHEN raise_exception THEN IF SQLERRM='note write allowed' THEN RAISE; END IF; END;
+ BEGIN PERFORM 1 FROM public.driver_background_checks_790 WHERE driver_id=d; RAISE EXCEPTION 'note read allowed';
+ EXCEPTION WHEN insufficient_privilege THEN NULL;
+          WHEN raise_exception THEN IF SQLERRM='note read allowed' THEN RAISE; END IF; END;
  BEGIN UPDATE public.drivers SET identity_grace_until=now()+interval '999 days' WHERE id=d; RAISE EXCEPTION 'grace write allowed';
- EXCEPTION WHEN raise_exception THEN IF SQLERRM='grace write allowed' THEN RAISE; END IF; END;
+ EXCEPTION WHEN insufficient_privilege THEN NULL;
+          WHEN raise_exception THEN IF SQLERRM='grace write allowed' THEN RAISE; END IF; END;
  PERFORM set_config('role','none',true);
 
  -- 6. duplicates: a new captain with the same phone (any format) or ID is refused
@@ -351,12 +364,27 @@ BEGIN
  ASSERT a->>'reason'='FORBIDDEN','11: ID review without DRIVER_VERIFY is refused: '||a::text;
  a:=public.admin_record_driver_background_check(z,'passed','checked');
  ASSERT a->>'reason'='FORBIDDEN','11: background check without DRIVER_VERIFY is refused: '||a::text;
+ -- 11b. nor can he write the new control fields straight on the row
+ BEGIN UPDATE public.drivers SET identity_suspended_at=now() WHERE id=z; RAISE EXCEPTION 'row suspend allowed';
+ EXCEPTION WHEN insufficient_privilege THEN NULL;
+          WHEN raise_exception THEN IF SQLERRM='row suspend allowed' THEN RAISE; END IF; END;
+ BEGIN UPDATE public.drivers SET rereview_reason='cleared by hand' WHERE id=z; RAISE EXCEPTION 'row rereview write allowed';
+ EXCEPTION WHEN insufficient_privilege THEN NULL;
+          WHEN raise_exception THEN IF SQLERRM='row rereview write allowed' THEN RAISE; END IF; END;
+ BEGIN PERFORM 1 FROM public.driver_background_checks_790 WHERE driver_id=z; RAISE EXCEPTION 'review note readable by a regional admin';
+ EXCEPTION WHEN insufficient_privilege THEN NULL;
+          WHEN raise_exception THEN IF SQLERRM='review note readable by a regional admin' THEN RAISE; END IF; END;
  PERFORM set_config('role','none',true);
+ ASSERT (SELECT identity_suspended_at IS NULL AND rereview_reason IS NULL FROM public.drivers WHERE id=z),'11b: nothing written on the row';
  ASSERT (SELECT NOT is_verified FROM public.drivers WHERE id=z),'11: still not verified after the refusals';
  -- positive control: the same admin, same region, once DRIVER_VERIFY is granted
  INSERT INTO public.admin_permission_grants(admin_id,permission,granted_by) VALUES(ua,'DRIVER_VERIFY',uo);
  PERFORM set_config('request.jwt.claim.sub',ua::text,true);
  PERFORM set_config('role','authenticated',true);
+ -- positive control for 11b: with DRIVER_VERIFY in scope the same direct write is allowed
+ UPDATE public.drivers SET rereview_reason='scope ok' WHERE id=z;
+ ASSERT (SELECT rereview_reason='scope ok' FROM public.drivers WHERE id=z),'11b: DRIVER_VERIFY in scope may write the row field';
+ UPDATE public.drivers SET rereview_reason=NULL WHERE id=z;
  a:=public.review_driver_application(z,true,NULL);
  ASSERT a->>'success'='true','11: approve works once DRIVER_VERIFY is granted: '||a::text;
  PERFORM set_config('role','none',true);
@@ -530,7 +558,7 @@ DO $$
 DECLARE
  up uuid:=gen_random_uuid(); uq uuid:=gen_random_uuid(); ur uuid:=gen_random_uuid();
  uo uuid:=gen_random_uuid(); ua uuid:=gen_random_uuid(); reg uuid:=gen_random_uuid();
- p uuid; q uuid; r uuid; a jsonb; v jsonb; rc int; pl text; pv text; pid text; wrp text; newp text;
+ p uuid; q uuid; r uuid; a jsonb; v jsonb; rc int; pl text; pv text; pid text; wrp text; newp text; rp text;
 BEGIN
  INSERT INTO auth.users(id,email) VALUES
   (up,up::text||'@example.invalid'),(uq,uq::text||'@example.invalid'),(ur,ur::text||'@example.invalid'),
@@ -659,6 +687,25 @@ BEGIN
  DELETE FROM storage.objects WHERE bucket_id='driver-documents' AND name=newp;
  ASSERT public._driver_wr_id_rejected_790(r,wrp),'15h: the rejection survives the replacement';
  ASSERT NOT public._driver_identity_on_file(r),'15h: the rejected photo cannot come back through the fallback';
+ -- 15j. a rejected driver-documents reference cannot come back at the same key
+ rp:='driver_identity/'||r::text||'/rej.jpg'; INSERT INTO storage.objects(bucket_id,name) VALUES('driver-documents',rp);
+ INSERT INTO public.driver_documents(driver_id,doc_type,file_url,status) VALUES(r,'identity',rp,'pending');
+ PERFORM set_config('request.jwt.claim.sub',uo::text,true);
+ PERFORM set_config('role','authenticated',true);
+ a:=public.admin_review_driver_identity(r,false,NULL,'photo unreadable');
+ ASSERT a->>'success'='true','15j: owner rejects the uploaded photo: '||a::text;
+ PERFORM set_config('role','none',true);
+ DELETE FROM storage.objects WHERE bucket_id='driver-documents' AND name=rp;
+ INSERT INTO storage.objects(bucket_id,name) VALUES('driver-documents',rp);
+ PERFORM set_config('request.jwt.claim.sub',ur::text,true);
+ PERFORM set_config('role','authenticated',true);
+ BEGIN
+  a:=public.upsert_driver_document(r,'identity',rp,'again.jpg',1,NULL);
+  RAISE EXCEPTION 'rejected reference reused: %',a;
+ EXCEPTION WHEN check_violation THEN NULL; END;
+ PERFORM set_config('role','none',true);
+ ASSERT (SELECT status='rejected' FROM public.driver_documents WHERE driver_id=r AND doc_type='identity' AND file_url=rp),'15j: the rejected reference is still rejected';
+ ASSERT NOT public._driver_identity_on_file(r),'15j: grace still counts the ID as missing';
  -- 15i. the view never shows a photo reference that does not exist
  PERFORM set_config('request.jwt.claim.sub',uo::text,true);
  PERFORM set_config('role','authenticated',true);

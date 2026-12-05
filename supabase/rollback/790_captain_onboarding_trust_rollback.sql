@@ -1,7 +1,7 @@
 -- Rollback for 790: captain onboarding and trust.
 -- Restores review_driver_application to its 394 body, drops the 790 functions,
 -- triggers, cron job and indexes, and drops the 790 columns (the background
--- check note/date/by and the ID grace dates are lost; background_check_status
+-- check review table and the ID grace dates are lost; background_check_status
 -- itself is a pre-790 column and stays). Captains the grace job stopped while
 -- their offers were on get them back; a captain who had turned offers off
 -- himself stays off (identity_suspension_offers_on).
@@ -120,6 +120,9 @@ DROP FUNCTION IF EXISTS public.driver_missing_documents_790(uuid);
 DROP FUNCTION IF EXISTS public._driver_missing_docs_ar_790(text[]);
 DROP FUNCTION IF EXISTS public._driver_admin_gate_790(uuid);
 DROP FUNCTION IF EXISTS public._driver_identity_verified_790(uuid);
+DROP TRIGGER IF EXISTS driver_documents_rejected_ref_790 ON public.driver_documents;
+DROP FUNCTION IF EXISTS public.driver_documents_rejected_ref_790();
+DROP TABLE IF EXISTS public.driver_background_checks_790;
 DROP TABLE IF EXISTS public.driver_identity_rejections_790;
 DROP FUNCTION IF EXISTS public._driver_identity_on_file(uuid);
 DROP FUNCTION IF EXISTS public._driver_adopt_work_request_id(uuid);
@@ -130,9 +133,6 @@ DROP INDEX IF EXISTS public.drivers_phone_key_790_idx;
 DROP INDEX IF EXISTS public.drivers_national_id_790_idx;
 DROP FUNCTION IF EXISTS public._driver_phone_key(text);
 ALTER TABLE public.drivers
-  DROP COLUMN IF EXISTS background_check_decided_at,
-  DROP COLUMN IF EXISTS background_check_decided_by,
-  DROP COLUMN IF EXISTS background_check_note,
   DROP COLUMN IF EXISTS identity_grace_until,
   DROP COLUMN IF EXISTS identity_suspended_at,
   DROP COLUMN IF EXISTS identity_suspension_offers_on,

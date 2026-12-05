@@ -34,14 +34,30 @@
 -- No top-level BEGIN/COMMIT (tool/migration_txn_lint.sh).
 
 ALTER TABLE public.drivers
-  ADD COLUMN IF NOT EXISTS background_check_decided_at timestamptz,
-  ADD COLUMN IF NOT EXISTS background_check_decided_by uuid,
-  ADD COLUMN IF NOT EXISTS background_check_note text,
   ADD COLUMN IF NOT EXISTS identity_grace_until timestamptz,
   ADD COLUMN IF NOT EXISTS identity_suspended_at timestamptz,
   ADD COLUMN IF NOT EXISTS identity_suspension_offers_on boolean,
   ADD COLUMN IF NOT EXISTS rereview_required_at timestamptz,
   ADD COLUMN IF NOT EXISTS rereview_reason text;
+
+-- The background-check note, who decided it and when do not live on
+-- public.drivers. That row is readable by the captain himself
+-- ("Drivers can view own profile") and by a rider in a matched, arrived or
+-- in-progress ride ("drivers ride party read"), on a table-wide SELECT grant
+-- (000_baseline.sql:21170-21171), and RLS is row-level: any column on an
+-- admitted row is readable. A free-text reviewer note on that row would leak to
+-- both. This table has no grant to anon or authenticated at all; the admin
+-- reads it through admin_driver_application_view (definer, gated on
+-- DRIVER_VERIFY) under the same json keys as before.
+CREATE TABLE IF NOT EXISTS public.driver_background_checks_790(
+  driver_id uuid PRIMARY KEY REFERENCES public.drivers(id) ON DELETE CASCADE,
+  status text NOT NULL,
+  note text NOT NULL,
+  decided_at timestamptz NOT NULL DEFAULT now(),
+  decided_by uuid,
+  updated_at timestamptz NOT NULL DEFAULT now());
+ALTER TABLE public.driver_background_checks_790 ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE public.driver_background_checks_790 FROM PUBLIC, anon, authenticated;
 
 -- Phone key: digits only, Egypt country code folded away, so +20 106..., 0020
 -- 106... and 0106... are the same phone. NULL for anything too short.
@@ -77,6 +93,31 @@ CREATE TABLE IF NOT EXISTS public.driver_identity_rejections_790(
   PRIMARY KEY (driver_id, storage_bucket, file_url));
 ALTER TABLE public.driver_identity_rejections_790 ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE public.driver_identity_rejections_790 FROM PUBLIC, anon, authenticated;
+
+-- A reference an admin rejected stays rejected. The ledger already keeps a
+-- rejected work-request photo out of the fallback; without this, the captain can
+-- upload to the same key again and flip the row back to pending, and grace then
+-- counts the rejected photo as an ID on file. A resubmission needs a new key.
+CREATE OR REPLACE FUNCTION public.driver_documents_rejected_ref_790()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+BEGIN
+ IF NEW.status='pending' AND (TG_OP='INSERT' OR OLD.status IS DISTINCT FROM 'pending')
+    AND EXISTS(SELECT 1 FROM public.driver_identity_rejections_790 r
+      WHERE r.driver_id=NEW.driver_id AND r.file_url=NEW.file_url) THEN
+  RAISE EXCEPTION 'DOCUMENT_REFERENCE_REJECTED' USING ERRCODE='23514',
+    HINT='الصورة دي اترفضت قبل كده، ارفع صورة جديدة';
+ END IF;
+ RETURN NEW;
+END; $function$;
+REVOKE ALL ON FUNCTION public.driver_documents_rejected_ref_790() FROM PUBLIC, anon, authenticated;
+DROP TRIGGER IF EXISTS driver_documents_rejected_ref_790 ON public.driver_documents;
+CREATE TRIGGER driver_documents_rejected_ref_790
+ BEFORE INSERT OR UPDATE OF status, file_url ON public.driver_documents
+ FOR EACH ROW EXECUTE FUNCTION public.driver_documents_rejected_ref_790();
 
 CREATE INDEX IF NOT EXISTS drivers_phone_key_790_idx ON public.drivers (public._driver_phone_key(phone));
 CREATE INDEX IF NOT EXISTS drivers_national_id_790_idx ON public.drivers (national_id_number);
@@ -123,18 +164,20 @@ CREATE OR REPLACE FUNCTION public.drivers_identity_guard_790()
  SET search_path TO 'public', 'pg_temp'
 AS $function$
 BEGIN
- IF current_user IN ('authenticated','anon') AND NOT public.is_admin() THEN
-  IF NEW.background_check_decided_at IS DISTINCT FROM OLD.background_check_decided_at
-     OR NEW.background_check_decided_by IS DISTINCT FROM OLD.background_check_decided_by
-     OR NEW.background_check_note IS DISTINCT FROM OLD.background_check_note THEN
-   RAISE EXCEPTION 'background check fields are managed by the admin RPCs';
-  END IF;
+ IF current_user IN ('authenticated','anon') THEN
   IF NEW.identity_grace_until IS DISTINCT FROM OLD.identity_grace_until
      OR NEW.identity_suspended_at IS DISTINCT FROM OLD.identity_suspended_at
      OR NEW.rereview_required_at IS DISTINCT FROM OLD.rereview_required_at
      OR NEW.rereview_reason IS DISTINCT FROM OLD.rereview_reason
      OR NEW.identity_suspension_offers_on IS DISTINCT FROM OLD.identity_suspension_offers_on THEN
-   RAISE EXCEPTION 'identity grace and re-review fields are managed by the admin RPCs';
+   -- Client-role writes must come through the gated RPCs. Being an active admin
+   -- is not enough: "Admins can update any driver" (358) only checks regional
+   -- write scope, so a regional admin without DRIVER_VERIFY could otherwise
+   -- suspend a captain's offers or clear a re-review straight on the row, with
+   -- no permission check and no notice. A captain can never write these.
+   IF NOT (public.is_admin() AND public._storage_doc_admin_scope(OLD.user_id,'DRIVER_VERIFY')) THEN
+    RAISE EXCEPTION 'identity grace and re-review fields are managed by the admin RPCs' USING ERRCODE='42501';
+   END IF;
   END IF;
  END IF;
  -- Every writer, including definer RPCs such as update_driver_capabilities.
@@ -487,10 +530,11 @@ BEGIN
   RETURN jsonb_build_object('success',false,'reason','NOTE_REQUIRED');
  END IF;
  SELECT * INTO d FROM public.drivers WHERE id=p_driver_id FOR UPDATE;
- UPDATE public.drivers SET background_check_status=p_status,
-   background_check_decided_at=now(), background_check_decided_by=auth.uid(),
-   background_check_note=btrim(p_note), updated_at=now()
-  WHERE id=p_driver_id;
+ UPDATE public.drivers SET background_check_status=p_status, updated_at=now() WHERE id=p_driver_id;
+ INSERT INTO public.driver_background_checks_790(driver_id,status,note,decided_at,decided_by,updated_at)
+ VALUES(p_driver_id,p_status,btrim(p_note),now(),auth.uid(),now())
+ ON CONFLICT (driver_id) DO UPDATE SET status=excluded.status,note=excluded.note,
+   decided_at=excluded.decided_at,decided_by=excluded.decided_by,updated_at=excluded.updated_at;
  RETURN jsonb_build_object('success',true,'status',p_status);
 END; $function$;
 REVOKE ALL ON FUNCTION public.admin_record_driver_background_check(uuid,text,text) FROM PUBLIC, anon;
@@ -668,11 +712,13 @@ CREATE OR REPLACE FUNCTION public.admin_driver_application_view(p_driver_id uuid
  STABLE SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
 AS $function$
-DECLARE g text; d public.drivers%ROWTYPE; v public.vehicles%ROWTYPE; reg text; idf text; idb text; ins date; k text;
+DECLARE g text; d public.drivers%ROWTYPE; v public.vehicles%ROWTYPE; bc public.driver_background_checks_790%ROWTYPE;
+        reg text; idf text; idb text; ins date; k text;
 BEGIN
  g := public._driver_admin_gate_790(p_driver_id);
  IF g IS NOT NULL THEN RETURN jsonb_build_object('success',false,'reason',g); END IF;
  SELECT * INTO d FROM public.drivers WHERE id=p_driver_id;
+ SELECT * INTO bc FROM public.driver_background_checks_790 WHERE driver_id=p_driver_id;
  SELECT * INTO v FROM public.vehicles WHERE driver_id=p_driver_id AND is_active ORDER BY created_at DESC LIMIT 1;
  SELECT file_url INTO reg FROM public.driver_documents WHERE driver_id=p_driver_id AND doc_type='vehicle_registration' ORDER BY created_at DESC LIMIT 1;
  SELECT x.file_url, x.storage_bucket INTO idf, idb FROM public.driver_documents x
@@ -703,7 +749,7 @@ BEGIN
   'background_check',jsonb_build_object('status',d.background_check_status,
      'label',CASE d.background_check_status WHEN 'passed' THEN 'checked_clean' WHEN 'failed' THEN 'checked_not_clean'
               WHEN 'pending' THEN 'in_progress' ELSE 'not_checked' END,
-     'decided_at',d.background_check_decided_at,'decided_by',d.background_check_decided_by,'note',d.background_check_note),
+     'decided_at',bc.decided_at,'decided_by',bc.decided_by,'note',bc.note),
   -- A duplicate id is shown only for drivers this admin may already open; a
   -- regional reviewer learns that a duplicate exists and how many, not who.
   'duplicates',jsonb_build_object(

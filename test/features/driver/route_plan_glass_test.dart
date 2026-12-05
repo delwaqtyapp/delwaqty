@@ -13,6 +13,7 @@ import 'package:delwaqty/l10n/app_localizations.dart';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -101,10 +102,12 @@ void main() {
     required double scale,
     required bool dark,
     List<Override> overrides = const [],
+    double height = 1500,
   }) async {
     // 320dp wide as the keeper asks, tall enough that the whole screen is in
-    // the shot rather than clipped at the fold.
-    tester.view.physicalSize = const Size(320, 1500);
+    // the shot rather than clipped at the fold. The gesture tests ask for a
+    // phone-sized viewport instead, so the list can actually scroll.
+    tester.view.physicalSize = Size(320, height);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
@@ -199,9 +202,18 @@ void main() {
     await shot(tester, 'route_offline_light_s2');
     // The retry is present and tappable at this scale. Tapped after the shot
     // so the screenshot shows the state, not the reload it triggers.
-    await tester.tap(find.widgetWithText(TextButton, 'حاول تاني'));
+    final retry = find.widgetWithText(FilledButton, 'حاول تاني');
+    expect(retry, findsOneWidget);
+    // Every tap target stays at least 48dp even at scale 2.
+    expect(tester.getSize(retry).height, greaterThanOrEqualTo(47.5));
+    await tester.tap(retry);
     await tester.pump();
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('offline with nothing cached, dark, scale 2', (tester) async {
+    await pumpRoute(tester, scale: 2, dark: true, overrides: [offlineEmpty]);
+    await shot(tester, 'route_offline_dark_s2');
   });
 
   testWidgets('offline with nothing cached, dark, scale 1', (tester) async {
@@ -223,5 +235,59 @@ void main() {
   testWidgets('normal, dark, scale 2', (tester) async {
     await pumpRoute(tester, scale: 2, dark: true, overrides: [normal]);
     await shot(tester, 'route_normal_dark_s2');
+  });
+
+  // The keeper's question, answered by the widget tree instead of by prose:
+  // a finger on the map pans the map, and pull-to-refresh does not fire from
+  // that drag. It still fires from a drag on the list below the map.
+  testWidgets('a drag on the map pans the map and not the page', (
+    tester,
+  ) async {
+    var reads = 0;
+    final counted = captainActiveDeliveriesProvider.overrideWith((ref, id) {
+      reads++;
+      return Stream<List<DeliveryOrder>>.value(_run());
+    });
+    await pumpRoute(
+      tester,
+      scale: 1,
+      dark: false,
+      height: 640,
+      overrides: [counted],
+    );
+    expect(reads, 1);
+    final camera = () => MapCamera.of(tester.element(find.byType(TileLayer)));
+    final before = camera().center;
+    final list = tester
+        .state<ScrollableState>(find.byType(Scrollable).first)
+        .position;
+    await tester.drag(find.byType(FlutterMap), const Offset(0, -160));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(camera().center, isNot(before), reason: 'the map pans');
+    expect(list.pixels, 0, reason: 'the page stays put');
+    expect(reads, 1, reason: 'no refresh from a map drag');
+  });
+
+  testWidgets('pull-to-refresh still fires from a drag on the list', (
+    tester,
+  ) async {
+    var reads = 0;
+    final counted = captainActiveDeliveriesProvider.overrideWith((ref, id) {
+      reads++;
+      return Stream<List<DeliveryOrder>>.value(_run());
+    });
+    await pumpRoute(
+      tester,
+      scale: 1,
+      dark: false,
+      height: 640,
+      overrides: [counted],
+    );
+    expect(reads, 1);
+    await tester.dragFrom(const Offset(160, 600), const Offset(0, 260));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(seconds: 1));
+    expect(reads, greaterThan(1), reason: 'the pull refreshes the run');
   });
 }

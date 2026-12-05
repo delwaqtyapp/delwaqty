@@ -8408,6 +8408,14 @@ class AppLocalizationsEn extends AppLocalizations {
       'Your account cannot place orders right now';
 
   @override
+  String get checkoutRecipientPhoneRequired =>
+      'Add a phone number the captain can call, then try again';
+
+  @override
+  String get checkoutRecipientNameRequired =>
+      'Add the name of the person receiving the order, then try again';
+
+  @override
   String get checkoutItemOutOfStock => 'This item is out of stock';
 
   @override
@@ -12298,4 +12306,38 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get missingDocuments => 'Missing documents';
+
+  @override
+  String homeMoreCategories(int count) {
+    return '+$count';
+  }
+
+  @override
+  String get customerRefusedAction => 'Customer refused the delivery';
+
+  @override
+  String get customerRefusedTitle => 'Customer refused the delivery';
+
+  @override
+  String get customerRefusedBody =>
+      'The customer will not take the order. The delivery fee stays with them, the rest is refunded, and the platform pays you the delivery fee.';
+
+  @override
+  String get customerRefusedNoteHint => 'Note (optional, up to 300 characters)';
+
+  @override
+  String get customerRefusedRecorded =>
+      'Recorded. The delivery fee is counted for you and the platform pays it.';
+
+  @override
+  String get customerRefusedAlready =>
+      'This refusal was already reported. Nothing else was done.';
+
+  @override
+  String get customerRefusedDeliveryProven =>
+      'The customer scanned the delivery code, so the order counts as delivered. A refusal cannot be reported.';
+
+  @override
+  String get customerRefusedFailed =>
+      'Could not record the refusal. Try again.';
 }

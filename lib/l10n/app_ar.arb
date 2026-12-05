@@ -2803,6 +2803,14 @@
   "@checkoutAccountSuspended": {
     "description": "Checkout RPC error mapping"
   },
+  "checkoutRecipientPhoneRequired": "أضف رقم موبايل يقدر الكابتن يتصل بيه، وجرب تاني",
+  "@checkoutRecipientPhoneRequired": {
+    "description": "Checkout RPC error mapping (788: the delivery needs a reachable recipient)"
+  },
+  "checkoutRecipientNameRequired": "أضف اسم اللي هيستلم الطلب، وجرب تاني",
+  "@checkoutRecipientNameRequired": {
+    "description": "Checkout RPC error mapping (788: the recipient name is required)"
+  },
   "checkoutItemOutOfStock": "هذا الصنف غير متوفر في المخزون حالياً",
   "@checkoutItemOutOfStock": {
     "description": "Checkout RPC error mapping (no product detail)"
@@ -4376,6 +4384,7 @@
   "renewDocument": "جدّد المستند",
   "setExpiryDate": "حدّد تاريخ الانتهاء",
   "missingDocuments": "مستندات ناقصة",
+  "homeMoreCategories": "+{count}",
   "customerRefusedAction": "العميل رفض الاستلام",
   "customerRefusedTitle": "العميل رفض الاستلام",
   "customerRefusedBody": "العميل مش هيستلم الطلب. رسوم التوصيل بتفضل على العميل والباقي بيرجع له، وانت بتاخد رسوم التوصيل من المنصة.",

@@ -15908,6 +15908,18 @@ abstract class AppLocalizations {
   /// **'Your account cannot place orders right now'**
   String get checkoutAccountSuspended;
 
+  /// Checkout RPC error mapping (788: the delivery needs a reachable recipient)
+  ///
+  /// In en, this message translates to:
+  /// **'Add a phone number the captain can call, then try again'**
+  String get checkoutRecipientPhoneRequired;
+
+  /// Checkout RPC error mapping (788: the recipient name is required)
+  ///
+  /// In en, this message translates to:
+  /// **'Add the name of the person receiving the order, then try again'**
+  String get checkoutRecipientNameRequired;
+
   /// Checkout RPC error mapping (no product detail)
   ///
   /// In en, this message translates to:
@@ -22781,6 +22793,60 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Missing documents'**
   String get missingDocuments;
+
+  /// No description provided for @homeMoreCategories.
+  ///
+  /// In en, this message translates to:
+  /// **'+{count}'**
+  String homeMoreCategories(int count);
+
+  /// No description provided for @customerRefusedAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Customer refused the delivery'**
+  String get customerRefusedAction;
+
+  /// No description provided for @customerRefusedTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Customer refused the delivery'**
+  String get customerRefusedTitle;
+
+  /// No description provided for @customerRefusedBody.
+  ///
+  /// In en, this message translates to:
+  /// **'The customer will not take the order. The delivery fee stays with them, the rest is refunded, and the platform pays you the delivery fee.'**
+  String get customerRefusedBody;
+
+  /// No description provided for @customerRefusedNoteHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Note (optional, up to 300 characters)'**
+  String get customerRefusedNoteHint;
+
+  /// No description provided for @customerRefusedRecorded.
+  ///
+  /// In en, this message translates to:
+  /// **'Recorded. The delivery fee is counted for you and the platform pays it.'**
+  String get customerRefusedRecorded;
+
+  /// No description provided for @customerRefusedAlready.
+  ///
+  /// In en, this message translates to:
+  /// **'This refusal was already reported. Nothing else was done.'**
+  String get customerRefusedAlready;
+
+  /// No description provided for @customerRefusedDeliveryProven.
+  ///
+  /// In en, this message translates to:
+  /// **'The customer scanned the delivery code, so the order counts as delivered. A refusal cannot be reported.'**
+  String get customerRefusedDeliveryProven;
+
+  /// No description provided for @customerRefusedFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not record the refusal. Try again.'**
+  String get customerRefusedFailed;
 }
 
 class _AppLocalizationsDelegate

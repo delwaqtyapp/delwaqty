@@ -207,7 +207,7 @@ class CartPage extends ConsumerWidget {
                       // One delivery time everywhere: 30-40 minutes.
                       _SummaryRow(
                         label: l10n.deliveryTime,
-                        value: '30-40 ${l10n.minutes}',
+                        value: '30-40 ${l10n.minutesShort}',
                       ),
                       if (discount > 0)
                         _SummaryRow(
@@ -499,7 +499,12 @@ class _CartItemCard extends ConsumerWidget {
     final l10n = AppLocalizations.of(context);
     final colorScheme = context.colorScheme;
     // The server-provided line total when present, otherwise qty x price.
-    final lineTotal = item.totalPrice ?? item.unitPrice * item.quantity;
+    // A zero total is missing, not a price: it bypasses the ?? fallback
+    // and would show 0 EGP, so treat 0 like null.
+    final serverTotal = item.totalPrice;
+    final lineTotal = serverTotal == null || serverTotal == 0
+        ? item.unitPrice * item.quantity
+        : serverTotal;
     return Dismissible(
       key: ValueKey(item.id),
       direction: DismissDirection.endToStart,

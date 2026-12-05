@@ -311,8 +311,33 @@ ALTER TABLE public.product_selling_units DROP COLUMN IF EXISTS label_en;
 -- DROP + CREATE (not OR REPLACE): prod's view may have a different shape
 -- than the 449 16-column version, and OR REPLACE cannot remove columns.
 -- Same pattern as the 704 rollback.
-DROP VIEW IF EXISTS public.products_public;
-CREATE VIEW public.products_public
+--
+-- product_images_public (641) selects from products_public, so a plain
+-- DROP of products_public fails when that view exists ("cannot drop view
+-- products_public because other objects depend on it"). Least invasive
+-- path: when the live view already has the 19 repo-704 columns, nothing is
+-- dropped and CREATE OR REPLACE below swaps the body in place (dependents
+-- stay). Only when the shape differs (prod's diverged view) do we drop the
+-- dependent view, drop products_public, and recreate product_images_public
+-- right after, identically to 641 (same body, same REVOKE/GRANT).
+DO $shape$
+DECLARE
+  v_cols   text[];
+  v_target text[] := ARRAY['id','merchant_id','category','name','name_ar',
+    'description','description_ar','price','compare_at_price','image_url',
+    'is_available','is_featured','sort_order','tags','created_at','updated_at',
+    'base_unit_kind','min_money_amount','selling_units'];
+BEGIN
+  SELECT array_agg(a.attname::text ORDER BY a.attnum) INTO v_cols
+    FROM pg_attribute a
+   WHERE a.attrelid = to_regclass('public.products_public')
+     AND a.attnum > 0 AND NOT a.attisdropped;
+  IF v_cols IS NOT NULL AND v_cols IS DISTINCT FROM v_target THEN
+    DROP VIEW IF EXISTS public.product_images_public;
+    DROP VIEW public.products_public;
+  END IF;
+END $shape$;
+CREATE OR REPLACE VIEW public.products_public
 WITH (security_barrier = true) AS
 SELECT p.id, p.merchant_id, p.category, p.name, p.name_ar, p.description,
        p.description_ar, p.price, p.compare_at_price, p.image_url,
@@ -345,6 +370,24 @@ COMMENT ON VIEW public.products_public IS
   '704: + base_unit_kind, min_money_amount, selling_units (active rows only). Same active-merchants-only rule as 449.';
 
 GRANT SELECT ON public.products_public TO anon, authenticated;
+
+-- Recreate product_images_public only if the shape change above dropped it.
+DO $imgview$
+BEGIN
+  IF to_regclass('public.product_images_public') IS NULL
+     AND to_regclass('public.product_images') IS NOT NULL THEN
+    EXECUTE $v$
+      CREATE VIEW public.product_images_public
+      WITH (security_barrier = true) AS
+      SELECT i.id, i.product_id, i.url, i.sort_order
+        FROM public.product_images i
+       WHERE i.product_id IN (SELECT p.id FROM public.products_public p)
+    $v$;
+    EXECUTE 'REVOKE ALL ON public.product_images_public FROM PUBLIC';
+    EXECUTE 'REVOKE ALL ON public.product_images_public FROM anon, authenticated';
+    EXECUTE 'GRANT SELECT ON public.product_images_public TO anon, authenticated';
+  END IF;
+END $imgview$;
 
 -- ─── F. RLS on product_selling_units (repo 704 §D, byte-for-byte) ───
 ALTER TABLE public.product_selling_units ENABLE ROW LEVEL SECURITY;

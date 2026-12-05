@@ -33,6 +33,9 @@
 DROP FUNCTION IF EXISTS public.get_my_product_units(uuid);
 
 -- 2. Drop the view FIRST — it depends on product_selling_units.
+--    product_images_public (641) depends on products_public: drop it first
+--    and recreate it identically after step 8.
+DROP VIEW IF EXISTS public.product_images_public;
 DROP VIEW IF EXISTS public.products_public;
 
 -- 3. Drop the RLS policy.
@@ -101,6 +104,24 @@ COMMENT ON VIEW public.products_public IS
 REVOKE ALL ON public.products_public FROM PUBLIC;
 REVOKE ALL ON public.products_public FROM anon, authenticated;
 GRANT SELECT ON public.products_public TO anon, authenticated;
+
+-- 8b. Recreate product_images_public (641), same body and grants.
+DO $imgview$
+BEGIN
+  IF to_regclass('public.product_images_public') IS NULL
+     AND to_regclass('public.product_images') IS NOT NULL THEN
+    EXECUTE $v$
+      CREATE VIEW public.product_images_public
+      WITH (security_barrier = true) AS
+      SELECT i.id, i.product_id, i.url, i.sort_order
+        FROM public.product_images i
+       WHERE i.product_id IN (SELECT p.id FROM public.products_public p)
+    $v$;
+    EXECUTE 'REVOKE ALL ON public.product_images_public FROM PUBLIC';
+    EXECUTE 'REVOKE ALL ON public.product_images_public FROM anon, authenticated';
+    EXECUTE 'GRANT SELECT ON public.product_images_public TO anon, authenticated';
+  END IF;
+END $imgview$;
 
 -- 9. Drop the products columns the repair added (data in them is lost
 --    — expected: the repair data is unit config only, recreatable

@@ -4857,3 +4857,21 @@ Three gaps in the admin hierarchy (ledger D-62, D-63, D-71). First, holding a de
 - Files: `supabase/migrations/744_admin_appointment_grants.sql`, `supabase/rollback/744_admin_appointment_grants_rollback.sql`, `supabase/tests/744_admin_appointment_grants_test.sql` (41 labelled checks: structure, owner-only RPCs, no direct writes, R1, owner controls, R5, R6, R3/R4 creates, RLS SELECT, backfill-query proof), `ci.yml` (one test line after the 708 line).
 - Apply: by the DB holder, after merge, single transaction + ledger row, postcheck (674/675 pattern). Apply after 675; no dependency on 676. H2 (745) applies after 676.
 - The pgTAP backfill section proves the backfill QUERY correct by re-running it against fixture grants; it cannot prove the apply-time run, because the test's fixtures post-date the apply.
+
+## ADR-152: Widget-test probe for the T7 clear-cart dialog (diagnostic only, no production change)
+**Date:** 2026-12-04
+**Status:** Accepted
+**Deciders:** T7 widget-test probe team
+### Context
+Live drive (REVERIFY_T1.md): on the customer web build, the top-right Clear Cart action opens the "Clear cart?" dialog, but confirming it dismisses the dialog while the cart stays (localStorage byte-identical, no console error; touch and mouse, 2 sessions). The stepper-minus path on the same cart DOES clear. The static probe (T7 team de90fd60, master 32ab2b7b) read the full chain and found it correct: the dialog pops true, `CartNotifier.clear()` calls `LocalCartRepository.clearCart()` (`_carts = []`, `_saveCarts()`, `prefs.remove`), no early return, no swallowed exception, no pointer-absorbing widget, button enabled. Zero test coverage existed: no test anywhere tapped confirm or asserted the cart clears.
+### Decision
+- Add one widget-test file, `test/features/customer/commerce/cart_page_clear_test.dart`, and change no production code. It pumps the real `CartPage` over a real `LocalCartRepository` holding one item (same pump as `glass_dialogs_golden_test.dart`), taps the app-bar Clear Cart action, taps the dialog's confirm `FilledButton`, and asserts the empty state shows and the repository is empty.
+- A cancel-keeps-the-cart test guards the probe against a false pass (clear running on any dialog close), and a stepper-minus control test mirrors the live observation that minus clears.
+- ADR number: 152. Live master ends at ADR-144; ADR-145 is claimed by in-flight #580/#587/#606 and ADR-151 by #604/#605, so 152 is the next number above every verified claim. If another in-flight PR claims 152 first, renumber at merge time.
+### Rationale
+- The defect cannot be found statically and cannot be fixed speculatively; a widget test is the cheapest decisive probe. If it FAILS in CI, the wiring is broken in-widget and the failure output is the diagnosis for the fix team. If it PASSES in CI, the defect is web-runtime hit-testing only and the remaining step is a live browser probe with a debug print.
+- Test-only change: no migration, no rollback, no pgTAP test, no user-visible change, nothing to publish.
+### Consequences
+- CI runs the new tests (`flutter test --coverage`); the PR merges only with green CI and 3 GOs by head sha, per the standing gate.
+- A passing test does NOT close T7: it only moves the fault out of the Dart wiring and into the web runtime, where the browser probe (parent's route) still has to run.
+- **Pending Verification (Environment Constraint):** The `flutter` CLI is not installed in this sandbox, so `dart format` / `flutter analyze` / `flutter test` have not been executed on these edits; CI is the authority.

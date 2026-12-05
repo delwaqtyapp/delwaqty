@@ -613,6 +613,7 @@ DO $post$
 DECLARE
   v_n integer;
   v_bad integer;
+  v_line text;
 BEGIN
   IF to_regprocedure('public.merchant_upsert_product(uuid,jsonb)') IS NULL THEN
     RAISE EXCEPTION '785 postcheck: merchant_upsert_product missing';
@@ -644,18 +645,49 @@ BEGIN
       (SELECT string_agg(d, ', ') FROM public.cashier_policy_pin_drift() AS d);
   END IF;
 
-  -- Report (do not fail on) rows that predate the rules, so the owner knows
-  -- what a later VALIDATE would still refuse.
-  SELECT count(*) INTO v_bad FROM public.products WHERE price <= 0 OR price > 1000000;
-  IF v_bad > 0 THEN
-    RAISE NOTICE '785 postcheck: % existing product(s) have a price outside (0, 1000000]; they stay readable but cannot be edited into that state', v_bad;
-  END IF;
-  SELECT count(*) INTO v_bad FROM public.products WHERE stock_quantity < 0;
-  IF v_bad > 0 THEN
-    RAISE NOTICE '785 postcheck: % existing product(s) have negative stock', v_bad;
-  END IF;
-  SELECT count(*) INTO v_bad FROM public.products WHERE compare_at_price IS NOT NULL AND compare_at_price <= price;
-  IF v_bad > 0 THEN
-    RAISE NOTICE '785 postcheck: % existing product(s) have compare_at_price <= price', v_bad;
+  -- Report (do not fail on) rows that predate the rules, broken down per rule
+  -- and per owner, so the owner knows what a later VALIDATE would still refuse.
+  SELECT count(*) INTO v_bad
+    FROM public.products
+   WHERE price <= 0 OR price > 1000000
+      OR stock_quantity < 0
+      OR (reorder_level IS NOT NULL AND reorder_level < 0)
+      OR btrim(name) = ''
+      OR (compare_at_price IS NOT NULL AND compare_at_price <= price);
+  IF v_bad = 0 THEN
+    RAISE NOTICE '785 postcheck: no existing product violates the new rules; the 7 CHECKs can be VALIDATEd once CI is green';
+  ELSE
+    RAISE NOTICE '785 postcheck: % existing product(s) violate the new rules; a later VALIDATE would refuse them. Breakdown:', v_bad;
+    FOR v_line IN
+      WITH bad AS (
+        SELECT id, merchant_id, 'price = 0' AS rule
+          FROM public.products WHERE price = 0
+        UNION ALL
+        SELECT id, merchant_id, 'price < 0'
+          FROM public.products WHERE price < 0
+        UNION ALL
+        SELECT id, merchant_id, 'price > 1000000'
+          FROM public.products WHERE price > 1000000
+        UNION ALL
+        SELECT id, merchant_id, 'stock_quantity < 0'
+          FROM public.products WHERE stock_quantity < 0
+        UNION ALL
+        SELECT id, merchant_id, 'reorder_level < 0'
+          FROM public.products WHERE reorder_level IS NOT NULL AND reorder_level < 0
+        UNION ALL
+        SELECT id, merchant_id, 'blank name'
+          FROM public.products WHERE btrim(name) = ''
+        UNION ALL
+        SELECT id, merchant_id, 'compare_at_price <= price'
+          FROM public.products WHERE compare_at_price IS NOT NULL AND compare_at_price <= price
+      )
+      SELECT format('  %s: %s row(s) across %s merchant(s), e.g. product %s',
+                    b.rule, count(*), count(DISTINCT b.merchant_id), min(b.id::text))
+        FROM bad b
+       GROUP BY b.rule
+       ORDER BY b.rule
+    LOOP
+      RAISE NOTICE '785 postcheck:%', v_line;
+    END LOOP;
   END IF;
 END $post$;

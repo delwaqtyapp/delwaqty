@@ -1472,8 +1472,12 @@ CREATE TABLE IF NOT EXISTS public.driver_remittance_extensions (
   granted_at timestamptz NOT NULL DEFAULT now(),
   new_due_at timestamptz NOT NULL
 );
+-- NOTE: the day is the Africa/Cairo calendar day (same convention as the
+-- settlement-request requested_time derivation, §4u). DATE(granted_at) must
+-- NOT be used here: DATE(timestamptz) is STABLE (session-timezone
+-- dependent), and index expressions must be IMMUTABLE (42P17).
 CREATE UNIQUE INDEX IF NOT EXISTS driver_remittance_extensions_one_per_day_uidx
-  ON public.driver_remittance_extensions (driver_id, (DATE(granted_at)));
+  ON public.driver_remittance_extensions (driver_id, ((granted_at AT TIME ZONE 'Africa/Cairo')::date));
 CREATE INDEX IF NOT EXISTS driver_remittance_extensions_obligation_idx
   ON public.driver_remittance_extensions (obligation_id);
 REVOKE ALL ON TABLE public.driver_remittance_extensions FROM PUBLIC, anon, authenticated;
@@ -1493,7 +1497,7 @@ BEGIN
   IF ob.status <> 'open' THEN RETURN jsonb_build_object('ok', false, 'code', 'INVALID_STATE'); END IF;
   IF ob.due_at <= now() THEN RETURN jsonb_build_object('ok', false, 'code', 'OBLIGATION_OVERDUE'); END IF;
   IF EXISTS (SELECT 1 FROM public.driver_remittance_extensions
-              WHERE driver_id = v_d AND DATE(granted_at) = DATE(now())) THEN
+              WHERE driver_id = v_d AND (granted_at AT TIME ZONE 'Africa/Cairo')::date = (now() AT TIME ZONE 'Africa/Cairo')::date) THEN
     RETURN jsonb_build_object('ok', false, 'code', 'EXTENSION_ALREADY_USED_TODAY');
   END IF;
   v_new := ob.due_at + interval '30 minutes';

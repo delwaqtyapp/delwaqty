@@ -269,10 +269,12 @@ class _ChatAudioMessageState extends ConsumerState<ChatAudioMessage> {
   void initState() {
     super.initState();
     _loadUrl();
+    // A player-stream error must never take the bubble (or the chat) down:
+    // playback failures surface through _toggle instead.
     _sub = _player.onPlayerStateChanged.listen((state) {
       if (!mounted) return;
       setState(() => _playing = state == PlayerState.playing);
-    });
+    }, onError: (_) {});
   }
 
   @override
@@ -296,10 +298,34 @@ class _ChatAudioMessageState extends ConsumerState<ChatAudioMessage> {
       setState(() => _playing = false);
       return;
     }
-    if (_url == null) return;
-    await _player.stop();
-    await _player.play(UrlSource(_url!));
-    setState(() => _playing = true);
+    // V1-091: the signed URL minted in initState expires after 1h, so a
+    // voice note tapped later played a dead URL while looking playable.
+    // Mint a fresh URL at playback time; the initState URL only decides
+    // whether the bubble looks playable.
+    final l10n = AppLocalizations.of(context);
+    late final String url;
+    try {
+      url = await ref.read(chatRepositoryProvider).signedUrl(widget.path);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showTrackedSnackBar(SnackBar(content: Text(appErrorMessage(l10n, e))));
+      return;
+    }
+    if (!mounted) return;
+    _url = url;
+    try {
+      await _player.stop();
+      await _player.play(UrlSource(url));
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showTrackedSnackBar(SnackBar(content: Text(appErrorMessage(l10n, e))));
+      return;
+    }
+    if (mounted) setState(() => _playing = true);
   }
 
   @override

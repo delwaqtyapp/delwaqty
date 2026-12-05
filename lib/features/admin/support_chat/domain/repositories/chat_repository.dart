@@ -28,7 +28,11 @@ abstract class ChatRepository {
     String contentType,
   });
   Future<String> signedUrl(String path);
-  Future<List<ChatMessage>> getMessages(String roomId, {int limit = 50});
+  Future<List<ChatMessage>> getMessages(
+    String roomId, {
+    int limit = 50,
+    DateTime? before,
+  });
   Future<ChatMessage> sendMessage(ChatMessage message);
   Future<void> markAsRead(String messageId);
   Future<void> setAssignedAdmin({

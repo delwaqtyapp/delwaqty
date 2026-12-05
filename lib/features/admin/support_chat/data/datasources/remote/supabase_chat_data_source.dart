@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:delwaqty/core/utils/upload_content_type.dart';
 import 'package:delwaqty/features/admin/support_chat/domain/entities/chat_room.dart';
 import 'package:delwaqty/features/admin/support_chat/domain/entities/chat_message.dart';
 
@@ -30,6 +31,15 @@ class SupabaseChatDataSource {
     required Uint8List bytes,
     String contentType = 'application/octet-stream',
   }) async {
+    // R4-04: the chat_attachments bucket rejects application/octet-stream
+    // (415), so a caller that does not know the type gets it detected from
+    // the file name here; an unsupported type is refused instead of uploaded.
+    final resolved = contentType == 'application/octet-stream'
+        ? chatAttachmentContentType(fileName)
+        : contentType;
+    if (resolved == null) {
+      throw ArgumentError('Unsupported chat attachment type: $fileName');
+    }
     final safeName = fileName.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
     final path = '$roomId/${DateTime.now().millisecondsSinceEpoch}_$safeName';
     await _client.storage
@@ -37,7 +47,7 @@ class SupabaseChatDataSource {
         .uploadBinary(
           path,
           bytes,
-          fileOptions: FileOptions(contentType: contentType, upsert: true),
+          fileOptions: FileOptions(contentType: resolved, upsert: true),
         );
     return path;
   }
@@ -140,12 +150,21 @@ class SupabaseChatDataSource {
         });
   }
 
-  Future<List<ChatMessage>> getMessages(String roomId, {int limit = 50}) async {
-    final rows = await _client
-        .from('chat_messages')
-        .select()
-        .eq('room_id', roomId)
-        .order('created_at')
+  Future<List<ChatMessage>> getMessages(
+    String roomId, {
+    int limit = 50,
+    DateTime? before,
+  }) async {
+    // Newest-first page: the old oldest-first query returned the FIRST 50
+    // rows, so in a 55-message chat the newest 5 never arrived (Round 4:
+    // 55 sent, only 001-050 visible). With [before] set this is the next
+    // older page (strictly older than the cursor).
+    final base = _client.from('chat_messages').select().eq('room_id', roomId);
+    final filtered = before == null
+        ? base
+        : base.lt('created_at', before.toIso8601String());
+    final rows = await filtered
+        .order('created_at', ascending: false)
         .limit(limit);
     final list = rows.map((r) => ChatMessage.fromJson(r)).toList()
       ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
@@ -231,11 +250,15 @@ class SupabaseChatDataSource {
   }
 
   Stream<List<ChatMessage>> messageStream(String roomId) {
+    // Newest-first window: the old oldest-first query capped the live
+    // stream at the FIRST 50 rows, so the newest messages of a long chat
+    // never arrived (Round 4). The map below re-sorts to chronological
+    // order, so downstream still reads oldest-to-newest.
     return _client
         .from('chat_messages')
         .stream(primaryKey: ['id'])
         .eq('room_id', roomId)
-        .order('created_at')
+        .order('created_at', ascending: false)
         .limit(50)
         .map((rows) {
           final list =

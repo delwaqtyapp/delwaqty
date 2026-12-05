@@ -10,6 +10,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart' as intl;
 import 'package:record/record.dart';
@@ -19,6 +20,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' hide User;
 import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/core/utils/avatar_initial.dart';
+import 'package:delwaqty/core/utils/upload_content_type.dart';
 import 'package:delwaqty/shared/widgets/error_state.dart';
 import 'package:delwaqty/features/admin/support_chat/presentation/chat_providers.dart';
 import 'package:delwaqty/features/admin/support_chat/data/order_chat_api.dart';
@@ -68,6 +70,11 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
   Duration _recordElapsed = Duration.zero;
   final _searchController = TextEditingController();
   String _searchQuery = '';
+  // Chat pagination (Round 4): the live stream only carries the newest 50
+  // messages; older pages load on demand and merge in front of it.
+  List<ChatMessage> _olderMessages = [];
+  bool _hasMoreOlder = true;
+  bool _loadingOlder = false;
 
   String get _muteKey => 'chat_muted_${widget.roomId}';
 
@@ -691,7 +698,13 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
   ) {
     return messagesAsync.when(
       data: (messages) {
-        if (messages.isEmpty) {
+        // Pagination (Round 4): the live stream only carries the newest 50
+        // messages; older pages load on demand and merge in front.
+        final allMessages = mergeChatPages(
+          older: _olderMessages,
+          live: messages,
+        );
+        if (allMessages.isEmpty) {
           return Center(
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
@@ -726,8 +739,8 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
           });
         }
         final visible = _searchQuery.isEmpty
-            ? messages
-            : messages
+            ? allMessages
+            : allMessages
                   .where(
                     (m) => m.message.toLowerCase().contains(
                       _searchQuery.toLowerCase(),
@@ -742,13 +755,22 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
             ),
           );
         }
+        // The load-more row only makes sense outside search, and only when
+        // an older page can exist: the live window is full, or older pages
+        // are already loaded.
+        final showLoadMore =
+            _searchQuery.isEmpty &&
+            _hasMoreOlder &&
+            (messages.length >= 50 || _olderMessages.isNotEmpty);
         return ListView.builder(
           controller: _scrollController,
           padding: const EdgeInsets.all(12),
-          itemCount: visible.length,
+          itemCount: visible.length + (showLoadMore ? 1 : 0),
           itemBuilder: (context, index) {
-            final msg = visible[index];
-            final prev = index > 0 ? visible[index - 1] : null;
+            if (showLoadMore && index == 0) return _loadMoreRow(l10n);
+            final msgIndex = index - (showLoadMore ? 1 : 0);
+            final msg = visible[msgIndex];
+            final prev = msgIndex > 0 ? visible[msgIndex - 1] : null;
             final newDay =
                 prev == null || !_sameDay(prev.createdAt, msg.createdAt);
             return Column(
@@ -766,6 +788,58 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
         message: appErrorText(context, e),
         retryLabel: AppLocalizations.of(context).errorRetryCta,
         onRetry: () => ref.invalidate(chatMessagesProvider(widget.roomId)),
+      ),
+    );
+  }
+
+  /// Loads the next older page (messages strictly older than everything
+  /// loaded so far) and merges it in front of the live window. A short page
+  /// means the history is exhausted. A failure leaves the loaded messages
+  /// untouched and shows the error; the button stays for a retry.
+  Future<void> _loadOlder() async {
+    if (_loadingOlder || !_hasMoreOlder) return;
+    final live = ref.read(chatMessagesProvider(widget.roomId)).asData?.value;
+    if (live == null || live.isEmpty) return;
+    final oldest = _olderMessages.isNotEmpty
+        ? _olderMessages.first.createdAt
+        : live.first.createdAt;
+    setState(() => _loadingOlder = true);
+    try {
+      final page = await ref
+          .read(chatRepositoryProvider)
+          .getMessages(widget.roomId, before: oldest);
+      if (!mounted) return;
+      setState(() {
+        _loadingOlder = false;
+        final seen = {for (final m in _olderMessages) m.id};
+        final fresh = [
+          for (final m in page)
+            if (!seen.contains(m.id)) m,
+        ];
+        _olderMessages = [...fresh, ..._olderMessages];
+        // A short page (under the 50 default) means the history is done.
+        _hasMoreOlder = page.length >= 50;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _loadingOlder = false);
+      ScaffoldMessenger.of(
+        context,
+      ).showTrackedSnackBar(SnackBar(content: Text(appErrorText(context, e))));
+    }
+  }
+
+  Widget _loadMoreRow(AppLocalizations l10n) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Center(
+        child: _loadingOlder
+            ? const AppLoaderCircular()
+            : TextButton.icon(
+                onPressed: _loadOlder,
+                icon: const Icon(Icons.expand_less_rounded),
+                label: Text(l10n.loadMore),
+              ),
       ),
     );
   }
@@ -1214,6 +1288,9 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
           case 'video':
             await _pickAndSendVideo();
             break;
+          case 'file':
+            await _pickAndSendFile();
+            break;
         }
       },
       itemBuilder: (context) => [
@@ -1235,6 +1312,16 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
                 Icon(Icons.videocam_outlined, color: cs.primary),
                 const SizedBox(width: 8),
                 Text(l10n.sendVideo),
+              ],
+            ),
+          ),
+          PopupMenuItem(
+            value: 'file',
+            child: Row(
+              children: [
+                Icon(Icons.attach_file_outlined, color: cs.primary),
+                const SizedBox(width: 8),
+                Text(l10n.sendFile),
               ],
             ),
           ),
@@ -1459,6 +1546,61 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
     );
   }
 
+  Future<void> _pickAndSendFile() async {
+    final l10n = AppLocalizations.of(context);
+    // R4-04: only the extensions the chat_attachments bucket accepts (see
+    // chatAttachmentContentType). Audio is left out on purpose: a picked
+    // audio file has no measured duration, and 765 rejects voice messages
+    // without one; voice notes keep going through the recorder, which
+    // stamps the duration.
+    final picked = await FilePicker.pickFile(
+      type: FileType.custom,
+      allowedExtensions: const [
+        'jpg',
+        'jpeg',
+        'png',
+        'webp',
+        'gif',
+        'mp4',
+        'webm',
+        'pdf',
+        'txt',
+      ],
+    );
+    if (picked == null || picked.path == null) return;
+    final file = File(picked.path!);
+    if (!file.existsSync()) return;
+    final bytes = await file.readAsBytes();
+    if (bytes.isEmpty) return;
+    final contentType = chatAttachmentContentType(picked.name);
+    if (contentType == null) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showTrackedSnackBar(
+          SnackBar(content: Text(l10n.unsupportedFileType)),
+        );
+      }
+      return;
+    }
+    final messageType = contentType.startsWith('image/')
+        ? 'image'
+        : contentType.startsWith('video/')
+        ? 'video'
+        : 'file';
+    await _sendBytes(
+      l10n: l10n,
+      user: _currentUser(),
+      fileName: picked.name,
+      bytes: bytes,
+      contentType: contentType,
+      messageType: messageType,
+      mediaCaption: messageType == 'file'
+          ? picked.name
+          : messageType == 'image'
+          ? l10n.sendImage
+          : l10n.sendVideo,
+    );
+  }
+
   User? _currentUser() {
     final authState = ref.read(authStateProvider);
     return authState is AuthAuthenticated ? authState.user : null;
@@ -1474,12 +1616,26 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
     Map<String, dynamic>? extraMeta,
   }) async {
     final bytes = await file.readAsBytes();
+    // R4-04: never send application/octet-stream — the chat_attachments
+    // bucket rejects it (415). A non-audio file gets its real type from the
+    // file name; an unsupported type is refused with a notice, not uploaded.
+    final resolvedType = audio
+        ? 'audio/mp4'
+        : chatAttachmentContentType(file.path.split('/').last);
+    if (resolvedType == null) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showTrackedSnackBar(
+          SnackBar(content: Text(l10n.unsupportedFileType)),
+        );
+      }
+      return;
+    }
     await _sendBytes(
       l10n: l10n,
       user: user,
       fileName: file.path.split('/').last,
       bytes: bytes,
-      contentType: audio ? 'audio/mp4' : 'application/octet-stream',
+      contentType: resolvedType,
       messageType: messageType,
       mediaCaption: mediaCaption,
       extraMeta: extraMeta,

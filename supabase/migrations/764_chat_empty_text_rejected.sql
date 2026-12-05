@@ -1,0 +1,70 @@
+-- 764: the server rejects an empty text message (R4-10).
+--
+-- R4-10 (low, live 2026-12-04): sending a text message with "" returned 201
+-- and stored an empty bubble, visible to the other side. The app itself never
+-- sends one (the composer trims and returns early), but the server accepted it
+-- from any other path: messages are inserted directly through PostgREST, and
+-- nothing validated the text.
+--
+-- Fix: a BEFORE INSERT OR UPDATE trigger raises EMPTY_MESSAGE when a text
+-- message has no non-blank content. Media messages are out of scope on
+-- purpose: their content is the attachment, and the caption may legitimately
+-- be empty. A trigger, not a CHECK constraint, because prod already holds at
+-- least one empty text row (the R4 test message itself, in a closed test
+-- room): a CHECK would fail the apply on existing data, while the trigger
+-- governs new writes only, like the 620 sender-role clamp. The scan below
+-- reports the existing rows; it never rewrites them.
+--
+-- Server-origin paths (auth.uid() NULL: cron / service role) bypass the guard,
+-- as in 620: those are the paths that author system notices.
+-- Re-runnable. No top-level BEGIN/COMMIT.
+
+DO $scan764$
+DECLARE
+  v_bad bigint;
+BEGIN
+  SELECT count(*) INTO v_bad
+    FROM public.chat_messages
+   WHERE COALESCE(message_type, 'text') = 'text' AND btrim(COALESCE(message, '')) = '';
+  RAISE NOTICE '764: % existing text messages are empty (left untouched)', v_bad;
+END
+$scan764$;
+
+CREATE OR REPLACE FUNCTION public.chat_messages_guard_empty_text()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+BEGIN
+  -- 764: a text message with no non-blank content is rejected. Server /
+  -- definer paths (no JWT user) bypass, like the 620 clamp.
+  IF auth.uid() IS NULL THEN
+    RETURN NEW;
+  END IF;
+  IF COALESCE(NEW.message_type, 'text') = 'text' AND btrim(COALESCE(NEW.message, '')) = '' THEN
+    RAISE EXCEPTION 'EMPTY_MESSAGE';
+  END IF;
+  RETURN NEW;
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION public.chat_messages_guard_empty_text() FROM PUBLIC, anon, authenticated;
+
+DROP TRIGGER IF EXISTS trg_chat_messages_guard_empty_text ON public.chat_messages;
+CREATE TRIGGER trg_chat_messages_guard_empty_text
+  BEFORE INSERT OR UPDATE ON public.chat_messages
+  FOR EACH ROW EXECUTE FUNCTION public.chat_messages_guard_empty_text();
+
+DO $post764$
+BEGIN
+  ASSERT position('764:' in (
+    SELECT prosrc FROM pg_proc WHERE oid = 'public.chat_messages_guard_empty_text()'::regprocedure
+  )) > 0, '764: chat_messages_guard_empty_text is not the 764 body';
+  ASSERT EXISTS (
+    SELECT 1 FROM pg_trigger
+     WHERE tgname = 'trg_chat_messages_guard_empty_text'
+       AND tgrelid = 'public.chat_messages'::regclass
+       AND NOT tgisinternal
+  ), '764: trg_chat_messages_guard_empty_text was not created';
+END
+$post764$;

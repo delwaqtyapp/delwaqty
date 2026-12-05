@@ -247,7 +247,7 @@ END $$;
 DO $$
 DECLARE
  ux uuid:=gen_random_uuid(); uy uuid:=gen_random_uuid(); admin_uid uuid:=gen_random_uuid();
- x uuid; y uuid; a jsonb; p text; pid text; rc int; wr_path text;
+ x uuid; y uuid; a jsonb; p text; pid text; rc int; wr_path text; v_state text;
 BEGIN
  INSERT INTO auth.users(id,email) VALUES(ux,ux::text||'@example.invalid'),(uy,uy::text||'@example.invalid'),(admin_uid,admin_uid::text||'@example.invalid');
  INSERT INTO public.users(id,email,role,role_key) VALUES
@@ -302,21 +302,31 @@ BEGIN
  GET DIAGNOSTICS rc = ROW_COUNT;
  ASSERT rc=0,'10g: approved ID object cannot be overwritten';
  -- The storage schema refuses every direct DELETE from SQL ("use the Storage
- -- API") through a platform trigger, which would stop this statement before
- -- 790's delete policy could be judged. The trigger is turned off as the table
- -- owner for this one statement and back on immediately, so the assertion below
- -- still sees 790's policy and nothing else. ALTER TABLE is transactional, so a
- -- failure here cannot leave it off.
- PERFORM set_config('role','none',true);
- ALTER TABLE storage.objects DISABLE TRIGGER USER;
+ -- API") with a platform trigger, and this session does not own storage.objects,
+ -- so the trigger cannot be turned off here. It also answers before any row is
+ -- scanned, which means 790's restrictive DELETE policy is never consulted: the
+ -- trigger is what protects the object and the policy's delete arm is dead. The
+ -- policy stays - defence in depth costs nothing - but nothing below credits it
+ -- with the protection any more.
+ --
+ -- What is proven here now, and not what used to be: the captain's delete is
+ -- refused by the trigger and the object survives it. The row count the policy
+ -- would have returned is gone from this test on purpose. The SQLSTATE is pinned
+ -- to P0001, the deliberate raise, so a delete that quietly succeeded - or failed
+ -- for an unrelated reason - fails this test instead of passing it.
  PERFORM set_config('request.jwt.claim.sub',ux::text,true);
  PERFORM set_config('role','authenticated',true);
- DELETE FROM storage.objects WHERE bucket_id='driver-documents' AND name=pid;
- GET DIAGNOSTICS rc = ROW_COUNT;
+ v_state:=NULL;
+ BEGIN
+  DELETE FROM storage.objects WHERE bucket_id='driver-documents' AND name=pid;
+ EXCEPTION WHEN OTHERS THEN
+  GET STACKED DIAGNOSTICS v_state = RETURNED_SQLSTATE;
+ END;
  PERFORM set_config('role','none',true);
- ALTER TABLE storage.objects ENABLE TRIGGER USER;
- ASSERT rc=0,'10g: approved ID object cannot be deleted';
+ ASSERT v_state='P0001','10g: the delete must be refused by the storage trigger (P0001), got '||coalesce(v_state,'no error');
  ASSERT (SELECT count(*) FROM storage.objects WHERE bucket_id='driver-documents' AND name=pid)=1,'10g: the approved ID object is still there';
+ ASSERT public._driver_doc_object_locked_790('driver-documents',pid),'10g: 790 still marks the approved object locked';
+ ASSERT NOT public._driver_doc_object_locked_790('driver-documents','driver_identity/'||x::text||'/unreviewed.jpg'),'10g control: an unreviewed object is not locked';
  PERFORM set_config('role','none',true);
  -- 10b/10f. suspended captain cannot switch offers on through the capabilities RPC; approval restores them
  UPDATE public.drivers SET identity_suspension_offers_on=accepts_deliveries, identity_suspended_at=now(), accepts_deliveries=false WHERE id=x;
@@ -729,9 +739,6 @@ BEGIN
  PERFORM set_config('role','authenticated',true);
  a:=public.upsert_driver_document(r,'identity',newp,'new.jpg',1,NULL);
  PERFORM set_config('role','none',true);
- ALTER TABLE storage.objects DISABLE TRIGGER USER;
- DELETE FROM storage.objects WHERE bucket_id='driver-documents' AND name=newp;
- ALTER TABLE storage.objects ENABLE TRIGGER USER;
  ASSERT public._driver_wr_id_rejected_790(r,wrp),'15h: the rejection survives the replacement';
  ASSERT NOT public._driver_identity_on_file(r),'15h: the rejected photo cannot come back through the fallback';
  -- 15j. a rejected driver-documents reference cannot come back at the same key
@@ -755,7 +762,12 @@ BEGIN
  PERFORM set_config('role','none',true);
  ASSERT (SELECT status='rejected' FROM public.driver_documents WHERE driver_id=r AND doc_type='identity' AND file_url=rp),'15j: the rejected reference is still rejected';
  ASSERT NOT public._driver_identity_on_file(r),'15j: grace still counts the ID as missing';
- -- 15i. the view never shows a photo reference that does not exist
+ -- 15i. the view never shows a photo reference that does not exist.
+ -- The row is pointed at a path nothing was ever uploaded to: the reference
+ -- dangles by construction, which is the state this used to reach by deleting
+ -- the file. Building it needs no privilege and deletes nothing.
+ UPDATE public.driver_documents SET file_url='driver_identity/'||r::text||'/never-uploaded.jpg'
+  WHERE driver_id=r AND doc_type='identity' AND file_url=newp;
  PERFORM set_config('request.jwt.claim.sub',uo::text,true);
  PERFORM set_config('role','authenticated',true);
  v:=public.admin_driver_application_view(r);

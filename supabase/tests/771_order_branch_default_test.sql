@@ -1,7 +1,7 @@
 -- pgTAP for migration 771: orders get a default branch at insert.
 -- Synthetic fixtures only (@example.invalid), everything rolls back.
 BEGIN;
-SELECT plan(6);
+SELECT plan(7);
 
 SELECT lives_ok($setup$
 DO $do$
@@ -103,6 +103,21 @@ BEGIN
   END IF;
 END $do$;
 $t5$, '771 branch cashier passes staff_can_branch on the new order');
+
+-- t7: a stamped order does not block deleting its branch (FK clears)
+SELECT lives_ok($t$
+DO $do$
+DECLARE v_o uuid; v_b uuid;
+BEGIN
+  SELECT id, branch_id INTO v_o, v_b FROM public.orders
+   WHERE branch_id IS NOT NULL ORDER BY created_at DESC LIMIT 1;
+  IF v_o IS NULL THEN RETURN; END IF;
+  DELETE FROM public.branches WHERE id = v_b;
+  IF (SELECT branch_id FROM public.orders WHERE id = v_o) IS NOT NULL THEN
+    RAISE EXCEPTION '771: branch_id did not clear when the branch was deleted';
+  END IF;
+END $do$;
+$t$, '771 deleting a branch clears the order branch_id instead of failing');
 
 SELECT * FROM finish();
 ROLLBACK;

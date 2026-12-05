@@ -9,7 +9,10 @@
 -- branches still needs the order assigned to one (an unattributed order
 -- stays manager-only, as 442 designed). No change to create_order, so no
 -- md5-pinned body is touched. Existing NULL-branch orders of single-branch
--- shops are back-filled. staff_can_branch is NOT changed.
+-- shops are back-filled, with the stamped rows recorded in
+-- migration_771_branch_backfill so the assignment can be undone exactly.
+-- The branch_id foreign key becomes ON DELETE SET NULL, so a stamped order
+-- no longer blocks branch or merchant deletion. staff_can_branch is NOT changed.
 
 CREATE OR REPLACE FUNCTION public._orders_default_branch()
  RETURNS trigger
@@ -38,20 +41,96 @@ CREATE TRIGGER orders_a_default_branch
   BEFORE INSERT ON public.orders
   FOR EACH ROW EXECUTE FUNCTION public._orders_default_branch();
 
+-- ── Deleting a merchant (or one of its branches) must not be blocked by the
+--    orders it stamped. The branch_id FK was NO ACTION, so a stamped order
+--    turned branch and merchant deletion into a foreign-key error — a real
+--    break, not a style point. Re-point it at ON DELETE SET NULL: the order
+--    keeps its history, the branch reference clears. Recreated by definition
+--    (never by a guessed constraint name).
+DO $fk$
+DECLARE c RECORD;
+BEGIN
+  FOR c IN SELECT con.conname
+             FROM pg_constraint con
+            WHERE con.conrelid = 'public.orders'::regclass
+              AND con.contype = 'f'
+              AND con.confrelid = 'public.branches'::regclass
+              AND con.conkey = ARRAY[(SELECT attnum FROM pg_attribute
+                                       WHERE attrelid = 'public.orders'::regclass
+                                         AND attname = 'branch_id')] LOOP
+    EXECUTE format('ALTER TABLE public.orders DROP CONSTRAINT %I', c.conname);
+  END LOOP;
+END
+$fk$;
+ALTER TABLE public.orders
+  ADD CONSTRAINT orders_branch_id_fkey FOREIGN KEY (branch_id)
+  REFERENCES public.branches(id) ON DELETE SET NULL;
+
+-- ── Provenance for the back-fill: which rows this migration stamped, so an
+--    automated assignment can be undone exactly (and so a later reader can
+--    tell an inferred branch from a chosen one).
+CREATE TABLE IF NOT EXISTS public.migration_771_branch_backfill (
+  order_id uuid PRIMARY KEY REFERENCES public.orders(id) ON DELETE CASCADE,
+  branch_id uuid NOT NULL,
+  merchant_id uuid,
+  applied_at timestamptz NOT NULL DEFAULT now()
+);
+REVOKE ALL ON TABLE public.migration_771_branch_backfill FROM PUBLIC, anon, authenticated;
+ALTER TABLE public.migration_771_branch_backfill ENABLE ROW LEVEL SECURITY;
+
 -- Back-fill: unattributed orders of shops that have exactly one active branch.
-UPDATE public.orders o
-   SET branch_id = x.branch_id
-  FROM (SELECT b.merchant_id, min(b.id::text)::uuid AS branch_id
-          FROM public.branches b
-         WHERE COALESCE(b.is_active, true) AND b.merchant_id IS NOT NULL
-         GROUP BY b.merchant_id
-        HAVING count(*) = 1) x
- WHERE o.branch_id IS NULL AND o.merchant_id = x.merchant_id;
+-- updated_at is advanced on purpose: the stamp is a real change and anything
+-- that syncs on updated_at (realtime, caches, exports) must see it.
+WITH upd AS (
+  UPDATE public.orders o
+     SET branch_id = x.branch_id, updated_at = now()
+    FROM (SELECT b.merchant_id, min(b.id::text)::uuid AS branch_id
+            FROM public.branches b
+           WHERE COALESCE(b.is_active, true) AND b.merchant_id IS NOT NULL
+           GROUP BY b.merchant_id
+          HAVING count(*) = 1) x
+   WHERE o.branch_id IS NULL AND o.merchant_id = x.merchant_id
+  RETURNING o.id, o.branch_id, o.merchant_id
+)
+INSERT INTO public.migration_771_branch_backfill (order_id, branch_id, merchant_id)
+SELECT id, branch_id, merchant_id FROM upd
+ON CONFLICT (order_id) DO NOTHING;
+
+-- Undo, for the record: resets exactly the rows this migration stamped and
+-- leaves a branch an operator or create_order chose alone.
+CREATE OR REPLACE FUNCTION public._771_rollback_branch_backfill()
+ RETURNS integer LANGUAGE plpgsql SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE v_n integer;
+BEGIN
+  IF auth.uid() IS NULL OR NOT public._is_owner_uid(auth.uid()) THEN
+    RAISE EXCEPTION 'FORBIDDEN';
+  END IF;
+  WITH back AS (
+    DELETE FROM public.migration_771_branch_backfill b
+     USING public.orders o
+     WHERE o.id = b.order_id AND o.branch_id = b.branch_id
+    RETURNING b.order_id
+  )
+  UPDATE public.orders o SET branch_id = NULL, updated_at = now()
+   WHERE o.id IN (SELECT order_id FROM back);
+  GET DIAGNOSTICS v_n = ROW_COUNT;
+  RETURN v_n;
+END;
+$function$;
+REVOKE ALL ON FUNCTION public._771_rollback_branch_backfill() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public._771_rollback_branch_backfill() TO authenticated;
 
 DO $post$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'orders_a_default_branch') THEN
     RAISE EXCEPTION '771 postcheck: orders_a_default_branch missing';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'public.orders'::regclass
+                   AND contype = 'f' AND confrelid = 'public.branches'::regclass
+                   AND confdeltype = 'n') THEN
+    RAISE EXCEPTION '771 postcheck: the branch_id FK does not clear on delete';
   END IF;
   RAISE NOTICE '771 postcheck: OK';
 END $post$;

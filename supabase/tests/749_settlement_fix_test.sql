@@ -33,9 +33,9 @@
 --     jsonb shape of each RPC. Resolver return values (_resolve_* ) ARE
 --     asserted directly — the design pins those signatures.
 --   * NO shop-QR cases (dropped in v10). NO merchants.remittance_window_hours
---     case (the column was never added; §4a fixed 3h platform constant).
+--     case (the column was never added; §4a fixed 2h platform constant).
 BEGIN;
-SELECT plan(50);
+SELECT plan(53);
 SELECT lives_ok($setup$
 DO $do$
 DECLARE
@@ -108,7 +108,7 @@ END IF;
 IF EXISTS (SELECT 1 FROM information_schema.columns
   WHERE table_schema='public' AND table_name='merchants'
   AND column_name='remittance_window_hours') THEN
-  RAISE EXCEPTION '749: merchants.remittance_window_hours must NOT exist (fixed 3h, §4a)';
+  RAISE EXCEPTION '749: merchants.remittance_window_hours must NOT exist (fixed 2h, §4a)';
 END IF;
 -- Seed both captains' insurance directly (NOT via the top-up RPCs — §4l/§4m
 -- test the RPC flow from zero and reset the accounts there first). The seed
@@ -145,7 +145,7 @@ DECLARE
   v_ts timestamptz;
   v_ts2 timestamptz;
 BEGIN
--- ══════════ §4a/§4b — goods obligation: owed_to merchant, due = collection + 3h,
+-- ══════════ §4a/§4b — goods obligation: owed_to merchant, due = collection + 2h,
 --   amount = goods subtotal only, NO 'commission' obligation row ══════════
 o := gen_random_uuid();
 INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,
@@ -169,56 +169,94 @@ IF (SELECT amount FROM public.driver_obligations WHERE id=ob) <> 220 THEN
     (SELECT amount FROM public.driver_obligations WHERE id=ob);
 END IF;
 SELECT cash_collected_at INTO v_ts2 FROM public.orders WHERE id=o;
-IF abs(extract(epoch FROM (v_ts - (v_ts2 + interval '3 hours')))) > 5 THEN
-  RAISE EXCEPTION '§4a: due_at must be collection + 3h, due % vs collection %', v_ts, v_ts2;
+IF abs(extract(epoch FROM (v_ts - (v_ts2 + interval '2 hours')))) > 5 THEN
+  RAISE EXCEPTION '§4a: due_at must be collection + 2h, due % vs collection %', v_ts, v_ts2;
+END IF;
+-- the captain must be told the same window the row carries: the body is built
+-- from v_due_hours, so a 3h message over a 2h due_at is a lie no other case catches.
+IF NOT EXISTS (SELECT 1 FROM public.notifications n
+  WHERE n.type='settlement' AND n.data->>'order_id' = o::text
+    AND n.body LIKE '%مستحق خلال 2 ساعة%') THEN
+  RAISE EXCEPTION '§4a: the settlement notification must tell the captain 2h, got %',
+    (SELECT body FROM public.notifications WHERE type='settlement' AND data->>'order_id'=o::text);
 END IF;
 IF EXISTS (SELECT 1 FROM public.driver_obligations WHERE order_id=o AND kind='commission') THEN
   RAISE EXCEPTION '§4e: no commission obligation row may be created';
 END IF;
 
--- ══════════ §4a — +30 min extension once per day; 2nd same day rejected;
---   overdue obligation cannot be extended ══════════
+-- ══════════ §4a — the extension belongs to the merchant: the captain asks,
+--   the request moves nothing, the merchant grants exactly +60 minutes; one
+--   request per Cairo day; an overdue obligation can be neither asked for nor
+--   granted ══════════
 PERFORM set_config('request.jwt.claim.sub',du::text,true);
 PERFORM set_config('role','authenticated',true);
-PERFORM public.driver_request_remittance_extension(ob);
+v := public.driver_request_remittance_extension(ob);
 PERFORM set_config('role','none',true);
-IF (SELECT due_at FROM public.driver_obligations WHERE id=ob) <> v_ts + interval '30 minutes' THEN
-  RAISE EXCEPTION '§4a: extension must move due_at +30 min, got %',
+IF v->>'ok' IS DISTINCT FROM 'true' THEN
+  RAISE EXCEPTION '§4a: the captain must be able to ask, got %', v::text;
+END IF;
+IF (SELECT due_at FROM public.driver_obligations WHERE id=ob) <> v_ts THEN
+  RAISE EXCEPTION '§4a: a request must NOT move due_at, got %',
     (SELECT due_at FROM public.driver_obligations WHERE id=ob);
 END IF;
 IF (SELECT count(*) FROM public.driver_remittance_extensions
-     WHERE driver_id=d1 AND obligation_id=ob) <> 1 THEN
-  RAISE EXCEPTION '§4a: extension must be recorded in driver_remittance_extensions';
+     WHERE driver_id=d1 AND obligation_id=ob AND granted_at IS NULL) <> 1 THEN
+  RAISE EXCEPTION '§4a: the request must be recorded as pending';
 END IF;
-v_rejected := false;
+-- a second request the same Cairo day is refused and records nothing new
 PERFORM set_config('request.jwt.claim.sub',du::text,true);
 PERFORM set_config('role','authenticated',true);
-BEGIN
-  PERFORM public.driver_request_remittance_extension(ob);
-EXCEPTION WHEN OTHERS THEN v_rejected := true;
-END;
+v := public.driver_request_remittance_extension(ob);
 PERFORM set_config('role','none',true);
-IF NOT v_rejected AND (SELECT count(*) FROM public.driver_remittance_extensions
-    WHERE driver_id=d1 AND obligation_id=ob) <> 1 THEN
-  RAISE EXCEPTION '§4a: second extension same day must be rejected';
+IF v->>'code' IS DISTINCT FROM 'EXTENSION_ALREADY_REQUESTED_TODAY' THEN
+  RAISE EXCEPTION '§4a: a second request same day must be refused, got %', v::text;
 END IF;
--- (no exception required: the extension-count state check above is the
--- assertion — a jsonb-error rejection without a raise is also acceptable)
--- overdue obligation: move due into the past, extension must be rejected
+IF (SELECT count(*) FROM public.driver_remittance_extensions WHERE driver_id=d1) <> 1 THEN
+  RAISE EXCEPTION '§4a: a refused request must record nothing';
+END IF;
+-- the merchant grants: exactly one hour, stamped
+PERFORM set_config('request.jwt.claim.sub',mu::text,true);
+PERFORM set_config('role','authenticated',true);
+v := public.merchant_grant_remittance_extension(ob);
+PERFORM set_config('role','none',true);
+IF v->>'ok' IS DISTINCT FROM 'true' THEN
+  RAISE EXCEPTION '§4a: the merchant must be able to grant, got %', v::text;
+END IF;
+IF (SELECT due_at FROM public.driver_obligations WHERE id=ob) <> v_ts + interval '1 hour' THEN
+  RAISE EXCEPTION '§4a: the grant must move due_at +60 min, got %',
+    (SELECT due_at FROM public.driver_obligations WHERE id=ob);
+END IF;
+IF (SELECT granted_at FROM public.driver_remittance_extensions WHERE obligation_id=ob) IS NULL THEN
+  RAISE EXCEPTION '§4a: the grant must stamp granted_at';
+END IF;
+-- a second grant has nothing pending to answer
+PERFORM set_config('request.jwt.claim.sub',mu::text,true);
+PERFORM set_config('role','authenticated',true);
+v := public.merchant_grant_remittance_extension(ob);
+PERFORM set_config('role','none',true);
+IF v->>'code' IS DISTINCT FROM 'NO_PENDING_REQUEST' THEN
+  RAISE EXCEPTION '§4a: a second grant must find no pending request, got %', v::text;
+END IF;
+-- overdue: the grant moves nothing (the window has already run out)
 UPDATE public.driver_obligations SET due_at = now() - interval '1 hour' WHERE id=ob;
 SELECT due_at INTO v_ts2 FROM public.driver_obligations WHERE id=ob;
-v_rejected := false;
-PERFORM set_config('request.jwt.claim.sub',du::text,true);
+PERFORM set_config('request.jwt.claim.sub',mu::text,true);
 PERFORM set_config('role','authenticated',true);
-BEGIN
-  PERFORM public.driver_request_remittance_extension(ob);
-EXCEPTION WHEN OTHERS THEN v_rejected := true;
-END;
+v := public.merchant_grant_remittance_extension(ob);
 PERFORM set_config('role','none',true);
 IF (SELECT due_at FROM public.driver_obligations WHERE id=ob) <> v_ts2 THEN
-  RAISE EXCEPTION '§4a: extension of an overdue obligation must be rejected (OBLIGATION_OVERDUE)';
+  RAISE EXCEPTION '§4a: an overdue obligation must not be extended';
 END IF;
-UPDATE public.driver_obligations SET due_at = v_ts + interval '30 minutes' WHERE id=ob;
+-- and the captain cannot ask for one either
+PERFORM set_config('request.jwt.claim.sub',du::text,true);
+PERFORM set_config('role','authenticated',true);
+DELETE FROM public.driver_remittance_extensions WHERE driver_id=d1 AND obligation_id=ob;
+v := public.driver_request_remittance_extension(ob);
+PERFORM set_config('role','none',true);
+IF v->>'code' IS DISTINCT FROM 'OBLIGATION_OVERDUE' THEN
+  RAISE EXCEPTION '§4a: an overdue obligation must refuse a request, got %', v::text;
+END IF;
+UPDATE public.driver_obligations SET due_at = v_ts WHERE id=ob;
 
 -- ══════════ §4c/§4e/§4f — QR-scan proof: settles goods + handoff both_confirmed
 --   + payment confirmed + 7% captain + 3% merchant; idempotent; bad tokens rejected ══════════
@@ -305,7 +343,7 @@ INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status
   payment_method,subtotal,delivery_fee,total_amount)
 VALUES (o,c,m1,d1,'delivered','pending','cash',100,15,115);
 INSERT INTO public.driver_obligations(driver_id,order_id,merchant_id,kind,amount,owed_to,due_at)
-VALUES (d1,o,m1,'goods',100,'merchant',now()+interval '3 hours');
+VALUES (d1,o,m1,'goods',100,'merchant',now()+interval '2 hours');
 PERFORM set_config('request.jwt.claim.sub',mu::text,true);
 PERFORM set_config('role','authenticated',true);
 v := public.merchant_create_remittance_token(100);
@@ -349,7 +387,7 @@ INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status
   payment_method,subtotal,delivery_fee,total_amount)
 VALUES (ob2,c,m2,d2,'delivered','pending','cash',100,15,115);
 INSERT INTO public.driver_obligations(driver_id,order_id,merchant_id,kind,amount,owed_to,due_at)
-VALUES (d2,ob2,m2,'goods',100,'merchant',now()+interval '3 hours');
+VALUES (d2,ob2,m2,'goods',100,'merchant',now()+interval '2 hours');
 -- wrong-merchant token: token of m2 scanned by d1 for an m1 obligation
 PERFORM set_config('request.jwt.claim.sub',mu2::text,true);
 PERFORM set_config('role','authenticated',true);
@@ -508,13 +546,13 @@ DECLARE
 BEGIN
 -- ══════════ §4d — dispatch gate: overdue obligation excludes from cash dispatches;
 --   within window offered; non-cash unaffected; ceiling 1000 still blocks ══════════
--- d1 has an open obligation due in 3h (within window) -> offered a cash ride
+-- d1 has an open obligation due in 2h (within window) -> offered a cash ride
 o := gen_random_uuid();
 INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,
   payment_method,subtotal,delivery_fee,total_amount)
 VALUES (o,c,m1,d1,'delivered','pending','cash',100,15,115);
 INSERT INTO public.driver_obligations(driver_id,order_id,merchant_id,kind,amount,owed_to,due_at)
-VALUES (d1,o,m1,'goods',100,'merchant',now()+interval '3 hours');
+VALUES (d1,o,m1,'goods',100,'merchant',now()+interval '2 hours');
 r := gen_random_uuid();
 INSERT INTO public.rides(id,rider_id,driver_id,service_type,ride_type,status,
   payment_status,payment_method,fare,pickup_latitude,pickup_longitude,
@@ -550,10 +588,10 @@ IF NOT EXISTS (SELECT 1 FROM public.ride_requests WHERE ride_id=r AND driver_id=
   RAISE EXCEPTION '§4d: non-cash dispatches must be unaffected by an overdue obligation';
 END IF;
 -- ceiling 1000 still blocks: open total > 1000 (within window) -> no cash offer
-UPDATE public.driver_obligations SET due_at = now() + interval '3 hours'
+UPDATE public.driver_obligations SET due_at = now() + interval '2 hours'
   WHERE order_id=o AND kind='goods';
 INSERT INTO public.driver_obligations(driver_id,order_id,merchant_id,kind,amount,owed_to,due_at)
-VALUES (d1,NULL,m1,'goods',950,'merchant',now()+interval '3 hours');
+VALUES (d1,NULL,m1,'goods',950,'merchant',now()+interval '2 hours');
 r := gen_random_uuid();
 INSERT INTO public.rides(id,rider_id,driver_id,service_type,ride_type,status,
   payment_status,payment_method,fare,pickup_latitude,pickup_longitude,
@@ -964,7 +1002,7 @@ INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status
   payment_method,subtotal,delivery_fee,total_amount)
 VALUES (o,c,m1,d2,'delivered','pending','cash',800,15,815);
 INSERT INTO public.driver_obligations(driver_id,order_id,merchant_id,kind,amount,owed_to,due_at)
-VALUES (d2,o,m1,'goods',800,'merchant',now()+interval '3 hours');
+VALUES (d2,o,m1,'goods',800,'merchant',now()+interval '2 hours');
 IF NOT public._driver_insurance_reserve(d2,o,500) THEN
   RAISE EXCEPTION '§4n: capped reservation of 500 must succeed';
 END IF;
@@ -1041,7 +1079,7 @@ INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status
   payment_method,subtotal,delivery_fee,total_amount)
 VALUES (o,c,m1,d2,'delivered','pending','cash',500,15,515);
 INSERT INTO public.driver_obligations(driver_id,order_id,merchant_id,kind,amount,owed_to,due_at)
-VALUES (d2,o,m1,'goods',500,'merchant',now()+interval '3 hours');
+VALUES (d2,o,m1,'goods',500,'merchant',now()+interval '2 hours');
 IF NOT public._driver_insurance_reserve(d2,o,500) THEN
   RAISE EXCEPTION '§4n setup: reserve of the old 500 must succeed';
 END IF;
@@ -2730,7 +2768,7 @@ INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status
   payment_method,subtotal,delivery_fee,total_amount)
 VALUES (o,c,m1,d1,'delivered','pending','cash',220,15,235);
 INSERT INTO public.driver_obligations(driver_id,order_id,merchant_id,kind,amount,owed_to,due_at)
-VALUES (d1,o,m1,'goods',220,'merchant',now()+interval '3 hours');
+VALUES (d1,o,m1,'goods',220,'merchant',now()+interval '2 hours');
 INSERT INTO public.direct_handoffs(order_id,merchant_id,driver_id,amount,state)
 VALUES (o,m1,d1,220,'pending') ON CONFLICT (order_id) DO NOTHING;
 BEGIN
@@ -2852,7 +2890,7 @@ IF v_res <> v_avail THEN
 END IF;
 -- tip never added to the remittance amount: obligation stays 220
 INSERT INTO public.driver_obligations(driver_id,order_id,merchant_id,kind,amount,owed_to,due_at)
-VALUES (d1,o,m1,'goods',220,'merchant',now()+interval '3 hours');
+VALUES (d1,o,m1,'goods',220,'merchant',now()+interval '2 hours');
 IF (SELECT amount FROM public.driver_obligations WHERE order_id=o AND kind='goods') <> 220 THEN
   RAISE EXCEPTION '§4e: a tip must never be added to the remittance amount';
 END IF;
@@ -2920,7 +2958,7 @@ INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status
   payment_method,subtotal,delivery_fee,total_amount)
 VALUES (o,c,m1,d1,'delivered','pending','cash',400,15,415);
 INSERT INTO public.driver_obligations(driver_id,order_id,merchant_id,kind,amount,owed_to,due_at)
-VALUES (d1,o,m1,'goods',400,'merchant',now()+interval '3 hours');
+VALUES (d1,o,m1,'goods',400,'merchant',now()+interval '2 hours');
 PERFORM public._driver_insurance_reserve(d1,o,400);
 -- LESSON-030 fixture: the merchant 3% posts via _direct_commission_post, which
 -- requires an order_direct_payments row (533 shape). Every other remittance
@@ -3012,7 +3050,7 @@ INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status
   payment_method,subtotal,delivery_fee,total_amount)
 VALUES (o,c,m1,d1,'delivered','pending','cash',400,15,415);
 INSERT INTO public.driver_obligations(driver_id,order_id,merchant_id,kind,amount,owed_to,due_at)
-VALUES (d1,o,m1,'goods',400,'merchant',now()+interval '3 hours');
+VALUES (d1,o,m1,'goods',400,'merchant',now()+interval '2 hours');
 -- LESSON-030: uniform rule — this order generation carries the fixture
 -- too (inert for the AMOUNT_TOO_HIGH / NO_SHORTFALL early returns;
 -- scan 030 requires it for every merchant_stop_remittance call site).
@@ -3108,7 +3146,7 @@ INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status
   payment_method,subtotal,delivery_fee,total_amount)
 VALUES (o,c,m1,d1,'delivered','pending','cash',400,15,415);
 INSERT INTO public.driver_obligations(driver_id,order_id,merchant_id,kind,amount,owed_to,due_at)
-VALUES (d1,o,m1,'goods',400,'merchant',now()+interval '3 hours');
+VALUES (d1,o,m1,'goods',400,'merchant',now()+interval '2 hours');
 -- LESSON-030 fixture: same as §4n $s20$ — the merchant 3% needs the
 -- order_direct_payments row (533 shape); this block also omitted it.
 INSERT INTO public.direct_handoffs(order_id,merchant_id,driver_id,amount,state)
@@ -3209,7 +3247,7 @@ INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status
   payment_method,subtotal,delivery_fee,total_amount)
 VALUES (o,c,m1,d1,'delivered','pending','cash',400,15,415);
 INSERT INTO public.driver_obligations(driver_id,order_id,merchant_id,kind,amount,owed_to,due_at)
-VALUES (d1,o,m1,'goods',400,'merchant',now()+interval '3 hours');
+VALUES (d1,o,m1,'goods',400,'merchant',now()+interval '2 hours');
 PERFORM public._driver_insurance_reserve(d1,o,400);
 SELECT balance INTO v_bal FROM public.driver_insurance_accounts WHERE driver_id=d1;
 INSERT INTO public.direct_handoffs(order_id,merchant_id,driver_id,amount,state)
@@ -3254,7 +3292,7 @@ INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status
   payment_method,subtotal,delivery_fee,total_amount)
 VALUES (o,c,m1,d1,'delivered','pending','cash',400,15,415);
 INSERT INTO public.driver_obligations(driver_id,order_id,merchant_id,kind,amount,owed_to,due_at)
-VALUES (d1,o,m1,'goods',400,'merchant',now()+interval '3 hours');
+VALUES (d1,o,m1,'goods',400,'merchant',now()+interval '2 hours');
 PERFORM public._driver_insurance_reserve(d1,o,400);
 SELECT balance INTO v_bal FROM public.driver_insurance_accounts WHERE driver_id=d1;
 -- LESSON-030: path (b) is a NEW order (o reassigned) — it needs its OWN
@@ -3318,7 +3356,7 @@ INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status
   payment_method,subtotal,delivery_fee,total_amount)
 VALUES (o,c,m1,d1,'delivered','pending','cash',400,15,415);
 INSERT INTO public.driver_obligations(driver_id,order_id,merchant_id,kind,amount,owed_to,due_at)
-VALUES (d1,o,m1,'goods',400,'merchant',now()+interval '3 hours');
+VALUES (d1,o,m1,'goods',400,'merchant',now()+interval '2 hours');
 -- LESSON-030: uniform rule — this order generation carries the fixture
 -- too (inert for a NO_SHORTFALL no-op; scan 030 requires it for every
 -- merchant_stop_remittance call site).
@@ -3410,7 +3448,7 @@ INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status
   payment_method,subtotal,delivery_fee,total_amount)
 VALUES (o,c,m1,d1,'delivered','pending','cash',220,15,235);
 INSERT INTO public.driver_obligations(driver_id,order_id,merchant_id,kind,amount,owed_to,due_at)
-VALUES (d1,o,m1,'goods',220,'merchant',now()+interval '3 hours');
+VALUES (d1,o,m1,'goods',220,'merchant',now()+interval '2 hours');
 INSERT INTO public.direct_handoffs(order_id,merchant_id,driver_id,amount,state)
 VALUES (o,m1,d1,220,'pending') ON CONFLICT (order_id) DO NOTHING;
 BEGIN
@@ -3661,7 +3699,7 @@ v_rejected := false;
 PERFORM set_config('request.jwt.claim.sub',du::text,true);
 PERFORM set_config('role','authenticated',true);
 BEGIN
-  PERFORM public.request_insurance_settlement(now() + interval '3 hours','01065872071');
+  PERFORM public.request_insurance_settlement(now() + interval '2 hours','01065872071');
 EXCEPTION WHEN OTHERS THEN v_rejected := true;
 END;
 PERFORM set_config('role','none',true);
@@ -3960,7 +3998,7 @@ IF v_bal <> 0 THEN
   RAISE EXCEPTION '§4p: after the withdrawal settlement the insurance balance must be 0 (was the full available), got %', v_bal;
 END IF;
 -- simulate the resolved grace (12h platform default for d1) running out: the
--- payout was 13h ago, no recharge since -> suspended (offline, no new orders)
+-- payout was 12h ago, no recharge since -> suspended (offline, no new orders)
 -- LESSON-035: the suspension reads the STORED deadline
 -- recharge_grace_ends_at (set at payout), not paid_at — move the deadline.
 UPDATE public.driver_insurance_withdrawals
@@ -5252,5 +5290,162 @@ BEGIN
 END $do$;
 $s_selfapprove$, '4ac: a settlement request cannot be decided by the owner of the requesting account, and the owner can still approve it');
 
+SELECT lives_ok($s_c2$
+DO $do$
+DECLARE
+  c uuid := (SELECT v FROM _749_fx WHERE k = 'c');
+  m1 uuid := (SELECT v FROM _749_fx WHERE k = 'm1');
+  d1 uuid := (SELECT v FROM _749_fx WHERE k = 'd1');
+  o_cancel uuid := gen_random_uuid();
+  o_dispute uuid := gen_random_uuid();
+  o_quote uuid := gen_random_uuid();
+  o_paid uuid := gen_random_uuid();
+BEGIN
+-- ══════════ §4c2 — the direct-payment confirm is narrowed to the states that
+--   mean paid, and it stamps confirmed_at. Before the narrowing the WHERE was
+--   `state <> 'confirmed'`, so a cancelled or disputed direct payment was
+--   flipped to confirmed, and the direct_commission_after_payment trigger (533)
+--   charged the merchant commission on it. ══════════
+INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,
+  payment_method,subtotal,delivery_fee,total_amount)
+VALUES (o_cancel,c,m1,d1,'delivered','pending','cash',100,15,115),
+       (o_dispute,c,m1,d1,'delivered','pending','cash',100,15,115),
+       (o_quote,c,m1,d1,'delivered','pending','cash',100,15,115),
+       (o_paid,c,m1,d1,'delivered','pending','cash',100,15,115);
+INSERT INTO public.order_direct_payments(order_id,merchant_id,method_kind,payee_snapshot,state)
+VALUES (o_cancel,m1,'instapay','749 fixture','cancelled'),
+       (o_dispute,m1,'instapay','749 fixture','disputed'),
+       (o_quote,m1,'instapay','749 fixture','awaiting_quote'),
+       (o_paid,m1,'instapay','749 fixture','paid_marked');
+
+PERFORM public._749_post_remittance_commissions(d1, m1, o_cancel, 100);
+PERFORM public._749_post_remittance_commissions(d1, m1, o_dispute, 100);
+PERFORM public._749_post_remittance_commissions(d1, m1, o_quote, 100);
+PERFORM public._749_post_remittance_commissions(d1, m1, o_paid, 100);
+
+IF (SELECT state FROM public.order_direct_payments WHERE order_id=o_cancel) <> 'cancelled' THEN
+  RAISE EXCEPTION '§4c2: a cancelled direct payment must not be confirmed by the scan';
+END IF;
+IF (SELECT state FROM public.order_direct_payments WHERE order_id=o_dispute) <> 'disputed' THEN
+  RAISE EXCEPTION '§4c2: a disputed direct payment must not be confirmed by the scan';
+END IF;
+IF (SELECT state FROM public.order_direct_payments WHERE order_id=o_quote) <> 'awaiting_quote' THEN
+  RAISE EXCEPTION '§4c2: an awaiting_quote direct payment must not be confirmed by the scan';
+END IF;
+IF (SELECT confirmed_at FROM public.order_direct_payments WHERE order_id=o_cancel) IS NOT NULL THEN
+  RAISE EXCEPTION '§4c2: a cancelled direct payment must keep confirmed_at NULL';
+END IF;
+IF (SELECT state FROM public.order_direct_payments WHERE order_id=o_paid) <> 'confirmed' THEN
+  RAISE EXCEPTION '§4c2: a paid_marked direct payment must be confirmed by the scan';
+END IF;
+IF (SELECT confirmed_at FROM public.order_direct_payments WHERE order_id=o_paid) IS NULL THEN
+  RAISE EXCEPTION '§4c2: confirming a direct payment must stamp confirmed_at';
+END IF;
+END
+$do$;
+$s_c2$, '749 §4c2 the confirm is narrowed to the states that mean paid and stamps confirmed_at');
+
+SELECT lives_ok($s_c3$
+DO $do$
+DECLARE
+  c uuid := (SELECT v FROM _749_fx WHERE k = 'c');
+  m1 uuid := (SELECT v FROM _749_fx WHERE k = 'm1');
+  d1 uuid := (SELECT v FROM _749_fx WHERE k = 'd1');
+  mu uuid := (SELECT v FROM _749_fx WHERE k = 'mu');
+  o uuid := gen_random_uuid();
+BEGIN
+-- ══════════ §4c3 — the settlement settles the delivery-time platform_commissions
+--   row instead of leaving it 'computed'. Before this, the INSERT ... ON CONFLICT
+--   DO NOTHING was a no-op against the row the delivery writer had already made,
+--   so the merchant's summary reported paid money as pending. ══════════
+INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,
+  payment_method,subtotal,delivery_fee,total_amount)
+VALUES (o,c,m1,d1,'delivered','pending','cash',100,15,115);
+INSERT INTO public.platform_commissions(member_id, reference_type, reference_id,
+  gross_amount, commission_rate, commission_amount, net_amount, currency, status)
+VALUES (mu,'order',o,100,10,10,90,'EGP','computed');
+
+PERFORM public._749_post_remittance_commissions(d1, m1, o, 100);
+
+IF (SELECT status FROM public.platform_commissions
+      WHERE reference_type='order' AND reference_id=o) <> 'settled' THEN
+  RAISE EXCEPTION '§4c3: the scan must settle the existing platform_commissions row, got %',
+    (SELECT status FROM public.platform_commissions WHERE reference_type='order' AND reference_id=o);
+END IF;
+IF (SELECT fulfilled_at FROM public.platform_commissions
+      WHERE reference_type='order' AND reference_id=o) IS NULL THEN
+  RAISE EXCEPTION '§4c3: settling must stamp fulfilled_at';
+END IF;
+IF (SELECT count(*) FROM public.platform_commissions
+      WHERE reference_type='order' AND reference_id=o) <> 1 THEN
+  RAISE EXCEPTION '§4c3: the settlement must not create a second platform_commissions row';
+END IF;
+END
+$do$;
+$s_c3$, '749 §4c3 the settlement settles the delivery-time platform_commissions row');
+
+SELECT lives_ok($s_arm$
+DO $do$
+DECLARE
+  c uuid := (SELECT v FROM _749_fx WHERE k = 'c');
+  m1 uuid := (SELECT v FROM _749_fx WHERE k = 'm1');
+  nu uuid := gen_random_uuid();
+  nd uuid := gen_random_uuid();
+  o_ins uuid := gen_random_uuid();
+  o_upd uuid := gen_random_uuid();
+  v_blocked boolean := false;
+  v_msg text;
+BEGIN
+-- ══════════ §4q-arm — the reservation trigger's two arms are not symmetric.
+--   INSERT with a captain already attached WARNS on a short cover and lets the
+--   row through: no product path creates an order with a driver, so the row is
+--   a bulk import or an admin SQL fix, and a warning leaves a trail where a
+--   refusal would only stop fixtures. UPDATE OF driver_id REFUSES the same
+--   captain: that is the path every real assignment takes (accept_order 230,
+--   accept_ride_request 217), and an uncovered captain holding cash is the risk
+--   this trigger exists to stop. This section fails if someone makes INSERT
+--   refuse again, and it fails if someone makes UPDATE stop refusing. ══════════
+INSERT INTO auth.users(id,email) VALUES (nu, nu::text||'@example.invalid');
+INSERT INTO public.users(id,email,full_name,role)
+  VALUES (nu, nu::text||'@example.invalid','749 uncovered captain','driver');
+INSERT INTO public.drivers(id,user_id,full_name,is_active,is_verified,verification_status)
+  VALUES (nd, nu, '749 uncovered captain', true, true, 'verified');
+UPDATE public.drivers SET status='online', location_updated_at=now(),
+  current_latitude=0, current_longitude=0, accepts_deliveries=true WHERE id=nd;
+-- no driver_insurance_accounts row for nd: available cover is zero.
+
+-- the INSERT arm: succeeds, warns, reserves nothing
+INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,
+  payment_method,subtotal,delivery_fee,total_amount)
+VALUES (o_ins,c,m1,nd,'confirmed','pending','cash',100,15,115);
+IF EXISTS (SELECT 1 FROM public.driver_insurance_reservations WHERE order_id = o_ins) THEN
+  RAISE EXCEPTION '§4q-arm: an INSERT with no cover must not leave a reservation behind';
+END IF;
+IF (SELECT driver_id FROM public.orders WHERE id = o_ins) IS DISTINCT FROM nd THEN
+  RAISE EXCEPTION '§4q-arm: the INSERT arm must let the row through with its captain';
+END IF;
+
+-- the UPDATE arm: the same captain, assigned the way the product assigns
+INSERT INTO public.orders(id,user_id,merchant_id,status,payment_status,
+  payment_method,subtotal,delivery_fee,total_amount)
+VALUES (o_upd,c,m1,'confirmed','pending','cash',100,15,115);
+BEGIN
+  UPDATE public.orders SET driver_id = nd WHERE id = o_upd;
+EXCEPTION WHEN check_violation THEN v_blocked := true; v_msg := SQLERRM;
+END;
+IF NOT v_blocked THEN
+  RAISE EXCEPTION '§4q-arm: an UPDATE assigning a captain with no goods cover must be refused';
+END IF;
+IF v_msg NOT LIKE 'INSURANCE_INSUFFICIENT%' THEN
+  RAISE EXCEPTION '§4q-arm: the UPDATE refusal must be INSURANCE_INSUFFICIENT, got %', v_msg;
+END IF;
+IF (SELECT driver_id FROM public.orders WHERE id = o_upd) IS NOT NULL THEN
+  RAISE EXCEPTION '§4q-arm: the refused assignment must leave the order unassigned';
+END IF;
+END
+$do$;
+$s_arm$, '749 §4q-arm INSERT warns on short cover, UPDATE refuses the assignment');
+
 SELECT * FROM finish();
 ROLLBACK;
+

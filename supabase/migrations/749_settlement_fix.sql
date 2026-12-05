@@ -36,7 +36,7 @@
 --   * The 5% delivery-quote leg is REMOVED from _direct_commission_post (Q-5).
 --     The 'commission' obligation row is NO LONGER created. The goods
 --     obligation is owed_to='merchant' always, due_at = cash_collected_at +
---     3 hours (fixed platform constant — NO merchants.remittance_window_hours
+--     2 hours (fixed platform constant — NO merchants.remittance_window_hours
 --     column). The goods obligation amount is the goods subtotal ONLY (never
 --     the 15 EGP delivery fee, never tips).
 --   * Stop-remittance settlement is WALLET-TO-WALLET (captain's insurance ->
@@ -61,7 +61,7 @@
 --   * Seeds: commission_rates (platform, driver, NULL, 7) and (platform,
 --     merchant, NULL, 3); grace_periods (platform, NULL, NULL, 12).
 --     The 5% leg is NOT seeded.
---   * All six §5 choices are decided (Q-1 3h+30min/day system-controlled;
+--   * All six §5 choices are decided (Q-1 2h + 1h steps on merchant agreement;
 --     Q-2 12h grace three-level flexible; Q-3 operating slot 7%; Q-4 top-up
 --     transfer+screenshot+owner, withdrawal via settlement request; Q-5 5%
 --     removed, three-level rates; Q-6 nudge only).
@@ -1659,20 +1659,33 @@ BEGIN
 END;
 $function$;
 
--- ── §4a: one automatic +30-minute extension PER DAY (system-controlled) ────
+-- ── §4a: the extension is the MERCHANT's to grant, one request per day ─────
+-- Owner rule (Dec 2-3): the shop can extend the captain's remittance window by
+-- agreement, in one-hour steps. The captain may ASK once per Cairo day and the
+-- request alone moves nothing. Before this, the captain added 30 minutes to his
+-- own due_at and the merchant was told afterwards: the party holding the cash
+-- gave himself more time, and 30 was our number, not the owner's.
 CREATE TABLE IF NOT EXISTS public.driver_remittance_extensions (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   driver_id uuid NOT NULL,
   obligation_id uuid NOT NULL REFERENCES public.driver_obligations(id),
-  granted_at timestamptz NOT NULL DEFAULT now(),
-  new_due_at timestamptz NOT NULL
+  requested_at timestamptz NOT NULL DEFAULT now(),
+  granted_at timestamptz,
+  new_due_at timestamptz
 );
+-- An environment that took the earlier shape has granted_at/new_due_at NOT
+-- NULL; relax them so a request can be recorded before anyone grants it.
+ALTER TABLE public.driver_remittance_extensions
+  ADD COLUMN IF NOT EXISTS requested_at timestamptz NOT NULL DEFAULT now();
+ALTER TABLE public.driver_remittance_extensions ALTER COLUMN granted_at DROP NOT NULL;
+ALTER TABLE public.driver_remittance_extensions ALTER COLUMN new_due_at DROP NOT NULL;
 -- NOTE: the day is the Africa/Cairo calendar day (same convention as the
 -- settlement-request requested_time derivation, §4u). DATE(granted_at) must
 -- NOT be used here: DATE(timestamptz) is STABLE (session-timezone
 -- dependent), and index expressions must be IMMUTABLE (42P17).
-CREATE UNIQUE INDEX IF NOT EXISTS driver_remittance_extensions_one_per_day_uidx
-  ON public.driver_remittance_extensions (driver_id, ((granted_at AT TIME ZONE 'Africa/Cairo')::date));
+DROP INDEX IF EXISTS driver_remittance_extensions_one_per_day_uidx;
+CREATE UNIQUE INDEX IF NOT EXISTS driver_remittance_extensions_one_request_per_day_uidx
+  ON public.driver_remittance_extensions (driver_id, ((requested_at AT TIME ZONE 'Africa/Cairo')::date));
 CREATE INDEX IF NOT EXISTS driver_remittance_extensions_obligation_idx
   ON public.driver_remittance_extensions (obligation_id);
 REVOKE ALL ON TABLE public.driver_remittance_extensions FROM PUBLIC, anon, authenticated;
@@ -1682,7 +1695,7 @@ CREATE OR REPLACE FUNCTION public.driver_request_remittance_extension(p_obligati
  RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
 AS $function$
-DECLARE ob public.driver_obligations%ROWTYPE; v_d uuid; v_new timestamptz; v_m_user uuid;
+DECLARE ob public.driver_obligations%ROWTYPE; v_d uuid; v_m_user uuid; v_proposed timestamptz;
 BEGIN
   IF auth.uid() IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'UNAUTHENTICATED'); END IF;
   SELECT id INTO v_d FROM public.drivers WHERE user_id = auth.uid();
@@ -1692,18 +1705,58 @@ BEGIN
   IF ob.status <> 'open' THEN RETURN jsonb_build_object('ok', false, 'code', 'INVALID_STATE'); END IF;
   IF ob.due_at <= now() THEN RETURN jsonb_build_object('ok', false, 'code', 'OBLIGATION_OVERDUE'); END IF;
   IF EXISTS (SELECT 1 FROM public.driver_remittance_extensions
-              WHERE driver_id = v_d AND (granted_at AT TIME ZONE 'Africa/Cairo')::date = (now() AT TIME ZONE 'Africa/Cairo')::date) THEN
-    RETURN jsonb_build_object('ok', false, 'code', 'EXTENSION_ALREADY_USED_TODAY');
+              WHERE driver_id = v_d
+                AND (requested_at AT TIME ZONE 'Africa/Cairo')::date = (now() AT TIME ZONE 'Africa/Cairo')::date) THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'EXTENSION_ALREADY_REQUESTED_TODAY');
   END IF;
-  v_new := ob.due_at + interval '30 minutes';
-  UPDATE public.driver_obligations SET due_at = v_new, updated_at = now() WHERE id = p_obligation_id;
-  INSERT INTO public.driver_remittance_extensions (driver_id, obligation_id, new_due_at)
-  VALUES (v_d, p_obligation_id, v_new);
+  -- The request moves NOTHING. due_at changes only when the merchant grants.
+  v_proposed := ob.due_at + interval '1 hour';
+  INSERT INTO public.driver_remittance_extensions (driver_id, obligation_id, requested_at)
+  VALUES (v_d, p_obligation_id, now());
   SELECT owner_user_id INTO v_m_user FROM public.merchants WHERE id = ob.merchant_id;
-  INSERT INTO public.notifications (user_id, title, body, type, data, priority, send_push)
-  VALUES (v_m_user, 'الكابتن مدّد نص ساعة',
-          'الكابتن مدّد نص ساعة — الميعاد الجديد ' || to_char(v_new AT TIME ZONE 'Africa/Cairo', 'DD/MM HH24:MI'),
-          'remittance_extension', jsonb_build_object('obligation_id', p_obligation_id, 'new_due_at', v_new), 'normal', true);
+  IF v_m_user IS NOT NULL THEN
+    INSERT INTO public.notifications (user_id, title, body, type, data, priority, send_push)
+    VALUES (v_m_user, 'الكابتن طلب تمديد المهلة ساعة',
+            'الكابتن طلب تمديد المهلة ساعة — الميعاد الحالي ' || to_char(ob.due_at AT TIME ZONE 'Africa/Cairo', 'DD/MM HH24:MI'),
+            'remittance_extension_request',
+            jsonb_build_object('obligation_id', p_obligation_id, 'current_due_at', ob.due_at, 'proposed_due_at', v_proposed),
+            'normal', true);
+  END IF;
+  RETURN jsonb_build_object('ok', true, 'requested', true, 'due_at', ob.due_at, 'proposed_due_at', v_proposed);
+END;
+$function$;
+
+-- The merchant's answer. One hour per grant, only against a pending request,
+-- only while the obligation is open and not yet overdue.
+CREATE OR REPLACE FUNCTION public.merchant_grant_remittance_extension(p_obligation_id uuid)
+ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE ob public.driver_obligations%ROWTYPE; v_m uuid; v_req public.driver_remittance_extensions%ROWTYPE;
+        v_new timestamptz; v_d_user uuid;
+BEGIN
+  IF auth.uid() IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'UNAUTHENTICATED'); END IF;
+  SELECT id INTO v_m FROM public.merchants WHERE owner_user_id = auth.uid();
+  IF v_m IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_A_MERCHANT'); END IF;
+  SELECT * INTO ob FROM public.driver_obligations WHERE id = p_obligation_id FOR UPDATE;
+  IF NOT FOUND OR ob.merchant_id IS DISTINCT FROM v_m THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND'); END IF;
+  IF ob.status <> 'open' THEN RETURN jsonb_build_object('ok', false, 'code', 'INVALID_STATE'); END IF;
+  SELECT * INTO v_req FROM public.driver_remittance_extensions
+   WHERE obligation_id = p_obligation_id AND granted_at IS NULL
+   ORDER BY requested_at DESC LIMIT 1 FOR UPDATE;
+  IF NOT FOUND THEN RETURN jsonb_build_object('ok', false, 'code', 'NO_PENDING_REQUEST'); END IF;
+  IF ob.due_at <= now() THEN RETURN jsonb_build_object('ok', false, 'code', 'OBLIGATION_OVERDUE'); END IF;
+  v_new := ob.due_at + interval '1 hour';
+  UPDATE public.driver_obligations SET due_at = v_new, updated_at = now() WHERE id = p_obligation_id;
+  UPDATE public.driver_remittance_extensions SET granted_at = now(), new_due_at = v_new WHERE id = v_req.id;
+  SELECT user_id INTO v_d_user FROM public.drivers WHERE id = ob.driver_id;
+  IF v_d_user IS NOT NULL THEN
+    INSERT INTO public.notifications (user_id, title, body, type, data, priority, send_push)
+    VALUES (v_d_user, 'المحل وافق على التمديد',
+            'المحل مدّد المهلة ساعة — الميعاد الجديد ' || to_char(v_new AT TIME ZONE 'Africa/Cairo', 'DD/MM HH24:MI'),
+            'remittance_extension_granted',
+            jsonb_build_object('obligation_id', p_obligation_id, 'new_due_at', v_new), 'normal', true);
+  END IF;
   RETURN jsonb_build_object('ok', true, 'new_due_at', v_new);
 END;
 $function$;
@@ -1770,10 +1823,20 @@ BEGIN
   -- belongs to delivery, the debit to the scan.
   -- The direct-payments row, when it exists, is only confirmed (state
   -- machine) — it never gates the money (owner model 12:19).
-  IF EXISTS (SELECT 1 FROM public.order_direct_payments WHERE order_id = p_order) THEN
-    UPDATE public.order_direct_payments SET state = 'confirmed', updated_at = now()
-     WHERE order_id = p_order AND state <> 'confirmed';
-  END IF;
+  -- The confirm is narrowed to the states that mean a payment is real or in
+  -- flight. Before this, the WHERE was `state <> 'confirmed'`, which also flipped
+  -- cancelled, disputed, closed_unpaid and awaiting_quote rows to confirmed — and
+  -- the direct_commission_after_payment trigger (533) charges the merchant
+  -- commission on every transition into 'confirmed', so a cancelled direct
+  -- payment was billed. confirmed_at was never set either, so a confirmed row
+  -- carried no time. §4c asserts awaiting_payment -> confirmed at the scan and
+  -- that behaviour is kept.
+  UPDATE public.order_direct_payments
+     SET state = 'confirmed',
+         confirmed_at = COALESCE(confirmed_at, now()),
+         updated_at = now()
+   WHERE order_id = p_order
+     AND state IN ('awaiting_payment', 'paid_marked');
   -- Merchant leg: ALWAYS direct, every order (round 26 restructure,
   -- owner clarification 12:19 — zero dependence on the direct-payments
   -- row or on _direct_commission_post's preconditions). _mwallet_post is
@@ -1782,6 +1845,19 @@ BEGIN
   v_mr := public._resolve_commission_rate('merchant', p_merchant, public._merchant_region(p_merchant));
   v_mc := round(p_goods_total * v_mr / 100, 2);
   PERFORM public._mwallet_post(p_merchant, 'commission', -v_mc, p_order, 'remittance QR scan', NULL);
+  -- The delivery-time row for this order already exists with status 'computed'
+  -- on the same unique key, so INSERT ... ON CONFLICT DO NOTHING below left it
+  -- computed forever: no function ever settles a merchant row, so the merchant's
+  -- summary reported money he had actually paid as still pending. Settle the row
+  -- we find. The amounts are left exactly as the delivery-time writer computed
+  -- them (and, after 800, as the coupon-aware base priced them); only the state
+  -- and the time move. The INSERT below still covers an order that has no
+  -- delivery-time row at all.
+  UPDATE public.platform_commissions
+     SET status = 'settled',
+         fulfilled_at = COALESCE(fulfilled_at, now())
+   WHERE reference_type = 'order' AND reference_id = p_order AND status = 'computed';
+
   INSERT INTO public.platform_commissions
     (member_id, reference_type, reference_id, gross_amount, commission_rate,
      commission_amount, net_amount, currency, status, fulfilled_at)
@@ -3417,7 +3493,7 @@ COMMENT ON COLUMN public.driver_wallet_limits.grace_hours IS
   '749 DEPRECATED as a live read: kept as the pre-749 seed source only; the live grace is the resolved grace in grace_periods (§4f2).';
 
 -- ── Patches (708 anchor/replace + exactly-once guard pattern) ─────────────
--- P-ORD: _record_order_settlement — goods to merchant, due +3h from
+-- P-ORD: _record_order_settlement — goods to merchant, due +2h from
 -- collection, subtotal only, no model-A ledger credit for cash, no
 -- 'commission' obligation row.
 DO $p_ord$
@@ -3426,11 +3502,11 @@ DECLARE
   v_a1 constant text := $q$        SELECT settlement_remittance_due_hours INTO v_due_hours
           FROM public._settlement_settings();
         v_due_hours := COALESCE(v_due_hours, 24);$q$;
-  v_r1 constant text := $q$        -- 749: fixed 3h remittance window (Q-1 DECIDED 22:21 EET, §4a).
+  v_r1 constant text := $q$        -- 749: fixed 2h remittance window (Q-1 DECIDED 22:21 EET, §4a).
         -- The platform setting settlement_remittance_due_hours is no longer
         -- used for the goods leg; it stays as a fallback only for
         -- obligations created before 749.
-        v_due_hours := 3;$q$;
+        v_due_hours := 2;$q$;
   v_a2 constant text := $q$        v_goods_pre := GREATEST(
           COALESCE(o.total_amount, 0) + COALESCE(o.platform_credit_applied, 0)
           - COALESCE(o.delivery_fee, 0), 0);$q$;
@@ -3445,7 +3521,7 @@ DECLARE
   v_r3 constant text := $q$            (o.driver_id, NULL, p_order_id, o.merchant_id, 'goods',
              v_goods, v_currency,
              'merchant',
-             COALESCE(o.cash_collected_at, now()) + interval '3 hours')$q$;
+             COALESCE(o.cash_collected_at, now()) + interval '2 hours')$q$;
   v_a4 constant text := $q$        IF v_merchant_model IS DISTINCT FROM 'direct' THEN$q$;
   v_r4 constant text := $q$        -- 749: the model-A merchant_ledger credit for the goods leg STOPS
         -- for cash goods (§4b) — the merchant receives the cash directly
@@ -3472,7 +3548,7 @@ DECLARE
   -- recorded rows above keep being written for accounting.$q$;
 BEGIN
   v_def := pg_get_functiondef('public._record_order_settlement(uuid)'::regprocedure);
-  IF position('749: fixed 3h remittance window' in v_def) > 0 THEN
+  IF position('749: fixed 2h remittance window' in v_def) > 0 THEN
     RAISE NOTICE '749: _record_order_settlement already patched';
     RETURN;
   END IF;
@@ -3496,7 +3572,7 @@ BEGIN
   END IF;
   v_new := replace(replace(replace(replace(replace(v_def, v_a1, v_r1), v_a2, v_r2), v_a3, v_r3), v_a4, v_r4), v_a5, v_r5);
   EXECUTE v_new;
-  IF position('749: fixed 3h remittance window' in pg_get_functiondef('public._record_order_settlement(uuid)'::regprocedure)) = 0 THEN
+  IF position('749: fixed 2h remittance window' in pg_get_functiondef('public._record_order_settlement(uuid)'::regprocedure)) = 0 THEN
     RAISE EXCEPTION '749: _record_order_settlement patch did not land';
   END IF;
 END $p_ord$;
@@ -3508,8 +3584,8 @@ DECLARE
   v_a1 constant text := $q$          SELECT settlement_remittance_due_hours INTO v_due_hours
             FROM public._settlement_settings();
           v_due_hours := COALESCE(v_due_hours, 24);$q$;
-  v_r1 constant text := $q$          -- 749: fixed 3h remittance window (Q-1 DECIDED 22:21 EET, §4a).
-          v_due_hours := 3;$q$;
+  v_r1 constant text := $q$          -- 749: fixed 2h remittance window (Q-1 DECIDED 22:21 EET, §4a).
+          v_due_hours := 2;$q$;
   v_a2 constant text := $q$          v_goods_pre := GREATEST(
             COALESCE(v_order.total_amount, 0) + COALESCE(v_order.platform_credit_applied, 0)
             - COALESCE(v_order.delivery_fee, 0), 0);$q$;
@@ -3524,7 +3600,7 @@ DECLARE
   v_r3 constant text := $q$              (r.driver_id, p_ride_id, v_order.id, v_order.merchant_id, 'goods',
                v_goods, v_currency,
                'merchant',
-               COALESCE(v_order.cash_collected_at, now()) + interval '3 hours')$q$;
+               COALESCE(v_order.cash_collected_at, now()) + interval '2 hours')$q$;
   v_a4 constant text := $q$          IF v_merchant_model IS DISTINCT FROM 'direct' THEN$q$;
   v_r4 constant text := $q$          -- 749: the model-A merchant_ledger credit for the goods leg STOPS
           -- for cash goods (§4b) — the merchant receives the cash directly
@@ -3558,13 +3634,19 @@ DECLARE
   v_a6 constant text := $q$  v_rate := public.get_commission_rate('driver', NULL, v_driver_uid);$q$;
   v_r6 constant text := $q$  -- 749: the delivery-time row uses the SAME resolver the QR debit uses,
   -- so a governorate or per-captain rate reaches the accounting row too.
-  v_rate := public._resolve_commission_rate('driver', v_driver_uid, public._driver_region(v_driver_uid));
+  -- r.driver_id, not v_driver_uid: _resolve_commission_rate's individual lookup
+  -- keys commission_rates.entity_id on drivers.id, and _driver_region joins
+  -- drivers d ON d.id = p_driver. v_driver_uid is the captain's users.id, so
+  -- passing it made the individual lookup miss, skipped the governorate lookup
+  -- (the region came back NULL) and quietly returned the platform rate — the
+  -- silent fall-through this patch exists to remove, moved one id type away.
+  v_rate := public._resolve_commission_rate('driver', r.driver_id, public._driver_region(r.driver_id));
   IF v_rate IS NULL THEN
-    RAISE EXCEPTION 'COMMISSION_RATE_MISSING driver/% USING ERRCODE = ''P0001''', v_driver_uid;
+    RAISE EXCEPTION 'COMMISSION_RATE_MISSING driver/% USING ERRCODE = ''P0001''', r.driver_id;
   END IF;$q$;
 BEGIN
   v_def := pg_get_functiondef('public._record_delivery_earnings(uuid)'::regprocedure);
-  IF position('749: fixed 3h remittance window' in v_def) > 0 THEN
+  IF position('749: fixed 2h remittance window' in v_def) > 0 THEN
     RAISE NOTICE '749: _record_delivery_earnings already patched';
     RETURN;
   END IF;
@@ -3591,7 +3673,7 @@ BEGIN
   END IF;
   v_new := replace(replace(replace(replace(replace(replace(v_def, v_a1, v_r1), v_a2, v_r2), v_a3, v_r3), v_a4, v_r4), v_a5, v_r5), v_a6, v_r6);
   EXECUTE v_new;
-  IF position('749: fixed 3h remittance window' in pg_get_functiondef('public._record_delivery_earnings(uuid)'::regprocedure)) = 0 THEN
+  IF position('749: fixed 2h remittance window' in pg_get_functiondef('public._record_delivery_earnings(uuid)'::regprocedure)) = 0 THEN
     RAISE EXCEPTION '749: _record_delivery_earnings patch did not land';
   END IF;
   IF position('the SAME resolver the QR debit uses' in pg_get_functiondef('public._record_delivery_earnings(uuid)'::regprocedure)) = 0 THEN
@@ -3712,7 +3794,7 @@ BEGIN
 END;
 $function$;
 
--- P-DISPATCH: _dispatch_delivery_internal — gate kept, re-aimed at the 3h
+-- P-DISPATCH: _dispatch_delivery_internal — gate kept, re-aimed at the 2h
 -- merchant deadline + insurance capacity check (§4m) + withdrawal
 -- suspension (§4p) + driver lock-state check (§4e, LESSON-019). Ceiling
 -- 1000 and escalation clocks are unchanged.
@@ -3761,7 +3843,7 @@ DECLARE
   v_r3 constant text := $q$      -- Settlement gate (cash only): no overdue open obligation and the
       -- weighted open total (open=1x, disputed=0.5x) stays within the ceiling.
       -- 749: the gate is KEPT and re-aimed (§4d): due_at is now the fixed
-      -- 3h merchant deadline (§4a), and a third condition is added — the
+      -- 2h merchant deadline (§4a), and a third condition is added — the
       -- insurance capacity check (§4m): available insurance >= the order's
       -- goods value. Under-insured captains are skipped, not blocked. When
       -- the owner toggle is OFF, the capacity check is skipped (the dispatch
@@ -3900,7 +3982,7 @@ BEGIN
     'owner_adjust_driver_commission_account(uuid,numeric,text)','owner_set_driver_wallet_limits(uuid,integer,numeric)',
     'driver_insurance_topup_request(numeric,text,text)','owner_review_driver_insurance_topup(uuid,boolean,text)',
     'admin_review_driver_insurance_withdraw(uuid,boolean,text)','driver_record_tip(uuid,numeric,text)',
-    'driver_request_remittance_extension(uuid)','merchant_create_remittance_token(numeric)',
+    'driver_request_remittance_extension(uuid)','merchant_grant_remittance_extension(uuid)','merchant_create_remittance_token(numeric)',
     'captain_confirm_remittance_qr(text)','merchant_stop_remittance(uuid,numeric,text,text)',
     'admin_settle_from_insurance(uuid,text)','request_insurance_settlement(timestamptz,text)',
     'owner_decide_settlement_request(uuid,text,text,text)','edit_settlement_request_number(uuid,text)',
@@ -3967,6 +4049,19 @@ $cron$;
 --    reserves on assignment for the non-batch cash path. Idempotent: an
 --    existing reservation for the order is never touched, and
 --    _driver_insurance_reserve is itself ON CONFLICT (order_id) DO NOTHING.
+--    The two arms are not symmetric, deliberately (owner decision, 2026-12-05):
+--    UPDATE OF driver_id REFUSES an uncovered assignment, because that is where
+--    every real assignment happens - accept_order (230) and accept_ride_request
+--    (217) both assign with an UPDATE. INSERT only WARNS. No product path
+--    creates an order with a driver already attached: all 17 INSERT sites in the
+--    migrations are versions of create_order or create_order_idempotent and none
+--    of them names driver_id, the Flutter app creates orders only through
+--    rpc('create_order') and has no client INSERT on the table, and the cashier
+--    inserts no orders at all. So refusing on INSERT protected no path a
+--    merchant can reach, while it stopped three fixtures that model an
+--    assignment the product makes later. A row created already assigned is a
+--    bulk import or an admin SQL fix: the warning leaves a trail, and the
+--    UPDATE arm still refuses the assignment that follows it.
 CREATE OR REPLACE FUNCTION public._trg_order_driver_insurance_reserve()
  RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
@@ -3975,8 +4070,9 @@ DECLARE v_goods numeric; v_ok boolean; v_prev uuid; v_accepted boolean;
 BEGIN
   -- Round 3 (verifier finding 2): the trigger had three holes.
   --   (a) a failed reserve only raised a WARNING, so an uncovered captain was
-  --       assigned and nobody was told: the assignment is now refused unless
-  --       the merchant explicitly accepted the shortfall for that batch;
+  --       assigned and nobody was told: an UPDATE assignment is now refused
+  --       unless the merchant explicitly accepted the shortfall for that batch
+  --       (an INSERT warns instead - see the header above this function);
   --   (b) it fired only on UPDATE OF driver_id, so an order INSERTed already
   --       assigned never reserved at all: it now fires on INSERT too;
   --   (c) nothing released the previous captain's hold, so a reassigned order
@@ -4007,6 +4103,10 @@ BEGIN
       FROM public.delivery_batches b WHERE b.id = NEW.batch_id;
     IF COALESCE(v_accepted, false) THEN
       RAISE WARNING '749 fix: order % assigned to captain % with % goods uncovered — merchant accepted the shortfall', NEW.id, NEW.driver_id, v_goods;
+      RETURN NEW;
+    END IF;
+    IF TG_OP = 'INSERT' THEN
+      RAISE WARNING 'INSURANCE_SHORTFALL_ON_INSERT: order % was created already assigned to captain % with % goods uncovered and no reservation; not refused here, because no product path creates an order with a driver and the UPDATE arm refuses a real assignment', NEW.id, NEW.driver_id, v_goods;
       RETURN NEW;
     END IF;
     RAISE EXCEPTION 'INSURANCE_INSUFFICIENT: order % needs % goods cover for captain % (merchant has not accepted the shortfall)',
@@ -4157,10 +4257,10 @@ GRANT EXECUTE ON FUNCTION public.owner_review_merchant_cash_payout(uuid, boolean
 DO $post$
 DECLARE v_def text;
 BEGIN
-  IF position('749: fixed 3h remittance window' in pg_get_functiondef('public._record_order_settlement(uuid)'::regprocedure)) = 0 THEN
+  IF position('749: fixed 2h remittance window' in pg_get_functiondef('public._record_order_settlement(uuid)'::regprocedure)) = 0 THEN
     RAISE EXCEPTION '749 postcheck: _record_order_settlement patch missing';
   END IF;
-  IF position('749: fixed 3h remittance window' in pg_get_functiondef('public._record_delivery_earnings(uuid)'::regprocedure)) = 0 THEN
+  IF position('749: fixed 2h remittance window' in pg_get_functiondef('public._record_delivery_earnings(uuid)'::regprocedure)) = 0 THEN
     RAISE EXCEPTION '749 postcheck: _record_delivery_earnings patch missing';
   END IF;
   IF position('Driver-side commission on cash orders is debt until remitted' in pg_get_functiondef('public._record_order_settlement(uuid)'::regprocedure)) > 0 THEN

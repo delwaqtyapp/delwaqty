@@ -2,7 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:delwaqty/core/extensions/context_extensions.dart';
+import 'package:delwaqty/core/theme/app_colors.dart';
+import 'package:delwaqty/core/theme/app_spacing.dart';
 import 'package:delwaqty/core/theme/app_text_styles.dart';
 import 'package:delwaqty/features/customer/commerce/domain/entities/merchant.dart';
 import 'package:delwaqty/features/customer/home/domain/entities/platform_category.dart';
@@ -11,6 +12,7 @@ import 'package:delwaqty/features/customer/home/presentation/widgets/category_vi
 import 'package:delwaqty/features/customer/home_services/domain/entities/service_category.dart';
 import 'package:delwaqty/data/repositories/cached_service_booking_repository.dart';
 import 'package:delwaqty/shared/widgets/animated_fade_in.dart';
+import 'package:delwaqty/shared/widgets/glass_card.dart';
 import 'package:delwaqty/shared/widgets/premium_empty_state.dart';
 import 'package:delwaqty/shared/widgets/pressable_scale.dart';
 import 'package:delwaqty/shared/widgets/shimmer_loading.dart';
@@ -54,16 +56,61 @@ final _allCategoriesProvider = FutureProvider<List<_GridItem>>((ref) async {
   ];
 });
 
-class AllServicesPage extends ConsumerWidget {
+class AllServicesPage extends ConsumerStatefulWidget {
   const AllServicesPage({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<AllServicesPage> createState() => _AllServicesPageState();
+}
+
+class _AllServicesPageState extends ConsumerState<AllServicesPage> {
+  final _searchController = TextEditingController();
+  String _query = '';
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  bool _matches(String query, List<String> haystacks) {
+    final q = query.trim().toLowerCase();
+    if (q.isEmpty) return true;
+    return haystacks.any((h) => h.toLowerCase().contains(q));
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+    final cs = Theme.of(context).colorScheme;
     final servicesAsync = ref.watch(_allCategoriesProvider);
+    final rtl = Directionality.of(context) == TextDirection.rtl;
 
     return Scaffold(
-      appBar: AppBar(title: Text(l10n.allServices)),
+      appBar: AppBar(
+        title: Text(
+          l10n.allServices,
+          style: AppTextStyles.titleMedium.copyWith(
+            fontWeight: FontWeight.w800,
+            color: cs.onPrimary,
+          ),
+        ),
+        foregroundColor: cs.onPrimary,
+        backgroundColor: AppColors.brandPurple,
+        scrolledUnderElevation: 0,
+        flexibleSpace: Container(
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              colors: [
+                AppColors.brandGradientStart,
+                AppColors.brandGradientEnd,
+              ],
+              begin: Alignment.centerRight,
+              end: Alignment.centerLeft,
+            ),
+          ),
+        ),
+      ),
       body: servicesAsync.when(
         loading: () => GridView.builder(
           padding: const EdgeInsets.all(16),
@@ -95,24 +142,66 @@ class AllServicesPage extends ConsumerWidget {
               message: l10n.nearbyEmptyHint,
             );
           }
+          final filteredPlatform = platformItems.where((item) {
+            final category = item.category;
+            return _matches(_query, [
+              category.name,
+              category.nameAr ?? '',
+              category.nameEn ?? '',
+              category.displayName(rtl),
+            ]);
+          }).toList();
+          final filteredBooking = bookingItems.where((item) {
+            final service = item.service;
+            return _matches(_query, [
+              service.nameAr,
+              service.nameEn,
+              service.type.name,
+              serviceTypeLabel(service.type, l10n),
+            ]);
+          }).toList();
+          if (filteredPlatform.isEmpty && filteredBooking.isEmpty) {
+            return Column(
+              children: [
+                _searchField(context),
+                Expanded(
+                  child: PremiumEmptyState(
+                    art: GenieKind.trackSearching,
+                    icon: Icons.search_off_rounded,
+                    title: l10n.noResultsFound,
+                    message: l10n.nearbyEmptyHint,
+                  ),
+                ),
+              ],
+            );
+          }
           return CustomScrollView(
             slivers: [
-              if (platformItems.isNotEmpty) ...[
-                _sectionHeader(context, l10n.mainCategories),
-                _gridSliver(context, platformItems, (index) {
-                  final item = platformItems[index];
+              SliverToBoxAdapter(child: _searchField(context)),
+              if (filteredPlatform.isNotEmpty) ...[
+                _sectionHeader(
+                  context,
+                  l10n.mainCategories,
+                  filteredPlatform.length,
+                ),
+                _gridSliver(context, filteredPlatform, (index) {
+                  final item = filteredPlatform[index];
                   return _buildPlatformTile(context, item.category);
                 }),
                 const SliverToBoxAdapter(child: SizedBox(height: 8)),
               ],
-              if (bookingItems.isNotEmpty) ...[
-                _sectionHeader(context, l10n.bookingServices),
-                _gridSliver(context, bookingItems, (index) {
-                  final item = bookingItems[index];
-                  final rtl = Directionality.of(context) == TextDirection.rtl;
+              if (filteredBooking.isNotEmpty) ...[
+                _sectionHeader(
+                  context,
+                  l10n.bookingServices,
+                  filteredBooking.length,
+                ),
+                _gridSliver(context, filteredBooking, (index) {
+                  final item = filteredBooking[index];
                   final label = rtl ? item.service.nameAr : item.service.nameEn;
                   return _buildServiceTile(
                     context,
+                    service: item.service,
                     icon: serviceCategoryIcon(item.service.type),
                     label: label,
                     onTap: () => context.push(
@@ -130,17 +219,99 @@ class AllServicesPage extends ConsumerWidget {
     );
   }
 
-  Widget _sectionHeader(BuildContext context, String title) {
+  Widget _searchField(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final cs = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+      child: GlassCard(
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.d12,
+          vertical: AppSpacing.d4,
+        ),
+        child: Row(
+          children: [
+            const Icon(
+              Icons.search_rounded,
+              size: AppSpacing.d20,
+              color: AppColors.brandPurple,
+            ),
+            const SizedBox(width: AppSpacing.d8),
+            Expanded(
+              child: TextField(
+                controller: _searchController,
+                textInputAction: TextInputAction.search,
+                style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                  color: cs.onSurface,
+                  fontWeight: FontWeight.w600,
+                ),
+                decoration: InputDecoration(
+                  hintText: l10n.searchHintServices,
+                  hintStyle: Theme.of(context).textTheme.labelMedium
+                      ?.copyWith(color: cs.onSurfaceVariant),
+                  border: InputBorder.none,
+                  enabledBorder: InputBorder.none,
+                  focusedBorder: InputBorder.none,
+                  filled: false,
+                  isDense: true,
+                ),
+                onChanged: (value) => setState(() => _query = value),
+              ),
+            ),
+            if (_query.isNotEmpty)
+              IconButton(
+                onPressed: () {
+                  _searchController.clear();
+                  setState(() => _query = '');
+                },
+                tooltip: l10n.clear,
+                icon: Icon(
+                  Icons.close_rounded,
+                  size: AppSpacing.d20,
+                  color: cs.onSurfaceVariant,
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _sectionHeader(BuildContext context, String title, int count) {
+    final cs = Theme.of(context).colorScheme;
     return SliverToBoxAdapter(
       child: AnimatedFadeIn(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
-          child: Text(
-            title,
-            style: context.textTheme.titleMedium?.copyWith(
-              fontWeight: FontWeight.w800,
-              fontSize: 18,
-            ),
+          child: Row(
+            children: [
+              Container(
+                width: AppSpacing.d4,
+                height: AppSpacing.d20,
+                decoration: const BoxDecoration(
+                  color: AppColors.brandPurple,
+                  borderRadius: BorderRadius.all(
+                    Radius.circular(AppSpacing.d4),
+                  ),
+                ),
+              ),
+              const SizedBox(width: AppSpacing.d8),
+              Expanded(
+                child: Text(
+                  title,
+                  style: AppTextStyles.titleMedium.copyWith(
+                    fontWeight: FontWeight.w800,
+                    color: cs.onSurface,
+                  ),
+                ),
+              ),
+              Text(
+                '$count',
+                style: AppTextStyles.labelXSmall.copyWith(
+                  color: cs.onSurfaceVariant,
+                ),
+              ),
+            ],
           ),
         ),
       ),
@@ -165,15 +336,27 @@ class AllServicesPage extends ConsumerWidget {
   }
 
   Widget _buildPlatformTile(BuildContext context, PlatformCategory category) {
+    final combinedName =
+        '${category.name} ${category.nameAr ?? ''} ${category.nameEn ?? ''}';
+    final serviceType = categoryNameToServiceType(combinedName);
     final merchantType = categoryNameToMerchantType(category.name);
-    final emoji = merchantType != null ? merchantEmoji(merchantType) : '🏪';
     final label = category.displayName(
       Directionality.of(context) == TextDirection.rtl,
     );
-    return _SimpleGridTile(
+    final icon = serviceType != null
+        ? serviceCategoryIcon(serviceType)
+        : merchantCategoryIcon(combinedName);
+    // Same image source as the home services strip: the admin-managed
+    // category image first, then the curated photo for the category.
+    final fallbackUrl = serviceType != null
+        ? defaultServiceImageUrl(serviceType)
+        : defaultCategoryImageUrl(combinedName);
+    return _GlassGridTile(
       label: label,
+      icon: icon,
       imageUrl: category.imageUrl,
-      emoji: emoji,
+      assetImagePath: merchantCategoryAsset(combinedName),
+      fallbackImageUrl: fallbackUrl,
       onTap: () {
         if (merchantType == MerchantType.home ||
             category.name.trim().toLowerCase() == 'home services') {
@@ -188,66 +371,69 @@ class AllServicesPage extends ConsumerWidget {
 
   Widget _buildServiceTile(
     BuildContext context, {
+    required ServiceCategory service,
     required IconData icon,
     required String label,
     required VoidCallback onTap,
   }) {
-    return _SimpleGridTile(label: label, icon: icon, onTap: onTap);
+    return _GlassGridTile(
+      label: label,
+      icon: icon,
+      // Same image source as the home services strip: the stored service
+      // icon first, then the curated photo for the service type.
+      imageUrl: service.iconUrl,
+      fallbackImageUrl: defaultServiceImageUrl(service.type),
+      onTap: onTap,
+    );
   }
 }
 
-class _SimpleGridTile extends StatelessWidget {
-  const _SimpleGridTile({
+class _GlassGridTile extends StatelessWidget {
+  const _GlassGridTile({
     required this.label,
+    required this.icon,
     required this.onTap,
-    this.icon,
     this.imageUrl,
-    this.emoji,
+    this.assetImagePath,
+    this.fallbackImageUrl,
   });
 
   final String label;
+  final IconData icon;
   final VoidCallback onTap;
-  final IconData? icon;
   final String? imageUrl;
-  final String? emoji;
+  final String? assetImagePath;
+  final String? fallbackImageUrl;
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final ts = MediaQuery.textScalerOf(context)
+        .scale(1.0)
+        .clamp(1.0, 1.8)
+        .toDouble();
     return PressableScale(
       onTap: onTap,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: cs.surfaceContainerHighest.withValues(alpha: 0.6),
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.4)),
-        ),
+      child: GlassCard(
+        padding: const EdgeInsets.all(AppSpacing.d8),
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Container(
-              width: 48,
-              height: 48,
-              clipBehavior: Clip.antiAlias,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: cs.surfaceContainerLow.withValues(alpha: 0.6),
-              ),
-              child: _buildIcon(context),
+            Category3dTileIcon(
+              color: AppColors.brandPurple,
+              icon: icon,
+              networkImageUrl: imageUrl,
+              assetImagePath: assetImagePath,
+              fallbackImageUrl: fallbackImageUrl,
+              size: AppSpacing.d56,
             ),
-            const SizedBox(height: 6),
+            const SizedBox(height: AppSpacing.d8),
             SizedBox(
-              height:
-                  20 *
-                  MediaQuery.textScalerOf(context)
-                      .scale(1.0)
-                      .clamp(1.0, 1.8)
-                      .toDouble(),
+              height: AppSpacing.d20 * ts,
               child: Center(
                 child: Text(
                   label,
                   style: AppTextStyles.labelSmall.copyWith(
-                    fontSize: 12,
                     fontWeight: FontWeight.w700,
                     color: cs.onSurface,
                   ),
@@ -260,27 +446,6 @@ class _SimpleGridTile extends StatelessWidget {
           ],
         ),
       ),
-    );
-  }
-
-  Widget _buildIcon(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    if (icon != null) {
-      return Center(child: Icon(icon, size: 26, color: cs.onSurfaceVariant));
-    }
-    if (imageUrl != null) {
-      return Image.network(
-        imageUrl!,
-        fit: BoxFit.cover,
-        errorBuilder: (_, _, _) => _emojiWidget(),
-      );
-    }
-    return _emojiWidget();
-  }
-
-  Widget _emojiWidget() {
-    return Center(
-      child: Text(emoji ?? '🏪', style: const TextStyle(fontSize: 22)),
     );
   }
 }

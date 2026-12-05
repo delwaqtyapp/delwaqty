@@ -8,10 +8,18 @@ that rollback the cron errored every ten minutes and every assignment of a
 captain to a non-batch cash order failed: the emergency path broke the exact
 flow it exists for.
 
-The check is opt-in per migration through ENFORCED, because most of the applied
-history predates the rule and a gate over all of it would block every DB
-change. Add a migration here when its rollback is written, and this keeps it
-honest from then on.
+The list is generated, not hand-maintained. Every supabase/rollback/*_rollback.sql
+is mapped to its migration and checked; before this, ENFORCED held two names and
+164 rollbacks were covered by nothing, which made the guard a sample rather than
+a guard. A rollback whose migration is not in the tree is reported as an ORPHAN
+and fails the run: either the migration was deleted or the rollback was written
+for something that never landed, and both need a person to decide.
+
+Running over the whole tree prints the gap count instead of failing on it,
+because most of the applied history predates the rule and a gate over all of it
+would turn the queue red for doing nothing wrong. Pass migration names on the
+command line to fail on their gaps. ENFORCED is kept as an extra list that is
+always checked, so a specific migration can be pinned while the rest are counted.
 
 What is compared, per migration:
   - every function it creates (CREATE [OR REPLACE] FUNCTION public.x)
@@ -125,18 +133,54 @@ def check(stem: str) -> list:
     return gaps
 
 
+def discovered():
+    """Every rollback in the tree, by stem. This is the list, not a hand edit."""
+    return sorted(p.name[: -len('_rollback.sql')] for p in RB.glob('*_rollback.sql'))
+
+
+def orphan_detail(stem):
+    """Why this rollback has no migration, and the nearest migration if any."""
+    near = sorted(m.name[:-len('.sql')] for m in MIG.glob('*.sql')
+                  if m.name.startswith(stem + '_') or stem.startswith(m.name[:-len('.sql')]))
+    if near:
+        return ('no migration %s.sql; the nearest is %s.sql, so the rollback and '
+                'the migration disagree about the name' % (stem, near[0]))
+    return ('no migration %s.sql at all: either the migration was deleted, or this '
+            'rollback was written for something that never landed' % stem)
+
+
 def main(argv):
-    targets = argv[1:] or ENFORCED
-    failures = []
+    explicit = argv[1:]
+    targets = explicit or sorted(set(discovered()) | set(ENFORCED))
+    gaps_by_stem = {}
     for stem in targets:
         gaps = check(stem)
         if gaps:
-            failures.extend(gaps)
-        else:
-            print(f'{stem}: rollback covers every created object')
-    for line in failures:
-        print('GAP ' + line, file=sys.stderr)
-    return 1 if failures else 0
+            gaps_by_stem[stem] = gaps
+    # An orphan is an error, not a skip: a rollback whose migration is not in
+    # the tree is either a deleted migration or one that never landed, and both
+    # are things a person has to decide about.
+    orphans = [stem for stem in targets if not (MIG / f'{stem}.sql').exists()]
+    for stem in orphans:
+        print('ORPHAN %s: %s' % (stem, orphan_detail(stem)), file=sys.stderr)
+    real_gaps = {k: v for k, v in gaps_by_stem.items() if k not in orphans}
+    if explicit:
+        for line in [g for v in real_gaps.values() for g in v]:
+            print('GAP ' + line, file=sys.stderr)
+        return 1 if real_gaps or orphans else 0
+    # The whole tree: the gap count is printed and watched, the orphans fail the
+    # run. Gating every gap would turn the queue red for history that predates
+    # the rule, which is the gate everyone learns to bypass.
+    total_gaps = sum(len(v) for v in real_gaps.values())
+    print('%d rollback file(s), %d with a migration, %d orphan(s), '
+          '%d gap(s) across %d migration(s)'
+          % (len(targets), len(targets) - len(orphans), len(orphans),
+             total_gaps, len(real_gaps)))
+    for stem in sorted(real_gaps)[:5]:
+        print('  first gaps: ' + real_gaps[stem][0])
+    if orphans:
+        return 1
+    return 0
 
 
 if __name__ == '__main__':

@@ -8,7 +8,7 @@
 --
 -- Style follows supabase/tests/531_delivery_proof_fallback_test.sql,
 -- SPLIT per DT-19 (Decision Team 4th term, 2026-12-05): BEGIN / SELECT
--- plan(30) / one lives_ok() DO block PER SECTION with RAISE EXCEPTION
+-- plan(33) / one lives_ok() DO block PER SECTION with RAISE EXCEPTION
 -- assertions / SELECT * FROM finish() / ROLLBACK. Every fixture rolls back.
 -- Sections are labelled §4a–§4w / §4i so a failure names the design rule.
 -- One CI run now reports EVERY failing section instead of dying at the
@@ -35,7 +35,7 @@
 --   * NO shop-QR cases (dropped in v10). NO merchants.remittance_window_hours
 --     case (the column was never added; §4a fixed 3h platform constant).
 BEGIN;
-SELECT plan(30);
+SELECT plan(33);
 SELECT lives_ok($setup$
 DO $do$
 DECLARE
@@ -3806,5 +3806,200 @@ DELETE FROM public.orders WHERE id=o;
 
 END $do$;
 $s29$, '749 §4c/§4e — A25: cash order with NO order_direct_payments row still posts the merchant 3%');
+SELECT lives_ok($s30$
+DO $do$
+DECLARE v_n integer;
+BEGIN
+-- ══════════ §4x (fix round 2, item 3) — the captain grace/lock sweep is
+--   scheduled. Without a caller the 12h warning and the wallet lock never
+--   fire, so the job must exist exactly once and run on the sweep cadence.
+IF to_regclass('cron.job') IS NULL THEN
+  RAISE NOTICE '§4x: pg_cron is absent in this database, scheduling cannot be asserted';
+  RETURN;
+END IF;
+SELECT count(*) INTO v_n FROM cron.job WHERE jobname = 'driver-wallet-notify-sweep';
+IF v_n <> 1 THEN
+  RAISE EXCEPTION '§4x: driver-wallet-notify-sweep must be scheduled exactly once, got %', v_n;
+END IF;
+IF NOT EXISTS (SELECT 1 FROM cron.job
+                WHERE jobname = 'driver-wallet-notify-sweep' AND schedule = '*/10 * * * *') THEN
+  RAISE EXCEPTION '§4x: the captain wallet sweep must run every 10 minutes, got %',
+    (SELECT schedule FROM cron.job WHERE jobname = 'driver-wallet-notify-sweep');
+END IF;
+IF NOT EXISTS (SELECT 1 FROM cron.job
+                WHERE jobname = 'driver-wallet-notify-sweep'
+                  AND command LIKE '%_driver_wallet_notify_sweep%') THEN
+  RAISE EXCEPTION '§4x: the scheduled job must call _driver_wallet_notify_sweep';
+END IF;
+END $do$;
+$s30$, '749 §4x — the captain grace/lock sweep is scheduled (fix round 2, item 3)');
+
+SELECT lives_ok($s31$
+DO $do$
+DECLARE
+  c uuid := (SELECT v FROM _749_fx WHERE k = 'c');
+  m1 uuid := (SELECT v FROM _749_fx WHERE k = 'm1');
+  d1 uuid := (SELECT v FROM _749_fx WHERE k = 'd1');
+  d2 uuid := (SELECT v FROM _749_fx WHERE k = 'd2');
+  o uuid;
+  o2 uuid;
+  v_cnt integer;
+BEGIN
+-- ══════════ §4y (fix round 2, item 4) — a cash order assigned OUTSIDE a
+--   batch reserves goods cover. Before this only the batch path reserved,
+--   so an admin-assigned cash order carried uninsured cash.
+o := gen_random_uuid();
+INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,
+  payment_method,subtotal,delivery_fee,total_amount)
+VALUES (o,c,m1,NULL,'delivering','pending','cash',220,15,235);
+DELETE FROM public.driver_insurance_reservations WHERE order_id=o;
+INSERT INTO public.driver_insurance_accounts(driver_id,balance,reserved)
+VALUES (d1,500,0) ON CONFLICT (driver_id) DO UPDATE SET balance=500, reserved=0;
+UPDATE public.orders SET driver_id=d1 WHERE id=o;
+IF NOT EXISTS (SELECT 1 FROM public.driver_insurance_reservations
+                WHERE order_id=o AND driver_id=d1 AND status='held' AND amount=220) THEN
+  RAISE EXCEPTION '§4y: assigning a cash order outside a batch must reserve the goods value (220)';
+END IF;
+IF (SELECT reserved FROM public.driver_insurance_accounts WHERE driver_id=d1) <> 220 THEN
+  RAISE EXCEPTION '§4y: the reservation must show up in reserved, got %',
+    (SELECT reserved FROM public.driver_insurance_accounts WHERE driver_id=d1);
+END IF;
+-- idempotent: a second assignment change never doubles the reservation
+SELECT count(*) INTO v_cnt FROM public.driver_insurance_reservations WHERE order_id=o;
+UPDATE public.orders SET driver_id=d2 WHERE id=o;
+IF (SELECT count(*) FROM public.driver_insurance_reservations WHERE order_id=o) <> v_cnt THEN
+  RAISE EXCEPTION '§4y: reassignment must not create a second reservation for the order';
+END IF;
+-- a non-cash order never reserves
+o2 := gen_random_uuid();
+INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,
+  payment_method,subtotal,delivery_fee,total_amount)
+VALUES (o2,c,m1,NULL,'delivering','pending','card',220,15,235);
+UPDATE public.orders SET driver_id=d1 WHERE id=o2;
+IF EXISTS (SELECT 1 FROM public.driver_insurance_reservations WHERE order_id=o2) THEN
+  RAISE EXCEPTION '§4y: a non-cash order must never reserve insurance';
+END IF;
+-- clean up: the reservation and the orders
+DELETE FROM public.driver_insurance_reservations WHERE order_id IN (o, o2);
+UPDATE public.driver_insurance_accounts SET reserved=0, balance=500 WHERE driver_id=d1;
+DELETE FROM public.driver_earnings WHERE order_id IN (o, o2);
+DELETE FROM public.driver_obligations WHERE order_id IN (o, o2);
+DELETE FROM public.orders WHERE id IN (o, o2);
+END $do$;
+$s31$, '749 §4y — a cash order assigned outside a batch reserves goods cover (fix round 2, item 4)');
+
+SELECT lives_ok($s32$
+DO $do$
+DECLARE
+  ow uuid := (SELECT v FROM _749_fx WHERE k = 'ow');
+  mu uuid := (SELECT v FROM _749_fx WHERE k = 'mu');
+  m1 uuid := (SELECT v FROM _749_fx WHERE k = 'm1');
+  v jsonb;
+  v_req uuid;
+  v_bal numeric;
+  v_bal_before numeric;
+BEGIN
+-- ══════════ §4z (fix round 2, item 5) — goods money can leave: the merchant
+--   requests a payout, the owner approves it, and only the approval debits.
+DELETE FROM public.merchant_cash_payout_requests WHERE merchant_id=m1;
+DELETE FROM public.merchant_cash_ledger WHERE merchant_id=m1 AND kind='payout';
+INSERT INTO public.merchant_cash_balances(merchant_id,balance) VALUES (m1,500)
+  ON CONFLICT (merchant_id) DO UPDATE SET balance=500;
+SELECT balance INTO v_bal_before FROM public.merchant_cash_balances WHERE merchant_id=m1;
+
+-- the merchant asks
+PERFORM set_config('request.jwt.claim.sub',mu::text,true);
+PERFORM set_config('role','authenticated',true);
+v := public.merchant_request_cash_payout(200,'CIB 1234',m1);
+PERFORM set_config('role','none',true);
+IF NOT COALESCE((v->>'ok')::boolean,false) THEN
+  RAISE EXCEPTION '§4z: the merchant must be able to request a payout, got %', v::text;
+END IF;
+v_req := (v->>'request_id')::uuid;
+IF (SELECT status FROM public.merchant_cash_payout_requests WHERE id=v_req) <> 'pending' THEN
+  RAISE EXCEPTION '§4z: a request must start pending';
+END IF;
+-- a pending request never moves the balance
+SELECT balance INTO v_bal FROM public.merchant_cash_balances WHERE merchant_id=m1;
+IF v_bal <> v_bal_before THEN
+  RAISE EXCEPTION '§4z: a pending request must not touch the balance (% vs %)', v_bal, v_bal_before;
+END IF;
+-- one open request at a time
+PERFORM set_config('request.jwt.claim.sub',mu::text,true);
+PERFORM set_config('role','authenticated',true);
+v := public.merchant_request_cash_payout(50,'CIB 1234',m1);
+PERFORM set_config('role','none',true);
+IF COALESCE(v->>'code','') <> 'REQUEST_PENDING' THEN
+  RAISE EXCEPTION '§4z: a second pending request must be refused, got %', v::text;
+END IF;
+-- more than the balance is refused
+DELETE FROM public.merchant_cash_payout_requests WHERE id=v_req;
+PERFORM set_config('request.jwt.claim.sub',mu::text,true);
+PERFORM set_config('role','authenticated',true);
+v := public.merchant_request_cash_payout(600,'CIB 1234',m1);
+PERFORM set_config('role','none',true);
+IF COALESCE(v->>'code','') <> 'INSUFFICIENT_BALANCE' THEN
+  RAISE EXCEPTION '§4z: a request above the balance must be refused, got %', v::text;
+END IF;
+-- the merchant cannot approve his own payout
+PERFORM set_config('request.jwt.claim.sub',mu::text,true);
+PERFORM set_config('role','authenticated',true);
+v := public.merchant_request_cash_payout(200,'CIB 1234',m1);
+PERFORM set_config('role','none',true);
+v_req := (v->>'request_id')::uuid;
+BEGIN
+  PERFORM set_config('request.jwt.claim.sub',mu::text,true);
+  PERFORM set_config('role','authenticated',true);
+  PERFORM public.owner_review_merchant_cash_payout(v_req, true, 'self');
+  RAISE EXCEPTION '§4z: a non-owner must not approve a payout';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'FORBIDDEN' THEN RAISE; END IF;
+END;
+PERFORM set_config('role','none',true);
+IF (SELECT status FROM public.merchant_cash_payout_requests WHERE id=v_req) <> 'pending' THEN
+  RAISE EXCEPTION '§4z: a refused review must leave the request pending';
+END IF;
+-- the owner approves: the balance is debited and a ledger row is written
+PERFORM set_config('request.jwt.claim.sub',ow::text,true);
+PERFORM set_config('role','authenticated',true);
+v := public.owner_review_merchant_cash_payout(v_req, true, 'approved in test');
+PERFORM set_config('role','none',true);
+IF NOT COALESCE((v->>'ok')::boolean,false) THEN
+  RAISE EXCEPTION '§4z: the owner approval must succeed, got %', v::text;
+END IF;
+IF (SELECT status FROM public.merchant_cash_payout_requests WHERE id=v_req) <> 'approved' THEN
+  RAISE EXCEPTION '§4z: the request must end approved';
+END IF;
+SELECT balance INTO v_bal FROM public.merchant_cash_balances WHERE merchant_id=m1;
+IF v_bal <> v_bal_before - 200 THEN
+  RAISE EXCEPTION '§4z: approval must debit 200 from the goods balance (% vs %)', v_bal, v_bal_before - 200;
+END IF;
+IF (SELECT count(*) FROM public.merchant_cash_ledger
+     WHERE merchant_id=m1 AND kind='payout' AND amount=-200 AND balance_after=v_bal) <> 1 THEN
+  RAISE EXCEPTION '§4z: approval must write one payout ledger row of -200 at the new balance';
+END IF;
+-- a rejection leaves the balance alone
+PERFORM set_config('request.jwt.claim.sub',mu::text,true);
+PERFORM set_config('role','authenticated',true);
+v := public.merchant_request_cash_payout(100,'CIB 1234',m1);
+PERFORM set_config('role','none',true);
+v_req := (v->>'request_id')::uuid;
+PERFORM set_config('request.jwt.claim.sub',ow::text,true);
+PERFORM set_config('role','authenticated',true);
+v := public.owner_review_merchant_cash_payout(v_req, false, 'test rejection');
+PERFORM set_config('role','none',true);
+IF (SELECT status FROM public.merchant_cash_payout_requests WHERE id=v_req) <> 'rejected' THEN
+  RAISE EXCEPTION '§4z: the request must end rejected';
+END IF;
+SELECT balance INTO v_bal FROM public.merchant_cash_balances WHERE merchant_id=m1;
+IF v_bal <> v_bal_before - 200 THEN
+  RAISE EXCEPTION '§4z: a rejection must not move the balance';
+END IF;
+-- clean up to the fixture state
+DELETE FROM public.merchant_cash_payout_requests WHERE merchant_id=m1;
+DELETE FROM public.merchant_cash_ledger WHERE merchant_id=m1 AND kind='payout';
+UPDATE public.merchant_cash_balances SET balance=v_bal_before WHERE merchant_id=m1;
+END $do$;
+$s32$, '749 §4z — merchant goods-money payout: request, owner approval, debit on approval only (fix round 2, item 5)');
 SELECT * FROM finish();
 ROLLBACK;

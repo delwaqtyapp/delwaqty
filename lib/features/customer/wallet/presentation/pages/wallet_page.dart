@@ -103,7 +103,7 @@ class WalletPage extends ConsumerWidget {
                         child: const Icon(
                           Icons.account_balance_wallet_outlined,
                           color: AppColors.surfaceLight,
-                          size: 26,
+                          size: 24,
                         ),
                       ),
                       const SizedBox(height: AppSpacing.d12),

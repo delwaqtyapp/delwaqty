@@ -196,14 +196,14 @@ class AdminFinancialCenter extends ConsumerWidget {
                     ),
                   FinanceTool(
                     icon: Icons.shield_outlined,
-                    label: 'التأمين',
+                    label: l10n.insInsurance,
                     color: AppColors.brandTeal,
                     onTap: () => context.push('/admin/insurance'),
                   ),
                   if (ref.watch(adminIsOwnerProvider).value ?? false)
                     FinanceTool(
                       icon: Icons.toggle_on_outlined,
-                      label: 'صلاحيات تشغيل المنصة',
+                      label: l10n.pswitchPlatformSwitches,
                       color: AppColors.brandViolet,
                       onTap: () => context.push('/admin/platform-switches'),
                     ),

@@ -1,4 +1,4 @@
--- Run after migration 792. Fixtures rolled back.
+-- Run after migration 813. Fixtures rolled back.
 -- Verifies workstream E (791):
 --   L.  admin_order_list: a non-admin is refused (42501); an admin in scope sees
 --       the order and the status filter works; an admin assigned outside the
@@ -95,19 +95,19 @@ BEGIN
   UPDATE public.users SET role='admin' WHERE id IN (ac,av,ar);
 
   IF NOT public._is_active_admin_uid(ac) THEN
-    RAISE EXCEPTION '792 fixture: ac must be an active admin before any negative assertion';
+    RAISE EXCEPTION '813 fixture: ac must be an active admin before any negative assertion';
   END IF;
   IF NOT public._is_owner_uid(o) THEN
-    RAISE EXCEPTION '792 fixture: o must be the owner';
+    RAISE EXCEPTION '813 fixture: o must be the owner';
   END IF;
 
   SELECT r.id INTO root_r FROM public.regions r
    WHERE r.parent_region_id IS NULL ORDER BY r.created_at LIMIT 1;
   IF root_r IS NULL THEN
-    RAISE EXCEPTION '792 fixture: the database must have a root region';
+    RAISE EXCEPTION '813 fixture: the database must have a root region';
   END IF;
   INSERT INTO public.regions(id,code,type,name_ar,parent_region_id)
-    VALUES (child_r,'T792-C','governorate','اختبار ٧٩٢',root_r);
+    VALUES (child_r,'T813-C','governorate','اختبار ٧٩٢',root_r);
 
   INSERT INTO public.admin_management(admin_id,supervisor_id,is_active,created_by)
     VALUES (ac,o,true,o),(av,o,true,o),(ar,o,true,o);
@@ -148,30 +148,30 @@ BEGIN
 
   -- ===================== L. admin_order_list =====================
   PERFORM pg_temp.as_user(cx);
-  PERFORM pg_temp.must_fail('SELECT public.admin_order_list()', '792 L1 non-admin list', '42501');
+  PERFORM pg_temp.must_fail('SELECT public.admin_order_list()', '813 L1 non-admin list', '42501');
   PERFORM pg_temp.as_super();
 
   PERFORM pg_temp.as_user(ac);
   v_res := public.admin_order_list(p_status => 'preparing');
   IF (v_res ->> 'ok')::boolean IS NOT TRUE THEN
-    RAISE EXCEPTION '792 L2: in-scope admin list must succeed, got %', v_res;
+    RAISE EXCEPTION '813 L2: in-scope admin list must succeed, got %', v_res;
   END IF;
   IF (v_res ->> 'total')::int <> 2 THEN
-    RAISE EXCEPTION '792 L2: two preparing orders expected, got %', v_res ->> 'total';
+    RAISE EXCEPTION '813 L2: two preparing orders expected, got %', v_res ->> 'total';
   END IF;
   IF NOT (v_res -> 'rows') @> jsonb_build_array(jsonb_build_object('id', ord1)) THEN
-    RAISE EXCEPTION '792 L2: ord1 must be in the preparing list';
+    RAISE EXCEPTION '813 L2: ord1 must be in the preparing list';
   END IF;
   IF (public.admin_order_list(p_status => 'preparing') ->> 'total')::int
      <> (SELECT count(*) FROM public.orders WHERE status='preparing') THEN
-    RAISE EXCEPTION '792 L2: list total must match the rows the caller can see';
+    RAISE EXCEPTION '813 L2: list total must match the rows the caller can see';
   END IF;
   PERFORM pg_temp.as_super();
 
   PERFORM pg_temp.as_user(ar);
   v_res := public.admin_order_list();
   IF (v_res ->> 'total')::int <> 0 THEN
-    RAISE EXCEPTION '792 L3: out-of-scope admin must see no orders, got %', v_res ->> 'total';
+    RAISE EXCEPTION '813 L3: out-of-scope admin must see no orders, got %', v_res ->> 'total';
   END IF;
   PERFORM pg_temp.as_super();
 
@@ -179,33 +179,33 @@ BEGIN
   PERFORM pg_temp.as_user(ac);
   v_res := public.admin_order_detail(ord1);
   IF (v_res ->> 'ok')::boolean IS NOT TRUE THEN
-    RAISE EXCEPTION '792 D1: in-scope detail must succeed, got %', v_res;
+    RAISE EXCEPTION '813 D1: in-scope detail must succeed, got %', v_res;
   END IF;
   IF (v_res -> 'order' ->> 'id') <> ord1::text THEN
-    RAISE EXCEPTION '792 D1: detail must return ord1';
+    RAISE EXCEPTION '813 D1: detail must return ord1';
   END IF;
   IF (v_res -> 'ride' ->> 'id') <> ride1::text THEN
-    RAISE EXCEPTION '792 D1: detail must return the linked ride';
+    RAISE EXCEPTION '813 D1: detail must return the linked ride';
   END IF;
   IF jsonb_array_length(v_res -> 'offers') <> 2 THEN
-    RAISE EXCEPTION '792 D1: two offers expected, got %', jsonb_array_length(v_res -> 'offers');
+    RAISE EXCEPTION '813 D1: two offers expected, got %', jsonb_array_length(v_res -> 'offers');
   END IF;
   PERFORM pg_temp.as_super();
 
   PERFORM pg_temp.as_user(ar);
   v_res := public.admin_order_detail(ord1);
   IF (v_res ->> 'ok')::boolean IS NOT FALSE OR (v_res ->> 'code') <> 'NOT_FOUND' THEN
-    RAISE EXCEPTION '792 D2: out-of-scope detail must be NOT_FOUND, got %', v_res;
+    RAISE EXCEPTION '813 D2: out-of-scope detail must be NOT_FOUND, got %', v_res;
   END IF;
   PERFORM pg_temp.as_super();
 
   -- ===================== O. admin_order_delivery_offers =====================
   PERFORM pg_temp.as_user(cx);
-  PERFORM pg_temp.must_fail('SELECT * FROM public.admin_order_delivery_offers(' || quote_literal(ord1::text) || ')', '792 O1 non-admin offers', '42501');
+  PERFORM pg_temp.must_fail('SELECT * FROM public.admin_order_delivery_offers(' || quote_literal(ord1::text) || ')', '813 O1 non-admin offers', '42501');
   PERFORM pg_temp.as_super();
 
   PERFORM pg_temp.as_user(ar);
-  PERFORM pg_temp.must_fail('SELECT * FROM public.admin_order_delivery_offers(' || quote_literal(ord1::text) || ')', '792 O2 out-of-scope offers', '42501');
+  PERFORM pg_temp.must_fail('SELECT * FROM public.admin_order_delivery_offers(' || quote_literal(ord1::text) || ')', '813 O2 out-of-scope offers', '42501');
   PERFORM pg_temp.as_super();
 
   PERFORM pg_temp.as_user(ac);
@@ -213,10 +213,10 @@ BEGIN
     INTO v_cnt, v_n
     FROM public.admin_order_delivery_offers(ord1);
   IF v_cnt <> 2 THEN
-    RAISE EXCEPTION '792 O3: in-scope admin must see two offers, got %', v_cnt;
+    RAISE EXCEPTION '813 O3: in-scope admin must see two offers, got %', v_cnt;
   END IF;
   IF v_n <> 0 THEN
-    RAISE EXCEPTION '792 O3: every offer must carry the captain name, % missing', v_n;
+    RAISE EXCEPTION '813 O3: every offer must carry the captain name, % missing', v_n;
   END IF;
   PERFORM pg_temp.as_super();
 
@@ -224,116 +224,116 @@ BEGIN
   PERFORM pg_temp.as_user(ac);
   v_res := public.admin_force_cancel_order(ord1, '  ');
   IF (v_res ->> 'code') <> 'MISSING_REASON' THEN
-    RAISE EXCEPTION '792 C1: a blank reason must be MISSING_REASON, got %', v_res;
+    RAISE EXCEPTION '813 C1: a blank reason must be MISSING_REASON, got %', v_res;
   END IF;
   PERFORM pg_temp.as_super();
 
   PERFORM pg_temp.as_user(av);
   v_res := public.admin_force_cancel_order(ord1, 'بدون صلاحية');
   IF (v_res ->> 'code') <> 'FORBIDDEN' THEN
-    RAISE EXCEPTION '792 C2: an admin without ORDER_CANCEL must be FORBIDDEN, got %', v_res;
+    RAISE EXCEPTION '813 C2: an admin without ORDER_CANCEL must be FORBIDDEN, got %', v_res;
   END IF;
   PERFORM pg_temp.as_super();
 
   PERFORM pg_temp.as_user(ac);
   v_res := public.admin_force_cancel_order(ord2, 'ملغي أصلا');
   IF (v_res ->> 'code') <> 'TERMINAL_STATE' THEN
-    RAISE EXCEPTION '792 C3: an already-cancelled order must be TERMINAL_STATE, got %', v_res;
+    RAISE EXCEPTION '813 C3: an already-cancelled order must be TERMINAL_STATE, got %', v_res;
   END IF;
   PERFORM pg_temp.as_super();
 
   PERFORM pg_temp.as_user(ac);
   v_res := public.admin_force_cancel_order(ord1, 'العميل اشتكى من تأخير');
   IF (v_res ->> 'ok')::boolean IS NOT TRUE THEN
-    RAISE EXCEPTION '792 C4: force-cancel must succeed for an in-scope admin, got %', v_res;
+    RAISE EXCEPTION '813 C4: force-cancel must succeed for an in-scope admin, got %', v_res;
   END IF;
   PERFORM pg_temp.as_super();
 
   IF (SELECT status FROM public.orders WHERE id=ord1) <> 'cancelled' THEN
-    RAISE EXCEPTION '792 C4: the order must be cancelled';
+    RAISE EXCEPTION '813 C4: the order must be cancelled';
   END IF;
   IF (SELECT status FROM public.rides WHERE id=ride1) <> 'cancelled' THEN
-    RAISE EXCEPTION '792 C4: the linked ride must be cancelled by the finalizer';
+    RAISE EXCEPTION '813 C4: the linked ride must be cancelled by the finalizer';
   END IF;
   SELECT count(*) INTO v_cnt FROM public.audit_log
    WHERE action='ORDER_FORCE_CANCEL' AND resource='order' AND resource_id=ord1::text
      AND actor=ac AND reason='العميل اشتكى من تأخير'
      AND (after ? 'refunded') AND (after ? 'restocked') AND (after ? 'ride_status');
   IF v_cnt <> 1 THEN
-    RAISE EXCEPTION '792 C4: exactly one audit row with the admin, the reason and the finalizer outcome was expected, got %', v_cnt;
+    RAISE EXCEPTION '813 C4: exactly one audit row with the admin, the reason and the finalizer outcome was expected, got %', v_cnt;
   END IF;
 
   -- ===================== R. admin_reassign_order_delivery =====================
   PERFORM pg_temp.as_user(ac);
   v_res := public.admin_reassign_order_delivery(ord3, d2, '');
   IF (v_res ->> 'code') <> 'MISSING_REASON' THEN
-    RAISE EXCEPTION '792 R1: a blank reason must be MISSING_REASON, got %', v_res;
+    RAISE EXCEPTION '813 R1: a blank reason must be MISSING_REASON, got %', v_res;
   END IF;
   PERFORM pg_temp.as_super();
 
   PERFORM pg_temp.as_user(av);
   v_res := public.admin_reassign_order_delivery(ord3, d2, 'بدون صلاحية');
   IF (v_res ->> 'code') <> 'FORBIDDEN' THEN
-    RAISE EXCEPTION '792 R2: an admin without DISPATCH_MANUAL must be FORBIDDEN, got %', v_res;
+    RAISE EXCEPTION '813 R2: an admin without DISPATCH_MANUAL must be FORBIDDEN, got %', v_res;
   END IF;
   PERFORM pg_temp.as_super();
 
   PERFORM pg_temp.as_user(ac);
   v_res := public.admin_reassign_order_delivery(ord4, d2, 'توصيل مكتمل');
   IF (v_res ->> 'code') <> 'RIDE_TERMINAL' THEN
-    RAISE EXCEPTION '792 R3: a completed ride must be RIDE_TERMINAL, got %', v_res;
+    RAISE EXCEPTION '813 R3: a completed ride must be RIDE_TERMINAL, got %', v_res;
   END IF;
   v_res := public.admin_reassign_order_delivery(ord3, d1, 'نفس الكابتن');
   IF (v_res ->> 'code') <> 'SAME_DRIVER' THEN
-    RAISE EXCEPTION '792 R4: reassigning to the same captain must be SAME_DRIVER, got %', v_res;
+    RAISE EXCEPTION '813 R4: reassigning to the same captain must be SAME_DRIVER, got %', v_res;
   END IF;
   PERFORM pg_temp.as_super();
 
   PERFORM pg_temp.as_user(ac);
   v_res := public.admin_reassign_order_delivery(ord3, d2, 'الكابتن الأول تعب');
   IF (v_res ->> 'ok')::boolean IS NOT TRUE THEN
-    RAISE EXCEPTION '792 R5: reassign must succeed, got %', v_res;
+    RAISE EXCEPTION '813 R5: reassign must succeed, got %', v_res;
   END IF;
   PERFORM pg_temp.as_super();
 
   IF (SELECT driver_id FROM public.rides WHERE id=ride3) <> d2 THEN
-    RAISE EXCEPTION '792 R5: the ride must carry the new captain';
+    RAISE EXCEPTION '813 R5: the ride must carry the new captain';
   END IF;
   IF (SELECT status FROM public.rides WHERE id=ride3) <> 'matched' THEN
-    RAISE EXCEPTION '792 R5: the ride must be matched after reassign';
+    RAISE EXCEPTION '813 R5: the ride must be matched after reassign';
   END IF;
   IF (SELECT driver_id FROM public.orders WHERE id=ord3) <> d2 THEN
-    RAISE EXCEPTION '792 R5: sync_linked_delivery_order must copy the captain onto the order';
+    RAISE EXCEPTION '813 R5: sync_linked_delivery_order must copy the captain onto the order';
   END IF;
   SELECT count(*) INTO v_cnt FROM public.notifications
    WHERE data ->> 'order_id' = ord3::text
      AND data ->> 'event' IN ('order_reassigned_away','order_reassigned_to');
   IF v_cnt <> 2 THEN
-    RAISE EXCEPTION '792 R5: both captains must be notified, got % rows', v_cnt;
+    RAISE EXCEPTION '813 R5: both captains must be notified, got % rows', v_cnt;
   END IF;
   SELECT count(*) INTO v_cnt FROM public.audit_log
    WHERE action='ORDER_REASSIGN' AND resource='order' AND resource_id=ord3::text
      AND actor=ac AND reason='الكابتن الأول تعب';
   IF v_cnt <> 1 THEN
-    RAISE EXCEPTION '792 R5: exactly one reassign audit row expected, got %', v_cnt;
+    RAISE EXCEPTION '813 R5: exactly one reassign audit row expected, got %', v_cnt;
   END IF;
 
   -- ===================== W. the owner passes everything =====================
   PERFORM pg_temp.as_user(o);
   v_res := public.admin_force_cancel_order(ord5, 'قرار المالك');
   IF (v_res ->> 'ok')::boolean IS NOT TRUE THEN
-    RAISE EXCEPTION '792 W1: the owner must force-cancel without any grant, got %', v_res;
+    RAISE EXCEPTION '813 W1: the owner must force-cancel without any grant, got %', v_res;
   END IF;
   PERFORM pg_temp.as_super();
 
   PERFORM pg_temp.as_user(o);
   v_res := public.admin_order_list();
   IF (v_res ->> 'ok')::boolean IS NOT TRUE THEN
-    RAISE EXCEPTION '792 W2: the owner must list orders, got %', v_res;
+    RAISE EXCEPTION '813 W2: the owner must list orders, got %', v_res;
   END IF;
   PERFORM pg_temp.as_super();
 
-  RAISE NOTICE '792 admin order recovery: all assertions passed';
+  RAISE NOTICE '813 admin order recovery: all assertions passed';
 END $$;
 
 ROLLBACK;

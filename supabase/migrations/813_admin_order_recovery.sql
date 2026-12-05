@@ -1,10 +1,15 @@
--- 792: admin order recovery. Workstream E (791) from the admin audit: an admin
+-- 813: admin order recovery. Workstream E (791) from the admin audit: an admin
 -- could not list or open an order, could not force-cancel one with a recorded
 -- reason, could not reassign a stuck delivery, and could not see the offers on
 -- a delivery (three live 'offered' rows read as 0 for an admin).
 --
--- Numbered 792, not 791: the DB keeper has 790 and 791 registered for the
--- staging chain, and a second 791 would collide. The workstream is E (791).
+-- Numbered 813, not 791. The highest migration on master is 757; across all
+-- open PR branches the highest was 812 (origin/r4-m08), with 811
+-- (r4-cap14), 809 (w771-order-branch-default), 808 (r4-adm07), 807
+-- (w807-notification-failure-record), 806 (feat/806-cancel-refusal) and 805
+-- (w805-withdrawal-region-gate, feat/captain-carry-cap) also checked. 790/791
+-- are claimed by the keeper's staging chain and 792 by the notifications stack.
+-- The workstream is E (791).
 --
 -- What already exists and is deliberately reused, not rebuilt:
 --   * cancel_order (503_admin_order_hardening.sql:95) already authorizes an

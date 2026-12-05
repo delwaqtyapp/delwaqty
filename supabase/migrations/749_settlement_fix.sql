@@ -3090,8 +3090,6 @@ DECLARE
   -- his commission is the 7% wallet deduction at the QR scan
   -- (captain_confirm_remittance_qr → _dwallet_post). The platform_commissions
   -- recorded rows above keep being written for accounting.$q$;
-BEGIN
-  v_def := pg_get_functiondef('public._record_delivery_earnings(uuid)'::regprocedure);
   -- Round 3 (verifier finding 4): the delivery-time order_driver row used
   -- get_commission_rate, the 590 single source, so a governorate or per-captain
   -- rate never reached the accounting row while the QR debit (which already
@@ -3105,6 +3103,8 @@ BEGIN
   IF v_rate IS NULL THEN
     RAISE EXCEPTION 'COMMISSION_RATE_MISSING driver/% USING ERRCODE = ''P0001''', v_driver_uid;
   END IF;$q$;
+BEGIN
+  v_def := pg_get_functiondef('public._record_delivery_earnings(uuid)'::regprocedure);
   IF position('749: fixed 3h remittance window' in v_def) > 0 THEN
     RAISE NOTICE '749: _record_delivery_earnings already patched';
     RETURN;

@@ -11,6 +11,7 @@ import 'package:delwaqty/shared/widgets/premium_empty_state.dart';
 import 'package:delwaqty/shared/widgets/app_loader.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/pages/cashier_license_page.dart';
 import 'package:delwaqty/features/admin/presentation/pages/merchant_delivery_policy_dialog.dart';
+import 'package:delwaqty/features/admin/financial/presentation/providers/admin_financial_providers.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
 
@@ -35,6 +36,8 @@ class _AdminMerchantsPageState extends ConsumerState<AdminMerchantsPage> {
       status: _status,
     );
     final merchantsAsync = ref.watch(adminMerchantsProvider(query));
+    // 726: demo-shop marking and purging are owner-only (server-enforced).
+    final isOwner = ref.watch(adminIsOwnerProvider).value ?? false;
 
     return Scaffold(
       appBar: AppBar(
@@ -190,6 +193,11 @@ class _AdminMerchantsPageState extends ConsumerState<AdminMerchantsPage> {
                         },
                         onDeleteMerchant: () =>
                             _confirmDeleteMerchant(context, ref, merchant),
+                        isOwner: isOwner,
+                        onToggleDemo: () =>
+                            _toggleDemoMerchant(context, ref, merchant),
+                        onPurgeDemo: () =>
+                            _confirmPurgeDemoMerchant(context, ref, merchant),
                       ),
                     );
                   },
@@ -408,6 +416,95 @@ class _AdminMerchantsPageState extends ConsumerState<AdminMerchantsPage> {
     }
   }
 
+  Future<void> _toggleDemoMerchant(
+    BuildContext context,
+    WidgetRef ref,
+    Map<String, dynamic> merchant,
+  ) async {
+    final l10n = AppLocalizations.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    final isDemo = merchant['is_demo'] == true;
+    final result = await ref
+        .read(adminServiceProvider)
+        .setMerchantDemo(merchant['id'] as String, !isDemo);
+    ref.invalidate(adminMerchantsProvider);
+    messenger.showTrackedSnackBar(
+      SnackBar(
+        content: Text(
+          result['ok'] == true
+              ? (isDemo ? l10n.demoShopUnmarked : l10n.demoShopMarked)
+              : l10n.error,
+        ),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
+
+  Future<void> _confirmPurgeDemoMerchant(
+    BuildContext context,
+    WidgetRef ref,
+    Map<String, dynamic> merchant,
+  ) async {
+    final l10n = AppLocalizations.of(context);
+    final merchantName = merchant['name'] as String? ?? '';
+    final messenger = ScaffoldMessenger.of(context);
+    var typed = '';
+
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: Text('${l10n.purgeDemoShop} — $merchantName'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(l10n.purgeDemoShopConfirm),
+              const SizedBox(height: 16),
+              TextField(
+                decoration: InputDecoration(
+                  hintText: l10n.purgeDemoShopTypeName,
+                  border: const OutlineInputBorder(),
+                ),
+                onChanged: (v) => setDialogState(() => typed = v),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: Text(l10n.cancel),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: Theme.of(ctx).colorScheme.error,
+              ),
+              onPressed: typed.trim() == merchantName
+                  ? () => Navigator.pop(ctx, true)
+                  : null,
+              child: Text(l10n.purgeDemoShop),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (ok != true) return;
+
+    final result = await ref
+        .read(adminServiceProvider)
+        .purgeDemoMerchant(merchant['id'] as String, typed.trim());
+    ref.invalidate(adminMerchantsProvider);
+    ref.invalidate(adminPendingMerchantsCountProvider);
+    messenger.showTrackedSnackBar(
+      SnackBar(
+        content: Text(
+          result['ok'] == true ? l10n.demoShopPurged : l10n.demoShopPurgeFailed,
+        ),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
+
   Future<void> _confirmDeleteMerchant(
     BuildContext context,
     WidgetRef ref,
@@ -462,6 +559,9 @@ class _MerchantTile extends StatelessWidget {
     required this.onCashierLicense,
     required this.onDeliveryPolicy,
     required this.onDeleteMerchant,
+    required this.isOwner,
+    required this.onToggleDemo,
+    required this.onPurgeDemo,
   });
 
   final Map<String, dynamic> merchant;
@@ -471,6 +571,10 @@ class _MerchantTile extends StatelessWidget {
   final VoidCallback onCashierLicense;
   final VoidCallback onDeliveryPolicy;
   final VoidCallback onDeleteMerchant;
+  // 726: demo marking and purging are owner-only (server-enforced).
+  final bool isOwner;
+  final VoidCallback onToggleDemo;
+  final VoidCallback onPurgeDemo;
 
   @override
   Widget build(BuildContext context) {
@@ -479,6 +583,7 @@ class _MerchantTile extends StatelessWidget {
     final type = merchant['type'] as String? ?? '';
     final status = merchant['status'] as String? ?? 'pending';
     final isVerified = status == 'verified';
+    final isDemo = merchant['is_demo'] == true;
 
     final statusLabel = switch (status) {
       'verified' => l10n.verified,
@@ -513,6 +618,24 @@ class _MerchantTile extends StatelessWidget {
                 spacing: 4,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
+                  if (isDemo)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppColors.warningLight.withValues(alpha: 0.1),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(
+                        l10n.demoShop,
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: AppColors.warningLight,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
                   Container(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 8,
@@ -542,6 +665,10 @@ class _MerchantTile extends StatelessWidget {
                         onCashierLicense();
                       } else if (value == '__delivery') {
                         onDeliveryPolicy();
+                      } else if (value == '__demo') {
+                        onToggleDemo();
+                      } else if (value == '__purge') {
+                        onPurgeDemo();
                       } else if (value == '__delete') {
                         onDeleteMerchant();
                       } else {
@@ -577,6 +704,23 @@ class _MerchantTile extends StatelessWidget {
                         value: '__delivery',
                         child: Text(l10n.merchantDeliveryPolicyTitle),
                       ),
+                      if (isOwner)
+                        PopupMenuItem(
+                          value: '__demo',
+                          child: Text(
+                            isDemo ? l10n.unmarkDemoShop : l10n.markDemoShop,
+                          ),
+                        ),
+                      if (isOwner && isDemo)
+                        PopupMenuItem(
+                          value: '__purge',
+                          child: Text(
+                            l10n.purgeDemoShop,
+                            style: TextStyle(
+                              color: Theme.of(context).colorScheme.error,
+                            ),
+                          ),
+                        ),
                       PopupMenuItem(
                         value: '__delete',
                         child: Text(

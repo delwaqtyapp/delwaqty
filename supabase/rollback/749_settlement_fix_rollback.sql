@@ -109,6 +109,10 @@ DROP TRIGGER IF EXISTS ab_order_driver_insurance_reserve ON public.orders;
 -- ============================================================
 -- Section 2 — drop the 749 tables
 -- ============================================================
+-- The one 749 view goes before the table it reads: DROP TABLE would fail on
+-- the dependency, and a rollback that stops halfway is worse than one that
+-- was never run.
+DROP VIEW IF EXISTS public.driver_insurance_shortfall_daily;
 
 DROP TABLE IF EXISTS public.settlement_requests;
 DROP TABLE IF EXISTS public.grace_periods;
@@ -126,6 +130,9 @@ DROP TABLE IF EXISTS public.merchant_insurance_accounts;
 DROP TABLE IF EXISTS public.driver_insurance_withdrawals;
 DROP TABLE IF EXISTS public.driver_insurance_topups;
 DROP TABLE IF EXISTS public.driver_insurance_reservations;
+-- The countable record of uncovered assignments (owner ruling 2026-12-05):
+-- one row per (order, arm), written by the reservation trigger before it warns.
+DROP TABLE IF EXISTS public.driver_insurance_shortfall_events;
 DROP TABLE IF EXISTS public.driver_insurance_ledger;
 DROP TABLE IF EXISTS public.driver_insurance_accounts;
 DROP TABLE IF EXISTS public.driver_wallet_notices;

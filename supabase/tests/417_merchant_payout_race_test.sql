@@ -23,6 +23,13 @@ BEGIN
     ON CONFLICT(id) DO UPDATE SET role = EXCLUDED.role;
   INSERT INTO public.admin_management(admin_id,supervisor_id,is_active) VALUES (adm,u4,true);
   INSERT INTO public.admin_region_assignments(admin_id,region_id,scope) VALUES (adm,v_root,'descendants');
+  -- 557 puts has_permission('FINANCIAL_SETTLEMENT_APPROVE') in front of the
+  -- payout decision; without the grant the RPC answers FORBIDDEN before it
+  -- reaches any of the guards this test is about, and the NULL-decision case
+  -- failed with a message that read like the guard was missing. FINANCIAL_
+  -- SETTLEMENT_APPROVE is in the permission vocabulary (477:81) and in the
+  -- admin panel's catalog, so this is a real grant, not a dead code.
+  PERFORM public.grant_admin_permission(adm, 'FINANCIAL_SETTLEMENT_APPROVE', v_root);
   INSERT INTO public.merchants(id,owner_user_id,name,type) VALUES
     (m1,u1,'417-a','grocery'),(m2a,u2,'417-b1','grocery'),(m2b,u2,'417-b2','grocery'),(m3,u3,'417-c','grocery');
   INSERT INTO public.merchant_ledger(merchant_id,entry_type,amount,description) VALUES

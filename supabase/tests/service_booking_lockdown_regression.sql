@@ -77,6 +77,17 @@ BEGIN
   EXCEPTION WHEN OTHERS THEN v_blocked := true; END;
   IF NOT v_blocked THEN RAISE EXCEPTION 'provider completed booking directly'; END IF;
 
+  -- 397's insert trigger normalises every new booking to 'pending', so the
+  -- provider path is pending -> confirmed -> inProgress -> completed. Jumping
+  -- straight to completed is INVALID_TRANSITION by design (803:600-610).
+  SELECT public.update_service_booking_status(b, 'confirmed') INTO v_res;
+  IF NOT (v_res->>'ok')::boolean THEN
+    RAISE EXCEPTION 'provider confirm via RPC refused: %', v_res;
+  END IF;
+  SELECT public.update_service_booking_status(b, 'inProgress') INTO v_res;
+  IF NOT (v_res->>'ok')::boolean THEN
+    RAISE EXCEPTION 'provider inProgress via RPC refused: %', v_res;
+  END IF;
   SELECT public.update_service_booking_status(b, 'completed') INTO v_res;
   IF NOT (v_res->>'ok')::boolean THEN
     RAISE EXCEPTION 'provider completion via RPC refused: %', v_res;

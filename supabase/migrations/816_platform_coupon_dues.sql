@@ -1,0 +1,262 @@
+-- 816 — the platform's coupon debt is recorded at completion, and paid at the
+-- next settlement moment.
+--
+-- REQUIRES 800 (and therefore 749). 800 replaces 772 rather than stacking on it;
+-- this file is written against the body 749 + 800 leave behind, and it refuses
+-- to run if 800 is not applied.
+--
+-- THE GAP THIS CLOSES
+-- A platform-funded coupon is paid to the shop in exactly one place today:
+-- inside _749_post_remittance_commissions, at the QR-scan remittance of an
+-- order that has a goods obligation. An order whose platform coupon covers the
+-- whole subtotal has a goods obligation of zero, so _record_order_settlement
+-- creates no obligation row (595: IF v_goods > 0), the remittance loop never
+-- reaches that order, and the shop eats the entire coupon. Nothing anywhere
+-- recorded that the platform owed it. That is the bug: not a wrong number, an
+-- obligation that was never written down.
+--
+-- WHAT THIS DOES
+-- 1. platform_coupon_dues: one row per order at completion, the platform's debt
+--    to that shop. It moves no balance. It is created whether or not the order
+--    will ever reach a remittance, so the debt is visible from the moment the
+--    order is complete.
+-- 2. _816_pay_platform_coupon_dues(merchant): pays every unsettled due for that
+--    merchant. It does not re-implement the arithmetic: it calls
+--    _749_post_remittance_commissions with a goods total of 0, which after 800
+--    is the same rate resolution, the same commission base (0 + platform
+--    coupon), the same _mwallet_post debit and the same _merchant_cash_credit
+--    as the QR-scan path. One arithmetic, two entry points.
+-- 3. The payment moment: an AFTER INSERT trigger on merchant_cash_ledger. Any
+--    money landing in the shop's goods ledger (a remittance, a payout, an
+--    adjustment) pays the pending dues for that merchant first. The sweep's own
+--    inserts fire at trigger depth 2 and are ignored, so there is no recursion.
+-- 4. Idempotency: the due row is unique on order_id; the credit row is unique
+--    on (order_id, kind) in merchant_cash_ledger, the index that already exists;
+--    settled_at is stamped only when the credit row is actually present. The
+--    remittance path and the sweep cannot both pay the same order, whichever
+--    runs first.
+--
+-- OWNER DECISION 2026-12-05 (do not reopen): the platform charges the merchant's
+-- commission rate on the coupon it funded, the same base 800 uses for an order
+-- that has goods. The reason is consistency, not revenue: the same coupon must
+-- not be commissioned on an order with goods and free on an order without. So
+-- the shop receives the gross coupon less the merchant's rate on it, and the
+-- due row stores the GROSS so the arithmetic stays readable row by row.
+--
+-- ANCHOR PROOF for the _record_order_settlement patch below. The anchor is the
+-- last two lines of the function body, the closing comment line of the block
+-- 749 itself writes in place of the removed commission obligation, followed by
+-- the function's final END;. I rebuilt both worlds from the constants in the
+-- files (595's body, then 749's five replaces, then 800's replaces, each
+-- matching exactly once) and counted the anchor: exactly 1 in the 749-only body
+-- and exactly 1 in the 749+800 body. Because the anchor is 749's own text, a
+-- database without 749 fails loudly here instead of writing a due row in the
+-- wrong place. No migration pins the post-749 prosrc md5 of this function
+-- (checked across 636, 659, 662, 681, 793, 803), so this patch breaks no pin.
+--
+-- No top-level BEGIN/COMMIT.
+
+-- ─── 0. preconditions: 800 must be here ────────────────────────────────────
+DO $pre$
+BEGIN
+  IF to_regprocedure('public._order_platform_coupon(uuid)') IS NULL THEN
+    RAISE EXCEPTION '816: _order_platform_coupon is missing — 800 must be applied before 816';
+  END IF;
+  IF to_regprocedure('public._749_post_remittance_commissions(uuid,uuid,uuid,numeric)') IS NULL THEN
+    RAISE EXCEPTION '816: _749_post_remittance_commissions is missing — 749 must be applied before 816';
+  END IF;
+  IF to_regprocedure('public._record_order_settlement(uuid)') IS NULL THEN
+    RAISE EXCEPTION '816: _record_order_settlement is missing';
+  END IF;
+END
+$pre$;
+
+-- ─── 1. the debt, written at completion ────────────────────────────────────
+CREATE TABLE IF NOT EXISTS public.platform_coupon_dues (
+  order_id uuid PRIMARY KEY REFERENCES public.orders(id) ON DELETE CASCADE,
+  merchant_id uuid NOT NULL REFERENCES public.merchants(id),
+  gross_amount numeric(12,2) NOT NULL CHECK (gross_amount > 0),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  settled_at timestamptz,
+  settled_ledger_id bigint
+);
+CREATE INDEX IF NOT EXISTS platform_coupon_dues_open_idx
+  ON public.platform_coupon_dues (merchant_id, created_at) WHERE settled_at IS NULL;
+REVOKE ALL ON TABLE public.platform_coupon_dues FROM PUBLIC, anon, authenticated;
+ALTER TABLE public.platform_coupon_dues ENABLE ROW LEVEL SECURITY;
+
+-- ─── 2. paying them ────────────────────────────────────────────────────────
+CREATE OR REPLACE FUNCTION public._816_pay_platform_coupon_dues(p_merchant uuid)
+ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  r RECORD; v_ledger bigint; v_paid integer := 0; v_left integer := 0;
+BEGIN
+  IF p_merchant IS NULL THEN
+    RETURN jsonb_build_object('ok', true, 'paid', 0, 'pending', 0);
+  END IF;
+  FOR r IN
+    SELECT d.order_id, d.gross_amount, o.driver_id
+      FROM public.platform_coupon_dues d
+      JOIN public.orders o ON o.id = d.order_id
+     WHERE d.merchant_id = p_merchant AND d.settled_at IS NULL
+     ORDER BY d.created_at
+  LOOP
+    -- The same call the QR-scan path makes, with the goods total the captain
+    -- actually collected: zero. 800 prices the merchant base as
+    -- 0 + platform coupon and posts both rows, and both writers are idempotent
+    -- per (order, kind), so a due the remittance path already paid is a no-op
+    -- here and simply gets stamped.
+    PERFORM public._749_post_remittance_commissions(r.driver_id, p_merchant, r.order_id, 0);
+    SELECT id INTO v_ledger
+      FROM public.merchant_cash_ledger
+     WHERE merchant_id = p_merchant AND order_id = r.order_id AND kind = 'platform_coupon'
+     LIMIT 1;
+    IF v_ledger IS NOT NULL THEN
+      UPDATE public.platform_coupon_dues
+         SET settled_at = now(), settled_ledger_id = v_ledger
+       WHERE order_id = r.order_id AND settled_at IS NULL;
+      v_paid := v_paid + 1;
+    ELSE
+      v_left := v_left + 1;
+    END IF;
+  END LOOP;
+  RETURN jsonb_build_object('ok', true, 'paid', v_paid, 'pending', v_left);
+END;
+$function$;
+REVOKE ALL ON FUNCTION public._816_pay_platform_coupon_dues(uuid) FROM PUBLIC, anon, authenticated;
+
+-- ─── 3. the payment moment: any money landing in the shop's goods ledger ───
+CREATE OR REPLACE FUNCTION public._816_trg_pay_coupon_dues()
+ RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+BEGIN
+  -- Depth 1 is the real insert; the sweep's own rows fire at depth 2 and are
+  -- ignored, so paying a due can never recurse into paying itself.
+  IF pg_trigger_depth() = 1 AND NEW.merchant_id IS NOT NULL THEN
+    PERFORM public._816_pay_platform_coupon_dues(NEW.merchant_id);
+  END IF;
+  RETURN NULL;
+END;
+$function$;
+REVOKE ALL ON FUNCTION public._816_trg_pay_coupon_dues() FROM PUBLIC, anon, authenticated;
+
+DROP TRIGGER IF EXISTS merchant_cash_ledger_pay_coupon_dues ON public.merchant_cash_ledger;
+CREATE TRIGGER merchant_cash_ledger_pay_coupon_dues
+  AFTER INSERT ON public.merchant_cash_ledger
+  FOR EACH ROW EXECUTE FUNCTION public._816_trg_pay_coupon_dues();
+
+-- ─── 4. the due row, written inside the completion path ────────────────────
+-- Anchored on 749's own closing comment line plus the function's final END;
+-- (see ANCHOR PROOF above). Exactly once in the 749 body and in the 749+800 body.
+DO $p_due$
+DECLARE
+  v_def text; v_new text;
+  v_a constant text := $q$  -- recorded rows above keep being written for accounting.
+END;$q$;
+  v_r constant text := $q$  -- recorded rows above keep being written for accounting.
+
+  -- 816: the platform's coupon debt to the shop is written HERE, at completion,
+  -- not only at a remittance that a zero-goods order never reaches. No balance
+  -- moves: this row is the obligation, and _816_pay_platform_coupon_dues pays it
+  -- at the merchant's next settlement moment. ON CONFLICT makes it once per
+  -- order however many times the settlement path runs (708's cash replay).
+  IF COALESCE(public._order_platform_coupon(p_order_id), 0) > 0 THEN
+    INSERT INTO public.platform_coupon_dues (order_id, merchant_id, gross_amount)
+    SELECT o.id, o.merchant_id, public._order_platform_coupon(o.id)
+      FROM public.orders o
+     WHERE o.id = p_order_id AND o.merchant_id IS NOT NULL
+    ON CONFLICT (order_id) DO NOTHING;
+  END IF;
+END;$q$;
+BEGIN
+  v_def := pg_get_functiondef('public._record_order_settlement(uuid)'::regprocedure);
+  IF position('816: the platform''s coupon debt to the shop is written HERE' in v_def) > 0 THEN
+    RAISE NOTICE '816: _record_order_settlement already carries the due-row write';
+    RETURN;
+  END IF;
+  IF (length(v_def) - length(replace(v_def, v_a, ''))) / length(v_a) <> 1 THEN
+    RAISE EXCEPTION '816: _record_order_settlement anchor (749 tail comment + END) not found exactly once — is 749 applied?';
+  END IF;
+  v_new := replace(v_def, v_a, v_r);
+  EXECUTE v_new;
+  IF position('816: the platform''s coupon debt to the shop is written HERE'
+              in pg_get_functiondef('public._record_order_settlement(uuid)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '816: the due-row write did not land in _record_order_settlement';
+  END IF;
+END
+$p_due$;
+
+-- ─── 5. the sweep may pass a zero goods total ──────────────────────────────
+-- _749_post_remittance_commissions returns early when p_goods_total <= 0, which
+-- is precisely why a fully discounted order never reaches the coupon credit. The
+-- guard becomes < 0 so the sweep can call it with the zero the captain really
+-- collected. Every existing caller passes a positive obligation amount, so
+-- nothing else changes behaviour; the merchant legs then price the platform
+-- coupon through 800's v_m_base exactly as they do at a scan.
+DO $p_zero$
+DECLARE
+  v_def text; v_new text;
+  v_a constant text := $q$  IF p_order IS NULL OR p_goods_total IS NULL OR p_goods_total <= 0 THEN$q$;
+  v_r constant text := $q$  -- 816: a zero goods total is a real settlement for a fully discounted
+  -- order; only a negative one is nonsense. See _816_pay_platform_coupon_dues.
+  IF p_order IS NULL OR p_goods_total IS NULL OR p_goods_total < 0 THEN$q$;
+BEGIN
+  v_def := pg_get_functiondef('public._749_post_remittance_commissions(uuid,uuid,uuid,numeric)'::regprocedure);
+  IF position('816: a zero goods total is a real settlement' in v_def) > 0 THEN
+    RAISE NOTICE '816: _749_post_remittance_commissions already accepts a zero goods total';
+    RETURN;
+  END IF;
+  IF (length(v_def) - length(replace(v_def, v_a, ''))) / length(v_a) <> 1 THEN
+    RAISE EXCEPTION '816: zero-goods guard anchor not found exactly once in _749_post_remittance_commissions';
+  END IF;
+  v_new := replace(v_def, v_a, v_r);
+  EXECUTE v_new;
+  IF position('816: a zero goods total is a real settlement'
+              in pg_get_functiondef('public._749_post_remittance_commissions(uuid,uuid,uuid,numeric)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '816: the zero-goods guard patch did not land';
+  END IF;
+END
+$p_zero$;
+
+-- ─── 6. postchecks ─────────────────────────────────────────────────────────
+DO $post$
+DECLARE v_n integer; v_def text;
+BEGIN
+  IF to_regclass('public.platform_coupon_dues') IS NULL THEN
+    RAISE EXCEPTION '816 postcheck: platform_coupon_dues is missing';
+  END IF;
+
+  SELECT count(*) INTO v_n FROM pg_trigger
+   WHERE tgrelid = 'public.merchant_cash_ledger'::regclass
+     AND tgname = 'merchant_cash_ledger_pay_coupon_dues' AND NOT tgisinternal;
+  IF v_n <> 1 THEN
+    RAISE EXCEPTION '816 postcheck: the payment trigger is missing on merchant_cash_ledger';
+  END IF;
+
+  v_def := pg_get_functiondef('public._record_order_settlement(uuid)'::regprocedure);
+  IF position('816: the platform''s coupon debt to the shop is written HERE' in v_def) = 0 THEN
+    RAISE EXCEPTION '816 postcheck: the completion path does not write the due row';
+  END IF;
+  IF position('800: a coupon is money' in v_def) = 0 THEN
+    RAISE EXCEPTION '816 postcheck: 800 is not applied to _record_order_settlement';
+  END IF;
+
+  v_def := pg_get_functiondef('public._749_post_remittance_commissions(uuid,uuid,uuid,numeric)'::regprocedure);
+  IF position('816: a zero goods total is a real settlement' in v_def) = 0 THEN
+    RAISE EXCEPTION '816 postcheck: the zero-goods guard is unchanged';
+  END IF;
+  IF position('800: the captain''s base' in v_def) = 0 THEN
+    RAISE EXCEPTION '816 postcheck: 800 is not applied to _749_post_remittance_commissions';
+  END IF;
+
+  IF has_function_privilege('authenticated', 'public._816_pay_platform_coupon_dues(uuid)', 'EXECUTE') THEN
+    RAISE EXCEPTION '816 postcheck: authenticated can call the sweep directly';
+  END IF;
+  IF has_table_privilege('authenticated', 'public.platform_coupon_dues', 'SELECT') THEN
+    RAISE EXCEPTION '816 postcheck: authenticated can read the dues table';
+  END IF;
+END
+$post$;

@@ -1,4 +1,4 @@
--- Run after 688. Fixtures rolled back.
+-- Run after 811. Fixtures rolled back.
 -- Verifies (R4-CAP-14):
 --   A. a 'trip' earnings row bumps total_trips and (for a delivery)
 --      total_deliveries;
@@ -9,7 +9,7 @@
 --   D. the 413 guard still blocks a direct counter write from an
 --      authenticated non-admin (the engine owns the counters).
 --
--- The backfill itself is not re-tested here: it ran when 688 was
+-- The backfill itself is not re-tested here: it ran when 811 was
 -- applied, before these fixtures existed. Its rule (completed rides,
 -- deliveries = service_type != 'ride') is the same rule the trigger
 -- applies per row, covered by A and B.
@@ -43,7 +43,7 @@ BEGIN
     VALUES (d1,r1,'trip',13.95,'688 delivery');
   SELECT total_trips, total_deliveries INTO v_trips, v_del FROM public.drivers WHERE id = d1;
   IF v_trips <> 1 OR v_del <> 1 THEN
-    RAISE EXCEPTION '688 A: delivery trip must give trips=1 deliveries=1, got %/%', v_trips, v_del;
+    RAISE EXCEPTION '811 A: delivery trip must give trips=1 deliveries=1, got %/%', v_trips, v_del;
   END IF;
 
   -- B: a passenger ride bumps trips only.
@@ -51,7 +51,7 @@ BEGIN
     VALUES (d1,r2,'trip',18.60,'688 ride');
   SELECT total_trips, total_deliveries INTO v_trips, v_del FROM public.drivers WHERE id = d1;
   IF v_trips <> 2 OR v_del <> 1 THEN
-    RAISE EXCEPTION '688 B: passenger ride must give trips=2 deliveries=1, got %/%', v_trips, v_del;
+    RAISE EXCEPTION '811 B: passenger ride must give trips=2 deliveries=1, got %/%', v_trips, v_del;
   END IF;
 
   -- C: a withdrawal and a ride-less trip row move nothing.
@@ -61,7 +61,7 @@ BEGIN
     VALUES (d1,NULL,'trip',5,'688 ride-less');
   SELECT total_trips, total_deliveries INTO v_trips, v_del FROM public.drivers WHERE id = d1;
   IF v_trips <> 2 OR v_del <> 1 THEN
-    RAISE EXCEPTION '688 C: non-trip / ride-less rows must not move the counters, got %/%', v_trips, v_del;
+    RAISE EXCEPTION '811 C: non-trip / ride-less rows must not move the counters, got %/%', v_trips, v_del;
   END IF;
 
   -- D: the 413 guard still blocks a direct counter write.
@@ -72,7 +72,7 @@ BEGIN
     UPDATE public.drivers SET total_trips = 99 WHERE id = d1;
   EXCEPTION WHEN OTHERS THEN v_txt := SQLERRM; END;
   IF v_txt IS NULL OR v_txt NOT LIKE '%managed by the trip engine%' THEN
-    RAISE EXCEPTION '688 D: direct counter write must be blocked, got %', v_txt;
+    RAISE EXCEPTION '811 D: direct counter write must be blocked, got %', v_txt;
   END IF;
   PERFORM set_config('role','none',true);
 END $$;

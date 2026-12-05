@@ -1,8 +1,8 @@
--- Rollback for 688: the trip-counter trigger and its function are dropped.
+-- Rollback for 811: the trip-counter trigger and its function are dropped.
 --
 -- The backfill is NOT reversed: the counters keep the values the backfill
 -- computed (completed rides are the truth), they just stop moving on new
--- trips — which is the pre-688 behaviour for new trips. Resetting them to
+-- trips — which is the pre-811 behaviour for new trips. Resetting them to
 -- 0 would destroy the corrected history. Run as the migration owner
 -- (postgres). No top-level BEGIN/COMMIT.
 

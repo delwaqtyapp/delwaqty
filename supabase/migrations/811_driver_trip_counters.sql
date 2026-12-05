@@ -1,4 +1,4 @@
--- 688 (R4-CAP-14): the trips counter moves when a trip is earned.
+-- 811 (R4-CAP-14): the trips counter moves when a trip is earned.
 --
 -- Live hole, proven on prod 2026-12-04 (Round 4, captain team):
 -- drivers.total_trips / total_deliveries stay 0 despite successful
@@ -28,7 +28,10 @@
 --
 -- No top-level BEGIN/COMMIT: the applier owns the transaction.
 -- Apply order: after 686. Rollback:
--- supabase/rollback/688_driver_trip_counters_rollback.sql.
+-- supabase/rollback/811_driver_trip_counters_rollback.sql.
+--
+-- Number: renumbered 688 -> 811. 688 belongs to #549 (delegable gates);
+-- 811 is the next free number above 807.
 
 CREATE OR REPLACE FUNCTION public._bump_driver_trip_counters()
  RETURNS trigger

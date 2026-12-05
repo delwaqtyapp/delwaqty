@@ -2703,9 +2703,6 @@ class AppLocalizationsAr extends AppLocalizations {
   String get seats => 'المقاعد';
 
   @override
-  String get withdrawalMethod => 'طريقة السحب';
-
-  @override
   String get minimumFareNotMet => 'الحد الأدنى للتوصيل غير مكتمل';
 
   @override

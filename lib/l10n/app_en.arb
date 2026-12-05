@@ -899,7 +899,6 @@
   "vehicleMake": "Make",
   "phoneNumber": "Phone number",
   "seats": "Seats",
-  "withdrawalMethod": "Withdrawal method",
   "minimumFareNotMet": "Minimum delivery amount not met",
   "amountExceedsBalance": "Amount exceeds balance",
   "enterAmount": "Enter amount",

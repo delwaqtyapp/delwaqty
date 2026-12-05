@@ -2719,9 +2719,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get seats => 'Seats';
 
   @override
-  String get withdrawalMethod => 'Withdrawal method';
-
-  @override
   String get minimumFareNotMet => 'Minimum delivery amount not met';
 
   @override

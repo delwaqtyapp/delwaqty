@@ -5216,12 +5216,6 @@ abstract class AppLocalizations {
   /// **'Seats'**
   String get seats;
 
-  /// No description provided for @withdrawalMethod.
-  ///
-  /// In en, this message translates to:
-  /// **'Withdrawal method'**
-  String get withdrawalMethod;
-
   /// No description provided for @minimumFareNotMet.
   ///
   /// In en, this message translates to:

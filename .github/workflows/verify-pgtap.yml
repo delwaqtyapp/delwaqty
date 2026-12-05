@@ -215,7 +215,9 @@ jobs:
           # personas the 449 and 451 suites read; a global seed step would leave
           # those rows in a database every other file shares, which is a trap for
           # the next suite someone writes. The pre-sql drops the fixture table
-          # first so a second consumer can apply it again in its own session.
+          # first so a second consumer can apply it again in its own session, and
+          # the loop runs the same pre-sql again after the test, pass or fail, so
+          # the fixture cannot outlive the last consumer either.
           declare -A prefix=(
             ["supabase/tests/449_customer_surface_hardening_test.sql"]="drop table if exists public.zz449 cascade|supabase/tests/449_seed.sql"
             ["supabase/tests/451_owner_surface_followups_test.sql"]="drop table if exists public.zz449 cascade|supabase/tests/449_seed.sql"
@@ -244,6 +246,18 @@ jobs:
               psql "$DB" -v ON_ERROR_STOP=1 -q -f "$f" > "$out" 2>&1
             fi
             rc=$?
+            # Cleanup, unconditionally: a fixture that outlives the test that made
+            # it contaminates every file after it. redteam_pgtap_negative_rls's
+            # "RLS enabled on every public table" sweep tripped over zz449 exactly
+            # that way, because the seed recreates the fixture table after the
+            # pre-sql dropped it and nothing dropped it again. The pre-sql IS the
+            # reset, so run it once more as the cleanup - and run it whether the
+            # test passed or failed, because the failing case is exactly when the
+            # fixture is left behind. Standing rule: a test that creates anything
+            # in public removes it in the same session; if it cannot, this does.
+            if [ -n "${prefix[$f]:-}" ]; then
+              psql "$DB" -q -c "${prefix[$f]%%|*}" > /dev/null 2>&1 || true
+            fi
             if [ "$rc" -ne 0 ]; then
               errored+=("$f")
               echo "ERROR $f (exit $rc)"

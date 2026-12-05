@@ -4,7 +4,11 @@
 --   * the bearer requirement, by restoring 601's 4-argument admin_review_refund
 --     and dropping the "an approved refund needs a bearer" constraint;
 --   * the 'cash_refund' obligation kind, and the refund_bearer_adjustments table
---     that recorded who bore what.
+--     that recorded who bore what;
+--   * the payout guard: the trigger and its function come off withdrawal_requests,
+--     so an approval or a transfer stops re-reading the balance again;
+--   * the trip-source check on driver_earnings, so a trip row with neither an
+--     order nor a ride is accepted again.
 --
 -- What it deliberately keeps, and why:
 --   * refund_requests.bearer and its value check. The column is additive, and
@@ -23,6 +27,11 @@
 -- No top-level BEGIN/COMMIT.
 
 -- ─── 1. the new surface first, so nothing writes to it mid-rollback ────────
+DROP TRIGGER IF EXISTS trg_793_withdrawal_balance_guard ON public.withdrawal_requests;
+DROP FUNCTION IF EXISTS public._793_withdrawal_balance_guard();
+
+ALTER TABLE public.driver_earnings DROP CONSTRAINT IF EXISTS driver_earnings_trip_has_source;
+
 DROP TABLE IF EXISTS public.refund_bearer_adjustments;
 
 -- ─── 2. the guard goes, the recorded bearer stays ─────────────────────────
@@ -137,6 +146,16 @@ BEGIN
   IF position('cash_refund' IN (SELECT pg_get_constraintdef(oid) FROM pg_constraint
                                  WHERE conname = 'driver_obligations_kind_check')) > 0 THEN
     RAISE EXCEPTION '793 rollback postcheck: driver_obligations still accepts cash_refund';
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'trg_793_withdrawal_balance_guard'
+              AND NOT tgisinternal) THEN
+    RAISE EXCEPTION '793 rollback postcheck: the withdrawal balance guard is still on withdrawal_requests';
+  END IF;
+  IF to_regprocedure('public._793_withdrawal_balance_guard()') IS NOT NULL THEN
+    RAISE EXCEPTION '793 rollback postcheck: _793_withdrawal_balance_guard still exists';
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'driver_earnings_trip_has_source') THEN
+    RAISE EXCEPTION '793 rollback postcheck: the trip-source check is still on driver_earnings';
   END IF;
 END
 $rb_final$;

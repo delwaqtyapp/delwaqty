@@ -18,7 +18,7 @@
 --   * a withdrawal that is already pending is not adjusted by a refund that
 --     lands afterwards (it still pays out), while a new one is refused.
 BEGIN;
-SELECT plan(11);
+SELECT plan(14);
 
 SELECT lives_ok($setup$
 DO $do$
@@ -283,9 +283,9 @@ BEGIN
   IF v->>'code' IS DISTINCT FROM 'OK' THEN
     RAISE EXCEPTION '793B: the refund over a pending withdrawal was answered %', v::text;
   END IF;
-  -- the pending withdrawal is NOT adjusted: it keeps its amount and its status,
-  -- so it still pays out. That is today's behaviour and this migration does not
-  -- change it; the report says so.
+  -- the pending withdrawal is NOT adjusted by the refund: it keeps its amount
+  -- and its status. What stops it paying out is the balance guard (Part C), which
+  -- is proved in the next two blocks.
   SELECT status, amount INTO st, v_amt FROM public.withdrawal_requests
    WHERE driver_id = d1 AND status = 'pending';
   IF st IS DISTINCT FROM 'pending' OR v_amt IS DISTINCT FROM 18.60 THEN
@@ -333,6 +333,87 @@ BEGIN
   END IF;
 END $do$;
 $t10$, '793B every approved refund names who bore it');
+
+SELECT lives_ok($t11$
+DO $do$
+DECLARE d1 uuid := (SELECT v FROM _793b_fx WHERE k='d1');
+  v_failed boolean := false;
+BEGIN
+  BEGIN
+    INSERT INTO public.driver_earnings (driver_id, type, amount, description)
+    VALUES (d1, 'trip', 13.95, 'no order, no ride');
+  EXCEPTION WHEN check_violation THEN
+    v_failed := true;
+  END;
+  IF NOT v_failed THEN
+    RAISE EXCEPTION '793B: a trip earning with no order and no ride was accepted';
+  END IF;
+END $do$;
+$t11$, '793B a trip earning with no order and no ride is refused');
+
+SELECT lives_ok($t12$
+DO $do$
+DECLARE d1 uuid := (SELECT v FROM _793b_fx WHERE k='d1');
+  w1 uuid; st text; v_failed boolean := false;
+BEGIN
+  SELECT id INTO w1 FROM public.withdrawal_requests WHERE driver_id = d1 AND status = 'pending';
+  IF w1 IS NULL THEN
+    RAISE EXCEPTION '793B: there is no pending withdrawal to test the approval guard with';
+  END IF;
+  -- a further reversal of the kind a captain-borne refund writes: the money this
+  -- request set aside is no longer there
+  INSERT INTO public.driver_earnings (driver_id, type, amount, description)
+  VALUES (d1, 'adjustment', -18.60, '793B: a further reversal');
+  BEGIN
+    UPDATE public.withdrawal_requests SET status = 'approved', reviewed_at = now() WHERE id = w1;
+  EXCEPTION WHEN others THEN
+    v_failed := true;
+    IF position('WITHDRAWAL_BALANCE_SHORTFALL' in SQLERRM) = 0 THEN
+      RAISE EXCEPTION '793B: the approval was refused for another reason: %', SQLERRM;
+    END IF;
+    -- the message has to carry the number the admin sentence needs
+    IF position('available now 9.30' in SQLERRM) = 0 THEN
+      RAISE EXCEPTION '793B: the refusal did not carry the available balance: %', SQLERRM;
+    END IF;
+  END;
+  IF NOT v_failed THEN
+    RAISE EXCEPTION '793B: an approval the balance no longer covers was allowed';
+  END IF;
+  SELECT status INTO st FROM public.withdrawal_requests WHERE id = w1;
+  IF st <> 'pending' THEN
+    RAISE EXCEPTION '793B: the refused approval left the request as %', st;
+  END IF;
+END $do$;
+$t12$, '793B approval is refused when the balance no longer covers it, and the request stays pending');
+
+SELECT lives_ok($t13$
+DO $do$
+DECLARE d1 uuid := (SELECT v FROM _793b_fx WHERE k='d1');
+  w2 uuid := gen_random_uuid(); st text; v_failed boolean := false;
+BEGIN
+  -- a request that was approved before the reversal
+  INSERT INTO public.withdrawal_requests (id, driver_id, amount, status, method)
+  VALUES (w2, d1, 9.30, 'approved', 'bank');
+  BEGIN
+    UPDATE public.withdrawal_requests SET status = 'paid', processed_at = now() WHERE id = w2;
+  EXCEPTION WHEN others THEN
+    v_failed := true;
+    IF position('WITHDRAWAL_BALANCE_SHORTFALL' in SQLERRM) = 0 THEN
+      RAISE EXCEPTION '793B: the transfer was refused for another reason: %', SQLERRM;
+    END IF;
+    IF position('available now 0.00' in SQLERRM) = 0 THEN
+      RAISE EXCEPTION '793B: the refusal did not carry the available balance: %', SQLERRM;
+    END IF;
+  END;
+  IF NOT v_failed THEN
+    RAISE EXCEPTION '793B: a transfer the balance no longer covers was allowed';
+  END IF;
+  SELECT status INTO st FROM public.withdrawal_requests WHERE id = w2;
+  IF st <> 'approved' THEN
+    RAISE EXCEPTION '793B: the refused transfer left the request as %', st;
+  END IF;
+END $do$;
+$t13$, '793B mark-paid is refused when the balance no longer covers it, and the request stays approved');
 
 SELECT * FROM finish();
 ROLLBACK;

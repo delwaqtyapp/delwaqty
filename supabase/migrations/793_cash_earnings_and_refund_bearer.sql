@@ -32,11 +32,26 @@
 -- obliging all 105 would make him owe it twice. With 13.95 reversed and 13.95
 -- owed, he holds 105 and owes 90 + 1.05 + 13.95 = 105, and the books close.
 --
--- Deliberately NOT changed: a withdrawal that is already pending or approved
--- when a refund lands. It keeps its amount and still pays out, because the money
--- was deducted at request time and approving it does not re-read the balance.
--- Closing that needs a decision (block at approval, or at the transfer), so it
--- is reported rather than built here.
+-- Part C closes the payout side of the same hole. 423 holds the money at request
+-- time (a negative driver_earnings row), so a request that was valid when it was
+-- made stops being valid the moment something eats into the ledger afterwards,
+-- and a captain-borne refund is exactly that. A trigger on withdrawal_requests
+-- re-reads the balance on both transitions that move money: pending -> approved
+-- (the human decision; the request stays pending and the refusal is the reason
+-- the admin sees) and approved -> paid (the last gate before the transfer
+-- leaves).
+--
+-- Part D stops a new cash earning from sitting outside the cash filter at all: a
+-- trip row must carry an order_id or a ride_id. NOT VALID, because two rows on
+-- prod predate the rule - 05aa469d-92c3-4867-9660-bdae2d6aeaee and
+-- 95ff7d43-7811-44db-b494-9bcdaa2c7d0d, both 13.95 trip rows with neither link,
+-- which the ledger cannot classify as cash or as platform money. New rows are
+-- checked; the two legacy rows keep their history instead of being deleted.
+--
+-- RELEASE COUPLING, read before deploying: dropping the 4-argument
+-- admin_review_refund means the admin app must ship passing a bearer in the same
+-- release as this migration. Deploy the migration alone and every refund in the
+-- dashboard is refused with BEARER_REQUIRED.
 --
 -- Rerunnable. No top-level BEGIN/COMMIT.
 
@@ -262,6 +277,60 @@ END $$;
 REVOKE ALL ON FUNCTION public.admin_review_refund(uuid, boolean, text, numeric, text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.admin_review_refund(uuid, boolean, text, numeric, text) TO authenticated;
 
+-- ═══ Part C: a payout cannot outrun the balance it was approved against ═══
+
+CREATE OR REPLACE FUNCTION public._793_withdrawal_balance_guard()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_balance numeric;
+BEGIN
+  IF NEW.status IS NOT DISTINCT FROM OLD.status THEN
+    RETURN NEW;
+  END IF;
+  IF NEW.status NOT IN ('approved', 'paid') THEN
+    RETURN NEW;
+  END IF;
+  -- 749's rule (cash a captain already holds is not withdrawable) is the right
+  -- balance once it is in the tree; until then the ledger sum is the only one
+  -- available. Either way the question is the same: is the money this request
+  -- set aside still there? Dynamic on purpose: a direct reference would make
+  -- this migration refuse to apply before 749.
+  IF to_regprocedure('public._driver_withdrawable_balance(uuid)') IS NOT NULL THEN
+    EXECUTE 'SELECT public._driver_withdrawable_balance($1)' INTO v_balance USING NEW.driver_id;
+  ELSE
+    SELECT COALESCE(SUM(amount), 0) INTO v_balance
+      FROM public.driver_earnings WHERE driver_id = NEW.driver_id;
+  END IF;
+  IF v_balance < 0 THEN
+    -- The number the admin needs is what the captain could withdraw right now
+    -- (his balance plus the hold this request already took), next to what the
+    -- request asks for. The dashboard renders both into one sentence.
+    RAISE EXCEPTION 'WITHDRAWAL_BALANCE_SHORTFALL: withdrawal request % for % cannot become %: available now %',
+      NEW.id, NEW.amount, NEW.status, round(v_balance + NEW.amount, 2)
+      USING ERRCODE = 'P0001';
+  END IF;
+  RETURN NEW;
+END;
+$function$;
+REVOKE ALL ON FUNCTION public._793_withdrawal_balance_guard() FROM PUBLIC, anon, authenticated;
+
+DROP TRIGGER IF EXISTS trg_793_withdrawal_balance_guard ON public.withdrawal_requests;
+CREATE TRIGGER trg_793_withdrawal_balance_guard
+  BEFORE UPDATE OF status ON public.withdrawal_requests
+  FOR EACH ROW EXECUTE FUNCTION public._793_withdrawal_balance_guard();
+
+-- ═══ Part D: a trip earning must say where it came from ═════════════════════
+-- Without a link the cash filter cannot see the row, so a cash fare could sit
+-- outside it and stay withdrawable. The two legacy prod rows named in the header
+-- are why this is NOT VALID: they keep their history, nothing new slips in.
+ALTER TABLE public.driver_earnings DROP CONSTRAINT IF EXISTS driver_earnings_trip_has_source;
+ALTER TABLE public.driver_earnings ADD CONSTRAINT driver_earnings_trip_has_source
+  CHECK (type <> 'trip' OR order_id IS NOT NULL OR ride_id IS NOT NULL) NOT VALID;
+
 -- Postchecks: the migration leaves the money surface in the intended state, or
 -- the whole apply rolls back.
 DO $zz$
@@ -277,5 +346,13 @@ BEGIN
   IF position('cash_refund' IN (SELECT pg_get_constraintdef(oid) FROM pg_constraint
                                  WHERE conname = 'driver_obligations_kind_check')) = 0 THEN
     RAISE EXCEPTION '793 postcheck: driver_obligations does not accept cash_refund';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'trg_793_withdrawal_balance_guard'
+                  AND tgrelid = 'public.withdrawal_requests'::regclass AND NOT tgisinternal) THEN
+    RAISE EXCEPTION '793 postcheck: the withdrawal balance guard is not on withdrawal_requests';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'driver_earnings_trip_has_source'
+                  AND conrelid = 'public.driver_earnings'::regclass) THEN
+    RAISE EXCEPTION '793 postcheck: driver_earnings has no trip-source check';
   END IF;
 END $zz$;

@@ -174,6 +174,25 @@ DECLARE
   END IF;$q$;
   v_a2 constant text := $q$  v_mc := round(p_goods_total * v_mr / 100, 2);$q$;
   v_r2 constant text := $q$  v_mc := round(v_gross_goods * v_mr / 100, 2);$q$;
+  v_a4 constant text := $q$  UPDATE public.platform_commissions
+     SET status = 'settled',
+         fulfilled_at = COALESCE(fulfilled_at, now())
+   WHERE reference_type = 'order' AND reference_id = p_order AND status = 'computed';$q$;
+  v_r4 constant text := $q$  UPDATE public.platform_commissions
+     SET status = 'settled',
+         fulfilled_at = COALESCE(fulfilled_at, now())
+   WHERE reference_type = 'order' AND reference_id = p_order AND status = 'computed';
+  -- 881: the row wins. When this order already carries a commission row, the
+  -- amount debited at remittance is that row's amount, not a fresh recompute:
+  -- the base moved for orders priced after this migration, and a commission a
+  -- merchant has already been shown is not rewritten under him. One order, one
+  -- commission figure, the same in the ledger row and in the wallet debit.
+  IF EXISTS (SELECT 1 FROM public.platform_commissions pc
+              WHERE pc.reference_type = 'order' AND pc.reference_id = p_order) THEN
+    SELECT pc.commission_amount, pc.commission_rate INTO v_mc, v_mr
+      FROM public.platform_commissions pc
+     WHERE pc.reference_type = 'order' AND pc.reference_id = p_order;
+  END IF;$q$;
   v_a3 constant text := $q$          'order', p_order, p_goods_total, v_mr,
           v_mc, p_goods_total - v_mc, 'EGP', 'settled', now())$q$;
   v_r3 constant text := $q$          'order', p_order, v_gross_goods, v_mr,
@@ -196,7 +215,10 @@ BEGIN
   IF (length(v_def) - length(replace(v_def, v_a3, ''))) / length(v_a3) <> 1 THEN
     RAISE EXCEPTION '881: _749_post_remittance_commissions row anchor not found exactly once';
   END IF;
-  v_new := replace(replace(replace(replace(v_def, v_a0, v_r0), v_a1, v_r1), v_a2, v_r2), v_a3, v_r3);
+  IF (length(v_def) - length(replace(v_def, v_a4, ''))) / length(v_a4) <> 1 THEN
+    RAISE EXCEPTION '881: _749_post_remittance_commissions settle anchor not found exactly once';
+  END IF;
+  v_new := replace(replace(replace(replace(replace(v_def, v_a0, v_r0), v_a1, v_r1), v_a2, v_r2), v_a3, v_r3), v_a4, v_r4);
   EXECUTE v_new;
   IF position('public._goods_commission_base(p_order)' in pg_get_functiondef('public._749_post_remittance_commissions(uuid,uuid,uuid,numeric)'::regprocedure)) = 0 THEN
     RAISE EXCEPTION '881: _749_post_remittance_commissions patch did not land';
@@ -220,6 +242,10 @@ BEGIN
   END IF;
   IF position('public._goods_commission_base' in pg_get_functiondef('public._749_post_remittance_commissions(uuid,uuid,uuid,numeric)'::regprocedure)) = 0 THEN
     v_bad := array_append(v_bad, '_749_post_remittance_commissions does not use _goods_commission_base');
+  END IF;
+  -- and the debit follows the row that already exists for the order
+  IF position('881: the row wins' in pg_get_functiondef('public._749_post_remittance_commissions(uuid,uuid,uuid,numeric)'::regprocedure)) = 0 THEN
+    v_bad := array_append(v_bad, '_749_post_remittance_commissions does not debit what the recorded row says');
   END IF;
   -- No commission BASE reads the list price any more. This checks the base
   -- assignments themselves rather than any mention of subtotal in the body:

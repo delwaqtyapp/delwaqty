@@ -1,10 +1,8 @@
--- Rollback for 799: create_order stops requiring the customer's coordinates for
--- a delivery order. The 788 recipient guard and the order row itself are
--- untouched.
---
--- WARNING: after this rollback a delivery order can again be created with no
--- coordinates, or with 0,0, and the captain's multi-stop route cannot place it.
--- That is the hole 799 closed, restored deliberately.
+-- Rollback for 799: create_order stops correcting the code for coordinates that
+-- are present but unusable (0,0, out of range). Those orders are refused again
+-- by 672's reach maths as DELIVERY_OUT_OF_ZONE - the wrong message for "we do
+-- not know where you are", but not a hole: 415 still refuses a null address or
+-- null coordinates with MISSING_DELIVERY_LOCATION either way.
 --
 -- Run as the migration owner (postgres). No top-level BEGIN/COMMIT.
 
@@ -22,21 +20,20 @@ BEGIN
   END IF;
 
   v_guard := $g$
-  -- 799: a delivery must carry the coordinates the captain's route is built from.
-  -- A shipping store ships to governorates and has no door to route to.
-  if v_merchant.fulfillment_type is distinct from 'shipping' then
-    if p_delivery_latitude is null
-       or p_delivery_longitude is null
-       or p_delivery_latitude not between -90 and 90
-       or p_delivery_longitude not between -180 and 180
-       or (p_delivery_latitude = 0 and p_delivery_longitude = 0) then
-      raise exception 'DELIVERY_LOCATION_REQUIRED';
-    end if;
+  -- 799: coordinates that are present but unusable are not a location. 415
+  -- already refuses a null address or null coordinates with
+  -- MISSING_DELIVERY_LOCATION; this catches the values that pass that check and
+  -- would otherwise come back from 672's distance maths as DELIVERY_OUT_OF_ZONE.
+  if p_delivery_latitude is not null and p_delivery_longitude is not null
+     and (p_delivery_latitude not between -90 and 90
+          or p_delivery_longitude not between -180 and 180
+          or (p_delivery_latitude = 0 and p_delivery_longitude = 0)) then
+    raise exception 'MISSING_DELIVERY_LOCATION';
   end if;
 $g$;
 
   v_def := pg_get_functiondef(v_oid);
-  IF position('799: a delivery must carry the coordinates' in v_def) = 0 THEN
+  IF position('799: coordinates that are present but unusable' in v_def) = 0 THEN
     RAISE NOTICE '799 rollback: create_order carries no 799 guard, left alone';
     RETURN;
   END IF;
@@ -49,12 +46,18 @@ $g$;
   EXECUTE v_new;
 
   v_def := pg_get_functiondef(v_oid);
-  IF position('DELIVERY_LOCATION_REQUIRED' in v_def) > 0 THEN
-    RAISE EXCEPTION '799 rollback: create_order kept the location guard';
+  IF position('799: coordinates that are present but unusable' in v_def) > 0 THEN
+    RAISE EXCEPTION '799 rollback: create_order kept the unusable-coordinate guard';
   END IF;
-  -- 788 must survive a 799 rollback untouched
+  -- 415's null guard and 788's recipient guard must both survive untouched
+  IF position('MISSING_DELIVERY_LOCATION' in v_def) = 0 THEN
+    RAISE EXCEPTION '799 rollback: create_order lost 415''s null-location guard';
+  END IF;
   IF position('RECIPIENT_PHONE_REQUIRED' in v_def) = 0 THEN
     RAISE EXCEPTION '799 rollback: create_order lost 788''s recipient guard';
+  END IF;
+  IF position('DELIVERY_OUT_OF_ZONE' in v_def) = 0 THEN
+    RAISE EXCEPTION '799 rollback: create_order lost the 672 reach gate';
   END IF;
 END
 $rollback$;

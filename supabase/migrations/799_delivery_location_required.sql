@@ -1,4 +1,4 @@
--- 799: a delivery order must carry the customer's coordinates.
+-- 799: coordinates that are present but unusable are not a location.
 --
 -- Owner rule (main, 2026-12-05): a customer placing a delivery order must set
 -- their location, and the order must carry coordinates. The captain app builds
@@ -6,51 +6,46 @@
 -- cannot be routed. Refuse a delivery order with no location the way a missing
 -- phone is refused (788).
 --
--- Finding (checked before writing this, 2026-12-05): the CLIENT already
--- requires it - checkout_page._placeOrder refuses to place an order while
--- _deliveryLocation is null, prefills from the device location, and lets the
--- customer adjust the pin in SmartMapPickerSheet (which carries a web-map
--- fallback and a fixed fallback point, so a phone with no GPS or a locked GPS
--- can still drop a pin by hand). orders.delivery_latitude / delivery_longitude
--- already exist and create_order already takes them. What was missing is the
--- SERVER refusing an order that arrives without them - which is the half that
--- survives a bad client, a retry, or a scripted call.
+-- Correction, from 799's first CI run (2026-12-05): the SERVER already refuses
+-- an order with no location. 415 ("F4a") raises MISSING_DELIVERY_LOCATION in
+-- create_order when the address or either coordinate is null, for every order,
+-- and app_error_text.dart already maps that code to Arabic. An earlier draft of
+-- this file claimed a hole there. There is none, and the claim is withdrawn.
+-- The client refuses it too (checkout_page._placeOrder + SmartMapPickerSheet).
 --
--- What this file does
---   1. create_order refuses with DELIVERY_LOCATION_REQUIRED (P0001, plain code,
---      mapped to Arabic by the app) when an order from a DELIVERY store carries
---      no usable coordinates.
---   2. "Usable" is explicit: both values present, latitude within -90..90,
---      longitude within -180..180, and 0,0 refused. 0,0 is the client mapper's
---      "no location" default - the app already treats it as "no pin"
---      (hasCoordinates in discovery_distance.dart) - and a captain routed to the
---      Gulf of Guinea is worse than an error.
---   3. A shipping store (merchants.fulfillment_type = 'shipping', 673) ships to
---      governorates and has no door to route to, so it is exempt. Every other
---      store is a delivery store and must carry a pin.
---   4. Placement: immediately after the merchant lookup and BEFORE 672's reach
---      check, because that check computes a distance FROM these coordinates. A
---      0,0 or out-of-range order would otherwise be refused as
---      DELIVERY_OUT_OF_ZONE - a confusing code for "you did not set a
---      location" - or, for a merchant that happens to sit near that point, not
---      refused at all. Everything downstream (reach, cart, stock, min order,
---      coupons, 673 group rules, 788's recipient guard) keeps its precedence
---      among itself, unchanged.
+-- What is actually left, and what this file does:
+--   1. Coordinates that are PRESENT but unusable. 0,0 and 999 pass 415's null
+--      check and are then refused by 672's reach maths as DELIVERY_OUT_OF_ZONE -
+--      so the order is refused, but the customer is told "we do not deliver to
+--      your area" when the truth is "we do not know where you are". A villager
+--      on a cheap phone with a bad GPS fix reads that as "this app does not
+--      serve my village", does not retry, and does not report it. This file
+--      raises the SAME existing code, MISSING_DELIVERY_LOCATION, for that case:
+--      no new error code, no new vocabulary, no app change.
+--   2. "Unusable" is explicit: latitude outside -90..90, longitude outside
+--      -180..180, or 0,0 - the client mapper's "no pin" default, which the app
+--      already treats as no location (hasCoordinates in discovery_distance.dart).
+--   3. Placement: immediately after the merchant lookup and BEFORE 672's reach
+--      check, because that check computes a distance FROM these coordinates.
+--      Anywhere later, the wrong message wins. Everything downstream (reach,
+--      cart, stock, min order, coupons, 673 group rules, 788's recipient guard)
+--      keeps its precedence among itself, unchanged.
+--   4. No shipping exemption. 415 requires an address and coordinates for every
+--      order, shipping stores included, so a store-type exemption could never
+--      fire - dead code pretending to be a rule. The null branch is gone for the
+--      same reason: 415 has already refused that order before this guard runs.
 --
--- Deliberate consequence, stated plainly: with this guard in place a delivery
--- order always carries coordinates, which also closes 672's residual gap on the
--- ORDER side (672 could not enforce reach without a delivery point). The
--- remaining 672 gap - a merchant approved without coordinates of its own - is
--- untouched and belongs to merchant approval, not here.
+-- Not in scope: the merchant-side gap (a merchant approved without coordinates
+-- of its own) belongs to merchant approval, and the routing itself belongs to
+-- the captain app.
 --
 -- No feature flag (owner decision, 2026-12-05): the map picker ships in every
--- current build, the accounts on prod are test accounts, and a flag nobody
--- remembers to flip is the hidden gap this work exists to remove.
+-- current build, and a flag nobody remembers to flip is the hidden gap this
+-- work exists to remove.
 --
--- Apply order: after 788 (the two rules are one story and this file asserts
--- 788's guard is present, so a chain that skips 788 fails loudly here) and
--- therefore after 673/672/632. No top-level BEGIN/COMMIT: the applier wraps the
--- batch.
+-- Apply order: after 788 (this file asserts 788's guard is present, so a chain
+-- that skips 788 fails loudly here) and therefore after 673/672/632. No
+-- top-level BEGIN/COMMIT: the applier wraps the batch.
 --
 -- Rollback: supabase/rollback/799_delivery_location_required_rollback.sql
 
@@ -68,21 +63,20 @@ BEGIN
   END IF;
 
   v_guard := $g$
-  -- 799: a delivery must carry the coordinates the captain's route is built from.
-  -- A shipping store ships to governorates and has no door to route to.
-  if v_merchant.fulfillment_type is distinct from 'shipping' then
-    if p_delivery_latitude is null
-       or p_delivery_longitude is null
-       or p_delivery_latitude not between -90 and 90
-       or p_delivery_longitude not between -180 and 180
-       or (p_delivery_latitude = 0 and p_delivery_longitude = 0) then
-      raise exception 'DELIVERY_LOCATION_REQUIRED';
-    end if;
+  -- 799: coordinates that are present but unusable are not a location. 415
+  -- already refuses a null address or null coordinates with
+  -- MISSING_DELIVERY_LOCATION; this catches the values that pass that check and
+  -- would otherwise come back from 672's distance maths as DELIVERY_OUT_OF_ZONE.
+  if p_delivery_latitude is not null and p_delivery_longitude is not null
+     and (p_delivery_latitude not between -90 and 90
+          or p_delivery_longitude not between -180 and 180
+          or (p_delivery_latitude = 0 and p_delivery_longitude = 0)) then
+    raise exception 'MISSING_DELIVERY_LOCATION';
   end if;
 $g$;
 
   v_def := pg_get_functiondef(v_oid);
-  IF position('799: a delivery must carry the coordinates' in v_def) > 0 THEN
+  IF position('799: coordinates that are present but unusable' in v_def) > 0 THEN
     RAISE NOTICE '799: already applied';
     RETURN;
   END IF;
@@ -102,15 +96,17 @@ $g$;
 
   -- ─── postchecks ────────────────────────────────────────────────────────
   v_def := pg_get_functiondef(v_oid);
-  IF position('DELIVERY_LOCATION_REQUIRED' in v_def) = 0 THEN
-    RAISE EXCEPTION '799: create_order lost the location guard';
-  END IF;
-  IF position('fulfillment_type' in v_def) = 0 THEN
-    RAISE EXCEPTION '799: create_order lost the shipping exemption';
+  IF position('799: coordinates that are present but unusable' in v_def) = 0 THEN
+    RAISE EXCEPTION '799: create_order lost the unusable-coordinate guard';
   END IF;
   -- the guard must sit BEFORE the reach check, or 0,0 is reported as out of zone
-  IF position('DELIVERY_LOCATION_REQUIRED' in v_def) > position('DELIVERY_OUT_OF_ZONE' in v_def) THEN
+  IF position('799: coordinates that are present but unusable' in v_def)
+       > position('DELIVERY_OUT_OF_ZONE' in v_def) THEN
     RAISE EXCEPTION '799: the location guard landed after the reach check';
+  END IF;
+  -- and it must speak the code the app already maps, not a new one
+  IF position('raise exception ''MISSING_DELIVERY_LOCATION'';' in v_def) = 0 THEN
+    RAISE EXCEPTION '799: create_order lost MISSING_DELIVERY_LOCATION';
   END IF;
   IF position('RECIPIENT_PHONE_REQUIRED' in v_def) = 0
      OR position('RECIPIENT_NAME_REQUIRED' in v_def) = 0 THEN

@@ -59,8 +59,8 @@ BEGIN
        AND c.relkind IN ('r','v','m','f','p')
        AND ro.rolname = 'anon'
        AND a.privilege_type IN ('INSERT','UPDATE','DELETE','TRUNCATE','TRIGGER')
-    RAISE NOTICE '864: revoking % on % from anon', r.priv, r.rel;
   LOOP
+    RAISE NOTICE '864: revoking % on % from anon', r.priv, r.rel;
     EXECUTE format('REVOKE %s ON %s FROM anon', r.priv, r.rel);
   END LOOP;
 END
@@ -86,8 +86,8 @@ BEGIN
                          'raster_overviews','spatial_ref_sys')
        AND (a.grantee = 0 OR ro.rolname = 'authenticated')
        AND a.privilege_type IN ('INSERT','UPDATE','DELETE','TRUNCATE','TRIGGER')
-    RAISE NOTICE '864: revoking % on % from %', r.priv, r.rel, r.grantee;
   LOOP
+    RAISE NOTICE '864: revoking % on % from %', r.priv, r.rel, r.grantee;
     EXECUTE format('REVOKE %s ON %s FROM %s', r.priv, r.rel, r.grantee);
   END LOOP;
 END

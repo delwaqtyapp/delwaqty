@@ -1,9 +1,9 @@
 name: CI/CD
 on:
   push:
-    branches: [master, 'release/**']
+    branches: [master, 'release/**', 'measure/**']
   pull_request:
-    branches: [master, "measure/**"]
+    branches: [master]
   # The four APK builds are the heaviest thing in this workflow and a pull
   # request does not need a shippable binary - tests and analyze are what a
   # PR has to prove. They run on master, on release branches, and on demand:

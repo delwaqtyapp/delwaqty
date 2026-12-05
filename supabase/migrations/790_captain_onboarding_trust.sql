@@ -11,7 +11,9 @@
 --      registration, ID) get 30 days and one Arabic notice that names exactly
 --      what is missing, then stop receiving new offers (accepts_deliveries
 --      false). Account and balance stay. Uploading the documents and admin
---      approval restore offers. The columns keep their identity_* names.
+--      approval restore offers only for a captain whose offers were on when the
+--      job stopped them (identity_suspension_offers_on); a captain who had
+--      turned offers off himself stays off. The columns keep their identity_* names.
 --      One definition of "missing": driver_missing_documents_790.
 --   5. Onboarding does not collect the ID (complete_driver_onboarding still
 --      uses the two-document driver_application_documents_ready) while
@@ -30,6 +32,7 @@ ALTER TABLE public.drivers
   ADD COLUMN IF NOT EXISTS background_check_note text,
   ADD COLUMN IF NOT EXISTS identity_grace_until timestamptz,
   ADD COLUMN IF NOT EXISTS identity_suspended_at timestamptz,
+  ADD COLUMN IF NOT EXISTS identity_suspension_offers_on boolean,
   ADD COLUMN IF NOT EXISTS rereview_required_at timestamptz,
   ADD COLUMN IF NOT EXISTS rereview_reason text;
 
@@ -443,8 +446,9 @@ BEGIN
   -- The grace and the suspension end only when no document is missing any more.
   UPDATE public.drivers SET national_id_number=n,
     identity_grace_until=CASE WHEN cardinality(public.driver_missing_documents_790(p_driver_id))=0 THEN NULL ELSE identity_grace_until END,
-    accepts_deliveries=CASE WHEN identity_suspended_at IS NOT NULL AND cardinality(public.driver_missing_documents_790(p_driver_id))=0 THEN true ELSE accepts_deliveries END,
+    accepts_deliveries=CASE WHEN identity_suspended_at IS NOT NULL AND coalesce(identity_suspension_offers_on,false) AND cardinality(public.driver_missing_documents_790(p_driver_id))=0 THEN true ELSE accepts_deliveries END,
     identity_suspended_at=CASE WHEN cardinality(public.driver_missing_documents_790(p_driver_id))=0 THEN NULL ELSE identity_suspended_at END,
+    identity_suspension_offers_on=CASE WHEN cardinality(public.driver_missing_documents_790(p_driver_id))=0 THEN NULL ELSE identity_suspension_offers_on END,
     updated_at=now()
    WHERE id=p_driver_id;
   INSERT INTO public.notifications(user_id,title,body,type,data,deep_link,send_push)
@@ -531,8 +535,9 @@ BEGIN
  UPDATE public.drivers SET is_verified=p_approve,
    verification_status=CASE WHEN p_approve THEN 'verified' ELSE 'rejected' END,
    identity_grace_until=CASE WHEN p_approve THEN NULL ELSE identity_grace_until END,
-   accepts_deliveries=CASE WHEN p_approve AND identity_suspended_at IS NOT NULL THEN true ELSE accepts_deliveries END,
+   accepts_deliveries=CASE WHEN p_approve AND identity_suspended_at IS NOT NULL AND coalesce(identity_suspension_offers_on,false) THEN true ELSE accepts_deliveries END,
    identity_suspended_at=CASE WHEN p_approve THEN NULL ELSE identity_suspended_at END,
+   identity_suspension_offers_on=CASE WHEN p_approve THEN NULL ELSE identity_suspension_offers_on END,
    rereview_required_at=CASE WHEN p_approve THEN NULL ELSE rereview_required_at END,
    rereview_reason=CASE WHEN p_approve THEN NULL ELSE rereview_reason END,
    updated_at=now()
@@ -591,9 +596,15 @@ BEGIN
      'label',CASE d.background_check_status WHEN 'passed' THEN 'checked_clean' WHEN 'failed' THEN 'checked_not_clean'
               WHEN 'pending' THEN 'in_progress' ELSE 'not_checked' END,
      'decided_at',d.background_check_decided_at,'decided_by',d.background_check_decided_by,'note',d.background_check_note),
+  -- A duplicate id is shown only for drivers this admin may already open; a
+  -- regional reviewer learns that a duplicate exists and how many, not who.
   'duplicates',jsonb_build_object(
-     'phone',COALESCE((SELECT jsonb_agg(o.id) FROM public.drivers o WHERE o.id<>d.id AND k IS NOT NULL AND public._driver_phone_key(o.phone)=k),'[]'::jsonb),
-     'national_id',COALESCE((SELECT jsonb_agg(o.id) FROM public.drivers o WHERE o.id<>d.id AND d.national_id_number IS NOT NULL AND o.national_id_number=d.national_id_number),'[]'::jsonb)),
+     'phone',COALESCE((SELECT jsonb_agg(o.id) FROM public.drivers o WHERE o.id<>d.id AND k IS NOT NULL AND public._driver_phone_key(o.phone)=k
+        AND public._storage_doc_admin_scope(o.user_id,'DRIVER_VERIFY')),'[]'::jsonb),
+     'phone_count',(SELECT count(*) FROM public.drivers o WHERE o.id<>d.id AND k IS NOT NULL AND public._driver_phone_key(o.phone)=k),
+     'national_id',COALESCE((SELECT jsonb_agg(o.id) FROM public.drivers o WHERE o.id<>d.id AND d.national_id_number IS NOT NULL AND o.national_id_number=d.national_id_number
+        AND public._storage_doc_admin_scope(o.user_id,'DRIVER_VERIFY')),'[]'::jsonb),
+     'national_id_count',(SELECT count(*) FROM public.drivers o WHERE o.id<>d.id AND d.national_id_number IS NOT NULL AND o.national_id_number=d.national_id_number)),
   'documents',COALESCE((SELECT jsonb_agg(jsonb_build_object('doc_type',x.doc_type,'status',x.status,'file_url',x.file_url,'bucket',x.storage_bucket,'expires_at',x.expires_at) ORDER BY x.created_at)
      FROM public.driver_documents x WHERE x.driver_id=p_driver_id),'[]'::jsonb),
   'missing_documents',public.driver_missing_documents_790(p_driver_id),
@@ -647,7 +658,7 @@ BEGIN
      AND identity_suspended_at IS NULL AND cardinality(public.driver_missing_documents_790(id))>0
    FOR UPDATE
  LOOP
-  UPDATE public.drivers SET identity_suspended_at=now(), accepts_deliveries=false, updated_at=now() WHERE id=r.id;
+  UPDATE public.drivers SET identity_suspension_offers_on=accepts_deliveries, identity_suspended_at=now(), accepts_deliveries=false, updated_at=now() WHERE id=r.id;
   INSERT INTO public.notifications(user_id,title,body,type,data,deep_link,send_push,idempotency_key)
   SELECT r.user_id,'الطلبات الجديدة وقفت لحد ما ترفع المستندات',
    'انتهت مهلة رفع المستندات الناقصة ('||public._driver_missing_docs_ar_790(public.driver_missing_documents_790(r.id))||'). حسابك ورصيدك زي ما هم. ارفعها من صفحة المستندات، ولما الإدارة تقبلها الطلبات ترجع علطول.',

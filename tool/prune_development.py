@@ -45,7 +45,10 @@ def plan(assets, manifest):
     build N. Only assets of the same kind with a build number LOWER than N are
     deleted, so a newer installer uploaded just before its manifest merge is
     never touched. A kind the manifest does not name (for example no cashier
-    channel yet) is left alone entirely.
+    channel yet) is left alone entirely. Nothing the manifest references is
+    ever deleted: after every channel is processed, the complete keep set —
+    every asset any channel names, including an older build still referenced
+    by an additional or retired channel — is removed from delete.
     """
     names = {a['name'] for a in assets}
     channels = manifest.get('channels')
@@ -70,6 +73,11 @@ def plan(assets, manifest):
     missing = sorted(keep - names)
     if missing:
         raise SystemExit(f'Manifest names assets missing from the release: {missing}')
+    # Guard: nothing the manifest references may ever be deleted, even when
+    # an additional channel names an older build of a kind whose main channel
+    # names a newer one (CodeRabbit review on PR #493). The build-number loop
+    # above can put such an asset in both sets; keep always wins.
+    delete -= keep
     return keep, delete
 
 

@@ -1,0 +1,31 @@
+name: ADR convention
+
+# Enforces the one-file-per-ADR convention (DT-11, ADR-173):
+#  - docs/DECISION_LOG.md is a frozen archive (ADRs 1-168): no PR may
+#    modify it beyond the one-time freeze-banner insertion.
+#  - every docs/adr/ file is ADR-<n>.md, bare number, heading matches.
+# This workflow lives in its own file on purpose: it never touches the
+# contested .github/workflows/ci.yml, so it cannot collide with ci.yml
+# edits. It checks SHAPE only; ADR numbering is the Review Guard's
+# Gate 1 job (live master + open PRs), not CI's.
+on:
+  pull_request:
+    paths:
+      - "docs/adr/**"
+      - "docs/DECISION_LOG.md"
+      - "tool/adr_tools.py"
+      - ".github/workflows/adr-convention.yml"
+
+jobs:
+  adr-convention:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Validate ADR filenames and headings
+        run: python3 tool/adr_tools.py validate --dir docs/adr
+      - name: Freeze check on the archive
+        run: python3 tool/adr_tools.py freeze-check --base origin/master --file docs/DECISION_LOG.md
+      - name: Index generator runs cleanly
+        run: python3 tool/adr_tools.py index --dir docs/adr > /dev/null

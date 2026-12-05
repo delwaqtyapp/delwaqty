@@ -22,6 +22,9 @@ namespace Delwaqty.Pos.Core.Sync
 
         public readonly OutboxStore Outbox;
         public readonly LocalSalesLog Sales;
+        /// <summary>Unacknowledged commission-less sales (698): the only copy
+        /// once the server has pushed them, since it never re-reports them.</summary>
+        public readonly CommissionMissingStore CommissionMissing;
 
         /// <summary>
         /// Non-null when a legacy import failed or its row counts did not add
@@ -44,6 +47,7 @@ namespace Delwaqty.Pos.Core.Sync
             {
                 Outbox = new OutboxStore(_db, false);
                 Sales = new LocalSalesLog(_db, false);
+                CommissionMissing = new CommissionMissingStore(_db);
                 if (importLegacy)
                 {
                     var dir = Path.GetDirectoryName(path);
@@ -72,7 +76,7 @@ namespace Delwaqty.Pos.Core.Sync
         {
             using (var tx = _db.BeginTransaction())
             {
-                Outbox.Tx = tx; Sales.Tx = tx; Outbox.PaymentMeta.Tx = tx;
+                Outbox.Tx = tx; Sales.Tx = tx; Outbox.PaymentMeta.Tx = tx; CommissionMissing.Tx = tx;
                 try
                 {
                     body();
@@ -80,7 +84,7 @@ namespace Delwaqty.Pos.Core.Sync
                 }
                 finally
                 {
-                    Outbox.Tx = null; Sales.Tx = null; Outbox.PaymentMeta.Tx = null;
+                    Outbox.Tx = null; Sales.Tx = null; Outbox.PaymentMeta.Tx = null; CommissionMissing.Tx = null;
                 }
             }
         }

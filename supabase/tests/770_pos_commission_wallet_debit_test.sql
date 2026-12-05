@@ -1,0 +1,226 @@
+-- pgTAP for migration 770: a POS sale charges the merchant commission
+-- wallet, and a void gives it back. Synthetic fixtures only
+-- (@example.invalid), everything rolls back.
+BEGIN;
+SELECT plan(10);
+
+SELECT lives_ok($setup$
+DO $do$
+DECLARE
+  mo uuid := gen_random_uuid(); cw uuid := gen_random_uuid();
+  m1 uuid := gen_random_uuid(); s1 uuid := gen_random_uuid(); s2 uuid := gen_random_uuid();
+BEGIN
+  INSERT INTO auth.users(id,email) SELECT z, z::text||'@example.invalid' FROM unnest(ARRAY[mo,cw]) z;
+  INSERT INTO public.users(id,email,full_name,role)
+  SELECT z, z::text||'@example.invalid','770 fixture','customer' FROM unnest(ARRAY[mo,cw]) z
+  ON CONFLICT(id) DO NOTHING;
+  INSERT INTO public.merchants(id,owner_user_id,name,type,status,is_open,latitude,longitude,delivery_fee)
+  VALUES (m1,mo,'770 till shop','grocery','active',true,0,0,15);
+  INSERT INTO public.pos_sales(id,merchant_id,cashier_user_id,items,subtotal,discount,total_amount,payment_method,idempotency_key)
+  VALUES (s1,m1,cw,'[]'::jsonb,100,0,100,'cash','770-op-1'),
+         (s2,m1,cw,'[]'::jsonb,40,0,40,'cash','770-op-2');
+  CREATE TEMP TABLE _770_fx (k text PRIMARY KEY, v uuid);
+  INSERT INTO _770_fx VALUES ('mo',mo),('cw',cw),('m1',m1),('s1',s1),('s2',s2);
+END $do$;
+$setup$, '770 SETUP');
+
+-- t1: recording a POS commission row debits the wallet, keyed by the sale
+SELECT lives_ok($t1$
+DO $do$
+DECLARE m1 uuid := (SELECT v FROM _770_fx WHERE k='m1'); s1 uuid := (SELECT v FROM _770_fx WHERE k='s1');
+  cw uuid := (SELECT v FROM _770_fx WHERE k='cw');
+  v_bal numeric; r public.merchant_commission_ledger%ROWTYPE; v_n int;
+BEGIN
+  INSERT INTO public.platform_commissions
+    (member_id, reference_type, reference_id, gross_amount, commission_rate,
+     commission_amount, net_amount, currency, status)
+  SELECT u.id, 'pos_sale', s1, 100, 3, 3.00, 97.00, 'EGP', 'computed'
+    FROM public.merchants m JOIN public.users u ON u.id = m.owner_user_id WHERE m.id = m1;
+
+  SELECT balance INTO v_bal FROM public.merchant_commission_accounts WHERE merchant_id = m1;
+  IF v_bal IS DISTINCT FROM -3.00 THEN
+    RAISE EXCEPTION '770: wallet after a 3.00 till commission is %, expected -3.00', v_bal;
+  END IF;
+
+  SELECT count(*) INTO v_n FROM public.merchant_commission_ledger
+   WHERE pos_sale_id = s1 AND kind = 'commission';
+  IF v_n <> 1 THEN
+    RAISE EXCEPTION '770: expected exactly 1 commission ledger row for the sale, found %', v_n;
+  END IF;
+
+  SELECT * INTO r FROM public.merchant_commission_ledger WHERE pos_sale_id = s1 AND kind = 'commission';
+  IF r.amount <> -3.00 OR r.order_id IS NOT NULL OR r.balance_after <> -3.00
+     OR r.actor_id IS DISTINCT FROM cw THEN
+    RAISE EXCEPTION '770: commission ledger row wrong: %', r;
+  END IF;
+END $do$;
+$t1$, '770 till commission debits the wallet once, keyed by the sale');
+
+-- t2: the posting itself is idempotent for the same sale and kind
+SELECT lives_ok($t2$
+DO $do$
+DECLARE m1 uuid := (SELECT v FROM _770_fx WHERE k='m1'); s1 uuid := (SELECT v FROM _770_fx WHERE k='s1');
+  v_ret numeric; v_bal numeric; v_n int;
+BEGIN
+  v_ret := public._mwallet_post_pos(m1, 'commission', -3.00, s1, 'pos sale replay', NULL);
+  IF v_ret IS NOT NULL THEN
+    RAISE EXCEPTION '770: a replay posted again, returned %', v_ret;
+  END IF;
+  SELECT balance INTO v_bal FROM public.merchant_commission_accounts WHERE merchant_id = m1;
+  IF v_bal IS DISTINCT FROM -3.00 THEN
+    RAISE EXCEPTION '770: a replay moved the balance to %', v_bal;
+  END IF;
+  SELECT count(*) INTO v_n FROM public.merchant_commission_ledger WHERE pos_sale_id = s1;
+  IF v_n <> 1 THEN
+    RAISE EXCEPTION '770: a replay wrote a second ledger row (% rows)', v_n;
+  END IF;
+END $do$;
+$t2$, '770 a replayed posting for the same sale changes nothing');
+
+-- t3: a second commission row for one sale cannot exist
+SELECT lives_ok($t3$
+DO $do$
+DECLARE m1 uuid := (SELECT v FROM _770_fx WHERE k='m1'); s1 uuid := (SELECT v FROM _770_fx WHERE k='s1');
+  mo uuid := (SELECT v FROM _770_fx WHERE k='mo'); v_err text;
+BEGIN
+  BEGIN
+    INSERT INTO public.platform_commissions
+      (member_id, reference_type, reference_id, gross_amount, commission_rate,
+       commission_amount, net_amount, currency, status)
+    VALUES (mo, 'pos_sale', s1, 100, 3, 3.00, 97.00, 'EGP', 'computed');
+    RAISE EXCEPTION '770: a duplicate commission row for one sale was accepted';
+  EXCEPTION WHEN unique_violation THEN
+    NULL;
+  END;
+END $do$;
+$t3$, '770 one commission row per sale (the debit cannot be doubled by a second row)');
+
+-- t4: voiding the sale gives the merchant his money back
+SELECT lives_ok($t4$
+DO $do$
+DECLARE m1 uuid := (SELECT v FROM _770_fx WHERE k='m1'); s1 uuid := (SELECT v FROM _770_fx WHERE k='s1');
+  v_bal numeric; v_n int; v_amt numeric;
+BEGIN
+  UPDATE public.platform_commissions SET status = 'reversed'
+   WHERE reference_type = 'pos_sale' AND reference_id = s1;
+  SELECT balance INTO v_bal FROM public.merchant_commission_accounts WHERE merchant_id = m1;
+  IF v_bal IS DISTINCT FROM 0.00 THEN
+    RAISE EXCEPTION '770: wallet after the void is %, expected 0.00', v_bal;
+  END IF;
+  SELECT count(*), max(amount) INTO v_n, v_amt FROM public.merchant_commission_ledger
+   WHERE pos_sale_id = s1 AND kind = 'commission_reversal';
+  IF v_n <> 1 OR v_amt <> 3.00 THEN
+    RAISE EXCEPTION '770: reversal rows %, amount % (expected 1 row of +3.00)', v_n, v_amt;
+  END IF;
+END $do$;
+$t4$, '770 voiding the sale credits the commission back once');
+
+-- t5: re-saving the same reversed status does not credit twice
+SELECT lives_ok($t5$
+DO $do$
+DECLARE m1 uuid := (SELECT v FROM _770_fx WHERE k='m1'); s1 uuid := (SELECT v FROM _770_fx WHERE k='s1');
+  v_bal numeric; v_n int;
+BEGIN
+  UPDATE public.platform_commissions SET status = 'reversed'
+   WHERE reference_type = 'pos_sale' AND reference_id = s1;
+  SELECT balance INTO v_bal FROM public.merchant_commission_accounts WHERE merchant_id = m1;
+  IF v_bal IS DISTINCT FROM 0.00 THEN
+    RAISE EXCEPTION '770: a repeated reversed status moved the balance to %', v_bal;
+  END IF;
+  SELECT count(*) INTO v_n FROM public.merchant_commission_ledger WHERE pos_sale_id = s1;
+  IF v_n <> 2 THEN
+    RAISE EXCEPTION '770: expected 2 ledger rows for the sale (debit + credit), found %', v_n;
+  END IF;
+END $do$;
+$t5$, '770 a repeated void status does not credit twice');
+
+-- t6: a sale that was never charged is never credited
+SELECT lives_ok($t6$
+DO $do$
+DECLARE m1 uuid := (SELECT v FROM _770_fx WHERE k='m1'); s2 uuid := (SELECT v FROM _770_fx WHERE k='s2');
+  mo uuid := (SELECT v FROM _770_fx WHERE k='mo'); v_bal numeric; v_n int;
+BEGIN
+  -- a sale voided before 770, or one that had no rate: the commission row
+  -- is already 'reversed' when it lands, so nothing was ever taken.
+  INSERT INTO public.platform_commissions
+    (member_id, reference_type, reference_id, gross_amount, commission_rate,
+     commission_amount, net_amount, currency, status)
+  VALUES (mo, 'pos_sale', s2, 40, 3, 1.20, 38.80, 'EGP', 'reversed');
+  SELECT balance INTO v_bal FROM public.merchant_commission_accounts WHERE merchant_id = m1;
+  IF v_bal IS DISTINCT FROM 0.00 THEN
+    RAISE EXCEPTION '770: an already-reversed row moved the balance to %', v_bal;
+  END IF;
+  SELECT count(*) INTO v_n FROM public.merchant_commission_ledger WHERE pos_sale_id = s2;
+  IF v_n <> 0 THEN
+    RAISE EXCEPTION '770: an already-reversed row wrote % ledger rows', v_n;
+  END IF;
+END $do$;
+$t6$, '770 a sale that was never charged is never credited');
+
+-- t7: only pos_sale rows move the till wallet
+SELECT lives_ok($t7$
+DO $do$
+DECLARE m1 uuid := (SELECT v FROM _770_fx WHERE k='m1'); mo uuid := (SELECT v FROM _770_fx WHERE k='mo');
+  v_bal numeric; o uuid := gen_random_uuid();
+BEGIN
+  INSERT INTO public.platform_commissions
+    (member_id, reference_type, reference_id, gross_amount, commission_rate,
+     commission_amount, net_amount, currency, status)
+  VALUES (mo, 'order', o, 100, 3, 3.00, 97.00, 'EGP', 'computed');
+  SELECT balance INTO v_bal FROM public.merchant_commission_accounts WHERE merchant_id = m1;
+  IF v_bal IS DISTINCT FROM 0.00 THEN
+    RAISE EXCEPTION '770: an order commission row moved the till wallet to %', v_bal;
+  END IF;
+END $do$;
+$t7$, '770 order commission rows are left to the delivery path');
+
+-- t8: the shared posting core still behaves for order-keyed posts
+SELECT lives_ok($t8$
+DO $do$
+DECLARE m1 uuid := (SELECT v FROM _770_fx WHERE k='m1'); o uuid := gen_random_uuid();
+  v_ret numeric; v_ret2 numeric; v_bal numeric; v_n int;
+BEGIN
+  v_ret := public._mwallet_post(m1, 'commission', -1.00, o, 'order delivered', NULL);
+  IF v_ret IS DISTINCT FROM -1.00 THEN
+    RAISE EXCEPTION '770: order posting returned %, expected -1.00', v_ret;
+  END IF;
+  v_ret2 := public._mwallet_post(m1, 'commission', -1.00, o, 'order delivered', NULL);
+  IF v_ret2 IS NOT NULL THEN
+    RAISE EXCEPTION '770: a replayed order posting returned %, expected NULL', v_ret2;
+  END IF;
+  SELECT balance INTO v_bal FROM public.merchant_commission_accounts WHERE merchant_id = m1;
+  IF v_bal IS DISTINCT FROM -1.00 THEN
+    RAISE EXCEPTION '770: order posting balance is %, expected -1.00', v_bal;
+  END IF;
+  SELECT count(*) INTO v_n FROM public.merchant_commission_ledger WHERE order_id = o;
+  IF v_n <> 1 THEN
+    RAISE EXCEPTION '770: order posting wrote % ledger rows, expected 1', v_n;
+  END IF;
+END $do$;
+$t8$, '770 _mwallet_post keeps its order-keyed contract');
+
+-- t9: a zero commission charges nothing
+SELECT lives_ok($t9$
+DO $do$
+DECLARE m1 uuid := (SELECT v FROM _770_fx WHERE k='m1'); mo uuid := (SELECT v FROM _770_fx WHERE k='mo');
+  s3 uuid := gen_random_uuid(); v_bal numeric; v_n int;
+BEGIN
+  INSERT INTO public.pos_sales(id,merchant_id,cashier_user_id,items,subtotal,discount,total_amount,payment_method,idempotency_key)
+  VALUES (s3,m1,(SELECT v FROM _770_fx WHERE k='cw'),'[]'::jsonb,10,0,10,'cash','770-op-3');
+  INSERT INTO public.platform_commissions
+    (member_id, reference_type, reference_id, gross_amount, commission_rate,
+     commission_amount, net_amount, currency, status)
+  VALUES (mo, 'pos_sale', s3, 10, 0, 0.00, 10.00, 'EGP', 'computed');
+  SELECT balance INTO v_bal FROM public.merchant_commission_accounts WHERE merchant_id = m1;
+  IF v_bal IS DISTINCT FROM -1.00 THEN
+    RAISE EXCEPTION '770: a zero commission moved the balance to % (expected -1.00)', v_bal;
+  END IF;
+  SELECT count(*) INTO v_n FROM public.merchant_commission_ledger WHERE pos_sale_id = s3;
+  IF v_n <> 0 THEN
+    RAISE EXCEPTION '770: a zero commission wrote % ledger rows', v_n;
+  END IF;
+END $do$;
+$t9$, '770 a zero commission charges nothing');
+
+SELECT * FROM finish();
+ROLLBACK;

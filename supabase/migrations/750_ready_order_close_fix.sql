@@ -128,14 +128,11 @@ begin
      WHERE m.id = v_order.merchant_id AND m.owner_user_id = v_uid);
   if not v_owner
      and not (public._admin_write_scope(public._ops_scope_region(public._merchant_region_id(v_order.merchant_id)))
-              and public.admin_has_permission('ORDER_CANCEL')) then
+              and public.admin_has_row_permission('ORDER_CANCEL', public._ops_scope_region(public._merchant_region_id(v_order.merchant_id))) /* 652 */) then
     return jsonb_build_object('ok', false, 'code', 'FORBIDDEN');
   end if;
-  -- 750: reject now works from pending / confirmed / preparing / ready
-  -- (R5-OF-02: a merchant who confirmed then cannot fulfil had no way to
-  -- close the order). Delivering is out for delivery — goods in transit —
-  -- so the merchant goes through support/admin, mirroring the customer
-  -- policy in cancel_order. Delivered/cancelled are terminal.
+  -- 750: a merchant who confirmed and then cannot fulfil must be able to
+  -- close the order. Terminal and out-for-delivery states stay refused.
   if v_order.status in ('delivered','cancelled','delivering') then
     return jsonb_build_object('ok', false, 'code', 'NOT_CANCELLABLE', 'status', v_order.status);
   end if;
@@ -234,7 +231,7 @@ begin
     return jsonb_build_object('ok', false, 'code', 'NOT_FOUND');
   end if;
 
-  if v_order.user_id is distinct from v_uid and not (public._admin_write_scope(public._ops_scope_region(public._merchant_region_id(v_order.merchant_id))) AND public.admin_has_permission('ORDER_CANCEL')) then
+  if v_order.user_id is distinct from v_uid and not (public._admin_write_scope(public._ops_scope_region(public._merchant_region_id(v_order.merchant_id))) AND public.admin_has_row_permission('ORDER_CANCEL', public._ops_scope_region(public._merchant_region_id(v_order.merchant_id))) /* 652 */) then
     return jsonb_build_object('ok', false, 'code', 'FORBIDDEN');
   end if;
 
@@ -246,11 +243,8 @@ begin
   -- no solo-cancel once the order is out for delivery, and a MONTHLY
   -- allowance of 2 customer cancels (Cairo calendar month; further cancels
   -- go through merchant/support).
-  -- 750: the policy now applies whenever the caller IS the customer, even
-  -- if that customer also holds admin permission. The admin path for an
-  -- admin's own order is admin_cancel_order (always 'admin', never touches
-  -- the allowance). Previously the `not (admin...)` clause let an
-  -- admin-customer bypass the policy entirely.
+  -- 750: an admin who is also the order's customer takes the admin path
+  -- through admin_cancel_order; cancel_order is always the customer path.
   if v_uid = v_order.user_id then
     if v_order.status = 'delivering' then
       return jsonb_build_object('ok', false, 'code', 'OUT_FOR_DELIVERY', 'status', v_order.status);
@@ -338,8 +332,8 @@ BEGIN
   v_owner := EXISTS (
     SELECT 1 FROM public.merchants m
      WHERE m.id = v_order.merchant_id AND m.owner_user_id = v_uid);
-  v_manage := public._admin_write_scope(public._ops_scope_region(public._merchant_region_id(v_order.merchant_id))) AND public.admin_has_permission('ORDER_MANAGE');
-  v_cancel := public._admin_write_scope(public._ops_scope_region(public._merchant_region_id(v_order.merchant_id))) AND public.admin_has_permission('ORDER_CANCEL');
+  v_manage := public._admin_write_scope(public._ops_scope_region(public._merchant_region_id(v_order.merchant_id))) AND public.admin_has_row_permission('ORDER_MANAGE', public._ops_scope_region(public._merchant_region_id(v_order.merchant_id))) /* 652 */;
+  v_cancel := public._admin_write_scope(public._ops_scope_region(public._merchant_region_id(v_order.merchant_id))) AND public.admin_has_row_permission('ORDER_CANCEL', public._ops_scope_region(public._merchant_region_id(v_order.merchant_id)));
   IF NOT (v_manage OR v_cancel OR v_owner) THEN
     RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN');
   END IF;
@@ -358,9 +352,7 @@ BEGIN
   -- stock/coupon release or recipient handoff checks.
   IF p_status='cancelled' THEN
     -- 750: admin cancels go through admin_cancel_order (always 'admin'),
-    -- not cancel_order (which recorded 'customer' when the admin was also
-    -- the order's customer — R5-N02). The merchant branch now works from
-    -- ready too, via the widened merchant_reject_order.
+    -- never cancel_order (which records the actor by uid comparison).
     IF v_cancel THEN RETURN public.admin_cancel_order(p_order_id,'Cancelled by admin');
     ELSIF v_owner THEN RETURN public.merchant_reject_order(p_order_id,NULL);
     ELSE RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN'); END IF;

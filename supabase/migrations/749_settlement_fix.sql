@@ -2198,6 +2198,13 @@ BEGIN
   ELSE
     SELECT owner_user_id INTO v_user FROM public.merchants WHERE id = r.requester_id;
   END IF;
+  -- 749 review fix (security): no self-approval. A country admin who also owns
+  -- the requesting account holds FINANCIAL_SETTLEMENT_APPROVE for his own
+  -- region, so without this line he approves his own settlement request and the
+  -- region-scoped grant above is satisfied by the same person on both sides.
+  IF v_user IS NOT NULL AND v_user = auth.uid() THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN', 'detail', 'self_approval_blocked');
+  END IF;
   IF p_decision = 'approved' THEN
     UPDATE public.settlement_requests SET status = 'approved', decided_by = auth.uid(), decided_at = now(),
       promised_transfer_window = left(btrim(p_transfer_window), 120) WHERE id = p_request_id;

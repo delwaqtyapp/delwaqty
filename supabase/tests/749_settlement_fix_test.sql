@@ -35,7 +35,7 @@
 --   * NO shop-QR cases (dropped in v10). NO merchants.remittance_window_hours
 --     case (the column was never added; §4a fixed 3h platform constant).
 BEGIN;
-SELECT plan(47);
+SELECT plan(48);
 SELECT lives_ok($setup$
 DO $do$
 DECLARE
@@ -4936,6 +4936,74 @@ BEGIN
   END IF;
 END $do$;
 $s_ceiling$, '4ab: the refusal and refund settlements are capped at the order total, and only a paid order is marked refunded');
+
+-- §4ac (749 review fix, security): no self-approval on a settlement request.
+-- A country admin who also owns the requesting account passes both halves of
+-- the gate by himself: the region check (his own region) and the grant (his own
+-- grant). The block is targeted, not a blanket deny: the same request approved
+-- by the owner still goes through.
+SELECT lives_ok($s_selfapprove$
+DO $do$
+DECLARE
+  ow uuid := (SELECT v FROM _749_fx WHERE k = 'ow');
+  rg_cairo uuid := (SELECT v FROM _749_fx WHERE k = 'rg_cairo');
+  ad4 uuid := gen_random_uuid();
+  m3 uuid := gen_random_uuid();
+  v_req uuid;
+  v jsonb;
+BEGIN
+  INSERT INTO auth.users(id,email) VALUES (ad4, ad4::text||'@example.invalid');
+  INSERT INTO public.users(id,email,full_name,role)
+  VALUES (ad4, ad4::text||'@example.invalid','749 fixture','customer') ON CONFLICT(id) DO NOTHING;
+  UPDATE public.users SET role='admin', region_id=rg_cairo WHERE id=ad4;
+  INSERT INTO public.admin_management(admin_id, supervisor_id, is_active) VALUES (ad4, ow, true);
+  INSERT INTO public.admin_region_assignments(admin_id, region_id, scope) VALUES (ad4, rg_cairo, 'descendants');
+  INSERT INTO public.admin_permission_grants(admin_id, permission, region_id, granted_by)
+  VALUES (ad4, 'FINANCIAL_SETTLEMENT_APPROVE', NULL, ow);
+  INSERT INTO public.merchants(id,owner_user_id,name,status,is_open,latitude,longitude,delivery_fee)
+  VALUES (m3,ad4,'749 store 3','active',true,0,0,15);
+  INSERT INTO public.merchant_insurance_accounts(merchant_id, balance) VALUES (m3, 200)
+    ON CONFLICT (merchant_id) DO UPDATE SET balance = 200;
+
+  -- the admin-owner submits his own settlement request as the merchant
+  PERFORM set_config('request.jwt.claim.sub',ad4::text,true);
+  PERFORM set_config('role','authenticated',true);
+  v := public.request_insurance_settlement(now(), '01065872071');
+  PERFORM set_config('role','none',true);
+  IF v->>'ok' <> 'true' THEN
+    RAISE EXCEPTION '§4ac: the admin-owner must be able to request his own settlement, got %', v::text;
+  END IF;
+  v_req := (v->>'id')::uuid;
+
+  -- … and must not be able to decide it
+  PERFORM set_config('request.jwt.claim.sub',ad4::text,true);
+  PERFORM set_config('role','authenticated',true);
+  v := public.owner_decide_settlement_request(v_req,'approved',NULL,'within an hour');
+  PERFORM set_config('role','none',true);
+  IF v->>'ok' <> 'false' OR v->>'code' <> 'FORBIDDEN' THEN
+    RAISE EXCEPTION '§4ac: a self-approval must return FORBIDDEN, got %', v::text;
+  END IF;
+  IF (SELECT status FROM public.settlement_requests WHERE id=v_req) <> 'pending' THEN
+    RAISE EXCEPTION '§4ac: the refused self-approval must leave the request pending, got %',
+      (SELECT status FROM public.settlement_requests WHERE id=v_req);
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.merchant_insurance_withdrawals WHERE settlement_request_id=v_req) THEN
+    RAISE EXCEPTION '§4ac: the refused self-approval must not create a payout leg';
+  END IF;
+
+  -- the owner, a different person, still approves it
+  PERFORM set_config('request.jwt.claim.sub',ow::text,true);
+  PERFORM set_config('role','authenticated',true);
+  v := public.owner_decide_settlement_request(v_req,'approved',NULL,'within an hour');
+  PERFORM set_config('role','none',true);
+  IF v->>'ok' <> 'true' THEN
+    RAISE EXCEPTION '§4ac: the owner must still be able to approve the request, got %', v::text;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.merchant_insurance_withdrawals WHERE settlement_request_id=v_req) THEN
+    RAISE EXCEPTION '§4ac: the owner-approved request must create the payout leg';
+  END IF;
+END $do$;
+$s_selfapprove$, '4ac: a settlement request cannot be decided by the owner of the requesting account, and the owner can still approve it');
 
 SELECT * FROM finish();
 ROLLBACK;

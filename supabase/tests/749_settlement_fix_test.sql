@@ -4643,8 +4643,16 @@ BEGIN
   --   THE ROW OVER (driver_id=d2, status='held') because order_id is UNIQUE.
   -- So there is no 'released' row left for d1 to read: one order, one row, one
   -- owner. Asserting a released row for d1 asserts a row the schema cannot
-  -- hold. The release is proven instead by the ledger row it writes and by
-  -- d1's reserved returning to 0 - not by a row that is gone.
+  -- hold.
+  --
+  -- DO NOT simplify the three checks below back into a status read. A row's
+  -- status proves only what shape the fixture left behind; the 'release'
+  -- LEDGER row exists only if _driver_insurance_release actually ran, so it is
+  -- the one check here that fails if the release becomes dead code. d1's
+  -- reserved returning to 0 is the money half of the same claim, and the
+  -- single-row count pins the schema fact the whole thing rests on. Together
+  -- they assert that the path executed, which is the only version of this test
+  -- that catches a regression.
   IF (SELECT count(*) FROM public.driver_insurance_reservations WHERE order_id = o1) <> 1 THEN
     RAISE EXCEPTION '749: a reassign left % reservation rows for one order (order_id is UNIQUE)',
       (SELECT count(*) FROM public.driver_insurance_reservations WHERE order_id = o1);

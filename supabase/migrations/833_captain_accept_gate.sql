@@ -98,7 +98,14 @@ BEGIN
 END;
 $function$;
 REVOKE ALL ON FUNCTION public._driver_accept_state(uuid) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public._driver_accept_state(uuid) TO authenticated;
+-- Not granted to authenticated, and revoked if an earlier version granted it.
+-- The gate reports a captain's unremitted amount and the merchant it is owed to,
+-- so a grant would let any signed-in user read another captain's debt by uuid.
+-- The four accept paths reach it through their own SECURITY DEFINER context:
+-- accept_order (230), accept_ride_request (217), driver_accept_batch and
+-- driver_reserve_for_order (749) are all SECURITY DEFINER, so this revoke does
+-- not change what they can call.
+REVOKE ALL ON FUNCTION public._driver_accept_state(uuid) FROM authenticated;
 
 -- ── 2. accept_order: the eligibility gate it never had ─────────────────────
 DO $p833a$

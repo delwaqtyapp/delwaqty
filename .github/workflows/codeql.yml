@@ -1,9 +1,25 @@
 name: CodeQL
+# The only language analyzed here is javascript-typescript, so a change that
+# cannot reach JavaScript does not need a full analysis. paths-ignore skips a run
+# only when EVERY changed file matches, so a PR touching both SQL and an edge
+# function still runs CodeQL. supabase/functions is deliberately NOT ignored: it
+# is the TypeScript that matters most. During the 2026-12-05 runner backlog, 8
+# of 40 queued runs were CodeQL analyses of SQL-only or docs-only heads.
 on:
   push:
     branches: [master]
+    paths-ignore:
+      - "docs/**"
+      - "pos/**"
+      - "supabase/migrations/**"
+      - "supabase/tests/**"
   pull_request:
     branches: [master]
+    paths-ignore:
+      - "docs/**"
+      - "pos/**"
+      - "supabase/migrations/**"
+      - "supabase/tests/**"
   schedule:
     - cron: '27 3 * * 1'
   workflow_dispatch:

@@ -40,24 +40,54 @@ DECLARE
   v_uid uuid := auth.uid();
   rm public.chat_rooms%ROWTYPE;
   v_customer uuid;
+  v_owner uuid;
+  v_other uuid;
   v_who text;
 BEGIN
   IF v_uid IS NULL THEN RAISE EXCEPTION 'UNAUTHENTICATED' USING ERRCODE = '28000'; END IF;
   SELECT * INTO rm FROM public.chat_rooms WHERE id = p_room_id AND room_type = 'order';
   IF NOT FOUND THEN RAISE EXCEPTION 'Room not found'; END IF;
   SELECT o.user_id INTO v_customer FROM public.orders o WHERE o.id = rm.order_id;
-  IF v_uid = v_customer
-     OR NOT (COALESCE(v_uid = ANY (rm.participant_ids), false))
-     OR v_uid IS DISTINCT FROM public._order_chat_counterpart(p_room_id) THEN
-    RAISE EXCEPTION 'Not authorized';
+  IF rm.order_chat_kind = 'merchant_driver' THEN
+    -- 706: the price chat belongs to the merchant and the captain; either
+    -- side may close it. The customer is not a participant at all.
+    IF NOT (COALESCE(v_uid = ANY (rm.participant_ids), false)) THEN
+      RAISE EXCEPTION 'Not authorized';
+    END IF;
+    SELECT m.owner_user_id INTO v_owner FROM public.orders o
+      JOIN public.merchants m ON m.id = o.merchant_id WHERE o.id = rm.order_id;
+    v_who := CASE WHEN v_uid = v_owner THEN 'merchant' ELSE 'driver' END;
+  ELSE
+    IF v_uid = v_customer
+       OR NOT (COALESCE(v_uid = ANY (rm.participant_ids), false))
+       OR v_uid IS DISTINCT FROM public._order_chat_counterpart(p_room_id) THEN
+      RAISE EXCEPTION 'Not authorized';
+    END IF;
+    v_who := CASE WHEN rm.order_chat_kind = 'delivery' THEN 'driver' ELSE 'merchant' END;
   END IF;
-  v_who := CASE WHEN rm.order_chat_kind = 'delivery' THEN 'driver' ELSE 'merchant' END;
   IF NOT public._order_chat_close_now(p_room_id, v_who, v_uid) THEN
     RAISE EXCEPTION 'ALREADY_CLOSED';
   END IF;
   PERFORM public.write_audit('ORDER_CHAT_CLOSED', 'chat_rooms', p_room_id::text,
                              jsonb_build_object('kind', rm.order_chat_kind, 'closed_by_role', v_who));
-  IF v_customer IS NOT NULL THEN
+  IF rm.order_chat_kind = 'merchant_driver' THEN
+    -- 706: no customer notification here: the customer is not a party to the
+    -- price chat. Tell the other side instead.
+    SELECT x INTO v_other FROM unnest(rm.participant_ids) x
+     WHERE x IS NOT NULL AND x <> v_uid LIMIT 1;
+    IF v_other IS NOT NULL THEN
+      INSERT INTO public.notifications
+        (user_id, title, body, type, data, deep_link, idempotency_key, sender_id, priority, send_push)
+      VALUES
+        (v_other, 'Chat Closed', 'The chat for your order has been closed.', 'chat_closed',
+         jsonb_build_object('entity_type', 'chat_room', 'entity_id', p_room_id::text, 'action', 'closed'),
+         -- 722: same order-chat route as the customer notice.
+         '/orders/' || rm.order_id::text || '/chat/' || p_room_id::text,
+         'chat-closed-' || p_room_id::text || '-' || v_other::text,
+         v_uid, 'normal', true)
+      ON CONFLICT (idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING;
+    END IF;
+  ELSIF v_customer IS NOT NULL THEN
     INSERT INTO public.notifications
       (user_id, title, body, type, data, deep_link, idempotency_key, sender_id, priority, send_push)
     VALUES
@@ -176,7 +206,7 @@ begin
      WHERE m.id = v_order.merchant_id AND m.owner_user_id = v_uid);
   if not v_owner
      and not (public._admin_write_scope(public._ops_scope_region(public._merchant_region_id(v_order.merchant_id)))
-              and public.admin_has_permission('ORDER_CANCEL')) then
+              and public.admin_has_row_permission('ORDER_CANCEL', public._ops_scope_region(public._merchant_region_id(v_order.merchant_id))) /* 652 */) then
     return jsonb_build_object('ok', false, 'code', 'FORBIDDEN');
   end if;
   if v_order.status <> 'pending' then
@@ -189,7 +219,6 @@ begin
     true, true, true, 'system');
 
   v_short := right(p_order_id::text, 6);
-  -- 722: the decline notification links to the order tracking page.
   insert into public.notifications (user_id, title, body, type, data, deep_link, send_push)
   values (v_order.user_id,
           'المتجر اعتذر عن طلبك',
@@ -201,6 +230,7 @@ begin
           'order',
           jsonb_build_object('order_id', p_order_id, 'status', 'cancelled',
                              'reason', 'merchant_rejected'),
+          -- 722: the decline notification now opens the order it is about.
           '/market/orders/' || p_order_id::text || '/tracking',
           true);
   return jsonb_build_object('ok', true, 'code', 'OK', 'status', 'cancelled');

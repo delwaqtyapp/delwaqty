@@ -19,6 +19,7 @@ import 'package:delwaqty/shared/widgets/glass_dialog.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
+import 'package:delwaqty/core/utils/egypt_phone.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:delwaqty/shared/widgets/animated_fade_in.dart';
 import 'package:delwaqty/shared/widgets/animated_slide_in.dart';
@@ -34,6 +35,11 @@ class CheckoutPage extends ConsumerStatefulWidget {
 
 class _CheckoutPageState extends ConsumerState<CheckoutPage> {
   String _paymentMethod = 'cash';
+  // 788: the person the captain calls at the door. Captured only when the
+  // server reports that the account has nothing usable, and kept for the
+  // retry and for the other stores of one multi-store checkout.
+  String? _recipientName;
+  String? _recipientPhone;
   UserLocation? _deliveryLocation;
   final _addressController = TextEditingController();
   // One coupon field per store (672): each store's order redeems its own
@@ -835,6 +841,67 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
   /// id). With the flag on, the stores share one server-side checkout
   /// group: the server links the orders and computes the +5 EGP surcharge
   /// on every store after the first.
+  /// 788: asks for the delivery's recipient when the server reports that the
+  /// account has no number the captain can call. Returns true when the
+  /// customer saved a usable pair, which the caller then retries with.
+  Future<bool> _askRecipientContact(Object error) async {
+    final l10n = AppLocalizations.of(context);
+    final formKey = GlobalKey<FormState>();
+    final nameController = TextEditingController(text: _recipientName ?? '');
+    final phoneController = TextEditingController(text: _recipientPhone ?? '');
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        content: Form(
+          key: formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(checkoutErrorText(context, error)),
+              const SizedBox(height: 16),
+              TextFormField(
+                controller: nameController,
+                textInputAction: TextInputAction.next,
+                decoration: InputDecoration(labelText: l10n.fullName),
+                validator: (v) =>
+                    (v ?? '').trim().isEmpty ? l10n.fieldRequired : null,
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: phoneController,
+                keyboardType: TextInputType.phone,
+                autofillHints: const [AutofillHints.telephoneNumber],
+                decoration: InputDecoration(labelText: l10n.phone),
+                validator: (v) =>
+                    isEgyptMobilePhone(v ?? '') ? null : l10n.phoneInvalid,
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: Text(l10n.cancel),
+          ),
+          FilledButton(
+            onPressed: () {
+              if (formKey.currentState?.validate() != true) return;
+              Navigator.of(dialogContext).pop(true);
+            },
+            child: Text(l10n.save),
+          ),
+        ],
+      ),
+    );
+    if (saved == true) {
+      _recipientName = nameController.text.trim();
+      _recipientPhone = normalizeEgyptPhone(phoneController.text);
+    }
+    nameController.dispose();
+    phoneController.dispose();
+    return saved == true;
+  }
+
   Future<void> _placeOrder(List<commerce.Cart> carts) async {
     final l10n = AppLocalizations.of(context);
     final cs = context.colorScheme;
@@ -901,6 +968,8 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
                   plainDeliveryAddress(address, _addressLabel),
                 ),
                 checkoutGroupId: groupId,
+                recipientName: _recipientName,
+                recipientPhone: _recipientPhone,
               );
               placedOrderIds.add(order.id);
               if (!groupPersisted && groupId != null) {
@@ -976,6 +1045,18 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
       context.go('/market/order-completed/${placedOrderIds.first}');
     } catch (e) {
       if (!mounted) return;
+      // 788: a delivery needs a phone the captain can call and a real name.
+      // The server says which one is missing; ask for it here and retry the
+      // same checkout instead of sending the customer to their profile.
+      if (_createOrderErrorHasCode(e, 'RECIPIENT_PHONE_REQUIRED') ||
+          _createOrderErrorHasCode(e, 'RECIPIENT_NAME_REQUIRED')) {
+        final captured = await _askRecipientContact(e);
+        if (captured && mounted) {
+          await _placeOrder(carts);
+          return;
+        }
+        if (!mounted) return;
+      }
       ScaffoldMessenger.of(context).showTrackedSnackBar(
         SnackBar(
           content: Text(checkoutErrorText(context, e)),

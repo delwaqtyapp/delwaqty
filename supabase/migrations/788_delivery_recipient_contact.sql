@@ -1,0 +1,457 @@
+-- 788: a delivery cannot be created without a recipient phone and a name.
+--
+-- Finding (simulation lab 2026-12-05, confirmed on prod): a fresh account is
+-- created with full_name 'User' and no phone, nothing asks for one, and nothing
+-- stops an order without one. A real order was placed by a phone-less user and
+-- merchant_dispatch_order_driver built the ride with recipient_phone NULL and
+-- recipient_name 'User'. On prod 24 of 37 users have no phone and 30 of 34
+-- delivery rides carry a null recipient_phone, so a captain routinely reaches a
+-- door with nobody to call.
+--
+-- Owner rule (main, 2026-12-05): a delivery order cannot be created without a
+-- recipient phone and a name.
+--
+-- What this file does
+--   1. orders.recipient_name: the name belongs to the DELIVERY, not to the
+--      account. users.phone carries a UNIQUE index on the normalized number
+--      (388), so a number shared by a family cannot be written onto two
+--      accounts by design. A per-delivery name covers the ordinary village case
+--      of ordering for a neighbour or a parent without breaking that binding.
+--   2. The PHONE does not go on orders. A merchant owner can SELECT - and,
+--      through orders_update_merchant_owner, UPDATE - every order row of their
+--      shop (000_baseline policies, kept by 361/426), so a phone column there
+--      would hand a customer's number to the shop with no consent check, which
+--      is exactly what 640's _order_number_shared regime exists to prevent.
+--      The number therefore lives in public.order_recipient_phones, a table
+--      with RLS and no merchant policy: only the customer who placed the order
+--      and the captain assigned to its ride can read a row, and the captain
+--      only while the order is still live. Nothing but a SECURITY DEFINER
+--      function writes it.
+--   3. create_order takes p_recipient_name / p_recipient_phone. Resolution is
+--      explicit: what the customer typed, else the profile phone, else the
+--      contact phone collected at sign-up (472). The number is normalized with
+--      _normalize_egypt_phone and must be an Egyptian MOBILE (010/011/012/015),
+--      not a landline, otherwise
+--      RECIPIENT_PHONE_REQUIRED. The name must be present and must not be the
+--      'User' placeholder, otherwise RECIPIENT_NAME_REQUIRED. Both are raised as
+--      plain codes (P0001) so the customer app maps them to Arabic.
+--   4. The guard runs only for a DELIVERY (both delivery coordinates present)
+--      and only at the last moment, immediately before the order row is
+--      written: a pickup order needs no door to reach, and every earlier
+--      rejection keeps its existing precedence (672's reach gate, EMPTY_CART,
+--      stock, min order, coupons) so no published behaviour moves.
+--   5. Dispatch puts the order's recipient on the ride. Since 632 the ride
+--      insert lives in _cashier_order_dispatch_core(uuid), which both
+--      merchant_dispatch_order_driver and cashier_dispatch_order call, so the
+--      core is what this file patches; the wrappers keep their authorization
+--      checks untouched. The profile is the fallback for orders created before
+--      this migration, and the sign-up contact phone (472) is the fallback
+--      behind that - the same chain the gate uses, so passing the gate always
+--      puts a number on the ride.
+--   6. request_delivery and request_courier_delivery (the direct-delivery
+--      paths, where the rider is the recipient) refuse with the same code when
+--      the caller has no usable contact. The helper they use,
+--      delivery_contact_reason(uuid), is NOT executable by authenticated: it
+--      answers for whatever account id it is given, so exposing it would let
+--      any signed-in caller probe a known UUID for a phone-readiness signal.
+--      The two RPCs are SECURITY DEFINER and call it as the owner.
+--   7. The 10-arg create_order is dropped and a 12-arg one takes its place:
+--      PostgREST must never see two overloads. Named-argument calls that send
+--      only the old ten still resolve, because the new parameters are
+--      defaulted, so published builds keep working.
+--
+-- Existing rows are untouched: no phone is invented and no historical ride is
+-- rewritten. A phone-less account is asked for a number at its next checkout,
+-- prefilled from the contact phone it already gave at sign-up.
+--
+-- Deliberate limit, stated plainly: rides.recipient_phone keeps 653's existing
+-- unmask rule (rider, assigned captain, the delivery's merchant owner/active
+-- staff, and a region-scoped admin). 788 does not widen it and does not tighten
+-- it - a shop arranging a dispatch still sees the number on the ride it is
+-- dispatching. Tightening 653 is a separate owner decision with its own tests.
+--
+-- Apply order: after 673 (the 10-arg create_order is its shape), 672 (its
+-- platform reach fallback is preserved by the anchor patch below) and 632/613
+-- (the dispatch core this file re-points). No top-level BEGIN/COMMIT: the
+-- applier wraps the batch.
+--
+-- Rollback: supabase/rollback/788_delivery_recipient_contact_rollback.sql
+
+-- ─── 1. the name lives on the order; the phone lives in its own table ────
+ALTER TABLE public.orders ADD COLUMN IF NOT EXISTS recipient_name text;
+
+-- An earlier draft of this same migration put the number on orders. It never
+-- shipped anywhere, and it must not survive: see the header.
+ALTER TABLE public.orders DROP COLUMN IF EXISTS recipient_phone;
+
+CREATE TABLE IF NOT EXISTS public.order_recipient_phones (
+  order_id uuid PRIMARY KEY REFERENCES public.orders(id) ON DELETE CASCADE,
+  phone text NOT NULL,
+  created_at timestamp with time zone NOT NULL DEFAULT now()
+);
+
+COMMENT ON TABLE public.order_recipient_phones IS
+  '788: the phone a delivery is handed over at. Readable by the customer who '
+  'placed the order and by the captain assigned to its live ride; no merchant '
+  'or staff policy, because orders is merchant-readable and this is not.';
+
+ALTER TABLE public.order_recipient_phones ENABLE ROW LEVEL SECURITY;
+
+-- One predicate, so the policy and the test cannot drift apart. It runs as the
+-- owner on purpose: inside an RLS policy a join to orders would itself be
+-- filtered by orders RLS, and the captain holds no orders policy at all.
+CREATE OR REPLACE FUNCTION public._order_recipient_phone_visible(p_order_id uuid)
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $fn$
+  SELECT EXISTS (
+           SELECT 1 FROM public.orders o
+            WHERE o.id = p_order_id AND o.user_id = auth.uid()
+         )
+      OR EXISTS (
+           SELECT 1
+             FROM public.rides r
+             JOIN public.drivers d ON d.id = r.driver_id
+             JOIN public.orders o2 ON o2.id = r.order_id
+            WHERE r.order_id = p_order_id
+              AND d.user_id = auth.uid()
+              AND public._order_is_live(o2.status)
+         );
+$fn$;
+REVOKE ALL ON FUNCTION public._order_recipient_phone_visible(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public._order_recipient_phone_visible(uuid) TO authenticated, service_role;
+
+DROP POLICY IF EXISTS order_recipient_phones_party ON public.order_recipient_phones;
+CREATE POLICY order_recipient_phones_party ON public.order_recipient_phones
+  AS PERMISSIVE FOR SELECT TO authenticated
+  USING (public._order_recipient_phone_visible(order_id));
+
+REVOKE ALL ON public.order_recipient_phones FROM PUBLIC, anon, authenticated;
+GRANT SELECT ON public.order_recipient_phones TO authenticated;
+GRANT ALL ON public.order_recipient_phones TO service_role;
+
+-- ─── 2. one place that answers "can this caller be reached at the door?" ──
+CREATE OR REPLACE FUNCTION public.delivery_contact_reason(p_user_id uuid)
+ RETURNS text
+ LANGUAGE plpgsql
+ STABLE
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $fn$
+DECLARE
+  v_name text;
+  v_phone text;
+BEGIN
+  IF p_user_id IS NULL THEN
+    RETURN 'RECIPIENT_PHONE_REQUIRED';
+  END IF;
+  SELECT u.full_name,
+         COALESCE(NULLIF(btrim(u.phone), ''), NULLIF(btrim(u.contact_phone), ''))
+    INTO v_name, v_phone
+    FROM public.users u
+   WHERE u.id = p_user_id;
+  IF NOT FOUND THEN
+    RETURN 'RECIPIENT_PHONE_REQUIRED';
+  END IF;
+  -- 788 review: a landline is not a number a captain can reach. Egypt's
+  -- mobile prefixes are 010, 011, 012 and 015; 013/014 and the landline
+  -- prefixes (02, 03, ...) are refused.
+  IF COALESCE(public._normalize_egypt_phone(v_phone), '') !~ '^\+201[0125][0-9]{8}$' THEN
+    RETURN 'RECIPIENT_PHONE_REQUIRED';
+  END IF;
+  IF v_name IS NULL OR btrim(v_name) = '' OR lower(btrim(v_name)) = 'user' THEN
+    RETURN 'RECIPIENT_NAME_REQUIRED';
+  END IF;
+  RETURN NULL;
+END
+$fn$;
+-- Not for authenticated: the argument is an arbitrary account id, so a direct
+-- grant would let any signed-in caller probe a known UUID. The two direct
+-- delivery RPCs below are SECURITY DEFINER and reach it as the owner.
+REVOKE ALL ON FUNCTION public.delivery_contact_reason(uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.delivery_contact_reason(uuid) TO service_role;
+
+-- ─── 3. create_order: the recipient is a parameter, and it is required ────
+DO $apply$
+DECLARE
+  v_oid10 oid := to_regprocedure('public.create_order(uuid,jsonb,text,numeric,numeric,text,text,text,text,uuid)');
+  v_oid12 oid := to_regprocedure('public.create_order(uuid,jsonb,text,numeric,numeric,text,text,text,text,uuid,text,text)');
+  v_def   text;
+  v_new   text;
+  v_hits  int;
+  v_sig_old text := 'p_checkout_group_id uuid DEFAULT NULL::uuid)';
+  v_sig_new text := 'p_checkout_group_id uuid DEFAULT NULL::uuid, p_recipient_name text DEFAULT NULL::text, p_recipient_phone text DEFAULT NULL::text)';
+  v_decl_anchor text := E'  v_credit numeric := 0;\n';
+  v_decl_add text := E'  v_recipient_name text;\n  v_recipient_phone text;\n';
+  v_insert_anchor text := E'  insert into public.orders (\n';
+  v_cols_old text := E'      stock_decremented, checkout_group_id\n    ) values (';
+  v_cols_new text := E'      stock_decremented, checkout_group_id, recipient_name\n    ) values (';
+  v_vals_old text := E'      v_stock_touched, p_checkout_group_id\n    )\n    returning id into v_order_id;';
+  v_vals_new text := E'      v_stock_touched, p_checkout_group_id, v_recipient_name\n    )\n    returning id into v_order_id;';
+  v_guard text;
+  v_phone_write text;
+BEGIN
+  IF v_oid12 IS NOT NULL AND v_oid10 IS NULL THEN
+    RAISE NOTICE '788: already applied';
+    RETURN;
+  END IF;
+  IF v_oid10 IS NULL THEN
+    RAISE EXCEPTION '788 A0: create_order(uuid,jsonb,text,numeric,numeric,text,text,text,text,uuid) missing';
+  END IF;
+
+  -- Late by design: every earlier rejection (672 reach, EMPTY_CART, stock,
+  -- min order, coupons, 673 group rules) keeps its precedence, so no published
+  -- error code moves. Delivery only: a pickup order has no door to reach.
+  v_guard := $g$  -- 788: a delivery needs a reachable recipient. The typed value wins, then the
+  -- profile phone, then the contact phone collected at sign-up (472).
+  if p_delivery_latitude is not null and p_delivery_longitude is not null then
+    select coalesce(nullif(btrim(p_recipient_name), ''), nullif(btrim(u.full_name), '')),
+           coalesce(nullif(btrim(p_recipient_phone), ''), nullif(btrim(u.phone), ''), nullif(btrim(u.contact_phone), ''))
+      into v_recipient_name, v_recipient_phone
+      from public.users u
+     where u.id = v_uid;
+    v_recipient_phone := public._normalize_egypt_phone(v_recipient_phone);
+    if coalesce(v_recipient_phone, '') !~ '^\+201[0125][0-9]{8}$' then
+      raise exception 'RECIPIENT_PHONE_REQUIRED';
+    end if;
+    if v_recipient_name is null
+       or btrim(v_recipient_name) = ''
+       or lower(btrim(v_recipient_name)) = 'user' then
+      raise exception 'RECIPIENT_NAME_REQUIRED';
+    end if;
+  end if;
+$g$;
+
+  v_phone_write := $g$  -- 788: the number is stored where the shop cannot read it (see the header).
+  if v_recipient_phone is not null then
+    insert into public.order_recipient_phones(order_id, phone)
+    values (v_order_id, v_recipient_phone)
+    on conflict (order_id) do update set phone = excluded.phone;
+  end if;
+$g$;
+
+  v_def := pg_get_functiondef(v_oid10);
+  IF position('788: a delivery needs a reachable recipient' in v_def) > 0 THEN
+    RAISE EXCEPTION '788: the 10-arg create_order already carries the recipient guard';
+  END IF;
+  -- exact-count anchors: the body must be the shape this file patches
+  v_hits := (length(v_def) - length(replace(v_def, v_sig_old, ''))) / length(v_sig_old);
+  IF v_hits <> 1 THEN
+    RAISE EXCEPTION '788 A0: create_order signature anchor appears % times (expected 1) - body drifted', v_hits;
+  END IF;
+  v_hits := (length(v_def) - length(replace(v_def, v_decl_anchor, ''))) / length(v_decl_anchor);
+  IF v_hits <> 1 THEN
+    RAISE EXCEPTION '788 A0: create_order declare anchor appears % times (expected 1) - body drifted', v_hits;
+  END IF;
+  v_hits := (length(v_def) - length(replace(v_def, v_insert_anchor, ''))) / length(v_insert_anchor);
+  IF v_hits <> 1 THEN
+    RAISE EXCEPTION '788 A0: create_order insert anchor appears % times (expected 1) - body drifted', v_hits;
+  END IF;
+  v_hits := (length(v_def) - length(replace(v_def, v_cols_old, ''))) / length(v_cols_old);
+  IF v_hits <> 1 THEN
+    RAISE EXCEPTION '788 A0: create_order insert-columns anchor appears % times (expected 1) - body drifted', v_hits;
+  END IF;
+  v_hits := (length(v_def) - length(replace(v_def, v_vals_old, ''))) / length(v_vals_old);
+  IF v_hits <> 1 THEN
+    RAISE EXCEPTION '788 A0: create_order insert-values anchor appears % times (expected 1) - body drifted', v_hits;
+  END IF;
+
+  v_new := replace(v_def, v_sig_old, v_sig_new);
+  v_new := replace(v_new, v_decl_anchor, v_decl_anchor || v_decl_add);
+  v_new := replace(v_new, v_insert_anchor, v_guard || v_insert_anchor);
+  v_new := replace(v_new, v_cols_old, v_cols_new);
+  v_new := replace(v_new, v_vals_old, v_vals_new || E'\n' || v_phone_write);
+  IF v_new = v_def THEN
+    RAISE EXCEPTION '788: create_order body was not changed';
+  END IF;
+
+  -- One function, one signature: the 10-arg goes away so PostgREST can never
+  -- see two overloads. Grants do not survive a DROP, so they are re-set here.
+  EXECUTE 'DROP FUNCTION public.create_order(uuid,jsonb,text,numeric,numeric,text,text,text,text,uuid)';
+  EXECUTE v_new;
+  REVOKE ALL ON FUNCTION public.create_order(uuid,jsonb,text,numeric,numeric,text,text,text,text,uuid,text,text) FROM PUBLIC, anon;
+  GRANT EXECUTE ON FUNCTION public.create_order(uuid,jsonb,text,numeric,numeric,text,text,text,text,uuid,text,text) TO authenticated;
+
+  -- ─── postchecks ────────────────────────────────────────────────────────
+  IF to_regprocedure('public.create_order(uuid,jsonb,text,numeric,numeric,text,text,text,text,uuid)') IS NOT NULL THEN
+    RAISE EXCEPTION '788: the 10-arg create_order survived the drop';
+  END IF;
+  IF to_regprocedure('public.create_order(uuid,jsonb,text,numeric,numeric,text,text,text,text,uuid,text,text)') IS NULL THEN
+    RAISE EXCEPTION '788: the 12-arg create_order was not created';
+  END IF;
+  v_def := pg_get_functiondef('public.create_order(uuid,jsonb,text,numeric,numeric,text,text,text,text,uuid,text,text)'::regprocedure);
+  IF position('RECIPIENT_PHONE_REQUIRED' in v_def) = 0
+     OR position('RECIPIENT_NAME_REQUIRED' in v_def) = 0 THEN
+    RAISE EXCEPTION '788: create_order lost the recipient guard';
+  END IF;
+  -- Review: a landline is not a number a captain can reach. Egypt's mobile
+  -- prefixes are 010/011/012/015, and the guard must refuse anything else.
+  IF position('^\+201[0125][0-9]{8}$' in v_def) = 0 THEN
+    RAISE EXCEPTION '788: the reachability check no longer requires an Egyptian mobile prefix';
+  END IF;
+  IF position('order_recipient_phones' in v_def) = 0 THEN
+    RAISE EXCEPTION '788: create_order does not store the recipient phone in its own table';
+  END IF;
+  IF position('recipient_name' in v_def) = 0 THEN
+    RAISE EXCEPTION '788: create_order does not store the recipient name on the order';
+  END IF;
+  IF position('recipient_name, recipient_phone' in v_def) > 0 THEN
+    RAISE EXCEPTION '788: create_order still writes the phone onto the order row';
+  END IF;
+  -- the earlier rules must still be there
+  IF position('672: platform-wide fallback' in v_def) = 0
+     OR position('DELIVERY_OUT_OF_ZONE' in v_def) = 0 THEN
+    RAISE EXCEPTION '788: create_order lost the 672 reach gate';
+  END IF;
+  IF position('checkout_group_id' in v_def) = 0
+     OR position('INVALID_IDEMPOTENCY_KEY' in v_def) = 0 THEN
+    RAISE EXCEPTION '788: create_order lost the 673 group / 566 key guards';
+  END IF;
+  IF NOT has_function_privilege('authenticated',
+        'public.create_order(uuid,jsonb,text,numeric,numeric,text,text,text,text,uuid,text,text)', 'EXECUTE') THEN
+    RAISE EXCEPTION '788: authenticated lost EXECUTE on create_order';
+  END IF;
+  IF has_function_privilege('anon',
+        'public.create_order(uuid,jsonb,text,numeric,numeric,text,text,text,text,uuid,text,text)', 'EXECUTE') THEN
+    RAISE EXCEPTION '788: create_order is executable by anon';
+  END IF;
+END
+$apply$;
+
+-- ─── 4. dispatch: the ride carries the order's recipient ─────────────────
+DO $apply$
+DECLARE
+  v_oid oid := to_regprocedure('public._cashier_order_dispatch_core(uuid)');
+  v_def text;
+  v_new text;
+  v_hits int;
+  v_cust_old text := E'  SELECT full_name, phone INTO v_customer\n';
+  v_cust_new text := E'  -- 788: contact_phone is the sign-up fallback the recipient gate accepts too,\n  -- so a rider approved by the gate always leaves with a number.\n  SELECT full_name, phone, contact_phone INTO v_customer\n';
+  v_old text := E'      v_customer.full_name,\n      v_customer.phone,\n';
+  v_rep text;
+BEGIN
+  IF v_oid IS NULL THEN
+    RAISE EXCEPTION '788 A0: _cashier_order_dispatch_core(uuid) missing';
+  END IF;
+  v_def := pg_get_functiondef(v_oid);
+  IF position('788: the recipient on the order wins' in v_def) > 0 THEN
+    RAISE NOTICE '788: dispatch already patched';
+    RETURN;
+  END IF;
+  v_rep := E'      -- 788: the recipient on the order wins; the profile is the fallback\n'
+        || E'      -- for orders created before this migration.\n'
+        || E'      coalesce(nullif(btrim(v_order.recipient_name), \'\'), v_customer.full_name),\n'
+        || E'      coalesce((select p.phone from public.order_recipient_phones p\n'
+        || E'                  where p.order_id = v_order.id),\n'
+        || E'               nullif(btrim(v_customer.phone), \'\'),\n'
+        || E'               nullif(btrim(v_customer.contact_phone), \'\')),\n';
+  v_hits := (length(v_def) - length(replace(v_def, v_cust_old, ''))) / length(v_cust_old);
+  IF v_hits <> 1 THEN
+    RAISE EXCEPTION '788 A0: dispatch customer-select anchor appears % times (expected 1) - body drifted', v_hits;
+  END IF;
+  v_hits := (length(v_def) - length(replace(v_def, v_old, ''))) / length(v_old);
+  IF v_hits <> 1 THEN
+    RAISE EXCEPTION '788 A0: dispatch recipient anchor appears % times (expected 1) - body drifted', v_hits;
+  END IF;
+  v_new := replace(v_def, v_cust_old, v_cust_new);
+  v_new := replace(v_new, v_old, v_rep);
+  IF v_new = v_def THEN
+    RAISE EXCEPTION '788: dispatch body was not changed';
+  END IF;
+  EXECUTE v_new;
+  v_def := pg_get_functiondef(v_oid);
+  IF position('788: the recipient on the order wins' in v_def) = 0 THEN
+    RAISE EXCEPTION '788: dispatch lost the order recipient';
+  END IF;
+  IF position('order_id' in v_def) = 0 THEN
+    RAISE EXCEPTION '788: dispatch lost its order link';
+  END IF;
+  -- the wrappers keep their authorization; this file never touched them
+  IF position('_cashier_order_dispatch_core' in pg_get_functiondef('public.merchant_dispatch_order_driver(uuid)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '788: merchant_dispatch_order_driver no longer calls the core';
+  END IF;
+END
+$apply$;
+
+-- ─── 5. the direct-delivery RPCs: the rider is the recipient ─────────────
+DO $apply$
+DECLARE
+  v_sigs text[] := ARRAY[
+    'public.request_delivery(numeric,numeric,text,numeric,numeric,text,text,numeric,text,text,text,boolean,text)',
+    'public.request_courier_delivery(numeric,numeric,text,numeric,numeric,text,text,text,text)'
+  ];
+  v_sig text;
+  v_oid oid;
+  v_def text;
+  v_new text;
+  v_hits int;
+  v_old text := E'  IF v_uid IS NULL THEN\n    RETURN jsonb_build_object(\'ok\', false, \'reason\', \'UNAUTHENTICATED\');\n  END IF;\n';
+  v_add text := E'  -- 788: these paths deliver to the rider, so the rider must be reachable.\n'
+             || E'  IF public.delivery_contact_reason(v_uid) IS NOT NULL THEN\n'
+             || E'    RETURN jsonb_build_object(\'ok\', false, \'reason\', public.delivery_contact_reason(v_uid));\n'
+             || E'  END IF;\n';
+BEGIN
+  FOREACH v_sig IN ARRAY v_sigs LOOP
+    v_oid := to_regprocedure(v_sig);
+    IF v_oid IS NULL THEN
+      RAISE EXCEPTION '788 A0: % missing', v_sig;
+    END IF;
+    v_def := pg_get_functiondef(v_oid);
+    IF position('788: these paths deliver to the rider' in v_def) > 0 THEN
+      RAISE NOTICE '788: % already patched', v_sig;
+      CONTINUE;
+    END IF;
+    v_hits := (length(v_def) - length(replace(v_def, v_old, ''))) / length(v_old);
+    IF v_hits <> 1 THEN
+      RAISE EXCEPTION '788 A0: % unauthenticated anchor appears % times (expected 1) - body drifted', v_sig, v_hits;
+    END IF;
+    v_new := replace(v_def, v_old, v_old || v_add);
+    EXECUTE v_new;
+    v_def := pg_get_functiondef(v_oid);
+    IF position('788: these paths deliver to the rider' in v_def) = 0 THEN
+      RAISE EXCEPTION '788: % lost the recipient guard', v_sig;
+    END IF;
+  END LOOP;
+END
+$apply$;
+
+-- ─── 6. postchecks for the data surface ──────────────────────────────────
+DO $apply$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_attribute
+                  WHERE attrelid = 'public.orders'::regclass
+                    AND attname = 'recipient_name' AND NOT attisdropped) THEN
+    RAISE EXCEPTION '788: orders.recipient_name is missing';
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_attribute
+              WHERE attrelid = 'public.orders'::regclass
+                AND attname = 'recipient_phone' AND NOT attisdropped) THEN
+    RAISE EXCEPTION '788: orders.recipient_phone exists - the shop could read a customer number';
+  END IF;
+  IF to_regclass('public.order_recipient_phones') IS NULL THEN
+    RAISE EXCEPTION '788: order_recipient_phones is missing';
+  END IF;
+  IF NOT (SELECT relrowsecurity FROM pg_class WHERE oid = 'public.order_recipient_phones'::regclass) THEN
+    RAISE EXCEPTION '788: order_recipient_phones has no row level security';
+  END IF;
+  IF (SELECT count(*) FROM pg_policy WHERE polrelid = 'public.order_recipient_phones'::regclass) <> 1 THEN
+    RAISE EXCEPTION '788: order_recipient_phones carries an unexpected policy set';
+  END IF;
+  IF has_table_privilege('anon', 'public.order_recipient_phones', 'SELECT') THEN
+    RAISE EXCEPTION '788: anon can read order_recipient_phones';
+  END IF;
+  IF has_table_privilege('authenticated', 'public.order_recipient_phones', 'INSERT')
+     OR has_table_privilege('authenticated', 'public.order_recipient_phones', 'UPDATE')
+     OR has_table_privilege('authenticated', 'public.order_recipient_phones', 'DELETE') THEN
+    RAISE EXCEPTION '788: a client can write order_recipient_phones';
+  END IF;
+  IF has_function_privilege('authenticated', 'public.delivery_contact_reason(uuid)', 'EXECUTE') THEN
+    RAISE EXCEPTION '788: authenticated can probe delivery_contact_reason for any account id';
+  END IF;
+END
+$apply$;
+
+NOTIFY pgrst, 'reload schema';

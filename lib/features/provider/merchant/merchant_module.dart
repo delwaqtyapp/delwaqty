@@ -1,3 +1,4 @@
+import 'package:delwaqty/features/insurance/presentation/pages/insurance_wallet_pages.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/pages/merchant_direct_methods_page.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/pages/merchant_wallet_page.dart';
 import 'package:flutter/material.dart';
@@ -90,6 +91,10 @@ class MerchantModule extends FeatureModule {
               builder: (context, state) => MerchantWalletPage(
                 merchantId: state.uri.queryParameters['merchantId'],
               ),
+            ),
+            GoRoute(
+              path: 'insurance',
+              builder: (context, state) => const MerchantInsurancePage(),
             ),
             GoRoute(
               path: 'payouts',

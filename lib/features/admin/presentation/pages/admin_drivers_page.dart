@@ -1,10 +1,8 @@
 import 'package:delwaqty/core/extensions/context_extensions.dart'
     show TrackedSnackBar;
 import 'package:delwaqty/shared/widgets/genie_art.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
-import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/features/admin/domain/entities/admin_models.dart';
-import 'package:delwaqty/features/admin/presentation/widgets/driver_document_review_dialog.dart';
+import 'package:delwaqty/features/admin/presentation/widgets/driver_application_review_sheet.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -29,48 +27,16 @@ class _AdminDriversPageState extends ConsumerState<AdminDriversPage> {
   // repository ranges [0, limit) server-side (F13).
   int _limit = 50;
 
+  /// Opens the one-screen application review (790): plate comparison, identity,
+  /// insurance, background check, duplicates and the three decisions.
   Future<void> _reviewDriver(String driverId) async {
-    final l10n = AppLocalizations.of(context);
-    final messenger = ScaffoldMessenger.of(context);
-    try {
-      final rows = await Supabase.instance.client
-          .from('driver_documents')
-          .select()
-          .eq('driver_id', driverId)
-          .order('created_at', ascending: false);
-      if (!mounted) return;
-      final approved = await showDialog<bool>(
-        context: context,
-        builder: (_) => DriverDocumentReviewDialog(
-          documents: List<Map<String, dynamic>>.from(rows),
-          loadDocument: (path) {
-            if (path.contains('://'))
-              throw StateError('Invalid private document path');
-            return Supabase.instance.client.storage
-                .from('driver-documents')
-                .download(path);
-          },
-        ),
-      );
-      if (approved != true || !mounted) return;
-      final ok = await ref
-          .read(adminServiceProvider)
-          .verifyDriver(driverId: driverId, isVerified: true);
-      ref.invalidate(allDriversProvider(_currentQuery()));
-      messenger.showTrackedSnackBar(
-        SnackBar(
-          content: Text(
-            ok ? l10n.updatedSuccessfully : l10n.verificationDecisionFailed,
-          ),
-        ),
-      );
-    } catch (error) {
-      if (mounted) {
-        messenger.showTrackedSnackBar(
-          SnackBar(content: Text(appErrorText(context, error))),
-        );
-      }
-    }
+    await showDialog<void>(
+      context: context,
+      builder: (_) => DriverApplicationReviewSheet(
+        driverId: driverId,
+        onChanged: () => ref.invalidate(allDriversProvider(_currentQuery())),
+      ),
+    );
   }
 
   AdminDriversQuery _currentQuery() => AdminDriversQuery(
@@ -535,19 +501,20 @@ class AdminDriverGlassTile extends StatelessWidget {
             ),
           ],
           const SizedBox(height: 10),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.end,
+          // Wraps: the application label is long in Arabic at 1.6x text.
+          Wrap(
+            alignment: WrapAlignment.end,
+            spacing: 8,
+            runSpacing: 4,
             children: [
-              if (verificationStatus != 'verified')
-                TextButton.icon(
-                  onPressed: onVerify,
-                  icon: const Icon(Icons.verified_rounded, size: 18),
-                  label: Text(l10n.verify),
-                  style: TextButton.styleFrom(
-                    foregroundColor: Colors.green,
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                  ),
+              TextButton.icon(
+                onPressed: onVerify,
+                icon: const Icon(Icons.badge_outlined, size: 18),
+                label: Text(l10n.driverApplicationTitle),
+                style: TextButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
                 ),
+              ),
               if (isActive)
                 TextButton.icon(
                   onPressed: onSuspend,

@@ -27,10 +27,10 @@ namespace Delwaqty.Pos.Wpf
         {
             var accounts = new AccountContext(rootDir);
             accounts.TryRestoreSession();
-            if (accounts.SignedIn) RunBlocking(accounts.RefreshAsync(), 8);
+            if (accounts.SignedIn) RunBlocking(() => accounts.RefreshAsync(), 8);
             // The catalog is public, so it loads signed out too: it carries the
             // sync window, the hard stop and the renew-banner days.
-            RunBlocking(accounts.LoadCatalogAsync(), 8);
+            RunBlocking(() => accounts.LoadCatalogAsync(), 8);
 
             var decision = accounts.Decide();
             if (decision.Screen == StartupScreen.Login)
@@ -50,7 +50,7 @@ namespace Delwaqty.Pos.Wpf
                 // they would have made themselves, and nobody should have to
                 // press a button for it. The lock screen is for when that
                 // fails, and it carries the reason and the support number.
-                RunBlocking(accounts.SyncNowAsync(), 12);
+                RunBlocking(() => accounts.SyncNowAsync(), 12);
                 decision = accounts.Decide();
                 if (decision.Screen == StartupScreen.BlockedOffline)
                 {
@@ -94,7 +94,7 @@ namespace Delwaqty.Pos.Wpf
                 // "the lookup did not answer". The second one used to look exactly
                 // like the first, so a till whose profile read was refused ran the
                 // whole day local-only with nobody the wiser.
-                var resolution = RunBlocking(accounts.ResolveShopAsync(), 10);
+                var resolution = RunBlocking(() => accounts.ResolveShopAsync(), 10);
                 if (resolution == null)
                     shopError = "انتهت مهلة قراءة بيانات المتجر";
                 else
@@ -116,7 +116,7 @@ namespace Delwaqty.Pos.Wpf
                         // resolve_my_merchant returns nothing for a provider-role
                         // account, and a shop that exists but cannot be resolved is
                         // a till that runs local-only with no message.
-                        var again = RunBlocking(accounts.LoadShopProfileAsync(createShop.CreatedShopId), 10);
+                        var again = RunBlocking(() => accounts.LoadShopProfileAsync(createShop.CreatedShopId), 10);
                         if (again == null)
                             shopError = "انتهت مهلة قراءة بيانات المتجر";
                         else
@@ -142,7 +142,7 @@ namespace Delwaqty.Pos.Wpf
             var networkDead = false;
             if (shop != null)
             {
-                var outcome = RunBlocking(accounts.EnsureDeviceAsync(shop.Id, DeviceNameForThisPc(), null), 6);
+                var outcome = RunBlocking(() => accounts.EnsureDeviceAsync(shop.Id, DeviceNameForThisPc(), null), 6);
                 // Only a problem the owner can act on is worth a message at startup.
                 // A session or permission refusal is not: the device is re-checked when a
                 // staff sale needs it, and the till keeps selling meanwhile.
@@ -150,7 +150,7 @@ namespace Delwaqty.Pos.Wpf
                 {
                     // Two identical PCs on one shop both send the same machine name: retry
                     // once with a short machine suffix so this till still registers.
-                    outcome = RunBlocking(accounts.EnsureDeviceAsync(shop.Id, DeviceNameWithSuffix(), null), 4);
+                    outcome = RunBlocking(() => accounts.EnsureDeviceAsync(shop.Id, DeviceNameWithSuffix(), null), 4);
                 }
                 if (outcome == Delwaqty.Pos.Core.Staff.DeviceRegistrationOutcome.NameTaken ||
                     outcome == Delwaqty.Pos.Core.Staff.DeviceRegistrationOutcome.NoRoom ||
@@ -164,7 +164,7 @@ namespace Delwaqty.Pos.Wpf
             // till's name) is cached in the SHOP's own folder, so every receipt prints
             // without a connection and no other account on this PC can read it.
             if (shop != null && !networkDead)
-                RunBlocking(accounts.RefreshReceiptProfileAsync(shop.Id, activation.ScopeDirFor(shop.Id)), 4);
+                RunBlocking(() => accounts.RefreshReceiptProfileAsync(shop.Id, activation.ScopeDirFor(shop.Id)), 4);
 
             // Upgrade completeness: unverifiable legacy flat-layout data with an
             // unsynced queue sitting at the data root must not be bypassed by a
@@ -269,7 +269,7 @@ namespace Delwaqty.Pos.Wpf
                 {
                     if (LocalDataAdoption.UnpublishedProducts(cache).Count == 0) return 0;
                     var creator = new ProductCreator(accounts.Rpc, shop.Id, localOnly: false);
-                    return RunBlocking(LocalDataAdoption.PublishUnpublishedAsync(cache,
+                    return RunBlocking(() => LocalDataAdoption.PublishUnpublishedAsync(cache,
                         p => creator.CreateAsync(cache, p.Name, p.NameAr, p.Price,
                             (int)(p.Stock ?? 0), p.Barcode)), 30);
                 }
@@ -389,10 +389,21 @@ namespace Delwaqty.Pos.Wpf
         /// never hangs the splash. Every callee returns a failure value instead
         /// of throwing.
         /// </summary>
-        private static T RunBlocking<T>(System.Threading.Tasks.Task<T> task, int seconds)
+        /// <summary>
+        /// Waits for a startup call without deadlocking the thread that has to run it.
+        ///
+        /// Startup runs on the WPF UI thread and needs the answer before it can show a
+        /// window, so it has to block. Blocking a task whose continuations are posted
+        /// back to that same thread can never finish: the wait ends only when the call
+        /// does, and the call cannot resume until the wait ends. Every one of these
+        /// therefore STARTS the call on the pool, where no dispatcher is captured, and
+        /// then waits with a timeout as the outer guard.
+        /// </summary>
+        private static T RunBlocking<T>(Func<System.Threading.Tasks.Task<T>> start, int seconds)
         {
             try
             {
+                var task = System.Threading.Tasks.Task.Run(start);
                 if (!task.Wait(TimeSpan.FromSeconds(seconds))) return default(T);
                 return task.Result;
             }
@@ -402,9 +413,9 @@ namespace Delwaqty.Pos.Wpf
             }
         }
 
-        private static void RunBlocking(System.Threading.Tasks.Task task, int seconds)
+        private static void RunBlocking(Func<System.Threading.Tasks.Task> start, int seconds)
         {
-            try { task.Wait(TimeSpan.FromSeconds(seconds)); } catch { }
+            try { System.Threading.Tasks.Task.Run(start).Wait(TimeSpan.FromSeconds(seconds)); } catch { }
         }
     }
 }

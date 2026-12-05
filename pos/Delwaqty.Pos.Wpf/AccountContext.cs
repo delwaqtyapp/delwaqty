@@ -70,11 +70,11 @@ namespace Delwaqty.Pos.Wpf
 
         public async Task<LoginResult> SignInAsync(string identifier, string password)
         {
-            var res = await Accounts.SignInAsync(identifier, password).ConfigureAwait(true);
+            var res = await Accounts.SignInAsync(identifier, password).ConfigureAwait(false);
             if (res.Ok)
             {
                 Adopt(res.Session);
-                await AfterSignInAsync().ConfigureAwait(true);
+                await AfterSignInAsync().ConfigureAwait(false);
             }
             return res;
         }
@@ -82,11 +82,11 @@ namespace Delwaqty.Pos.Wpf
         public async Task<SignUpResult> SignUpAsync(string email, string password, string fullName,
             string phone, string username)
         {
-            var res = await Accounts.SignUpAsync(email, password, fullName, phone, username).ConfigureAwait(true);
+            var res = await Accounts.SignUpAsync(email, password, fullName, phone, username).ConfigureAwait(false);
             if (res.Ok && res.Session != null)
             {
                 Adopt(res.Session);
-                await AfterSignInAsync().ConfigureAwait(true);
+                await AfterSignInAsync().ConfigureAwait(false);
             }
             return res;
         }
@@ -103,9 +103,9 @@ namespace Delwaqty.Pos.Wpf
 
         private async Task AfterSignInAsync()
         {
-            try { await Subscriptions.RegisterAccountAsync().ConfigureAwait(true); }
+            try { await Subscriptions.RegisterAccountAsync().ConfigureAwait(false); }
             catch { /* the label is cosmetic; never block sign-in on it */ }
-            await RefreshAsync().ConfigureAwait(true);
+            await RefreshAsync().ConfigureAwait(false);
         }
 
         /// <summary>
@@ -116,9 +116,9 @@ namespace Delwaqty.Pos.Wpf
         /// </summary>
         public async Task RefreshAsync()
         {
-            try { Subscription = await Subscriptions.MySubscriptionAsync().ConfigureAwait(true); }
+            try { Subscription = await Subscriptions.MySubscriptionAsync().ConfigureAwait(false); }
             catch { /* keep the previous Subscription */ }
-            await SyncNowAsync().ConfigureAwait(true);
+            await SyncNowAsync().ConfigureAwait(false);
         }
 
         /// <summary>
@@ -130,7 +130,7 @@ namespace Delwaqty.Pos.Wpf
             if (Session == null || string.IsNullOrEmpty(Session.RefreshToken)) return false;
             try
             {
-                var res = await Accounts.RefreshAsync(Session.RefreshToken).ConfigureAwait(true);
+                var res = await Accounts.RefreshAsync(Session.RefreshToken).ConfigureAwait(false);
                 if (!res.Ok || res.Session == null) return false;
                 Adopt(res.Session);
                 return true;
@@ -156,14 +156,14 @@ namespace Delwaqty.Pos.Wpf
 
         public async Task<ClockDecision> SyncNowAsync()
         {
-            try { ClockDecision = await Subscriptions.SyncClockAsync(Clock).ConfigureAwait(true); }
+            try { ClockDecision = await Subscriptions.SyncClockAsync(Clock).ConfigureAwait(false); }
             catch { ClockDecision = Clock.Evaluate(); }
             return ClockDecision;
         }
 
         public async Task<CashierCatalog> LoadCatalogAsync()
         {
-            try { Catalog = await Subscriptions.FetchCatalogAsync().ConfigureAwait(true); }
+            try { Catalog = await Subscriptions.FetchCatalogAsync().ConfigureAwait(false); }
             catch { Catalog = null; }
             // The sync window and the hard stop are the server's numbers, not ours.
             if (Catalog != null) Clock.Policy.ApplyCatalog(Catalog);
@@ -172,8 +172,8 @@ namespace Delwaqty.Pos.Wpf
 
         public async Task<ActivationResult> RedeemCodeAsync(string code)
         {
-            var res = await Subscriptions.RedeemCodeAsync(code).ConfigureAwait(true);
-            if (res.Ok) await RefreshAsync().ConfigureAwait(true);
+            var res = await Subscriptions.RedeemCodeAsync(code).ConfigureAwait(false);
+            if (res.Ok) await RefreshAsync().ConfigureAwait(false);
             return res;
         }
 
@@ -438,7 +438,7 @@ namespace Delwaqty.Pos.Wpf
         /// </summary>
         public async Task<ShopProfile> LoadShopAsync()
         {
-            var res = await ResolveShopAsync().ConfigureAwait(true);
+            var res = await ResolveShopAsync().ConfigureAwait(false);
             return res == null ? null : res.Shop;
         }
 

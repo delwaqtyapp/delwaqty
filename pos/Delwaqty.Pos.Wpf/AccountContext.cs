@@ -359,6 +359,48 @@ namespace Delwaqty.Pos.Wpf
         }
 
         /// <summary>
+        /// Name the account's shop (cashier_create_shop, migration 796). Returns
+        /// null on success, or the server's reason / the transport error. The shop
+        /// is created 'pending' and invisible to customers; the server mirrors the
+        /// owner's active cashier license onto it, so a buyer who paid first can
+        /// sell straight away.
+        /// </summary>
+        public async Task<string> CreateShopAsync(string name, string type)
+        {
+            if (!SignedIn) return "NOT_SIGNED_IN";
+            var body = "{\"p_name\":" + JsonSerializer.Serialize(name ?? "") +
+                       ",\"p_type\":" + JsonSerializer.Serialize(type ?? "") + "}";
+            string json;
+            try
+            {
+                json = await Rpc.RpcAsync("cashier_create_shop", body).ConfigureAwait(true);
+            }
+            catch (Exception ex)
+            {
+                return ex.Message;
+            }
+            try
+            {
+                using (var doc = JsonDocument.Parse(string.IsNullOrWhiteSpace(json) ? "null" : json))
+                {
+                    if (doc.RootElement.ValueKind == JsonValueKind.Object)
+                    {
+                        JsonElement okEl, reasonEl;
+                        if (doc.RootElement.TryGetProperty("ok", out okEl) && okEl.ValueKind == JsonValueKind.True)
+                            return null;
+                        if (doc.RootElement.TryGetProperty("reason", out reasonEl) && reasonEl.ValueKind == JsonValueKind.String)
+                            return reasonEl.GetString();
+                    }
+                    return "UNEXPECTED_ANSWER";
+                }
+            }
+            catch (JsonException ex)
+            {
+                return "parse: " + ex.Message;
+            }
+        }
+
+        /// <summary>
         /// Profile only, for callers that only need the shop. Null means either
         /// "no shop" or "could not read it"; a caller that must tell them apart
         /// uses ResolveShopAsync.

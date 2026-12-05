@@ -8,7 +8,7 @@
 -- cash_collected_at condition would have got wrong.
 BEGIN;
 
-SELECT plan(11);
+SELECT plan(14);
 
 CREATE TEMP TABLE _817_fx (k text PRIMARY KEY, v uuid);
 
@@ -25,6 +25,7 @@ DECLARE
   o_cash uuid := '81700000-0000-4000-8000-000000000101';
   o_card uuid := '81700000-0000-4000-8000-000000000102';
   o_cancel uuid := '81700000-0000-4000-8000-000000000103';
+  o_wait uuid := '81700000-0000-4000-8000-000000000104';
   du_uid uuid;
 BEGIN
   IF to_regprocedure('public._record_order_settlement(uuid)') IS NULL THEN
@@ -76,12 +77,21 @@ BEGIN
     gross_amount, commission_rate, commission_amount, net_amount, currency, status)
   VALUES (du_uid, 'order_driver', o_cancel, 15, 7, 1.05, 13.95, 'EGP', 'computed');
 
+  -- cash, delivered, NOT yet collected: 708 says a cash order's settlement
+  -- waits for the captain's collection stamp, so the delivery row must not
+  -- exist yet. This is the case the test never covered.
+  INSERT INTO public.orders(id, user_id, merchant_id, driver_id, status, payment_status,
+                            payment_method, subtotal, delivery_fee, total_amount)
+  VALUES (o_wait, cu, m1, d1, 'delivered', 'pending', 'cash', 100, 15, 115);
+
   PERFORM public._record_order_settlement(o_cash);
   PERFORM public._record_order_settlement(o_card);
   PERFORM public._record_order_settlement(o_cancel);
+  PERFORM public._record_order_settlement(o_wait);
 
   INSERT INTO _817_fx(k, v) VALUES ('d1', d1), ('o_cash', o_cash), ('o_card', o_card),
-                                   ('o_cancel', o_cancel);
+                                   ('o_cancel', o_cancel), ('o_wait', o_wait),
+                                   ('ow', ow), ('du', du);
 END
 $setup$;
 
@@ -114,9 +124,32 @@ SELECT is((SELECT pc.status FROM public.platform_commissions pc
               AND pc.reference_id = (SELECT v FROM _817_fx WHERE k = 'o_card')),
           'computed', '817: a non-cash order''s delivery row stays computed');
 
--- ── the payout run ───────────────────────────────────────────────────────
-SELECT lives_ok($$ SELECT public.finalize_driver_earnings(now() + interval '1 hour') $$,
-                '817: the payout run completes');
+-- ── a cash order delivered but not yet collected settles nothing ─────────
+SELECT is((SELECT count(*)::int FROM public.platform_commissions
+            WHERE reference_type = 'order_driver'
+              AND reference_id = (SELECT v FROM _817_fx WHERE k = 'o_wait')),
+          0, '817: a cash order with no collection stamp gets no delivery row');
+
+UPDATE public.orders SET cash_collected_at = now()
+ WHERE id = (SELECT v FROM _817_fx WHERE k = 'o_wait');
+
+SELECT is((SELECT pc.settled_via FROM public.platform_commissions pc
+            WHERE pc.reference_type = 'order_driver'
+              AND pc.reference_id = (SELECT v FROM _817_fx WHERE k = 'o_wait')),
+          'cash_in_hand', '817: the row appears as cash in hand once the collection is stamped');
+
+-- ── the payout run, as the owner ─────────────────────────────────────────
+-- The function treats a NULL auth.uid() as the trusted system path, so a test
+-- that sets no identity exercises that path and never reaches the owner gate.
+SELECT set_config('request.jwt.claim.sub', (SELECT v::text FROM _817_fx WHERE k = 'ow'), true);
+SELECT is((public.finalize_driver_earnings(now() + interval '1 hour')->>'ok')::boolean, true,
+          '817: the payout run completes for the owner');
+
+-- and a captain may not run it at all
+SELECT set_config('request.jwt.claim.sub', (SELECT v::text FROM _817_fx WHERE k = 'du'), true);
+SELECT is(public.finalize_driver_earnings(now() + interval '1 hour')->>'reason', 'FORBIDDEN',
+          '817: a captain cannot run the payout');
+SELECT set_config('request.jwt.claim.sub', '', true);
 
 SELECT ok((SELECT pc.settlement_id IS NULL FROM public.platform_commissions pc
             WHERE pc.reference_type = 'order_driver'

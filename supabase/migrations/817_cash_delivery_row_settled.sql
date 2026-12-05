@@ -113,7 +113,14 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'platform_commissions_settled_via_check') THEN
     ALTER TABLE public.platform_commissions
       ADD CONSTRAINT platform_commissions_settled_via_check
-      CHECK (settled_via IS NULL OR settled_via IN ('cash_in_hand', 'platform_settlement'));
+      CHECK (settled_via IS NULL OR settled_via IN ('cash_in_hand', 'platform_settlement'))
+      -- NOT VALID on purpose: platform_commissions grows with every settled
+      -- order, and a plain ADD CONSTRAINT holds ACCESS EXCLUSIVE while it scans
+      -- every existing row - a write block on the money table - to validate rows
+      -- that are all NULL by definition, since the column was just added.
+      -- VALIDATE CONSTRAINT later, in a quiet window. Do not "clean this up"
+      -- into a plain add.
+      NOT VALID;
   END IF;
 END
 $via$;

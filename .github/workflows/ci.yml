@@ -476,3 +476,23 @@ jobs:
           path: build/app/outputs/flutter-apk/app-${{ matrix.flavor }}-release.apk
           retention-days: 3
 
+
+  # A migration that does not parse fails halfway through an apply, which leaves
+  # a half-migrated database — worse than a plain bug. 749 shipped with two
+  # anchor declarations below BEGIN: a syntax error every reviewer read past,
+  # because nothing in this repo parsed the SQL. This job parses every file
+  # under supabase/migrations and supabase/rollback as SQL and as PL/pgSQL.
+  # No database, no service container: it needs only pglast, and the script
+  # exits 2 (not 0) when pglast is missing, so the job cannot pass without it.
+  sql-parse:
+    name: Migration SQL parse
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Parse every migration and rollback
+        run: |
+          pip install pglast
+          python3 tool/check_sql_parse.py

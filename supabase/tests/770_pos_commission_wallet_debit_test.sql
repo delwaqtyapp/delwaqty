@@ -2,7 +2,7 @@
 -- wallet, and a void gives it back. Synthetic fixtures only
 -- (@example.invalid), everything rolls back.
 BEGIN;
-SELECT plan(10);
+SELECT plan(11);
 
 SELECT lives_ok($setup$
 DO $do$
@@ -221,6 +221,53 @@ BEGIN
   END IF;
 END $do$;
 $t9$, '770 a zero commission charges nothing');
+
+-- t10: a commission charged long after the sale says so, in the row and in
+-- the ledger reason (a merchant who cannot explain a charge disputes it)
+SELECT lives_ok($t10$
+DO $do$
+DECLARE m1 uuid := (SELECT v FROM _770_fx WHERE k='m1'); mo uuid := (SELECT v FROM _770_fx WHERE k='mo');
+  cw uuid := (SELECT v FROM _770_fx WHERE k='cw');
+  s4 uuid := gen_random_uuid(); v_r jsonb; v_n int; v_reason text; v_after jsonb;
+BEGIN
+  INSERT INTO public.pos_sales(id,merchant_id,cashier_user_id,items,subtotal,discount,
+                               total_amount,payment_method,idempotency_key,status,created_at)
+  VALUES (s4,m1,cw,'[]'::jsonb,40,0,40,'cash','770-op-late','completed', now() - interval '3 days');
+  INSERT INTO public.audit_log(action, resource, resource_id, reason)
+  VALUES ('COMMISSION_MISSING','pos_sale', s4::text, 'no rule at sale time');
+
+  UPDATE public.users SET role = 'owner' WHERE id = mo;
+  PERFORM set_config('request.jwt.claim.sub', mo::text, true);
+  PERFORM set_config('role','authenticated',true);
+  v_r := public.admin_backfill_missing_commissions(ARRAY[s4]);
+  PERFORM set_config('role','none',true);
+  IF v_r->'backfilled' IS NULL OR jsonb_array_length(v_r->'backfilled') <> 1 THEN
+    RAISE EXCEPTION '770: the late sale was not backfilled: %', v_r::text;
+  END IF;
+
+  SELECT count(*) INTO v_n FROM public.platform_commissions
+   WHERE reference_type = 'pos_sale' AND reference_id = s4 AND status = 'computed';
+  IF v_n <> 1 THEN
+    RAISE EXCEPTION '770: expected 1 computed commission row for the late sale, found %', v_n;
+  END IF;
+
+  SELECT count(*), max(reason) INTO v_n, v_reason FROM public.merchant_commission_ledger
+   WHERE pos_sale_id = s4 AND kind = 'commission';
+  IF v_n <> 1 THEN
+    RAISE EXCEPTION '770: the late commission wrote % ledger rows, expected 1', v_n;
+  END IF;
+  IF v_reason NOT LIKE '%priced late%' OR v_reason NOT LIKE '%' || to_char(now() - interval '3 days','YYYY-MM-DD') || '%' THEN
+    RAISE EXCEPTION '770: the ledger reason does not explain the late charge: %', v_reason;
+  END IF;
+
+  SELECT after INTO v_after FROM public.audit_log
+   WHERE action = 'COMMISSION_BACKFILLED' AND resource = 'pos_sale' AND resource_id = s4::text
+   ORDER BY created_at DESC LIMIT 1;
+  IF v_after IS NULL OR v_after->>'priced_late' IS DISTINCT FROM 'true' THEN
+    RAISE EXCEPTION '770: the backfill audit row does not record the late pricing: %', v_after;
+  END IF;
+END $do$;
+$t10$, '770 a commission priced after the sale records why it appeared');
 
 SELECT * FROM finish();
 ROLLBACK;

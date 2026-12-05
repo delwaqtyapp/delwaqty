@@ -248,3 +248,73 @@ BEGIN
   END;
 END
 $post$;
+
+-- ─── 5. a charge the merchant can explain ────────────────────────────────
+-- A sale the till could not price records no commission row and is flagged
+-- COMMISSION_MISSING. It is charged later, when an admin runs
+-- admin_backfill_missing_commissions (607). Two things were wrong with that
+-- charge: it resolved the rate with the 590 single source, so a governorate or
+-- per-merchant rule never reached it, and nothing said the charge was late, so
+-- the merchant's statement showed a commission with no explanation. A merchant
+-- who cannot explain a charge disputes it, and a dispute costs more than the
+-- charge.
+DO $late$
+DECLARE
+  v_def text;
+  v_a1 constant text := $q$    v_rate := public.get_commission_rate('merchant', v_merchant.type, v_merchant.owner_user_id);$q$;
+  v_r1 constant text := $q$    -- 770: the same three-level resolver the debit side uses, so a governorate
+    -- or per-merchant rule reaches a backfilled sale too (749's resolver).
+    v_rate := public._resolve_commission_rate('merchant', v_sale.merchant_id,
+                                              public._merchant_region_id(v_sale.merchant_id));$q$;
+  v_a2 constant text := $q$            jsonb_build_object('merchant_id', v_sale.merchant_id, 'total', v_sale.total_amount,
+                               'rate', v_rate, 'commission', v_comm),$q$;
+  v_r2 constant text := $q$            jsonb_build_object('merchant_id', v_sale.merchant_id, 'total', v_sale.total_amount,
+                               'rate', v_rate, 'commission', v_comm,
+                               'priced_late', true, 'priced_at', now()),$q$;
+BEGIN
+  v_def := pg_get_functiondef('public.admin_backfill_missing_commissions(uuid[])'::regprocedure);
+  IF position('priced_late' in v_def) > 0 THEN
+    RAISE NOTICE '770: backfill already carries the late-pricing record';
+  ELSE
+    IF (length(v_def) - length(replace(v_def, v_a1, ''))) / length(v_a1) <> 1 THEN
+      RAISE EXCEPTION '770: backfill rate anchor not found exactly once (body drifted)';
+    END IF;
+    IF (length(v_def) - length(replace(v_def, v_a2, ''))) / length(v_a2) <> 1 THEN
+      RAISE EXCEPTION '770: backfill audit anchor not found exactly once (body drifted)';
+    END IF;
+    v_def := replace(replace(v_def, v_a1, v_r1), v_a2, v_r2);
+    EXECUTE v_def;
+    IF position('priced_late' in pg_get_functiondef('public.admin_backfill_missing_commissions(uuid[])'::regprocedure)) = 0 THEN
+      RAISE EXCEPTION '770 postcheck: the backfill still prices silently';
+    END IF;
+  END IF;
+END
+$late$;
+
+-- The ledger reason says which sale and when it happened, and says plainly
+-- when the commission is being priced well after the sale, so the statement
+-- line explains itself.
+CREATE OR REPLACE FUNCTION public._pos_commission_debit()
+ RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
+ SET search_path TO 'public','pg_temp'
+AS $function$
+DECLARE v_merchant uuid; v_actor uuid; v_sale_created timestamptz; v_reason text;
+BEGIN
+  IF NEW.reference_type IS DISTINCT FROM 'pos_sale' THEN RETURN NEW; END IF;
+  IF NEW.status IS DISTINCT FROM 'computed' THEN RETURN NEW; END IF;
+  IF COALESCE(NEW.commission_amount, 0) <= 0 THEN RETURN NEW; END IF;
+  SELECT s.merchant_id, s.cashier_user_id, s.created_at
+    INTO v_merchant, v_actor, v_sale_created
+    FROM public.pos_sales s WHERE s.id = NEW.reference_id;
+  IF v_merchant IS NULL THEN RETURN NEW; END IF;
+  v_reason := 'pos sale ' || left(NEW.reference_id::text, 8)
+              || ' of ' || to_char(COALESCE(v_sale_created, NEW.created_at), 'YYYY-MM-DD');
+  IF COALESCE(v_sale_created, NEW.created_at) < COALESCE(NEW.created_at, now()) - interval '1 hour' THEN
+    v_reason := v_reason || ' (commission priced late, after the sale was recorded)';
+  END IF;
+  PERFORM public._mwallet_post_pos(
+    v_merchant, 'commission', -NEW.commission_amount, NEW.reference_id, v_reason, v_actor);
+  RETURN NEW;
+END;
+$function$;
+REVOKE ALL ON FUNCTION public._pos_commission_debit() FROM PUBLIC, anon, authenticated;

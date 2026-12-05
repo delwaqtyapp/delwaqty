@@ -344,17 +344,17 @@ BEGIN
 
   -- Retire the guard-test rides before section E: sections F/B used ridG
   -- (arrived) and ridA (matched), and both still count as active
-  -- same-merchant rides for du. Without this du would carry 4 active
-  -- rides and the 706 cap (3) would refuse ridB. 'completed' is outside
-  -- the active set ('matched','arrived','inTrip'), so after this du
-  -- carries exactly rid + rid2 (2 active).
+  -- same-merchant rides for du. 'completed' is outside the active set
+  -- ('matched','arrived','inTrip'), so after this du carries exactly
+  -- rid + rid2 (2 active) and section E does not depend on how high the
+  -- carry cap is.
   UPDATE public.rides SET status = 'completed' WHERE id IN (ridG, ridA);
 
   -- ─── E. multi-order: same merchant offered, other merchant refused ──────
   -- du carries rid (arrived, mid) + rid2 (matched, mid): 2 active
   -- same-merchant rides (ridG/ridA were retired above, after sections F/B
-  -- used them). A third same-merchant ride is offered; a ride from mid2
-  -- is not.
+  -- used them). A further same-merchant ride is offered to him; a ride
+  -- from mid2 is not, and the accept gate agrees.
   v_disp := public._dispatch_delivery_internal(ridB, 25.0, 5);
   ASSERT COALESCE((v_disp->>'success')::boolean, false) IS TRUE
      AND (v_disp->>'offered_to')::int >= 1,
@@ -363,15 +363,12 @@ BEGIN
   ASSERT COALESCE((v_disp->>'success')::boolean, false) IS FALSE
      AND v_disp->>'reason' = 'no_drivers_available',
     format('706: a different-merchant ride was offered to a busy captain (%s)', v_disp::text);
-  -- cap: a third active same-merchant ride (ridA2) fills the cap; a fourth
-  -- same-merchant ride (ridB2) is then refused.
-  INSERT INTO public.rides(id, rider_id, driver_id, merchant_id, order_id, service_type, ride_type, status, payment_method, fare, pickup_latitude, pickup_longitude, dropoff_latitude, dropoff_longitude)
-    VALUES (ridA2, cu, du, mid, oidA2, 'food_delivery', 'motorcycle', 'matched', 'card', 20, 30.0, 31.0, 30.1, 31.1);
-  v_disp := public._dispatch_delivery_internal(ridB2, 25.0, 5);
-  ASSERT COALESCE((v_disp->>'success')::boolean, false) IS FALSE
-     AND v_disp->>'reason' = 'no_drivers_available',
-    format('706: the 3-ride cap did not block a fourth same-merchant ride (%s)', v_disp::text);
-  -- the accept gate agrees: du2 (free) can accept the mid2 ride, du cannot.
+  -- The carry cap itself is not asserted here. It is 805's subject and
+  -- 805_same_merchant_carry_cap_test owns it (six carried, the seventh
+  -- refused with carry_limit_reached and limit 6). Pinning the number in
+  -- two suites is how this file went red when 805 raised it from 3 to 6.
+  -- the accept gate agrees: du2 (free) can accept the mid2 ride, du cannot
+  -- because he is already carrying this merchant's orders.
   INSERT INTO public.ride_requests(ride_id, driver_id, status, expires_at)
     VALUES (ridC, du2, 'offered', now() + interval '20 seconds'),
            (ridC, du, 'offered', now() + interval '20 seconds');

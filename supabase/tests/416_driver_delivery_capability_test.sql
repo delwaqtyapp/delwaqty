@@ -100,6 +100,19 @@ BEGIN
  PERFORM set_config('request.jwt.claim.sub',admin_uid::text,true);
  PERFORM set_config('role','authenticated',true);
  IF (SELECT count(*) FROM public.driver_documents WHERE driver_id=d) <> 2 THEN RAISE EXCEPTION 'admin cannot see documents'; END IF;
+ -- 790: approval needs the national ID document, number and a phone.
+ PERFORM set_config('role','none',true);
+ UPDATE public.drivers SET phone='010'||lpad((random()*99999999)::int::text,8,'0') WHERE id=d AND phone IS NULL;
+ INSERT INTO storage.objects(bucket_id,name) VALUES('driver-documents','driver_identity/'||d::text||'/audit790.jpg');
+ INSERT INTO public.driver_documents(driver_id,doc_type,file_url,status) VALUES(d,'identity','driver_identity/'||d::text||'/audit790.jpg','pending');
+ PERFORM set_config('request.jwt.claim.sub',admin_uid::text,true);
+ PERFORM set_config('role','authenticated',true);
+ a:=public.admin_review_driver_identity(d,true,'29001011234567',NULL);
+ IF a->>'success' <> 'true' THEN RAISE EXCEPTION 'identity review failed: %',a; END IF;
+ a:=public.admin_set_driver_document_expiry(d,'driving_license',current_date+365);
+ IF a->>'success' <> 'true' THEN RAISE EXCEPTION 'licence expiry failed: %',a; END IF;
+ a:=public.admin_set_driver_document_expiry(d,'vehicle_registration',current_date+365);
+ IF a->>'success' <> 'true' THEN RAISE EXCEPTION 'registration expiry failed: %',a; END IF;
  a:=public.review_driver_application(d,true,NULL);
  IF a->>'success' <> 'true' THEN RAISE EXCEPTION 'admin approval failed: %',a; END IF;
  PERFORM set_config('role','none',true);

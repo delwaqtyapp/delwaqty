@@ -3,8 +3,8 @@
 -- captain's tap and the shop's tap, both confirm_handoff (533), which settles
 -- nothing by itself. 833 extends confirm_handoff to call
 -- _749_settle_obligation; until it lands, this test makes the same call.
--- Owner ruling 2026-12-05 (fourth round): settlement charges the commission,
--- the QR is a convenience and not the charging event, and an empty merchant
+-- Design note 2026-12-05 (not an owner decision): settlement charges the
+-- commission, the QR is a convenience and not the charging event, and an empty merchant
 -- wallet goes negative with a notice rather than blocking the settlement.
 -- Fixtures rolled back.
 BEGIN;

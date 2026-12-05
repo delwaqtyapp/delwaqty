@@ -43,6 +43,7 @@ double haversineKm(double lat1, double lon1, double lat2, double lon2) {
 /// Stable key for a discovery entry, used to look its distance up.
 String discoveryKey(DiscoveryEntry e) => switch (e) {
   MerchantDiscoveryEntry(:final merchant) => 'm:${merchant.id}',
+  NearbyShopDiscoveryEntry(:final shop) => 'n:${shop.id}',
   ProviderDiscoveryEntry(:final provider) => 'p:${provider.id}',
 };
 
@@ -50,6 +51,10 @@ String discoveryKey(DiscoveryEntry e) => switch (e) {
   MerchantDiscoveryEntry(:final merchant) => (
     lat: merchant.latitude,
     lon: merchant.longitude,
+  ),
+  NearbyShopDiscoveryEntry(:final shop) => (
+    lat: shop.latitude,
+    lon: shop.longitude,
   ),
   ProviderDiscoveryEntry(:final provider) => (
     lat: provider.latitude,
@@ -94,6 +99,8 @@ DiscoveryPlacement placeByDistance({
   required double? originLat,
   required double? originLon,
   required double radiusKm,
+  Map<String, double> serverDistanceKm = const {},
+  bool keepOrder = false,
 }) {
   if (!hasCoordinates(originLat, originLon)) {
     return DiscoveryPlacement.unplaced(entries);
@@ -101,12 +108,28 @@ DiscoveryPlacement placeByDistance({
   final located = <(DiscoveryEntry, double)>[];
   final unlocated = <DiscoveryEntry>[];
   for (final e in entries) {
+    // A distance the server already computed wins: recomputing it here would
+    // put the list and the server's ordering at odds.
+    final server = serverDistanceKm[discoveryKey(e)];
+    if (server != null) {
+      located.add((e, server));
+      continue;
+    }
     final c = _coords(e);
     if (hasCoordinates(c.lat, c.lon)) {
       located.add((e, haversineKm(originLat!, originLon!, c.lat!, c.lon!)));
     } else {
       unlocated.add(e);
     }
+  }
+  if (keepOrder) {
+    // The caller's order is the server's (open shops first, then nearest):
+    // keep it and only attach the distances.
+    return DiscoveryPlacement(
+      entries: [for (final r in located) r.$1, ...unlocated],
+      distanceKm: {for (final r in located) discoveryKey(r.$1): r.$2},
+      widened: false,
+    );
   }
   // List.sort is not stable: break ties by the original index.
   final index = {for (var i = 0; i < entries.length; i++) entries[i]: i};
@@ -160,32 +183,83 @@ final discoveryLocationWaitProvider = Provider<Duration>(
 /// With no known position it is the plain list. Watching the location state
 /// re-places the list as soon as a fix (or a map-picked point, which writes
 /// the same provider the header reads) arrives after the wait.
+/// The position discovery works with: the current fix, or the one that arrives
+/// within [discoveryLocationWaitProvider]. Null when there is none - a guest
+/// who never granted location, or a device that timed out - which is the signal
+/// to keep the client-side list instead of asking the server.
+final discoveryOriginProvider = FutureProvider<UserLocation?>((ref) async {
+  final locState = ref.read(userLocationProvider);
+  if (locState.hasValue) {
+    ref.watch(userLocationProvider);
+    return locState.value;
+  }
+  if (locState.hasError) {
+    ref.watch(userLocationProvider);
+    return null;
+  }
+  final location = await withDeadline<UserLocation?>(
+    ref.read(userLocationProvider.future),
+    ref.read(discoveryLocationWaitProvider),
+    null,
+  );
+  // Subscribed after the wait on purpose: a fix arriving during the wait is
+  // already in [location], and one arriving later re-places the list. Watching
+  // before the await would invalidate this build mid-flight.
+  ref.watch(userLocationProvider);
+  return location;
+});
+
 final discoveryPlacementProvider = FutureProvider<DiscoveryPlacement>((
   ref,
 ) async {
   final base = await ref.watch(discoveryBaseEntriesProvider.future);
   final radius = await ref.watch(discoveryRadiusKmProvider.future);
-  final locState = ref.read(userLocationProvider);
-  final UserLocation? location;
-  if (locState.hasValue) {
-    location = locState.value;
-  } else if (locState.hasError) {
-    location = null;
-  } else {
-    location = await withDeadline<UserLocation?>(
-      ref.read(userLocationProvider.future),
-      ref.read(discoveryLocationWaitProvider),
-      null,
+  final origin = await ref.watch(discoveryOriginProvider.future);
+  final shops = await ref.watch(nearbyShopsProvider.future);
+  if (origin == null) {
+    // No position: the plain list, exactly as before.
+    return placeByDistance(
+      entries: base,
+      originLat: null,
+      originLon: null,
+      radiusKm: radius,
     );
   }
-  // Subscribed after the wait on purpose: a fix arriving during the wait is
-  // already in [location], and one arriving later re-places the list. Watching
-  // before the await would invalidate this build mid-flight.
-  ref.watch(userLocationProvider);
-  return placeByDistance(
-    entries: base,
-    originLat: location?.latitude,
-    originLon: location?.longitude,
+  if (shops.isEmpty) {
+    // No server list (no shops in reach, or the RPC is not there yet): keep
+    // today's client-side placement rather than showing nothing.
+    return placeByDistance(
+      entries: base,
+      originLat: origin.latitude,
+      originLon: origin.longitude,
+      radiusKm: radius,
+    );
+  }
+  final providers = [
+    for (final entry in base)
+      if (entry is ProviderDiscoveryEntry) entry,
+  ];
+  final placedProviders = placeByDistance(
+    entries: providers,
+    originLat: origin.latitude,
+    originLon: origin.longitude,
     radiusKm: radius,
+  );
+  // Shops keep the server's order and the server's distance; booking
+  // providers are placed by distance as before.
+  final placedShops = placeByDistance(
+    entries: [for (final shop in shops) NearbyShopDiscoveryEntry(shop)],
+    originLat: origin.latitude,
+    originLon: origin.longitude,
+    radiusKm: radius,
+    serverDistanceKm: {
+      for (final shop in shops) 'n:${shop.id}': shop.distanceKm,
+    },
+    keepOrder: true,
+  );
+  return DiscoveryPlacement(
+    entries: [...placedShops.entries, ...placedProviders.entries],
+    distanceKm: {...placedShops.distanceKm, ...placedProviders.distanceKm},
+    widened: placedProviders.widened,
   );
 });

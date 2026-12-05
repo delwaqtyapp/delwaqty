@@ -8408,6 +8408,14 @@ class AppLocalizationsEn extends AppLocalizations {
       'Your account cannot place orders right now';
 
   @override
+  String get checkoutRecipientPhoneRequired =>
+      'Add a phone number the captain can call, then try again';
+
+  @override
+  String get checkoutRecipientNameRequired =>
+      'Add the name of the person receiving the order, then try again';
+
+  @override
   String get checkoutItemOutOfStock => 'This item is out of stock';
 
   @override
@@ -12158,158 +12166,178 @@ class AppLocalizationsEn extends AppLocalizations {
   String get notAcceptingDeliveries => 'You don\'t accept new deliveries';
 
   @override
-  String get adminOrdersTitle => 'Orders';
+  String get driverApplicationTitle => 'Driver application';
 
   @override
-  String get adminOrdersRefresh => 'Refresh';
+  String get plateOnRegistration => 'Plate on the registration';
 
   @override
-  String get adminOrdersSearchHint => 'Order id or delivery address';
+  String get plateOnProfile => 'Plate on the profile';
 
   @override
-  String get adminOrdersFilterAll => 'All';
+  String get plateMismatch =>
+      'The plate on the profile does not match the registration photo';
 
   @override
-  String get adminOrdersEmpty => 'No orders match these filters.';
+  String get duplicateIdentityBanner => 'Possible duplicate captain';
 
   @override
-  String get adminOrdersLoadFailed => 'Could not load orders.';
+  String get duplicatePhoneMatches =>
+      'Another captain has the same phone number';
 
   @override
-  String get adminOrdersRetry => 'Try again';
+  String get duplicateNationalIdMatches =>
+      'Another captain has the same national ID';
 
   @override
-  String get adminOrdersDelivery => 'Delivery';
+  String get identityReviewTitle => 'Review identity';
 
   @override
-  String get adminOrdersAssigned => 'assigned';
+  String get nationalIdHint => '14 digits, typed from the photo';
 
   @override
-  String get adminOrdersCurrency => 'EGP';
+  String get nationalIdInvalid => 'The national ID must be 14 digits';
 
   @override
-  String get adminOrdersPreviousPage => 'Previous page';
+  String get nationalIdRequired =>
+      'Record the national ID number before approving';
 
   @override
-  String get adminOrdersNextPage => 'Next page';
+  String get identityDocumentMissing => 'No identity document on file';
 
   @override
-  String get adminOrdersStatusPending => 'Pending';
+  String get duplicateNationalId =>
+      'This national ID already belongs to another captain';
 
   @override
-  String get adminOrdersStatusConfirmed => 'Confirmed';
+  String get duplicateIdentity =>
+      'Another captain already has this phone or national ID';
 
   @override
-  String get adminOrdersStatusPreparing => 'Preparing';
+  String get identityOnFile => 'Identity document';
 
   @override
-  String get adminOrdersStatusReady => 'Ready';
+  String get identityGraceUntil => 'Identity grace until';
 
   @override
-  String get adminOrdersStatusDelivering => 'Delivering';
+  String get identitySuspended =>
+      'New offers are stopped until the identity is approved';
 
   @override
-  String get adminOrdersStatusDelivered => 'Delivered';
+  String get backgroundCheckTitle => 'Background check';
 
   @override
-  String get adminOrdersStatusCancelled => 'Cancelled';
+  String get backgroundCheckNotChecked => 'Not checked';
 
   @override
-  String get adminOrderDetailTitle => 'Order';
+  String get backgroundCheckInProgress => 'In progress';
 
   @override
-  String get adminOrderNotFound =>
-      'This order was not found, or it is outside your scope.';
+  String get backgroundCheckClean => 'Checked - clear';
 
   @override
-  String get adminOrdersFieldStatus => 'Status';
+  String get backgroundCheckNotClean => 'Checked - not clear';
 
   @override
-  String get adminOrdersFieldPayment => 'Payment';
+  String get backgroundCheckRecord => 'Record background check';
 
   @override
-  String get adminOrdersFieldTotal => 'Total';
+  String get backgroundCheckStatus => 'Result';
 
   @override
-  String get adminOrdersFieldAddress => 'Address';
+  String get backgroundCheckNote => 'Note';
 
   @override
-  String get adminOrdersFieldCreated => 'Created';
+  String get backgroundNoteMissing =>
+      'A note is required for a background check';
 
   @override
-  String get adminOrdersFieldRideStatus => 'Delivery status';
+  String get rejectReasonMissing => 'A reason is required to reject';
 
   @override
-  String get adminOrdersFieldCaptain => 'Captain';
+  String get insuranceExpires => 'Expires';
 
   @override
-  String get adminOrderOffersTitle => 'Offers sent to captains';
+  String get insuranceExpired => 'Insurance expired';
 
   @override
-  String get adminOrderOffersEmpty => 'No offers were sent for this delivery.';
+  String get readyToApproveHint =>
+      'The application is missing required documents';
 
   @override
-  String get adminOrderAuditTitle => 'Admin actions on this order';
+  String get activeVehicleRequired => 'An active vehicle is required';
 
   @override
-  String get adminOrderAuditEmpty => 'No admin action recorded yet.';
+  String get driverNotFound => 'Captain not found';
 
   @override
-  String get adminOrderForceCancel => 'Force-cancel this order';
+  String get noPermission => 'You do not have permission for this';
 
   @override
-  String get adminOrderReassign => 'Reassign the delivery';
+  String get backgroundStatusInvalid => 'Pick a valid background check result';
 
   @override
-  String get adminOrderReasonLabel => 'Reason';
+  String get notRecorded => 'Not recorded';
 
   @override
-  String get adminOrderReasonHint =>
-      'Required: the customer and the audit trail will read this.';
+  String get rereviewRequired => 'Needs re-review';
 
   @override
-  String get adminOrderDriverIdLabel => 'Captain id';
+  String get expiryRequired => 'Set the document expiry before approving';
 
   @override
-  String get adminOrderCancelAction => 'Cancel';
+  String get plateShared => 'This plate is also on another captain\'s vehicle';
 
   @override
-  String get adminOrderConfirmAction => 'Confirm';
+  String get documentExpiryMissing => 'No expiry set';
 
   @override
-  String get adminOrderActionSucceeded => 'Done.';
+  String get offersOnHold =>
+      'Add a phone number or renew your document to turn offers back on';
 
   @override
-  String get adminOrderActionFailed => 'Could not complete';
+  String get addPhoneNumber => 'Add phone number';
 
   @override
-  String get adminOrderCodeMissingReason => 'A reason is required.';
+  String get renewDocument => 'Renew document';
 
   @override
-  String get adminOrderCodeForbidden =>
-      'You do not hold the permission for this action, or the order is outside your region.';
+  String get setExpiryDate => 'Set expiry';
 
   @override
-  String get adminOrderCodeTerminalState =>
-      'This order is already delivered or cancelled.';
+  String get missingDocuments => 'Missing documents';
 
   @override
-  String get adminOrderCodeRideTerminal =>
-      'The delivery is already completed or cancelled.';
-
-  @override
-  String get adminOrderCodeSameDriver =>
-      'That captain already has this delivery.';
-
-  @override
-  String get adminOrderCodeNoLinkedDelivery =>
-      'This order has no delivery to reassign.';
-
-  @override
-  String get adminOrderCodeDriverNotFound => 'No captain with that id.';
-
-  @override
-  String adminOrdersPageSummary(int shown, int total) {
-    return 'Showing $shown of $total';
+  String homeMoreCategories(int count) {
+    return '+$count';
   }
+
+  @override
+  String get customerRefusedAction => 'Customer refused the delivery';
+
+  @override
+  String get customerRefusedTitle => 'Customer refused the delivery';
+
+  @override
+  String get customerRefusedBody =>
+      'The customer will not take the order. The delivery fee stays with them, the rest is refunded, and the platform pays you the delivery fee.';
+
+  @override
+  String get customerRefusedNoteHint => 'Note (optional, up to 300 characters)';
+
+  @override
+  String get customerRefusedRecorded =>
+      'Recorded. The delivery fee is counted for you and the platform pays it.';
+
+  @override
+  String get customerRefusedAlready =>
+      'This refusal was already reported. Nothing else was done.';
+
+  @override
+  String get customerRefusedDeliveryProven =>
+      'The customer scanned the delivery code, so the order counts as delivered. A refusal cannot be reported.';
+
+  @override
+  String get customerRefusedFailed =>
+      'Could not record the refusal. Try again.';
 }

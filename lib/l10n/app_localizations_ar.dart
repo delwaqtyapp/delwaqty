@@ -8335,6 +8335,14 @@ class AppLocalizationsAr extends AppLocalizations {
   String get checkoutAccountSuspended => 'حسابك لا يمكنه إتمام الطلبات حالياً';
 
   @override
+  String get checkoutRecipientPhoneRequired =>
+      'أضف رقم موبايل يقدر الكابتن يتصل بيه، وجرب تاني';
+
+  @override
+  String get checkoutRecipientNameRequired =>
+      'أضف اسم اللي هيستلم الطلب، وجرب تاني';
+
+  @override
   String get checkoutItemOutOfStock => 'هذا الصنف غير متوفر في المخزون حالياً';
 
   @override
@@ -12030,155 +12038,168 @@ class AppLocalizationsAr extends AppLocalizations {
   String get notAcceptingDeliveries => 'لا تقبل التوصيلات الجديدة';
 
   @override
-  String get adminOrdersTitle => 'الطلبات';
+  String get driverApplicationTitle => 'طلب انضمام الكابتن';
 
   @override
-  String get adminOrdersRefresh => 'تحديث';
+  String get plateOnRegistration => 'اللوحة على رخصة السيارة';
 
   @override
-  String get adminOrdersSearchHint => 'رقم الطلب أو عنوان التوصيل';
+  String get plateOnProfile => 'اللوحة على البروفايل';
 
   @override
-  String get adminOrdersFilterAll => 'الكل';
+  String get plateMismatch =>
+      'اللوحة اللي على البروفايل مش مطابقة للوحة اللي في صورة الرخصة';
 
   @override
-  String get adminOrdersEmpty => 'لا توجد طلبات مطابقة.';
+  String get duplicateIdentityBanner => 'يمكن يكون كابتن مكرر';
 
   @override
-  String get adminOrdersLoadFailed => 'تعذر تحميل الطلبات.';
+  String get duplicatePhoneMatches => 'في كابتن تاني بنفس رقم الموبايل';
 
   @override
-  String get adminOrdersRetry => 'إعادة المحاولة';
+  String get duplicateNationalIdMatches => 'في كابتن تاني بنفس رقم البطاقة';
 
   @override
-  String get adminOrdersDelivery => 'التوصيل';
+  String get identityReviewTitle => 'مراجعة البطاقة';
 
   @override
-  String get adminOrdersAssigned => 'مسند لكابتن';
+  String get nationalIdHint => '14 رقم من صورة البطاقة';
 
   @override
-  String get adminOrdersCurrency => 'ج.م';
+  String get nationalIdInvalid => 'رقم البطاقة لازم يكون 14 رقم';
 
   @override
-  String get adminOrdersPreviousPage => 'الصفحة السابقة';
+  String get nationalIdRequired => 'سجّل رقم البطاقة قبل الموافقة';
 
   @override
-  String get adminOrdersNextPage => 'الصفحة التالية';
+  String get identityDocumentMissing => 'مفيش صورة بطاقة على الملف';
 
   @override
-  String get adminOrdersStatusPending => 'قيد الانتظار';
+  String get duplicateNationalId => 'رقم البطاقة ده مسجّل لكابتن تاني';
 
   @override
-  String get adminOrdersStatusConfirmed => 'مؤكد';
+  String get duplicateIdentity => 'في كابتن تاني بنفس الموبايل أو رقم البطاقة';
 
   @override
-  String get adminOrdersStatusPreparing => 'قيد التحضير';
+  String get identityOnFile => 'صورة البطاقة';
 
   @override
-  String get adminOrdersStatusReady => 'جاهز';
+  String get identityGraceUntil => 'مهلة البطاقة لحد';
 
   @override
-  String get adminOrdersStatusDelivering => 'قيد التوصيل';
+  String get identitySuspended => 'الطلبات الجديدة واقفة لحد ما البطاقة تتقبل';
 
   @override
-  String get adminOrdersStatusDelivered => 'تم التوصيل';
+  String get backgroundCheckTitle => 'الفحص الجنائي';
 
   @override
-  String get adminOrdersStatusCancelled => 'ملغي';
+  String get backgroundCheckNotChecked => 'لم يتم الفحص';
 
   @override
-  String get adminOrderDetailTitle => 'تفاصيل الطلب';
+  String get backgroundCheckInProgress => 'جاري الفحص';
 
   @override
-  String get adminOrderNotFound => 'الطلب غير موجود أو خارج نطاق صلاحيتك.';
+  String get backgroundCheckClean => 'تم الفحص - سليم';
 
   @override
-  String get adminOrdersFieldStatus => 'الحالة';
+  String get backgroundCheckNotClean => 'تم الفحص - غير سليم';
 
   @override
-  String get adminOrdersFieldPayment => 'الدفع';
+  String get backgroundCheckRecord => 'تسجيل نتيجة الفحص';
 
   @override
-  String get adminOrdersFieldTotal => 'الإجمالي';
+  String get backgroundCheckStatus => 'النتيجة';
 
   @override
-  String get adminOrdersFieldAddress => 'العنوان';
+  String get backgroundCheckNote => 'ملاحظة';
 
   @override
-  String get adminOrdersFieldCreated => 'تاريخ الإنشاء';
+  String get backgroundNoteMissing => 'ملاحظة الفحص مطلوبة';
 
   @override
-  String get adminOrdersFieldRideStatus => 'حالة التوصيل';
+  String get rejectReasonMissing => 'لازم تكتب سبب الرفض';
 
   @override
-  String get adminOrdersFieldCaptain => 'الكابتن';
+  String get insuranceExpires => 'ينتهي';
 
   @override
-  String get adminOrderOffersTitle => 'العروض المرسلة للكباتن';
+  String get insuranceExpired => 'التأمين منتهي';
 
   @override
-  String get adminOrderOffersEmpty => 'لم يتم إرسال عروض لهذا التوصيل.';
+  String get readyToApproveHint => 'الطلب ناقصه مستندات مطلوبة';
 
   @override
-  String get adminOrderAuditTitle => 'إجراءات الإدارة على هذا الطلب';
+  String get activeVehicleRequired => 'لازم عربية نشطة';
 
   @override
-  String get adminOrderAuditEmpty => 'لا يوجد إجراء مسجل بعد.';
+  String get driverNotFound => 'الكابتن مش موجود';
 
   @override
-  String get adminOrderForceCancel => 'إلغاء الطلب إجباريًا';
+  String get noPermission => 'مالكش صلاحية تعمل كده';
 
   @override
-  String get adminOrderReassign => 'تحويل التوصيل لكابتن آخر';
+  String get backgroundStatusInvalid => 'اختار نتيجة فحص صحيحة';
 
   @override
-  String get adminOrderReasonLabel => 'السبب';
+  String get notRecorded => 'غير مسجل';
 
   @override
-  String get adminOrderReasonHint =>
-      'مطلوب: العميل وسجل الإجراءات سيقرآن هذا السبب.';
+  String get rereviewRequired => 'محتاج مراجعة تانية';
 
   @override
-  String get adminOrderDriverIdLabel => 'رقم الكابتن';
+  String get expiryRequired => 'حدّد تاريخ انتهاء المستند قبل الموافقة';
 
   @override
-  String get adminOrderCancelAction => 'تراجع';
+  String get plateShared => 'اللوحة دي موجودة كمان على عربية كابتن تاني';
 
   @override
-  String get adminOrderConfirmAction => 'تأكيد';
+  String get documentExpiryMissing => 'مفيش تاريخ انتهاء';
 
   @override
-  String get adminOrderActionSucceeded => 'تم.';
+  String get offersOnHold => 'ضيف رقم موبايل أو جدّد مستندك عشان الطلبات ترجع';
 
   @override
-  String get adminOrderActionFailed => 'تعذر التنفيذ';
+  String get addPhoneNumber => 'ضيف رقم الموبايل';
 
   @override
-  String get adminOrderCodeMissingReason => 'السبب مطلوب.';
+  String get renewDocument => 'جدّد المستند';
 
   @override
-  String get adminOrderCodeForbidden =>
-      'لا تملك صلاحية هذا الإجراء، أو الطلب خارج نطاق منطقتك.';
+  String get setExpiryDate => 'حدّد تاريخ الانتهاء';
 
   @override
-  String get adminOrderCodeTerminalState =>
-      'هذا الطلب تم توصيله أو إلغاؤه بالفعل.';
+  String get missingDocuments => 'مستندات ناقصة';
 
   @override
-  String get adminOrderCodeRideTerminal => 'التوصيل مكتمل أو ملغي بالفعل.';
-
-  @override
-  String get adminOrderCodeSameDriver => 'هذا الكابتن لديه التوصيل بالفعل.';
-
-  @override
-  String get adminOrderCodeNoLinkedDelivery =>
-      'هذا الطلب ليس له توصيل لتحويله.';
-
-  @override
-  String get adminOrderCodeDriverNotFound => 'لا يوجد كابتن بهذا الرقم.';
-
-  @override
-  String adminOrdersPageSummary(int shown, int total) {
-    return 'بيتم عرض $shown من $total';
+  String homeMoreCategories(int count) {
+    return '+$count';
   }
+
+  @override
+  String get customerRefusedAction => 'العميل رفض الاستلام';
+
+  @override
+  String get customerRefusedTitle => 'العميل رفض الاستلام';
+
+  @override
+  String get customerRefusedBody =>
+      'العميل مش هيستلم الطلب. رسوم التوصيل بتفضل على العميل والباقي بيرجع له، وانت بتاخد رسوم التوصيل من المنصة.';
+
+  @override
+  String get customerRefusedNoteHint => 'ملاحظة (اختياري، 300 حرف كحد أقصى)';
+
+  @override
+  String get customerRefusedRecorded =>
+      'اتسجل. رسوم التوصيل بتتحسب لك والمنصة بتدفعها.';
+
+  @override
+  String get customerRefusedAlready =>
+      'الرفض متسجل قبل كده، ومفيش حاجة تانية اتعملت.';
+
+  @override
+  String get customerRefusedDeliveryProven =>
+      'العميل مسح كود الاستلام، فالطلب اتسلم. مينفعش تسجل رفض.';
+
+  @override
+  String get customerRefusedFailed => 'مقدرناش نسجل الرفض. جرب تاني.';
 }

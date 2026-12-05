@@ -15908,6 +15908,18 @@ abstract class AppLocalizations {
   /// **'Your account cannot place orders right now'**
   String get checkoutAccountSuspended;
 
+  /// Checkout RPC error mapping (788: the delivery needs a reachable recipient)
+  ///
+  /// In en, this message translates to:
+  /// **'Add a phone number the captain can call, then try again'**
+  String get checkoutRecipientPhoneRequired;
+
+  /// Checkout RPC error mapping (788: the recipient name is required)
+  ///
+  /// In en, this message translates to:
+  /// **'Add the name of the person receiving the order, then try again'**
+  String get checkoutRecipientNameRequired;
+
   /// Checkout RPC error mapping (no product detail)
   ///
   /// In en, this message translates to:
@@ -22518,299 +22530,323 @@ abstract class AppLocalizations {
   /// **'You don\'t accept new deliveries'**
   String get notAcceptingDeliveries;
 
-  /// No description provided for @adminOrdersTitle.
+  /// No description provided for @driverApplicationTitle.
   ///
   /// In en, this message translates to:
-  /// **'Orders'**
-  String get adminOrdersTitle;
+  /// **'Driver application'**
+  String get driverApplicationTitle;
 
-  /// No description provided for @adminOrdersRefresh.
+  /// No description provided for @plateOnRegistration.
   ///
   /// In en, this message translates to:
-  /// **'Refresh'**
-  String get adminOrdersRefresh;
+  /// **'Plate on the registration'**
+  String get plateOnRegistration;
 
-  /// No description provided for @adminOrdersSearchHint.
+  /// No description provided for @plateOnProfile.
   ///
   /// In en, this message translates to:
-  /// **'Order id or delivery address'**
-  String get adminOrdersSearchHint;
+  /// **'Plate on the profile'**
+  String get plateOnProfile;
 
-  /// No description provided for @adminOrdersFilterAll.
+  /// No description provided for @plateMismatch.
   ///
   /// In en, this message translates to:
-  /// **'All'**
-  String get adminOrdersFilterAll;
+  /// **'The plate on the profile does not match the registration photo'**
+  String get plateMismatch;
 
-  /// No description provided for @adminOrdersEmpty.
+  /// No description provided for @duplicateIdentityBanner.
   ///
   /// In en, this message translates to:
-  /// **'No orders match these filters.'**
-  String get adminOrdersEmpty;
+  /// **'Possible duplicate captain'**
+  String get duplicateIdentityBanner;
 
-  /// No description provided for @adminOrdersLoadFailed.
+  /// No description provided for @duplicatePhoneMatches.
   ///
   /// In en, this message translates to:
-  /// **'Could not load orders.'**
-  String get adminOrdersLoadFailed;
+  /// **'Another captain has the same phone number'**
+  String get duplicatePhoneMatches;
 
-  /// No description provided for @adminOrdersRetry.
+  /// No description provided for @duplicateNationalIdMatches.
   ///
   /// In en, this message translates to:
-  /// **'Try again'**
-  String get adminOrdersRetry;
+  /// **'Another captain has the same national ID'**
+  String get duplicateNationalIdMatches;
 
-  /// No description provided for @adminOrdersDelivery.
+  /// No description provided for @identityReviewTitle.
   ///
   /// In en, this message translates to:
-  /// **'Delivery'**
-  String get adminOrdersDelivery;
+  /// **'Review identity'**
+  String get identityReviewTitle;
 
-  /// No description provided for @adminOrdersAssigned.
+  /// No description provided for @nationalIdHint.
   ///
   /// In en, this message translates to:
-  /// **'assigned'**
-  String get adminOrdersAssigned;
+  /// **'14 digits, typed from the photo'**
+  String get nationalIdHint;
 
-  /// No description provided for @adminOrdersCurrency.
+  /// No description provided for @nationalIdInvalid.
   ///
   /// In en, this message translates to:
-  /// **'EGP'**
-  String get adminOrdersCurrency;
+  /// **'The national ID must be 14 digits'**
+  String get nationalIdInvalid;
 
-  /// No description provided for @adminOrdersPreviousPage.
+  /// No description provided for @nationalIdRequired.
   ///
   /// In en, this message translates to:
-  /// **'Previous page'**
-  String get adminOrdersPreviousPage;
+  /// **'Record the national ID number before approving'**
+  String get nationalIdRequired;
 
-  /// No description provided for @adminOrdersNextPage.
+  /// No description provided for @identityDocumentMissing.
   ///
   /// In en, this message translates to:
-  /// **'Next page'**
-  String get adminOrdersNextPage;
+  /// **'No identity document on file'**
+  String get identityDocumentMissing;
 
-  /// No description provided for @adminOrdersStatusPending.
+  /// No description provided for @duplicateNationalId.
   ///
   /// In en, this message translates to:
-  /// **'Pending'**
-  String get adminOrdersStatusPending;
+  /// **'This national ID already belongs to another captain'**
+  String get duplicateNationalId;
 
-  /// No description provided for @adminOrdersStatusConfirmed.
+  /// No description provided for @duplicateIdentity.
   ///
   /// In en, this message translates to:
-  /// **'Confirmed'**
-  String get adminOrdersStatusConfirmed;
+  /// **'Another captain already has this phone or national ID'**
+  String get duplicateIdentity;
 
-  /// No description provided for @adminOrdersStatusPreparing.
+  /// No description provided for @identityOnFile.
   ///
   /// In en, this message translates to:
-  /// **'Preparing'**
-  String get adminOrdersStatusPreparing;
+  /// **'Identity document'**
+  String get identityOnFile;
 
-  /// No description provided for @adminOrdersStatusReady.
+  /// No description provided for @identityGraceUntil.
   ///
   /// In en, this message translates to:
-  /// **'Ready'**
-  String get adminOrdersStatusReady;
+  /// **'Identity grace until'**
+  String get identityGraceUntil;
 
-  /// No description provided for @adminOrdersStatusDelivering.
+  /// No description provided for @identitySuspended.
   ///
   /// In en, this message translates to:
-  /// **'Delivering'**
-  String get adminOrdersStatusDelivering;
+  /// **'New offers are stopped until the identity is approved'**
+  String get identitySuspended;
 
-  /// No description provided for @adminOrdersStatusDelivered.
+  /// No description provided for @backgroundCheckTitle.
   ///
   /// In en, this message translates to:
-  /// **'Delivered'**
-  String get adminOrdersStatusDelivered;
+  /// **'Background check'**
+  String get backgroundCheckTitle;
 
-  /// No description provided for @adminOrdersStatusCancelled.
+  /// No description provided for @backgroundCheckNotChecked.
   ///
   /// In en, this message translates to:
-  /// **'Cancelled'**
-  String get adminOrdersStatusCancelled;
+  /// **'Not checked'**
+  String get backgroundCheckNotChecked;
 
-  /// No description provided for @adminOrderDetailTitle.
+  /// No description provided for @backgroundCheckInProgress.
   ///
   /// In en, this message translates to:
-  /// **'Order'**
-  String get adminOrderDetailTitle;
+  /// **'In progress'**
+  String get backgroundCheckInProgress;
 
-  /// No description provided for @adminOrderNotFound.
+  /// No description provided for @backgroundCheckClean.
   ///
   /// In en, this message translates to:
-  /// **'This order was not found, or it is outside your scope.'**
-  String get adminOrderNotFound;
+  /// **'Checked - clear'**
+  String get backgroundCheckClean;
 
-  /// No description provided for @adminOrdersFieldStatus.
+  /// No description provided for @backgroundCheckNotClean.
   ///
   /// In en, this message translates to:
-  /// **'Status'**
-  String get adminOrdersFieldStatus;
+  /// **'Checked - not clear'**
+  String get backgroundCheckNotClean;
 
-  /// No description provided for @adminOrdersFieldPayment.
+  /// No description provided for @backgroundCheckRecord.
   ///
   /// In en, this message translates to:
-  /// **'Payment'**
-  String get adminOrdersFieldPayment;
+  /// **'Record background check'**
+  String get backgroundCheckRecord;
 
-  /// No description provided for @adminOrdersFieldTotal.
+  /// No description provided for @backgroundCheckStatus.
   ///
   /// In en, this message translates to:
-  /// **'Total'**
-  String get adminOrdersFieldTotal;
+  /// **'Result'**
+  String get backgroundCheckStatus;
 
-  /// No description provided for @adminOrdersFieldAddress.
+  /// No description provided for @backgroundCheckNote.
   ///
   /// In en, this message translates to:
-  /// **'Address'**
-  String get adminOrdersFieldAddress;
+  /// **'Note'**
+  String get backgroundCheckNote;
 
-  /// No description provided for @adminOrdersFieldCreated.
+  /// No description provided for @backgroundNoteMissing.
   ///
   /// In en, this message translates to:
-  /// **'Created'**
-  String get adminOrdersFieldCreated;
+  /// **'A note is required for a background check'**
+  String get backgroundNoteMissing;
 
-  /// No description provided for @adminOrdersFieldRideStatus.
+  /// No description provided for @rejectReasonMissing.
   ///
   /// In en, this message translates to:
-  /// **'Delivery status'**
-  String get adminOrdersFieldRideStatus;
+  /// **'A reason is required to reject'**
+  String get rejectReasonMissing;
 
-  /// No description provided for @adminOrdersFieldCaptain.
+  /// No description provided for @insuranceExpires.
   ///
   /// In en, this message translates to:
-  /// **'Captain'**
-  String get adminOrdersFieldCaptain;
+  /// **'Expires'**
+  String get insuranceExpires;
 
-  /// No description provided for @adminOrderOffersTitle.
+  /// No description provided for @insuranceExpired.
   ///
   /// In en, this message translates to:
-  /// **'Offers sent to captains'**
-  String get adminOrderOffersTitle;
+  /// **'Insurance expired'**
+  String get insuranceExpired;
 
-  /// No description provided for @adminOrderOffersEmpty.
+  /// No description provided for @readyToApproveHint.
   ///
   /// In en, this message translates to:
-  /// **'No offers were sent for this delivery.'**
-  String get adminOrderOffersEmpty;
+  /// **'The application is missing required documents'**
+  String get readyToApproveHint;
 
-  /// No description provided for @adminOrderAuditTitle.
+  /// No description provided for @activeVehicleRequired.
   ///
   /// In en, this message translates to:
-  /// **'Admin actions on this order'**
-  String get adminOrderAuditTitle;
+  /// **'An active vehicle is required'**
+  String get activeVehicleRequired;
 
-  /// No description provided for @adminOrderAuditEmpty.
+  /// No description provided for @driverNotFound.
   ///
   /// In en, this message translates to:
-  /// **'No admin action recorded yet.'**
-  String get adminOrderAuditEmpty;
+  /// **'Captain not found'**
+  String get driverNotFound;
 
-  /// No description provided for @adminOrderForceCancel.
+  /// No description provided for @noPermission.
   ///
   /// In en, this message translates to:
-  /// **'Force-cancel this order'**
-  String get adminOrderForceCancel;
+  /// **'You do not have permission for this'**
+  String get noPermission;
 
-  /// No description provided for @adminOrderReassign.
+  /// No description provided for @backgroundStatusInvalid.
   ///
   /// In en, this message translates to:
-  /// **'Reassign the delivery'**
-  String get adminOrderReassign;
+  /// **'Pick a valid background check result'**
+  String get backgroundStatusInvalid;
 
-  /// No description provided for @adminOrderReasonLabel.
+  /// No description provided for @notRecorded.
   ///
   /// In en, this message translates to:
-  /// **'Reason'**
-  String get adminOrderReasonLabel;
+  /// **'Not recorded'**
+  String get notRecorded;
 
-  /// No description provided for @adminOrderReasonHint.
+  /// No description provided for @rereviewRequired.
   ///
   /// In en, this message translates to:
-  /// **'Required: the customer and the audit trail will read this.'**
-  String get adminOrderReasonHint;
+  /// **'Needs re-review'**
+  String get rereviewRequired;
 
-  /// No description provided for @adminOrderDriverIdLabel.
+  /// No description provided for @expiryRequired.
   ///
   /// In en, this message translates to:
-  /// **'Captain id'**
-  String get adminOrderDriverIdLabel;
+  /// **'Set the document expiry before approving'**
+  String get expiryRequired;
 
-  /// No description provided for @adminOrderCancelAction.
+  /// No description provided for @plateShared.
   ///
   /// In en, this message translates to:
-  /// **'Cancel'**
-  String get adminOrderCancelAction;
+  /// **'This plate is also on another captain\'s vehicle'**
+  String get plateShared;
 
-  /// No description provided for @adminOrderConfirmAction.
+  /// No description provided for @documentExpiryMissing.
   ///
   /// In en, this message translates to:
-  /// **'Confirm'**
-  String get adminOrderConfirmAction;
+  /// **'No expiry set'**
+  String get documentExpiryMissing;
 
-  /// No description provided for @adminOrderActionSucceeded.
+  /// No description provided for @offersOnHold.
   ///
   /// In en, this message translates to:
-  /// **'Done.'**
-  String get adminOrderActionSucceeded;
+  /// **'Add a phone number or renew your document to turn offers back on'**
+  String get offersOnHold;
 
-  /// No description provided for @adminOrderActionFailed.
+  /// No description provided for @addPhoneNumber.
   ///
   /// In en, this message translates to:
-  /// **'Could not complete'**
-  String get adminOrderActionFailed;
+  /// **'Add phone number'**
+  String get addPhoneNumber;
 
-  /// No description provided for @adminOrderCodeMissingReason.
+  /// No description provided for @renewDocument.
   ///
   /// In en, this message translates to:
-  /// **'A reason is required.'**
-  String get adminOrderCodeMissingReason;
+  /// **'Renew document'**
+  String get renewDocument;
 
-  /// No description provided for @adminOrderCodeForbidden.
+  /// No description provided for @setExpiryDate.
   ///
   /// In en, this message translates to:
-  /// **'You do not hold the permission for this action, or the order is outside your region.'**
-  String get adminOrderCodeForbidden;
+  /// **'Set expiry'**
+  String get setExpiryDate;
 
-  /// No description provided for @adminOrderCodeTerminalState.
+  /// No description provided for @missingDocuments.
   ///
   /// In en, this message translates to:
-  /// **'This order is already delivered or cancelled.'**
-  String get adminOrderCodeTerminalState;
+  /// **'Missing documents'**
+  String get missingDocuments;
 
-  /// No description provided for @adminOrderCodeRideTerminal.
+  /// No description provided for @homeMoreCategories.
   ///
   /// In en, this message translates to:
-  /// **'The delivery is already completed or cancelled.'**
-  String get adminOrderCodeRideTerminal;
+  /// **'+{count}'**
+  String homeMoreCategories(int count);
 
-  /// No description provided for @adminOrderCodeSameDriver.
+  /// No description provided for @customerRefusedAction.
   ///
   /// In en, this message translates to:
-  /// **'That captain already has this delivery.'**
-  String get adminOrderCodeSameDriver;
+  /// **'Customer refused the delivery'**
+  String get customerRefusedAction;
 
-  /// No description provided for @adminOrderCodeNoLinkedDelivery.
+  /// No description provided for @customerRefusedTitle.
   ///
   /// In en, this message translates to:
-  /// **'This order has no delivery to reassign.'**
-  String get adminOrderCodeNoLinkedDelivery;
+  /// **'Customer refused the delivery'**
+  String get customerRefusedTitle;
 
-  /// No description provided for @adminOrderCodeDriverNotFound.
+  /// No description provided for @customerRefusedBody.
   ///
   /// In en, this message translates to:
-  /// **'No captain with that id.'**
-  String get adminOrderCodeDriverNotFound;
+  /// **'The customer will not take the order. The delivery fee stays with them, the rest is refunded, and the platform pays you the delivery fee.'**
+  String get customerRefusedBody;
 
-  /// Pager label: how many rows of the total are on screen.
+  /// No description provided for @customerRefusedNoteHint.
   ///
   /// In en, this message translates to:
-  /// **'Showing {shown} of {total}'**
-  String adminOrdersPageSummary(int shown, int total);
+  /// **'Note (optional, up to 300 characters)'**
+  String get customerRefusedNoteHint;
+
+  /// No description provided for @customerRefusedRecorded.
+  ///
+  /// In en, this message translates to:
+  /// **'Recorded. The delivery fee is counted for you and the platform pays it.'**
+  String get customerRefusedRecorded;
+
+  /// No description provided for @customerRefusedAlready.
+  ///
+  /// In en, this message translates to:
+  /// **'This refusal was already reported. Nothing else was done.'**
+  String get customerRefusedAlready;
+
+  /// No description provided for @customerRefusedDeliveryProven.
+  ///
+  /// In en, this message translates to:
+  /// **'The customer scanned the delivery code, so the order counts as delivered. A refusal cannot be reported.'**
+  String get customerRefusedDeliveryProven;
+
+  /// No description provided for @customerRefusedFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not record the refusal. Try again.'**
+  String get customerRefusedFailed;
 }
 
 class _AppLocalizationsDelegate

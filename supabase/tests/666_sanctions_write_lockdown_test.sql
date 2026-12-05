@@ -51,7 +51,7 @@ BEGIN
   INSERT INTO public.admin_management(admin_id,supervisor_id,is_active,created_by) VALUES (a,o,true,o);
   INSERT INTO public.regions(id,code,type,name_ar,parent_region_id) VALUES
     (r,'T666-1','city','اختبار ٦٦٦',NULL);
-  INSERT INTO public.admin_region_assignments(admin_id,region_id,created_by) VALUES (a,r,o);
+  INSERT INTO public.admin_region_assignments(admin_id,region_id,created_by,scope) VALUES (a,r,o,'descendants');
   INSERT INTO public.user_region_preferences(user_id,region_id,source) VALUES (m,r,'manual')
     ON CONFLICT (user_id) DO UPDATE SET region_id = EXCLUDED.region_id;
   INSERT INTO public.sanctions(id,target_user_id,target_role,sanction_type,reason,

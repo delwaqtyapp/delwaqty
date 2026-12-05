@@ -4375,5 +4375,13 @@
   "addPhoneNumber": "ضيف رقم الموبايل",
   "renewDocument": "جدّد المستند",
   "setExpiryDate": "حدّد تاريخ الانتهاء",
-  "missingDocuments": "مستندات ناقصة"
+  "missingDocuments": "مستندات ناقصة",
+  "customerRefusedAction": "العميل رفض الاستلام",
+  "customerRefusedTitle": "العميل رفض الاستلام",
+  "customerRefusedBody": "العميل مش هيستلم الطلب. رسوم التوصيل بتفضل على العميل والباقي بيرجع له، وانت بتاخد رسوم التوصيل من المنصة.",
+  "customerRefusedNoteHint": "ملاحظة (اختياري، 300 حرف كحد أقصى)",
+  "customerRefusedRecorded": "اتسجل. رسوم التوصيل بتتحسب لك والمنصة بتدفعها.",
+  "customerRefusedAlready": "الرفض متسجل قبل كده، ومفيش حاجة تانية اتعملت.",
+  "customerRefusedDeliveryProven": "العميل مسح كود الاستلام، فالطلب اتسلم. مينفعش تسجل رفض.",
+  "customerRefusedFailed": "مقدرناش نسجل الرفض. جرب تاني."
 }

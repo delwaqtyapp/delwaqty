@@ -40,7 +40,9 @@
 -- 0), 0)` in _record_order_settlement is the cash remittance obligation the
 -- captain hands over, not a commission base. It still reads the list price on a
 -- couponed order, and 881 leaves it exactly as it is - that figure decides what
--- captains pay over, so it is a money decision of its own.
+-- captains pay over, so it is a money decision of its own. It is 886's (#752):
+-- that migration moves the obligation to total_amount - delivery_fee, the cash
+-- the captain actually holds.
 --
 -- The functions are patched, not rewritten: each anchor must appear exactly
 -- once in the live body, and the postcheck at the end proves every patch

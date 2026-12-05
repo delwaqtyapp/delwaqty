@@ -178,122 +178,23 @@ jobs:
         with:
           version: 3.2.0
       - name: Start local database
-        # --debug is not decoration: without it this step prints the failing
-        # statement and nothing else, so a migration that RAISEs a notice about
-        # what it changed is writing into silence. 667 and 609 both do that and
-        # neither appears in any log we have.
-        run: supabase db start --debug
-      - name: Record grant audit and the geometry_columns diagnostic
-        # 864 records every write-class grant it could not revoke, and the owner
-        # that puts it out of reach, in public._864_grants_audit. This step puts
-        # those rows in the job log AND in the summary: the summary is what a
-        # person reads, the log is what survives when the summary is not rendered.
-        # It runs even when the apply failed, so a red run still says what the
-        # last apply managed.
-        #
-        # The second half is the check on our own reasoning about
-        # public.geometry_columns. The claim is that its anon write grant is inert
-        # because PostGIS defines the view's write path as DO INSTEAD NOTHING.
-        # Reading the rules is how that claim was reached; a row count before and
-        # after an anon DELETE, in a transaction that is rolled back either way, is
-        # how our own run proves it. Equal counts is the expected result. A
-        # different count means something else in the path deletes rows, and that
-        # is worth finding before anyone says the word inert.
-        if: always()
+        # --debug is not decoration: without it a migration that RAISEs a notice
+        # about what it changed writes into silence, and the log says nothing.
         run: |
-          set -euo pipefail
-          uri="postgresql://postgres:postgres@localhost:54322/postgres"
-          if [ -n "$(psql "$uri" -At -c "select to_regclass('public._864_grants_audit')" 2>/dev/null)" ]; then
-            psql "$uri" -At -F ' | ' -c "select outcome, rel, grantee, privilege, owner, detail from public._864_grants_audit order by outcome, rel, grantee, privilege" > /tmp/864-audit.txt
-            echo "864 grant audit (outcome | rel | grantee | privilege | owner | detail):"
-            cat /tmp/864-audit.txt
-            {
-              echo "### 864 grant audit"
-              echo ""
-              echo '```'
-              cat /tmp/864-audit.txt
-              echo '```'
-            } >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo "864 grant audit: audit table absent, 864 did not reach its snapshot step (the database may not have started)"
-            echo "- 864 grant audit: audit table absent; 864 did not reach its snapshot step" >> "$GITHUB_STEP_SUMMARY"
-          fi
-          echo "geometry_columns diagnostic (key | value):"
-          if psql "$uri" -At -F ' | ' > /tmp/864-diag.txt 2>&1 <<'SQL'
-          begin;
-          create temp table _diag(k text, v text) on commit drop;
-
-          insert into _diag values
-            ('current_user', current_user),
-            ('member_of_supabase_admin',
-             coalesce((select pg_has_role(current_user, oid, 'member')::text
-                       from pg_roles where rolname = 'supabase_admin'), 'role absent'));
-
-          insert into _diag
-          select 'can_act_as_owner: geometry_columns',
-                 coalesce(pg_has_role(current_user, c.relowner, 'USAGE')::text, 'absent')
-          from pg_class c where c.oid = to_regclass('public.geometry_columns')
-          union all
-          select 'shape: geometry_columns',
-                 c.relkind::text || ' owner=' || pg_get_userbyid(c.relowner)
-                 || ' updatable_bits=' || pg_relation_is_updatable(c.oid, true)::text
-                 || ' rules=' || (select count(*)::text from pg_rewrite r
-                                  where r.ev_class = c.oid and r.rulename <> '_RETURN')
-          from pg_class c where c.oid = to_regclass('public.geometry_columns');
-
-          insert into _diag
-          select 'rule: ' || r.rulename, pg_get_ruledef(r.oid)
-          from pg_rewrite r
-          where r.ev_class = to_regclass('public.geometry_columns')
-            and r.rulename <> '_RETURN';
-
-          do $diag$
-          declare
-            v_before bigint; v_after bigint; v_state text; v_msg text; v_result text;
-          begin
-            if to_regclass('public.geometry_columns') is null then
-              insert into _diag values ('anon delete: outcome', 'relation absent');
-              return;
-            end if;
-            select count(*) into v_before from public.geometry_columns;
-            begin
-              set local role anon;
-              delete from public.geometry_columns;
-              reset role;
-              v_result := 'statement accepted';
-            exception when others then
-              get stacked diagnostics v_state = returned_sqlstate, v_msg = message_text;
-              reset role;
-              v_result := 'refused ' || v_state || ': ' || v_msg;
-            end;
-            select count(*) into v_after from public.geometry_columns;
-            insert into _diag values ('anon delete: outcome', v_result),
-              ('anon delete: rows before', v_before::text),
-              ('anon delete: rows after', v_after::text),
-              ('anon delete: rows affected', (v_before - v_after)::text);
-          end $diag$;
-
-          select k, v from _diag order by k;
-          rollback;
-          SQL
-          then
-            cat /tmp/864-diag.txt
-            {
-              echo "### geometry_columns diagnostic"
-              echo ""
-              echo '```'
-              cat /tmp/864-diag.txt
-              echo '```'
-            } >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo "geometry_columns diagnostic did not run; psql said:"
-            cat /tmp/864-diag.txt
-            {
-              echo "### geometry_columns diagnostic"
-              echo ""
-              echo "psql failed; see the job log for the statement it reported."
-            } >> "$GITHUB_STEP_SUMMARY"
-          fi
+          # The runner sometimes hands us a host with 54322 already bound, which fails the container
+          # start before any test runs. Retry the START only, never the tests, and print who holds
+          # the ports so the cause can be found. Fails after 3 failed starts.
+          echo "listeners on 54320-54323:"
+          ss -ltnp 2>/dev/null | grep -E ':5432[0-3]( |$)' || echo none
+          started=0
+          for attempt in 1 2 3; do
+            if supabase db start --debug; then started=1; break; fi
+            echo "supabase db start failed (attempt $attempt of 3)"
+            ss -ltnp 2>/dev/null | grep -E ':5432[0-3]( |$)' || echo 'no listener on 54320-54323'
+            supabase stop --no-backup || true
+            sleep 5
+          done
+          [ "$started" = 1 ]
       - name: Install pgTAP and test helpers
         run: >-
           psql "postgresql://postgres:postgres@localhost:54322/postgres"

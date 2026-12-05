@@ -1,0 +1,761 @@
+-- Migration 803: has_permission NULL-region resolution and the write gates
+-- that rode on the default admin matrix (2026-12-05 audit sweep).
+--
+-- The hole class: _default_admin_permissions() answers has_permission true for
+-- every active admin with a region assignment, so a right on that matrix is
+-- held by every region admin whether or not anyone granted it. Live probe with
+-- a synthetic admin holding zero rows in admin_permission_grants: he changed a
+-- member's date of birth and approved a member's identity verification, while
+-- wallet_adjust and admin_set_grace refused him. Those two refusals are the
+-- control that proves the two writes came from the default matrix.
+--
+-- What changes:
+-- 1. has_permission(text,uuid,uuid): a NULL region no longer skips the scope
+--    check. It resolves to the actor's own region when he holds exactly one
+--    assignment, and refuses when he holds several or none.
+-- 2. update_member_dob: MEMBER_VIEW (a read right) no longer authorises the
+--    write; it takes MEMBER_MODERATE and records old and new value, actor and
+--    region.
+-- 3. decide_user_verification: explicit grant only (it gates payout
+--    eligibility).
+-- 4. update_service_booking_status: explicit grant only, plus an audit row with
+--    old and new status and price. The owner now reaches the function at all:
+--    the old is_admin() guard refused him, because the owner is not an
+--    admin_management row.
+-- 5. start_live_share / stop_live_share: explicit grant only. Tracking a
+--    member is not a view right.
+-- 6. admin_update_member_profile, add_admin_note and get_or_create_grace keep
+--    their default right, which is plausible ops work, and now record an audit
+--    row. assign_complaint and escalate_complaint already audited.
+-- 7. restore_user: the empty-sanction path still ran _enforce_member_status, so
+--    an actor who never passed the grant check could recompute account_status.
+--    It now requires an explicit grant (or the owner) up front.
+-- 8. New helper public._has_explicit_grant(actor, permission, region): the
+--    boolean twin of _exec_requires_grant, for callers that return jsonb
+--    instead of raising. The default matrix does not count there either.
+--
+-- LIVE PRE-IMAGE (Management API, 2026-12-05 15:00 EET), md5(prosrc):
+--   public.has_permission(text,uuid,uuid)                      66d7f437702ee078cd823861bb271da4
+--   public.update_member_dob(date,uuid)                        c99c175695ab62e679b55b2034f820aa
+--   public.decide_user_verification(uuid,text,text)            6b8e7000b37f3e31bb91dd04bba7dda0
+--   public.update_service_booking_status(uuid,text,numeric)    908408974ab06ce09ab41d658b6773d4
+--   public.start_live_share(uuid,integer)                      227cb7d8687b246ec740448ff7f8163d
+--   public.stop_live_share(uuid)                               964071328dbe02be7a7a1dc5e08b5e54
+--   public.admin_update_member_profile(uuid,text,text)         82e4e68c5128bc82ac76430deb81a7b5
+--   public.get_or_create_grace(uuid)                           0e7b59811cc2798d00a174d9eeba16c3
+--   public.add_admin_note(uuid,text)                           532a9759abe1e6258fcab35252e7c738
+--   public.restore_user(uuid,text)                             67e5164e22c451009cd1caeb00b76895
+--
+-- Apply after 797 and 798. 804 depends on this migration for the helper.
+
+DO $gate$
+DECLARE
+  v_sig text;
+  v_md5 text;
+  v_bad text := '';
+BEGIN
+  -- Already applied: the helper exists and the NULL-region block is in place.
+  IF to_regprocedure('public._has_explicit_grant(uuid,text,uuid)') IS NOT NULL
+     AND (SELECT prosrc FROM pg_proc WHERE oid='public.has_permission(text,uuid,uuid)'::regprocedure) LIKE '%803: a missing region%' THEN
+    RETURN;
+  END IF;
+  FOREACH v_sig IN ARRAY ARRAY[
+    'public.has_permission(text,uuid,uuid)',
+    'public.update_member_dob(date,uuid)',
+    'public.decide_user_verification(uuid,text,text)',
+    'public.update_service_booking_status(uuid,text,numeric)',
+    'public.start_live_share(uuid,integer)',
+    'public.stop_live_share(uuid)',
+    'public.admin_update_member_profile(uuid,text,text)',
+    'public.get_or_create_grace(uuid)',
+    'public.add_admin_note(uuid,text)',
+    'public.restore_user(uuid,text)'
+  ] LOOP
+    SELECT md5(prosrc) INTO v_md5 FROM pg_proc WHERE oid = v_sig::regprocedure;
+    IF v_md5 IS NULL THEN
+      v_bad := v_bad || v_sig || ' MISSING; ';
+    ELSIF v_md5 <> (CASE v_sig
+      WHEN 'public.has_permission(text,uuid,uuid)' THEN '66d7f437702ee078cd823861bb271da4'
+      WHEN 'public.update_member_dob(date,uuid)' THEN 'c99c175695ab62e679b55b2034f820aa'
+      WHEN 'public.decide_user_verification(uuid,text,text)' THEN '6b8e7000b37f3e31bb91dd04bba7dda0'
+      WHEN 'public.update_service_booking_status(uuid,text,numeric)' THEN '908408974ab06ce09ab41d658b6773d4'
+      WHEN 'public.start_live_share(uuid,integer)' THEN '227cb7d8687b246ec740448ff7f8163d'
+      WHEN 'public.stop_live_share(uuid)' THEN '964071328dbe02be7a7a1dc5e08b5e54'
+      WHEN 'public.admin_update_member_profile(uuid,text,text)' THEN '82e4e68c5128bc82ac76430deb81a7b5'
+      WHEN 'public.get_or_create_grace(uuid)' THEN '0e7b59811cc2798d00a174d9eeba16c3'
+      WHEN 'public.add_admin_note(uuid,text)' THEN '532a9759abe1e6258fcab35252e7c738'
+      WHEN 'public.restore_user(uuid,text)' THEN '67e5164e22c451009cd1caeb00b76895'
+    END) THEN
+      v_bad := v_bad || v_sig || ' md5 ' || v_md5 || '; ';
+    END IF;
+  END LOOP;
+  IF v_bad <> '' THEN
+    RAISE EXCEPTION '803 abort: pre-image drift, re-pin first: %', v_bad;
+  END IF;
+END
+$gate$;
+
+-- ── 8. the boolean twin of _exec_requires_grant ────────────────────────────
+CREATE OR REPLACE FUNCTION public._has_explicit_grant(
+  p_actor uuid, p_permission text, p_region_id uuid)
+RETURNS boolean
+LANGUAGE sql
+STABLE SECURITY DEFINER
+SET search_path TO 'public', 'pg_temp'
+AS $function$
+  SELECT p_actor IS NOT NULL
+     AND p_permission IS NOT NULL
+     AND (
+       public._is_owner_uid(p_actor)
+       OR (
+         public._is_active_admin_uid(p_actor)
+         AND public._valid_permission(p_permission)
+         AND EXISTS (
+           SELECT 1 FROM public.admin_permission_grants g
+            WHERE g.admin_id = p_actor
+              AND g.permission = p_permission
+              AND (g.region_id IS NULL
+                   OR (p_region_id IS NOT NULL
+                       AND public._region_within(g.region_id, p_region_id)))
+         )
+       )
+     );
+$function$;
+
+REVOKE ALL ON FUNCTION public._has_explicit_grant(uuid,text,uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public._has_explicit_grant(uuid,text,uuid) TO authenticated, service_role;
+
+-- ── 1. has_permission: a NULL region resolves or refuses
+CREATE OR REPLACE FUNCTION public.has_permission(p_permission text, p_region_id uuid DEFAULT NULL::uuid, p_target_admin_id uuid DEFAULT NULL::uuid)
+ RETURNS boolean
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_actor uuid := auth.uid();
+  v_granted boolean;
+  v_default_in_scope boolean;
+  v_regions uuid[];
+  v_region uuid;
+BEGIN
+  IF v_actor IS NULL OR p_permission IS NULL OR btrim(p_permission) = '' THEN
+    RETURN false;
+  END IF;
+
+  -- Owner has absolute, universal authority across every permission
+  IF public._is_owner_uid(v_actor) THEN
+    RETURN true;
+  END IF;
+
+  -- Validate permission vocabulary for non-owner admins
+  IF NOT public._valid_permission(p_permission) THEN
+    RETURN false;
+  END IF;
+
+  IF NOT public._is_active_admin_uid(v_actor) THEN
+    RETURN false;
+  END IF;
+
+  -- 803: a missing region must never widen a scope. Resolve it to the actor's
+  -- own region when he holds exactly one assignment, and refuse when he holds
+  -- several or none.
+  IF p_region_id IS NULL THEN
+    SELECT array_agg(a.region_id) INTO v_regions
+      FROM public.admin_region_assignments a WHERE a.admin_id = v_actor;
+    IF coalesce(array_length(v_regions, 1), 0) <> 1 THEN
+      RETURN false;
+    END IF;
+    v_region := v_regions[1];
+  ELSE
+    v_region := p_region_id;
+  END IF;
+  IF NOT public._region_in_scope(v_actor, v_region) THEN
+    RETURN false;
+  END IF;
+
+  -- Target-admin gate (ADMIN_* actions are always supervisor-scoped)
+  IF p_target_admin_id IS NOT NULL
+     AND NOT public.is_supervisor_of(v_actor, p_target_admin_id) THEN
+    RETURN false;
+  END IF;
+
+  -- Explicit grant check
+  -- 648: a region-scoped grant only counts for the region it covers. With a
+  -- region given, the row must be unscoped or contain that region. With no
+  -- region given the behaviour is unchanged (any row counts).
+  SELECT EXISTS (
+    SELECT 1 FROM public.admin_permission_grants g
+    WHERE g.admin_id = v_actor AND g.permission = p_permission
+      AND (g.region_id IS NULL
+           OR public._region_within(g.region_id, v_region))
+  ) INTO v_granted;
+  IF v_granted THEN
+    RETURN true;
+  END IF;
+
+  -- Default in-scope matrix for subordinate admins
+  v_default_in_scope := p_permission = ANY (public._default_admin_permissions());
+  RETURN v_default_in_scope;
+END;
+$function$;
+
+-- ── 2. update_member_dob: MEMBER_MODERATE plus an audit row
+CREATE OR REPLACE FUNCTION public.update_member_dob(p_date_of_birth date, p_member_id uuid DEFAULT NULL::uuid)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_target uuid;
+  v_before date;
+BEGIN
+  v_target := COALESCE(p_member_id, auth.uid());
+  IF v_target IS NULL THEN
+    RAISE EXCEPTION 'Not authorized';
+  END IF;
+  IF p_date_of_birth IS NOT NULL THEN
+    IF p_date_of_birth > now()::date THEN
+      RAISE EXCEPTION 'Date of birth cannot be in the future';
+    END IF;
+    IF p_date_of_birth < '1900-01-01'::date THEN
+      RAISE EXCEPTION 'Date of birth is invalid';
+    END IF;
+  END IF;
+  -- 803: a write may not ride on a VIEW right.
+  IF p_member_id IS NOT NULL
+     AND p_member_id <> auth.uid()
+     AND NOT public.has_permission('MEMBER_MODERATE', public._member_region_id(p_member_id)) THEN
+    RAISE EXCEPTION 'Not authorized for this member' USING ERRCODE = '42501';
+  END IF;
+  IF v_target <> auth.uid() THEN
+    SELECT date_of_birth INTO v_before FROM public.users WHERE id = v_target;
+  END IF;
+  UPDATE public.users SET date_of_birth = p_date_of_birth WHERE id = v_target;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Member not found';
+  END IF;
+  -- 803: an admin write leaves a trace.
+  IF v_target <> auth.uid() THEN
+    PERFORM public.write_audit('MEMBER_DOB_CHANGED', 'users', v_target::text,
+      jsonb_build_object('old', v_before, 'new', p_date_of_birth,
+                         'actor', auth.uid(),
+                         'region', public._member_region_id(v_target)));
+  END IF;
+END;
+$function$;
+
+-- ── 3. decide_user_verification: explicit grant only
+CREATE OR REPLACE FUNCTION public.decide_user_verification(p_user_id uuid, p_decision text, p_reason text DEFAULT NULL::text)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_current text;
+  v_new text;
+  v_has_docs boolean;
+  v_target_regid uuid;
+BEGIN
+  -- 803: the owner is not an admin_management row, so admit him explicitly.
+  IF NOT (public.is_admin() OR public._is_owner_uid(auth.uid())) THEN
+    RAISE EXCEPTION 'Not authorized' USING ERRCODE = '42501';
+  END IF;
+  IF p_decision NOT IN ('approve', 'reject') THEN
+    RAISE EXCEPTION 'Invalid decision';
+  END IF;
+  IF p_decision = 'reject'
+     AND btrim(COALESCE(p_reason, '')) = '' THEN
+    RAISE EXCEPTION 'Rejection requires a reason';
+  END IF;
+
+  SELECT region_id INTO v_target_regid
+    FROM public.user_region_preferences
+   WHERE user_id = p_user_id
+   ORDER BY updated_at DESC
+   LIMIT 1;
+
+  -- 803: verification decides payout eligibility, so only an explicit grant
+  -- counts; the default MEMBER_MODERATE matrix does not.
+  IF NOT (public._is_owner_uid(auth.uid())
+          OR (v_target_regid IS NOT NULL
+              AND public._has_explicit_grant(auth.uid(), 'MEMBER_MODERATE', public._ops_scope_region(v_target_regid)))) THEN
+    RAISE EXCEPTION 'Not authorized' USING ERRCODE = '42501';
+  END IF;
+
+  SELECT verification_status,
+         id_card_url IS NOT NULL AND profile_photo_url IS NOT NULL
+    INTO v_current, v_has_docs
+    FROM public.users WHERE id = p_user_id FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Member not found';
+  END IF;
+
+  IF v_current NOT IN ('pending', 'rejected') THEN
+    RAISE EXCEPTION 'Verification already decided';
+  END IF;
+
+  v_new := CASE WHEN p_decision = 'approve' THEN 'approved' ELSE 'rejected' END;
+
+  UPDATE public.users
+    SET verification_status = v_new,
+        rejection_reason = CASE
+          WHEN p_decision = 'reject' THEN btrim(p_reason)
+          ELSE NULL
+        END,
+        rejection_reason_at = CASE
+          WHEN p_decision = 'reject' THEN now()
+          ELSE NULL
+        END,
+        updated_at = now()
+    WHERE id = p_user_id;
+
+  INSERT INTO public.notifications
+    (user_id, title, body, type, data, deep_link, idempotency_key)
+  VALUES (
+    p_user_id,
+    CASE WHEN p_decision = 'approve' THEN 'Verification approved'
+         ELSE 'Verification rejected' END,
+    CASE WHEN p_decision = 'approve'
+         THEN 'You can now use the platform.'
+         ELSE COALESCE(btrim(p_reason), 'Please review your documents.') END,
+    'verification',
+    jsonb_build_object(
+      'status', v_new,
+      'reason', p_reason
+    ),
+    CASE WHEN p_decision = 'approve' THEN '/profile' ELSE '/pending-verification' END,
+    'verification-decide-' || p_user_id::text || '-' || gen_random_uuid()::text
+  );
+
+  PERFORM public.write_audit(
+    'VERIFICATION_DECIDED',
+    'users',
+    p_user_id::text,
+    jsonb_build_object(
+      'decision', p_decision,
+      'reason', p_reason,
+      'had_documents', v_has_docs
+    )
+  );
+END;
+$function$;
+
+-- ── 4. update_service_booking_status: explicit grant plus an audit row
+CREATE OR REPLACE FUNCTION public.update_service_booking_status(p_booking_id uuid, p_status text, p_final_price numeric DEFAULT NULL::numeric)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_uid uuid := auth.uid();
+  v_book service_bookings%ROWTYPE;
+  v_is_customer boolean;
+  v_is_provider boolean;
+  v_is_admin boolean := false;
+  v_region uuid;
+  v_allowed boolean := false;
+  v_cur_status text;
+  v_provider_uid uuid;
+  v_gross numeric;
+  v_rate numeric;
+  v_commission numeric;
+BEGIN
+  IF v_uid IS NULL THEN
+    RETURN jsonb_build_object('ok', false, 'reason', 'UNAUTHENTICATED');
+  END IF;
+  IF p_status NOT IN ('confirmed','inProgress','completed','cancelled') THEN
+    RETURN jsonb_build_object('ok', false, 'reason', 'INVALID_STATUS');
+  END IF;
+  IF p_final_price IS NOT NULL AND p_final_price <= 0 THEN
+    RETURN jsonb_build_object('ok', false, 'reason', 'INVALID_PRICE');
+  END IF;
+
+  SELECT * INTO v_book
+    FROM public.service_bookings
+   WHERE id = p_booking_id
+   FOR UPDATE;
+  IF v_book.id IS NULL THEN
+    RETURN jsonb_build_object('ok', false, 'reason', 'NOT_FOUND');
+  END IF;
+
+  v_is_customer := v_book.user_id = v_uid;
+  v_is_provider := public.is_service_provider_owner(v_book.provider_id);
+
+  -- Admin branch is region-scoped (195/196): the booking's region is the
+  -- booking customer's users.region_id; NULL-region customers fall back to
+  -- owner/global admins only (_admin_scope_allows), matching the 194
+  -- incident pattern and the 190 appeals precedent.
+  IF NOT (v_is_customer OR v_is_provider) THEN
+    IF public._is_owner_uid(v_uid) THEN
+      v_is_admin := true;
+    ELSE
+      SELECT region_id INTO v_region FROM public.users WHERE id = v_book.user_id;
+      -- 803: cancelling a booking moves booking state and its money, so an
+      -- explicit grant is required; the default matrix does not count.
+      v_is_admin := (public._has_explicit_grant(v_uid, 'SERVICE_MANAGE', v_region)
+                  OR public._has_explicit_grant(v_uid, 'MEMBER_MODERATE', v_region))
+                AND public._admin_scope_allows(v_region);
+    END IF;
+  END IF;
+
+  IF NOT (v_is_customer OR v_is_provider OR v_is_admin) THEN
+    RETURN jsonb_build_object('ok', false, 'reason', 'NOT_YOUR_BOOKING');
+  END IF;
+
+  v_cur_status := v_book.status;
+  IF v_cur_status IN ('completed','cancelled') THEN
+    RETURN jsonb_build_object('ok', false, 'reason', 'TERMINAL_STATE', 'status', v_cur_status);
+  END IF;
+
+  -- Role transition matrix.
+  IF v_is_customer THEN
+    v_allowed := p_status = 'cancelled' AND v_cur_status IN ('pending','confirmed');
+  ELSIF v_is_provider THEN
+    v_allowed := (v_cur_status = 'pending'    AND p_status = 'confirmed')
+              OR (v_cur_status = 'confirmed'  AND p_status = 'inProgress')
+              OR (v_cur_status = 'inProgress' AND p_status = 'completed');
+  ELSE -- region-scoped admin: support cancellation only
+    v_allowed := p_status = 'cancelled';
+  END IF;
+
+  IF NOT v_allowed THEN
+    RETURN jsonb_build_object('ok', false, 'reason', 'INVALID_TRANSITION',
+      'from', v_cur_status, 'to', p_status);
+  END IF;
+
+  -- Only the provider may quote the final price, and only while the booking
+  -- is live (196: commission base = provider final_price, else estimate).
+  IF p_final_price IS NOT NULL AND NOT v_is_provider THEN
+    RETURN jsonb_build_object('ok', false, 'reason', 'PRICE_PROVIDER_ONLY');
+  END IF;
+
+  -- 199: completion needs a real price. A quote-less completion (NULL
+  -- estimate, no stored final, no completion-time quote) would price the
+  -- platform commission at zero.
+  IF p_status = 'completed'
+     AND COALESCE(p_final_price, v_book.final_price, v_book.estimated_price, 0) <= 0 THEN
+    RETURN jsonb_build_object('ok', false, 'reason', 'PRICE_REQUIRED');
+  END IF;
+
+  UPDATE public.service_bookings
+     SET status = p_status,
+         final_price = CASE WHEN p_final_price IS NOT NULL THEN p_final_price ELSE final_price END,
+         completed_at = CASE WHEN p_status = 'completed' THEN now() ELSE completed_at END,
+         updated_at = now()
+   WHERE id = p_booking_id;
+
+  -- 803: an admin status change leaves a trace with the price it carried.
+  IF v_is_admin THEN
+    PERFORM public.write_audit('SERVICE_BOOKING_STATUS_CHANGED', 'service_bookings', p_booking_id::text,
+      jsonb_build_object('old_status', v_cur_status, 'new_status', p_status,
+                         'old_final_price', v_book.final_price,
+                         'new_final_price', p_final_price,
+                         'actor', v_uid, 'region', v_region));
+  END IF;
+
+  -- Completion records the platform's commission on the provider: the agreed
+  -- price (final when set, else the estimate) at the provider rate, once.
+  -- 197: price from the POST-update values - p_final_price lands in the same
+  -- statement, so the pre-update v_book copy is stale here.
+  IF p_status = 'completed' THEN
+    SELECT user_id INTO v_provider_uid
+      FROM public.service_providers WHERE id = v_book.provider_id;
+    IF v_provider_uid IS NOT NULL THEN
+      v_gross := COALESCE(p_final_price, v_book.final_price, v_book.estimated_price, 0);
+      v_rate := public.get_commission_rate('provider', v_book.category_type, v_provider_uid);
+      IF v_rate IS NULL THEN
+        RAISE EXCEPTION 'COMMISSION_RATE_MISSING provider' USING ERRCODE = 'P0001';
+      END IF;
+      v_commission := public.calculate_commission(v_gross, v_rate);
+      INSERT INTO public.platform_commissions
+        (member_id, reference_type, reference_id, gross_amount, commission_rate,
+         commission_amount, net_amount, currency, status)
+      VALUES (v_provider_uid, 'service_booking', p_booking_id, v_gross, v_rate,
+              v_commission, v_gross - v_commission, 'EGP', 'computed')
+      ON CONFLICT (reference_type, reference_id) DO NOTHING;
+    END IF;
+  END IF;
+
+  RETURN jsonb_build_object('ok', true, 'status', p_status);
+END;
+$function$;
+
+-- ── 5a. start_live_share: explicit grant only
+CREATE OR REPLACE FUNCTION public.start_live_share(p_ride_id uuid, p_duration_minutes integer DEFAULT 60)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_ride RECORD;
+  v_token uuid;
+  v_expires timestamptz;
+BEGIN
+  SELECT * INTO v_ride FROM rides WHERE id = p_ride_id;
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('success', false, 'reason', 'ride_not_found');
+  END IF;
+
+  IF NOT (
+    v_ride.rider_id = auth.uid()
+    OR EXISTS (SELECT 1 FROM public.drivers d WHERE d.id = v_ride.driver_id AND d.user_id = auth.uid())
+    OR public._is_owner_uid(auth.uid())
+    OR public._has_explicit_grant(auth.uid(), 'MEMBER_VIEW_LOCATION', public._ops_scope_region(public._member_region_id(v_ride.rider_id)))
+  ) THEN
+    RETURN jsonb_build_object('success', false, 'reason', 'FORBIDDEN');
+  END IF;
+
+  v_token := gen_random_uuid();
+  v_expires := NOW() + (p_duration_minutes || ' minutes')::interval;
+
+  INSERT INTO live_share_sessions (ride_id, user_id, share_token, expires_at, is_active)
+  VALUES (p_ride_id, auth.uid(), v_token, v_expires, true);
+
+  RETURN jsonb_build_object('success', true, 'share_token', v_token, 'expires_at', v_expires);
+END;
+$function$;
+
+-- ── 5b. stop_live_share: explicit grant only
+CREATE OR REPLACE FUNCTION public.stop_live_share(p_session_id uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_session RECORD;
+BEGIN
+  SELECT * INTO v_session FROM live_share_sessions WHERE id = p_session_id;
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('success', false, 'reason', 'session_not_found');
+  END IF;
+
+  IF NOT (
+    v_session.user_id = auth.uid()
+    OR public._is_owner_uid(auth.uid())
+    OR public._has_explicit_grant(auth.uid(), 'MEMBER_VIEW_LOCATION', public._ops_scope_region(public._member_region_id(v_session.user_id)))
+  ) THEN
+    RETURN jsonb_build_object('success', false, 'reason', 'FORBIDDEN');
+  END IF;
+
+  UPDATE live_share_sessions SET is_active = false WHERE id = p_session_id;
+  RETURN jsonb_build_object('success', true);
+END;
+$function$;
+
+-- ── 6a. admin_update_member_profile: default right, audit row
+CREATE OR REPLACE FUNCTION public.admin_update_member_profile(p_member_id uuid, p_full_name text DEFAULT NULL::text, p_phone text DEFAULT NULL::text)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_target_role text;
+  v_old_name text;
+  v_old_phone text;
+BEGIN
+  IF NOT (public.is_admin() OR public._is_owner_uid(auth.uid())) THEN
+    RAISE EXCEPTION 'Not authorized' USING ERRCODE = '42501';
+  END IF;
+  SELECT role INTO v_target_role FROM public.users WHERE id = p_member_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Member not found';
+  END IF;
+  IF public._is_active_admin_uid(p_member_id) THEN
+    RAISE EXCEPTION 'Admins are managed through the admin lifecycle';
+  END IF;
+  IF NOT public.has_permission('MEMBER_MODERATE', public._ops_scope_region(public._member_region_id(p_member_id))) THEN
+    RAISE EXCEPTION 'Not authorized for this member';
+  END IF;
+  IF p_full_name IS NULL AND p_phone IS NULL THEN
+    RAISE EXCEPTION 'Nothing to update';
+  END IF;
+
+  SELECT full_name, phone INTO v_old_name, v_old_phone
+    FROM public.users WHERE id = p_member_id;
+  UPDATE public.users
+     SET full_name = COALESCE(NULLIF(btrim(p_full_name), ''), full_name),
+         phone = COALESCE(NULLIF(btrim(p_phone), ''), phone),
+         updated_at = now()
+   WHERE id = p_member_id;
+
+  -- 803: an admin identity write leaves a trace.
+  PERFORM public.write_audit('MEMBER_PROFILE_UPDATED_BY_ADMIN', 'users', p_member_id::text,
+    jsonb_build_object('old_full_name', v_old_name, 'new_full_name', p_full_name,
+                       'old_phone', v_old_phone, 'new_phone', p_phone,
+                       'actor', auth.uid(),
+                       'region', public._member_region_id(p_member_id)));
+
+  PERFORM public.write_audit(
+    'MEMBER_PROFILE_UPDATED',
+    'users',
+    p_member_id::text,
+    jsonb_build_object(
+      'full_name', p_full_name,
+      'phone', p_phone
+    )
+  );
+END;
+$function$;
+
+-- ── 6b. get_or_create_grace: default right, audit row
+CREATE OR REPLACE FUNCTION public.get_or_create_grace(p_user_id uuid)
+ RETURNS grace_accounts
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_row public.grace_accounts;
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RETURN NULL;
+  END IF;
+  IF auth.uid() <> p_user_id
+     AND NOT public.has_permission('MEMBER_MODERATE', public._ops_scope_region(public._member_region_id(p_user_id))) THEN
+    RETURN NULL;
+  END IF;
+  SELECT * INTO v_row FROM public.grace_accounts WHERE user_id = p_user_id;
+  IF v_row IS NULL THEN
+    INSERT INTO public.grace_accounts (user_id) VALUES (p_user_id)
+    ON CONFLICT (user_id) DO NOTHING;
+    SELECT * INTO v_row FROM public.grace_accounts WHERE user_id = p_user_id;
+    -- 803: creating another member's grace account leaves a trace.
+    IF p_user_id <> auth.uid() THEN
+      PERFORM public.write_audit('GRACE_ACCOUNT_CREATED', 'grace_accounts', p_user_id::text,
+        jsonb_build_object('actor', auth.uid(),
+                           'region', public._member_region_id(p_user_id)));
+    END IF;
+  END IF;
+  RETURN v_row;
+END;
+$function$;
+
+-- ── 6c. add_admin_note: default right, audit row
+CREATE OR REPLACE FUNCTION public.add_admin_note(p_complaint_id uuid, p_note text)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_admin       uuid := auth.uid();
+  v_complainant uuid;
+BEGIN
+  IF NOT (public.is_admin() OR public._is_owner_uid(auth.uid())) THEN
+    RAISE EXCEPTION 'Not authorized' USING ERRCODE = '42501';
+  END IF;
+
+  SELECT complainant_id INTO v_complainant
+    FROM public.complaints
+   WHERE id = p_complaint_id;
+
+  IF NOT public.has_permission('MEMBER_VIEW_COMPLAINTS', public._ops_scope_region(public._member_region_id(v_complainant))) THEN
+    RAISE EXCEPTION 'Not authorized';
+  END IF;
+
+  UPDATE complaints
+  SET admin_notes = array_append(COALESCE(admin_notes, '{}'), p_note),
+      updated_at = NOW()
+  WHERE id = p_complaint_id;
+
+  -- 803: a complaint write leaves a trace.
+  PERFORM public.write_audit('COMPLAINT_ADMIN_NOTE', 'complaints', p_complaint_id::text,
+    jsonb_build_object('actor', auth.uid(), 'note', p_note,
+                       'region', public._ops_scope_region(public._member_region_id(v_complainant))));
+
+  IF v_complainant IS NOT NULL THEN
+    INSERT INTO public.notifications
+      (user_id, title, body, type, data, deep_link, idempotency_key,
+       sender_id, priority, send_push)
+    VALUES
+      (v_complainant,
+       'Admin Note Added',
+       'An administrator has added a note to your complaint.',
+       'complaint_note',
+       jsonb_build_object('entity_type', 'complaint', 'entity_id', p_complaint_id::text, 'action', 'admin_note'),
+       '/my-complaints',
+       'complaint-note-' || p_complaint_id::text || '-' || now()::text,
+       v_admin, 'normal', true)
+    ON CONFLICT (idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING;
+
+    INSERT INTO public.member_events (user_id, event_type, payload)
+    VALUES (v_complainant, 'complaint_created',
+            jsonb_build_object('complaint_id', p_complaint_id::text, 'action', 'admin_note'))
+    ON CONFLICT DO NOTHING;
+  END IF;
+END;
+$function$;
+
+-- ── 7. restore_user: explicit grant before _enforce_member_status
+CREATE OR REPLACE FUNCTION public.restore_user(p_user_id uuid, p_reason text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_status text;
+  v_sanction record;
+  v_revoked int := 0;
+BEGIN
+  SELECT account_status INTO v_status
+  FROM public.users
+  WHERE id = p_user_id;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Member not found';
+  END IF;
+
+  IF public._is_active_admin_uid(p_user_id) THEN
+    RAISE EXCEPTION 'Admins are managed through the admin lifecycle';
+  END IF;
+
+  IF v_status IS DISTINCT FROM 'restricted' AND v_status IS DISTINCT FROM 'suspended' THEN
+    RAISE EXCEPTION 'Member account is not restricted or suspended';
+  END IF;
+
+  -- 803: the empty-sanction path still runs _enforce_member_status, so the
+  -- actor must pass an explicit grant check before anything is recomputed.
+  IF NOT (public._is_owner_uid(auth.uid())
+          OR public._has_explicit_grant(auth.uid(), 'MEMBER_MODERATE', public._member_region_id(p_user_id))) THEN
+    RAISE EXCEPTION 'Not authorized for this member' USING ERRCODE = '42501';
+  END IF;
+
+  IF p_reason IS NULL OR btrim(p_reason) = '' THEN
+    RAISE EXCEPTION 'Reason is required';
+  END IF;
+
+  FOR v_sanction IN
+    SELECT s.id
+    FROM public.sanctions s
+    WHERE s.target_user_id = p_user_id
+      AND s.is_active
+      AND s.action_status = 'active'
+  LOOP
+    PERFORM public._member_exec_revoke_sanction(
+      auth.uid(), v_sanction.id, p_reason
+    );
+    v_revoked := v_revoked + 1;
+  END LOOP;
+
+  PERFORM public._enforce_member_status(p_user_id);
+
+  SELECT account_status INTO v_status
+  FROM public.users
+  WHERE id = p_user_id;
+
+  RETURN jsonb_build_object(
+    'success', true,
+    'revoked_sanctions', v_revoked,
+    'account_status', v_status
+  );
+END;
+$function$;
+

@@ -41,6 +41,7 @@ ENFORCED = [
     # 749's line arrives with #611, which carries the same tool; the list is a
     # union, so whichever lands second keeps both entries.
     '784_topup_queue_and_expiry',
+    '802_topup_reference_lifecycle',
 ]
 
 CREATE_FN = re.compile(r'CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+public\.([a-z0-9_]+)', re.I)

@@ -126,39 +126,81 @@ CREATE OR REPLACE FUNCTION public.resolve_topup_receivers()
 AS $function$
 DECLARE
   v_receivers jsonb;
+  v_full boolean;
 BEGIN
   IF auth.uid() IS NULL THEN
     RETURN NULL;
   END IF;
-  SELECT jsonb_agg(jsonb_build_object(
-    'id', a.id,
-    'method_type', a.method_type,
-    'display_name', a.display_name,
-    'account_name', a.account_name,
-    'account_number', a.account_number,
-    'wallet_number', a.wallet_number,
-    'instructions', a.instructions
-  ) ORDER BY a.method_type, a.display_name)
-  INTO v_receivers
-  FROM public.platform_receiving_accounts a
-  WHERE a.is_active;
-
-  -- 761: same fallback as resolve_receiver_for_account (see there): the
-  -- platform table is empty today, so without this the customer wallet
-  -- top-up page lists no receivers at all.
-  IF v_receivers IS NULL THEN
+  -- 610: the customer top-up page displays and copies the full number, so
+  -- wallet-holding app roles keep it. Every other authenticated caller
+  -- (admins, owner) gets the numbers masked to the last 4 -- they read
+  -- full numbers through get_active_receiving_accounts when authorised.
+  SELECT (u.role IN ('customer','merchant','driver','provider','delivery'))
+    INTO v_full
+    FROM public.users u WHERE u.id = auth.uid();
+  IF COALESCE(v_full, false) THEN
     SELECT jsonb_agg(jsonb_build_object(
-      'id', f.id,
-      'method_type', f.method,
-      'display_name', f.display_name,
-      'account_name', f.display_name,
-      'account_number', f.account_identifier,
-      'wallet_number', f.account_identifier,
-      'instructions', f.instructions
-    ) ORDER BY f.display_order, f.display_name)
+      'id', a.id,
+      'method_type', a.method_type,
+      'display_name', a.display_name,
+      'account_name', a.account_name,
+      'account_number', a.account_number,
+      'wallet_number', a.wallet_number,
+      'instructions', a.instructions
+    ) ORDER BY a.method_type, a.display_name)
     INTO v_receivers
-    FROM public.financial_receiving_accounts f
-    WHERE f.is_active;
+    FROM public.platform_receiving_accounts a
+    WHERE a.is_active;
+    -- 761: the platform table is empty today, so fall back to the active
+    -- financial_receiving_accounts rows, mapped to the platform shape.
+    -- Platform rows keep precedence.
+    IF v_receivers IS NULL THEN
+      SELECT jsonb_agg(jsonb_build_object(
+        'id', f.id,
+        'method_type', f.method,
+        'display_name', f.display_name,
+        'account_name', f.display_name,
+        'account_number', f.account_identifier,
+        'wallet_number', f.account_identifier,
+        'instructions', f.instructions
+      ) ORDER BY f.display_order, f.display_name)
+      INTO v_receivers
+      FROM public.financial_receiving_accounts f
+      WHERE f.is_active;
+    END IF;
+  ELSE
+    SELECT jsonb_agg(jsonb_build_object(
+      'id', a.id,
+      'method_type', a.method_type,
+      'display_name', a.display_name,
+      'account_name', a.account_name,
+      'account_number', CASE WHEN a.account_number IS NULL THEN NULL
+                             ELSE '****' || right(a.account_number, 4) END,
+      'wallet_number', CASE WHEN a.wallet_number IS NULL THEN NULL
+                            ELSE '****' || right(a.wallet_number, 4) END,
+      'instructions', a.instructions
+    ) ORDER BY a.method_type, a.display_name)
+    INTO v_receivers
+    FROM public.platform_receiving_accounts a
+    WHERE a.is_active;
+    -- 761: same fallback, but the caller is not a wallet-holding app role, so
+    -- the identifiers stay masked to the last 4 (610's rule).
+    IF v_receivers IS NULL THEN
+      SELECT jsonb_agg(jsonb_build_object(
+        'id', f.id,
+        'method_type', f.method,
+        'display_name', f.display_name,
+        'account_name', f.display_name,
+        'account_number', CASE WHEN f.account_identifier IS NULL THEN NULL
+                               ELSE '****' || right(f.account_identifier, 4) END,
+        'wallet_number', CASE WHEN f.account_identifier IS NULL THEN NULL
+                              ELSE '****' || right(f.account_identifier, 4) END,
+        'instructions', f.instructions
+      ) ORDER BY f.display_order, f.display_name)
+      INTO v_receivers
+      FROM public.financial_receiving_accounts f
+      WHERE f.is_active;
+    END IF;
   END IF;
 
   RETURN jsonb_build_object('receivers', COALESCE(v_receivers, '[]'::jsonb));

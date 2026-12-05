@@ -539,3 +539,4 @@ jobs:
           name: delwaqty-${{ matrix.flavor }}-release-${{ github.run_number }}
           path: build/app/outputs/flutter-apk/app-${{ matrix.flavor }}-release.apk
           retention-days: 3
+

@@ -1892,7 +1892,7 @@ ALTER TABLE public.driver_obligations
 -- The one settle primitive every path uses, and therefore the one place that
 -- can guarantee the commission is charged once.
 --
--- Why here and not in the callers: the
+-- Why here and not in the callers (design note 2026-12-05, not an owner decision): the
 -- charge used to hang on captain_confirm_remittance_qr, which needs a merchant
 -- remittance token, and the driver app has no scanner - a real handover is the
 -- captain's "سلّمت الكاش للمحل" and the shop's "استلمت", both confirm_handoff
@@ -1959,13 +1959,14 @@ BEGIN
   IF v_dc > 0 THEN
     PERFORM public._dwallet_post(p_driver, 'commission', -v_dc, p_order, 'remittance QR scan', NULL);
   END IF;
-  -- NOTE (owner decision 2026-12-05): the captain's platform_commissions
+  -- NOTE (owner decision 2026-12-05 14:40:58): the captain's platform_commissions
   -- 'order_driver' row is written at delivery by _record_delivery_earnings (595),
   -- on the delivery fee. The scan debit above now uses that same base, so the
   -- charge and the recorded row agree. It is still not written twice: the row
   -- belongs to delivery, the debit to the scan.
+  -- wamid.HBgMMjAxMDY1ODcyMDcxFQIAEhggQUM4MjU2MjUyOTBDQUI4NDc1Q0Q5NDdGN0ZGNDRBRDAA
   -- The direct-payments row, when it exists, is only confirmed (state
-  -- machine) — it never gates the money (owner model 12:19).
+  -- machine) — it never gates the money (owner model 2026-12-05 12:19:44).
   -- The confirm is narrowed to the states that mean a payment is real or in
   -- flight. Before this, the WHERE was `state <> 'confirmed'`, which also flipped
   -- cancelled, disputed, closed_unpaid and awaiting_quote rows to confirmed — and
@@ -1987,10 +1988,12 @@ BEGIN
   -- double-deduct.
   v_mr := public._resolve_commission_rate('merchant', p_merchant, public._merchant_region(p_merchant));
   v_mc := round(p_goods_total * v_mr / 100, 2);
-  -- 749: the merchant wallet may go negative rather than block a settlement
-  -- the shop itself confirmed - a
-  -- captain stuck holding a debt for a shop that did confirm is the failure
-  -- this whole block exists to end, and a negative balance is recoverable.
+  -- Decision of 2026-12-05 22:25 by main: the merchant wallet may go negative
+  -- when the commission is taken at QR withdrawal. The shortfall is a recorded
+  -- debt against the next top-up and must be visible in the merchant's wallet;
+  -- it is never absorbed silently. A negative balance may not block a
+  -- settlement the shop itself confirmed - a captain stuck holding a debt for a
+  -- shop that did confirm is the failure this whole block exists to end.
   -- The merchant hears the exact amount in the same breath as the settlement,
   -- and only when the post actually created the ledger row, so a replay sends
   -- no second notice.
@@ -3348,8 +3351,9 @@ END $p_trip2_check$;
 -- The captain scans the trip-start token before he leaves the shop. If the
 -- batch has no used token, 10 EGP comes off HIS wallet, once per order; the
 -- merchant pays nothing for the captain forgetting (owner decision
--- 2026-12-05). The merchant's separate exposure for declaring fewer orders
--- than left his shop is a different mechanism and is not built here.
+-- 2026-12-05 14:43:56). The merchant's separate exposure for declaring fewer
+-- orders than left his shop is a different mechanism and is not built here.
+-- wamid.HBgMMjAxMDY1ODcyMDcxFQIAEhggQUMxMEU0QjIwQTczOTlBNjlBNEFBMzEzNTc4RjQzMUQA
 --
 -- This is a function, not an inline block in the code-confirmation RPC,
 -- because that RPC is not the only way a delivery closes: complete_delivery
@@ -3428,7 +3432,8 @@ REVOKE ALL ON FUNCTION public._749_no_scan_penalty_for_ride(uuid) FROM PUBLIC, a
 -- Penalty trigger: at this confirmation, if no trip-start token was used
 -- for the batch, 10 EGP is deducted from the captain's wallet (ledger kind
 -- 'trip_start_no_scan_penalty'). The captain only: the merchant is not
--- punished for the captain forgetting to scan (owner decision 2026-12-05).
+-- punished for the captain forgetting to scan (owner decision 2026-12-05
+-- 14:43:56, same message as above: wamid.HBgMMjAxMDY1ODcyMDcxFQIAEhggQUMxMEU0QjIwQTczOTlBNjlBNEFBMzEzNTc4RjQzMUQA).
 -- The merchant has a separate exposure for declaring fewer orders than left
 -- his shop; that is a different mechanism and is not built here.
 CREATE OR REPLACE FUNCTION public.captain_confirm_delivery_code(p_order_id uuid, p_code text)
@@ -3503,7 +3508,8 @@ END
 $nopenalty$;
 
 -- ── An admin close records the skipped scan instead of charging for it ─────
--- Owner decision 2026-12-05: an admin forcing a delivery closed is not the
+-- Decision of 2026-12-05 22:25 by main: an admin force-close is a platform
+-- action and is not charged to the merchant. It is not the
 -- captain skipping a scan, so nothing is deducted on that route. It is not
 -- left silent either: the admin action log carries the actor, and the response
 -- says penalty_applied false with reason admin_closed, so an admin route can
@@ -4286,7 +4292,7 @@ BEGIN
   --       exists (the accept RPCs, sync_linked_delivery_order, admin assign).
   --       The INSERT arm is therefore reachable today only from manual or admin
   --       SQL, and from tests. It is kept as a guard rather than deleted
-  --       (owner decision, 2026-12-05): an admin path that creates an order for
+  --       (decision of 2026-12-05 19:03 by main): an admin path that creates an order for
   --       a customer with the captain already chosen is a real thing this
   --       platform will want, and this arm is the only thing that would
   --       reserve for it.
@@ -4559,10 +4565,12 @@ BEGIN
     RAISE EXCEPTION '749 postcheck: platform grace is not 12';
   END IF;
   -- Insurance ships OFF until the app can top a captain up (owner ruling
-  -- 2026-12-05). If this ever fires, do not "fix" it by restoring the old ON
-  -- assertion: the ON assertion was the bug.
+  -- 2026-12-05 20:29:06 and 20:42:55). If this ever fires, do not "fix" it by
+  -- restoring the old ON assertion: the ON assertion was the bug.
+  -- wamid.HBgMMjAxMDY1ODcyMDcxFQIAEhggQUMyOURCRDkzRDM3MzM2NDk3OUY5RjVGQTJBOTUwMTkA
+  -- wamid.HBgMMjAxMDY1ODcyMDcxFQIAEhggQUNGRTFENjIwQjVBRjY3OTBFODk3REJFRTY2MDg1MjQ0
   IF public._insurance_enabled() THEN
-    RAISE EXCEPTION '749 postcheck: insurance toggle must be OFF by default - insurance ships off until the app can top a captain up (owner ruling 2026-12-05); restoring the old ON assertion would re-arm a guard nothing in the product can satisfy';
+    RAISE EXCEPTION '749 postcheck: insurance toggle must be OFF by default - insurance ships off until the app can top a captain up (owner ruling 2026-12-05 20:42:55); restoring the old ON assertion would re-arm a guard nothing in the product can satisfy';
   END IF;
   -- New objects exist.
   IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'aa_driver_lock_rides') THEN
@@ -4607,25 +4615,31 @@ BEGIN
   IF (SELECT column_default FROM information_schema.columns
        WHERE table_schema = 'public' AND table_name = 'insurance_settings'
          AND column_name = 'insurance_enabled') NOT LIKE '%false%' THEN
-    RAISE EXCEPTION '749 postcheck: insurance_enabled must default to false (owner ruling 2026-12-05)';
+    RAISE EXCEPTION '749 postcheck: insurance_enabled must default to false (owner ruling 2026-12-05 20:42:55)';
   END IF;
   RAISE NOTICE '749 postcheck: OK — settlement fix applied (ADR-170)';
 END $post$;
 
--- ── Owner ruling 2026-12-05 12:19:44 and 14:52:10: ONE commission charge ────
+-- ── Owner decision 2026-12-05 14:52:10 (wamid …QUNBNTMyOUIw…): ONE
+-- commission charge per order, taken at the QR scan ──────────────
 -- The captain is charged commission once, in his prepaid commission wallet at
 -- the QR scan. driver_earnings must not deduct it again: before this, a cash
 -- order deducted 7% of the delivery fee from the withdrawable balance AND
 -- debited 7% of the goods from the prepaid wallet — the same captain paying
 -- twice on two different bases. Earnings now record the GROSS fare, so the
 -- withdrawal balance (SUM(driver_earnings.amount), 225/231) is gross too.
--- Consequence for the open owner decision: when the base settles, only the
--- wallet debit moves, because the earnings side no longer carries a rate.
+-- The base is the delivery fee, not the goods value: the captain collects 15
+-- EGP per customer for delivery, those 15s are recorded as platform earnings,
+-- and once they reach 100 EGP the 7% comes off (owner ruling 2026-12-05
+-- 14:40:58, wamid.HBgMMjAxMDY1ODcyMDcxFQIAEhggQUM4MjU2MjUyOTBDQUI4NDc1Q0Q5NDdGN0ZGNDRBRDAA).
+-- Consequence: when the base settles, only the wallet debit moves, because
+-- the earnings side no longer carries a rate.
 --
--- The rule, corrected by the ruling of the owner, 2026-12-05 12:19:44 and
--- 14:52:10 (commission is taken on the captain's earning, deducted per delivery
--- at QR withdrawal): the earnings row is GROSS only where a remittance scan will
--- actually carry the debit, and NET
+-- The rule, corrected. His part is the 7% on the delivery fee (2026-12-05
+-- 12:19:44, wamid …QUNDQ0U1QkZF…) and the charge at the QR (14:52:10, wamid
+-- …QUNBNTMyOUIw…); the net-of-gross treatment below is this team's refinement,
+-- 2026-12-05, and is not his: the earnings row
+-- is GROSS only where a remittance scan will actually carry the debit, and NET
 -- everywhere else. That predicate is v_is_cash AND v_goods > 0, not v_is_cash
 -- alone: the scan needs a merchant token, and a token needs open 'goods'
 -- obligations (749:1919, 749:1968), so it exists only for a cash order with a

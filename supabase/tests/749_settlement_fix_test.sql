@@ -1,9 +1,10 @@
 -- 749_settlement_fix_test.sql — pgTAP suite for migration 749 (ADR-170).
 --
--- Design: ~/workspace/delwaqty-settlement-fix/DESIGN.md v12 (owner APPROVED
--- 01:35 EET 2026-12-05 — v11 approved 00:47, v12 revises the §4q-vs-§4n excess
--- rule per his 01:21 decision; re-anchored onto master e8917ec1 2026-12-05
--- ~01:40 EET after Gate 1 FAILED 01:36 on the stale 2baa6310 base).
+-- Design: ~/workspace/delwaqty-settlement-fix/DESIGN.md v12, approved by the
+-- team 01:35 EET 2026-12-05 (v11 00:47; v12 revises the §4q-vs-§4n excess
+-- rule after his 01:21 decision on the excess); re-anchored onto master
+-- e8917ec1 2026-12-05 ~01:40 EET after Gate 1 FAILED 01:36 on the stale
+-- 2baa6310 base).
 -- File in the repo: supabase/tests/749_settlement_fix_test.sql
 --
 -- Style follows supabase/tests/531_delivery_proof_fallback_test.sql,
@@ -144,7 +145,7 @@ INSERT INTO public.driver_insurance_accounts(driver_id,balance,reserved)
 VALUES (d1,500,0),(d2,500,0)
 ON CONFLICT (driver_id) DO UPDATE SET balance=500, reserved=0;
 -- The suite exercises the insurance feature, so it turns it on explicitly. The
--- product default is false now (owner ruling 2026-12-05: there is no captain
+-- product default is false now (owner ruling 2026-12-05 20:42:55: there is no captain
 -- top-up flow in the app and no single-order shortfall acceptance), and a suite
 -- that leaned on the default would quietly stop testing the feature the day it
 -- ships off.
@@ -2069,7 +2070,8 @@ BEGIN
 -- ══════════ §4s — trip-start penalty: delivery confirmed with NO trip-start scan
 --   deducts 10 EGP from the captain wallet only (ledger kind
 --   'trip_start_no_scan_penalty'). The merchant is NOT charged: owner decision
---   2026-12-05, the merchant is not punished for the captain forgetting to scan.
+--   2026-12-05 14:43:56 (wamid.HBgMMjAxMDY1ODcyMDcxFQIAEhggQUMxMEU0QjIwQTczOTlBNjlBNEFBMzEzNTc4RjQzMUQA), the merchant is not punished for the captain
+--   forgetting to scan.
 --   WITH a scan deducts nothing ══════════
 -- (a) no scan: fresh batch + ride/order, confirm the code, no trip token used.
 --   The penalty fires ONLY when the order has a batch_id (749 body), so the
@@ -2289,8 +2291,9 @@ BEGIN
 END $do$;
 $s16b$, '749 §4s2 — the no-scan penalty follows the delivery: the photo route pays it too');
 -- ══════════ §4s3 — an admin close records the skipped scan, never charges it
---   Owner decision 2026-12-05: an admin forcing a delivery closed is not the
---   captain skipping a scan, so nothing is deducted on that route. It is not
+--   Decision of 2026-12-05 22:25 by main: an admin force-close is a platform
+--   action and is not charged to the merchant. It is not the captain skipping a
+--   scan, so nothing is deducted on that route. It is not
 --   silent either: the rule is detectable for the admin path (so its response
 --   can say admin_closed) and the admin RPC still refuses order-linked rides,
 --   so it cannot be used to clean up a captain's route at all.
@@ -4746,7 +4749,8 @@ BEGIN
 END $do$;
 $ins_reassign$, '749 a reassign releases the old hold and covers the new captain; an unassign releases it');
 
--- ── Owner ruling 2026-12-05 12:19:44 and 14:52:10: ONE commission charge ──
+-- ── Owner decision 2026-12-05 14:52:10 (wamid …QUNBNTMyOUIw…): ONE
+-- commission charge per cash order, taken at the QR scan ────────
 -- The prepaid wallet debit at the QR scan is the only charge. Earnings record
 -- the gross fare, so the withdrawable balance (SUM(driver_earnings.amount))
 -- does not carry a second deduction on a different base.

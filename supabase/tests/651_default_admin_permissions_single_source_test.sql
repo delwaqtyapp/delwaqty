@@ -1,7 +1,7 @@
 -- Run after migration 651. Fixtures rolled back.
---   A. the flat 22-code list is gone (877), and every code the ladder hands out
---      is a code the gate knows. Before 877 this section asserted the flat list
---      itself: 22 codes, no ADMIN_CREATE. 877 removed the function, so what is
+--   A. the flat 22-code list is gone (884), and every code the ladder hands out
+--      is a code the gate knows. Before 884 this section asserted the flat list
+--      itself: 22 codes, no ADMIN_CREATE. 884 removed the function, so what is
 --      worth asserting now is that it stays removed and the ladder stays valid.
 --   B. get_admin_permissions for an active admin lists the ladder's set for his
 --      level, and nothing above it (display matches what has_permission grants).
@@ -41,9 +41,9 @@ BEGIN
   INSERT INTO public.regions(id,code,type,name_ar,parent_region_id) VALUES (r1,'T651-1','city','اختبار',NULL);
   INSERT INTO public.admin_region_assignments(admin_id,region_id,created_by,scope) VALUES (a1,r1,o,'descendants');
 
-  -- A. the flat list is gone (877), and the ladder is the only source.
+  -- A. the flat list is gone (884), and the ladder is the only source.
   IF to_regprocedure('public._default_admin_permissions()') IS NOT NULL THEN
-    RAISE EXCEPTION '651 A: the flat default list must stay gone (877)';
+    RAISE EXCEPTION '651 A: the flat default list must stay gone (884)';
   END IF;
   FOREACH c IN ARRAY public._level_default_permissions('country') LOOP
     IF NOT public._valid_permission(c) THEN

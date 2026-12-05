@@ -1,4 +1,4 @@
--- Rollback for 877: put the flat list back exactly as 651 wrote it, with the
+-- Rollback for 884: put the flat list back exactly as 651 wrote it, with the
 -- same grants. Nothing reads it, so this restores a function and no behaviour.
 
 CREATE OR REPLACE FUNCTION public._default_admin_permissions()

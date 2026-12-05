@@ -1,4 +1,4 @@
--- 877: drop _default_admin_permissions(), the flat 22-code list 651 wrote.
+-- 884: drop _default_admin_permissions(), the flat 22-code list 651 wrote.
 --
 -- WHY. 651 put one list of 22 codes in a function and has_permission answered
 -- yes for every active admin in scope, so a village admin held ADMIN_ASSIGN and
@@ -20,7 +20,7 @@
 -- and no policy reads it after 875. This migration removes a function, not a
 -- right: no caller gains or loses any permission.
 --
--- Rollback: supabase/rollback/877_drop_flat_default_admin_permissions_rollback.sql
+-- Rollback: supabase/rollback/884_drop_flat_default_admin_permissions_rollback.sql
 --
 -- NO top-level BEGIN/COMMIT: the applier owns the transaction.
 
@@ -28,7 +28,7 @@ DO $a0$
 BEGIN
   IF to_regprocedure('public._level_default_permissions(text)') IS NULL
      OR to_regprocedure('public._default_admin_permissions_for(uuid)') IS NULL THEN
-    RAISE EXCEPTION '877 aborted: the ladder is missing, so the flat list is still the only source';
+    RAISE EXCEPTION '884 aborted: the ladder is missing, so the flat list is still the only source';
   END IF;
 END $a0$;
 
@@ -48,10 +48,10 @@ BEGIN
      AND p.proname <> '_default_admin_permissions'
      AND pg_get_functiondef(p.oid) ~ '_default_admin_permissions[[:space:]]*\([[:space:]]*\)';
   IF v_left IS NOT NULL THEN
-    RAISE EXCEPTION '877 refused: these functions still call the flat default list, so nothing was dropped: %', v_left;
+    RAISE EXCEPTION '884 refused: these functions still call the flat default list, so nothing was dropped: %', v_left;
   END IF;
   EXECUTE 'DROP FUNCTION IF EXISTS public._default_admin_permissions()';
   IF to_regprocedure('public._default_admin_permissions()') IS NOT NULL THEN
-    RAISE EXCEPTION '877 postcheck: the flat default list is still present';
+    RAISE EXCEPTION '884 postcheck: the flat default list is still present';
   END IF;
 END $a1$;

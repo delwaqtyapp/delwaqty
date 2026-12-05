@@ -3118,10 +3118,15 @@ DECLARE
       FROM public._settlement_settings();
     v_ceiling := COALESCE(v_ceiling, 1000);
   END IF;
-  -- 749: goods value for the capacity check (§4m): the linked order's goods
+  -- 749: goods value for the capacity check (§4m/§4q): the batch's TOTAL goods
+  -- value when the linked order belongs to a batch, else the linked order's
   -- subtotal (delivery fee excluded). NULL for pure rides (no goods).
+  -- (LESSON-028: the gate must sum the batch, not the single linked order.)
   IF v_is_cash THEN
-    SELECT COALESCE(o.subtotal, 0) INTO v_goods_value FROM public.orders o WHERE o.id = v_ride.order_id;
+    SELECT CASE WHEN v_ride.order_id IS NULL THEN NULL ELSE COALESCE(SUM(o.subtotal), 0) END
+      INTO v_goods_value FROM public.orders o
+     WHERE o.id = v_ride.order_id
+        OR o.batch_id = (SELECT batch_id FROM public.orders WHERE id = v_ride.order_id AND batch_id IS NOT NULL);
   END IF;$q$;
   v_a3 constant text := $q$      -- Settlement gate (cash only): no overdue open obligation and the
       -- weighted open total (open=1x, disputed=0.5x) stays within the ceiling.

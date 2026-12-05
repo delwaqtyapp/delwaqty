@@ -1,0 +1,419 @@
+-- 790: captain onboarding and trust.
+--   1. Approval needs the national ID document (doc_type 'identity') and a
+--      recorded 14-digit national ID number. Insurance stays optional; its
+--      expiry is shown to the admin.
+--   2. The background check is a recorded admin decision (status, date, who,
+--      note). It is shown on the application and is NEVER a gate.
+--   3. Duplicate guard on phone and national ID, plus a plate and
+--      registration photo view for the admin. The unique indexes come in a
+--      later migration, once the owner has cleared the existing duplicates.
+--   4. Existing verified captains without an ID on file get 30 days, one
+--      Arabic notice, then stop receiving new offers (accepts_deliveries
+--      false). Account and balance stay. Approval of the ID restores offers.
+-- Bodies re-emitted here and where they came from:
+--   review_driver_application  <- 394_driver_review_member_approval.sql (newest on master)
+--   driver_application_documents_ready is NOT changed (000_baseline.sql); it
+--   still gates complete_driver_onboarding. A new
+--   driver_approval_documents_ready adds the ID for admin approval only.
+-- No top-level BEGIN/COMMIT (tool/migration_txn_lint.sh).
+
+ALTER TABLE public.drivers
+  ADD COLUMN IF NOT EXISTS background_check_decided_at timestamptz,
+  ADD COLUMN IF NOT EXISTS background_check_decided_by uuid,
+  ADD COLUMN IF NOT EXISTS background_check_note text,
+  ADD COLUMN IF NOT EXISTS identity_grace_until timestamptz,
+  ADD COLUMN IF NOT EXISTS identity_suspended_at timestamptz;
+
+-- Phone key: digits only, Egypt country code folded away, so +20 106..., 0020
+-- 106... and 0106... are the same phone. NULL for anything too short.
+CREATE OR REPLACE FUNCTION public._driver_phone_key(p_phone text)
+ RETURNS text
+ LANGUAGE plpgsql
+ IMMUTABLE
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE d text := regexp_replace(coalesce(p_phone,''),'[^0-9]','','g');
+BEGIN
+ IF d LIKE '0020%' THEN d := substr(d,5);
+ ELSIF d LIKE '20%' AND length(d)=12 THEN d := substr(d,3);
+ ELSIF d LIKE '0%' THEN d := substr(d,2);
+ END IF;
+ IF length(d) < 7 THEN RETURN NULL; END IF;
+ RETURN d;
+END; $function$;
+
+CREATE INDEX IF NOT EXISTS drivers_phone_key_790_idx ON public.drivers (public._driver_phone_key(phone));
+CREATE INDEX IF NOT EXISTS drivers_national_id_790_idx ON public.drivers (national_id_number);
+
+-- New or changed duplicates are refused. Existing duplicates are left alone
+-- (the owner decides each one); the report below lists them.
+CREATE OR REPLACE FUNCTION public.drivers_duplicate_guard_790()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE k text;
+BEGIN
+ k := public._driver_phone_key(NEW.phone);
+ IF k IS NOT NULL AND (TG_OP='INSERT' OR k IS DISTINCT FROM public._driver_phone_key(OLD.phone)) THEN
+  PERFORM pg_advisory_xact_lock(hashtext('drv790:phone:'||k));
+  IF EXISTS(SELECT 1 FROM public.drivers o WHERE o.id<>NEW.id AND public._driver_phone_key(o.phone)=k) THEN
+   RAISE EXCEPTION 'DUPLICATE_DRIVER_PHONE' USING ERRCODE='23505',
+     HINT='رقم الموبايل ده مسجل بالفعل لكابتن تاني';
+  END IF;
+ END IF;
+ IF NEW.national_id_number IS NOT NULL AND btrim(NEW.national_id_number)<>''
+    AND (TG_OP='INSERT' OR NEW.national_id_number IS DISTINCT FROM OLD.national_id_number) THEN
+  PERFORM pg_advisory_xact_lock(hashtext('drv790:nid:'||NEW.national_id_number));
+  IF EXISTS(SELECT 1 FROM public.drivers o WHERE o.id<>NEW.id AND o.national_id_number=NEW.national_id_number) THEN
+   RAISE EXCEPTION 'DUPLICATE_DRIVER_NATIONAL_ID' USING ERRCODE='23505',
+     HINT='رقم البطاقة ده مسجل بالفعل لكابتن تاني';
+  END IF;
+ END IF;
+ RETURN NEW;
+END; $function$;
+REVOKE ALL ON FUNCTION public.drivers_duplicate_guard_790() FROM PUBLIC, anon, authenticated;
+DROP TRIGGER IF EXISTS drivers_duplicate_guard_790 ON public.drivers;
+CREATE TRIGGER drivers_duplicate_guard_790
+ BEFORE INSERT OR UPDATE OF phone, national_id_number ON public.drivers
+ FOR EACH ROW EXECUTE FUNCTION public.drivers_duplicate_guard_790();
+
+-- A driver cannot write the new decision fields, and cannot switch offers
+-- back on while suspended for the missing ID. Admin RPCs run as the owner role.
+CREATE OR REPLACE FUNCTION public.drivers_identity_guard_790()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+BEGIN
+ IF current_user IN ('authenticated','anon') AND NOT public.is_admin() THEN
+  IF NEW.background_check_decided_at IS DISTINCT FROM OLD.background_check_decided_at
+     OR NEW.background_check_decided_by IS DISTINCT FROM OLD.background_check_decided_by
+     OR NEW.background_check_note IS DISTINCT FROM OLD.background_check_note THEN
+   RAISE EXCEPTION 'background check fields are managed by the admin RPCs';
+  END IF;
+  IF NEW.identity_grace_until IS DISTINCT FROM OLD.identity_grace_until
+     OR NEW.identity_suspended_at IS DISTINCT FROM OLD.identity_suspended_at THEN
+   RAISE EXCEPTION 'identity grace fields are managed by the admin RPCs';
+  END IF;
+  IF NEW.identity_suspended_at IS NOT NULL AND NEW.accepts_deliveries AND NOT OLD.accepts_deliveries THEN
+   RAISE EXCEPTION 'IDENTITY_DOCUMENT_REQUIRED' USING HINT='ارفع صورة البطاقة وانتظر موافقة الإدارة عشان الطلبات ترجع';
+  END IF;
+ END IF;
+ RETURN NEW;
+END; $function$;
+REVOKE ALL ON FUNCTION public.drivers_identity_guard_790() FROM PUBLIC, anon, authenticated;
+DROP TRIGGER IF EXISTS drivers_identity_guard_790 ON public.drivers;
+CREATE TRIGGER drivers_identity_guard_790
+ BEFORE UPDATE ON public.drivers
+ FOR EACH ROW EXECUTE FUNCTION public.drivers_identity_guard_790();
+
+-- Identity document on file: a pending or verified, unexpired 'identity' row
+-- whose file exists in the driver-documents bucket.
+CREATE OR REPLACE FUNCTION public._driver_identity_on_file(p_driver_id uuid)
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+ SELECT EXISTS(SELECT 1 FROM public.driver_documents doc
+   JOIN storage.objects obj ON obj.bucket_id='driver-documents' AND obj.name=doc.file_url
+   WHERE doc.driver_id=p_driver_id AND doc.doc_type='identity'
+   AND doc.status IN ('pending','verified')
+   AND (doc.expires_at IS NULL OR doc.expires_at >= current_date));
+$function$;
+REVOKE ALL ON FUNCTION public._driver_identity_on_file(uuid) FROM PUBLIC, anon, authenticated;
+
+CREATE OR REPLACE FUNCTION public.driver_approval_documents_ready(p_driver_id uuid)
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+ SELECT public.driver_application_documents_ready(p_driver_id)
+    AND public._driver_identity_on_file(p_driver_id);
+$function$;
+REVOKE ALL ON FUNCTION public.driver_approval_documents_ready(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.driver_approval_documents_ready(uuid) TO authenticated;
+
+-- Shared admin gate: same scope check review_driver_application uses.
+CREATE OR REPLACE FUNCTION public._driver_admin_gate_790(p_driver_id uuid)
+ RETURNS text
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE d public.drivers%ROWTYPE;
+BEGIN
+ IF auth.uid() IS NULL OR NOT public.is_admin() THEN RETURN 'FORBIDDEN'; END IF;
+ SELECT * INTO d FROM public.drivers WHERE id=p_driver_id;
+ IF NOT FOUND THEN RETURN 'DRIVER_NOT_FOUND'; END IF;
+ IF NOT public._admin_write_scope(public._ops_scope_region(public._member_region_id(d.user_id))) THEN
+  RETURN 'FORBIDDEN';
+ END IF;
+ RETURN NULL;
+END; $function$;
+REVOKE ALL ON FUNCTION public._driver_admin_gate_790(uuid) FROM PUBLIC, anon, authenticated;
+
+-- Background check: a recorded decision. passed = checked and clean,
+-- failed = checked and not clean, pending = in progress, not_started = never.
+CREATE OR REPLACE FUNCTION public.admin_record_driver_background_check(p_driver_id uuid, p_status text, p_note text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE g text; d public.drivers%ROWTYPE;
+BEGIN
+ g := public._driver_admin_gate_790(p_driver_id);
+ IF g IS NOT NULL THEN RETURN jsonb_build_object('success',false,'reason',g); END IF;
+ IF p_status IS NULL OR p_status NOT IN ('pending','passed','failed') THEN
+  RETURN jsonb_build_object('success',false,'reason','INVALID_STATUS');
+ END IF;
+ IF btrim(coalesce(p_note,''))='' THEN
+  RETURN jsonb_build_object('success',false,'reason','NOTE_REQUIRED');
+ END IF;
+ SELECT * INTO d FROM public.drivers WHERE id=p_driver_id FOR UPDATE;
+ UPDATE public.drivers SET background_check_status=p_status,
+   background_check_decided_at=now(), background_check_decided_by=auth.uid(),
+   background_check_note=btrim(p_note), updated_at=now()
+  WHERE id=p_driver_id;
+ RETURN jsonb_build_object('success',true,'status',p_status);
+END; $function$;
+REVOKE ALL ON FUNCTION public.admin_record_driver_background_check(uuid,text,text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.admin_record_driver_background_check(uuid,text,text) TO authenticated;
+
+-- ID review: the admin reads the ID photo, types the 14-digit number, and
+-- approves or rejects the identity document. Approval also lifts an
+-- ID-grace suspension.
+CREATE OR REPLACE FUNCTION public.admin_review_driver_identity(p_driver_id uuid, p_approve boolean, p_national_id_number text DEFAULT NULL, p_reason text DEFAULT NULL)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE g text; d public.drivers%ROWTYPE; n text := btrim(coalesce(p_national_id_number,''));
+BEGIN
+ g := public._driver_admin_gate_790(p_driver_id);
+ IF g IS NOT NULL THEN RETURN jsonb_build_object('success',false,'reason',g); END IF;
+ IF p_approve IS NULL THEN RETURN jsonb_build_object('success',false,'reason','INVALID_DECISION'); END IF;
+ SELECT * INTO d FROM public.drivers WHERE id=p_driver_id FOR UPDATE;
+ IF p_approve THEN
+  IF n !~ '^[0-9]{14}$' THEN RETURN jsonb_build_object('success',false,'reason','NATIONAL_ID_NUMBER_INVALID'); END IF;
+  IF NOT public._driver_identity_on_file(p_driver_id) THEN
+   RETURN jsonb_build_object('success',false,'reason','IDENTITY_DOCUMENT_MISSING');
+  END IF;
+  IF EXISTS(SELECT 1 FROM public.drivers o WHERE o.id<>p_driver_id AND o.national_id_number=n) THEN
+   RETURN jsonb_build_object('success',false,'reason','DUPLICATE_NATIONAL_ID');
+  END IF;
+  UPDATE public.driver_documents SET status='verified',reviewed_at=now(),rejection_reason=NULL
+   WHERE driver_id=p_driver_id AND doc_type='identity' AND status='pending';
+  UPDATE public.drivers SET national_id_number=n, identity_grace_until=NULL,
+    accepts_deliveries=CASE WHEN identity_suspended_at IS NOT NULL THEN true ELSE accepts_deliveries END,
+    identity_suspended_at=NULL, updated_at=now()
+   WHERE id=p_driver_id;
+  INSERT INTO public.notifications(user_id,title,body,type,data,deep_link,send_push)
+  VALUES(d.user_id,'تم قبول صورة البطاقة','تمت مراجعة بطاقتك وقبولها. الطلبات الجديدة شغالة معاك.',
+   'verification',jsonb_build_object('driver_id',p_driver_id,'identity_approved',true),'/driver/documents',true);
+ ELSE
+  IF btrim(coalesce(p_reason,''))='' THEN RETURN jsonb_build_object('success',false,'reason','REASON_REQUIRED'); END IF;
+  UPDATE public.driver_documents SET status='rejected',reviewed_at=now(),rejection_reason=p_reason
+   WHERE driver_id=p_driver_id AND doc_type='identity' AND status IN ('pending','verified');
+  INSERT INTO public.notifications(user_id,title,body,type,data,deep_link,send_push)
+  VALUES(d.user_id,'صورة البطاقة محتاجة تتعدل',p_reason,
+   'verification',jsonb_build_object('driver_id',p_driver_id,'identity_approved',false),'/driver/documents',true);
+ END IF;
+ RETURN jsonb_build_object('success',true);
+END; $function$;
+REVOKE ALL ON FUNCTION public.admin_review_driver_identity(uuid,boolean,text,text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.admin_review_driver_identity(uuid,boolean,text,text) TO authenticated;
+
+-- review_driver_application: body from 394, changes marked "790".
+CREATE OR REPLACE FUNCTION public.review_driver_application(p_driver_id uuid, p_approve boolean, p_reason text DEFAULT NULL::text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE d public.drivers%ROWTYPE;
+BEGIN
+ IF auth.uid() IS NULL OR NOT public.is_admin() THEN
+  RETURN jsonb_build_object('success',false,'reason','FORBIDDEN');
+ END IF;
+ SELECT * INTO d FROM public.drivers WHERE id=p_driver_id FOR UPDATE;
+ IF NOT FOUND THEN RETURN jsonb_build_object('success',false,'reason','DRIVER_NOT_FOUND'); END IF;
+ IF NOT public._admin_write_scope(public._ops_scope_region(public._member_region_id(d.user_id))) THEN
+  RETURN jsonb_build_object('success',false,'reason','FORBIDDEN');
+ END IF;
+ IF p_approve IS NULL THEN RETURN jsonb_build_object('success',false,'reason','INVALID_DECISION'); END IF;
+ IF p_approve THEN
+  IF NOT public.driver_application_documents_ready(p_driver_id) THEN
+   RETURN jsonb_build_object('success',false,'reason','REQUIRED_DOCUMENTS_MISSING');
+  END IF;
+  -- 790: the national ID document and a recorded, unique ID number.
+  IF NOT public._driver_identity_on_file(p_driver_id) THEN
+   RETURN jsonb_build_object('success',false,'reason','IDENTITY_DOCUMENT_MISSING');
+  END IF;
+  IF d.national_id_number IS NULL OR d.national_id_number !~ '^[0-9]{14}$' THEN
+   RETURN jsonb_build_object('success',false,'reason','NATIONAL_ID_NUMBER_REQUIRED');
+  END IF;
+  IF EXISTS(SELECT 1 FROM public.drivers o WHERE o.id<>p_driver_id
+       AND (o.national_id_number=d.national_id_number
+            OR (public._driver_phone_key(d.phone) IS NOT NULL
+                AND public._driver_phone_key(o.phone)=public._driver_phone_key(d.phone)))) THEN
+   RETURN jsonb_build_object('success',false,'reason','DUPLICATE_IDENTITY');
+  END IF;
+  IF NOT EXISTS(SELECT 1 FROM public.vehicles WHERE driver_id=p_driver_id AND is_active) THEN
+   RETURN jsonb_build_object('success',false,'reason','ACTIVE_VEHICLE_REQUIRED');
+  END IF;
+ ELSE
+  IF btrim(COALESCE(p_reason,''))='' THEN RETURN jsonb_build_object('success',false,'reason','REASON_REQUIRED'); END IF;
+ END IF;
+ IF p_approve THEN
+  UPDATE public.driver_documents SET status='verified',
+    reviewed_at=now(), rejection_reason=NULL
+    WHERE driver_id=p_driver_id AND status='pending';
+ ELSE
+  UPDATE public.driver_documents SET status='rejected',
+    reviewed_at=now(), rejection_reason=p_reason
+    WHERE driver_id=p_driver_id AND status='pending'
+      AND doc_type IN ('driving_license','vehicle_registration');
+ END IF;
+ UPDATE public.drivers SET is_verified=p_approve,
+   verification_status=CASE WHEN p_approve THEN 'verified' ELSE 'rejected' END,
+   identity_grace_until=CASE WHEN p_approve THEN NULL ELSE identity_grace_until END,
+   identity_suspended_at=CASE WHEN p_approve THEN NULL ELSE identity_suspended_at END,
+   updated_at=now()
+   WHERE id=p_driver_id;
+ -- A driver-only member's approval follows the reviewed driver application.
+ -- Do not approve unrelated roles or clear any account suspension.
+ UPDATE public.users
+    SET verification_status=CASE WHEN p_approve THEN 'approved' ELSE 'rejected' END,
+        updated_at=now()
+  WHERE id=d.user_id
+    AND role IN ('driver','delivery') AND user_type IN ('driver','delivery');
+ IF p_approve THEN UPDATE public.vehicles SET is_verified=true WHERE driver_id=p_driver_id AND is_active; END IF;
+ INSERT INTO public.notifications(user_id,title,body,type,data,deep_link,send_push)
+ VALUES(d.user_id,CASE WHEN p_approve THEN 'تمت مراجعة حساب السائق' ELSE 'مستندات السائق محتاجة مراجعة' END,
+ CASE WHEN p_approve THEN 'تم قبول المستندات وتفعيل حساب السائق' ELSE p_reason END,
+ 'verification',jsonb_build_object('driver_id',p_driver_id,'approved',p_approve),'/driver/documents',true);
+ -- 790: the background check is reported, never a gate.
+ RETURN jsonb_build_object('success',true,'background_check_status',d.background_check_status);
+END; $function$;
+
+-- One call for the admin application screen: plate and registration photo
+-- together, the ID, insurance expiry, background check, duplicates.
+CREATE OR REPLACE FUNCTION public.admin_driver_application_view(p_driver_id uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE g text; d public.drivers%ROWTYPE; v public.vehicles%ROWTYPE; reg text; idf text; ins date; k text;
+BEGIN
+ g := public._driver_admin_gate_790(p_driver_id);
+ IF g IS NOT NULL THEN RETURN jsonb_build_object('success',false,'reason',g); END IF;
+ SELECT * INTO d FROM public.drivers WHERE id=p_driver_id;
+ SELECT * INTO v FROM public.vehicles WHERE driver_id=p_driver_id AND is_active ORDER BY created_at DESC LIMIT 1;
+ SELECT file_url INTO reg FROM public.driver_documents WHERE driver_id=p_driver_id AND doc_type='vehicle_registration' ORDER BY created_at DESC LIMIT 1;
+ SELECT file_url INTO idf FROM public.driver_documents WHERE driver_id=p_driver_id AND doc_type='identity' ORDER BY created_at DESC LIMIT 1;
+ SELECT coalesce((SELECT expires_at FROM public.driver_documents WHERE driver_id=p_driver_id AND doc_type='insurance' ORDER BY created_at DESC LIMIT 1), v.insurance_expires_at) INTO ins;
+ k := public._driver_phone_key(d.phone);
+ RETURN jsonb_build_object('success',true,
+  'driver',jsonb_build_object('id',d.id,'full_name',d.full_name,'phone',d.phone,'national_id_number',d.national_id_number,
+     'verification_status',d.verification_status,'is_verified',d.is_verified),
+  'vehicle',jsonb_build_object('plate_registered',v.plate_number,'plate_typed_on_profile',d.vehicle_plate,
+     'category',v.category,'color',v.color,'registration_photo',reg,
+     'plate_matches_profile',(v.plate_number IS NOT DISTINCT FROM d.vehicle_plate)),
+  'identity',jsonb_build_object('photo',idf,'on_file',public._driver_identity_on_file(p_driver_id),
+     'grace_until',d.identity_grace_until,'suspended_at',d.identity_suspended_at),
+  'insurance',jsonb_build_object('on_file',ins IS NOT NULL OR EXISTS(SELECT 1 FROM public.driver_documents WHERE driver_id=p_driver_id AND doc_type='insurance'),
+     'expires_at',ins,'lapsed',(ins IS NOT NULL AND ins<current_date)),
+  'background_check',jsonb_build_object('status',d.background_check_status,
+     'label',CASE d.background_check_status WHEN 'passed' THEN 'checked_clean' WHEN 'failed' THEN 'checked_not_clean'
+              WHEN 'pending' THEN 'in_progress' ELSE 'not_checked' END,
+     'decided_at',d.background_check_decided_at,'decided_by',d.background_check_decided_by,'note',d.background_check_note),
+  'duplicates',jsonb_build_object(
+     'phone',COALESCE((SELECT jsonb_agg(o.id) FROM public.drivers o WHERE o.id<>d.id AND k IS NOT NULL AND public._driver_phone_key(o.phone)=k),'[]'::jsonb),
+     'national_id',COALESCE((SELECT jsonb_agg(o.id) FROM public.drivers o WHERE o.id<>d.id AND d.national_id_number IS NOT NULL AND o.national_id_number=d.national_id_number),'[]'::jsonb)),
+  'documents',COALESCE((SELECT jsonb_agg(jsonb_build_object('doc_type',x.doc_type,'status',x.status,'file_url',x.file_url,'expires_at',x.expires_at) ORDER BY x.created_at)
+     FROM public.driver_documents x WHERE x.driver_id=p_driver_id),'[]'::jsonb),
+  'ready_to_approve',public.driver_approval_documents_ready(p_driver_id) AND d.national_id_number IS NOT NULL);
+END; $function$;
+REVOKE ALL ON FUNCTION public.admin_driver_application_view(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.admin_driver_application_view(uuid) TO authenticated;
+
+-- Duplicate report for the owner. Lists, never suspends.
+CREATE OR REPLACE FUNCTION public.admin_driver_duplicates_report()
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+BEGIN
+ IF auth.uid() IS NOT NULL AND NOT public._is_owner_uid(auth.uid()) THEN
+  RETURN jsonb_build_object('success',false,'reason','FORBIDDEN');
+ END IF;
+ RETURN jsonb_build_object('success',true,'groups',COALESCE((
+  SELECT jsonb_agg(jsonb_build_object('kind',s.kind,'key',s.k,'drivers',s.ds) ORDER BY s.kind,s.k)
+  FROM (
+   SELECT 'phone' AS kind, public._driver_phone_key(phone) AS k,
+     jsonb_agg(jsonb_build_object('driver_id',id,'user_id',user_id,'name',full_name,'phone',phone,'is_verified',is_verified,
+       'verification_status',verification_status,'created_at',created_at,'total_deliveries',total_deliveries,'earnings_balance',earnings_balance) ORDER BY created_at) AS ds
+   FROM public.drivers WHERE public._driver_phone_key(phone) IS NOT NULL
+   GROUP BY public._driver_phone_key(phone) HAVING count(*)>1
+   UNION ALL
+   SELECT 'national_id', national_id_number,
+     jsonb_agg(jsonb_build_object('driver_id',id,'user_id',user_id,'name',full_name,'phone',phone,'is_verified',is_verified,
+       'verification_status',verification_status,'created_at',created_at,'total_deliveries',total_deliveries,'earnings_balance',earnings_balance) ORDER BY created_at)
+   FROM public.drivers WHERE national_id_number IS NOT NULL AND btrim(national_id_number)<>''
+   GROUP BY national_id_number HAVING count(*)>1
+  ) s),'[]'::jsonb));
+END; $function$;
+REVOKE ALL ON FUNCTION public.admin_driver_duplicates_report() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.admin_driver_duplicates_report() TO authenticated;
+
+-- Grace enforcement: after the deadline, a verified captain with no usable
+-- ID stops getting new offers. Account and balance untouched.
+CREATE OR REPLACE FUNCTION public.enforce_driver_identity_grace()
+ RETURNS integer
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE r record; n integer := 0;
+BEGIN
+ FOR r IN SELECT id,user_id FROM public.drivers
+   WHERE is_verified AND identity_grace_until IS NOT NULL AND identity_grace_until < now()
+     AND identity_suspended_at IS NULL AND NOT public._driver_identity_on_file(id)
+   FOR UPDATE
+ LOOP
+  UPDATE public.drivers SET identity_suspended_at=now(), accepts_deliveries=false, updated_at=now() WHERE id=r.id;
+  INSERT INTO public.notifications(user_id,title,body,type,data,deep_link,send_push,idempotency_key)
+  SELECT r.user_id,'الطلبات الجديدة وقفت لحد ما ترفع البطاقة',
+   'انتهت مهلة رفع صورة البطاقة. حسابك ورصيدك زي ما هم. ارفع صورة البطاقة من صفحة المستندات، ولما الإدارة تقبلها الطلبات ترجع علطول.',
+   'verification',jsonb_build_object('driver_id',r.id,'identity_suspended',true),'/driver/documents',true,'driver_identity_suspended_790:'||r.id
+  WHERE NOT EXISTS(SELECT 1 FROM public.notifications WHERE idempotency_key='driver_identity_suspended_790:'||r.id);
+  n := n+1;
+ END LOOP;
+ RETURN n;
+END; $function$;
+REVOKE ALL ON FUNCTION public.enforce_driver_identity_grace() FROM PUBLIC, anon, authenticated;
+
+SELECT cron.schedule('driver-identity-grace-790', '30 3 * * *', $cmd$SELECT public.enforce_driver_identity_grace()$cmd$);
+
+-- One-time grace for captains verified before this rule: 30 days, one notice.
+DO $grace$
+DECLARE r record;
+BEGIN
+ FOR r IN SELECT id,user_id FROM public.drivers
+   WHERE is_verified AND identity_grace_until IS NULL AND NOT public._driver_identity_on_file(id)
+ LOOP
+  UPDATE public.drivers SET identity_grace_until=now()+interval '30 days' WHERE id=r.id;
+  INSERT INTO public.notifications(user_id,title,body,type,data,deep_link,send_push,idempotency_key)
+  SELECT r.user_id,'مطلوب: صورة بطاقتك الشخصية',
+   'لازم ترفع صورة البطاقة الشخصية من صفحة المستندات في تطبيق الكابتن خلال 30 يوم من النهارده (لحد '||to_char((now()+interval '30 days') AT TIME ZONE 'Africa/Cairo','YYYY-MM-DD')||'). بعد المهلة الطلبات الجديدة بتقف لحد ما البطاقة تتقبل، وحسابك ورصيدك بيفضلوا زي ما هم.',
+   'verification',jsonb_build_object('driver_id',r.id,'identity_grace',true),'/driver/documents',true,'driver_identity_grace_790:'||r.id
+  WHERE NOT EXISTS(SELECT 1 FROM public.notifications WHERE idempotency_key='driver_identity_grace_790:'||r.id);
+ END LOOP;
+END $grace$;

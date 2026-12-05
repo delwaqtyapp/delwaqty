@@ -53,12 +53,21 @@ BEGIN
  IF a->>'success' <> 'true' THEN RAISE EXCEPTION 'registration doc rejected: %',a; END IF;
  a:=public.complete_driver_onboarding(d);
  IF a->>'success' <> 'true' THEN RAISE EXCEPTION 'valid onboarding failed: %',a; END IF;
+ -- 790: admin approval also needs the national ID document and number.
+ PERFORM set_config('role','none',true);
+ p:='driver_identity/'||d::text||'/audit.jpg';
+ INSERT INTO storage.objects(bucket_id,name) VALUES('driver-documents',p);
+ PERFORM set_config('role','authenticated',true);
+ a:=public.upsert_driver_document(d,'identity',p,'audit.jpg',1,NULL);
+ IF a->>'success' <> 'true' THEN RAISE EXCEPTION 'identity doc rejected: %',a; END IF;
  a:=public.review_driver_application(d,true,NULL);
  IF a->>'reason' <> 'FORBIDDEN' THEN RAISE EXCEPTION 'self admin approval allowed'; END IF;
  PERFORM set_config('role','none',true);
  PERFORM set_config('request.jwt.claim.sub',admin_uid::text,true);
  PERFORM set_config('role','authenticated',true);
- IF (SELECT count(*) FROM public.driver_documents WHERE driver_id=d) <> 2 THEN RAISE EXCEPTION 'admin cannot see documents'; END IF;
+ IF (SELECT count(*) FROM public.driver_documents WHERE driver_id=d) <> 3 THEN RAISE EXCEPTION 'admin cannot see documents'; END IF;
+ a:=public.admin_review_driver_identity(d,true,'29001011234567',NULL);
+ IF a->>'success' <> 'true' THEN RAISE EXCEPTION 'identity review failed: %',a; END IF;
  a:=public.review_driver_application(d,true,NULL);
  IF a->>'success' <> 'true' THEN RAISE EXCEPTION 'admin approval failed: %',a; END IF;
  PERFORM set_config('role','none',true);

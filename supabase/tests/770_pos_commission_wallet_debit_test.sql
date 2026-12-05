@@ -286,8 +286,10 @@ BEGIN
     ON CONFLICT(id) DO NOTHING;
   INSERT INTO public.merchants(id,owner_user_id,name,type,status,is_open,latitude,longitude,delivery_fee)
     VALUES (m2,mo2,'770 till shop 2','grocery','active',true,0,0,15);
-  INSERT INTO public.commission_rates(scope,entity_type,entity_id,rate_pct,set_by,reason)
-    VALUES ('individual','merchant',m2,3,mo,'770 test individual rule');
+  -- the individual rule the resolver reads: an 'account' rule keyed by the
+  -- owner's user id, the highest-specificity level get_commission_rate checks
+  INSERT INTO public.commission_rules(entity_type, entity_key, rate, currency, effective_from, is_active, description)
+    VALUES ('account', mo2::text, 3, 'EGP', CURRENT_DATE, true, '770 test individual rule');
 
   INSERT INTO public.pos_sales(id,merchant_id,cashier_user_id,items,subtotal,discount,
                                total_amount,payment_method,idempotency_key,status,created_at)
@@ -297,11 +299,31 @@ BEGIN
     VALUES ('COMMISSION_MISSING','pos_sale',s_bad::text,'no rule at sale time'),
            ('COMMISSION_MISSING','pos_sale',s_ok::text, 'no rule at sale time');
 
-  -- take the platform merchant rate away: 749's resolver raises without it
+  -- take the platform merchant rate away. This is the row the resolver reads:
+  -- get_commission_rate('merchant', type, owner) checks the owner's own
+  -- 'account' rule first, then the 'account_type'/'merchant' default. The
+  -- backfill resolves through 749's _resolve_commission_rate where that is
+  -- applied (it raises when no platform rate exists) and through
+  -- get_commission_rate where it is not (it returns NULL). Deactivating the
+  -- default is what makes the sale unpriceable on both paths, and the three
+  -- checks below prove the fixture reached the resolver rather than assuming it.
+  IF public.get_commission_rate('merchant','grocery',mo) IS DISTINCT FROM 3 THEN
+    RAISE EXCEPTION '770: the platform merchant rate the resolver reads is %, not 3; this test needs it on to prove it is the row that prices a sale',
+      public.get_commission_rate('merchant','grocery',mo);
+  END IF;
   CREATE TEMP TABLE _770_rate AS
-    SELECT scope,entity_type,entity_id,rate_pct,set_by,reason FROM public.commission_rates
-     WHERE scope='platform' AND entity_type='merchant' AND entity_id IS NULL;
-  DELETE FROM public.commission_rates WHERE scope='platform' AND entity_type='merchant' AND entity_id IS NULL;
+    SELECT id, is_active FROM public.commission_rules
+     WHERE entity_type='account_type' AND entity_key='merchant';
+  UPDATE public.commission_rules SET is_active=false
+   WHERE entity_type='account_type' AND entity_key='merchant';
+  IF public.get_commission_rate('merchant','grocery',mo) IS NOT NULL THEN
+    RAISE EXCEPTION '770: the platform rate is still reachable after deactivating it (%)',
+      public.get_commission_rate('merchant','grocery',mo);
+  END IF;
+  IF public.get_commission_rate('merchant','grocery',mo2) IS DISTINCT FROM 3 THEN
+    RAISE EXCEPTION '770: the individual rule did not price the second merchant (%)',
+      public.get_commission_rate('merchant','grocery',mo2);
+  END IF;
 
   UPDATE public.users SET role='owner' WHERE id=mo;
   PERFORM set_config('request.jwt.claim.sub', mo::text, true);
@@ -350,8 +372,8 @@ BEGIN
   END IF;
 
   -- put the platform rate back for whatever follows
-  INSERT INTO public.commission_rates(scope,entity_type,entity_id,rate_pct,set_by,reason)
-    SELECT scope,entity_type,entity_id,rate_pct,set_by,reason FROM _770_rate;
+  UPDATE public.commission_rules c SET is_active = r.is_active
+    FROM _770_rate r WHERE r.id = c.id;
 END $do$;
 $t10b$, '770 a sale with no platform rate is skipped and reported while the run continues');
 

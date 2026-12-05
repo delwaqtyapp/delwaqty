@@ -214,15 +214,63 @@ END $$;
 RESET ROLE;
 
 -- ─── 6. anon sweep: no write-class privileges anywhere in public ─────────
+-- Five relations in public carry anon write-class grants that nothing here can
+-- remove, so they are named one by one instead of being filtered out by a
+-- pattern. The list is checked in BOTH directions: a sixth name appearing fails,
+-- and a name dropping off fails too, because a shrinking list is also a change
+-- someone should read.
+--
+--   geography_columns, geometry_columns, spatial_ref_sys
+--     Created by the PostGIS extension and owned by supabase_admin. The role that
+--     applies migrations is neither the owner nor a member of it, so a REVOKE on
+--     them prints WARNING: no privileges could be revoked for "<rel>", exits 0 and
+--     changes nothing. Measured locally, and again in CI by 864's audit (refusals
+--     55000 and 42501). What the surviving grant can do:
+--       - geography_columns and spatial_ref_sys refuse the write outright
+--         (55000 and 42501, CI run 47565735598);
+--       - geometry_columns accepts INSERT, UPDATE and DELETE, and the write is
+--         still inert: PostGIS defines its three write rules as DO INSTEAD
+--         NOTHING, so the statement succeeds and affects zero rows. The row-count
+--         diagnostic in the ci.yml audit step measures that on every run.
+--     No session we can reach can revoke these, on any database we build.
+--
+--   tap_funky, pg_all_foreign_keys
+--     Views created by the pgtap extension, not by any migration in this repo.
+--     They exist only in a database the test harness has touched, and no
+--     application role reads or writes them.
 DO $$
 DECLARE
-  v_bad text;
+  v_residue_names text[] := ARRAY['geography_columns','geometry_columns',
+                                  'spatial_ref_sys','tap_funky','pg_all_foreign_keys'];
+  v_expected text[];
+  v_residue  text[];
+  v_bad      text;
 BEGIN
+  -- only the names that exist here: a database without PostGIS, or one where the
+  -- pgtap extension was not installed, has fewer of them, and that is not a
+  -- failure. A name that exists but has lost its grant IS a failure, because the
+  -- list above would then be describing something that is no longer true.
+  SELECT array_agg(n ORDER BY n) INTO v_expected
+  FROM unnest(v_residue_names) n
+  WHERE to_regclass('public.' || n) IS NOT NULL;
+
+  SELECT array_agg(DISTINCT table_name ORDER BY table_name) INTO v_residue
+  FROM information_schema.role_table_grants
+  WHERE table_schema = 'public' AND grantee = 'anon'
+    AND privilege_type IN ('INSERT','UPDATE','DELETE','TRUNCATE','TRIGGER')
+    AND table_name = ANY (v_residue_names);
+
+  ASSERT v_residue IS NOT DISTINCT FROM v_expected,
+    'the named anon-write residue changed: expected ' || coalesce(v_expected::text, '{}')
+    || ', found ' || coalesce(v_residue::text, '{}');
+
   SELECT string_agg(table_name || ':' || privilege_type, ',') INTO v_bad
   FROM information_schema.role_table_grants
   WHERE table_schema = 'public' AND grantee = 'anon'
-    AND privilege_type IN ('INSERT','UPDATE','DELETE','TRUNCATE','TRIGGER');
-  ASSERT v_bad IS NULL, 'anon still holds write-class grants: ' || v_bad;
+    AND privilege_type IN ('INSERT','UPDATE','DELETE','TRUNCATE','TRIGGER')
+    AND NOT (table_name = ANY (v_residue_names));
+  ASSERT v_bad IS NULL,
+    'anon still holds write-class grants outside the named residue: ' || v_bad;
 END $$;
 
 -- ─── 7. guest read paths keep working ─────────────────────────────────────

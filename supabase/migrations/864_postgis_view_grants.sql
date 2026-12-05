@@ -149,9 +149,21 @@ DECLARE
   --     PostGIS defines these as joins over its own metadata catalogs, so an
   --     INSERT through them should be refused by Postgres itself (55000, "cannot
   --     insert into view") whatever the ACL says. "Should" is doing work in that
-  --     sentence: CI found an anon INSERT on public.geometry_columns going
-  --     through, in this very database, which is why the probe below measures
-  --     each relation instead of this comment asserting what it does.
+  --     sentence, and for geometry_columns the truth is stranger. Measured in CI
+  --     (run 47565735598): anon INSERT, UPDATE and DELETE on
+  --     public.geometry_columns were all accepted by the ACL, while
+  --     geography_columns refused all three with 55000. What makes those writes
+  --     harmless is not the ACL but the view's own write path. PostGIS defines
+  --     the three write rules on that view as DO INSTEAD NOTHING, so an anon
+  --     DELETE succeeds, affects zero rows, and the rule swallows it (prod:
+  --     relkind v, owner supabase_admin, no INSTEAD OF triggers,
+  --     pg_relation_is_updatable = 28). The grant is inert: nobody can lose data
+  --     through it, and nobody we can reach can revoke it, because the applier is
+  --     not a member of supabase_admin and prod's postgres is not either. The
+  --     row-count diagnostic in the ci.yml audit step is the check on that
+  --     reasoning, and it is expected to print the same count before and after.
+  --     That is why the probe below measures each relation instead of this
+  --     comment asserting what it does.
   --
   --   spatial_ref_sys
   --     A real table, so the grant is the dangerous one - except that 470 closed

@@ -42,7 +42,16 @@ sprint N: <description>
    `git fetch origin master` can answer "Already up to date" against a frozen
    `refs/remotes/origin/master` and leave you cutting from a commit hundreds
    behind. A plain fetch that says "Already up to date" is not evidence of
-   anything. Check the base against the API before you build on it:
+   anything.
+
+   The same trap catches a branch that has been force-pushed: `git fetch origin
+   <branch>` does not move a remote-tracking ref whose history was rewritten, it
+   silently keeps the old sha. So if you have ever fetched a force-pushed branch
+   the ordinary way, your ref is stale and your reading of it was wrong, even
+   though the command said nothing. That is what the `+refs/heads/...` above is
+   for.
+
+   Check the base against the API before you build on it:
    ```bash
    HEAD_SHA=$(curl -s https://api.github.com/repos/delwaqtyapp/delwaqty/branches/master | jq -r '.commit.sha // empty')
    if [ -z "$HEAD_SHA" ]; then

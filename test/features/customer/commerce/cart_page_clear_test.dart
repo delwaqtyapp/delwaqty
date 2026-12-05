@@ -74,10 +74,7 @@ Future<LocalCartRepository> _pumpCartPage(WidgetTester tester) async {
 /// Opens the "Clear cart?" dialog from the top-right app-bar action.
 Future<void> _openClearDialog(WidgetTester tester) async {
   await tester.tap(
-    find.descendant(
-      of: find.byType(AppBar),
-      matching: find.byType(TextButton),
-    ),
+    find.descendant(of: find.byType(AppBar), matching: find.byType(TextButton)),
   );
   await tester.pumpAndSettle();
   expect(find.byType(GlassDialog), findsOneWidget);
@@ -102,7 +99,10 @@ void main() {
     // The dialog's FilledButton: the app-bar action behind it shows the
     // same label, so the type disambiguates.
     await tester.tap(find.widgetWithText(FilledButton, 'Clear Cart'));
-    await tester.pumpAndSettle();
+    // Bounded pumps: the empty state repeats its bounce animation forever,
+    // so pumpAndSettle() would time out by construction.
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
 
     expect(find.byType(GlassDialog), findsNothing);
     expect(find.text('Your cart is empty'), findsOneWidget);
@@ -134,7 +134,10 @@ void main() {
     expect(find.text('Product A'), findsOneWidget);
 
     await tester.tap(find.byTooltip('Decrease'));
-    await tester.pumpAndSettle();
+    // Bounded pumps: see the clear-cart test above — the empty state
+    // never settles under pumpAndSettle().
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
 
     expect(find.text('Your cart is empty'), findsOneWidget);
     expect(await repo.getCarts(), isEmpty);

@@ -62,9 +62,15 @@ BEGIN
   END LOOP;
 END
 $fk$;
+-- NOT VALID on purpose: adding a foreign key scans every existing order while
+-- holding a lock that blocks writes to orders and branches, and checkout or an
+-- order-status update can stall for as long as that scan runs. The constraint
+-- still enforces every new and updated row; 793 validates the existing rows in
+-- its own transaction, where the lock is short and nothing queues behind a
+-- long scan inside this file.
 ALTER TABLE public.orders
   ADD CONSTRAINT orders_branch_id_fkey FOREIGN KEY (branch_id)
-  REFERENCES public.branches(id) ON DELETE SET NULL;
+  REFERENCES public.branches(id) ON DELETE SET NULL NOT VALID;
 
 -- ── Provenance for the back-fill: which rows this migration stamped, so an
 --    automated assignment can be undone exactly (and so a later reader can

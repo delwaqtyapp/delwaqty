@@ -4020,6 +4020,13 @@ DECLARE
           ), 0) <= v_ceiling
         )
       )$q$;
+  -- ASSUMPTION, and everything the reservation trigger does rests on it: after
+  -- 749 applies, the only things standing between an uncovered captain and a
+  -- dispatched order are THIS gate and the batch path. The trigger's two arms
+  -- warn and record; they do not refuse. If a future change ever opens a path
+  -- around both - a manual admin dispatch, a captain transfer, anything that
+  -- writes orders.driver_id without passing through here or driver_accept_batch
+  -- - the trigger will warn and let the uncovered assignment through.
   v_r3 constant text := $q$      -- Settlement gate (cash only): no overdue open obligation and the
       -- weighted open total (open=1x, disputed=0.5x) stays within the ceiling.
       -- 749: the gate is KEPT and re-aimed (§4d): due_at is now the fixed
@@ -4229,8 +4236,14 @@ $cron$;
 --    reserves on assignment for the non-batch cash path. Idempotent: an
 --    existing reservation for the order is never touched, and
 --    _driver_insurance_reserve is itself ON CONFLICT (order_id) DO NOTHING.
---    BOTH arms WARN on a short cover instead of refusing (owner ruling,
---    2026-12-05, second round). The first round refused on UPDATE OF driver_id
+--    BOTH arms WARN on a short cover instead of refusing.
+--    INSERT arm: Decision of 2026-12-05 19:03 by main, adopting this team's
+--    recommendation: INSERT attempts the reserve and raises a WARNING with the
+--    same detail instead of an exception.
+--    UPDATE arm: Proposal of 2026-12-05 19:29 by this team, accepted by main at
+--    19:29:19: UPDATE also warns. The hard refusals that remain are the
+--    dispatch gate and the batch path.
+--    The first round refused on UPDATE OF driver_id
 --    because that is where every real assignment happens - accept_order (230)
 --    and accept_ride_request (217) both assign with an UPDATE - on the theory
 --    that an uninsured captain holding cash is the risk worth stopping. The
@@ -4310,7 +4323,8 @@ BEGIN
     -- A batch whose merchant was warned and accepted the shortfall in writing
     -- (the 4q path) goes through with its own warning. Everything that reaches
     -- this point is a single, non-batch order, and that path has no acceptance
-    -- route at all, so it warns rather than refuses (owner ruling, 2026-12-05):
+    -- route at all, so it warns rather than refuses (decision of 2026-12-05
+    -- 19:03 by main, adopting this team's recommendation):
     -- a refusal here is a refusal of every cash assignment in the product.
     SELECT COALESCE(b.insurance_warning_accepted, false) INTO v_accepted
       FROM public.delivery_batches b WHERE b.id = NEW.batch_id;
@@ -4319,7 +4333,8 @@ BEGIN
       RETURN NEW;
     END IF;
     -- The countable record. The warning below only reaches the log; this row is
-    -- what the daily view counts per captain per day (owner ruling 2026-12-05).
+    -- what the daily view counts per captain per day (condition set by main at
+    -- 2026-12-05 20:16:54).
     INSERT INTO public.driver_insurance_shortfall_events
       (order_id, driver_id, merchant_id, arm, is_batch, batch_id, goods_value, available_at, shortfall)
     SELECT NEW.id, NEW.driver_id, NEW.merchant_id,

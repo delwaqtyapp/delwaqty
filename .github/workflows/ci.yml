@@ -18,8 +18,6 @@ jobs:
   # On a PR they run only when the diff can affect them (android/, pubspec,
   # build config for APKs; supabase/ for pgTAP). Push to master and tags
   # always run everything. A skipped job counts as passing for the merge gate.
-  # A ci.yml change confined to the pgTAP test list forces db only, not android.
-  # Broad skip (owner order 2026-12-05): tool/ scripts do not feed the APK build — the analyze job runs the guards on every PR — so they never force android.
   changes:
     name: Detect changed areas
     runs-on: ubuntu-latest
@@ -40,36 +38,20 @@ jobs:
           fi
           files=$(git diff --name-only "origin/$BASE_REF...HEAD")
           echo "$files"
-          if echo "$files" | grep -qE '^(android/|build\.yaml$|l10n\.yaml$|analysis_options\.yaml$|pubspec\.(yaml|lock)$|\.github/workflows/|assets/)'; then a=true; else a=false; fi
+          # tool/ is excluded: every script there is Python, so it cannot break Dart
+          # compilation, and the analyze job runs the guards on every PR anyway.
+          # 2026-12-05: a PR that only edits .github/workflows/ (almost every DB PR adds its
+          # pgTAP line to ci.yml) used to set android=true and so built all four APKs,
+          # 32 of the 47 job-minutes a PR head cost. Workflow edits cannot break Dart
+          # compilation, so they no longer trigger the builds. Anything that can break it
+          # still does, and a Dart change always builds all four flavors.
+          if echo "$files" | grep -qE '^(android/|ios/|lib/|test/|build\.yaml$|l10n\.yaml$|analysis_options\.yaml$|pubspec\.(yaml|lock)$|assets/)'; then a=true; else a=false; fi
           if echo "$files" | grep -qE '^(supabase/|\.github/workflows/)'; then d=true; else d=false; fi
           # 609 (review item 25): a PR changing only lib/ RPC call sites used
           # to skip the DB gate entirely. Run pgTAP when a changed Dart file
           # touches Supabase (rpc / table queries) as well.
           if [ "$d" = false ] && echo "$files" | grep -qE '^lib/.*\.dart$'; then
             if git diff "origin/$BASE_REF...HEAD" | grep -qE 'supabase|Supabase|\.rpc\(|\.from\('; then d=true; fi
-          fi
-          # Smart skip (owner order 2026-12-04): a ci.yml change confined to
-          # the pgTAP test list must not force the APK builds. Every migration
-          # PR adds its test line to ci.yml, so the old workflow blanket rule
-          # defeated the SQL-only APK skip for exactly those PRs (verified
-          # live: #528's 4 APK jobs ran on a test-fix head whose only
-          # app-affecting change was one POS page). When in doubt, RUN both.
-          if echo "$files" | grep -qE '^\.github/workflows/ci\.yml$'; then
-            wf_other_files=$(echo "$files" | grep -E '^\.github/workflows/' | grep -vE '^\.github/workflows/ci\.yml$' || true)
-            if [ -n "$wf_other_files" ]; then
-              : # another workflow file changed: keep the blanket rule (both run)
-            else
-              wf_diff=$(git diff "origin/$BASE_REF...HEAD" -- .github/workflows/ci.yml)
-              wf_changed=$(printf '%s\n' "$wf_diff" | grep -E '^[+-]' | grep -vE '^(\+\+\+|---) ' || true)
-              wf_other=$(printf '%s\n' "$wf_changed" | grep -vE '^[+-][[:space:]]*-f supabase/tests/[^[:space:]]+\.sql' || true)
-              if [ -n "$wf_changed" ] && [ -z "$wf_other" ]; then
-                # Only pgTAP test-list lines changed in ci.yml: it still forces
-                # db=true (the new test file must run), but no longer forces
-                # android=true. Recompute android without the workflow blanket.
-                d=true
-                if echo "$files" | grep -qE '^(android/|build\.yaml$|l10n\.yaml$|analysis_options\.yaml$|pubspec\.(yaml|lock)$|assets/)'; then a=true; else a=false; fi
-              fi
-            fi
           fi
           echo "android=$a" >> "$GITHUB_OUTPUT"; echo "db=$d" >> "$GITHUB_OUTPUT"
   analyze:
@@ -233,6 +215,9 @@ jobs:
           -f supabase/tests/592_admin_update_merchant_delivery_policy_test.sql
           -f supabase/tests/594_my_order_commission_ride_rows_test.sql
           -f supabase/tests/690_pos_suspended_merchant_cannot_sell_test.sql
+          -f supabase/tests/691_pos_requires_cashier_license_test.sql
+          -f supabase/tests/692_pos_cash_tendered_change_test.sql
+          -f supabase/tests/693_pos_transfer_reference_test.sql
           -f supabase/tests/595_settlement_fail_loud_test.sql
           -f supabase/tests/598_coupon_value_checks_test.sql
           -f supabase/tests/616_commission_silent_rates_test.sql
@@ -345,7 +330,8 @@ jobs:
           -f supabase/tests/708_cash_settlement_after_collection_test.sql
           -f supabase/tests/681_chat_support_reopen_guard_test.sql
           -f supabase/tests/704_product_selling_units_test.sql
-          -f supabase/tests/744_admin_appointment_grants_test.sql 2>&1 | tee "$RUNNER_TEMP/pgtap.log"
+          -f supabase/tests/744_admin_appointment_grants_test.sql
+          -f supabase/tests/757_products_pin_repin_test.sql 2>&1 | tee "$RUNNER_TEMP/pgtap.log"
         shell: bash
       - name: Fail on any pgTAP "not ok"
         run: |

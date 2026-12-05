@@ -119,7 +119,8 @@ Always maintain:
 | AGENTS.md | Project root | AI agent rules |
 | ROADMAP.md | Project root | Feature roadmap |
 | architecture/ | Project root | Platform Kernel architecture docs |
-| docs/DECISION_LOG.md | docs/ | Architecture Decision Records |
+| docs/adr/ | docs/ | Architecture Decision Records (one file per ADR, ADR 169+) |
+| docs/DECISION_LOG.md | docs/ | Frozen archive — ADRs 1–168, never edited |
 | docs/PROJECT_HEALTH.md | docs/ | Project health metrics |
 | docs/PRODUCTION_STATUS.md | docs/ | Production readiness |
 | docs/MIGRATION_REPORT.md | docs/ | Migration tracking |

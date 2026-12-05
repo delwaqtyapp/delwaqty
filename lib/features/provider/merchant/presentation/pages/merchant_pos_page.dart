@@ -49,6 +49,8 @@ class _MerchantPosPageState extends ConsumerState<MerchantPosPage> {
   final _discountCtrl = TextEditingController(text: '0');
   final _customerCtrl = TextEditingController();
   final _searchCtrl = TextEditingController();
+  final _tenderedCtrl = TextEditingController();
+  final _refCtrl = TextEditingController();
   String _searchQuery = '';
 
   /// Every store product, including unavailable ones. Barcode matching runs
@@ -64,6 +66,8 @@ class _MerchantPosPageState extends ConsumerState<MerchantPosPage> {
     _discountCtrl.dispose();
     _customerCtrl.dispose();
     _searchCtrl.dispose();
+    _tenderedCtrl.dispose();
+    _refCtrl.dispose();
     super.dispose();
   }
 
@@ -153,6 +157,22 @@ class _MerchantPosPageState extends ConsumerState<MerchantPosPage> {
           },
       ];
       final discount = double.tryParse(_discountCtrl.text.trim()) ?? 0;
+      final tendered = double.tryParse(_tenderedCtrl.text.trim());
+      // A transfer sale without its reference cannot be verified later:
+      // refuse on the till instead of recording an untraceable payment.
+      final transferRef = _refCtrl.text.trim();
+      if ((_paymentMethod == 'instapay' || _paymentMethod == 'vodafone_cash') &&
+          (transferRef.isEmpty ||
+              transferRef.length < 6 ||
+              transferRef.length > 64)) {
+        ScaffoldMessenger.of(context).showTrackedSnackBar(
+          SnackBar(
+            content: Text(l10n.posErrTransferRef),
+            backgroundColor: AppColors.errorLight,
+          ),
+        );
+        return;
+      }
       final dynamic res;
       try {
         res = await Supabase.instance.client.rpc(
@@ -162,6 +182,12 @@ class _MerchantPosPageState extends ConsumerState<MerchantPosPage> {
             'p_items': items,
             'p_discount': discount,
             'p_payment_method': _paymentMethod,
+            if ((_paymentMethod == 'instapay' ||
+                    _paymentMethod == 'vodafone_cash') &&
+                transferRef.isNotEmpty)
+              'p_transfer_ref': transferRef,
+            if (_paymentMethod == 'cash' && tendered != null && tendered > 0)
+              'p_cash_tendered': tendered,
             if (_customerCtrl.text.trim().isNotEmpty)
               'p_customer_name': _customerCtrl.text.trim(),
             'p_idempotency_key': _saleKey,
@@ -186,11 +212,17 @@ class _MerchantPosPageState extends ConsumerState<MerchantPosPage> {
       }
       if (!mounted) return;
       final total = (res as Map)['total'];
+      final change = (res as Map)['cash_change'];
+      final changeText = change != null && (change as num) > 0
+          ? ' — ${l10n.posChangeDue}: '
+                '${(change as num).toStringAsFixed(2)} ${l10n.currencySymbol}'
+          : '';
       ScaffoldMessenger.of(context).showTrackedSnackBar(
         SnackBar(
           content: Text(
             '${l10n.posSaleComplete} — ${l10n.posSaleTotal}: '
-            '${(total as num).toStringAsFixed(2)} ${l10n.currencySymbol}',
+            '${(total as num).toStringAsFixed(2)} ${l10n.currencySymbol}'
+            '$changeText',
           ),
           backgroundColor: AppColors.successLight,
         ),
@@ -202,12 +234,30 @@ class _MerchantPosPageState extends ConsumerState<MerchantPosPage> {
         _cartSurcharge.clear();
         _discountCtrl.text = '0';
         _customerCtrl.clear();
+        _tenderedCtrl.clear();
+        _refCtrl.clear();
         _saleKey = _newSaleKey();
       });
       // Stock changed server-side; refresh the shared products provider.
       ref.invalidate(merchantProductsProvider);
     } catch (e) {
       if (!mounted) return;
+      // No eligible cashier license: say so plainly and offer the way out
+      // (the license page) instead of a bare "sale failed".
+      if (e.toString().contains('CASHIER_LICENSE_REQUIRED')) {
+        ScaffoldMessenger.of(context).showTrackedSnackBar(
+          SnackBar(
+            content: Text(l10n.posErrLicenseRequired),
+            backgroundColor: AppColors.errorLight,
+            action: SnackBarAction(
+              label: l10n.cashierLicenseTitle,
+              onPressed: () =>
+                  context.push('/merchant-dashboard/cashier-license'),
+            ),
+          ),
+        );
+        return;
+      }
       ScaffoldMessenger.of(context).showTrackedSnackBar(
         SnackBar(
           content: Text(
@@ -576,6 +626,9 @@ class _MerchantPosPageState extends ConsumerState<MerchantPosPage> {
               l10n: l10n,
               discountCtrl: _discountCtrl,
               customerCtrl: _customerCtrl,
+              tenderedCtrl: _tenderedCtrl,
+              onTenderedChanged: () => setState(() {}),
+              refCtrl: _refCtrl,
               paymentMethod: _paymentMethod,
               submitting: _submitting,
               subtotal: subtotal,
@@ -785,6 +838,9 @@ class _CartPanel extends StatelessWidget {
     required this.l10n,
     required this.discountCtrl,
     required this.customerCtrl,
+    required this.tenderedCtrl,
+    required this.onTenderedChanged,
+    required this.refCtrl,
     required this.paymentMethod,
     required this.submitting,
     required this.subtotal,
@@ -801,6 +857,9 @@ class _CartPanel extends StatelessWidget {
   final AppLocalizations l10n;
   final TextEditingController discountCtrl;
   final TextEditingController customerCtrl;
+  final TextEditingController tenderedCtrl;
+  final VoidCallback onTenderedChanged;
+  final TextEditingController refCtrl;
   final String paymentMethod;
   final bool submitting;
   final double subtotal;
@@ -812,6 +871,12 @@ class _CartPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final byId = {for (final p in products) p['id'] as String: p};
+    // What the customer actually owes (preview) and what they handed over:
+    // the server is the one that refuses a short payment and computes the
+    // change, this is only the live preview next to the till.
+    final discount = double.tryParse(discountCtrl.text.trim()) ?? 0;
+    final payable = (subtotal - discount).clamp(0, double.infinity);
+    final tendered = double.tryParse(tenderedCtrl.text.trim()) ?? 0;
     final lines = [
       for (final e in cart.entries)
         if (e.value > 0 && byId.containsKey(e.key.split('|').first)) e,
@@ -958,6 +1023,49 @@ class _CartPanel extends StatelessWidget {
                   if (v != null) onPaymentChanged(v);
                 },
               ),
+              if (paymentMethod == 'instapay' ||
+                  paymentMethod == 'vodafone_cash') ...[
+                const SizedBox(height: 12),
+                TextField(
+                  controller: refCtrl,
+                  decoration: InputDecoration(
+                    labelText: l10n.posTransferRef,
+                    border: const OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                ),
+              ],
+              if (paymentMethod == 'cash') ...[
+                const SizedBox(height: 12),
+                TextField(
+                  controller: tenderedCtrl,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  decoration: InputDecoration(
+                    labelText: l10n.posCashReceived,
+                    border: const OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                  onChanged: (_) => onTenderedChanged(),
+                ),
+                if (tendered > 0) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    tendered >= payable
+                        ? '${l10n.posChangeDue}: '
+                              '${(tendered - payable).toStringAsFixed(2)} '
+                              '${l10n.currencySymbol}'
+                        : l10n.posTenderedShort,
+                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                      color: tendered >= payable
+                          ? AppColors.successLight
+                          : AppColors.errorLight,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ],
+              ],
             ],
           ),
         ),
@@ -1221,6 +1329,15 @@ String posSaleErrorText(BuildContext context, Object error) {
   }
   if (msg.contains('MERCHANT_SUSPENDED')) {
     return l10n.posErrMerchantSuspended;
+  }
+  if (msg.contains('CASHIER_LICENSE_REQUIRED')) {
+    return l10n.posErrLicenseRequired;
+  }
+  if (msg.contains('CASH_TENDERED_SHORT')) {
+    return l10n.posErrTenderedShort;
+  }
+  if (msg.contains('BAD_TRANSFER_REFERENCE')) {
+    return l10n.posErrTransferRef;
   }
   return appErrorText(context, error);
 }

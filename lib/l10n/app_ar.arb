@@ -2936,6 +2936,34 @@
   "@posErrMerchantAccountSuspended": {
     "description": "POS: posErrMerchantAccountSuspended"
   },
+  "posErrLicenseRequired": "اشتراك الكاشير منتهي أو غير موجود — جدد الاشتراك عشان تكمّل بيع.",
+  "@posErrLicenseRequired": {
+    "description": "POS: posErrLicenseRequired"
+  },
+  "posCashReceived": "المبلغ المستلم (كاش)",
+  "@posCashReceived": {
+    "description": "POS: posCashReceived"
+  },
+  "posChangeDue": "الباقي للعميل",
+  "@posChangeDue": {
+    "description": "POS: posChangeDue"
+  },
+  "posTenderedShort": "المبلغ المستلم أقل من الإجمالي",
+  "@posTenderedShort": {
+    "description": "POS: posTenderedShort"
+  },
+  "posErrTenderedShort": "المبلغ المستلم أقل من إجمالي البيع",
+  "@posErrTenderedShort": {
+    "description": "POS: posErrTenderedShort"
+  },
+  "posTransferRef": "رقم العملية (التحويل)",
+  "@posTransferRef": {
+    "description": "POS: posTransferRef"
+  },
+  "posErrTransferRef": "اكتب رقم العملية (من 6 لـ 64 حرف) عشان نعرف نطابق التحويل",
+  "@posErrTransferRef": {
+    "description": "POS: posErrTransferRef"
+  },
   "posScanBarcode": "مسح الباركود",
   "@posScanBarcode": {
     "description": "POS: posScanBarcode"

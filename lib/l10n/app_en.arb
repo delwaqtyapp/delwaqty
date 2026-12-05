@@ -3016,6 +3016,34 @@
   "@posErrMerchantAccountSuspended": {
     "description": "POS: posErrMerchantAccountSuspended"
   },
+  "posErrLicenseRequired": "The cashier subscription is missing or expired — renew it to keep selling.",
+  "@posErrLicenseRequired": {
+    "description": "POS: posErrLicenseRequired"
+  },
+  "posCashReceived": "Amount received (cash)",
+  "@posCashReceived": {
+    "description": "POS: posCashReceived"
+  },
+  "posChangeDue": "Change due",
+  "@posChangeDue": {
+    "description": "POS: posChangeDue"
+  },
+  "posTenderedShort": "The amount received is less than the total",
+  "@posTenderedShort": {
+    "description": "POS: posTenderedShort"
+  },
+  "posErrTenderedShort": "The amount received is less than the sale total",
+  "@posErrTenderedShort": {
+    "description": "POS: posErrTenderedShort"
+  },
+  "posTransferRef": "Transfer reference",
+  "@posTransferRef": {
+    "description": "POS: posTransferRef"
+  },
+  "posErrTransferRef": "Enter the transfer reference (6 to 64 characters) so the transfer can be matched",
+  "@posErrTransferRef": {
+    "description": "POS: posErrTransferRef"
+  },
   "posScanBarcode": "Scan barcode",
   "@posScanBarcode": {
     "description": "POS: posScanBarcode"

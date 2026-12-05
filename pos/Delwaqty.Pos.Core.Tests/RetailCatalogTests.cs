@@ -109,6 +109,28 @@ namespace Delwaqty.Pos.Core.Tests
         }
 
         [Fact]
+        public void A_Live_Product_In_The_Same_Response_Outranks_Its_Old_Tombstone()
+        {
+            // A hard-deleted product restored under the same id arrives twice in one
+            // response: live in products, and its old row in products_deleted. The
+            // applier upserted first and deleted second, so the restored product was
+            // removed again - and it stayed gone, because the tombstone was already
+            // behind the cursor. A full pull after a restart carried the same pair.
+            var path = Path.Combine(Path.GetTempPath(), "retail-restore-" + System.Guid.NewGuid() + ".db");
+            var cache = new RetailCatalogCache(path);
+            try
+            {
+                var s = PullApplier.Apply(
+                    "{\"ok\":true,\"products\":[" + Prod("a", "Tea") + "]," +
+                    "\"products_deleted\":[{\"id\":\"a\",\"deleted_at\":\"2026-11-20T10:00:00Z\"}]}",
+                    cache, true);
+                Assert.NotNull(cache.ById("a"));
+                Assert.Empty(s.Tombstoned);
+            }
+            finally { cache.Dispose(); Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools(); File.Delete(path); }
+        }
+
+        [Fact]
         public void Pull_Applier_Tolerates_Empty_Payload()
         {
             var path = Path.Combine(Path.GetTempPath(), "retail-empty-" + System.Guid.NewGuid() + ".db");

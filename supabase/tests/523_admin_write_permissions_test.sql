@@ -80,7 +80,11 @@ BEGIN
 
   -- order note cap is in the live body
   PERFORM set_config('role','none',true);
-  IF position('left(p_special_instructions, 500)' IN pg_get_functiondef('public.create_order(uuid,jsonb,text,numeric,numeric,text,text,text,text,uuid)'::regprocedure)) = 0 THEN
+  -- 783 split create_order into a wrapper and _create_order_impl; the cap lives
+  -- in the implementation, so read whichever one exists.
+  IF position('left(p_special_instructions, 500)' IN pg_get_functiondef(COALESCE(
+       to_regprocedure('public._create_order_impl(uuid,jsonb,text,numeric,numeric,text,text,text,text,uuid)'),
+       'public.create_order(uuid,jsonb,text,numeric,numeric,text,text,text,text,uuid)'::regprocedure))) = 0 THEN
     RAISE EXCEPTION 'create_order note is not capped';
   END IF;
 END;

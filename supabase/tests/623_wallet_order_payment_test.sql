@@ -62,12 +62,12 @@ BEGIN
   PERFORM set_config('role','none',true);
   v_stock := (SELECT stock_quantity FROM public.products WHERE id=pr);
   PERFORM set_config('role','authenticated',true);
-  v_err := NULL;
-  BEGIN
-    PERFORM public.create_order(mer, jsonb_build_array(jsonb_build_object('product_id',pr,'quantity',8)),
-      'addr', 30.0, 31.0, 'wallet', NULL, NULL, 'm623b');
-  EXCEPTION WHEN OTHERS THEN v_err := SQLERRM; END;
-  ASSERT v_err LIKE 'INSUFFICIENT_WALLET_BALANCE%', '623: short balance not refused: %', v_err;
+  -- 783: the short balance is a returned code now, not a raised error.
+  v_res := public.create_order(mer, jsonb_build_array(jsonb_build_object('product_id',pr,'quantity',8)),
+    'addr', 30.0, 31.0, 'wallet', NULL, NULL, 'm623b');
+  ASSERT (v_res->>'ok')::boolean IS NOT TRUE, '623/783: a short balance was accepted: %', v_res;
+  ASSERT v_res->>'code' = 'INSUFFICIENT_WALLET_BALANCE',
+    '623/783: short balance returned % instead of the code', v_res->>'code';
   ASSERT NOT EXISTS (SELECT 1 FROM public.orders WHERE idempotency_key='m623b'),
     '623: failed wallet order left a row';
   -- products has no SELECT grant to authenticated since the 532 lockdown, so

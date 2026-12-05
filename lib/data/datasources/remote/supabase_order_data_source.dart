@@ -247,6 +247,11 @@ class SupabaseOrderDataSource {
     // a single-store checkout; the server only reads it when the
     // multi_store_cart flag is on and owns every rule around it.
     String? checkoutGroupId,
+    // 788: the delivery's recipient. Only sent when the customer actually
+    // typed one, which only happens after the server asked for it - so a
+    // server without 788 never sees an unknown parameter.
+    String? recipientName,
+    String? recipientPhone,
   }) async {
     try {
       if (_userId == null) throw Exception('User not authenticated');
@@ -278,6 +283,8 @@ class SupabaseOrderDataSource {
           // and would fail the whole call. It is set only when the flag
           // RPC answered true, which itself requires 672.
           if (checkoutGroupId != null) 'p_checkout_group_id': checkoutGroupId,
+          if (recipientName != null) 'p_recipient_name': recipientName,
+          if (recipientPhone != null) 'p_recipient_phone': recipientPhone,
         },
       );
       final map = Map<String, dynamic>.from(res as Map);

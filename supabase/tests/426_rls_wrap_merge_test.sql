@@ -38,7 +38,7 @@ BEGIN
     ON CONFLICT(id) DO UPDATE SET role=EXCLUDED.role;
   INSERT INTO public.admin_management(admin_id,supervisor_id,is_active) VALUES (ad,ow,true);
   INSERT INTO public.regions(id,code,country_code,name_ar,type,is_active) VALUES (gen_random_uuid(),'426R','EG','426','city',true);
-  INSERT INTO public.admin_region_assignments(admin_id,region_id) SELECT ad, id FROM public.regions WHERE code='426R';
+  INSERT INTO public.admin_region_assignments(admin_id,region_id,scope) SELECT ad, id, 'descendants' FROM public.regions WHERE code='426R';
   INSERT INTO public.admin_permission_grants(admin_id,permission) VALUES (ad,'ORDER_VIEW'),(ad,'ORDER_MANAGE');
   INSERT INTO public.merchants(id,name,owner_user_id,type,status,is_open) VALUES (m1,'426 M1',mo,'restaurant','active',true);
   -- legacy merchant: the merchant ROW id IS the user id (exercises the

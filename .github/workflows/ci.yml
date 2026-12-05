@@ -340,7 +340,7 @@ jobs:
           LOG="$RUNNER_TEMP/pgtap.log"
           # A -f argument that lands after the tee never reaches psql, so that test file
           # silently does not run. Refuse the log if that shape is back in this workflow.
-          if grep -A1 -F '2>&1 | tee' .github/workflows/ci.yml | grep -qE '^[[:space:]]*-f '; then
+          if awk '/tee/ && /pgtap[.]log/ { getline nxt; if (nxt ~ /^[[:space:]]*-f /) print "BAD" }' .github/workflows/ci.yml | grep -q BAD; then
             echo "::error::a -f argument follows the tee in the pgTAP step, so that test file never ran"
             exit 1
           fi

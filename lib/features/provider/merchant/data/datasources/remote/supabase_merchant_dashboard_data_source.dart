@@ -299,6 +299,26 @@ class SupabaseMerchantDashboardDataSource {
     }
   }
 
+  /// 801: the shop's own cancel after it accepted the order. The server
+  /// decides which states allow it, requires a reason, and refuses once a
+  /// captain has accepted, so its code is surfaced as-is for the UI.
+  Future<void> cancelOrder(String orderId, String reason) async {
+    try {
+      final res = await _client.rpc(
+        'merchant_cancel_order',
+        params: {'p_order_id': orderId, 'p_reason': reason},
+      );
+      final ok = res is Map && res['ok'] == true;
+      if (!ok) {
+        final code = res is Map ? res['code'] : null;
+        throw StateError('merchant_cancel_order failed: $code');
+      }
+    } catch (e) {
+      _logger.e('Failed to cancel order', e);
+      rethrow;
+    }
+  }
+
   Future<void> createProduct(
     String merchantId,
     Map<String, dynamic> product,

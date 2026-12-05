@@ -4331,5 +4331,11 @@
   "storeShareCopied": "اتنسخ اللينك",
   "acceptDeliveries": "قبول التوصيلات",
   "acceptingDeliveries": "تقبل التوصيلات الجديدة",
-  "notAcceptingDeliveries": "لا تقبل التوصيلات الجديدة"
+  "notAcceptingDeliveries": "لا تقبل التوصيلات الجديدة",
+  "cancelOrderReason": "سبب الإلغاء",
+  "cancelOrderReasonHint": "مثال: الصنف خلص من المخزن",
+  "cancelOrderReasonRequired": "اكتب سبب الإلغاء الأول",
+  "cancelOrderCaptainAssigned": "الكابتن استلم الطلب خلاص، فمش هينفع يتلغي من هنا. كلم الدعم.",
+  "cancelOrderOutForDelivery": "الطلب في الطريق للعميل، فمش هينفع يتلغي من هنا.",
+  "cancelOrderUseReject": "الطلب لسه مستني قبولك، ارفضه من زرار الرفض."
 }

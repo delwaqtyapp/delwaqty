@@ -91,6 +91,77 @@ class _MerchantOrdersPageState extends ConsumerState<MerchantOrdersPage> {
     super.dispose();
   }
 
+  /// 801: the shop cancels an order it already accepted. The reason is
+  /// required here and on the server, and the server owns the rules: it
+  /// allows confirmed / preparing / ready, refuses an order on its way to
+  /// the customer, and refuses once a captain has accepted because that trip
+  /// costs someone. Its code is shown as it is instead of a generic failure,
+  /// so the shop knows whether to try another route or call support.
+  Future<void> _cancelOrder(BuildContext context, String orderId) async {
+    final l10n = AppLocalizations.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    final controller = TextEditingController();
+    final reason = await showDialog<String>(
+      context: context,
+      builder: (dlgCtx) => AlertDialog(
+        title: Text(l10n.cancelOrder),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          maxLength: 300,
+          maxLines: 2,
+          decoration: InputDecoration(
+            labelText: l10n.cancelOrderReason,
+            hintText: l10n.cancelOrderReasonHint,
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dlgCtx).pop(),
+            child: Text(l10n.no),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(dlgCtx).pop(controller.text.trim()),
+            style: TextButton.styleFrom(
+              foregroundColor: Theme.of(dlgCtx).colorScheme.error,
+            ),
+            child: Text(l10n.yes),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (reason == null) return;
+    if (reason.isEmpty) {
+      messenger.showTrackedSnackBar(
+        SnackBar(content: Text(l10n.cancelOrderReasonRequired)),
+      );
+      return;
+    }
+    messenger.hideCurrentSnackBar();
+    try {
+      await ref
+          .read(merchantDashboardRepositoryProvider)
+          .cancelOrder(orderId, reason);
+      ref.invalidate(_ordersProvider);
+      messenger.showTrackedSnackBar(
+        SnackBar(content: Text(l10n.updatedSuccessfully)),
+      );
+    } catch (e) {
+      final msg = e.toString();
+      final text = msg.contains('CAPTAIN_ASSIGNED')
+          ? l10n.cancelOrderCaptainAssigned
+          : msg.contains('OUT_FOR_DELIVERY')
+          ? l10n.cancelOrderOutForDelivery
+          : msg.contains('REASON_REQUIRED')
+          ? l10n.cancelOrderReasonRequired
+          : msg.contains('USE_REJECT')
+          ? l10n.cancelOrderUseReject
+          : l10n.somethingWentWrong;
+      messenger.showTrackedSnackBar(SnackBar(content: Text(text)));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
@@ -153,6 +224,7 @@ class _MerchantOrdersPageState extends ConsumerState<MerchantOrdersPage> {
                         child: _OrderCard(
                           order: order,
                           dispatching: _dispatchingIds.contains(order.id),
+                          onCancelOrder: () => _cancelOrder(context, order.id),
                           onDispatchDriver: () async {
                             if (_dispatchingIds.contains(order.id)) return;
                             final messenger = ScaffoldMessenger.of(context);
@@ -274,12 +346,17 @@ class _OrderCard extends StatelessWidget {
     required this.order,
     required this.onStatusChanged,
     required this.onDispatchDriver,
+    required this.onCancelOrder,
     this.dispatching = false,
   });
 
   final MerchantOrder order;
   final Function(String) onStatusChanged;
   final VoidCallback onDispatchDriver;
+
+  /// 801: the shop's own cancel after it accepted the order. The page owns
+  /// the reason dialog and the server call.
+  final VoidCallback onCancelOrder;
   final bool dispatching;
 
   Future<void> _callCustomer(String phone) async {
@@ -663,6 +740,20 @@ class _OrderCard extends StatelessWidget {
                       onPressed: () => onStatusChanged('delivered'),
                     ),
                   ],
+                  // 801: a shop that accepted an order and then cannot fill
+                  // it needs a way out. The server allows confirmed,
+                  // preparing and ready, refuses once a captain has accepted,
+                  // and requires a reason.
+                  if (order.status == 'confirmed' ||
+                      order.status == 'accepted' ||
+                      order.status == 'preparing' ||
+                      order.status == 'ready')
+                    _ActionButton(
+                      label: l10n.cancelOrder,
+                      color: theme.colorScheme.error,
+                      outlined: true,
+                      onPressed: onCancelOrder,
+                    ),
                   if (order.status != 'cancelled')
                     _ActionButton(
                       label: l10n.opPaymentsButton,

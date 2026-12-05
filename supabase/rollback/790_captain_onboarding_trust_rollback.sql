@@ -2,8 +2,9 @@
 -- Restores review_driver_application to its 394 body, drops the 790 functions,
 -- triggers, cron job and indexes, and drops the 790 columns (the background
 -- check note/date/by and the ID grace dates are lost; background_check_status
--- itself is a pre-790 column and stays). Existing captains keep accepts_deliveries
--- as the suspension left it: re-enable by hand if any were suspended.
+-- itself is a pre-790 column and stays). Captains the grace job stopped while
+-- their offers were on get them back; a captain who had turned offers off
+-- himself stays off (identity_suspension_offers_on).
 -- RULE: a pin must be computed from a clean apply of the migration, never
 -- copied from the pre-migration body. c_790_md5 is the md5 of the text between
 -- the dollar-quote tags of review_driver_application in 790 (what
@@ -12,7 +13,7 @@
 -- Run as the migration owner (postgres). No top-level BEGIN/COMMIT.
 
 DO $pre$
-DECLARE c_790_md5 constant text := '3c112a8821eb73838d3055f033c3f649';
+DECLARE c_790_md5 constant text := 'b7f04e08fa85b3c8055e79a7ccdd1210';
 BEGIN
  IF md5((SELECT prosrc FROM pg_proc WHERE oid='public.review_driver_application(uuid,boolean,text)'::regprocedure)) <> c_790_md5 THEN
   RAISE EXCEPTION '790 rollback: review_driver_application is not the 790 body; refusing to overwrite a later change';
@@ -101,6 +102,10 @@ DROP TRIGGER IF EXISTS drivers_duplicate_guard_790 ON public.drivers;
 DROP TRIGGER IF EXISTS drivers_identity_guard_790 ON public.drivers;
 DROP FUNCTION IF EXISTS public.drivers_duplicate_guard_790();
 DROP FUNCTION IF EXISTS public.drivers_identity_guard_790();
+-- Now that the guard is gone, offers the grace job stopped go back on, but only
+-- for captains whose offers were on before it stopped them.
+UPDATE public.drivers SET accepts_deliveries=true
+ WHERE identity_suspended_at IS NOT NULL AND coalesce(identity_suspension_offers_on,false);
 DROP FUNCTION IF EXISTS public.enforce_driver_identity_grace();
 DROP FUNCTION IF EXISTS public.admin_driver_duplicates_report();
 DROP FUNCTION IF EXISTS public.admin_driver_application_view(uuid);
@@ -125,5 +130,6 @@ ALTER TABLE public.drivers
   DROP COLUMN IF EXISTS background_check_note,
   DROP COLUMN IF EXISTS identity_grace_until,
   DROP COLUMN IF EXISTS identity_suspended_at,
+  DROP COLUMN IF EXISTS identity_suspension_offers_on,
   DROP COLUMN IF EXISTS rereview_required_at,
   DROP COLUMN IF EXISTS rereview_reason;

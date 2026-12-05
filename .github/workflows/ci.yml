@@ -362,6 +362,7 @@ jobs:
             supabase/tests/830_settlement_sweep_exclude_merchant_owed_test.sql
             supabase/tests/837_shift_float_correction_test.sql
             supabase/tests/849_captain_customer_refused_test.sql
+            supabase/tests/876_admin_multi_role_and_denials_test.sql
             supabase/tests/875_admin_default_permissions_by_level_test.sql
             supabase/tests/875_admin_default_permissions_by_level_test.sql
             supabase/tests/875_admin_default_permissions_by_level_test.sql

@@ -10,6 +10,11 @@
 -- A coupon never changes what the captain owes: his obligation is always the
 -- goods money he actually collected.
 --
+-- The rule the constraint enforces, in words: a merchant-funded coupon MUST
+-- name its shop; a platform-funded coupon MAY name one or may be platform-wide.
+-- The invariant is that a coupon cannot contradict the shop it belongs to, not
+-- that a platform discount is always platform-wide. (Owner ruling 2026-12-05.)
+--
 -- Before this, nothing recorded which of the two a coupon is; merchant_id NULL
 -- was read as "platform". This migration adds the column, keeps it honest with
 -- the shop it belongs to, and drives the settlement off it.
@@ -46,11 +51,13 @@ BEGIN
   END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_constraint
                   WHERE conrelid = 'public.coupons'::regclass AND conname = 'coupons_funded_by_matches_merchant') THEN
-    -- The column cannot contradict the shop it belongs to: a platform coupon
-    -- belongs to no shop, a merchant coupon belongs to one.
+    -- The column cannot contradict the shop it belongs to: a merchant-funded
+    -- coupon must name its shop. A platform-funded coupon may name one (a
+    -- platform discount on a single shop's orders is an ordinary promotion) or
+    -- name none (a platform-wide one). Nothing else is a contradiction.
     ALTER TABLE public.coupons ADD CONSTRAINT coupons_funded_by_matches_merchant
-      CHECK ((funded_by = 'platform' AND merchant_id IS NULL)
-          OR (funded_by = 'merchant' AND merchant_id IS NOT NULL));
+      CHECK ((funded_by = 'merchant' AND merchant_id IS NOT NULL)
+          OR (funded_by = 'platform'));
   END IF;
 END
 $ck_funder$;

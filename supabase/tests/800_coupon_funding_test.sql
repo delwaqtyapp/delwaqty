@@ -137,7 +137,9 @@ BEGIN
 END $do$;
 $t3$, '800 no coupon: the existing path is unchanged');
 
--- t4: the funder can never disagree with the shop it belongs to.
+-- t4: the funder can never disagree with the shop it belongs to. A
+-- merchant-funded coupon must name its shop; a platform-funded one may name
+-- one (a platform discount on a single shop's orders) or none at all.
 SELECT lives_ok($t4$
 DO $do$
 DECLARE
@@ -145,13 +147,10 @@ DECLARE
   m1 uuid := (SELECT v FROM _800_fx WHERE k='m1');
   v_rejected boolean := false;
 BEGIN
-  BEGIN
-    INSERT INTO public.coupons(code,discount_type,discount_value,merchant_id,funded_by,is_active)
-    VALUES ('C800-BAD1','percentage',10,m1,'platform',true);
-  EXCEPTION WHEN check_violation THEN v_rejected := true;
-  END;
-  IF NOT v_rejected THEN
-    RAISE EXCEPTION '800: a platform coupon carrying a merchant_id was accepted';
+  INSERT INTO public.coupons(code,discount_type,discount_value,merchant_id,funded_by,is_active)
+  VALUES ('C800-PSHOP','percentage',10,m1,'platform',true);
+  IF (SELECT funded_by FROM public.coupons WHERE code='C800-PSHOP') <> 'platform' THEN
+    RAISE EXCEPTION '800: a platform-funded coupon for one shop must be accepted and stay platform';
   END IF;
   v_rejected := false;
   BEGIN
@@ -163,7 +162,7 @@ BEGIN
     RAISE EXCEPTION '800: a merchant coupon with no merchant was accepted';
   END IF;
 END $do$;
-$t4$, '800 funded_by and merchant_id cannot disagree');
+$t4$, '800 a merchant-funded coupon needs a shop; a platform-funded one may have one or none');
 
 -- t5: the backfill reads the only signal there was.
 SELECT lives_ok($t5$

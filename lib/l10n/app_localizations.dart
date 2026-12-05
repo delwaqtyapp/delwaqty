@@ -22446,6 +22446,66 @@ abstract class AppLocalizations {
   /// **'Link copied'**
   String get storeShareCopied;
 
+  /// No description provided for @debtPaymentAccounts.
+  ///
+  /// In en, this message translates to:
+  /// **'Debt payment numbers'**
+  String get debtPaymentAccounts;
+
+  /// No description provided for @debtPaymentAccountsHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Pay your debt to any of these numbers and keep the transfer proof.'**
+  String get debtPaymentAccountsHint;
+
+  /// No description provided for @myDebts.
+  ///
+  /// In en, this message translates to:
+  /// **'My debts'**
+  String get myDebts;
+
+  /// No description provided for @noOpenDebts.
+  ///
+  /// In en, this message translates to:
+  /// **'You have no open debts'**
+  String get noOpenDebts;
+
+  /// No description provided for @debtTotalOpen.
+  ///
+  /// In en, this message translates to:
+  /// **'Total open debt'**
+  String get debtTotalOpen;
+
+  /// No description provided for @debtKindGoods.
+  ///
+  /// In en, this message translates to:
+  /// **'Goods amount'**
+  String get debtKindGoods;
+
+  /// No description provided for @debtKindCommission.
+  ///
+  /// In en, this message translates to:
+  /// **'Platform commission'**
+  String get debtKindCommission;
+
+  /// No description provided for @debtKindReversal.
+  ///
+  /// In en, this message translates to:
+  /// **'Reversal'**
+  String get debtKindReversal;
+
+  /// No description provided for @debtOverdue.
+  ///
+  /// In en, this message translates to:
+  /// **'Overdue'**
+  String get debtOverdue;
+
+  /// No description provided for @debtDueOn.
+  ///
+  /// In en, this message translates to:
+  /// **'Due on'**
+  String get debtDueOn;
+
   /// No description provided for @acceptDeliveries.
   ///
   /// In en, this message translates to:

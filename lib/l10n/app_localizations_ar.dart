@@ -11980,6 +11980,37 @@ class AppLocalizationsAr extends AppLocalizations {
   String get storeShareCopied => 'اتنسخ اللينك';
 
   @override
+  String get debtPaymentAccounts => 'أرقام سداد الدين';
+
+  @override
+  String get debtPaymentAccountsHint =>
+      'سدد دينك على أي رقم من دول، واحتفظ بإثبات التحويل.';
+
+  @override
+  String get myDebts => 'ديوني';
+
+  @override
+  String get noOpenDebts => 'لا توجد ديون مستحقة عليك';
+
+  @override
+  String get debtTotalOpen => 'إجمالي الدين المستحق';
+
+  @override
+  String get debtKindGoods => 'ثمن البضاعة';
+
+  @override
+  String get debtKindCommission => 'عمولة المنصة';
+
+  @override
+  String get debtKindReversal => 'قيد عكسي';
+
+  @override
+  String get debtOverdue => 'متأخر';
+
+  @override
+  String get debtDueOn => 'يستحق يوم';
+
+  @override
   String get acceptDeliveries => 'قبول التوصيلات';
 
   @override

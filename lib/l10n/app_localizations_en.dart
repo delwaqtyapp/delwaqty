@@ -12107,6 +12107,37 @@ class AppLocalizationsEn extends AppLocalizations {
   String get storeShareCopied => 'Link copied';
 
   @override
+  String get debtPaymentAccounts => 'Debt payment numbers';
+
+  @override
+  String get debtPaymentAccountsHint =>
+      'Pay your debt to any of these numbers and keep the transfer proof.';
+
+  @override
+  String get myDebts => 'My debts';
+
+  @override
+  String get noOpenDebts => 'You have no open debts';
+
+  @override
+  String get debtTotalOpen => 'Total open debt';
+
+  @override
+  String get debtKindGoods => 'Goods amount';
+
+  @override
+  String get debtKindCommission => 'Platform commission';
+
+  @override
+  String get debtKindReversal => 'Reversal';
+
+  @override
+  String get debtOverdue => 'Overdue';
+
+  @override
+  String get debtDueOn => 'Due on';
+
+  @override
   String get acceptDeliveries => 'Accept deliveries';
 
   @override

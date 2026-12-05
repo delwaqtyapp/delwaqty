@@ -13,6 +13,7 @@ import 'package:delwaqty/features/driver/data/datasources/remote/supabase_driver
 import 'package:delwaqty/features/driver/data/repositories/driver_repository_impl.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/features/driver/presentation/pages/driver_dashboard_page.dart';
+import 'package:delwaqty/features/driver/presentation/pages/driver_debts_page.dart';
 import 'package:delwaqty/features/driver/presentation/pages/driver_earnings_page.dart';
 import 'package:delwaqty/features/driver/presentation/pages/driver_onboarding_page.dart';
 import 'package:delwaqty/features/driver/presentation/pages/vehicle_management_page.dart';
@@ -156,6 +157,10 @@ class DriverModule extends FeatureModule {
     GoRoute(
       path: '/driver/earnings',
       builder: (context, state) => const DriverEarningsPage(),
+    ),
+    GoRoute(
+      path: '/driver/debts',
+      builder: (context, state) => const DriverDebtsPage(),
     ),
     GoRoute(
       path: '/driver/vehicles',

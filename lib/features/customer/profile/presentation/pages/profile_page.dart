@@ -15,6 +15,7 @@ import 'package:delwaqty/features/_shared/roles/my_roles.dart';
 import 'package:delwaqty/domain/usecases/profile/profile_usecases.dart';
 import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
+import 'package:delwaqty/features/customer/commerce/data/referral_api.dart';
 import 'package:delwaqty/features/customer/id_verification/presentation/id_verification_sheet.dart';
 import 'package:delwaqty/features/customer/profile/presentation/pages/edit_profile_page.dart';
 import 'package:delwaqty/features/customer/profile/presentation/widgets/avatar_picker.dart';
@@ -111,6 +112,7 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
                           const SizedBox(height: 18),
                           if (user != null)
                             MyRolesCard(account: accountLoginLabel(user)),
+                          if (user != null) const _InviteCodeCard(),
                           const SizedBox(height: 4),
                           _buildLogoutButton(context, l10n),
                         ],
@@ -939,6 +941,70 @@ class _GuestAvatar extends StatelessWidget {
         Icons.person_outline_rounded,
         size: 60,
         color: AppColors.brandPurple.withValues(alpha: 0.75),
+      ),
+    );
+  }
+}
+
+/// Invite code (727): the user's code plus whether free weekly delivery is
+/// active right now. Silent by design: when the benefit is off the card
+/// shows no reason and no expiry — just the code. Hidden while loading, on
+/// error, and when the status has no code yet.
+class _InviteCodeCard extends ConsumerWidget {
+  const _InviteCodeCard();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final status = ref.watch(referralStatusProvider).asData?.value;
+    if (status == null || status.code.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    final l10n = AppLocalizations.of(context);
+    final cs = context.colorScheme;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 18),
+      child: ProfileSectionCard(
+        title: l10n.referralTitle,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 6),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Directionality(
+                    textDirection: TextDirection.ltr,
+                    child: Text(
+                      status.code,
+                      style: context.textTheme.bodyMedium?.copyWith(
+                        color: cs.primary,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                ),
+                TextButton.icon(
+                  onPressed: () {
+                    Clipboard.setData(ClipboardData(text: status.code));
+                    context.showAppSnackBar(l10n.referralCodeCopied);
+                  },
+                  icon: const Icon(Icons.copy_rounded, size: 18),
+                  label: Text(l10n.referralCopyCode),
+                ),
+              ],
+            ),
+          ),
+          if (status.eligible)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 4, 14, 8),
+              child: Text(
+                l10n.referralFreeDeliveryActive,
+                style: context.textTheme.bodyMedium?.copyWith(
+                  color: cs.primary,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }

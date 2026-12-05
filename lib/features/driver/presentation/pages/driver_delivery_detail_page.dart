@@ -173,7 +173,7 @@ class _DriverDeliveryDetailPageState
     // driver to the hub; previously the page just sat on "completed" and the
     // driver had to back out with no feedback.
     final l10n = AppLocalizations.of(context);
-    // 683 (R4-CAP-10): the amount is the NET the captain actually earned
+    // 763 (R4-CAP-10): the amount is the NET the captain actually earned
     // (fare minus the platform commission), returned by completeDelivery.
     // A zero return means an older server sent neither net nor fare, so
     // fall back to the order's gross fare — never worse than before.

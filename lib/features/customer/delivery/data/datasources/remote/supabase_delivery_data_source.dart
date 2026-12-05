@@ -380,7 +380,7 @@ class SupabaseDeliveryDataSource {
       rethrow;
     }
     final map = _checkRpc(res);
-    // 683 (R4-CAP-10): the RPC now returns the net the captain actually
+    // 763 (R4-CAP-10): the RPC now returns the net the captain actually
     // earned (fare minus the platform commission) as 'net_earnings'.
     // Show the net when present; fall back to the gross fare for an
     // older server that does not send it yet.

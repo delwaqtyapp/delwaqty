@@ -1,11 +1,11 @@
--- Rollback for 683: complete_delivery and complete_delivery_no_code go
+-- Rollback for 763: complete_delivery and complete_delivery_no_code go
 -- back to the pinned live pre-images (614 bodies).
 --
 -- WARNING: after this rollback the completion message shows the gross
 -- fare again (R4-CAP-10 returns): "you earned 15" while the net is
--- 13.95. That is the pre-683 behaviour, restored deliberately.
+-- 13.95. That is the pre-763 behaviour, restored deliberately.
 --
--- Both directions are pinned: the bodies being replaced must be the 683
+-- Both directions are pinned: the bodies being replaced must be the 763
 -- bodies, and the restored bodies must hash back to the live pre-image
 -- md5s — complete_delivery 3ab563a452b91f944ef01189e1be3b59 (len 1495),
 -- complete_delivery_no_code ca9b7090a286177dafd176ef56819917 (len 2217).
@@ -16,8 +16,8 @@ DECLARE
   v_oid_cd oid := 'public.complete_delivery(uuid,uuid,text,numeric,text)'::regprocedure;
   v_oid_cdn oid := 'public.complete_delivery_no_code(uuid,uuid,text,text,numeric)'::regprocedure;
   v_src text;
-  c_683_cd constant text := '123ccb33fb0296007d36f2f03fb3aaf8';
-  c_683_cdn constant text := 'c247c3239cb439fcf23241055a5ba281';
+  c_763_cd constant text := '123ccb33fb0296007d36f2f03fb3aaf8';
+  c_763_cdn constant text := 'c247c3239cb439fcf23241055a5ba281';
   c_pre_cd constant text := '3ab563a452b91f944ef01189e1be3b59';
   c_pre_cdn constant text := 'ca9b7090a286177dafd176ef56819917';
   v_old_cd text := $fn$CREATE OR REPLACE FUNCTION public.complete_delivery(p_ride_id uuid, p_driver_id uuid, p_proof_url text DEFAULT NULL::text, p_final_distance numeric DEFAULT NULL::numeric, p_recipient_otp text DEFAULT NULL::text)
@@ -104,22 +104,22 @@ $body$;
 $fn$;
 BEGIN
   SELECT prosrc INTO v_src FROM pg_proc WHERE oid = v_oid_cd;
-  IF md5(v_src) <> c_683_cd THEN
-    RAISE EXCEPTION '683 rollback aborted: live complete_delivery is not the 683 body';
+  IF md5(v_src) <> c_763_cd THEN
+    RAISE EXCEPTION '763 rollback aborted: live complete_delivery is not the 763 body';
   END IF;
   SELECT prosrc INTO v_src FROM pg_proc WHERE oid = v_oid_cdn;
-  IF md5(v_src) <> c_683_cdn THEN
-    RAISE EXCEPTION '683 rollback aborted: live complete_delivery_no_code is not the 683 body';
+  IF md5(v_src) <> c_763_cdn THEN
+    RAISE EXCEPTION '763 rollback aborted: live complete_delivery_no_code is not the 763 body';
   END IF;
   EXECUTE v_old_cd;
   EXECUTE v_old_cdn;
   SELECT prosrc INTO v_src FROM pg_proc WHERE oid = v_oid_cd;
   IF md5(v_src) <> c_pre_cd THEN
-    RAISE EXCEPTION '683 rollback aborted: restored complete_delivery does not match the pre-image';
+    RAISE EXCEPTION '763 rollback aborted: restored complete_delivery does not match the pre-image';
   END IF;
   SELECT prosrc INTO v_src FROM pg_proc WHERE oid = v_oid_cdn;
   IF md5(v_src) <> c_pre_cdn THEN
-    RAISE EXCEPTION '683 rollback aborted: restored complete_delivery_no_code does not match the pre-image';
+    RAISE EXCEPTION '763 rollback aborted: restored complete_delivery_no_code does not match the pre-image';
   END IF;
 END
 $rollback$;

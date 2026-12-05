@@ -1,4 +1,4 @@
--- 683 (R4-CAP-10): the completion message says what the captain
+-- 763 (R4-CAP-10): the completion message says what the captain
 -- actually earned.
 --
 -- Live hole, proven on prod 2026-12-04 (Round 4, captain team): a
@@ -28,9 +28,9 @@
 --
 -- No top-level BEGIN/COMMIT: the applier owns the transaction.
 -- Apply order: after 681. Rollback:
--- supabase/rollback/683_delivery_net_earnings_rollback.sql.
+-- supabase/rollback/763_delivery_net_earnings_rollback.sql.
 
-DO $pre683$
+DO $pre763$
 DECLARE
   v_cd text;
   v_cdn text;
@@ -38,15 +38,15 @@ BEGIN
   SELECT prosrc INTO v_cd FROM pg_proc
    WHERE oid = 'public.complete_delivery(uuid,uuid,text,numeric,text)'::regprocedure;
   IF md5(v_cd) <> '3ab563a452b91f944ef01189e1be3b59' THEN
-    RAISE EXCEPTION '683 aborted: complete_delivery pre-image md5 mismatch - re-pin from prod';
+    RAISE EXCEPTION '763 aborted: complete_delivery pre-image md5 mismatch - re-pin from prod';
   END IF;
   SELECT prosrc INTO v_cdn FROM pg_proc
    WHERE oid = 'public.complete_delivery_no_code(uuid,uuid,text,text,numeric)'::regprocedure;
   IF md5(v_cdn) <> 'ca9b7090a286177dafd176ef56819917' THEN
-    RAISE EXCEPTION '683 aborted: complete_delivery_no_code pre-image md5 mismatch - re-pin from prod';
+    RAISE EXCEPTION '763 aborted: complete_delivery_no_code pre-image md5 mismatch - re-pin from prod';
   END IF;
 END
-$pre683$;
+$pre763$;
 
 CREATE OR REPLACE FUNCTION public.complete_delivery(p_ride_id uuid, p_driver_id uuid, p_proof_url text DEFAULT NULL::text, p_final_distance numeric DEFAULT NULL::numeric, p_recipient_otp text DEFAULT NULL::text)
  RETURNS jsonb
@@ -78,7 +78,7 @@ BEGIN
  UPDATE public.driver_locations SET ride_id=NULL WHERE driver_id=p_driver_id AND ride_id=p_ride_id;
  INSERT INTO public.trip_events(ride_id,event_type,actor) VALUES(p_ride_id,'delivered','driver');
  PERFORM public._record_delivery_earnings(p_ride_id);
- -- 683: the completion message must show what the captain actually
+ -- 763: the completion message must show what the captain actually
  -- earned, not the gross fare. _record_delivery_earnings just wrote
  -- the net (fare minus the platform commission) as the 'trip' row for
  -- this ride; read it back. When the order-scoped accrual already ran
@@ -136,7 +136,7 @@ BEGIN
   INSERT INTO public.trip_events(ride_id, event_type, actor)
   VALUES (p_ride_id, 'delivered_no_code', 'driver');
   PERFORM public._record_delivery_earnings(p_ride_id);
-  -- 683: same net read as complete_delivery (see the comment there).
+  -- 763: same net read as complete_delivery (see the comment there).
   SELECT amount INTO v_net FROM public.driver_earnings
    WHERE driver_id = p_driver_id AND type = 'trip'
      AND (ride_id = p_ride_id OR order_id = r.order_id)

@@ -23,7 +23,7 @@ abstract interface class DeliveryRepository {
   Future<void> startDelivery(String rideId, String driverId, String otp);
 
   /// Completes the delivery. Returns the NET the captain earned (fare
-  /// minus the platform commission, 683); 0.0 when the server sent
+  /// minus the platform commission, 763); 0.0 when the server sent
   /// neither net nor fare.
   Future<double> completeDelivery(
     String rideId,

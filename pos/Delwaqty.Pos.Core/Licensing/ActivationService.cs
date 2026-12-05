@@ -37,6 +37,14 @@ namespace Delwaqty.Pos.Core.Licensing
         /// is pushed or pulled until the account becomes a merchant.
         /// </summary>
         public bool LocalOnly;
+
+        /// <summary>
+        /// Set when the shop lookup itself failed (refused, unreachable, timed
+        /// out, unreadable). The till then runs local-only the same way, but it
+        /// must say WHY: "not linked yet" and "could not be read" look identical
+        /// on screen otherwise, and the second one is a bug nobody reports.
+        /// </summary>
+        public string ShopLinkError;
     }
 
     /// <summary>

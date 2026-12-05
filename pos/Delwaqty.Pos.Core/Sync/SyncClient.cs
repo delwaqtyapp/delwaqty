@@ -108,6 +108,35 @@ namespace Delwaqty.Pos.Core.Sync
             return RpcAsync("cashier_sync_pull", body + "}");
         }
 
+        // ---- 856 returns. Online only: the till shows the server's answer before cash leaves the drawer.
+
+        public Task<string> SaleReturnable(string merchantId, string saleRef)
+        {
+            return RpcAsync("cashier_sale_returnable",
+                "{\"p_merchant_id\":" + JsonString(merchantId) + ",\"p_sale_ref\":" + JsonString(saleRef) + "}");
+        }
+
+        /// <param name="linesJson">[{"line_index":0,"qty":1}] with each qty as typed, never computed here.</param>
+        public Task<string> ReturnSale(string merchantId, string saleRef, string linesJson, string reason, string clientOpId)
+        {
+            return RpcAsync("cashier_return_sale",
+                "{\"p_merchant_id\":" + JsonString(merchantId) + ",\"p_sale_ref\":" + JsonString(saleRef) +
+                ",\"p_lines\":" + linesJson + ",\"p_reason\":" + JsonString(reason) +
+                ",\"p_client_op_id\":" + JsonString(clientOpId) + "}");
+        }
+
+        public Task<string> ReturnUndo(string merchantId, string returnId, string clientOpId)
+        {
+            return RpcAsync("cashier_return_undo",
+                "{\"p_merchant_id\":" + JsonString(merchantId) + ",\"p_return_id\":" + JsonString(returnId) +
+                ",\"p_client_op_id\":" + JsonString(clientOpId) + "}");
+        }
+
+        public Task<string> ReturnsList(string merchantId)
+        {
+            return RpcAsync("cashier_returns_list", "{\"p_merchant_id\":" + JsonString(merchantId) + "}");
+        }
+
         /// <summary>
         /// Staff roster of this shop (cashier_staff_pull). The server requires a verified
         /// device, so the device id and secret are always sent.
@@ -128,12 +157,16 @@ namespace Delwaqty.Pos.Core.Sync
             return RpcAsync("cashier_register_device", body + "}");
         }
 
-        public Task<string> DailyClose(string merchantId, string shiftId, decimal closingCash)
+        public Task<string> DailyClose(string merchantId, string shiftId, decimal closingCash, decimal? openingFloat = null)
         {
             return RpcAsync("cashier_daily_close",
                 "{\"p_merchant_id\":" + JsonString(merchantId) +
                 ",\"p_shift_id\":" + JsonString(shiftId) +
-                ",\"p_closing_cash\":" + closingCash.ToString(System.Globalization.CultureInfo.InvariantCulture) + DeviceTail() + "}");
+                ",\"p_closing_cash\":" + closingCash.ToString(System.Globalization.CultureInfo.InvariantCulture) +
+                (openingFloat.HasValue
+                    ? ",\"p_opening_float\":" + openingFloat.Value.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                    : "") +
+                DeviceTail() + "}");
         }
 
         /// <summary>
@@ -303,25 +336,6 @@ namespace Delwaqty.Pos.Core.Sync
             var parts = path.Split('/');
             for (var i = 0; i < parts.Length; i++) parts[i] = Uri.EscapeDataString(parts[i]);
             return string.Join("/", parts);
-        }
-
-        /// <summary>PostgREST read (GET). Returns the raw JSON body.</summary>
-        public async Task<string> RestGetAsync(string pathAndQuery)
-        {
-            using (var req = new HttpRequestMessage(HttpMethod.Get, _baseUrl + "/rest/v1/" + pathAndQuery))
-            {
-                req.Headers.Add("apikey", _anonKey);
-                if (AccessToken != null)
-                    req.Headers.Authorization =
-                        new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", AccessToken);
-                using (var res = await _http.SendAsync(req).ConfigureAwait(false))
-                {
-                    var text = await res.Content.ReadAsStringAsync().ConfigureAwait(false);
-                    if (!res.IsSuccessStatusCode)
-                        throw new InvalidOperationException("GET " + pathAndQuery + " failed: " + (int)res.StatusCode + " " + text);
-                    return text;
-                }
-            }
         }
 
         /// <summary>PostgREST insert/update. Returns the representation when prefer is return=representation.</summary>

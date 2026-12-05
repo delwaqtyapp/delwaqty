@@ -1,3 +1,4 @@
+import 'package:delwaqty/features/insurance/presentation/pages/insurance_wallet_pages.dart';
 import 'package:delwaqty/features/driver/presentation/pages/driver_direct_orders_page.dart';
 import 'package:delwaqty/features/driver/presentation/pages/driver_delivery_hub_page.dart';
 import 'package:flutter/material.dart';
@@ -234,6 +235,10 @@ class DriverFinancialNavModule extends FeatureModule {
             GoRoute(
               path: 'topup',
               builder: (context, state) => const DriverTopupRequestPage(),
+            ),
+            GoRoute(
+              path: 'insurance',
+              builder: (context, state) => const DriverInsurancePage(),
             ),
           ],
         ),

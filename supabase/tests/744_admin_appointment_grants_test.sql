@@ -149,11 +149,11 @@ BEGIN
     (r1v,'T744-1V','village','اختبار ١ق',r1c),
     (r2,'T744-2','governorate','اختبار ٢',r0),
     (r2c,'T744-2C','markaz','اختبار ٢ج',r2);
-  INSERT INTO public.admin_region_assignments(admin_id,region_id,created_by) VALUES
-    (c1,r1,o),
-    (g1,r1,o),(g2,r1,o),(g3,r1,o),(g4,r1,o),(g5,r1,o),(g6,r1,o),
-    (s1,r1c,o),(s2,r1c,o),(s3,r1c,o),(s4,r1c,o),
-    (s5,r1c,o),(s6,r1c,o),(s7,r1c,o),(s8,r1c,o),(s9,r1c,o);
+  INSERT INTO public.admin_region_assignments(admin_id,region_id,created_by,scope) VALUES
+    (c1,r1,o,'descendants'),
+    (g1,r1,o,'descendants'),(g2,r1,o,'descendants'),(g3,r1,o,'descendants'),(g4,r1,o,'descendants'),(g5,r1,o,'descendants'),(g6,r1,o,'descendants'),
+    (s1,r1c,o,'descendants'),(s2,r1c,o,'descendants'),(s3,r1c,o,'descendants'),(s4,r1c,o,'descendants'),
+    (s5,r1c,o,'descendants'),(s6,r1c,o,'descendants'),(s7,r1c,o,'descendants'),(s8,r1c,o,'descendants'),(s9,r1c,o,'descendants');
   -- Explicit permission seeds (direct inserts, as in 603/649 fixtures).
   -- Each grantor holds ORDER_VIEW + MEMBER_VIEW scoped to r1 (which covers
   -- r1c via _region_within); c1 holds unscoped ADMIN_CREATE.

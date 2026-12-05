@@ -1,4 +1,5 @@
 import 'package:delwaqty/features/customer/delivery/domain/entities/cash_collection.dart';
+import 'package:delwaqty/features/customer/delivery/domain/entities/customer_refused_result.dart';
 import 'package:delwaqty/features/customer/delivery/domain/entities/delivery_order.dart';
 import 'package:delwaqty/features/customer/delivery/domain/entities/merchant_profile.dart';
 import 'package:delwaqty/features/customer/delivery/domain/entities/driver_capability.dart';
@@ -31,6 +32,12 @@ abstract interface class DeliveryRepository {
   Future<void> cancelDelivery(String rideId, {String? reason, bool byDriver});
 
   Future<void> reportIncident(String rideId, String kind, {String? note});
+
+  /// The captain reports at the door that the customer refused the delivery.
+  Future<CustomerRefusedResult> reportCustomerRefused(
+    String orderId, {
+    String? note,
+  });
 
   Future<DeliveryPricingModel> getDeliveryPricing(String serviceType);
   Future<Map<String, dynamic>> estimateDeliveryFee(

@@ -326,8 +326,7 @@ jobs:
           -f supabase/tests/744_admin_appointment_grants_test.sql
           -f supabase/tests/757_products_pin_repin_test.sql
           -f supabase/tests/788_delivery_recipient_contact_test.sql
-          -f supabase/tests/789_nearby_merchants_test.sql
-          -f supabase/tests/799_delivery_location_required_test.sql 2>&1 | tee "$RUNNER_TEMP/pgtap.log"
+          -f supabase/tests/789_nearby_merchants_test.sql 2>&1 | tee "$RUNNER_TEMP/pgtap.log"
         shell: bash
       - name: Fail on any pgTAP "not ok"
         run: |

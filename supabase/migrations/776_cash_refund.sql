@@ -155,6 +155,23 @@ END;
 $function$;
 REVOKE ALL ON FUNCTION public._refund_credit_customer(uuid, uuid, numeric, uuid) FROM PUBLIC, anon, authenticated;
 
+-- ─── 5b. a merchant that no longer exists ─────────────────────────────────
+-- The customer is still paid. The shortfall is then a platform loss, not a
+-- debt owed to an id with no owner: it is recorded here, with its own kind,
+-- and shown in a report so nobody chases a ghost and nobody quietly eats it.
+CREATE TABLE IF NOT EXISTS public.platform_refund_losses (
+  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  order_id uuid,
+  merchant_id uuid,
+  amount numeric(12,2) NOT NULL CHECK (amount > 0),
+  note text,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS platform_refund_losses_created_idx
+  ON public.platform_refund_losses (created_at DESC);
+REVOKE ALL ON TABLE public.platform_refund_losses FROM PUBLIC, anon, authenticated;
+ALTER TABLE public.platform_refund_losses ENABLE ROW LEVEL SECURITY;
+
 -- ─── 6. take it out of the merchant's goods cash ──────────────────────────
 -- Debits what the balance can carry down to the floor and records the rest as
 -- owed. Never blocks a refund the owner approved.
@@ -168,6 +185,14 @@ DECLARE v_bal numeric; v_owed numeric; v_floor numeric; v_limit numeric;
 BEGIN
   IF p_merchant IS NULL OR p_amount IS NULL OR p_amount <= 0 THEN
     RETURN jsonb_build_object('ok', false, 'code', 'INVALID_AMOUNT');
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.merchants WHERE id = p_merchant) THEN
+    INSERT INTO public.platform_refund_losses (order_id, merchant_id, amount, note)
+    VALUES (p_order, p_merchant, p_amount, public._749_clean_text(p_reason));
+    PERFORM public.write_audit('PLATFORM_REFUND_LOSS', 'orders', p_order::text,
+      jsonb_build_object('amount', p_amount, 'merchant_id', p_merchant, 'reason', p_reason));
+    RETURN jsonb_build_object('ok', true, 'debited', 0, 'owed', 0,
+                              'platform_loss', p_amount, 'balance', NULL);
   END IF;
   SELECT COALESCE(merchant_cash_negative_limit, 500) INTO v_limit FROM public.platform_settings LIMIT 1;
   SELECT COALESCE(merchant_cash_warn_threshold, -200) INTO v_warn FROM public.platform_settings LIMIT 1;
@@ -589,3 +614,151 @@ BEGIN
   END IF;
 END
 $post$;
+
+-- ─── 14. the platform's refund loss, visible ──────────────────────────────
+CREATE OR REPLACE FUNCTION public.admin_platform_refund_losses(p_from date DEFAULT NULL, p_to date DEFAULT NULL)
+ RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER
+ SET search_path TO 'public','pg_temp'
+AS $function$
+DECLARE v_uid uuid := auth.uid(); v_from timestamptz; v_to timestamptz;
+BEGIN
+  IF v_uid IS NULL OR NOT public.has_financial_permission(v_uid, 'review_refund') THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN');
+  END IF;
+  v_from := COALESCE(p_from, (now() AT TIME ZONE 'Africa/Cairo')::date - 30)::timestamp AT TIME ZONE 'Africa/Cairo';
+  v_to := (COALESCE(p_to, (now() AT TIME ZONE 'Africa/Cairo')::date) + 1)::timestamp AT TIME ZONE 'Africa/Cairo';
+  RETURN jsonb_build_object('ok', true, 'code', 'OK',
+    'total', COALESCE((SELECT sum(amount) FROM public.platform_refund_losses
+                        WHERE created_at >= v_from AND created_at < v_to), 0),
+    'count', COALESCE((SELECT count(*) FROM public.platform_refund_losses
+                        WHERE created_at >= v_from AND created_at < v_to), 0),
+    'rows', COALESCE((SELECT jsonb_agg(jsonb_build_object(
+                        'id', l.id, 'order_id', l.order_id, 'merchant_id', l.merchant_id,
+                        'amount', l.amount, 'note', l.note, 'created_at', l.created_at) ORDER BY l.created_at)
+                        FROM public.platform_refund_losses l
+                       WHERE l.created_at >= v_from AND l.created_at < v_to), '[]'::jsonb));
+END;
+$function$;
+REVOKE ALL ON FUNCTION public.admin_platform_refund_losses(date, date) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.admin_platform_refund_losses(date, date) TO authenticated;
+
+-- ─── 15. the statement shows the refund and the reversal ──────────────────
+-- Owner point 4: a refund is its own line and a negative, a reversed
+-- commission reads as reversed instead of as an order with no commission, and
+-- the goods-cash ledger is in the statement so a merchant can reconcile it
+-- against their own order book.
+CREATE OR REPLACE FUNCTION public.merchant_statement(p_merchant_id uuid, p_from date, p_to date)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_uid uuid := auth.uid();
+  v_from timestamptz;
+  v_to timestamptz;
+  v_rows jsonb;
+  v_tot jsonb;
+  v_pay jsonb;
+  v_led jsonb;
+  v_cash jsonb;
+  v_cash_bal numeric;
+  v_cash_owed numeric;
+BEGIN
+  IF v_uid IS NULL THEN RAISE EXCEPTION 'UNAUTHENTICATED' USING ERRCODE = '28000'; END IF;
+  IF p_from IS NULL OR p_to IS NULL OR p_to < p_from OR p_to - p_from > 366 THEN
+    RAISE EXCEPTION 'INVALID_RANGE';
+  END IF;
+  IF NOT (public._is_merchant_owner_only(p_merchant_id)
+          OR (public.admin_has_permission('FINANCIAL_VIEW')
+              AND public._admin_write_scope(public._merchant_region_id(p_merchant_id)))) THEN
+    RAISE EXCEPTION 'FORBIDDEN';
+  END IF;
+  v_from := p_from::timestamp AT TIME ZONE 'Africa/Cairo';
+  v_to := (p_to + 1)::timestamp AT TIME ZONE 'Africa/Cairo';
+
+  WITH base AS (
+    SELECT o.id, o.created_at, o.payment_method, o.payment_status,
+           COALESCE(c.gross_amount, o.subtotal, 0) AS goods, COALESCE(o.delivery_fee, 0) AS delivery_fee,
+           c.commission_amount, c.net_amount, c.status AS commission_status,
+           (o.payment_status = 'refunded') AS refunded,
+           COALESCE(rf.amount, 0) AS refunded_amount
+      FROM public.orders o
+      LEFT JOIN LATERAL (SELECT pc.* FROM public.platform_commissions pc
+                          WHERE pc.reference_type = 'order' AND pc.reference_id = o.id
+                          ORDER BY pc.created_at DESC LIMIT 1) c ON true
+      LEFT JOIN LATERAL (SELECT COALESCE(sum(rr.approved_amount), 0) AS amount
+                           FROM public.refund_requests rr
+                          WHERE rr.order_id = o.id AND rr.status = 'approved') rf ON true
+     WHERE o.merchant_id = p_merchant_id AND o.status = 'delivered'
+       AND o.created_at >= v_from AND o.created_at < v_to
+  )
+  SELECT COALESCE((SELECT jsonb_agg(jsonb_build_object(
+                     'order_id', b.id, 'date', b.created_at, 'payment_method', b.payment_method,
+                     'goods', b.goods, 'delivery_fee', b.delivery_fee,
+                     'commission', b.commission_amount, 'net', b.net_amount,
+                     'commission_status', COALESCE(b.commission_status, 'pending'),
+                     'refunded', b.refunded,
+                     'refund', CASE WHEN b.refunded_amount > 0 THEN -b.refunded_amount ELSE 0 END)
+                     ORDER BY b.created_at, b.id)
+                     FROM (SELECT * FROM base ORDER BY created_at, id LIMIT 2000) b), '[]'::jsonb),
+         jsonb_build_object('orders', (SELECT count(*) FROM base WHERE NOT refunded),
+                            'goods', (SELECT COALESCE(sum(goods), 0) FROM base WHERE NOT refunded),
+                            'delivery_fee', (SELECT COALESCE(sum(delivery_fee), 0) FROM base WHERE NOT refunded),
+                            'commission', (SELECT COALESCE(sum(commission_amount), 0) FROM base
+                                            WHERE NOT refunded AND COALESCE(commission_status, '') <> 'reversed'),
+                            'net', (SELECT COALESCE(sum(net_amount), 0) FROM base
+                                     WHERE NOT refunded AND COALESCE(commission_status, '') <> 'reversed'),
+                            'orders_without_commission', (SELECT count(*) FROM base
+                                                           WHERE NOT refunded AND commission_amount IS NULL),
+                            'refunded_orders', (SELECT count(*) FROM base WHERE refunded),
+                            'refunds', (SELECT COALESCE(sum(-refunded_amount), 0) FROM base WHERE refunded_amount > 0),
+                            'commission_reversed', (SELECT COALESCE(sum(commission_amount), 0) FROM base
+                                                     WHERE commission_status = 'reversed'),
+                            'net_after_refunds', (SELECT COALESCE(sum(net_amount), 0) FROM base
+                                                   WHERE NOT refunded AND COALESCE(commission_status, '') <> 'reversed')
+                                                 - (SELECT COALESCE(sum(refunded_amount), 0) FROM base),
+                            'truncated', (SELECT count(*) > 2000 FROM base))
+    INTO v_rows, v_tot;
+
+  SELECT COALESCE(jsonb_agg(jsonb_build_object('id', r.id, 'amount', r.amount, 'status', r.status, 'created_at', r.created_at)
+                            ORDER BY r.created_at), '[]'::jsonb)
+    INTO v_pay FROM public.merchant_payout_requests r
+   WHERE r.merchant_id = p_merchant_id AND r.created_at >= v_from AND r.created_at < v_to;
+  SELECT COALESCE(jsonb_agg(jsonb_build_object('id', l.id, 'order_id', l.order_id, 'entry_type', l.entry_type,
+                            'amount', l.amount, 'description', l.description, 'created_at', l.created_at)
+                            ORDER BY l.created_at), '[]'::jsonb)
+    INTO v_led FROM public.merchant_ledger l
+   WHERE l.merchant_id = p_merchant_id AND l.created_at >= v_from AND l.created_at < v_to;
+
+  -- The goods-cash side: refunds, what is still owed, coupon credits, payouts.
+  SELECT COALESCE(jsonb_agg(jsonb_build_object('id', cl.id, 'kind', cl.kind, 'order_id', cl.order_id,
+                            'amount', cl.amount, 'balance_after', cl.balance_after,
+                            'reason', cl.reason, 'created_at', cl.created_at) ORDER BY cl.created_at), '[]'::jsonb)
+    INTO v_cash FROM public.merchant_cash_ledger cl
+   WHERE cl.merchant_id = p_merchant_id AND cl.created_at >= v_from AND cl.created_at < v_to;
+  SELECT COALESCE(balance, 0), COALESCE(owed, 0) INTO v_cash_bal, v_cash_owed
+    FROM public.merchant_cash_balances WHERE merchant_id = p_merchant_id;
+
+  RETURN jsonb_build_object('merchant_id', p_merchant_id, 'from', p_from, 'to', p_to, 'currency', 'EGP',
+                            'kind', 'sales_report', 'orders', v_rows, 'totals', v_tot,
+                            'payout_requests', v_pay, 'ledger_entries', v_led,
+                            'cash_entries', v_cash,
+                            'cash_balance', COALESCE(v_cash_bal, 0),
+                            'cash_owed', COALESCE(v_cash_owed, 0));
+END;
+$function$;
+REVOKE ALL ON FUNCTION public.merchant_statement(uuid, date, date) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.merchant_statement(uuid, date, date) TO authenticated;
+
+DO $post2$
+BEGIN
+  IF position('cash_owed' in pg_get_functiondef('public.merchant_statement(uuid,date,date)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '776 postcheck: merchant_statement does not carry the cash side';
+  END IF;
+  IF position('commission_reversed' in pg_get_functiondef('public.merchant_statement(uuid,date,date)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '776 postcheck: merchant_statement hides reversed commission';
+  END IF;
+END
+$post2$;

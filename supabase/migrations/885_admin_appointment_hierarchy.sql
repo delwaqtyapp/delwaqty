@@ -7,11 +7,16 @@
 -- owner before they reach the legacy body. The owner's rule for the admin
 -- hierarchy is top-down: an admin appoints beneath himself, never above himself
 -- and never sideways. Today that rule is not implemented anywhere, and the
--- ADMIN_ASSIGN code that 651 lists gates nothing at all.
+-- ADMIN_ASSIGN code that 651 lists gates nothing at all. 885 does not reach for
+-- it: the gate asks the code the action's own exec demands, so one action needs
+-- one grant.
 --
 -- WHAT. One gate, called by all seven wrappers in place of the owner-only check:
---   * nobody signed in, or an admin without ADMIN_ASSIGN covering the target
---     region: 'APPOINT_NO_PERMISSION' (42501);
+--   * nobody signed in, or an admin without the action's own code - ADMIN_CREATE,
+--     ADMIN_REGION_ASSIGN or ADMIN_ROLE_ASSIGN, the same code 658 already demands
+--     inside the exec body - : 'APPOINT_NO_PERMISSION' (42501). One code per
+--     action: a second, coarser "may appoint" code would let the panel grant a
+--     permission that still refuses the action for a reason nobody can see;
 --   * a target whose level is not strictly below the actor's: 'APPOINT_NOT_BELOW'
 --     (P0001) - this covers sideways and upward in one refusal, because both are
 --     "not below";
@@ -23,7 +28,8 @@
 -- the target level and the region, before the legacy body runs.
 --
 -- WHO CAN REACH IT, BEFORE AND AFTER. Before: only the owner could call any of
--- these seven. After: the owner, plus an admin who holds ADMIN_ASSIGN, whose own
+-- these seven. After: the owner, plus an admin who holds the action's own code,
+-- whose own
 -- level is strictly above the target's, whose region scope covers the target's,
 -- AND whom the legacy body already accepts as the target's supervisor
 -- (_admin_exec_region and its siblings keep their own tree rule: actor is owner
@@ -113,7 +119,7 @@ GRANT EXECUTE ON FUNCTION public._region_level(uuid) TO service_role;
 -- ----------------------------------------------------------------- the gate --
 
 CREATE OR REPLACE FUNCTION public._assert_may_appoint(
-  p_actor uuid, p_target uuid, p_target_level text, p_region uuid)
+  p_actor uuid, p_target uuid, p_target_level text, p_region uuid, p_permission text)
  RETURNS void
  LANGUAGE plpgsql
  SECURITY DEFINER
@@ -132,10 +138,11 @@ BEGIN
                          'by', 'owner'));
     RETURN;
   END IF;
-  -- Asked without a region on purpose: has_permission() applies _region_in_scope
-  -- itself, so passing the region here would turn every out-of-region attempt
-  -- into APPOINT_NO_PERMISSION and APPOINT_OUTSIDE_REGION could never fire.
-  IF NOT public.has_permission('ADMIN_ASSIGN', NULL) THEN
+  -- The action's own code, asked without a region on purpose: has_permission()
+  -- applies _region_in_scope itself, so passing the region here would turn every
+  -- out-of-region attempt into APPOINT_NO_PERMISSION and APPOINT_OUTSIDE_REGION
+  -- could never fire.
+  IF NOT public.has_permission(p_permission, NULL) THEN
     RAISE EXCEPTION 'APPOINT_NO_PERMISSION' USING ERRCODE = '42501';
   END IF;
   v_actor_level := public._admin_level_uid(p_actor);
@@ -152,8 +159,8 @@ BEGIN
                        'by', 'admin', 'actor_level', v_actor_level));
 END
 $f$;
-REVOKE ALL ON FUNCTION public._assert_may_appoint(uuid, uuid, text, uuid) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public._assert_may_appoint(uuid, uuid, text, uuid) TO service_role;
+REVOKE ALL ON FUNCTION public._assert_may_appoint(uuid, uuid, text, uuid, text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public._assert_may_appoint(uuid, uuid, text, uuid, text) TO service_role;
 
 -- ------------------------------------------------------- the seven wrappers --
 -- Each keeps its body and its legacy call; only the guard changes, and it is
@@ -175,25 +182,25 @@ BEGIN
     RAISE EXCEPTION 'APPOINT_NO_PERMISSION' USING ERRCODE = '42501';
   END IF;
   PERFORM public._assert_may_appoint(auth.uid(), p_user_id,
-    public._region_level(p_region_id), p_region_id);$q$),
+    public._region_level(p_region_id), p_region_id, 'ADMIN_CREATE');$q$),
       ('public.admin_promote_and_configure_member(uuid,text,uuid,text[])',
        $q$  IF auth.uid() IS NULL THEN
     RAISE EXCEPTION 'APPOINT_NO_PERMISSION' USING ERRCODE = '42501';
   END IF;
   PERFORM public._assert_may_appoint(auth.uid(), p_member_id,
-    public._region_level(p_region_id), p_region_id);$q$),
+    public._region_level(p_region_id), p_region_id, 'ADMIN_CREATE');$q$),
       ('public.admin_assign_region_by_id(text,uuid,text)',
        $q$  IF auth.uid() IS NULL THEN
     RAISE EXCEPTION 'APPOINT_NO_PERMISSION' USING ERRCODE = '42501';
   END IF;
   PERFORM public._assert_may_appoint(auth.uid(), NULL,
-    public._region_level(p_region_id), p_region_id);$q$),
+    public._region_level(p_region_id), p_region_id, 'ADMIN_REGION_ASSIGN');$q$),
       ('public.assign_admin_region(uuid,uuid,text)',
        $q$  IF auth.uid() IS NULL THEN
     RAISE EXCEPTION 'APPOINT_NO_PERMISSION' USING ERRCODE = '42501';
   END IF;
   PERFORM public._assert_may_appoint(auth.uid(), p_admin_id,
-    public._region_level(p_region_id), p_region_id);$q$),
+    public._region_level(p_region_id), p_region_id, 'ADMIN_REGION_ASSIGN');$q$),
       ('public.assign_admin_region(text,text,text)',
        $q$  IF auth.uid() IS NULL THEN
     RAISE EXCEPTION 'APPOINT_NO_PERMISSION' USING ERRCODE = '42501';
@@ -202,7 +209,8 @@ BEGIN
     public._region_level((SELECT r.id FROM public.regions r
                            WHERE r.code = p_region OR r.name_ar = p_region LIMIT 1)),
     (SELECT r.id FROM public.regions r
-      WHERE r.code = p_region OR r.name_ar = p_region LIMIT 1));$q$),
+      WHERE r.code = p_region OR r.name_ar = p_region LIMIT 1),
+    'ADMIN_REGION_ASSIGN');$q$),
       ('public.admin_set_user_role(uuid,text)',
        $q$  IF auth.uid() IS NULL THEN
     RAISE EXCEPTION 'APPOINT_NO_PERMISSION' USING ERRCODE = '42501';
@@ -210,7 +218,8 @@ BEGIN
   PERFORM public._assert_may_appoint(auth.uid(), p_user_id,
     public._admin_level_uid(p_user_id),
     (SELECT a.region_id FROM public.admin_region_assignments a
-      WHERE a.admin_id = p_user_id ORDER BY a.region_id LIMIT 1));$q$),
+      WHERE a.admin_id = p_user_id ORDER BY a.region_id LIMIT 1),
+    'ADMIN_ROLE_ASSIGN');$q$),
       ('public.admin_apply_role_template(uuid,text,text)',
        $q$  IF auth.uid() IS NULL THEN
     RAISE EXCEPTION 'APPOINT_NO_PERMISSION' USING ERRCODE = '42501';
@@ -218,7 +227,8 @@ BEGIN
   PERFORM public._assert_may_appoint(auth.uid(), p_admin_id,
     public._admin_level_uid(p_admin_id),
     (SELECT a.region_id FROM public.admin_region_assignments a
-      WHERE a.admin_id = p_admin_id ORDER BY a.region_id LIMIT 1));$q$)
+      WHERE a.admin_id = p_admin_id ORDER BY a.region_id LIMIT 1),
+    'ADMIN_ROLE_ASSIGN');$q$)
     ) AS t(sig, repl)
   LOOP
     v_def := pg_get_functiondef(r.sig::regprocedure);

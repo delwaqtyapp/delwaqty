@@ -82,8 +82,10 @@ BEGIN
     (vl, v1, o, 'descendants'),  (ng, gz1, o, 'descendants'),
     (t1, c1, o, 'self'), (t2, c2, o, 'self'), (t3, c2, o, 'self');
 
+  -- one code per action: the code each wrapper's own exec demands
   INSERT INTO public.admin_permission_grants(admin_id, permission, granted_by) VALUES
-    (gz, 'ADMIN_ASSIGN', o), (cx, 'ADMIN_ASSIGN', o), (vl, 'ADMIN_ASSIGN', o);
+    (gz, 'ADMIN_REGION_ASSIGN', o), (cx, 'ADMIN_REGION_ASSIGN', o),
+    (vl, 'ADMIN_REGION_ASSIGN', o), (vl, 'ADMIN_CREATE', o);
 
   -- 1. no permission: an admin without ADMIN_ASSIGN cannot appoint anyone
   PERFORM pg_temp.as_uid(ng);
@@ -158,6 +160,14 @@ BEGIN
               WHERE a.admin_id = t1 AND a.region_id = v1) THEN
     RAISE EXCEPTION '885 not my subordinate: a refused appointment must not write the assignment';
   END IF;
+
+  -- 9. the gate asks the action's own code, not a generic one: cx holds
+  --    ADMIN_REGION_ASSIGN and still cannot create an admin.
+  PERFORM pg_temp.as_uid(cx);
+  PERFORM pg_temp.must_fail(
+    'SELECT public.create_admin_account('||quote_literal(t1::text)||'::uuid, NULL, '
+      ||quote_literal(v1::text)||'::uuid, ''self'')',
+    '885 wrong code', '42501', 'APPOINT_NO_PERMISSION');
 
   RAISE NOTICE '885 appointment hierarchy: all assertions passed';
 END $$;

@@ -251,10 +251,10 @@ BEGIN
   IF v_left IS NOT NULL THEN
     RAISE EXCEPTION '885 rollback refused: these functions still call the 885 helpers, so nothing was dropped: %', v_left;
   END IF;
-  EXECUTE 'DROP FUNCTION IF EXISTS public._assert_may_appoint(uuid,uuid,text,uuid)';
+  EXECUTE 'DROP FUNCTION IF EXISTS public._assert_may_appoint(uuid,uuid,text,uuid,text)';
   EXECUTE 'DROP FUNCTION IF EXISTS public._region_level(uuid)';
   EXECUTE 'DROP FUNCTION IF EXISTS public._admin_level_rank(text)';
-  IF to_regprocedure('public._assert_may_appoint(uuid,uuid,text,uuid)') IS NOT NULL THEN
+  IF to_regprocedure('public._assert_may_appoint(uuid,uuid,text,uuid,text)') IS NOT NULL THEN
     RAISE EXCEPTION '885 rollback postcheck: the gate is still present';
   END IF;
 END $r885z$;

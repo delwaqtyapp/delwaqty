@@ -191,8 +191,9 @@ DECLARE
     'owner_review_driver_insurance_topup',
     'admin_review_driver_insurance_withdraw',
     'admin_settle_from_insurance',
-    -- Remittance extension (§4a)
+    -- Remittance extension (§4a): the request and the merchant's grant
     'driver_request_remittance_extension',
+    'merchant_grant_remittance_extension',
     -- Tips (§4e)
     'driver_record_tip',
     -- Trip-start QR + liability (§4s/§4t)
@@ -1060,7 +1061,7 @@ BEGIN
       '_driver_insurance_release', '_driver_insurance_consume',
       'driver_insurance_topup_request', 'owner_review_driver_insurance_topup',
       'admin_review_driver_insurance_withdraw',
-      'driver_request_remittance_extension', 'driver_record_tip',
+      'driver_request_remittance_extension', 'merchant_grant_remittance_extension', 'driver_record_tip',
       'merchant_create_trip_token', 'captain_confirm_trip_start',
       'admin_settle_customer_refusal', '_749_trip_token_ok',
       '_749_no_scan_penalty', '_749_no_scan_penalty_for_ride',

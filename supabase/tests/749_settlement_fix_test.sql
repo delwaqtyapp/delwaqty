@@ -176,49 +176,79 @@ IF EXISTS (SELECT 1 FROM public.driver_obligations WHERE order_id=o AND kind='co
   RAISE EXCEPTION '§4e: no commission obligation row may be created';
 END IF;
 
--- ══════════ §4a — +30 min extension once per day; 2nd same day rejected;
---   overdue obligation cannot be extended ══════════
+-- ══════════ §4a — the extension belongs to the merchant: the captain asks,
+--   the request moves nothing, the merchant grants exactly +60 minutes; one
+--   request per Cairo day; an overdue obligation can be neither asked for nor
+--   granted ══════════
 PERFORM set_config('request.jwt.claim.sub',du::text,true);
 PERFORM set_config('role','authenticated',true);
-PERFORM public.driver_request_remittance_extension(ob);
+v := public.driver_request_remittance_extension(ob);
 PERFORM set_config('role','none',true);
-IF (SELECT due_at FROM public.driver_obligations WHERE id=ob) <> v_ts + interval '30 minutes' THEN
-  RAISE EXCEPTION '§4a: extension must move due_at +30 min, got %',
+IF v->>'ok' IS DISTINCT FROM 'true' THEN
+  RAISE EXCEPTION '§4a: the captain must be able to ask, got %', v::text;
+END IF;
+IF (SELECT due_at FROM public.driver_obligations WHERE id=ob) <> v_ts THEN
+  RAISE EXCEPTION '§4a: a request must NOT move due_at, got %',
     (SELECT due_at FROM public.driver_obligations WHERE id=ob);
 END IF;
 IF (SELECT count(*) FROM public.driver_remittance_extensions
-     WHERE driver_id=d1 AND obligation_id=ob) <> 1 THEN
-  RAISE EXCEPTION '§4a: extension must be recorded in driver_remittance_extensions';
+     WHERE driver_id=d1 AND obligation_id=ob AND granted_at IS NULL) <> 1 THEN
+  RAISE EXCEPTION '§4a: the request must be recorded as pending';
 END IF;
-v_rejected := false;
+-- a second request the same Cairo day is refused and records nothing new
 PERFORM set_config('request.jwt.claim.sub',du::text,true);
 PERFORM set_config('role','authenticated',true);
-BEGIN
-  PERFORM public.driver_request_remittance_extension(ob);
-EXCEPTION WHEN OTHERS THEN v_rejected := true;
-END;
+v := public.driver_request_remittance_extension(ob);
 PERFORM set_config('role','none',true);
-IF NOT v_rejected AND (SELECT count(*) FROM public.driver_remittance_extensions
-    WHERE driver_id=d1 AND obligation_id=ob) <> 1 THEN
-  RAISE EXCEPTION '§4a: second extension same day must be rejected';
+IF v->>'code' IS DISTINCT FROM 'EXTENSION_ALREADY_REQUESTED_TODAY' THEN
+  RAISE EXCEPTION '§4a: a second request same day must be refused, got %', v::text;
 END IF;
--- (no exception required: the extension-count state check above is the
--- assertion — a jsonb-error rejection without a raise is also acceptable)
--- overdue obligation: move due into the past, extension must be rejected
+IF (SELECT count(*) FROM public.driver_remittance_extensions WHERE driver_id=d1) <> 1 THEN
+  RAISE EXCEPTION '§4a: a refused request must record nothing';
+END IF;
+-- the merchant grants: exactly one hour, stamped
+PERFORM set_config('request.jwt.claim.sub',mu::text,true);
+PERFORM set_config('role','authenticated',true);
+v := public.merchant_grant_remittance_extension(ob);
+PERFORM set_config('role','none',true);
+IF v->>'ok' IS DISTINCT FROM 'true' THEN
+  RAISE EXCEPTION '§4a: the merchant must be able to grant, got %', v::text;
+END IF;
+IF (SELECT due_at FROM public.driver_obligations WHERE id=ob) <> v_ts + interval '1 hour' THEN
+  RAISE EXCEPTION '§4a: the grant must move due_at +60 min, got %',
+    (SELECT due_at FROM public.driver_obligations WHERE id=ob);
+END IF;
+IF (SELECT granted_at FROM public.driver_remittance_extensions WHERE obligation_id=ob) IS NULL THEN
+  RAISE EXCEPTION '§4a: the grant must stamp granted_at';
+END IF;
+-- a second grant has nothing pending to answer
+PERFORM set_config('request.jwt.claim.sub',mu::text,true);
+PERFORM set_config('role','authenticated',true);
+v := public.merchant_grant_remittance_extension(ob);
+PERFORM set_config('role','none',true);
+IF v->>'code' IS DISTINCT FROM 'NO_PENDING_REQUEST' THEN
+  RAISE EXCEPTION '§4a: a second grant must find no pending request, got %', v::text;
+END IF;
+-- overdue: the grant moves nothing (the window has already run out)
 UPDATE public.driver_obligations SET due_at = now() - interval '1 hour' WHERE id=ob;
 SELECT due_at INTO v_ts2 FROM public.driver_obligations WHERE id=ob;
-v_rejected := false;
-PERFORM set_config('request.jwt.claim.sub',du::text,true);
+PERFORM set_config('request.jwt.claim.sub',mu::text,true);
 PERFORM set_config('role','authenticated',true);
-BEGIN
-  PERFORM public.driver_request_remittance_extension(ob);
-EXCEPTION WHEN OTHERS THEN v_rejected := true;
-END;
+v := public.merchant_grant_remittance_extension(ob);
 PERFORM set_config('role','none',true);
 IF (SELECT due_at FROM public.driver_obligations WHERE id=ob) <> v_ts2 THEN
-  RAISE EXCEPTION '§4a: extension of an overdue obligation must be rejected (OBLIGATION_OVERDUE)';
+  RAISE EXCEPTION '§4a: an overdue obligation must not be extended';
 END IF;
-UPDATE public.driver_obligations SET due_at = v_ts + interval '30 minutes' WHERE id=ob;
+-- and the captain cannot ask for one either
+PERFORM set_config('request.jwt.claim.sub',du::text,true);
+PERFORM set_config('role','authenticated',true);
+DELETE FROM public.driver_remittance_extensions WHERE driver_id=d1 AND obligation_id=ob;
+v := public.driver_request_remittance_extension(ob);
+PERFORM set_config('role','none',true);
+IF v->>'code' IS DISTINCT FROM 'OBLIGATION_OVERDUE' THEN
+  RAISE EXCEPTION '§4a: an overdue obligation must refuse a request, got %', v::text;
+END IF;
+UPDATE public.driver_obligations SET due_at = v_ts WHERE id=ob;
 
 -- ══════════ §4c/§4e/§4f — QR-scan proof: settles goods + handoff both_confirmed
 --   + payment confirmed + 7% captain + 3% merchant; idempotent; bad tokens rejected ══════════

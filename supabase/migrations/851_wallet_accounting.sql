@@ -1,7 +1,7 @@
--- 851: wallet accounting model, first half (read side). DRAFT, not pushed.
+-- 851: wallet accounting. Bucket tags on the five ledgers, the read views and RPCs, and the shop-cancel compensation (the one money write). gift_cover is allowed as a kind but nothing posts it yet (waits for 881).
 --
 -- WHAT THIS IS
---   The screen the owner approved on 5 Dec 20:50: one headline (المتاح), two accounts
+--   The wallet team's screen shape: one headline (المتاح), two accounts. One number answers "what can I take", and the split shows where it comes from.
 --   (اللي ليك = أرباح + تعويضات, اللي عليك = dues) and حركة اليوم. This file adds no
 --   balance anywhere. It tags every existing ledger row with a bucket, and reads.
 --
@@ -27,14 +27,16 @@
 --   allows 'payout' (749): it is a cash movement of that ledger and sits in compensations. At apply,
 --   every kind the live CHECKs allow must be on a known list or the migration aborts.
 --
--- HEADLINE RULES (owner, 5 Dec)
---   available = GREATEST(owed_to_you - dues, 0). Never negative; the shortfall is its own column.
+-- HEADLINE RULES (wallet team's decisions, each for the reason given)
+--   available = GREATEST(owed_to_you - dues, 0). Never negative: "what can I take" cannot be less
+--   than nothing, and the debt is not hidden, it is the shortfall column and the dues figure.
 --   Captain owed_to_you = _driver_withdrawable_balance(driver) EXACTLY, so the headline cannot
 --   disagree with the withdraw button. Cash goods a captain holds are shown, never deducted.
 --   Merchant: only platform-held money counts. Direct-transfer sales are shown separately
 --   (earnings_direct) and never enter available. Prepaid top-up credit is returned as
 --   prepaid_credit and never enters available.
---   Unknown is NULL plus a flag, never 0.
+--   Unknown is NULL plus a flag, never 0: a zero would tell a person he has nothing when we
+--   do not yet know.
 --
 -- DO NOT "SIMPLIFY" THE SHOP-CANCEL COMPENSATION (bottom of this file)
 --   _pay_shop_cancel_compensation reads the captain from rides.driver_id (latest ride of

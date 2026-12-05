@@ -130,7 +130,8 @@ DROP TABLE IF EXISTS public.merchant_insurance_accounts;
 DROP TABLE IF EXISTS public.driver_insurance_withdrawals;
 DROP TABLE IF EXISTS public.driver_insurance_topups;
 DROP TABLE IF EXISTS public.driver_insurance_reservations;
--- The countable record of uncovered assignments (owner ruling 2026-12-05):
+-- The countable record of uncovered assignments (decision of 2026-12-05
+-- 19:29:19 by main):
 -- one row per (order, arm), written by the reservation trigger before it warns.
 DROP TABLE IF EXISTS public.driver_insurance_shortfall_events;
 DROP TABLE IF EXISTS public.driver_insurance_ledger;

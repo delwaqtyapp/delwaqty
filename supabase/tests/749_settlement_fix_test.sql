@@ -1,9 +1,10 @@
 -- 749_settlement_fix_test.sql — pgTAP suite for migration 749 (ADR-170).
 --
--- Design: ~/workspace/delwaqty-settlement-fix/DESIGN.md v12 (owner APPROVED
--- 01:35 EET 2026-12-05 — v11 approved 00:47, v12 revises the §4q-vs-§4n excess
--- rule per his 01:21 decision; re-anchored onto master e8917ec1 2026-12-05
--- ~01:40 EET after Gate 1 FAILED 01:36 on the stale 2baa6310 base).
+-- Design: ~/workspace/delwaqty-settlement-fix/DESIGN.md v12, approved by the
+-- team 01:35 EET 2026-12-05 (v11 00:47; v12 revises the §4q-vs-§4n excess
+-- rule after his 01:21 decision on the excess); re-anchored onto master
+-- e8917ec1 2026-12-05 ~01:40 EET after Gate 1 FAILED 01:36 on the stale
+-- 2baa6310 base).
 -- File in the repo: supabase/tests/749_settlement_fix_test.sql
 --
 -- Style follows supabase/tests/531_delivery_proof_fallback_test.sql,
@@ -144,7 +145,7 @@ INSERT INTO public.driver_insurance_accounts(driver_id,balance,reserved)
 VALUES (d1,500,0),(d2,500,0)
 ON CONFLICT (driver_id) DO UPDATE SET balance=500, reserved=0;
 -- The suite exercises the insurance feature, so it turns it on explicitly. The
--- product default is false now (owner ruling 2026-12-05: there is no captain
+-- product default is false now (owner ruling 2026-12-05 20:42:55: there is no captain
 -- top-up flow in the app and no single-order shortfall acceptance), and a suite
 -- that leaned on the default would quietly stop testing the feature the day it
 -- ships off.
@@ -2069,7 +2070,8 @@ BEGIN
 -- ══════════ §4s — trip-start penalty: delivery confirmed with NO trip-start scan
 --   deducts 10 EGP from the captain wallet only (ledger kind
 --   'trip_start_no_scan_penalty'). The merchant is NOT charged: owner decision
---   2026-12-05, the merchant is not punished for the captain forgetting to scan.
+--   2026-12-05 14:43:56 (wamid.HBgMMjAxMDY1ODcyMDcxFQIAEhggQUMxMEU0QjIwQTczOTlBNjlBNEFBMzEzNTc4RjQzMUQA), the merchant is not punished for the captain
+--   forgetting to scan.
 --   WITH a scan deducts nothing ══════════
 -- (a) no scan: fresh batch + ride/order, confirm the code, no trip token used.
 --   The penalty fires ONLY when the order has a batch_id (749 body), so the
@@ -2289,8 +2291,9 @@ BEGIN
 END $do$;
 $s16b$, '749 §4s2 — the no-scan penalty follows the delivery: the photo route pays it too');
 -- ══════════ §4s3 — an admin close records the skipped scan, never charges it
---   Owner decision 2026-12-05: an admin forcing a delivery closed is not the
---   captain skipping a scan, so nothing is deducted on that route. It is not
+--   Decision of 2026-12-05 22:25 by main: an admin force-close is a platform
+--   action and is not charged to the merchant. It is not the captain skipping a
+--   scan, so nothing is deducted on that route. It is not
 --   silent either: the rule is detectable for the admin path (so its response
 --   can say admin_closed) and the admin RPC still refuses order-linked rides,
 --   so it cannot be used to clean up a captain's route at all.
@@ -4665,8 +4668,8 @@ BEGIN
 END $do$;
 $ins_setup$, '749 ins SETUP');
 
--- Round 3 (verifier finding 2) wrote this as a refusal. The owner ruling of
--- 2026-12-05 superseded it: the INSERT arm WARNS and lets the row through, and
+-- Round 3 (verifier finding 2) wrote this as a refusal. The decision of
+-- 2026-12-05 19:03 superseded it: the INSERT arm WARNS and lets the row through, and
 -- the hard refusal stays only on the batch path, where
 -- delivery_batches.insurance_warning_accepted lets the merchant authorise the
 -- shortfall. §4q-arm asserts both arms; this keeps the INSERT case pinned to the
@@ -4684,7 +4687,7 @@ BEGIN
     RAISE EXCEPTION '749: an uncovered assignment must not leave a reservation behind';
   END IF;
 END $do$;
-$ins_ins$, '749 an order inserted already assigned to an uncovered captain warns and reserves nothing (owner ruling 2026-12-05)');
+$ins_ins$, '749 an order inserted already assigned to an uncovered captain warns and reserves nothing (decision of 2026-12-05 19:03)');
 
 SELECT lives_ok($ins_reassign$
 DO $do$
@@ -4746,7 +4749,8 @@ BEGIN
 END $do$;
 $ins_reassign$, '749 a reassign releases the old hold and covers the new captain; an unassign releases it');
 
--- ── Round 3 (owner decision): ONE commission charge per cash order ────────
+-- ── Owner decision 2026-12-05 14:52:10 (wamid …QUNBNTMyOUIw…): ONE
+-- commission charge per cash order, taken at the QR scan ────────
 -- The prepaid wallet debit at the QR scan is the only charge. Earnings record
 -- the gross fare, so the withdrawable balance (SUM(driver_earnings.amount))
 -- does not carry a second deduction on a different base.
@@ -5670,7 +5674,7 @@ BEGIN
 --   INSERT: no product path creates an order with a driver attached, so the row
 --   is a bulk import or an admin SQL fix. UPDATE OF driver_id: this is the path
 --   every real assignment takes (accept_order 230, accept_ride_request 217), and
---   until the owner ruling of 2026-12-05 it REFUSED. It refused every cash
+--   until the decision of 2026-12-05 19:03 it REFUSED. It refused every cash
 --   assignment in the product, because nothing on the order-to-captain path
 --   writes cover - _driver_insurance_topup_apply is the only writer and it is
 --   reachable only from an owner approving a captain's manual bank transfer -
@@ -5714,9 +5718,9 @@ IF EXISTS (SELECT 1 FROM public.driver_insurance_reservations WHERE order_id = o
   RAISE EXCEPTION '§4q-arm: an uncovered assignment must not leave a reservation behind';
 END IF;
 
--- The warning has to be countable, not just emitted (owner ruling 2026-12-05:
--- "when we switch insurance on we need to know how many assignments went out
--- uncovered and for how much, per captain and per day"). One row per arm, with
+-- The warning has to be countable, not just emitted (decision of 2026-12-05
+-- 19:03): how many assignments went out uncovered and for how much, per captain
+-- and per day. One row per arm, with
 -- the amount, and the daily view has to show it.
 IF NOT EXISTS (SELECT 1 FROM public.driver_insurance_shortfall_events
                 WHERE order_id = o_ins AND driver_id = nd AND arm = 'insert'

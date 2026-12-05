@@ -188,20 +188,6 @@ jobs:
           psql "postgresql://postgres:postgres@localhost:54322/postgres"
           -v ON_ERROR_STOP=1
           -c "insert into public.commission_rules(entity_type,entity_key,rate,currency,effective_from,is_active) select 'account_type','merchant',3,'EGP',date '2026-01-01',true where not exists (select 1 from public.commission_rules where entity_type='account_type' and entity_key='merchant' and is_active) union all select 'account_type','driver',7,'EGP',date '2026-01-01',true where not exists (select 1 from public.commission_rules where entity_type='account_type' and entity_key='driver' and is_active) union all select 'account_type','provider',7,'EGP',date '2026-01-01',true where not exists (select 1 from public.commission_rules where entity_type='account_type' and entity_key='provider' and is_active);"
-      - name: Seed the 449 harness fixtures
-        # 449_seed.sql is a fixture, not a test: it creates public.zz449 and the
-        # personas the 449 and 451 suites read from. The 449 harness applied it
-        # on a throwaway clone before those suites; here it runs once, before the
-        # loop, so the two suites that need it can run like every other file.
-        run: |
-          set +e
-          psql "postgresql://postgres:postgres@localhost:54322/postgres" -v ON_ERROR_STOP=1 -q -f supabase/tests/449_seed.sql
-          rc=$?
-          if [ "$rc" -ne 0 ]; then
-            echo "::error::449_seed.sql failed to apply (exit $rc); the 449 and 451 suites cannot run"
-            exit 1
-          fi
-          echo "449 fixtures applied"
       - name: Run every SQL test under supabase/tests
         # Every .sql file under supabase/tests runs because it exists. There is no
         # list of tests to keep in step with the tree: adding a test is adding a
@@ -227,7 +213,7 @@ jobs:
             "supabase/tests/400_race_sale.sql|losing session of that race, meaningless unless the winner holds its transaction"
             "supabase/tests/400_race_sale_winner.sql|winning session of that race, holds its transaction open with pg_sleep"
             "supabase/tests/400_race_verify_cleanup.sql|verify and cleanup half of that race"
-            "supabase/tests/449_seed.sql|a fixture, not a test: applied by the step above so the 449 and 451 suites can read zz449"
+            "supabase/tests/449_seed.sql|a fixture, not a test: applied in the same psql session as the 449 and 451 suites (see the prefix table below)"
             "supabase/tests/449_battery.sql|the 449 battery, run against two databases and diffed"
             "supabase/tests/reconcile_qa_wallets_reviewed.sql|one-off prod reconciliation from the Nov 23 ledger review"
           )
@@ -262,6 +248,16 @@ jobs:
             if [ "$keep" -eq 1 ]; then run+=("$f"); fi
           done
           echo "SQL files under supabase/tests (vendor out of scope): ${#all[@]}; excluded with a reason: ${#excluded[@]}; to run: ${#run[@]}"
+          # Fixtures a suite needs in the SAME session, applied in order:
+          # <pre-sql>|<fixture file>. 449_seed.sql creates public.zz449 and the
+          # personas the 449 and 451 suites read; a global seed step would leave
+          # those rows in a database every other file shares, which is a trap for
+          # the next suite someone writes. The pre-sql drops the fixture table
+          # first so a second consumer can apply it again in its own session.
+          declare -A prefix=(
+            ["supabase/tests/449_customer_surface_hardening_test.sql"]="drop table if exists public.zz449 cascade|supabase/tests/449_seed.sql"
+            ["supabase/tests/451_owner_surface_followups_test.sql"]="drop table if exists public.zz449 cascade|supabase/tests/449_seed.sql"
+          )
           if [ $(( ${#run[@]} + ${#excluded[@]} )) -ne "${#all[@]}" ]; then
             echo "::error::files on disk (${#all[@]}) do not equal files to run (${#run[@]}) plus files excluded (${#excluded[@]})"
             exit 1
@@ -277,8 +273,14 @@ jobs:
           for f in "${run[@]}"; do
             out="$RUNNER_TEMP/one_test.log"
             handed=$((handed + 1))
-            echo "psql <- $f"
-            psql "$DB" -v ON_ERROR_STOP=1 -q -f "$f" > "$out" 2>&1
+            if [ -n "${prefix[$f]:-}" ]; then
+              pre="${prefix[$f]}"
+              echo "psql <- ${pre#*|} then $f"
+              psql "$DB" -v ON_ERROR_STOP=1 -q -c "${pre%%|*}" -f "${pre#*|}" -f "$f" > "$out" 2>&1
+            else
+              echo "psql <- $f"
+              psql "$DB" -v ON_ERROR_STOP=1 -q -f "$f" > "$out" 2>&1
+            fi
             rc=$?
             if [ "$rc" -ne 0 ]; then
               errored+=("$f")

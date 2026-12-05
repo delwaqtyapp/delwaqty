@@ -159,7 +159,11 @@ class DriverOnlineNotifier extends StateNotifier<AsyncValue<bool>>
       );
     } catch (error, stack) {
       if (!_current(generation)) return;
+      // Activation failed and this path rolls back to offline, so the intent
+      // a retry must finish is the stop, never the activation: retrying must
+      // not put a captain who is being rolled back online again.
       _desiredOnline = false;
+      _pendingIntent = false;
       try {
         await _repo.setOnline(_driverId, false);
       } catch (_) {

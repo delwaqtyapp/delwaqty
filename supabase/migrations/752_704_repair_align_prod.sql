@@ -1,0 +1,427 @@
+-- Migration 752: repair prod's diverged 704 — align prod with repo 704.
+--
+-- BACKGROUND (verified live 2026-12-05 09:37 EET by the DB browser task):
+-- the 704 applied to prod is NOT the repo file
+-- (supabase/migrations/704_product_selling_units.sql, 310 lines, blob
+-- 8204eee on master b19ade92). The applied 704 used a DIFFERENT design:
+--   product_selling_units on prod has ONLY id, product_id, unit_kind,
+--     label_en, label_ar, is_default, created_at
+--     (NO grams, amount_egp, item_count, liters, fixed_price_egp,
+--      approx_weight_grams, is_active, sort_order, updated_at).
+--   products on prod has selling_unit_default, selling_unit_allows_kg,
+--     selling_unit_allows_piece
+--     (NO base_unit_kind, min_money_amount, stock_grams).
+-- The repo 704 was never applied to prod as-is (the previous browser task
+-- substituted two expressions and applied a different file; see
+-- ~/workspace/delwaqty-db-backlog/REPORT.md §3).
+--
+-- INVESTIGATION (704 repair coordinator, 2026-12-05 ~09:40 EET, all live
+-- via GitHub code search on master b19ade92):
+--   * The WRONG columns are referenced NOWHERE in the repo:
+--     selling_unit_default (0 hits), selling_unit_allows_kg (0 hits),
+--     selling_unit_allows_piece (0 hits). The app does NOT depend on
+--     them, so they are safe to DROP.
+--   * The RIGHT columns are used by exactly one Dart file,
+--     lib/core/units/selling_units.dart (pure unit math; SellingUnitConfig
+--     fields grams/amountEgp/itemCount/liters/fixedPriceEgp/
+--     approxWeightGrams/labelAr/isDefault; products.min_money_amount and
+--     products.stock_grams). It uses label_ar, NOT label_en — so
+--     label_en is also safe to DROP.
+--   * Migration 705 (batch2, ~/workspace/delwaqty-selling-units/batch2/)
+--     builds on the RIGHT columns only (base_unit_kind, min_money_amount,
+--     stock_grams, selling_units). 705 cannot work until this repair lands.
+--   * Prod data is DEMO data (owner clarification 2026-12-02). Existing
+--     product_selling_units rows (if any) carry a unit_kind but no value,
+--     so they cannot have come from the repo flow. The backfill below
+--     assigns documented defaults and logs the counts (RAISE NOTICE) for
+--     the DB holder to verify at apply time.
+--
+-- WHAT THIS MIGRATION DOES (idempotent; safe to run on a correct 704 too,
+-- where it is a no-op except the DROP COLUMN IF EXISTS of the wrong
+-- columns, which do not exist there):
+--   A. Add the 9 missing product_selling_units columns.
+--   B. Normalize unit_kind ('kg' -> 'weight'; any other value outside
+--      the repo list -> 'piece', logged), backfill values so existing
+--      rows satisfy the repo per-kind CHECK (weight 1000 g, money 10 EGP,
+--      pack 10 items, carton 30 items, liter 1 L), and dedup rows that
+--      would violate the unique indexes.
+--   C. Add the repo per-kind CHECK + unit_kind CHECK + weight/money
+--      ladders + all 8 indexes.
+--   D. Add the 3 missing products columns; migrate selling_unit_default
+--      into base_unit_kind ('kg' -> 'weight', etc.); DROP the 3 wrong
+--      products columns and label_en.
+--   E. Recreate products_public per repo 704 §C (19 columns).
+--   F. RLS policy + grants per repo 704 §D.
+--   G. get_my_product_units RPC per repo 704 §E.
+--   H. 471 re-pin + no-drift postcheck per repo 704 §F.
+--   I. Repo comments on the table/columns/view.
+--
+-- BACKFILL DEFAULTS (documented, logged via RAISE NOTICE):
+--   weight -> 1000 g (1 kg, the base unit and most common rung);
+--   money -> 10 EGP (the study default minimum, products.min_money_amount
+--   default in the Dart file);
+--   pack -> 10 items (middle of the 6/10/30 options);
+--   carton -> 30 items (a carton is always 30);
+--   liter -> 1 L (usually 1 liter).
+--   bundle/piece need no value (fixed_price_egp / approx_weight_grams
+--   are optional).
+--
+-- No top-level BEGIN/COMMIT (migration_txn_lint.sh).
+
+-- ─── A. product_selling_units — add the 9 missing columns ───
+ALTER TABLE public.product_selling_units
+  ADD COLUMN IF NOT EXISTS grams int CHECK (grams > 0);
+ALTER TABLE public.product_selling_units
+  ADD COLUMN IF NOT EXISTS amount_egp numeric(10,2) CHECK (amount_egp > 0);
+ALTER TABLE public.product_selling_units
+  ADD COLUMN IF NOT EXISTS item_count int CHECK (item_count > 0);
+ALTER TABLE public.product_selling_units
+  ADD COLUMN IF NOT EXISTS liters numeric(10,3) CHECK (liters > 0);
+ALTER TABLE public.product_selling_units
+  ADD COLUMN IF NOT EXISTS fixed_price_egp numeric(10,2) CHECK (fixed_price_egp > 0);
+ALTER TABLE public.product_selling_units
+  ADD COLUMN IF NOT EXISTS approx_weight_grams int CHECK (approx_weight_grams > 0);
+ALTER TABLE public.product_selling_units
+  ADD COLUMN IF NOT EXISTS is_active boolean NOT NULL DEFAULT true;
+ALTER TABLE public.product_selling_units
+  ADD COLUMN IF NOT EXISTS sort_order int NOT NULL DEFAULT 0;
+ALTER TABLE public.product_selling_units
+  ADD COLUMN IF NOT EXISTS updated_at timestamptz NOT NULL DEFAULT now();
+
+-- ─── B. Normalize unit_kind, backfill values, dedup ───
+-- 'kg' is the wrong-704 variant of 'weight' (its substituted expressions
+-- used selling_unit_default <> 'kg').
+UPDATE public.product_selling_units SET unit_kind = 'weight' WHERE unit_kind = 'kg';
+
+-- Any other unit_kind outside the repo list becomes 'piece' (the most
+-- permissive kind — it requires no value). Logged so the DB holder can
+-- see whether any row was remapped.
+DO $$
+DECLARE
+  v_n int;
+  v_vals text;
+BEGIN
+  SELECT count(*), string_agg(DISTINCT unit_kind, ', ') INTO v_n, v_vals
+    FROM public.product_selling_units
+   WHERE unit_kind NOT IN ('weight','money','bundle','piece','pack','carton','liter');
+  IF v_n > 0 THEN
+    RAISE NOTICE '752: remapping % rows with unrecognized unit_kind (%) to piece', v_n, v_vals;
+    UPDATE public.product_selling_units SET unit_kind = 'piece'
+     WHERE unit_kind NOT IN ('weight','money','bundle','piece','pack','carton','liter');
+  ELSE
+    RAISE NOTICE '752: no unrecognized unit_kind rows';
+  END IF;
+END $$;
+
+-- Backfill values so existing rows satisfy the repo per-kind CHECK.
+-- Counts are logged for the DB holder to verify at apply time.
+DO $$
+DECLARE
+  v_weight int; v_money int; v_pack int; v_carton int; v_liter int;
+BEGIN
+  UPDATE public.product_selling_units SET grams = 1000
+   WHERE unit_kind = 'weight' AND grams IS NULL;
+  GET DIAGNOSTICS v_weight = ROW_COUNT;
+  UPDATE public.product_selling_units SET amount_egp = 10
+   WHERE unit_kind = 'money' AND amount_egp IS NULL;
+  GET DIAGNOSTICS v_money = ROW_COUNT;
+  UPDATE public.product_selling_units SET item_count = 10
+   WHERE unit_kind = 'pack' AND item_count IS NULL;
+  GET DIAGNOSTICS v_pack = ROW_COUNT;
+  UPDATE public.product_selling_units SET item_count = 30
+   WHERE unit_kind = 'carton' AND item_count IS NULL;
+  GET DIAGNOSTICS v_carton = ROW_COUNT;
+  UPDATE public.product_selling_units SET liters = 1
+   WHERE unit_kind = 'liter' AND liters IS NULL;
+  GET DIAGNOSTICS v_liter = ROW_COUNT;
+  RAISE NOTICE '752 backfill: weight=% money=% pack=% carton=% liter=%', v_weight, v_money, v_pack, v_carton, v_liter;
+END $$;
+
+-- Dedup: keep one row per (product, kind, value), preferring is_default
+-- then earliest created_at. Prevents CREATE UNIQUE INDEX failures on
+-- legacy duplicate rows. Each DELETE is a no-op when there are no
+-- duplicates.
+DELETE FROM public.product_selling_units u USING (
+  SELECT id, ROW_NUMBER() OVER (PARTITION BY product_id, grams ORDER BY is_default DESC, created_at ASC, id ASC) rn
+  FROM public.product_selling_units WHERE unit_kind = 'weight') d
+ WHERE u.id = d.id AND d.rn > 1;
+DELETE FROM public.product_selling_units u USING (
+  SELECT id, ROW_NUMBER() OVER (PARTITION BY product_id, amount_egp ORDER BY is_default DESC, created_at ASC, id ASC) rn
+  FROM public.product_selling_units WHERE unit_kind = 'money') d
+ WHERE u.id = d.id AND d.rn > 1;
+DELETE FROM public.product_selling_units u USING (
+  SELECT id, ROW_NUMBER() OVER (PARTITION BY product_id, item_count ORDER BY is_default DESC, created_at ASC, id ASC) rn
+  FROM public.product_selling_units WHERE unit_kind = 'pack') d
+ WHERE u.id = d.id AND d.rn > 1;
+DELETE FROM public.product_selling_units u USING (
+  SELECT id, ROW_NUMBER() OVER (PARTITION BY product_id, liters ORDER BY is_default DESC, created_at ASC, id ASC) rn
+  FROM public.product_selling_units WHERE unit_kind = 'liter') d
+ WHERE u.id = d.id AND d.rn > 1;
+DELETE FROM public.product_selling_units u USING (
+  SELECT id, ROW_NUMBER() OVER (PARTITION BY product_id ORDER BY is_default DESC, created_at ASC, id ASC) rn
+  FROM public.product_selling_units WHERE unit_kind = 'carton') d
+ WHERE u.id = d.id AND d.rn > 1;
+DELETE FROM public.product_selling_units u USING (
+  SELECT id, ROW_NUMBER() OVER (PARTITION BY product_id, unit_kind ORDER BY is_default DESC, created_at ASC, id ASC) rn
+  FROM public.product_selling_units WHERE unit_kind IN ('bundle','piece') AND label_ar IS NULL) d
+ WHERE u.id = d.id AND d.rn > 1;
+DELETE FROM public.product_selling_units u USING (
+  SELECT id, ROW_NUMBER() OVER (PARTITION BY product_id ORDER BY created_at ASC, id ASC) rn
+  FROM public.product_selling_units WHERE is_default AND is_active) d
+ WHERE u.id = d.id AND d.rn > 1;
+
+DO $$
+DECLARE
+  v_rows int;
+BEGIN
+  SELECT count(*) INTO v_rows FROM public.product_selling_units;
+  RAISE NOTICE '752: product_selling_units rows after backfill+dedup: %', v_rows;
+END $$;
+
+-- ─── C. Repo constraints + indexes (704 §A, byte-for-byte where named) ───
+-- Per-kind CHECK (repo 704 §A, unnamed in CREATE TABLE — added here as
+-- the named constraint product_selling_units_kind_value_chk so it is
+-- manageable; the body is byte-for-byte the repo CHECK).
+ALTER TABLE public.product_selling_units
+  DROP CONSTRAINT IF EXISTS product_selling_units_kind_value_chk;
+ALTER TABLE public.product_selling_units
+  ADD CONSTRAINT product_selling_units_kind_value_chk
+  CHECK (
+    (unit_kind = 'weight' AND grams IS NOT NULL
+      AND amount_egp IS NULL AND item_count IS NULL AND liters IS NULL)
+    OR
+    (unit_kind = 'money' AND amount_egp IS NOT NULL
+      AND grams IS NULL AND item_count IS NULL AND liters IS NULL)
+    OR
+    (unit_kind = 'bundle'
+      AND grams IS NULL AND amount_egp IS NULL AND item_count IS NULL AND liters IS NULL)
+    OR
+    (unit_kind = 'piece'
+      AND grams IS NULL AND amount_egp IS NULL AND item_count IS NULL AND liters IS NULL)
+    OR
+    (unit_kind = 'pack' AND item_count IS NOT NULL
+      AND grams IS NULL AND amount_egp IS NULL AND liters IS NULL)
+    OR
+    (unit_kind = 'carton' AND item_count IS NOT NULL AND item_count = 30
+      AND grams IS NULL AND amount_egp IS NULL AND liters IS NULL)
+    OR
+    (unit_kind = 'liter' AND liters IS NOT NULL
+      AND grams IS NULL AND amount_egp IS NULL AND item_count IS NULL)
+  );
+
+-- unit_kind CHECK (repo 704 §A, unnamed in CREATE TABLE — named here).
+ALTER TABLE public.product_selling_units
+  DROP CONSTRAINT IF EXISTS product_selling_units_unit_kind_chk;
+ALTER TABLE public.product_selling_units
+  ADD CONSTRAINT product_selling_units_unit_kind_chk
+  CHECK (unit_kind IN ('weight', 'money', 'bundle', 'piece', 'pack', 'carton', 'liter'));
+
+-- Ladder enforcement (repo 704 §A, named — DROP + ADD per LESSON-010).
+ALTER TABLE public.product_selling_units
+  DROP CONSTRAINT IF EXISTS product_selling_units_weight_ladder_chk;
+ALTER TABLE public.product_selling_units
+  ADD CONSTRAINT product_selling_units_weight_ladder_chk
+  CHECK (unit_kind <> 'weight' OR grams IN
+    (50, 100, 125, 250, 500, 750, 1000, 1250, 1500, 2000, 3000, 5000));
+
+ALTER TABLE public.product_selling_units
+  DROP CONSTRAINT IF EXISTS product_selling_units_money_ladder_chk;
+ALTER TABLE public.product_selling_units
+  ADD CONSTRAINT product_selling_units_money_ladder_chk
+  CHECK (unit_kind <> 'money' OR amount_egp IN
+    (5, 10, 15, 20, 25, 50, 100));
+
+-- Indexes (repo 704 §A, IF NOT EXISTS).
+CREATE INDEX IF NOT EXISTS idx_product_selling_units_product
+  ON public.product_selling_units (product_id, sort_order, id);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_product_selling_units_weight
+  ON public.product_selling_units (product_id, grams) WHERE unit_kind = 'weight';
+CREATE UNIQUE INDEX IF NOT EXISTS uq_product_selling_units_money
+  ON public.product_selling_units (product_id, amount_egp) WHERE unit_kind = 'money';
+CREATE UNIQUE INDEX IF NOT EXISTS uq_product_selling_units_pack
+  ON public.product_selling_units (product_id, item_count) WHERE unit_kind = 'pack';
+CREATE UNIQUE INDEX IF NOT EXISTS uq_product_selling_units_liter
+  ON public.product_selling_units (product_id, liters) WHERE unit_kind = 'liter';
+CREATE UNIQUE INDEX IF NOT EXISTS uq_product_selling_units_carton
+  ON public.product_selling_units (product_id) WHERE unit_kind = 'carton';
+CREATE UNIQUE INDEX IF NOT EXISTS uq_product_selling_units_bundle_piece
+  ON public.product_selling_units (product_id, unit_kind)
+  WHERE unit_kind IN ('bundle', 'piece') AND label_ar IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_product_selling_units_default
+  ON public.product_selling_units (product_id) WHERE is_default AND is_active;
+
+-- ─── D. products columns + migrate selling_unit_default + drop wrong ───
+ALTER TABLE public.products
+  ADD COLUMN IF NOT EXISTS base_unit_kind text NOT NULL DEFAULT 'piece'
+  CHECK (base_unit_kind IN ('weight', 'piece', 'liter', 'carton', 'bundle'));
+ALTER TABLE public.products
+  ADD COLUMN IF NOT EXISTS min_money_amount numeric(10,2)
+  CHECK (min_money_amount IS NULL OR min_money_amount > 0);
+ALTER TABLE public.products
+  ADD COLUMN IF NOT EXISTS stock_grams int
+  CHECK (stock_grams IS NULL OR stock_grams >= 0);
+
+-- Migrate selling_unit_default into base_unit_kind, preserving the
+-- merchant's base-unit choice. Guarded by an information_schema check
+-- so the migration is idempotent (on re-run the source column is gone
+-- and this block is a no-op). Unmapped values fall back to 'piece'
+-- (the default) and are logged.
+DO $$
+DECLARE
+  v_n int;
+  v_vals text;
+BEGIN
+  IF EXISTS (SELECT 1 FROM information_schema.columns
+             WHERE table_schema = 'public' AND table_name = 'products'
+               AND column_name = 'selling_unit_default') THEN
+    SELECT count(*), string_agg(DISTINCT selling_unit_default, ', ') INTO v_n, v_vals
+      FROM public.products WHERE selling_unit_default IS NOT NULL
+       AND selling_unit_default NOT IN ('kg','kilo','g','gram','piece','liter','l','carton','bundle');
+    IF v_n > 0 THEN
+      RAISE NOTICE '752: % products have unmapped selling_unit_default values (%) — falling back to piece', v_n, v_vals;
+    END IF;
+    UPDATE public.products SET base_unit_kind = CASE selling_unit_default
+      WHEN 'kg' THEN 'weight' WHEN 'kilo' THEN 'weight'
+      WHEN 'g' THEN 'weight' WHEN 'gram' THEN 'weight'
+      WHEN 'piece' THEN 'piece' WHEN 'liter' THEN 'liter' WHEN 'l' THEN 'liter'
+      WHEN 'carton' THEN 'carton' WHEN 'bundle' THEN 'bundle'
+      ELSE 'piece' END
+     WHERE selling_unit_default IS NOT NULL;
+    RAISE NOTICE '752: migrated selling_unit_default to base_unit_kind';
+  ELSE
+    RAISE NOTICE '752: selling_unit_default already gone (re-run)';
+  END IF;
+END $$;
+
+-- Drop the wrong columns. Safe: zero references in the repo (verified
+-- live via GitHub code search 2026-12-05 ~09:40 EET). selling_unit_allows_*
+-- have no repo equivalent to migrate to — the repo design expresses
+-- "allowed units" as the absence/presence of rows in
+-- product_selling_units, so nothing is lost.
+ALTER TABLE public.products DROP COLUMN IF EXISTS selling_unit_default;
+ALTER TABLE public.products DROP COLUMN IF EXISTS selling_unit_allows_kg;
+ALTER TABLE public.products DROP COLUMN IF EXISTS selling_unit_allows_piece;
+-- label_en is a prod-only column (repo 704 has label_ar only; the Dart
+-- app reads label_ar, never label_en). Dropping it aligns the table
+-- with the repo. Any label text in it is superseded by the app's
+-- default labels (lib/core/units/selling_units.dart defaultUnitLabelAr).
+ALTER TABLE public.product_selling_units DROP COLUMN IF EXISTS label_en;
+
+-- ─── E. products_public view (repo 704 §C, byte-for-byte) ───
+-- DROP + CREATE (not OR REPLACE): prod's view may have a different shape
+-- than the 449 16-column version, and OR REPLACE cannot remove columns.
+-- Same pattern as the 704 rollback.
+DROP VIEW IF EXISTS public.products_public;
+CREATE VIEW public.products_public
+WITH (security_barrier = true) AS
+SELECT p.id, p.merchant_id, p.category, p.name, p.name_ar, p.description,
+       p.description_ar, p.price, p.compare_at_price, p.image_url,
+       p.is_available, p.is_featured, p.sort_order, p.tags, p.created_at,
+       p.updated_at,
+       p.base_unit_kind,
+       p.min_money_amount,
+       coalesce(
+         (SELECT jsonb_agg(
+            jsonb_build_object(
+              'id', u.id,
+              'unit_kind', u.unit_kind,
+              'grams', u.grams,
+              'amount_egp', u.amount_egp,
+              'item_count', u.item_count,
+              'liters', u.liters,
+              'fixed_price_egp', u.fixed_price_egp,
+              'approx_weight_grams', u.approx_weight_grams,
+              'label_ar', u.label_ar,
+              'is_default', u.is_default,
+              'sort_order', u.sort_order)
+            ORDER BY u.sort_order, u.id)
+          FROM public.product_selling_units u
+          WHERE u.product_id = p.id AND u.is_active),
+         '[]'::jsonb) AS selling_units
+  FROM public.products p
+ WHERE p.merchant_id IN (SELECT m.id FROM public.merchants m WHERE m.status = 'active');
+
+COMMENT ON VIEW public.products_public IS
+  '704: + base_unit_kind, min_money_amount, selling_units (active rows only). Same active-merchants-only rule as 449.';
+
+GRANT SELECT ON public.products_public TO anon, authenticated;
+
+-- ─── F. RLS on product_selling_units (repo 704 §D, byte-for-byte) ───
+ALTER TABLE public.product_selling_units ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS product_selling_units_owner_manage
+  ON public.product_selling_units;
+CREATE POLICY product_selling_units_owner_manage
+  ON public.product_selling_units
+  FOR ALL
+  TO authenticated
+  USING (public.is_merchant_owner(public._product_merchant_id(product_id)))
+  WITH CHECK (public.is_merchant_owner(public._product_merchant_id(product_id)));
+
+REVOKE ALL ON public.product_selling_units FROM PUBLIC, anon, authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.product_selling_units TO authenticated;
+
+-- ─── G. get_my_product_units RPC (repo 704 §E, byte-for-byte) ───
+CREATE OR REPLACE FUNCTION public.get_my_product_units(p_product_id uuid)
+ RETURNS SETOF public.product_selling_units
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_uid uuid := auth.uid();
+  v_merchant_id uuid;
+BEGIN
+  IF v_uid IS NULL THEN
+    RAISE EXCEPTION 'Not authenticated';
+  END IF;
+  SELECT merchant_id INTO v_merchant_id
+    FROM public.products WHERE id = p_product_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'PRODUCT_NOT_FOUND';
+  END IF;
+  IF NOT public.is_merchant_owner(v_merchant_id) THEN
+    RAISE EXCEPTION 'NOT_YOUR_PRODUCT';
+  END IF;
+  RETURN QUERY
+    SELECT * FROM public.product_selling_units
+     WHERE product_id = p_product_id
+     ORDER BY sort_order, id;
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION public.get_my_product_units(uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.get_my_product_units(uuid) TO authenticated;
+
+-- ─── H. 471 pin: re-pin products after the §D column additions ───
+-- (repo 704 §F, byte-for-byte). The three new products columns add
+-- column-privilege entries to the pinned snapshot, so the pin is retaken
+-- after the columns land.
+INSERT INTO public.cashier_policy_pins(table_name, pin)
+VALUES ('products', public._cashier_policy_set_md5('products'))
+ON CONFLICT (table_name) DO UPDATE SET pin = EXCLUDED.pin, pinned_at = now();
+
+-- Postcheck: no 471 pin drifts after this migration.
+DO $$
+BEGIN
+  ASSERT NOT EXISTS (SELECT 1 FROM public.cashier_policy_pin_drift()),
+    '752: a 471 policy pin drifted (re-pin missing or incomplete)';
+END $$;
+
+-- ─── I. Repo comments (704 §A/§B, byte-for-byte) ───
+COMMENT ON TABLE public.product_selling_units IS
+  '704: one row per unit a product sells by. The client sends only the row id; the server prices from it.';
+COMMENT ON COLUMN public.product_selling_units.grams IS
+  '704: weight rows only — grams in this unit (ladder rung).';
+COMMENT ON COLUMN public.product_selling_units.amount_egp IS
+  '704: money rows only — the EGP amount; grams derive from price per kilo, rounded to 10 g.';
+COMMENT ON COLUMN public.product_selling_units.fixed_price_egp IS
+  '704: bundle/piece/pack/carton rows — merchant price for one unit. NULL means the product base price.';
+COMMENT ON COLUMN public.product_selling_units.approx_weight_grams IS
+  '704: bundle/piece rows — indicative weight for display only; never used in pricing.';
+COMMENT ON COLUMN public.products.base_unit_kind IS
+  '704: the ONE base unit of this product; products.price is the price of one base unit (per kilo for weight, per liter for liter).';
+COMMENT ON COLUMN public.products.min_money_amount IS
+  '704: minimum money-amount purchase for this product (EGP); NULL = study default 10 EGP. Enforced server-side in 705.';
+COMMENT ON COLUMN public.products.stock_grams IS
+  '704: stock in grams for weight/money lines; NULL = unlimited (same rule as stock_quantity).';

@@ -1,0 +1,41 @@
+# .mailmap — correct how automation identities are DISPLAYED in git log,
+# git shortlog and GitHub's commit list. It changes no commit and rewrites no
+# history: the raw commit keeps whatever name and address it was made with.
+#
+# Policy: map by EMAIL ADDRESS only, never by display name.
+# A name-keyed entry would also rewrite the attribution of a commit the person
+# genuinely made, and the point here is to correct the machine's identity, not
+# to take someone's name off their own work.
+#
+# The owner's own addresses are deliberately absent and must stay absent:
+#   delwaqty.app@gmail.com, elsayed@delwaqty.app, elsayed@delwaqty.com
+# Automation has used his personal address too, and that is his to decide, not
+# something this file may paper over.
+
+delwaqty automation <agent@instinct.com>
+delwaqty automation <agent@instinct.app>
+delwaqty automation <agent@instinct.local>
+delwaqty automation <agent@delwaqty.app>
+delwaqty automation <agent@delwaqty.local>
+delwaqty automation <a@b.c>
+delwaqty automation <ui@x>
+delwaqty automation <delwaqty@platform.dev>
+delwaqty automation <admin@delwaqty.com>
+delwaqty automation <ops@delwaqtyapp.com>
+delwaqty automation <qa@delwaqty.app>
+delwaqty automation <bot@delwaqty.local>
+delwaqty automation <cashier@delwaqty.invalid>
+delwaqty automation <cashier@delwaqty.local>
+delwaqty automation <security@local>
+delwaqty automation <security@delwaqty.app>
+delwaqty automation <root@localhost.localdomain>
+delwaqty automation <instinct@local>
+delwaqty automation <instinct@delwaqty.local>
+delwaqty automation <instinct@delwaqty.app>
+delwaqty automation <instinct-p2@delwaqty.app>
+delwaqty automation <instinct@users.noreply.github.com>
+delwaqty automation <instinct-agent@users.noreply.github.com>
+delwaqty automation <noreply@instinct.invalid>
+delwaqty automation <antigravity@gemini.com>
+delwaqty PR triage squad <delwaqtyapp@users.noreply.github.com>
+GitHub <noreply@github.com>

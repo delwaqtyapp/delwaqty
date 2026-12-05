@@ -97,3 +97,16 @@ Use GitHub Issues with:
 - Steps to reproduce
 - Expected vs actual behavior
 - Screenshots if applicable
+
+## Commit identity
+
+Set `git config user.name` and `git config user.email` to a machine identity
+before automating a commit, and never commit under another person's address.
+Git takes the identity from the machine's own config, so a clone that is not set
+up correctly writes the wrong author and there is no repo-level setting that
+corrects it after the fact.
+
+`.mailmap` fixes the display of automation addresses in `git log` and
+`git shortlog`. It keys on the email address only, never on a display name, so a
+commit a person genuinely made keeps their name. Adding an entry for a real
+person's address is not a fix - it is taking their name off their own work.

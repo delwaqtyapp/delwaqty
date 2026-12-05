@@ -35,8 +35,12 @@
 DROP TRIGGER IF EXISTS platform_commissions_a_pos_debit ON public.platform_commissions;
 DROP TRIGGER IF EXISTS platform_commissions_a_pos_reverse ON public.platform_commissions;
 
+DROP TRIGGER IF EXISTS pos_sales_a_void_credit ON public.pos_sales;
+
 DROP FUNCTION IF EXISTS public._pos_commission_debit();
 DROP FUNCTION IF EXISTS public._pos_commission_reverse();
+DROP FUNCTION IF EXISTS public._pos_sale_void_credit();
+DROP FUNCTION IF EXISTS public._pos_sale_credit_back(uuid);
 
 -- ─── 2. _mwallet_post goes back to its single 6-argument shape ───────────
 -- The 7-argument body is the installed one with four edits; reversing them
@@ -135,13 +139,22 @@ DECLARE
  v_rate_failed boolean := false;$q$;
   v_a1 constant text := $q$ v_unattributed jsonb := '[]'::jsonb;$q$;
   v_r2 constant text := $q$ -- 770: the same three-level resolver the delivery path uses (749), so a
- -- governorate or per-merchant rule reaches a backfilled sale too. The
- -- resolver raises when no platform rate exists; one sale without a rate must
- -- not lose a run over a hundred, so it is skipped and reported instead.
+ -- governorate or per-merchant rule reaches a backfilled sale too. That
+ -- resolver lives in 749; on a database that has not got 749 yet, this falls
+ -- back to the 590 source the backfill used before, which returns NULL
+ -- instead of raising. So 770 applies and its test passes on its own branch,
+ -- and the better resolver takes over as soon as 749 is in.
+ --
+ -- The resolver raises when no platform rate exists. One sale without a rate
+ -- must not lose a run over a hundred, so it is skipped and reported.
  v_rate_failed := false;
  BEGIN
-  v_rate := public._resolve_commission_rate('merchant', v_sale.merchant_id,
-  public._merchant_region(v_sale.merchant_id));
+  IF to_regprocedure('public._resolve_commission_rate(text, uuid, uuid)') IS NULL THEN
+   v_rate := public.get_commission_rate('merchant', v_merchant.type, v_merchant.owner_user_id);
+  ELSE
+   v_rate := public._resolve_commission_rate('merchant', v_sale.merchant_id,
+   public._merchant_region(v_sale.merchant_id));
+  END IF;
  EXCEPTION WHEN raise_exception THEN
   v_rate_failed := true;
   v_no_rate := v_no_rate || jsonb_build_object('sale_id', v_sale.id, 'reason', SQLERRM);
@@ -150,11 +163,8 @@ DECLARE
   CONTINUE;
  END IF;$q$;
   v_a2 constant text := $q$ v_rate := public.get_commission_rate('merchant', v_merchant.type, v_merchant.owner_user_id);$q$;
-  v_r3 constant text := $q$ jsonb_build_object('merchant_id', v_sale.merchant_id, 'total', v_sale.total_amount,
- 'rate', v_rate, 'commission', v_comm,
- 'priced_late', true, 'priced_at', now()),$q$;
-  v_a3 constant text := $q$ jsonb_build_object('merchant_id', v_sale.merchant_id, 'total', v_sale.total_amount,
- 'rate', v_rate, 'commission', v_comm),$q$;
+  v_r3 constant text := $q$'rate', v_rate, 'commission', v_comm, 'priced_late', true, 'priced_at', now()),$q$;
+  v_a3 constant text := $q$'rate', v_rate, 'commission', v_comm),$q$;
   v_r4 constant text := $q$ 'skipped_void', v_void, 'unattributed', v_unattributed,
  'no_platform_rate', v_no_rate);$q$;
   v_a4 constant text := $q$ 'skipped_void', v_void, 'unattributed', v_unattributed);$q$;
@@ -185,17 +195,43 @@ BEGIN
 END
 $rb_late$;
 
--- ─── 5. final state ──────────────────────────────────────────────────────
+-- ─── 5. the statement goes back to order references only ─────────────────
+DO $rb_stmt$
+DECLARE
+  v_def text;
+  v_r1 constant text := $q$ 'ledger', COALESCE((SELECT jsonb_agg(jsonb_build_object('kind', kind, 'order_ref', left(COALESCE(order_id, pos_sale_id)::text, 8), 'reason', reason,$q$;
+  v_a1 constant text := $q$ 'ledger', COALESCE((SELECT jsonb_agg(jsonb_build_object('kind', kind, 'order_ref', left(order_id::text, 8),$q$;
+BEGIN
+  v_def := pg_get_functiondef('public.merchant_wallet_status(uuid)'::regprocedure);
+  IF position('pos_sale_id' in v_def) = 0 THEN
+    RAISE NOTICE '770 rollback: the merchant statement does not name the sale';
+    RETURN;
+  END IF;
+  IF (length(v_def) - length(replace(v_def, v_r1, ''))) / length(v_r1) <> 1 THEN
+    RAISE EXCEPTION '770 rollback aborted: the statement ledger anchor is not present exactly once (body drifted)';
+  END IF;
+  v_def := replace(v_def, v_r1, v_a1);
+  EXECUTE v_def;
+END
+$rb_stmt$;
+
+-- ─── 6. final state ──────────────────────────────────────────────────────
 DO $rb_final$
 BEGIN
   IF to_regprocedure('public._pos_commission_debit()') IS NOT NULL
-     OR to_regprocedure('public._pos_commission_reverse()') IS NOT NULL THEN
+     OR to_regprocedure('public._pos_commission_reverse()') IS NOT NULL
+     OR to_regprocedure('public._pos_sale_void_credit()') IS NOT NULL
+     OR to_regprocedure('public._pos_sale_credit_back(uuid)') IS NOT NULL THEN
     RAISE EXCEPTION '770 rollback postcheck: a trigger function survived';
   END IF;
   IF EXISTS (SELECT 1 FROM pg_trigger
-              WHERE tgname IN ('platform_commissions_a_pos_debit','platform_commissions_a_pos_reverse')
+              WHERE tgname IN ('platform_commissions_a_pos_debit','platform_commissions_a_pos_reverse',
+                               'pos_sales_a_void_credit')
                 AND NOT tgisinternal) THEN
     RAISE EXCEPTION '770 rollback postcheck: a trigger survived';
+  END IF;
+  IF position('pos_sale_id' in pg_get_functiondef('public.merchant_wallet_status(uuid)'::regprocedure)) > 0 THEN
+    RAISE EXCEPTION '770 rollback postcheck: the merchant statement still names the sale';
   END IF;
   IF to_regprocedure('public._mwallet_post(uuid, text, numeric, uuid, text, uuid, uuid)') IS NOT NULL THEN
     RAISE EXCEPTION '770 rollback postcheck: _mwallet_post still carries the sale key';

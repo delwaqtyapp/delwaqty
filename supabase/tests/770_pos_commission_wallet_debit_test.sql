@@ -2,7 +2,7 @@
 -- wallet, and a void gives it back. Synthetic fixtures only
 -- (@example.invalid), everything rolls back.
 BEGIN;
-SELECT plan(16);
+SELECT plan(18);
 
 SELECT lives_ok($setup$
 DO $do$
@@ -254,7 +254,7 @@ BEGIN
   IF v_n <> 1 THEN
     RAISE EXCEPTION '770: the late commission wrote % ledger rows, expected 1', v_n;
   END IF;
-  IF v_reason NOT LIKE '%priced late%'
+  IF v_reason IS NULL OR v_reason NOT LIKE '%priced late%'
      OR v_reason NOT LIKE '%' || to_char(now() - interval '3 days','YYYY-MM-DD') || '%' THEN
     RAISE EXCEPTION '770: the ledger reason does not explain the late charge: %', v_reason;
   END IF;
@@ -314,12 +314,21 @@ BEGIN
     RAISE EXCEPTION '770: the run stopped at the sale with no rate instead of continuing: %', v_r::text;
   END IF;
 
-  -- the unpriced sale is listed, with the reason
-  SELECT e->>'reason' INTO v_reason
-    FROM jsonb_array_elements(COALESCE(v_r->'no_platform_rate','[]'::jsonb)) e
-   WHERE e->>'sale_id' = s_bad::text LIMIT 1;
-  IF v_reason IS NULL OR v_reason NOT LIKE '%no platform commission rate%' THEN
-    RAISE EXCEPTION '770: the skipped sale is not listed with a reason: %', v_r::text;
+  -- the unpriced sale is reported: in no_platform_rate with its reason when
+  -- 749's resolver is in this database, and in still_missing when it is not
+  -- (770 falls back to the 590 source there, which returns NULL rather than
+  -- raising, so the sale is simply still missing)
+  IF to_regprocedure('public._resolve_commission_rate(text, uuid, uuid)') IS NULL THEN
+    IF NOT (COALESCE(v_r->'still_missing','[]'::jsonb) @> to_jsonb(s_bad)) THEN
+      RAISE EXCEPTION '770: the sale with no rate is reported nowhere: %', v_r::text;
+    END IF;
+  ELSE
+    SELECT e->>'reason' INTO v_reason
+      FROM jsonb_array_elements(COALESCE(v_r->'no_platform_rate','[]'::jsonb)) e
+     WHERE e->>'sale_id' = s_bad::text LIMIT 1;
+    IF v_reason IS NULL OR v_reason NOT LIKE '%no platform commission rate%' THEN
+      RAISE EXCEPTION '770: the skipped sale is not listed with a reason: %', v_r::text;
+    END IF;
   END IF;
 
   -- and it was not charged, in the commission table or the wallet
@@ -428,6 +437,74 @@ BEGIN
   END IF;
 END $do$;
 $t13$, '770 the grace snapshot 749 adds survives the wallet rewrite');
+
+-- t13b: a sale voided after its commission was settled still credits the
+-- merchant, because the sale's own status change is the event that happens
+SELECT lives_ok($t13b$
+DO $do$
+DECLARE m1 uuid := (SELECT v FROM _770_fx WHERE k='m1'); cw uuid := (SELECT v FROM _770_fx WHERE k='cw');
+  s5 uuid := gen_random_uuid(); v_before numeric; v_after numeric; v_n int; v_credit numeric;
+BEGIN
+  INSERT INTO public.pos_sales(id,merchant_id,cashier_user_id,items,subtotal,discount,
+                               total_amount,payment_method,idempotency_key,status)
+    VALUES (s5,m1,cw,'[]'::jsonb,60,0,60,'cash','770-op-settled','completed');
+
+  INSERT INTO public.platform_commissions
+    (member_id, reference_type, reference_id, gross_amount, commission_rate,
+     commission_amount, net_amount, currency, status)
+  SELECT u.id, 'pos_sale', s5, 60, 3, 1.80, 58.20, 'EGP', 'computed'
+    FROM public.merchants m JOIN public.users u ON u.id = m.owner_user_id WHERE m.id = m1;
+
+  SELECT balance INTO v_before FROM public.merchant_commission_accounts WHERE merchant_id = m1;
+
+  -- finalize_driver_earnings settles commission rows; _pos_void_core then
+  -- leaves this one alone, because it only reverses 'computed'
+  UPDATE public.platform_commissions SET status = 'settled'
+   WHERE reference_type = 'pos_sale' AND reference_id = s5;
+
+  PERFORM public._pos_void_core(s5, 'voided after settlement', cw);
+
+  SELECT balance INTO v_after FROM public.merchant_commission_accounts WHERE merchant_id = m1;
+  IF v_after IS DISTINCT FROM v_before + 1.80 THEN
+    RAISE EXCEPTION '770: voiding a settled sale left the wallet at %, expected %', v_after, v_before + 1.80;
+  END IF;
+
+  SELECT count(*), max(amount) INTO v_n, v_credit FROM public.merchant_commission_ledger
+   WHERE pos_sale_id = s5 AND kind = 'commission_reversal';
+  IF v_n <> 1 OR v_credit <> 1.80 THEN
+    RAISE EXCEPTION '770: expected one 1.80 reversal for the settled sale, found % rows, credit %', v_n, v_credit;
+  END IF;
+
+  -- the commission row keeps the status it had: the void did not invent a
+  -- transition it does not make
+  IF NOT EXISTS (SELECT 1 FROM public.platform_commissions
+                  WHERE reference_type = 'pos_sale' AND reference_id = s5 AND status = 'settled') THEN
+    RAISE EXCEPTION '770: the settled commission row changed status';
+  END IF;
+END $do$;
+$t13b$, '770 voiding a sale whose commission was already settled still credits the wallet');
+
+-- t14b: the merchant's statement names the till sale, and says why
+SELECT lives_ok($t14b$
+DO $do$
+DECLARE m1 uuid := (SELECT v FROM _770_fx WHERE k='m1'); mo uuid := (SELECT v FROM _770_fx WHERE k='mo');
+  s1 uuid := (SELECT v FROM _770_fx WHERE k='s1'); v_r jsonb; v_row jsonb;
+BEGIN
+  PERFORM set_config('request.jwt.claim.sub', mo::text, true);
+  PERFORM set_config('role','authenticated',true);
+  v_r := public.merchant_wallet_status(m1);
+  PERFORM set_config('role','none',true);
+
+  SELECT e INTO v_row FROM jsonb_array_elements(COALESCE(v_r->'ledger','[]'::jsonb)) e
+   WHERE e->>'order_ref' = left(s1::text, 8) LIMIT 1;
+  IF v_row IS NULL THEN
+    RAISE EXCEPTION '770: the statement does not name the till sale: %', v_r::text;
+  END IF;
+  IF v_row->>'reason' IS NULL THEN
+    RAISE EXCEPTION '770: the statement line carries no reason: %', v_row::text;
+  END IF;
+END $do$;
+$t14b$, '770 the merchant statement names the till sale and why it was charged');
 
 -- t14: exactly one _mwallet_post, and it is the one carrying the sale key
 SELECT lives_ok($t14$

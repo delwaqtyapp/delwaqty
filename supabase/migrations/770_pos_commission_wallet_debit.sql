@@ -41,13 +41,17 @@
 --
 -- Voiding a sale
 -- --------------
--- _pos_void_core sets the commission row's status to 'reversed'. A second
--- trigger credits the merchant back, but only when a debit for that sale
--- actually exists, and by the amount that debit took (the ledger row is the
--- truth for what was charged, not the commission row's current figure). So
--- voiding a sale that was never charged cannot hand the merchant free
--- credit, and a later correction to the commission row cannot make the
--- refund and the charge disagree.
+-- _pos_void_core sets the commission row's status to 'reversed', and sets the
+-- sale itself to 'voided'. Either one credits the merchant back through the
+-- same helper: the commission transition covers the normal void, and the
+-- sale transition covers the case where the commission row had already been
+-- settled and _pos_void_core therefore never touches it (it only reverses
+-- rows still in 'computed'), which would otherwise leave the debit in the
+-- wallet on a sale the merchant voided. The credit is what the debit took
+-- (the ledger row is the truth for what was charged, not the commission
+-- row's current figure), and a sale that was never charged is never credited.
+-- The (pos_sale_id, kind) key allows one reversal row per sale, so the two
+-- events cannot credit twice.
 --
 -- Ledger key
 -- ----------
@@ -70,12 +74,14 @@
 -- signature no longer exists, and a 6-argument call resolves to the 7-argument
 -- one through the trailing default, so existing callers are untouched.
 --
--- Order of application: 749, then 770. 770's backfill patch calls
--- _resolve_commission_rate and _merchant_region, both of which 749 defines,
--- so without 749 that RPC fails on its first call. In the other direction the
--- failure is loud, not silent: 749's P-MWALLET2 patch looks the function up
--- by the 6-argument signature, which 770 removes, so 749 aborts instead of
--- quietly dropping the grace snapshot.
+-- Order of application: 749, then 770. Nothing here requires 749 to apply:
+-- the backfill patch checks for _resolve_commission_rate and falls back to
+-- the 590 source when 749 is not in the database yet, so 770 and its test
+-- pass on their own branch. With 749 present the three-level resolver is
+-- used. The order still matters in the other direction, and fails loudly:
+-- 749's P-MWALLET2 patch looks _mwallet_post up by the 6-argument signature,
+-- which 770 removes, so 749 applied after 770 aborts instead of quietly
+-- dropping the grace snapshot.
 --
 -- No top-level BEGIN/COMMIT.
 
@@ -210,8 +216,25 @@ END;
 $function$;
 REVOKE ALL ON FUNCTION public._pos_commission_debit() FROM PUBLIC, anon, authenticated;
 
-CREATE OR REPLACE FUNCTION public._pos_commission_reverse()
-RETURNS trigger
+-- The credit side is one helper, reached from two events: the commission row
+-- going to 'reversed' (the normal void), and the sale going to 'voided'
+-- (which _pos_void_core always does, even when it leaves the commission row
+-- alone because that row is no longer 'computed').
+--
+-- Why both: _pos_void_core updates platform_commissions only WHERE
+-- status = 'computed' (442). A POS commission that reached 'settled' before
+-- the void never gets a 'reversed' transition - finalize_driver_earnings
+-- settles commission rows, and a merchant owner who also has a drivers row is
+-- enough for that to happen - so a trigger on that transition alone would
+-- leave the merchant's commission debit in the wallet on a sale he voided.
+-- The sale's own status change is the event that always happens.
+--
+-- Crediting twice is impossible: the (pos_sale_id, kind) key allows one
+-- commission_reversal row per sale and the helper returns early when it
+-- already exists, so the order inside _pos_void_core (commission first, sale
+-- second) credits once.
+CREATE OR REPLACE FUNCTION public._pos_sale_credit_back(p_sale uuid)
+RETURNS void
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path TO 'public','pg_temp'
@@ -221,33 +244,64 @@ DECLARE
   v_actor    uuid;
   v_charged  numeric;
 BEGIN
-  IF NEW.reference_type IS DISTINCT FROM 'pos_sale' THEN RETURN NEW; END IF;
-  IF NEW.status IS NOT DISTINCT FROM OLD.status THEN RETURN NEW; END IF;
-  IF NEW.status IS DISTINCT FROM 'reversed' THEN RETURN NEW; END IF;
+  IF p_sale IS NULL THEN RETURN; END IF;
 
   -- Give back exactly what was taken, and nothing when nothing was taken. The
   -- ledger row is the record of the charge; the commission row's figure is
   -- only what it should have been.
   SELECT -l.amount INTO v_charged
     FROM public.merchant_commission_ledger l
-   WHERE l.pos_sale_id = NEW.reference_id AND l.kind = 'commission';
-  IF v_charged IS NULL OR v_charged <= 0 THEN RETURN NEW; END IF;
+   WHERE l.pos_sale_id = p_sale AND l.kind = 'commission';
+  IF v_charged IS NULL OR v_charged <= 0 THEN RETURN; END IF;
+
+  -- Already credited by the other event, or by a retried void.
+  IF EXISTS (SELECT 1 FROM public.merchant_commission_ledger l
+              WHERE l.pos_sale_id = p_sale AND l.kind = 'commission_reversal') THEN
+    RETURN;
+  END IF;
 
   SELECT s.merchant_id, s.cashier_user_id
     INTO v_merchant, v_actor
-    FROM public.pos_sales s WHERE s.id = NEW.reference_id;
-  IF v_merchant IS NULL THEN RETURN NEW; END IF;
+    FROM public.pos_sales s WHERE s.id = p_sale;
+  IF v_merchant IS NULL THEN RETURN; END IF;
 
   PERFORM public._mwallet_post(
     v_merchant, 'commission_reversal', v_charged, NULL,
-    'pos sale voided ' || left(NEW.reference_id::text, 8)
+    'pos sale voided ' || left(p_sale::text, 8)
       || ' : credited the ' || v_charged::text || ' that was charged',
-    v_actor, NEW.reference_id);
+    v_actor, p_sale);
+END;
+$function$;
+REVOKE ALL ON FUNCTION public._pos_sale_credit_back(uuid) FROM PUBLIC, anon, authenticated;
 
+CREATE OR REPLACE FUNCTION public._pos_commission_reverse()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO 'public','pg_temp'
+AS $function$
+BEGIN
+  IF NEW.reference_type IS DISTINCT FROM 'pos_sale' THEN RETURN NEW; END IF;
+  IF NEW.status IS NOT DISTINCT FROM OLD.status THEN RETURN NEW; END IF;
+  IF NEW.status IS DISTINCT FROM 'reversed' THEN RETURN NEW; END IF;
+  PERFORM public._pos_sale_credit_back(NEW.reference_id);
   RETURN NEW;
 END;
 $function$;
 REVOKE ALL ON FUNCTION public._pos_commission_reverse() FROM PUBLIC, anon, authenticated;
+
+CREATE OR REPLACE FUNCTION public._pos_sale_void_credit()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO 'public','pg_temp'
+AS $function$
+BEGIN
+  PERFORM public._pos_sale_credit_back(NEW.id);
+  RETURN NEW;
+END;
+$function$;
+REVOKE ALL ON FUNCTION public._pos_sale_void_credit() FROM PUBLIC, anon, authenticated;
 
 DROP TRIGGER IF EXISTS platform_commissions_a_pos_debit ON public.platform_commissions;
 CREATE TRIGGER platform_commissions_a_pos_debit
@@ -258,6 +312,14 @@ DROP TRIGGER IF EXISTS platform_commissions_a_pos_reverse ON public.platform_com
 CREATE TRIGGER platform_commissions_a_pos_reverse
   AFTER UPDATE OF status ON public.platform_commissions
   FOR EACH ROW EXECUTE FUNCTION public._pos_commission_reverse();
+
+-- The sale's own void, which happens whether or not the commission row moved.
+DROP TRIGGER IF EXISTS pos_sales_a_void_credit ON public.pos_sales;
+CREATE TRIGGER pos_sales_a_void_credit
+  AFTER UPDATE OF status ON public.pos_sales
+  FOR EACH ROW
+  WHEN (NEW.status = 'voided' AND OLD.status IS DISTINCT FROM 'voided')
+  EXECUTE FUNCTION public._pos_sale_void_credit();
 
 -- ─── 4. a charge the merchant can explain ────────────────────────────────
 -- A sale the till could not price records no commission row and is flagged
@@ -284,13 +346,22 @@ DECLARE
  v_rate_failed boolean := false;$q$;
   v_a2 constant text := $q$ v_rate := public.get_commission_rate('merchant', v_merchant.type, v_merchant.owner_user_id);$q$;
   v_r2 constant text := $q$ -- 770: the same three-level resolver the delivery path uses (749), so a
- -- governorate or per-merchant rule reaches a backfilled sale too. The
- -- resolver raises when no platform rate exists; one sale without a rate must
- -- not lose a run over a hundred, so it is skipped and reported instead.
+ -- governorate or per-merchant rule reaches a backfilled sale too. That
+ -- resolver lives in 749; on a database that has not got 749 yet, this falls
+ -- back to the 590 source the backfill used before, which returns NULL
+ -- instead of raising. So 770 applies and its test passes on its own branch,
+ -- and the better resolver takes over as soon as 749 is in.
+ --
+ -- The resolver raises when no platform rate exists. One sale without a rate
+ -- must not lose a run over a hundred, so it is skipped and reported.
  v_rate_failed := false;
  BEGIN
-  v_rate := public._resolve_commission_rate('merchant', v_sale.merchant_id,
-  public._merchant_region(v_sale.merchant_id));
+  IF to_regprocedure('public._resolve_commission_rate(text, uuid, uuid)') IS NULL THEN
+   v_rate := public.get_commission_rate('merchant', v_merchant.type, v_merchant.owner_user_id);
+  ELSE
+   v_rate := public._resolve_commission_rate('merchant', v_sale.merchant_id,
+   public._merchant_region(v_sale.merchant_id));
+  END IF;
  EXCEPTION WHEN raise_exception THEN
   v_rate_failed := true;
   v_no_rate := v_no_rate || jsonb_build_object('sale_id', v_sale.id, 'reason', SQLERRM);
@@ -298,11 +369,8 @@ DECLARE
  IF v_rate_failed THEN
   CONTINUE;
  END IF;$q$;
-  v_a3 constant text := $q$ jsonb_build_object('merchant_id', v_sale.merchant_id, 'total', v_sale.total_amount,
- 'rate', v_rate, 'commission', v_comm),$q$;
-  v_r3 constant text := $q$ jsonb_build_object('merchant_id', v_sale.merchant_id, 'total', v_sale.total_amount,
- 'rate', v_rate, 'commission', v_comm,
- 'priced_late', true, 'priced_at', now()),$q$;
+  v_a3 constant text := $q$'rate', v_rate, 'commission', v_comm),$q$;
+  v_r3 constant text := $q$'rate', v_rate, 'commission', v_comm, 'priced_late', true, 'priced_at', now()),$q$;
   v_a4 constant text := $q$ 'skipped_void', v_void, 'unattributed', v_unattributed);$q$;
   v_r4 constant text := $q$ 'skipped_void', v_void, 'unattributed', v_unattributed,
  'no_platform_rate', v_no_rate);$q$;
@@ -336,7 +404,33 @@ BEGIN
 END
 $late$;
 
--- ─── 5. postchecks ───────────────────────────────────────────────────────
+-- ─── 5. the merchant's statement names the sale ──────────────────────────
+-- A till charge and its refund carry no order id, so merchant_wallet_status
+-- (535) serialized a null order_ref and the merchant's statement showed a
+-- wallet line with nothing tying it to a sale. The statement now falls back to
+-- the sale key and also returns the line's reason, which is where "commission
+-- priced late" lives. Additive: order lines keep their order_ref exactly, and
+-- the client already renders order_ref.
+DO $stmt$
+DECLARE
+  v_def text;
+  v_a1 constant text := $q$ 'ledger', COALESCE((SELECT jsonb_agg(jsonb_build_object('kind', kind, 'order_ref', left(order_id::text, 8),$q$;
+  v_r1 constant text := $q$ 'ledger', COALESCE((SELECT jsonb_agg(jsonb_build_object('kind', kind, 'order_ref', left(COALESCE(order_id, pos_sale_id)::text, 8), 'reason', reason,$q$;
+BEGIN
+  v_def := pg_get_functiondef('public.merchant_wallet_status(uuid)'::regprocedure);
+  IF position('pos_sale_id' in v_def) > 0 THEN
+    RAISE NOTICE '770: the merchant statement already names the sale';
+  ELSE
+    IF (length(v_def) - length(replace(v_def, v_a1, ''))) / length(v_a1) <> 1 THEN
+      RAISE EXCEPTION '770: merchant_wallet_status ledger anchor not found exactly once (body drifted)';
+    END IF;
+    v_def := replace(v_def, v_a1, v_r1);
+    EXECUTE v_def;
+  END IF;
+END
+$stmt$;
+
+-- ─── 6. postchecks ───────────────────────────────────────────────────────
 DO $post$
 DECLARE v_n int;
 BEGIN
@@ -359,6 +453,22 @@ BEGIN
      AND NOT tgisinternal AND tgenabled = 'O';
   IF v_n <> 2 THEN
     RAISE EXCEPTION '770 postcheck: expected 2 enabled triggers on platform_commissions, found %', v_n;
+  END IF;
+
+  IF NOT EXISTS (SELECT 1 FROM pg_trigger
+                  WHERE tgrelid = 'public.pos_sales'::regclass
+                    AND tgname = 'pos_sales_a_void_credit'
+                    AND NOT tgisinternal AND tgenabled = 'O') THEN
+    RAISE EXCEPTION '770 postcheck: the sale-void credit trigger is missing';
+  END IF;
+  IF to_regprocedure('public._pos_sale_credit_back(uuid)') IS NULL THEN
+    RAISE EXCEPTION '770 postcheck: _pos_sale_credit_back is missing';
+  END IF;
+
+  -- A void must be able to credit a commission row that was already settled,
+  -- which is what the sale-level trigger is for.
+  IF position('pos_sale_id' in pg_get_functiondef('public.merchant_wallet_status(uuid)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '770 postcheck: the merchant statement still hides the sale reference';
   END IF;
 
   -- One owner: the old signature is gone, the new one exists, and existing

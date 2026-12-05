@@ -5,7 +5,9 @@
 --      approval flow, my_roles list, app switch limited to held roles,
 --      revoke clears the active role;
 --   B. single-permission delegation: an admin grants only a permission they
---      hold by EXPLICIT grant, in their own region, to their own
+--      hold by EXPLICIT grant AND hold the appointment right for (744 R1:
+--      the owner grants the right deliberately; the apply-time backfill
+--      cannot cover test-time grants), in their own region, to their own
 --      subordinate, never financial/owner-only codes, never to themselves,
 --      and one grant or revoke leaves the others untouched.
 BEGIN;
@@ -192,6 +194,12 @@ BEGIN
   -- from the owner-only rule and not from a missing hold
   PERFORM public.grant_admin_permission(a1, c, r1)
     FROM unnest(ARRAY['ADMIN_CREATE','VERIFICATION_GRANT','MEMBER_MODERATE','MEMBER_VIEW_DOCUMENTS','MEMBER_VIEW_LOCATION','MEMBER_VIEW_CHAT_HISTORY','AUDIT_LOG_VIEW']) AS c;
+  -- 744 R1: a delegate may grant only a code he holds the appointment right
+  -- for, so the owner also grants a1 the appointment rights for the two
+  -- delegable codes a1 passes on below. Owner-only codes get no appointment
+  -- right: the refusals below must still come from their own gates.
+  PERFORM public.grant_appointment_right(a1, 'MEMBER_VIEW');
+  PERFORM public.grant_appointment_right(a1, 'OFFER_CREATE');
   -- owner can still grant without a region (old behaviour)
   PERFORM public.grant_admin_permission(a2, 'OFFER_REVIEW');
 
@@ -223,7 +231,7 @@ BEGIN
   -- self, and a non-subordinate
   PERFORM pg_temp.must_fail(format('SELECT public.grant_admin_permission(%L,%L,%L)', a1, 'MEMBER_VIEW', r1), 'self grant', 'P0001');
   PERFORM pg_temp.must_fail(format('SELECT public.grant_admin_permission(%L,%L,%L)', a4, 'MEMBER_VIEW', r1), 'not my subordinate');
-  -- a subordinate with no grants cannot delegate onward
+  -- a subordinate with no appointment right cannot delegate onward
   PERFORM pg_temp.as_user(a2);
   PERFORM pg_temp.must_fail(format('SELECT public.grant_admin_permission(%L,%L,%L)', a3, 'MEMBER_VIEW', r1), 'subordinate not supervisor');
   -- a customer cannot call it at all

@@ -68,12 +68,61 @@ namespace Delwaqty.Pos.Core.Sync
                     " payload TEXT NOT NULL," +
                     " created_offline_at TEXT NOT NULL," +
                     " attempts INTEGER NOT NULL DEFAULT 0," +
-                    " synced INTEGER NOT NULL DEFAULT 0);" +
+                    " synced INTEGER NOT NULL DEFAULT 0," +
+                    " rejected_at TEXT," +
+                    " rejected_reason TEXT);" +
                     "CREATE TABLE IF NOT EXISTS id_map (" +
                     " kind TEXT NOT NULL," +
                     " local_id TEXT NOT NULL," +
                     " server_id TEXT NOT NULL," +
                     " PRIMARY KEY (kind, local_id));";
+                cmd.ExecuteNonQuery();
+            }
+            EnsureRejectedColumns();
+            EnsureRejectedGuard();
+        }
+
+        /// <summary>
+        /// A refused op is never deleted, by this code or by any tidy-up written
+        /// later (856). It is the only record that the shop tried to cancel a sale
+        /// and the server would not let it, so it is exactly the row a "keep the
+        /// last N ops" cleanup would remove first. SQLite enforces that here, at
+        /// the data layer, where such a cleanup would have to go through.
+        /// </summary>
+        private void EnsureRejectedGuard()
+        {
+            using (var cmd = Cmd())
+            {
+                cmd.CommandText =
+                    "CREATE TRIGGER IF NOT EXISTS outbox_keep_rejected BEFORE DELETE ON outbox" +
+                    " WHEN OLD.rejected_at IS NOT NULL BEGIN" +
+                    " SELECT RAISE(ABORT, 'a refused op is never deleted: it is the only record that the shop tried and could not');" +
+                    " END;";
+                cmd.ExecuteNonQuery();
+            }
+        }
+
+        /// <summary>
+        /// Installs created before 856 have an outbox table without the rejected
+        /// columns, and SQLite has no ADD COLUMN IF NOT EXISTS. Check first, add
+        /// once. A failure here is survivable: a missing column only means a
+        /// refused op keeps retrying as it did before, never that a write is lost.
+        /// </summary>
+        private void EnsureRejectedColumns()
+        {
+            var have = false;
+            using (var cmd = Cmd())
+            {
+                cmd.CommandText = "PRAGMA table_info(outbox);";
+                using (var r = cmd.ExecuteReader())
+                    while (r.Read())
+                        if (Convert.ToString(r.GetValue(1)) == "rejected_at") have = true;
+            }
+            if (have) return;
+            using (var cmd = Cmd())
+            {
+                cmd.CommandText = "ALTER TABLE outbox ADD COLUMN rejected_at TEXT;" +
+                                  "ALTER TABLE outbox ADD COLUMN rejected_reason TEXT;";
                 cmd.ExecuteNonQuery();
             }
         }
@@ -100,7 +149,7 @@ namespace Delwaqty.Pos.Core.Sync
             {
                 cmd.CommandText =
                     "SELECT op_id, type, payload, created_offline_at, attempts FROM outbox" +
-                    " WHERE synced = 0 ORDER BY created_offline_at, rowid LIMIT $lim;";
+                    " WHERE synced = 0 AND rejected_at IS NULL ORDER BY created_offline_at, rowid LIMIT $lim;";
                 cmd.Parameters.AddWithValue("$lim", limit);
                 using (var r = cmd.ExecuteReader())
                 {
@@ -149,6 +198,19 @@ namespace Delwaqty.Pos.Core.Sync
             }
         }
 
+        /// <summary>The op's current payload, or null when the op is unknown.</summary>
+        public string PayloadOf(string opId)
+        {
+            if (string.IsNullOrWhiteSpace(opId)) return null;
+            using (var cmd = Cmd())
+            {
+                cmd.CommandText = "SELECT payload FROM outbox WHERE op_id = $id;";
+                cmd.Parameters.AddWithValue("$id", opId);
+                var v = cmd.ExecuteScalar();
+                return v == null || v == DBNull.Value ? null : Convert.ToString(v);
+            }
+        }
+
         public void MarkSynced(string opId)
         {
             using (var cmd = Cmd())
@@ -189,9 +251,64 @@ namespace Delwaqty.Pos.Core.Sync
         {
             using (var cmd = Cmd())
             {
-                cmd.CommandText = "SELECT count(*) FROM outbox WHERE synced = 0;";
+                cmd.CommandText = "SELECT count(*) FROM outbox WHERE synced = 0 AND rejected_at IS NULL;";
                 return Convert.ToInt32(cmd.ExecuteScalar());
             }
+        }
+
+        /// <summary>
+        /// Take a refused op out of the retry queue for good (856). The server's
+        /// answer cannot change, so the op keeps that answer instead of being resent
+        /// every minute. Nothing is deleted: the row stays for support and for the
+        /// owner's screen.
+        /// </summary>
+        public void MarkRejected(string opId, string reason, DateTimeOffset whenUtc)
+        {
+            using (var cmd = Cmd())
+            {
+                cmd.CommandText =
+                    "UPDATE outbox SET rejected_at = $t, rejected_reason = $r WHERE op_id = $id AND synced = 0;";
+                cmd.Parameters.AddWithValue("$t", whenUtc.UtcDateTime.ToString("o"));
+                cmd.Parameters.AddWithValue("$r", reason ?? "UNKNOWN");
+                cmd.Parameters.AddWithValue("$id", opId);
+                cmd.ExecuteNonQuery();
+            }
+        }
+
+        public int RejectedCount()
+        {
+            using (var cmd = Cmd())
+            {
+                cmd.CommandText = "SELECT count(*) FROM outbox WHERE synced = 0 AND rejected_at IS NOT NULL;";
+                return Convert.ToInt32(cmd.ExecuteScalar());
+            }
+        }
+
+        /// <summary>The newest refused ops, so the till can say what they were.</summary>
+        public List<RejectedOp> Rejected(int limit)
+        {
+            var list = new List<RejectedOp>();
+            using (var cmd = Cmd())
+            {
+                cmd.CommandText =
+                    "SELECT op_id, type, rejected_reason, rejected_at FROM outbox" +
+                    " WHERE synced = 0 AND rejected_at IS NOT NULL ORDER BY rejected_at DESC LIMIT $lim;";
+                cmd.Parameters.AddWithValue("$lim", limit);
+                using (var r = cmd.ExecuteReader())
+                {
+                    while (r.Read())
+                    {
+                        list.Add(new RejectedOp
+                        {
+                            OpId = r.GetString(0),
+                            Type = r.GetString(1),
+                            Reason = r.IsDBNull(2) ? null : r.GetString(2),
+                            At = r.IsDBNull(3) ? (DateTimeOffset?)null : DateTimeOffset.Parse(r.GetString(3)),
+                        });
+                    }
+                }
+            }
+            return list;
         }
 
         // ---- local->server id map (review #117 shift ids; also usable for
@@ -225,5 +342,14 @@ namespace Delwaqty.Pos.Core.Sync
         }
 
         public void Dispose() { if (_ownsConnection) _db.Dispose(); }
+    }
+
+    /// <summary>One op the server refused for good (856).</summary>
+    public sealed class RejectedOp
+    {
+        public string OpId;
+        public string Type;
+        public string Reason;
+        public DateTimeOffset? At;
     }
 }

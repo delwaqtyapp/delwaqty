@@ -552,7 +552,7 @@
                         <TextBlock x:Name="CloseResultText" TextWrapping="Wrap" Foreground="#2E7D32"/>
                     </StackPanel>
                     <StackPanel Grid.Column="1" Margin="12,0,0,0">
-                        <TextBlock Text="مبيعات الوردية (اختر فاتورة لإلغائها):" FontWeight="Bold"/>
+                        <TextBlock Text="مبيعات الوردية (اختر فاتورة للإرجاع أو الإلغاء):" FontWeight="Bold"/>
                         <DataGrid x:Name="ShiftSalesGrid" AutoGenerateColumns="False" IsReadOnly="True" Height="420" Margin="0,8">
                             <DataGrid.Columns>
                                 <DataGridTextColumn Header="المرجع" Width="*" Binding="{Binding ShortId}"/>
@@ -561,8 +561,12 @@
                                 <DataGridTextColumn Header="الحالة" Width="*" Binding="{Binding StatusAr}"/>
                             </DataGrid.Columns>
                         </DataGrid>
-                        <Button Content="إلغاء الفاتورة المحددة (مرتجع)" Padding="14,8" HorizontalAlignment="Left"
+                        <Button Content="إلغاء الفاتورة كلها (عملية بالخطأ)" Padding="14,8" HorizontalAlignment="Left"
                                 Click="VoidSale_Click" Background="#B71C1C" Foreground="White"/>
+                        <Button Content="مرتجع أصناف من الفاتورة المحددة" Padding="14,8" Margin="0,8,0,0" HorizontalAlignment="Left"
+                                Click="ReturnItems_Click" Background="#E65100" Foreground="White"/>
+                        <Button Content="سجل المرتجعات" Padding="14,8" Margin="0,8,0,0" HorizontalAlignment="Left"
+                                Click="ReturnsHistory_Click"/>
                     </StackPanel>
                 </Grid>
             </TabItem>

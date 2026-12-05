@@ -12,6 +12,16 @@
 
 BEGIN;
 
+CREATE FUNCTION pg_temp.as_user(u uuid) RETURNS void
+LANGUAGE plpgsql AS $f$
+BEGIN
+PERFORM set_config('request.jwt.claim.sub', COALESCE(u::text, ''), true);
+PERFORM set_config('request.jwt.claims',
+CASE WHEN u IS NULL THEN '{"role":"authenticated"}'
+ELSE json_build_object('sub', u, 'role', 'authenticated')::text END, true);
+PERFORM set_config('role', 'authenticated', true);
+END $f$;
+
 DO $$
 DECLARE
   v_d1 uuid := gen_random_uuid();

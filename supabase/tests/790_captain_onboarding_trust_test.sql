@@ -159,6 +159,9 @@ BEGIN
  UPDATE public.drivers SET rereview_required_at=NULL,rereview_reason=NULL WHERE id=d;
  UPDATE public.driver_documents SET status='pending' WHERE driver_id=d AND doc_type='driving_license';
  ASSERT (SELECT rereview_required_at IS NOT NULL FROM public.drivers WHERE id=d),'same-key licence resubmission flags re-review';
+ ASSERT public._driver_doc_object_locked_790('driver-documents',
+   (SELECT file_url FROM public.driver_documents WHERE driver_id=d AND doc_type='driving_license')),
+   'the approved key stays locked while the resubmission is pending';
  UPDATE public.drivers SET rereview_required_at=NULL,rereview_reason=NULL WHERE id=d;
  UPDATE public.driver_documents SET status='verified' WHERE driver_id=d AND doc_type='driving_license';
  UPDATE public.driver_documents SET file_url=file_url||'.again' WHERE driver_id=d AND doc_type='driving_license';

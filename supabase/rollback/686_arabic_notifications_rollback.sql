@@ -1,3 +1,11 @@
+-- PIN RULE: every md5 pin that names the body this migration INSTALLS must
+-- be computed from a clean apply of the migration (md5 of pg_proc.prosrc, or
+-- of the text between the function's dollar-quote tags in the migration),
+-- never copied from the pre-migration body and never carried over after the
+-- migration text changes. Renumbering edits comments inside the body and
+-- changes its hash: recompute the pin whenever the migration file changes.
+-- Only the pre-image pin comes from the old (live) body.
+
 -- Rollback for 686: notify_order_events goes back to the pinned live
 -- pre-image (503 body), set_my_language is dropped, and the
 -- users.language default goes back to 'en'.
@@ -17,7 +25,7 @@ DO $rollback$
 DECLARE
   v_oid oid := 'public.notify_order_events()'::regprocedure;
   v_src text;
-  c_686_md5 constant text := 'bb04ab9e68448285fde2d83820b359eb';
+  c_686_md5 constant text := 'e09de55200c44d1c86984358ba94ca71';
   c_pre_md5 constant text := 'f3799f95865432daa79362ea29f5b656';
   v_old text := $fn$CREATE OR REPLACE FUNCTION public.notify_order_events()
  RETURNS trigger

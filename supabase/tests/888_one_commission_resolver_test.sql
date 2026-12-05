@@ -106,12 +106,12 @@ BEGIN
     '888: the resolution must name a known level, got '||coalesce(public._commission_rate_resolution('merchant', m1, rg)->>'level','NULL');
   ASSERT public._commission_rate_resolution('driver', d1, rg)->>'level' = 'default',
     '888: the captain after the deletes must resolve at the default level, got '||coalesce(public._commission_rate_resolution('driver', d1, rg)->>'level','NULL');
-  BEGIN
-    PERFORM public._resolve_commission_rate('nosuchtype', NULL, NULL);
-    RAISE EXCEPTION '888: an unknown entity type must raise, not settle at zero';
-  EXCEPTION WHEN OTHERS THEN
-    IF SQLERRM LIKE '888:%' THEN RAISE; END IF;
-  END;
+  -- a type with no stated rate answers none here, and the money path is where
+  -- that turns loud (595's COMMISSION_RATE_MISSING)
+  ASSERT public._commission_rate_resolution('nosuchtype', NULL, NULL)->>'rate' IS NULL,
+    '888: a type with no stated rate must not answer a rate, got '||coalesce(public._commission_rate_resolution('nosuchtype', NULL, NULL)::text,'NULL');
+  ASSERT public._commission_rate_resolution('nosuchtype', NULL, NULL)->>'level' = 'none',
+    '888: a type with no stated rate must report level none, got '||coalesce(public._commission_rate_resolution('nosuchtype', NULL, NULL)->>'level','NULL');
 
   j := public.my_commission_rate('merchant');
   ASSERT (j->>'is_custom')::boolean, '888: an individual rate row must show as custom: '||j::text;

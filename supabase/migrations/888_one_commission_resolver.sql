@@ -29,9 +29,15 @@
 --   4. platform value       rules (account_type) then rates (platform)
 --   5. nothing anywhere     merchant 3, driver 7 - the owner's stated rates,
 --                           so falling back to them is the business rule, not
---                           a guess. ANY OTHER entity type raises: an account
---                           type we do not recognise must not settle at zero
---                           commission where nobody would ever see it.
+--                           a guess. Any other type gets NO rate. This
+--                           function is also the reader behind the admin
+--                           profile and the commission preview, which ask
+--                           about customers and admins, so it must not raise
+--                           there. The money paths keep their own
+--                           COMMISSION_RATE_MISSING fail-loud (595), which is
+--                           now reachable only for a type with no stated
+--                           rate - an account type we do not recognise still
+--                           never settles at zero.
 --
 -- The governorate level reads commission_rates only, and that is deliberate.
 -- commission_rules stores a governorate row as (entity_type 'governorate',
@@ -170,14 +176,19 @@ BEGIN
     RETURN jsonb_build_object('rate', v_rate, 'level', 'platform_rate');
   END IF;
 
-  -- ── 5. the owner's stated rates, and loud for anything else ──────────────
+  -- ── 5. the owner's stated rates; no stated rate means no rate ─────────
   IF p_entity_type = 'merchant' THEN
     RETURN jsonb_build_object('rate', 3, 'level', 'default');
   ELSIF p_entity_type = 'driver' THEN
     RETURN jsonb_build_object('rate', 7, 'level', 'default');
   END IF;
-  RAISE EXCEPTION '888: no commission rate for entity type % and no default is known for it - refusing to settle at zero', COALESCE(p_entity_type, '<null>')
-    USING ERRCODE = 'P0001';
+  -- No stated rate for this type. This function is also the reader behind
+  -- get_member_ops_profile and the commission preview, which ask about
+  -- customers and admins; a raise here would break screens that are not
+  -- charging anybody. The money paths that must never settle at zero keep
+  -- their own fail-loud - 595's COMMISSION_RATE_MISSING - and it is now
+  -- reachable only for a type with no stated rate.
+  RETURN jsonb_build_object('rate', NULL, 'level', 'none');
 END;
 $function$;
 REVOKE ALL ON FUNCTION public._commission_rate_resolution(text, uuid, uuid, uuid, text) FROM PUBLIC, anon, authenticated;
@@ -249,14 +260,13 @@ BEGIN
 END;
 $function$;
 
--- ── Postcheck: one reader, both tables, and a loud unknown type ───────────
+-- ── Postcheck: one reader, both tables, no silent rate ───────────────
 DO $check$
 DECLARE
   v_bad text[] := ARRAY[]::text[];
   v_res text := pg_get_functiondef('public._commission_rate_resolution(text,uuid,uuid,uuid,text)'::regprocedure);
   v_get text := pg_get_functiondef('public.get_commission_rate(text,text,uuid)'::regprocedure);
   v_num text := pg_get_functiondef('public._resolve_commission_rate(text,uuid,uuid,uuid,text)'::regprocedure);
-  v_raised boolean := false;
 BEGIN
   IF position('commission_rules' in v_res) = 0 THEN
     v_bad := array_append(v_bad, 'the resolver does not read commission_rules');
@@ -273,14 +283,18 @@ BEGIN
   IF position('commission_rules' in pg_get_functiondef('public.my_commission_rate(text)'::regprocedure)) > 0 THEN
     v_bad := array_append(v_bad, 'my_commission_rate still reads commission_rules itself');
   END IF;
-  -- an unknown entity type must raise, not settle at zero
-  BEGIN
-    PERFORM public._resolve_commission_rate('nosuchtype', NULL, NULL);
-  EXCEPTION WHEN OTHERS THEN
-    v_raised := true;
-  END;
-  IF NOT v_raised THEN
-    v_bad := array_append(v_bad, 'an unknown entity type settles instead of raising');
+  -- a type with no stated rate answers "none" rather than raising, because
+  -- this reader also answers screens that charge nobody
+  IF public._commission_rate_resolution('nosuchtype', NULL, NULL)->>'rate' IS NOT NULL THEN
+    v_bad := array_append(v_bad, 'a type with no stated rate answered a rate');
+  END IF;
+  IF public._commission_rate_resolution('nosuchtype', NULL, NULL)->>'level' IS DISTINCT FROM 'none' THEN
+    v_bad := array_append(v_bad, 'a type with no stated rate did not report level none');
+  END IF;
+  -- and the fail-loud the money path needs is still in the settlement body
+  IF position('COMMISSION_RATE_MISSING' in
+              pg_get_functiondef('public._record_order_settlement(uuid)'::regprocedure)) = 0 THEN
+    v_bad := array_append(v_bad, 'the settlement fail-loud for a missing rate is gone');
   END IF;
   IF array_length(v_bad, 1) > 0 THEN
     RAISE EXCEPTION '888 postcheck: %', array_to_string(v_bad, '; ');

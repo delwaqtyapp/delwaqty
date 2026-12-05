@@ -446,7 +446,9 @@ CREATE OR REPLACE FUNCTION public._insurance_enabled()
  RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
 AS $function$
-  SELECT COALESCE(insurance_enabled, true) FROM public.insurance_settings WHERE id = 1;
+  -- false when the row is missing: a deleted settings row must not silently arm
+  -- a guard the product cannot satisfy.
+  SELECT COALESCE(insurance_enabled, false) FROM public.insurance_settings WHERE id = 1;
 $function$;
 REVOKE ALL ON FUNCTION public._insurance_enabled() FROM PUBLIC, anon, authenticated;
 
@@ -4334,8 +4336,11 @@ BEGIN
   IF public._resolve_grace_hours(NULL, NULL, NULL) <> 12 THEN
     RAISE EXCEPTION '749 postcheck: platform grace is not 12';
   END IF;
-  IF NOT public._insurance_enabled() THEN
-    RAISE EXCEPTION '749 postcheck: insurance toggle is not ON by default';
+  -- Insurance ships OFF until the app can top a captain up (owner ruling
+  -- 2026-12-05). If this ever fires, do not "fix" it by restoring the old ON
+  -- assertion: the ON assertion was the bug.
+  IF public._insurance_enabled() THEN
+    RAISE EXCEPTION '749 postcheck: insurance toggle must be OFF by default - insurance ships off until the app can top a captain up (owner ruling 2026-12-05); restoring the old ON assertion would re-arm a guard nothing in the product can satisfy';
   END IF;
   -- New objects exist.
   IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'aa_driver_lock_rides') THEN

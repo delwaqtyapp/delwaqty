@@ -23,6 +23,17 @@ BEGIN
       CHECK (type = ANY (ARRAY['trip'::text, 'bonus'::text, 'tip'::text,
                                'withdrawal'::text, 'adjustment'::text]));
   END IF;
+  -- The ride check goes back to 602's four values only when no ride was
+  -- cancelled against the customer; under real rows, narrowing it would either
+  -- fail or relabel a refusal as the captain's, and neither is a rollback's job.
+  IF EXISTS (SELECT 1 FROM public.rides WHERE cancelled_by = 'customer') THEN
+    RAISE NOTICE '849 rollback: rides cancelled against the customer exist, rides_cancelled_by_check left widened';
+  ELSE
+    ALTER TABLE public.rides DROP CONSTRAINT IF EXISTS rides_cancelled_by_check;
+    ALTER TABLE public.rides ADD CONSTRAINT rides_cancelled_by_check
+      CHECK ((cancelled_by = ANY (ARRAY['rider'::text, 'driver'::text, 'system'::text,
+                                        'admin'::text])));
+  END IF;
   -- the paths this replaces must still be there
   IF to_regprocedure('public._finalize_order_cancel(uuid,text,text,boolean,boolean,boolean,text)') IS NULL THEN
     RAISE EXCEPTION '849 rollback: _finalize_order_cancel disappeared';

@@ -67,6 +67,31 @@ ALTER TABLE public.driver_earnings ADD CONSTRAINT driver_earnings_type_check
                            'withdrawal'::text, 'adjustment'::text,
                            'cancellation_compensation'::text]));
 
+-- ─────────── the ride's cancellation is recorded against the customer ─────
+-- 602 last set this check to rider/driver/system/admin. A refusal at the door
+-- is none of those: the ride ends because the customer would not take the
+-- goods, and a captain's cancellation rate must not carry it. Same loud
+-- pre-check as 602 used: re-adding the CHECK validates the whole table, so
+-- name the offending values instead of failing with a bare constraint error.
+DO $c849$
+DECLARE
+  v_bad text;
+BEGIN
+  SELECT string_agg(DISTINCT cancelled_by, ',') INTO v_bad
+    FROM public.rides
+   WHERE cancelled_by IS NOT NULL
+     AND cancelled_by NOT IN ('rider', 'driver', 'system', 'admin', 'customer');
+  IF v_bad IS NOT NULL THEN
+    RAISE EXCEPTION '849 aborted: rides.cancelled_by has unexpected values: %', v_bad;
+  END IF;
+END
+$c849$;
+
+ALTER TABLE public.rides DROP CONSTRAINT IF EXISTS rides_cancelled_by_check;
+ALTER TABLE public.rides ADD CONSTRAINT rides_cancelled_by_check
+  CHECK ((cancelled_by = ANY (ARRAY['rider'::text, 'driver'::text, 'system'::text,
+                                    'admin'::text, 'customer'::text])));
+
 -- ─────────── the captain reports that the customer refused ────────────────
 CREATE OR REPLACE FUNCTION public.captain_report_customer_refused(
   p_order_id uuid,

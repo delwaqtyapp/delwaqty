@@ -42,10 +42,10 @@ BEGIN
   INSERT INTO public.rides(id, driver_id, order_id, status,
                            pickup_latitude, pickup_longitude,
                            dropoff_latitude, dropoff_longitude)
-    VALUES (r1, d1, o1, 'accepted', 30.0, 31.0, 30.1, 31.1),
-           (r2, d1, o2, 'accepted', 30.0, 31.0, 30.1, 31.1),
-           (r3, d1, o3, 'accepted', 30.0, 31.0, 30.1, 31.1),
-           (r4, d1, o4, 'accepted', 30.0, 31.0, 30.1, 31.1);
+    VALUES (r1, d1, o1, 'inTrip', 30.0, 31.0, 30.1, 31.1),
+           (r2, d1, o2, 'inTrip', 30.0, 31.0, 30.1, 31.1),
+           (r3, d1, o3, 'inTrip', 30.0, 31.0, 30.1, 31.1),
+           (r4, d1, o4, 'inTrip', 30.0, 31.0, 30.1, 31.1);
   -- the customer scanned the dropoff code on o3: that delivery happened.
   INSERT INTO public.delivery_handoff_challenges(ride_id, stage, code, verified_at)
     VALUES (r3, 'dropoff', '4242', now());

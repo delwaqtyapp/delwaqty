@@ -80,6 +80,14 @@ BEGIN
   ASSERT v_role = 'customer',
     format('797 FAIL: handle_new_user did not create a customer row (role=%s)', coalesce(v_role, '<no row>'));
 
+  -- T4 fixture: the admin path needs a real owner row for the actor. v_owner
+  -- is the production owner id the review probes used; create the account here
+  -- so _is_owner_uid(v_owner) is true inside this transaction and rolls back
+  -- with it.
+  INSERT INTO auth.users(id, email) VALUES (v_owner, '797-owner@797.invalid');
+  UPDATE public.users SET role = 'owner', user_type = 'admin' WHERE id = v_owner;
+  ASSERT public._is_owner_uid(v_owner), '797 fixture: v_owner is not the owner';
+
   -- T4: the admin path still sets roles
   PERFORM pg_temp.as_user(v_owner);
   PERFORM public._admin_exec_role(v_owner, v_belt, 'merchant', '797 test');

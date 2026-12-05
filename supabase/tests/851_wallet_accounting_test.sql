@@ -5,7 +5,7 @@
 -- NOT covered here, because they run only while the migration applies: the reconcile
 -- abort, the live-kinds-must-be-known abort and the pin-drift RAISEs. Those were exercised by hand against a stub schema.
 BEGIN;
-SELECT plan(37);
+SELECT plan(39);
 
 CREATE TEMP TABLE _t851 (
   m1_uid uuid, m2_uid uuid, c1_uid uuid, c2_uid uuid, c3_uid uuid, cust uuid,
@@ -144,8 +144,14 @@ GRANT SELECT ON _cap TO authenticated;
 SELECT set_config('role', 'postgres', true);
 SELECT is((SELECT (j->>'compensations')::numeric FROM _cap), 15.00, 'captain: the compensation shows in compensations');
 SELECT is((SELECT (j->>'dues')::numeric FROM _cap), 1.05, 'captain: dues is the commission owed');
-SELECT is((SELECT (j->>'available')::numeric FROM _cap), public._driver_withdrawable_balance((SELECT d1 FROM _t851)),
-  'captain: the headline is _driver_withdrawable_balance, not a second computation');
+-- Captain rows: trip 15 (cash order, in the captain's hand, excluded from the withdrawable
+-- balance) + trip 13.95 (card) + compensation 15. Withdrawable = 13.95 + 15 = 28.95.
+-- Dues 1.05. So owed_to_you = 28.95 and available = 28.95 - 1.05 = 27.90.
+SELECT is((SELECT (j->>'owed_to_you')::numeric FROM _cap), public._driver_withdrawable_balance((SELECT d1 FROM _t851)),
+  'captain: owed_to_you is _driver_withdrawable_balance exactly, not a second computation');
+SELECT is((SELECT (j->>'available')::numeric FROM _cap),
+  GREATEST(public._driver_withdrawable_balance((SELECT d1 FROM _t851)) - 1.05, 0),
+  'captain: available is the withdrawable balance minus dues (28.95 - 1.05 = 27.90)');
 SELECT is((SELECT (d5->>'earned')::numeric FROM _cap), 15.00,
   'Cairo day: the 21:59:59Z row belongs to Dec 5');
 SELECT is((SELECT (d6->>'earned')::numeric FROM _cap), 13.95,
@@ -160,7 +166,12 @@ GRANT SELECT ON _mer TO authenticated;
 SELECT set_config('role', 'postgres', true);
 SELECT is((SELECT j->>'code' FROM _mer), 'OK', 'merchant: own summary answers OK');
 SELECT is((SELECT (j->>'earnings')::numeric FROM _mer), 170.00, 'merchant: earnings 170');
-SELECT is((SELECT (j->>'compensations')::numeric FROM _mer), 30.00, 'merchant: compensations 30');
+-- Cash ledger rows of Shop One: customer_refusal +30, then the payout test above wrote
+-- payout -5 (cash paid out). Compensations = 30 - 5 = 25, and must equal the ledger sum.
+SELECT is((SELECT (j->>'compensations')::numeric FROM _mer),
+  (SELECT sum(amount) FROM public.merchant_cash_ledger WHERE merchant_id = (SELECT m1 FROM _t851)),
+  'merchant: compensations equal the cash-ledger sum row by row');
+SELECT is((SELECT (j->>'compensations')::numeric FROM _mer), 25.00, 'merchant: compensations 30 refusal - 5 payout = 25');
 SELECT is((SELECT other->>'code' FROM _mer), 'NOT_ALLOWED', 'merchant: another shop''s id is refused');
 SELECT ok((SELECT j->>'available' FROM _mer) IS NULL OR (SELECT (j->>'available')::numeric >= 0 FROM _mer),
   'merchant: available is never negative');

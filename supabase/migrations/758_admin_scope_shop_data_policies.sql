@@ -1,40 +1,34 @@
--- 758: regional scope on the shop and cashier data the 362/367/603 sweeps missed.
+-- 758: regional scope on the shop-side reads the 362/367/603 sweeps missed.
 --
--- Eleven policies still gave every active admin — a village admin included —
--- access to data outside his area through a bare is_admin() with no region and
--- no permission code:
---   pos_customers, pos_debt_ledger, pos_shifts, pos_stock_moves,
---   pos_price_history .................. FOR ALL, i.e. read AND write
---   merchant_staff_events, dine_in_tables, product_inventory,
---   service_reviews .................... admin SELECT
+-- Four SELECT policies still gave every active admin, a village admin
+-- included, sight of data outside his area through a bare is_admin() with no
+-- region and no permission code:
+--   merchant_staff_events (staff audit trail), dine_in_tables,
+--   product_inventory (stock levels), service_reviews (provider reviews).
 --
--- Two of the eleven are deliberately left alone, with the evidence:
---   * suggestions (428) — its own header records the decision: "Suggestions
---     are platform-wide ideas, so there is no regional scoping". Product
---     decision, not an oversight.
---   * platform_settings (564) — one global row with no region to scope; 564
+-- Not touched, with the evidence:
+--   * pos_customers, pos_debt_ledger, pos_shifts, pos_stock_moves,
+--     pos_price_history: 359 already replaced the bare arm with
+--     _is_merchant_owner_only OR _admin_write_scope(_merchant_region_id(..))
+--     in a DO loop (format()-built, so a text scan of the migrations misses
+--     it). First CI run of this PR proved it: the guard read that body on a
+--     fresh database. Scoped by region, no permission-code gate; leaving as is.
+--   * suggestions (428) - its own header records the decision: "Suggestions
+--     are platform-wide ideas, so there is no regional scoping".
+--   * platform_settings (564) - one global row with no region to scope; 564
 --     already narrowed it from every signed-in user to admins, and the admin
---     app reads feature flags and chat toggles from it (extra roles, support
---     chat, sanctions). Gating it on SETTINGS_VIEW would blank those reads for
---     admins the owner has not granted it to. Hiding the settlement figures
---     from regional admins is a separate decision (a view or column grants),
---     not a scope fix, so it is not taken here.
+--     app reads feature flags and chat toggles from it. Hiding the settlement
+--     figures from regional admins is a separate decision (a view or column
+--     grants), not a scope fix.
 --
--- Shape, the 358/362/617/652 pattern: a read needs the code with the row's own
--- region (admin_has_row_permission, 655); a write needs the code plus the
--- region inside the admin's write scope. A row whose region cannot be resolved
--- (a merchant with no map pin) falls back to owner and country-level admins
--- only — the existing fail-closed rule, not a new one.
+-- Shape, the 358/362/617/652 pattern: a read needs MERCHANT_VIEW with the
+-- row's own region (admin_has_row_permission, 655). A row whose region cannot
+-- be resolved (a merchant with no map pin) falls back to owner and
+-- country-level admins only: the existing fail-closed rule, not a new one.
+-- The merchant and staff arms are unchanged.
 --
--- Permission codes: MERCHANT_VIEW for reads, MERCHANT_EDIT for the POS writes
--- (shop financial data: customers, debts, shifts, stock, price history).
--- Neither is in the default matrix except MERCHANT_VIEW, so a regional admin
--- needs an explicit grant for POS writes — intended: that is money-adjacent
--- shop data.
---
--- No client changes: nothing in lib/ reads these tables (checked), the cashier
--- reaches them as the merchant through the is_merchant_owner arm, and every
--- server path is SECURITY DEFINER.
+-- No client changes: nothing in lib/ reads these tables as an admin that
+-- needs the wider view (checked), and every server path is SECURITY DEFINER.
 --
 -- Re-runnable: each policy is dropped by name and recreated. The guard refuses
 -- to run against a body that is neither the pinned pre-image nor this one.
@@ -57,11 +51,6 @@ BEGIN
 
   FOR r IN
     SELECT * FROM (VALUES
-      ('pos_customers',        'pos_customers_owner'),
-      ('pos_debt_ledger',      'pos_debt_ledger_owner'),
-      ('pos_shifts',           'pos_shifts_owner'),
-      ('pos_stock_moves',      'pos_stock_moves_owner'),
-      ('pos_price_history',    'pos_price_history_owner'),
       ('merchant_staff_events','merchant_staff_events_owner_read'),
       ('dine_in_tables',       'dine_in_tables_read'),
       ('product_inventory',    'inventory_select_merchant'),
@@ -90,130 +79,6 @@ BEGIN
   END LOOP;
 END
 $g758$;
-
--- ---------------------------------------------------------------- POS tables --
--- One FOR ALL policy each becomes four, so a read needs MERCHANT_VIEW and a
--- write needs MERCHANT_EDIT. The merchant arm is unchanged.
-
-DROP POLICY IF EXISTS pos_customers_owner ON public.pos_customers;
-CREATE POLICY pos_customers_admin_select ON public.pos_customers
-  FOR SELECT TO authenticated
-  USING (public.is_merchant_owner(merchant_id)
-         OR public.admin_has_row_permission('MERCHANT_VIEW', public._merchant_region_id(merchant_id)));
-CREATE POLICY pos_customers_admin_insert ON public.pos_customers
-  FOR INSERT TO authenticated
-  WITH CHECK (public.is_merchant_owner(merchant_id)
-              OR (public.has_permission('MERCHANT_EDIT', public._merchant_region_id(merchant_id))
-                  AND public._admin_write_scope(public._merchant_region_id(merchant_id))));
-CREATE POLICY pos_customers_admin_update ON public.pos_customers
-  FOR UPDATE TO authenticated
-  USING (public.is_merchant_owner(merchant_id)
-         OR (public.has_permission('MERCHANT_EDIT', public._merchant_region_id(merchant_id))
-             AND public._admin_write_scope(public._merchant_region_id(merchant_id))))
-  WITH CHECK (public.is_merchant_owner(merchant_id)
-              OR (public.has_permission('MERCHANT_EDIT', public._merchant_region_id(merchant_id))
-                  AND public._admin_write_scope(public._merchant_region_id(merchant_id))));
-CREATE POLICY pos_customers_admin_delete ON public.pos_customers
-  FOR DELETE TO authenticated
-  USING (public.is_merchant_owner(merchant_id)
-         OR (public.has_permission('MERCHANT_EDIT', public._merchant_region_id(merchant_id))
-             AND public._admin_write_scope(public._merchant_region_id(merchant_id))));
-
-DROP POLICY IF EXISTS pos_debt_ledger_owner ON public.pos_debt_ledger;
-CREATE POLICY pos_debt_ledger_admin_select ON public.pos_debt_ledger
-  FOR SELECT TO authenticated
-  USING (public.is_merchant_owner(merchant_id)
-         OR public.admin_has_row_permission('MERCHANT_VIEW', public._merchant_region_id(merchant_id)));
-CREATE POLICY pos_debt_ledger_admin_insert ON public.pos_debt_ledger
-  FOR INSERT TO authenticated
-  WITH CHECK (public.is_merchant_owner(merchant_id)
-              OR (public.has_permission('MERCHANT_EDIT', public._merchant_region_id(merchant_id))
-                  AND public._admin_write_scope(public._merchant_region_id(merchant_id))));
-CREATE POLICY pos_debt_ledger_admin_update ON public.pos_debt_ledger
-  FOR UPDATE TO authenticated
-  USING (public.is_merchant_owner(merchant_id)
-         OR (public.has_permission('MERCHANT_EDIT', public._merchant_region_id(merchant_id))
-             AND public._admin_write_scope(public._merchant_region_id(merchant_id))))
-  WITH CHECK (public.is_merchant_owner(merchant_id)
-              OR (public.has_permission('MERCHANT_EDIT', public._merchant_region_id(merchant_id))
-                  AND public._admin_write_scope(public._merchant_region_id(merchant_id))));
-CREATE POLICY pos_debt_ledger_admin_delete ON public.pos_debt_ledger
-  FOR DELETE TO authenticated
-  USING (public.is_merchant_owner(merchant_id)
-         OR (public.has_permission('MERCHANT_EDIT', public._merchant_region_id(merchant_id))
-             AND public._admin_write_scope(public._merchant_region_id(merchant_id))));
-
-DROP POLICY IF EXISTS pos_shifts_owner ON public.pos_shifts;
-CREATE POLICY pos_shifts_admin_select ON public.pos_shifts
-  FOR SELECT TO authenticated
-  USING (public.is_merchant_owner(merchant_id)
-         OR public.admin_has_row_permission('MERCHANT_VIEW', public._merchant_region_id(merchant_id)));
-CREATE POLICY pos_shifts_admin_insert ON public.pos_shifts
-  FOR INSERT TO authenticated
-  WITH CHECK (public.is_merchant_owner(merchant_id)
-              OR (public.has_permission('MERCHANT_EDIT', public._merchant_region_id(merchant_id))
-                  AND public._admin_write_scope(public._merchant_region_id(merchant_id))));
-CREATE POLICY pos_shifts_admin_update ON public.pos_shifts
-  FOR UPDATE TO authenticated
-  USING (public.is_merchant_owner(merchant_id)
-         OR (public.has_permission('MERCHANT_EDIT', public._merchant_region_id(merchant_id))
-             AND public._admin_write_scope(public._merchant_region_id(merchant_id))))
-  WITH CHECK (public.is_merchant_owner(merchant_id)
-              OR (public.has_permission('MERCHANT_EDIT', public._merchant_region_id(merchant_id))
-                  AND public._admin_write_scope(public._merchant_region_id(merchant_id))));
-CREATE POLICY pos_shifts_admin_delete ON public.pos_shifts
-  FOR DELETE TO authenticated
-  USING (public.is_merchant_owner(merchant_id)
-         OR (public.has_permission('MERCHANT_EDIT', public._merchant_region_id(merchant_id))
-             AND public._admin_write_scope(public._merchant_region_id(merchant_id))));
-
-DROP POLICY IF EXISTS pos_stock_moves_owner ON public.pos_stock_moves;
-CREATE POLICY pos_stock_moves_admin_select ON public.pos_stock_moves
-  FOR SELECT TO authenticated
-  USING (public.is_merchant_owner(merchant_id)
-         OR public.admin_has_row_permission('MERCHANT_VIEW', public._merchant_region_id(merchant_id)));
-CREATE POLICY pos_stock_moves_admin_insert ON public.pos_stock_moves
-  FOR INSERT TO authenticated
-  WITH CHECK (public.is_merchant_owner(merchant_id)
-              OR (public.has_permission('MERCHANT_EDIT', public._merchant_region_id(merchant_id))
-                  AND public._admin_write_scope(public._merchant_region_id(merchant_id))));
-CREATE POLICY pos_stock_moves_admin_update ON public.pos_stock_moves
-  FOR UPDATE TO authenticated
-  USING (public.is_merchant_owner(merchant_id)
-         OR (public.has_permission('MERCHANT_EDIT', public._merchant_region_id(merchant_id))
-             AND public._admin_write_scope(public._merchant_region_id(merchant_id))))
-  WITH CHECK (public.is_merchant_owner(merchant_id)
-              OR (public.has_permission('MERCHANT_EDIT', public._merchant_region_id(merchant_id))
-                  AND public._admin_write_scope(public._merchant_region_id(merchant_id))));
-CREATE POLICY pos_stock_moves_admin_delete ON public.pos_stock_moves
-  FOR DELETE TO authenticated
-  USING (public.is_merchant_owner(merchant_id)
-         OR (public.has_permission('MERCHANT_EDIT', public._merchant_region_id(merchant_id))
-             AND public._admin_write_scope(public._merchant_region_id(merchant_id))));
-
-DROP POLICY IF EXISTS pos_price_history_owner ON public.pos_price_history;
-CREATE POLICY pos_price_history_admin_select ON public.pos_price_history
-  FOR SELECT TO authenticated
-  USING (public.is_merchant_owner(merchant_id)
-         OR public.admin_has_row_permission('MERCHANT_VIEW', public._merchant_region_id(merchant_id)));
-CREATE POLICY pos_price_history_admin_insert ON public.pos_price_history
-  FOR INSERT TO authenticated
-  WITH CHECK (public.is_merchant_owner(merchant_id)
-              OR (public.has_permission('MERCHANT_EDIT', public._merchant_region_id(merchant_id))
-                  AND public._admin_write_scope(public._merchant_region_id(merchant_id))));
-CREATE POLICY pos_price_history_admin_update ON public.pos_price_history
-  FOR UPDATE TO authenticated
-  USING (public.is_merchant_owner(merchant_id)
-         OR (public.has_permission('MERCHANT_EDIT', public._merchant_region_id(merchant_id))
-             AND public._admin_write_scope(public._merchant_region_id(merchant_id))))
-  WITH CHECK (public.is_merchant_owner(merchant_id)
-              OR (public.has_permission('MERCHANT_EDIT', public._merchant_region_id(merchant_id))
-                  AND public._admin_write_scope(public._merchant_region_id(merchant_id))));
-CREATE POLICY pos_price_history_admin_delete ON public.pos_price_history
-  FOR DELETE TO authenticated
-  USING (public.is_merchant_owner(merchant_id)
-         OR (public.has_permission('MERCHANT_EDIT', public._merchant_region_id(merchant_id))
-             AND public._admin_write_scope(public._merchant_region_id(merchant_id))));
 
 -- ------------------------------------------------------------ shop reads --
 
@@ -247,38 +112,19 @@ CREATE POLICY service_reviews_select_admin ON public.service_reviews
 
 DO $p758$
 DECLARE
-  v_missing text;
   v_bare text;
 BEGIN
-  SELECT string_agg(t || '.' || p, ', ') INTO v_missing
-    FROM (VALUES
-      ('pos_customers','pos_customers_admin_select'),
-      ('pos_debt_ledger','pos_debt_ledger_admin_select'),
-      ('pos_shifts','pos_shifts_admin_select'),
-      ('pos_stock_moves','pos_stock_moves_admin_select'),
-      ('pos_price_history','pos_price_history_admin_select')
-    ) v(t, p)
-   WHERE NOT EXISTS (SELECT 1 FROM pg_policies
-                      WHERE schemaname='public' AND tablename=v.t AND policyname=v.p);
-  IF v_missing IS NOT NULL THEN
-    RAISE EXCEPTION '758 postcheck: missing policies %', v_missing;
-  END IF;
-
-  IF EXISTS (SELECT 1 FROM pg_policies
-              WHERE schemaname='public' AND tablename='pos_customers'
-                AND policyname='pos_customers_owner') THEN
-    RAISE EXCEPTION '758 postcheck: the old pos_customers_owner policy is still present';
-  END IF;
-
   SELECT string_agg(tablename || '.' || policyname, ', ') INTO v_bare
     FROM pg_policies
    WHERE schemaname='public'
-     AND tablename IN ('pos_customers','pos_debt_ledger','pos_shifts','pos_stock_moves',
-                       'pos_price_history','merchant_staff_events','dine_in_tables',
-                       'product_inventory','service_reviews')
-     AND coalesce(qual,'') LIKE '%is_admin()%';
+     AND ((tablename='merchant_staff_events' AND policyname='merchant_staff_events_owner_read')
+       OR (tablename='dine_in_tables' AND policyname='dine_in_tables_read')
+       OR (tablename='product_inventory' AND policyname='inventory_select_merchant')
+       OR (tablename='service_reviews' AND policyname='service_reviews_select_admin'))
+     AND (coalesce(qual,'') LIKE '%is_admin()%'
+          OR coalesce(qual,'') NOT LIKE '%admin_has_row_permission%');
   IF v_bare IS NOT NULL THEN
-    RAISE EXCEPTION '758 postcheck: a bare is_admin() arm survived in %', v_bare;
+    RAISE EXCEPTION '758 postcheck: policy not rewritten: %', v_bare;
   END IF;
 END
 $p758$;

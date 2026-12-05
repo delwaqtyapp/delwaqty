@@ -7,13 +7,13 @@ import 'package:image_picker/image_picker.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/shared/widgets/app_loader.dart';
 import 'package:delwaqty/shared/widgets/genie_art.dart';
+import 'package:delwaqty/shared/widgets/glass_card.dart';
 import 'package:delwaqty/shared/widgets/premium_empty_state.dart';
-import 'package:delwaqty/shared/widgets/design/premium_card.dart';
-import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
 import 'package:delwaqty/core/theme/app_text_styles.dart';
 import 'package:delwaqty/features/admin/financial/domain/entities/admin_financial_entities.dart';
 import 'package:delwaqty/features/admin/financial/presentation/providers/admin_financial_providers.dart';
+import 'package:delwaqty/features/admin/financial/presentation/widgets/admin_money_status_chip.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
 
 /// Owner review of merchant commission top-ups: the owner checks the actual
@@ -71,6 +71,9 @@ class _AdminCommissionTopupsPageState
             builder: (ctx, setDialogState) {
               void retry() => setDialogState(() => future = sign());
               return Dialog(
+                shape: const RoundedRectangleBorder(
+                  borderRadius: AppSpacing.borderRadiusDialog,
+                ),
                 child: ConstrainedBox(
                   constraints: BoxConstraints(
                     maxWidth: 480,
@@ -84,7 +87,7 @@ class _AdminCommissionTopupsPageState
                       children: [
                         Text(
                           l10n.commissionTopupProofTitle,
-                          style: Theme.of(ctx).textTheme.titleLarge,
+                          style: AppTextStyles.titleLarge,
                         ),
                         const SizedBox(height: AppSpacing.md),
                         Flexible(
@@ -199,6 +202,9 @@ class _AdminCommissionTopupsPageState
 
             return AlertDialog(
               scrollable: true,
+              shape: const RoundedRectangleBorder(
+                borderRadius: AppSpacing.borderRadiusDialog,
+              ),
               // Tight insets so a short screen with the keyboard open keeps
               // as much scroll area as possible.
               insetPadding: const EdgeInsets.symmetric(
@@ -248,6 +254,9 @@ class _AdminCommissionTopupsPageState
                       ),
                       decoration: InputDecoration(
                         labelText: l10n.commissionTopupCreditedAmount,
+                        border: const OutlineInputBorder(
+                          borderRadius: AppSpacing.borderRadiusLg,
+                        ),
                       ),
                     ),
                   TextField(
@@ -263,16 +272,17 @@ class _AdminCommissionTopupsPageState
                       labelText: l10n.commissionTopupReason,
                       helperText: l10n.commissionTopupReasonHint,
                       helperMaxLines: 4,
+                      border: const OutlineInputBorder(
+                        borderRadius: AppSpacing.borderRadiusLg,
+                      ),
                     ),
                   ),
                   const SizedBox(height: AppSpacing.sm),
                   OutlinedButton.icon(
                     onPressed: pickReply,
                     style: OutlinedButton.styleFrom(
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(
-                          AppSpacing.radiusLg,
-                        ),
+                      shape: const RoundedRectangleBorder(
+                        borderRadius: AppSpacing.borderRadiusLg,
                       ),
                     ),
                     icon: const Icon(Icons.add_photo_alternate_outlined),
@@ -346,6 +356,9 @@ class _AdminCommissionTopupsPageState
       context: context,
       builder: (ctx) => AlertDialog(
         scrollable: true,
+        shape: const RoundedRectangleBorder(
+          borderRadius: AppSpacing.borderRadiusDialog,
+        ),
         title: Text(l10n.commissionTopupConfirmTitle),
         content: Column(
           mainAxisSize: MainAxisSize.min,
@@ -380,7 +393,7 @@ class _AdminCommissionTopupsPageState
                         creditAmount.toStringAsFixed(2),
                         symbol,
                       ),
-                style: TextStyle(
+                style: AppTextStyles.bodyMedium.copyWith(
                   fontWeight: FontWeight.w700,
                   color: creditAmount < item.amount
                       ? Theme.of(ctx).colorScheme.error
@@ -390,7 +403,7 @@ class _AdminCommissionTopupsPageState
             else
               Text(
                 l10n.commissionTopupConfirmRejectNote,
-                style: TextStyle(
+                style: AppTextStyles.bodyMedium.copyWith(
                   fontWeight: FontWeight.w700,
                   color: Theme.of(ctx).colorScheme.error,
                 ),
@@ -530,7 +543,8 @@ class _AdminCommissionTopupsPageState
                             padding: const EdgeInsetsDirectional.only(
                               bottom: AppSpacing.md,
                             ),
-                            child: PremiumCard(
+                            child: GlassCard(
+                              borderRadius: AppSpacing.radiusCard,
                               padding: const EdgeInsetsDirectional.all(
                                 AppSpacing.md,
                               ),
@@ -542,13 +556,11 @@ class _AdminCommissionTopupsPageState
                                       Expanded(
                                         child: Text(
                                           item.merchantName ?? item.merchantId,
-                                          style: Theme.of(context)
-                                              .textTheme
-                                              .titleMedium,
+                                          style: AppTextStyles.titleMedium,
                                         ),
                                       ),
                                       Flexible(
-                                        child: _StatusBadge(
+                                        child: MoneyStatusChip(
                                           label: _label(item.status, l10n),
                                           status: item.status,
                                         ),
@@ -560,6 +572,7 @@ class _AdminCommissionTopupsPageState
                                       item.amount.toStringAsFixed(2),
                                       symbol,
                                     ),
+                                    style: AppTextStyles.price,
                                   ),
                                   if ((item.reference ?? '').isNotEmpty)
                                     Text(
@@ -647,45 +660,6 @@ class _AdminCommissionTopupsPageState
             ),
           ),
         ],
-      ),
-    );
-  }
-}
-
-/// Non-interactive status label: a tinted badge, visually distinct from the
-/// tappable filter chips above the list.
-class _StatusBadge extends StatelessWidget {
-  const _StatusBadge({required this.label, required this.status});
-
-  final String label;
-  final String status;
-
-  @override
-  Widget build(BuildContext context) {
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    final color = switch (status) {
-      'approved' => dark ? AppColors.successDark : AppColors.successLight,
-      'rejected' => Theme.of(context).colorScheme.error,
-      // Darker than AppColors.warningLight: F57C00 on its own 14% tint is
-      // under 4.5:1; 8A5A00 passes on light surfaces.
-      _ => dark ? AppColors.warningDark : AppColors.warningTextLight,
-    };
-    return Container(
-      padding: const EdgeInsetsDirectional.symmetric(
-        horizontal: 10,
-        vertical: 4,
-      ),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.14),
-        borderRadius: BorderRadius.circular(AppSpacing.d20),
-        border: Border.all(color: color.withValues(alpha: 0.35)),
-      ),
-      child: Text(
-        label,
-        style: AppTextStyles.bodySmall.copyWith(
-          color: color,
-          fontWeight: FontWeight.w600,
-        ),
       ),
     );
   }

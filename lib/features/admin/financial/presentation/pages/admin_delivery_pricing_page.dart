@@ -5,9 +5,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:delwaqty/core/errors/app_error_text.dart';
+import 'package:delwaqty/core/theme/app_colors.dart';
+import 'package:delwaqty/core/theme/app_spacing.dart';
+import 'package:delwaqty/core/theme/app_text_styles.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/services/supabase/supabase_service.dart';
 import 'package:delwaqty/shared/widgets/app_loader.dart';
+import 'package:delwaqty/shared/widgets/glass_card.dart';
 import 'package:delwaqty/shared/widgets/premium_empty_state.dart';
 
 /// Rows of `delivery_pricing`, read by admins. RLS ("delivery_pricing admin
@@ -165,6 +169,24 @@ Map<String, dynamic>? parseDeliveryPricingInput({
   };
 }
 
+/// The platform delivery price, presentation only: the base fee of the
+/// active standard (`courier`) row, falling back to the first active row.
+/// The owner decision (2026-12-04 08:00 EET) fixes it at 15 EGP
+/// platform-wide; the owner / a country admin changes it from the base-fee
+/// field of that row below. No pricing logic is changed here.
+double? platformDeliveryPrice(List<Map<String, dynamic>> rows) {
+  Map<String, dynamic>? standard;
+  Map<String, dynamic>? firstActive;
+  for (final row in rows) {
+    if ((row['is_active'] as bool? ?? true) == false) continue;
+    firstActive ??= row;
+    if (row['service_type'] == 'courier') standard = row;
+  }
+  final row = standard ?? firstActive;
+  if (row == null) return null;
+  return (row['base_fee'] as num?)?.toDouble();
+}
+
 class AdminDeliveryPricingPage extends ConsumerWidget {
   const AdminDeliveryPricingPage({super.key});
 
@@ -194,22 +216,35 @@ class AdminDeliveryPricingPage extends ConsumerWidget {
           message: appErrorText(context, e),
         ),
         data: (list) => ListView(
-          padding: const EdgeInsets.all(12),
+          padding: const EdgeInsets.all(AppSpacing.md),
           children: [
+            _FlatPriceHero(
+              price: platformDeliveryPrice(list),
+              symbol: l10n.currencySymbol,
+            ),
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.xs,
+                vertical: AppSpacing.sm,
+              ),
               child: Text(
                 l10n.adminDeliveryPricingNote,
-                style: Theme.of(context).textTheme.bodySmall,
+                style: AppTextStyles.bodySmall,
               ),
             ),
             if (!canEdit)
               Padding(
-                padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.xs,
+                  AppSpacing.d0,
+                  AppSpacing.xs,
+                  AppSpacing.sm,
+                ),
                 child: Text(
                   l10n.adminPricingReadOnly,
-                  style: Theme.of(context).textTheme.bodySmall
-                      ?.copyWith(color: Theme.of(context).colorScheme.error),
+                  style: AppTextStyles.bodySmall.copyWith(
+                    color: Theme.of(context).colorScheme.error,
+                  ),
                 ),
               ),
             for (final row in list)
@@ -220,6 +255,71 @@ class AdminDeliveryPricingPage extends ConsumerWidget {
               ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// Hero card for the single platform delivery price (P2 redesign).
+///
+/// Presentation only: the value comes from [platformDeliveryPrice], the
+/// owner / country admin changes it from the base-fee field below.
+class _FlatPriceHero extends StatelessWidget {
+  const _FlatPriceHero({required this.price, required this.symbol});
+  final double? price;
+  final String symbol;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final cs = Theme.of(context).colorScheme;
+    return GlassCard(
+      borderRadius: AppSpacing.radiusCard,
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(AppSpacing.sm),
+            decoration: const BoxDecoration(
+              gradient: LinearGradient(
+                colors: [
+                  AppColors.brandGradientStart,
+                  AppColors.brandGradientEnd,
+                ],
+              ),
+              borderRadius: AppSpacing.borderRadiusXl,
+            ),
+            child: const Icon(
+              Icons.delivery_dining_rounded,
+              color: AppColors.surfaceContainerLowestLight,
+            ),
+          ),
+          const SizedBox(width: AppSpacing.md),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  l10n.adminDeliveryFlatPrice,
+                  style: AppTextStyles.titleSmall.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                Text(
+                  l10n.adminDeliveryFlatPriceHint,
+                  style: AppTextStyles.bodySmall.copyWith(
+                    color: cs.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Text(
+            price == null
+                ? '—'
+                : l10n.amountWithCurrency(price!.toStringAsFixed(2), symbol),
+            style: AppTextStyles.price.copyWith(color: AppColors.brandPurple),
+          ),
+        ],
       ),
     );
   }
@@ -298,16 +398,19 @@ class _PricingCardState extends ConsumerState<_PricingCard> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
+        shape: const RoundedRectangleBorder(
+          borderRadius: AppSpacing.borderRadiusDialog,
+        ),
         title: Text(l10n.adminPricingConfirmTitle(service)),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(l10n.adminPricingConfirmSample(fare)),
-            const SizedBox(height: 8),
+            const SizedBox(height: AppSpacing.sm),
             Text(l10n.adminPricingConfirmNewOnly),
             if (!_active) ...[
-              const SizedBox(height: 8),
+              const SizedBox(height: AppSpacing.sm),
               Text(l10n.adminPricingConfirmOff),
             ],
           ],
@@ -357,10 +460,11 @@ class _PricingCardState extends ConsumerState<_PricingCard> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
-    return Card(
-      margin: const EdgeInsets.only(bottom: 12),
-      child: Padding(
-        padding: const EdgeInsets.all(14),
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppSpacing.md),
+      child: GlassCard(
+        borderRadius: AppSpacing.radiusCard,
+        padding: const EdgeInsets.all(AppSpacing.md),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -369,10 +473,12 @@ class _PricingCardState extends ConsumerState<_PricingCard> {
                 Expanded(
                   child: Text(
                     '${widget.row['service_type']} (${widget.row['currency'] ?? 'EGP'})',
-                    style: theme.textTheme.titleMedium,
+                    style: AppTextStyles.titleMedium.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                 ),
-                Text(l10n.adminPricingActive, style: theme.textTheme.bodySmall),
+                Text(l10n.adminPricingActive, style: AppTextStyles.bodySmall),
                 Switch(
                   value: _active,
                   onChanged: _saving
@@ -384,13 +490,13 @@ class _PricingCardState extends ConsumerState<_PricingCard> {
             if (!_active)
               Text(
                 l10n.adminPricingDisableWarning,
-                style: theme.textTheme.bodySmall?.copyWith(
+                style: AppTextStyles.bodySmall.copyWith(
                   color: theme.colorScheme.error,
                 ),
               ),
             for (final f in _fields)
               Padding(
-                padding: const EdgeInsets.only(top: 8),
+                padding: const EdgeInsets.only(top: AppSpacing.sm),
                 child: TextField(
                   controller: _c[f],
                   enabled: widget.canEdit && !_saving,
@@ -399,12 +505,14 @@ class _PricingCardState extends ConsumerState<_PricingCard> {
                   ),
                   decoration: InputDecoration(
                     labelText: _label(l10n, f),
-                    border: const OutlineInputBorder(),
+                    border: const OutlineInputBorder(
+                      borderRadius: AppSpacing.borderRadiusLg,
+                    ),
                     isDense: true,
                   ),
                 ),
               ),
-            const SizedBox(height: 12),
+            const SizedBox(height: AppSpacing.md),
             SizedBox(
               width: double.infinity,
               child: FilledButton(

@@ -3,12 +3,16 @@ import 'package:flutter/material.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:delwaqty/features/admin/financial/presentation/widgets/admin_action_buttons.dart';
+import 'package:delwaqty/features/admin/financial/presentation/widgets/admin_money_status_chip.dart';
 import 'package:delwaqty/features/admin/financial/presentation/widgets/admin_reason_dialog.dart';
 import 'package:delwaqty/features/admin/presentation/widgets/admin_states.dart';
 import 'package:delwaqty/features/provider/merchant/data/merchant_payouts_api.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/pages/merchant_payouts_page.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
+import 'package:delwaqty/shared/widgets/glass_card.dart';
 import 'package:delwaqty/shared/widgets/premium_empty_state.dart';
+import 'package:delwaqty/core/theme/app_spacing.dart';
+import 'package:delwaqty/core/theme/app_text_styles.dart';
 
 /// Admin queue for merchant payout requests. Approving debits the merchant
 /// ledger (admin_review_payout re-checks the balance under lock). The server
@@ -86,6 +90,9 @@ class _AdminPayoutRequestsPageState extends State<AdminPayoutRequestsPage> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
+        shape: const RoundedRectangleBorder(
+          borderRadius: AppSpacing.borderRadiusDialog,
+        ),
         title: Text(l10n.approve),
         content: Text('${l10n.adminPayoutApproveBody} $amount'),
         actions: [
@@ -163,6 +170,9 @@ class _AdminPayoutRequestsPageState extends State<AdminPayoutRequestsPage> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
+        shape: const RoundedRectangleBorder(
+          borderRadius: AppSpacing.borderRadiusDialog,
+        ),
         title: Text(l10n.adminPayoutMarkPaid),
         content: Text('${l10n.adminPayoutMarkPaidBody} $amount'),
         actions: [
@@ -232,6 +242,7 @@ class _AdminPayoutRequestsPageState extends State<AdminPayoutRequestsPage> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+    final cs = Theme.of(context).colorScheme;
     return Scaffold(
       appBar: AppBar(
         title: Text(l10n.adminPayoutRequests),
@@ -247,12 +258,17 @@ class _AdminPayoutRequestsPageState extends State<AdminPayoutRequestsPage> {
         children: [
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.lg,
+              AppSpacing.md,
+              AppSpacing.lg,
+              AppSpacing.xs,
+            ),
             child: Row(
               children: [
                 for (final s in _filters)
                   Padding(
-                    padding: const EdgeInsets.only(right: 8),
+                    padding: const EdgeInsets.only(right: AppSpacing.sm),
                     child: Builder(
                       builder: (chipContext) => ChoiceChip(
                         label: Text(_filterLabel(l10n, s)),
@@ -294,52 +310,75 @@ class _AdminPayoutRequestsPageState extends State<AdminPayoutRequestsPage> {
                     message: l10n.allCaughtUp,
                   )
                 : ListView.builder(
-                    padding: const EdgeInsets.all(16),
+                    padding: const EdgeInsets.all(AppSpacing.lg),
                     itemCount: _rows.length + 1,
                     itemBuilder: (context, i) {
                       if (i == 0) {
-                        return Card(
-                          margin: const EdgeInsets.only(bottom: 12),
-                          child: ListTile(
-                            leading: const Icon(Icons.info_outline_rounded),
-                            title: Text(l10n.adminPayoutManualNote),
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: AppSpacing.md),
+                          child: GlassCard(
+                            borderRadius: AppSpacing.radiusCard,
+                            child: Row(
+                              children: [
+                                Icon(
+                                  Icons.info_outline_rounded,
+                                  color: cs.primary,
+                                ),
+                                const SizedBox(width: AppSpacing.sm),
+                                Expanded(
+                                  child: Text(
+                                    l10n.adminPayoutManualNote,
+                                    style: AppTextStyles.bodySmall,
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
                         );
                       }
                       final r = _rows[i - 1];
                       final status = r['status'] as String? ?? 'pending';
                       final reason = r['rejection_reason'] as String?;
-                      return Card(
-                        margin: const EdgeInsets.only(bottom: 12),
-                        child: Padding(
-                          padding: const EdgeInsets.all(16),
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: AppSpacing.md),
+                        child: GlassCard(
+                          borderRadius: AppSpacing.radiusCard,
+                          padding: const EdgeInsets.all(AppSpacing.lg),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text(
-                                // FSI/PDI isolates keep the Arabic name and
-                                // the amount from reordering each other in
-                                // mixed-direction (EN) layouts.
-                                '\u2068${(r['merchant_name'] as String?) ?? ''}\u2069 - \u2068${l10n.amountWithCurrency((r['amount'] as num).toStringAsFixed(2), l10n.currencySymbol)}\u2069',
-                                style: Theme.of(context).textTheme.titleSmall,
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      // FSI/PDI isolates keep the Arabic name
+                                      // and the amount from reordering each
+                                      // other in mixed-direction (EN) layouts.
+                                      '\u2068${(r['merchant_name'] as String?) ?? ''}\u2069 - \u2068${l10n.amountWithCurrency((r['amount'] as num).toStringAsFixed(2), l10n.currencySymbol)}\u2069',
+                                      style: AppTextStyles.titleSmall,
+                                    ),
+                                  ),
+                                  MoneyStatusChip(
+                                    label: payoutStatusLabel(l10n, status),
+                                    status: status,
+                                  ),
+                                ],
                               ),
-                              const SizedBox(height: 4),
+                              const SizedBox(height: AppSpacing.xs),
                               Text(
-                                '${l10n.balance}: ${l10n.amountWithCurrency((r['merchant_balance'] as num).toStringAsFixed(2), l10n.currencySymbol)} · ${payoutStatusLabel(l10n, status)}',
+                                '${l10n.balance}: ${l10n.amountWithCurrency((r['merchant_balance'] as num).toStringAsFixed(2), l10n.currencySymbol)}',
+                                style: AppTextStyles.bodyMedium,
                               ),
                               if (reason != null && reason.isNotEmpty) ...[
-                                const SizedBox(height: 4),
+                                const SizedBox(height: AppSpacing.xs),
                                 Text(
                                   reason,
-                                  style: Theme.of(context).textTheme.bodySmall
-                                      ?.copyWith(
-                                        color: Theme.of(context)
-                                            .colorScheme
-                                            .error,
-                                      ),
+                                  style: AppTextStyles.bodySmall.copyWith(
+                                    color: cs.error,
+                                  ),
                                 ),
                               ],
-                              const SizedBox(height: 12),
+                              const SizedBox(height: AppSpacing.md),
                               if (status == 'pending')
                                 AdminActionButtons(
                                   buttons: [

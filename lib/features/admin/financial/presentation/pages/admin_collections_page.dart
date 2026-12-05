@@ -4,11 +4,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/shared/widgets/app_loader.dart';
 import 'package:delwaqty/shared/widgets/premium_empty_state.dart';
-import 'package:delwaqty/shared/widgets/design/premium_card.dart';
+import 'package:delwaqty/shared/widgets/glass_card.dart';
 import 'package:delwaqty/features/admin/financial/presentation/providers/admin_financial_providers.dart';
+import 'package:delwaqty/features/admin/financial/presentation/widgets/admin_money_status_chip.dart';
 import 'package:delwaqty/features/admin/presentation/widgets/intelligence_stat_grid.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
+import 'package:delwaqty/core/theme/app_spacing.dart';
+import 'package:delwaqty/core/theme/app_text_styles.dart';
 
 class AdminCollectionsPage extends ConsumerWidget {
   const AdminCollectionsPage({super.key});
@@ -17,6 +20,7 @@ class AdminCollectionsPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
     final cs = Theme.of(context).colorScheme;
+    final dark = Theme.of(context).brightness == Brightness.dark;
     final summaryAsync = ref.watch(adminCollectionSummaryProvider);
     final listAsync = ref.watch(adminCollectionsProvider);
 
@@ -40,12 +44,12 @@ class AdminCollectionsPage extends ConsumerWidget {
           ref.invalidate(adminCollectionsProvider);
         },
         child: ListView(
-          padding: const EdgeInsets.all(12),
+          padding: const EdgeInsets.all(AppSpacing.md),
           children: [
             summaryAsync.when(
               loading: () => const Center(
                 child: Padding(
-                  padding: EdgeInsets.all(24),
+                  padding: EdgeInsets.all(AppSpacing.xl),
                   child: AppLoaderCircular(),
                 ),
               ),
@@ -60,18 +64,20 @@ class AdminCollectionsPage extends ConsumerWidget {
               data: (s) => Column(
                 children: [
                   _MetricGrid(summary: s),
-                  const SizedBox(height: 12),
-                  PremiumCard(
-                    padding: const EdgeInsets.all(16),
+                  const SizedBox(height: AppSpacing.md),
+                  GlassCard(
+                    borderRadius: AppSpacing.radiusCard,
+                    padding: const EdgeInsets.all(AppSpacing.lg),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
                           l10n.reconciliation,
-                          style: Theme.of(context).textTheme.titleMedium
-                              ?.copyWith(fontWeight: FontWeight.bold),
+                          style: AppTextStyles.titleMedium.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
-                        const SizedBox(height: 8),
+                        const SizedBox(height: AppSpacing.sm),
                         _ReconcileRow(
                           label: l10n.totalCollected,
                           value: s.total,
@@ -80,15 +86,21 @@ class AdminCollectionsPage extends ConsumerWidget {
                         _ReconcileRow(
                           label: l10n.approvedSettlements,
                           value: -s.settled,
-                          color: Colors.green,
+                          color: dark
+                              ? AppColors.successDark
+                              : AppColors.successLight,
                         ),
                         const Divider(),
                         _ReconcileRow(
                           label: l10n.closingOutstanding,
                           value: s.outstanding,
                           color: s.outstanding > 0
-                              ? Colors.orange
-                              : Colors.green,
+                              ? (dark
+                                    ? AppColors.warningDark
+                                    : AppColors.warningTextLight)
+                              : (dark
+                                    ? AppColors.successDark
+                                    : AppColors.successLight),
                           bold: true,
                         ),
                       ],
@@ -97,17 +109,18 @@ class AdminCollectionsPage extends ConsumerWidget {
                 ],
               ),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: AppSpacing.lg),
             Text(
               l10n.collectionLedger,
-              style: Theme.of(context).textTheme.titleMedium
-                  ?.copyWith(fontWeight: FontWeight.bold),
+              style: AppTextStyles.titleMedium.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
             ),
-            const SizedBox(height: 10),
+            const SizedBox(height: AppSpacing.sm),
             listAsync.when(
               loading: () => const Center(
                 child: Padding(
-                  padding: EdgeInsets.all(24),
+                  padding: EdgeInsets.all(AppSpacing.xl),
                   child: AppLoaderCircular(),
                 ),
               ),
@@ -132,8 +145,9 @@ class AdminCollectionsPage extends ConsumerWidget {
                   children: [
                     for (final c in items)
                       Padding(
-                        padding: const EdgeInsets.only(bottom: 10),
-                        child: PremiumCard(
+                        padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+                        child: GlassCard(
+                          borderRadius: AppSpacing.radiusCard,
                           child: Row(
                             children: [
                               Expanded(
@@ -142,49 +156,29 @@ class AdminCollectionsPage extends ConsumerWidget {
                                   children: [
                                     Text(
                                       '${l10n.currencySymbol} ${c.amount.toStringAsFixed(2)}',
-                                      style: const TextStyle(
-                                        fontWeight: FontWeight.bold,
-                                      ),
+                                      style: AppTextStyles.price,
                                     ),
                                     Text(
                                       '${l10n.account}: ${c.accountId}',
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .bodySmall,
+                                      style: AppTextStyles.bodySmall.copyWith(
+                                        color: cs.onSurfaceVariant,
+                                      ),
                                     ),
                                     if (c.reference != null)
                                       Text(
                                         'Ref: ${c.reference}',
-                                        style: Theme.of(context)
-                                            .textTheme
-                                            .bodySmall,
+                                        style: AppTextStyles.bodySmall.copyWith(
+                                          color: cs.onSurfaceVariant,
+                                        ),
                                       ),
                                   ],
                                 ),
                               ),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 10,
-                                  vertical: 4,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: c.status == 'settled'
-                                      ? Colors.green.withValues(alpha: 0.15)
-                                      : Colors.blue.withValues(alpha: 0.15),
-                                  borderRadius: BorderRadius.circular(20),
-                                ),
-                                child: Text(
-                                  c.status == 'settled'
-                                      ? l10n.settled
-                                      : l10n.collected,
-                                  style: TextStyle(
-                                    color: c.status == 'settled'
-                                        ? Colors.green
-                                        : Colors.blue,
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
+                              MoneyStatusChip(
+                                label: c.status == 'settled'
+                                    ? l10n.settled
+                                    : l10n.collected,
+                                status: c.status,
                               ),
                             ],
                           ),
@@ -286,19 +280,23 @@ class _ReconcileRow extends StatelessWidget {
         ? '- ${l10n.currencySymbol} ${value.abs().toStringAsFixed(2)}'
         : '${l10n.currencySymbol} ${value.toStringAsFixed(2)}';
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
+      padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
       child: Row(
         children: [
           Expanded(
             child: Text(
               label,
-              style: bold ? const TextStyle(fontWeight: FontWeight.bold) : null,
+              style: bold
+                  ? AppTextStyles.bodyMedium.copyWith(
+                      fontWeight: FontWeight.w700,
+                    )
+                  : AppTextStyles.bodyMedium,
             ),
           ),
           Text(
             display,
-            style: TextStyle(
-              fontWeight: bold ? FontWeight.bold : FontWeight.normal,
+            style: AppTextStyles.bodyMedium.copyWith(
+              fontWeight: bold ? FontWeight.w700 : FontWeight.w400,
               color: color,
             ),
           ),

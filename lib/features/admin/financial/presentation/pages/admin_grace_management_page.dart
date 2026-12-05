@@ -5,10 +5,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/shared/widgets/app_loader.dart';
+import 'package:delwaqty/shared/widgets/glass_card.dart';
 import 'package:delwaqty/shared/widgets/premium_empty_state.dart';
-import 'package:delwaqty/shared/widgets/design/premium_card.dart';
 import 'package:delwaqty/features/admin/financial/presentation/providers/admin_financial_providers.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
+import 'package:delwaqty/core/theme/app_spacing.dart';
+import 'package:delwaqty/core/theme/app_text_styles.dart';
 
 class AdminGraceManagementPage extends ConsumerStatefulWidget {
   const AdminGraceManagementPage({super.key});
@@ -74,18 +76,20 @@ class _AdminGraceManagementPageState
     return Scaffold(
       appBar: AppBar(title: Text(l10n.graceManagement)),
       body: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(AppSpacing.lg),
         children: [
-          PremiumCard(
+          GlassCard(
+            borderRadius: AppSpacing.radiusCard,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
                   l10n.lookupAccount,
-                  style: Theme.of(context).textTheme.titleMedium
-                      ?.copyWith(fontWeight: FontWeight.bold),
+                  style: AppTextStyles.titleMedium.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: AppSpacing.sm),
                 Row(
                   children: [
                     Expanded(
@@ -94,11 +98,14 @@ class _AdminGraceManagementPageState
                         decoration: InputDecoration(
                           labelText: l10n.accountId,
                           hintText: l10n.regionIdLabel,
+                          border: const OutlineInputBorder(
+                            borderRadius: AppSpacing.borderRadiusLg,
+                          ),
                         ),
                       ),
                     ),
-                    const SizedBox(width: 10),
-                    ElevatedButton(
+                    const SizedBox(width: AppSpacing.sm),
+                    FilledButton(
                       onPressed: () =>
                           ref.read(graceTargetProvider.notifier).state =
                               _targetController.text.trim(),
@@ -109,11 +116,11 @@ class _AdminGraceManagementPageState
               ],
             ),
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: AppSpacing.md),
           accountAsync.when(
             loading: () => const Center(
               child: Padding(
-                padding: EdgeInsets.all(16),
+                padding: EdgeInsets.all(AppSpacing.lg),
                 child: AppLoaderCircular(),
               ),
             ),
@@ -132,16 +139,18 @@ class _AdminGraceManagementPageState
                   message: l10n.graceAccountHint,
                 );
               }
-              return PremiumCard(
+              return GlassCard(
+                borderRadius: AppSpacing.radiusCard,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
                       l10n.currentGrace,
-                      style: Theme.of(context).textTheme.titleMedium
-                          ?.copyWith(fontWeight: FontWeight.bold),
+                      style: AppTextStyles.titleMedium.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
-                    const SizedBox(height: 8),
+                    const SizedBox(height: AppSpacing.sm),
                     Row(
                       children: [
                         _Stat(
@@ -165,18 +174,26 @@ class _AdminGraceManagementPageState
                       decoration: InputDecoration(
                         labelText: l10n.settlementsGraceLimit,
                         hintText: l10n.settlementsGraceLimitHint,
+                        border: const OutlineInputBorder(
+                          borderRadius: AppSpacing.borderRadiusLg,
+                        ),
                       ),
                       keyboardType: TextInputType.number,
                     ),
-                    const SizedBox(height: 8),
+                    const SizedBox(height: AppSpacing.sm),
                     TextField(
                       controller: _reasonController,
-                      decoration: InputDecoration(labelText: l10n.reason),
+                      decoration: InputDecoration(
+                        labelText: l10n.reason,
+                        border: const OutlineInputBorder(
+                          borderRadius: AppSpacing.borderRadiusLg,
+                        ),
+                      ),
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: AppSpacing.md),
                     SizedBox(
                       width: double.infinity,
-                      child: ElevatedButton(
+                      child: FilledButton(
                         onPressed: _busy ? null : _set,
                         child: _busy
                             ? const SizedBox(
@@ -214,18 +231,11 @@ class _Stat extends StatelessWidget {
         children: [
           Text(
             label,
-            style: Theme.of(context).textTheme.labelSmall?.copyWith(
+            style: AppTextStyles.labelSmall.copyWith(
               color: Theme.of(context).colorScheme.onSurfaceVariant,
             ),
           ),
-          Text(
-            value,
-            style: TextStyle(
-              fontSize: 18,
-              fontWeight: FontWeight.bold,
-              color: color,
-            ),
-          ),
+          Text(value, style: AppTextStyles.price.copyWith(color: color)),
         ],
       ),
     );

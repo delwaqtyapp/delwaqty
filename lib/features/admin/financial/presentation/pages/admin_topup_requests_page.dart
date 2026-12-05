@@ -5,11 +5,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/shared/widgets/app_loader.dart';
+import 'package:delwaqty/shared/widgets/glass_card.dart';
 import 'package:delwaqty/shared/widgets/premium_empty_state.dart';
-import 'package:delwaqty/shared/widgets/design/premium_card.dart';
 import 'package:delwaqty/features/admin/financial/domain/entities/admin_financial_entities.dart';
 import 'package:delwaqty/features/admin/financial/presentation/providers/admin_financial_providers.dart';
+import 'package:delwaqty/features/admin/financial/presentation/widgets/admin_money_status_chip.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
+import 'package:delwaqty/core/theme/app_spacing.dart';
+import 'package:delwaqty/core/theme/app_text_styles.dart';
 
 class AdminTopupRequestsPage extends ConsumerStatefulWidget {
   const AdminTopupRequestsPage({super.key});
@@ -47,21 +50,6 @@ class _AdminTopupRequestsPageState
     }
   }
 
-  Color _color(String status) {
-    switch (status) {
-      case 'approved':
-        return Colors.green;
-      case 'rejected':
-        return Colors.red;
-      case 'under_review':
-        return Colors.orange;
-      case 'pending':
-        return Colors.blue;
-      default:
-        return Colors.grey;
-    }
-  }
-
   Future<void> _approve(AdminTopupRequest item) async {
     final l10n = AppLocalizations.of(context);
     final amount = item.amount;
@@ -72,7 +60,9 @@ class _AdminTopupRequestsPageState
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(l10n.areYouSure),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        shape: const RoundedRectangleBorder(
+          borderRadius: AppSpacing.borderRadiusDialog,
+        ),
         content: Text(l10n.topupConfirmBody(amount.toStringAsFixed(2), symbol)),
         actions: [
           TextButton(
@@ -125,9 +115,17 @@ class _AdminTopupRequestsPageState
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(l10n.rejectTopUpTitle),
+        shape: const RoundedRectangleBorder(
+          borderRadius: AppSpacing.borderRadiusDialog,
+        ),
         content: TextField(
           controller: reasonController,
-          decoration: InputDecoration(labelText: l10n.rejectTopUpReasonHint),
+          decoration: InputDecoration(
+            labelText: l10n.rejectTopUpReasonHint,
+            border: const OutlineInputBorder(
+              borderRadius: AppSpacing.borderRadiusLg,
+            ),
+          ),
           maxLines: 3,
         ),
         actions: [
@@ -135,7 +133,7 @@ class _AdminTopupRequestsPageState
             onPressed: () => Navigator.of(ctx).pop(false),
             child: Text(l10n.cancel),
           ),
-          ElevatedButton(
+          FilledButton(
             onPressed: () {
               if (reasonController.text.trim().isEmpty) return;
               Navigator.of(ctx).pop(true);
@@ -200,9 +198,12 @@ class _AdminTopupRequestsPageState
             height: 52,
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.md,
+                vertical: AppSpacing.sm,
+              ),
               itemCount: _statuses.length + 1,
-              separatorBuilder: (_, _) => const SizedBox(width: 8),
+              separatorBuilder: (_, _) => const SizedBox(width: AppSpacing.sm),
               itemBuilder: (context, i) {
                 final value = i == 0 ? null : _statuses[i - 1];
                 final label = i == 0 ? l10n.all : _label(value!, l10n);
@@ -240,13 +241,15 @@ class _AdminTopupRequestsPageState
                     );
                   }
                   return ListView.separated(
-                    padding: const EdgeInsets.all(12),
+                    padding: const EdgeInsets.all(AppSpacing.md),
                     itemCount: items.length,
-                    separatorBuilder: (_, _) => const SizedBox(height: 10),
+                    separatorBuilder: (_, _) =>
+                        const SizedBox(height: AppSpacing.sm),
                     itemBuilder: (context, i) {
                       final item = items[i];
                       final busy = _busyId == item.id;
-                      return PremiumCard(
+                      return GlassCard(
+                        borderRadius: AppSpacing.radiusCard,
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
@@ -255,54 +258,42 @@ class _AdminTopupRequestsPageState
                                 Expanded(
                                   child: Text(
                                     '${l10n.currencySymbol} ${item.amount.toStringAsFixed(2)}',
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .titleMedium
-                                        ?.copyWith(fontWeight: FontWeight.bold),
+                                    style: AppTextStyles.price,
                                   ),
                                 ),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 10,
-                                    vertical: 4,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: _color(item.status)
-                                        .withValues(alpha: 0.15),
-                                    borderRadius: BorderRadius.circular(20),
-                                  ),
-                                  child: Text(
-                                    _label(item.status, l10n),
-                                    style: TextStyle(
-                                      color: _color(item.status),
-                                      fontWeight: FontWeight.w600,
-                                      fontSize: 12,
-                                    ),
-                                  ),
+                                MoneyStatusChip(
+                                  label: _label(item.status, l10n),
+                                  status: item.status,
                                 ),
                               ],
                             ),
-                            const SizedBox(height: 6),
+                            const SizedBox(height: AppSpacing.xs),
                             Text(
                               '${l10n.account}: ${item.accountId}',
-                              style: Theme.of(context).textTheme.bodySmall,
+                              style: AppTextStyles.bodySmall.copyWith(
+                                color: cs.onSurfaceVariant,
+                              ),
                             ),
                             if (item.transferReference != null)
                               Text(
                                 '${l10n.transferReference}: ${item.transferReference}',
-                                style: Theme.of(context).textTheme.bodySmall,
+                                style: AppTextStyles.bodySmall.copyWith(
+                                  color: cs.onSurfaceVariant,
+                                ),
                               ),
                             if (item.message != null)
                               Text(
                                 '${l10n.note}: ${item.message}',
-                                style: Theme.of(context).textTheme.bodySmall,
+                                style: AppTextStyles.bodySmall.copyWith(
+                                  color: cs.onSurfaceVariant,
+                                ),
                               ),
                             if (item.status == 'pending') ...[
-                              const SizedBox(height: 10),
+                              const SizedBox(height: AppSpacing.sm),
                               Row(
                                 children: [
                                   Expanded(
-                                    child: ElevatedButton.icon(
+                                    child: FilledButton.icon(
                                       onPressed: busy
                                           ? null
                                           : () => _approve(item),
@@ -318,7 +309,7 @@ class _AdminTopupRequestsPageState
                                       label: Text(l10n.approve),
                                     ),
                                   ),
-                                  const SizedBox(width: 10),
+                                  const SizedBox(width: AppSpacing.sm),
                                   Expanded(
                                     child: OutlinedButton.icon(
                                       onPressed: busy
@@ -331,11 +322,12 @@ class _AdminTopupRequestsPageState
                                 ],
                               ),
                             ] else if (item.rejectionReason != null) ...[
-                              const SizedBox(height: 6),
+                              const SizedBox(height: AppSpacing.xs),
                               Text(
                                 '${l10n.rejectReason}: ${item.rejectionReason}',
-                                style: Theme.of(context).textTheme.bodySmall
-                                    ?.copyWith(color: cs.error),
+                                style: AppTextStyles.bodySmall.copyWith(
+                                  color: cs.error,
+                                ),
                               ),
                             ],
                           ],

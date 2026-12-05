@@ -319,8 +319,7 @@ BEGIN
          driver_name = v_new_name,
          status = 'matched',
          matched_at = now(),
-         reassign_count = coalesce(reassign_count, 0) + 1,
-         updated_at = now()
+         reassign_count = coalesce(reassign_count, 0) + 1
    WHERE id = v_ride.id;
 
   -- A silent reassign leaves a man driving to a shop for an order he no longer

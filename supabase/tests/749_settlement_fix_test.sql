@@ -190,7 +190,10 @@ END;
 -- merchant creates the token for the ACTUAL amount (220 = expected here)
 PERFORM set_config('request.jwt.claim.sub',mu::text,true);
 PERFORM set_config('role','authenticated',true);
-PERFORM public.merchant_create_remittance_token(220);
+v := public.merchant_create_remittance_token(220);
+IF NOT coalesce((v->>'ok')::boolean, false) THEN
+  RAISE EXCEPTION '§4c: merchant_create_remittance_token must succeed, got %', v::text;
+END IF;
 PERFORM set_config('role','none',true);
 SELECT token INTO tok FROM public.merchant_remittance_tokens
   WHERE merchant_id=m1 ORDER BY created_at DESC LIMIT 1;
@@ -201,7 +204,10 @@ END IF;
 -- captain scans
 PERFORM set_config('request.jwt.claim.sub',du::text,true);
 PERFORM set_config('role','authenticated',true);
-PERFORM public.captain_confirm_remittance_qr(tok);
+v := public.captain_confirm_remittance_qr(tok);
+IF NOT coalesce((v->>'ok')::boolean, false) THEN
+  RAISE EXCEPTION '§4c: captain_confirm_remittance_qr must succeed, got %', v::text;
+END IF;
 PERFORM set_config('role','none',true);
 IF (SELECT status FROM public.driver_obligations WHERE id=ob) <> 'settled' THEN
   RAISE EXCEPTION '§4c: QR scan must settle the goods obligation';
@@ -236,7 +242,10 @@ END IF;
 -- second scan of the same token is a no-op (idempotent): no double deduction
 PERFORM set_config('request.jwt.claim.sub',du::text,true);
 PERFORM set_config('role','authenticated',true);
-PERFORM public.captain_confirm_remittance_qr(tok);
+v := public.captain_confirm_remittance_qr(tok);
+IF NOT coalesce((v->>'ok')::boolean, false) THEN
+  RAISE EXCEPTION '§4c: captain_confirm_remittance_qr must succeed, got %', v::text;
+END IF;
 PERFORM set_config('role','none',true);
 IF (SELECT balance FROM public.driver_commission_accounts WHERE driver_id=d1) <> 1000 - 15.40 THEN
   RAISE EXCEPTION '§4c: second scan must be a no-op (captain balance changed)';
@@ -618,10 +627,19 @@ VALUES (o,c,m1,d1,'ready','pending','cash',200,15,215);
 PERFORM public._driver_insurance_reserve(d1,o,200);
 INSERT INTO public.driver_obligations(driver_id,order_id,merchant_id,kind,amount,owed_to,due_at)
 VALUES (d1,o,m1,'goods',200,'merchant',now() - interval '3 days');
+-- LESSON-024: resolve the obligation id into a variable BEFORE switching to
+-- the authenticated role (every other admin_settle call site in this file
+-- passes a variable, not a subquery evaluated under RLS), and capture the
+-- return value — a bare PERFORM hides WHICH silent early return fired.
+SELECT id INTO ob FROM public.driver_obligations WHERE order_id=o AND kind='goods';
+IF ob IS NULL THEN RAISE EXCEPTION '§4o: fixture obligation missing'; END IF;
 PERFORM set_config('request.jwt.claim.sub',ad::text,true);
 PERFORM set_config('role','authenticated',true);
-PERFORM public.admin_settle_from_insurance(
-  (SELECT id FROM public.driver_obligations WHERE order_id=o AND kind='goods'),'749 fixture guarantee');
+v := public.admin_settle_from_insurance(ob,'749 fixture guarantee');
+IF v->>'code' IS NOT NULL OR coalesce((v->>'insurance_disabled')::boolean, false)
+   OR NOT coalesce((v->>'ok')::boolean, false) THEN
+  RAISE EXCEPTION '§4o: admin_settle_from_insurance early return, got %', v::text;
+END IF;
 PERFORM set_config('role','none',true);
 IF (SELECT status FROM public.driver_obligations WHERE order_id=o AND kind='goods') <> 'settled' THEN
   RAISE EXCEPTION '§4o: guarantee payout must settle the obligation';
@@ -799,13 +817,19 @@ PERFORM public._mwallet_post(m1,'topup',1000,NULL,'749 fixture',NULL);
 SELECT balance INTO v_bal FROM public.merchant_commission_accounts WHERE merchant_id=m1;
 PERFORM set_config('request.jwt.claim.sub',mu::text,true);
 PERFORM set_config('role','authenticated',true);
-PERFORM public.merchant_create_remittance_token(800);
+v := public.merchant_create_remittance_token(800);
+IF NOT coalesce((v->>'ok')::boolean, false) THEN
+  RAISE EXCEPTION '§4n: merchant_create_remittance_token must succeed, got %', v::text;
+END IF;
 PERFORM set_config('role','none',true);
 SELECT token INTO tok FROM public.merchant_remittance_tokens
   WHERE merchant_id=m1 ORDER BY created_at DESC LIMIT 1;
 PERFORM set_config('request.jwt.claim.sub',dx::text,true);
 PERFORM set_config('role','authenticated',true);
-PERFORM public.captain_confirm_remittance_qr(tok);
+v := public.captain_confirm_remittance_qr(tok);
+IF NOT coalesce((v->>'ok')::boolean, false) THEN
+  RAISE EXCEPTION '§4n: captain_confirm_remittance_qr must succeed, got %', v::text;
+END IF;
 PERFORM set_config('role','none',true);
 IF (SELECT status FROM public.driver_obligations WHERE order_id=o AND kind='goods') <> 'settled' THEN
   RAISE EXCEPTION '§4n: 800 remittance must settle the 800 obligation';
@@ -860,13 +884,19 @@ EXCEPTION WHEN OTHERS THEN
 END;
 PERFORM set_config('request.jwt.claim.sub',mu::text,true);
 PERFORM set_config('role','authenticated',true);
-PERFORM public.merchant_create_remittance_token(500);
+v := public.merchant_create_remittance_token(500);
+IF NOT coalesce((v->>'ok')::boolean, false) THEN
+  RAISE EXCEPTION '§4n: merchant_create_remittance_token must succeed, got %', v::text;
+END IF;
 PERFORM set_config('role','none',true);
 SELECT token INTO tok FROM public.merchant_remittance_tokens
   WHERE merchant_id=m1 ORDER BY created_at DESC LIMIT 1;
 PERFORM set_config('request.jwt.claim.sub',dx::text,true);
 PERFORM set_config('role','authenticated',true);
-PERFORM public.captain_confirm_remittance_qr(tok);
+v := public.captain_confirm_remittance_qr(tok);
+IF NOT coalesce((v->>'ok')::boolean, false) THEN
+  RAISE EXCEPTION '§4n: captain_confirm_remittance_qr must succeed, got %', v::text;
+END IF;
 PERFORM set_config('role','none',true);
 SELECT balance, reserved INTO v_bal, v_res FROM public.driver_insurance_accounts WHERE driver_id=d2;
 IF v_bal <> 800 OR v_res <> 0 THEN
@@ -887,7 +917,10 @@ VALUES (o,c,m1,d1,'ready','pending','cash',100,15,115,v_batch),
        (ob2,c,m1,d1,'ready','pending','cash',100,15,115,v_batch);
 PERFORM set_config('request.jwt.claim.sub',mu::text,true);
 PERFORM set_config('role','authenticated',true);
-PERFORM public.merchant_create_trip_token(v_batch);
+v := public.merchant_create_trip_token(v_batch);
+IF NOT coalesce((v->>'ok')::boolean, false) THEN
+  RAISE EXCEPTION '§4s: merchant_create_trip_token must succeed, got %', v::text;
+END IF;
 PERFORM set_config('role','none',true);
 SELECT token INTO tok FROM public.merchant_trip_tokens
   WHERE merchant_id=m1 AND batch_id=v_batch ORDER BY created_at DESC LIMIT 1;
@@ -988,7 +1021,10 @@ VALUES (r,c,d1,o,'food_delivery','motorcycle','arrived','pending','cash',15,0,0,
        (r2,c,d1,ob2,'food_delivery','motorcycle','arrived','pending','cash',15,0,0,0.001,0.001);
 PERFORM set_config('request.jwt.claim.sub',mu::text,true);
 PERFORM set_config('role','authenticated',true);
-PERFORM public.merchant_create_trip_token(v_batch);
+v := public.merchant_create_trip_token(v_batch);
+IF NOT coalesce((v->>'ok')::boolean, false) THEN
+  RAISE EXCEPTION '§4s: merchant_create_trip_token must succeed, got %', v::text;
+END IF;
 PERFORM set_config('role','none',true);
 SELECT token INTO tok FROM public.merchant_trip_tokens
   WHERE merchant_id=m1 AND batch_id=v_batch ORDER BY created_at DESC LIMIT 1;
@@ -1039,7 +1075,13 @@ SELECT balance INTO v_bal FROM public.driver_insurance_accounts WHERE driver_id=
 -- merchant refuses to take it back -> cost deducted from captain's insurance
 PERFORM set_config('request.jwt.claim.sub',ad::text,true);
 PERFORM set_config('role','authenticated',true);
-PERFORM public.admin_settle_customer_refusal(o,100,'749 fixture: customer refused open order');
+-- LESSON-024: capture the return — a bare PERFORM hides WHICH silent early
+-- return fired (toggle / NOT_FOUND / INVALID_STATE) behind the balance check.
+v := public.admin_settle_customer_refusal(o,100,'749 fixture: customer refused open order');
+IF v->>'code' IS NOT NULL OR coalesce((v->>'insurance_disabled')::boolean, false)
+   OR NOT coalesce((v->>'ok')::boolean, false) THEN
+  RAISE EXCEPTION '§4t: admin_settle_customer_refusal early return, got %', v::text;
+END IF;
 PERFORM set_config('role','none',true);
 IF (SELECT balance FROM public.driver_insurance_accounts WHERE driver_id=d1) <> v_bal - 100 THEN
   RAISE EXCEPTION '§4t: refused open order must deduct 100 from captain insurance (bal %)',
@@ -1109,7 +1151,13 @@ INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status
 VALUES (o,c,m1,d1,'delivered','paid','cash',150,15,165);
 PERFORM set_config('request.jwt.claim.sub',ad::text,true);
 PERFORM set_config('role','authenticated',true);
-PERFORM public.admin_settle_customer_refund_from_merchant_insurance(o,150,'749 fixture refund');
+-- LESSON-024: capture the return — a bare PERFORM hides WHICH silent early
+-- return fired (toggle / NOT_FOUND / INVALID_STATE) behind the balance check.
+v := public.admin_settle_customer_refund_from_merchant_insurance(o,150,'749 fixture refund');
+IF v->>'code' IS NOT NULL OR coalesce((v->>'insurance_disabled')::boolean, false)
+   OR NOT coalesce((v->>'ok')::boolean, false) THEN
+  RAISE EXCEPTION '§4u: admin_settle_customer_refund_from_merchant_insurance early return, got %', v::text;
+END IF;
 PERFORM set_config('role','none',true);
 IF (SELECT balance FROM public.merchant_insurance_accounts WHERE merchant_id=m1) <> 250 THEN
   RAISE EXCEPTION '§4u: refund must debit merchant insurance 400 -> 250';
@@ -1352,7 +1400,10 @@ INSERT INTO public.rides(id,rider_id,driver_id,order_id,service_type,ride_type,s
 VALUES (r,c,d1,o,'food_delivery','motorcycle','inTrip','pending','cash',15,0,0,0.001,0.001);
 PERFORM set_config('request.jwt.claim.sub',mu::text,true);
 PERFORM set_config('role','authenticated',true);
-PERFORM public.merchant_create_trip_token(v_batch);
+v := public.merchant_create_trip_token(v_batch);
+IF NOT coalesce((v->>'ok')::boolean, false) THEN
+  RAISE EXCEPTION '§4s: merchant_create_trip_token must succeed, got %', v::text;
+END IF;
 PERFORM set_config('role','none',true);
 SELECT token INTO tok FROM public.merchant_trip_tokens
   WHERE merchant_id=m1 AND batch_id=v_batch ORDER BY created_at DESC LIMIT 1;
@@ -1830,13 +1881,19 @@ SELECT balance INTO v_bal FROM public.driver_commission_accounts WHERE driver_id
 SELECT balance INTO v_num FROM public.merchant_commission_accounts WHERE merchant_id=m1;
 PERFORM set_config('request.jwt.claim.sub',mu::text,true);
 PERFORM set_config('role','authenticated',true);
-PERFORM public.merchant_create_remittance_token(220);
+v := public.merchant_create_remittance_token(220);
+IF NOT coalesce((v->>'ok')::boolean, false) THEN
+  RAISE EXCEPTION '§4n: merchant_create_remittance_token must succeed, got %', v::text;
+END IF;
 PERFORM set_config('role','none',true);
 SELECT token INTO tok FROM public.merchant_remittance_tokens
   WHERE merchant_id=m1 ORDER BY created_at DESC LIMIT 1;
 PERFORM set_config('request.jwt.claim.sub',du::text,true);
 PERFORM set_config('role','authenticated',true);
-PERFORM public.captain_confirm_remittance_qr(tok);
+v := public.captain_confirm_remittance_qr(tok);
+IF NOT coalesce((v->>'ok')::boolean, false) THEN
+  RAISE EXCEPTION '§4n: captain_confirm_remittance_qr must succeed, got %', v::text;
+END IF;
 PERFORM set_config('role','none',true);
 -- merchant 3% on 220 only (6.60), captain 7% on 220 only (15.40) — NOT on 235
 IF (SELECT balance FROM public.merchant_commission_accounts WHERE merchant_id=m1) <> v_num - 6.60 THEN
@@ -1908,13 +1965,19 @@ SELECT balance INTO v_bal FROM public.driver_commission_accounts WHERE driver_id
 SELECT balance INTO v_num FROM public.merchant_commission_accounts WHERE merchant_id=m1;
 PERFORM set_config('request.jwt.claim.sub',mu::text,true);
 PERFORM set_config('role','authenticated',true);
-PERFORM public.merchant_create_remittance_token(220);
+v := public.merchant_create_remittance_token(220);
+IF NOT coalesce((v->>'ok')::boolean, false) THEN
+  RAISE EXCEPTION '§4e: merchant_create_remittance_token must succeed, got %', v::text;
+END IF;
 PERFORM set_config('role','none',true);
 SELECT token INTO tok FROM public.merchant_remittance_tokens
   WHERE merchant_id=m1 ORDER BY created_at DESC LIMIT 1;
 PERFORM set_config('request.jwt.claim.sub',du::text,true);
 PERFORM set_config('role','authenticated',true);
-PERFORM public.captain_confirm_remittance_qr(tok);
+v := public.captain_confirm_remittance_qr(tok);
+IF NOT coalesce((v->>'ok')::boolean, false) THEN
+  RAISE EXCEPTION '§4e: captain_confirm_remittance_qr must succeed, got %', v::text;
+END IF;
 PERFORM set_config('role','none',true);
 IF (SELECT balance FROM public.merchant_commission_accounts WHERE merchant_id=m1) <> v_num - 6.60 THEN
   RAISE EXCEPTION '§4e: merchant 3%% with a tip must still be on 220 only';
@@ -1941,9 +2004,12 @@ SELECT balance INTO v_num FROM public.merchant_commission_accounts WHERE merchan
 SELECT balance INTO v_avail FROM public.driver_commission_accounts WHERE driver_id=d1;
 PERFORM set_config('request.jwt.claim.sub',mu::text,true);
 PERFORM set_config('role','authenticated',true);
-PERFORM public.merchant_stop_remittance(
+v := public.merchant_stop_remittance(
   (SELECT id FROM public.driver_obligations WHERE order_id=o AND kind='goods'),
   300,'749 fixture: captain remitted 300 of 400','insurance');
+IF NOT coalesce((v->>'ok')::boolean, false) THEN
+  RAISE EXCEPTION '§4n: merchant_stop_remittance must succeed, got %', v::text;
+END IF;
 PERFORM set_config('role','none',true);
 SELECT status INTO v_txt FROM public.driver_obligations WHERE order_id=o AND kind='goods';
 IF v_txt <> 'settled' THEN RAISE EXCEPTION '§4n: stop remittance must settle the obligation'; END IF;
@@ -2086,6 +2152,9 @@ PERFORM set_config('role','authenticated',true);
 v := public.merchant_stop_remittance(
   (SELECT id FROM public.driver_obligations WHERE order_id=o AND kind='goods'),
   100,'749 fixture: shortfall 300 exceeds available insurance 100','insurance');
+IF NOT coalesce((v->>'ok')::boolean, false) THEN
+  RAISE EXCEPTION '§4n: merchant_stop_remittance must succeed, got %', v::text;
+END IF;
 PERFORM set_config('role','none',true);
 -- obligation settles, shortfall 300 recorded
 SELECT status INTO v_txt FROM public.driver_obligations WHERE order_id=o AND kind='goods';
@@ -2161,13 +2230,19 @@ EXCEPTION WHEN OTHERS THEN
 END;
 PERFORM set_config('request.jwt.claim.sub',mu::text,true);
 PERFORM set_config('role','authenticated',true);
-PERFORM public.merchant_create_remittance_token(300);
+v := public.merchant_create_remittance_token(300);
+IF NOT coalesce((v->>'ok')::boolean, false) THEN
+  RAISE EXCEPTION '§4c: merchant_create_remittance_token must succeed, got %', v::text;
+END IF;
 PERFORM set_config('role','none',true);
 SELECT token INTO tok FROM public.merchant_remittance_tokens
   WHERE merchant_id=m1 ORDER BY created_at DESC LIMIT 1;
 PERFORM set_config('request.jwt.claim.sub',du::text,true);
 PERFORM set_config('role','authenticated',true);
-PERFORM public.captain_confirm_remittance_qr(tok);
+v := public.captain_confirm_remittance_qr(tok);
+IF NOT coalesce((v->>'ok')::boolean, false) THEN
+  RAISE EXCEPTION '§4c: captain_confirm_remittance_qr must succeed, got %', v::text;
+END IF;
 PERFORM set_config('role','none',true);
 SELECT settled_via INTO v_txt FROM public.driver_obligations WHERE order_id=o AND kind='goods';
 IF v_txt <> 'stop_remittance' THEN
@@ -2193,9 +2268,12 @@ SELECT balance INTO v_bal FROM public.driver_insurance_accounts WHERE driver_id=
 SELECT balance INTO v_num FROM public.merchant_commission_accounts WHERE merchant_id=m1;
 PERFORM set_config('request.jwt.claim.sub',mu::text,true);
 PERFORM set_config('role','authenticated',true);
-PERFORM public.merchant_stop_remittance(
+v := public.merchant_stop_remittance(
   (SELECT id FROM public.driver_obligations WHERE order_id=o AND kind='goods'),
   300,'749 fixture: captain paid 100 from pocket','cash');
+IF NOT coalesce((v->>'ok')::boolean, false) THEN
+  RAISE EXCEPTION '§4n: merchant_stop_remittance must succeed, got %', v::text;
+END IF;
 PERFORM set_config('role','none',true);
 SELECT settled_via INTO v_txt FROM public.driver_obligations WHERE order_id=o AND kind='goods';
 IF v_txt <> 'stop_remittance_cash' THEN
@@ -2239,9 +2317,12 @@ INSERT INTO public.driver_obligations(driver_id,order_id,merchant_id,kind,amount
 VALUES (d1,o,m1,'goods',400,'merchant',now()+interval '3 hours');
 PERFORM set_config('request.jwt.claim.sub',mu::text,true);
 PERFORM set_config('role','authenticated',true);
-PERFORM public.merchant_stop_remittance(
+v := public.merchant_stop_remittance(
   (SELECT id FROM public.driver_obligations WHERE order_id=o AND kind='goods'),
   400,'749 fixture: cash full amount','cash');
+IF NOT coalesce((v->>'ok')::boolean, false) THEN
+  RAISE EXCEPTION '§4n: merchant_stop_remittance must succeed, got %', v::text;
+END IF;
 PERFORM set_config('role','none',true);
 IF (SELECT status FROM public.driver_obligations WHERE order_id=o AND kind='goods') <> 'open' THEN
   RAISE EXCEPTION '§4n(v9): cash mode with actual == expected must be a no-op';
@@ -2303,13 +2384,19 @@ END;
 SELECT balance INTO v_num FROM public.merchant_commission_accounts WHERE merchant_id=m1;
 PERFORM set_config('request.jwt.claim.sub',mu::text,true);
 PERFORM set_config('role','authenticated',true);
-PERFORM public.merchant_create_remittance_token(220);
+v := public.merchant_create_remittance_token(220);
+IF NOT coalesce((v->>'ok')::boolean, false) THEN
+  RAISE EXCEPTION '§4f: merchant_create_remittance_token must succeed, got %', v::text;
+END IF;
 PERFORM set_config('role','none',true);
 SELECT token INTO tok FROM public.merchant_remittance_tokens
   WHERE merchant_id=m1 ORDER BY created_at DESC LIMIT 1;
 PERFORM set_config('request.jwt.claim.sub',du::text,true);
 PERFORM set_config('role','authenticated',true);
-PERFORM public.captain_confirm_remittance_qr(tok);
+v := public.captain_confirm_remittance_qr(tok);
+IF NOT coalesce((v->>'ok')::boolean, false) THEN
+  RAISE EXCEPTION '§4f: captain_confirm_remittance_qr must succeed, got %', v::text;
+END IF;
 PERFORM set_config('role','none',true);
 IF (SELECT balance FROM public.merchant_commission_accounts WHERE merchant_id=m1) <> v_num - 11 THEN
   RAISE EXCEPTION '§4f: post-change deduction must use the new 5%% rate (11.00), balance %',

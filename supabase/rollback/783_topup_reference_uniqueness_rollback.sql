@@ -17,6 +17,11 @@
 -- Reverses: the duplicate-reference checks in create_topup_request and
 -- approve_topup_request, the pending-reference unique index, and the
 -- create_order wrapper split.
+--
+-- It does NOT reopen the pending duplicates the migration rejected. Those rows
+-- stay 'rejected' with the reason 783 wrote on them: putting a second pending
+-- row for one transfer back would re-create the double credit this migration
+-- exists to stop, and a rejected request has already been answered.
 -- No top-level BEGIN/COMMIT.
 
 -- ─── 1. the checks go ─────────────────────────────────────────────────────
@@ -29,9 +34,13 @@ DECLARE
   -- race backstop; this check is what gives the caller a code instead of a
   -- raw 23505, and what catches an approved request too.
   IF p_transfer_reference IS NOT NULL AND btrim(p_transfer_reference) <> '' THEN
+    -- Serialise submissions that share a reference, so two of them cannot both
+    -- pass the lookup below and make the unique index raise a raw 23505 instead
+    -- of the code the app knows. Same key as the approval path.
+    PERFORM pg_advisory_xact_lock(hashtextextended(upper(btrim(p_transfer_reference)), 783));
     IF EXISTS (SELECT 1 FROM public.topup_requests tr
                 WHERE tr.payment_method = p_payment_method
-                  AND btrim(tr.transfer_reference) = btrim(p_transfer_reference)
+                  AND upper(btrim(tr.transfer_reference)) = upper(btrim(p_transfer_reference))
                   AND tr.status IN ('pending','approved')) THEN
       RETURN jsonb_build_object('ok', false, 'code', 'DUPLICATE_TRANSFER_REFERENCE');
     END IF;
@@ -61,10 +70,16 @@ DECLARE
   -- FOR UPDATE above, so two approvals of two requests carrying one reference
   -- serialise here and the second one stops before any money moves.
   IF r.transfer_reference IS NOT NULL AND btrim(r.transfer_reference) <> '' THEN
+    -- Two approvals of two DIFFERENT requests carrying one reference lock two
+    -- different request rows, so locking r alone does not serialise them: both
+    -- can pass the check below and credit the wallet twice. A transaction-scoped
+    -- advisory lock on the normalised reference does serialise them, and the
+    -- second one then sees the first one's committed 'approved' row.
+    PERFORM pg_advisory_xact_lock(hashtextextended(upper(btrim(r.transfer_reference)), 783));
     IF EXISTS (SELECT 1 FROM public.topup_requests o
                 WHERE o.id <> r.id
                   AND o.payment_method = r.payment_method
-                  AND btrim(o.transfer_reference) = btrim(r.transfer_reference)
+                  AND upper(btrim(o.transfer_reference)) = upper(btrim(r.transfer_reference))
                   AND o.status = 'approved') THEN
       RETURN jsonb_build_object('ok', false, 'code', 'DUPLICATE_TRANSFER_REFERENCE');
     END IF;

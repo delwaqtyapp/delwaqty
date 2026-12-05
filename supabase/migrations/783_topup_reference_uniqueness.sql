@@ -24,8 +24,36 @@
 -- that reads the ledger by user rather than by wallet (admin views, analytics,
 -- reconciliation). Both now stamp it. No top-level BEGIN/COMMIT.
 
+-- The comparison is on the NORMALISED reference, upper(btrim(...)), everywhere:
+-- the index, the submit check and the approval check. ' R ' and 'R' are one
+-- deposit, and a raw-text index would let both through.
+DROP INDEX IF EXISTS public.topup_requests_pending_reference_uidx;
+
+-- Resolve pending duplicates that already exist BEFORE the index is created.
+-- Without this the CREATE UNIQUE INDEX fails on any database that already
+-- carries two pending rows for one transfer, and the migration stops before it
+-- installs a single check. Keep the OLDEST pending row for each (payment method,
+-- normalised reference) - it is the one the customer submitted first and the one
+-- a bank statement line matches - and reject the rest with the reason recorded.
+-- Rejecting a request moves no money; nothing here credits or debits a wallet.
+UPDATE public.topup_requests t
+   SET status = 'rejected',
+       reviewed_at = now(),
+       rejection_reason = COALESCE(NULLIF(btrim(t.rejection_reason), '') || ' | ', '') ||
+         '783: duplicate pending reference, superseded by an earlier pending request'
+  FROM (
+    SELECT id, row_number() OVER (
+             PARTITION BY payment_method, upper(btrim(transfer_reference))
+             ORDER BY created_at, id) AS rn
+      FROM public.topup_requests
+     WHERE status = 'pending'
+       AND transfer_reference IS NOT NULL
+       AND btrim(transfer_reference) <> ''
+  ) d
+ WHERE t.id = d.id AND d.rn > 1;
+
 CREATE UNIQUE INDEX IF NOT EXISTS topup_requests_pending_reference_uidx
-  ON public.topup_requests (payment_method, transfer_reference)
+  ON public.topup_requests (payment_method, upper(btrim(transfer_reference)))
   WHERE status = 'pending'
     AND transfer_reference IS NOT NULL
     AND btrim(transfer_reference) <> '';
@@ -42,9 +70,13 @@ DECLARE
   -- race backstop; this check is what gives the caller a code instead of a
   -- raw 23505, and what catches an approved request too.
   IF p_transfer_reference IS NOT NULL AND btrim(p_transfer_reference) <> '' THEN
+    -- Serialise submissions that share a reference, so two of them cannot both
+    -- pass the lookup below and make the unique index raise a raw 23505 instead
+    -- of the code the app knows. Same key as the approval path.
+    PERFORM pg_advisory_xact_lock(hashtextextended(upper(btrim(p_transfer_reference)), 783));
     IF EXISTS (SELECT 1 FROM public.topup_requests tr
                 WHERE tr.payment_method = p_payment_method
-                  AND btrim(tr.transfer_reference) = btrim(p_transfer_reference)
+                  AND upper(btrim(tr.transfer_reference)) = upper(btrim(p_transfer_reference))
                   AND tr.status IN ('pending','approved')) THEN
       RETURN jsonb_build_object('ok', false, 'code', 'DUPLICATE_TRANSFER_REFERENCE');
     END IF;
@@ -75,10 +107,16 @@ DECLARE
   -- FOR UPDATE above, so two approvals of two requests carrying one reference
   -- serialise here and the second one stops before any money moves.
   IF r.transfer_reference IS NOT NULL AND btrim(r.transfer_reference) <> '' THEN
+    -- Two approvals of two DIFFERENT requests carrying one reference lock two
+    -- different request rows, so locking r alone does not serialise them: both
+    -- can pass the check below and credit the wallet twice. A transaction-scoped
+    -- advisory lock on the normalised reference does serialise them, and the
+    -- second one then sees the first one's committed 'approved' row.
+    PERFORM pg_advisory_xact_lock(hashtextextended(upper(btrim(r.transfer_reference)), 783));
     IF EXISTS (SELECT 1 FROM public.topup_requests o
                 WHERE o.id <> r.id
                   AND o.payment_method = r.payment_method
-                  AND btrim(o.transfer_reference) = btrim(r.transfer_reference)
+                  AND upper(btrim(o.transfer_reference)) = upper(btrim(r.transfer_reference))
                   AND o.status = 'approved') THEN
       RETURN jsonb_build_object('ok', false, 'code', 'DUPLICATE_TRANSFER_REFERENCE');
     END IF;

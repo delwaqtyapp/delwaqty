@@ -1,7 +1,7 @@
 -- pgTAP for migration 783: one bank transfer funds one top-up, and the ledger
 -- row carries the account. Synthetic fixtures only, everything rolls back.
 BEGIN;
-SELECT plan(6);
+SELECT plan(8);
 
 SELECT lives_ok($setup$
 DO $do$
@@ -107,11 +107,13 @@ SELECT lives_ok($t5$
 DO $do$
 DECLARE cu uuid := (SELECT v FROM _783_fx WHERE k='cu'); v jsonb;
 BEGIN
-  UPDATE public.topup_requests SET status = 'rejected', rejection_reason = 'mistyped'
-   WHERE transfer_reference = 'TRX-783-A' AND status = 'pending';
+  -- a FRESH reference: TRX-783-A was approved in t3 and stays approved, so
+  -- retrying it here would test the approved-reference rule, not the release.
+  INSERT INTO public.topup_requests(account_id,amount,currency,payment_method,transfer_reference,status,rejection_reason)
+  VALUES (cu, 200, 'EGP', 'instapay', 'TRX-783-C', 'rejected', 'mistyped');
   PERFORM set_config('request.jwt.claim.sub', cu::text, true);
   PERFORM set_config('role','authenticated',true);
-  v := public.create_topup_request(200, 'instapay', 'TRX-783-A', NULL, NULL, 'k-a3');
+  v := public.create_topup_request(200, 'instapay', 'TRX-783-C', NULL, NULL, 'k-a3');
   PERFORM set_config('role','none',true);
   IF NOT COALESCE((v->>'ok')::boolean,false) THEN
     RAISE EXCEPTION '783: a reference released by a rejection was refused: %', v::text;
@@ -133,6 +135,24 @@ BEGIN
   END IF;
 END $do$;
 $t6$, '783 a different transfer reference is still accepted');
+
+-- t7: the reference is compared normalised, so case and surrounding spaces
+-- cannot turn one deposit into two
+SELECT lives_ok($t7$
+DO $do$
+DECLARE cu uuid := (SELECT v FROM _783_fx WHERE k='cu'); v jsonb;
+BEGIN
+  INSERT INTO public.topup_requests(account_id,amount,currency,payment_method,transfer_reference,status)
+  VALUES (cu, 75, 'EGP', 'instapay', '  TRX-783-D  ', 'pending');
+  PERFORM set_config('request.jwt.claim.sub', cu::text, true);
+  PERFORM set_config('role','authenticated',true);
+  v := public.create_topup_request(75, 'instapay', 'trx-783-d', NULL, NULL, 'k-d1');
+  PERFORM set_config('role','none',true);
+  IF COALESCE((v->>'ok')::boolean,false) OR v->>'code' IS DISTINCT FROM 'DUPLICATE_TRANSFER_REFERENCE' THEN
+    RAISE EXCEPTION '783: a padded, differently-cased copy of a pending reference was accepted: %', v::text;
+  END IF;
+END $do$;
+$t7$, '783 a reference is compared normalised, so case and spaces do not make a second deposit');
 
 SELECT * FROM finish();
 ROLLBACK;

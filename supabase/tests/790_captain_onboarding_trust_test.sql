@@ -301,9 +301,22 @@ BEGIN
  UPDATE storage.objects SET metadata='{"x":1}'::jsonb WHERE bucket_id='driver-documents' AND name=pid;
  GET DIAGNOSTICS rc = ROW_COUNT;
  ASSERT rc=0,'10g: approved ID object cannot be overwritten';
+ -- The storage schema refuses every direct DELETE from SQL ("use the Storage
+ -- API") through a platform trigger, which would stop this statement before
+ -- 790's delete policy could be judged. The trigger is turned off as the table
+ -- owner for this one statement and back on immediately, so the assertion below
+ -- still sees 790's policy and nothing else. ALTER TABLE is transactional, so a
+ -- failure here cannot leave it off.
+ PERFORM set_config('role','none',true);
+ ALTER TABLE storage.objects DISABLE TRIGGER USER;
+ PERFORM set_config('request.jwt.claim.sub',ux::text,true);
+ PERFORM set_config('role','authenticated',true);
  DELETE FROM storage.objects WHERE bucket_id='driver-documents' AND name=pid;
  GET DIAGNOSTICS rc = ROW_COUNT;
+ PERFORM set_config('role','none',true);
+ ALTER TABLE storage.objects ENABLE TRIGGER USER;
  ASSERT rc=0,'10g: approved ID object cannot be deleted';
+ ASSERT (SELECT count(*) FROM storage.objects WHERE bucket_id='driver-documents' AND name=pid)=1,'10g: the approved ID object is still there';
  PERFORM set_config('role','none',true);
  -- 10b/10f. suspended captain cannot switch offers on through the capabilities RPC; approval restores them
  UPDATE public.drivers SET identity_suspension_offers_on=accepts_deliveries, identity_suspended_at=now(), accepts_deliveries=false WHERE id=x;
@@ -716,7 +729,9 @@ BEGIN
  PERFORM set_config('role','authenticated',true);
  a:=public.upsert_driver_document(r,'identity',newp,'new.jpg',1,NULL);
  PERFORM set_config('role','none',true);
+ ALTER TABLE storage.objects DISABLE TRIGGER USER;
  DELETE FROM storage.objects WHERE bucket_id='driver-documents' AND name=newp;
+ ALTER TABLE storage.objects ENABLE TRIGGER USER;
  ASSERT public._driver_wr_id_rejected_790(r,wrp),'15h: the rejection survives the replacement';
  ASSERT NOT public._driver_identity_on_file(r),'15h: the rejected photo cannot come back through the fallback';
  -- 15j. a rejected driver-documents reference cannot come back at the same key
@@ -727,8 +742,10 @@ BEGIN
  a:=public.admin_review_driver_identity(r,false,NULL,'photo unreadable');
  ASSERT a->>'success'='true','15j: owner rejects the uploaded photo: '||a::text;
  PERFORM set_config('role','none',true);
- DELETE FROM storage.objects WHERE bucket_id='driver-documents' AND name=rp;
- INSERT INTO storage.objects(bucket_id,name) VALUES('driver-documents',rp);
+ -- The same key gets a fresh upload: the row is already there, so this is an
+ -- UPDATE of it rather than a delete and re-insert (nothing needs deleting).
+ UPDATE storage.objects SET metadata=coalesce(metadata,'{}'::jsonb)||'{"reuploaded":true}'::jsonb
+  WHERE bucket_id='driver-documents' AND name=rp;
  PERFORM set_config('request.jwt.claim.sub',ur::text,true);
  PERFORM set_config('role','authenticated',true);
  BEGIN

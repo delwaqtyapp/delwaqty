@@ -19,19 +19,29 @@
 -- p_goods_total > 0, and at zero the function proceeds only when the order
 -- carries a PLATFORM-funded coupon.
 --
--- THE FUNDER RULE (owner-level rule, ruled by the platform owner's proxy at
--- 17:10 on 2026-12-05 — do not re-litigate, change one predicate if the owner
--- overrules it): a coupon with no merchant is platform-wide and the platform
--- absorbs it; a coupon with a merchant is that merchant's own promo and he
--- absorbs it. The signal in the schema is therefore
--- orders.coupon_id -> coupons.merchant_id IS NULL, and that is what
--- _816_order_platform_coupon reads. 800_coupon_funding (PR 659) also adds
--- coupons.funded_by with coupons_funded_by_check and
--- coupons_funded_by_matches_merchant, which tie funded_by = 'platform' to
--- merchant_id IS NULL, so the two predicates agree on any database with 800
--- applied; this file uses the baseline column so it does not depend on 800's
--- column, and a merchant-funded discount never fires the zero path. A merchant
--- must not be credited twice for a discount the merchant already paid for.
+-- THE FUNDER SIGNAL IS coupons.funded_by, and only funded_by.
+-- _order_platform_coupon is defined twice in this chain: 772 defines it reading
+-- coupons.merchant_id IS NULL, and 800_coupon_funding redefines it reading
+-- coupons.funded_by, because the merchant_id inference gets the
+-- shop-coupon-funded-by-the-platform case wrong (800's own comment says so).
+-- funded_by arrives with 800 (PR 659): ADD COLUMN, backfilled from merchant_id,
+-- NOT NULL DEFAULT 'merchant', plus coupons_funded_by_check
+-- (IN ('merchant','platform')) and coupons_funded_by_matches_merchant, which ties
+-- funded_by = 'platform' to merchant_id IS NULL. 816 requires 800, so it reads
+-- the authoritative signal through _order_platform_coupon, and a shop-funded
+-- discount never fires the zero path: a merchant must not be credited twice for
+-- a discount the merchant already paid for. Do not replace this predicate with
+-- merchant_id IS NULL — that is the inference 800 exists to correct, and the
+-- precondition gate below fails if the live body has gone back to it.
+--
+-- WHY THE BACKFILL CANNOT MISLABEL HISTORY: prod's coupons table has zero rows
+-- (checked by the red team at 17:00 on 2026-12-05), so 800's backfill has
+-- nothing to derive and nothing to get wrong, and every coupon that will ever
+-- exist gets funded_by written explicitly by whoever creates it.
+--
+-- SEQUENCING: 816 is after 749 and after 659/800. Prod is at 757 and master's
+-- tail is 757, so none of this applies anywhere until 659 lands. The gate below
+-- is what refuses to run 816 against a database where only 772 was applied.
 --
 -- COMMISSION_RATE_MISSING: on the zero path the merchant rate is now resolved
 -- where it used to return early, so a coupon order in a database with no
@@ -39,7 +49,7 @@
 -- sweep instead of quietly paying nothing. That is deliberate — a silent
 -- zero-rate coupon payout is the worse failure — and the pgTAP test covers it.
 --
--- THE GAP THIS CLOSES-- THE GAP THIS CLOSES
+-- THE GAP THIS CLOSES-- THE GAP THIS CLOSES-- THE GAP THIS CLOSES
 -- A platform-funded coupon is paid to the shop in exactly one place today:
 -- inside _749_post_remittance_commissions, at the QR-scan remittance of an
 -- order that has a goods obligation. An order whose platform coupon covers the
@@ -92,9 +102,30 @@
 
 -- ─── 0. preconditions: 800 must be here ────────────────────────────────────
 DO $pre$
+DECLARE v_def text;
 BEGIN
   IF to_regprocedure('public._order_platform_coupon(uuid)') IS NULL THEN
     RAISE EXCEPTION '816: _order_platform_coupon is missing — 800 must be applied before 816';
+  END IF;
+  -- A function existing is not 800 being applied: 772 defines the same name
+  -- reading merchant_id IS NULL. Three checks, and the message names the one
+  -- that failed, so this can never run 816 off the inference 800 corrects.
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+                  WHERE table_schema = 'public' AND table_name = 'coupons'
+                    AND column_name = 'funded_by') THEN
+    RAISE EXCEPTION '816: coupons.funded_by is missing — 800_coupon_funding is not applied (772 alone is not enough)';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint
+                  WHERE conrelid = 'public.coupons'::regclass
+                    AND conname = 'coupons_funded_by_check')
+     OR NOT EXISTS (SELECT 1 FROM pg_constraint
+                     WHERE conrelid = 'public.coupons'::regclass
+                       AND conname = 'coupons_funded_by_matches_merchant') THEN
+    RAISE EXCEPTION '816: the funded_by constraints are missing — 800_coupon_funding is not fully applied';
+  END IF;
+  v_def := pg_get_functiondef('public._order_platform_coupon(uuid)'::regprocedure);
+  IF position('funded_by' in v_def) = 0 THEN
+    RAISE EXCEPTION '816: the live _order_platform_coupon does not read funded_by — it is 772''s merchant_id version, 800 must be applied';
   END IF;
   IF to_regprocedure('public._749_post_remittance_commissions(uuid,uuid,uuid,numeric)') IS NULL THEN
     RAISE EXCEPTION '816: _749_post_remittance_commissions is missing — 749 must be applied before 816';
@@ -118,20 +149,6 @@ CREATE INDEX IF NOT EXISTS platform_coupon_dues_open_idx
   ON public.platform_coupon_dues (merchant_id, created_at) WHERE settled_at IS NULL;
 REVOKE ALL ON TABLE public.platform_coupon_dues FROM PUBLIC, anon, authenticated;
 ALTER TABLE public.platform_coupon_dues ENABLE ROW LEVEL SECURITY;
-
--- ─── 1b. who funded the coupon ─────────────────────────────────────────────
--- Baseline-only predicate (coupons.merchant_id IS NULL): see THE FUNDER RULE in
--- the header. Returns the coupon value on the order, or 0 when the shop funded it.
-CREATE OR REPLACE FUNCTION public._816_order_platform_coupon(p_order uuid)
- RETURNS numeric LANGUAGE sql STABLE SECURITY DEFINER
- SET search_path TO 'public', 'pg_temp'
-AS $function$
-  SELECT COALESCE(o.discount, 0)
-    FROM public.orders o
-    JOIN public.coupons c ON c.id = o.coupon_id
-   WHERE o.id = p_order AND c.merchant_id IS NULL;
-$function$;
-REVOKE ALL ON FUNCTION public._816_order_platform_coupon(uuid) FROM PUBLIC, anon, authenticated;
 
 -- ─── 2. paying them ────────────────────────────────────────────────────────
 CREATE OR REPLACE FUNCTION public._816_pay_platform_coupon_dues(p_merchant uuid)
@@ -212,9 +229,9 @@ END;$q$;
   -- moves: this row is the obligation, and _816_pay_platform_coupon_dues pays it
   -- at the merchant's next settlement moment. ON CONFLICT makes it once per
   -- order however many times the settlement path runs (708's cash replay).
-  IF COALESCE(public._816_order_platform_coupon(p_order_id), 0) > 0 THEN
+  IF COALESCE(public._order_platform_coupon(p_order_id), 0) > 0 THEN
     INSERT INTO public.platform_coupon_dues (order_id, merchant_id, gross_amount)
-    SELECT o.id, o.merchant_id, public._816_order_platform_coupon(o.id)
+    SELECT o.id, o.merchant_id, public._order_platform_coupon(o.id)
       FROM public.orders o
      WHERE o.id = p_order_id AND o.merchant_id IS NOT NULL
     ON CONFLICT (order_id) DO NOTHING;
@@ -257,7 +274,7 @@ DECLARE
   IF p_order IS NULL OR p_goods_total IS NULL OR p_goods_total < 0 THEN
     RETURN jsonb_build_object('ok', true, 'skipped', true);
   END IF;
-  IF p_goods_total = 0 AND COALESCE(public._816_order_platform_coupon(p_order), 0) <= 0 THEN
+  IF p_goods_total = 0 AND COALESCE(public._order_platform_coupon(p_order), 0) <= 0 THEN
     RETURN jsonb_build_object('ok', true, 'skipped', true);
   END IF;$q$;
   -- A2/A3: the captain legs, wrapped so the zero path never moves captain money.
@@ -345,7 +362,7 @@ BEGIN
   IF position('816: end of the captain-only legs' in v_def) = 0 THEN
     RAISE EXCEPTION '816 postcheck: the captain legs are not wrapped';
   END IF;
-  IF position('public._816_order_platform_coupon(p_order)' in v_def) = 0 THEN
+  IF position('public._order_platform_coupon(p_order)' in v_def) = 0 THEN
     RAISE EXCEPTION '816 postcheck: the zero path does not test the coupon funder';
   END IF;
   IF position('800: the captain''s base' in v_def) = 0 THEN

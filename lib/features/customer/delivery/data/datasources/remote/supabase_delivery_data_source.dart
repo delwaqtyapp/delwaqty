@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:delwaqty/core/errors/commission_rate_reporting.dart';
 import 'package:delwaqty/core/utils/rpc_result.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:delwaqty/core/utils/poll_stream.dart';
@@ -30,6 +31,15 @@ class SupabaseDeliveryDataSource {
   /// and one retired type the DB cleanup migration drops from the
   /// constraint. Anything else, including unknown types, must never
   /// surface as an offerable or active delivery on the driver app.
+  /// The route screen is a handful of stops, not a fleet view; the cap keeps
+  /// a bad query from turning into a hundred map markers on a slow phone.
+  static const int _maxRouteStops = 20;
+
+  /// Route screen refresh cadence. The hub polls every 5s because an offer is
+  /// time-critical; a carried run changes far less often, and ten seconds
+  /// costs an old phone less battery.
+  static const Duration _routeRefreshInterval = Duration(seconds: 10);
+
   static const Set<String> supportedDeliveryServiceTypes = {
     'food_delivery',
     'grocery_delivery',
@@ -289,6 +299,155 @@ class SupabaseDeliveryDataSource {
     return _enrichWithOrderContact(row, _deliveryFromRow(row));
   }
 
+  /// Every delivery the captain is carrying right now, oldest first.
+  ///
+  /// [getActiveDelivery] answers the hub's one-at-a-time question; this
+  /// answers the route screen's multi-stop one. Same explicit-column read and
+  /// same status set, so a stop can never appear on the route that the detail
+  /// page would refuse to open.
+  Future<List<DeliveryOrder>> getActiveDeliveries(String driverId) async {
+    final rows = await _client
+        .from('rides')
+        .select(_deliveryRowColumns)
+        .eq('driver_id', driverId)
+        .inFilter('service_type', supportedDeliveryServiceTypes.toList())
+        .inFilter('status', ['matched', 'arrived', 'inTrip'])
+        .order('created_at', ascending: true)
+        .limit(_maxRouteStops);
+    if (rows.isEmpty) return const <DeliveryOrder>[];
+    final contacts = await _orderContacts();
+    final orders = <DeliveryOrder>[];
+    for (final row in rows) {
+      final map = row as Map<String, dynamic>;
+      final orderId = map['order_id'] as String?;
+      orders.add(
+        mergeContact(
+          _deliveryFromRow(map),
+          contacts[orderId],
+          orderRow: orderId != null,
+        ),
+      );
+    }
+    return orders;
+  }
+
+  /// The captain's order contacts in one call, keyed by order id.
+  ///
+  /// One RPC for the whole run instead of one per stop: on a slow phone a
+  /// round trip per stop would hold the route screen on a spinner.
+  Future<Map<String, Map<String, dynamic>>> _orderContacts() async {
+    try {
+      final rows = await _client.rpc('driver_order_contacts');
+      return <String, Map<String, dynamic>>{
+        for (final row in (rows as List<dynamic>))
+          if (row is Map<String, dynamic> && row['order_id'] is String)
+            row['order_id'] as String: row,
+      };
+    } catch (_) {
+      // Contact enrichment is best-effort; the stops already loaded.
+      return const <String, Map<String, dynamic>>{};
+    }
+  }
+
+  /// Merges the scoped contact RPC answer into a stop.
+  ///
+  /// 663: for an order the RPC is the ONLY source of the customer's contact,
+  /// so its answer is authoritative in both directions. When the customer
+  /// withdraws consent the RPC stops returning the row, and `?? order.phone`
+  /// would keep showing the number it showed before. So an order row takes
+  /// whatever the RPC says, including nothing. Ride rows carry their own
+  /// recipient_* from the deliveries view, and there the RPC can only add.
+  @visibleForTesting
+  static DeliveryOrder mergeContact(
+    DeliveryOrder order,
+    Map<String, dynamic>? contact, {
+    required bool orderRow,
+  }) {
+    final phone = contact?['phone'] as String?;
+    final name = contact?['full_name'] as String?;
+    if (!orderRow) {
+      if (contact == null) return order;
+      return order.copyWith(
+        recipientPhone: phone ?? order.recipientPhone,
+        recipientName: name ?? order.recipientName,
+      );
+    }
+    return order.copyWith(
+      recipientPhone: _nonBlank(phone),
+      recipientName: _nonBlank(name),
+    );
+  }
+
+  static String? _nonBlank(String? value) {
+    final trimmed = value?.trim();
+    return (trimmed == null || trimmed.isEmpty) ? null : trimmed;
+  }
+
+  /// Polls the captain's carried deliveries for the route screen: an
+  /// immediate first read, then every ten seconds, yielding only when the set
+  /// or a status changed. A completed stop therefore drops out of the run
+  /// within one interval without a manual refresh.
+  Stream<List<DeliveryOrder>> watchActiveDeliveries(String driverId) =>
+      watchRun(
+        () => getActiveDeliveries(driverId),
+        interval: _routeRefreshInterval,
+      );
+
+  /// The polling loop behind [watchActiveDeliveries], with the read and the
+  /// interval passed in so both review findings stay testable.
+  ///
+  /// A controller rather than an async* loop: an async* generator only
+  /// notices a cancelled subscription at a yield, so a run that stopped
+  /// changing kept the old loop alive. Here the timer stops with the screen.
+  @visibleForTesting
+  static Stream<List<DeliveryOrder>> watchRun(
+    Future<List<DeliveryOrder>> Function() read, {
+    Duration interval = const Duration(seconds: 10),
+  }) {
+    late final StreamController<List<DeliveryOrder>> controller;
+    Timer? timer;
+    var reading = false;
+    // 663: null, not '', so the FIRST read always emits. An empty run has the
+    // empty signature, and starting the sentinel at '' made the first empty
+    // answer indistinguishable from "nothing read yet": the screen waited on
+    // a stream that would never speak until an order appeared.
+    String? lastSignature;
+
+    Future<void> tick() async {
+      if (reading || controller.isClosed) return;
+      reading = true;
+      try {
+        final current = await read();
+        final signature = current
+            .map((order) => '${order.id}:${order.status}')
+            .join(',');
+        if (signature != lastSignature) {
+          lastSignature = signature;
+          if (!controller.isClosed) controller.add(current);
+        }
+      } catch (error, stack) {
+        // 663: do not swallow. A silent catch left the screen frozen looking
+        // healthy; the failure is forwarded so the driver is told the run is
+        // out of date, and the next tick tries again.
+        if (!controller.isClosed) controller.addError(error, stack);
+      } finally {
+        reading = false;
+      }
+    }
+
+    controller = StreamController<List<DeliveryOrder>>(
+      onListen: () {
+        unawaited(tick());
+        timer = Timer.periodic(interval, (_) => unawaited(tick()));
+      },
+      onCancel: () {
+        timer?.cancel();
+        timer = null;
+      },
+    );
+    return controller.stream;
+  }
+
   /// Food orders carry no recipient_* on the ride; the customer's contact
   /// lives on the ordering user, reachable for a driver only through the
   /// scoped driver_order_contacts RPC (migration 224, item 18).
@@ -304,13 +463,13 @@ class SupabaseDeliveryDataSource {
       for (final c in (rows as List<dynamic>)) {
         final contact = c as Map<String, dynamic>;
         if (contact['order_id'] == orderId) {
-          return order.copyWith(
-            recipientPhone: contact['phone'] as String? ?? order.recipientPhone,
-            recipientName:
-                contact['full_name'] as String? ?? order.recipientName,
-          );
+          return mergeContact(order, contact, orderRow: true);
         }
       }
+      // 663: the RPC answered and has no row for this order, so there is no
+      // consent to show a contact. Clear anything cached rather than leave a
+      // withdrawn number on the delivery page.
+      return mergeContact(order, null, orderRow: true);
     } catch (_) {
       // Contact enrichment is best-effort; the order itself already loaded.
     }

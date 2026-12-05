@@ -7001,25 +7001,35 @@ class AppLocalizationsAr extends AppLocalizations {
   String get confirmDeleteMerchant =>
       'حذف المتجر سيحذف كل منتجاته وتقييماته نهائيًا. متابعة؟';
 
+  @override
   String get demoShop => 'متجر تجريبي';
 
+  @override
   String get markDemoShop => 'تعليم كمتجر تجريبي';
 
+  @override
   String get unmarkDemoShop => 'إلغاء التعليم كمتجر تجريبي';
 
+  @override
   String get purgeDemoShop => 'حذف المتجر التجريبي نهائيًا';
 
+  @override
   String get purgeDemoShopConfirm =>
       'سيؤدي هذا إلى حذف المتجر نهائيًا وكل ما تحته: المنتجات والطلبات والرحلات والتقييمات والمدفوعات وقيود الحسابات. لا يمكن التراجع عن هذا. اكتب اسم المتجر بالأسفل للتأكيد.';
 
+  @override
   String get purgeDemoShopTypeName => 'اكتب اسم المتجر';
 
+  @override
   String get demoShopPurged => 'تم حذف المتجر التجريبي نهائيًا';
 
+  @override
   String get demoShopPurgeFailed => 'تعذّر حذف المتجر التجريبي';
 
+  @override
   String get demoShopMarked => 'تم التعليم كمتجر تجريبي';
 
+  @override
   String get demoShopUnmarked => 'تم إلغاء التعليم كمتجر تجريبي';
 
   @override
@@ -8449,6 +8459,37 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get posErrInvalidQty => 'الكمية غير صالحة لأحد الأصناف';
+
+  @override
+  String get posErrMerchantSuspended =>
+      'المتجر موقوف — البيع متوقف. تواصل مع الإدارة.';
+
+  @override
+  String get posErrMerchantAccountSuspended =>
+      'حساب صاحب المتجر موقوف — البيع متوقف. تواصل مع الإدارة.';
+
+  @override
+  String get posErrLicenseRequired =>
+      'اشتراك الكاشير منتهي أو غير موجود — جدد الاشتراك عشان تكمّل بيع.';
+
+  @override
+  String get posCashReceived => 'المبلغ المستلم (كاش)';
+
+  @override
+  String get posChangeDue => 'الباقي للعميل';
+
+  @override
+  String get posTenderedShort => 'المبلغ المستلم أقل من الإجمالي';
+
+  @override
+  String get posErrTenderedShort => 'المبلغ المستلم أقل من إجمالي البيع';
+
+  @override
+  String get posTransferRef => 'رقم العملية (التحويل)';
+
+  @override
+  String get posErrTransferRef =>
+      'اكتب رقم العملية (من 6 لـ 64 حرف) عشان نعرف نطابق التحويل';
 
   @override
   String get posScanBarcode => 'مسح الباركود';
@@ -11987,4 +12028,56 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get notAcceptingDeliveries => 'لا تقبل التوصيلات الجديدة';
+
+  @override
+  String get routePlan => 'خط سير الرحلة';
+
+  @override
+  String get routePlanTitle => 'خط السير';
+
+  @override
+  String get routeFinishStop => 'إنهاء المحطة';
+
+  @override
+  String get routeFinishHint => 'بيفتح شاشة الكود وإثبات التسليم';
+
+  @override
+  String get routeNextStop => 'الجاية';
+
+  @override
+  String get routeNoLocation => 'بدون موقع';
+
+  @override
+  String get routeNoLocationHint => 'اطلب من العميل يبعتلك اللوكيشن';
+
+  @override
+  String get routeEstimatedTime => 'الوقت التقديري';
+
+  @override
+  String get routeStops => 'المحطات';
+
+  @override
+  String get routeFromShop => 'الترتيب من موقع المحل';
+
+  @override
+  String get routeStraightLine => 'المسافات على الخط المباشر';
+
+  @override
+  String get routeRecenter => 'رجّع الخريطة';
+
+  @override
+  String get routeEmptyTitle => 'مفيش طلبات في إيدك';
+
+  @override
+  String get routeEmptyBody => 'الطلبات اللي بتقبلها بتظهر هنا بترتيب التسليم.';
+
+  @override
+  String get routeStale =>
+      'البيانات مش محدّثة — بنعرض آخر ترتيب معروف وبنحاول تاني';
+
+  @override
+  String get routeOfflineEmpty => 'مفيش نت — مش قادرين نحمّل طلباتك دلوقتي';
+
+  @override
+  String get routeOfflineEmptyHint => 'اتأكد من النت وبنحاول تاني لوحدنا';
 }

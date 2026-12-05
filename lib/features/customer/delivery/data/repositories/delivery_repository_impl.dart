@@ -37,6 +37,10 @@ class DeliveryRepositoryImpl implements DeliveryRepository {
       _dataSource.watchActiveDelivery(driverId);
 
   @override
+  Stream<List<DeliveryOrder>> watchActiveDeliveries(String driverId) =>
+      _dataSource.watchActiveDeliveries(driverId);
+
+  @override
   Future<DeliveryOrder?> getActiveDelivery(String driverId) =>
       _dataSource.getActiveDelivery(driverId);
 

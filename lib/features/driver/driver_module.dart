@@ -21,6 +21,7 @@ import 'package:delwaqty/features/driver/financial/presentation/pages/driver_fin
 import 'package:delwaqty/features/driver/financial/presentation/pages/driver_topup_request_page.dart';
 import 'package:delwaqty/features/driver/presentation/pages/driver_access_page.dart';
 import 'package:delwaqty/features/driver/presentation/pages/driver_delivery_detail_page.dart';
+import 'package:delwaqty/features/driver/presentation/pages/driver_route_plan_page.dart';
 
 final supabaseDriverRepositoryImplProvider = Provider<DriverRepositoryImpl>((
   ref,
@@ -169,6 +170,10 @@ class DriverModule extends FeatureModule {
       path: '/driver/delivery/:id',
       builder: (context, state) =>
           DriverDeliveryDetailPage(id: state.pathParameters['id']!),
+    ),
+    GoRoute(
+      path: '/driver/route',
+      builder: (context, state) => const DriverRoutePlanPage(),
     ),
   ];
 }

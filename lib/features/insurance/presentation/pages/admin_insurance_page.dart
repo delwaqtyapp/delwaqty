@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:delwaqty/features/insurance/data/insurance_api.dart';
+import 'package:delwaqty/l10n/app_localizations.dart';
 
 final adminInsuranceQueueProvider =
     FutureProvider.autoDispose<Map<String, dynamic>>(
@@ -13,7 +14,8 @@ List<Map<String, dynamic>> _list(Object? v) => ((v as List?) ?? const [])
     .map((e) => Map<String, dynamic>.from(e as Map))
     .toList(growable: false);
 
-String _party(Object? p) => p == 'driver' ? 'كابتن' : 'تاجر';
+String _party(AppLocalizations l10n, Object? p) =>
+    p == 'driver' ? l10n.insCaptain : l10n.insMerchant;
 
 /// طابور التأمين للإدارة: الشحن، طلبات التسوية، التحويلات، والطلبات
 /// اللي اتسلمت من غير تغطية كاملة. الموافقة على الشحن للمالك بس.
@@ -41,14 +43,14 @@ class AdminInsurancePage extends ConsumerWidget {
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('إلغاء'),
+            child: Text(AppLocalizations.of(context).insCancel),
           ),
           FilledButton(
             onPressed: () {
               if (required && c.text.trim().isEmpty) return;
               Navigator.of(ctx).pop(c.text.trim());
             },
-            child: const Text('تأكيد'),
+            child: Text(AppLocalizations.of(context).insConfirm),
           ),
         ],
       ),
@@ -69,7 +71,10 @@ class AdminInsurancePage extends ConsumerWidget {
       ref.invalidate(adminInsuranceQueueProvider);
     } catch (e) {
       if (context.mounted) {
-        context.showAppSnackBar(insuranceErrorText(e), isError: true);
+        context.showAppSnackBar(
+          insuranceErrorText(AppLocalizations.of(context), e),
+          isError: true,
+        );
       }
     }
   }
@@ -80,7 +85,10 @@ class AdminInsurancePage extends ConsumerWidget {
       await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
     } catch (e) {
       if (context.mounted) {
-        context.showAppSnackBar(insuranceErrorText(e), isError: true);
+        context.showAppSnackBar(
+          insuranceErrorText(AppLocalizations.of(context), e),
+          isError: true,
+        );
       }
     }
   }
@@ -94,17 +102,19 @@ class AdminInsurancePage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final q = ref.watch(adminInsuranceQueueProvider);
     return Scaffold(
-      appBar: AppBar(title: const Text('إدارة التأمين')),
+      appBar: AppBar(
+        title: Text(AppLocalizations.of(context).insInsuranceManagement),
+      ),
       body: q.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (e, _) => Center(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(insuranceErrorText(e)),
+              Text(insuranceErrorText(AppLocalizations.of(context), e)),
               TextButton(
                 onPressed: () => ref.invalidate(adminInsuranceQueueProvider),
-                child: const Text('حاول تاني'),
+                child: Text(AppLocalizations.of(context).insTryAgain),
               ),
             ],
           ),
@@ -130,25 +140,44 @@ class AdminInsurancePage extends ConsumerWidget {
                   child: ListTile(
                     title: Text(
                       d['enabled'] == true
-                          ? 'التأمين شغال'
-                          : 'التأمين واقف (الأرصدة لسه بتتسحب بالتسوية)',
+                          ? AppLocalizations.of(context).insInsuranceIsOn
+                          : AppLocalizations.of(context)
+                                .insStoppedBalancesStillOut,
                     ),
                     subtitle: Text(
-                      'فلوس الكباتن: ${h['captains_total'] ?? 0} جنيه · '
-                      'فلوس التجار: ${h['merchants_total'] ?? 0} جنيه',
+                      AppLocalizations.of(context)
+                          .insCaptainsMoneyEgpMerchantsMoney(
+                            (h['captains_total'] ?? 0).toString(),
+                            (h['merchants_total'] ?? 0).toString(),
+                          ),
                     ),
                   ),
                 ),
-                _title(context, 'طلبات الشحن', topups.length),
+                _title(
+                  context,
+                  AppLocalizations.of(context).insTopUpRequests,
+                  topups.length,
+                ),
                 if (!isOwner && topups.isNotEmpty)
-                  const Text('الموافقة على الشحن للمالك بس.'),
+                  Text(AppLocalizations.of(context).insOnlyTheOwnerCanApprove),
                 for (final t in topups)
                   Card(
                     child: ListTile(
                       title: Text(
-                        '${_party(t['party'])}: ${t['name'] ?? ''} · ${t['amount']} جنيه',
+                        AppLocalizations.of(context).insPartyLine(
+                          (_party(
+                            AppLocalizations.of(context),
+                            t['party'],
+                          )).toString(),
+                          (t['name'] ?? '').toString(),
+                          (t['amount']).toString(),
+                        ),
                       ),
-                      subtitle: Text('رقم العملية: ${t['reference'] ?? '-'}'),
+                      subtitle: Text(
+                        AppLocalizations.of(context).insReferenceNumber(
+                          (t['reference'] ?? '-').toString(),
+                        ),
+                      ),
                       trailing: Wrap(
                         children: [
                           if (t['proof_path'] != null)
@@ -173,7 +202,7 @@ class AdminInsurancePage extends ConsumerWidget {
                                       id: t['id'] as String,
                                       approve: true,
                                     ),
-                                'اتقبل الشحن.',
+                                AppLocalizations.of(context).insTopUpApproved,
                               ),
                             ),
                             IconButton(
@@ -181,8 +210,8 @@ class AdminInsurancePage extends ConsumerWidget {
                               onPressed: () async {
                                 final r = await _ask(
                                   context,
-                                  'رفض الشحن',
-                                  'السبب',
+                                  AppLocalizations.of(context).insRejectTopUp,
+                                  AppLocalizations.of(context).insReason,
                                 );
                                 if (r == null || !context.mounted) return;
                                 await _run(
@@ -196,7 +225,7 @@ class AdminInsurancePage extends ConsumerWidget {
                                         approve: false,
                                         reason: r,
                                       ),
-                                  'اترفض الشحن.',
+                                  AppLocalizations.of(context).insTopUpRejected,
                                 );
                               },
                             ),
@@ -205,16 +234,30 @@ class AdminInsurancePage extends ConsumerWidget {
                       ),
                     ),
                   ),
-                _title(context, 'طلبات التسوية', sets.length),
+                _title(
+                  context,
+                  AppLocalizations.of(context).insSettlementRequests,
+                  sets.length,
+                ),
                 for (final s in sets)
                   Card(
                     child: ListTile(
                       title: Text(
-                        '${_party(s['party'])}: ${s['name'] ?? ''} · ${s['amount']} جنيه',
+                        AppLocalizations.of(context).insPartyLine(
+                          (_party(
+                            AppLocalizations.of(context),
+                            s['party'],
+                          )).toString(),
+                          (s['name'] ?? '').toString(),
+                          (s['amount']).toString(),
+                        ),
                       ),
                       subtitle: Text(
-                        'الحساب: ${s['payout_account_number'] ?? '-'}\n'
-                        'الميعاد المطلوب: ${s['requested_time'] ?? s['requested_at'] ?? '-'}',
+                        AppLocalizations.of(context).insAccountRequestedTime(
+                          (s['payout_account_number'] ?? '-').toString(),
+                          (s['requested_time'] ?? s['requested_at'] ?? '-')
+                              .toString(),
+                        ),
                       ),
                       isThreeLine: true,
                       trailing: isOwner
@@ -225,8 +268,10 @@ class AdminInsurancePage extends ConsumerWidget {
                                   onPressed: () async {
                                     final w = await _ask(
                                       context,
-                                      'موافقة على التسوية',
-                                      'ميعاد التحويل (مثال: النهاردة بعد العصر)',
+                                      AppLocalizations.of(context)
+                                          .insApproveSettlement,
+                                      AppLocalizations.of(context)
+                                          .insTransferTimeForExampleToday,
                                     );
                                     if (w == null || !context.mounted) return;
                                     await _run(
@@ -239,7 +284,8 @@ class AdminInsurancePage extends ConsumerWidget {
                                             approve: true,
                                             transferWindow: w,
                                           ),
-                                      'اتقبلت التسوية.',
+                                      AppLocalizations.of(context)
+                                          .insSettlementApproved,
                                     );
                                   },
                                 ),
@@ -248,8 +294,10 @@ class AdminInsurancePage extends ConsumerWidget {
                                   onPressed: () async {
                                     final r = await _ask(
                                       context,
-                                      'تأجيل التسوية',
-                                      'سبب التأجيل',
+                                      AppLocalizations.of(context)
+                                          .insPostponeSettlement,
+                                      AppLocalizations.of(context)
+                                          .insReasonForPostponing,
                                     );
                                     if (r == null || !context.mounted) return;
                                     await _run(
@@ -262,7 +310,8 @@ class AdminInsurancePage extends ConsumerWidget {
                                             approve: false,
                                             reason: r,
                                           ),
-                                      'اتأجلت التسوية.',
+                                      AppLocalizations.of(context)
+                                          .insSettlementPostponed,
                                     );
                                   },
                                 ),
@@ -271,16 +320,29 @@ class AdminInsurancePage extends ConsumerWidget {
                           : null,
                     ),
                   ),
-                _title(context, 'تحويلات مستنية', wds.length),
+                _title(
+                  context,
+                  AppLocalizations.of(context).insTransfersWaiting,
+                  wds.length,
+                ),
                 for (final w in wds)
                   Card(
                     child: ListTile(
                       title: Text(
-                        '${_party(w['party'])}: ${w['name'] ?? ''} · ${w['amount']} جنيه',
+                        AppLocalizations.of(context).insPartyLine(
+                          (_party(
+                            AppLocalizations.of(context),
+                            w['party'],
+                          )).toString(),
+                          (w['name'] ?? '').toString(),
+                          (w['amount']).toString(),
+                        ),
                       ),
                       subtitle: Text(
-                        'الحساب: ${w['payout_account_number'] ?? '-'}\n'
-                        'الميعاد: ${w['promised'] ?? '-'}',
+                        AppLocalizations.of(context).insAccountPromisedTime(
+                          (w['payout_account_number'] ?? '-').toString(),
+                          (w['promised'] ?? '-').toString(),
+                        ),
                       ),
                       isThreeLine: true,
                       trailing: Wrap(
@@ -297,7 +359,7 @@ class AdminInsurancePage extends ConsumerWidget {
                                     id: w['id'] as String,
                                     approve: true,
                                   ),
-                              'اتسجل التحويل.',
+                              AppLocalizations.of(context).insTransferRecorded,
                             ),
                           ),
                           IconButton(
@@ -305,8 +367,8 @@ class AdminInsurancePage extends ConsumerWidget {
                             onPressed: () async {
                               final r = await _ask(
                                 context,
-                                'رفض التحويل',
-                                'السبب',
+                                AppLocalizations.of(context).insRejectTransfer,
+                                AppLocalizations.of(context).insReason,
                               );
                               if (r == null || !context.mounted) return;
                               await _run(
@@ -320,7 +382,8 @@ class AdminInsurancePage extends ConsumerWidget {
                                       approve: false,
                                       reason: r,
                                     ),
-                                'اترفض التحويل.',
+                                AppLocalizations.of(context)
+                                    .insTransferRejected,
                               );
                             },
                           ),
@@ -330,7 +393,7 @@ class AdminInsurancePage extends ConsumerWidget {
                   ),
                 _title(
                   context,
-                  'طلبات من غير تغطية كاملة (14 يوم)',
+                  AppLocalizations.of(context).insOrdersWithoutFullCover14,
                   daily.length,
                 ),
                 for (final x in daily)
@@ -338,7 +401,10 @@ class AdminInsurancePage extends ConsumerWidget {
                     dense: true,
                     title: Text('${x['day']}'.split('T').first),
                     subtitle: Text(
-                      '${x['assignments']} طلب · الناقص ${x['uncovered_amount']} جنيه',
+                      AppLocalizations.of(context).insOrdersShortByEgp(
+                        (x['assignments']).toString(),
+                        (x['uncovered_amount']).toString(),
+                      ),
                     ),
                   ),
               ],

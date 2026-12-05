@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:delwaqty/l10n/app_localizations.dart';
 
 /// A server answer that is not ok. Carries only the machine code.
 class InsuranceException implements Exception {
@@ -11,27 +12,27 @@ class InsuranceException implements Exception {
   String toString() => 'InsuranceException($code)';
 }
 
-/// Arabic text for a server code. Raw codes never reach the screen.
-String insuranceErrorText(Object? e) {
+/// Localized text for a server code. Raw codes never reach the screen.
+String insuranceErrorText(AppLocalizations l10n, Object? e) {
   final code = e is InsuranceException ? e.code : '';
   return switch (code) {
-    'INSURANCE_DISABLED' => 'التأمين واقف دلوقتي.',
-    'INVALID_AMOUNT' => 'المبلغ مش صح.',
-    'PROOF_REQUIRED' => 'لازم تضيف صورة التحويل.',
-    'INVALID_PROOF' => 'صورة التحويل مش مقبولة. ارفعها تاني.',
-    'INSURANCE_BELOW_MINIMUM' => 'المبلغ أقل من الحد الأدنى للتأمين.',
-    'TOO_MANY_PENDING' => 'عندك طلبات شحن كتير لسه بتتراجع. استنى لما تخلص.',
-    'NO_AVAILABLE_INSURANCE' => 'مفيش رصيد فاضي تطلب تسويته.',
-    'PENDING_REQUEST_EXISTS' => 'عندك طلب تسوية لسه بيتراجع.',
-    'ACCOUNT_NUMBER_REQUIRED' => 'اكتب رقم الحساب اللي هيتحول عليه.',
-    'REQUESTED_AT_IN_PAST' => 'الوقت اللي اخترته عدّى.',
-    'EDIT_WINDOW_CLOSED' => 'نص الساعة بتاعة التعديل خلصت.',
-    'NO_CAPTAIN' => 'الطلب لسه مالوش كابتن.',
-    'USE_BATCH_ACCEPTANCE' => 'الطلب ده جوه دفعة. وافق من شاشة الدفعة.',
-    'NOT_A_MERCHANT' => 'الحساب ده مش تاجر.',
-    'NOT_A_DRIVER' => 'الحساب ده مش كابتن.',
-    'INVALID_STATE' => 'الطلب اتغيّر. حدّث الشاشة.',
-    _ => 'حصلت مشكلة. جرب تاني.',
+    'INSURANCE_DISABLED' => l10n.insInsuranceIsStoppedRightNow,
+    'INVALID_AMOUNT' => l10n.insTheAmountIsNotValid,
+    'PROOF_REQUIRED' => l10n.insAddTheTransferScreenshotFirst,
+    'INVALID_PROOF' => l10n.insTheTransferImageWasNot,
+    'INSURANCE_BELOW_MINIMUM' => l10n.insTheAmountIsBelowThe,
+    'TOO_MANY_PENDING' => l10n.insYouHaveTooManyTop,
+    'NO_AVAILABLE_INSURANCE' => l10n.insThereIsNoFreeBalance,
+    'PENDING_REQUEST_EXISTS' => l10n.insYouAlreadyHaveASettlement,
+    'ACCOUNT_NUMBER_REQUIRED' => l10n.insEnterTheAccountNumberThe,
+    'REQUESTED_AT_IN_PAST' => l10n.insTheTimeYouPickedHas,
+    'EDIT_WINDOW_CLOSED' => l10n.insTheHalfHourForEditing,
+    'NO_CAPTAIN' => l10n.insThisOrderHasNoCaptain,
+    'USE_BATCH_ACCEPTANCE' => l10n.insThisOrderIsInsideA,
+    'NOT_A_MERCHANT' => l10n.insNotAMerchant,
+    'NOT_A_DRIVER' => l10n.insNotACaptain,
+    'INVALID_STATE' => l10n.insTheOrderChangedRefreshThe,
+    _ => l10n.insSomethingWentWrongTryAgain,
   };
 }
 

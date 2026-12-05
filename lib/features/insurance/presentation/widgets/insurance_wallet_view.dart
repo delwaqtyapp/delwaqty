@@ -3,8 +3,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:delwaqty/features/insurance/data/insurance_api.dart';
+import 'package:delwaqty/l10n/app_localizations.dart';
 
-String _money(num v) => '${v.toStringAsFixed(2)} جنيه';
+String _money(AppLocalizations l10n, num v) =>
+    l10n.insMoneyEgp((v.toStringAsFixed(2)).toString());
 
 String _date(Object? iso) {
   final d = DateTime.tryParse(iso as String? ?? '')?.toLocal();
@@ -13,22 +15,22 @@ String _date(Object? iso) {
   return '${two(d.day)}/${two(d.month)}/${d.year} ${two(d.hour)}:${two(d.minute)}';
 }
 
-String _ledgerKind(String k) => switch (k) {
-  'topup' => 'شحن',
-  'withdraw' => 'سحب',
-  'reserve' => 'حجز لطلب',
-  'release' => 'فك حجز',
-  'guarantee_payout' => 'ضمان اتدفع للتاجر',
-  'refund_payout' => 'استرداد لعميل',
-  _ => 'تسوية',
+String _ledgerKind(AppLocalizations l10n, String k) => switch (k) {
+  'topup' => l10n.insTopUp,
+  'withdraw' => l10n.insWithdrawal,
+  'reserve' => l10n.insHeldForAnOrder,
+  'release' => l10n.insHoldReleased,
+  'guarantee_payout' => l10n.insGuaranteePaidToTheMerchant,
+  'refund_payout' => l10n.insRefundToACustomer,
+  _ => l10n.insSettlement,
 };
 
-String _status(String s) => switch (s) {
-  'pending' => 'قيد المراجعة',
-  'approved' => 'اتقبل',
-  'rejected' => 'اترفض',
-  'paid' => 'اتحوّل',
-  'postponed' => 'اتأجل',
+String _status(AppLocalizations l10n, String s) => switch (s) {
+  'pending' => l10n.insUnderReview,
+  'approved' => l10n.insApproved,
+  'rejected' => l10n.insRejected,
+  'paid' => l10n.insTransferred,
+  'postponed' => l10n.insPostponed,
   _ => s,
 };
 
@@ -117,12 +119,18 @@ class _InsuranceWalletViewState extends ConsumerState<InsuranceWalletView> {
   Future<void> _topup() async {
     final amount = _parse(_amount.text);
     if (amount == null) {
-      context.showAppSnackBar('اكتب مبلغ صح.', isError: true);
+      context.showAppSnackBar(
+        AppLocalizations.of(context).insEnterAValidAmount,
+        isError: true,
+      );
       return;
     }
     final proof = _proof;
     if (proof == null) {
-      context.showAppSnackBar('ضيف صورة التحويل الأول.', isError: true);
+      context.showAppSnackBar(
+        AppLocalizations.of(context).insAttachTheTransferImageFirst,
+        isError: true,
+      );
       return;
     }
     setState(() => _busy = true);
@@ -144,12 +152,17 @@ class _InsuranceWalletViewState extends ConsumerState<InsuranceWalletView> {
       _reference.clear();
       setState(() => _proof = null);
       if (mounted) {
-        context.showAppSnackBar('طلب الشحن اتبعت. هيتراجع وبعدها الرصيد يزيد.');
+        context.showAppSnackBar(
+          AppLocalizations.of(context).insTheTopUpRequestWas,
+        );
       }
       await _refresh();
     } catch (e) {
       if (mounted)
-        context.showAppSnackBar(insuranceErrorText(e), isError: true);
+        context.showAppSnackBar(
+          insuranceErrorText(AppLocalizations.of(context), e),
+          isError: true,
+        );
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -165,20 +178,26 @@ class _InsuranceWalletViewState extends ConsumerState<InsuranceWalletView> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setLocal) => AlertDialog(
-          title: const Text('طلب تسوية'),
+          title: Text(AppLocalizations.of(context).insSettlementRequestTitle),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'المبلغ: ${_money(widget.captain ? o.available : o.balance)}',
+                AppLocalizations.of(context).insAmountLine(
+                  (_money(
+                    AppLocalizations.of(context),
+                    widget.captain ? o.available : o.balance,
+                  )).toString(),
+                ),
               ),
               const SizedBox(height: 8),
               TextField(
                 controller: account,
                 keyboardType: TextInputType.phone,
-                decoration: const InputDecoration(
-                  labelText: 'رقم الحساب اللي هيتحول عليه',
+                decoration: InputDecoration(
+                  labelText: AppLocalizations.of(context)
+                      .insAccountNumberForTheTransfer,
                   border: OutlineInputBorder(),
                 ),
               ),
@@ -198,16 +217,19 @@ class _InsuranceWalletViewState extends ConsumerState<InsuranceWalletView> {
                   }
                   setLocal(() => when = v ?? 'now');
                 },
-                child: const Column(
+                child: Column(
                   children: [
-                    RadioListTile<String>(value: 'now', title: Text('دلوقتي')),
+                    RadioListTile<String>(
+                      value: 'now',
+                      title: Text(AppLocalizations.of(context).insNow),
+                    ),
                     RadioListTile<String>(
                       value: 'tomorrow',
-                      title: Text('بكرة'),
+                      title: Text(AppLocalizations.of(context).insTomorrow),
                     ),
                     RadioListTile<String>(
                       value: 'date',
-                      title: Text('يوم تاني'),
+                      title: Text(AppLocalizations.of(context).insAnotherDay),
                     ),
                   ],
                 ),
@@ -217,7 +239,7 @@ class _InsuranceWalletViewState extends ConsumerState<InsuranceWalletView> {
           actions: [
             TextButton(
               onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('إلغاء'),
+              child: Text(AppLocalizations.of(context).insCancel),
             ),
             FilledButton(
               onPressed: () {
@@ -229,7 +251,7 @@ class _InsuranceWalletViewState extends ConsumerState<InsuranceWalletView> {
                   _ => now.add(const Duration(minutes: 1)),
                 });
               },
-              child: const Text('كمّل'),
+              child: Text(AppLocalizations.of(context).insContinue),
             ),
           ],
         ),
@@ -239,14 +261,18 @@ class _InsuranceWalletViewState extends ConsumerState<InsuranceWalletView> {
     account.dispose();
     if (at == null || !mounted) return;
     final first = await _confirm(
-      'تأكيد الرقم',
-      'الفلوس هتتحول على الرقم ده بالظبط:\n$number\nمتأكد إنه صح؟',
+      AppLocalizations.of(context).insConfirmTheNumber,
+      AppLocalizations.of(context).insTheMoneyWillBeSent((number).toString()),
     );
     if (!first || !mounted) return;
     final second = await _confirm(
-      'تأكيد أخير',
-      'هتطلب تسوية ${_money(widget.captain ? o.available : o.balance)}. '
-          'بعد التحويل عندك مهلة تشحن فيها تاني، وإلا الحساب يوقف.',
+      AppLocalizations.of(context).insFinalConfirmation,
+      AppLocalizations.of(context).insYouAreAskingToSettle(
+        (_money(
+          AppLocalizations.of(context),
+          widget.captain ? o.available : o.balance,
+        )).toString(),
+      ),
     );
     if (!second || !mounted) return;
     setState(() => _busy = true);
@@ -256,13 +282,16 @@ class _InsuranceWalletViewState extends ConsumerState<InsuranceWalletView> {
           .requestSettlement(at: at, account: number);
       if (mounted) {
         context.showAppSnackBar(
-          'طلب التسوية اتبعت. تقدر تعدّل الرقم خلال نص ساعة.',
+          AppLocalizations.of(context).insTheSettlementRequestWasSent,
         );
       }
       await _refresh();
     } catch (e) {
       if (mounted)
-        context.showAppSnackBar(insuranceErrorText(e), isError: true);
+        context.showAppSnackBar(
+          insuranceErrorText(AppLocalizations.of(context), e),
+          isError: true,
+        );
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -277,11 +306,11 @@ class _InsuranceWalletViewState extends ConsumerState<InsuranceWalletView> {
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('لا'),
+            child: Text(AppLocalizations.of(context).insNo),
           ),
           FilledButton(
             onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('أيوه'),
+            child: Text(AppLocalizations.of(context).insYes),
           ),
         ],
       ),
@@ -296,7 +325,7 @@ class _InsuranceWalletViewState extends ConsumerState<InsuranceWalletView> {
     final v = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('تعديل رقم الحساب'),
+        title: Text(AppLocalizations.of(context).insEditAccountNumber),
         content: TextField(
           controller: c,
           keyboardType: TextInputType.phone,
@@ -305,11 +334,11 @@ class _InsuranceWalletViewState extends ConsumerState<InsuranceWalletView> {
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('إلغاء'),
+            child: Text(AppLocalizations.of(context).insCancel),
           ),
           FilledButton(
             onPressed: () => Navigator.of(ctx).pop(c.text.trim()),
-            child: const Text('احفظ'),
+            child: Text(AppLocalizations.of(context).insSave),
           ),
         ],
       ),
@@ -320,11 +349,17 @@ class _InsuranceWalletViewState extends ConsumerState<InsuranceWalletView> {
       await ref
           .read(insuranceApiProvider)
           .editSettlementNumber(s['id'] as String, v);
-      if (mounted) context.showAppSnackBar('الرقم اتعدّل.');
+      if (mounted)
+        context.showAppSnackBar(
+          AppLocalizations.of(context).insTheNumberWasUpdated,
+        );
       await _refresh();
     } catch (e) {
       if (mounted)
-        context.showAppSnackBar(insuranceErrorText(e), isError: true);
+        context.showAppSnackBar(
+          insuranceErrorText(AppLocalizations.of(context), e),
+          isError: true,
+        );
     }
   }
 
@@ -349,17 +384,21 @@ class _InsuranceWalletViewState extends ConsumerState<InsuranceWalletView> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(insuranceErrorText(e)),
+            Text(insuranceErrorText(AppLocalizations.of(context), e)),
             TextButton(
               onPressed: () => ref.invalidate(_provider),
-              child: const Text('حاول تاني'),
+              child: Text(AppLocalizations.of(context).insTryAgain),
             ),
           ],
         ),
       ),
       data: (o) {
         if (!o.visible) {
-          return const Center(child: Text('الخدمة دي مش متاحة دلوقتي.'));
+          return Center(
+            child: Text(
+              AppLocalizations.of(context).insThisServiceIsNotAvailable,
+            ),
+          );
         }
         if (!_amountSeeded && o.enabled) {
           _amountSeeded = true;
@@ -379,13 +418,9 @@ class _InsuranceWalletViewState extends ConsumerState<InsuranceWalletView> {
               if (!o.enabled)
                 Card(
                   color: Theme.of(context).colorScheme.secondaryContainer,
-                  child: const Padding(
+                  child: Padding(
                     padding: EdgeInsets.all(12),
-                    child: Text(
-                      'التأمين واقف دلوقتي. فلوسك محفوظة وتقدر تطلب '
-                      'تسوية وتسحبها. مفيش شحن ولا تغطية جديدة لحد ما '
-                      'يرجع يشتغل.',
-                    ),
+                    child: Text(AppLocalizations.of(context).insStoppedBanner),
                   ),
                 ),
               Card(
@@ -394,24 +429,47 @@ class _InsuranceWalletViewState extends ConsumerState<InsuranceWalletView> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text('رصيد التأمين'),
+                      Text(AppLocalizations.of(context).insInsuranceBalance),
                       Text(
-                        _money(o.balance),
+                        _money(AppLocalizations.of(context), o.balance),
                         style: Theme.of(context).textTheme.headlineSmall,
                       ),
                       if (widget.captain) ...[
                         const SizedBox(height: 8),
-                        Text('محجوز لطلبات شغالة: ${_money(o.reserved ?? 0)}'),
-                        Text('فاضي للطلبات الجديدة: ${_money(o.available)}'),
+                        Text(
+                          AppLocalizations.of(context).insHeldForActiveOrders(
+                            (_money(
+                              AppLocalizations.of(context),
+                              o.reserved ?? 0,
+                            )).toString(),
+                          ),
+                        ),
+                        Text(
+                          AppLocalizations.of(context).insFreeForNewOrders(
+                            (_money(
+                              AppLocalizations.of(context),
+                              o.available,
+                            )).toString(),
+                          ),
+                        ),
                       ],
                       if (o.enabled) ...[
                         const SizedBox(height: 8),
-                        Text('الحد الأدنى: ${_money(o.minimum)}'),
+                        Text(
+                          AppLocalizations.of(context).insMinimum(
+                            (_money(
+                              AppLocalizations.of(context),
+                              o.minimum,
+                            )).toString(),
+                          ),
+                        ),
                         if (o.belowMinimum)
                           Text(
                             widget.captain
-                                ? 'رصيدك تحت الحد الأدنى. اشحن عشان تستلم طلبات كاش.'
-                                : 'رصيدك تحت الحد الأدنى. اشحن عشان التأمين يفضل شغال.',
+                                ? AppLocalizations.of(context)
+                                      .insBelowMinimumCaptain
+                                : AppLocalizations.of(context)
+                                      .insBelowMinimumMerchant,
                             style: TextStyle(
                               color: Theme.of(context).colorScheme.error,
                             ),
@@ -419,7 +477,8 @@ class _InsuranceWalletViewState extends ConsumerState<InsuranceWalletView> {
                       ],
                       if (o.withdrawalSuspended)
                         Text(
-                          'بعد آخر تسوية فاتت مهلة الشحن. اشحن للحد الأدنى.',
+                          AppLocalizations.of(context)
+                              .insAfterTheLastSettlementThe,
                           style: TextStyle(
                             color: Theme.of(context).colorScheme.error,
                           ),
@@ -429,7 +488,7 @@ class _InsuranceWalletViewState extends ConsumerState<InsuranceWalletView> {
                 ),
               ),
               if (o.enabled)
-                _section('اشحن التأمين', [
+                _section(AppLocalizations.of(context).insTopUpInsurance, [
                   if (_accounts.isNotEmpty)
                     for (final a in _accounts)
                       ListTile(
@@ -437,33 +496,31 @@ class _InsuranceWalletViewState extends ConsumerState<InsuranceWalletView> {
                         contentPadding: EdgeInsets.zero,
                         title: Text(
                           (a['method'] == 'instapay')
-                              ? 'إنستاباي'
-                              : 'فودافون كاش',
+                              ? AppLocalizations.of(context).insInstapay
+                              : AppLocalizations.of(context).insVodafoneCash,
                         ),
                         subtitle: SelectableText(
                           a['account_identifier'] as String? ?? '',
                         ),
                       ),
-                  const Text(
-                    'حوّل المبلغ على أحد الحسابات دي، وارفع صورة التحويل. '
-                    'الرصيد بيزيد بعد ما المالك يراجع.',
-                  ),
+                  Text(AppLocalizations.of(context).insSendTheAmountToOne),
                   const SizedBox(height: 8),
                   TextField(
                     controller: _amount,
                     keyboardType: const TextInputType.numberWithOptions(
                       decimal: true,
                     ),
-                    decoration: const InputDecoration(
-                      labelText: 'المبلغ (جنيه)',
+                    decoration: InputDecoration(
+                      labelText: AppLocalizations.of(context).insAmountEgp,
                       border: OutlineInputBorder(),
                     ),
                   ),
                   const SizedBox(height: 8),
                   TextField(
                     controller: _reference,
-                    decoration: const InputDecoration(
-                      labelText: 'رقم العملية (اختياري)',
+                    decoration: InputDecoration(
+                      labelText: AppLocalizations.of(context)
+                          .insReferenceNumberOptional,
                       border: OutlineInputBorder(),
                     ),
                   ),
@@ -473,33 +530,46 @@ class _InsuranceWalletViewState extends ConsumerState<InsuranceWalletView> {
                     icon: const Icon(Icons.image_outlined),
                     label: Text(
                       _proof == null
-                          ? 'ضيف صورة التحويل'
-                          : 'الصورة اتضافت: ${_proof!.name}',
+                          ? AppLocalizations.of(context)
+                                .insAddTheTransferScreenshot
+                          : AppLocalizations.of(context)
+                                .insScreenshotAdded((_proof!.name).toString()),
                     ),
                   ),
                   const SizedBox(height: 8),
                   FilledButton(
                     onPressed: _busy ? null : _topup,
-                    child: const Text('ابعت طلب الشحن'),
+                    child: Text(
+                      AppLocalizations.of(context).insSendTheTopUpRequest,
+                    ),
                   ),
                 ]),
               if (canSettle)
-                _section('سحب الرصيد', [
-                  const Text(
-                    'تقدر تطلب تسوية الرصيد الفاضي. المالك بيراجع ويحدد ميعاد التحويل.',
+                _section(AppLocalizations.of(context).insWithdrawBalance, [
+                  Text(
+                    AppLocalizations.of(context).insYouCanRequestASettlement,
                   ),
                   const SizedBox(height: 8),
                   OutlinedButton(
                     onPressed: _busy ? null : () => _settle(o),
-                    child: const Text('اطلب تسوية'),
+                    child: Text(
+                      AppLocalizations.of(context).insRequestASettlement,
+                    ),
                   ),
                 ]),
               for (final s in o.settlements.take(3))
                 Card(
                   child: ListTile(
-                    title: Text('طلب تسوية ${_money(s['amount'] as num)}'),
+                    title: Text(
+                      AppLocalizations.of(context).insSettlementRequestAmount(
+                        (_money(
+                          AppLocalizations.of(context),
+                          s['amount'] as num,
+                        )).toString(),
+                      ),
+                    ),
                     subtitle: Text(
-                      '${_status(s['status'] as String)}'
+                      '${_status(AppLocalizations.of(context), s['status'] as String)}'
                       '${s['promised_transfer_window'] != null ? '\nالتحويل: ${s['promised_transfer_window']}' : ''}'
                       '${s['postponement_reason'] != null ? '\nالسبب: ${s['postponement_reason']}' : ''}'
                       '\n${_date(s['created_at'])}',
@@ -513,56 +583,90 @@ class _InsuranceWalletViewState extends ConsumerState<InsuranceWalletView> {
                                 false)
                         ? TextButton(
                             onPressed: () => _editNumber(s),
-                            child: const Text('عدّل الرقم'),
+                            child: Text(
+                              AppLocalizations.of(context).insEditTheNumber,
+                            ),
                           )
                         : null,
                   ),
                 ),
               if (o.topups.isNotEmpty)
-                _section('طلبات الشحن', [
+                _section(AppLocalizations.of(context).insTopUpRequests, [
                   for (final t in o.topups)
                     ListTile(
                       dense: true,
                       contentPadding: EdgeInsets.zero,
-                      title: Text(_money(t['amount'] as num)),
+                      title: Text(
+                        _money(
+                          AppLocalizations.of(context),
+                          t['amount'] as num,
+                        ),
+                      ),
                       subtitle: Text(
-                        '${_status(t['status'] as String)} · ${_date(t['created_at'])}'
+                        '${_status(AppLocalizations.of(context), t['status'] as String)} · ${_date(t['created_at'])}'
                         '${t['review_reason'] != null ? '\n${t['review_reason']}' : ''}',
                       ),
                     ),
                 ]),
               if (o.withdrawals.isNotEmpty)
-                _section('التحويلات', [
+                _section(AppLocalizations.of(context).insTransfers, [
                   for (final w in o.withdrawals)
                     ListTile(
                       dense: true,
                       contentPadding: EdgeInsets.zero,
-                      title: Text(_money(w['amount'] as num)),
+                      title: Text(
+                        _money(
+                          AppLocalizations.of(context),
+                          w['amount'] as num,
+                        ),
+                      ),
                       subtitle: Text(
-                        '${_status(w['status'] as String)} · ${_date(w['created_at'])}'
+                        '${_status(AppLocalizations.of(context), w['status'] as String)} · ${_date(w['created_at'])}'
                         '${w['recharge_grace_ends_at'] != null ? '\nمهلة الشحن لحد ${_date(w['recharge_grace_ends_at'])}' : ''}',
                       ),
                     ),
                 ]),
               if (widget.captain && o.uncovered.isNotEmpty)
-                _section('طلبات اتسلمت لك من غير تغطية كاملة', [
-                  for (final u in o.uncovered)
-                    ListTile(
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      title: Text('الناقص ${_money(u['shortfall'] as num)}'),
-                      subtitle: Text(
-                        'من ${_money(u['goods_value'] as num)} · ${_date(u['created_at'])}',
+                _section(
+                  AppLocalizations.of(context).insOrdersDeliveredToYouWithout,
+                  [
+                    for (final u in o.uncovered)
+                      ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(
+                          AppLocalizations.of(context).insShortBy(
+                            (_money(
+                              AppLocalizations.of(context),
+                              u['shortfall'] as num,
+                            )).toString(),
+                          ),
+                        ),
+                        subtitle: Text(
+                          AppLocalizations.of(context).insFromGoodsValue(
+                            (_money(
+                              AppLocalizations.of(context),
+                              u['goods_value'] as num,
+                            )).toString(),
+                            (_date(u['created_at'])).toString(),
+                          ),
+                        ),
                       ),
-                    ),
-                ]),
-              _section('الحركة', [
-                if (o.ledger.isEmpty) const Text('مفيش حركة لسه.'),
+                  ],
+                ),
+              _section(AppLocalizations.of(context).insActivity, [
+                if (o.ledger.isEmpty)
+                  Text(AppLocalizations.of(context).insNoActivityYet),
                 for (final l in o.ledger)
                   ListTile(
                     dense: true,
                     contentPadding: EdgeInsets.zero,
-                    title: Text(_ledgerKind(l['kind'] as String)),
+                    title: Text(
+                      _ledgerKind(
+                        AppLocalizations.of(context),
+                        l['kind'] as String,
+                      ),
+                    ),
                     subtitle: Text(_date(l['created_at'])),
                     trailing: Text(
                       '${(l['amount'] as num) > 0 ? '+' : ''}'

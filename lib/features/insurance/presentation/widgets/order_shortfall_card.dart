@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:delwaqty/features/insurance/data/insurance_api.dart';
+import 'package:delwaqty/l10n/app_localizations.dart';
 
 /// Shown on a merchant's order when the assigned captain's insurance does not
 /// cover the goods. The merchant sees the gap and may accept it (he carries it).
@@ -30,13 +31,18 @@ class _OrderShortfallCardState extends ConsumerState<OrderShortfallCard> {
     try {
       await ref.read(insuranceApiProvider).acceptOrderShortfall(widget.orderId);
       if (!mounted) return;
-      context.showAppSnackBar('وافقت. النقص عليك لو الكابتن ورّد أقل.');
+      context.showAppSnackBar(
+        AppLocalizations.of(context).insAcceptedTheShortfallIsOn,
+      );
       setState(() {
         _future = ref.read(insuranceApiProvider).orderCover(widget.orderId);
       });
     } catch (e) {
       if (mounted)
-        context.showAppSnackBar(insuranceErrorText(e), isError: true);
+        context.showAppSnackBar(
+          insuranceErrorText(AppLocalizations.of(context), e),
+          isError: true,
+        );
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -58,19 +64,26 @@ class _OrderShortfallCardState extends ConsumerState<OrderShortfallCard> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('تأمين الكابتن مش مغطي الطلب كله'),
+                Text(AppLocalizations.of(context).insCaptainCoverIncomplete),
                 Text(
-                  'مغطي ${c.covered.toStringAsFixed(2)} من '
-                  '${c.goods.toStringAsFixed(2)} جنيه. '
-                  'الناقص ${c.shortfall.toStringAsFixed(2)} جنيه.',
+                  AppLocalizations.of(context).insCoverLine(
+                    (c.covered.toStringAsFixed(2)).toString(),
+                    (c.goods.toStringAsFixed(2)).toString(),
+                    (c.shortfall.toStringAsFixed(2)).toString(),
+                  ),
                 ),
                 if (c.accepted)
-                  const Text('وافقت على الفرق ده.')
+                  Text(
+                    AppLocalizations.of(context).insYouAcceptedThisDifference,
+                  )
                 else ...[
                   const SizedBox(height: 8),
                   FilledButton(
                     onPressed: _busy ? null : _accept,
-                    child: const Text('أوافق وأتحمل الفرق'),
+                    child: Text(
+                      AppLocalizations.of(context)
+                          .insAcceptAndCarryTheDifference,
+                    ),
                   ),
                 ],
               ],

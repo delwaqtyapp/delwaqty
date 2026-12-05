@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:delwaqty/features/platform_features/data/platform_features_repository.dart';
+import 'package:delwaqty/l10n/app_localizations.dart';
 
 /// صلاحيات تشغيل المنصة: one row per switchable platform feature.
 ///
@@ -25,7 +26,13 @@ class _PlatformSwitchesPageState extends ConsumerState<PlatformSwitchesPage> {
     return showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text(turnOn ? 'تشغيل ${f.title}؟' : 'إيقاف ${f.title}؟'),
+        title: Text(
+          turnOn
+              ? AppLocalizations.of(context)
+                    .pswitchTurnOnQuestion((f.title).toString())
+              : AppLocalizations.of(context)
+                    .pswitchStopQuestion((f.title).toString()),
+        ),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -34,8 +41,8 @@ class _PlatformSwitchesPageState extends ConsumerState<PlatformSwitchesPage> {
             const SizedBox(height: 12),
             TextField(
               controller: controller,
-              decoration: const InputDecoration(
-                labelText: 'السبب (مطلوب)',
+              decoration: InputDecoration(
+                labelText: AppLocalizations.of(context).pswitchReasonRequired,
                 border: OutlineInputBorder(),
               ),
             ),
@@ -44,7 +51,7 @@ class _PlatformSwitchesPageState extends ConsumerState<PlatformSwitchesPage> {
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('إلغاء'),
+            child: Text(AppLocalizations.of(context).insCancel),
           ),
           FilledButton(
             onPressed: () {
@@ -52,7 +59,11 @@ class _PlatformSwitchesPageState extends ConsumerState<PlatformSwitchesPage> {
               if (reason.length < 3) return;
               Navigator.of(ctx).pop(reason);
             },
-            child: Text(turnOn ? 'شغّل' : 'أوقف'),
+            child: Text(
+              turnOn
+                  ? AppLocalizations.of(context).pswitchTurnOnAction
+                  : AppLocalizations.of(context).pswitchStopAction,
+            ),
           ),
         ],
       ),
@@ -67,29 +78,37 @@ class _PlatformSwitchesPageState extends ConsumerState<PlatformSwitchesPage> {
     final merchants = (h['merchants'] as num?)?.toInt() ?? 0;
     final lines = <String>[
       if (captains > 0)
-        '$captains كابتن عندهم ${_money(h['captains_total'])} جنيه',
+        AppLocalizations.of(context).pswitchCaptainsHoldEgp(
+          (captains).toString(),
+          (_money(h['captains_total'])).toString(),
+        ),
       if (merchants > 0)
-        '$merchants تاجر عندهم ${_money(h['merchants_total'])} جنيه',
+        AppLocalizations.of(context).pswitchMerchantsHoldEgp(
+          (merchants).toString(),
+          (_money(h['merchants_total'])).toString(),
+        ),
     ];
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('فيه فلوس عند ناس جوه الخدمة دي'),
+        title: Text(
+          AppLocalizations.of(context).pswitchPeopleStillHoldMoneyInside,
+        ),
         content: Text(
-          '${lines.join('\n')}\n\n'
-          'لو وقفتها: محفظتهم تختفي من عندهم ومفيش شحن ولا تغطية جديدة. '
-          'فلوسهم متتلمسش، وكل واحد منهم لسه يقدر يفتح محفظته ويطلب تسوية '
-          'ويسحب رصيده.\n\n'
-          'تكمّل الإيقاف؟',
+          AppLocalizations.of(context)
+              .pswitchIfYouStopItTheir((lines.join('\n')).toString()),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('لا، سيبها شغالة'),
+            child: Text(AppLocalizations.of(context).pswitchNoKeepItRunning),
           ),
           FilledButton(
             onPressed: () => Navigator.of(ctx).pop(true),
-            child: Text('أوقف ${f.title}'),
+            child: Text(
+              AppLocalizations.of(context)
+                  .pswitchStopNamed((f.title).toString()),
+            ),
           ),
         ],
       ),
@@ -113,12 +132,19 @@ class _PlatformSwitchesPageState extends ConsumerState<PlatformSwitchesPage> {
       ref.invalidate(platformFeaturesProvider);
       if (mounted) {
         context.showAppSnackBar(
-          turnOn ? 'اتشغّلت ${f.title}' : 'اتوقفت ${f.title}',
+          turnOn
+              ? AppLocalizations.of(context)
+                    .pswitchTurnedOnDone((f.title).toString())
+              : AppLocalizations.of(context)
+                    .pswitchStoppedDone((f.title).toString()),
         );
       }
     } catch (e) {
       if (mounted) {
-        context.showAppSnackBar('ماتغيّرتش. جرب تاني.', isError: true);
+        context.showAppSnackBar(
+          AppLocalizations.of(context).pswitchNothingChangedTryAgain,
+          isError: true,
+        );
       }
     } finally {
       if (mounted) setState(() => _busyKey = null);
@@ -134,7 +160,8 @@ class _PlatformSwitchesPageState extends ConsumerState<PlatformSwitchesPage> {
               '${at.month.toString().padLeft(2, '0')}/${at.year} '
               '${at.hour.toString().padLeft(2, '0')}:'
               '${at.minute.toString().padLeft(2, '0')}';
-    return 'آخر تغيير: $who، $when';
+    return AppLocalizations.of(context)
+        .pswitchLastChange((who).toString(), (when).toString());
   }
 
   @override
@@ -142,10 +169,10 @@ class _PlatformSwitchesPageState extends ConsumerState<PlatformSwitchesPage> {
     final features = ref.watch(platformFeaturesProvider);
     return Scaffold(
       appBar: AppBar(
-        title: const Text('صلاحيات تشغيل المنصة'),
+        title: Text(AppLocalizations.of(context).pswitchPlatformSwitches),
         actions: [
           IconButton(
-            tooltip: 'تحديث',
+            tooltip: AppLocalizations.of(context).pswitchRefresh,
             onPressed: () => ref.invalidate(platformFeaturesProvider),
             icon: const Icon(Icons.refresh),
           ),
@@ -157,10 +184,10 @@ class _PlatformSwitchesPageState extends ConsumerState<PlatformSwitchesPage> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Text('مقدرناش نحمّل الصلاحيات'),
+              Text(AppLocalizations.of(context).pswitchCouldNotLoadTheSwitches),
               TextButton(
                 onPressed: () => ref.invalidate(platformFeaturesProvider),
-                child: const Text('حاول تاني'),
+                child: Text(AppLocalizations.of(context).insTryAgain),
               ),
             ],
           ),
@@ -204,20 +231,33 @@ class _PlatformSwitchesPageState extends ConsumerState<PlatformSwitchesPage> {
                               ),
                           ],
                         ),
-                        Text(f.enabled ? 'شغّال' : 'واقف'),
+                        Text(
+                          f.enabled
+                              ? AppLocalizations.of(context).pswitchOn
+                              : AppLocalizations.of(context).pswitchStopped,
+                        ),
                         const SizedBox(height: 8),
                         Text(f.summary),
                         const SizedBox(height: 8),
-                        Text('لو شغّال: ${f.onEffect}'),
+                        Text(
+                          AppLocalizations.of(context)
+                              .pswitchWhenOn((f.onEffect).toString()),
+                        ),
                         const SizedBox(height: 4),
-                        Text('لو واقف: ${f.offEffect}'),
+                        Text(
+                          AppLocalizations.of(context)
+                              .pswitchWhenStopped((f.offEffect).toString()),
+                        ),
                         if (f.holdings != null &&
                             ((f.holdings!['accounts'] as num?) ?? 0) > 0) ...[
                           const SizedBox(height: 8),
                           Text(
-                            'فلوس عند الناس دلوقتي: '
-                            '${_money(f.holdings!['total'])} جنيه '
-                            'في ${(f.holdings!['accounts'] as num).toInt()} حساب',
+                            AppLocalizations.of(context)
+                                .pswitchMoneyHeldRightNowEgp(
+                                  (_money(f.holdings!['total'])).toString(),
+                                  ((f.holdings!['accounts'] as num).toInt())
+                                      .toString(),
+                                ),
                           ),
                         ],
                         if (f.lastChange != null) ...[

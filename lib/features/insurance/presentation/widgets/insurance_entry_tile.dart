@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:delwaqty/features/insurance/data/insurance_api.dart';
+import 'package:delwaqty/l10n/app_localizations.dart';
 
 /// The way into the insurance wallet from the main wallet screen.
 ///
@@ -30,11 +31,14 @@ class InsuranceEntryTile extends ConsumerWidget {
     return Card(
       child: ListTile(
         leading: const Icon(Icons.shield_outlined),
-        title: const Text('التأمين'),
+        title: Text(AppLocalizations.of(context).insInsurance),
         subtitle: Text(
           o.enabled
-              ? 'الرصيد ${o.balance.toStringAsFixed(2)} جنيه'
-              : 'واقف. رصيدك ${o.balance.toStringAsFixed(2)} جنيه وتقدر تسحبه',
+              ? AppLocalizations.of(context)
+                    .insBalanceEgp((o.balance.toStringAsFixed(2)).toString())
+              : AppLocalizations.of(context).insStoppedYourBalanceIsEgp(
+                  (o.balance.toStringAsFixed(2)).toString(),
+                ),
         ),
         trailing: const Icon(Icons.chevron_left),
         onTap: () => context.push(route),

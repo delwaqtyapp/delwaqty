@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:delwaqty/features/insurance/presentation/widgets/insurance_wallet_view.dart';
+import 'package:delwaqty/l10n/app_localizations.dart';
 
 /// محفظة تأمين الكابتن.
 class DriverInsurancePage extends StatelessWidget {
@@ -7,7 +8,9 @@ class DriverInsurancePage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('تأمين الكابتن')),
+    appBar: AppBar(
+      title: Text(AppLocalizations.of(context).insCaptainInsurance),
+    ),
     body: const InsuranceWalletView(captain: true),
   );
 }
@@ -18,7 +21,7 @@ class MerchantInsurancePage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('تأمين المحل')),
+    appBar: AppBar(title: Text(AppLocalizations.of(context).insShopInsurance)),
     body: const InsuranceWalletView(captain: false),
   );
 }

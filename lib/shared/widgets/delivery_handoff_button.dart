@@ -107,8 +107,16 @@ class DeliveryHandoffDialog extends StatelessWidget {
 }
 
 class DeliveryHandoffInputDialog extends StatefulWidget {
-  const DeliveryHandoffInputDialog({super.key, required this.pickup});
+  const DeliveryHandoffInputDialog({
+    super.key,
+    required this.pickup,
+    this.deliveryFee,
+  });
   final bool pickup;
+
+  /// 806: what the customer pays at the door on a refused delivery: the
+  /// delivery fee only. Shown on the captain's door screen, never charged here.
+  final num? deliveryFee;
   @override
   State<DeliveryHandoffInputDialog> createState() =>
       _DeliveryHandoffInputDialogState();
@@ -130,20 +138,34 @@ class _DeliveryHandoffInputDialogState
       title: Text(
         widget.pickup ? l10n.pickupHandoffCode : l10n.recipientHandoffCode,
       ),
-      content: TextField(
-        controller: _controller,
-        keyboardType: TextInputType.number,
-        textDirection: TextDirection.ltr,
-        maxLength: 6,
-        autocorrect: false,
-        inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-        onChanged: (_) => setState(() {}),
-        decoration: InputDecoration(
-          helperText: widget.pickup
-              ? l10n.askPickupHandoff
-              : l10n.askRecipientHandoff,
-          helperMaxLines: 4,
-        ),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          TextField(
+            controller: _controller,
+            keyboardType: TextInputType.number,
+            textDirection: TextDirection.ltr,
+            maxLength: 6,
+            autocorrect: false,
+            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+            onChanged: (_) => setState(() {}),
+            decoration: InputDecoration(
+              helperText: widget.pickup
+                  ? l10n.askPickupHandoff
+                  : l10n.askRecipientHandoff,
+              helperMaxLines: 4,
+            ),
+          ),
+          if (!widget.pickup && widget.deliveryFee != null) ...[
+            const SizedBox(height: 8),
+            Text(
+              'رسوم التوصيل اللي العميل بيدفعها عند الباب: '
+              '${widget.deliveryFee!.toStringAsFixed(0)} ج. مفيش أي رسوم تانية.',
+              style: Theme.of(context).textTheme.bodyMedium,
+            ),
+          ],
+        ],
       ),
       actions: [
         TextButton(

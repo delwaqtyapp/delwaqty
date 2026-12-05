@@ -8,7 +8,10 @@
 --      customer ever leaves the till), and the whole list comes back every poll;
 --   E. a new ledger row is returned once and moves the cursor past it;
 --   F. a cursor older than the 30-day window falls back to a full pull;
---   G. a non-owner is refused, and the old two-argument pull is gone.
+--   G. a non-owner is refused, and the old two-argument pull is gone;
+--   H. a deletion OLDER than a product update in the same window still reaches
+--      the till, because both lists are read against the same incoming boundary
+--      and the cursor only moves past what the same response carried.
 BEGIN;
 DO $$
 DECLARE
@@ -19,7 +22,8 @@ DECLARE
   c2 uuid := gen_random_uuid();
   p1 uuid := gen_random_uuid();
   p2 uuid := gen_random_uuid();
-  r1 jsonb; r2 jsonb; r3 jsonb; r4 jsonb; r5 jsonb; r6 jsonb;
+  p3 uuid := gen_random_uuid();
+  r1 jsonb; r2 jsonb; r3 jsonb; r4 jsonb; r5 jsonb; r6 jsonb; r7 jsonb;
   cur jsonb; v_err text;
 BEGIN
   INSERT INTO auth.users(id, email) VALUES (own, 'z861.owner@example.invalid'), (oth, 'z861.other@example.invalid');
@@ -90,6 +94,26 @@ BEGIN
   ASSERT jsonb_array_length(r6->'products') = 1, '865 F: a stale cursor did not fall back to a full product pull';
   ASSERT jsonb_array_length(r6->'customers') = 2, '865 F: a stale cursor did not fall back to a full customer pull';
   ASSERT jsonb_array_length(r6->'products_deleted') = 1, '865 F: a stale cursor did not bring the tombstones back';
+
+  -- H: a deletion older than a product update in the same window must still arrive.
+  --    The product list used to move the cursor to the update BEFORE the removal
+  --    list was read, so the earlier deletion fell out of the response, the till
+  --    saved the newer cursor, and nothing ever sent that deletion again.
+  INSERT INTO public.products(id, merchant_id, name, price, stock_quantity, is_available)
+    VALUES (p3, mer, 'p3', 30, 5, true);
+  DELETE FROM public.products WHERE id = p3;
+  UPDATE public.pos_product_tombstones SET deleted_at = now() - interval '10 minutes'
+   WHERE merchant_id = mer AND product_id = p3;
+  UPDATE public.products SET name = 'p1-after', updated_at = now() WHERE id = p1;
+  r7 := public.cashier_sync_pull(mer, now() - interval '1 hour', now() - interval '1 hour', NULL);
+  ASSERT (SELECT count(*) FROM jsonb_array_elements(r7->'products_deleted') x
+           WHERE (x->>'id')::uuid = p3) = 1,
+    '865 H: a deletion older than a product update in the same window never reached the till';
+  ASSERT (SELECT count(*) FROM jsonb_array_elements(r7->'products') x
+           WHERE (x->>'id')::uuid = p1) = 1,
+    '865 H: the updated product was not in the same response';
+  ASSERT (r7->'cursor'->>'products_since')::timestamptz >= now(),
+    '865 H: the cursor did not advance to the newest row this response carried';
 
   -- G: a non-owner is refused; the old signature is gone
   PERFORM set_config('request.jwt.claims', json_build_object('sub', oth, 'role', 'authenticated')::text, true);

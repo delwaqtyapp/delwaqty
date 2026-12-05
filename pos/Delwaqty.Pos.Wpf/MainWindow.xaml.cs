@@ -79,6 +79,19 @@ namespace Delwaqty.Pos.Wpf
         /// from a sequence, so a transaction that took a lower id and committed after a
         /// pull had already passed it would otherwise be invisible to this till for ever.</summary>
         private bool _ledgerFromStart = true;
+        /// <summary>One full product pull per launch, the same medicine the ledger takes.
+        /// A product write stamps updated_at with its transaction start, so a writer that
+        /// started before a pull and committed after it carries a stamp older than the
+        /// cursor that pull saved, and an incremental pull would never send it. A full
+        /// pull at launch repairs that, and every restart repairs it again. Absence from
+        /// a full list is a real deletion, so that one pull may also remove what is gone.</summary>
+        private bool _productsFromStart = true;
+        /// <summary>One gate for the pull itself, whichever path started it. The poll and
+        /// the sync tick each guard their own loop, which still let both call the pull at
+        /// the same time: the older response could then land last and save an older
+        /// cursor over a newer one. Push and license work stay outside this gate.</summary>
+        private readonly System.Threading.SemaphoreSlim _pullGate =
+            new System.Threading.SemaphoreSlim(1, 1);
         /// <summary>Guards the poll only. It must not share the sync tick's flag, or a pull
         /// that runs long makes the tick skip itself and take uploads and the clock with it.</summary>
         private bool _pulling;
@@ -1148,22 +1161,32 @@ namespace Delwaqty.Pos.Wpf
         /// </summary>
         private async System.Threading.Tasks.Task<PullApplier.Summary> PullOnceAsync()
         {
-            var cursor = _localDb.PullCursor.Read(_state.MerchantId);
-            var ledgerAfter = _ledgerFromStart ? (long?)null : cursor.LedgerAfter;
-            var pull = await _sync.Pull(_state.MerchantId, cursor.ProductsSince, cursor.CustomersSince, ledgerAfter);
-            // A full pull only when the till really has no cursor. With a cursor the
-            // product list is a change set, so absence from it removes nothing; a
-            // deletion arrives as a tombstone instead (857).
-            var summary = PullApplier.Apply(pull, _products, cursor.IsEmpty);
-            // The cursor moves ONLY on ok:true. A pull that failed, or that came back
-            // without an ok, leaves the old cursor in place, so the next poll asks for
-            // the same window again instead of skipping what it never applied.
-            if (summary.Ok && summary.Cursor != null)
+            await _pullGate.WaitAsync().ConfigureAwait(true);
+            try
             {
-                _localDb.PullCursor.Save(_state.MerchantId, summary.Cursor);
-                _ledgerFromStart = false;
+                var cursor = _localDb.PullCursor.Read(_state.MerchantId);
+                var ledgerAfter = _ledgerFromStart ? (long?)null : cursor.LedgerAfter;
+                var productsSince = _productsFromStart ? null : cursor.ProductsSince;
+                var pull = await _sync.Pull(_state.MerchantId, productsSince, cursor.CustomersSince, ledgerAfter);
+                // A full pull only when this request carried no product cursor. With a
+                // cursor the product list is a change set, so absence from it removes
+                // nothing; a deletion arrives as a tombstone instead (857).
+                var summary = PullApplier.Apply(pull, _products, _productsFromStart || cursor.IsEmpty);
+                // The cursor moves ONLY on ok:true. A pull that failed, or that came back
+                // without an ok, leaves the old cursor in place, so the next poll asks for
+                // the same window again instead of skipping what it never applied.
+                if (summary.Ok && summary.Cursor != null)
+                {
+                    _localDb.PullCursor.Save(_state.MerchantId, summary.Cursor);
+                    _ledgerFromStart = false;
+                    _productsFromStart = false;
+                }
+                return summary;
             }
-            return summary;
+            finally
+            {
+                _pullGate.Release();
+            }
         }
 
         /// <summary>
@@ -1171,23 +1194,25 @@ namespace Delwaqty.Pos.Wpf
         /// yet, so it still reports the shift as open, and adopting it back would put the
         /// next sale on a shift the cashier has already closed.
         /// </summary>
-        private bool HasPendingCloseFor(string shiftId)
+        /// <summary>
+        /// Whether the server's open shift may become this till's shift. The rule lives
+        /// in Core (ShiftAdoption) so it can be tested there: a shift this device has
+        /// ever queued a close for is closed, whether that close is still waiting or the
+        /// server already acknowledged it. The old check here compared the op type with
+        /// "daily_close", the till queues "rpc:daily_close", and it never fired at all.
+        /// A store that cannot be read refuses the adoption rather than allowing it: a
+        /// shift wrongly reopened costs money, a shift not adopted costs one tap.
+        /// </summary>
+        private bool ShouldAdoptServerShift(string serverOpenShiftId)
         {
-            if (string.IsNullOrEmpty(shiftId)) return false;
             try
             {
-                foreach (var op in _localDb.Outbox.Pending(200))
-                {
-                    if (op.Type != "daily_close" && op.Type != "shift_close") continue;
-                    if (op.PayloadJson != null && op.PayloadJson.Contains(shiftId)) return true;
-                }
+                return ShiftAdoption.ShouldAdopt(serverOpenShiftId, _currentShiftId, _localDb.Outbox);
             }
             catch (Exception)
             {
-                // A store that cannot be read must not block the pull; the sync tick
-                // reports the real failure.
+                return false;
             }
-            return false;
         }
 
         /// <summary>What a pull changes on screen, whether it came from the sync tick
@@ -1205,7 +1230,7 @@ namespace Delwaqty.Pos.Wpf
                 SyncFailureReport.AppendNote(_dataDir, "empty product list, nothing removed", DateTimeOffset.UtcNow);
             _customers = summary.CustomerList;
             CustomersGrid.ItemsSource = _customers;
-            if (summary.OpenShiftId != null && _currentShiftId == null && !HasPendingCloseFor(summary.OpenShiftId))
+            if (ShouldAdoptServerShift(summary.OpenShiftId))
             {
                 // A shift opened on another device: adopt it locally.
                 _currentShiftId = summary.OpenShiftId;

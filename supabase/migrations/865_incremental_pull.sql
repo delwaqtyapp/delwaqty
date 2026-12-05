@@ -23,12 +23,23 @@
 --      instead of a silently empty one. Nothing older than this window may be
 --      purged from the tombstone table.
 --
+--   5. ONE boundary for both product lists. The removal list is filtered by the same
+--      instant the product list was, never by the cursor the product list just
+--      produced. With a cursor at 09:00, a product deleted at 10:00 and another
+--      updated at 10:01, advancing the boundary first dropped the 10:00 deletion out
+--      of the response, the till saved 10:01, and nothing ever sent that deletion
+--      again until the 30-day window reset the cursor: the shop kept selling a
+--      deleted product. THE RULE IS: a cursor may only move past data the SAME
+--      response carried. Both queries below take v_boundary for that reason. Found
+--      on review of PR #729, and it is the one thing in this file a well-meaning
+--      optimisation will try to put back.
+--
 -- ORDER: this migration pins the 858 body of the pull function. Applying it before
 -- 858 would install a body without the available-only filter and silently revert
 -- 858. The pre-image guard below refuses to run against any other body.
 --
 -- Pre-image, pinned: cashier_sync_pull(uuid,timestamptz) md5 7a4d017ea0b277bd78b5d700a4310e70, length 1361 (the 858 body).
--- Post-image: md5 1e99517200946ab7cf74dfa06d72e27b, length 5702.
+-- Post-image: md5 d1d3fa35b875ee1d861a1c91a9d5c6cc, length 7144.
 -- No top-level BEGIN/COMMIT. Idempotent: a database already on the 865 body is left alone.
 --
 -- NO customer cursor, and therefore NO customer touch trigger: the pull returns the
@@ -51,7 +62,7 @@ BEGIN
   ASSERT v_src IS NOT NULL,
     '865 A0: cashier_sync_pull is missing';
   ASSERT (md5(v_src) = '7a4d017ea0b277bd78b5d700a4310e70' AND length(v_src) = 1361)
-      OR (md5(v_src) = '1e99517200946ab7cf74dfa06d72e27b' AND length(v_src) = 5702),
+      OR (md5(v_src) = 'd1d3fa35b875ee1d861a1c91a9d5c6cc' AND length(v_src) = 7144),
     '865 A0: cashier_sync_pull is not the body this migration was written against (858 expected) - apply 858 first';
 END
 $guard$;
@@ -115,6 +126,9 @@ DECLARE
   v_customers jsonb;
   v_debt jsonb;
   v_products_since timestamptz := p_since;
+  v_boundary timestamptz;      -- the instant BOTH product lists are filtered by
+  v_products_max timestamptz;  -- newest updated_at among the products returned
+  v_gone_max timestamptz;      -- newest deletion among the removals returned
   v_customers_since timestamptz := p_customers_since;
   v_ledger_after bigint := p_ledger_after;
 BEGIN
@@ -133,10 +147,21 @@ BEGIN
     v_customers_since := NULL;
   END IF;
 
-  -- Products: available only (858), changed since the cursor, and the NEXT cursor is
-  -- the newest updated_at among the rows THIS response carries. Deriving it from the
-  -- returned set inside one statement is the whole point: a second query runs on a
-  -- later snapshot, can see a row the payload never included, and would then move the
+  -- ONE boundary for BOTH lists below, taken before either of them runs.
+  -- The removal list must be filtered by the instant the product list was filtered
+  -- by, NOT by the cursor the product list just produced. With a cursor at 09:00, a
+  -- product deleted at 10:00 and another updated at 10:01, advancing the boundary
+  -- first made the removal query filter on 10:01: the 10:00 deletion fell out of the
+  -- response, the till saved 10:01, and nothing ever sent that deletion again until
+  -- the 30-day retention reset the cursor. The shop kept selling a deleted product.
+  -- The rule this encodes: a cursor may only move past data THE SAME RESPONSE
+  -- carried. If you are here to make the boundary advance earlier, read that again.
+  v_boundary := v_products_since;
+
+  -- Products: available only (858), changed since the boundary, and the newest
+  -- updated_at among the rows THIS response carries. Deriving it from the returned
+  -- set inside one statement is the whole point: a second query runs on a later
+  -- snapshot, can see a row the payload never included, and would then move the
   -- till past a product it never received.
   -- ">=" not ">": a row whose updated_at equals the cursor is sent again rather than
   -- skipped; the till upserts, so a repeat costs nothing and a skip is a stale price.
@@ -146,33 +171,41 @@ BEGIN
       FROM public.products p
      WHERE p.merchant_id = p_merchant_id
        AND COALESCE(p.is_available, true)
-       AND (v_products_since IS NULL OR p.updated_at >= v_products_since))
+       AND (v_boundary IS NULL OR p.updated_at >= v_boundary))
   SELECT COALESCE(jsonb_agg(jsonb_build_object(
            'id', id, 'name', name, 'name_ar', name_ar, 'price', price,
            'stock', stock_quantity, 'reorder_level', reorder_level, 'barcode', barcode,
            'updated_at', updated_at)), '[]'::jsonb),
-         GREATEST(COALESCE(max(updated_at), p_since), p_since)
-    INTO v_products, v_products_since
+         max(updated_at)
+    INTO v_products, v_products_max
     FROM picked;
 
   -- What the till must STOP selling: a hard delete leaves no row behind, so the
   -- tombstone trigger is the only report of it; a product the owner switched off
   -- (is_available = false) still exists but must leave the shelf. Both go in the same
   -- list, because to the till they are one instruction: drop it.
+  -- Same boundary as the product list above, deliberately (see the comment there).
   WITH gone AS (
     SELECT t.product_id AS id, t.deleted_at AS gone_at
       FROM public.pos_product_tombstones t
      WHERE t.merchant_id = p_merchant_id
-       AND (v_products_since IS NULL OR t.deleted_at >= v_products_since)
+       AND (v_boundary IS NULL OR t.deleted_at >= v_boundary)
     UNION ALL
     SELECT p.id, COALESCE(p.updated_at, now())
       FROM public.products p
      WHERE p.merchant_id = p_merchant_id
        AND NOT COALESCE(p.is_available, true)
-       AND (v_products_since IS NULL OR p.updated_at >= v_products_since))
-  SELECT COALESCE(jsonb_agg(jsonb_build_object('id', id, 'deleted_at', gone_at)), '[]'::jsonb)
-    INTO v_products_deleted
+       AND (v_boundary IS NULL OR p.updated_at >= v_boundary))
+  SELECT COALESCE(jsonb_agg(jsonb_build_object('id', id, 'deleted_at', gone_at)), '[]'::jsonb),
+         max(gone_at)
+    INTO v_products_deleted, v_gone_max
     FROM gone;
+
+  -- The outgoing cursor: the newest instant this response actually delivered, from
+  -- either list. GREATEST ignores NULLs, so a full pull (boundary NULL) with an
+  -- empty catalog leaves the cursor NULL rather than inventing one, and an
+  -- incremental pull that carried only a removal still advances to that removal.
+  v_products_since := GREATEST(v_products_max, v_gone_max, v_boundary);
 
   -- Customers: the WHOLE list on every pull, including the ones the server marked
   -- inactive. A delta on customers was wrong twice over: a shop has few of them, and
@@ -235,7 +268,7 @@ DECLARE
   v_def text;
 BEGIN
   SELECT prosrc INTO v_src FROM pg_proc WHERE oid = to_regprocedure('public.cashier_sync_pull(uuid,timestamptz,timestamptz,bigint)');
-  ASSERT v_src IS NOT NULL AND md5(v_src) = '1e99517200946ab7cf74dfa06d72e27b' AND length(v_src) = 5702,
+  ASSERT v_src IS NOT NULL AND md5(v_src) = 'd1d3fa35b875ee1d861a1c91a9d5c6cc' AND length(v_src) = 7144,
     '865 post: cashier_sync_pull body';
   SELECT pg_get_triggerdef(t.oid) INTO v_def FROM pg_trigger t
    WHERE t.tgrelid = 'public.products'::regclass AND t.tgname = 'products_record_tombstone';

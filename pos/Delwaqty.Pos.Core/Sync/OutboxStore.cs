@@ -183,6 +183,36 @@ namespace Delwaqty.Pos.Core.Sync
         }
 
         /// <summary>
+        /// True when this device has ever queued a close for the shift, whether it is
+        /// still waiting or already acknowledged. The server keeps reporting a shift as
+        /// open until the close lands, so a pull response captured before the close can
+        /// arrive after it and would otherwise re-adopt a shift the cashier has closed.
+        /// A synced close is still a row here: synced rows are never deleted.
+        ///
+        /// The payload carries the LOCAL shift id until the shift_open op syncs and the
+        /// sync engine swaps in the server id, so a close queued offline is matched
+        /// through the id map as well.
+        /// </summary>
+        public bool HasCloseOpFor(string shiftId)
+        {
+            if (string.IsNullOrWhiteSpace(shiftId)) return false;
+            using (var cmd = Cmd())
+            {
+                cmd.CommandText =
+                    "SELECT COUNT(*) FROM outbox o" +
+                    " WHERE o.type = $t" +
+                    "   AND (o.payload LIKE $p" +
+                    "        OR EXISTS (SELECT 1 FROM id_map m" +
+                    "                     WHERE m.kind = 'shift' AND m.server_id = $s" +
+                    "                       AND o.payload LIKE '%' || m.local_id || '%'));";
+                cmd.Parameters.AddWithValue("$t", ShiftAdoption.DailyCloseOpType);
+                cmd.Parameters.AddWithValue("$p", "%" + shiftId + "%");
+                cmd.Parameters.AddWithValue("$s", shiftId);
+                return Convert.ToInt32(cmd.ExecuteScalar()) > 0;
+            }
+        }
+
+        /// <summary>
         /// Rewrite a pending op's payload (review #117: the sync engine swaps a
         /// local shift id for the server id once the shift_open op synced).
         /// Synced rows are never touched.

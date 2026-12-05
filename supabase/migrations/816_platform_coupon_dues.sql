@@ -1,6 +1,15 @@
 -- 816 — the platform's coupon debt is recorded at completion, and paid at the
 -- next settlement moment.
 --
+-- ONE DEBT PER ORDER, IN ONE PLACE. This file records the platform's coupon debt to a shop for
+-- the cash and direct models, where the shop's money arrives as the driver's remittance of a
+-- discounted total. The platform model does not need it and must not get it: there the shop's
+-- credit is computed on orders.subtotal (595:367, credit at 595:458), so the shop is already whole
+-- and 822 books the platform's coupon cost in platform_subsidies instead. Every call site of
+-- _749_post_remittance_commissions is driven by a driver_obligations row, and the only writer of a
+-- goods obligation is the cash branch of _record_order_settlement (595:395-417), so a
+-- platform-model order cannot reach the insert below. Both files require 800.
+--
 -- REQUIRES 800 (and therefore 749). 800 replaces 772 rather than stacking on it;
 -- this file is written against the body 749 + 800 leave behind, and it refuses
 -- to run if 800 is not applied.
@@ -34,10 +43,15 @@
 -- merchant_id IS NULL — that is the inference 800 exists to correct, and the
 -- precondition gate below fails if the live body has gone back to it.
 --
--- WHY THE BACKFILL CANNOT MISLABEL HISTORY: prod's coupons table has zero rows
--- (checked by the red team at 17:00 on 2026-12-05), so 800's backfill has
--- nothing to derive and nothing to get wrong, and every coupon that will ever
--- exist gets funded_by written explicitly by whoever creates it.
+-- THE BACKFILL, PER ENVIRONMENT (do not generalise this line)
+-- PROD: coupons has zero rows (red team, 2026-12-05 17:00), so 800's backfill has
+-- nothing to derive there and nothing to get wrong, and every coupon that will
+-- ever exist gets funded_by written explicitly by whoever creates it.
+-- STAGING: coupons has nine rows, and 800's backfill derives funded_by from
+-- merchant_id for all nine. On staging the backfill is NOT a no-op: it labels
+-- those nine rows from the very inference 800 exists to correct. Anyone running
+-- 800 on staging should read those nine rows afterwards rather than assume they
+-- came out right.
 --
 -- SEQUENCING: 816 is after 749 and after 659/800. Prod is at 757 and master's
 -- tail is 757, so none of this applies anywhere until 659 lands. The gate below

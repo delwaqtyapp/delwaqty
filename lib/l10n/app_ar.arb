@@ -4339,5 +4339,9 @@
   "customerRefusedRecorded": "اتسجل. رسوم التوصيل بتتحسب لك والمنصة بتدفعها.",
   "customerRefusedAlready": "الرفض متسجل قبل كده، ومفيش حاجة تانية اتعملت.",
   "customerRefusedDeliveryProven": "العميل مسح كود الاستلام، فالطلب اتسلم. مينفعش تسجل رفض.",
-  "customerRefusedFailed": "مقدرناش نسجل الرفض. جرب تاني."
+  "customerRefusedFailed": "مقدرناش نسجل الرفض. جرب تاني.",
+  "adminScopeTitle": "إلى أي مدى يصل نطاق هذا المشرف؟",
+  "adminScopeHint": "اختر أحد الخيارين. لا يوجد خيار افتراضي.",
+  "adminScopeRootWarning": "سيرى هذا المشرف كل المناطق، وليس هذه المنطقة فقط.",
+  "adminScopeRootConfirm": "منح الوصول إلى كل المناطق"
 }

@@ -1,3 +1,4 @@
+import 'package:delwaqty/features/admin_management/presentation/widgets/admin_scope_dialog.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
 import 'package:delwaqty/core/theme/app_text_styles.dart';
@@ -1209,6 +1210,18 @@ class _AssignAdminFromMembersSheetState
       return;
     }
 
+    // No default scope: an admin role with a region asks the admin granting
+    // it how far it reaches, and says so plainly when that is every region.
+    String? regionScope;
+    if (_selectedRole != 'customer' && _selectedRegionId != null) {
+      regionScope = await askAdminScopeForRegionId(
+        context,
+        ref,
+        regionId: _selectedRegionId!,
+      );
+      if (regionScope == null || !mounted) return;
+    }
+
     setState(() => _isSaving = true);
     final client = Supabase.instance.client;
 
@@ -1223,6 +1236,7 @@ class _AssignAdminFromMembersSheetState
             'p_role': _selectedRole,
             'p_region_id': _selectedRegionId,
             'p_permissions': _selectedPermissions.toList(),
+            'p_scope': ?regionScope,
           },
         );
         configuredViaUnifiedRpc = true;
@@ -1243,7 +1257,7 @@ class _AssignAdminFromMembersSheetState
               params: {
                 'p_email': identifier,
                 'p_region_id': _selectedRegionId,
-                'p_scope': 'descendants',
+                'p_scope': regionScope,
               },
             );
           } on PostgrestException {
@@ -1252,7 +1266,7 @@ class _AssignAdminFromMembersSheetState
               params: {
                 'p_admin_id': memberId,
                 'p_region_id': _selectedRegionId,
-                'p_scope': 'descendants',
+                'p_scope': regionScope,
               },
             );
           }

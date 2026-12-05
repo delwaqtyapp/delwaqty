@@ -110,3 +110,42 @@ test('neither admin nor owner gets 403 and no side effects', async () => {
   assert.deepEqual(gotrue, []);
   assert.deepEqual(rpcCalls.map(([n]) => n).filter((n) => n === '_admin_exec_create'), []);
 });
+
+const REGION = '00000000-0000-4000-8000-0000000000cc';
+
+test('a region without a scope is refused before any identity is created', async () => {
+  const { handler, rpcCalls, gotrue } = loadHandler({ activeAdmin: true });
+  const res = await handler(post({ ...VALID, region_id: REGION }));
+  assert.equal(res.status, 400);
+  assert.match((await res.json()).error, /scope is required/);
+  assert.deepEqual(gotrue, []);
+  assert.deepEqual(rpcCalls.filter(([n]) => n === '_admin_exec_create'), []);
+});
+
+test('an unknown scope value is refused, not defaulted', async () => {
+  const { handler, gotrue } = loadHandler({ activeAdmin: true });
+  for (const scope of ['', 'everything', 'DESCENDANTS']) {
+    const res = await handler(post({ ...VALID, region_id: REGION, scope }));
+    assert.equal(res.status, 400, `scope=${JSON.stringify(scope)}`);
+  }
+  assert.deepEqual(gotrue, []);
+});
+
+test('an explicit scope is passed through unchanged', async () => {
+  for (const scope of ['self', 'descendants']) {
+    const { handler, rpcCalls } = loadHandler({ activeAdmin: true });
+    const res = await handler(post({ ...VALID, region_id: REGION, scope }));
+    assert.equal(res.status, 200);
+    const promote = rpcCalls.find(([n]) => n === '_admin_exec_create');
+    assert.equal(promote[1].p_scope, scope);
+    assert.equal(promote[1].p_region_id, REGION);
+  }
+});
+
+test('no region and no scope still creates the admin, with no scope sent', async () => {
+  const { handler, rpcCalls } = loadHandler({ activeAdmin: true });
+  const res = await handler(post(VALID));
+  assert.equal(res.status, 200);
+  const promote = rpcCalls.find(([n]) => n === '_admin_exec_create');
+  assert.equal(promote[1].p_scope, null);
+});

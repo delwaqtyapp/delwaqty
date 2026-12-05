@@ -73,7 +73,7 @@ class AdminManagementDataSource {
   Future<void> assignRegion({
     required String adminId,
     required String regionId,
-    String scope = 'descendants',
+    required String scope,
   }) async {
     await _client.rpc(
       'assign_admin_region',
@@ -150,7 +150,7 @@ class AdminManagementDataSource {
     required String fullName,
     String? supervisorId,
     String? regionId,
-    String scope = 'descendants',
+    String? scope,
   }) async {
     final res = await _client.functions.invoke(
       'create-admin',
@@ -160,7 +160,7 @@ class AdminManagementDataSource {
         'full_name': fullName,
         'supervisor_id': ?supervisorId,
         'region_id': ?regionId,
-        'scope': scope,
+        'scope': ?scope,
       },
     );
     final data = res.data;

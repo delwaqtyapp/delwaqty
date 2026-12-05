@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:delwaqty/features/admin_management/presentation/widgets/admin_scope_dialog.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart'
     show TrackedSnackBar;
@@ -570,6 +571,16 @@ Future<void> _openCreateDialog(BuildContext context, WidgetRef ref) async {
           FilledButton(
             onPressed: () async {
               if (!formKey.currentState!.validate()) return;
+              // No default: a region needs a stated reach.
+              String? scope;
+              if (regionId != null) {
+                scope = await askAdminScopeForRegionId(
+                  ctx,
+                  ref,
+                  regionId: regionId!,
+                );
+                if (scope == null) return;
+              }
               try {
                 await ref
                     .read(adminManagementRepositoryProvider)
@@ -579,6 +590,7 @@ Future<void> _openCreateDialog(BuildContext context, WidgetRef ref) async {
                       fullName: nameCtrl.text.trim(),
                       supervisorId: supervisorId,
                       regionId: regionId,
+                      scope: scope,
                     );
                 if (ctx.mounted) Navigator.of(ctx).pop();
                 ref.invalidate(adminsListProvider);

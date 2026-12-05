@@ -22,7 +22,7 @@ abstract class AdminManagementRepository {
   Future<void> assignRegion({
     required String adminId,
     required String regionId,
-    String scope = 'descendants',
+    required String scope,
   });
 
   Future<void> changeSupervisor({
@@ -53,6 +53,6 @@ abstract class AdminManagementRepository {
     required String fullName,
     String? supervisorId,
     String? regionId,
-    String scope = 'descendants',
+    String? scope,
   });
 }

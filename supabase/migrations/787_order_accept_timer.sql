@@ -25,11 +25,18 @@
 --      orders (stuck for ever until now) are stamped with the window
 --      starting at apply time: they get the full warning window, not an
 --      instant cancellation, and the merchant is told.
---   §3 order_accept_timeout_sweep(): warns once per order, then cancels
---      through the shared finalizer (_finalize_order_cancel: restock, coupon
---      release, platform-credit restore, refund), notifies the customer and
---      the merchant, records cancel_code = 'MERCHANT_ACCEPT_TIMEOUT'.
---      Scheduled every minute by pg_cron.
+--   §3 order_accept_timeout_sweep(): warns once per order (one notification
+--      with the deadline and a deep link to the merchant's order list), then
+--      cancels through the shared finalizer (_finalize_order_cancel: restock,
+--      coupon release, platform-credit restore, refund) and records
+--      cancel_code = 'MERCHANT_ACCEPT_TIMEOUT'. The customer and the shop are
+--      told by notify_order_events (495/503), which fires on the status change
+--      and carries the reason, so the sweep sends no second copy of either.
+--      Every order runs inside its own exception block: one order that fails
+--      is counted in the reply and retried next minute, and the rest of the
+--      run still completes. The reason text uses the window that order was
+--      given, not whatever the owner has set since. Scheduled every minute by
+--      pg_cron.
 --   §4 postcheck.
 --
 -- NOT IN THIS FILE: any change to create_order. The deadline is stamped by a
@@ -240,7 +247,10 @@ DECLARE
   v_cancel integer;
   v_warned integer := 0;
   v_cancelled integer := 0;
+  v_failed integer := 0;
+  v_failed_ids jsonb := '[]'::jsonb;
   v_short text;
+  v_mins integer;
 BEGIN
   SELECT order_accept_warn_minutes, order_accept_cancel_minutes
     INTO v_warn, v_cancel
@@ -250,7 +260,8 @@ BEGIN
 
   -- (a) WARN, once per order. accept_warned_at is the marker, so a second
   -- run (or a second instance) sends nothing twice. FOR UPDATE SKIP LOCKED
-  -- keeps two concurrent sweeps off the same row.
+  -- keeps two concurrent sweeps off the same row. Each order is its own
+  -- exception boundary: one bad order must not stop the sweep for the rest.
   FOR r IN
     SELECT o.id, o.merchant_id, o.accept_deadline_at, m.owner_user_id
       FROM public.orders o
@@ -262,73 +273,81 @@ BEGIN
      ORDER BY o.created_at
      FOR UPDATE OF o SKIP LOCKED
   LOOP
-    UPDATE public.orders SET accept_warned_at = now() WHERE id = r.id;
-    v_short := right(r.id::text, 6);
-    IF r.owner_user_id IS NOT NULL THEN
-      INSERT INTO public.notifications (user_id, title, body, type, data, send_push)
-      VALUES (r.owner_user_id,
-              'طلب مستني تأكيدك',
-              'الطلب رقم ' || v_short || ' لسه مستني تأكيدك. لو مجاوبتش قبل ' ||
-                to_char(COALESCE(r.accept_deadline_at, now()), 'HH24:MI') ||
-                ' هيتلغي تلقائي والعميل هيتعوض.',
-              'order',
-              jsonb_build_object('order_id', r.id, 'status', 'pending',
-                                 'event', 'accept_warning',
-                                 'accept_deadline_at', r.accept_deadline_at),
-              true);
-    END IF;
-    v_warned := v_warned + 1;
+    BEGIN
+      UPDATE public.orders SET accept_warned_at = now() WHERE id = r.id;
+      v_short := right(r.id::text, 6);
+      BEGIN
+        IF r.owner_user_id IS NOT NULL THEN
+          INSERT INTO public.notifications
+            (user_id, title, body, type, data, deep_link, send_push)
+          VALUES (r.owner_user_id,
+                  'طلب مستني تأكيدك',
+                  'الطلب رقم ' || v_short || ' لسه مستني تأكيدك. لو مجاوبتش قبل ' ||
+                    to_char(COALESCE(r.accept_deadline_at, now()), 'HH24:MI') ||
+                    ' هيتلغي تلقائي والعميل هيتعوض.',
+                  'order',
+                  jsonb_build_object('entity_type', 'order', 'entity_id', r.id::text,
+                                     'order_id', r.id, 'status', 'pending',
+                                     'event', 'accept_warning',
+                                     'accept_deadline_at', r.accept_deadline_at),
+                  '/merchant-dashboard/orders',
+                  true);
+        END IF;
+      EXCEPTION WHEN OTHERS THEN
+        -- The order is still marked as warned; a notification is not worth
+        -- re-warning every minute over.
+        RAISE WARNING '787: accept warning notice failed for order %: %', r.id, SQLERRM;
+      END;
+      v_warned := v_warned + 1;
+    EXCEPTION WHEN OTHERS THEN
+      RAISE WARNING '787: could not warn on order %: %', r.id, SQLERRM;
+      v_failed := v_failed + 1;
+      v_failed_ids := v_failed_ids || to_jsonb(r.id::text);
+    END;
   END LOOP;
 
   -- (b) CANCEL, through the shared finalizer so stock, coupon, platform
   -- credit and any refund follow the same path as every other cancellation.
+  -- The customer and the shop are told by notify_order_events (495/503),
+  -- which fires on the status change inside the finalizer and carries the
+  -- reason; this function must not send a second copy of either notice.
   FOR r IN
-    SELECT o.id, o.payment_status, o.coupon_id, o.user_id, o.merchant_id, m.owner_user_id
+    SELECT o.id, o.created_at, o.accept_deadline_at
       FROM public.orders o
-      JOIN public.merchants m ON m.id = o.merchant_id
      WHERE o.status = 'pending'
        AND COALESCE(o.accept_deadline_at, o.created_at + make_interval(mins => v_cancel)) <= now()
      ORDER BY o.created_at
-     FOR UPDATE OF o SKIP LOCKED
+     FOR UPDATE SKIP LOCKED
   LOOP
-    PERFORM public._finalize_order_cancel(
-      r.id, 'system',
-      'المتجر مردش على الطلب خلال ' || v_cancel || ' دقيقة',
-      true, true, true, 'system');
-    -- The finalizer writes status/cancelled_*; the code and the terminal
-    -- marker are ours.
-    UPDATE public.orders
-       SET cancel_code = 'MERCHANT_ACCEPT_TIMEOUT',
-           accept_warned_at = COALESCE(accept_warned_at, now())
-     WHERE id = r.id;
-
-    v_short := right(r.id::text, 6);
-    INSERT INTO public.notifications (user_id, title, body, type, data, send_push)
-    VALUES (r.user_id,
-            'آسفين، الطلب اتلغى',
-            'المتجر مردش على الطلب رقم ' || v_short || ' في الوقت المحدد، فاتلغى تلقائي.' ||
-              CASE WHEN r.payment_status = 'paid'
-                   THEN ' رجّعنا فلوسك كاملة في محفظتك.' ELSE '' END ||
-              CASE WHEN r.coupon_id IS NOT NULL
-                   THEN ' والكوبون اللي استخدمته رجعلك تاني.' ELSE '' END,
-            'order',
-            jsonb_build_object('order_id', r.id, 'status', 'cancelled',
-                               'reason', 'MERCHANT_ACCEPT_TIMEOUT'),
-            true);
-    IF r.owner_user_id IS NOT NULL THEN
-      INSERT INTO public.notifications (user_id, title, body, type, data, send_push)
-      VALUES (r.owner_user_id,
-              'طلب اتلغى لتأخر التأكيد',
-              'الطلب رقم ' || v_short || ' اتلغى تلقائي لأنك مردتش عليه خلال ' || v_cancel || ' دقيقة.',
-              'order',
-              jsonb_build_object('order_id', r.id, 'status', 'cancelled',
-                                 'reason', 'MERCHANT_ACCEPT_TIMEOUT'),
-              true);
-    END IF;
-    v_cancelled := v_cancelled + 1;
+    BEGIN
+      -- The window this order was actually given, not whatever the owner has
+      -- set since: a message must not tell an old order it had today's limit.
+      v_mins := GREATEST(COALESCE(
+        round(extract(epoch FROM (r.accept_deadline_at - r.created_at)) / 60)::int,
+        v_cancel), 0);
+      PERFORM public._finalize_order_cancel(
+        r.id, 'system',
+        'المتجر مردش على الطلب خلال ' || v_mins || ' دقيقة',
+        true, true, true, 'system');
+      -- The finalizer writes status/cancelled_*; the code and the terminal
+      -- marker are ours. The status change already fired the trigger, so this
+      -- second UPDATE must not touch status again.
+      UPDATE public.orders
+         SET cancel_code = 'MERCHANT_ACCEPT_TIMEOUT',
+             accept_warned_at = COALESCE(accept_warned_at, now())
+       WHERE id = r.id;
+      v_cancelled := v_cancelled + 1;
+    EXCEPTION WHEN OTHERS THEN
+      -- Rolled back to the savepoint, so the order is still pending and the
+      -- next run tries it again. Everything else in this run still happens.
+      RAISE WARNING '787: cancellation failed for order %: %', r.id, SQLERRM;
+      v_failed := v_failed + 1;
+      v_failed_ids := v_failed_ids || to_jsonb(r.id::text);
+    END;
   END LOOP;
 
   RETURN jsonb_build_object('ok', true, 'warned', v_warned, 'cancelled', v_cancelled,
+                            'failed', v_failed, 'failed_order_ids', v_failed_ids,
                             'warn_minutes', v_warn, 'cancel_minutes', v_cancel);
 END
 $fn$;

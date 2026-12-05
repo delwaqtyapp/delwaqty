@@ -60,9 +60,14 @@ BEGIN
                 AND column_name IN ('order_accept_warn_minutes','order_accept_cancel_minutes')) THEN
     RAISE EXCEPTION '787 rollback: a platform_settings column survived';
   END IF;
-  IF to_regprocedure('cron.unschedule(bigint)') IS NOT NULL
-     AND EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'order-accept-timeout') THEN
-    RAISE EXCEPTION '787 rollback: the cron job survived';
+  -- Nested on purpose: PL/pgSQL prepares the whole IF condition, so naming
+  -- cron.job in the same condition as the to_regprocedure() test raises
+  -- 'relation "cron.job" does not exist' on a database without pg_cron, which
+  -- is exactly the database a rollback has to be able to run on.
+  IF to_regprocedure('cron.unschedule(bigint)') IS NOT NULL THEN
+    IF EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'order-accept-timeout') THEN
+      RAISE EXCEPTION '787 rollback: the cron job survived';
+    END IF;
   END IF;
   RAISE NOTICE '787 rollback: timer removed (columns, triggers, functions and cron job)';
 END $post$;

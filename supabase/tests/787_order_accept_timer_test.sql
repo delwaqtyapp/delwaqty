@@ -3,7 +3,7 @@
 -- and keep both windows editable by the owner only.
 -- Run after migration 787. Synthetic fixtures; everything rolls back.
 BEGIN;
-SELECT plan(26);
+SELECT plan(28);
 
 CREATE TEMP TABLE _t787 (owner_id uuid, mowner_id uuid, customer_id uuid, m1 uuid, p1 uuid, o1 uuid, o2 uuid);
 GRANT SELECT ON _t787 TO anon, authenticated;
@@ -20,7 +20,11 @@ BEGIN
     (ow, ow::text||'@example.invalid', 'Platform Owner', 'owner'),
     (mo, mo::text||'@example.invalid', 'Shop Owner', 'customer'),
     (cu, cu::text||'@example.invalid', 'Customer', 'customer')
-    ON CONFLICT (id) DO NOTHING;
+    -- on_auth_user_created already made these rows as 'customer' (475), so the
+    -- insert above conflicts. Promote them explicitly, otherwise the owner
+    -- fixture is a customer and every SETTINGS_EDIT assertion below would pass
+    -- for the wrong reason.
+    ON CONFLICT (id) DO UPDATE SET role = EXCLUDED.role;
   INSERT INTO public.merchants(id, owner_user_id, name, delivery_fee, min_order, status, is_open)
     VALUES (m1, mo, 'Timer Fixture Shop', 15, 20, 'active', true);
   INSERT INTO public.products(id, merchant_id, name, price, category, stock_quantity)
@@ -58,11 +62,19 @@ END
 $f$;
 $t$, 'the fixture order is aged past the warning window');
 SELECT is((public.order_accept_timeout_sweep() ->> 'warned')::int, 1, 'the first sweep warns once');
-SELECT is((SELECT count(*)::int FROM public.notifications WHERE user_id = (SELECT mowner_id FROM _t787)),
-  1, 'the shop owner got exactly one warning notification');
+SELECT is((SELECT count(*)::int FROM public.notifications
+            WHERE user_id = (SELECT mowner_id FROM _t787)
+              AND data->>'event' = 'accept_warning'),
+  1, 'the shop owner got exactly one accept-warning notification');
 SELECT is((public.order_accept_timeout_sweep() ->> 'warned')::int, 0, 'a second sweep warns nothing twice');
-SELECT is((SELECT count(*)::int FROM public.notifications WHERE user_id = (SELECT mowner_id FROM _t787)),
+SELECT is((SELECT count(*)::int FROM public.notifications
+            WHERE user_id = (SELECT mowner_id FROM _t787)
+              AND data->>'event' = 'accept_warning'),
   1, 'the shop owner still has exactly one warning');
+SELECT is((SELECT deep_link FROM public.notifications
+            WHERE user_id = (SELECT mowner_id FROM _t787)
+              AND data->>'event' = 'accept_warning' LIMIT 1),
+  '/merchant-dashboard/orders', 'the warning opens the merchant order list');
 
 -- §3 the deadline cancels through the shared finalizer
 SELECT lives_ok($t$
@@ -80,10 +92,25 @@ SELECT is((SELECT cancelled_by FROM public.orders WHERE id = (SELECT o1 FROM _t7
   'the cancellation is recorded as the system''s, not the merchant''s');
 SELECT is((SELECT cancel_code FROM public.orders WHERE id = (SELECT o1 FROM _t787)),
   'MERCHANT_ACCEPT_TIMEOUT', 'the machine-readable reason is recorded');
-SELECT ok((SELECT cancelled_reason FROM public.orders WHERE id = (SELECT o1 FROM _t787)) LIKE '%15%',
-  'the human reason names the window the shop had');
-SELECT is((SELECT count(*)::int FROM public.notifications WHERE user_id = (SELECT customer_id FROM _t787)),
-  1, 'the customer was told once');
+-- this order was stamped 5 minutes before its deadline (the fixture aged
+-- created_at), while the platform setting is still 15: the reason must follow
+-- the order, not today's setting.
+SELECT ok((SELECT cancelled_reason FROM public.orders WHERE id = (SELECT o1 FROM _t787)) LIKE '%5%'
+          AND (SELECT cancelled_reason FROM public.orders WHERE id = (SELECT o1 FROM _t787)) NOT LIKE '%15%',
+  'the human reason names the window this order was given (5), not today''s 15-minute setting');
+SELECT is((SELECT count(*)::int FROM public.notifications
+            WHERE user_id = (SELECT customer_id FROM _t787)
+              AND data->>'reason' = 'MERCHANT_ACCEPT_TIMEOUT'),
+  0, 'the sweep sends no cancel notice of its own (notify_order_events owns both)');
+SELECT (to_regprocedure('public.notify_order_events()') IS NOT NULL) AS has_notify_trg \gset
+\if :has_notify_trg
+SELECT is((SELECT count(*)::int FROM public.notifications
+            WHERE user_id = (SELECT customer_id FROM _t787)
+              AND data::text LIKE '%' || (SELECT o1 FROM _t787)::text || '%'),
+  1, 'the customer was told the order was cancelled, exactly once, by notify_order_events');
+\else
+SELECT skip('notify_order_events is not in this schema', 1);
+\endif
 SELECT is((SELECT stock_quantity FROM public.products WHERE id = (SELECT p1 FROM _t787)), 12,
   'the finalizer restocked the two units the order had taken');
 SELECT is((SELECT status FROM public.orders WHERE id = (SELECT o2 FROM _t787)), 'confirmed',
@@ -145,3 +172,4 @@ SELECT ok(NOT has_function_privilege('authenticated', 'public.order_accept_timeo
   'no client role can run the sweep by hand');
 
 SELECT * FROM finish();
+ROLLBACK;

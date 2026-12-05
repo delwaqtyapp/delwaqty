@@ -457,7 +457,8 @@ class _MerchantPosPageState extends ConsumerState<MerchantPosPage> {
       // Lost a race with another till that created the same barcode first:
       // the unique index rejected the insert, so just add theirs.
       final msg = e.toString();
-      if (msg.contains('products_merchant_barcode_uq') ||
+      if (msg.contains('BARCODE_DUPLICATE') ||
+          msg.contains('products_merchant_barcode_uq') ||
           msg.contains('duplicate key')) {
         final merchantId = await ref.read(providerMerchantIdProvider.future);
         if (!mounted) return;

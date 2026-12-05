@@ -670,6 +670,7 @@ class _MerchantProductFormPageState
       if (mounted) {
         final msg = e.toString();
         final duplicate =
+            msg.contains('BARCODE_DUPLICATE') ||
             msg.contains('products_merchant_barcode_uq') ||
             msg.contains('duplicate key');
         context.showAppSnackBar(

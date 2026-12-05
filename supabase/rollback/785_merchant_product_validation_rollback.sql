@@ -213,6 +213,101 @@ BEGIN
 END;
 $function$;
 
+-- 785 replaced _finalize_order_cancel (601) with a per-product restock guard.
+-- Put the 601 body back verbatim.
+CREATE OR REPLACE FUNCTION public._finalize_order_cancel(p_order_id uuid, p_actor text, p_reason text, p_restock boolean DEFAULT true, p_refund boolean DEFAULT true, p_release_coupon boolean DEFAULT true, p_ride_cancelled_by text DEFAULT 'system'::text)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare
+  v_order public.orders%rowtype;
+begin
+  select * into v_order from public.orders where id = p_order_id for update;
+  if not found then
+    raise exception 'ORDER_NOT_FOUND';
+  end if;
+  if v_order.status in ('delivered','cancelled') then
+    return; -- already closed: nothing to finalize
+  end if;
+
+  if p_restock and v_order.stock_decremented then
+    update public.products p
+       set stock_quantity = p.stock_quantity + s.qty
+      from (select oi.product_id, sum(oi.quantity) as qty
+              from public.order_items oi
+             where oi.order_id = p_order_id
+             group by oi.product_id) s
+     where p.id = s.product_id
+       and p.stock_quantity is not null;
+  end if;
+
+  if p_release_coupon and v_order.coupon_id is not null then
+    delete from public.coupon_redemptions
+     where coupon_id = v_order.coupon_id
+       and user_id = v_order.user_id;
+    if found then
+      update public.coupons
+         set used_count = greatest(used_count - 1, 0)
+       where id = v_order.coupon_id;
+    end if;
+  end if;
+
+  -- 395: an order cancelled or rejected before delivery returns the
+  -- platform credit it consumed, so the gift survives the failed order.
+  -- The terminal-state early return above plus the order row lock make
+  -- this fire once; the ledger partial-unique index backstops it.
+  if coalesce(v_order.platform_credit_applied, 0) > 0 then
+    perform public._platform_credit_restore(
+      v_order.user_id, v_order.platform_credit_applied, p_order_id);
+  end if;
+
+  if p_refund and v_order.payment_status = 'paid' then
+    PERFORM set_config('delwaqty.wallet_credit_internal', 'on', true);
+    perform public._wallet_credit(
+      p_user_id := v_order.user_id,
+      p_amount := v_order.total_amount,
+      p_description := 'Refund for cancelled order ' || p_order_id::text,
+      p_reference_type := 'refund',
+      p_reference_id := p_order_id
+    );
+  end if;
+
+  update public.orders
+     set status = 'cancelled',
+         cancelled_reason = p_reason,
+         cancelled_by = p_actor,
+         cancelled_at = now(),
+         payment_status = case when p_refund and payment_status = 'paid' then 'refunded' else payment_status end,
+         stock_decremented = false,
+         driver_id = null,
+         updated_at = now()
+   where id = p_order_id;
+
+  -- 196: release the driver and close open offers on every ride of the order.
+  update public.driver_locations
+     set ride_id = null
+   where ride_id in (select id from public.rides where order_id = p_order_id);
+  update public.ride_requests
+     set status = 'expired', responded_at = now()
+   where ride_id in (select id from public.rides where order_id = p_order_id)
+     and status = 'offered';
+  update public.ride_requests
+     set status = 'cancelled', responded_at = now()
+   where ride_id in (select id from public.rides where order_id = p_order_id)
+     and status = 'accepted';
+
+  update public.rides
+     set status = 'cancelled',
+         cancelled_at = now(),
+         cancelled_by = p_ride_cancelled_by,
+         cancellation_reason = p_reason
+   where order_id = p_order_id
+     and status not in ('completed', 'cancelled');
+end;
+$function$;
+
 DO $post$
 BEGIN
   IF to_regprocedure('public.merchant_upsert_product(uuid,jsonb)') IS NOT NULL THEN
@@ -229,6 +324,11 @@ BEGIN
   IF position('reorder_level = v_inv.low_stock_threshold' in
               (SELECT prosrc FROM pg_proc WHERE oid = 'public.adjust_stock(uuid,int,int)'::regprocedure)) > 0 THEN
     RAISE EXCEPTION '785 rollback: adjust_stock still mirrors the threshold';
+  END IF;
+  IF position('785: restock skipped' in
+              (SELECT prosrc FROM pg_proc
+                WHERE oid = 'public._finalize_order_cancel(uuid,text,text,boolean,boolean,boolean,text)'::regprocedure)) > 0 THEN
+    RAISE EXCEPTION '785 rollback: _finalize_order_cancel still carries the 785 restock guard';
   END IF;
   RAISE NOTICE '785 rollback: merchant_upsert_product dropped, stock/settings bodies restored, CHECK constraints removed';
 END $post$;

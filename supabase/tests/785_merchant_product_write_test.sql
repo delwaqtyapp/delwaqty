@@ -11,7 +11,7 @@
 -- §7     §S: the products access surface (556/449) is unchanged and the
 --        intended read paths work for anon, customer, merchant and admin
 BEGIN;
-SELECT plan(27);
+SELECT plan(32);
 
 CREATE TEMP TABLE _t785 (owner_id uuid, other_id uuid, m1 uuid, m2 uuid, p1 uuid, p2 uuid);
 GRANT SELECT ON _t785 TO anon, authenticated;
@@ -205,4 +205,80 @@ END
 $f$;
 $t$, '§S: the owner reads through get_my_products and customers read the view without private columns');
 
+-- §8 an edit must not silently change stock semantics, and a value that cannot
+-- fit the column must answer with a code, not a cast error.
+SELECT lives_ok($t$
+DO $f$
+DECLARE t _t785%ROWTYPE; v jsonb; v_stock integer; p uuid;
+BEGIN
+  SELECT * INTO t FROM _t785;
+  -- a product that never runs out (NULL stock means unlimited to checkout)
+  INSERT INTO public.products(id, merchant_id, name, price, category, stock_quantity)
+  VALUES (gen_random_uuid(), t.m1, 'Unlimited item', 20, 'Fixture category', NULL)
+  RETURNING id INTO p;
+  PERFORM set_config('request.jwt.claim.sub', t.owner_id::text, true);
+  PERFORM set_config('role', 'authenticated', true);
+  v := public.merchant_upsert_product(t.m1, jsonb_build_object('id', p, 'price', 25));
+  PERFORM set_config('role', 'postgres', true);
+  SELECT stock_quantity INTO v_stock FROM public.products WHERE id = p;
+  IF (v->>'ok')::boolean IS NOT TRUE OR v_stock IS NOT NULL THEN
+    RAISE EXCEPTION 'an edit that omits stock_quantity left stock_quantity=% (reply %)', v_stock, v;
+  END IF;
+END
+$f$;
+$t$, '§8: an edit that omits stock_quantity keeps unlimited (NULL) stock instead of writing 0');
+
+SELECT lives_ok($t$
+DO $f$
+DECLARE t _t785%ROWTYPE; v jsonb; v_stock integer;
+BEGIN
+  SELECT * INTO t FROM _t785;
+  PERFORM set_config('request.jwt.claim.sub', t.owner_id::text, true);
+  PERFORM set_config('role', 'authenticated', true);
+  v := public.merchant_upsert_product(t.m1,
+         jsonb_build_object('name', 'New item', 'price', 9, 'category', 'Fixture category'));
+  PERFORM set_config('role', 'postgres', true);
+  IF (v->>'ok')::boolean IS NOT TRUE THEN
+    RAISE EXCEPTION 'creating a product without stock failed: %', v;
+  END IF;
+  SELECT stock_quantity INTO v_stock FROM public.products WHERE id = (v->>'product_id')::uuid;
+  IF v_stock IS DISTINCT FROM 0 THEN
+    RAISE EXCEPTION 'a new product without stock_quantity started at % instead of 0', v_stock;
+  END IF;
+END
+$f$;
+$t$, '§8: a new product with no stock_quantity still starts at 0');
+
+SELECT set_config('request.jwt.claim.sub', (SELECT owner_id::text FROM _t785), true);
+SELECT set_config('role', 'authenticated', true);
+SELECT is((public.merchant_upsert_product((SELECT m1 FROM _t785),
+            jsonb_build_object('name','Price bomb','price',100000000,'category','c')) ->> 'code'),
+  'PRICE_TOO_HIGH', '§8: a price too large for the column answers PRICE_TOO_HIGH, not a cast error');
+SELECT is((public.merchant_upsert_product((SELECT m1 FROM _t785),
+            jsonb_build_object('name','Stock bomb','price',10,'category','c','stock_quantity',2147483648)) ->> 'code'),
+  'STOCK_TOO_HIGH', '§8: a stock count too large for the column answers STOCK_TOO_HIGH, not a cast error');
+SELECT set_config('role', 'postgres', true);
+
+SELECT lives_ok($t$
+DO $f$
+DECLARE t _t785%ROWTYPE; v jsonb; v_reorder integer; v_inv integer;
+BEGIN
+  SELECT * INTO t FROM _t785;
+  PERFORM set_config('request.jwt.claim.sub', t.owner_id::text, true);
+  PERFORM set_config('role', 'authenticated', true);
+  v := public.merchant_upsert_product(t.m1, jsonb_build_object('id', t.p1, 'reorder_level', null));
+  PERFORM set_config('role', 'postgres', true);
+  IF (v->>'ok')::boolean IS NOT TRUE THEN
+    RAISE EXCEPTION 'clearing the threshold failed: %', v;
+  END IF;
+  SELECT reorder_level INTO v_reorder FROM public.products WHERE id = t.p1;
+  SELECT low_stock_threshold INTO v_inv FROM public.product_inventory WHERE product_id = t.p1;
+  IF v_reorder IS NOT NULL OR v_inv IS NOT NULL THEN
+    RAISE EXCEPTION 'clearing the threshold left products.reorder_level=% and inventory.low_stock_threshold=% (both must be NULL)', v_reorder, v_inv;
+  END IF;
+END
+$f$;
+$t$, '§8: clearing reorder_level clears it on products and product_inventory together');
+
 SELECT * FROM finish();
+ROLLBACK;

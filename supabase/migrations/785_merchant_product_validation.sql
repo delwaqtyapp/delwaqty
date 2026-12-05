@@ -30,8 +30,12 @@
 --        price                > 0 and <= 1,000,000 EGP
 --        compare_at_price     > price when set (a "was" price below the price
 --                             is a fake discount)
---        stock_quantity       >= 0 (and <= 1,000,000)
---        reorder_level        >= 0
+--        stock_quantity       >= 0 (and <= 1,000,000); an edit that omits it
+--                             keeps the stored value, including NULL, because
+--                             NULL means unlimited stock while 0 means sold out
+--        reorder_level        >= 0 when set; sending null clears it on both
+--                             products and product_inventory, omitting it
+--                             leaves both alone
 --        min_money_amount     > 0 when set
 --        base_unit_kind       one of 704's five kinds
 --        barcode              <= 64 chars, unique per merchant (400 index)
@@ -51,11 +55,16 @@
 --      free, negative-priced, negative-stock or blank-named product. They are
 --      added NOT VALID on purpose: existing rows are not rescanned, so a bad
 --      legacy row cannot block the apply, while every new row and every UPDATE
---      of an old row is checked from now on. The postcheck counts the existing
---      violations and reports them as NOTICEs for the owner to clean.
+--      of an old row is checked from now on. Because a NOT VALID constraint
+--      still checks every UPDATE, a legacy bad row would also break writes
+--      that only touch its stock, such as a cancellation restocking it; §6
+--      keeps that working.
 --   §5 admin_upsert_product: the same price/stock rules, returned in its own
 --      {success, reason} shape instead of surfacing a raw constraint error.
---   §6 postcheck.
+--   §6 _finalize_order_cancel: the 601 body, with the restock done per
+--      product inside an exception block, so a legacy row that violates a
+--      CHECK cannot block a cancellation, its refund or its coupon release.
+--   §7 postcheck.
 --
 -- NOT IN THIS FILE: products grants. The 556/449 surface (anon nothing,
 -- authenticated SELECT(id) + owner-gated writes, reads through
@@ -122,11 +131,13 @@ DECLARE
   v_found boolean := false;
   v_name text;
   v_category text;
-  v_price numeric(10,2);
-  v_cmp numeric(10,2);
-  v_min numeric(10,2);
-  v_stock integer;
+  v_price numeric;
+  v_cmp numeric;
+  v_min numeric;
+  v_stock bigint;
+  v_stock_set boolean := false;
   v_reorder integer;
+  v_reorder_set boolean := false;
   v_unit text;
   v_barcode text;
   v_tags text[];
@@ -185,6 +196,16 @@ BEGIN
     RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND');
   END IF;
 
+  -- Length guard first: a 40-digit "price" would otherwise reach numeric and
+  -- only fail at the column cast, outside every validation code below.
+  IF (p_product ? 'price' AND char_length(COALESCE(p_product->>'price', '')) > 20)
+     OR (p_product ? 'compare_at_price' AND char_length(COALESCE(p_product->>'compare_at_price', '')) > 20)
+     OR (p_product ? 'min_money_amount' AND char_length(COALESCE(p_product->>'min_money_amount', '')) > 20)
+     OR (p_product ? 'stock_quantity' AND char_length(COALESCE(p_product->>'stock_quantity', '')) > 12)
+     OR (p_product ? 'reorder_level' AND char_length(COALESCE(p_product->>'reorder_level', '')) > 12) THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'INVALID_NUMBER');
+  END IF;
+
   -- Format guards first: a client that sends "abc" for a price must get a
   -- code, not a 500 from a failed cast.
   IF (p_product ? 'price' AND p_product->>'price' IS NOT NULL
@@ -221,10 +242,32 @@ BEGIN
   v_min      := CASE WHEN p_product ? 'min_money_amount'
                      THEN NULLIF(p_product->>'min_money_amount', '')::numeric
                      ELSE v_row.min_money_amount END;
-  v_stock    := COALESCE((p_product->>'stock_quantity')::integer, v_row.stock_quantity, 0);
-  v_reorder  := CASE WHEN p_product ? 'reorder_level'
-                     THEN NULLIF(p_product->>'reorder_level', '')::integer
-                     ELSE v_row.reorder_level END;
+  v_stock    := NULL;
+  IF p_product ? 'stock_quantity' AND NULLIF(p_product->>'stock_quantity', '') IS NOT NULL THEN
+    v_stock := (p_product->>'stock_quantity')::bigint;
+    v_stock_set := true;
+  ELSIF v_found THEN
+    -- An edit that does not send stock_quantity keeps the stored value,
+    -- including NULL. NULL means unlimited stock (_price_order_line); writing
+    -- 0 here would turn a product that never runs out into one that cannot be
+    -- ordered at all.
+    v_stock := v_row.stock_quantity;
+    v_stock_set := v_row.stock_quantity IS NOT NULL;
+  ELSE
+    -- A new product with no stock value starts at 0.
+    v_stock := 0;
+    v_stock_set := true;
+  END IF;
+  IF p_product ? 'reorder_level' THEN
+    v_reorder := NULLIF(p_product->>'reorder_level', '')::integer;
+    v_reorder_set := true;
+  ELSIF v_found THEN
+    v_reorder := v_row.reorder_level;
+  ELSE
+    -- The baseline default the inventory trigger uses for a new product.
+    v_reorder := 5;
+    v_reorder_set := true;
+  END IF;
   v_unit     := COALESCE(p_product->>'base_unit_kind', v_row.base_unit_kind, 'piece');
   v_barcode  := CASE WHEN p_product ? 'barcode'
                      THEN NULLIF(btrim(p_product->>'barcode'), '')
@@ -259,7 +302,7 @@ BEGIN
   IF v_min IS NOT NULL AND (v_min <= 0 OR v_min > 1000000) THEN
     RETURN jsonb_build_object('ok', false, 'code', 'INVALID_MIN_AMOUNT');
   END IF;
-  IF v_stock IS NULL OR v_stock < 0 THEN
+  IF v_stock IS NOT NULL AND v_stock < 0 THEN
     RETURN jsonb_build_object('ok', false, 'code', 'NEGATIVE_STOCK');
   END IF;
   IF v_stock > 1000000 THEN
@@ -310,7 +353,7 @@ BEGIN
         v_price, v_cmp, v_category,
         NULLIF(btrim(p_product->>'image_url'), ''),
         COALESCE((p_product->>'is_available')::boolean, true),
-        v_stock, v_reorder, v_barcode,
+        COALESCE(v_stock, 0), v_reorder, v_barcode,
         NULLIF(btrim(p_product->>'sku'), ''),
         v_unit, v_min, v_tags)
       RETURNING * INTO v_row;
@@ -332,11 +375,25 @@ BEGIN
      low_stock_threshold, is_in_stock, updated_at)
   VALUES
     (v_row.id, p_merchant_id, COALESCE(v_row.stock_quantity, 0), 0,
-     v_row.reorder_level, COALESCE(v_row.stock_quantity, 0) > 0 AND COALESCE(v_row.is_available, true), now())
+     v_row.reorder_level,
+     COALESCE(v_row.is_available, true)
+       AND (v_row.stock_quantity IS NULL OR v_row.stock_quantity > 0), now())
   ON CONFLICT (product_id) DO UPDATE SET
-    stock_quantity = EXCLUDED.stock_quantity,
-    low_stock_threshold = COALESCE(EXCLUDED.low_stock_threshold, product_inventory.low_stock_threshold),
-    is_in_stock = EXCLUDED.is_in_stock,
+    -- An unlimited product (stock_quantity IS NULL) has no count to overwrite;
+    -- leave the inventory row's own count alone.
+    stock_quantity = CASE WHEN v_row.stock_quantity IS NULL
+                          THEN product_inventory.stock_quantity
+                          ELSE EXCLUDED.stock_quantity END,
+    -- A NULL here means the merchant cleared the threshold, not that they left
+    -- it alone. Only a key they actually sent may clear the inventory side, so
+    -- the two columns cannot drift apart (cashier_set_reorder_level clears
+    -- both, and this path now does the same).
+    low_stock_threshold = CASE WHEN v_reorder_set
+                               THEN EXCLUDED.low_stock_threshold
+                               ELSE product_inventory.low_stock_threshold END,
+    is_in_stock = CASE WHEN v_row.stock_quantity IS NULL
+                       THEN COALESCE(v_row.is_available, true)
+                       ELSE EXCLUDED.is_in_stock END,
     updated_at = now();
 
   PERFORM public.write_audit(
@@ -367,6 +424,10 @@ BEGIN
   IF auth.uid() IS NULL THEN
     RETURN jsonb_build_object('ok', false, 'code', 'UNAUTHENTICATED');
   END IF;
+  -- Lock order: products first, then product_inventory, the same order
+  -- merchant_upsert_product takes them. Two writers that lock in opposite
+  -- orders deadlock (40P01) when they touch the same product at once.
+  PERFORM 1 FROM public.products WHERE id = p_product_id FOR UPDATE;
   SELECT * INTO v_inv FROM public.product_inventory
    WHERE product_id = p_product_id FOR UPDATE;
   IF NOT FOUND THEN
@@ -428,7 +489,8 @@ BEGIN
   IF auth.uid() IS NULL THEN
     RETURN jsonb_build_object('ok', false, 'code', 'UNAUTHENTICATED');
   END IF;
-  SELECT merchant_id INTO v_merchant FROM public.products WHERE id = p_product_id;
+  -- Lock order: products first (see adjust_stock above).
+  SELECT merchant_id INTO v_merchant FROM public.products WHERE id = p_product_id FOR UPDATE;
   IF v_merchant IS NULL OR NOT public._is_merchant_owner_only(v_merchant) THEN
     RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN');
   END IF;
@@ -608,7 +670,118 @@ BEGIN
 END;
 $function$;
 
--- ───────────────────────────── §6: postcheck ─────────────────────────────
+-- ───── §6: a cancellation still completes when a row predates the rules ─────
+-- Same body as 601_admin_money_fixes.sql, with one change: the restock runs
+-- per product and swallows a CHECK violation, so a legacy row cannot block
+-- a cancellation, its refund or its coupon release.
+CREATE OR REPLACE FUNCTION public._finalize_order_cancel(p_order_id uuid, p_actor text, p_reason text, p_restock boolean DEFAULT true, p_refund boolean DEFAULT true, p_release_coupon boolean DEFAULT true, p_ride_cancelled_by text DEFAULT 'system'::text)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare
+  v_order public.orders%rowtype;
+  v_item record;
+begin
+  select * into v_order from public.orders where id = p_order_id for update;
+  if not found then
+    raise exception 'ORDER_NOT_FOUND';
+  end if;
+  if v_order.status in ('delivered','cancelled') then
+    return; -- already closed: nothing to finalize
+  end if;
+
+  -- 785: restock one product at a time, each in its own exception block. A
+  -- legacy row that violates one of the 785 CHECKs (prod carries a price = -5
+  -- test fixture that a real order references) would otherwise make this
+  -- UPDATE raise 23514 and take the whole cancellation, its refund and its
+  -- coupon release down with it. The bad row keeps its stock; every other line
+  -- still restocks and the cancellation always completes.
+  if p_restock and v_order.stock_decremented then
+    for v_item in
+      select oi.product_id, sum(oi.quantity) as qty
+        from public.order_items oi
+       where oi.order_id = p_order_id
+       group by oi.product_id
+    loop
+      begin
+        update public.products
+           set stock_quantity = stock_quantity + v_item.qty
+         where id = v_item.product_id
+           and stock_quantity is not null;
+      exception when check_violation then
+        raise warning '785: restock skipped for product % (row violates a 785 CHECK)', v_item.product_id;
+      end;
+    end loop;
+  end if;
+
+  if p_release_coupon and v_order.coupon_id is not null then
+    delete from public.coupon_redemptions
+     where coupon_id = v_order.coupon_id
+       and user_id = v_order.user_id;
+    if found then
+      update public.coupons
+         set used_count = greatest(used_count - 1, 0)
+       where id = v_order.coupon_id;
+    end if;
+  end if;
+
+  -- 395: an order cancelled or rejected before delivery returns the
+  -- platform credit it consumed, so the gift survives the failed order.
+  -- The terminal-state early return above plus the order row lock make
+  -- this fire once; the ledger partial-unique index backstops it.
+  if coalesce(v_order.platform_credit_applied, 0) > 0 then
+    perform public._platform_credit_restore(
+      v_order.user_id, v_order.platform_credit_applied, p_order_id);
+  end if;
+
+  if p_refund and v_order.payment_status = 'paid' then
+    PERFORM set_config('delwaqty.wallet_credit_internal', 'on', true);
+    perform public._wallet_credit(
+      p_user_id := v_order.user_id,
+      p_amount := v_order.total_amount,
+      p_description := 'Refund for cancelled order ' || p_order_id::text,
+      p_reference_type := 'refund',
+      p_reference_id := p_order_id
+    );
+  end if;
+
+  update public.orders
+     set status = 'cancelled',
+         cancelled_reason = p_reason,
+         cancelled_by = p_actor,
+         cancelled_at = now(),
+         payment_status = case when p_refund and payment_status = 'paid' then 'refunded' else payment_status end,
+         stock_decremented = false,
+         driver_id = null,
+         updated_at = now()
+   where id = p_order_id;
+
+  -- 196: release the driver and close open offers on every ride of the order.
+  update public.driver_locations
+     set ride_id = null
+   where ride_id in (select id from public.rides where order_id = p_order_id);
+  update public.ride_requests
+     set status = 'expired', responded_at = now()
+   where ride_id in (select id from public.rides where order_id = p_order_id)
+     and status = 'offered';
+  update public.ride_requests
+     set status = 'cancelled', responded_at = now()
+   where ride_id in (select id from public.rides where order_id = p_order_id)
+     and status = 'accepted';
+
+  update public.rides
+     set status = 'cancelled',
+         cancelled_at = now(),
+         cancelled_by = p_ride_cancelled_by,
+         cancellation_reason = p_reason
+   where order_id = p_order_id
+     and status not in ('completed', 'cancelled');
+end;
+$function$;
+
+-- ───────────────────────────── §7: postcheck ─────────────────────────────
 DO $post$
 DECLARE
   v_n integer;
@@ -634,6 +807,11 @@ BEGIN
               (SELECT prosrc FROM pg_proc WHERE oid = 'public.cashier_set_reorder_level(uuid,uuid,integer)'::regprocedure)) = 0 THEN
     RAISE EXCEPTION '785 postcheck: cashier_set_reorder_level does not mirror the threshold';
   END IF;
+  IF position('785: restock skipped' in
+              (SELECT prosrc FROM pg_proc
+                WHERE oid = 'public._finalize_order_cancel(uuid,text,text,boolean,boolean,boolean,text)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '785 postcheck: _finalize_order_cancel lost its per-product restock guard';
+  END IF;
   SELECT count(*) INTO v_n FROM pg_constraint
    WHERE conrelid = 'public.products'::regclass AND conname LIKE 'products\_%' AND contype = 'c';
   IF v_n < 7 THEN
@@ -650,7 +828,7 @@ BEGIN
   SELECT count(*) INTO v_bad
     FROM public.products
    WHERE price <= 0 OR price > 1000000
-      OR stock_quantity < 0
+      OR stock_quantity < 0 OR stock_quantity > 1000000
       OR (reorder_level IS NOT NULL AND reorder_level < 0)
       OR btrim(name) = ''
       OR (compare_at_price IS NOT NULL AND compare_at_price <= price);
@@ -671,6 +849,9 @@ BEGIN
         UNION ALL
         SELECT id, merchant_id, 'stock_quantity < 0'
           FROM public.products WHERE stock_quantity < 0
+        UNION ALL
+        SELECT id, merchant_id, 'stock_quantity > 1000000'
+          FROM public.products WHERE stock_quantity > 1000000
         UNION ALL
         SELECT id, merchant_id, 'reorder_level < 0'
           FROM public.products WHERE reorder_level IS NOT NULL AND reorder_level < 0

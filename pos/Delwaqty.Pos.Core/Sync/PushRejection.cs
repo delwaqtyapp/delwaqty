@@ -44,6 +44,15 @@ namespace Delwaqty.Pos.Core.Sync
                 using (var doc = JsonDocument.Parse(payloadJson))
                 {
                     var root = doc.RootElement;
+                    // The outbox stores the payload as OutboxOp built it (Enqueue writes
+                    // PayloadJson verbatim), so sale_op_id sits at the ROOT. Looking only
+                    // under "payload" found nothing, which would have left the till showing
+                    // a refused void as cancelled while the books still carried the sale.
+                    // The nested form is still accepted: a payload read back from a wrapped
+                    // push body carries it under "payload".
+                    if (root.TryGetProperty("sale_op_id", out var direct) &&
+                        direct.ValueKind == JsonValueKind.String)
+                        return direct.GetString();
                     if (root.TryGetProperty("payload", out var p) &&
                         p.TryGetProperty("sale_op_id", out var v) &&
                         v.ValueKind == JsonValueKind.String)

@@ -59,7 +59,12 @@ namespace Delwaqty.Pos.Core.Tests
         {
             _log.Add(new LocalSalesLog.OutboxOpRef("op-1"), Sale("shift-1", 100, ("cash", 100)));
             _log.MarkVoided("op-1");
-            Assert.Equal(0, _log.CloseRecordsFor("shift-1").Count);
+            // CloseRecordsFor hands over every sale of the shift WITH its status; the
+            // calculator is what leaves a voided one out (see the test above). Asserting
+            // an empty list here asserted the wrong contract.
+            var voided = _log.CloseRecordsFor("shift-1");
+            Assert.Equal(1, voided.Count);
+            Assert.Equal("voided", voided[0].Status);
             // 856: the server refused the void for good because the sale has a
             // return, so the till goes back to what the books say.
             _log.MarkUnvoided("op-1");

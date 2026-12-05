@@ -37,28 +37,37 @@ BEGIN
   -- 'confirmed' — seed the deterministic rules this file's math pins
   -- (merchant 3, driver 7, the same values CI's seed step and the 600
   -- test use), so the file does not depend on ambient DB state.
+  -- 749 (Q-5, §4f): the direct post now reads the merchant rate from the
+  -- resolved three-level commission_rates (platform merchant 3, seeded by
+  -- the migration) and the driver leg is REMOVED — the commission_rules
+  -- seeding below is kept for the non-direct paths in this file (the o4
+  -- control order settles via get_commission_rate, 590).
   -- Rolled back with the rest.
   UPDATE public.commission_rules SET is_active = false WHERE entity_type = 'account_type' AND entity_key IN ('merchant', 'driver');
   INSERT INTO public.commission_rules(entity_type, entity_key, rate, currency, effective_from, is_active)
     VALUES ('account_type', 'merchant', 3, 'EGP', CURRENT_DATE - 30, true), ('account_type', 'driver', 7, 'EGP', CURRENT_DATE - 30, true);
 
   -- delivery posts commission once (604: single-source rates, confirmed-only).
-  -- o1 confirmed: merchant 3% of 50 = 1.50, driver 7% of 20 = 1.40.
+  -- 749 (Q-5, §4f): the 5% driver leg is REMOVED — the merchant pays the
+  -- resolved merchant rate (default 3%) only. o1 confirmed: merchant 3%
+  -- of 50 = 1.50; the driver leg posts nothing.
   -- o2 awaiting_payment: posts nothing until its payment is confirmed.
   UPDATE public.orders SET status = 'delivered' WHERE id IN (o1, o2);
   UPDATE public.orders SET updated_at = now() WHERE id = o1;
   SELECT balance INTO b FROM public.merchant_commission_accounts WHERE merchant_id = m1;
-  IF b <> -(1.50 + 1.40) THEN RAISE EXCEPTION 'balance after two deliveries: %', b; END IF;
-  IF (SELECT count(*) FROM public.merchant_commission_ledger WHERE order_id = o1) <> 2 THEN RAISE EXCEPTION 'o1 entries'; END IF;
+  IF b <> -1.50 THEN RAISE EXCEPTION 'balance after two deliveries: %', b; END IF;
+  IF (SELECT count(*) FROM public.merchant_commission_ledger WHERE order_id = o1) <> 1 THEN RAISE EXCEPTION 'o1 entries'; END IF;
   IF (SELECT count(*) FROM public.merchant_commission_ledger WHERE order_id = o2) <> 0 THEN RAISE EXCEPTION 'o2 entries'; END IF;
   -- Driver credit guard: direct orders get no driver_earnings; the non-direct control does.
   -- 616 N4: a confirmed direct order DOES post platform_commissions rows
-  -- (merchant 'order' + driver 'order_driver', EGP); the unconfirmed o2 posts none.
+  -- (merchant 'order', EGP); the unconfirmed o2 posts none.
+  -- 749 (Q-5, §4f): the driver 'order_driver' accounting row goes with
+  -- the removed leg — a confirmed direct order posts ONE platform row.
   IF EXISTS (SELECT 1 FROM public.driver_earnings WHERE order_id IN (o1, o2)) THEN RAISE EXCEPTION 'driver credited on direct order'; END IF;
-  IF (SELECT count(*) FROM public.platform_commissions WHERE reference_id = o1) <> 2 THEN RAISE EXCEPTION 'platform rows on confirmed direct order'; END IF;
+  IF (SELECT count(*) FROM public.platform_commissions WHERE reference_id = o1) <> 1 THEN RAISE EXCEPTION 'platform rows on confirmed direct order'; END IF;
   IF EXISTS (SELECT 1 FROM public.platform_commissions WHERE reference_id = o2) THEN RAISE EXCEPTION 'platform commission on unconfirmed direct order'; END IF;
   IF (SELECT commission_amount FROM public.platform_commissions WHERE reference_id = o1 AND reference_type = 'order') <> 1.50 THEN RAISE EXCEPTION 'merchant platform row'; END IF;
-  IF (SELECT commission_amount FROM public.platform_commissions WHERE reference_id = o1 AND reference_type = 'order_driver') <> 1.40 THEN RAISE EXCEPTION 'driver platform row'; END IF;
+  IF EXISTS (SELECT 1 FROM public.platform_commissions WHERE reference_id = o1 AND reference_type = 'order_driver') THEN RAISE EXCEPTION 'driver platform row posted after 749'; END IF;
   IF (SELECT currency FROM public.platform_commissions WHERE reference_id = o1 AND reference_type = 'order') <> 'EGP' THEN RAISE EXCEPTION 'platform row currency'; END IF;
   -- 616 N4: the direct-order rows are 'settled' (merchant paid the driver directly and the
   -- commission was debited from the merchant wallet); finalize_driver_earnings must not pay
@@ -82,8 +91,8 @@ BEGIN
   UPDATE public.order_direct_payments SET state = 'cancelled' WHERE order_id = o2;
   SELECT balance INTO b FROM public.merchant_commission_accounts WHERE merchant_id = m1;
   -- 604: o2 never posted (awaiting_payment), so cancelling it reverses
-  -- nothing and the balance is unchanged from -2.90.
-  IF b <> -(1.50 + 1.40) THEN RAISE EXCEPTION 'balance after reversal: %', b; END IF;
+  -- nothing and the balance is unchanged from -1.50.
+  IF b <> -1.50 THEN RAISE EXCEPTION 'balance after reversal: %', b; END IF;
   -- a delivered order whose payment is confirmed later posts at confirm (disputed first)
   UPDATE public.order_direct_payments SET state = 'disputed' WHERE order_id = o3;
   UPDATE public.orders SET status = 'delivered' WHERE id = o3;
@@ -215,8 +224,9 @@ BEGIN
   IF NOT (public.owner_resolve_handoff(o3, 'settled by phone')->>'ok')::boolean THEN RAISE EXCEPTION 'resolve handoff'; END IF;
   PERFORM set_config('role','none',true);
   -- 604 confirmed-only: o3 posted nothing while disputed, so confirm its
-  -- payment now — the trigger posts merchant 3% of 40 = 1.20 + driver 7%
-  -- of 10 = 0.70 — and the owner reversal below has rows to reverse.
+  -- payment now — the trigger posts merchant 3% of 40 = 1.20 only
+  -- (749: driver leg removed) — and the owner reversal below has rows
+  -- to reverse.
   UPDATE public.order_direct_payments SET state = 'confirmed' WHERE order_id = o3;
   SELECT balance INTO b FROM public.merchant_commission_accounts WHERE merchant_id = m1;
   PERFORM set_config('role','authenticated',true);

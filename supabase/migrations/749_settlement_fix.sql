@@ -1441,6 +1441,11 @@ CREATE TABLE IF NOT EXISTS public.driver_tips_ledger (
 );
 CREATE INDEX IF NOT EXISTS driver_tips_ledger_driver_idx
   ON public.driver_tips_ledger (driver_id, created_at DESC);
+-- 749 fix round: one tip per (order, source). Without this a caller can
+-- repeat the same tip on the same order and inflate the captain's balance.
+CREATE UNIQUE INDEX IF NOT EXISTS driver_tips_ledger_one_per_source_uidx
+  ON public.driver_tips_ledger (order_id, source)
+  WHERE order_id IS NOT NULL;
 REVOKE ALL ON TABLE public.driver_tips_ledger FROM PUBLIC, anon, authenticated;
 ALTER TABLE public.driver_tips_ledger ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS driver_tips_read_own ON public.driver_tips_ledger;
@@ -1454,7 +1459,7 @@ CREATE OR REPLACE FUNCTION public.driver_record_tip(p_order_id uuid, p_amount nu
  RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
 AS $function$
-DECLARE v_d uuid; v_bal numeric;
+DECLARE v_d uuid; v_bal numeric; v_cust uuid;
 BEGIN
   IF auth.uid() IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'UNAUTHENTICATED'); END IF;
   IF p_amount IS NULL OR p_amount <= 0 OR p_amount > 1000000 THEN
@@ -1466,13 +1471,15 @@ BEGIN
   -- The caller is the customer (p_source='customer') or the merchant
   -- (p_source='merchant'); the captain is resolved from the order.
   IF p_order_id IS NOT NULL THEN
-    SELECT driver_id INTO v_d FROM public.orders WHERE id = p_order_id;
+    SELECT driver_id, user_id INTO v_d, v_cust FROM public.orders WHERE id = p_order_id;
     IF v_d IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND'); END IF;
     IF p_source = 'customer' THEN
-      -- The customer user-id column on orders is not in the reference files
-      -- (Gate 1 confirms customer_id vs user_id), so the payer check is
-      -- app-side here; the server records the tip as given. See A9.
-      NULL;
+      -- 749 fix round: the payer must be the order's customer. orders.user_id
+      -- is the customer column (000_baseline orders DDL). The old body did
+      -- nothing here, so any signed-in user could tip any order.
+      IF v_cust IS DISTINCT FROM auth.uid() THEN
+        RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN');
+      END IF;
     ELSIF NOT EXISTS (SELECT 1 FROM public.merchants m WHERE m.id = (SELECT merchant_id FROM public.orders WHERE id = p_order_id) AND m.owner_user_id = auth.uid()) THEN
       RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN');
     END IF;
@@ -1586,6 +1593,16 @@ BEGIN
   v_dr := public._resolve_commission_rate('driver', p_driver, public._driver_region(p_driver));
   v_dc := round(p_goods_total * v_dr / 100, 2);
   PERFORM public._dwallet_post(p_driver, 'commission', -v_dc, p_order, 'remittance QR scan', NULL);
+  -- 749 fix round: record the captain leg too. Before this the captain was
+  -- debited but no platform_commissions row existed (the old order_driver row
+  -- left with the 5% leg), so captain commission was invisible to reporting.
+  INSERT INTO public.platform_commissions
+    (member_id, reference_type, reference_id, gross_amount, commission_rate,
+     commission_amount, net_amount, currency, status, fulfilled_at)
+  VALUES ((SELECT user_id FROM public.drivers WHERE id = p_driver),
+          'order_driver', p_order, p_goods_total, v_dr,
+          v_dc, p_goods_total - v_dc, 'EGP', 'settled', now())
+  ON CONFLICT (reference_type, reference_id) DO NOTHING;
   -- The direct-payments row, when it exists, is only confirmed (state
   -- machine) — it never gates the money (owner model 12:19).
   IF EXISTS (SELECT 1 FROM public.order_direct_payments WHERE order_id = p_order) THEN
@@ -1676,7 +1693,7 @@ DECLARE
   v_short_total numeric := 0; v_consumed_total numeric := 0; v_excess_total numeric := 0;
   ob RECORD; v_cash numeric; v_short numeric; v_consumed numeric; v_excess numeric;
   v_ins jsonb; v_ins_off boolean;
-  v_comm jsonb; v_mc_total numeric := 0;
+  v_comm jsonb; v_mc_total numeric := 0; v_dc_total numeric := 0;
 BEGIN
   IF auth.uid() IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'UNAUTHENTICATED'); END IF;
   SELECT id, user_id INTO v_d, v_d_user FROM public.drivers WHERE user_id = auth.uid();
@@ -1750,6 +1767,7 @@ BEGIN
       -- merchant_commission, never assume it.
       v_comm := public._749_post_remittance_commissions(v_d, v_m, ob.order_id, ob.amount);
       v_mc_total := v_mc_total + COALESCE((v_comm->>'merchant_commission')::numeric, 0);
+      v_dc_total := v_dc_total + COALESCE((v_comm->>'driver_commission')::numeric, 0);
     END IF;
   END LOOP;
 
@@ -1757,7 +1775,7 @@ BEGIN
   INSERT INTO public.notifications (user_id, title, body, type, data, send_push)
   VALUES (v_m_user, 'استلمت فلوسك من الكابتن',
           'استلمت ' || (tok.amount + v_consumed_total)::text || ' جنيه من الكابتن' ||
-          CASE WHEN v_mc_total > 0 THEN ' — تم خصم 3% عمولة.' ELSE ' — لم يتم خصم عمولة.' END ||
+          CASE WHEN v_mc_total > 0 THEN ' — تم خصم عمولة ' || round(v_mc_total, 2)::text || ' جنيه.' ELSE ' — لم يتم خصم عمولة.' END ||
           CASE WHEN v_excess_total > 0 THEN CASE WHEN v_ins_off THEN ' النقص (' || v_excess_total::text || ' جنيه) عليك — ميزة التأمين مغلقة حالياً والتاجر مش مغطى بالتأمين.' ELSE ' النقص اللي فوق تأمين الكابتن (' || v_excess_total::text || ' جنيه) عليك — انت وافقت على الكابتن بعد التنبيهين.' END ELSE '' END,
           'remittance_received', jsonb_build_object('driver_id', v_d, 'settled_total', v_settled, 'merchant_borne_excess', v_excess_total), true);
   -- The captain's 7% claim stays unconditional (Q2): the driver leg posts
@@ -1766,7 +1784,7 @@ BEGIN
   -- occur here) — the claim is always true, unlike the merchant leg.
   INSERT INTO public.notifications (user_id, title, body, type, data, send_push)
   VALUES (v_d_user, 'سلّمت الفلوس للتاجر',
-          'سلّمت الفلوس للتاجر — تم خصم 7% عمولة — محفظة التأمين اتشحنت تاني.',
+          'سلّمت الفلوس للتاجر — تم خصم عمولة ' || round(v_dc_total, 2)::text || ' جنيه — محفظة التأمين اتشحنت تاني.',
           'remittance_delivered', jsonb_build_object('merchant_id', v_m, 'settled_total', v_settled), true);
   SELECT jsonb_build_object('ok', true, 'settled_total', v_settled,
     'cash_received', tok.amount, 'shortfall_from_insurance', v_short_total,

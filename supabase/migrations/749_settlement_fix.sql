@@ -3019,19 +3019,33 @@ END $p_ride$;
 DO $p_dir$
 DECLARE
   v_def text; v_new text;
-  v_a1 constant text := $q$  v_m := round(COALESCE(o.subtotal, 0) * s.merchant_commission_pct / 100, 2);$q$;
+  v_a1 constant text := $q$  v_m_rate := public.get_commission_rate('merchant', 'direct_payment', v_merchant_owner);$q$;
   v_r1 constant text := $q$  -- 749: the merchant rate is the RESOLVED three-level rate (§4f), never
-  -- the settings column (the column seeds the platform row at migration time).
-  v_m := round(COALESCE(o.subtotal, 0) * public._resolve_commission_rate('merchant', o.merchant_id, public._merchant_region(o.merchant_id)) / 100, 2);$q$;
+  -- the 590 single source (get_commission_rate seeds the platform row only).
+  v_m_rate := public._resolve_commission_rate('merchant', o.merchant_id, public._merchant_region(o.merchant_id));$q$;
   v_a2 constant text := $q$  IF o.driver_id IS NOT NULL THEN
     SELECT q.fee INTO v_base FROM public.order_delivery_quotes q WHERE q.order_id = p_order_id AND q.status = 'accepted';
     v_base := COALESCE(v_base, o.delivery_fee, 0);
-    v_d := round(v_base * s.delivery_commission_pct / 100, 2);
+    SELECT user_id INTO v_driver_uid FROM public.drivers WHERE id = o.driver_id;
+    v_d_rate := public.get_commission_rate('driver', NULL, v_driver_uid);
+    IF v_d_rate IS NULL THEN
+      RAISE EXCEPTION 'COMMISSION_RATE_MISSING driver/% USING ERRCODE = ''P0001''', v_driver_uid;
+    END IF;
+    v_d := round(v_base * v_d_rate / 100, 2);
     PERFORM public._mwallet_post(o.merchant_id, 'delivery_commission', -v_d, p_order_id, 'order delivered', NULL);
+    -- 616 N4: driver leg of the direct order, mirroring settlement's
+    -- 'order_driver' row (gross = delivery fee / accepted quote).
+    INSERT INTO public.platform_commissions
+      (member_id, reference_type, reference_id, gross_amount, commission_rate,
+       commission_amount, net_amount, currency, status, fulfilled_at)
+    VALUES (v_driver_uid, 'order_driver', p_order_id, v_base, v_d_rate,
+            v_d, v_base - v_d, 'EGP', 'settled', now())
+    ON CONFLICT (reference_type, reference_id) DO NOTHING;
   END IF;$q$;
   v_r2 constant text := $q$  -- 749: the 5% delivery-quote leg is REMOVED (Q-5 DECIDED 00:15 EET).
   -- The merchant pays the resolved merchant rate (default 3% at the
-  -- platform level) on the subtotal ONLY.$q$;
+  -- platform level) on the subtotal ONLY. The 616 N4 driver 'order_driver'
+  -- accounting row goes with the leg (it mirrored the removed debit).$q$;
 BEGIN
   v_def := pg_get_functiondef('public._direct_commission_post(uuid)'::regprocedure);
   IF position('749: the merchant rate is the RESOLVED three-level rate' in v_def) > 0 THEN

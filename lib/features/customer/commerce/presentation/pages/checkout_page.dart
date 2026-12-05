@@ -562,8 +562,7 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
                                 ),
                               ),
                               TextButton(
-                                onPressed: () =>
-                                    context.push('/wallet/topup'),
+                                onPressed: () => context.push('/wallet/topup'),
                                 child: Text(l10n.topUp),
                               ),
                             ],

@@ -150,6 +150,7 @@ BEGIN
      'national_id',COALESCE((SELECT jsonb_agg(o.id) FROM public.drivers o WHERE o.id<>d.id AND d.national_id_number IS NOT NULL AND o.national_id_number=d.national_id_number),'[]'::jsonb)),
   'documents',COALESCE((SELECT jsonb_agg(jsonb_build_object('doc_type',x.doc_type,'status',x.status,'file_url',x.file_url,'bucket',x.storage_bucket,'expires_at',x.expires_at) ORDER BY x.created_at)
      FROM public.driver_documents x WHERE x.driver_id=p_driver_id),'[]'::jsonb),
+  'missing_documents',public.driver_missing_documents_790(p_driver_id),
   'ready_to_approve',public.driver_approval_documents_ready(p_driver_id) AND d.national_id_number IS NOT NULL);
 END; $function$;
 

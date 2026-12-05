@@ -62,7 +62,7 @@ void main() {
   ) async {
     final out = <String?>[];
     await _open(tester, _region(), out);
-    await tester.tap(find.text('Self + descendants'));
+    await tester.tap(find.text('This region and everything below it'));
     await tester.pumpAndSettle();
     expect(
       find.text('This admin will see every region, not just this one.'),
@@ -77,7 +77,7 @@ void main() {
   testWidgets('root + self shows no every-region warning', (tester) async {
     final out = <String?>[];
     await _open(tester, _region(), out);
-    await tester.tap(find.text('Self only'));
+    await tester.tap(find.text('This region only'));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('adminScopeRootWarning')), findsNothing);
     expect(find.text('Give access to every region'), findsNothing);
@@ -91,7 +91,7 @@ void main() {
   ) async {
     final out = <String?>[];
     await _open(tester, _region(parent: 'p'), out);
-    await tester.tap(find.text('Self + descendants'));
+    await tester.tap(find.text('This region and everything below it'));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('adminScopeRootWarning')), findsNothing);
     await tester.tap(find.byKey(const Key('adminScopeConfirm')));

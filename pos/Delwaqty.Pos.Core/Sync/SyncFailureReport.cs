@@ -71,6 +71,23 @@ namespace Delwaqty.Pos.Core.Sync
             catch { /* diagnostics only */ }
         }
 
+        /// <summary>
+        /// One dated line per catalogue event (858: a full pull removed products, or came
+        /// back empty and removed nothing), in the same log, so a support question months
+        /// later has the product names. Never throws.
+        /// </summary>
+        public static void AppendNote(string dir, string note, DateTimeOffset nowUtc)
+        {
+            if (string.IsNullOrEmpty(note) || string.IsNullOrEmpty(dir)) return;
+            try
+            {
+                File.AppendAllText(Path.Combine(dir, LogFileName),
+                    nowUtc.ToString("o") + " catalog " + note.Replace('\n', ' ').Replace('\r', ' ') + "\n",
+                    new UTF8Encoding(false));
+            }
+            catch { /* diagnostics only */ }
+        }
+
         private static string Trim(string s, int max)
         {
             return s.Length <= max ? s : s.Substring(0, max);

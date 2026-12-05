@@ -113,6 +113,22 @@ namespace Delwaqty.Pos.Core.Sales
             }
         }
 
+        /// <summary>
+        /// Put a sale back to completed (856). The till marks a void locally the
+        /// moment the cashier does it; when the server then refuses that void for
+        /// good (the sale has a return), the screen must agree with the server
+        /// instead of showing a sale as cancelled that the books still carry.
+        /// </summary>
+        public void MarkUnvoided(string opId)
+        {
+            using (var cmd = Cmd())
+            {
+                cmd.CommandText = "UPDATE local_sales SET status = 'completed' WHERE op_id = $id;";
+                cmd.Parameters.AddWithValue("$id", opId);
+                cmd.ExecuteNonQuery();
+            }
+        }
+
         /// <summary>Take the server-approved total for a sale: the server may
         /// have clamped the discount or repriced lines, and the journal must
         /// follow the server, not the till.</summary>

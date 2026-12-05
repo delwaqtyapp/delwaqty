@@ -1,0 +1,187 @@
+-- Rollback for 770: a POS sale stops charging the merchant commission wallet,
+-- and a void stops crediting it back.
+--
+-- WARNING - read before running. This reopens the defect 770 fixes: a till sale
+-- records its commission in platform_commissions and the merchant's wallet does
+-- not move, so a merchant can sell all day and owe commission that is never
+-- collected. Charges and credits already made are NOT undone: the ledger rows
+-- are real money movements and the evidence for them, and reversing them from a
+-- rollback would be a second, silent set of postings. If a merchant must be
+-- refunded, that is a deliberate owner action, not a side effect of this file.
+--
+-- Run this BEFORE 749's rollback: 749's P-MWALLET2 patch looks _mwallet_post up
+-- by the 6-argument signature, which this restores, so 749 can be rolled back
+-- afterwards. In the other order 749's rollback cannot find what it wants.
+--
+-- What it keeps, and why:
+--  * merchant_commission_ledger.pos_sale_id and the rows that carry it. The
+--    column is how those rows say which sale they belong to; dropping it would
+--    leave charged money with no link to the till sale that caused it. It is
+--    inert once the triggers are gone.
+--  * The reference check stays WIDE (order OR sale key) when any till-keyed row
+--    exists. The pre-770 rule ("a commission row must carry an order") would
+--    reject every one of those rows, and a CHECK cannot be added over data that
+--    violates it - the rollback would fail halfway. With no such rows, the old
+--    rule is put back exactly.
+--
+-- What it removes: the two triggers on platform_commissions, their functions,
+-- the (pos_sale_id, kind) unique index, the sale key on _mwallet_post (back to
+-- the 6-argument signature, exactly one function again), and the late-pricing
+-- patch on admin_backfill_missing_commissions.
+--
+-- No top-level BEGIN/COMMIT.
+
+-- ─── 1. the triggers first, so nothing posts while the functions go ──────
+DROP TRIGGER IF EXISTS platform_commissions_a_pos_debit ON public.platform_commissions;
+DROP TRIGGER IF EXISTS platform_commissions_a_pos_reverse ON public.platform_commissions;
+
+DROP FUNCTION IF EXISTS public._pos_commission_debit();
+DROP FUNCTION IF EXISTS public._pos_commission_reverse();
+
+-- ─── 2. _mwallet_post goes back to its single 6-argument shape ───────────
+-- The 7-argument body is the installed one with four edits; reversing them
+-- restores the body that 749 left, grace snapshot and all.
+DO $rb_mwallet$
+DECLARE
+  v_def text;
+  v_new text;
+  v_n   integer;
+  v_r1 constant text := $q$p_order uuid, p_reason text, p_actor uuid, p_pos_sale uuid DEFAULT NULL)$q$;
+  v_a1 constant text := $q$p_order uuid, p_reason text, p_actor uuid)$q$;
+  v_r2 constant text := $q$(merchant_id, kind, order_id, pos_sale_id, amount, balance_after, reason, actor_id)$q$;
+  v_a2 constant text := $q$(merchant_id, kind, order_id, amount, balance_after, reason, actor_id)$q$;
+  v_r3 constant text := $q$VALUES (p_merchant, p_kind, p_order, p_pos_sale, p_amount, v_new, p_reason, p_actor)$q$;
+  v_a3 constant text := $q$VALUES (p_merchant, p_kind, p_order, p_amount, v_new, p_reason, p_actor)$q$;
+  v_r4 constant text := $q$ON CONFLICT DO NOTHING$q$;
+  v_a4 constant text := $q$ON CONFLICT (order_id, kind) WHERE order_id IS NOT NULL DO NOTHING$q$;
+BEGIN
+  IF to_regprocedure('public._mwallet_post(uuid, text, numeric, uuid, text, uuid, uuid)') IS NULL THEN
+    RAISE NOTICE '770 rollback: _mwallet_post does not carry the sale key';
+    RETURN;
+  END IF;
+
+  v_def := pg_get_functiondef('public._mwallet_post(uuid, text, numeric, uuid, text, uuid, uuid)'::regprocedure);
+  v_new := v_def;
+
+  v_n := (length(v_new) - length(replace(v_new, v_r1, ''))) / length(v_r1);
+  IF v_n <> 1 THEN
+    RAISE EXCEPTION '770 rollback aborted: the _mwallet_post signature anchor is present % times, expected once', v_n;
+  END IF;
+  v_new := replace(v_new, v_r1, v_a1);
+
+  v_n := (length(v_new) - length(replace(v_new, v_r2, ''))) / length(v_r2);
+  IF v_n <> 1 THEN
+    RAISE EXCEPTION '770 rollback aborted: the ledger column anchor is present % times, expected once', v_n;
+  END IF;
+  v_new := replace(v_new, v_r2, v_a2);
+
+  v_n := (length(v_new) - length(replace(v_new, v_r3, ''))) / length(v_r3);
+  IF v_n <> 1 THEN
+    RAISE EXCEPTION '770 rollback aborted: the ledger values anchor is present % times, expected once', v_n;
+  END IF;
+  v_new := replace(v_new, v_r3, v_a3);
+
+  v_n := (length(v_new) - length(replace(v_new, v_r4, ''))) / length(v_r4);
+  IF v_n <> 1 THEN
+    RAISE EXCEPTION '770 rollback aborted: the conflict anchor is present % times, expected once', v_n;
+  END IF;
+  v_new := replace(v_new, v_r4, v_a4);
+
+  -- Create the 6-argument function first, then drop the 7-argument one: no
+  -- caller is ever without a _mwallet_post.
+  EXECUTE v_new;
+  REVOKE ALL ON FUNCTION public._mwallet_post(uuid, text, numeric, uuid, text, uuid)
+    FROM PUBLIC, anon, authenticated;
+  DROP FUNCTION public._mwallet_post(uuid, text, numeric, uuid, text, uuid, uuid);
+END
+$rb_mwallet$;
+
+-- ─── 3. the ledger key goes, the rows that carry it stay ─────────────────
+DROP INDEX IF EXISTS public.merchant_commission_ledger_pos_sale_kind_uidx;
+
+DO $rb_chk$
+DECLARE v_n bigint;
+BEGIN
+  SELECT count(*) INTO v_n FROM public.merchant_commission_ledger WHERE pos_sale_id IS NOT NULL;
+
+  ALTER TABLE public.merchant_commission_ledger
+    DROP CONSTRAINT IF EXISTS merchant_commission_ledger_reference_check;
+
+  IF v_n = 0 THEN
+    ALTER TABLE public.merchant_commission_ledger
+      ADD CONSTRAINT merchant_commission_ledger_reference_check
+      CHECK (kind IN ('topup', 'adjust') OR order_id IS NOT NULL);
+  ELSE
+    ALTER TABLE public.merchant_commission_ledger
+      ADD CONSTRAINT merchant_commission_ledger_reference_check
+      CHECK (kind IN ('topup', 'adjust')
+             OR order_id IS NOT NULL
+             OR pos_sale_id IS NOT NULL);
+    RAISE NOTICE '770 rollback: % ledger rows carry a till sale key, so the old "a commission needs an order" check would reject them; it stays wide on purpose', v_n;
+  END IF;
+END
+$rb_chk$;
+
+-- ─── 4. the backfill stops claiming the charge was priced late ───────────
+DO $rb_late$
+DECLARE
+  v_def text;
+  v_r1 constant text := $q$ -- 770: the same three-level resolver the delivery path uses (749), so a
+ -- governorate or per-merchant rule reaches a backfilled sale too.
+ v_rate := public._resolve_commission_rate('merchant', v_sale.merchant_id,
+ public._merchant_region(v_sale.merchant_id));$q$;
+  v_a1 constant text := $q$ v_rate := public.get_commission_rate('merchant', v_merchant.type, v_merchant.owner_user_id);$q$;
+  v_r2 constant text := $q$ jsonb_build_object('merchant_id', v_sale.merchant_id, 'total', v_sale.total_amount,
+ 'rate', v_rate, 'commission', v_comm,
+ 'priced_late', true, 'priced_at', now()),$q$;
+  v_a2 constant text := $q$ jsonb_build_object('merchant_id', v_sale.merchant_id, 'total', v_sale.total_amount,
+ 'rate', v_rate, 'commission', v_comm),$q$;
+BEGIN
+  v_def := pg_get_functiondef('public.admin_backfill_missing_commissions(uuid[])'::regprocedure);
+  IF position('priced_late' in v_def) = 0 THEN
+    RAISE NOTICE '770 rollback: the backfill does not carry the late-pricing record';
+    RETURN;
+  END IF;
+
+  IF (length(v_def) - length(replace(v_def, v_r1, ''))) / length(v_r1) <> 1 THEN
+    RAISE EXCEPTION '770 rollback aborted: the backfill rate anchor is not present exactly once (body drifted)';
+  END IF;
+  IF (length(v_def) - length(replace(v_def, v_r2, ''))) / length(v_r2) <> 1 THEN
+    RAISE EXCEPTION '770 rollback aborted: the backfill audit anchor is not present exactly once (body drifted)';
+  END IF;
+  v_def := replace(replace(v_def, v_r1, v_a1), v_r2, v_a2);
+  EXECUTE v_def;
+END
+$rb_late$;
+
+-- ─── 5. final state ──────────────────────────────────────────────────────
+DO $rb_final$
+BEGIN
+  IF to_regprocedure('public._pos_commission_debit()') IS NOT NULL
+     OR to_regprocedure('public._pos_commission_reverse()') IS NOT NULL THEN
+    RAISE EXCEPTION '770 rollback postcheck: a trigger function survived';
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_trigger
+              WHERE tgname IN ('platform_commissions_a_pos_debit','platform_commissions_a_pos_reverse')
+                AND NOT tgisinternal) THEN
+    RAISE EXCEPTION '770 rollback postcheck: a trigger survived';
+  END IF;
+  IF to_regprocedure('public._mwallet_post(uuid, text, numeric, uuid, text, uuid, uuid)') IS NOT NULL THEN
+    RAISE EXCEPTION '770 rollback postcheck: _mwallet_post still carries the sale key';
+  END IF;
+  IF to_regprocedure('public._mwallet_post(uuid, text, numeric, uuid, text, uuid)') IS NULL THEN
+    RAISE EXCEPTION '770 rollback postcheck: the 6-argument _mwallet_post is missing';
+  END IF;
+  IF to_regclass('public.merchant_commission_ledger_pos_sale_kind_uidx') IS NOT NULL THEN
+    RAISE EXCEPTION '770 rollback postcheck: the (pos_sale_id, kind) index survived';
+  END IF;
+  IF position('priced_late' in pg_get_functiondef('public.admin_backfill_missing_commissions(uuid[])'::regprocedure)) > 0 THEN
+    RAISE EXCEPTION '770 rollback postcheck: the backfill still records late pricing';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+                  WHERE table_schema = 'public' AND table_name = 'merchant_commission_ledger'
+                    AND column_name = 'pos_sale_id') THEN
+    RAISE EXCEPTION '770 rollback postcheck: the sale key column was dropped; the rows it keys are now unattributable';
+  END IF;
+END
+$rb_final$;

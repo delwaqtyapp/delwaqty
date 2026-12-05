@@ -2,7 +2,7 @@
 -- wallet, and a void gives it back. Synthetic fixtures only
 -- (@example.invalid), everything rolls back.
 BEGIN;
-SELECT plan(11);
+SELECT plan(15);
 
 SELECT lives_ok($setup$
 DO $do$
@@ -12,13 +12,13 @@ DECLARE
 BEGIN
   INSERT INTO auth.users(id,email) SELECT z, z::text||'@example.invalid' FROM unnest(ARRAY[mo,cw]) z;
   INSERT INTO public.users(id,email,full_name,role)
-  SELECT z, z::text||'@example.invalid','770 fixture','customer' FROM unnest(ARRAY[mo,cw]) z
-  ON CONFLICT(id) DO NOTHING;
+    SELECT z, z::text||'@example.invalid','770 fixture','customer' FROM unnest(ARRAY[mo,cw]) z
+    ON CONFLICT(id) DO NOTHING;
   INSERT INTO public.merchants(id,owner_user_id,name,type,status,is_open,latitude,longitude,delivery_fee)
-  VALUES (m1,mo,'770 till shop','grocery','active',true,0,0,15);
+    VALUES (m1,mo,'770 till shop','grocery','active',true,0,0,15);
   INSERT INTO public.pos_sales(id,merchant_id,cashier_user_id,items,subtotal,discount,total_amount,payment_method,idempotency_key)
-  VALUES (s1,m1,cw,'[]'::jsonb,100,0,100,'cash','770-op-1'),
-         (s2,m1,cw,'[]'::jsonb,40,0,40,'cash','770-op-2');
+    VALUES (s1,m1,cw,'[]'::jsonb,100,0,100,'cash','770-op-1'),
+           (s2,m1,cw,'[]'::jsonb,40,0,40,'cash','770-op-2');
   CREATE TEMP TABLE _770_fx (k text PRIMARY KEY, v uuid);
   INSERT INTO _770_fx VALUES ('mo',mo),('cw',cw),('m1',m1),('s1',s1),('s2',s2);
 END $do$;
@@ -62,7 +62,7 @@ DO $do$
 DECLARE m1 uuid := (SELECT v FROM _770_fx WHERE k='m1'); s1 uuid := (SELECT v FROM _770_fx WHERE k='s1');
   v_ret numeric; v_bal numeric; v_n int;
 BEGIN
-  v_ret := public._mwallet_post_pos(m1, 'commission', -3.00, s1, 'pos sale replay', NULL);
+  v_ret := public._mwallet_post(m1, 'commission', -3.00, NULL, 'pos sale replay', NULL, s1);
   IF v_ret IS NOT NULL THEN
     RAISE EXCEPTION '770: a replay posted again, returned %', v_ret;
   END IF;
@@ -81,7 +81,7 @@ $t2$, '770 a replayed posting for the same sale changes nothing');
 SELECT lives_ok($t3$
 DO $do$
 DECLARE m1 uuid := (SELECT v FROM _770_fx WHERE k='m1'); s1 uuid := (SELECT v FROM _770_fx WHERE k='s1');
-  mo uuid := (SELECT v FROM _770_fx WHERE k='mo'); v_err text;
+  mo uuid := (SELECT v FROM _770_fx WHERE k='mo');
 BEGIN
   BEGIN
     INSERT INTO public.platform_commissions
@@ -140,8 +140,6 @@ DO $do$
 DECLARE m1 uuid := (SELECT v FROM _770_fx WHERE k='m1'); s2 uuid := (SELECT v FROM _770_fx WHERE k='s2');
   mo uuid := (SELECT v FROM _770_fx WHERE k='mo'); v_bal numeric; v_n int;
 BEGIN
-  -- a sale voided before 770, or one that had no rate: the commission row
-  -- is already 'reversed' when it lands, so nothing was ever taken.
   INSERT INTO public.platform_commissions
     (member_id, reference_type, reference_id, gross_amount, commission_rate,
      commission_amount, net_amount, currency, status)
@@ -174,7 +172,7 @@ BEGIN
 END $do$;
 $t7$, '770 order commission rows are left to the delivery path');
 
--- t8: the shared posting core still behaves for order-keyed posts
+-- t8: the shared posting still behaves for order-keyed posts
 SELECT lives_ok($t8$
 DO $do$
 DECLARE m1 uuid := (SELECT v FROM _770_fx WHERE k='m1'); o uuid := gen_random_uuid();
@@ -206,7 +204,7 @@ DECLARE m1 uuid := (SELECT v FROM _770_fx WHERE k='m1'); mo uuid := (SELECT v FR
   s3 uuid := gen_random_uuid(); v_bal numeric; v_n int;
 BEGIN
   INSERT INTO public.pos_sales(id,merchant_id,cashier_user_id,items,subtotal,discount,total_amount,payment_method,idempotency_key)
-  VALUES (s3,m1,(SELECT v FROM _770_fx WHERE k='cw'),'[]'::jsonb,10,0,10,'cash','770-op-3');
+    VALUES (s3,m1,(SELECT v FROM _770_fx WHERE k='cw'),'[]'::jsonb,10,0,10,'cash','770-op-3');
   INSERT INTO public.platform_commissions
     (member_id, reference_type, reference_id, gross_amount, commission_rate,
      commission_amount, net_amount, currency, status)
@@ -232,9 +230,9 @@ DECLARE m1 uuid := (SELECT v FROM _770_fx WHERE k='m1'); mo uuid := (SELECT v FR
 BEGIN
   INSERT INTO public.pos_sales(id,merchant_id,cashier_user_id,items,subtotal,discount,
                                total_amount,payment_method,idempotency_key,status,created_at)
-  VALUES (s4,m1,cw,'[]'::jsonb,40,0,40,'cash','770-op-late','completed', now() - interval '3 days');
+    VALUES (s4,m1,cw,'[]'::jsonb,40,0,40,'cash','770-op-late','completed', now() - interval '3 days');
   INSERT INTO public.audit_log(action, resource, resource_id, reason)
-  VALUES ('COMMISSION_MISSING','pos_sale', s4::text, 'no rule at sale time');
+    VALUES ('COMMISSION_MISSING','pos_sale', s4::text, 'no rule at sale time');
 
   UPDATE public.users SET role = 'owner' WHERE id = mo;
   PERFORM set_config('request.jwt.claim.sub', mo::text, true);
@@ -256,7 +254,8 @@ BEGIN
   IF v_n <> 1 THEN
     RAISE EXCEPTION '770: the late commission wrote % ledger rows, expected 1', v_n;
   END IF;
-  IF v_reason NOT LIKE '%priced late%' OR v_reason NOT LIKE '%' || to_char(now() - interval '3 days','YYYY-MM-DD') || '%' THEN
+  IF v_reason NOT LIKE '%priced late%'
+     OR v_reason NOT LIKE '%' || to_char(now() - interval '3 days','YYYY-MM-DD') || '%' THEN
     RAISE EXCEPTION '770: the ledger reason does not explain the late charge: %', v_reason;
   END IF;
 
@@ -268,6 +267,108 @@ BEGIN
   END IF;
 END $do$;
 $t10$, '770 a commission priced after the sale records why it appeared');
+
+-- t11: every existing 6-argument caller still reaches the one posting function
+SELECT lives_ok($t11$
+DO $do$
+DECLARE m1 uuid := (SELECT v FROM _770_fx WHERE k='m1'); o uuid := gen_random_uuid();
+  v_bal_before numeric; v_bal_after numeric; v_ret numeric;
+  r public.merchant_commission_ledger%ROWTYPE;
+BEGIN
+  SELECT balance INTO v_bal_before FROM public.merchant_commission_accounts WHERE merchant_id = m1;
+
+  v_ret := public._mwallet_post(m1, 'adjust', -2.00, o, 'six-argument caller', NULL);
+  IF v_ret IS DISTINCT FROM v_bal_before - 2.00 THEN
+    RAISE EXCEPTION '770: a 6-argument call returned %, expected %', v_ret, v_bal_before - 2.00;
+  END IF;
+
+  SELECT balance INTO v_bal_after FROM public.merchant_commission_accounts WHERE merchant_id = m1;
+  IF v_bal_after IS DISTINCT FROM v_bal_before - 2.00 THEN
+    RAISE EXCEPTION '770: a 6-argument call moved the balance to %, expected %', v_bal_after, v_bal_before - 2.00;
+  END IF;
+
+  SELECT * INTO r FROM public.merchant_commission_ledger
+   WHERE order_id = o AND kind = 'adjust';
+  IF r.id IS NULL OR r.pos_sale_id IS NOT NULL THEN
+    RAISE EXCEPTION '770: the 6-argument ledger row is wrong: %', r;
+  END IF;
+END $do$;
+$t11$, '770 a 6-argument call still posts through the single _mwallet_post');
+
+-- t12: a void credits what the ledger took, not the row's current figure
+SELECT lives_ok($t12$
+DO $do$
+DECLARE m1 uuid := (SELECT v FROM _770_fx WHERE k='m1'); mo uuid := (SELECT v FROM _770_fx WHERE k='mo');
+  cw uuid := (SELECT v FROM _770_fx WHERE k='cw');
+  s5 uuid := gen_random_uuid(); v_before numeric; v_after numeric; v_amt numeric; v_n int;
+BEGIN
+  INSERT INTO public.pos_sales(id,merchant_id,cashier_user_id,items,subtotal,discount,
+                               total_amount,payment_method,idempotency_key)
+    VALUES (s5,m1,cw,'[]'::jsonb,100,0,100,'cash','770-op-5');
+  SELECT balance INTO v_before FROM public.merchant_commission_accounts WHERE merchant_id = m1;
+
+  INSERT INTO public.platform_commissions
+    (member_id, reference_type, reference_id, gross_amount, commission_rate,
+     commission_amount, net_amount, currency, status)
+  VALUES (mo, 'pos_sale', s5, 100, 3, 3.00, 97.00, 'EGP', 'computed');
+
+  -- the row is corrected after it was charged: 3.00 was taken, 5.00 is now
+  -- what it says
+  UPDATE public.platform_commissions SET commission_amount = 5.00
+   WHERE reference_type = 'pos_sale' AND reference_id = s5;
+
+  UPDATE public.platform_commissions SET status = 'reversed'
+   WHERE reference_type = 'pos_sale' AND reference_id = s5;
+
+  SELECT balance INTO v_after FROM public.merchant_commission_accounts WHERE merchant_id = m1;
+  IF v_after IS DISTINCT FROM v_before THEN
+    RAISE EXCEPTION '770: after debit and void the balance is %, expected %', v_after, v_before;
+  END IF;
+
+  SELECT count(*), max(amount) INTO v_n, v_amt FROM public.merchant_commission_ledger
+   WHERE pos_sale_id = s5 AND kind = 'commission_reversal';
+  IF v_n <> 1 OR v_amt <> 3.00 THEN
+    RAISE EXCEPTION '770: the reversal credited % rows / %, expected 1 row of 3.00 (what was charged)', v_n, v_amt;
+  END IF;
+END $do$;
+$t12$, '770 voiding credits what the ledger charged, not the commission row''s current figure');
+
+-- t13: 749's grace snapshot survives the wallet rewrite
+SELECT lives_ok($t13$
+DO $do$
+DECLARE v_def text;
+BEGIN
+  v_def := pg_get_functiondef('public._mwallet_post(uuid, text, numeric, uuid, text, uuid, uuid)'::regprocedure);
+  IF EXISTS (SELECT 1 FROM information_schema.columns
+              WHERE table_schema = 'public' AND table_name = 'merchant_commission_accounts'
+                AND column_name = 'grace_hours_at_start') THEN
+    IF position('grace_hours_at_start' in v_def) = 0 THEN
+      RAISE EXCEPTION '770: _mwallet_post no longer snapshots the grace hours 749 added';
+    END IF;
+  ELSE
+    RAISE NOTICE '770: 749 is not applied here, so there is no grace snapshot to protect';
+  END IF;
+END $do$;
+$t13$, '770 the grace snapshot 749 adds survives the wallet rewrite');
+
+-- t14: exactly one _mwallet_post, and it is the one carrying the sale key
+SELECT lives_ok($t14$
+DO $do$
+DECLARE v_n int;
+BEGIN
+  SELECT count(*) INTO v_n FROM pg_proc
+   WHERE pronamespace = 'public'::regnamespace AND proname = '_mwallet_post';
+  IF v_n <> 1 THEN
+    RAISE EXCEPTION '770: % functions named _mwallet_post exist, expected 1', v_n;
+  END IF;
+  IF to_regprocedure('public._mwallet_post(uuid, text, numeric, uuid, text, uuid)') IS NOT NULL THEN
+    RAISE EXCEPTION '770: the 6-argument _mwallet_post still exists';
+  END IF;
+  IF to_regprocedure('public._mwallet_post(uuid, text, numeric, uuid, text, uuid, uuid)') IS NULL THEN
+    RAISE EXCEPTION '770: the 7-argument _mwallet_post is missing';
+  END IF;
+END $do$;
+$t14$, '770 there is exactly one _mwallet_post and it carries the sale key');
 
 SELECT * FROM finish();
 ROLLBACK;

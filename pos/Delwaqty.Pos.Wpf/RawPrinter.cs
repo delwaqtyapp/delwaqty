@@ -19,13 +19,16 @@ namespace Delwaqty.Pos.Wpf
             public IntPtr pDataType;
         }
 
-        [DllImport("winspool.drv", EntryPoint = "OpenPrinterA", SetLastError = true, CharSet = CharSet.Ansi)]
+        // Unicode entry points on purpose: a queue name in Arabic must not be
+        // converted through the system ANSI code page (it would open the wrong
+        // queue or fail with 1801). The printer names in these shops are Arabic.
+        [DllImport("winspool.drv", EntryPoint = "OpenPrinterW", SetLastError = true, CharSet = CharSet.Unicode)]
         private static extern bool OpenPrinter(string src, out IntPtr hPrinter, IntPtr pd);
 
         [DllImport("winspool.drv", EntryPoint = "ClosePrinter", SetLastError = true)]
         private static extern bool ClosePrinter(IntPtr hPrinter);
 
-        [DllImport("winspool.drv", EntryPoint = "StartDocPrinterA", SetLastError = true, CharSet = CharSet.Ansi)]
+        [DllImport("winspool.drv", EntryPoint = "StartDocPrinterW", SetLastError = true, CharSet = CharSet.Unicode)]
         private static extern bool StartDocPrinter(IntPtr hPrinter, int level, ref DocInfoA di);
 
         [DllImport("winspool.drv", EntryPoint = "EndDocPrinter", SetLastError = true)]
@@ -59,8 +62,8 @@ namespace Delwaqty.Pos.Wpf
                     error = "OpenPrinter " + Marshal.GetLastWin32Error();
                     return false;
                 }
-                docName = Marshal.StringToHGlobalAnsi("Delwaqty drawer");
-                dataType = Marshal.StringToHGlobalAnsi("RAW");
+                docName = Marshal.StringToHGlobalUni("Delwaqty drawer");
+                dataType = Marshal.StringToHGlobalUni("RAW");
                 var di = new DocInfoA { pDocName = docName, pOutputFile = IntPtr.Zero, pDataType = dataType };
                 if (!StartDocPrinter(h, 1, ref di))
                 {
@@ -82,7 +85,13 @@ namespace Delwaqty.Pos.Wpf
                     return false;
                 }
                 EndPagePrinter(h);
-                EndDocPrinter(h);
+                // EndDocPrinter submits the spool document. Its answer is the only
+                // proof the pulse left the queue, so a failure here is a failure.
+                if (!EndDocPrinter(h))
+                {
+                    error = "EndDocPrinter " + Marshal.GetLastWin32Error();
+                    return false;
+                }
                 docOpen = false;
                 return true;
             }

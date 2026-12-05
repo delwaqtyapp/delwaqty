@@ -517,10 +517,11 @@ namespace Delwaqty.Pos.Wpf
             var header = Delwaqty.Pos.Core.Sales.ReceiptHeader.Resolve(
                 Delwaqty.Pos.Core.Sales.ReceiptProfile.Load(dataDir)?.LogoMode,
                 System.IO.File.Exists(logoFile));
-            // The drawer opens once the sale is on the books, and before the receipt
-            // window: a kick is not worth delaying the paper, and a failure only warns.
-            PulseDrawerAfterSale();
             new ReceiptWindow(receipt, phone, logoFile, header) { Owner = this }.ShowDialog();
+            // The drawer opens once the sale is on the books, AFTER the receipt: the
+            // paper is what the customer is waiting for, and the pulse blocks in the
+            // spooler. A failure only warns; it never blocks anything.
+            PulseDrawerAfterSale();
         }
 
         /// <summary>The app owns the staff switch; the sale path reads it for the paper.</summary>
@@ -1114,16 +1115,27 @@ namespace Delwaqty.Pos.Wpf
         // itself in a shop that never asked for it is worse than one that never does.
         // A failure is a yellow line, never a dialog: the sale is already recorded and
         // nothing at the till may wait on the drawer.
-        private void PulseDrawerAfterSale()
+        // Runs AFTER the receipt has been shown, and off the dispatcher: the spooler
+        // calls block, and a print queue that hangs must never hold the till or delay
+        // the paper the customer is waiting for.
+        private async void PulseDrawerAfterSale()
         {
-            var error = Drawer.TryPulse(_drawer);
-            if (error == null)
+            var settings = _drawer;
+            if (settings == null || !settings.Enabled) return;
+            string error;
+            try
             {
-                if (_drawer != null && _drawer.Enabled) HideDrawerWarning();
-                return;
+                error = await System.Threading.Tasks.Task.Run(() => Drawer.TryPulse(settings));
             }
+            catch (Exception ex)
+            {
+                error = ex.Message;
+            }
+            // Every enabled attempt is in the log, success included: the drawer is
+            // cash access, and a shop asking "did it open?" deserves a record.
             Delwaqty.Pos.Core.Drawer.DrawerLog.Append(_dataDir, DateTimeOffset.Now, "sale", null, error);
-            ShowDrawerWarning(error);
+            if (error == null) HideDrawerWarning();
+            else ShowDrawerWarning(error);
         }
 
         private void ShowDrawerWarning(string text)
@@ -1137,6 +1149,13 @@ namespace Delwaqty.Pos.Wpf
             DrawerWarningBar.Visibility = Visibility.Collapsed;
         }
 
+        // STAFF ARE NOT WIRED INTO THE TILL YET (the staff sign-in / switch-staff UI and
+        // the device-registered sale path are not shipped). Every drawer action here -
+        // the settings, the manual open - therefore runs under the owner session and is
+        // owner-only by construction, not by a check. That is a gap, not a permissions
+        // design: before staff can sign in at the till, a can_open_drawer permission must
+        // exist end to end (staff row, device, permission flag) and gate both the manual
+        // open and the automatic kick. Do NOT "fix" this by opening it to a staff role.
         /// <summary>
         /// A manual open with no sale behind it. Cash-drawer access without a sale is
         /// exactly what a shop needs a trace of, so a reason is required and the line
@@ -1157,8 +1176,12 @@ namespace Delwaqty.Pos.Wpf
                 StatusText.Text = "لم يُفتح الدرج: لازم تكتب سبب الفتح.";
                 return;
             }
+            // The reason goes down BEFORE the pulse: if the send blocks or the process
+            // dies, the record that the drawer was opened by hand still exists.
+            Delwaqty.Pos.Core.Drawer.DrawerLog.Append(_dataDir, DateTimeOffset.Now, "no_sale", reason, null);
             var error = Drawer.TryPulse(_drawer);
-            Delwaqty.Pos.Core.Drawer.DrawerLog.Append(_dataDir, DateTimeOffset.Now, "no_sale", reason, error);
+            if (error != null)
+                Delwaqty.Pos.Core.Drawer.DrawerLog.Append(_dataDir, DateTimeOffset.Now, "no_sale", reason, error);
             if (error != null) { ShowDrawerWarning(error); return; }
             HideDrawerWarning();
             StatusText.Text = "فُتح الدرج بدون بيع — السبب: " + reason;

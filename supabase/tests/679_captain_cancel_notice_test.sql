@@ -68,12 +68,18 @@ BEGIN
     RAISE EXCEPTION '679: driver cancel must redispatch, got %', a;
   END IF;
 
-  -- A: the customer got the captain-cancelled notice, in Arabic.
+  -- A: the customer got the captain-cancelled notice, in Arabic. Read it as the
+  -- customer: notifications is under RLS and a user sees only his own rows, so a
+  -- read as the driver finds nothing whatever the RPC did. That the customer can
+  -- see this notice at all is part of what 679 has to prove.
+  PERFORM pg_temp.as_user(c);
   SELECT title, body INTO v_title, v_body FROM public.notifications
     WHERE user_id = c AND idempotency_key = 'driver-cancel-' || r::text;
   IF v_title IS NULL THEN RAISE EXCEPTION '679 A: no driver-cancel notice for the customer'; END IF;
   IF v_title NOT LIKE '%الكابتن%' THEN RAISE EXCEPTION '679 A: notice must name the captain, got %', v_title; END IF;
   IF v_body NOT LIKE '%لم يتلغ%' THEN RAISE EXCEPTION '679 A: notice must say the order was not cancelled, got %', v_body; END IF;
+
+  PERFORM set_config('role', 'postgres', true);
 
   -- B: the order is alive (not cancelled) and no order-cancelled notice exists.
   IF (SELECT status FROM public.orders WHERE id = o) = 'cancelled' THEN

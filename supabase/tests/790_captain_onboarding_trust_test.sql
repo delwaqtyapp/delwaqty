@@ -652,6 +652,15 @@ BEGIN
  ASSERT a->>'reason'='IDENTITY_NOT_REVIEWED','15a: approval of an unreviewed ID is refused: '||a::text;
  a:=public.admin_review_driver_identity(p,true,'29001012345606',NULL);
  ASSERT a->>'success'='true','15a: owner reviews the ID: '||a::text;
+ -- 791 requires a confirmed licence and registration expiry before approval.
+ -- This branch does not carry 791, so date the rows through 791's own admin
+ -- RPC only where it exists. With 791 applied the approval below is refused
+ -- without this (EXPIRY_REQUIRED), and with it the assertion still proves
+ -- what it always meant: approval after the ID review succeeds.
+ IF to_regprocedure('public.admin_set_driver_document_expiry(uuid,text,date)') IS NOT NULL THEN
+  PERFORM public.admin_set_driver_document_expiry(p,'driving_license',current_date+365);
+  PERFORM public.admin_set_driver_document_expiry(p,'vehicle_registration',current_date+365);
+ END IF;
  a:=public.review_driver_application(p,true,NULL);
  ASSERT a->>'success'='true','15a: approval after the review: '||a::text;
  PERFORM set_config('role','none',true);

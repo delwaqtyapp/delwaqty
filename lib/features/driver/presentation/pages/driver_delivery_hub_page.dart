@@ -1083,6 +1083,35 @@ class _CapabilitiesBottomSheetState
       ref.invalidate(driverCapabilitiesProvider(widget.driverId));
       navigator.pop();
     } catch (e) {
+      if (!mounted) return;
+      if (isOffersOnHoldError(e)) {
+        // Offers stay off until the captain fixes the two things he controls:
+        // the phone on his profile, or the expired document.
+        final l10n = AppLocalizations.of(context);
+        await showDialog<void>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            content: Text(appErrorMessage(l10n, e)),
+            actions: [
+              TextButton(
+                onPressed: () {
+                  Navigator.of(dialogContext).pop();
+                  context.push('/driver/profile');
+                },
+                child: Text(l10n.addPhoneNumber),
+              ),
+              FilledButton(
+                onPressed: () {
+                  Navigator.of(dialogContext).pop();
+                  context.push('/driver/documents');
+                },
+                child: Text(l10n.renewDocument),
+              ),
+            ],
+          ),
+        );
+        return;
+      }
       if (mounted) {
         messenger.showTrackedSnackBar(
           SnackBar(content: Text(appErrorText(context, e))),

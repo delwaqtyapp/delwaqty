@@ -4,6 +4,11 @@ Honest list, so nobody finds them in front of a customer.
 
 - No refund flow. A whole sale can be voided (client `sale_void` op, local
   `MarkVoided`), but there is no partial refund or return-to-customer flow.
+- The cash drawer is off by default and opens through the receipt printer's
+  cable (one ESC/POS pulse). No real shop has run it yet: the byte sequence and
+  the raw print path are the standard ones, but the first shop that switches it
+  on is the test. A failure only shows a yellow line and never stops a sale.
+  There is no USB drawer path.
 - No in-app update. A new cashier build is installed by hand over the old one.
 - Offline grace uses the local PC clock. Setting the clock back can extend the
   offline grace period until the next successful online license check.

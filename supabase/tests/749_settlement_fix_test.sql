@@ -4843,6 +4843,7 @@ DECLARE
   o1 uuid;
   o2 uuid;
   o3 uuid;
+  o_zero uuid;
   v jsonb;
 BEGIN
   UPDATE public.insurance_settings SET insurance_enabled = true WHERE id = 1;
@@ -4884,6 +4885,31 @@ BEGIN
   IF (SELECT balance FROM public.driver_insurance_accounts WHERE driver_id=d2) <> 385 THEN
     RAISE EXCEPTION '§4ab: a refusal of the order total must deduct 115 (500 -> 385), got %',
       (SELECT balance FROM public.driver_insurance_accounts WHERE driver_id=d2);
+  END IF;
+
+  -- a fully discounted order can still owe the delivery fee on a refusal: the
+  -- ceiling is GREATEST(total_amount, delivery_fee), so the fee itself is
+  -- chargeable and anything above it is not (owner's refusal rule).
+  o_zero := gen_random_uuid();
+  INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,payment_method,
+    subtotal,delivery_fee,discount,total_amount)
+  VALUES (o_zero,c,m1,d2,'delivering','pending','cash',100,15,100,0);
+  PERFORM set_config('request.jwt.claim.sub',ow::text,true);
+  PERFORM set_config('role','authenticated',true);
+  v := public.admin_settle_customer_refusal(o_zero,16,'749 fixture: refusal above the zero-total ceiling');
+  PERFORM set_config('role','none',true);
+  IF v->>'code' <> 'AMOUNT_EXCEEDS_ORDER_TOTAL' OR (v->>'order_total')::numeric <> 15 THEN
+    RAISE EXCEPTION '§4ab: a zero-total order with a 15 delivery fee must cap the refusal at 15, got %', v::text;
+  END IF;
+  IF (SELECT status FROM public.orders WHERE id=o_zero) <> 'delivering' THEN
+    RAISE EXCEPTION '§4ab: the refused above-fee deduction must not close the zero-total order';
+  END IF;
+  PERFORM set_config('request.jwt.claim.sub',ow::text,true);
+  PERFORM set_config('role','authenticated',true);
+  v := public.admin_settle_customer_refusal(o_zero,15,'749 fixture: refusal at the delivery fee on a zero-total order');
+  PERFORM set_config('role','none',true);
+  IF v->>'ok' <> 'true' OR (v->>'deducted')::numeric <> 15 THEN
+    RAISE EXCEPTION '§4ab: the delivery fee itself must be chargeable on a zero-total refusal, got %', v::text;
   END IF;
 
   -- refund: an amount above the order total is refused before the debit

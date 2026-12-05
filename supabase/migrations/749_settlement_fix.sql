@@ -3231,9 +3231,17 @@ BEGIN
   -- total (subtotal + delivery_fee + tax - discount, NOT NULL) — the amount the
   -- customer was charged. _order_goods_value (the goods subtotal) is the wrong
   -- ceiling here: it excludes delivery, which the customer also paid.
-  IF round(p_amount, 2) > o.total_amount THEN
+  -- 749 review fix (second pass): the ceiling is GREATEST(total_amount,
+  -- delivery_fee), not total_amount alone. A fully discounted order has
+  -- total_amount 0 but can still owe the 15 EGP delivery fee on a refusal — the
+  -- owner's rule (customer who refuses pays the delivery fee only) — so a hard
+  -- ceiling at total_amount would refuse the one charge that is actually owed.
+  -- The refund RPC keeps total_amount: a refund can never exceed what the
+  -- customer paid.
+  IF round(p_amount, 2) > GREATEST(o.total_amount, COALESCE(o.delivery_fee, 0)) THEN
     RETURN jsonb_build_object('ok', false, 'code', 'AMOUNT_EXCEEDS_ORDER_TOTAL',
-      'amount', round(p_amount, 2), 'order_total', o.total_amount);
+      'amount', round(p_amount, 2),
+      'order_total', GREATEST(o.total_amount, COALESCE(o.delivery_fee, 0)));
   END IF;
   v_consumed := public._driver_insurance_consume(o.driver_id, p_order_id, round(p_amount, 2));
   v_excess := round(p_amount, 2) - v_consumed;

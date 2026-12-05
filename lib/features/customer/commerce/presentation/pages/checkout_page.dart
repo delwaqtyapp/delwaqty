@@ -21,8 +21,6 @@ import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
 import 'package:delwaqty/core/theme/app_text_styles.dart';
-import 'package:delwaqty/features/customer/wallet/domain/entities/wallet_balance.dart';
-import 'package:delwaqty/features/customer/wallet/wallet_module.dart';
 import 'package:delwaqty/core/utils/egypt_phone.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:delwaqty/shared/widgets/animated_fade_in.dart';
@@ -251,9 +249,6 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
     final cartAsync = ref.watch(_cartFutureProvider);
     final userLoc = ref.watch(userLocationProvider).value;
     final savedAddresses = ref.watch(_savedAddressesProvider).value;
-    // Wallet balance for the wallet payment tile: the real balance from
-    // the wallet provider, never a hardcoded figure.
-    final walletAsync = ref.watch(_checkoutWalletBalanceProvider);
     if (!_addressPrefilled &&
         _addressController.text.isEmpty &&
         savedAddresses != null &&
@@ -328,19 +323,6 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
         ? 0.0
         : platformCredit.clamp(0.0, dueBeforeCredit).toDouble();
     final orderTotal = dueBeforeCredit - creditApplied;
-    // Wallet tile subtitle: the customer's current balance. While it is
-    // loading (or the customer is signed out) the tile shows the plain
-    // label, never a made-up amount.
-    final walletBalance = walletAsync.value;
-    final walletSubtitle = walletBalance == null
-        ? l10n.availableBalance
-        : '${l10n.availableBalance}: '
-              '${walletBalance.balance.toStringAsFixed(0)} ${l10n.egp}';
-    // The wallet stays selectable even when it cannot cover the amount
-    // due; the tile then offers top-up and Place Order refuses with the
-    // same message instead of failing after orders are created.
-    final walletShort =
-        walletBalance != null && walletBalance.balance < orderTotal;
 
     return Scaffold(
       appBar: AppBar(
@@ -399,7 +381,6 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
           return RefreshIndicator(
             onRefresh: () async {
               ref.invalidate(_platformCreditProvider);
-              ref.invalidate(_checkoutWalletBalanceProvider);
               for (final cart in active) {
                 ref.invalidate(_merchantFeeProvider(cart.merchantId));
               }
@@ -523,8 +504,14 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
                   beginOffset: const Offset(0, 0.15),
                   // Full-width option tiles: a horizontal segmented control
                   // fragments the Arabic labels at large text scales.
-                  // Launch rails are cash collected by the courier and the
-                  // Delwaqty wallet balance, nothing else.
+                  // Launch rail is cash collected by the courier, nothing
+                  // else: the trial is cash-only. The wallet tile returns
+                  // with the wallet-accounting follow-up, once the wallet
+                  // debit and its error messages have landed (owner word).
+                  // Note for that return: pilot_payment_choices_test scans
+                  // `_paymentMethod == ...` across the whole file, so it
+                  // counts conditions, not rendered tiles — the test must
+                  // be updated when the tile comes back.
                   child: Column(
                     children: [
                       _PaymentOptionTile(
@@ -535,39 +522,6 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
                         selected: _paymentMethod == 'cash',
                         onSelected: (v) => setState(() => _paymentMethod = v),
                       ),
-                      const SizedBox(height: AppSpacing.d8),
-                      _PaymentOptionTile(
-                        value: 'wallet',
-                        label: l10n.paymentWallet,
-                        subtitle: walletSubtitle,
-                        icon: Icons.account_balance_wallet_outlined,
-                        selected: _paymentMethod == 'wallet',
-                        onSelected: (v) => setState(() => _paymentMethod = v),
-                      ),
-                      if (_paymentMethod == 'wallet' && walletShort)
-                        Padding(
-                          padding: const EdgeInsets.only(top: AppSpacing.d8),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  l10n.walletPaymentFailed,
-                                  style: AppTextStyles.bodySmall.copyWith(
-                                    color:
-                                        Theme.of(context).brightness ==
-                                            Brightness.dark
-                                        ? AppColors.warningDark
-                                        : AppColors.warningTextLight,
-                                  ),
-                                ),
-                              ),
-                              TextButton(
-                                onPressed: () => context.push('/wallet/topup'),
-                                child: Text(l10n.topUp),
-                              ),
-                            ],
-                          ),
-                        ),
                     ],
                   ),
                 ),
@@ -975,28 +929,6 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
           .showTrackedSnackBar(SnackBar(content: Text(l10n.pickLocationOnMap)));
       return;
     }
-    if (_paymentMethod == 'wallet') {
-      // Wallet pays from the real balance: refuse before any order is
-      // created when it does not cover the amount due, and point the
-      // customer at top-up (InstaPay / Vodafone Cash) instead of
-      // failing after the first store is already ordered.
-      final wallet = await ref.read(_checkoutWalletBalanceProvider.future);
-      if (wallet == null || wallet.balance < totalDue) {
-        if (!mounted) return;
-        ScaffoldMessenger.of(context).showTrackedSnackBar(
-          SnackBar(
-            content: Text(l10n.walletPaymentFailed),
-            backgroundColor: cs.error,
-            action: SnackBarAction(
-              label: l10n.topUp,
-              textColor: AppColors.surfaceLight,
-              onPressed: () => context.push('/wallet/topup'),
-            ),
-          ),
-        );
-        return;
-      }
-    }
     setState(() => _isPlacing = true);
 
     try {
@@ -1134,6 +1066,29 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
         }
         if (!mounted) return;
       }
+      // The server debits the wallet at create_order (migration 623), so
+      // a balance that dropped after the pre-send check surfaces here as
+      // INSUFFICIENT_WALLET_BALANCE: show the top-up message + action,
+      // never the generic error. The same code is mapped to this message
+      // in app_error_text.dart (checkoutErrorMessage), so any caller
+      // rendering checkoutErrorText gets it too; this branch only adds
+      // the Top Up action, which a string cannot carry. It checks the
+      // error code, not the payment method, so the launch-guard test
+      // (which scans `_paymentMethod == ...`) is unaffected by it.
+      if (_createOrderErrorHasCode(e, 'INSUFFICIENT_WALLET_BALANCE')) {
+        ScaffoldMessenger.of(context).showTrackedSnackBar(
+          SnackBar(
+            content: Text(l10n.walletPaymentFailed),
+            backgroundColor: cs.error,
+            action: SnackBarAction(
+              label: l10n.topUp,
+              textColor: AppColors.surfaceLight,
+              onPressed: () => context.push('/wallet/topup'),
+            ),
+          ),
+        );
+        return;
+      }
       ScaffoldMessenger.of(context).showTrackedSnackBar(
         SnackBar(
           content: Text(checkoutErrorText(context, e)),
@@ -1167,18 +1122,6 @@ final _savedAddressesProvider = FutureProvider<List<Map<String, dynamic>>>((
       .order('created_at');
   return (rows as List<dynamic>).cast<Map<String, dynamic>>();
 });
-
-/// The signed-in customer's wallet balance for the wallet payment tile
-/// and the wallet sufficiency check at Place Order. Null when signed out
-/// (checkout needs a signed-in customer anyway). The balance comes from
-/// the wallet feature's own provider, so this page never carries a
-/// hardcoded balance.
-final _checkoutWalletBalanceProvider =
-    FutureProvider.autoDispose<WalletBalance?>((ref) async {
-      final auth = ref.watch(authStateProvider);
-      if (auth is! AuthAuthenticated) return null;
-      return ref.watch(walletBalanceProvider(auth.user.id).future);
-    });
 
 /// Spendable platform credit (migration 395): the delay-apology gift the
 /// server auto-applies as a discount inside create_order. Display-only
@@ -1309,7 +1252,9 @@ class _PaymentOptionTile extends StatelessWidget {
         ? (isDark
               ? AppColors.brandViolet.withValues(alpha: 0.16)
               : AppColors.brandLavender)
-        : (isDark ? AppColors.surfaceDark : AppColors.surfaceLight);
+        : (isDark
+              ? AppColors.brandPurpleDeep.withValues(alpha: 0.12)
+              : AppColors.surfaceLight);
     return Semantics(
       button: true,
       selected: selected,

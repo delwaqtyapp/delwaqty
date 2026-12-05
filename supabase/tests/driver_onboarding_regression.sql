@@ -57,8 +57,9 @@ BEGIN
  PERFORM set_config('request.jwt.claim.sub',admin_uid::text,true);
  PERFORM set_config('role','authenticated',true);
  IF (SELECT count(*) FROM public.driver_documents WHERE driver_id=d) <> 2 THEN RAISE EXCEPTION 'admin cannot see documents'; END IF;
- -- 790: approval needs the national ID document and number.
+ -- 790: approval needs the national ID document, number and a phone.
  PERFORM set_config('role','none',true);
+ UPDATE public.drivers SET phone='010'||lpad((random()*99999999)::int::text,8,'0') WHERE id=d AND phone IS NULL;
  INSERT INTO storage.objects(bucket_id,name) VALUES('driver-documents','driver_identity/'||d::text||'/audit790.jpg');
  INSERT INTO public.driver_documents(driver_id,doc_type,file_url,status) VALUES(d,'identity','driver_identity/'||d::text||'/audit790.jpg','pending');
  PERFORM set_config('request.jwt.claim.sub',admin_uid::text,true);

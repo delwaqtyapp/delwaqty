@@ -155,6 +155,28 @@ BEGIN
  PERFORM set_config('role','none',true);
  ASSERT EXISTS(SELECT 1 FROM public.driver_documents WHERE driver_id=d2 AND doc_type='identity' AND storage_bucket='identity-documents' AND file_url=p AND status='verified'),'adopted by reference and verified';
  ASSERT EXISTS(SELECT 1 FROM storage.objects WHERE bucket_id='identity-documents' AND name=p),'original kept';
+ -- 9. swapping a verified document or the plate flags the captain for re-review
+ UPDATE public.drivers SET rereview_required_at=NULL,rereview_reason=NULL WHERE id=d;
+ UPDATE public.driver_documents SET file_url=file_url||'.new' WHERE driver_id=d AND doc_type='driving_license';
+ ASSERT (SELECT rereview_required_at IS NULL FROM public.drivers WHERE id=d),'pending doc swap is not a flag';
+ UPDATE public.driver_documents SET status='verified' WHERE driver_id=d AND doc_type='driving_license';
+ UPDATE public.driver_documents SET file_url=file_url||'.again' WHERE driver_id=d AND doc_type='driving_license';
+ ASSERT (SELECT rereview_required_at IS NOT NULL FROM public.drivers WHERE id=d),'verified document swap flags re-review';
+ UPDATE public.drivers SET rereview_required_at=NULL,rereview_reason=NULL WHERE id=d;
+ UPDATE public.vehicles SET plate_number='NEW999' WHERE driver_id=d AND is_active;
+ ASSERT (SELECT rereview_reason LIKE 'vehicle plate%' FROM public.drivers WHERE id=d),'plate change flags re-review';
+ PERFORM set_config('request.jwt.claim.sub',u::text,true);
+ PERFORM set_config('role','authenticated',true);
+ BEGIN UPDATE public.drivers SET rereview_required_at=NULL WHERE id=d; RAISE EXCEPTION 'captain cleared flag';
+ EXCEPTION WHEN raise_exception THEN IF SQLERRM='captain cleared flag' THEN RAISE; END IF; END;
+ PERFORM set_config('role','none',true);
+ -- approval needs a phone
+ UPDATE public.drivers SET phone=NULL WHERE id=d;
+ PERFORM set_config('request.jwt.claim.sub',admin_uid::text,true);
+ PERFORM set_config('role','authenticated',true);
+ a:=public.review_driver_application(d,true,NULL);
+ ASSERT a->>'reason'='PHONE_REQUIRED','approval without phone: '||a::text;
+ PERFORM set_config('role','none',true);
 END $$;
 SELECT '790 assertions passed; fixtures rolled back' AS result;
 

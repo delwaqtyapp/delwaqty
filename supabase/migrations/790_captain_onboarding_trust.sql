@@ -22,7 +22,9 @@ ALTER TABLE public.drivers
   ADD COLUMN IF NOT EXISTS background_check_decided_by uuid,
   ADD COLUMN IF NOT EXISTS background_check_note text,
   ADD COLUMN IF NOT EXISTS identity_grace_until timestamptz,
-  ADD COLUMN IF NOT EXISTS identity_suspended_at timestamptz;
+  ADD COLUMN IF NOT EXISTS identity_suspended_at timestamptz,
+  ADD COLUMN IF NOT EXISTS rereview_required_at timestamptz,
+  ADD COLUMN IF NOT EXISTS rereview_reason text;
 
 -- Phone key: digits only, Egypt country code folded away, so +20 106..., 0020
 -- 106... and 0106... are the same phone. NULL for anything too short.
@@ -98,8 +100,10 @@ BEGIN
    RAISE EXCEPTION 'background check fields are managed by the admin RPCs';
   END IF;
   IF NEW.identity_grace_until IS DISTINCT FROM OLD.identity_grace_until
-     OR NEW.identity_suspended_at IS DISTINCT FROM OLD.identity_suspended_at THEN
-   RAISE EXCEPTION 'identity grace fields are managed by the admin RPCs';
+     OR NEW.identity_suspended_at IS DISTINCT FROM OLD.identity_suspended_at
+     OR NEW.rereview_required_at IS DISTINCT FROM OLD.rereview_required_at
+     OR NEW.rereview_reason IS DISTINCT FROM OLD.rereview_reason THEN
+   RAISE EXCEPTION 'identity grace and re-review fields are managed by the admin RPCs';
   END IF;
   IF NEW.identity_suspended_at IS NOT NULL AND NEW.accepts_deliveries AND NOT OLD.accepts_deliveries THEN
    RAISE EXCEPTION 'IDENTITY_DOCUMENT_REQUIRED' USING HINT='ارفع صورة البطاقة وانتظر موافقة الإدارة عشان الطلبات ترجع';
@@ -112,6 +116,54 @@ DROP TRIGGER IF EXISTS drivers_identity_guard_790 ON public.drivers;
 CREATE TRIGGER drivers_identity_guard_790
  BEFORE UPDATE ON public.drivers
  FOR EACH ROW EXECUTE FUNCTION public.drivers_identity_guard_790();
+
+-- Re-review flag: a verified captain who swaps a key document file, or changes
+-- the plate or vehicle type, is flagged for the admin. This flags only; it does
+-- not remove his verification (owner decision pending). Cleared on approval.
+CREATE OR REPLACE FUNCTION public.driver_documents_rereview_790()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+BEGIN
+ IF NEW.doc_type IN ('driving_license','vehicle_registration','identity')
+    AND OLD.status='verified' AND NEW.file_url IS DISTINCT FROM OLD.file_url THEN
+  UPDATE public.drivers SET rereview_required_at=now(),
+    rereview_reason=NEW.doc_type||' file replaced after approval'
+   WHERE id=NEW.driver_id AND is_verified;
+ END IF;
+ RETURN NEW;
+END; $function$;
+REVOKE ALL ON FUNCTION public.driver_documents_rereview_790() FROM PUBLIC, anon, authenticated;
+DROP TRIGGER IF EXISTS driver_documents_rereview_790 ON public.driver_documents;
+CREATE TRIGGER driver_documents_rereview_790
+ AFTER UPDATE OF file_url ON public.driver_documents
+ FOR EACH ROW EXECUTE FUNCTION public.driver_documents_rereview_790();
+
+CREATE OR REPLACE FUNCTION public.vehicles_rereview_790()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+BEGIN
+ IF TG_OP='UPDATE' AND (NEW.plate_number IS DISTINCT FROM OLD.plate_number OR NEW.category IS DISTINCT FROM OLD.category) THEN
+  UPDATE public.drivers SET rereview_required_at=now(),
+    rereview_reason='vehicle plate or type changed after approval'
+   WHERE id=NEW.driver_id AND is_verified;
+ ELSIF TG_OP='INSERT' THEN
+  UPDATE public.drivers SET rereview_required_at=now(),
+    rereview_reason='vehicle added after approval'
+   WHERE id=NEW.driver_id AND is_verified;
+ END IF;
+ RETURN NEW;
+END; $function$;
+REVOKE ALL ON FUNCTION public.vehicles_rereview_790() FROM PUBLIC, anon, authenticated;
+DROP TRIGGER IF EXISTS vehicles_rereview_790 ON public.vehicles;
+CREATE TRIGGER vehicles_rereview_790
+ AFTER INSERT OR UPDATE OF plate_number, category ON public.vehicles
+ FOR EACH ROW EXECUTE FUNCTION public.vehicles_rereview_790();
 
 -- Identity document on file: a pending or verified, unexpired 'identity' row
 -- whose file exists in its bucket, OR the national ID photo the captain
@@ -293,6 +345,9 @@ BEGIN
   IF d.national_id_number IS NULL OR d.national_id_number !~ '^[0-9]{14}$' THEN
    RETURN jsonb_build_object('success',false,'reason','NATIONAL_ID_NUMBER_REQUIRED');
   END IF;
+  IF public._driver_phone_key(d.phone) IS NULL THEN
+   RETURN jsonb_build_object('success',false,'reason','PHONE_REQUIRED');
+  END IF;
   IF EXISTS(SELECT 1 FROM public.drivers o WHERE o.id<>p_driver_id
        AND (o.national_id_number=d.national_id_number
             OR (public._driver_phone_key(d.phone) IS NOT NULL
@@ -319,6 +374,8 @@ BEGIN
    verification_status=CASE WHEN p_approve THEN 'verified' ELSE 'rejected' END,
    identity_grace_until=CASE WHEN p_approve THEN NULL ELSE identity_grace_until END,
    identity_suspended_at=CASE WHEN p_approve THEN NULL ELSE identity_suspended_at END,
+   rereview_required_at=CASE WHEN p_approve THEN NULL ELSE rereview_required_at END,
+   rereview_reason=CASE WHEN p_approve THEN NULL ELSE rereview_reason END,
    updated_at=now()
    WHERE id=p_driver_id;
  -- A driver-only member's approval follows the reviewed driver application.
@@ -369,6 +426,7 @@ BEGIN
      'grace_until',d.identity_grace_until,'suspended_at',d.identity_suspended_at),
   'insurance',jsonb_build_object('on_file',ins IS NOT NULL OR EXISTS(SELECT 1 FROM public.driver_documents WHERE driver_id=p_driver_id AND doc_type='insurance'),
      'expires_at',ins,'lapsed',(ins IS NOT NULL AND ins<current_date)),
+  'rereview',jsonb_build_object('required',d.rereview_required_at IS NOT NULL,'since',d.rereview_required_at,'reason',d.rereview_reason),
   'background_check',jsonb_build_object('status',d.background_check_status,
      'label',CASE d.background_check_status WHEN 'passed' THEN 'checked_clean' WHEN 'failed' THEN 'checked_not_clean'
               WHEN 'pending' THEN 'in_progress' ELSE 'not_checked' END,

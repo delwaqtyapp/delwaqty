@@ -55,6 +55,7 @@ BEGIN
  IF a->>'success' <> 'true' THEN RAISE EXCEPTION 'valid onboarding failed: %',a; END IF;
  -- 790: admin approval also needs the national ID document and number.
  PERFORM set_config('role','none',true);
+ UPDATE public.drivers SET phone='010'||lpad((random()*99999999)::int::text,8,'0') WHERE id=d AND phone IS NULL;
  p:='driver_identity/'||d::text||'/audit.jpg';
  INSERT INTO storage.objects(bucket_id,name) VALUES('driver-documents',p);
  PERFORM set_config('role','authenticated',true);

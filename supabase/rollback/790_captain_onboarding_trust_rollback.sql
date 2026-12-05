@@ -12,7 +12,7 @@
 -- Run as the migration owner (postgres). No top-level BEGIN/COMMIT.
 
 DO $pre$
-DECLARE c_790_md5 constant text := 'e77bf5682296a9f12649778f2059f435';
+DECLARE c_790_md5 constant text := '1c099ce160c501274b63e018e6145aec';
 BEGIN
  IF md5((SELECT prosrc FROM pg_proc WHERE oid='public.review_driver_application(uuid,boolean,text)'::regprocedure)) <> c_790_md5 THEN
   RAISE EXCEPTION '790 rollback: review_driver_application is not the 790 body; refusing to overwrite a later change';
@@ -86,6 +86,10 @@ END
 $post$;
 
 SELECT cron.unschedule('driver-identity-grace-790');
+DROP TRIGGER IF EXISTS driver_documents_rereview_790 ON public.driver_documents;
+DROP TRIGGER IF EXISTS vehicles_rereview_790 ON public.vehicles;
+DROP FUNCTION IF EXISTS public.driver_documents_rereview_790();
+DROP FUNCTION IF EXISTS public.vehicles_rereview_790();
 DROP TRIGGER IF EXISTS drivers_duplicate_guard_790 ON public.drivers;
 DROP TRIGGER IF EXISTS drivers_identity_guard_790 ON public.drivers;
 DROP FUNCTION IF EXISTS public.drivers_duplicate_guard_790();
@@ -110,4 +114,6 @@ ALTER TABLE public.drivers
   DROP COLUMN IF EXISTS background_check_decided_by,
   DROP COLUMN IF EXISTS background_check_note,
   DROP COLUMN IF EXISTS identity_grace_until,
-  DROP COLUMN IF EXISTS identity_suspended_at;
+  DROP COLUMN IF EXISTS identity_suspended_at,
+  DROP COLUMN IF EXISTS rereview_required_at,
+  DROP COLUMN IF EXISTS rereview_reason;

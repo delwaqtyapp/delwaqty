@@ -163,7 +163,10 @@ int moneyToGrams(double amountEgp, double pricePerKilo) {
 ///
 /// - weight: price_per_kilo x grams / 1000.
 /// - money: grams are derived first (see [moneyToGrams]), then priced as
-///   weight — so the price is ≈ the amount (± rounding), never below it.
+///   weight — so the price is ≈ the amount (± rounding to the nearest
+///   10 g, min 10 g floor); it can land slightly below or above the
+///   amount in edge cases. The server (migration 705) is the pricing
+///   authority.
 /// - bundle / piece: merchant fixed price if set, else the base price.
 /// - pack / carton: fixed price if set, else base price (the product's base
 ///   price IS the price of one pack/carton when the base unit is pack/carton).

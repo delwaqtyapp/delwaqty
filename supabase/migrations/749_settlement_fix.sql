@@ -2285,13 +2285,23 @@ CREATE OR REPLACE FUNCTION public.admin_settle_customer_refund_from_merchant_ins
  RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
 AS $function$
-DECLARE o public.orders%ROWTYPE; a public.merchant_insurance_accounts%ROWTYPE;
+DECLARE o public.orders%ROWTYPE; a public.merchant_insurance_accounts%ROWTYPE; v_prev numeric;
 BEGIN
   IF auth.uid() IS NULL OR NOT (public._is_owner_uid(auth.uid()) OR public.is_admin()) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
   IF p_amount IS NULL OR p_amount <= 0 THEN RETURN jsonb_build_object('ok', false, 'code', 'INVALID_AMOUNT'); END IF;
   IF char_length(btrim(COALESCE(p_reason, ''))) < 3 THEN RETURN jsonb_build_object('ok', false, 'code', 'REASON_REQUIRED'); END IF;
   SELECT * INTO o FROM public.orders WHERE id = p_order_id FOR UPDATE;
   IF NOT FOUND OR o.merchant_id IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND'); END IF;
+  -- F2 FIX (trio security review, #611): idempotency guard — a second call
+  -- for the same order must NOT deduct again. The ledger insert below is
+  -- swallowed by ON CONFLICT DO NOTHING, so without this guard the balance
+  -- drops twice with no second ledger row. 'refund_payout' is written only
+  -- by this RPC, so its presence means this order was already refunded.
+  SELECT amount INTO v_prev FROM public.merchant_insurance_ledger
+   WHERE order_id = p_order_id AND kind = 'refund_payout' ORDER BY created_at DESC LIMIT 1;
+  IF v_prev IS NOT NULL THEN
+    RETURN jsonb_build_object('ok', true, 'already', true, 'refunded', -v_prev);
+  END IF;
   SELECT * INTO a FROM public.merchant_insurance_accounts WHERE merchant_id = o.merchant_id FOR UPDATE;
   IF COALESCE(a.balance, 0) < round(p_amount, 2) THEN
     RETURN jsonb_build_object('ok', false, 'code', 'INSUFFICIENT_INSURANCE',
@@ -2394,6 +2404,12 @@ BEGIN
   IF v_m IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_A_MERCHANT'); END IF;
   SELECT * INTO b FROM public.delivery_batches WHERE id = p_batch_id FOR UPDATE;
   IF NOT FOUND OR b.merchant_id <> v_m THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND'); END IF;
+  -- F3 FIX (trio security review, #611): batch-status check — only a batch
+  -- still awaiting assignment (status 'assigned') can be (re)assigned to a
+  -- captain. Without it this RPC could overwrite driver_id on a batch
+  -- already delivering / completed / cancelled. Same guard as
+  -- driver_accept_batch.
+  IF b.status <> 'assigned' THEN RETURN jsonb_build_object('ok', false, 'code', 'INVALID_STATE'); END IF;
   IF NOT EXISTS (SELECT 1 FROM public.drivers WHERE id = p_driver_id) THEN
     RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND');
   END IF;
@@ -2523,10 +2539,20 @@ BEGIN
   SELECT * INTO o FROM public.orders WHERE id = p_order_id;
   IF NOT FOUND THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND'); END IF;
   SELECT id INTO v_d FROM public.drivers WHERE user_id = auth.uid();
-  IF v_d IS NOT NULL AND o.driver_id <> v_d AND NOT public._is_owner_uid(auth.uid()) THEN
+  -- F1 FIX (trio security review, #611): the old check skipped entirely
+  -- when the caller was not a driver (v_d IS NULL), so ANY authenticated
+  -- user could release any order's insurance reservation (defeating the
+  -- §4m capacity control). Allowed callers are ONLY: the assigned driver,
+  -- the order's merchant owner, or owner/admin.
+  IF NOT (
+    (v_d IS NOT NULL AND o.driver_id = v_d)
+    OR EXISTS (SELECT 1 FROM public.merchants m WHERE m.id = o.merchant_id AND m.owner_user_id = auth.uid())
+    OR public._is_owner_uid(auth.uid())
+    OR public.is_admin()
+  ) THEN
     RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN');
   END IF;
-  PERFORM public._driver_insurance_release(COALESCE(v_d, o.driver_id), p_order_id);
+  PERFORM public._driver_insurance_release(o.driver_id, p_order_id);
   RETURN jsonb_build_object('ok', true);
 END;
 $function$;
@@ -2721,13 +2747,27 @@ CREATE OR REPLACE FUNCTION public.admin_settle_customer_refusal(p_order_id uuid,
  RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
 AS $function$
-DECLARE o public.orders%ROWTYPE; v_consumed numeric; v_excess numeric; v_d_user uuid; v_m_user uuid;
+DECLARE o public.orders%ROWTYPE; v_consumed numeric; v_excess numeric; v_d_user uuid; v_m_user uuid; v_prev numeric;
 BEGIN
   IF auth.uid() IS NULL OR NOT (public._is_owner_uid(auth.uid()) OR public.is_admin()) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
   IF p_amount IS NULL OR p_amount <= 0 THEN RETURN jsonb_build_object('ok', false, 'code', 'INVALID_AMOUNT'); END IF;
   IF char_length(btrim(COALESCE(p_reason, ''))) < 3 THEN RETURN jsonb_build_object('ok', false, 'code', 'REASON_REQUIRED'); END IF;
   SELECT * INTO o FROM public.orders WHERE id = p_order_id FOR UPDATE;
   IF NOT FOUND OR o.driver_id IS NULL OR o.merchant_id IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND'); END IF;
+  -- F2 FIX (trio security review, #611): idempotency guard — a second call
+  -- for the same order must NOT deduct again. The driver-side ledger insert
+  -- inside _driver_insurance_consume is swallowed by ON CONFLICT DO NOTHING,
+  -- so without this guard the insurance balance drops twice with no second
+  -- ledger row. The merchant_cash_ledger 'customer_refusal' row is written
+  -- only by this RPC (via _merchant_cash_credit), so its presence means
+  -- this order was already settled as a refusal. The status check covers
+  -- the zero-consume case (no ledger row is written when the driver had no
+  -- balance to consume); 'returned' is written only by this RPC.
+  SELECT amount INTO v_prev FROM public.merchant_cash_ledger
+   WHERE order_id = p_order_id AND kind = 'customer_refusal' ORDER BY created_at DESC LIMIT 1;
+  IF v_prev IS NOT NULL OR o.status = 'returned' THEN
+    RETURN jsonb_build_object('ok', true, 'already', true, 'deducted', COALESCE(v_prev, 0));
+  END IF;
   v_consumed := public._driver_insurance_consume(o.driver_id, p_order_id, round(p_amount, 2));
   v_excess := round(p_amount, 2) - v_consumed;
   PERFORM public._merchant_cash_credit(o.merchant_id, v_consumed, p_order_id, 'customer_refusal',

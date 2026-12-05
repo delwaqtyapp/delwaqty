@@ -46,7 +46,7 @@ DECLARE
   v jsonb; v_txt text; v_num numeric; v_int integer; v_bool boolean;
   v_bal numeric; v_res numeric; v_avail numeric;
   v_rejected boolean; v_cnt integer; v_ts timestamptz; v_ts2 timestamptz;
-  v_code text; v_req uuid; v_top uuid; v_batch uuid;
+  v_code text; v_req uuid; v_top uuid; v_batch uuid; v_f3 uuid;
 BEGIN
 -- ══════════ SETUP ══════════
 INSERT INTO auth.users(id,email)
@@ -1017,6 +1017,22 @@ IF (SELECT status FROM public.orders WHERE id=o) NOT IN ('returned','refused') T
   RAISE EXCEPTION '§4t: refused order must be marked returned/refused, got %',
     (SELECT status FROM public.orders WHERE id=o);
 END IF;
+-- F2: a second refusal settlement for the same order must NOT deduct again
+SELECT balance INTO v_bal FROM public.driver_insurance_accounts WHERE driver_id=d1;
+PERFORM set_config('request.jwt.claim.sub',ad::text,true);
+PERFORM set_config('role','authenticated',true);
+v := public.admin_settle_customer_refusal(o,100,'749 fixture: duplicate refusal');
+PERFORM set_config('role','none',true);
+IF v->>'ok' <> 'true' OR v->>'already' <> 'true' OR (v->>'deducted')::numeric <> 100 THEN
+  RAISE EXCEPTION '§4t F2: duplicate refusal must return already=true with deducted 100, got %', v::text;
+END IF;
+IF (SELECT balance FROM public.driver_insurance_accounts WHERE driver_id=d1) <> v_bal THEN
+  RAISE EXCEPTION '§4t F2: duplicate refusal must not deduct again';
+END IF;
+IF (SELECT count(*) FROM public.driver_insurance_ledger
+  WHERE driver_id=d1 AND order_id=o AND kind='guarantee_payout') <> 1 THEN
+  RAISE EXCEPTION '§4t F2: duplicate refusal must write no second guarantee_payout row';
+END IF;
 DELETE FROM public.orders WHERE id=o;
 -- merchant takes it back with no problem -> NO deduction (order closed returned,
 -- no ledger entry). Modelled as a return with no admin settlement call: the
@@ -1070,16 +1086,37 @@ IF NOT EXISTS (SELECT 1 FROM public.merchant_insurance_ledger
   WHERE merchant_id=m1 AND order_id=o AND kind='refund_payout') THEN
   RAISE EXCEPTION '§4u: refund must write a refund_payout ledger row';
 END IF;
+-- F2: a second refund for the same order must NOT deduct again
+SELECT balance INTO v_bal FROM public.merchant_insurance_accounts WHERE merchant_id=m1;
+PERFORM set_config('request.jwt.claim.sub',ad::text,true);
+PERFORM set_config('role','authenticated',true);
+v := public.admin_settle_customer_refund_from_merchant_insurance(o,150,'749 fixture duplicate refund');
+PERFORM set_config('role','none',true);
+IF v->>'ok' <> 'true' OR v->>'already' <> 'true' OR (v->>'refunded')::numeric <> 150 THEN
+  RAISE EXCEPTION '§4u F2: duplicate refund must return already=true with refunded 150, got %', v::text;
+END IF;
+IF (SELECT balance FROM public.merchant_insurance_accounts WHERE merchant_id=m1) <> v_bal THEN
+  RAISE EXCEPTION '§4u F2: duplicate refund must not deduct again';
+END IF;
+IF (SELECT count(*) FROM public.merchant_insurance_ledger
+  WHERE merchant_id=m1 AND order_id=o AND kind='refund_payout') <> 1 THEN
+  RAISE EXCEPTION '§4u F2: duplicate refund must write no second refund_payout row';
+END IF;
 IF (SELECT payment_status FROM public.orders WHERE id=o) <> 'refunded'
    AND (SELECT status FROM public.orders WHERE id=o) <> 'refunded' THEN
   RAISE EXCEPTION '§4u: refund must mark the order refunded';
 END IF;
 -- insufficient balance blocks the refund: 300 > 250 available -> rejected, no negative
+-- (fresh order: the F2 guard above already covers the repeat call on `o`)
+ob := gen_random_uuid();
+INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,
+  payment_method,subtotal,delivery_fee,total_amount)
+VALUES (ob,c,m1,d1,'delivered','paid','cash',300,15,315);
 v_rejected := false;
 PERFORM set_config('request.jwt.claim.sub',ad::text,true);
 PERFORM set_config('role','authenticated',true);
 BEGIN
-  PERFORM public.admin_settle_customer_refund_from_merchant_insurance(o,300,'749 fixture over-refund');
+  PERFORM public.admin_settle_customer_refund_from_merchant_insurance(ob,300,'749 fixture over-refund');
 EXCEPTION WHEN OTHERS THEN v_rejected := true;
 END;
 PERFORM set_config('role','none',true);
@@ -1089,7 +1126,7 @@ END IF;
 -- (the "clear shortfall" is the rejection itself: no exception is required —
 -- a jsonb-error rejection without a raise is acceptable as long as the
 -- balance is untouched, which the check above proves)
-DELETE FROM public.orders WHERE id=o;
+DELETE FROM public.orders WHERE id IN (o, ob);
 
 -- ══════════ §4v — owner toggle: insurance_enabled=false skips the capacity check
 --   (zero-insurance captain IS offered) and guarantee payouts unavailable ══════════
@@ -1460,6 +1497,53 @@ SELECT o_available INTO v_num FROM public._driver_insurance_available(d1);
 IF v_num <> v_avail THEN
   RAISE EXCEPTION '§4q-RPC: release must restore available to % (got %)', v_avail, v_num;
 END IF;
+-- F1: a stranger (authenticated, not the driver/merchant/owner) CANNOT release
+-- a reservation; neither can a driver who is not assigned to the order.
+-- The order's merchant CAN release (and does, as cleanup).
+-- (delete the 60-goods order first: its reservation is released and it has
+-- no batch, so the section cleanup no longer needs to cover it via `o`.)
+DELETE FROM public.orders WHERE id=o;
+o := gen_random_uuid();
+INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,
+  payment_method,subtotal,delivery_fee,total_amount)
+VALUES (o,c,m1,d1,'ready','pending','cash',10,15,25);
+PERFORM public._driver_insurance_reserve(d1,o,10);
+SELECT o_available INTO v_avail FROM public._driver_insurance_available(d1);
+-- stranger customer cu (authenticated, not a driver at all)
+PERFORM set_config('request.jwt.claim.sub',cu::text,true);
+PERFORM set_config('role','authenticated',true);
+v := public.driver_release_insurance_for_order(o);
+PERFORM set_config('role','none',true);
+IF v->>'ok' <> 'false' OR v->>'code' <> 'FORBIDDEN' THEN
+  RAISE EXCEPTION '§4q-RPC F1: stranger release must be FORBIDDEN, got %', v::text;
+END IF;
+-- another driver dx (not assigned to this order)
+PERFORM set_config('request.jwt.claim.sub',dx::text,true);
+PERFORM set_config('role','authenticated',true);
+v := public.driver_release_insurance_for_order(o);
+PERFORM set_config('role','none',true);
+IF v->>'ok' <> 'false' OR v->>'code' <> 'FORBIDDEN' THEN
+  RAISE EXCEPTION '§4q-RPC F1: non-assigned driver release must be FORBIDDEN, got %', v::text;
+END IF;
+IF (SELECT status FROM public.driver_insurance_reservations WHERE order_id=o) <> 'held' THEN
+  RAISE EXCEPTION '§4q-RPC F1: rejected releases must leave the reservation held';
+END IF;
+SELECT o_available INTO v_num FROM public._driver_insurance_available(d1);
+IF v_num <> v_avail THEN
+  RAISE EXCEPTION '§4q-RPC F1: rejected releases must leave available unchanged';
+END IF;
+-- the order's merchant CAN release
+PERFORM set_config('request.jwt.claim.sub',mu::text,true);
+PERFORM set_config('role','authenticated',true);
+v := public.driver_release_insurance_for_order(o);
+PERFORM set_config('role','none',true);
+IF v->>'ok' <> 'true' THEN
+  RAISE EXCEPTION '§4q-RPC F1: the order merchant must be allowed to release: %', v::text;
+END IF;
+IF (SELECT status FROM public.driver_insurance_reservations WHERE order_id=o) <> 'released' THEN
+  RAISE EXCEPTION '§4q-RPC F1: merchant release must mark the reservation released';
+END IF;
+DELETE FROM public.orders WHERE id=o;
 -- under-insured captain: batch goods exceed d2's available by 200
 SELECT o_available INTO v_avail FROM public._driver_insurance_available(d2);
 ob2 := gen_random_uuid();
@@ -1507,6 +1591,59 @@ SELECT o_available INTO v_num FROM public._driver_insurance_available(d2);
 IF v_num <> 0 THEN
   RAISE EXCEPTION '§4q-RPC: capped accept must leave d2 with 0 available, got %', v_num;
 END IF;
+-- F3: accepting an under-insured captain for a batch that is no longer
+-- assignable (delivering / cancelled) must be rejected and must not
+-- overwrite the batch driver. Back to 'assigned', the accept succeeds.
+o := gen_random_uuid();
+INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,
+  payment_method,subtotal,delivery_fee,total_amount)
+VALUES (o,c,m1,d1,'ready','pending','cash',10,15,25);
+PERFORM set_config('request.jwt.claim.sub',mu::text,true);
+PERFORM set_config('role','authenticated',true);
+v := public.merchant_create_delivery_batch(ARRAY[o], d1);
+PERFORM set_config('role','none',true);
+IF v->>'ok' <> 'true' THEN
+  RAISE EXCEPTION '§4q-RPC F3 fixture: batch creation must succeed: %', v::text;
+END IF;
+v_f3 := (v->>'batch_id')::uuid;
+-- delivering: reject, driver unchanged
+UPDATE public.delivery_batches SET status='delivering' WHERE id=v_f3;
+PERFORM set_config('request.jwt.claim.sub',mu::text,true);
+PERFORM set_config('role','authenticated',true);
+v := public.merchant_accept_underinsured_captain(v_f3, d2);
+PERFORM set_config('role','none',true);
+IF v->>'ok' <> 'false' OR v->>'code' <> 'INVALID_STATE' THEN
+  RAISE EXCEPTION '§4q-RPC F3: accept on a delivering batch must be INVALID_STATE, got %', v::text;
+END IF;
+IF (SELECT driver_id FROM public.delivery_batches WHERE id=v_f3) <> d1 THEN
+  RAISE EXCEPTION '§4q-RPC F3: rejected accept must not overwrite the batch driver';
+END IF;
+-- cancelled: reject, driver unchanged
+UPDATE public.delivery_batches SET status='cancelled' WHERE id=v_f3;
+PERFORM set_config('request.jwt.claim.sub',mu::text,true);
+PERFORM set_config('role','authenticated',true);
+v := public.merchant_accept_underinsured_captain(v_f3, d2);
+PERFORM set_config('role','none',true);
+IF v->>'ok' <> 'false' OR v->>'code' <> 'INVALID_STATE' THEN
+  RAISE EXCEPTION '§4q-RPC F3: accept on a cancelled batch must be INVALID_STATE, got %', v::text;
+END IF;
+IF (SELECT driver_id FROM public.delivery_batches WHERE id=v_f3) <> d1 THEN
+  RAISE EXCEPTION '§4q-RPC F3: rejected accept must not overwrite the batch driver';
+END IF;
+-- back to assigned: accept succeeds (proves the guard is status-only)
+UPDATE public.delivery_batches SET status='assigned' WHERE id=v_f3;
+PERFORM set_config('request.jwt.claim.sub',mu::text,true);
+PERFORM set_config('role','authenticated',true);
+v := public.merchant_accept_underinsured_captain(v_f3, d2);
+PERFORM set_config('role','none',true);
+IF v->>'ok' <> 'true' THEN
+  RAISE EXCEPTION '§4q-RPC F3: accept on an assigned batch must succeed: %', v::text;
+END IF;
+IF (SELECT driver_id FROM public.delivery_batches WHERE id=v_f3) <> d2 THEN
+  RAISE EXCEPTION '§4q-RPC F3: accepted batch must record driver d2';
+END IF;
+DELETE FROM public.orders WHERE id=o;
+DELETE FROM public.delivery_batches WHERE id=v_f3;
 -- merchant insurance status: own merchant by id and by caller, forbidden for others
 SELECT COALESCE(balance, 0) INTO v_bal FROM public.merchant_insurance_accounts WHERE merchant_id=m1;
 PERFORM set_config('request.jwt.claim.sub',mu::text,true);

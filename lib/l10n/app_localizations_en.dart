@@ -12201,6 +12201,13 @@ class AppLocalizationsEn extends AppLocalizations {
       'Orders you accept show up here, in the order to deliver them.';
 
   @override
-  String get routeOffline =>
-      'Out of date - showing the last known run, retrying';
+  String get routeStale => 'Out of date - showing the last known run, retrying';
+
+  @override
+  String get routeOfflineEmpty =>
+      'No connection - we cannot load your orders right now';
+
+  @override
+  String get routeOfflineEmptyHint =>
+      'Check your connection - we keep trying on our own';
 }

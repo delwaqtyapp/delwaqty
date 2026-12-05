@@ -12072,6 +12072,12 @@ class AppLocalizationsAr extends AppLocalizations {
   String get routeEmptyBody => 'الطلبات اللي بتقبلها بتظهر هنا بترتيب التسليم.';
 
   @override
-  String get routeOffline =>
+  String get routeStale =>
       'البيانات مش محدّثة — بنعرض آخر ترتيب معروف وبنحاول تاني';
+
+  @override
+  String get routeOfflineEmpty => 'مفيش نت — مش قادرين نحمّل طلباتك دلوقتي';
+
+  @override
+  String get routeOfflineEmptyHint => 'اتأكد من النت وبنحاول تاني لوحدنا';
 }

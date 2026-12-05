@@ -1,6 +1,10 @@
+import 'dart:async';
+
 import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart'
     show TrackedSnackBar;
+import 'package:delwaqty/core/theme/app_colors.dart';
+import 'package:delwaqty/core/theme/app_elevation.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
 import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
@@ -14,6 +18,8 @@ import 'package:delwaqty/shared/widgets/app_empty_state.dart';
 import 'package:delwaqty/shared/widgets/app_shell.dart'
     show kFloatingNavClearance;
 import 'package:delwaqty/shared/widgets/error_state.dart';
+import 'package:delwaqty/shared/widgets/glass_card.dart';
+import 'package:delwaqty/shared/widgets/gradient_background.dart';
 import 'package:delwaqty/shared/widgets/shimmer_loading.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
@@ -36,6 +42,10 @@ import 'package:url_launcher/url_launcher.dart';
 /// Finishing a stop is not decided here: the button opens the delivery screen
 /// that owns the customer's code and the proof, because migration 604 makes
 /// that the only way an order may close.
+///
+/// Styling is the app's glass house style: one lilac-blue wash behind the
+/// whole page, translucent cards over it, and nothing floating over the map
+/// except the recenter button, so no layout moves between states.
 class DriverRoutePlanPage extends ConsumerWidget {
   const DriverRoutePlanPage({super.key});
 
@@ -45,15 +55,15 @@ class DriverRoutePlanPage extends ConsumerWidget {
     final authState = ref.watch(authStateProvider);
     final userId = authState is AuthAuthenticated ? authState.user.id : null;
     if (userId == null) {
-      return Scaffold(
-        appBar: AppBar(title: Text(l10n.routePlanTitle)),
-        body: Center(child: Text(l10n.pleaseLogIn)),
+      return _WashedScaffold(
+        title: l10n.routePlanTitle,
+        child: Center(child: Text(l10n.pleaseLogIn)),
       );
     }
     final profileAsync = ref.watch(driverProfileProvider(userId));
-    return Scaffold(
-      appBar: AppBar(title: Text(l10n.routePlanTitle)),
-      body: profileAsync.when(
+    return _WashedScaffold(
+      title: l10n.routePlanTitle,
+      child: profileAsync.when(
         loading: () => const _RouteLoading(),
         error: (error, _) => ErrorState(
           message: appErrorText(context, error),
@@ -73,6 +83,97 @@ class DriverRoutePlanPage extends ConsumerWidget {
       ),
     );
   }
+}
+
+/// One continuous lilac-blue surface from the status bar to the nav bar.
+///
+/// The wash sits outside the [Scaffold] so the transparent app bar shares the
+/// same surface instead of stacking a second colour on top of it.
+class _WashedScaffold extends StatelessWidget {
+  const _WashedScaffold({required this.title, required this.child});
+
+  final String title;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    return GradientBackground(
+      // The shared wash starts from a light lavender in dark mode, which
+      // leaves the title and the card text with nothing to sit on. The dark
+      // surface here runs deep purple into the app's dark base instead.
+      colors: isDark
+          ? [AppColors.brandPurpleDeep, AppColors.surfaceDark]
+          : null,
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        appBar: AppBar(
+          title: Text(
+            title,
+            style: theme.textTheme.titleLarge?.copyWith(
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          backgroundColor: Colors.transparent,
+          surfaceTintColor: Colors.transparent,
+          elevation: 0,
+          scrolledUnderElevation: 0,
+        ),
+        body: child,
+      ),
+    );
+  }
+}
+
+/// The glass tints the route screen uses, resolved once per build so every
+/// card on the page sits on the same surface.
+class _RouteGlass {
+  const _RouteGlass._({
+    required this.card,
+    required this.cardBorder,
+    required this.raised,
+    required this.raisedBorder,
+    required this.staleTint,
+    required this.staleBorder,
+    required this.offlineTint,
+    required this.offlineBorder,
+  });
+
+  factory _RouteGlass.of(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    if (isDark) {
+      return _RouteGlass._(
+        card: Colors.white.withValues(alpha: 0.08),
+        cardBorder: Colors.white.withValues(alpha: 0.16),
+        raised: Colors.white.withValues(alpha: 0.16),
+        raisedBorder: AppColors.brandGradientEndSoft.withValues(alpha: 0.85),
+        staleTint: AppColors.warningDark.withValues(alpha: 0.20),
+        staleBorder: AppColors.warningDark.withValues(alpha: 0.55),
+        offlineTint: AppColors.errorDark.withValues(alpha: 0.22),
+        offlineBorder: AppColors.errorDark.withValues(alpha: 0.55),
+      );
+    }
+    return _RouteGlass._(
+      card: Colors.white.withValues(alpha: 0.55),
+      cardBorder: Colors.white.withValues(alpha: 0.75),
+      raised: Colors.white.withValues(alpha: 0.82),
+      raisedBorder: AppColors.brandPurple.withValues(alpha: 0.85),
+      staleTint: AppColors.warningLight.withValues(alpha: 0.24),
+      staleBorder: AppColors.warningLight.withValues(alpha: 0.55),
+      offlineTint: AppColors.errorLight.withValues(alpha: 0.26),
+      offlineBorder: AppColors.errorLight.withValues(alpha: 0.65),
+    );
+  }
+
+  final Color card;
+  final Color cardBorder;
+  final Color raised;
+  final Color raisedBorder;
+  final Color staleTint;
+  final Color staleBorder;
+  final Color offlineTint;
+  final Color offlineBorder;
 }
 
 class _RouteLoading extends StatelessWidget {
@@ -121,7 +222,9 @@ class _RouteBodyState extends ConsumerState<_RouteBody> {
 
   late final MapController _mapController = MapController();
   late final NetworkTileProvider _tileProvider = NetworkTileProvider(
-    headers: const {'User-Agent': _userAgent},
+    // A mutable map on purpose: flutter_map adds its own header entries to
+    // this map while building the tile layer, and a const map throws there.
+    headers: <String, String>{'User-Agent': _userAgent},
     silenceExceptions: true,
     cachingProvider: BuiltInMapCachingProvider.getOrCreateInstance(
       maxCacheSize: _tileCacheBytes,
@@ -225,12 +328,11 @@ class _RouteBodyState extends ConsumerState<_RouteBody> {
     if (deliveries.isEmpty) {
       if (deliveriesAsync.isLoading) return const _RouteLoading();
       if (deliveriesAsync.hasError) {
-        return ErrorState(
-          message: appErrorText(context, deliveriesAsync.error!),
-          retryLabel: l10n.errorRetryCta,
-          onRetry: () =>
-              ref.invalidate(captainActiveDeliveriesProvider(widget.driverId)),
-        );
+        // The hole this closes: a failed read with nothing cached used to
+        // drop the captain on a bare error screen. He is in the street with
+        // no signal at exactly that moment, so he gets a plain sentence and
+        // a retry, not a stack of diagnostics.
+        return _OfflineNoRun(onRefresh: _refresh);
       }
       return _EmptyRun(onRefresh: _refresh);
     }
@@ -261,7 +363,10 @@ class _RouteBodyState extends ConsumerState<_RouteBody> {
               AppSpacing.d16,
         ),
         children: [
-          if (isStale) const _OfflineNotice(),
+          // One banner, over the run it describes: the read failed, so what
+          // is on screen is the last thing that loaded. It pushes the content
+          // down instead of covering it.
+          if (isStale) const _StaleBanner(),
           if (cameraPoints.isNotEmpty)
             _RouteMap(
               controller: _mapController,
@@ -273,6 +378,8 @@ class _RouteBodyState extends ConsumerState<_RouteBody> {
                   .clamp(AppSpacing.d96 * 2, AppSpacing.d96 * 4),
             ),
           const SizedBox(height: AppSpacing.d16),
+          // Below the map, never over it: the owner's rule is that nothing on
+          // this screen moves between states.
           _RunSummary(
             plan: plan,
             startedFromShop: captainPoint == null,
@@ -280,10 +387,9 @@ class _RouteBodyState extends ConsumerState<_RouteBody> {
           ),
           if (next != null) ...[
             const SizedBox(height: AppSpacing.d16),
-            FilledButton.icon(
+            _FinishStopButton(
+              label: l10n.routeFinishStop,
               onPressed: () => _openStop(next),
-              icon: const Icon(Icons.flag_rounded),
-              label: Text(l10n.routeFinishStop),
             ),
             const SizedBox(height: AppSpacing.d4),
             Text(
@@ -363,37 +469,163 @@ class _EmptyRun extends StatelessWidget {
   }
 }
 
-class _OfflineNotice extends StatelessWidget {
-  const _OfflineNotice();
+/// The banner over a run that could not be refreshed: yellow glass, so it
+/// reads as a warning on the same surface as the cards.
+class _StaleBanner extends StatelessWidget {
+  const _StaleBanner();
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final glass = _RouteGlass.of(context);
+    final iconColor = theme.brightness == Brightness.dark
+        ? AppColors.warningDark
+        : AppColors.warningTextLight;
     return Padding(
       padding: const EdgeInsets.only(bottom: AppSpacing.d12),
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: theme.colorScheme.errorContainer,
-          borderRadius: AppSpacing.borderRadiusMd,
-        ),
-        child: Padding(
-          padding: const EdgeInsets.all(AppSpacing.d12),
-          child: Row(
-            children: [
-              Icon(
-                Icons.cloud_off_rounded,
-                color: theme.colorScheme.onErrorContainer,
-              ),
-              const SizedBox(width: AppSpacing.d8),
-              Expanded(
-                child: Text(
-                  AppLocalizations.of(context).routeOffline,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.onErrorContainer,
-                  ),
+      child: GlassCard(
+        backgroundColor: glass.staleTint,
+        borderColor: glass.staleBorder,
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(Icons.history_rounded, color: iconColor, size: AppSpacing.d20),
+            const SizedBox(width: AppSpacing.d8),
+            Expanded(
+              child: Text(
+                AppLocalizations.of(context).routeStale,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurface,
                 ),
               ),
-            ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// The state that had no screen at all: the read failed and there is no
+/// earlier run on this phone to fall back to.
+///
+/// Red glass, one plain sentence, and a retry. No diagnostics: the captain
+/// needs to know why the screen is empty and what to do next.
+class _OfflineNoRun extends StatelessWidget {
+  const _OfflineNoRun({required this.onRefresh});
+
+  final Future<void> Function() onRefresh;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final l10n = AppLocalizations.of(context);
+    final glass = _RouteGlass.of(context);
+    final iconColor = theme.brightness == Brightness.dark
+        ? AppColors.errorDark
+        : AppColors.errorLight;
+    return RefreshIndicator(
+      onRefresh: onRefresh,
+      child: ListView(
+        padding: const EdgeInsets.all(AppSpacing.screenHorizontalPadding),
+        children: [
+          GlassCard(
+            backgroundColor: glass.offlineTint,
+            borderColor: glass.offlineBorder,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(
+                      Icons.cloud_off_rounded,
+                      color: iconColor,
+                      size: AppSpacing.d20,
+                    ),
+                    const SizedBox(width: AppSpacing.d8),
+                    Expanded(
+                      child: Text(
+                        l10n.routeOfflineEmpty,
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: theme.colorScheme.onSurface,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: AppSpacing.d12),
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: TextButton.icon(
+                    onPressed: onRefresh,
+                    icon: const Icon(Icons.refresh_rounded),
+                    label: Text(l10n.errorRetryCta),
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.d4),
+                Text(
+                  l10n.routeOfflineEmptyHint,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The one primary action: a purple gradient with the brand glow, so it reads
+/// as the same button as the rest of the app.
+class _FinishStopButton extends StatelessWidget {
+  const _FinishStopButton({required this.label, required this.onPressed});
+
+  final String label;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final radius = BorderRadius.circular(AppSpacing.radiusXl);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          begin: Alignment.centerLeft,
+          end: Alignment.centerRight,
+          colors: [AppColors.brandGradientStart, AppColors.brandGradientEnd],
+        ),
+        borderRadius: radius,
+        boxShadow: AppElevation.shadowGlow,
+      ),
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: radius,
+        child: InkWell(
+          borderRadius: radius,
+          onTap: onPressed,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: AppSpacing.d16),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                const Icon(Icons.flag_rounded, color: Colors.white),
+                const SizedBox(width: AppSpacing.d8),
+                Flexible(
+                  child: Text(
+                    label,
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      color: Colors.white,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -497,12 +729,11 @@ class _RouteMap extends StatelessWidget {
             const _OsmAttribution(),
             Positioned(
               right: AppSpacing.d12,
-              bottom: AppSpacing.d12,
-              child: FloatingActionButton.small(
-                heroTag: 'route-recenter',
+              top: AppSpacing.d12,
+              child: _MapControlButton(
                 onPressed: onRecenter,
                 tooltip: AppLocalizations.of(context).routeRecenter,
-                child: const Icon(Icons.my_location_rounded),
+                icon: Icons.my_location_rounded,
               ),
             ),
           ],
@@ -512,6 +743,46 @@ class _RouteMap extends StatelessWidget {
   }
 }
 
+/// The one control that floats over the map: a white glass circle, matching
+/// the mockup, instead of a Material floating button.
+class _MapControlButton extends StatelessWidget {
+  const _MapControlButton({
+    required this.onPressed,
+    required this.tooltip,
+    required this.icon,
+  });
+
+  final VoidCallback onPressed;
+  final String tooltip;
+  final IconData icon;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: Colors.white.withValues(alpha: 0.92),
+        shape: const CircleBorder(),
+        elevation: 0,
+        child: InkWell(
+          customBorder: const CircleBorder(),
+          onTap: onPressed,
+          child: Padding(
+            padding: const EdgeInsets.all(AppSpacing.d8),
+            child: Icon(
+              icon,
+              color: AppColors.brandPurple,
+              size: AppSpacing.d20,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The next stop wears the brand gradient; the rest are white glass with a
+/// purple ring, so the eye lands on the stop the captain drives to first.
 class _StopPin extends StatelessWidget {
   const _StopPin({
     required this.position,
@@ -526,22 +797,40 @@ class _StopPin extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final radius = BorderRadius.circular(size);
+    final isDark = theme.brightness == Brightness.dark;
     return SizedBox(
       width: size,
       height: size,
       child: DecoratedBox(
         decoration: BoxDecoration(
-          color: isNext ? theme.colorScheme.primary : theme.colorScheme.surface,
+          gradient: isNext
+              ? const LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [
+                    AppColors.brandGradientStart,
+                    AppColors.brandGradientEnd,
+                  ],
+                )
+              : null,
+          color: isNext
+              ? null
+              : Colors.white.withValues(alpha: isDark ? 0.9 : 0.95),
           shape: BoxShape.circle,
-          border: Border.all(color: theme.colorScheme.primary, width: 2),
+          border: Border.all(
+            color: isNext
+                ? Colors.white.withValues(alpha: 0.9)
+                : AppColors.brandPurple,
+            width: 2,
+          ),
+          boxShadow: AppElevation.shadowSm,
         ),
         child: Center(
           child: Text(
             '$position',
             style: theme.textTheme.labelLarge?.copyWith(
-              color: isNext
-                  ? theme.colorScheme.onPrimary
-                  : theme.colorScheme.primary,
+              color: isNext ? Colors.white : AppColors.brandPurple,
               fontWeight: FontWeight.bold,
             ),
           ),
@@ -551,53 +840,68 @@ class _StopPin extends StatelessWidget {
   }
 }
 
+/// The captain's own position stays blue so it never reads as a stop.
 class _CaptainPin extends StatelessWidget {
   const _CaptainPin();
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: theme.colorScheme.surface,
+        color: AppColors.brandBlue,
         shape: BoxShape.circle,
-        boxShadow: [
-          BoxShadow(
-            color: theme.colorScheme.shadow.withValues(alpha: 0.2),
-            blurRadius: 4,
-          ),
-        ],
+        border: Border.all(color: Colors.white, width: 2),
+        boxShadow: AppElevation.shadowSm,
       ),
       child: Icon(
         Icons.navigation_rounded,
         size: AppSpacing.d16,
-        color: theme.colorScheme.primary,
+        color: Colors.white,
       ),
     );
   }
 }
 
+/// The OpenStreetMap credit: always on the map, never a label across it.
+///
+/// The text scale is clamped here on purpose. This is a licence notice, not
+/// body copy: at a doubled text scale it would otherwise spread across the
+/// map corner and cover the streets the captain is reading.
 class _OsmAttribution extends StatelessWidget {
   const _OsmAttribution();
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    // The chip stays legible over light raster tiles in both themes: white
+    // glass with dark text in light mode, dark glass with light text in dark.
     return Align(
-      alignment: Alignment.bottomLeft,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: theme.colorScheme.surface.withValues(alpha: 0.8),
-          borderRadius: AppSpacing.borderRadiusSm,
-        ),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(
-            horizontal: AppSpacing.d4,
-            vertical: AppSpacing.d0,
-          ),
-          child: Text(
-            '© OpenStreetMap contributors',
-            style: theme.textTheme.labelSmall,
+      alignment: Alignment.topLeft,
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpacing.d4),
+        child: MediaQuery.withClampedTextScaling(
+          maxScaleFactor: 1,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: isDark
+                  ? AppColors.surfaceDark.withValues(alpha: 0.78)
+                  : Colors.white.withValues(alpha: 0.78),
+              borderRadius: AppSpacing.borderRadiusSm,
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.d4,
+                vertical: AppSpacing.d0,
+              ),
+              child: Text(
+                '© OpenStreetMap contributors',
+                maxLines: 1,
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: theme.colorScheme.onSurface,
+                ),
+              ),
+            ),
           ),
         ),
       ),
@@ -620,72 +924,104 @@ class _RunSummary extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
+    final glass = _RouteGlass.of(context);
     final kilometres = plan.totalDistanceMetres / 1000;
     final minutes = (plan.totalDuration.inSeconds / 60).ceil();
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surfaceContainerHighest,
-        borderRadius: AppSpacing.borderRadiusCard,
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(AppSpacing.d16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: _SummaryStat(
-                    label: l10n.distance,
-                    value: '${kilometres.toStringAsFixed(1)} ${l10n.kmShort}',
+    return GlassCard(
+      backgroundColor: glass.card,
+      borderColor: glass.cardBorder,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Three figures side by side at normal scale. At a large text
+          // scale they go two per row instead, because a third of 320dp is
+          // narrower than the Arabic label and the word breaks in the middle.
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final twoPerRow =
+                  MediaQuery.textScalerOf(context).scale(1) >= 1.5;
+              const gap = AppSpacing.d16;
+              final width = twoPerRow
+                  ? (constraints.maxWidth - gap) / 2
+                  : (constraints.maxWidth - gap * 2) / 3;
+              return Wrap(
+                spacing: gap,
+                runSpacing: AppSpacing.d12,
+                children: [
+                  SizedBox(
+                    width: width,
+                    child: _SummaryStat(
+                      label: l10n.distance,
+                      number: kilometres.toStringAsFixed(1),
+                      unit: l10n.kmShort,
+                    ),
                   ),
-                ),
-                Expanded(
-                  child: _SummaryStat(
-                    label: l10n.routeEstimatedTime,
-                    value: '$minutes ${l10n.minutesShort}',
+                  SizedBox(
+                    width: width,
+                    child: _SummaryStat(
+                      label: l10n.routeEstimatedTime,
+                      number: '$minutes',
+                      unit: l10n.minutesShort,
+                    ),
                   ),
-                ),
-                Expanded(
-                  child: _SummaryStat(
-                    label: l10n.routeStops,
-                    value: '$stopCount',
+                  SizedBox(
+                    width: width,
+                    child: _SummaryStat(
+                      label: l10n.routeStops,
+                      number: '$stopCount',
+                    ),
                   ),
-                ),
-              ],
+                ],
+              );
+            },
+          ),
+          const SizedBox(height: AppSpacing.d8),
+          Text(
+            startedFromShop ? l10n.routeFromShop : l10n.routeStraightLine,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
             ),
-            const SizedBox(height: AppSpacing.d8),
-            Text(
-              startedFromShop ? l10n.routeFromShop : l10n.routeStraightLine,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
 }
 
+/// One figure of the run summary.
+///
+/// The unit is its own line under the number, never beside it: at a doubled
+/// text scale a number and its unit on one line split apart, and "6.4" with
+/// "كم" on the next row reads correctly where "6.4 / كم" would not.
 class _SummaryStat extends StatelessWidget {
-  const _SummaryStat({required this.label, required this.value});
+  const _SummaryStat({required this.label, required this.number, this.unit});
 
   final String label;
-  final String value;
+  final String number;
+  final String? unit;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final unitText = unit;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
       children: [
         Text(
-          value,
+          number,
           style: theme.textTheme.titleMedium?.copyWith(
             fontWeight: FontWeight.bold,
           ),
         ),
+        if (unitText != null)
+          Text(
+            unitText,
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        const SizedBox(height: AppSpacing.d4),
         Text(
           label,
           style: theme.textTheme.bodySmall?.copyWith(
@@ -716,73 +1052,93 @@ class _StopTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
+    final glass = _RouteGlass.of(context);
     final kilometres = leg.distanceMetres / 1000;
     final minutes = (leg.duration.inSeconds / 60).ceil();
-    return Material(
-      color: isNext
-          ? theme.colorScheme.primaryContainer.withValues(alpha: 0.4)
-          : theme.colorScheme.surface,
-      borderRadius: AppSpacing.borderRadiusCard,
-      child: InkWell(
-        borderRadius: AppSpacing.borderRadiusCard,
-        onTap: onOpen,
-        child: Padding(
-          padding: const EdgeInsets.all(AppSpacing.d12),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _StopPin(
-                position: position,
-                isNext: isNext,
-                size: AppSpacing.d32,
-              ),
-              const SizedBox(width: AppSpacing.d12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            leg.stop.label,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.titleSmall?.copyWith(
-                              fontWeight: FontWeight.bold,
+    final radius = BorderRadius.circular(AppSpacing.radiusCard);
+    return GlassCard(
+      padding: EdgeInsets.zero,
+      backgroundColor: isNext ? glass.raised : glass.card,
+      borderColor: isNext ? glass.raisedBorder : glass.cardBorder,
+      borderWidth: isNext ? 1.5 : 1,
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: radius,
+        child: InkWell(
+          borderRadius: radius,
+          onTap: onOpen,
+          child: Padding(
+            padding: const EdgeInsets.all(AppSpacing.d12),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _StopPin(
+                  position: position,
+                  isNext: isNext,
+                  size: AppSpacing.d32,
+                ),
+                const SizedBox(width: AppSpacing.d12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            child: Text(
+                              leg.stop.label,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.titleSmall?.copyWith(
+                                fontWeight: FontWeight.bold,
+                              ),
                             ),
                           ),
+                          if (isNext) const _NextChip(),
+                        ],
+                      ),
+                      if (leg.stop.address.trim().isNotEmpty) ...[
+                        const SizedBox(height: AppSpacing.d4),
+                        Text(
+                          leg.stop.address,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
                         ),
-                        if (isNext) const _NextChip(),
                       ],
-                    ),
-                    if (leg.stop.address.trim().isNotEmpty) ...[
                       const SizedBox(height: AppSpacing.d4),
-                      Text(
-                        leg.stop.address,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
-                        ),
+                      // Distance and time as two unbreakable pairs: at a
+                      // doubled text scale a single string splits between a
+                      // number and its unit, and "3" alone on a line is a
+                      // different number.
+                      Wrap(
+                        spacing: AppSpacing.d12,
+                        runSpacing: AppSpacing.d4,
+                        children: [
+                          _MetaPair(
+                            number: kilometres.toStringAsFixed(1),
+                            unit: l10n.kmShort,
+                          ),
+                          _MetaPair(
+                            number: '$minutes',
+                            unit: l10n.minutesShort,
+                          ),
+                        ],
                       ),
                     ],
-                    const SizedBox(height: AppSpacing.d4),
-                    Text(
-                      '${kilometres.toStringAsFixed(1)} ${l10n.kmShort} · '
-                      '$minutes ${l10n.minutesShort}',
-                      style: theme.textTheme.bodySmall,
-                    ),
-                  ],
+                  ),
                 ),
-              ),
-              if (onCall != null)
-                IconButton(
-                  onPressed: onCall,
-                  tooltip: l10n.callCustomer,
-                  icon: const Icon(Icons.call_rounded),
-                ),
-            ],
+                if (onCall != null)
+                  IconButton(
+                    onPressed: onCall,
+                    tooltip: l10n.callCustomer,
+                    icon: const Icon(Icons.call_rounded),
+                  ),
+              ],
+            ),
           ),
         ),
       ),
@@ -790,6 +1146,29 @@ class _StopTile extends StatelessWidget {
   }
 }
 
+/// A number with its unit, kept on one line whatever the text scale.
+class _MetaPair extends StatelessWidget {
+  const _MetaPair({required this.number, required this.unit});
+
+  final String number;
+  final String unit;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = Theme.of(context).textTheme.bodySmall;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(number, style: style),
+        const SizedBox(width: AppSpacing.d4),
+        Text(unit, style: style),
+      ],
+    );
+  }
+}
+
+/// The "next stop" chip, in V2 purple: solid, so it stays readable on the
+/// more opaque next-stop card.
 class _NextChip extends StatelessWidget {
   const _NextChip();
 
@@ -798,7 +1177,7 @@ class _NextChip extends StatelessWidget {
     final theme = Theme.of(context);
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: theme.colorScheme.primary.withValues(alpha: 0.12),
+        color: AppColors.brandPurple,
         borderRadius: AppSpacing.borderRadiusPill,
       ),
       child: Padding(
@@ -809,7 +1188,7 @@ class _NextChip extends StatelessWidget {
         child: Text(
           AppLocalizations.of(context).routeNextStop,
           style: theme.textTheme.labelSmall?.copyWith(
-            color: theme.colorScheme.primary,
+            color: Colors.white,
             fontWeight: FontWeight.bold,
           ),
         ),
@@ -833,52 +1212,62 @@ class _UnlocatedStopTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
-    return Material(
-      color: theme.colorScheme.surface,
-      borderRadius: AppSpacing.borderRadiusCard,
-      child: InkWell(
-        borderRadius: AppSpacing.borderRadiusCard,
-        onTap: onOpen,
-        child: Padding(
-          padding: const EdgeInsets.all(AppSpacing.d12),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Icon(Icons.location_off_rounded, color: theme.colorScheme.error),
-              const SizedBox(width: AppSpacing.d12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      stop.label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    if (stop.address.trim().isNotEmpty) ...[
-                      const SizedBox(height: AppSpacing.d4),
+    final glass = _RouteGlass.of(context);
+    final radius = BorderRadius.circular(AppSpacing.radiusCard);
+    return GlassCard(
+      padding: EdgeInsets.zero,
+      backgroundColor: glass.card,
+      borderColor: glass.cardBorder,
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: radius,
+        child: InkWell(
+          borderRadius: radius,
+          onTap: onOpen,
+          child: Padding(
+            padding: const EdgeInsets.all(AppSpacing.d12),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(
+                  Icons.location_off_rounded,
+                  color: theme.colorScheme.error,
+                ),
+                const SizedBox(width: AppSpacing.d12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
                       Text(
-                        stop.address,
+                        stop.label,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.bold,
                         ),
                       ),
+                      if (stop.address.trim().isNotEmpty) ...[
+                        const SizedBox(height: AppSpacing.d4),
+                        Text(
+                          stop.address,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
                     ],
-                  ],
+                  ),
                 ),
-              ),
-              if (onCall != null)
-                IconButton(
-                  onPressed: onCall,
-                  tooltip: l10n.callCustomer,
-                  icon: const Icon(Icons.call_rounded),
-                ),
-            ],
+                if (onCall != null)
+                  IconButton(
+                    onPressed: onCall,
+                    tooltip: l10n.callCustomer,
+                    icon: const Icon(Icons.call_rounded),
+                  ),
+              ],
+            ),
           ),
         ),
       ),

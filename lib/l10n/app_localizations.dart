@@ -22599,11 +22599,23 @@ abstract class AppLocalizations {
   /// **'Orders you accept show up here, in the order to deliver them.'**
   String get routeEmptyBody;
 
-  /// No description provided for @routeOffline.
+  /// No description provided for @routeStale.
   ///
   /// In en, this message translates to:
   /// **'Out of date - showing the last known run, retrying'**
-  String get routeOffline;
+  String get routeStale;
+
+  /// No description provided for @routeOfflineEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No connection - we cannot load your orders right now'**
+  String get routeOfflineEmpty;
+
+  /// No description provided for @routeOfflineEmptyHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Check your connection - we keep trying on our own'**
+  String get routeOfflineEmptyHint;
 }
 
 class _AppLocalizationsDelegate

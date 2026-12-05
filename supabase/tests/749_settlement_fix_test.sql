@@ -35,7 +35,7 @@
 --   * NO shop-QR cases (dropped in v10). NO merchants.remittance_window_hours
 --     case (the column was never added; §4a fixed 3h platform constant).
 BEGIN;
-SELECT plan(44);
+SELECT plan(45);
 SELECT lives_ok($setup$
 DO $do$
 DECLARE
@@ -67,6 +67,13 @@ FROM unnest(ARRAY[ow,ad,c,mu,mu2,du,dx,cu]) z ON CONFLICT(id) DO NOTHING;
 UPDATE public.users SET role='owner' WHERE id=ow;
 UPDATE public.users SET role='admin' WHERE id=ad;
 INSERT INTO public.admin_management(admin_id, supervisor_id, is_active) VALUES (ad, ow, true);
+-- 557/601: the six money RPCs 749 adds need a country-scope region plus the
+-- financial-settlement approve permission (the owner passes both by himself),
+-- so the admin fixture carries both. §4x proves the grant is load-bearing.
+INSERT INTO public.admin_region_assignments(admin_id, region_id, scope)
+VALUES (ad, rg_cairo, 'descendants');
+INSERT INTO public.admin_permission_grants(admin_id, permission, region_id, granted_by)
+VALUES (ad, 'FINANCIAL_SETTLEMENT_APPROVE', NULL, ow);
 INSERT INTO public.regions(id,code,type,name_ar,name_en) VALUES
   (rg_cairo, rg_cairo::text, 'governorate','القاهرة','Cairo'),
   (rg_alex,  rg_alex::text,  'governorate','الإسكندرية','Alexandria'),
@@ -1439,19 +1446,28 @@ INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status
   payment_method,subtotal,delivery_fee,total_amount)
 VALUES (ob,c,m1,d1,'delivered','paid','cash',300,15,315);
 v_rejected := false;
+v := NULL;
 PERFORM set_config('request.jwt.claim.sub',ad::text,true);
 PERFORM set_config('role','authenticated',true);
 BEGIN
-  PERFORM public.admin_settle_customer_refund_from_merchant_insurance(ob,300,'749 fixture over-refund');
+  v := public.admin_settle_customer_refund_from_merchant_insurance(ob,300,'749 fixture over-refund');
 EXCEPTION WHEN OTHERS THEN v_rejected := true;
 END;
 PERFORM set_config('role','none',true);
+-- The business answer, not "something happened": a permission or region gate
+-- refusing this admin would otherwise satisfy the case, the balance would be
+-- untouched either way, and the over-balance rule would never be exercised.
+-- Over-balance is a RETURN of INSUFFICIENT_INSURANCE, not a raise, so a raise
+-- here is the wrong refusal and is called out as one.
+IF v_rejected THEN
+  RAISE EXCEPTION '§4u: the over-balance refund raised instead of returning INSUFFICIENT_INSURANCE';
+END IF;
+IF v->>'ok' IS DISTINCT FROM 'false' OR v->>'code' IS DISTINCT FROM 'INSUFFICIENT_INSURANCE' THEN
+  RAISE EXCEPTION '§4u: over-balance refund must return ok=false code=INSUFFICIENT_INSURANCE, got %', v::text;
+END IF;
 IF (SELECT balance FROM public.merchant_insurance_accounts WHERE merchant_id=m1) <> 250 THEN
   RAISE EXCEPTION '§4u: over-balance refund must not change the balance (no negative balance)';
 END IF;
--- (the "clear shortfall" is the rejection itself: no exception is required —
--- a jsonb-error rejection without a raise is acceptable as long as the
--- balance is untouched, which the check above proves)
 DELETE FROM public.orders WHERE id IN (o, ob);
 
 END $do$;
@@ -1510,15 +1526,26 @@ END IF;
 INSERT INTO public.driver_obligations(driver_id,order_id,merchant_id,kind,amount,owed_to,due_at)
 VALUES (d2,o,m1,'goods',100,'merchant',now() - interval '3 days');
 v_rejected := false;
+v := NULL;
 PERFORM set_config('request.jwt.claim.sub',ad::text,true);
 PERFORM set_config('role','authenticated',true);
 BEGIN
-  PERFORM public.admin_settle_from_insurance(
+  v := public.admin_settle_from_insurance(
     (SELECT id FROM public.driver_obligations WHERE order_id=o AND kind='goods'),'749 toggle off');
 EXCEPTION WHEN OTHERS THEN v_rejected := true;
 END;
 PERFORM set_config('role','none',true);
-IF NOT v_rejected AND (SELECT status FROM public.driver_obligations WHERE order_id=o AND kind='goods') <> 'open' THEN
+-- The toggle's own answer, not "nothing moved": with insurance OFF this RPC
+-- returns ok=true and insurance_disabled=true and never raises, so a gate
+-- refusing this admin must not be allowed to stand in for it.
+IF v_rejected THEN
+  RAISE EXCEPTION '§4v: the guarantee payout raised while insurance was OFF instead of returning insurance_disabled';
+END IF;
+IF v->>'ok' IS DISTINCT FROM 'true'
+   OR (v->>'insurance_disabled')::boolean IS DISTINCT FROM true THEN
+  RAISE EXCEPTION '§4v: with insurance OFF the payout must return ok=true insurance_disabled=true, got %', v::text;
+END IF;
+IF (SELECT status FROM public.driver_obligations WHERE order_id=o AND kind='goods') <> 'open' THEN
   RAISE EXCEPTION '§4v: guarantee payouts must be unavailable while insurance is OFF';
 END IF;
 DELETE FROM public.driver_obligations WHERE order_id=o;
@@ -2457,16 +2484,29 @@ IF (SELECT balance FROM public.driver_commission_accounts WHERE driver_id=d1) <>
   RAISE EXCEPTION '§4q-RPC: rejected adjust must not move the balance';
 END IF;
 -- non-owner cannot adjust (the RPC raises FORBIDDEN)
+-- The premise is asserted before the refusal is: ad must actually hold the
+-- settlement grant, or the gate could be the thing refusing and this case
+-- would stay green with the owner check deleted. With the grant held, the
+-- only remaining reason to refuse is the owner check itself.
 v_rejected := false;
+v_code := NULL;
 PERFORM set_config('request.jwt.claim.sub',ad::text,true);
 PERFORM set_config('role','authenticated',true);
+IF NOT public.has_permission('FINANCIAL_SETTLEMENT_APPROVE') THEN
+  RAISE EXCEPTION '§4q-RPC fixture: the admin must hold FINANCIAL_SETTLEMENT_APPROVE, or the owner-only check is not what this case tests';
+END IF;
 BEGIN
   PERFORM public.owner_adjust_driver_commission_account(d1, 25, '749 fixture forbidden');
-EXCEPTION WHEN OTHERS THEN v_rejected := true;
+EXCEPTION WHEN OTHERS THEN
+  v_rejected := true;
+  v_code := SQLERRM;
 END;
 PERFORM set_config('role','none',true);
 IF NOT v_rejected THEN
   RAISE EXCEPTION '§4q-RPC: non-owner owner_adjust must be rejected';
+END IF;
+IF v_code IS DISTINCT FROM 'FORBIDDEN' THEN
+  RAISE EXCEPTION '§4q-RPC: non-owner owner_adjust must be refused FORBIDDEN, got %', v_code;
 END IF;
 -- restore the fixture balance via the same RPC (exercises the negative path)
 PERFORM set_config('request.jwt.claim.sub',ow::text,true);
@@ -4630,6 +4670,53 @@ BEGIN
   END IF;
 END $do$;
 $s_credit$, '4aa: a wallet credit leaves user_id NULL, and the same reference still lands once');
+
+-- §4x (749 review, security): the six money RPCs now follow the 557/601 rule -
+-- _is_country_admin_uid plus has_permission('FINANCIAL_SETTLEMENT_APPROVE').
+-- An active admin with a country-scope region but no grant must be refused,
+-- and the same admin with the grant must reach the body. Without this control
+-- the suite would still pass with the old "any active admin" gate.
+SELECT lives_ok($s_gate$
+DO $do$
+DECLARE
+  ad2 uuid := gen_random_uuid();
+  ow uuid := (SELECT v FROM _749_fx WHERE k = 'ow');
+  rg uuid := (SELECT v FROM _749_fx WHERE k = 'rg_cairo');
+  v jsonb;
+BEGIN
+  INSERT INTO auth.users(id,email) VALUES (ad2, ad2::text||'@example.invalid');
+  INSERT INTO public.users(id,email,full_name,role)
+  VALUES (ad2, ad2::text||'@example.invalid','749 fixture','customer') ON CONFLICT(id) DO NOTHING;
+  -- on_auth_user_created already created the row as 'customer', so a
+  -- DO NOTHING insert keeps 'customer'; the role has to be set.
+  UPDATE public.users SET role='admin' WHERE id=ad2;
+  INSERT INTO public.admin_management(admin_id, supervisor_id, is_active) VALUES (ad2, ow, true);
+  INSERT INTO public.admin_region_assignments(admin_id, region_id, scope) VALUES (ad2, rg, 'descendants');
+
+  PERFORM set_config('request.jwt.claim.sub', ad2::text, true);
+  PERFORM set_config('role','authenticated', true);
+  BEGIN
+    v := public.admin_settle_customer_refusal(gen_random_uuid(), 100, '749 fixture: no grant');
+    RAISE EXCEPTION '§4x: an admin without FINANCIAL_SETTLEMENT_APPROVE reached the settlement body';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM NOT LIKE '%FORBIDDEN%' THEN RAISE; END IF;
+  END;
+  PERFORM set_config('role','none', true);
+
+  INSERT INTO public.admin_permission_grants(admin_id, permission, region_id, granted_by)
+  VALUES (ad2, 'FINANCIAL_SETTLEMENT_APPROVE', NULL, ow);
+  PERFORM set_config('request.jwt.claim.sub', ad2::text, true);
+  PERFORM set_config('role','authenticated', true);
+  BEGIN
+    v := public.admin_settle_customer_refusal(gen_random_uuid(), 100, '749 fixture: with grant');
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLERRM LIKE '%FORBIDDEN%' THEN
+      RAISE EXCEPTION '§4x: a granted admin was refused: %', SQLERRM;
+    END IF;
+  END;
+  PERFORM set_config('role','none', true);
+END $do$;
+$s_gate$, '4x: the six money RPCs need FINANCIAL_SETTLEMENT_APPROVE - no grant is FORBIDDEN, the same admin with the grant reaches the body');
 
 SELECT * FROM finish();
 ROLLBACK;

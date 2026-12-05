@@ -26,6 +26,10 @@
 -- _direct_commission_post, _merchant_lock_state, and
 -- _dispatch_delivery_internal, and the pre-749 bodies they restore to.
 -- The drops in sections 1-3 need no anchoring and are safe to run as-is.
+-- Section 4a-bis is a fifth body restore and sits inside the two functions
+-- section 4a already patches: it puts the commission back into the earnings
+-- INSERT of _record_order_settlement and _record_delivery_earnings, which
+-- 749's gross-earnings patch changed after 4a's anchors were satisfied.
 --
 -- WHAT IS *NOT* DROPPED HERE (and why — §4j v6/v10, design §4l/§4p):
 -- - merchants.remittance_window_hours: NEVER ADDED by 749 (the window is a
@@ -455,6 +459,121 @@ BEGIN
   END IF;
 END
 $rollback$;
+
+-- ============================================================
+-- Section 4a-bis — put the commission back into the two earnings
+-- INSERTs: _record_order_settlement(uuid) and
+-- _record_delivery_earnings(uuid)
+-- ============================================================
+-- 749's last change to these two bodies was the gross-earnings patch (its own
+-- DO $gross_earnings$ block in the migration). It replaced the net
+-- "... less N% platform commission" INSERT in BOTH functions with a GROSS
+-- INSERT, because the captain is charged commission once, in his prepaid
+-- wallet at the QR scan. Section 4a above restores the 3h window, the goods
+-- basis, the merchant-ledger leg and the commission obligation row, and it
+-- does NOT touch these two INSERTs. So without this section a rollback leaves
+-- earnings recording gross instead of net: half of the double-charge fix
+-- still standing after the rollback, and the withdrawable balance
+-- (SUM(driver_earnings.amount)) too high by the commission on every trip.
+--
+-- The two functions this section restores, one at a time:
+--   public._record_order_settlement(uuid)   — the order path, 'Order delivery fee'
+--   public._record_delivery_earnings(uuid)  — the ride path,  'Delivery fare'
+--
+-- Anchors are the exact GROSS text 749 wrote; each replacement is the exact
+-- pre-749 NET text. The pre-749 text is not a reconstruction: it is the same
+-- constant 749 anchored on, so 749 could only have applied on a body that
+-- matched it byte for byte.
+--
+-- Postchecks: the 749 marker is gone from both bodies, the net INSERT is back
+-- exactly once in each, and both bodies digest back to the prod pre-749 pair
+-- 0ad8d1d672ca88fb976521ca8050cd2c and fd478213da7dff1aae918da26752ebf3. The
+-- digest is compared as a SET over the two functions, because those two values
+-- were reported as a pair without being bound to a name; md5(prosrc) and
+-- md5(pg_get_functiondef()) are both tried, so whichever digest the pre-image
+-- was pinned with is the one that has to match, and the failure message prints
+-- both arrays.
+
+DO $gross_revert$
+DECLARE
+  v_def text;
+  v_prosrc text[];
+  v_defmd5 text[];
+  v_want constant text[] := ARRAY['0ad8d1d672ca88fb976521ca8050cd2c',
+                                  'fd478213da7dff1aae918da26752ebf3']::text[];
+  c_r1 constant text := $q$  -- 749: GROSS. The single commission charge is the prepaid wallet debit at
+  -- the QR scan; deducting it here as well charged the captain twice.
+  INSERT INTO public.driver_earnings (driver_id, order_id, type, amount, currency, description)
+  VALUES (o.driver_id, p_order_id, 'trip', v_gross, v_currency,
+          'Order delivery fee ' || v_gross::text || ' (commission charged once in the prepaid wallet at the QR scan)');$q$;
+  c_a1 constant text := $q$  INSERT INTO public.driver_earnings (driver_id, order_id, type, amount, currency, description)
+  VALUES (o.driver_id, p_order_id, 'trip', v_gross - v_commission, v_currency,
+          'Order delivery fee ' || v_gross::text || ' less ' || v_rate::text || '% platform commission');$q$;
+  c_r2 constant text := $q$  -- 749: GROSS, same reason as the order path.
+  INSERT INTO public.driver_earnings (driver_id, ride_id, type, amount, currency, description)
+  VALUES (r.driver_id, p_ride_id, 'trip', v_gross, v_currency,
+          'Delivery fare ' || v_gross::text || ' (commission charged once in the prepaid wallet at the QR scan)');$q$;
+  c_a2 constant text := $q$  INSERT INTO public.driver_earnings (driver_id, ride_id, type, amount, currency, description)
+  VALUES (r.driver_id, p_ride_id, 'trip', v_gross - v_commission, v_currency,
+          'Delivery fare ' || v_gross::text || ' less ' || v_rate::text || '% platform commission');$q$;
+BEGIN
+  -- order path
+  v_def := pg_get_functiondef('public._record_order_settlement(uuid)'::regprocedure);
+  IF position('commission charged once in the prepaid wallet' in v_def) > 0 THEN
+    IF (length(v_def) - length(replace(v_def, c_r1, ''))) / length(c_r1) <> 1 THEN
+      RAISE EXCEPTION '749 rollback aborted: gross-earnings anchor (orders) not found exactly once (body drifted)';
+    END IF;
+    EXECUTE replace(v_def, c_r1, c_a1);
+  ELSE
+    RAISE NOTICE '749 rollback: _record_order_settlement gross-earnings patch already reverted';
+  END IF;
+
+  -- ride path
+  v_def := pg_get_functiondef('public._record_delivery_earnings(uuid)'::regprocedure);
+  IF position('commission charged once in the prepaid wallet' in v_def) > 0 THEN
+    IF (length(v_def) - length(replace(v_def, c_r2, ''))) / length(c_r2) <> 1 THEN
+      RAISE EXCEPTION '749 rollback aborted: gross-earnings anchor (rides) not found exactly once (body drifted)';
+    END IF;
+    EXECUTE replace(v_def, c_r2, c_a2);
+  ELSE
+    RAISE NOTICE '749 rollback: _record_delivery_earnings gross-earnings patch already reverted';
+  END IF;
+
+  -- postcheck 1: no gross-earnings marker survives in either body
+  IF position('commission charged once in the prepaid wallet' in
+              pg_get_functiondef('public._record_order_settlement(uuid)'::regprocedure)) > 0
+     OR position('commission charged once in the prepaid wallet' in
+                pg_get_functiondef('public._record_delivery_earnings(uuid)'::regprocedure)) > 0 THEN
+    RAISE EXCEPTION '749 rollback postcheck failed: an earnings function still records the gross fare';
+  END IF;
+
+  -- postcheck 2: the pre-749 net INSERT is back, exactly once, in each body
+  v_def := pg_get_functiondef('public._record_order_settlement(uuid)'::regprocedure);
+  IF (length(v_def) - length(replace(v_def, c_a1, ''))) / length(c_a1) <> 1 THEN
+    RAISE EXCEPTION '749 rollback postcheck failed: the pre-749 net earnings INSERT is not back in _record_order_settlement';
+  END IF;
+  v_def := pg_get_functiondef('public._record_delivery_earnings(uuid)'::regprocedure);
+  IF (length(v_def) - length(replace(v_def, c_a2, ''))) / length(c_a2) <> 1 THEN
+    RAISE EXCEPTION '749 rollback postcheck failed: the pre-749 net earnings INSERT is not back in _record_delivery_earnings';
+  END IF;
+
+  -- postcheck 3: both bodies digest back to the prod pre-749 pair
+  SELECT array_agg(d ORDER BY d) INTO v_prosrc FROM (
+    SELECT md5(prosrc) AS d FROM pg_proc
+     WHERE oid IN ('public._record_order_settlement(uuid)'::regprocedure,
+                   'public._record_delivery_earnings(uuid)'::regprocedure)) s;
+  SELECT array_agg(d ORDER BY d) INTO v_defmd5 FROM (
+    SELECT md5(pg_get_functiondef(oid)) AS d FROM pg_proc
+     WHERE oid IN ('public._record_order_settlement(uuid)'::regprocedure,
+                   'public._record_delivery_earnings(uuid)'::regprocedure)) s;
+  IF v_prosrc IS DISTINCT FROM v_want AND v_defmd5 IS DISTINCT FROM v_want THEN
+    RAISE EXCEPTION '749 rollback postcheck failed: the earnings bodies are not back to the prod pair (prosrc %, functiondef %)',
+      v_prosrc, v_defmd5;
+  END IF;
+
+  RAISE NOTICE '749 rollback: gross-earnings patch reverted in _record_order_settlement and _record_delivery_earnings';
+END
+$gross_revert$;
 
 -- ============================================================
 -- Section 4b — restore the 5% delivery-quote leg in

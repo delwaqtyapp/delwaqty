@@ -1394,7 +1394,11 @@ CREATE OR REPLACE FUNCTION public.admin_review_driver_insurance_withdraw(p_withd
 AS $function$
 DECLARE w public.driver_insurance_withdrawals%ROWTYPE; a public.driver_insurance_accounts%ROWTYPE; v_user uuid; v_grace integer;
 BEGIN
-  IF auth.uid() IS NULL OR NOT (public._is_owner_uid(auth.uid()) OR public.is_admin()) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
+  -- 557/601 rule: a money decision needs the financial-settlement approve
+  -- permission, inside the admin's own region. The owner passes both checks:
+  -- _is_country_admin_uid includes him and has_permission returns true for him.
+  IF auth.uid() IS NULL OR NOT public._is_country_admin_uid(auth.uid()) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
+  IF NOT public.has_permission('FINANCIAL_SETTLEMENT_APPROVE') THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
   SELECT * INTO w FROM public.driver_insurance_withdrawals WHERE id = p_withdrawal_id FOR UPDATE;
   IF NOT FOUND THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND'); END IF;
   IF w.status <> 'pending' THEN RETURN jsonb_build_object('ok', false, 'code', 'INVALID_STATE'); END IF;
@@ -1915,7 +1919,11 @@ DECLARE
   ob public.driver_obligations%ROWTYPE; v_consumed numeric; v_excess numeric;
   v_d_user uuid; v_m_user uuid;
 BEGIN
-  IF auth.uid() IS NULL OR NOT (public._is_owner_uid(auth.uid()) OR public.is_admin()) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
+  -- 557/601 rule: a money decision needs the financial-settlement approve
+  -- permission, inside the admin's own region. The owner passes both checks:
+  -- _is_country_admin_uid includes him and has_permission returns true for him.
+  IF auth.uid() IS NULL OR NOT public._is_country_admin_uid(auth.uid()) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
+  IF NOT public.has_permission('FINANCIAL_SETTLEMENT_APPROVE') THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
   IF NOT public._insurance_enabled() THEN RETURN jsonb_build_object('ok', true, 'insurance_disabled', true); END IF;
   IF char_length(btrim(COALESCE(p_reason, ''))) < 3 THEN RETURN jsonb_build_object('ok', false, 'code', 'REASON_REQUIRED'); END IF;
   SELECT * INTO ob FROM public.driver_obligations WHERE id = p_obligation_id FOR UPDATE;
@@ -2060,7 +2068,11 @@ AS $function$
 DECLARE
   r public.settlement_requests%ROWTYPE; v_user uuid; v_wid uuid; v_grace integer;
 BEGIN
-  IF auth.uid() IS NULL OR NOT (public._is_owner_uid(auth.uid()) OR public.is_admin()) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
+  -- 557/601 rule: a money decision needs the financial-settlement approve
+  -- permission, inside the admin's own region. The owner passes both checks:
+  -- _is_country_admin_uid includes him and has_permission returns true for him.
+  IF auth.uid() IS NULL OR NOT public._is_country_admin_uid(auth.uid()) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
+  IF NOT public.has_permission('FINANCIAL_SETTLEMENT_APPROVE') THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
   IF p_decision NOT IN ('approved', 'postponed') THEN RETURN jsonb_build_object('ok', false, 'code', 'INVALID_DECISION'); END IF;
   SELECT * INTO r FROM public.settlement_requests WHERE id = p_request_id FOR UPDATE;
   IF NOT FOUND THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND'); END IF;
@@ -2344,7 +2356,11 @@ CREATE OR REPLACE FUNCTION public.admin_review_merchant_insurance_withdraw(p_wit
 AS $function$
 DECLARE w public.merchant_insurance_withdrawals%ROWTYPE; a public.merchant_insurance_accounts%ROWTYPE; v_owner uuid; v_grace integer;
 BEGIN
-  IF auth.uid() IS NULL OR NOT (public._is_owner_uid(auth.uid()) OR public.is_admin()) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
+  -- 557/601 rule: a money decision needs the financial-settlement approve
+  -- permission, inside the admin's own region. The owner passes both checks:
+  -- _is_country_admin_uid includes him and has_permission returns true for him.
+  IF auth.uid() IS NULL OR NOT public._is_country_admin_uid(auth.uid()) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
+  IF NOT public.has_permission('FINANCIAL_SETTLEMENT_APPROVE') THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
   SELECT * INTO w FROM public.merchant_insurance_withdrawals WHERE id = p_withdrawal_id FOR UPDATE;
   IF NOT FOUND THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND'); END IF;
   IF w.status <> 'pending' THEN RETURN jsonb_build_object('ok', false, 'code', 'INVALID_STATE'); END IF;
@@ -2402,7 +2418,11 @@ CREATE OR REPLACE FUNCTION public.admin_settle_customer_refund_from_merchant_ins
 AS $function$
 DECLARE o public.orders%ROWTYPE; a public.merchant_insurance_accounts%ROWTYPE; v_prev numeric;
 BEGIN
-  IF auth.uid() IS NULL OR NOT (public._is_owner_uid(auth.uid()) OR public.is_admin()) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
+  -- 557/601 rule: a money decision needs the financial-settlement approve
+  -- permission, inside the admin's own region. The owner passes both checks:
+  -- _is_country_admin_uid includes him and has_permission returns true for him.
+  IF auth.uid() IS NULL OR NOT public._is_country_admin_uid(auth.uid()) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
+  IF NOT public.has_permission('FINANCIAL_SETTLEMENT_APPROVE') THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
   IF NOT public._insurance_enabled() THEN RETURN jsonb_build_object('ok', true, 'insurance_disabled', true); END IF;
   IF p_amount IS NULL OR p_amount <= 0 THEN RETURN jsonb_build_object('ok', false, 'code', 'INVALID_AMOUNT'); END IF;
   IF char_length(btrim(COALESCE(p_reason, ''))) < 3 THEN RETURN jsonb_build_object('ok', false, 'code', 'REASON_REQUIRED'); END IF;
@@ -3034,7 +3054,11 @@ CREATE OR REPLACE FUNCTION public.admin_settle_customer_refusal(p_order_id uuid,
 AS $function$
 DECLARE o public.orders%ROWTYPE; v_consumed numeric; v_excess numeric; v_d_user uuid; v_m_user uuid; v_prev numeric;
 BEGIN
-  IF auth.uid() IS NULL OR NOT (public._is_owner_uid(auth.uid()) OR public.is_admin()) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
+  -- 557/601 rule: a money decision needs the financial-settlement approve
+  -- permission, inside the admin's own region. The owner passes both checks:
+  -- _is_country_admin_uid includes him and has_permission returns true for him.
+  IF auth.uid() IS NULL OR NOT public._is_country_admin_uid(auth.uid()) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
+  IF NOT public.has_permission('FINANCIAL_SETTLEMENT_APPROVE') THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
   IF NOT public._insurance_enabled() THEN RETURN jsonb_build_object('ok', true, 'insurance_disabled', true); END IF;
   IF p_amount IS NULL OR p_amount <= 0 THEN RETURN jsonb_build_object('ok', false, 'code', 'INVALID_AMOUNT'); END IF;
   IF char_length(btrim(COALESCE(p_reason, ''))) < 3 THEN RETURN jsonb_build_object('ok', false, 'code', 'REASON_REQUIRED'); END IF;
@@ -3981,19 +4005,23 @@ DECLARE
   v_def text;
   v_a1 constant text := $q$  INSERT INTO public.driver_earnings (driver_id, order_id, type, amount, currency, description)
   VALUES (o.driver_id, p_order_id, 'trip', v_gross - v_commission, v_currency,
-          'Order delivery fee ' || v_gross::text || ' less ' || v_rate::text || '% platform commission');$q$;
+          'Order delivery fee ' || v_gross::text || ' less ' || v_rate::text || '% platform commission')
+  ON CONFLICT (order_id) WHERE order_id IS NOT NULL DO NOTHING;$q$;
   v_r1 constant text := $q$  -- 749: GROSS. The single commission charge is the prepaid wallet debit at
   -- the QR scan; deducting it here as well charged the captain twice.
   INSERT INTO public.driver_earnings (driver_id, order_id, type, amount, currency, description)
   VALUES (o.driver_id, p_order_id, 'trip', v_gross, v_currency,
-          'Order delivery fee ' || v_gross::text || ' (commission charged once in the prepaid wallet at the QR scan)');$q$;
+          'Order delivery fee ' || v_gross::text || ' (commission charged once in the prepaid wallet at the QR scan)')
+  ON CONFLICT (order_id) WHERE order_id IS NOT NULL DO NOTHING;$q$;
   v_a2 constant text := $q$  INSERT INTO public.driver_earnings (driver_id, ride_id, type, amount, currency, description)
   VALUES (r.driver_id, p_ride_id, 'trip', v_gross - v_commission, v_currency,
-          'Delivery fare ' || v_gross::text || ' less ' || v_rate::text || '% platform commission');$q$;
+          'Delivery fare ' || v_gross::text || ' less ' || v_rate::text || '% platform commission')
+  ON CONFLICT (ride_id) WHERE ride_id IS NOT NULL DO NOTHING;$q$;
   v_r2 constant text := $q$  -- 749: GROSS, same reason as the order path.
   INSERT INTO public.driver_earnings (driver_id, ride_id, type, amount, currency, description)
   VALUES (r.driver_id, p_ride_id, 'trip', v_gross, v_currency,
-          'Delivery fare ' || v_gross::text || ' (commission charged once in the prepaid wallet at the QR scan)');$q$;
+          'Delivery fare ' || v_gross::text || ' (commission charged once in the prepaid wallet at the QR scan)')
+  ON CONFLICT (ride_id) WHERE ride_id IS NOT NULL DO NOTHING;$q$;
 BEGIN
   v_def := pg_get_functiondef('public._record_order_settlement(uuid)'::regprocedure);
   IF position('commission charged once in the prepaid wallet' in v_def) = 0 THEN

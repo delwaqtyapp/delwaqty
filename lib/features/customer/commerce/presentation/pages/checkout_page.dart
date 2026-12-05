@@ -11,6 +11,7 @@ import 'package:delwaqty/features/customer/commerce/commerce_module.dart';
 import 'package:delwaqty/features/customer/commerce/domain/entities/cart.dart'
     as commerce;
 import 'package:delwaqty/features/customer/commerce/domain/entities/coupon.dart';
+import 'package:delwaqty/data/datasources/remote/supabase_coupon_data_source.dart';
 import 'package:delwaqty/features/customer/location/presentation/providers/location_provider.dart';
 import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
@@ -285,6 +286,10 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
     // The client mirrors it for display only, in cart order, the same
     // order the checkout loop places the orders in.
     final flagOn = ref.watch(multiStoreCartEnabledProvider).value ?? false;
+    // 725: promo codes are postponed — the coupon fields render only while
+    // the server flag is on. The server refuses every coupon RPC while off.
+    final promoCodesEnabled =
+        ref.watch(promoCodesEnabledProvider).value ?? false;
     // Reviewer #1560: a persisted group means an earlier attempt already
     // placed at least one store under it, so every remaining store pays
     // the +5 and the summary must show exactly that.
@@ -513,7 +518,7 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
                 ),
                 // Multi-store: coupons move into each store's block of the
                 // order summary (one coupon per store's order, 672).
-                if (active.length == 1) ...[
+                if (promoCodesEnabled && active.length == 1) ...[
                   const SizedBox(height: 24),
                   AnimatedFadeIn(
                     delay: const Duration(milliseconds: 400),
@@ -600,7 +605,7 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
                                     '-${active[i].discount.toStringAsFixed(0)} ${l10n.egp}',
                                 color: colorScheme.primary,
                               ),
-                            if (active.length > 1) ...[
+                            if (promoCodesEnabled && active.length > 1) ...[
                               const SizedBox(height: 8),
                               Row(
                                 children: [

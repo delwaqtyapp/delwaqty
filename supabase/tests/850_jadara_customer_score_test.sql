@@ -39,9 +39,11 @@ BEGIN
   UPDATE public.users SET role = 'owner', user_type = 'admin' WHERE id = ow;
   INSERT INTO public.merchants (id, name) VALUES (mr, 'Jadara Test Shop');
 
+  -- rides_status_check allows searching/matched/arrived/inTrip/completed/cancelled
+  -- only, so the fixture uses the real state at the door rather than 'delivering'.
   INSERT INTO public.rides (id, rider_id, status, pickup_latitude, pickup_longitude,
                             dropoff_latitude, dropoff_longitude, service_type, merchant_id)
-  VALUES (gen_random_uuid(), c1, 'delivering', 30.0, 31.2, 30.1, 31.3, 'courier', mr)
+  VALUES (gen_random_uuid(), c1, 'inTrip', 30.0, 31.2, 30.1, 31.3, 'courier', mr)
   RETURNING id INTO r1;
 
   INSERT INTO public.orders (id, user_id, merchant_id, status, payment_status, payment_method,

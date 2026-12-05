@@ -578,5 +578,7 @@ END;
 $function$;
 
 DROP FUNCTION IF EXISTS public._has_explicit_grant(uuid,text,uuid);
+-- 803 follow-up: the region resolver is 803's too, so the rollback drops it.
+DROP FUNCTION IF EXISTS public._account_region_id(uuid);
 
 COMMIT;

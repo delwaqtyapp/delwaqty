@@ -29,7 +29,10 @@
 --    assignment, and refuses when he holds several or none.
 -- 2. update_member_dob: MEMBER_VIEW (a read right) no longer authorises the
 --    write; it takes MEMBER_MODERATE and records old and new value, actor and
---    region.
+--    region. Follow-up: MEMBER_MODERATE is in the default matrix, so the
+--    has_permission form gated nothing and an ungranted admin still changed a
+--    DOB in the probe. The write now needs an explicit grant on the member's
+--    resolved region.
 -- 3. decide_user_verification: explicit grant only (it gates payout
 --    eligibility).
 -- 4. update_service_booking_status: explicit grant only, plus an audit row with
@@ -47,6 +50,15 @@
 -- 8. New helper public._has_explicit_grant(actor, permission, region): the
 --    boolean twin of _exec_requires_grant, for callers that return jsonb
 --    instead of raising. The default matrix does not count there either.
+-- 9. New helper public._account_region_id(user): the ONE region resolver every
+--    gate in this file calls. users.region_id first, then the member's newest
+--    user_region_preferences row, then the root region. The root means country
+--    scope, so a root-scoped grant satisfies it and a governorate-scoped grant
+--    does not. Before this, the gates disagreed: five used _ops_scope_region on
+--    a preference row, one used users.region_id raw, and one used the
+--    preference row raw, so the same admin got different answers on the same
+--    member. Prod has users.region_id NULL on 35 of 37 users and 3 preference
+--    rows, so those differences were live, not theoretical.
 --
 -- LIVE PRE-IMAGE (Management API, 2026-12-05 15:00 EET), md5(prosrc):
 --   public.has_permission(text,uuid,uuid)                      66d7f437702ee078cd823861bb271da4
@@ -94,15 +106,15 @@ BEGIN
     ELSIF v_applied THEN
       IF v_md5 <> (CASE v_sig
         WHEN 'public.has_permission(text,uuid,uuid)' THEN '10a9ec018d4c2402c591d0b7558462f4'
-        WHEN 'public.update_member_dob(date,uuid)' THEN '56955d371cad3a6d69c2bf03659498b1'
-        WHEN 'public.decide_user_verification(uuid,text,text)' THEN '6b2a5db35c96bf047f00e414faa9df0a'
-        WHEN 'public.update_service_booking_status(uuid,text,numeric)' THEN '83891eb2cb635412d16050e32b35f802'
-        WHEN 'public.start_live_share(uuid,integer)' THEN '81faa01312ee083d26e57aa46bf2746b'
-        WHEN 'public.stop_live_share(uuid)' THEN '67159315eac5ccb7cb1a30e8b2e40d81'
-        WHEN 'public.admin_update_member_profile(uuid,text,text)' THEN 'b30e9fb088e85c8636a1b1782fb475ae'
-        WHEN 'public.get_or_create_grace(uuid)' THEN 'db49efdf555039bf79c1eee04c6c3f98'
-        WHEN 'public.add_admin_note(uuid,text)' THEN '4ff1c4f969dc765e8c7aa1e1c1bce302'
-        WHEN 'public.restore_user(uuid,text)' THEN '9147a7a747147df3747eea2c85ce125b'
+        WHEN 'public.update_member_dob(date,uuid)' THEN '3cb8cf0de90f380e6036aaac76f5035d'
+        WHEN 'public.decide_user_verification(uuid,text,text)' THEN '7066e4c2648c785fc2084cb7c124c83c'
+        WHEN 'public.update_service_booking_status(uuid,text,numeric)' THEN '50b9d2177c9a6bea46c409a81f3d65e2'
+        WHEN 'public.start_live_share(uuid,integer)' THEN '25556182a221e3272fcce81a688995af'
+        WHEN 'public.stop_live_share(uuid)' THEN 'a2a1032ad8a6ec6c287f0d60fdb8fe7f'
+        WHEN 'public.admin_update_member_profile(uuid,text,text)' THEN 'ea62fbbee4d75812b6dd2fbc3f3aeb0c'
+        WHEN 'public.get_or_create_grace(uuid)' THEN '13a464323a994152ef9f2a432a47eaa4'
+        WHEN 'public.add_admin_note(uuid,text)' THEN 'ffd9c3c02001a0b2b39ae12bd8fb7d33'
+        WHEN 'public.restore_user(uuid,text)' THEN 'a2204c295da67055a74f8dca6c755151'
       END) THEN
         v_bad := v_bad || v_sig || ' replay md5 ' || v_md5 || '; ';
       END IF;
@@ -123,6 +135,19 @@ BEGIN
       END IF;
     END IF;
   END LOOP;
+
+  -- The second helper is new in 803: absent before the first apply, pinned on
+  -- replay, refused if it exists with a foreign body.
+  SELECT md5(p.prosrc) INTO v_md5
+    FROM pg_proc p
+   WHERE p.oid = to_regprocedure('public._account_region_id(uuid)');
+  IF v_applied THEN
+    IF v_md5 IS DISTINCT FROM '3b2734957d0d961bc4994e05ff7af4db' THEN
+      v_bad := v_bad || 'public._account_region_id replay md5 ' || coalesce(v_md5, 'MISSING') || '; ';
+    END IF;
+  ELSIF v_md5 IS NOT NULL THEN
+    v_bad := v_bad || 'public._account_region_id already exists with a foreign body; ';
+  END IF;
 
   -- The helper is new in 803: absent before the first apply, pinned on replay.
   SELECT md5(p.prosrc) INTO v_md5
@@ -203,6 +228,42 @@ $function$;
 
 REVOKE ALL ON FUNCTION public._has_explicit_grant(uuid,text,uuid) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public._has_explicit_grant(uuid,text,uuid) TO authenticated, service_role;
+
+-- ── 9. the one region resolver every gate in this file calls ───────────────
+-- users.region_id first, then the member's newest region preference, then the
+-- root region. The root is country scope: a grant scoped to the root covers it,
+-- a grant scoped to one governorate does not, and _region_in_scope refuses an
+-- admin assigned to a governorate. That is the same rule 749's money resolvers
+-- apply through _ops_scope_region, so an unknown region is country-level
+-- business rather than a silent pass.
+-- plpgsql rather than sql: the body reads three tables and a sql body would
+-- resolve them at CREATE time.
+CREATE OR REPLACE FUNCTION public._account_region_id(p_user_id uuid)
+ RETURNS uuid
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_region uuid;
+BEGIN
+  IF p_user_id IS NULL THEN
+    RETURN public._ops_scope_region(NULL);
+  END IF;
+  SELECT u.region_id INTO v_region FROM public.users u WHERE u.id = p_user_id;
+  IF v_region IS NULL THEN
+    SELECT p.region_id INTO v_region
+      FROM public.user_region_preferences p
+     WHERE p.user_id = p_user_id
+     ORDER BY p.updated_at DESC
+     LIMIT 1;
+  END IF;
+  RETURN public._ops_scope_region(v_region);
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION public._account_region_id(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public._account_region_id(uuid) TO authenticated, service_role;
 
 -- ── 1. has_permission: a NULL region resolves or refuses
 CREATE OR REPLACE FUNCTION public.has_permission(p_permission text, p_region_id uuid DEFAULT NULL::uuid, p_target_admin_id uuid DEFAULT NULL::uuid)
@@ -316,10 +377,15 @@ BEGIN
       RAISE EXCEPTION 'Date of birth is invalid';
     END IF;
   END IF;
-  -- 803: a write may not ride on a VIEW right.
+  -- 803: a write may not ride on a VIEW right, and (follow-up) it may not ride
+  -- on the default matrix either. MEMBER_MODERATE sits in that matrix, so the
+  -- has_permission form of this check still let an ungranted admin change a
+  -- date of birth. A DOB is identity data and age gates other things, so the
+  -- write now needs an explicit grant on the member's resolved region.
   IF p_member_id IS NOT NULL
      AND p_member_id <> auth.uid()
-     AND NOT public.has_permission('MEMBER_MODERATE', public._member_region_id(p_member_id)) THEN
+     AND NOT public._has_explicit_grant(auth.uid(), 'MEMBER_MODERATE',
+               public._account_region_id(p_member_id)) THEN
     RAISE EXCEPTION 'Not authorized for this member' USING ERRCODE = '42501';
   END IF;
   IF v_target <> auth.uid() THEN
@@ -334,7 +400,7 @@ BEGIN
     PERFORM public.write_audit('MEMBER_DOB_CHANGED', 'users', v_target::text,
       jsonb_build_object('old', v_before, 'new', p_date_of_birth,
                          'actor', auth.uid(),
-                         'region', public._member_region_id(v_target)));
+                         'region', public._account_region_id(v_target)));
   END IF;
 END;
 $function$;
@@ -350,7 +416,6 @@ DECLARE
   v_current text;
   v_new text;
   v_has_docs boolean;
-  v_target_regid uuid;
 BEGIN
   -- 803: the owner is not an admin_management row, so admit him explicitly.
   IF NOT (public.is_admin() OR public._is_owner_uid(auth.uid())) THEN
@@ -364,17 +429,13 @@ BEGIN
     RAISE EXCEPTION 'Rejection requires a reason';
   END IF;
 
-  SELECT region_id INTO v_target_regid
-    FROM public.user_region_preferences
-   WHERE user_id = p_user_id
-   ORDER BY updated_at DESC
-   LIMIT 1;
-
   -- 803: verification decides payout eligibility, so only an explicit grant
-  -- counts; the default MEMBER_MODERATE matrix does not.
+  -- counts; the default MEMBER_MODERATE matrix does not. The region comes from
+  -- the one resolver, so a member with no region on file is country scope
+  -- instead of being refused for having no region.
   IF NOT (public._is_owner_uid(auth.uid())
-          OR (v_target_regid IS NOT NULL
-              AND public._has_explicit_grant(auth.uid(), 'MEMBER_MODERATE', public._ops_scope_region(v_target_regid)))) THEN
+          OR public._has_explicit_grant(auth.uid(), 'MEMBER_MODERATE',
+               public._account_region_id(p_user_id))) THEN
     RAISE EXCEPTION 'Not authorized' USING ERRCODE = '42501';
   END IF;
 
@@ -486,11 +547,14 @@ BEGIN
     IF public._is_owner_uid(v_uid) THEN
       v_is_admin := true;
     ELSE
-      SELECT region_id INTO v_region FROM public.users WHERE id = v_book.user_id;
       -- 803: cancelling a booking moves booking state and its money, so an
-      -- explicit grant is required; the default matrix does not count.
-      v_is_admin := (public._has_explicit_grant(v_uid, 'SERVICE_MANAGE', v_region)
-                  OR public._has_explicit_grant(v_uid, 'MEMBER_MODERATE', v_region))
+      -- explicit grant is required; the default matrix does not count. The
+      -- region comes from the one resolver, so an account with no region on
+      -- file is country scope instead of silently region-less (users.region_id
+      -- is NULL on 35 of 37 prod users). SERVICE_MANAGE is not in the
+      -- permission vocabulary (523), so that OR branch could never fire.
+      v_region := public._account_region_id(v_book.user_id);
+      v_is_admin := public._has_explicit_grant(v_uid, 'MEMBER_MODERATE', v_region)
                 AND public._admin_scope_allows(v_region);
     END IF;
   END IF;
@@ -598,7 +662,7 @@ BEGIN
     v_ride.rider_id = auth.uid()
     OR EXISTS (SELECT 1 FROM public.drivers d WHERE d.id = v_ride.driver_id AND d.user_id = auth.uid())
     OR public._is_owner_uid(auth.uid())
-    OR public._has_explicit_grant(auth.uid(), 'MEMBER_VIEW_LOCATION', public._ops_scope_region(public._member_region_id(v_ride.rider_id)))
+    OR public._has_explicit_grant(auth.uid(), 'MEMBER_VIEW_LOCATION', public._account_region_id(v_ride.rider_id))
   ) THEN
     RETURN jsonb_build_object('success', false, 'reason', 'FORBIDDEN');
   END IF;
@@ -631,7 +695,7 @@ BEGIN
   IF NOT (
     v_session.user_id = auth.uid()
     OR public._is_owner_uid(auth.uid())
-    OR public._has_explicit_grant(auth.uid(), 'MEMBER_VIEW_LOCATION', public._ops_scope_region(public._member_region_id(v_session.user_id)))
+    OR public._has_explicit_grant(auth.uid(), 'MEMBER_VIEW_LOCATION', public._account_region_id(v_session.user_id))
   ) THEN
     RETURN jsonb_build_object('success', false, 'reason', 'FORBIDDEN');
   END IF;
@@ -663,7 +727,7 @@ BEGIN
   IF public._is_active_admin_uid(p_member_id) THEN
     RAISE EXCEPTION 'Admins are managed through the admin lifecycle';
   END IF;
-  IF NOT public.has_permission('MEMBER_MODERATE', public._ops_scope_region(public._member_region_id(p_member_id))) THEN
+  IF NOT public.has_permission('MEMBER_MODERATE', public._account_region_id(p_member_id)) THEN
     RAISE EXCEPTION 'Not authorized for this member';
   END IF;
   IF p_full_name IS NULL AND p_phone IS NULL THEN
@@ -683,7 +747,7 @@ BEGIN
     jsonb_build_object('old_full_name', v_old_name, 'new_full_name', p_full_name,
                        'old_phone', v_old_phone, 'new_phone', p_phone,
                        'actor', auth.uid(),
-                       'region', public._member_region_id(p_member_id)));
+                       'region', public._account_region_id(p_member_id)));
 
   PERFORM public.write_audit(
     'MEMBER_PROFILE_UPDATED',
@@ -711,7 +775,7 @@ BEGIN
     RETURN NULL;
   END IF;
   IF auth.uid() <> p_user_id
-     AND NOT public.has_permission('MEMBER_MODERATE', public._ops_scope_region(public._member_region_id(p_user_id))) THEN
+     AND NOT public.has_permission('MEMBER_MODERATE', public._account_region_id(p_user_id)) THEN
     RETURN NULL;
   END IF;
   SELECT * INTO v_row FROM public.grace_accounts WHERE user_id = p_user_id;
@@ -723,7 +787,7 @@ BEGIN
     IF p_user_id <> auth.uid() THEN
       PERFORM public.write_audit('GRACE_ACCOUNT_CREATED', 'grace_accounts', p_user_id::text,
         jsonb_build_object('actor', auth.uid(),
-                           'region', public._member_region_id(p_user_id)));
+                           'region', public._account_region_id(p_user_id)));
     END IF;
   END IF;
   RETURN v_row;
@@ -749,7 +813,7 @@ BEGIN
     FROM public.complaints
    WHERE id = p_complaint_id;
 
-  IF NOT public.has_permission('MEMBER_VIEW_COMPLAINTS', public._ops_scope_region(public._member_region_id(v_complainant))) THEN
+  IF NOT public.has_permission('MEMBER_VIEW_COMPLAINTS', public._account_region_id(v_complainant)) THEN
     RAISE EXCEPTION 'Not authorized';
   END IF;
 
@@ -761,7 +825,7 @@ BEGIN
   -- 803: a complaint write leaves a trace.
   PERFORM public.write_audit('COMPLAINT_ADMIN_NOTE', 'complaints', p_complaint_id::text,
     jsonb_build_object('actor', auth.uid(), 'note', p_note,
-                       'region', public._ops_scope_region(public._member_region_id(v_complainant))));
+                       'region', public._account_region_id(v_complainant)));
 
   IF v_complainant IS NOT NULL THEN
     INSERT INTO public.notifications
@@ -817,7 +881,8 @@ BEGIN
   -- 803: the empty-sanction path still runs _enforce_member_status, so the
   -- actor must pass an explicit grant check before anything is recomputed.
   IF NOT (public._is_owner_uid(auth.uid())
-          OR public._has_explicit_grant(auth.uid(), 'MEMBER_MODERATE', public._member_region_id(p_user_id))) THEN
+          OR public._has_explicit_grant(auth.uid(), 'MEMBER_MODERATE',
+               public._account_region_id(p_user_id))) THEN
     RAISE EXCEPTION 'Not authorized for this member' USING ERRCODE = '42501';
   END IF;
 

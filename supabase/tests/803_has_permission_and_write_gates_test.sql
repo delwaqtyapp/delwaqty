@@ -19,7 +19,8 @@ INSERT INTO auth.users(id, email) VALUES
  ('80300000-0000-4000-8000-0000000000e1','803-member@803.invalid'),
  ('80300000-0000-4000-8000-0000000000e2','803-member2@803.invalid'),
  ('80300000-0000-4000-8000-0000000000e3','803-member3@803.invalid'),
- ('80300000-0000-4000-8000-0000000000e4','803-member4@803.invalid');
+ ('80300000-0000-4000-8000-0000000000e4','803-member4@803.invalid'),
+ ('80300000-0000-4000-8000-0000000000e5','803-member5@803.invalid');
 
 UPDATE public.users SET role='admin', user_type='admin', account_status='active'
  WHERE id IN ('80300000-0000-4000-8000-0000000000a1','80300000-0000-4000-8000-0000000000b1',
@@ -33,6 +34,9 @@ UPDATE public.users SET region_id='80300000-0000-4000-8000-00000000000b', verifi
  WHERE id='80300000-0000-4000-8000-0000000000e4';
 UPDATE public.users SET verification_status='pending', id_card_url='x', profile_photo_url='y'
  WHERE id='80300000-0000-4000-8000-0000000000e2';
+
+UPDATE public.users SET account_status='restricted'
+ WHERE id='80300000-0000-4000-8000-0000000000e5';
 
 -- The owner has to exist in THIS database before anything references him:
 -- admin_management.supervisor_id/created_by and admin_permission_grants.granted_by
@@ -91,6 +95,7 @@ DECLARE
   v_m2 uuid := '80300000-0000-4000-8000-0000000000e2';
   v_m3 uuid := '80300000-0000-4000-8000-0000000000e3';
   v_m4 uuid := '80300000-0000-4000-8000-0000000000e4';
+  v_m5 uuid := '80300000-0000-4000-8000-0000000000e5';
   v_owner uuid := '8a23b719-a923-4a18-bd6e-04972097fb4b';
   v_booking uuid := '80300000-0000-4000-8000-0000000000f2';
   v_booking2 uuid := '80300000-0000-4000-8000-0000000000f5';
@@ -137,15 +142,33 @@ BEGIN
   ASSERT public.has_permission('PLATFORM_REVENUE') IS TRUE,
     '803 FAIL: an explicit platform-wide grant stopped authorizing a multi-region admin';
 
-  -- T3 update_member_dob: default MEMBER_MODERATE may write, and it is audited
+  -- T3 update_member_dob: explicit grant only, and it is audited. MEMBER_MODERATE
+  -- is in the default matrix, so the earlier has_permission form gated nothing
+  -- and the zero-grant admin wrote a DOB in the audit probe.
   PERFORM set_config('request.jwt.claims', json_build_object('sub',v_a,'role','authenticated')::text, true);
+  EXECUTE 'SET LOCAL ROLE authenticated';
+  BEGIN
+    PERFORM public.update_member_dob('1991-02-03'::date, v_m);
+    RAISE EXCEPTION '803 FAIL: a zero-grant admin wrote a member''s date of birth';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  EXECUTE 'RESET ROLE';
+  SELECT date_of_birth INTO v_dob FROM public.users WHERE id = v_m;
+  ASSERT v_dob IS DISTINCT FROM '1991-02-03'::date, '803 FAIL: the refused DOB write landed';
+  PERFORM set_config('request.jwt.claims', json_build_object('sub',v_b,'role','authenticated')::text, true);
   EXECUTE 'SET LOCAL ROLE authenticated';
   PERFORM public.update_member_dob('1991-02-03'::date, v_m);
   EXECUTE 'RESET ROLE';
   SELECT date_of_birth INTO v_dob FROM public.users WHERE id = v_m;
-  ASSERT v_dob = '1991-02-03'::date, '803 FAIL: update_member_dob did not write';
-  ASSERT EXISTS (SELECT 1 FROM public.audit_log WHERE action='MEMBER_DOB_CHANGED' AND resource_id=v_m::text AND actor=v_a),
+  ASSERT v_dob = '1991-02-03'::date, '803 FAIL: an explicitly granted admin could not write a DOB';
+  ASSERT EXISTS (SELECT 1 FROM public.audit_log WHERE action='MEMBER_DOB_CHANGED' AND resource_id=v_m::text AND actor=v_b),
     '803 FAIL: no audit row for the date-of-birth write';
+  PERFORM set_config('request.jwt.claims', json_build_object('sub',v_owner,'role','authenticated')::text, true);
+  EXECUTE 'SET LOCAL ROLE authenticated';
+  PERFORM public.update_member_dob('1992-04-05'::date, v_m);
+  EXECUTE 'RESET ROLE';
+  SELECT date_of_birth INTO v_dob FROM public.users WHERE id = v_m;
+  ASSERT v_dob = '1992-04-05'::date, '803 FAIL: the owner could not write a DOB';
   PERFORM set_config('request.jwt.claims', json_build_object('sub',v_m2,'role','authenticated')::text, true);
   EXECUTE 'SET LOCAL ROLE authenticated';
   BEGIN
@@ -154,6 +177,26 @@ BEGIN
   EXCEPTION WHEN insufficient_privilege THEN NULL;
   END;
   EXECUTE 'RESET ROLE';
+
+  -- T3b a member with no region is country-scope business. The same governorate
+  -- admin is refused on the two gates that used to read the raw NULL region
+  -- (update_member_dob and restore_user) as well as on the three that already
+  -- mapped NULL to the root region.
+  PERFORM set_config('request.jwt.claims', json_build_object('sub',v_a,'role','authenticated')::text, true);
+  EXECUTE 'SET LOCAL ROLE authenticated';
+  BEGIN
+    PERFORM public.update_member_dob('1993-06-07'::date, v_m5);
+    RAISE EXCEPTION '803 FAIL: a governorate admin wrote the DOB of a member with no region';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  BEGIN
+    PERFORM public.restore_user(v_m5,'803');
+    RAISE EXCEPTION '803 FAIL: a governorate admin restored a member with no region';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  EXECUTE 'RESET ROLE';
+  SELECT account_status INTO v_status FROM public.users WHERE id = v_m5;
+  ASSERT v_status = 'restricted', '803 FAIL: the refused region-less restore changed account_status';
 
   -- T4 decide_user_verification: explicit grant only
   PERFORM set_config('request.jwt.claims', json_build_object('sub',v_a,'role','authenticated')::text, true);

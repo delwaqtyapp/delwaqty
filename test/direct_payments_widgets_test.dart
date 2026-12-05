@@ -341,103 +341,442 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
-  Map<String, dynamic> handoffRows() => {
-    'ok': true,
-    'items': [
-      {
-        'order_id': 'o-1',
-        'order_ref': 'ABCD1234',
-        'amount': 20,
-        'state': 'pending',
-        'role': 'driver',
-        'my_confirmed': false,
-        'merchant_id': 'm1',
-        'merchant_name': 'Alpha Mart',
-      },
-      {
-        'order_id': 'o-2',
-        'order_ref': 'EF567890',
-        'amount': 35.5,
-        'state': 'complaint',
-        'role': 'driver',
-        'my_confirmed': false,
-        'merchant_id': 'm1',
-        'merchant_name': 'Alpha Mart',
-      },
-      {
-        'order_id': 'o-3',
-        'order_ref': 'GH246810',
-        'amount': 10,
-        'state': 'pending',
-        'role': 'merchant',
-        'my_confirmed': true,
-        'merchant_id': 'm1',
-        'merchant_name': 'Alpha Mart',
-      },
-      {
-        'order_id': 'o-4',
-        'order_ref': 'IJ135791',
-        'amount': 12,
-        'state': 'pending',
-        'role': 'merchant',
-        'my_confirmed': false,
-        'merchant_id': 'm2',
-        'merchant_name': 'Beta Shop',
-      },
-    ],
+
+  /// One row exactly as the two 833 read RPCs return it. Both are TABLE
+  /// functions, so a reply is a List of rows, and every derived value (state,
+  /// minutes left, order reference) is the server's, never the phone's.
+  Map<String, dynamic> obligation({
+    required String id,
+    required String state,
+    int minutes = 30,
+    String? ref = 'ABCD1234',
+    String? name = 'Alpha',
+    String nameKey = 'captain_name',
+    num amount = 20,
+    String status = 'open',
+    String? extensionRequestedAt,
+  }) => {
+    'obligation_id': id,
+    'order_id': ref == null ? null : 'o-$id',
+    'order_ref': ref,
+    nameKey: name,
+    'amount': amount,
+    'currency': 'EGP',
+    'kind': 'delivery_fee',
+    'owed_to': 'merchant',
+    'status': status,
+    'state': state,
+    'due_at': '2026-12-05T18:00:00Z',
+    'minutes_until_due': minutes,
+    'driver_confirmed_at': null,
+    'merchant_confirmed_at': null,
+    'extension_requested_at': extensionRequestedAt,
   };
 
-  testWidgets('handoff states, driver-only complaint, validation and sends', (
+  Widget section({
+    Key? key,
+    String? merchantId,
+    HandoffRole role = HandoffRole.merchant,
+  }) => Scaffold(
+    body: SingleChildScrollView(
+      child: PendingHandoffsSection(
+        key: key,
+        merchantId: merchantId,
+        role: role,
+      ),
+    ),
+  );
+
+  testWidgets(
+    'the shop list renders the server states and only its own buttons',
+    (tester) async {
+      tester.view.physicalSize = const Size(800, 3000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final api = DirectPaymentsApi(
+        call: (name, params) async => [
+          obligation(id: '1', state: 'awaiting_handover', ref: 'AAAA0001'),
+          obligation(
+            id: '2',
+            state: 'awaiting_merchant',
+            ref: 'BBBB0002',
+            minutes: 10,
+            name: 'Beta',
+          ),
+          obligation(
+            id: '3',
+            state: 'overdue_captain',
+            ref: 'CCCC0003',
+            minutes: -20,
+            name: 'Gamma',
+          ),
+          obligation(
+            id: '4',
+            state: 'overdue_merchant',
+            ref: 'DDDD0004',
+            minutes: -5,
+            name: 'Delta',
+          ),
+          obligation(
+            id: '5',
+            state: 'disputed',
+            ref: 'EEEE0005',
+            status: 'disputed',
+            minutes: 0,
+            name: 'Epsilon',
+          ),
+          obligation(
+            id: '6',
+            state: 'awaiting_handover',
+            ref: 'FFFF0006',
+            name: 'Zeta',
+            extensionRequestedAt: '2026-12-05T17:00:00Z',
+          ),
+        ],
+      );
+      await tester.pumpWidget(
+        directTestApp(section(merchantId: 'm1'), api, locale: 'en'),
+      );
+      await tester.pumpAndSettle();
+      // Wording follows the server's state; nothing is derived from the clock.
+      expect(
+        find.text('The captain has not handed the cash over yet.'),
+        findsNWidgets(2),
+      );
+      expect(find.text('Did you receive the cash?'), findsOneWidget);
+      expect(find.text('The captain is late.'), findsOneWidget);
+      expect(
+        find.text(
+          'Waiting for your confirmation. The captain handed the cash over.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Under review'), findsOneWidget);
+      // minutes_until_due straight from the server, negative when late.
+      expect(find.text('30 minutes left'), findsNWidgets(2));
+      expect(find.text('20 minutes overdue'), findsOneWidget);
+      expect(find.text('5 minutes overdue'), findsOneWidget);
+      expect(find.text('The captain asked for more time.'), findsOneWidget);
+      // The shop has work to do in exactly two states.
+      expect(
+        find.widgetWithText(FilledButton, 'I received it'),
+        findsNWidgets(2),
+      );
+      // One hour more is the shop's call, and only for a late captain.
+      expect(find.widgetWithText(TextButton, 'Add an hour'), findsOneWidget);
+      // The complaint is the captain's, never the shop's.
+      expect(find.text('Report a problem'), findsNothing);
+      expect(find.text('Past due'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'the captain list offers the handover and complaint where allowed',
+    (tester) async {
+      tester.view.physicalSize = const Size(800, 3000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final api = DirectPaymentsApi(
+        call: (name, params) async => [
+          obligation(
+            id: '1',
+            state: 'awaiting_handover',
+            ref: 'AAAA0001',
+            nameKey: 'merchant_name',
+            name: 'Alpha Mart',
+            minutes: 45,
+          ),
+          obligation(
+            id: '2',
+            state: 'overdue_captain',
+            ref: 'BBBB0002',
+            nameKey: 'merchant_name',
+            name: 'Beta Mart',
+            minutes: -30,
+          ),
+          obligation(
+            id: '3',
+            state: 'overdue_merchant',
+            ref: 'CCCC0003',
+            nameKey: 'merchant_name',
+            name: 'Gamma Mart',
+            minutes: -10,
+          ),
+          obligation(
+            id: '4',
+            state: 'disputed',
+            ref: 'DDDD0004',
+            status: 'disputed',
+            nameKey: 'merchant_name',
+            name: 'Delta Mart',
+            minutes: 5,
+          ),
+        ],
+      );
+      await tester.pumpWidget(
+        directTestApp(section(role: HandoffRole.captain), api, locale: 'en'),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.text('You are holding cash. Hand it to the shop.'),
+        findsOneWidget,
+      );
+      expect(find.text('Past due'), findsOneWidget);
+      // The shop's silence is worded as the shop's, never as the captain's fault.
+      expect(
+        find.text('The shop has not confirmed receipt yet.'),
+        findsOneWidget,
+      );
+      expect(find.text('The captain is late.'), findsNothing);
+      expect(find.text('Under review'), findsOneWidget);
+      expect(
+        find.widgetWithText(FilledButton, 'I handed the cash to the shop'),
+        findsNWidgets(2),
+      );
+      // Filed only before he confirms, so not on overdue_merchant.
+      expect(find.text('Report a problem'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('an empty list renders nothing at all on both sides', (
+    tester,
+  ) async {
+    final calls = <String>[];
+    final api = DirectPaymentsApi(
+      call: (name, params) async {
+        calls.add(name);
+        return <Map<String, dynamic>>[];
+      },
+    );
+    await tester.pumpWidget(
+      directTestApp(section(merchantId: 'm1'), api, locale: 'en'),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(Card), findsNothing);
+    expect(find.byType(FilledButton), findsNothing);
+    expect(find.text('Retry'), findsNothing);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(
+      directTestApp(
+        section(key: UniqueKey(), role: HandoffRole.captain),
+        api,
+        locale: 'en',
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(Card), findsNothing);
+    expect(find.text('Retry'), findsNothing);
+    expect(tester.takeException(), isNull);
+    expect(calls, [
+      'merchant_list_open_obligations',
+      'captain_open_obligations',
+    ]);
+  });
+
+  testWidgets('a row with no captain name or order reference shows fallbacks', (
+    tester,
+  ) async {
+    final api = DirectPaymentsApi(
+      call: (name, params) async => [
+        obligation(
+          id: '1',
+          state: 'awaiting_merchant',
+          name: null,
+          ref: null,
+          minutes: 12,
+        ),
+      ],
+    );
+    await tester.pumpWidget(
+      directTestApp(section(merchantId: 'm1'), api, locale: 'en'),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Captain'), findsOneWidget);
+    expect(find.textContaining('Order'), findsOneWidget);
+    expect(find.text('12 minutes left'), findsOneWidget);
+    // A ride obligation has no order to confirm, so no button is offered.
+    expect(find.widgetWithText(FilledButton, 'I received it'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'a shop that is not the caller\'s is an error, not an empty list',
+    (tester) async {
+      final api = DirectPaymentsApi(
+        call: (name, params) async =>
+            throw Exception('PostgrestException(message: not_authorized)'),
+      );
+      await tester.pumpWidget(
+        directTestApp(section(merchantId: 'other'), api, locale: 'en'),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text("You cannot see this shop's cash."), findsOneWidget);
+      expect(find.text('Retry'), findsOneWidget);
+      expect(find.byType(Card), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('a server that predates 833 fails loudly, never as empty', (
+    tester,
+  ) async {
+    final api = DirectPaymentsApi(
+      call: (name, params) async => {'ok': false, 'code': 'INVALID_RESPONSE'},
+    );
+    await tester.pumpWidget(
+      directTestApp(section(merchantId: 'm1'), api, locale: 'en'),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.text('This action could not be completed. Refresh and try again.'),
+      findsOneWidget,
+    );
+    expect(find.text('Retry'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('the shop read carries the page\'s shop id, or none at all', (
+    tester,
+  ) async {
+    final params = <Map<String, dynamic>>[];
+    final api = DirectPaymentsApi(
+      call: (name, params_) async {
+        params.add(params_);
+        return <Map<String, dynamic>>[];
+      },
+    );
+    await tester.pumpWidget(
+      directTestApp(section(merchantId: 'm1'), api, locale: 'en'),
+    );
+    await tester.pumpAndSettle();
+    expect(params.single, {'p_merchant_id': 'm1'});
+    await tester.pumpWidget(
+      directTestApp(section(key: UniqueKey()), api, locale: 'en'),
+    );
+    await tester.pumpAndSettle();
+    // No page scope: the server resolves the caller's own shop.
+    expect(params.last, {'p_merchant_id': null});
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('handoff load failure shows a retry line, not an empty list', (
+    tester,
+  ) async {
+    var fail = true;
+    final api = DirectPaymentsApi(
+      call: (name, params) async {
+        if (fail) throw Exception('offline');
+        return [obligation(id: '1', state: 'awaiting_handover')];
+      },
+    );
+    await tester.pumpWidget(
+      directTestApp(section(merchantId: 'm1'), api, locale: 'en'),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Could not load the cash you are waiting on.'),
+      findsOneWidget,
+    );
+    fail = false;
+    await tester.tap(find.text('Retry'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Could not load the cash you are waiting on.'),
+      findsNothing,
+    );
+    expect(find.textContaining('ABCD1234'), findsOneWidget);
+  });
+
+  testWidgets('the shop confirm names the row, then sends confirm_handoff', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(800, 2400);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     final calls = <String>[];
-    Map<String, dynamic>? complaint;
+    Object? confirmed;
     final api = DirectPaymentsApi(
       call: (name, params) async {
         calls.add(name);
-        if (name == 'my_pending_handoffs') return handoffRows();
-        if (name == 'driver_file_handoff_complaint') complaint = params;
-        return {'ok': true};
+        if (name == 'confirm_handoff') {
+          confirmed = params;
+          return {'ok': true};
+        }
+        return [obligation(id: '1', state: 'awaiting_merchant')];
       },
     );
     await tester.pumpWidget(
-      directTestApp(
-        const Scaffold(
-          body: SingleChildScrollView(child: PendingHandoffsSection()),
-        ),
-        api,
-        locale: 'en',
-      ),
+      directTestApp(section(merchantId: 'm1'), api, locale: 'en'),
     );
     await tester.pumpAndSettle();
-    // awaiting-self (driver and merchant), awaiting-other, complaint review
-    expect(find.textContaining('ABCD1234'), findsOneWidget);
-    expect(
-      find.text('Report sent. The platform is reviewing it.'),
-      findsOneWidget,
-    );
-    expect(
-      find.text('You confirmed. Waiting for the other side to confirm.'),
-      findsOneWidget,
-    );
-    expect(find.byType(FilledButton), findsNWidgets(2));
-    // The complaint action exists only for the driver row that is not confirmed or in complaint.
-    expect(find.text('Report a problem'), findsOneWidget);
-    // Confirm needs the dialog, which names the order and the amount.
-    await tester.tap(
-      find.widgetWithText(FilledButton, 'I received the delivery fee'),
-    );
+    // Cancel sends nothing.
+    await tester.tap(find.widgetWithText(FilledButton, 'I received it'));
     await tester.pumpAndSettle();
     expect(find.textContaining('ABCD1234'), findsNWidgets(2));
-    expect(find.textContaining('20.00 EGP'), findsNWidgets(2));
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
     expect(calls, isNot(contains('confirm_handoff')));
-    // The complaint dialog names the same order, and a too-short reason keeps
-    // it open with an inline message.
+    // Confirm sends the order id the server gave us.
+    await tester.tap(find.widgetWithText(FilledButton, 'I received it'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Confirm'));
+    await tester.pumpAndSettle();
+    expect(confirmed, {'p_order_id': 'o-1'});
+    expect(find.text('Saved'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a refused confirm shows the reason and reloads the row', (
+    tester,
+  ) async {
+    var loads = 0;
+    final api = DirectPaymentsApi(
+      call: (name, params) async {
+        if (name == 'confirm_handoff') {
+          return {'ok': false, 'code': 'INVALID_STATE'};
+        }
+        loads++;
+        return [obligation(id: '1', state: 'awaiting_merchant')];
+      },
+    );
+    await tester.pumpWidget(
+      directTestApp(section(merchantId: 'm1'), api, locale: 'en'),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'I received it'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Confirm'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.textContaining('already changed'), findsOneWidget);
+    expect(loads, 2);
+    expect(find.text('Saved'), findsNothing);
+  });
+
+  testWidgets('the captain complaint validates the reason and sends it', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(800, 2400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final calls = <String>[];
+    Object? complaint;
+    final api = DirectPaymentsApi(
+      call: (name, params) async {
+        calls.add(name);
+        if (name == 'driver_file_handoff_complaint') {
+          complaint = params;
+          return {'ok': true};
+        }
+        return [obligation(id: '1', state: 'overdue_captain')];
+      },
+    );
+    await tester.pumpWidget(
+      directTestApp(section(role: HandoffRole.captain), api, locale: 'en'),
+    );
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Report a problem'));
     await tester.pumpAndSettle();
     expect(find.textContaining('ABCD1234'), findsNWidgets(2));
@@ -449,81 +788,51 @@ void main() {
     await tester.enterText(find.byType(TextField), 'not paid');
     await tester.tap(find.widgetWithText(FilledButton, 'Report a problem'));
     await tester.pumpAndSettle();
-    expect(complaint?['p_order_id'], 'o-1');
-    expect(complaint?['p_reason'], 'not paid');
+    expect(complaint, {'p_order_id': 'o-1', 'p_reason': 'not paid'});
+    expect(find.text('Report sent to the platform.'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('handoff server codes map to specific messages and reload', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(800, 2400);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-    var loads = 0;
-    final api = DirectPaymentsApi(
-      call: (name, params) async {
-        if (name == 'my_pending_handoffs') {
+  testWidgets(
+    'the shop grants an hour by obligation id, and a refusal is not a success',
+    (tester) async {
+      var refuse = true;
+      Object? granted;
+      var loads = 0;
+      final api = DirectPaymentsApi(
+        call: (name, params) async {
+          if (name == 'merchant_grant_remittance_extension') {
+            granted = params;
+            if (refuse) return {'ok': false, 'code': 'INVALID_STATE'};
+            return {'ok': true};
+          }
           loads++;
-          return handoffRows();
-        }
-        return {'ok': false, 'code': 'INVALID_STATE'};
-      },
-    );
-    await tester.pumpWidget(
-      directTestApp(
-        const Scaffold(
-          body: SingleChildScrollView(child: PendingHandoffsSection()),
-        ),
-        api,
-        locale: 'en',
-      ),
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(
-      find.widgetWithText(FilledButton, 'I received the delivery fee'),
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Confirm'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 400));
-    expect(find.textContaining('already changed'), findsOneWidget);
-    expect(loads, 2);
-  });
-
-  testWidgets('handoff load failure shows a retry line, not an empty list', (
-    tester,
-  ) async {
-    var fail = true;
-    final api = DirectPaymentsApi(
-      call: (name, params) async {
-        if (fail) throw Exception('offline');
-        return handoffRows();
-      },
-    );
-    await tester.pumpWidget(
-      directTestApp(
-        const Scaffold(
-          body: SingleChildScrollView(child: PendingHandoffsSection()),
-        ),
-        api,
-        locale: 'en',
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(
-      find.text('Could not load delivery fee confirmations.'),
-      findsOneWidget,
-    );
-    fail = false;
-    await tester.tap(find.text('Retry'));
-    await tester.pumpAndSettle();
-    expect(
-      find.text('Could not load delivery fee confirmations.'),
-      findsNothing,
-    );
-    expect(find.textContaining('ABCD1234'), findsOneWidget);
-  });
+          return [obligation(id: 'obl-1', state: 'overdue_captain')];
+        },
+      );
+      await tester.pumpWidget(
+        directTestApp(section(merchantId: 'm1'), api, locale: 'en'),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(TextButton, 'Add an hour'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(granted, {'p_obligation_id': 'obl-1'});
+      // The server refused: the user must not read "One hour added".
+      expect(find.text('One hour added'), findsNothing);
+      expect(find.textContaining('already changed'), findsOneWidget);
+      expect(loads, 2);
+      refuse = false;
+      // The refusal snackbar holds the slot for four seconds.
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(TextButton, 'Add an hour'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.text('One hour added'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets(
     'overlapping reloads: an older response never overwrites a newer one',
@@ -531,44 +840,14 @@ void main() {
       tester.view.physicalSize = const Size(800, 2400);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
-      final releases = <void Function(Map<String, dynamic>)>[];
-      final payloads = <Map<String, dynamic>>[
-        {
-          'ok': true,
-          'items': [
-            {
-              'order_id': 'o-old',
-              'order_ref': 'OLD11111',
-              'amount': 5,
-              'state': 'pending',
-              'role': 'merchant',
-              'my_confirmed': false,
-              'merchant_id': 'm1',
-            },
-          ],
-        },
-        {
-          'ok': true,
-          'items': [
-            {
-              'order_id': 'o-new',
-              'order_ref': 'NEW22222',
-              'amount': 6,
-              'state': 'pending',
-              'role': 'merchant',
-              'my_confirmed': false,
-              'merchant_id': 'm1',
-            },
-          ],
-        },
-      ];
+      final releases = <void Function(Object?)>[];
       var n = 0;
       final key = GlobalKey<PendingHandoffsSectionState>();
       final api = DirectPaymentsApi(
         userId: () => 'u1',
         call: (name, params) {
-          final i = n++;
-          final c = Completer<Map<String, dynamic>>();
+          n++;
+          final c = Completer<Object?>();
           releases.add(c.complete);
           return c.future;
         },
@@ -577,7 +856,11 @@ void main() {
         directTestApp(
           Scaffold(
             body: SingleChildScrollView(
-              child: PendingHandoffsSection(key: key),
+              child: PendingHandoffsSection(
+                key: key,
+                merchantId: 'm1',
+                role: HandoffRole.merchant,
+              ),
             ),
           ),
           api,
@@ -589,12 +872,17 @@ void main() {
       unawaited(key.currentState!.reload());
       await tester.pump();
       // The newer request finishes first, then the older one.
-      releases[1](payloads[1]);
+      releases[1]([
+        obligation(id: 'new', state: 'awaiting_handover', ref: 'NEW22222'),
+      ]);
       await tester.pumpAndSettle();
-      releases[0](payloads[0]);
+      releases[0]([
+        obligation(id: 'old', state: 'awaiting_handover', ref: 'OLD11111'),
+      ]);
       await tester.pumpAndSettle();
       expect(find.textContaining('NEW22222'), findsOneWidget);
       expect(find.textContaining('OLD11111'), findsNothing);
+      expect(n, 2);
       expect(tester.takeException(), isNull);
     },
   );
@@ -606,59 +894,36 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     var uid = 'u1';
-    final releases = <void Function(Map<String, dynamic>)>[];
+    final releases = <void Function(Object?)>[];
     final api = DirectPaymentsApi(
       userId: () => uid,
       call: (name, params) {
-        final c = Completer<Map<String, dynamic>>();
+        final c = Completer<Object?>();
         releases.add(c.complete);
         return c.future;
       },
     );
     await tester.pumpWidget(
-      directTestApp(
-        const Scaffold(
-          body: SingleChildScrollView(child: PendingHandoffsSection()),
-        ),
-        api,
-        locale: 'en',
-      ),
+      directTestApp(section(merchantId: 'm1'), api, locale: 'en'),
     );
     await tester.pump();
-    releases[0]({
-      'ok': true,
-      'items': [
-        {
-          'order_id': 'o-1',
-          'order_ref': 'STALE999',
-          'amount': 5,
-          'state': 'pending',
-          'role': 'merchant',
-          'my_confirmed': false,
-          'merchant_id': 'm1',
-        },
-      ],
-    });
+    releases[0]([
+      obligation(id: '1', state: 'awaiting_handover', ref: 'STALE999'),
+    ]);
     await tester.pumpAndSettle();
     expect(find.textContaining('STALE999'), findsOneWidget);
-    // The account changes (in the app this rebuilds the page): the stale
-    // rows disappear without waiting for the new account's load, which then
-    // returns nothing.
+    // The account changes (in the app this rebuilds the page): the stale rows
+    // disappear without waiting for the new account's load, which returns none.
     uid = 'u2';
     await tester.pumpWidget(
-      directTestApp(
-        const Scaffold(
-          body: SingleChildScrollView(child: PendingHandoffsSection()),
-        ),
-        api,
-        locale: 'en',
-      ),
+      directTestApp(section(merchantId: 'm1'), api, locale: 'en'),
     );
     await tester.pump();
     expect(find.textContaining('STALE999'), findsNothing);
-    releases[1]({'ok': true, 'items': []});
+    releases[1](<Map<String, dynamic>>[]);
     await tester.pumpAndSettle();
     expect(find.textContaining('STALE999'), findsNothing);
+    expect(find.byType(Card), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
@@ -676,99 +941,6 @@ void main() {
     'ledger': [],
     'topups': [],
   };
-
-  testWidgets(
-    'a shop wallet shows only its own handoffs, unscoped labels the shop',
-    (tester) async {
-      tester.view.physicalSize = const Size(800, 2400);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.reset);
-      final api = DirectPaymentsApi(
-        call: (name, params) async => handoffRows(),
-      );
-      await tester.pumpWidget(
-        directTestApp(
-          const Scaffold(
-            body: SingleChildScrollView(
-              child: PendingHandoffsSection(merchantId: 'm1'),
-            ),
-          ),
-          api,
-          locale: 'en',
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(find.textContaining('ABCD1234'), findsOneWidget);
-      expect(find.textContaining('IJ135791'), findsNothing);
-      await tester.pumpWidget(
-        directTestApp(
-          const Scaffold(
-            body: SingleChildScrollView(child: PendingHandoffsSection()),
-          ),
-          api,
-          locale: 'en',
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(find.textContaining('IJ135791'), findsOneWidget);
-      expect(find.text('Shop: Beta Shop'), findsOneWidget);
-      expect(find.text('Shop: Alpha Mart'), findsNWidgets(3));
-      expect(tester.takeException(), isNull);
-    },
-  );
-
-  testWidgets(
-    'scoped page without server shop context says so, never a false empty',
-    (tester) async {
-      tester.view.physicalSize = const Size(800, 1600);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.reset);
-      var loads = 0;
-      final api = DirectPaymentsApi(
-        call: (name, params) async {
-          loads++;
-          // The server predates the shop-context field: no merchant_id keys.
-          return {
-            'ok': true,
-            'items': [
-              {
-                'order_id': 'o-1',
-                'order_ref': 'ABCD1234',
-                'amount': 20,
-                'state': 'pending',
-                'role': 'merchant',
-                'my_confirmed': false,
-              },
-            ],
-          };
-        },
-      );
-      await tester.pumpWidget(
-        directTestApp(
-          const Scaffold(
-            body: SingleChildScrollView(
-              child: PendingHandoffsSection(merchantId: 'm1'),
-            ),
-          ),
-          api,
-          locale: 'en',
-        ),
-      );
-      await tester.pumpAndSettle();
-      // Not a false empty list, and the row is not shown either.
-      expect(
-        find.text(
-          'Delivery fee confirmations are being updated. Retry in a moment.',
-        ),
-        findsOneWidget,
-      );
-      expect(find.textContaining('ABCD1234'), findsNothing);
-      await tester.tap(find.text('Retry'));
-      await tester.pumpAndSettle();
-      expect(loads, 2);
-      expect(tester.takeException(), isNull);
-    },
-  );
 
   testWidgets(
     'account switch during a top-up clears only the initiator key and applies nothing to the visible wallet',
@@ -795,7 +967,9 @@ void main() {
           if (name == 'get_active_receiving_accounts') {
             return {'ok': true, 'accounts': []};
           }
-          if (name == 'my_pending_handoffs') return {'ok': true, 'items': []};
+          if (name == 'merchant_list_open_obligations') {
+            return <Map<String, dynamic>>[];
+          }
           return walletOpen();
         },
       );
@@ -846,7 +1020,9 @@ void main() {
         if (name == 'get_active_receiving_accounts') {
           return {'ok': true, 'accounts': []};
         }
-        if (name == 'my_pending_handoffs') return {'ok': true, 'items': []};
+        if (name == 'merchant_list_open_obligations') {
+          return <Map<String, dynamic>>[];
+        }
         return walletOpen();
       },
     );
@@ -887,7 +1063,9 @@ void main() {
           if (name == 'get_active_receiving_accounts') {
             return {'ok': true, 'accounts': []};
           }
-          if (name == 'my_pending_handoffs') return {'ok': true, 'items': []};
+          if (name == 'merchant_list_open_obligations') {
+            return <Map<String, dynamic>>[];
+          }
           return walletOpen();
         },
       );

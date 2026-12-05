@@ -176,6 +176,83 @@ class PendingHandoff {
 
 /// The merchant's own commission top-up outcome: requested versus credited
 /// amount plus the owner's review trail. Read from the 544 list RPC.
+/// 833: one open remittance obligation, exactly as the two frozen read RPCs
+/// return it. Every derived value stays the server's: [state] is its verdict,
+/// [minutesUntilDue] is measured against its clock (negative when late), and
+/// [orderRef] is the same `left(order_id::text, 8)` the wallet ledger already
+/// shows. Nothing here is recomputed in Dart, because a phone clock or a client
+/// guess would disagree with the side that actually settles the money.
+class OpenObligation {
+  const OpenObligation({
+    required this.obligationId,
+    required this.amount,
+    required this.currency,
+    required this.owedTo,
+    required this.status,
+    required this.state,
+    required this.minutesUntilDue,
+    this.orderId,
+    this.orderRef,
+    this.counterpartyName,
+    this.dueAt,
+    this.driverConfirmedAt,
+    this.merchantConfirmedAt,
+    this.extensionRequestedAt,
+  });
+
+  factory OpenObligation.fromRow(Map<String, dynamic> row) {
+    DateTime? ts(Object? v) =>
+        v == null ? null : DateTime.tryParse(v.toString());
+    final rawName = (row['captain_name'] ?? row['merchant_name']) as String?;
+    final name = rawName?.trim();
+    return OpenObligation(
+      obligationId: row['obligation_id'] as String,
+      orderId: row['order_id'] as String?,
+      orderRef: (row['order_ref'] as String?)?.trim(),
+      counterpartyName: (name == null || name.isEmpty) ? null : name,
+      amount: (row['amount'] as num?)?.toDouble() ?? 0,
+      currency: (row['currency'] as String?) ?? 'EGP',
+      owedTo: (row['owed_to'] as String?) ?? 'merchant',
+      status: (row['status'] as String?) ?? 'open',
+      state: (row['state'] as String?) ?? '',
+      minutesUntilDue: (row['minutes_until_due'] as num?)?.toInt() ?? 0,
+      dueAt: ts(row['due_at']),
+      driverConfirmedAt: ts(row['driver_confirmed_at']),
+      merchantConfirmedAt: ts(row['merchant_confirmed_at']),
+      extensionRequestedAt: ts(row['extension_requested_at']),
+    );
+  }
+
+  final String obligationId;
+  final double amount;
+  final String currency;
+  final String owedTo, status, state;
+  final int minutesUntilDue;
+
+  /// Null on ride obligations (833 ships the order path only), so the screens
+  /// render [orderRef] and never assume an order exists.
+  final String? orderId, orderRef;
+
+  /// `captain_name` on the shop's list, `merchant_name` on the captain's card.
+  /// Null only when the row genuinely has no name: render the fallback label.
+  final String? counterpartyName;
+  final DateTime? dueAt, driverConfirmedAt, merchantConfirmedAt;
+  final DateTime? extensionRequestedAt;
+
+  bool get isDisputed => state == 'disputed' || status == 'disputed';
+
+  /// The two states where the shop has work to do.
+  bool get awaitingShop =>
+      state == 'awaiting_merchant' || state == 'overdue_merchant';
+
+  /// The captain still has to hand the cash over.
+  bool get awaitingCaptainHandover =>
+      state == 'awaiting_handover' || state == 'overdue_captain';
+
+  bool get captainIsLate => state == 'overdue_captain';
+  bool get shopIsLate => state == 'overdue_merchant';
+}
+
 class CommissionTopup {
   const CommissionTopup({
     required this.id,
@@ -389,6 +466,52 @@ class DirectPaymentsApi {
       'p_merchant_id': merchantId,
       'p_idempotency_key': idempotencyKey,
     });
+  }
+
+  /// 833: the shop's open obligations. An explicit [merchantId] that is not the
+  /// caller's own shop raises `not_authorized` on the server, which arrives
+  /// here as an exception. It must never be read as "nothing owed", so this
+  /// never turns a failure into an empty list.
+  Future<List<OpenObligation>> merchantOpenObligations({String? merchantId}) =>
+      _obligationList('merchant_list_open_obligations', {
+        'p_merchant_id': merchantId,
+      });
+
+  /// 833: the captain's own open obligations: the shop's cash and the
+  /// platform's commission.
+  Future<List<OpenObligation>> captainOpenObligations() =>
+      _obligationList('captain_open_obligations', const {});
+
+  /// 833: the shop grants one more hour. The server moves `due_at` and clears
+  /// the captain's request stamp; the app never adds time itself.
+  Future<void> grantRemittanceExtension(String obligationId) => _write(
+    'merchant_grant_remittance_extension',
+    {'p_obligation_id': obligationId},
+  );
+
+  /// A 833 write: a refusal must never look like a success, so an explicit
+  /// `ok: false` raises its code. A void reply or a bare row is the server
+  /// saying it went through, which is what the older write RPCs return.
+  Future<void> _write(String name, Map<String, dynamic> params) async {
+    final raw = await _call(name, params);
+    if (raw is Map && raw['ok'] == false) {
+      throw DirectPaymentException(raw['code'] as String? ?? 'UNKNOWN');
+    }
+  }
+
+  Future<List<OpenObligation>> _obligationList(
+    String name,
+    Map<String, dynamic> params,
+  ) async {
+    final raw = await _call(name, params);
+    if (raw is! List) {
+      // A jsonb error object from a server that predates 833 is a failure, not
+      // an empty list.
+      throw const DirectPaymentException('INVALID_RESPONSE');
+    }
+    return raw
+        .map((e) => OpenObligation.fromRow(Map<String, dynamic>.from(e as Map)))
+        .toList(growable: false);
   }
 
   Future<List<PendingHandoff>> pendingHandoffs() async {

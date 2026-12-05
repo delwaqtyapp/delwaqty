@@ -13,6 +13,10 @@ Write-Host "===== GATE 2: flutter test (must pass) ====="
 & $flutter test --no-pub --concurrency=2
 if ($LASTEXITCODE -ne 0) { throw "flutter test FAILED - aborting release." }
 
+# Release builds stay split-per-ABI: these are the artifacts people download,
+# so file size matters. CI's pull-request check is a different job - one
+# universal APK with both ABIs, built only to prove the code compiles - so do
+# not mirror this script from ci.yml.
 foreach ($f in $flavors) {
     Write-Host "===== APK release split-per-ABI: $f ====="
     & $flutter build apk --release --split-per-abi --flavor $f --target lib/$f/main.dart --dart-define-from-file=.env.dev

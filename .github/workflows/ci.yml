@@ -4,11 +4,11 @@ on:
     branches: [master, 'release/**']
   pull_request:
     branches: [master]
-  # The four APK builds are the heaviest thing in this workflow and a pull
-  # request does not need a shippable binary - tests and analyze are what a
-  # PR has to prove. They run on master, on release branches, and on demand:
-  # dispatch this workflow on any branch to ask for the APKs on a change that
-  # genuinely touches native code.
+  # A pull request compiles the app once, as one universal APK: that single job
+  # is the compile check. Master and release branches build all four apps,
+  # because the development publisher ships master's *-release-* artifacts.
+  # Dispatch this workflow on any branch to ask for the four builds on a change
+  # that genuinely touches native code.
   workflow_dispatch:
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -19,12 +19,11 @@ concurrency:
 env:
   FLUTTER_VERSION: '3.50.1'
   JAVA_VERSION: '17'
-  # A pull request compiles the ARM64 ABI only: the four APK jobs are the
-  # bulk of a run's runner minutes and a PR needs compile proof, not a
-  # shippable binary. A push to master still builds 32-bit as well
-  # (android-arm) because the development publisher ships that run's
-  # *-release-* artifacts, so a 32-bit-only break cannot reach a phone.
-  APK_TARGET_PLATFORMS: ${{ github.event_name == 'push' && 'android-arm,android-arm64' || 'android-arm64' }}
+  # Every build ships both ABIs. The compile check used to be arm64-only, so a
+  # pull request could go green while the 32-bit path that most of the user's
+  # phones actually run was never compiled. A universal APK costs one job and
+  # proves both ABIs, and the config gate below refuses an APK missing either.
+  APK_TARGET_PLATFORMS: 'android-arm,android-arm64'
 jobs:
   # A pull request runs the cheap gates only: analyze, tests, secret scan and
   # this detector. pgTAP runs when the diff can reach the database. The four
@@ -55,7 +54,8 @@ jobs:
           # pgTAP line to ci.yml) used to set android=true and so built all four APKs,
           # 32 of the 47 job-minutes a PR head cost. Workflow edits cannot break Dart
           # compilation, so they no longer trigger the builds. Anything that can break it
-          # still does, and a Dart change always builds all four flavors.
+          # still does: a Dart change runs the compile check, and master builds
+          # all four flavors.
           if echo "$files" | grep -qE '^(android/|ios/|lib/|test/|build\.yaml$|l10n\.yaml$|analysis_options\.yaml$|pubspec\.(yaml|lock)$|assets/|tool/)'; then a=true; else a=false; fi
           if echo "$files" | grep -qE '^(supabase/|\.github/workflows/)'; then d=true; else d=false; fi
           # 609 (review item 25): a PR changing only lib/ RPC call sites used
@@ -352,13 +352,106 @@ jobs:
             exit 1
           fi
           grep -cE '^[[:space:]]*ok ' "$RUNNER_TEMP/pgtap.log" | xargs echo "pgTAP ok lines:" || true
+  # The compile check: one job, one universal APK, both ABIs. It replaced the
+  # four-flavour matrix on pull requests, where four jobs each paid their own
+  # checkout, Flutter install, pub get and codegen to prove the same thing.
+  # The four flavours are still built on master and on release branches, where
+  # the artifacts are wanted.
+  build-check:
+    name: Build APK (compile check)
+    needs: changes
+    if: ${{ always() && github.event_name == 'pull_request' && needs.changes.outputs.android != 'false' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'zulu'
+          java-version: ${{ env.JAVA_VERSION }}
+      - name: Cache Gradle
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ runner.os }}-gradle-${{ hashFiles('android/**/*.gradle*', 'android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: |
+            ${{ runner.os }}-gradle-
+      - name: Decode release keystore
+        if: github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          mkdir -p android/keystore
+          echo "$KEYSTORE_BASE64" | base64 -d > android/keystore/release.jks
+      - name: Install dependencies
+        run: flutter pub get
+      - name: Cache PDFium android binaries
+        uses: actions/cache@v4
+        with:
+          path: .dart_tool/hooks_runner/shared/pdfium_dart
+          key: pdfium-android-${{ runner.os }}-${{ hashFiles('pubspec.lock') }}
+      - name: Generate code
+        run: dart run build_runner build --delete-conflicting-outputs
+      - name: Build universal release APK
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          MAPS_API_KEY: ${{ secrets.MAPS_API_KEY }}
+        run: |
+          for attempt in 1 2 3; do
+            if flutter build apk --release --target-platform "$APK_TARGET_PLATFORMS" --flavor customer -t lib/customer/main.dart; then
+              exit 0
+            fi
+            echo "Release build attempt $attempt failed; retrying after backoff..."
+            sleep $((attempt * 60))
+          done
+          echo "Release build failed after 3 attempts"
+          exit 1
+      # The same config gate master runs, so a compile check that passes here
+      # cannot pass for a reason master would reject. It asserts both ABIs, the
+      # Maps key, and the Supabase config inside libapp.so.
+      - name: Verify release config and both ABIs in the APK
+        run: |
+          python3 - "build/app/outputs/flutter-apk/app-customer-release.apk" <<'PYEOF'
+          import os, sys, zipfile
+          z = zipfile.ZipFile(sys.argv[1])
+          man = z.read('AndroidManifest.xml')
+          so = b''.join(z.read(n) for n in z.namelist() if n.startswith('lib/') and n.endswith('libapp.so'))
+          def u16(b, s): return s.encode('utf-16-le') in b or s.encode() in b
+          problems = []
+          names = z.namelist()
+          abis = ['arm64-v8a'] if os.environ.get('APK_TARGET_PLATFORMS', '').strip() == 'android-arm64' else ['arm64-v8a', 'armeabi-v7a']
+          for need in ['lib/%s/%s' % (abi, lib) for abi in abis for lib in ('libapp.so', 'libflutter.so')]:
+              if need not in names:
+                  problems.append('missing ' + need)
+          if any(n.startswith('lib/x86') for n in names):
+              problems.append('x86 libs must not ship in the release APK: ' + ', '.join(n for n in names if n.startswith('lib/x86')))
+          if not u16(man, 'com.google.android.geo.API_KEY'):
+              problems.append('geo.API_KEY meta-data missing from AndroidManifest')
+          if not u16(man, 'AIza'):
+              problems.append('Maps API key value empty in AndroidManifest (MAPS_API_KEY not wired?)')
+          if not u16(so, 'bttnlkmwhorjamzemwda'):
+              problems.append('Supabase URL missing from compiled Dart (libapp.so)')
+          if not u16(so, 'eyJhbGci'):
+              problems.append('Supabase anon key missing from compiled Dart (libapp.so)')
+          if problems:
+              print('RELEASE CONFIG GATE FAILED:')
+              for p in problems: print(' -', p)
+              sys.exit(1)
+          print('Release config gate OK:', sys.argv[1])
+          PYEOF
   build:
     name: Build APK (${{ matrix.flavor }})
     needs: changes
-    # Master, release branches and manual dispatch only. A PR never builds an
-    # APK: it is the single most expensive thing here and a PR's job is to
-    # prove the code, not to produce a binary. Use workflow_dispatch when a PR
-    # changes native code and you want the build anyway.
+    # Master, release branches and manual dispatch only: these four jobs make
+    # the artifacts the development publisher ships. A pull request runs the
+    # single compile-check job above instead.
     if: ${{ always() && github.event_name != 'pull_request' && needs.changes.outputs.android != 'false' }}
     # Only `changes` is needed: builds run in parallel with analyze/test so wall time is
     # max(test, build) instead of test + build. Every job is still a required

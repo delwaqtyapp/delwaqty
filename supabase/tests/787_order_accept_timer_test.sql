@@ -3,9 +3,9 @@
 -- and keep both windows editable by the owner only.
 -- Run after migration 787. Synthetic fixtures; everything rolls back.
 BEGIN;
-SELECT plan(28);
+SELECT plan(32);
 
-CREATE TEMP TABLE _t787 (owner_id uuid, mowner_id uuid, customer_id uuid, m1 uuid, p1 uuid, o1 uuid, o2 uuid);
+CREATE TEMP TABLE _t787 (owner_id uuid, mowner_id uuid, customer_id uuid, m1 uuid, p1 uuid, o1 uuid, o2 uuid, o3 uuid);
 GRANT SELECT ON _t787 TO anon, authenticated;
 
 SELECT lives_ok($t$
@@ -115,6 +115,32 @@ SELECT is((SELECT stock_quantity FROM public.products WHERE id = (SELECT p1 FROM
   'the finalizer restocked the two units the order had taken');
 SELECT is((SELECT status FROM public.orders WHERE id = (SELECT o2 FROM _t787)), 'confirmed',
   'the confirmed order was never touched');
+
+-- §3b a paid order also tells the customer the money is back in the wallet
+SELECT lives_ok($t$
+DO $f$
+DECLARE v uuid := gen_random_uuid();
+BEGIN
+  INSERT INTO public.orders(id, user_id, merchant_id, status, subtotal, total_amount,
+                            payment_status, created_at, accept_deadline_at, stock_decremented)
+  VALUES (v, (SELECT customer_id FROM _t787), (SELECT m1 FROM _t787), 'pending', 30, 30,
+          'paid', now() - interval '20 minutes', now() - interval '1 minute', true);
+  INSERT INTO public.order_items(order_id, product_id, quantity, unit_price, total_price)
+  VALUES (v, (SELECT p1 FROM _t787), 1, 30, 30);
+  UPDATE _t787 SET o3 = v;
+END
+$f$;
+$t$, 'fixture: an overdue paid order');
+SELECT is((public.order_accept_timeout_sweep() ->> 'cancelled')::int, 1,
+  'the paid order is cancelled by the sweep');
+SELECT is((SELECT count(*)::int FROM public.notifications
+            WHERE user_id = (SELECT customer_id FROM _t787)
+              AND data->>'reason' = 'order_cancelled'),
+  1, 'the refunded customer got exactly one refund notice');
+SELECT ok((SELECT body FROM public.notifications
+            WHERE user_id = (SELECT customer_id FROM _t787)
+              AND data->>'reason' = 'order_cancelled') LIKE '%لمحفظتك%',
+  'the refund notice says the money is back in the wallet');
 
 -- §4 who may change the windows
 SELECT throws_ok($t$

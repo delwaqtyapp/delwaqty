@@ -64,6 +64,10 @@
 --   §6 _finalize_order_cancel: the 601 body, with the restock done per
 --      product inside an exception block, so a legacy row that violates a
 --      CHECK cannot block a cancellation, its refund or its coupon release.
+--      The refund branch also sends the one notice that tells a refunded
+--      customer the money is back in their wallet: _wallet_credit writes the
+--      ledger and notifies nobody, and notify_order_events' cancellation
+--      notice only carries the reason.
 --   §7 postcheck.
 --
 -- NOT IN THIS FILE: products grants. The 556/449 surface (anon nothing,
@@ -745,6 +749,29 @@ begin
       p_reference_type := 'refund',
       p_reference_id := p_order_id
     );
+    -- 785: _wallet_credit writes the ledger and sends no notification, so the
+    -- customer is never told the money is back. This is that notice: one per
+    -- cancelled order, with the amount and the reason, and an idempotency key
+    -- so a retried cancellation cannot send it twice. notify_order_events
+    -- already sent the cancellation itself, with the reason, so this one says
+    -- only what that notice cannot: the money is in the wallet.
+    INSERT INTO public.notifications
+      (user_id, title, body, type, data, deep_link, idempotency_key, send_push)
+    VALUES (v_order.user_id,
+            'رجّعنا فلوسك لمحفظتك',
+            'الطلب رقم ' || right(p_order_id::text, 6) || ' اتلغى، ورجّعنا ' ||
+              trim_scale(round(v_order.total_amount, 2))::text ||
+              ' ج.م لمحفظتك. تقدر تستخدمها في أي طلب جديد.',
+            'wallet',
+            jsonb_build_object('entity_type', 'wallet',
+                               'entity_id', v_order.user_id::text,
+                               'order_id', p_order_id,
+                               'amount', v_order.total_amount,
+                               'reason', 'order_cancelled'),
+            '/wallet/transactions',
+            'refund-notice-' || p_order_id::text,
+            true)
+    ON CONFLICT (idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING;
   end if;
 
   update public.orders

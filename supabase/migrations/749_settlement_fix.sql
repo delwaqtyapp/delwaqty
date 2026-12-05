@@ -1386,7 +1386,8 @@ BEGIN
     -- the same thing:
     --   * held for THIS captain  - a replay; reserve nothing, report held.
     --   * anything else          - a REASSIGN. The previous captain's hold was
-    --     released (status 'released', row kept because order_id is UNIQUE), and
+    --     released (status 'released'), the row stays because order_id is
+    --     UNIQUE and is then taken over below, and
     --     the new captain was covered for nothing: the released row blocked the
     --     insert and the guard above returned false. Take the row over instead.
     SELECT * INTO r FROM public.driver_insurance_reservations WHERE order_id = p_order FOR UPDATE;

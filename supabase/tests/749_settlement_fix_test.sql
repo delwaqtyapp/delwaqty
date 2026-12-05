@@ -3340,6 +3340,12 @@ INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status
 VALUES (o,c,m1,d1,'delivered','pending','cash',400,15,415);
 INSERT INTO public.driver_obligations(driver_id,order_id,merchant_id,kind,amount,owed_to,due_at)
 VALUES (d1,o,m1,'goods',400,'merchant',now()+interval '2 hours');
+-- Precondition, stated not inherited: earlier sections leave d1's balance fully
+-- reserved, so his FREE cover is 0, the consume guard correctly takes nothing,
+-- and this section's 100-debit assertion cannot hold. Give him 500 of free
+-- cover: the 400 reserve below succeeds and 100 stays free to be taken.
+UPDATE public.driver_insurance_accounts
+   SET balance = GREATEST(reserved, 0) + 500, updated_at = now() WHERE driver_id = d1;
 PERFORM public._driver_insurance_reserve(d1,o,400);
 SELECT balance INTO v_bal FROM public.driver_insurance_accounts WHERE driver_id=d1;
 INSERT INTO public.direct_handoffs(order_id,merchant_id,driver_id,amount,state)
@@ -3472,6 +3478,48 @@ PERFORM set_config('role','none',true);
 IF (SELECT status FROM public.driver_obligations WHERE order_id=o AND kind='goods') <> 'open' THEN
   RAISE EXCEPTION '§4n(v9): cash mode with actual == expected must be a no-op';
 END IF;
+DELETE FROM public.driver_obligations WHERE order_id=o;
+DELETE FROM public.orders WHERE id=o;
+
+-- path (c): ZERO free cover — the guard's own path, and the reason it exists.
+-- A captain whose balance is entirely committed to other orders must not raise
+-- 23514, must not report a charge that did not happen, and must be told once.
+o := gen_random_uuid();
+INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,
+  payment_method,subtotal,delivery_fee,total_amount)
+VALUES (o,c,m1,d1,'delivered','pending','cash',400,15,415);
+INSERT INTO public.driver_obligations(driver_id,order_id,merchant_id,kind,amount,owed_to,due_at)
+VALUES (d1,o,m1,'goods',400,'merchant',now()+interval '2 hours');
+-- fully committed: balance == reserved, so free cover is exactly 0
+UPDATE public.driver_insurance_accounts
+   SET reserved = balance, updated_at = now() WHERE driver_id = d1;
+IF public._driver_insurance_consume(d1,o,100) <> 0 THEN
+  RAISE EXCEPTION '§4c(v9c): zero free cover must take 0, got %',
+    public._driver_insurance_consume(d1,o,100);
+END IF;
+IF (SELECT balance FROM public.driver_insurance_accounts WHERE driver_id=d1)
+   <> (SELECT reserved FROM public.driver_insurance_accounts WHERE driver_id=d1) THEN
+  RAISE EXCEPTION '§4c(v9c): a zero-cover consume must not move balance or reserved';
+END IF;
+IF (SELECT count(*) FROM public.notifications
+     WHERE idempotency_key = 'insurance-uncovered-' || o::text) <> 1 THEN
+  RAISE EXCEPTION '§4c(v9c): exactly one uncovered notice per order, got %',
+    (SELECT count(*) FROM public.notifications WHERE idempotency_key = 'insurance-uncovered-' || o::text);
+END IF;
+IF (SELECT data->>'covered' FROM public.notifications
+     WHERE idempotency_key = 'insurance-uncovered-' || o::text) <> '0' THEN
+  RAISE EXCEPTION '§4c(v9c): the notice must say covered 0, it says %',
+    (SELECT data->>'covered' FROM public.notifications WHERE idempotency_key = 'insurance-uncovered-' || o::text);
+END IF;
+-- a replay is silent: the key plus ON CONFLICT DO NOTHING, not a caller check
+PERFORM public._driver_insurance_consume(d1,o,100);
+IF (SELECT count(*) FROM public.notifications
+     WHERE idempotency_key = 'insurance-uncovered-' || o::text) <> 1 THEN
+  RAISE EXCEPTION '§4c(v9c): a replayed consume wrote a second notice';
+END IF;
+-- returning 0 is what makes all four callers price the shortfall as
+-- requested-minus-returned, i.e. the merchant bears all 100 (the caller-side
+-- arithmetic itself is proven by §4n v12's merchant_borne_excess row).
 DELETE FROM public.driver_obligations WHERE order_id=o;
 DELETE FROM public.orders WHERE id=o;
 
@@ -4588,11 +4636,27 @@ BEGIN
     RAISE EXCEPTION '749: assignment of a covered captain did not hold insurance (status %)', st;
   END IF;
   UPDATE public.orders SET driver_id = d2 WHERE id = o1;
-  SELECT status INTO st FROM public.driver_insurance_reservations WHERE order_id = o1 AND driver_id = d1;
-  SELECT status INTO held2 FROM public.driver_insurance_reservations WHERE order_id = o1 AND driver_id = d2;
-  IF st IS DISTINCT FROM 'released' THEN
-    RAISE EXCEPTION '749: the first captain hold is still % after a reassign', st;
+  -- What actually runs on a reassign (749:4136 _trg_order_driver_insurance_reserve):
+  --   OLD.driver_id=d1, NEW.driver_id=d2 -> _driver_insurance_release(d1, o1)
+  --   sets the row 'released' and gives d1 his reserved back, then
+  --   _driver_insurance_reserve(d2, o1, goods) finds order_id taken and TAKES
+  --   THE ROW OVER (driver_id=d2, status='held') because order_id is UNIQUE.
+  -- So there is no 'released' row left for d1 to read: one order, one row, one
+  -- owner. Asserting a released row for d1 asserts a row the schema cannot
+  -- hold. The release is proven instead by the ledger row it writes and by
+  -- d1's reserved returning to 0 - not by a row that is gone.
+  IF (SELECT count(*) FROM public.driver_insurance_reservations WHERE order_id = o1) <> 1 THEN
+    RAISE EXCEPTION '749: a reassign left % reservation rows for one order (order_id is UNIQUE)',
+      (SELECT count(*) FROM public.driver_insurance_reservations WHERE order_id = o1);
   END IF;
+  IF EXISTS (SELECT 1 FROM public.driver_insurance_reservations WHERE order_id = o1 AND driver_id = d1) THEN
+    RAISE EXCEPTION '749: the first captain still owns a reservation row after a reassign';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.driver_insurance_ledger
+                  WHERE driver_id = d1 AND order_id = o1 AND kind = 'release') THEN
+    RAISE EXCEPTION '749: the first captain hold was never released - no release ledger row for the reassign';
+  END IF;
+  SELECT status INTO held2 FROM public.driver_insurance_reservations WHERE order_id = o1 AND driver_id = d2;
   IF held2 IS DISTINCT FROM 'held' THEN
     RAISE EXCEPTION '749: the second captain is not covered after a reassign (status %)', held2;
   END IF;

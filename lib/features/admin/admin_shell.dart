@@ -11,6 +11,7 @@ import 'package:delwaqty/core/module/feature_module.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/core/theme/app_icons.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
+import 'package:delwaqty/core/theme/app_text_styles.dart';
 import 'package:delwaqty/features/admin/financial/presentation/providers/admin_financial_providers.dart'
     show adminIsOwnerProvider;
 import 'package:delwaqty/features/admin/floating_sidebar/sidebar_theme.dart';
@@ -348,6 +349,54 @@ class _AdminMenuButtonState extends ConsumerState<AdminMenuButton> {
   }
 }
 
+/// Floating glass panel shared by the wide sidebar and the narrow drawer:
+/// detached from the screen edge (the parent adds the margin), rounded 24,
+/// frosted over the canvas gradient, brand-purple active states inside.
+/// The [SidebarTheme] gradient is kept but translucent so the canvas glow
+/// shows through the blur.
+class _FloatingSidebarPanel extends StatelessWidget {
+  const _FloatingSidebarPanel({required this.sth, required this.child});
+
+  final SidebarTheme sth;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        borderRadius: AppSpacing.borderRadiusCard,
+        boxShadow: [
+          BoxShadow(
+            color: sth.cardShadowColor,
+            blurRadius: 20,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: AppSpacing.borderRadiusCard,
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: AlignmentDirectional.topStart,
+                end: AlignmentDirectional.bottomEnd,
+                colors: [
+                  sth.cardGradientTop.withValues(alpha: 0.88),
+                  sth.cardGradientBottom.withValues(alpha: 0.88),
+                ],
+              ),
+              border: Border.all(color: sth.cardBorderColor),
+            ),
+            child: child,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class AdminShell extends ConsumerStatefulWidget {
   const AdminShell({super.key, required this.child, this.showFab = true});
 
@@ -447,9 +496,12 @@ class _AdminShellState extends ConsumerState<AdminShell> {
                       return Row(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          _AdminSidebar(
-                            isRtl: isRtl,
-                            onNavigate: (path) => _navigateTo(context, path),
+                          Padding(
+                            padding: const EdgeInsets.all(AppSpacing.d12),
+                            child: _AdminSidebar(
+                              isRtl: isRtl,
+                              onNavigate: (path) => _navigateTo(context, path),
+                            ),
                           ),
                           Expanded(child: content),
                         ],
@@ -540,6 +592,7 @@ class _AdminCanvas extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final scheme = Theme.of(context).colorScheme;
     return DecoratedBox(
       decoration: BoxDecoration(
         gradient: LinearGradient(
@@ -547,14 +600,14 @@ class _AdminCanvas extends StatelessWidget {
           end: AlignmentDirectional.bottomCenter,
           colors: isDark
               ? [
-                  const Color(0xFF232131),
-                  Theme.of(context).colorScheme.surface,
-                  const Color(0xFF18171F),
+                  AppColors.surfaceContainerHighDark,
+                  scheme.surface,
+                  AppColors.surfaceContainerLowDark,
                 ]
               : [
-                  const Color(0xFFF6F4FF),
-                  const Color(0xFFF3F5FB),
-                  Theme.of(context).colorScheme.surface,
+                  AppColors.brandLavenderSoft,
+                  AppColors.brandSoftGray,
+                  scheme.surface,
                 ],
           stops: const [0, 0.42, 1],
         ),
@@ -633,8 +686,8 @@ class _AdminBottomNavBar extends StatelessWidget {
       child: Container(
         margin: const EdgeInsets.fromLTRB(14, 6, 14, 10),
         decoration: BoxDecoration(
-          color: isDark ? const Color(0xFF1E1D2B) : Colors.white,
-          borderRadius: BorderRadius.circular(26),
+          color: isDark ? scheme.surfaceContainerHigh : Colors.white,
+          borderRadius: AppSpacing.borderRadiusXxl,
           border: Border.all(
             color: scheme.outlineVariant.withValues(alpha: 0.5),
           ),
@@ -708,7 +761,7 @@ class _BottomNavTile extends StatelessWidget {
                     width: isActive ? 26 : 0,
                     decoration: BoxDecoration(
                       color: AppColors.brandPurple,
-                      borderRadius: BorderRadius.circular(3),
+                      borderRadius: AppSpacing.borderRadiusSm,
                     ),
                   ),
                   const SizedBox(height: 5),
@@ -719,9 +772,8 @@ class _BottomNavTile extends StatelessWidget {
                     child: Text(
                       entry.label,
                       maxLines: 1,
-                      style: TextStyle(
+                      style: AppTextStyles.labelSmall.copyWith(
                         color: color,
-                        fontSize: 11,
                         fontWeight: isActive
                             ? FontWeight.w800
                             : FontWeight.w600,
@@ -765,55 +817,46 @@ class _AdminSidebar extends ConsumerWidget {
     bool visible(_AdminNavItem item) =>
         _navItemVisible(item, loaded, isOwner, codes);
 
-    return Container(
+    return SizedBox(
       width: 256,
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: AlignmentDirectional.topStart,
-          end: AlignmentDirectional.bottomEnd,
-          colors: [sth.cardGradientTop, sth.cardGradientBottom],
-        ),
-        border: BorderDirectional(end: BorderSide(color: sth.dividerColor)),
-        boxShadow: [
-          BoxShadow(
-            color: sth.cardShadowColor,
-            blurRadius: 20,
-            offset: const Offset(0, 6),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(14, 18, 14, 12),
-            child: _AdminMasthead(sth: sth, l10n: l10n),
-          ),
-          Expanded(
-            child: ListView(
-              key: const Key('adminSidebarScroll'),
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-              children: [
-                for (final group in _adminGroups)
-                  if (group.items.any(visible)) ...[
-                    _AdminSectionLabel(label: group.label(l10n), sth: sth),
-                    for (final item in group.items)
-                      if (visible(item))
-                        _PremiumNavTile(
-                          item: item,
-                          isActive: path == item.path,
-                          sth: sth,
-                          onTap: () => onNavigate(item.path),
-                        ),
-                  ],
-              ],
+      child: _FloatingSidebarPanel(
+        sth: sth,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 18, 14, 12),
+              child: _AdminMasthead(sth: sth, l10n: l10n),
             ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 8, 12, 14),
-            child: _AdminSidebarFooter(sth: sth, l10n: l10n),
-          ),
-        ],
+            Expanded(
+              child: ListView(
+                key: const Key('adminSidebarScroll'),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 4,
+                ),
+                children: [
+                  for (final group in _adminGroups)
+                    if (group.items.any(visible)) ...[
+                      _AdminSectionLabel(label: group.label(l10n), sth: sth),
+                      for (final item in group.items)
+                        if (visible(item))
+                          _PremiumNavTile(
+                            item: item,
+                            isActive: path == item.path,
+                            sth: sth,
+                            onTap: () => onNavigate(item.path),
+                          ),
+                    ],
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 14),
+              child: _AdminSidebarFooter(sth: sth, l10n: l10n),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -836,10 +879,10 @@ class _AdminMasthead extends StatelessWidget {
           colors: [
             AppColors.brandPurple,
             AppColors.brandViolet,
-            Color(0xFF06B6D4),
+            AppColors.brandCyan,
           ],
         ),
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: AppSpacing.borderRadiusXl,
         boxShadow: [
           BoxShadow(
             color: AppColors.shadowFloat.withValues(alpha: 0.5),
@@ -855,7 +898,7 @@ class _AdminMasthead extends StatelessWidget {
             height: 44,
             decoration: BoxDecoration(
               color: Colors.white.withValues(alpha: 0.16),
-              borderRadius: BorderRadius.circular(14),
+              borderRadius: AppSpacing.borderRadiusLg,
               border: Border.all(color: Colors.white.withValues(alpha: 0.25)),
             ),
             child: const Icon(
@@ -871,9 +914,8 @@ class _AdminMasthead extends StatelessWidget {
               children: [
                 Text(
                   l10n.adminPanel,
-                  style: const TextStyle(
+                  style: AppTextStyles.titleMedium.copyWith(
                     color: Colors.white,
-                    fontSize: 16,
                     fontWeight: FontWeight.w800,
                   ),
                   maxLines: 1,
@@ -882,9 +924,8 @@ class _AdminMasthead extends StatelessWidget {
                 const SizedBox(height: 2),
                 Text(
                   l10n.adminCommandCenter,
-                  style: TextStyle(
+                  style: AppTextStyles.labelSmall.copyWith(
                     color: Colors.white.withValues(alpha: 0.75),
-                    fontSize: 11.5,
                     fontWeight: FontWeight.w500,
                   ),
                   maxLines: 1,
@@ -923,9 +964,8 @@ class _AdminSectionLabel extends StatelessWidget {
           Expanded(
             child: Text(
               label,
-              style: TextStyle(
+              style: AppTextStyles.labelSmall.copyWith(
                 color: sth.sectionTitleColor,
-                fontSize: 11,
                 fontWeight: FontWeight.w600,
                 letterSpacing: 0.3,
               ),
@@ -976,7 +1016,7 @@ class _PremiumNavTileState extends State<_PremiumNavTile> {
           margin: const EdgeInsets.symmetric(vertical: 2),
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10.5),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(13),
+            borderRadius: AppSpacing.borderRadiusLg,
             gradient: isActive
                 ? LinearGradient(
                     colors: [
@@ -1020,8 +1060,7 @@ class _PremiumNavTileState extends State<_PremiumNavTile> {
                   item.label(l10n),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 13.5,
+                  style: AppTextStyles.labelLarge.copyWith(
                     fontWeight: isActive || _hovered
                         ? FontWeight.w700
                         : FontWeight.w500,
@@ -1062,7 +1101,7 @@ class _AdminSidebarFooter extends StatelessWidget {
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: sth.quickSettingsBackground,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: AppSpacing.borderRadiusXl,
         border: Border.all(color: sth.dividerColor),
       ),
       child: Row(
@@ -1076,7 +1115,7 @@ class _AdminSidebarFooter extends StatelessWidget {
                 begin: AlignmentDirectional.topStart,
                 end: AlignmentDirectional.bottomEnd,
               ),
-              borderRadius: BorderRadius.circular(11),
+              borderRadius: AppSpacing.borderRadiusLg,
             ),
             child: const Icon(
               Icons.shield_rounded,
@@ -1091,9 +1130,8 @@ class _AdminSidebarFooter extends StatelessWidget {
               children: [
                 Text(
                   l10n.adminPanel,
-                  style: TextStyle(
+                  style: AppTextStyles.labelMedium.copyWith(
                     color: sth.textPrimary,
-                    fontSize: 12.5,
                     fontWeight: FontWeight.w700,
                   ),
                   maxLines: 1,
@@ -1101,7 +1139,9 @@ class _AdminSidebarFooter extends StatelessWidget {
                 ),
                 Text(
                   l10n.adminManagementMode,
-                  style: TextStyle(color: sth.textSecondary, fontSize: 11),
+                  style: AppTextStyles.labelSmall.copyWith(
+                    color: sth.textSecondary,
+                  ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -1197,7 +1237,9 @@ class _AdminDrawerState extends ConsumerState<_AdminDrawer> {
             child: Center(
               child: Text(
                 l10n.noResults,
-                style: TextStyle(color: sth.textSecondary, fontSize: 13),
+                style: AppTextStyles.labelLarge.copyWith(
+                  color: sth.textSecondary,
+                ),
               ),
             ),
           ),
@@ -1205,87 +1247,96 @@ class _AdminDrawerState extends ConsumerState<_AdminDrawer> {
       }
     }
 
+    // The drawer stays a real Drawer (ScaffoldState.openDrawer /
+    // isDrawerOpen / closeDrawer all keep working), but its surface is the
+    // same floating glass panel as the wide sidebar: transparent Drawer,
+    // detached by a margin, rounded 24.
     return SafeArea(
       child: Drawer(
         width: 300,
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: AlignmentDirectional.topStart,
-              end: AlignmentDirectional.bottomEnd,
-              colors: [sth.cardGradientTop, sth.cardGradientBottom],
-            ),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 18, 16, 8),
-                child: _AdminMasthead(sth: sth, l10n: l10n),
-              ),
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 14,
-                  vertical: 4,
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        child: Padding(
+          padding: const EdgeInsetsDirectional.fromSTEB(12, 12, 0, 12),
+          child: _FloatingSidebarPanel(
+            sth: sth,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 18, 16, 8),
+                  child: _AdminMasthead(sth: sth, l10n: l10n),
                 ),
-                child: TextField(
-                  controller: _searchController,
-                  onChanged: (v) => setState(() => _query = v),
-                  style: TextStyle(fontSize: 13, color: sth.textPrimary),
-                  decoration: InputDecoration(
-                    hintText: l10n.search,
-                    hintStyle: TextStyle(
-                      fontSize: 12.5,
-                      color: sth.textSecondary.withValues(alpha: 0.7),
-                    ),
-                    prefixIcon: Icon(
-                      Icons.search_rounded,
-                      size: 18,
-                      color: sth.iconColor,
-                    ),
-                    suffixIcon: _query.isNotEmpty
-                        ? IconButton(
-                            tooltip: l10n.clear,
-                            icon: const Icon(Icons.clear_rounded, size: 16),
-                            onPressed: () {
-                              _searchController.clear();
-                              setState(() => _query = '');
-                            },
-                          )
-                        : null,
-                    isDense: true,
-                    filled: true,
-                    fillColor: sth.quickSettingsBackground,
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 8,
-                    ),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: BorderSide(color: sth.dividerColor),
-                    ),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: BorderSide(color: sth.dividerColor),
-                    ),
-                  ),
-                ),
-              ),
-              const Divider(height: 1, color: Colors.transparent),
-              Expanded(
-                child: ListView(
+                Padding(
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
+                    horizontal: 14,
                     vertical: 4,
                   ),
-                  children: navTiles,
+                  child: TextField(
+                    controller: _searchController,
+                    onChanged: (v) => setState(() => _query = v),
+                    // P3 lesson: a bare AppTextStyles token has no
+                    // fontFamily, and TextField.style / hintStyle REPLACE
+                    // the ambient style, so Arabic text here would render
+                    // as tofu. Base both on the theme entry, which carries
+                    // the resolved (Cairo) family.
+                    style: Theme.of(context).textTheme.labelLarge
+                        ?.copyWith(color: sth.textPrimary),
+                    decoration: InputDecoration(
+                      hintText: l10n.search,
+                      hintStyle: Theme.of(context).textTheme.labelMedium
+                          ?.copyWith(
+                            color: sth.textSecondary.withValues(alpha: 0.7),
+                          ),
+                      prefixIcon: Icon(
+                        Icons.search_rounded,
+                        size: 18,
+                        color: sth.iconColor,
+                      ),
+                      suffixIcon: _query.isNotEmpty
+                          ? IconButton(
+                              tooltip: l10n.clear,
+                              icon: const Icon(Icons.clear_rounded, size: 16),
+                              onPressed: () {
+                                _searchController.clear();
+                                setState(() => _query = '');
+                              },
+                            )
+                          : null,
+                      isDense: true,
+                      filled: true,
+                      fillColor: sth.quickSettingsBackground,
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 8,
+                      ),
+                      border: OutlineInputBorder(
+                        borderRadius: AppSpacing.borderRadiusLg,
+                        borderSide: BorderSide(color: sth.dividerColor),
+                      ),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: AppSpacing.borderRadiusLg,
+                        borderSide: BorderSide(color: sth.dividerColor),
+                      ),
+                    ),
+                  ),
                 ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(12, 8, 12, 14),
-                child: _AdminSidebarFooter(sth: sth, l10n: l10n),
-              ),
-            ],
+                const Divider(height: 1, color: Colors.transparent),
+                Expanded(
+                  child: ListView(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 4,
+                    ),
+                    children: navTiles,
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 14),
+                  child: _AdminSidebarFooter(sth: sth, l10n: l10n),
+                ),
+              ],
+            ),
           ),
         ),
       ),

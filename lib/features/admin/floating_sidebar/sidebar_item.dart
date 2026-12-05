@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:delwaqty/core/theme/app_spacing.dart';
 import 'package:delwaqty/core/theme/app_text_styles.dart';
 
 import 'sidebar_theme.dart';
@@ -34,7 +35,7 @@ class SidebarItem extends StatelessWidget {
           curve: Curves.easeOutCubic,
           height: 42,
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: AppSpacing.borderRadiusLg,
             gradient: isSelected
                 ? LinearGradient(
                     colors: [st.selectedGradientStart, st.selectedGradientEnd],
@@ -53,7 +54,7 @@ class SidebarItem extends StatelessWidget {
                     width: 3,
                     decoration: BoxDecoration(
                       color: st.selectedIndicatorColor,
-                      borderRadius: BorderRadius.circular(2),
+                      borderRadius: AppSpacing.borderRadiusSm,
                     ),
                   ),
                 ),
@@ -77,7 +78,6 @@ class SidebarItem extends StatelessWidget {
                         fontWeight: isSelected
                             ? FontWeight.w600
                             : FontWeight.w500,
-                        fontSize: 13,
                       ),
                     ),
                   ),
@@ -136,13 +136,12 @@ class SidebarItemWithBadge extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                 decoration: BoxDecoration(
                   color: st.badgeBackground,
-                  borderRadius: BorderRadius.circular(9),
+                  borderRadius: AppSpacing.borderRadiusMd,
                 ),
                 child: Text(
                   badgeCount > 99 ? '99+' : badgeCount.toString(),
                   style: AppTextStyles.labelSmall.copyWith(
                     color: st.badgeTextColor,
-                    fontSize: 11,
                     fontWeight: FontWeight.w700,
                   ),
                 ),

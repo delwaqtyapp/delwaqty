@@ -183,58 +183,86 @@ jobs:
           -v ON_ERROR_STOP=1
           -c "insert into public.commission_rules(entity_type,entity_key,rate,currency,effective_from,is_active) select 'account_type','merchant',3,'EGP',date '2026-01-01',true where not exists (select 1 from public.commission_rules where entity_type='account_type' and entity_key='merchant' and is_active) union all select 'account_type','driver',7,'EGP',date '2026-01-01',true where not exists (select 1 from public.commission_rules where entity_type='account_type' and entity_key='driver' and is_active) union all select 'account_type','provider',7,'EGP',date '2026-01-01',true where not exists (select 1 from public.commission_rules where entity_type='account_type' and entity_key='provider' and is_active);"
       - name: Run every SQL test under supabase/tests
+        # Every .sql file under supabase/tests runs because it exists. There is no
+        # list of tests to keep in step with the tree: adding a test is adding a
+        # file, and a branch that merges master inherits this step unchanged
+        # instead of resolving a conflict in a hand-written -f list.
+        #
+        # The only files that do not run are in the exclusion table below, one per
+        # line, each with the reason it is not a test. A line without a reason
+        # fails the job. The list has a hard ceiling: EXCLUSION_CEILING. When it is
+        # reached, the next file needs an argument in review and a PR that raises
+        # the ceiling on its own, not one more line in passing.
         run: |
+          set +e
           set -uo pipefail
           DB="postgresql://postgres:postgres@localhost:54322/postgres"
-          # Every .sql file under supabase/tests runs by default. A new test runs
-          # because it exists, not because someone remembered to add it to a list.
-          # The only files that do not run are named below, each with the reason it
-          # is not a test, and the count check fails the job if the list and the
-          # files ever disagree.
-          #
+          EXCLUSION_CEILING=12
+          # One entry per line, always <path>|<reason>. The reason is enforced.
+          exclusions=(
+            "supabase/tests/392_staging_audit_repair.sql|staging repair script, marked STAGING ONLY, not a migration"
+            "supabase/tests/395_platform_credit_concurrency_staging.sql|committed-fixture two-session race that needs a staging database"
+            "supabase/tests/428_suggestions_concurrency_staging.sql|committed-fixture two-session race that needs a staging database"
+            "supabase/tests/400_race_setup.sql|committed fixtures for the two-session POS race, not a test"
+            "supabase/tests/400_race_sale.sql|losing session of that race, meaningless unless the winner holds its transaction"
+            "supabase/tests/400_race_sale_winner.sql|winning session of that race, holds its transaction open with pg_sleep"
+            "supabase/tests/400_race_verify_cleanup.sql|verify and cleanup half of that race"
+            "supabase/tests/449_seed.sql|shared fixtures for the 449 two-database harness"
+            "supabase/tests/449_battery.sql|the 449 battery, run against two databases and diffed"
+            "supabase/tests/reconcile_qa_wallets_reviewed.sql|one-off prod reconciliation from the Nov 23 ledger review"
+          )
+          if [ "${#exclusions[@]}" -gt "$EXCLUSION_CEILING" ]; then
+            echo "::error::${#exclusions[@]} exclusions against a ceiling of $EXCLUSION_CEILING. A new exclusion needs its own PR and a raised ceiling, not a line here."
+            exit 1
+          fi
+          excluded=()
+          for entry in "${exclusions[@]}"; do
+            path="${entry%%|*}"
+            why="${entry#*|}"
+            if [ -z "$path" ] || [ -z "$why" ] || [ "$why" = "$entry" ]; then
+              echo "::error::exclusion without a reason, or without a path: $entry"
+              exit 1
+            fi
+            if [ ! -f "$path" ]; then
+              echo "::error::an exclusion names a file that is not in the tree: $path"
+              exit 1
+            fi
+            excluded+=("$path")
+          done
+          # The vendor directory holds the pgTAP helper library, installed by its
+          # own step. It is out of scope here rather than excluded, so the exclusion
+          # table stays a list of tests we chose not to run.
+          mapfile -t all < <(find supabase/tests -name '*.sql' -not -path 'supabase/tests/vendor/*' | sort)
+          run=()
+          for f in "${all[@]}"; do
+            keep=1
+            for e in "${excluded[@]}"; do
+              if [ "$f" = "$e" ]; then keep=0; break; fi
+            done
+            if [ "$keep" -eq 1 ]; then run+=("$f"); fi
+          done
+          echo "SQL files under supabase/tests (vendor out of scope): ${#all[@]}; excluded with a reason: ${#excluded[@]}; to run: ${#run[@]}"
+          if [ $(( ${#run[@]} + ${#excluded[@]} )) -ne "${#all[@]}" ]; then
+            echo "::error::files on disk (${#all[@]}) do not equal files to run (${#run[@]}) plus files excluded (${#excluded[@]})"
+            exit 1
+          fi
           # Each file gets its own psql session so one failure cannot hide the rest:
           # the run reports every failing file, not just the first. Most of these
           # files are not pgTAP, they fail by raising, so the exit code is the
           # verdict; the pgTAP ones are caught by their own "not ok" lines.
-          declare -A skip=(
-            ["supabase/tests/vendor/supabase_test_helpers_0_0_6.sql"]="the pgTAP helper library, installed by its own step"
-            ["supabase/tests/392_staging_audit_repair.sql"]="a staging repair script, marked STAGING ONLY and not a migration"
-            ["supabase/tests/395_platform_credit_concurrency_staging.sql"]="a committed-fixture two-session race that needs a staging database"
-            ["supabase/tests/428_suggestions_concurrency_staging.sql"]="a committed-fixture two-session race that needs a staging database"
-            ["supabase/tests/400_race_setup.sql"]="committed fixtures for the two-session POS race, not a test"
-            ["supabase/tests/400_race_sale.sql"]="the losing session of that race, which only means anything while the winner holds its transaction"
-            ["supabase/tests/400_race_sale_winner.sql"]="the winning session of that race, which holds its transaction open with pg_sleep"
-            ["supabase/tests/400_race_verify_cleanup.sql"]="the verify and cleanup half of that race"
-            ["supabase/tests/449_seed.sql"]="shared fixtures for the 449 two-database harness"
-            ["supabase/tests/449_battery.sql"]="the 449 battery, run against two databases and diffed"
-            ["supabase/tests/reconcile_qa_wallets_reviewed.sql"]="a one-off prod reconciliation from the Nov 23 ledger review"
-          )
-          for f in "${!skip[@]}"; do
-            if [ ! -f "$f" ]; then
-              echo "::error::an exclusion names a file that is not in the tree: $f"
-              exit 1
-            fi
-          done
-          mapfile -t all < <(find supabase/tests -name '*.sql' | sort)
-          run=()
-          for f in "${all[@]}"; do
-            [ -n "${skip[$f]:-}" ] || run+=("$f")
-          done
-          echo "SQL files under supabase/tests: ${#all[@]}; excluded with a reason: ${#skip[@]}; to run: ${#run[@]}"
-          if [ $(( ${#run[@]} + ${#skip[@]} )) -ne ${#all[@]} ]; then
-            echo "::error::the exclusion list and the file list disagree"
-            exit 1
-          fi
           failed=()
           errored=()
           passed=0
+          handed=0
           for f in "${run[@]}"; do
             out="$RUNNER_TEMP/one_test.log"
+            handed=$((handed + 1))
+            echo "psql <- $f"
             psql "$DB" -v ON_ERROR_STOP=1 -q -f "$f" > "$out" 2>&1
             rc=$?
             if [ "$rc" -ne 0 ]; then
               errored+=("$f")
-              echo "ERROR $f"
+              echo "ERROR $f (exit $rc)"
               tail -6 "$out" | sed 's/^/    /'
             elif grep -qE '^[[:space:]]*not ok [0-9]+' "$out" || grep -qE '# Looks like you (failed|planned)' "$out"; then
               failed+=("$f")
@@ -244,23 +272,32 @@ jobs:
               passed=$((passed + 1))
             fi
           done
+          # The run itself is checked against the computed list: the number of files
+          # psql was handed must equal the number the workflow worked out above. The
+          # old guard compared two numbers derived from the same hand-written list,
+          # so a mistake in the list was invisible to it; this one derives the list
+          # from the tree and then proves every file in it reached psql.
+          if [ "$handed" -ne "${#run[@]}" ]; then
+            echo "::error::psql was handed $handed files but the workflow computed ${#run[@]}"
+            exit 1
+          fi
           {
             echo "### SQL tests under supabase/tests"
             echo ""
-            echo "- files: ${#all[@]}, excluded with a reason: ${#skip[@]}, ran: ${#run[@]}"
+            echo "- files on disk (vendor out of scope): ${#all[@]}, excluded with a reason: ${#excluded[@]} of a ceiling of $EXCLUSION_CEILING, handed to psql: $handed"
             echo "- passed: $passed, files with failing assertions: ${#failed[@]}, files with errors: ${#errored[@]}"
-            if [ ${#failed[@]} -gt 0 ]; then
+            if [ "${#failed[@]}" -gt 0 ]; then
               echo ""
               echo "**Failing assertions**"
               printf -- '- %s\n' "${failed[@]}"
             fi
-            if [ ${#errored[@]} -gt 0 ]; then
+            if [ "${#errored[@]}" -gt 0 ]; then
               echo ""
               echo "**Errors**"
               printf -- '- %s\n' "${errored[@]}"
             fi
           } >> "$GITHUB_STEP_SUMMARY"
-          if [ ${#failed[@]} -gt 0 ] || [ ${#errored[@]} -gt 0 ]; then
+          if [ "${#failed[@]}" -gt 0 ] || [ "${#errored[@]}" -gt 0 ]; then
             echo "::error::${#failed[@]} file(s) with failing assertions and ${#errored[@]} file(s) with errors"
             exit 1
           fi

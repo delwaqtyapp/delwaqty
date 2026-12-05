@@ -37,7 +37,6 @@ BEGIN
            (mo, mo::text || '@example.invalid', 'merchant', 'Fixture Shop Owner', '+2010601' || lpad((random()*99999)::int::text,5,'0')),
            (du, du::text || '@example.invalid', 'driver',   'Fixture Captain', '+2010601' || lpad((random()*99999)::int::text,5,'0')),
            (ow, ow::text || '@example.invalid', 'owner',    'Fixture Owner', '+2010601' || lpad((random()*99999)::int::text,5,'0'))
-    ON CONFLICT (id) DO NOTHING;
   -- handle_new_user() fires on the auth.users insert above and creates each public.users row as a
   -- customer with no region, so a plain ON CONFLICT DO NOTHING would keep that default and the
   -- fixture would run as customers. The fixture sets what it needs here, as the other suites do:
@@ -199,7 +198,6 @@ BEGIN
            (mo, mo::text || '@example.invalid', 'merchant', 'M2', '+2010602' || lpad((random()*99999)::int::text,5,'0')),
            (du, du::text || '@example.invalid', 'driver',   'D2', '+2010602' || lpad((random()*99999)::int::text,5,'0')),
            (ow, ow::text || '@example.invalid', 'owner',    'O2', '+2010602' || lpad((random()*99999)::int::text,5,'0'))
-    ON CONFLICT (id) DO NOTHING;
   -- handle_new_user() fires on the auth.users insert above and creates each public.users row as a
   -- customer with no region, so a plain ON CONFLICT DO NOTHING would keep that default and the
   -- fixture would run as customers. The fixture sets what it needs here, as the other suites do:
@@ -275,7 +273,6 @@ BEGIN
            (ow,  ow::text  || '@example.invalid', 'owner',    'O3',  '+2010603' || lpad((random()*99999)::int::text,5,'0'), NULL),
            (ad,  ad::text  || '@example.invalid', 'admin',    'A3',  '+2010603' || lpad((random()*99999)::int::text,5,'0'), rg),
            (ad2, ad2::text || '@example.invalid', 'admin',    'A3b', '+2010603' || lpad((random()*99999)::int::text,5,'0'), rg)
-    ON CONFLICT (id) DO NOTHING;
   -- handle_new_user() fires on the auth.users insert above and creates each public.users row as a
   -- customer with no region, so a plain ON CONFLICT DO NOTHING would keep that default and the
   -- fixture would run as customers. The fixture sets what it needs here, as the other suites do:

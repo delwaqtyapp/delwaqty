@@ -66,6 +66,10 @@ BEGIN
  PERFORM set_config('role','authenticated',true);
  a:=public.admin_review_driver_identity(d,true,'29001011234567',NULL);
  IF a->>'success' <> 'true' THEN RAISE EXCEPTION 'identity review failed: %',a; END IF;
+ a:=public.admin_set_driver_document_expiry(d,'driving_license',current_date+365);
+ IF a->>'success' <> 'true' THEN RAISE EXCEPTION 'licence expiry failed: %',a; END IF;
+ a:=public.admin_set_driver_document_expiry(d,'vehicle_registration',current_date+365);
+ IF a->>'success' <> 'true' THEN RAISE EXCEPTION 'registration expiry failed: %',a; END IF;
  a:=public.review_driver_application(d,true,NULL);
  IF a->>'success' <> 'true' THEN RAISE EXCEPTION 'admin approval failed: %',a; END IF;
  PERFORM set_config('role','none',true);

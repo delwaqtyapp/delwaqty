@@ -86,12 +86,12 @@ BEGIN
   IF bal <> 100 THEN RAISE EXCEPTION '855: captain balance should be 100, got %', bal; END IF;
 
   -- 5. the ceiling is empty by default, then binds once the owner sets it; switch state follows the switch
-  IF (SELECT value FROM public.platform_settings WHERE key = 'insurance_adjust_ceiling') IS NOT NULL THEN
+  IF (SELECT insurance_adjust_ceiling FROM public.platform_settings WHERE id = 'default') IS NOT NULL THEN
     RAISE EXCEPTION '855: the ceiling must start empty';
   END IF;
   PERFORM set_config('request.jwt.claim.sub', ow::text, true);
   PERFORM set_config('role','authenticated',true);
-  v := public.set_platform_setting('insurance_adjust_ceiling', 100, 'ceiling for corrections');
+  v := public.set_insurance_adjust_ceiling(100, 'ceiling for corrections');
   IF COALESCE((v->>'ok')::boolean,false) IS NOT TRUE THEN RAISE EXCEPTION '855: owner could not set the ceiling: %', v::text; END IF;
   v := public.owner_adjust_insurance_balance('merchant', m1, 150, 'over ceiling', 'key-855-merchant-3');
   IF v->>'code' <> 'ABOVE_CEILING' THEN RAISE EXCEPTION '855: ceiling must bind: %', v::text; END IF;
@@ -103,12 +103,28 @@ BEGIN
   PERFORM set_config('role','none',true);
   IF (v->>'insurance_on')::boolean IS NOT TRUE THEN RAISE EXCEPTION '855: switch state on was not recorded: %', v::text; END IF;
 
-  -- 6. only the owner sets the ceiling
+  -- 6. only the owner sets the ceiling, by the function or by a direct update
+  PERFORM set_config('request.jwt.claim.sub', ow::text, true);
+  PERFORM set_config('role','authenticated',true);
+  v := public.set_insurance_adjust_ceiling(NULL, 'clear it again');
+  PERFORM set_config('role','none',true);
+  IF (SELECT insurance_adjust_ceiling FROM public.platform_settings WHERE id = 'default') IS NOT NULL THEN
+    RAISE EXCEPTION '855: the owner could not clear the ceiling';
+  END IF;
+  -- the guard keys on the caller's id, so the update runs as the table owner
+  -- (RLS out of the way) with a non-owner as the caller
+  PERFORM set_config('request.jwt.claim.sub', cu::text, true);
+  v_caught := false;
+  BEGIN
+    UPDATE public.platform_settings SET insurance_adjust_ceiling = 5 WHERE id = 'default';
+  EXCEPTION WHEN OTHERS THEN v_caught := true;
+  END;
+  IF NOT v_caught THEN RAISE EXCEPTION '855: a non-owner changed the ceiling directly'; END IF;
   PERFORM set_config('request.jwt.claim.sub', mu::text, true);
   PERFORM set_config('role','authenticated',true);
   v_caught := false;
   BEGIN
-    PERFORM public.set_platform_setting('insurance_adjust_ceiling', 999999, 'merchant tries');
+    PERFORM public.set_insurance_adjust_ceiling(999999, 'merchant tries');
   EXCEPTION WHEN OTHERS THEN v_caught := true;
   END;
   PERFORM set_config('role','none',true);

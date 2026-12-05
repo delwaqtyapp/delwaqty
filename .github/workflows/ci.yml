@@ -38,7 +38,12 @@ jobs:
           fi
           files=$(git diff --name-only "origin/$BASE_REF...HEAD")
           echo "$files"
-          if echo "$files" | grep -qE '^(android/|build\.yaml$|l10n\.yaml$|analysis_options\.yaml$|pubspec\.(yaml|lock)$|\.github/workflows/|assets/|tool/)'; then a=true; else a=false; fi
+          # 2026-12-05: a PR that only edits .github/workflows/ (almost every DB PR adds its
+          # pgTAP line to ci.yml) used to set android=true and so built all four APKs,
+          # 32 of the 47 job-minutes a PR head cost. Workflow edits cannot break Dart
+          # compilation, so they no longer trigger the builds. Anything that can break it
+          # still does, and a Dart change always builds all four flavors.
+          if echo "$files" | grep -qE '^(android/|ios/|lib/|test/|build\.yaml$|l10n\.yaml$|analysis_options\.yaml$|pubspec\.(yaml|lock)$|assets/|tool/)'; then a=true; else a=false; fi
           if echo "$files" | grep -qE '^(supabase/|\.github/workflows/)'; then d=true; else d=false; fi
           # 609 (review item 25): a PR changing only lib/ RPC call sites used
           # to skip the DB gate entirely. Run pgTAP when a changed Dart file

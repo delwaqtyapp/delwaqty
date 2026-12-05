@@ -224,6 +224,7 @@ class _MerchantDetailPageState extends ConsumerState<MerchantDetailPage> {
               if (merchant.imageUrl != null && merchant.imageUrl!.isNotEmpty)
                 Image.network(
                   merchant.imageUrl!,
+                  cacheWidth: 1200,
                   fit: BoxFit.cover,
                   errorBuilder: (_, _, _) => _buildHeroFallback(merchant),
                 )
@@ -1731,6 +1732,7 @@ class _SimilarMerchantCard extends StatelessWidget {
                       ),
                       child: Image.network(
                         merchant.imageUrl!,
+                        cacheWidth: 200,
                         fit: BoxFit.cover,
                         errorBuilder: (_, _, _) => Icon(
                           _typeIcon(merchant.type),

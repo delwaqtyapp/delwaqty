@@ -290,6 +290,7 @@ class _ProviderDocumentsPageState extends ConsumerState<ProviderDocumentsPage> {
                     Expanded(
                       child: Image.network(
                         _viewUrl!,
+                        cacheWidth: 1600,
                         fit: BoxFit.contain,
                         errorBuilder: (context, error, stackTrace) => Center(
                           child: Column(

@@ -331,6 +331,7 @@ class _RestaurantDetailPageState extends ConsumerState<RestaurantDetailPage> {
               if (merchant.imageUrl != null)
                 Image.network(
                   merchant.imageUrl!,
+                  cacheWidth: 1200,
                   fit: BoxFit.cover,
                   errorBuilder: (_, _, _) => _headerImagePlaceholder(theme),
                 )

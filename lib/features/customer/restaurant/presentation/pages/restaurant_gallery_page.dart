@@ -80,6 +80,7 @@ class RestaurantGalleryPage extends ConsumerWidget {
                         borderRadius: BorderRadius.circular(12),
                         child: Image.network(
                           images[index],
+                          cacheWidth: 800,
                           fit: BoxFit.cover,
                           errorBuilder: (_, _, _) => Container(
                             color: theme.colorScheme.surfaceContainerHighest,
@@ -178,6 +179,7 @@ class _FullScreenGalleryState extends State<_FullScreenGallery> {
                 tag: 'gallery-gallery-$index',
                 child: Image.network(
                   widget.images[index],
+                  cacheWidth: 1600,
                   fit: BoxFit.contain,
                   errorBuilder: (_, _, _) => Icon(
                     Icons.broken_image,

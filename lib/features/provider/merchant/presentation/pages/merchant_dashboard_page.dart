@@ -373,7 +373,9 @@ class _MerchantDashboardPageState extends ConsumerState<MerchantDashboardPage> {
     final profilesState =
         ref.watch(providerProfilesProvider).value ??
         const ProviderProfilesState();
-    final isOpen = availabilityAsync.value?['is_open'] as bool? ?? true;
+    // Null while the availability read is in flight or after it failed.
+    // Never default it to "open": a merchant acts on what this shows.
+    final isOpen = availabilityAsync.value?['is_open'] as bool?;
     final storeData = storefrontAsync.value;
 
     return Scaffold(
@@ -757,7 +759,7 @@ class _StoreHeroCard extends StatelessWidget {
   final String? logoUrl;
   final String category;
   final double rating;
-  final bool isOpen;
+  final bool? isOpen;
   final bool toggling;
   final ValueChanged<bool> onToggle;
   final VoidCallback onEditStorefront;
@@ -766,6 +768,10 @@ class _StoreHeroCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+    final open = isOpen;
+    final openColor = open == null
+        ? Colors.white54
+        : (open ? Colors.greenAccent : Colors.amberAccent);
     return Container(
       decoration: BoxDecoration(
         gradient: const LinearGradient(
@@ -902,10 +908,7 @@ class _StoreHeroCard extends StatelessWidget {
             decoration: BoxDecoration(
               color: Colors.white.withValues(alpha: 0.14),
               borderRadius: BorderRadius.circular(14),
-              border: Border.all(
-                color: (isOpen ? Colors.greenAccent : Colors.amberAccent)
-                    .withValues(alpha: 0.55),
-              ),
+              border: Border.all(color: openColor.withValues(alpha: 0.55)),
             ),
             child: Row(
               children: [
@@ -915,13 +918,17 @@ class _StoreHeroCard extends StatelessWidget {
                   height: 10,
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    color: isOpen ? Colors.greenAccent : Colors.amberAccent,
+                    color: openColor,
                   ),
                 ),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
-                    isOpen ? l10n.storeOpenStatus : l10n.storeClosedStatus,
+                    open == null
+                        ? l10n.unknown
+                        : open
+                        ? l10n.storeOpenStatus
+                        : l10n.storeClosedStatus,
                     style: const TextStyle(
                       color: Colors.white,
                       fontWeight: FontWeight.w600,
@@ -930,8 +937,8 @@ class _StoreHeroCard extends StatelessWidget {
                   ),
                 ),
                 Switch(
-                  value: isOpen,
-                  onChanged: toggling ? null : onToggle,
+                  value: open ?? false,
+                  onChanged: (toggling || open == null) ? null : onToggle,
                   activeThumbColor: Colors.greenAccent,
                 ),
               ],

@@ -157,7 +157,10 @@ class _DeliveryHubBodyState extends ConsumerState<_DeliveryHubBody> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final onlineState = ref.watch(driverOnlineProvider(_driverId));
-    final online = onlineState.value ?? false;
+    // Null while the read is in flight or after it failed. Everything below
+    // treats null as "not online" (no offers, no radar) and the card says so
+    // instead of claiming the captain is offline.
+    final online = onlineState.value;
 
     ref.listen<AsyncValue<DeliveryOrder?>>(activeDeliveryProvider(_driverId), (
       prev,
@@ -189,7 +192,7 @@ class _DeliveryHubBodyState extends ConsumerState<_DeliveryHubBody> {
       }
     });
 
-    if (online) {
+    if (online == true) {
       ref.listen<AsyncValue<List<RideOffer>>>(
         deliveryOffersProvider(_driverId),
         (prev, next) {
@@ -248,7 +251,7 @@ class _DeliveryHubBodyState extends ConsumerState<_DeliveryHubBody> {
           const SizedBox(height: 16),
           // While offline the stats query is not refreshed; showing its
           // loading spinner above the offline card reads as a stuck load.
-          if (online)
+          if (online == true)
             statsAsync.when(
               loading: () => const Center(
                 child: Padding(
@@ -275,7 +278,7 @@ class _DeliveryHubBodyState extends ConsumerState<_DeliveryHubBody> {
             ),
           ),
           const SizedBox(height: 32),
-          if (online)
+          if (online == true)
             AnimatedFadeIn(
               delay: const Duration(milliseconds: 200),
               child: _RadarPulseWidget(paused: _offerGate.isBusy),
@@ -491,7 +494,7 @@ class _OnlineCard extends StatelessWidget {
     required this.onToggle,
   });
 
-  final bool online;
+  final bool? online;
   final bool loading;
   final VoidCallback onToggle;
 
@@ -499,11 +502,12 @@ class _OnlineCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
+    final isOn = online;
     final card = Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
         gradient: LinearGradient(
-          colors: online
+          colors: isOn == true
               ? [AppColors.successLight, AppColors.successLight]
               : [
                   theme.colorScheme.surfaceContainerHighest,
@@ -520,10 +524,14 @@ class _OnlineCard extends StatelessWidget {
               // Keep the label clear of the genie overlay.
               padding: const EdgeInsetsDirectional.only(end: 64),
               child: Text(
-                online ? l10n.online : l10n.offline,
+                isOn == null
+                    ? l10n.unknown
+                    : isOn
+                    ? l10n.online
+                    : l10n.offline,
                 style: theme.textTheme.titleMedium?.copyWith(
                   fontWeight: FontWeight.bold,
-                  color: online
+                  color: isOn == true
                       ? theme.colorScheme.onPrimary
                       : theme.colorScheme.onSurface,
                 ),
@@ -537,7 +545,10 @@ class _OnlineCard extends StatelessWidget {
               child: CircularProgressIndicator(strokeWidth: 2),
             )
           else
-            Switch(value: online, onChanged: (_) => onToggle()),
+            Switch(
+              value: isOn ?? false,
+              onChanged: isOn == null ? null : (_) => onToggle(),
+            ),
         ],
       ),
     );
@@ -551,7 +562,9 @@ class _OnlineCard extends StatelessWidget {
           end: 84,
           child: IgnorePointer(
             child: GenieArt(
-              kind: online ? GenieKind.captainOnline : GenieKind.captainOffline,
+              kind: isOn == true
+                  ? GenieKind.captainOnline
+                  : GenieKind.captainOffline,
               size: 56,
             ),
           ),

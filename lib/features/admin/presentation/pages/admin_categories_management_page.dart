@@ -435,6 +435,7 @@ class _AdminCategoriesManagementPageState
         borderRadius: BorderRadius.circular(12),
         child: Image.network(
           cat.imageUrl!,
+          cacheWidth: 160,
           width: 56,
           height: 56,
           fit: BoxFit.cover,

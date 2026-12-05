@@ -622,6 +622,7 @@ class GlassMenuPanel extends StatelessWidget {
           child: (user?.avatarUrl?.isNotEmpty ?? false)
               ? Image.network(
                   user!.avatarUrl!,
+                  cacheWidth: 160,
                   fit: BoxFit.cover,
                   errorBuilder: (_, _, _) =>
                       _buildAvatarFallback(context, cs, initial),

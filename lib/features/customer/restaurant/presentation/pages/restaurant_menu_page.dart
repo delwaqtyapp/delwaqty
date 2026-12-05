@@ -446,6 +446,7 @@ class _ProductListTile extends StatelessWidget {
                           borderRadius: BorderRadius.circular(10),
                           child: Image.network(
                             product.imageUrl!,
+                            cacheWidth: 200,
                             fit: BoxFit.cover,
                             errorBuilder: (_, _, _) => Icon(
                               Icons.fastfood_outlined,

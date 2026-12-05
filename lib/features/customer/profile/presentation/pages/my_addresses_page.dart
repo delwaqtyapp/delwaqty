@@ -87,8 +87,11 @@ class MyAddressesPage extends ConsumerWidget {
     final client = Supabase.instance.client;
     final uid = client.auth.currentUser?.id;
     if (uid == null) return;
-    final isFirst = (ref.read(myAddressesProvider).value ?? const []).isEmpty;
     await _run(context, ref, () async {
+      // Resolve the list before deciding the flag: .value is null while the
+      // list is loading and on error, and reading it here saved the new
+      // address as default, silently replacing the existing default.
+      final isFirst = (await ref.read(myAddressesProvider.future)).isEmpty;
       await client.from('user_addresses').insert({
         'user_id': uid,
         'label': label,

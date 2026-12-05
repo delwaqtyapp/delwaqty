@@ -931,7 +931,10 @@ class _OrdersSection extends ConsumerWidget {
                           ),
                           StatCard(
                             title: l10n.totalSpending,
-                            value: totalSpending.toStringAsFixed(2),
+                            value: l10n.amountWithCurrency(
+                              totalSpending.toStringAsFixed(2),
+                              l10n.currencySymbol,
+                            ),
                             icon: Icons.payments_outlined,
                             color: Colors.teal,
                           ),
@@ -1147,43 +1150,64 @@ class _WalletFinancialsSection extends ConsumerWidget {
                     children: [
                       StatCard(
                         title: l10n.balance,
-                        value: balance.toStringAsFixed(2),
+                        value: l10n.amountWithCurrency(
+                          balance.toStringAsFixed(2),
+                          l10n.currencySymbol,
+                        ),
                         icon: Icons.account_balance_wallet_outlined,
                         color: Colors.green,
                       ),
                       StatCard(
                         title: l10n.availableStat,
-                        value: available.toStringAsFixed(2),
+                        value: l10n.amountWithCurrency(
+                          available.toStringAsFixed(2),
+                          l10n.currencySymbol,
+                        ),
                         icon: Icons.check_circle_outline,
                         color: Colors.teal,
                       ),
                       StatCard(
                         title: l10n.pending,
-                        value: pending.toStringAsFixed(2),
+                        value: l10n.amountWithCurrency(
+                          pending.toStringAsFixed(2),
+                          l10n.currencySymbol,
+                        ),
                         icon: Icons.pending_outlined,
                         color: Colors.orange,
                       ),
                       StatCard(
                         title: l10n.totalEarned,
-                        value: totalEarned.toStringAsFixed(2),
+                        value: l10n.amountWithCurrency(
+                          totalEarned.toStringAsFixed(2),
+                          l10n.currencySymbol,
+                        ),
                         icon: Icons.trending_up_rounded,
                         color: Colors.blue,
                       ),
                       StatCard(
                         title: l10n.withdrawnStat,
-                        value: totalWithdrawn.toStringAsFixed(2),
+                        value: l10n.amountWithCurrency(
+                          totalWithdrawn.toStringAsFixed(2),
+                          l10n.currencySymbol,
+                        ),
                         icon: Icons.money_off_rounded,
                         color: Colors.purple,
                       ),
                       StatCard(
                         title: l10n.commissionsStat,
-                        value: totalCommissions.toStringAsFixed(2),
+                        value: l10n.amountWithCurrency(
+                          totalCommissions.toStringAsFixed(2),
+                          l10n.currencySymbol,
+                        ),
                         icon: Icons.receipt_long_rounded,
                         color: Colors.amber,
                       ),
                       StatCard(
                         title: l10n.refunds,
-                        value: totalRefunds.toStringAsFixed(2),
+                        value: l10n.amountWithCurrency(
+                          totalRefunds.toStringAsFixed(2),
+                          l10n.currencySymbol,
+                        ),
                         icon: Icons.replay_rounded,
                         color: Colors.red,
                       ),
@@ -1329,7 +1353,10 @@ class _EarningsCommissionsSection extends ConsumerWidget {
                 children: [
                   StatCard(
                     title: l10n.grossEarnings,
-                    value: grossEarnings.toStringAsFixed(2),
+                    value: l10n.amountWithCurrency(
+                      grossEarnings.toStringAsFixed(2),
+                      l10n.currencySymbol,
+                    ),
                     icon: Icons.trending_up_rounded,
                     color: Colors.blue,
                   ),
@@ -1341,25 +1368,37 @@ class _EarningsCommissionsSection extends ConsumerWidget {
                   ),
                   StatCard(
                     title: l10n.commissionLabel,
-                    value: commissionAmount.toStringAsFixed(2),
+                    value: l10n.amountWithCurrency(
+                      commissionAmount.toStringAsFixed(2),
+                      l10n.currencySymbol,
+                    ),
                     icon: Icons.receipt_long_rounded,
                     color: Colors.orange,
                   ),
                   StatCard(
                     title: l10n.netEarnings,
-                    value: netEarnings.toStringAsFixed(2),
+                    value: l10n.amountWithCurrency(
+                      netEarnings.toStringAsFixed(2),
+                      l10n.currencySymbol,
+                    ),
                     icon: Icons.account_balance_rounded,
                     color: Colors.green,
                   ),
                   StatCard(
                     title: l10n.pending,
-                    value: pendingEarnings.toStringAsFixed(2),
+                    value: l10n.amountWithCurrency(
+                      pendingEarnings.toStringAsFixed(2),
+                      l10n.currencySymbol,
+                    ),
                     icon: Icons.pending_outlined,
                     color: Colors.orange,
                   ),
                   StatCard(
                     title: l10n.paid,
-                    value: paidEarnings.toStringAsFixed(2),
+                    value: l10n.amountWithCurrency(
+                      paidEarnings.toStringAsFixed(2),
+                      l10n.currencySymbol,
+                    ),
                     icon: Icons.check_circle_outline,
                     color: Colors.teal,
                   ),

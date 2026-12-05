@@ -22,6 +22,7 @@ import 'package:delwaqty/shared/widgets/premium_empty_state.dart';
 import 'package:delwaqty/shared/widgets/shimmer_loading.dart';
 import 'package:delwaqty/shared/widgets/design/premium_card.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
+import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/features/customer/home/domain/discovery_distance.dart';
 import 'package:delwaqty/features/customer/home/domain/home_domain.dart';
 import 'package:delwaqty/features/customer/home/presentation/widgets/category_visuals.dart';
@@ -230,10 +231,12 @@ class _CompactCategories extends ConsumerWidget {
             skipLoadingOnRefresh: true,
             skipLoadingOnReload: true,
             loading: () => _shimmerStrip(context),
-            error: (_, _) => _buildStrip(
-              context,
-              _mergeItems(const <PlatformCategory>[], dbServices),
-            ),
+            error: (e, _) => dbServices.isEmpty
+                ? _stripError(context, ref, e)
+                : _buildStrip(
+                    context,
+                    _mergeItems(const <PlatformCategory>[], dbServices),
+                  ),
             data: (categories) =>
                 _buildStrip(context, _mergeItems(categories, dbServices)),
           ),
@@ -300,6 +303,42 @@ class _CompactCategories extends ConsumerWidget {
         itemBuilder: (_, _) => SizedBox(
           width: _scaledTileWidth(context),
           child: const ShimmerCard(),
+        ),
+      ),
+    );
+  }
+
+  /// A failed read used to render an empty strip, which reads exactly like
+  /// "there are no categories". Say it failed and offer a retry instead.
+  Widget _stripError(BuildContext context, WidgetRef ref, Object error) {
+    final theme = Theme.of(context);
+    return SizedBox(
+      height: _scaledStripHeight(context, _stripHeight),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 6, 14, 0),
+        child: Row(
+          children: [
+            Icon(
+              Icons.cloud_off_rounded,
+              size: 18,
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                appErrorText(context, error),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ),
+            TextButton(
+              onPressed: () => ref.invalidate(activeCategoriesProvider),
+              child: Text(l10n.retry),
+            ),
+          ],
         ),
       ),
     );
@@ -1046,6 +1085,7 @@ class _PromoSlide extends ConsumerWidget {
           if (imageUrl != null)
             Image.network(
               imageUrl,
+              cacheWidth: 1200,
               fit: BoxFit.cover,
               errorBuilder: (_, _, _) => const SizedBox.shrink(),
             ),
@@ -1212,6 +1252,7 @@ class _HomeDiscoveryListCard extends StatelessWidget {
                 child: imageUrl != null
                     ? Image.network(
                         imageUrl!,
+                        cacheWidth: 800,
                         fit: BoxFit.cover,
                         errorBuilder: (_, _, _) =>
                             merchantHeaderGradient(context, color, emoji),

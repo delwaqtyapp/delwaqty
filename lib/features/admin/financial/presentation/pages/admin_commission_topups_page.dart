@@ -118,6 +118,7 @@ class _AdminCommissionTopupsPageState
                               return InteractiveViewer(
                                 child: Image.network(
                                   url,
+                                  cacheWidth: 1600,
                                   fit: BoxFit.contain,
                                   loadingBuilder: (_, child, progress) =>
                                       progress == null

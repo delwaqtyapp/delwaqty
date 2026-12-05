@@ -465,6 +465,7 @@ class _VerificationCard extends StatelessWidget {
             maxScale: 5,
             child: Image.network(
               resolved,
+              cacheWidth: 1600,
               fit: BoxFit.contain,
               errorBuilder: (_, _, _) => const Padding(
                 padding: EdgeInsets.all(24),
@@ -514,6 +515,7 @@ class _RequestAvatarImage extends StatelessWidget {
           }
           return Image.network(
             resolved,
+            cacheWidth: 160,
             width: 56,
             height: 56,
             fit: BoxFit.cover,

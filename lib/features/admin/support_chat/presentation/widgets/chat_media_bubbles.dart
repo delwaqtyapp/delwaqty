@@ -107,6 +107,7 @@ class _ChatAttachmentImageState extends ConsumerState<ChatAttachmentImage> {
             borderRadius: border,
             child: Image.network(
               _url!,
+              cacheWidth: 400,
               width: 200,
               height: 140,
               fit: BoxFit.cover,
@@ -192,6 +193,7 @@ class _ImageViewerPage extends StatelessWidget {
           maxScale: 5,
           child: Image.network(
             url,
+            cacheWidth: 1600,
             fit: BoxFit.contain,
             errorBuilder: (context, e, _) => const Icon(
               Icons.broken_image_outlined,

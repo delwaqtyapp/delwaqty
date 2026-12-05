@@ -308,9 +308,14 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
     final dueBeforeCredit = cartsNow.isEmpty
         ? 0.0
         : subtotalSum + deliveryFee - discountSum;
-    final platformCredit = cartsNow.isEmpty
-        ? 0.0
-        : (ref.watch(_platformCreditProvider(dueBeforeCredit)).value ?? 0.0);
+    final creditAsync = cartsNow.isEmpty
+        ? null
+        : ref.watch(_platformCreditProvider(dueBeforeCredit));
+    final platformCredit = creditAsync?.value ?? 0.0;
+    // The credit read can land after the first frame, so the total above it
+    // is the undiscounted figure for a moment. Pay stays disabled until it
+    // resolves: nobody should confirm a number that is not the one charged.
+    final creditSettled = creditAsync == null || creditAsync.hasValue;
     final creditApplied = dueBeforeCredit <= 0
         ? 0.0
         : platformCredit.clamp(0.0, dueBeforeCredit).toDouble();
@@ -341,6 +346,7 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
               total: orderTotal,
               deliveryFee: deliveryFee,
               isPlacing: _isPlacing,
+              settling: !creditSettled,
               onPlace: () => _placeOrder(cartsNow),
             ),
       body: cartAsync.when(
@@ -630,6 +636,8 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
                                 Divider(color: colorScheme.outlineVariant),
                             ],
                           ],
+                          if (!creditSettled)
+                            _SummaryRow(label: l10n.platformCredit, value: '…'),
                           if (creditApplied > 0)
                             _SummaryRow(
                               label: l10n.platformCredit,
@@ -1331,12 +1339,17 @@ class _CheckoutActionBar extends StatelessWidget {
     required this.total,
     required this.deliveryFee,
     required this.isPlacing,
+    required this.settling,
     required this.onPlace,
   });
 
   final double total;
   final double deliveryFee;
   final bool isPlacing;
+
+  /// True while a figure inside [total] (the platform credit) is still being
+  /// read. The button stays disabled rather than confirming a stale total.
+  final bool settling;
   final VoidCallback onPlace;
 
   @override
@@ -1443,7 +1456,7 @@ class _CheckoutActionBar extends StatelessWidget {
                 SizedBox(
                   width: double.infinity,
                   child: FilledButton(
-                    onPressed: isPlacing ? null : onPlace,
+                    onPressed: (isPlacing || settling) ? null : onPlace,
                     style: FilledButton.styleFrom(
                       minimumSize: const Size.fromHeight(50),
                     ),

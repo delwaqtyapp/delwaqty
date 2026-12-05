@@ -167,6 +167,7 @@ class _AdminVerificationsPageState
                   maxScale: 5,
                   child: Image.network(
                     resolved,
+                    cacheWidth: 1600,
                     fit: BoxFit.contain,
                     loadingBuilder: (context, child, progress) {
                       if (progress == null) return child;
@@ -788,6 +789,7 @@ class _DocumentThumb extends StatelessWidget {
                   }
                   return Image.network(
                     resolved,
+                    cacheWidth: 600,
                     height: 110,
                     width: double.infinity,
                     fit: BoxFit.cover,

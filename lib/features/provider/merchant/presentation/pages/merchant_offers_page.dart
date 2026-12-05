@@ -255,8 +255,11 @@ class _OfferCard extends StatelessWidget {
 
     final isPercentage = offer.discountType == 'percentage';
     final discountText = isPercentage
-        ? '${offer.discountValue.toStringAsFixed(0)}% OFF'
-        : '${offer.discountValue.toStringAsFixed(0)} ${l10n.currencySymbol} OFF';
+        ? l10n.percentageOff(offer.discountValue.toStringAsFixed(0))
+        : l10n.fixedOff(
+            offer.discountValue.toStringAsFixed(0),
+            l10n.currencySymbol,
+          );
 
     final isExpired =
         offer.expiresAt != null && offer.expiresAt!.isBefore(DateTime.now());

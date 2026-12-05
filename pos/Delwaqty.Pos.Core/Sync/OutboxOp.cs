@@ -81,11 +81,26 @@ namespace Delwaqty.Pos.Core.Sync
             { ["opening_float"] = openingFloat }));
         }
 
+        /// <summary>
+        /// The product id as the server can accept it. An item created on this
+        /// device while offline carries a "local-..." id that no server row has,
+        /// and cashier_sync_push casts the field to uuid: sending it would fail
+        /// the whole batch with 22P02 and the day's sales would never upload.
+        /// Such a line goes up as client-priced with its name and price, which
+        /// is what the server already does for a product it does not know.
+        /// </summary>
+        public static string ServerProductId(string productId)
+        {
+            if (string.IsNullOrWhiteSpace(productId)) return null;
+            Guid parsed;
+            return Guid.TryParse(productId, out parsed) ? productId : null;
+        }
+
         public static OutboxOp Sale(SaleBuilder sale)
         {
             var items = sale.Lines.Select(l => new Dictionary<string, object>
             {
-                ["product_id"] = l.ProductId,
+                ["product_id"] = ServerProductId(l.ProductId),
                 ["name"] = l.Name,
                 ["qty"] = l.Qty,
                 ["unit_price"] = l.UnitPrice,

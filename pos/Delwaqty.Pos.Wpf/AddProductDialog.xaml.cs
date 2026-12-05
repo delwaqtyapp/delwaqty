@@ -42,15 +42,21 @@ namespace Delwaqty.Pos.Wpf
             {
                 // The token is only loaded by sync; load/refresh it here too,
                 // otherwise the write goes out unauthenticated and is refused.
-                if (_ensureSession != null && !await _ensureSession())
-                {
-                    MessageBox.Show(this,
-                        "انتهت جلسة الدخول. اضغط زر \"تسجيل الدخول من جديد\" أعلى الشاشة ثم أعد المحاولة.",
-                        "إضافة صنف", MessageBoxButton.OK, MessageBoxImage.Warning);
-                    return;
-                }
+                // A session is needed for the SERVER write, not for the item. With
+                // no connection the item is created on this device below and
+                // uploaded later, so a failed session check must not close the
+                // dialog on a cashier who is standing at the counter. If the
+                // session is the real problem the write comes back 401 and says so.
+                if (_ensureSession != null) await _ensureSession();
                 CreatedProductId = await _creator.CreateAsync(_cache,
                     NameEnBox.Text, NameArBox.Text, price, stock, BarcodeBox.Text);
+                if (Delwaqty.Pos.Core.Sales.ProductCreator.IsLocalId(CreatedProductId))
+                {
+                    MessageBox.Show(this, _creator.LocalOnly
+                            ? "تم حفظ الصنف على الجهاز. هيظهر في متجرك بعد ما تنشئ المتجر، وتقدر تبيعه من دلوقتي."
+                            : "تم حفظ الصنف على الجهاز. هيترفع لمتجرك أول ما الإنترنت يشتغل، وتقدر تبيعه من دلوقتي.",
+                        "إضافة صنف", MessageBoxButton.OK, MessageBoxImage.Information);
+                }
                 DialogResult = true;
                 Close();
             }

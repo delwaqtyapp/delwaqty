@@ -111,11 +111,19 @@ SELECT is(
   '794: a caller with no users row sees the platform account_number masked');
 
 SELECT set_config('role', 'postgres', true);
+-- region_id is NOT NULL on admin_receiving_wallets (baseline), so this fixture
+-- carries a real region. The driver is put in that same region, so test 8
+-- proves the resolver matched the wallet by the caller's region and not by
+-- matching any active row.
+INSERT INTO public.regions (id, code, type, name_ar, name_en)
+VALUES ('79400000-0000-4000-8000-0000000000aa', 'R794', 'governorate', 'منطقة 794', 'Region 794');
+INSERT INTO public.user_region_preferences (user_id, region_id, source)
+VALUES ('79400000-0000-4000-8000-000000000003', '79400000-0000-4000-8000-0000000000aa', 'fixture');
 INSERT INTO public.admin_receiving_wallets
   (admin_id, region_id, method_type, wallet_number, account_name, provider,
    is_active)
-VALUES ('79400000-0000-4000-8000-000000000006', NULL, 'vodafone_cash', '01000000794w', 'Admin Wallet',
-        'Vodafone', true);
+VALUES ('79400000-0000-4000-8000-000000000006', '79400000-0000-4000-8000-0000000000aa',
+        'vodafone_cash', '01000000794w', 'Admin Wallet', 'Vodafone', true);
 
 -- 8: the regional-admin branch gives a wallet role the full wallet number.
 SELECT set_config('role', 'authenticated', true);

@@ -71,6 +71,9 @@ ALTER TABLE public.driver_obligations DROP COLUMN IF EXISTS settled_amount;
 ALTER TABLE public.driver_obligations DROP COLUMN IF EXISTS shortfall;
 ALTER TABLE public.driver_obligations DROP COLUMN IF EXISTS cash_topup_amount;
 ALTER TABLE public.driver_obligations DROP COLUMN IF EXISTS actual_amount;
+-- §4f2 (LESSON-033): the episode-start grace snapshots (749-new columns).
+ALTER TABLE public.driver_commission_accounts DROP COLUMN IF EXISTS grace_hours_at_start;
+ALTER TABLE public.merchant_commission_accounts DROP COLUMN IF EXISTS grace_hours_at_start;
 -- The two 749 triggers on PRE-EXISTING tables (rides/orders) must go before
 -- section 3 drops _trg_driver_lock_assignment (DROP FUNCTION would fail on
 -- the dependency). Triggers on 749-new ledger tables disappear with the
@@ -512,7 +515,10 @@ DECLARE
   -- 749: the grace is the RESOLVED three-level grace (§4f2). The
   -- limits-table grace_hours is the pre-749 seed source only (kept as
   -- documentation, ASSUMPTION A3) and is no longer read.
-  o_grace_hours := public._resolve_grace_hours('merchant', p_merchant, v_region);$q$;
+  o_grace_hours := public._resolve_grace_hours('merchant', p_merchant, v_region);
+  -- 749 (§4f2, LESSON-033): a running episode keeps the grace it started
+  -- with. The snapshot wins over the resolver while an episode runs.
+  o_grace_hours := COALESCE((SELECT a.grace_hours_at_start FROM public.merchant_commission_accounts a WHERE a.merchant_id = p_merchant AND a.grace_started_at IS NOT NULL AND a.grace_hours_at_start IS NOT NULL), o_grace_hours);$q$;
   c_a1 constant text := $q$  o_grace_hours := COALESCE(o_grace_hours, 12);
   o_debt_cap := COALESCE(o_debt_cap, 500);$q$;
 BEGIN
@@ -531,6 +537,46 @@ BEGIN
   END IF;
   IF position(c_a1 in v_def) = 0 THEN
     RAISE EXCEPTION '749 rollback postcheck failed: pre-749 anchor A1 missing in _mwallet_limits';
+  END IF;
+END
+$rollback$;
+
+-- ============================================================
+-- Section 4c2 — revert the _mwallet_post episode-start snapshot (P-MWALLET2)
+-- ============================================================
+-- 749 (P-MWALLET2, v12 §4f2, LESSON-033) added a grace_hours_at_start
+-- snapshot line to _mwallet_post's UPDATE. Reverting restores the
+-- pre-749 UPDATE (no snapshot column write). The grace_hours_at_start
+-- column itself is dropped in section 1.
+
+DO $rollback$
+DECLARE
+  v_def text;
+  c_r1 constant text := $q$    grace_started_at = CASE WHEN v_new < 0 AND grace_started_at IS NULL THEN now()
+                            WHEN v_new >= COALESCE(v_buf, 0) THEN NULL ELSE grace_started_at END,
+    -- 749: snapshot the grace at episode start (§4f2, LESSON-033 — the
+    -- resolver value NOW); clear it when the episode clears; keep it
+    -- while it runs.
+    grace_hours_at_start = CASE WHEN v_new < 0 AND grace_started_at IS NULL THEN public._resolve_grace_hours('merchant', p_merchant, public._merchant_region(p_merchant))
+                                WHEN v_new >= COALESCE(v_buf, 0) THEN NULL ELSE grace_hours_at_start END,$q$;
+  c_a1 constant text := $q$    grace_started_at = CASE WHEN v_new < 0 AND grace_started_at IS NULL THEN now()
+                            WHEN v_new >= COALESCE(v_buf, 0) THEN NULL ELSE grace_started_at END,$q$;
+BEGIN
+  IF position($q$749: snapshot the grace at episode start$q$ in pg_get_functiondef('public._mwallet_post(uuid, text, numeric, uuid, text, uuid)'::regprocedure)) = 0 THEN
+    RAISE NOTICE '749 rollback: _mwallet_post already reverted (P-MWALLET2 marker absent)';
+    RETURN;
+  END IF;
+  v_def := pg_get_functiondef('public._mwallet_post(uuid, text, numeric, uuid, text, uuid)'::regprocedure);
+  IF (length(v_def) - length(replace(v_def, c_r1, ''))) / length(c_r1) <> 1 THEN
+    RAISE EXCEPTION '749 rollback aborted: _mwallet_post anchor A1 not found exactly once (body drifted)';
+  END IF;
+  EXECUTE replace(v_def, c_r1, c_a1);
+  v_def := pg_get_functiondef('public._mwallet_post(uuid, text, numeric, uuid, text, uuid)'::regprocedure);
+  IF position($q$749: snapshot the grace at episode start$q$ in v_def) > 0 THEN
+    RAISE EXCEPTION '749 rollback postcheck failed: 749 text still present in _mwallet_post';
+  END IF;
+  IF position(c_a1 in v_def) = 0 THEN
+    RAISE EXCEPTION '749 rollback postcheck failed: pre-749 anchor A1 missing in _mwallet_post';
   END IF;
 END
 $rollback$;

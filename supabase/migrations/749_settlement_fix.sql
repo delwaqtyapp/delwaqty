@@ -97,8 +97,9 @@
 --  A10 order_items columns (order_id, product_id, quantity) + products.price
 --      are assumed for the merchant insurance suggestion query (§4u).
 --  A11 orders.status 'ready' is assumed as the pre-dispatch status for
---      refused batch orders returning to the queue; 'returned' is assumed
---      for a refused/returned order. A refused order WITH a linked ride
+--      refused batch orders returning to the queue; a refused order is
+--      marked 'cancelled' (the live orders_status_check has no 'returned'
+--      status — A11 corrected round 22). A refused order WITH a linked ride
 --      keeps the ride flow's status (only batch_id is cleared) — Gate 1
 --      confirms the refused-order ride handling.
 --  A12 the guarantee payout posts both commissions (flagged assumption in
@@ -549,12 +550,20 @@ CREATE TABLE IF NOT EXISTS public.driver_commission_accounts (
   driver_id uuid PRIMARY KEY,
   balance numeric(12,2) NOT NULL DEFAULT 0,
   grace_started_at timestamptz,
+  -- §4f2 (LESSON-033): the grace the episode started with. _dwallet_post
+  -- writes it when an episode starts; _dwallet_limits reads it while the
+  -- episode runs, so a later grace change never rewrites a running clock.
+  grace_hours_at_start integer,
   locked_at timestamptz,
   lock_count integer NOT NULL DEFAULT 0,
   override_until timestamptz,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
 );
+-- §4f2 (LESSON-033): the merchant twin of grace_hours_at_start.
+-- merchant_commission_accounts is pre-749 (533), so the column arrives by
+-- ALTER, not by CREATE. _mwallet_post writes it; _mwallet_limits reads it.
+ALTER TABLE public.merchant_commission_accounts ADD COLUMN IF NOT EXISTS grace_hours_at_start integer;
 CREATE TABLE IF NOT EXISTS public.driver_commission_ledger (
   id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   driver_id uuid NOT NULL,
@@ -670,6 +679,9 @@ BEGIN
   END IF;
   o_debt_cap := COALESCE(o_debt_cap, 500);
   o_grace_hours := public._resolve_grace_hours('driver', p_driver, v_region);
+  -- §4f2 (LESSON-033): a running episode keeps the grace it started with.
+  -- The snapshot wins over the resolver while an episode runs.
+  o_grace_hours := COALESCE((SELECT a.grace_hours_at_start FROM public.driver_commission_accounts a WHERE a.driver_id = p_driver AND a.grace_started_at IS NOT NULL AND a.grace_hours_at_start IS NOT NULL), o_grace_hours);
 END;
 $function$;
 REVOKE ALL ON FUNCTION public._dwallet_limits(uuid) FROM PUBLIC, anon, authenticated;
@@ -729,6 +741,10 @@ BEGIN
     balance = v_new,
     grace_started_at = CASE WHEN v_new < 0 AND grace_started_at IS NULL THEN now()
                             WHEN v_new >= COALESCE(v_buf, 0) THEN NULL ELSE grace_started_at END,
+    -- §4f2 (LESSON-033): snapshot the grace at episode start (the resolver
+    -- value NOW); clear it when the episode clears; keep it while it runs.
+    grace_hours_at_start = CASE WHEN v_new < 0 AND grace_started_at IS NULL THEN public._resolve_grace_hours('driver', p_driver, public._driver_region(p_driver))
+                                WHEN v_new >= COALESCE(v_buf, 0) THEN NULL ELSE grace_hours_at_start END,
     locked_at = CASE WHEN v_new >= COALESCE(v_buf, 0) THEN NULL ELSE locked_at END,
     override_until = CASE WHEN v_new >= COALESCE(v_buf, 0) THEN NULL ELSE override_until END,
     updated_at = now()
@@ -1268,15 +1284,19 @@ BEGIN
   SELECT * INTO r FROM public.driver_insurance_reservations WHERE order_id = p_order AND driver_id = p_driver FOR UPDATE;
   IF FOUND AND r.status = 'held' THEN
     UPDATE public.driver_insurance_reservations SET status = 'consumed', consumed_at = now() WHERE order_id = p_order;
+    -- LESSON-032: the reservation is DONE at consume time (every consume
+    -- call site settles the obligation right after), so free the FULL
+    -- reservation. Freeing only v_take strands the remainder forever,
+    -- because _driver_insurance_release refuses non-'held' rows.
     UPDATE public.driver_insurance_accounts
-       SET balance = balance - v_take, reserved = GREATEST(reserved - LEAST(r.amount, v_take), 0), updated_at = now()
+       SET balance = balance - v_take, reserved = GREATEST(reserved - r.amount, 0), updated_at = now()
      WHERE driver_id = p_driver;
   ELSE
     UPDATE public.driver_insurance_accounts SET balance = balance - v_take, updated_at = now() WHERE driver_id = p_driver;
   END IF;
   INSERT INTO public.driver_insurance_ledger (driver_id, kind, order_id, amount, balance_after, reserved_after, reason)
   VALUES (p_driver, 'guarantee_payout', p_order, -v_take, a.balance - v_take,
-          GREATEST(a.reserved - CASE WHEN FOUND AND r.status = 'held' THEN LEAST(r.amount, v_take) ELSE 0 END, 0),
+          GREATEST(a.reserved - CASE WHEN FOUND AND r.status = 'held' THEN r.amount ELSE 0 END, 0),
           'guarantee payout to merchant')
   ON CONFLICT (order_id, kind) WHERE order_id IS NOT NULL DO NOTHING;
   RETURN v_take;
@@ -2789,10 +2809,13 @@ BEGIN
   -- only by this RPC (via _merchant_cash_credit), so its presence means
   -- this order was already settled as a refusal. The status check covers
   -- the zero-consume case (no ledger row is written when the driver had no
-  -- balance to consume); 'returned' is written only by this RPC.
+  -- balance to consume). ROUND-22 FIX: the status is 'cancelled', NOT
+  -- 'returned' — the live orders_status_check allows only
+  -- pending/confirmed/preparing/ready/delivering/delivered/cancelled
+  -- (migration 383), so 'returned' raised 23514 (21st CI failure).
   SELECT amount INTO v_prev FROM public.merchant_cash_ledger
    WHERE order_id = p_order_id AND kind = 'customer_refusal' ORDER BY created_at DESC LIMIT 1;
-  IF v_prev IS NOT NULL OR o.status = 'returned' THEN
+  IF v_prev IS NOT NULL OR o.status = 'cancelled' THEN
     RETURN jsonb_build_object('ok', true, 'already', true, 'deducted', COALESCE(v_prev, 0));
   END IF;
   v_consumed := public._driver_insurance_consume(o.driver_id, p_order_id, round(p_amount, 2));
@@ -2805,8 +2828,11 @@ BEGIN
            'insurance_shortfall_dispute', jsonb_build_object('driver_id', o.driver_id, 'merchant_id', o.merchant_id, 'order_id', p_order_id, 'excess', v_excess), 'high', true
       FROM public.users u WHERE u.role = 'owner';
   END IF;
-  -- ASSUMPTION A11: 'returned' is the refused/returned order status.
-  UPDATE public.orders SET status = 'returned' WHERE id = p_order_id;
+  -- ASSUMPTION A11 (CORRECTED round 22): a refused order is marked
+  -- 'cancelled' — 'returned' is NOT a legal order status (orders_status_check,
+  -- migration 383). The refusal is identified by the 'customer_refusal'
+  -- ledger row (primary) or the cancelled status (zero-consume case, above).
+  UPDATE public.orders SET status = 'cancelled' WHERE id = p_order_id;
   PERFORM public._driver_insurance_release(o.driver_id, p_order_id);
   SELECT user_id INTO v_d_user FROM public.drivers WHERE id = o.driver_id;
   SELECT owner_user_id INTO v_m_user FROM public.merchants WHERE id = o.merchant_id;
@@ -3081,7 +3107,10 @@ DECLARE
   -- 749: the grace is the RESOLVED three-level grace (§4f2). The
   -- limits-table grace_hours is the pre-749 seed source only (kept as
   -- documentation, ASSUMPTION A3) and is no longer read.
-  o_grace_hours := public._resolve_grace_hours('merchant', p_merchant, v_region);$q$;
+  o_grace_hours := public._resolve_grace_hours('merchant', p_merchant, v_region);
+  -- 749 (§4f2, LESSON-033): a running episode keeps the grace it started
+  -- with. The snapshot wins over the resolver while an episode runs.
+  o_grace_hours := COALESCE((SELECT a.grace_hours_at_start FROM public.merchant_commission_accounts a WHERE a.merchant_id = p_merchant AND a.grace_started_at IS NOT NULL AND a.grace_hours_at_start IS NOT NULL), o_grace_hours);$q$;
 BEGIN
   v_def := pg_get_functiondef('public._mwallet_limits(uuid)'::regprocedure);
   IF position('749: the grace is the RESOLVED three-level grace' in v_def) > 0 THEN
@@ -3097,6 +3126,36 @@ BEGIN
     RAISE EXCEPTION '749: _mwallet_limits patch did not land';
   END IF;
 END $p_mw$;
+
+-- P-MWALLET2 (§4f2, LESSON-033): _mwallet_post must SNAPSHOT the grace at
+-- episode start, like _dwallet_post. _mwallet_limits reads the snapshot
+-- (P-MWALLET extension above) while an episode runs.
+DO $function$
+DECLARE
+  v_def text;
+  v_new text;
+  v_a1 constant text := $q$    grace_started_at = CASE WHEN v_new < 0 AND grace_started_at IS NULL THEN now()
+                            WHEN v_new >= COALESCE(v_buf, 0) THEN NULL ELSE grace_started_at END,$q$;
+  v_r1 constant text := $q$    grace_started_at = CASE WHEN v_new < 0 AND grace_started_at IS NULL THEN now()
+                            WHEN v_new >= COALESCE(v_buf, 0) THEN NULL ELSE grace_started_at END,
+    -- 749: snapshot the grace at episode start (§4f2, LESSON-033 — the
+    -- resolver value NOW); clear it when the episode clears; keep it
+    -- while it runs.
+    grace_hours_at_start = CASE WHEN v_new < 0 AND grace_started_at IS NULL THEN public._resolve_grace_hours('merchant', p_merchant, public._merchant_region(p_merchant))
+                                WHEN v_new >= COALESCE(v_buf, 0) THEN NULL ELSE grace_hours_at_start END,$q$;
+BEGIN
+  v_def := pg_get_functiondef('public._mwallet_post(uuid, text, numeric, uuid, text, uuid)'::regprocedure);
+  IF position('749: snapshot the grace at episode start' in v_def) > 0 THEN
+    RAISE NOTICE '749: _mwallet_post already patched (P-MWALLET2)';
+    RETURN;
+  END IF;
+  IF (length(v_def) - length(replace(v_def, v_a1, ''))) / length(v_a1) <> 1 THEN
+    RAISE EXCEPTION '749: _mwallet_post anchor not found exactly once (body drifted)';
+  END IF;
+  v_new := replace(v_def, v_a1, v_r1);
+  EXECUTE v_new;
+END;
+$function$;
 
 -- P-DISPATCH: _dispatch_delivery_internal — gate kept, re-aimed at the 3h
 -- merchant deadline + insurance capacity check (§4m) + withdrawal
@@ -3352,6 +3411,9 @@ BEGIN
   END IF;
   IF position('749: the grace is the RESOLVED three-level grace' in pg_get_functiondef('public._mwallet_limits(uuid)'::regprocedure)) = 0 THEN
     RAISE EXCEPTION '749 postcheck: _mwallet_limits patch missing';
+  END IF;
+  IF position('749: snapshot the grace at episode start' in pg_get_functiondef('public._mwallet_post(uuid, text, numeric, uuid, text, uuid)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '749 postcheck: _mwallet_post patch (P-MWALLET2) missing';
   END IF;
   IF position('749: the gate is KEPT and re-aimed' in pg_get_functiondef('public._dispatch_delivery_internal(uuid,numeric,integer)'::regprocedure)) = 0 THEN
     RAISE EXCEPTION '749 postcheck: _dispatch_delivery_internal patch missing';

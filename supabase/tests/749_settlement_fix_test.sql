@@ -147,8 +147,11 @@ VALUES (o,c,m1,d1,'delivering','pending','cash',220,15,235);
 UPDATE public.orders SET cash_collected_at = now() - interval '10 minutes' WHERE id=o;
 UPDATE public.orders SET status='delivered' WHERE id=o;
 PERFORM public._record_order_settlement(o); -- idempotent replay (708 trigger path)
+-- LESSON-029: no ORDER BY created_at — the (order_id, kind) partial unique
+-- index guarantees exactly one goods obligation per order; a plain SELECT
+-- fails loudly if that ever stops being true.
 SELECT id, due_at INTO ob, v_ts FROM public.driver_obligations
-  WHERE order_id=o AND kind='goods' ORDER BY created_at DESC LIMIT 1;
+  WHERE order_id=o AND kind='goods';
 IF ob IS NULL THEN RAISE EXCEPTION '§4b: no goods obligation created for cash order'; END IF;
 IF (SELECT owed_to FROM public.driver_obligations WHERE id=ob) <> 'merchant' THEN
   RAISE EXCEPTION '§4b: goods obligation owed_to must be merchant, got %',
@@ -232,8 +235,7 @@ IF NOT coalesce((v->>'ok')::boolean, false) THEN
   RAISE EXCEPTION '§4c: merchant_create_remittance_token must succeed, got %', v::text;
 END IF;
 PERFORM set_config('role','none',true);
-SELECT token INTO tok FROM public.merchant_remittance_tokens
-  WHERE merchant_id=m1 ORDER BY created_at DESC LIMIT 1;
+tok := v->>'token'; -- LESSON-029: from the creating call (created_at ties in one transaction)
 IF tok IS NULL THEN RAISE EXCEPTION '§4c: merchant_create_remittance_token created no token row'; END IF;
 IF (SELECT amount FROM public.merchant_remittance_tokens WHERE token=tok) <> 220 THEN
   RAISE EXCEPTION '§4c: token must carry the actual amount 220';
@@ -304,8 +306,7 @@ IF NOT coalesce((v->>'ok')::boolean, false) THEN
   RAISE EXCEPTION '§4c: merchant_create_remittance_token must succeed, got %', v;
 END IF;
 PERFORM set_config('role','none',true);
-SELECT token INTO tok2 FROM public.merchant_remittance_tokens
-  WHERE merchant_id=m1 ORDER BY created_at DESC LIMIT 1;
+tok2 := v->>'token'; -- LESSON-029: from the creating call (created_at ties in one transaction)
 UPDATE public.merchant_remittance_tokens SET expires_at = now() - interval '1 minute' WHERE token=tok2;
 v_rejected := false;
 PERFORM set_config('request.jwt.claim.sub',du::text,true);
@@ -350,8 +351,7 @@ IF NOT coalesce((v->>'ok')::boolean, false) THEN
   RAISE EXCEPTION '§4c: merchant_create_remittance_token must succeed, got %', v;
 END IF;
 PERFORM set_config('role','none',true);
-SELECT token INTO tok2 FROM public.merchant_remittance_tokens
-  WHERE merchant_id=m2 ORDER BY created_at DESC LIMIT 1;
+tok2 := v->>'token'; -- LESSON-029: from the creating call (created_at ties in one transaction)
 v_rejected := false;
 PERFORM set_config('request.jwt.claim.sub',du::text,true);
 PERFORM set_config('role','authenticated',true);
@@ -441,10 +441,9 @@ END IF;
 -- top-up above the buffer clears grace/lock
 PERFORM set_config('request.jwt.claim.sub',dx::text,true);
 PERFORM set_config('role','authenticated',true);
-PERFORM public.driver_request_commission_topup(1000,'749-fixture',dx::text || '/749-d2.jpg');
+v := public.driver_request_commission_topup(1000,'749-fixture',dx::text || '/749-d2.jpg');
 PERFORM set_config('role','none',true);
-SELECT id INTO v_top FROM public.driver_commission_topups
-  WHERE driver_id=d2 ORDER BY created_at DESC LIMIT 1;
+v_top := (v->>'id')::uuid; -- LESSON-029: from the creating call (created_at ties in one transaction)
 IF v_top IS NULL THEN RAISE EXCEPTION '§4e: driver_request_commission_topup created no row'; END IF;
 PERFORM set_config('request.jwt.claim.sub',ow::text,true);
 PERFORM set_config('role','authenticated',true);
@@ -610,8 +609,7 @@ IF NOT coalesce((v->>'ok')::boolean, false) THEN
   RAISE EXCEPTION '§4p: driver_insurance_topup_request must succeed, got %', v;
 END IF;
 PERFORM set_config('role','none',true);
-SELECT id INTO v_top FROM public.driver_insurance_topups
-  WHERE driver_id=d1 ORDER BY created_at DESC LIMIT 1;
+v_top := (v->>'id')::uuid; -- LESSON-029: from the creating call (created_at ties in one transaction)
 v_rejected := false;
 PERFORM set_config('request.jwt.claim.sub',ad::text,true);
 PERFORM set_config('role','authenticated',true);
@@ -636,10 +634,9 @@ END IF;
 -- second same-day top-up ADDS (never overwrites): +300 -> balance 800
 PERFORM set_config('request.jwt.claim.sub',du::text,true);
 PERFORM set_config('role','authenticated',true);
-PERFORM public.driver_insurance_topup_request(300,'749-topup-2',du::text || '/749-d1-2.jpg');
+v := public.driver_insurance_topup_request(300,'749-topup-2',du::text || '/749-d1-2.jpg');
 PERFORM set_config('role','none',true);
-SELECT id INTO v_top FROM public.driver_insurance_topups
-  WHERE driver_id=d1 AND status='pending' ORDER BY created_at DESC LIMIT 1;
+v_top := (v->>'id')::uuid; -- LESSON-029: from the creating call (created_at ties in one transaction)
 PERFORM set_config('request.jwt.claim.sub',ow::text,true);
 PERFORM set_config('role','authenticated',true);
 PERFORM public.owner_review_driver_insurance_topup(v_top,true,'749 fixture 2');
@@ -666,29 +663,31 @@ END IF;
 -- withdrawal only from available: amount > available rejected (INSURANCE_RESERVED).
 -- available is 580 here, so a settlement request for the FULL balance (800) must fail.
 v_rejected := false;
+v := NULL; -- LESSON-029: reset so a raised/rejected call cannot leave a stale v behind
 PERFORM set_config('request.jwt.claim.sub',du::text,true);
 PERFORM set_config('role','authenticated',true);
 BEGIN
   -- request_insurance_settlement settles the full available at request time;
   -- a direct over-available withdrawal is exercised via the settlement request
   -- amount check below (see §4p section); here the reserve blocks the full sum:
-  PERFORM public.request_insurance_settlement(now() + interval '1 hour','01065872071');
+  v := public.request_insurance_settlement(now() + interval '1 hour','01065872071');
 EXCEPTION WHEN OTHERS THEN v_rejected := true;
 END;
 PERFORM set_config('role','none',true);
 -- the request above settles only the AVAILABLE (580), not the reserved part:
 -- either it was rejected (hard rule enforced at request time) or it was created
 -- with amount = available (580). Both readings forbid withdrawing reserved money.
-SELECT amount INTO v_num FROM public.settlement_requests
-  WHERE requester_id=d1 AND status='pending' ORDER BY created_at DESC LIMIT 1;
+-- LESSON-029: read the amount from the creating call's return (created_at
+-- ties); NULL when the call was rejected or raised (v was reset above).
+v_num := CASE WHEN coalesce((v->>'ok')::boolean, false) THEN (v->>'amount')::numeric ELSE NULL END;
 IF v_num IS NOT NULL AND v_num <> 580 THEN
   RAISE EXCEPTION '§4l: settlement amount must be the available insurance only (580), got %', v_num;
 END IF;
 IF v_num IS NOT NULL THEN
   -- request created for the available only (580): decide it now (postpone with
   -- a reason) so later §4p sections start with no pending request.
-  SELECT id INTO v_req FROM public.settlement_requests
-    WHERE requester_id=d1 AND status='pending' ORDER BY created_at DESC LIMIT 1;
+  -- LESSON-029: the id from the creating call's return (v_num NOT NULL proves ok).
+  v_req := (v->>'id')::uuid;
   PERFORM set_config('request.jwt.claim.sub',ow::text,true);
   PERFORM set_config('role','authenticated',true);
   v := public.owner_decide_settlement_request(v_req,'postponed','749 fixture cleanup',NULL);
@@ -787,6 +786,7 @@ DECLARE
   v_res numeric;
   v_top uuid;
   v_batch uuid;
+  v jsonb;
 BEGIN
 -- ══════════ §4m/§4q — capacity: available < goods -> NOT offered; >= -> offered;
 --   batch requires available >= batch total; batch assigned whole, one reservation/order ══════════
@@ -796,10 +796,9 @@ DELETE FROM public.driver_insurance_accounts WHERE driver_id=d2;
 -- d2 insurance: fund 500 (balance 500, available 500)
 PERFORM set_config('request.jwt.claim.sub',dx::text,true);
 PERFORM set_config('role','authenticated',true);
-PERFORM public.driver_insurance_topup_request(500,'749-cap-1',dx::text || '/749-d2-cap.jpg');
+v := public.driver_insurance_topup_request(500,'749-cap-1',dx::text || '/749-d2-cap.jpg');
 PERFORM set_config('role','none',true);
-SELECT id INTO v_top FROM public.driver_insurance_topups
-  WHERE driver_id=d2 AND status='pending' ORDER BY created_at DESC LIMIT 1;
+v_top := (v->>'id')::uuid; -- LESSON-029: from the creating call (created_at ties in one transaction)
 PERFORM set_config('request.jwt.claim.sub',ow::text,true);
 PERFORM set_config('role','authenticated',true);
 PERFORM public.owner_review_driver_insurance_topup(v_top,true,'749 fixture');
@@ -942,10 +941,9 @@ BEGIN
 -- approval so the fixture is explicit, then reserve 500 for an 800 order.
 PERFORM set_config('request.jwt.claim.sub',du::text,true);
 PERFORM set_config('role','authenticated',true);
-PERFORM public.driver_insurance_topup_request(200,'749-remit-1',du::text || '/749-d1-remit.jpg');
+v := public.driver_insurance_topup_request(200,'749-remit-1',du::text || '/749-d1-remit.jpg');
 PERFORM set_config('role','none',true);
-SELECT id INTO v_top FROM public.driver_insurance_topups
-  WHERE driver_id=d1 AND status='pending' ORDER BY created_at DESC LIMIT 1;
+v_top := (v->>'id')::uuid; -- LESSON-029: from the creating call (created_at ties in one transaction)
 PERFORM set_config('request.jwt.claim.sub',ow::text,true);
 PERFORM set_config('role','authenticated',true);
 PERFORM public.owner_review_driver_insurance_topup(v_top,true,'749 fixture');
@@ -987,8 +985,7 @@ IF NOT coalesce((v->>'ok')::boolean, false) THEN
   RAISE EXCEPTION '§4n: merchant_create_remittance_token must succeed, got %', v::text;
 END IF;
 PERFORM set_config('role','none',true);
-SELECT token INTO tok FROM public.merchant_remittance_tokens
-  WHERE merchant_id=m1 ORDER BY created_at DESC LIMIT 1;
+tok := v->>'token'; -- LESSON-029: from the creating call (created_at ties in one transaction)
 PERFORM set_config('request.jwt.claim.sub',dx::text,true);
 PERFORM set_config('role','authenticated',true);
 v := public.captain_confirm_remittance_qr(tok);
@@ -1043,10 +1040,9 @@ IF NOT public._driver_insurance_reserve(d2,o,500) THEN
 END IF;
 PERFORM set_config('request.jwt.claim.sub',dx::text,true);
 PERFORM set_config('role','authenticated',true);
-PERFORM public.driver_insurance_topup_request(300,'749-redeposit',dx::text || '/749-d2-redep.jpg');
+v := public.driver_insurance_topup_request(300,'749-redeposit',dx::text || '/749-d2-redep.jpg');
 PERFORM set_config('role','none',true);
-SELECT id INTO v_top FROM public.driver_insurance_topups
-  WHERE driver_id=d2 AND status='pending' ORDER BY created_at DESC LIMIT 1;
+v_top := (v->>'id')::uuid; -- LESSON-029: from the creating call (created_at ties in one transaction)
 PERFORM set_config('request.jwt.claim.sub',ow::text,true);
 PERFORM set_config('role','authenticated',true);
 PERFORM public.owner_review_driver_insurance_topup(v_top,true,'749 fixture');
@@ -1073,8 +1069,7 @@ IF NOT coalesce((v->>'ok')::boolean, false) THEN
   RAISE EXCEPTION '§4n: merchant_create_remittance_token must succeed, got %', v::text;
 END IF;
 PERFORM set_config('role','none',true);
-SELECT token INTO tok FROM public.merchant_remittance_tokens
-  WHERE merchant_id=m1 ORDER BY created_at DESC LIMIT 1;
+tok := v->>'token'; -- LESSON-029: from the creating call (created_at ties in one transaction)
 PERFORM set_config('request.jwt.claim.sub',dx::text,true);
 PERFORM set_config('role','authenticated',true);
 v := public.captain_confirm_remittance_qr(tok);
@@ -1101,6 +1096,7 @@ DECLARE
   m1 uuid := (SELECT v FROM _749_fx WHERE k = 'm1');
   m2 uuid := (SELECT v FROM _749_fx WHERE k = 'm2');
   d1 uuid := (SELECT v FROM _749_fx WHERE k = 'd1');
+  d2 uuid := (SELECT v FROM _749_fx WHERE k = 'd2');
   o uuid;
   r uuid;
   r2 uuid;
@@ -1129,8 +1125,7 @@ IF NOT coalesce((v->>'ok')::boolean, false) THEN
   RAISE EXCEPTION '§4s: merchant_create_trip_token must succeed, got %', v::text;
 END IF;
 PERFORM set_config('role','none',true);
-SELECT token INTO tok FROM public.merchant_trip_tokens
-  WHERE merchant_id=m1 AND batch_id=v_batch ORDER BY created_at DESC LIMIT 1;
+tok := v->>'token'; -- LESSON-029: from the creating call (created_at ties in one transaction)
 IF tok IS NULL THEN RAISE EXCEPTION '§4s: merchant_create_trip_token created no token row'; END IF;
 -- captain accepts only the first order (refuses the second at the packaging check)
 PERFORM set_config('request.jwt.claim.sub',du::text,true);
@@ -1163,32 +1158,37 @@ IF NOT coalesce((v->>'ok')::boolean, false) THEN
   RAISE EXCEPTION '§4s: merchant_create_trip_token must succeed, got %', v;
 END IF;
 PERFORM set_config('role','none',true);
-SELECT token INTO tok2 FROM public.merchant_trip_tokens
-  WHERE merchant_id=m1 AND batch_id=v_batch ORDER BY created_at DESC LIMIT 1;
+tok2 := v->>'token'; -- LESSON-029: from the creating call (created_at ties in one transaction)
 UPDATE public.merchant_trip_tokens SET expires_at = now() - interval '1 minute' WHERE token=tok2;
 v_rejected := false;
 PERFORM set_config('request.jwt.claim.sub',du::text,true);
 PERFORM set_config('role','authenticated',true);
-BEGIN
-  PERFORM public.captain_confirm_trip_start(tok2, ARRAY[o]);
-EXCEPTION WHEN OTHERS THEN v_rejected := true;
-END;
+-- LESSON-031: captain_confirm_trip_start RETURNS the error as JSON, it
+-- never raises — assert the returned code, not an exception.
+v := public.captain_confirm_trip_start(tok2, ARRAY[o]);
 PERFORM set_config('role','none',true);
-IF NOT v_rejected THEN RAISE EXCEPTION '§4s: expired trip token must be rejected (TOKEN_EXPIRED)'; END IF;
+IF coalesce((v->>'ok')::boolean, false) OR (v->>'code') <> 'TOKEN_EXPIRED' THEN
+  RAISE EXCEPTION '§4s: expired trip token must be rejected (TOKEN_EXPIRED), got %', v;
+END IF;
 -- wrong token rejected
 v_rejected := false;
 PERFORM set_config('request.jwt.claim.sub',du::text,true);
 PERFORM set_config('role','authenticated',true);
-BEGIN
-  PERFORM public.captain_confirm_trip_start('749-bogus-trip-token', ARRAY[o]);
-EXCEPTION WHEN OTHERS THEN v_rejected := true;
-END;
+-- LESSON-031: JSON error, not an exception — assert the returned code.
+v := public.captain_confirm_trip_start('749-bogus-trip-token', ARRAY[o]);
 PERFORM set_config('role','none',true);
-IF NOT v_rejected THEN RAISE EXCEPTION '§4s: wrong trip token must be rejected (TOKEN_INVALID)'; END IF;
--- wrong-merchant trip token: token of m2's batch scanned by d1
+IF coalesce((v->>'ok')::boolean, false) OR (v->>'code') <> 'TOKEN_INVALID' THEN
+  RAISE EXCEPTION '§4s: wrong trip token must be rejected (TOKEN_INVALID), got %', v;
+END IF;
+-- wrong-merchant trip token: token of m2's batch scanned by d1.
+-- LESSON-034: the batch must belong to a DIFFERENT driver (d2) for the
+-- token to be genuinely wrong for d1. With d1 as the batch's driver the
+-- scan is LEGITIMATE (d1 IS the assigned captain) — the RPC's gate passes
+-- and only the mismatched m1 order is refused, by the P-TRIP check inside
+-- start_trip. So the driver here is d2, not d1.
 v_batch := gen_random_uuid();
 INSERT INTO public.delivery_batches(id,merchant_id,driver_id,status)
-VALUES (v_batch,m2,d1,'assigned');
+VALUES (v_batch,m2,d2,'assigned');
 PERFORM set_config('request.jwt.claim.sub',mu2::text,true);
 PERFORM set_config('role','authenticated',true);
 v := public.merchant_create_trip_token(v_batch);
@@ -1196,17 +1196,20 @@ IF NOT coalesce((v->>'ok')::boolean, false) THEN
   RAISE EXCEPTION '§4s: merchant_create_trip_token must succeed, got %', v;
 END IF;
 PERFORM set_config('role','none',true);
-SELECT token INTO tok2 FROM public.merchant_trip_tokens
-  WHERE merchant_id=m2 AND batch_id=v_batch ORDER BY created_at DESC LIMIT 1;
+tok2 := v->>'token'; -- LESSON-029: from the creating call (created_at ties in one transaction)
 v_rejected := false;
 PERFORM set_config('request.jwt.claim.sub',du::text,true);
 PERFORM set_config('role','authenticated',true);
-BEGIN
-  PERFORM public.captain_confirm_trip_start(tok2, ARRAY[o]);
-EXCEPTION WHEN OTHERS THEN v_rejected := true;
-END;
+-- LESSON-031: JSON error, not an exception — assert the returned code.
+v := public.captain_confirm_trip_start(tok2, ARRAY[o]);
 PERFORM set_config('role','none',true);
-IF NOT v_rejected THEN RAISE EXCEPTION '§4s: wrong-merchant trip token must be rejected'; END IF;
+IF coalesce((v->>'ok')::boolean, false) OR (v->>'code') <> 'TOKEN_INVALID' THEN
+  RAISE EXCEPTION '§4s: wrong-merchant trip token must be rejected (TOKEN_INVALID), got %', v;
+END IF;
+-- clean up the m2 batch (it exists only for the wrong-merchant case;
+-- LESSON-025: child first — the unused token references the batch)
+DELETE FROM public.merchant_trip_tokens WHERE batch_id=v_batch;
+DELETE FROM public.delivery_batches WHERE id=v_batch;
 -- §4s (A18) — the trip token IS the pickup proof for linked rides: one
 -- scan must drive the rides to 'inTrip' (start_trip accepts the token).
 -- Without the P-TRIP patch start_trip returns INVALID_OR_LOCKED_PICKUP_CODE
@@ -1233,8 +1236,7 @@ IF NOT coalesce((v->>'ok')::boolean, false) THEN
   RAISE EXCEPTION '§4s: merchant_create_trip_token must succeed, got %', v::text;
 END IF;
 PERFORM set_config('role','none',true);
-SELECT token INTO tok FROM public.merchant_trip_tokens
-  WHERE merchant_id=m1 AND batch_id=v_batch ORDER BY created_at DESC LIMIT 1;
+tok := v->>'token'; -- LESSON-029: from the creating call (created_at ties in one transaction)
 -- the case is only meaningful if the token is NOT the pickup challenge code
 IF EXISTS (SELECT 1 FROM public.delivery_handoff_challenges
             WHERE ride_id IN (r, r2) AND stage='pickup' AND code = tok) THEN
@@ -1314,8 +1316,8 @@ IF (SELECT balance FROM public.driver_insurance_accounts WHERE driver_id=d1) <> 
   RAISE EXCEPTION '§4t: refused open order must deduct 100 from captain insurance (bal %)',
     (SELECT balance FROM public.driver_insurance_accounts WHERE driver_id=d1);
 END IF;
-IF (SELECT status FROM public.orders WHERE id=o) NOT IN ('returned','refused') THEN
-  RAISE EXCEPTION '§4t: refused order must be marked returned/refused, got %',
+IF (SELECT status FROM public.orders WHERE id=o) <> 'cancelled' THEN
+  RAISE EXCEPTION '§4t: refused order must be marked cancelled, got %',
     (SELECT status FROM public.orders WHERE id=o);
 END IF;
 -- F2: a second refusal settlement for the same order must NOT deduct again
@@ -1335,7 +1337,7 @@ IF (SELECT count(*) FROM public.driver_insurance_ledger
   RAISE EXCEPTION '§4t F2: duplicate refusal must write no second guarantee_payout row';
 END IF;
 DELETE FROM public.orders WHERE id=o;
--- merchant takes it back with no problem -> NO deduction (order closed returned,
+-- merchant takes it back with no problem -> NO deduction (order closed cancelled,
 -- no ledger entry). Modelled as a return with no admin settlement call: the
 -- reservation is simply released and the balance is untouched.
 o := gen_random_uuid();
@@ -1344,7 +1346,7 @@ INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status
 VALUES (o,c,m1,d1,'delivering','pending','cash',100,15,115);
 PERFORM public._driver_insurance_reserve(d1,o,100);
 SELECT balance, reserved INTO v_bal, v_res FROM public.driver_insurance_accounts WHERE driver_id=d1;
-UPDATE public.orders SET status='returned' WHERE id=o;
+UPDATE public.orders SET status='cancelled' WHERE id=o; -- LESSON-029/030: 'returned' is not a legal order status (23514)
 PERFORM public._driver_insurance_release(d1,o);
 IF (SELECT balance FROM public.driver_insurance_accounts WHERE driver_id=d1) <> v_bal THEN
   RAISE EXCEPTION '§4t: merchant took it back with no problem — NO deduction from captain';
@@ -1378,10 +1380,9 @@ BEGIN
 --   insufficient balance blocks the refund with a shortfall (no negative) ══════════
 PERFORM set_config('request.jwt.claim.sub',mu::text,true);
 PERFORM set_config('role','authenticated',true);
-PERFORM public.merchant_insurance_topup_request(400,'749-mtop-1',mu::text || '/749-m1-1.jpg');
+v := public.merchant_insurance_topup_request(400,'749-mtop-1',mu::text || '/749-m1-1.jpg');
 PERFORM set_config('role','none',true);
-SELECT id INTO v_top FROM public.merchant_insurance_topups
-  WHERE merchant_id=m1 AND status='pending' ORDER BY created_at DESC LIMIT 1;
+v_top := (v->>'id')::uuid; -- LESSON-029: from the creating call (created_at ties in one transaction)
 PERFORM set_config('request.jwt.claim.sub',ow::text,true);
 PERFORM set_config('role','authenticated',true);
 PERFORM public.owner_review_merchant_insurance_topup(v_top,true,'749 fixture');
@@ -1557,8 +1558,10 @@ INSERT INTO public.rides(id,rider_id,driver_id,service_type,ride_type,status,
   payment_status,payment_method,fare,pickup_latitude,pickup_longitude,
   dropoff_latitude,dropoff_longitude)
 VALUES (r,c,d1,'food_delivery','motorcycle','inTrip','pending','cash',15,0,0,0.001,0.001);
+-- LESSON-029: no ORDER BY created_at — delivery_handoff_challenges has NO
+-- created_at column (42703); the (ride_id, stage) PK guarantees one row.
 SELECT code INTO v_code FROM public.delivery_handoff_challenges
-  WHERE ride_id=r AND stage='dropoff' ORDER BY created_at DESC LIMIT 1;
+  WHERE ride_id=r AND stage='dropoff';
 IF v_code IS NULL THEN
   RAISE EXCEPTION '§4t fixture: no dropoff delivery challenge/code for the ride';
 END IF;
@@ -1655,8 +1658,10 @@ INSERT INTO public.rides(id,rider_id,driver_id,service_type,ride_type,status,
   payment_status,payment_method,fare,pickup_latitude,pickup_longitude,
   dropoff_latitude,dropoff_longitude)
 VALUES (r,c,d1,'food_delivery','motorcycle','inTrip','pending','cash',15,0,0,0.001,0.001);
+-- LESSON-029: no ORDER BY created_at — delivery_handoff_challenges has NO
+-- created_at column (42703); the (ride_id, stage) PK guarantees one row.
 SELECT code INTO v_code FROM public.delivery_handoff_challenges
-  WHERE ride_id=r AND stage='dropoff' ORDER BY created_at DESC LIMIT 1;
+  WHERE ride_id=r AND stage='dropoff';
 o := gen_random_uuid();
 INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,
   payment_method,subtotal,delivery_fee,total_amount,delivery_code,batch_id)
@@ -1704,14 +1709,15 @@ IF NOT coalesce((v->>'ok')::boolean, false) THEN
   RAISE EXCEPTION '§4s: merchant_create_trip_token must succeed, got %', v::text;
 END IF;
 PERFORM set_config('role','none',true);
-SELECT token INTO tok FROM public.merchant_trip_tokens
-  WHERE merchant_id=m1 AND batch_id=v_batch ORDER BY created_at DESC LIMIT 1;
+tok := v->>'token'; -- LESSON-029: from the creating call (created_at ties in one transaction)
 PERFORM set_config('request.jwt.claim.sub',du::text,true);
 PERFORM set_config('role','authenticated',true);
 PERFORM public.captain_confirm_trip_start(tok, ARRAY[o]);
 PERFORM set_config('role','none',true);
+-- LESSON-029: no ORDER BY created_at — delivery_handoff_challenges has NO
+-- created_at column (42703); the (ride_id, stage) PK guarantees one row.
 SELECT code INTO v_code FROM public.delivery_handoff_challenges
-  WHERE ride_id=r AND stage='dropoff' ORDER BY created_at DESC LIMIT 1;
+  WHERE ride_id=r AND stage='dropoff';
 UPDATE public.orders SET delivery_code=v_code WHERE id=o;
 v_cnt := (SELECT count(*) FROM public.driver_commission_ledger
   WHERE driver_id=d1 AND kind='trip_start_no_scan_penalty');
@@ -2235,8 +2241,7 @@ IF NOT coalesce((v->>'ok')::boolean, false) THEN
   RAISE EXCEPTION '§4n: merchant_create_remittance_token must succeed, got %', v::text;
 END IF;
 PERFORM set_config('role','none',true);
-SELECT token INTO tok FROM public.merchant_remittance_tokens
-  WHERE merchant_id=m1 ORDER BY created_at DESC LIMIT 1;
+tok := v->>'token'; -- LESSON-029: from the creating call (created_at ties in one transaction)
 PERFORM set_config('request.jwt.claim.sub',du::text,true);
 PERFORM set_config('role','authenticated',true);
 v := public.captain_confirm_remittance_qr(tok);
@@ -2338,8 +2343,7 @@ IF NOT coalesce((v->>'ok')::boolean, false) THEN
   RAISE EXCEPTION '§4e: merchant_create_remittance_token must succeed, got %', v::text;
 END IF;
 PERFORM set_config('role','none',true);
-SELECT token INTO tok FROM public.merchant_remittance_tokens
-  WHERE merchant_id=m1 ORDER BY created_at DESC LIMIT 1;
+tok := v->>'token'; -- LESSON-029: from the creating call (created_at ties in one transaction)
 PERFORM set_config('request.jwt.claim.sub',du::text,true);
 PERFORM set_config('role','authenticated',true);
 v := public.captain_confirm_remittance_qr(tok);
@@ -2387,6 +2391,18 @@ VALUES (o,c,m1,d1,'delivered','pending','cash',400,15,415);
 INSERT INTO public.driver_obligations(driver_id,order_id,merchant_id,kind,amount,owed_to,due_at)
 VALUES (d1,o,m1,'goods',400,'merchant',now()+interval '3 hours');
 PERFORM public._driver_insurance_reserve(d1,o,400);
+-- LESSON-030 fixture: the merchant 3% posts via _direct_commission_post, which
+-- requires an order_direct_payments row (533 shape). Every other remittance
+-- block in this file creates both rows; this block omitted them, so the
+-- merchant leg silently skipped and the 3% assertion failed (test 21).
+INSERT INTO public.direct_handoffs(order_id,merchant_id,driver_id,amount,state)
+VALUES (o,m1,d1,400,'pending') ON CONFLICT (order_id) DO NOTHING;
+BEGIN
+  INSERT INTO public.order_direct_payments(order_id, merchant_id, method_kind, payee_snapshot, state) VALUES (o, m1, 'instapay', '749 fixture', 'awaiting_payment')
+  ON CONFLICT DO NOTHING;
+EXCEPTION WHEN OTHERS THEN
+  RAISE EXCEPTION '§4n fixture: cannot create order_direct_payments row — see TEST_NOTES: %', SQLERRM;
+END;
 SELECT balance INTO v_bal FROM public.driver_insurance_accounts WHERE driver_id=d1;
 SELECT reserved INTO v_res FROM public.driver_insurance_accounts WHERE driver_id=d1;
 SELECT balance INTO v_num FROM public.merchant_commission_accounts WHERE merchant_id=m1;
@@ -2466,6 +2482,17 @@ INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status
 VALUES (o,c,m1,d1,'delivered','pending','cash',400,15,415);
 INSERT INTO public.driver_obligations(driver_id,order_id,merchant_id,kind,amount,owed_to,due_at)
 VALUES (d1,o,m1,'goods',400,'merchant',now()+interval '3 hours');
+-- LESSON-030: uniform rule — this order generation carries the fixture
+-- too (inert for the AMOUNT_TOO_HIGH / NO_SHORTFALL early returns;
+-- scan 030 requires it for every merchant_stop_remittance call site).
+INSERT INTO public.direct_handoffs(order_id,merchant_id,driver_id,amount,state)
+VALUES (o,m1,d1,400,'pending') ON CONFLICT (order_id) DO NOTHING;
+BEGIN
+  INSERT INTO public.order_direct_payments(order_id, merchant_id, method_kind, payee_snapshot, state) VALUES (o, m1, 'instapay', '749 fixture', 'awaiting_payment')
+  ON CONFLICT DO NOTHING;
+EXCEPTION WHEN OTHERS THEN
+  RAISE EXCEPTION '§4n fixture: cannot create order_direct_payments row — see TEST_NOTES: %', SQLERRM;
+END;
 v_rejected := false;
 PERFORM set_config('request.jwt.claim.sub',mu::text,true);
 PERFORM set_config('role','authenticated',true);
@@ -2498,22 +2525,22 @@ END IF;
 SELECT id INTO ob FROM public.driver_obligations
   WHERE order_id IN (SELECT id FROM public.orders WHERE merchant_id=m1 AND subtotal=400)
   AND kind='goods' AND settled_via='stop_remittance' LIMIT 1;
-v_rejected := false;
+-- LESSON-031 + LESSON-038: admin_settle_from_insurance RETURNS
+-- {'ok': true, 'already': true} for a settled obligation — it never raises
+-- on this path — and a created_at window is meaningless in one transaction
+-- (every created_at ties to the transaction start, so the window matches
+-- guarantee_payout rows from EARLIER blocks). Assert the return code AND
+-- that no money moved (balance unchanged) — that is the real double-pay signal.
+SELECT balance INTO v_bal FROM public.driver_insurance_accounts WHERE driver_id=d1;
 PERFORM set_config('request.jwt.claim.sub',ad::text,true);
 PERFORM set_config('role','authenticated',true);
-BEGIN
-  PERFORM public.admin_settle_from_insurance(ob,'749 fixture: suspension review must skip settled');
-EXCEPTION WHEN OTHERS THEN v_rejected := true;
-END;
+v := public.admin_settle_from_insurance(ob,'749 fixture: suspension review must skip settled');
 PERFORM set_config('role','none',true);
-SELECT balance INTO v_bal FROM public.driver_insurance_accounts WHERE driver_id=d1;
-IF NOT v_rejected THEN
-  -- if the payout RPC did not raise, the balance must be unchanged (skip settled)
-  IF (SELECT count(*) FROM public.driver_insurance_ledger
-    WHERE driver_id=d1 AND kind='guarantee_payout'
-    AND created_at > now() - interval '1 minute') > 0 THEN
-    RAISE EXCEPTION '§4o: suspension review must not double-pay a stop-remitted obligation';
-  END IF;
+IF NOT coalesce((v->>'ok')::boolean, false) OR NOT coalesce((v->>'already')::boolean, false) THEN
+  RAISE EXCEPTION '§4o: suspension review must skip a settled obligation (already=true), got %', v;
+END IF;
+IF (SELECT balance FROM public.driver_insurance_accounts WHERE driver_id=d1) <> v_bal THEN
+  RAISE EXCEPTION '§4o: suspension review must not double-pay a stop-remitted obligation';
 END IF;
 DELETE FROM public.driver_obligations WHERE order_id=o;
 DELETE FROM public.orders WHERE id=o;
@@ -2551,6 +2578,16 @@ INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status
 VALUES (o,c,m1,d1,'delivered','pending','cash',400,15,415);
 INSERT INTO public.driver_obligations(driver_id,order_id,merchant_id,kind,amount,owed_to,due_at)
 VALUES (d1,o,m1,'goods',400,'merchant',now()+interval '3 hours');
+-- LESSON-030 fixture: same as §4n $s20$ — the merchant 3% needs the
+-- order_direct_payments row (533 shape); this block also omitted it.
+INSERT INTO public.direct_handoffs(order_id,merchant_id,driver_id,amount,state)
+VALUES (o,m1,d1,400,'pending') ON CONFLICT (order_id) DO NOTHING;
+BEGIN
+  INSERT INTO public.order_direct_payments(order_id, merchant_id, method_kind, payee_snapshot, state) VALUES (o, m1, 'instapay', '749 fixture', 'awaiting_payment')
+  ON CONFLICT DO NOTHING;
+EXCEPTION WHEN OTHERS THEN
+  RAISE EXCEPTION '§4n(v12) fixture: cannot create order_direct_payments row — see TEST_NOTES: %', SQLERRM;
+END;
 SELECT balance INTO v_num FROM public.merchant_commission_accounts WHERE merchant_id=m1;
 SELECT balance INTO v_avail FROM public.driver_commission_accounts WHERE driver_id=d1;
 PERFORM set_config('request.jwt.claim.sub',mu::text,true);
@@ -2613,7 +2650,7 @@ DELETE FROM public.driver_obligations WHERE order_id=o;
 DELETE FROM public.orders WHERE id=o;
 
 END $do$;
-$s21$, '749 §4n (v12) — the EXCESS case: shortfall EXCEEDS the captain's');
+$s21$, '749 §4n (v12) — the EXCESS case: shortfall EXCEEDS the available insurance');
 SELECT lives_ok($s22$
 DO $do$
 DECLARE
@@ -2659,8 +2696,7 @@ IF NOT coalesce((v->>'ok')::boolean, false) THEN
   RAISE EXCEPTION '§4c: merchant_create_remittance_token must succeed, got %', v::text;
 END IF;
 PERFORM set_config('role','none',true);
-SELECT token INTO tok FROM public.merchant_remittance_tokens
-  WHERE merchant_id=m1 ORDER BY created_at DESC LIMIT 1;
+tok := v->>'token'; -- LESSON-029: from the creating call (created_at ties in one transaction)
 PERFORM set_config('request.jwt.claim.sub',du::text,true);
 PERFORM set_config('role','authenticated',true);
 v := public.captain_confirm_remittance_qr(tok);
@@ -2690,6 +2726,17 @@ INSERT INTO public.driver_obligations(driver_id,order_id,merchant_id,kind,amount
 VALUES (d1,o,m1,'goods',400,'merchant',now()+interval '3 hours');
 PERFORM public._driver_insurance_reserve(d1,o,400);
 SELECT balance INTO v_bal FROM public.driver_insurance_accounts WHERE driver_id=d1;
+-- LESSON-030: path (b) is a NEW order (o reassigned) — it needs its OWN
+-- direct_handoffs + order_direct_payments rows; path (a)'s rows belong to
+-- the old order and do not cover this one (scan 030 is now generation-aware).
+INSERT INTO public.direct_handoffs(order_id,merchant_id,driver_id,amount,state)
+VALUES (o,m1,d1,400,'pending') ON CONFLICT (order_id) DO NOTHING;
+BEGIN
+  INSERT INTO public.order_direct_payments(order_id, merchant_id, method_kind, payee_snapshot, state) VALUES (o, m1, 'instapay', '749 fixture', 'awaiting_payment')
+  ON CONFLICT DO NOTHING;
+EXCEPTION WHEN OTHERS THEN
+  RAISE EXCEPTION '§4n fixture: cannot create order_direct_payments row — see TEST_NOTES: %', SQLERRM;
+END;
 SELECT balance INTO v_num FROM public.merchant_commission_accounts WHERE merchant_id=m1;
 PERFORM set_config('request.jwt.claim.sub',mu::text,true);
 PERFORM set_config('role','authenticated',true);
@@ -2741,6 +2788,17 @@ INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status
 VALUES (o,c,m1,d1,'delivered','pending','cash',400,15,415);
 INSERT INTO public.driver_obligations(driver_id,order_id,merchant_id,kind,amount,owed_to,due_at)
 VALUES (d1,o,m1,'goods',400,'merchant',now()+interval '3 hours');
+-- LESSON-030: uniform rule — this order generation carries the fixture
+-- too (inert for a NO_SHORTFALL no-op; scan 030 requires it for every
+-- merchant_stop_remittance call site).
+INSERT INTO public.direct_handoffs(order_id,merchant_id,driver_id,amount,state)
+VALUES (o,m1,d1,400,'pending') ON CONFLICT (order_id) DO NOTHING;
+BEGIN
+  INSERT INTO public.order_direct_payments(order_id, merchant_id, method_kind, payee_snapshot, state) VALUES (o, m1, 'instapay', '749 fixture', 'awaiting_payment')
+  ON CONFLICT DO NOTHING;
+EXCEPTION WHEN OTHERS THEN
+  RAISE EXCEPTION '§4n fixture: cannot create order_direct_payments row — see TEST_NOTES: %', SQLERRM;
+END;
 PERFORM set_config('request.jwt.claim.sub',mu::text,true);
 PERFORM set_config('role','authenticated',true);
 v := public.merchant_stop_remittance(
@@ -2808,8 +2866,10 @@ SELECT public._resolve_commission_rate('merchant', m2, rg_alex) INTO v_num;
 IF v_num <> 3 THEN RAISE EXCEPTION '§4f: Merchant Y must be unaffected by Merchant X override, got %', v_num; END IF;
 -- rate change applies only to deductions after the change: a deduction posted
 -- before the change keeps its old amount (6.60 on 220 at 3% from §4c).
+-- LESSON-029: ORDER BY id, not created_at — created_at ties in one transaction;
+-- id is GENERATED ALWAYS AS IDENTITY, i.e. insertion order.
 IF (SELECT amount FROM public.merchant_commission_ledger
-  WHERE merchant_id=m1 AND kind='commission' ORDER BY created_at ASC LIMIT 1) <> -6.60 THEN
+  WHERE merchant_id=m1 AND kind='commission' ORDER BY id ASC LIMIT 1) <> -6.60 THEN
   RAISE EXCEPTION '§4f: a posted deduction must not change when the rate changes';
 END IF;
 -- a NEW deduction after the change uses the new rate: QR-scan a 220 order for m1
@@ -2836,8 +2896,7 @@ IF NOT coalesce((v->>'ok')::boolean, false) THEN
   RAISE EXCEPTION '§4f: merchant_create_remittance_token must succeed, got %', v::text;
 END IF;
 PERFORM set_config('role','none',true);
-SELECT token INTO tok FROM public.merchant_remittance_tokens
-  WHERE merchant_id=m1 ORDER BY created_at DESC LIMIT 1;
+tok := v->>'token'; -- LESSON-029: from the creating call (created_at ties in one transaction)
 PERFORM set_config('request.jwt.claim.sub',du::text,true);
 PERFORM set_config('role','authenticated',true);
 v := public.captain_confirm_remittance_qr(tok);
@@ -3063,10 +3122,9 @@ END IF;
 -- second pending request from the same requester rejected
 PERFORM set_config('request.jwt.claim.sub',du::text,true);
 PERFORM set_config('role','authenticated',true);
-PERFORM public.request_insurance_settlement(now() + interval '2 hours','01065872071');
+v := public.request_insurance_settlement(now() + interval '2 hours','01065872071');
 PERFORM set_config('role','none',true);
-SELECT id INTO v_req FROM public.settlement_requests
-  WHERE requester_id=d1 AND status='pending' ORDER BY created_at DESC LIMIT 1;
+v_req := (v->>'id')::uuid; -- LESSON-029: from the creating call (created_at ties in one transaction)
 IF v_req IS NULL THEN RAISE EXCEPTION '§4p: first settlement request must be created'; END IF;
 v_rejected := false;
 PERFORM set_config('request.jwt.claim.sub',du::text,true);
@@ -3116,10 +3174,9 @@ END IF;
 -- he may submit a new request after a postponement
 PERFORM set_config('request.jwt.claim.sub',du::text,true);
 PERFORM set_config('role','authenticated',true);
-PERFORM public.request_insurance_settlement(now() + interval '2 hours','01065872071');
+v := public.request_insurance_settlement(now() + interval '2 hours','01065872071');
 PERFORM set_config('role','none',true);
-SELECT id INTO v_req FROM public.settlement_requests
-  WHERE requester_id=d1 AND status='pending' ORDER BY created_at DESC LIMIT 1;
+v_req := (v->>'id')::uuid; -- LESSON-029: from the creating call (created_at ties in one transaction)
 IF v_req IS NULL THEN RAISE EXCEPTION '§4p: a new request must be allowed after a postponement'; END IF;
 -- decision on an already-decided request rejected
 PERFORM set_config('request.jwt.claim.sub',ow::text,true);
@@ -3148,10 +3205,13 @@ IF NOT coalesce((v->>'ok')::boolean, false) THEN
   RAISE EXCEPTION '§4p: request_insurance_settlement must succeed, got %', v;
 END IF;
 PERFORM set_config('role','none',true);
-SELECT id INTO v_req FROM public.settlement_requests
-  WHERE requester_id=d1 AND status='pending' ORDER BY created_at DESC LIMIT 1;
+v_req := (v->>'id')::uuid; -- LESSON-029: from the creating call (created_at ties in one transaction)
+-- LESSON-034: `ad` is an ADMIN (fixture seeds admin_management for ad),
+-- and owner_decide_settlement_request is owner/admin by design (§4p) — so
+-- ad is NOT the right negative actor. The requester himself (du) is: he
+-- is neither owner nor admin, and must not approve his own withdrawal.
 v_rejected := false;
-PERFORM set_config('request.jwt.claim.sub',ad::text,true);
+PERFORM set_config('request.jwt.claim.sub',du::text,true);
 PERFORM set_config('role','authenticated',true);
 BEGIN
   PERFORM public.owner_decide_settlement_request(v_req,'approved',NULL,'within an hour');
@@ -3206,10 +3266,9 @@ END IF;
 -- requested_time='immediate' has requested_at = now
 PERFORM set_config('request.jwt.claim.sub',du::text,true);
 PERFORM set_config('role','authenticated',true);
-PERFORM public.request_insurance_settlement(now(),'01555570885');
+v := public.request_insurance_settlement(now(),'01555570885');
 PERFORM set_config('role','none',true);
-SELECT id INTO v_req FROM public.settlement_requests
-  WHERE requester_id=d1 AND status='pending' ORDER BY created_at DESC LIMIT 1;
+v_req := (v->>'id')::uuid; -- LESSON-029: from the creating call (created_at ties in one transaction)
 SELECT requested_time INTO v_txt FROM public.settlement_requests WHERE id=v_req;
 IF v_txt <> 'immediate' THEN
   RAISE EXCEPTION '§4p(v11): requested_at=now must derive requested_time=immediate, got %', v_txt;
@@ -3251,10 +3310,9 @@ END IF;
 -- edit WITHIN the half-hour window succeeds (fresh pending request)
 PERFORM set_config('request.jwt.claim.sub',du::text,true);
 PERFORM set_config('role','authenticated',true);
-PERFORM public.request_insurance_settlement(now() + interval '2 hours','01000000001');
+v := public.request_insurance_settlement(now() + interval '2 hours','01000000001');
 PERFORM set_config('role','none',true);
-SELECT id INTO v_req FROM public.settlement_requests
-  WHERE requester_id=d1 AND status='pending' ORDER BY created_at DESC LIMIT 1;
+v_req := (v->>'id')::uuid; -- LESSON-029: from the creating call (created_at ties in one transaction)
 PERFORM set_config('request.jwt.claim.sub',du::text,true);
 PERFORM set_config('role','authenticated',true);
 PERFORM public.edit_settlement_request_number(v_req,'01000000002');
@@ -3305,8 +3363,7 @@ IF NOT coalesce((v->>'ok')::boolean, false) THEN
   RAISE EXCEPTION '§4p: request_insurance_settlement must succeed, got %', v;
 END IF;
 PERFORM set_config('role','none',true);
-SELECT id INTO v_req FROM public.settlement_requests
-  WHERE requester_id=d1 AND status='pending' ORDER BY created_at DESC LIMIT 1;
+v_req := (v->>'id')::uuid; -- LESSON-029: from the creating call (created_at ties in one transaction)
 v_rejected := false;
 PERFORM set_config('request.jwt.claim.sub',dx::text,true);
 PERFORM set_config('role','authenticated',true);
@@ -3339,6 +3396,7 @@ DECLARE
   v_bal numeric;
   v_req uuid;
   v_top uuid;
+  v jsonb;
 BEGIN
 -- ══════════ §4p (v10) — after the withdrawal settlement: resolved grace runs,
 --   then the account is SUSPENDED (offline, no new orders) until he recharges —
@@ -3348,17 +3406,18 @@ BEGIN
 -- grace, and reads the named acceptance check driver_accepting_orders.)
 PERFORM set_config('request.jwt.claim.sub',du::text,true);
 PERFORM set_config('role','authenticated',true);
-PERFORM public.request_insurance_settlement(now(),'01065872071');
+v := public.request_insurance_settlement(now(),'01065872071');
 PERFORM set_config('role','none',true);
-SELECT id INTO v_req FROM public.settlement_requests
-  WHERE requester_id=d1 AND status='pending' ORDER BY created_at DESC LIMIT 1;
+v_req := (v->>'id')::uuid; -- LESSON-029: from the creating call (created_at ties in one transaction)
 PERFORM set_config('request.jwt.claim.sub',ow::text,true);
 PERFORM set_config('role','authenticated',true);
 PERFORM public.owner_decide_settlement_request(v_req,'approved',NULL,'within an hour');
 PERFORM set_config('role','none',true);
 -- payout leg: the approval creates a pending withdrawal row; pay it out.
+-- LESSON-029: select by the settlement_request_id the approval just created
+-- (created_at ties); exactly one withdrawal per approved request.
 SELECT id INTO v_top FROM public.driver_insurance_withdrawals
-  WHERE driver_id=d1 AND status='pending' ORDER BY created_at DESC LIMIT 1;
+  WHERE settlement_request_id=v_req AND status='pending';
 IF v_top IS NOT NULL THEN
   PERFORM set_config('request.jwt.claim.sub',ow::text,true);
   PERFORM set_config('role','authenticated',true);
@@ -3371,18 +3430,19 @@ IF v_bal <> 0 THEN
 END IF;
 -- simulate the resolved grace (12h platform default for d1) running out: the
 -- payout was 13h ago, no recharge since -> suspended (offline, no new orders)
+-- LESSON-035: the suspension reads the STORED deadline
+-- recharge_grace_ends_at (set at payout), not paid_at — move the deadline.
 UPDATE public.driver_insurance_withdrawals
-  SET paid_at = now() - interval '13 hours' WHERE id=v_top;
+  SET paid_at = now() - interval '13 hours', recharge_grace_ends_at = now() - interval '1 hour' WHERE id=v_top;
 IF public.driver_accepting_orders(d1) THEN
   RAISE EXCEPTION '§4p: after the withdrawal grace without a recharge the account must be SUSPENDED (offline, no new orders)';
 END IF;
 -- NOT closed: a top-up above the unlock buffer clears the suspension
 PERFORM set_config('request.jwt.claim.sub',du::text,true);
 PERFORM set_config('role','authenticated',true);
-PERFORM public.driver_insurance_topup_request(500,'749-suspension-clear',du::text || '/749-d1-clear.jpg');
+v := public.driver_insurance_topup_request(500,'749-suspension-clear',du::text || '/749-d1-clear.jpg');
 PERFORM set_config('role','none',true);
-SELECT id INTO v_top FROM public.driver_insurance_topups
-  WHERE driver_id=d1 AND status='pending' ORDER BY created_at DESC LIMIT 1;
+v_top := (v->>'id')::uuid; -- LESSON-029: from the creating call (created_at ties in one transaction)
 PERFORM set_config('request.jwt.claim.sub',ow::text,true);
 PERFORM set_config('role','authenticated',true);
 PERFORM public.owner_review_driver_insurance_topup(v_top,true,'749 fixture');

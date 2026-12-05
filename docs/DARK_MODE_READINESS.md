@@ -1,6 +1,11 @@
 # Dark-Mode Readiness Checklist (Batch 5.3)
-Scope: merchant / driver / admin surfaces. Customer flavor is frozen (owner
-decision 2026-11-22) — no customer visual work, including dark mode.
+Scope: merchant / driver / admin surfaces.
+
+The customer visual freeze this checklist was scoped against (owner decision
+2026-11-22) was superseded on 2026-11-28, when the owner directed the customer
+home and profile redesign (shipped in build 16). Customer visual work,
+including dark mode, is no longer frozen. The scope line above records where
+this batch was scoped in November, not a current restriction.
 
 ## Token foundation
 - [x] All colors flow through AppColors tokens (design guard enforces no

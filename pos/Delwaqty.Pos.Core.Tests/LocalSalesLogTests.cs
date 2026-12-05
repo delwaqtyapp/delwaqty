@@ -63,8 +63,8 @@ namespace Delwaqty.Pos.Core.Tests
             // calculator is what leaves a voided one out (see the test above). Asserting
             // an empty list here asserted the wrong contract.
             var voided = _log.CloseRecordsFor("shift-1");
-            Assert.Equal(1, voided.Count);
-            Assert.Equal("voided", voided[0].Status);
+            var only = Assert.Single(voided);
+            Assert.Equal("voided", only.Status);
             // 856: the server refused the void for good because the sale has a
             // return, so the till goes back to what the books say.
             _log.MarkUnvoided("op-1");

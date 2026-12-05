@@ -10,6 +10,19 @@ namespace Delwaqty.Pos.Core.Tests
     /// 856: a void the server refuses because the sale has a return must stop
     /// retrying. A refused write that keeps retrying forever is worse than one
     /// that says so once, and the till must be able to tell the owner in Arabic.
+    ///
+    /// Dropping the terminal branch of PushRejection.IsTerminal (proven on a throwaway
+    /// branch, then deleted) fails three of these, and each failure is a shop problem,
+    /// not a test problem:
+    ///   - the refused void stays in the queue and is sent again on every flush: a till
+    ///     stuck on an operation that touches money, and a second attempt at a void the
+    ///     server has already refused;
+    ///   - the cashier reads the generic "the server refused it" line instead of being
+    ///     told the invoice has a return and to cancel that first, so the sale stays
+    ///     wrong on the screen and the cashier has to guess;
+    ///   - the terminal case itself fails, which is the only reason the other two are
+    ///     ever noticed.
+    /// If someone removes that branch again, those three are the consequences.
     /// </summary>
     public class PushRejectionTests : IDisposable
     {

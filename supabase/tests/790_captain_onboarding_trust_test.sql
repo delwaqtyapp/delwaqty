@@ -170,6 +170,15 @@ BEGIN
  BEGIN UPDATE public.drivers SET rereview_required_at=NULL WHERE id=d; RAISE EXCEPTION 'captain cleared flag';
  EXCEPTION WHEN raise_exception THEN IF SQLERRM='captain cleared flag' THEN RAISE; END IF; END;
  PERFORM set_config('role','none',true);
+ -- 9b. replacing the verified ID file withdraws verification (dispatch stops)
+ UPDATE public.drivers SET is_verified=true,verification_status='verified',rereview_required_at=NULL,rereview_reason=NULL WHERE id=d;
+ UPDATE public.driver_documents SET status='verified' WHERE driver_id=d AND doc_type='identity';
+ UPDATE public.driver_documents SET file_url=file_url||'.swap' WHERE driver_id=d AND doc_type='identity';
+ ASSERT (SELECT NOT is_verified AND verification_status='pending' AND rereview_required_at IS NOT NULL FROM public.drivers WHERE id=d),'ID swap withdraws verification';
+ UPDATE public.drivers SET is_verified=true,verification_status='verified' WHERE id=d;
+ UPDATE public.driver_documents SET status='verified' WHERE driver_id=d AND doc_type='vehicle_registration';
+ UPDATE public.driver_documents SET file_url=file_url||'.swap' WHERE driver_id=d AND doc_type='vehicle_registration';
+ ASSERT (SELECT is_verified FROM public.drivers WHERE id=d),'registration swap stays flag-only';
  -- approval needs a phone
  UPDATE public.drivers SET phone=NULL WHERE id=d;
  PERFORM set_config('request.jwt.claim.sub',admin_uid::text,true);

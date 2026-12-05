@@ -117,9 +117,12 @@ CREATE TRIGGER drivers_identity_guard_790
  BEFORE UPDATE ON public.drivers
  FOR EACH ROW EXECUTE FUNCTION public.drivers_identity_guard_790();
 
--- Re-review flag: a verified captain who swaps a key document file, or changes
--- the plate or vehicle type, is flagged for the admin. This flags only; it does
--- not remove his verification (owner decision pending). Cleared on approval.
+-- Re-review: a verified captain who swaps a key document file, or changes the
+-- plate or vehicle type, is flagged for the admin (cleared on approval).
+-- Replacing the ID document goes further: verification is withdrawn
+-- (is_verified false, verification_status pending), so dispatch stops until an
+-- admin re-approves. Licence, registration, plate and vehicle type stay
+-- flag-only because honest captains change those.
 CREATE OR REPLACE FUNCTION public.driver_documents_rereview_790()
  RETURNS trigger
  LANGUAGE plpgsql
@@ -129,9 +132,22 @@ AS $function$
 BEGIN
  IF NEW.doc_type IN ('driving_license','vehicle_registration','identity')
     AND OLD.status='verified' AND NEW.file_url IS DISTINCT FROM OLD.file_url THEN
-  UPDATE public.drivers SET rereview_required_at=now(),
-    rereview_reason=NEW.doc_type||' file replaced after approval'
-   WHERE id=NEW.driver_id AND is_verified;
+  IF NEW.doc_type='identity' THEN
+   UPDATE public.drivers SET is_verified=false, verification_status='pending',
+     rereview_required_at=now(), rereview_reason='identity file replaced after approval; verification withdrawn',
+     updated_at=now()
+    WHERE id=NEW.driver_id AND is_verified;
+   IF FOUND THEN
+    INSERT INTO public.notifications(user_id,title,body,type,data,deep_link,send_push)
+    SELECT d.user_id,'صورة البطاقة اتغيرت','غيرت صورة البطاقة، فالحساب محتاج مراجعة من الإدارة من جديد. الطلبات الجديدة هتقف لحد ما البطاقة تتقبل.',
+     'verification',jsonb_build_object('driver_id',d.id,'identity_replaced',true),'/driver/documents',true
+     FROM public.drivers d WHERE d.id=NEW.driver_id;
+   END IF;
+  ELSE
+   UPDATE public.drivers SET rereview_required_at=now(),
+     rereview_reason=NEW.doc_type||' file replaced after approval'
+    WHERE id=NEW.driver_id AND is_verified;
+  END IF;
  END IF;
  RETURN NEW;
 END; $function$;

@@ -16,10 +16,10 @@
 -- Every function in this file that touches a driver_insurance_reservations row
 -- takes the driver_insurance_accounts row for that driver FIRST. At this
 -- revision (numbers drift; the function name is the durable handle):
--- _driver_insurance_reserve locks the account at 1414 and inserts the
--- reservation at 1416; _driver_insurance_reserve_capped at 1463 and 1465;
--- _driver_insurance_consume at 1524 and 1527. _driver_insurance_release was
--- the one exception (reservation 1492, account 1494), and two lock orders
+-- _driver_insurance_reserve locks the account at 1415 and inserts the
+-- reservation at 1417; _driver_insurance_reserve_capped at 1464 and 1466;
+-- _driver_insurance_consume at 1525 and 1528. _driver_insurance_release was
+-- the one exception (reservation 1493, account 1495), and two lock orders
 -- over the same two rows is a deadlock, not a slowdown: a release (remittance
 -- QR scan, cancellation, return) that meets a consume for the same captain and
 -- order closes the cycle, and the deadlock detector aborts one of them. One

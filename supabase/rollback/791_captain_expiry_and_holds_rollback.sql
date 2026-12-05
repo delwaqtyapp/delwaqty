@@ -295,7 +295,9 @@ END
 $post$;
 
 SELECT cron.unschedule('driver-holds-791');
+DROP TRIGGER IF EXISTS drivers_zoffers_choice_791 ON public.drivers;
 DROP TRIGGER IF EXISTS drivers_offers_hold_guard_791 ON public.drivers;
+DROP FUNCTION IF EXISTS public.drivers_offers_choice_791();
 DROP TRIGGER IF EXISTS drivers_phone_release_791 ON public.drivers;
 DROP FUNCTION IF EXISTS public.drivers_offers_hold_guard_791();
 DROP FUNCTION IF EXISTS public.drivers_phone_release_791();

@@ -81,6 +81,26 @@ BEGIN
 END; $function$;
 REVOKE ALL ON FUNCTION public._driver_release_offers_791(uuid,text) FROM PUBLIC, anon, authenticated;
 
+-- The captain's own latest choice wins: if he turns offers off while a hold is
+-- open (directly or through an RPC acting as him), release keeps them off.
+-- BEFORE UPDATE OF accepts_deliveries fires even when the value is unchanged.
+-- Named z* so it fires after the hold guard (triggers run alphabetically), which
+-- would otherwise reject the captain-side change to the prev field.
+CREATE OR REPLACE FUNCTION public.drivers_offers_choice_791()
+ RETURNS trigger LANGUAGE plpgsql SET search_path TO 'public', 'pg_temp'
+AS $function$
+BEGIN
+ IF OLD.offers_hold_at IS NOT NULL AND NEW.offers_hold_at IS NOT NULL
+    AND NOT NEW.accepts_deliveries AND auth.uid() IS NOT NULL AND auth.uid()=NEW.user_id THEN
+  NEW.offers_hold_prev_accepts := false;
+ END IF;
+ RETURN NEW;
+END; $function$;
+REVOKE ALL ON FUNCTION public.drivers_offers_choice_791() FROM PUBLIC, anon, authenticated;
+DROP TRIGGER IF EXISTS drivers_zoffers_choice_791 ON public.drivers;
+CREATE TRIGGER drivers_zoffers_choice_791 BEFORE UPDATE OF accepts_deliveries ON public.drivers
+ FOR EACH ROW EXECUTE FUNCTION public.drivers_offers_choice_791();
+
 -- Adding a phone releases the phone hold.
 CREATE OR REPLACE FUNCTION public.drivers_phone_release_791()
  RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_temp'

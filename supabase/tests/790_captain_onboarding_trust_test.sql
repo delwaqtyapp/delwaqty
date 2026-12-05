@@ -229,6 +229,10 @@ BEGIN
  PERFORM set_config('role','authenticated',true);
  a:=public.admin_review_driver_identity(x,true,'29001012345601',NULL);
  ASSERT a->>'success'='true','10: X identity approved: '||a::text;
+ a:=public.admin_set_driver_document_expiry(x,'driving_license',current_date+365);
+ ASSERT a->>'success'='true','10: licence expiry';
+ a:=public.admin_set_driver_document_expiry(x,'vehicle_registration',current_date+365);
+ ASSERT a->>'success'='true','10: registration expiry';
  a:=public.review_driver_application(x,true,NULL);
  ASSERT a->>'success'='true','10: X approved: '||a::text;
  PERFORM set_config('role','none',true);
@@ -287,7 +291,7 @@ BEGIN
  PERFORM set_config('role','authenticated',true);
  a:=public.upsert_driver_document(y,'identity',p,'new.jpg',1,NULL);
  PERFORM set_config('role','none',true);
- ASSERT (SELECT storage_bucket='driver-documents' AND file_url=p AND status='pending' FROM public.driver_documents WHERE driver_id=y AND doc_type='identity'),'10e: replacement row points at driver-documents';
+ ASSERT EXISTS(SELECT 1 FROM public.driver_documents WHERE driver_id=y AND doc_type='identity' AND storage_bucket='driver-documents' AND file_url=p AND status='pending'),'10e: replacement row points at driver-documents';
  ASSERT public._driver_identity_on_file(y),'10e: replacement counts as the ID on file';
 END $$;
 

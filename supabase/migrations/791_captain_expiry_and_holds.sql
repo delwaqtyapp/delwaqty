@@ -208,7 +208,8 @@ BEGIN
  END IF;
  SELECT * INTO d FROM public.drivers WHERE id=p_driver_id FOR UPDATE;
  IF NOT FOUND THEN RETURN jsonb_build_object('success',false,'reason','DRIVER_NOT_FOUND'); END IF;
- IF NOT public._admin_write_scope(public._ops_scope_region(public._member_region_id(d.user_id))) THEN
+ -- 790: approving needs the right to open the documents (DRIVER_VERIFY in scope).
+ IF NOT public._storage_doc_admin_scope(d.user_id,'DRIVER_VERIFY') THEN
   RETURN jsonb_build_object('success',false,'reason','FORBIDDEN');
  END IF;
  IF p_approve IS NULL THEN RETURN jsonb_build_object('success',false,'reason','INVALID_DECISION'); END IF;
@@ -245,6 +246,13 @@ BEGIN
   IF btrim(COALESCE(p_reason,''))='' THEN RETURN jsonb_build_object('success',false,'reason','REASON_REQUIRED'); END IF;
  END IF;
  IF p_approve THEN
+  -- 790: approval never leaves a verified captain without a verified licence,
+  -- registration and ID. The ID given in a work request becomes a document row first.
+  PERFORM public._driver_adopt_work_request_id(p_driver_id);
+  IF (SELECT count(DISTINCT x.doc_type) FROM public.driver_documents x WHERE x.driver_id=p_driver_id
+        AND x.status IN ('pending','verified') AND x.doc_type IN ('driving_license','vehicle_registration','identity')) < 3 THEN
+   RETURN jsonb_build_object('success',false,'reason','REQUIRED_DOCUMENTS_MISSING');
+  END IF;
   UPDATE public.driver_documents SET status='verified',
     reviewed_at=now(), rejection_reason=NULL
     WHERE driver_id=p_driver_id AND status='pending';
@@ -257,6 +265,7 @@ BEGIN
  UPDATE public.drivers SET is_verified=p_approve,
    verification_status=CASE WHEN p_approve THEN 'verified' ELSE 'rejected' END,
    identity_grace_until=CASE WHEN p_approve THEN NULL ELSE identity_grace_until END,
+   accepts_deliveries=CASE WHEN p_approve AND identity_suspended_at IS NOT NULL THEN true ELSE accepts_deliveries END,
    identity_suspended_at=CASE WHEN p_approve THEN NULL ELSE identity_suspended_at END,
    rereview_required_at=CASE WHEN p_approve THEN NULL ELSE rereview_required_at END,
    rereview_reason=CASE WHEN p_approve THEN NULL ELSE rereview_reason END,
@@ -295,7 +304,8 @@ BEGIN
  SELECT file_url, storage_bucket INTO idf, idb FROM public.driver_documents WHERE driver_id=p_driver_id AND doc_type='identity' ORDER BY created_at DESC LIMIT 1;
  IF idf IS NULL THEN
   SELECT w.id_card_path, 'identity-documents' INTO idf, idb FROM public.work_requests w
-   WHERE w.user_id=d.user_id AND w.status IN ('pending','approved') AND w.id_card_path IS NOT NULL ORDER BY w.created_at DESC LIMIT 1;
+   WHERE w.user_id=d.user_id AND w.status IN ('pending','approved') AND w.id_card_path IS NOT NULL
+     AND NOT public._driver_wr_id_rejected_790(d.id,w.id_card_path) ORDER BY w.created_at DESC LIMIT 1;
  END IF;
  SELECT coalesce((SELECT expires_at FROM public.driver_documents WHERE driver_id=p_driver_id AND doc_type='insurance' ORDER BY created_at DESC LIMIT 1), v.insurance_expires_at) INTO ins;
  k := public._driver_phone_key(d.phone);

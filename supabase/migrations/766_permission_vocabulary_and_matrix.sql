@@ -110,6 +110,43 @@ $function$;
 REVOKE ALL ON FUNCTION public._valid_permission(text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public._valid_permission(text) TO authenticated, service_role;
 
+-- ---------------------------- B2. one list, so the owner cannot fall behind --
+-- 651 kept a second copy of the code list to build the owner's effective set.
+-- When this migration added SERVICE_MANAGE and SETTLE to _valid_permission the
+-- matrix picked them up (it filters that list) but the owner's set did not: the
+-- owner silently stopped holding two codes it is meant to hold universally, and
+-- 648 B caught it as "owner effective set must be all 49 codes, got 49" while
+-- the matrix already said 51. The list lives here once; both readers use it.
+CREATE OR REPLACE FUNCTION public._permission_vocabulary()
+ RETURNS text[]
+ LANGUAGE sql
+ IMMUTABLE
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+  SELECT ARRAY[
+    'ADMIN_CREATE','ADMIN_ASSIGN','ADMIN_ROLE_ASSIGN','ADMIN_REGION_ASSIGN',
+    'ADMIN_SUPERVISOR_ASSIGN','ADMIN_SUSPEND',
+    'MEMBER_VIEW','MEMBER_VIEW_LOCATION','MEMBER_VIEW_CHAT_HISTORY',
+    'MEMBER_VIEW_COMPLAINTS','MEMBER_VIEW_TIMELINE','MEMBER_VIEW_DOCUMENTS',
+    'MEMBER_MODERATE','MEMBER_WARN','MEMBER_RESTRICT','MEMBER_SUSPEND',
+    'MEMBER_BAN','MEMBER_DELETE',
+    'EMERGENCY_VIEW','EMERGENCY_AUDIO',
+    'OFFER_CREATE','OFFER_REVIEW','OFFER_APPROVE','OFFER_PUBLISH',
+    'PLATFORM_REVENUE',
+    'FINANCIAL_VIEW','FINANCIAL_SETTLEMENT_APPROVE','FINANCIAL_TOPUP_APPROVE',
+    'FINANCIAL_WALLET_MANAGE','FINANCIAL_COLLECT',
+    'ORDER_VIEW','ORDER_MANAGE','ORDER_DISPATCH','ORDER_CANCEL',
+    'MERCHANT_VIEW','MERCHANT_APPROVE','MERCHANT_SUSPEND','MERCHANT_EDIT',
+    'DRIVER_VIEW','DRIVER_APPROVE','DRIVER_VERIFY','DRIVER_SUSPEND',
+    'ESCALATION_VIEW','ESCALATION_RESOLVE',
+    'SETTINGS_VIEW','SETTINGS_EDIT',
+    'AUDIT_LOG_VIEW','ANALYTICS_VIEW','VERIFICATION_GRANT',
+    'SERVICE_MANAGE','SETTLE'
+  ];
+$function$;
+REVOKE ALL ON FUNCTION public._permission_vocabulary() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public._permission_vocabulary() TO authenticated, service_role;
+
 -- ------------------------------------- C. every grant write is canonicalised --
 -- A trigger rather than a patch to each RPC: the grant tables are written by
 -- grant_admin_permission, admin_promote_and_configure_member and the region
@@ -259,26 +296,7 @@ BEGIN
     RAISE EXCEPTION 'Not authorized' USING ERRCODE = '42501';
   END IF;
   SELECT array_agg(c ORDER BY c) INTO v_all
-    FROM unnest(ARRAY[
-      'ADMIN_CREATE','ADMIN_ASSIGN','ADMIN_ROLE_ASSIGN','ADMIN_REGION_ASSIGN',
-      'ADMIN_SUPERVISOR_ASSIGN','ADMIN_SUSPEND',
-      'MEMBER_VIEW','MEMBER_VIEW_LOCATION','MEMBER_VIEW_CHAT_HISTORY',
-      'MEMBER_VIEW_COMPLAINTS','MEMBER_VIEW_TIMELINE','MEMBER_VIEW_DOCUMENTS',
-      'MEMBER_MODERATE','MEMBER_WARN','MEMBER_RESTRICT','MEMBER_SUSPEND',
-      'MEMBER_BAN','MEMBER_DELETE',
-      'EMERGENCY_VIEW','EMERGENCY_AUDIO',
-      'OFFER_CREATE','OFFER_REVIEW','OFFER_APPROVE','OFFER_PUBLISH',
-      'PLATFORM_REVENUE',
-      'FINANCIAL_VIEW','FINANCIAL_SETTLEMENT_APPROVE','FINANCIAL_TOPUP_APPROVE',
-      'FINANCIAL_WALLET_MANAGE','FINANCIAL_COLLECT',
-      'ORDER_VIEW','ORDER_MANAGE','ORDER_DISPATCH','ORDER_CANCEL',
-      'MERCHANT_VIEW','MERCHANT_APPROVE','MERCHANT_SUSPEND','MERCHANT_EDIT',
-      'DRIVER_VIEW','DRIVER_APPROVE','DRIVER_VERIFY','DRIVER_SUSPEND',
-      'ESCALATION_VIEW','ESCALATION_RESOLVE',
-      'SETTINGS_VIEW','SETTINGS_EDIT',
-      'AUDIT_LOG_VIEW','ANALYTICS_VIEW','VERIFICATION_GRANT',
-      'SERVICE_MANAGE','SETTLE'
-    ]) c
+    FROM unnest(public._permission_vocabulary()) c
    WHERE public._valid_permission(c);
   RETURN jsonb_build_object(
     'all', to_jsonb(v_all),
@@ -300,6 +318,55 @@ $function$;
 REVOKE ALL ON FUNCTION public.get_permission_matrix() FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.get_permission_matrix() TO authenticated, service_role;
 
+-- --------------------- G. the owner holds the whole vocabulary, by construction --
+CREATE OR REPLACE FUNCTION public.get_admin_permissions(p_admin_id uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_actor uuid := auth.uid();
+  v_grants text[];
+  v_default text[];
+  v_effective text[];
+  v_all text[] := public._permission_vocabulary();
+  v_default_set text[] := public._default_admin_permissions();
+BEGIN
+  IF v_actor IS NULL THEN
+    RETURN jsonb_build_object('authorized', false, 'grants', '[]'::jsonb, 'effective', '[]'::jsonb);
+  END IF;
+  IF NOT (public._is_owner_uid(v_actor)
+          OR v_actor = p_admin_id
+          OR public.is_supervisor_of(v_actor, p_admin_id)) THEN
+    RETURN jsonb_build_object('authorized', false, 'grants', '[]'::jsonb, 'effective', '[]'::jsonb);
+  END IF;
+
+  SELECT COALESCE(array_agg(permission ORDER BY permission), ARRAY[]::text[])
+    INTO v_grants
+    FROM public.admin_permission_grants
+   WHERE admin_id = p_admin_id;
+
+  IF public._is_owner_uid(p_admin_id) THEN
+    v_effective := v_all;
+  ELSIF public._is_active_admin_uid(p_admin_id) THEN
+    v_effective := v_default_set || v_grants;
+  ELSE
+    v_effective := v_grants;
+  END IF;
+
+  SELECT array_agg(DISTINCT x) INTO v_effective FROM unnest(v_effective) x;
+
+  RETURN jsonb_build_object(
+    'authorized', true,
+    'grants', to_jsonb(v_grants),
+    'effective', to_jsonb(v_effective)
+  );
+END;
+$function$;
+REVOKE ALL ON FUNCTION public.get_admin_permissions(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.get_admin_permissions(uuid) TO authenticated, service_role;
+
 DO $f766$
 BEGIN
   IF to_regprocedure('public._finance_admin_code(text)') IS NULL THEN
@@ -310,6 +377,14 @@ BEGIN
   END IF;
   IF NOT public._valid_permission('DISPATCH_MANUAL') THEN
     RAISE EXCEPTION '766 postcheck: the DISPATCH_MANUAL alias no longer validates';
+  END IF;
+  IF array_length(public._permission_vocabulary(), 1) <> 51 THEN
+    RAISE EXCEPTION '766 postcheck: the vocabulary holds % codes, expected 51',
+      array_length(public._permission_vocabulary(), 1);
+  END IF;
+  IF EXISTS (SELECT c FROM unnest(public._permission_vocabulary()) c
+              WHERE NOT public._valid_permission(c)) THEN
+    RAISE EXCEPTION '766 postcheck: the vocabulary lists a code _valid_permission rejects';
   END IF;
   IF public._canonical_permission('DISPATCH_MANUAL') <> 'ORDER_DISPATCH'
      OR public._canonical_permission('TOPUP_APPROVE') <> 'FINANCIAL_TOPUP_APPROVE'

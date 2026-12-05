@@ -10,6 +10,8 @@
 -- E. every role template in admin_roles.default_permissions is canonical after
 --    766. The migration rewrites them; on f55c91b it wrote a column that does
 --    not exist (admin_roles.permissions), which only a fresh database showed.
+-- F. the owner's effective set is the whole vocabulary, so a code added to the
+--    list can never again be missing from the owner while the matrix shows it.
 BEGIN;
 
 DO $$
@@ -18,6 +20,7 @@ DECLARE
   ad uuid := gen_random_uuid();
   root uuid;
   v_perms jsonb;
+  v_matrix jsonb;
   v_text text;
   v_n int;
 BEGIN
@@ -72,6 +75,7 @@ BEGIN
 
   -- ------------------------------------------------- D. the matrix labels --
   v_perms := public.get_permission_matrix();
+  v_matrix := v_perms;
   ASSERT v_perms -> 'appointment_only' @> '["FINANCIAL_VIEW"]'::jsonb
      AND v_perms -> 'appointment_only' @> '["FINANCIAL_COLLECT"]'::jsonb
      AND v_perms -> 'appointment_only' @> '["FINANCIAL_TOPUP_APPROVE"]'::jsonb,
@@ -85,6 +89,23 @@ BEGIN
   ASSERT v_perms -> 'all' @> '["SERVICE_MANAGE"]'::jsonb
      AND v_perms -> 'all' @> '["SETTLE"]'::jsonb,
     '766: the two new codes are missing from the matrix';
+
+  -- ------------------- F. the owner holds the whole vocabulary --
+  -- The owner's set used to come from a second copy of the list in 651, which
+  -- this migration did not grow. The owner then held 49 of the 51 codes the
+  -- matrix advertised: SERVICE_MANAGE and SETTLE were missing from the person
+  -- who is supposed to hold everything.
+  PERFORM set_config('request.jwt.claim.sub', ow::text, true);
+  PERFORM set_config('role', 'authenticated', true);
+  v_perms := public.get_admin_permissions(ow);
+  ASSERT jsonb_array_length(v_perms -> 'effective') = 51,
+    format('766 F: the owner holds %s codes, expected 51', jsonb_array_length(v_perms -> 'effective'));
+  ASSERT v_perms -> 'effective' @> '["SERVICE_MANAGE"]'::jsonb
+     AND v_perms -> 'effective' @> '["SETTLE"]'::jsonb,
+    '766 F: the owner does not hold the two codes this migration added';
+  ASSERT (SELECT array_agg(x ORDER BY x) FROM jsonb_array_elements_text(v_matrix -> 'all') x)
+       = (SELECT array_agg(y ORDER BY y) FROM jsonb_array_elements_text(v_perms -> 'effective') y),
+    '766 F: the owner does not hold every code the matrix advertises';
 
   -- ---------------------------------------- C. the dead caller is fixed --
   PERFORM set_config('role', 'none', true);

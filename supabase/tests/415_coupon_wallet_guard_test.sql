@@ -28,14 +28,14 @@ BEGIN
   PERFORM set_config('role','authenticated',true);
   PERFORM set_config('request.jwt.claim.sub', c1::text, true);
   v_res := public.redeem_coupon('M415LIM2', c1);
-  ASSERT (v_res->>'success')::boolean, '415: first redeem failed: %', v_res;
+  ASSERT (v_res->>'success')::boolean, format('415: first redeem failed: %s', v_res);
   ASSERT (SELECT used_count FROM public.coupons WHERE id=cpA)=1, '415: count after first redeem';
   v_res := public.redeem_coupon('M415LIM2', c1);
-  ASSERT v_res->>'reason'='already_redeemed', '415: duplicate not calm: %', v_res;
+  ASSERT v_res->>'reason'='already_redeemed', format('415: duplicate not calm: %s', v_res);
   ASSERT (SELECT used_count FROM public.coupons WHERE id=cpA)=1, '415: duplicate changed count';
   -- cross-account and anon redemption rejected
   v_res := public.redeem_coupon('M415LIM2', c2);
-  ASSERT v_res->>'reason'='forbidden', '415: cross-account redeem allowed: %', v_res;
+  ASSERT v_res->>'reason'='forbidden', format('415: cross-account redeem allowed: %s', v_res);
   PERFORM set_config('role','anon',true);
   PERFORM set_config('request.jwt.claim.sub','',true);
   v_err:=NULL; BEGIN PERFORM public.redeem_coupon('M415LIM2', c1);
@@ -44,64 +44,64 @@ BEGIN
   PERFORM set_config('role','authenticated',true);
   PERFORM set_config('request.jwt.claim.sub', c2::text, true);
   v_res := public.redeem_coupon('M415LIM2', c2);
-  ASSERT (v_res->>'success')::boolean, '415: second user redeem failed: %', v_res;
+  ASSERT (v_res->>'success')::boolean, format('415: second user redeem failed: %s', v_res);
   PERFORM set_config('request.jwt.claim.sub', c3::text, true);
   v_res := public.redeem_coupon('M415LIM2', c3);
-  ASSERT v_res->>'reason'='usage_limit_reached', '415: cap overshoot: %', v_res;
+  ASSERT v_res->>'reason'='usage_limit_reached', format('415: cap overshoot: %s', v_res);
   ASSERT (SELECT used_count FROM public.coupons WHERE id=cpA)=2, '415: cap exceeded';
   v_res := public.redeem_coupon('NOPE415', c3);
-  ASSERT v_res->>'reason'='coupon_not_found', '415: unknown coupon: %', v_res;
+  ASSERT v_res->>'reason'='coupon_not_found', format('415: unknown coupon: %s', v_res);
 
   -- ── increment_coupon_usage: cap + not found (service path) ───────────────
   PERFORM set_config('role','none',true);
   v_res := public.increment_coupon_usage('M415LIM2');
-  ASSERT v_res->>'reason'='usage_limit_reached', '415: increment past cap: %', v_res;
+  ASSERT v_res->>'reason'='usage_limit_reached', format('415: increment past cap: %s', v_res);
   v_res := public.increment_coupon_usage('NOPE415');
-  ASSERT v_res->>'reason'='coupon_not_found', '415: increment unknown: %', v_res;
+  ASSERT v_res->>'reason'='coupon_not_found', format('415: increment unknown: %s', v_res);
   PERFORM set_config('role','authenticated',true);
 
   -- ── payment rails ─────────────────────────────────────────────────────────
   PERFORM set_config('request.jwt.claim.sub', c1::text, true);
   v_res := public.create_order(mer, jsonb_build_array(jsonb_build_object('product_id',pr1,'quantity',1)),
     'addr', 30.0, 31.0, 'cash', NULL, NULL, 'm415-cash');
-  ASSERT (v_res->>'ok')::boolean, '415: cash order failed: %', v_res;
+  ASSERT (v_res->>'ok')::boolean, format('415: cash order failed: %s', v_res);
   v_res := public.create_order(mer, jsonb_build_array(jsonb_build_object('product_id',pr1,'quantity',1)),
     'addr', 30.0, 31.0, 'instapay', NULL, NULL, 'm415-instapay');
-  ASSERT (v_res->>'ok')::boolean, '415: instapay order failed: %', v_res;
+  ASSERT (v_res->>'ok')::boolean, format('415: instapay order failed: %s', v_res);
   v_res := public.create_order(mer, jsonb_build_array(jsonb_build_object('product_id',pr1,'quantity',1)),
     'addr', 30.0, 31.0, 'vodafone_cash', NULL, NULL, 'm415-vf');
-  ASSERT (v_res->>'ok')::boolean, '415: vodafone_cash order failed: %', v_res;
+  ASSERT (v_res->>'ok')::boolean, format('415: vodafone_cash order failed: %s', v_res);
   -- 623: the wallet rail is live. An unfunded wallet is now refused by the
   -- debit itself, not by a blanket wallet refusal.
   v_err:=NULL; BEGIN PERFORM public.create_order(mer, jsonb_build_array(jsonb_build_object('product_id',pr1,'quantity',1)),
     'addr', 30.0, 31.0, 'wallet', NULL, NULL, 'm415-wallet');
   EXCEPTION WHEN OTHERS THEN v_err:=SQLERRM; END;
-  ASSERT v_err LIKE 'INSUFFICIENT_WALLET_BALANCE%', '415: unfunded wallet not refused by the debit: %', v_err;
+  ASSERT v_err LIKE 'INSUFFICIENT_WALLET_BALANCE%', format('415: unfunded wallet not refused by the debit: %s', v_err);
   ASSERT NOT EXISTS (SELECT 1 FROM public.orders WHERE idempotency_key='m415-wallet'), '415: refused wallet order left a row';
   v_err:=NULL; BEGIN PERFORM public.create_order(mer, jsonb_build_array(jsonb_build_object('product_id',pr1,'quantity',1)),
     'addr', 30.0, 31.0, 'card', NULL, NULL, 'm415-card');
   EXCEPTION WHEN OTHERS THEN v_err:=SQLERRM; END;
-  ASSERT v_err LIKE 'CARD_PAYMENT_NOT_AVAILABLE%', '415: card not rejected: %', v_err;
+  ASSERT v_err LIKE 'CARD_PAYMENT_NOT_AVAILABLE%', format('415: card not rejected: %s', v_err);
   v_err:=NULL; BEGIN PERFORM public.create_order(mer, jsonb_build_array(jsonb_build_object('product_id',pr1,'quantity',1)),
     'addr', 30.0, 31.0, NULL, NULL, NULL, 'm415-null');
   EXCEPTION WHEN OTHERS THEN v_err:=SQLERRM; END;
-  ASSERT v_err LIKE 'INVALID_PAYMENT_METHOD%', '415: NULL payment not rejected: %', v_err;
+  ASSERT v_err LIKE 'INVALID_PAYMENT_METHOD%', format('415: NULL payment not rejected: %s', v_err);
   v_err:=NULL; BEGIN PERFORM public.create_order(mer, jsonb_build_array(jsonb_build_object('product_id',pr1,'quantity',1)),
     'addr', 30.0, 31.0, 'fawry', NULL, NULL, 'm415-fawry');
   EXCEPTION WHEN OTHERS THEN v_err:=SQLERRM; END;
-  ASSERT v_err LIKE 'INVALID_PAYMENT_METHOD%', '415: fawry not rejected: %', v_err;
+  ASSERT v_err LIKE 'INVALID_PAYMENT_METHOD%', format('415: fawry not rejected: %s', v_err);
 
   -- ── coupon at checkout: min order + rollback of side effects ─────────────
   v_err:=NULL; BEGIN PERFORM public.create_order(mer, jsonb_build_array(jsonb_build_object('product_id',pr1,'quantity',1)),
     'addr', 30.0, 31.0, 'cash', 'M415MIN500', NULL, 'm415-min');
   EXCEPTION WHEN OTHERS THEN v_err:=SQLERRM; END;
-  ASSERT v_err LIKE 'COUPON_MIN_ORDER_NOT_MET%', '415: min-order coupon accepted: %', v_err;
+  ASSERT v_err LIKE 'COUPON_MIN_ORDER_NOT_MET%', format('415: min-order coupon accepted: %s', v_err);
   ASSERT NOT EXISTS (SELECT 1 FROM public.orders WHERE idempotency_key='m415-min'), '415: failed coupon order left a row';
   -- already-redeemed coupon at checkout
   v_err:=NULL; BEGIN PERFORM public.create_order(mer, jsonb_build_array(jsonb_build_object('product_id',pr1,'quantity',1)),
     'addr', 30.0, 31.0, 'cash', 'M415LIM2', NULL, 'm415-dup');
   EXCEPTION WHEN OTHERS THEN v_err:=SQLERRM; END;
-  ASSERT v_err LIKE 'COUPON_ALREADY_REDEEMED%', '415: redeemed coupon accepted: %', v_err;
+  ASSERT v_err LIKE 'COUPON_ALREADY_REDEEMED%', format('415: redeemed coupon accepted: %s', v_err);
   ASSERT (SELECT used_count FROM public.coupons WHERE id=cpA)=2, '415: failed checkout changed coupon count';
 END $$;
 SELECT '415 assertions passed; fixtures rolled back' AS result;

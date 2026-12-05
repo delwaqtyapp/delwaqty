@@ -229,32 +229,32 @@ BEGIN
   -- scoped non-owner admin (village self scope + MERCHANT_EDIT): success
   PERFORM set_config('request.jwt.claim.sub', v_admin_village::text,true);
   v_j:=public.admin_set_product_featured(v_product,false);
-  ASSERT v_j->>'ok'='true','418: scoped admin RPC denied: %',v_j;
+  ASSERT v_j->>'ok'='true', format('418: scoped admin RPC denied: %s', v_j);
   PERFORM set_config('role','none',true);
   ASSERT NOT (SELECT is_featured FROM public.products WHERE id=v_product),'418: scoped admin RPC did not unset featured';
   -- same admin with the MERCHANT_EDIT grant removed: denied
   DELETE FROM public.admin_permission_grants WHERE admin_id=v_admin_village AND permission='MERCHANT_EDIT';
   PERFORM set_config('role','authenticated',true);
   v_j:=public.admin_set_product_featured(v_product,true);
-  ASSERT v_j->>'ok'='false' AND v_j->>'code'='FORBIDDEN','418: permissionless admin RPC allowed: %',v_j;
+  ASSERT v_j->>'ok'='false' AND v_j->>'code'='FORBIDDEN', format('418: permissionless admin RPC allowed: %s', v_j);
   -- unassigned admin: denied
   PERFORM set_config('request.jwt.claim.sub', v_admin_plain::text,true);
   v_j:=public.admin_set_product_featured(v_product,true);
-  ASSERT v_j->>'ok'='false' AND v_j->>'code'='FORBIDDEN','418: unassigned admin RPC allowed: %',v_j;
+  ASSERT v_j->>'ok'='false' AND v_j->>'code'='FORBIDDEN', format('418: unassigned admin RPC allowed: %s', v_j);
   -- suspended admin: denied
   PERFORM set_config('request.jwt.claim.sub', v_admin_susp::text,true);
   v_j:=public.admin_set_product_featured(v_product,true);
-  ASSERT v_j->>'ok'='false' AND v_j->>'code'='FORBIDDEN','418: suspended admin RPC allowed: %',v_j;
+  ASSERT v_j->>'ok'='false' AND v_j->>'code'='FORBIDDEN', format('418: suspended admin RPC allowed: %s', v_j);
   -- out-of-region admin (Cairo scope + grant): denied
   PERFORM set_config('request.jwt.claim.sub', v_admin_cairo::text,true);
   v_j:=public.admin_set_product_featured(v_product,true);
-  ASSERT v_j->>'ok'='false' AND v_j->>'code'='FORBIDDEN','418: out-of-region admin RPC allowed: %',v_j;
+  ASSERT v_j->>'ok'='false' AND v_j->>'code'='FORBIDDEN', format('418: out-of-region admin RPC allowed: %s', v_j);
   -- null value and unknown product: rejected
   PERFORM set_config('request.jwt.claim.sub',v_owner::text,true);
   v_j:=public.admin_set_product_featured(v_product,NULL);
-  ASSERT v_j->>'ok'='false' AND v_j->>'code'='INVALID_VALUE','418: NULL featured accepted: %',v_j;
+  ASSERT v_j->>'ok'='false' AND v_j->>'code'='INVALID_VALUE', format('418: NULL featured accepted: %s', v_j);
   v_j:=public.admin_set_product_featured(gen_random_uuid(),true);
-  ASSERT v_j->>'ok'='false' AND v_j->>'code'='NOT_FOUND','418: unknown product accepted: %',v_j;
+  ASSERT v_j->>'ok'='false' AND v_j->>'code'='NOT_FOUND', format('418: unknown product accepted: %s', v_j);
 
   -- ── (7) signup-style insert unaffected (guards are UPDATE-only) ───────────
   v_new := gen_random_uuid();

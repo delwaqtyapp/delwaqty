@@ -159,6 +159,12 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
   pgtap-rls:
+    # The job name is historical and kept on purpose: it is a required check on
+    # master, and renaming it here would leave branch protection waiting for a
+    # check that never reports. What it runs is no longer RLS negatives only -
+    # every .sql test under supabase/tests, 247 files as of this commit. Rename
+    # it deliberately, in a change that updates the required-check list in the
+    # same PR, on a quiet master.
     name: pgTAP RLS negative tests
     needs: changes
     if: ${{ always() && needs.changes.outputs.db != 'false' }}
@@ -182,6 +188,20 @@ jobs:
           psql "postgresql://postgres:postgres@localhost:54322/postgres"
           -v ON_ERROR_STOP=1
           -c "insert into public.commission_rules(entity_type,entity_key,rate,currency,effective_from,is_active) select 'account_type','merchant',3,'EGP',date '2026-01-01',true where not exists (select 1 from public.commission_rules where entity_type='account_type' and entity_key='merchant' and is_active) union all select 'account_type','driver',7,'EGP',date '2026-01-01',true where not exists (select 1 from public.commission_rules where entity_type='account_type' and entity_key='driver' and is_active) union all select 'account_type','provider',7,'EGP',date '2026-01-01',true where not exists (select 1 from public.commission_rules where entity_type='account_type' and entity_key='provider' and is_active);"
+      - name: Seed the 449 harness fixtures
+        # 449_seed.sql is a fixture, not a test: it creates public.zz449 and the
+        # personas the 449 and 451 suites read from. The 449 harness applied it
+        # on a throwaway clone before those suites; here it runs once, before the
+        # loop, so the two suites that need it can run like every other file.
+        run: |
+          set +e
+          psql "postgresql://postgres:postgres@localhost:54322/postgres" -v ON_ERROR_STOP=1 -q -f supabase/tests/449_seed.sql
+          rc=$?
+          if [ "$rc" -ne 0 ]; then
+            echo "::error::449_seed.sql failed to apply (exit $rc); the 449 and 451 suites cannot run"
+            exit 1
+          fi
+          echo "449 fixtures applied"
       - name: Run every SQL test under supabase/tests
         # Every .sql file under supabase/tests runs because it exists. There is no
         # list of tests to keep in step with the tree: adding a test is adding a
@@ -207,7 +227,7 @@ jobs:
             "supabase/tests/400_race_sale.sql|losing session of that race, meaningless unless the winner holds its transaction"
             "supabase/tests/400_race_sale_winner.sql|winning session of that race, holds its transaction open with pg_sleep"
             "supabase/tests/400_race_verify_cleanup.sql|verify and cleanup half of that race"
-            "supabase/tests/449_seed.sql|shared fixtures for the 449 two-database harness"
+            "supabase/tests/449_seed.sql|a fixture, not a test: applied by the step above so the 449 and 451 suites can read zz449"
             "supabase/tests/449_battery.sql|the 449 battery, run against two databases and diffed"
             "supabase/tests/reconcile_qa_wallets_reviewed.sql|one-off prod reconciliation from the Nov 23 ledger review"
           )

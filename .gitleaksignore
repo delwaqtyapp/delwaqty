@@ -1,0 +1,30 @@
+# Classified historical gitleaks findings, by fingerprint (commit:file:rule:line). No values.
+# Scanned with gitleaks 8.21.2, .gitleaks.toml, --all refs, 2026-12-05. A re-added file at a new commit gets a new fingerprint and still fails.
+b204653afafa4d4b7dbe8420678bd98828321558:.github/workflows/staging-muse-build.yml:jwt:63
+7b6e9f2da44daa318dd71ce829eb8a4a23e3eaff:SESSION_STATUS.md:generic-api-key:6
+da94051111b0ccf3968f21cb17f33f78ae11e7c4:SESSION_STATUS.md:gcp-api-key:79
+e7809adc33076e3aba96332683139a5c97923464:SESSION_STATUS.md:generic-api-key:6
+1e8dd9d0e2ceed68e92b4f41fcc5ba3d051c1eb9:android/app/google-services.json:gcp-api-key:89
+ae5ad9c0d0616952a1c44e6b499ac25dbde1654e:android/app/google-services.json:gcp-api-key:18
+be0d2b7318f3adb47a437e7eac5c8e479a3c2224:android/app/google-services.json:gcp-api-key:20
+be0d2b7318f3adb47a437e7eac5c8e479a3c2224:android/app/google-services.json:gcp-api-key:43
+be0d2b7318f3adb47a437e7eac5c8e479a3c2224:android/app/google-services.json:gcp-api-key:66
+be0f25a27b11aaf2197cdd0b05a317a4f3a91a89:android/app/google-services.json:gcp-api-key:89
+d7ba857b5ac74625858b8e6eb2b881f13e4f7a49:android/app/google-services.json:gcp-api-key:37
+eb493940c5e6b37f2bb75276dca00a0873bfb4c3:android/app/google-services.json:gcp-api-key:37
+eef96bdb6187767c80553789cbba1f294ca16b34:android/app/google-services.json:gcp-api-key:20
+eef96bdb6187767c80553789cbba1f294ca16b34:android/app/google-services.json:gcp-api-key:43
+eef96bdb6187767c80553789cbba1f294ca16b34:android/app/google-services.json:gcp-api-key:66
+4ce9cfa8a4267d7345f56fd2f914ba5707f11f92:android/app/src/main/AndroidManifest.xml:gcp-api-key:17
+6cc52642183f583c1124aa9d1bec78487056d628:android/app/src/main/AndroidManifest.xml:gcp-api-key:30
+b262a0a3f8066e5e3acced61aa4f9b85d7cebdd1:lib/config/app_config.dart:gcp-api-key:52
+05e09c8e7d3c8a092a9a7b94d870189b77bb9fe2:lib/config/cloudflare_config_v2.dart:generic-api-key:21
+05e09c8e7d3c8a092a9a7b94d870189b77bb9fe2:lib/config/cloudflare_config_v2.dart:generic-api-key:23
+a54778970df7a1c60c2d5018e07587231087e997:lib/config/cloudflare_config_v2.dart:generic-api-key:21
+a54778970df7a1c60c2d5018e07587231087e997:lib/config/cloudflare_config_v2.dart:generic-api-key:23
+6cc52642183f583c1124aa9d1bec78487056d628:lib/config/maps_config_v2.dart:gcp-api-key:8
+6cc52642183f583c1124aa9d1bec78487056d628:lib/config/maps_config_v2.dart:gcp-api-key:10
+ae5ad9c0d0616952a1c44e6b499ac25dbde1654e:lib/main.dart:gcp-api-key:45
+4ce9cfa8a4267d7345f56fd2f914ba5707f11f92:lib/services/maps/maps_service_impl.dart:gcp-api-key:7
+01009a829d40adc6400cfbe2e0526023142a3ecd:supabase/functions/send-push/index.ts:private-key:32
+a5662999d3d846595483d6ea64cfe7521d19e406:supabase/functions/send-push/index.ts:private-key:32

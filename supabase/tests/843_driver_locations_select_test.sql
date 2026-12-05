@@ -29,8 +29,12 @@ UPDATE public.users SET role = 'owner'  WHERE id = (SELECT own FROM t843);
 UPDATE public.users SET role = 'admin'  WHERE id IN (SELECT adm FROM t843 UNION SELECT ag FROM t843 UNION SELECT una FROM t843);
 UPDATE public.users SET role = 'driver' WHERE id = (SELECT du  FROM t843);
 
+-- a parentless region makes its admin country-level, so the admins sit on a child
 INSERT INTO public.regions(id, code, type, name_ar, name_en)
-  SELECT reg, 'T843', 'governorate', 'اختبار ٨٤٣', 'T843' FROM t843;
+  VALUES (gen_random_uuid(), 'T843R', 'governorate', 'اختبار ٨٤٣ جذر', 'T843 root');
+INSERT INTO public.regions(id, code, type, name_ar, name_en, parent_region_id)
+  SELECT reg, 'T843', 'city', 'اختبار ٨٤٣', 'T843',
+         (SELECT id FROM public.regions WHERE code = 'T843R') FROM t843;
 INSERT INTO public.admin_management(admin_id, supervisor_id, is_active, created_by)
   SELECT adm, own, true, own FROM t843
   UNION ALL SELECT ag, own, true, own FROM t843

@@ -37,8 +37,11 @@ BEGIN
   INSERT INTO public.users(id,email,role) VALUES (u1,u1::text||'@x.i','driver')
     ON CONFLICT(id) DO UPDATE SET role=EXCLUDED.role;
   INSERT INTO public.admin_management(admin_id,supervisor_id,is_active) VALUES (ad,ow,true),(np,ow,true),(ao,ow,true);
-  INSERT INTO public.regions(id,code,country_code,name_ar,type,is_active) VALUES (gen_random_uuid(),'425R','EG','425','city',true);
-  INSERT INTO public.regions(id,code,country_code,name_ar,type,is_active) VALUES (gen_random_uuid(),'425S','EG','425s','city',true);
+  -- An admin assigned to a parentless region is a country-level admin and sees every
+  -- region below it, so the two cities hang off a root and each admin gets one city.
+  INSERT INTO public.regions(id,code,country_code,name_ar,type,is_active) VALUES (gen_random_uuid(),'425C','EG','425c','governorate',true);
+  INSERT INTO public.regions(id,code,country_code,name_ar,type,is_active,parent_region_id) SELECT gen_random_uuid(),'425R','EG','425','city',true,id FROM public.regions WHERE code='425C';
+  INSERT INTO public.regions(id,code,country_code,name_ar,type,is_active,parent_region_id) SELECT gen_random_uuid(),'425S','EG','425s','city',true,id FROM public.regions WHERE code='425C';
   INSERT INTO public.admin_region_assignments(admin_id,region_id) SELECT ad, id FROM public.regions WHERE code='425R';
   INSERT INTO public.admin_region_assignments(admin_id,region_id) SELECT ao, id FROM public.regions WHERE code='425S';
   INSERT INTO public.user_region_preferences(user_id,region_id,source) SELECT u1, id, 'manual' FROM public.regions WHERE code='425R';

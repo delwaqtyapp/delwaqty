@@ -3844,3 +3844,99 @@ BEGIN
   END IF;
 END
 $gross_earnings$;
+
+-- ── The cash fare is already in his hand, so it is not withdrawable ───────
+-- _record_order_settlement writes a 'trip' row for every delivered order, cash
+-- or not, and request_withdrawal (423) treated the withdrawable balance as
+-- SUM(driver_earnings.amount). On a cash order the captain has already taken
+-- the delivery fee from the customer, so that row let him withdraw the same
+-- money a second time; the gross change above made it worse (13.95 -> 15.00 an
+-- order). Prod on 2026-12-05: 13 cash orders, 13 trip rows of 13.95, and one
+-- captain whose whole 181.35 withdrawable balance was cash he already held.
+--
+-- The trip row stays: it is the earnings record and the source for every stat.
+-- The filter is on the read side, in ONE function that every reader calls, so
+-- the correction applies to history too and the readers cannot drift apart.
+--
+-- The withdrawal rows carry no order_id, so the joins are LEFT and those rows
+-- keep counting: an inner join would drop them and let a captain withdraw the
+-- same balance over and over.
+CREATE OR REPLACE FUNCTION public._driver_withdrawable_balance(p_driver uuid)
+ RETURNS numeric
+ LANGUAGE sql
+ STABLE
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+  SELECT COALESCE(SUM(de.amount), 0)
+       - COALESCE(SUM(CASE WHEN de.type = 'trip'
+                            AND (o.payment_method = 'cash' OR r.payment_method = 'cash')
+                           THEN de.amount ELSE 0 END), 0)
+    FROM public.driver_earnings de
+    LEFT JOIN public.orders o ON o.id = de.order_id
+    LEFT JOIN public.rides  r ON r.id = de.ride_id
+   WHERE de.driver_id = p_driver;
+$function$;
+REVOKE ALL ON FUNCTION public._driver_withdrawable_balance(uuid) FROM PUBLIC, anon, authenticated;
+
+-- The three readers of that balance, each patched by anchor so a drifted body
+-- fails loudly instead of quietly keeping the old sum.
+DO $cash_fare$
+DECLARE
+  v_def text;
+  -- 423: the balance check in request_withdrawal.
+  v_a1 constant text := $q$  SELECT COALESCE(SUM(amount), 0) INTO v_balance FROM public.driver_earnings WHERE driver_id = p_driver_id;$q$;
+  v_r1 constant text := $q$  -- 749: the cash fare the captain already collected is not withdrawable
+  -- (_driver_withdrawable_balance). The withdrawal debits still count.
+  v_balance := public._driver_withdrawable_balance(p_driver_id);$q$;
+  -- 601: the cached counter, recomputed from the ledger when a request is rejected.
+  v_a2 constant text := $q$       SET earnings_balance = (SELECT COALESCE(SUM(amount), 0)
+                                 FROM public.driver_earnings
+                                WHERE driver_id = v_req.driver_id)$q$;
+  v_r2 constant text := $q$       SET earnings_balance = public._driver_withdrawable_balance(v_req.driver_id)$q$;
+  -- 231: the balance the captain sees in his wallet.
+  v_a3 constant text := $q$  -- Ledger truth: full driver_earnings sum, not drivers.earnings_balance.
+  SELECT COALESCE(SUM(amount), 0) INTO v_balance
+  FROM driver_earnings WHERE driver_id = p_driver_id;$q$;
+  v_r3 constant text := $q$  -- Ledger truth, with the cash fare left out: it is already in the
+  -- captain's hand (749, _driver_withdrawable_balance), not drivers.earnings_balance.
+  v_balance := public._driver_withdrawable_balance(p_driver_id);$q$;
+BEGIN
+  v_def := pg_get_functiondef('public.request_withdrawal(uuid,double precision,text,text)'::regprocedure);
+  IF position('_driver_withdrawable_balance' in v_def) = 0 THEN
+    IF (length(v_def) - length(replace(v_def, v_a1, ''))) / length(v_a1) <> 1 THEN
+      RAISE EXCEPTION '749: request_withdrawal balance anchor not found exactly once (body drifted)';
+    END IF;
+    EXECUTE replace(v_def, v_a1, v_r1);
+  END IF;
+
+  v_def := pg_get_functiondef('public.admin_review_withdrawal(uuid,boolean,text)'::regprocedure);
+  IF position('_driver_withdrawable_balance' in v_def) = 0 THEN
+    IF (length(v_def) - length(replace(v_def, v_a2, ''))) / length(v_a2) <> 1 THEN
+      RAISE EXCEPTION '749: the rejection recompute anchor not found exactly once (body drifted)';
+    END IF;
+    EXECUTE replace(v_def, v_a2, v_r2);
+  END IF;
+
+  v_def := pg_get_functiondef('public.get_driver_wallet_detail(uuid)'::regprocedure);
+  IF position('_driver_withdrawable_balance' in v_def) = 0 THEN
+    IF (length(v_def) - length(replace(v_def, v_a3, ''))) / length(v_a3) <> 1 THEN
+      RAISE EXCEPTION '749: get_driver_wallet_detail balance anchor not found exactly once (body drifted)';
+    END IF;
+    EXECUTE replace(v_def, v_a3, v_r3);
+  END IF;
+
+  IF position('_driver_withdrawable_balance' in
+              pg_get_functiondef('public.request_withdrawal(uuid,double precision,text,text)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '749 postcheck: request_withdrawal still counts the cash fare as withdrawable';
+  END IF;
+  IF position('_driver_withdrawable_balance' in
+              pg_get_functiondef('public.admin_review_withdrawal(uuid,boolean,text)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '749 postcheck: the rejection recompute still uses the unfiltered sum';
+  END IF;
+  IF position('_driver_withdrawable_balance' in
+              pg_get_functiondef('public.get_driver_wallet_detail(uuid)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '749 postcheck: the wallet detail still counts the cash fare as withdrawable';
+  END IF;
+END
+$cash_fare$;

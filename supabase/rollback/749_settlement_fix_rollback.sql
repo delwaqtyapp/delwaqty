@@ -153,6 +153,8 @@ DECLARE
     'merchant_create_remittance_token',
     'captain_confirm_remittance_qr',
     'merchant_stop_remittance',
+    -- The cash fare is not withdrawable (read-side filter, added with the fix)
+    '_driver_withdrawable_balance',
     -- Captain commission account (§4e)
     '_dwallet_limits',
     '_driver_lock_state',

@@ -35,7 +35,7 @@
 --   * NO shop-QR cases (dropped in v10). NO merchants.remittance_window_hours
 --     case (the column was never added; §4a fixed 3h platform constant).
 BEGIN;
-SELECT plan(38);
+SELECT plan(40);
 SELECT lives_ok($setup$
 DO $do$
 DECLARE
@@ -4209,6 +4209,111 @@ BEGIN
   END IF;
 END $do$;
 $s_tips$, '§4e-tips: the payer is the order customer or the merchant owner, once per source, never a commission');
+
+-- §4g: the cash fare is already in the captain's hand, so it is not withdrawable.
+SELECT lives_ok($s_cash_fare$
+DO $do$
+DECLARE du uuid := gen_random_uuid(); cu uuid := gen_random_uuid();
+  d1 uuid := gen_random_uuid(); d2 uuid := gen_random_uuid();
+  oc uuid := gen_random_uuid(); ow uuid := gen_random_uuid(); ow2 uuid := gen_random_uuid();
+  v numeric; v_sum numeric;
+BEGIN
+  INSERT INTO auth.users(id,email) SELECT z, z::text||'@example.invalid' FROM unnest(ARRAY[du,cu]) z;
+  INSERT INTO public.users(id,email,full_name,phone,role)
+  SELECT z, z::text||'@example.invalid', '749 fare ' || left(z::text,4), '+2010000074' || left(z::text,1), 'customer'
+    FROM unnest(ARRAY[du,cu]) z ON CONFLICT(id) DO NOTHING;
+  INSERT INTO public.drivers(id,user_id,full_name,is_active,is_verified,verification_status)
+  VALUES (d1,du,'749 fare captain',true,true,'verified'),
+         (d2,du,'749 prepaid captain',true,true,'verified');
+  INSERT INTO public.orders(id,user_id,payment_method,status,subtotal,total_amount,delivery_fee)
+  VALUES (oc, cu, 'cash',   'delivered', 90, 105, 15),
+         (ow, cu, 'wallet', 'delivered', 90, 105, 15),
+         (ow2,cu, 'wallet', 'delivered', 90, 105, 15);
+  INSERT INTO public.driver_earnings(driver_id, order_id, type, amount, currency, description)
+  VALUES (d1, oc,  'trip', 15.00, 'EGP', 'Order delivery fee 15.00'),
+         (d1, ow,  'trip', 15.00, 'EGP', 'Order delivery fee 15.00'),
+         (d2, ow2, 'trip', 30.00, 'EGP', 'Order delivery fee 30.00');
+  INSERT INTO public.driver_earnings(driver_id, type, amount, description)
+  VALUES (d1, 'withdrawal', -10.00, 'Withdrawal request'),
+         (d2, 'withdrawal', -20.00, 'Withdrawal request');
+
+  SELECT COALESCE(SUM(amount),0) INTO v_sum FROM public.driver_earnings WHERE driver_id = d1;
+  IF v_sum <> 20.00 THEN
+    RAISE EXCEPTION '4g: the earnings record lost a trip row: sum is %', v_sum;
+  END IF;
+  v := public._driver_withdrawable_balance(d1);
+  IF v <> 5.00 THEN
+    RAISE EXCEPTION '4g: withdrawable balance is %, expected 5.00', v;
+  END IF;
+
+  PERFORM set_config('request.jwt.claim.sub', du::text, true);
+  PERFORM set_config('role','authenticated',true);
+  v := (public.get_driver_wallet_detail(d1)->>'balance')::numeric;
+  PERFORM set_config('role','none',true);
+  IF v <> 5.00 THEN
+    RAISE EXCEPTION '4g: the wallet detail says %, expected 5.00', v;
+  END IF;
+
+  PERFORM set_config('request.jwt.claim.sub', du::text, true);
+  PERFORM set_config('role','authenticated',true);
+  IF (public.request_withdrawal(d1, 6, 'bank', NULL)->>'reason') IS DISTINCT FROM 'insufficient_balance' THEN
+    RAISE EXCEPTION '4g: a 6.00 withdrawal against 5.00 withdrawable was not refused';
+  END IF;
+  PERFORM set_config('role','none',true);
+
+  v := public._driver_withdrawable_balance(d2);
+  IF v <> 10.00 THEN
+    RAISE EXCEPTION '4g: the prepaid captain balance is %, expected 10.00', v;
+  END IF;
+END $do$;
+$s_cash_fare$, '4g: a cash delivery leaves the withdrawable balance unchanged while the record keeps the trip');
+
+SELECT lives_ok($s_withdrawn$
+DO $do$
+DECLARE du uuid := gen_random_uuid(); cu uuid := gen_random_uuid();
+  d1 uuid := gen_random_uuid(); oc uuid := gen_random_uuid(); ow uuid := gen_random_uuid();
+  v jsonb; v_bal numeric; v_cached numeric;
+BEGIN
+  INSERT INTO auth.users(id,email) SELECT z, z::text||'@example.invalid' FROM unnest(ARRAY[du,cu]) z;
+  INSERT INTO public.users(id,email,full_name,phone,role)
+  SELECT z, z::text||'@example.invalid', '749 wd ' || left(z::text,4), '+2010000075' || left(z::text,1), 'customer'
+    FROM unnest(ARRAY[du,cu]) z ON CONFLICT(id) DO NOTHING;
+  INSERT INTO public.drivers(id,user_id,full_name,is_active,is_verified,verification_status)
+  VALUES (d1,du,'749 withdrawn captain',true,true,'verified');
+  INSERT INTO public.orders(id,user_id,payment_method,status,subtotal,total_amount,delivery_fee)
+  VALUES (oc, cu, 'cash',   'delivered', 90, 105, 15),
+         (ow, cu, 'wallet', 'delivered', 90, 105, 15);
+  INSERT INTO public.driver_earnings(driver_id, order_id, type, amount, currency, description)
+  VALUES (d1, oc, 'trip', 15.00, 'EGP', 'Order delivery fee 15.00'),
+         (d1, ow, 'trip', 15.00, 'EGP', 'Order delivery fee 15.00');
+
+  PERFORM set_config('request.jwt.claim.sub', du::text, true);
+  PERFORM set_config('role','authenticated',true);
+  v := public.request_withdrawal(d1, 15, 'bank', NULL);
+  PERFORM set_config('role','none',true);
+  IF NOT COALESCE((v->>'success')::boolean, false) THEN
+    RAISE EXCEPTION '4g: a 15.00 withdrawal against 15.00 withdrawable was refused: %', v::text;
+  END IF;
+
+  v_bal := public._driver_withdrawable_balance(d1);
+  IF v_bal <> 0 THEN
+    RAISE EXCEPTION '4g: after withdrawing the non-cash half the balance is %, expected 0', v_bal;
+  END IF;
+  SELECT COALESCE(earnings_balance, -1) INTO v_cached FROM public.drivers WHERE id = d1;
+  IF v_cached <> 0 THEN
+    RAISE EXCEPTION '4g: the cached earnings_balance is %, expected 0', v_cached;
+  END IF;
+
+  IF position('_driver_withdrawable_balance' in
+              pg_get_functiondef('public.request_withdrawal(uuid,double precision,text,text)'::regprocedure)) = 0
+     OR position('_driver_withdrawable_balance' in
+              pg_get_functiondef('public.admin_review_withdrawal(uuid,boolean,text)'::regprocedure)) = 0
+     OR position('_driver_withdrawable_balance' in
+              pg_get_functiondef('public.get_driver_wallet_detail(uuid)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '4g: a reader of the balance still uses the unfiltered sum';
+  END IF;
+END $do$;
+$s_withdrawn$, '4g: a captain who withdrew his non-cash balance is unaffected, and every reader uses one expression');
 
 SELECT * FROM finish();
 ROLLBACK;

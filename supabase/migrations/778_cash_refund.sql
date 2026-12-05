@@ -1,4 +1,4 @@
--- 776 — a cash order can be refunded, and the money comes from the merchant.
+-- 778 — a cash order can be refunded, and the money comes from the merchant.
 --
 -- Today request_refund refuses a cash order: payment_status is 'pending' until
 -- the captain's cash is remitted, so the main payment method in the country has
@@ -33,7 +33,9 @@
 --   * the statement shows the refund as its own negative line and a reversed
 --     commission as reversed.
 --
--- Stacks on 772 (the coupon-aware goods base). No top-level BEGIN/COMMIT.
+-- Applies after 777: 778 owns the final merchant_statement, the five-argument
+-- signature 777 introduced plus the refund line, the reversed commission and the
+-- goods-cash side below. No top-level BEGIN/COMMIT.
 
 -- ─── 1. settings and the negative-balance floor ───────────────────────────
 ALTER TABLE public.platform_settings
@@ -599,18 +601,18 @@ $cron$;
 DO $post$
 BEGIN
   IF to_regprocedure('public.merchant_review_refund(uuid,boolean,text,numeric)') IS NULL THEN
-    RAISE EXCEPTION '776 postcheck: merchant_review_refund is missing';
+    RAISE EXCEPTION '778 postcheck: merchant_review_refund is missing';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'public.merchant_cash_balances'::regclass
                    AND contype = 'c' AND pg_get_constraintdef(oid) LIKE '%owed >= %') THEN
-    RAISE EXCEPTION '776 postcheck: merchant_cash_balances.owed is missing';
+    RAISE EXCEPTION '778 postcheck: merchant_cash_balances.owed is missing';
   END IF;
   IF EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'public.merchant_cash_balances'::regclass
                AND contype = 'c' AND pg_get_constraintdef(oid) LIKE '%balance >= 0%') THEN
-    RAISE EXCEPTION '776 postcheck: the balance >= 0 check is still there';
+    RAISE EXCEPTION '778 postcheck: the balance >= 0 check is still there';
   END IF;
   IF position('paid down' in pg_get_functiondef('public._merchant_cash_credit(uuid,numeric,uuid,text,text,uuid)'::regprocedure)) = 0 THEN
-    RAISE EXCEPTION '776 postcheck: _merchant_cash_credit does not pay owed down';
+    RAISE EXCEPTION '778 postcheck: _merchant_cash_credit does not pay owed down';
   END IF;
 END
 $post$;
@@ -642,12 +644,18 @@ $function$;
 REVOKE ALL ON FUNCTION public.admin_platform_refund_losses(date, date) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.admin_platform_refund_losses(date, date) TO authenticated;
 
--- ─── 15. the statement shows the refund and the reversal ──────────────────
--- Owner point 4: a refund is its own line and a negative, a reversed
--- commission reads as reversed instead of as an order with no commission, and
--- the goods-cash ledger is in the statement so a merchant can reconcile it
--- against their own order book.
-CREATE OR REPLACE FUNCTION public.merchant_statement(p_merchant_id uuid, p_from date, p_to date)
+-- ─── 15. the statement: 777's paging plus the refund, the reversal and the
+--         goods-cash side ─────────────────────────────────────────────────
+-- 777 introduced merchant_statement(merchant, from, to, limit, offset) with a
+-- page object. 778 owns the final body: this is the only definition a database
+-- ends up with when both migrations have run, and it keeps both halves. A
+-- refund is its own negative line, a reversed commission reads as reversed
+-- instead of as an order with no commission, and the goods-cash ledger is in
+-- the statement so a merchant can reconcile it against their own order book.
+DROP FUNCTION IF EXISTS public.merchant_statement(uuid, date, date);
+
+CREATE OR REPLACE FUNCTION public.merchant_statement(
+  p_merchant_id uuid, p_from date, p_to date, p_limit integer DEFAULT 200, p_offset integer DEFAULT 0)
  RETURNS jsonb
  LANGUAGE plpgsql
  STABLE
@@ -665,6 +673,9 @@ DECLARE
   v_cash jsonb;
   v_cash_bal numeric;
   v_cash_owed numeric;
+  v_limit integer;
+  v_offset integer;
+  v_total integer;
 BEGIN
   IF v_uid IS NULL THEN RAISE EXCEPTION 'UNAUTHENTICATED' USING ERRCODE = '28000'; END IF;
   IF p_from IS NULL OR p_to IS NULL OR p_to < p_from OR p_to - p_from > 366 THEN
@@ -675,9 +686,14 @@ BEGIN
               AND public._admin_write_scope(public._merchant_region_id(p_merchant_id)))) THEN
     RAISE EXCEPTION 'FORBIDDEN';
   END IF;
+  v_limit := least(greatest(COALESCE(p_limit, 200), 1), 500);
+  v_offset := greatest(COALESCE(p_offset, 0), 0);
   v_from := p_from::timestamp AT TIME ZONE 'Africa/Cairo';
   v_to := (p_to + 1)::timestamp AT TIME ZONE 'Africa/Cairo';
 
+  -- The latest commission row, reversed or not, so a reversed charge shows as
+  -- reversed on its own order line. The totals below leave reversed rows out of
+  -- commission and net and report them in commission_reversed instead.
   WITH base AS (
     SELECT o.id, o.created_at, o.payment_method, o.payment_status,
            COALESCE(c.gross_amount, o.subtotal, 0) AS goods, COALESCE(o.delivery_fee, 0) AS delivery_fee,
@@ -694,6 +710,8 @@ BEGIN
      WHERE o.merchant_id = p_merchant_id AND o.status = 'delivered'
        AND o.created_at >= v_from AND o.created_at < v_to
   )
+  -- Totals are over the whole range, never over the page, so a paged read
+  -- cannot change a total.
   SELECT COALESCE((SELECT jsonb_agg(jsonb_build_object(
                      'order_id', b.id, 'date', b.created_at, 'payment_method', b.payment_method,
                      'goods', b.goods, 'delivery_fee', b.delivery_fee,
@@ -702,7 +720,7 @@ BEGIN
                      'refunded', b.refunded,
                      'refund', CASE WHEN b.refunded_amount > 0 THEN -b.refunded_amount ELSE 0 END)
                      ORDER BY b.created_at, b.id)
-                     FROM (SELECT * FROM base ORDER BY created_at, id LIMIT 2000) b), '[]'::jsonb),
+                     FROM (SELECT * FROM base ORDER BY created_at, id LIMIT v_limit OFFSET v_offset) b), '[]'::jsonb),
          jsonb_build_object('orders', (SELECT count(*) FROM base WHERE NOT refunded),
                             'goods', (SELECT COALESCE(sum(goods), 0) FROM base WHERE NOT refunded),
                             'delivery_fee', (SELECT COALESCE(sum(delivery_fee), 0) FROM base WHERE NOT refunded),
@@ -719,8 +737,9 @@ BEGIN
                             'net_after_refunds', (SELECT COALESCE(sum(net_amount), 0) FROM base
                                                    WHERE NOT refunded AND COALESCE(commission_status, '') <> 'reversed')
                                                  - (SELECT COALESCE(sum(refunded_amount), 0) FROM base),
-                            'truncated', (SELECT count(*) > 2000 FROM base))
-    INTO v_rows, v_tot;
+                            'truncated', (SELECT count(*) > v_offset + v_limit FROM base)),
+         (SELECT count(*) FROM base)
+    INTO v_rows, v_tot, v_total;
 
   SELECT COALESCE(jsonb_agg(jsonb_build_object('id', r.id, 'amount', r.amount, 'status', r.status, 'created_at', r.created_at)
                             ORDER BY r.created_at), '[]'::jsonb)
@@ -743,22 +762,35 @@ BEGIN
 
   RETURN jsonb_build_object('merchant_id', p_merchant_id, 'from', p_from, 'to', p_to, 'currency', 'EGP',
                             'kind', 'sales_report', 'orders', v_rows, 'totals', v_tot,
+                            'page', jsonb_build_object(
+                              'limit', v_limit, 'offset', v_offset,
+                              'returned', COALESCE(jsonb_array_length(v_rows), 0),
+                              'total', COALESCE(v_total, 0),
+                              'has_more', COALESCE(v_total, 0) > v_offset + v_limit,
+                              'next_offset', CASE WHEN COALESCE(v_total, 0) > v_offset + v_limit
+                                                  THEN v_offset + v_limit ELSE NULL END),
                             'payout_requests', v_pay, 'ledger_entries', v_led,
                             'cash_entries', v_cash,
                             'cash_balance', COALESCE(v_cash_bal, 0),
                             'cash_owed', COALESCE(v_cash_owed, 0));
 END;
 $function$;
-REVOKE ALL ON FUNCTION public.merchant_statement(uuid, date, date) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.merchant_statement(uuid, date, date) TO authenticated;
+REVOKE ALL ON FUNCTION public.merchant_statement(uuid, date, date, integer, integer) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.merchant_statement(uuid, date, date, integer, integer) TO authenticated;
 
-DO $post2$
+DO $post_statement$
 BEGIN
-  IF position('cash_owed' in pg_get_functiondef('public.merchant_statement(uuid,date,date)'::regprocedure)) = 0 THEN
-    RAISE EXCEPTION '776 postcheck: merchant_statement does not carry the cash side';
+  IF position('cash_owed' in pg_get_functiondef('public.merchant_statement(uuid,date,date,integer,integer)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '778 postcheck: merchant_statement does not carry the cash side';
   END IF;
-  IF position('commission_reversed' in pg_get_functiondef('public.merchant_statement(uuid,date,date)'::regprocedure)) = 0 THEN
-    RAISE EXCEPTION '776 postcheck: merchant_statement hides reversed commission';
+  IF position('commission_reversed' in pg_get_functiondef('public.merchant_statement(uuid,date,date,integer,integer)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '778 postcheck: merchant_statement hides reversed commission';
+  END IF;
+  IF position('next_offset' in pg_get_functiondef('public.merchant_statement(uuid,date,date,integer,integer)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '778 postcheck: merchant_statement lost 777''s paging';
+  END IF;
+  IF to_regprocedure('public.merchant_statement(uuid,date,date)') IS NOT NULL THEN
+    RAISE EXCEPTION '778 postcheck: the 3-argument statement still exists and would make calls ambiguous';
   END IF;
 END
-$post2$;
+$post_statement$;

@@ -7001,25 +7001,35 @@ class AppLocalizationsAr extends AppLocalizations {
   String get confirmDeleteMerchant =>
       'حذف المتجر سيحذف كل منتجاته وتقييماته نهائيًا. متابعة؟';
 
+  @override
   String get demoShop => 'متجر تجريبي';
 
+  @override
   String get markDemoShop => 'تعليم كمتجر تجريبي';
 
+  @override
   String get unmarkDemoShop => 'إلغاء التعليم كمتجر تجريبي';
 
+  @override
   String get purgeDemoShop => 'حذف المتجر التجريبي نهائيًا';
 
+  @override
   String get purgeDemoShopConfirm =>
       'سيؤدي هذا إلى حذف المتجر نهائيًا وكل ما تحته: المنتجات والطلبات والرحلات والتقييمات والمدفوعات وقيود الحسابات. لا يمكن التراجع عن هذا. اكتب اسم المتجر بالأسفل للتأكيد.';
 
+  @override
   String get purgeDemoShopTypeName => 'اكتب اسم المتجر';
 
+  @override
   String get demoShopPurged => 'تم حذف المتجر التجريبي نهائيًا';
 
+  @override
   String get demoShopPurgeFailed => 'تعذّر حذف المتجر التجريبي';
 
+  @override
   String get demoShopMarked => 'تم التعليم كمتجر تجريبي';
 
+  @override
   String get demoShopUnmarked => 'تم إلغاء التعليم كمتجر تجريبي';
 
   @override
@@ -8449,6 +8459,37 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get posErrInvalidQty => 'الكمية غير صالحة لأحد الأصناف';
+
+  @override
+  String get posErrMerchantSuspended =>
+      'المتجر موقوف — البيع متوقف. تواصل مع الإدارة.';
+
+  @override
+  String get posErrMerchantAccountSuspended =>
+      'حساب صاحب المتجر موقوف — البيع متوقف. تواصل مع الإدارة.';
+
+  @override
+  String get posErrLicenseRequired =>
+      'اشتراك الكاشير منتهي أو غير موجود — جدد الاشتراك عشان تكمّل بيع.';
+
+  @override
+  String get posCashReceived => 'المبلغ المستلم (كاش)';
+
+  @override
+  String get posChangeDue => 'الباقي للعميل';
+
+  @override
+  String get posTenderedShort => 'المبلغ المستلم أقل من الإجمالي';
+
+  @override
+  String get posErrTenderedShort => 'المبلغ المستلم أقل من إجمالي البيع';
+
+  @override
+  String get posTransferRef => 'رقم العملية (التحويل)';
+
+  @override
+  String get posErrTransferRef =>
+      'اكتب رقم العملية (من 6 لـ 64 حرف) عشان نعرف نطابق التحويل';
 
   @override
   String get posScanBarcode => 'مسح الباركود';
@@ -11987,4 +12028,110 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get notAcceptingDeliveries => 'لا تقبل التوصيلات الجديدة';
+
+  @override
+  String get driverApplicationTitle => 'طلب انضمام الكابتن';
+
+  @override
+  String get plateOnRegistration => 'اللوحة على رخصة السيارة';
+
+  @override
+  String get plateOnProfile => 'اللوحة على البروفايل';
+
+  @override
+  String get plateMismatch =>
+      'اللوحة اللي على البروفايل مش مطابقة للوحة اللي في صورة الرخصة';
+
+  @override
+  String get duplicateIdentityBanner => 'يمكن يكون كابتن مكرر';
+
+  @override
+  String get duplicatePhoneMatches => 'في كابتن تاني بنفس رقم الموبايل';
+
+  @override
+  String get duplicateNationalIdMatches => 'في كابتن تاني بنفس رقم البطاقة';
+
+  @override
+  String get identityReviewTitle => 'مراجعة البطاقة';
+
+  @override
+  String get nationalIdHint => '14 رقم من صورة البطاقة';
+
+  @override
+  String get nationalIdInvalid => 'رقم البطاقة لازم يكون 14 رقم';
+
+  @override
+  String get nationalIdRequired => 'سجّل رقم البطاقة قبل الموافقة';
+
+  @override
+  String get identityDocumentMissing => 'مفيش صورة بطاقة على الملف';
+
+  @override
+  String get duplicateNationalId => 'رقم البطاقة ده مسجّل لكابتن تاني';
+
+  @override
+  String get duplicateIdentity => 'في كابتن تاني بنفس الموبايل أو رقم البطاقة';
+
+  @override
+  String get identityOnFile => 'صورة البطاقة';
+
+  @override
+  String get identityGraceUntil => 'مهلة البطاقة لحد';
+
+  @override
+  String get identitySuspended => 'الطلبات الجديدة واقفة لحد ما البطاقة تتقبل';
+
+  @override
+  String get backgroundCheckTitle => 'الفحص الجنائي';
+
+  @override
+  String get backgroundCheckNotChecked => 'لم يتم الفحص';
+
+  @override
+  String get backgroundCheckInProgress => 'جاري الفحص';
+
+  @override
+  String get backgroundCheckClean => 'تم الفحص - سليم';
+
+  @override
+  String get backgroundCheckNotClean => 'تم الفحص - غير سليم';
+
+  @override
+  String get backgroundCheckRecord => 'تسجيل نتيجة الفحص';
+
+  @override
+  String get backgroundCheckStatus => 'النتيجة';
+
+  @override
+  String get backgroundCheckNote => 'ملاحظة';
+
+  @override
+  String get backgroundNoteMissing => 'ملاحظة الفحص مطلوبة';
+
+  @override
+  String get rejectReasonMissing => 'لازم تكتب سبب الرفض';
+
+  @override
+  String get insuranceExpires => 'ينتهي';
+
+  @override
+  String get insuranceExpired => 'التأمين منتهي';
+
+  @override
+  String get readyToApproveHint => 'الطلب ناقصه مستندات مطلوبة';
+
+  @override
+  String get activeVehicleRequired => 'لازم عربية نشطة';
+
+  @override
+  String get driverNotFound => 'الكابتن مش موجود';
+
+  @override
+  String get noPermission => 'مالكش صلاحية تعمل كده';
+
+  @override
+  String get backgroundStatusInvalid => 'اختار نتيجة فحص صحيحة';
+
+  @override
+  String get notRecorded => 'غير مسجل';
 }

@@ -16112,6 +16112,60 @@ abstract class AppLocalizations {
   /// **'Invalid quantity for one of the items'**
   String get posErrInvalidQty;
 
+  /// POS: posErrMerchantSuspended
+  ///
+  /// In en, this message translates to:
+  /// **'This shop is suspended — selling is stopped. Contact support.'**
+  String get posErrMerchantSuspended;
+
+  /// POS: posErrMerchantAccountSuspended
+  ///
+  /// In en, this message translates to:
+  /// **'The shop owner\'s account is suspended — selling is stopped. Contact support.'**
+  String get posErrMerchantAccountSuspended;
+
+  /// POS: posErrLicenseRequired
+  ///
+  /// In en, this message translates to:
+  /// **'The cashier subscription is missing or expired — renew it to keep selling.'**
+  String get posErrLicenseRequired;
+
+  /// POS: posCashReceived
+  ///
+  /// In en, this message translates to:
+  /// **'Amount received (cash)'**
+  String get posCashReceived;
+
+  /// POS: posChangeDue
+  ///
+  /// In en, this message translates to:
+  /// **'Change due'**
+  String get posChangeDue;
+
+  /// POS: posTenderedShort
+  ///
+  /// In en, this message translates to:
+  /// **'The amount received is less than the total'**
+  String get posTenderedShort;
+
+  /// POS: posErrTenderedShort
+  ///
+  /// In en, this message translates to:
+  /// **'The amount received is less than the sale total'**
+  String get posErrTenderedShort;
+
+  /// POS: posTransferRef
+  ///
+  /// In en, this message translates to:
+  /// **'Transfer reference'**
+  String get posTransferRef;
+
+  /// POS: posErrTransferRef
+  ///
+  /// In en, this message translates to:
+  /// **'Enter the transfer reference (6 to 64 characters) so the transfer can be matched'**
+  String get posErrTransferRef;
+
   /// POS: posScanBarcode
   ///
   /// In en, this message translates to:
@@ -22461,8 +22515,218 @@ abstract class AppLocalizations {
   /// No description provided for @notAcceptingDeliveries.
   ///
   /// In en, this message translates to:
-  /// **'You don't accept new deliveries'**
+  /// **'You don\'t accept new deliveries'**
   String get notAcceptingDeliveries;
+
+  /// No description provided for @driverApplicationTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Driver application'**
+  String get driverApplicationTitle;
+
+  /// No description provided for @plateOnRegistration.
+  ///
+  /// In en, this message translates to:
+  /// **'Plate on the registration'**
+  String get plateOnRegistration;
+
+  /// No description provided for @plateOnProfile.
+  ///
+  /// In en, this message translates to:
+  /// **'Plate on the profile'**
+  String get plateOnProfile;
+
+  /// No description provided for @plateMismatch.
+  ///
+  /// In en, this message translates to:
+  /// **'The plate on the profile does not match the registration photo'**
+  String get plateMismatch;
+
+  /// No description provided for @duplicateIdentityBanner.
+  ///
+  /// In en, this message translates to:
+  /// **'Possible duplicate captain'**
+  String get duplicateIdentityBanner;
+
+  /// No description provided for @duplicatePhoneMatches.
+  ///
+  /// In en, this message translates to:
+  /// **'Another captain has the same phone number'**
+  String get duplicatePhoneMatches;
+
+  /// No description provided for @duplicateNationalIdMatches.
+  ///
+  /// In en, this message translates to:
+  /// **'Another captain has the same national ID'**
+  String get duplicateNationalIdMatches;
+
+  /// No description provided for @identityReviewTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Review identity'**
+  String get identityReviewTitle;
+
+  /// No description provided for @nationalIdHint.
+  ///
+  /// In en, this message translates to:
+  /// **'14 digits, typed from the photo'**
+  String get nationalIdHint;
+
+  /// No description provided for @nationalIdInvalid.
+  ///
+  /// In en, this message translates to:
+  /// **'The national ID must be 14 digits'**
+  String get nationalIdInvalid;
+
+  /// No description provided for @nationalIdRequired.
+  ///
+  /// In en, this message translates to:
+  /// **'Record the national ID number before approving'**
+  String get nationalIdRequired;
+
+  /// No description provided for @identityDocumentMissing.
+  ///
+  /// In en, this message translates to:
+  /// **'No identity document on file'**
+  String get identityDocumentMissing;
+
+  /// No description provided for @duplicateNationalId.
+  ///
+  /// In en, this message translates to:
+  /// **'This national ID already belongs to another captain'**
+  String get duplicateNationalId;
+
+  /// No description provided for @duplicateIdentity.
+  ///
+  /// In en, this message translates to:
+  /// **'Another captain already has this phone or national ID'**
+  String get duplicateIdentity;
+
+  /// No description provided for @identityOnFile.
+  ///
+  /// In en, this message translates to:
+  /// **'Identity document'**
+  String get identityOnFile;
+
+  /// No description provided for @identityGraceUntil.
+  ///
+  /// In en, this message translates to:
+  /// **'Identity grace until'**
+  String get identityGraceUntil;
+
+  /// No description provided for @identitySuspended.
+  ///
+  /// In en, this message translates to:
+  /// **'New offers are stopped until the identity is approved'**
+  String get identitySuspended;
+
+  /// No description provided for @backgroundCheckTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Background check'**
+  String get backgroundCheckTitle;
+
+  /// No description provided for @backgroundCheckNotChecked.
+  ///
+  /// In en, this message translates to:
+  /// **'Not checked'**
+  String get backgroundCheckNotChecked;
+
+  /// No description provided for @backgroundCheckInProgress.
+  ///
+  /// In en, this message translates to:
+  /// **'In progress'**
+  String get backgroundCheckInProgress;
+
+  /// No description provided for @backgroundCheckClean.
+  ///
+  /// In en, this message translates to:
+  /// **'Checked - clear'**
+  String get backgroundCheckClean;
+
+  /// No description provided for @backgroundCheckNotClean.
+  ///
+  /// In en, this message translates to:
+  /// **'Checked - not clear'**
+  String get backgroundCheckNotClean;
+
+  /// No description provided for @backgroundCheckRecord.
+  ///
+  /// In en, this message translates to:
+  /// **'Record background check'**
+  String get backgroundCheckRecord;
+
+  /// No description provided for @backgroundCheckStatus.
+  ///
+  /// In en, this message translates to:
+  /// **'Result'**
+  String get backgroundCheckStatus;
+
+  /// No description provided for @backgroundCheckNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Note'**
+  String get backgroundCheckNote;
+
+  /// No description provided for @backgroundNoteMissing.
+  ///
+  /// In en, this message translates to:
+  /// **'A note is required for a background check'**
+  String get backgroundNoteMissing;
+
+  /// No description provided for @rejectReasonMissing.
+  ///
+  /// In en, this message translates to:
+  /// **'A reason is required to reject'**
+  String get rejectReasonMissing;
+
+  /// No description provided for @insuranceExpires.
+  ///
+  /// In en, this message translates to:
+  /// **'Expires'**
+  String get insuranceExpires;
+
+  /// No description provided for @insuranceExpired.
+  ///
+  /// In en, this message translates to:
+  /// **'Insurance expired'**
+  String get insuranceExpired;
+
+  /// No description provided for @readyToApproveHint.
+  ///
+  /// In en, this message translates to:
+  /// **'The application is missing required documents'**
+  String get readyToApproveHint;
+
+  /// No description provided for @activeVehicleRequired.
+  ///
+  /// In en, this message translates to:
+  /// **'An active vehicle is required'**
+  String get activeVehicleRequired;
+
+  /// No description provided for @driverNotFound.
+  ///
+  /// In en, this message translates to:
+  /// **'Captain not found'**
+  String get driverNotFound;
+
+  /// No description provided for @noPermission.
+  ///
+  /// In en, this message translates to:
+  /// **'You do not have permission for this'**
+  String get noPermission;
+
+  /// No description provided for @backgroundStatusInvalid.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick a valid background check result'**
+  String get backgroundStatusInvalid;
+
+  /// No description provided for @notRecorded.
+  ///
+  /// In en, this message translates to:
+  /// **'Not recorded'**
+  String get notRecorded;
 }
 
 class _AppLocalizationsDelegate

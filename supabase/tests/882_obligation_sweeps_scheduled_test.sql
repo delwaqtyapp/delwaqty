@@ -92,8 +92,16 @@ BEGIN
   ASSERT n=1, '882: the expired settlement hold was left standing';
   SELECT count(*) INTO n FROM public.users WHERE id=usanctioned AND account_status='suspended';
   ASSERT n=1, '882: the settlement sweep lifted an account an active sanction still holds';
-  SELECT count(*) INTO n FROM public.notifications WHERE user_id=usanctioned;
-  ASSERT n=0, '882: an account that is still suspended was told it had been restored, '||n||' notice(s)';
+  SELECT count(*) INTO n FROM public.notifications
+   WHERE user_id=usanctioned AND type='settlement_reactivation';
+  ASSERT n=0, '882: an account that is still suspended was told it had been restored, '||n||' reactivation notice(s)';
+  -- Scoped to the reactivation type on purpose: the real schema writes other notices for a member
+  -- that this fixture does not, so counting every notice for the user fails on a notice that has
+  -- nothing to do with the settlement path. The types actually present are logged so a failure here
+  -- says which one it was.
+  RAISE NOTICE '882 diag: notices for the sanctioned captain: %',
+    COALESCE((SELECT string_agg(type||'/'||COALESCE(title,''), ', ') FROM public.notifications
+               WHERE user_id=usanctioned), 'none');
 
   -- 5. switch on, outside the Cairo hour: the reminders still run, the escalation does not
   cairo_hour := extract(hour FROM (now() AT TIME ZONE 'Africa/Cairo'))::int;

@@ -3581,9 +3581,15 @@ DECLARE
   v_a6 constant text := $q$  v_rate := public.get_commission_rate('driver', NULL, v_driver_uid);$q$;
   v_r6 constant text := $q$  -- 749: the delivery-time row uses the SAME resolver the QR debit uses,
   -- so a governorate or per-captain rate reaches the accounting row too.
-  v_rate := public._resolve_commission_rate('driver', v_driver_uid, public._driver_region(v_driver_uid));
+  -- r.driver_id, not v_driver_uid: _resolve_commission_rate's individual lookup
+  -- keys commission_rates.entity_id on drivers.id, and _driver_region joins
+  -- drivers d ON d.id = p_driver. v_driver_uid is the captain's users.id, so
+  -- passing it made the individual lookup miss, skipped the governorate lookup
+  -- (the region came back NULL) and quietly returned the platform rate — the
+  -- silent fall-through this patch exists to remove, moved one id type away.
+  v_rate := public._resolve_commission_rate('driver', r.driver_id, public._driver_region(r.driver_id));
   IF v_rate IS NULL THEN
-    RAISE EXCEPTION 'COMMISSION_RATE_MISSING driver/% USING ERRCODE = ''P0001''', v_driver_uid;
+    RAISE EXCEPTION 'COMMISSION_RATE_MISSING driver/% USING ERRCODE = ''P0001''', r.driver_id;
   END IF;$q$;
 BEGIN
   v_def := pg_get_functiondef('public._record_delivery_earnings(uuid)'::regprocedure);

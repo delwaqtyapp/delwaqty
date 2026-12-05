@@ -86,9 +86,6 @@ abstract final class AppColors {
   // Core Brand Colors
   // ---------------------------------------------------------------------------
 
-  /// Primary brand color for light theme.
-  static const Color primaryLight = Color(0xFF6750A4);
-
   /// Primary brand color for dark theme.
   static const Color primaryDark = Color(0xFFD0BCFF);
 
@@ -198,26 +195,8 @@ abstract final class AppColors {
   static const Color surfaceContainerHighestDark = Color(0xFF36343B);
 
   // ---------------------------------------------------------------------------
-  // Merchant Type Colors
-  // ---------------------------------------------------------------------------
-
-  /// Color representing food / restaurant merchants.
-  static const Color merchantFood = Color(0xFFE65100);
-
-  /// Color representing grocery merchants.
-  static const Color merchantGrocery = Color(0xFF2E7D32);
-
-  /// Color representing electronics merchants.
-  static const Color merchantElectronics = Color(0xFF512DA8);
-
-  /// Color representing fashion merchants.
-  static const Color merchantFashion = Color(0xFFAD1457);
-
-  /// Color representing furniture merchants.
-  static const Color merchantFurniture = Color(0xFF4E342E);
-
-  // ---------------------------------------------------------------------------
-  // Service Category Colors
+  // Category Colors (merchant + service — one table; the merchant fields
+  // duplicated these exact values and were merged here, Batch 1)
   // ---------------------------------------------------------------------------
 
   /// Color representing the restaurants service.

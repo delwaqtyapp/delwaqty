@@ -2,7 +2,6 @@ import 'package:delwaqty/features/admin/presentation/pages/admin_deliveries_page
 import 'package:delwaqty/l10n/app_localizations_ar.dart';
 import 'package:delwaqty/l10n/app_localizations_en.dart';
 import 'package:delwaqty/services/admin/admin_service.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 // rides.status allows exactly these values; the old menu offered
@@ -18,8 +17,6 @@ const _allowed = [
 ];
 
 void main() {
-  final cs = ColorScheme.fromSeed(seedColor: Colors.blue);
-
   test('every rides status has a localized label, never the raw value', () {
     final en = AppLocalizationsEn();
     final ar = AppLocalizationsAr();

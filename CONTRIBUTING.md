@@ -79,6 +79,16 @@ sprint N: <description>
 - The `Override` type lives in `package:flutter_riverpod/misc.dart`; a test that
   passes `List<Override>` to `ProviderScope` needs that import.
 
+### Widget tests
+
+- Scroll before you assert. A widget below the fold is not built, so
+  `find.text(...)` fails on a button that exists and works. `tester.drag` the
+  scrollable, `pumpAndSettle`, then assert - an action an admin cannot reach is
+  the same as a missing action.
+- Always cover the failure path. A screen that renders nothing when its RPC
+  fails is the failure that actually reaches users, so assert the visible error
+  and the retry control, not just the happy path.
+
 ## Environment Setup
 
 ```bash

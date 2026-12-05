@@ -16112,6 +16112,60 @@ abstract class AppLocalizations {
   /// **'Invalid quantity for one of the items'**
   String get posErrInvalidQty;
 
+  /// POS: posErrMerchantSuspended
+  ///
+  /// In en, this message translates to:
+  /// **'This shop is suspended — selling is stopped. Contact support.'**
+  String get posErrMerchantSuspended;
+
+  /// POS: posErrMerchantAccountSuspended
+  ///
+  /// In en, this message translates to:
+  /// **'The shop owner\'s account is suspended — selling is stopped. Contact support.'**
+  String get posErrMerchantAccountSuspended;
+
+  /// POS: posErrLicenseRequired
+  ///
+  /// In en, this message translates to:
+  /// **'The cashier subscription is missing or expired — renew it to keep selling.'**
+  String get posErrLicenseRequired;
+
+  /// POS: posCashReceived
+  ///
+  /// In en, this message translates to:
+  /// **'Amount received (cash)'**
+  String get posCashReceived;
+
+  /// POS: posChangeDue
+  ///
+  /// In en, this message translates to:
+  /// **'Change due'**
+  String get posChangeDue;
+
+  /// POS: posTenderedShort
+  ///
+  /// In en, this message translates to:
+  /// **'The amount received is less than the total'**
+  String get posTenderedShort;
+
+  /// POS: posErrTenderedShort
+  ///
+  /// In en, this message translates to:
+  /// **'The amount received is less than the sale total'**
+  String get posErrTenderedShort;
+
+  /// POS: posTransferRef
+  ///
+  /// In en, this message translates to:
+  /// **'Transfer reference'**
+  String get posTransferRef;
+
+  /// POS: posErrTransferRef
+  ///
+  /// In en, this message translates to:
+  /// **'Enter the transfer reference (6 to 64 characters) so the transfer can be matched'**
+  String get posErrTransferRef;
+
   /// POS: posScanBarcode
   ///
   /// In en, this message translates to:
@@ -22461,8 +22515,14 @@ abstract class AppLocalizations {
   /// No description provided for @notAcceptingDeliveries.
   ///
   /// In en, this message translates to:
-  /// **'You don't accept new deliveries'**
+  /// **'You don\'t accept new deliveries'**
   String get notAcceptingDeliveries;
+
+  /// No description provided for @noRatingYet.
+  ///
+  /// In en, this message translates to:
+  /// **'No ratings yet'**
+  String get noRatingYet;
 }
 
 class _AppLocalizationsDelegate

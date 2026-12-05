@@ -3766,20 +3766,19 @@ IF EXISTS (SELECT 1 FROM public.notifications
               AND created_at > now() - interval '5 minutes') THEN
   RAISE EXCEPTION '§4e/A25: the merchant notification must not hardcode a rate';
 END IF;
--- 749 fix round (item 2): the captain leg is recorded as a commission row
-IF NOT EXISTS (SELECT 1 FROM public.platform_commissions
-                WHERE reference_type='order_driver' AND reference_id=o
-                  AND member_id=(SELECT user_id FROM public.drivers WHERE id=d1)
-                  AND status='settled'
-                  AND commission_amount = round(220 * commission_rate / 100, 2)) THEN
-  RAISE EXCEPTION '§4e/A25: the captain commission leg must post a platform_commissions order_driver row';
+-- 749 fix round (item 2): the captain's order_driver commission row exists
+-- (written at delivery); the scan must not duplicate or overwrite it.
+IF (SELECT count(*) FROM public.platform_commissions
+     WHERE reference_type='order_driver' AND reference_id=o
+       AND member_id=(SELECT user_id FROM public.drivers WHERE id=d1)) <> 1 THEN
+  RAISE EXCEPTION '§4e/A25: exactly one order_driver commission row must exist for the captain';
 END IF;
 -- 749 fix round (item 6): the captain notification states the amount deducted
 IF NOT EXISTS (SELECT 1 FROM public.notifications n
                 WHERE n.user_id=du AND n.type='remittance_delivered'
                   AND n.body LIKE '%تم خصم عمولة ' ||
-                    (SELECT round(commission_amount,2)::text FROM public.platform_commissions
-                      WHERE reference_type='order_driver' AND reference_id=o) || ' جنيه%') THEN
+                    (SELECT round(-amount,2)::text FROM public.driver_commission_ledger
+                      WHERE driver_id=d1 AND order_id=o AND kind='commission') || ' جنيه%') THEN
   RAISE EXCEPTION '§4e/A25: the captain notification must state the amount deducted';
 END IF;
 IF EXISTS (SELECT 1 FROM public.notifications

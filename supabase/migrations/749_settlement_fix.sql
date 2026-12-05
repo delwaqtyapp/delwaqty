@@ -1593,16 +1593,10 @@ BEGIN
   v_dr := public._resolve_commission_rate('driver', p_driver, public._driver_region(p_driver));
   v_dc := round(p_goods_total * v_dr / 100, 2);
   PERFORM public._dwallet_post(p_driver, 'commission', -v_dc, p_order, 'remittance QR scan', NULL);
-  -- 749 fix round: record the captain leg too. Before this the captain was
-  -- debited but no platform_commissions row existed (the old order_driver row
-  -- left with the 5% leg), so captain commission was invisible to reporting.
-  INSERT INTO public.platform_commissions
-    (member_id, reference_type, reference_id, gross_amount, commission_rate,
-     commission_amount, net_amount, currency, status, fulfilled_at)
-  VALUES ((SELECT user_id FROM public.drivers WHERE id = p_driver),
-          'order_driver', p_order, p_goods_total, v_dr,
-          v_dc, p_goods_total - v_dc, 'EGP', 'settled', now())
-  ON CONFLICT (reference_type, reference_id) DO NOTHING;
+  -- NOTE (749 fix round): the captain's platform_commissions 'order_driver' row is
+  -- written at delivery by _record_delivery_earnings (595, delivery-fee base). It
+  -- is NOT written again here: the scan debit above is on the goods total, which
+  -- differs from that row's base. Which base is right is an owner decision (held).
   -- The direct-payments row, when it exists, is only confirmed (state
   -- machine) — it never gates the money (owner model 12:19).
   IF EXISTS (SELECT 1 FROM public.order_direct_payments WHERE order_id = p_order) THEN

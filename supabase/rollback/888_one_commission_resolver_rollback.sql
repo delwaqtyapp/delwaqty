@@ -37,6 +37,11 @@ BEGIN
   RETURN v_rate;
 END;
 $function$;
+-- 749 revoked this from clients; a recreated function gets PUBLIC EXECUTE by
+-- default, so the revoke has to be repeated or the rollback hands anon and
+-- authenticated a SECURITY DEFINER reader that takes any id and returns that
+-- account's, governorate's or platform's percentage.
+REVOKE ALL ON FUNCTION public._resolve_commission_rate(text, uuid, uuid) FROM PUBLIC, anon, authenticated;
 
 CREATE OR REPLACE FUNCTION public.get_commission_rate(p_account_type text, p_service_category text DEFAULT NULL::text, p_user_id uuid DEFAULT NULL::uuid)
  RETURNS numeric
@@ -130,6 +135,40 @@ BEGIN
 END;
 $function$;
 
+-- ── The POS call sites: put the owner-id call back ─────────────────────────
+-- 888 patched pos_create_sale and cashier_sync_push to pass the merchant row
+-- instead of its owner's user id, because the resolver can no longer pick a
+-- shop for an owner with more than one. Rolling the readers back without
+-- rolling these back leaves the till on the three-argument, commission_rates-
+-- only resolver: an explicit 0% account rule in commission_rules stops applying
+-- at the till while every other path still honours it. Both bodies go back, and
+-- the postcheck below proves it.
+DO $pos$
+DECLARE
+  v_sig text;
+  v_def text;
+  v_n int;
+  v_patched constant text := $q$v_rate := public._resolve_commission_rate('merchant', v_merchant.id, NULL);$q$;
+  v_orig constant text := $q$v_rate := public.get_commission_rate('merchant', v_merchant.type, v_merchant.owner_user_id);$q$;
+BEGIN
+  FOREACH v_sig IN ARRAY ARRAY['pos_create_sale(uuid,jsonb,numeric,text,text,text,text,numeric,text)',
+                               'cashier_sync_push(uuid,jsonb,uuid,text)'] LOOP
+    v_def := pg_get_functiondef(('public.'||v_sig)::regprocedure);
+    IF position(v_orig in v_def) > 0 THEN
+      RAISE NOTICE '888 rollback: % already calls get_commission_rate', v_sig;
+      CONTINUE;
+    END IF;
+    v_n := (length(v_def) - length(replace(v_def, v_patched, ''))) / length(v_patched);
+    IF v_n <> 1 THEN
+      RAISE EXCEPTION '888 rollback: % has % uses of the 888 commission call, expected exactly 1 (body drifted)', v_sig, v_n;
+    END IF;
+    EXECUTE replace(v_def, v_patched, v_orig);
+    IF position(v_orig in pg_get_functiondef(('public.'||v_sig)::regprocedure)) = 0 THEN
+      RAISE EXCEPTION '888 rollback: % still does not call get_commission_rate after the rewrite', v_sig;
+    END IF;
+  END LOOP;
+END $pos$;
+
 DO $check$
 DECLARE
   v_bad text[] := ARRAY[]::text[];
@@ -142,6 +181,20 @@ BEGIN
   END IF;
   IF to_regprocedure('public._commission_rate_resolution(text,uuid,uuid,uuid,text)') IS NOT NULL THEN
     v_bad := array_append(v_bad, 'the resolution function still exists');
+  END IF;
+  -- effective privileges, not just the definition: 749 revoked this from clients
+  IF has_function_privilege('anon', 'public._resolve_commission_rate(text,uuid,uuid)', 'EXECUTE')
+     OR has_function_privilege('authenticated', 'public._resolve_commission_rate(text,uuid,uuid)', 'EXECUTE') THEN
+    v_bad := array_append(v_bad, 'the rolled-back resolver is executable by anon or authenticated');
+  END IF;
+  -- both POS bodies read commission_rules again
+  IF position('public.get_commission_rate(''merchant'', v_merchant.type, v_merchant.owner_user_id)' in
+       pg_get_functiondef('public.pos_create_sale(uuid,jsonb,numeric,text,text,text,text,numeric,text)'::regprocedure)) = 0 THEN
+    v_bad := array_append(v_bad, 'pos_create_sale still bypasses commission_rules after rollback');
+  END IF;
+  IF position('public.get_commission_rate(''merchant'', v_merchant.type, v_merchant.owner_user_id)' in
+       pg_get_functiondef('public.cashier_sync_push(uuid,jsonb,uuid,text)'::regprocedure)) = 0 THEN
+    v_bad := array_append(v_bad, 'cashier_sync_push still bypasses commission_rules after rollback');
   END IF;
   IF array_length(v_bad, 1) > 0 THEN
     RAISE EXCEPTION '888 rollback postcheck: %', array_to_string(v_bad, '; ');

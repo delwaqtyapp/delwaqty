@@ -117,6 +117,11 @@ BEGIN
   INSERT INTO public.users(id,email,role) VALUES (u2,u2::text||'@x.i','merchant') ON CONFLICT(id) DO NOTHING;
   INSERT INTO public.merchants(id,owner_user_id,name,type) VALUES (m2,u2,'596-D','grocery');
   INSERT INTO public.products(id,name,price,merchant_id,stock_quantity) VALUES (pr2,'596 item',5,m2,10);
+  -- 691: pos_create_sale now requires an eligible cashier license; without
+  -- this row the unguarded sale below would raise CASHIER_LICENSE_REQUIRED
+  -- instead of succeeding (mirrors cases C and F).
+  INSERT INTO public.cashier_licenses(merchant_id,license_key,plan,status,grace_days)
+    VALUES (m2,'596-K2','trial','active',7);
   INSERT INTO public.commission_rules(entity_type,entity_key,rate,currency,effective_from,is_active,description)
     VALUES ('account', u2::text, 0, 'EGP', date '2026-01-01', true, '596 test explicit zero');
 

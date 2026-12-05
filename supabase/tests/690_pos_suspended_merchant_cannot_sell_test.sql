@@ -56,6 +56,13 @@ BEGIN
   INSERT INTO public.merchants(id, owner_user_id, name, type, status)
     VALUES (mer, own, '690 test shop', 'restaurant', 'active');
 
+  -- 691: the shop needs an eligible cashier license to sell once 691 is
+  -- applied; without it cases A/D/G would raise CASHIER_LICENSE_REQUIRED
+  -- and abort the run. The suspension cases (B/C/E/H/I/J) still prove the
+  -- suspension gate, which fires before the license gate.
+  INSERT INTO public.cashier_licenses(merchant_id, license_key, plan, status, expires_at)
+    VALUES (mer, '690-license', 'trial', 'active', now() + interval '30 days');
+
   INSERT INTO public.products(id, merchant_id, name, price, stock_quantity, is_available)
     VALUES (prod, mer, '690 test product', 50, 100, true);
 

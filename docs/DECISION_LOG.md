@@ -1,3 +1,9 @@
+<!-- FROZEN ARCHIVE — ADRs 1-168. DO NOT APPEND OR EDIT.
+New decisions go in docs/adr/ADR-NNN.md (one file per ADR, bare-number
+filename). Corrections only by a superseding ADR in docs/adr/, never by
+editing this file. Narrow exception: security redaction of a leaked
+secret, by the security track, logged in the Review Guard log.
+Convention: docs/adr/README.md. -->
 # Architectural Decision Log
 
 This document records significant architectural decisions made during the development of Delwaqty. Each decision includes context, rationale, and consequences.

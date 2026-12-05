@@ -10,7 +10,7 @@
 --       the order is cancelled through cancel_order, the ride follows, and the
 --       audit row records the admin, the reason and what the finalizer did.
 --   R.  admin_reassign_order_delivery: MISSING_REASON, FORBIDDEN without
---       DISPATCH_MANUAL, RIDE_TERMINAL on a completed ride, SAME_DRIVER, and the
+--       ORDER_DISPATCH, RIDE_TERMINAL on a completed ride, SAME_DRIVER, and the
 --       positive path - the ride moves, the order's driver follows through
 --       sync_linked_delivery_order, both captains are notified, audit written.
 --   O.  admin_order_delivery_offers: refused for a non-admin and for an
@@ -113,9 +113,9 @@ BEGIN
   -- Unscoped grants: the region gate under test is _admin_write_scope, not the
   -- grant's own region.
   INSERT INTO public.admin_permission_grants(admin_id,permission,region_id,granted_by) VALUES
-    (ac,'ORDER_VIEW',NULL,o),(ac,'ORDER_CANCEL',NULL,o),(ac,'DISPATCH_MANUAL',NULL,o),
+    (ac,'ORDER_VIEW',NULL,o),(ac,'ORDER_CANCEL',NULL,o),(ac,'ORDER_DISPATCH',NULL,o),
     (av,'ORDER_VIEW',NULL,o),
-    (ar,'ORDER_VIEW',NULL,o),(ar,'ORDER_CANCEL',NULL,o),(ar,'DISPATCH_MANUAL',NULL,o);
+    (ar,'ORDER_VIEW',NULL,o),(ar,'ORDER_CANCEL',NULL,o),(ar,'ORDER_DISPATCH',NULL,o);
   -- _is_active_admin_uid reads admin_management.is_active, so this guard has to
   -- run after that row exists. Above the insert it only proved the fixture's
   -- own ordering; here it proves the admin the negative cases rely on.
@@ -279,7 +279,7 @@ BEGIN
   PERFORM pg_temp.as_user(av);
   v_res := public.admin_reassign_order_delivery(ord3, d2, 'بدون صلاحية');
   IF (v_res ->> 'code') <> 'FORBIDDEN' THEN
-    RAISE EXCEPTION '813 R2: an admin without DISPATCH_MANUAL must be FORBIDDEN, got %', v_res;
+    RAISE EXCEPTION '813 R2: an admin without ORDER_DISPATCH must be FORBIDDEN, got %', v_res;
   END IF;
   PERFORM pg_temp.as_super();
 

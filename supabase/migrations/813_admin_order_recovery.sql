@@ -282,7 +282,7 @@ BEGIN
 
   v_allowed := public._is_owner_uid(v_uid)
     OR (public._admin_write_scope(public._ops_scope_region(public._merchant_region_id(v_order.merchant_id)))
-        AND public.admin_has_permission('DISPATCH_MANUAL'));
+        AND public.admin_has_permission('ORDER_DISPATCH'));  -- must be in _valid_permission(); the legacy DISPATCH_MANUAL code is not, so has_permission() is always false for it
   IF NOT v_allowed THEN
     RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN');
   END IF;

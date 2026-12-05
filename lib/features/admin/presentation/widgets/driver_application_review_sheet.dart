@@ -1,4 +1,6 @@
 import 'package:delwaqty/core/errors/app_error_text.dart';
+import 'package:delwaqty/core/extensions/context_extensions.dart'
+    show TrackedSnackBar;
 import 'package:delwaqty/features/admin/presentation/widgets/private_document_preview.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:flutter/material.dart';
@@ -134,7 +136,7 @@ class _DriverApplicationReviewSheetState
           ? Map<String, dynamic>.from(res)
           : <String, dynamic>{};
       if (map['success'] != true) {
-        messenger.showSnackBar(
+        messenger.showTrackedSnackBar(
           SnackBar(
             content: Text(
               driverApplicationReasonText(l10n, map['reason'] as String?),
@@ -143,12 +145,12 @@ class _DriverApplicationReviewSheetState
         );
         return;
       }
-      messenger.showSnackBar(SnackBar(content: Text(successText)));
+      messenger.showTrackedSnackBar(SnackBar(content: Text(successText)));
       await _load();
       widget.onChanged?.call();
     } catch (e) {
       if (mounted) {
-        messenger.showSnackBar(
+        messenger.showTrackedSnackBar(
           SnackBar(content: Text(appErrorText(context, e))),
         );
       }

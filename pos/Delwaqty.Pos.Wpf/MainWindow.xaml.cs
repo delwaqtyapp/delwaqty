@@ -450,6 +450,15 @@ namespace Delwaqty.Pos.Wpf
             // BEFORE anything is committed.
             if (!await EnsureSellingAllowedAsync()) return;
 
+            // The drawer opens by itself for the first sale of the day. A sale must
+            // never wait for a cash count (fail-open), but a sale rung outside a shift
+            // is invisible to reconciliation: cashier_daily_close sums only the sales
+            // carrying that shift id, so a shop that forgot to open one reconciled
+            // nothing and was never told. Opening here, after the dialog confirmed and
+            // before the commit, means a cancelled sale leaves no empty shift behind.
+            EnsureShiftForSale();
+            _sale.ShiftId = _serverShiftId ?? _currentShiftId;
+
             // A brand-new customer from the payment dialog gets a stable
             // client id (the op id); the sale already references it (#118).
             if (dlg.NewCustomer != null)
@@ -704,6 +713,24 @@ namespace Delwaqty.Pos.Wpf
             if (_currentShiftId == null) { ExpectedCashText.Text = "-"; return; }
             var result = DailyCloseCalculator.Compute(_currentFloat, _localDb.Sales.CloseRecordsFor(_currentShiftId), null);
             ExpectedCashText.Text = result.ExpectedCash.ToString("0.##");
+        }
+
+        /// <summary>
+        /// Open a shift with a zero float when a sale is about to be committed and no
+        /// shift is open. Fail-open by design: it can only add a shift, never stop the
+        /// sale. The cashier can still open one by hand with the real float first.
+        /// </summary>
+        private void EnsureShiftForSale()
+        {
+            if (_currentShiftId != null) return;
+            var op = OutboxPayloads.ShiftOpen(0);
+            _localDb.Outbox.Enqueue(op);
+            _currentShiftId = op.OpId;   // local id; the server id is mapped on sync (#117)
+            _serverShiftId = null;
+            _currentFloat = 0;
+            SaveShiftState();
+            RefreshShiftUi();
+            StatusText.Text = "فتحت وردية تلقائياً بعهدة 0 — اكتب العهدة من خانتها لو الدرج فيه نقدية.";
         }
 
         private void OpenShift_Click(object sender, RoutedEventArgs e)
@@ -1032,6 +1059,9 @@ namespace Delwaqty.Pos.Wpf
             {
                 SyncBadge.Text = pending == 0 ? "لا عمليات معلقة ✅" : "معلق: " + pending + " عملية";
             }
+            // The drawer's state belongs on the badge too: a sale outside a shift is
+            // never reconciled, so "من غير وردية" is a warning, not decoration.
+            SyncBadge.Text += _currentShiftId == null ? " · من غير وردية" : " · وردية مفتوحة";
             // A transfer picture the till could not send must not vanish quietly (670).
             var lostProofs = _localDb.Outbox.PaymentMeta.UnuploadedProofCount();
             if (lostProofs > 0) SyncBadge.Text += " · إثبات غير مرفوع: " + lostProofs;

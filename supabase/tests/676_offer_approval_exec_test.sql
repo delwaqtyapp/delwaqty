@@ -18,7 +18,16 @@
 -- _offer_exec_approve falls back to the root region (_ops_scope_region(NULL)),
 -- which is non-NULL, so 803's region check runs for every non-owner. C1 places
 -- an ungranted supervisor inside that region; C2 places a granted supervisor
--- outside it. The owner path needs no region at all (owner bypass in
+-- outside it. Each condition needs its own requester as well as its own actor:
+-- submit_approval_request only accepts a required approver who is an owner or
+-- who supervises the requester (is_supervisor_of(approver, auth.uid())), so C1
+-- submits as supD, supervised by supC, and C2 submits as supA, supervised by
+-- supB. Naming the approver from a requester he does not supervise is refused
+-- at submit, before any grant or region check runs. They also need separate
+-- offers: approval_requests_pending_unique covers (request_type, entity_id)
+-- while state is 'pending', and a decide that is refused rolls back inside the
+-- test's exception block, so C1's request is still pending when C2 submits.
+-- The owner path needs no region at all (owner bypass in
 -- _exec_requires_grant). Without 676, A, B and D all fail with
 -- 'Unsupported request type' and C fails with the same text instead of
 -- the grant error, so this file is a regression test for the dead branch.
@@ -31,6 +40,7 @@ DECLARE
   supA uuid := gen_random_uuid();
   supB uuid := gen_random_uuid();
   supC uuid := gen_random_uuid();
+  supD uuid := gen_random_uuid();
   r676_root uuid := gen_random_uuid();
   r676_other uuid := gen_random_uuid();
   v_root uuid;
@@ -39,6 +49,7 @@ DECLARE
   off1 uuid := gen_random_uuid();
   off2 uuid := gen_random_uuid();
   off3 uuid := gen_random_uuid();
+  off4 uuid := gen_random_uuid();
   v_req uuid;
   v_req2 uuid;
   v_err text;
@@ -48,13 +59,14 @@ DECLARE
 BEGIN
   INSERT INTO auth.users(id,email)
     SELECT z, z::text||'@x.invalid'
-      FROM unnest(ARRAY[own,supA,supB,cust]) z;
+      FROM unnest(ARRAY[own,supA,supB,supC,supD,cust]) z;
 
   INSERT INTO public.users(id,email,role,account_status) VALUES
     (own,  own::text||'@x.invalid',  'owner',    'active'),
     (supA, supA::text||'@x.invalid', 'admin',    'active'),
     (supB, supB::text||'@x.invalid', 'admin',    'active'),
     (supC, supC::text||'@x.invalid', 'admin',    'active'),
+    (supD, supD::text||'@x.invalid', 'admin',    'active'),
     (cust, cust::text||'@x.invalid', 'customer', 'active')
   ON CONFLICT (id) DO UPDATE SET role = excluded.role,
                                  account_status = excluded.account_status;
@@ -62,7 +74,8 @@ BEGIN
   INSERT INTO public.admin_management(admin_id, supervisor_id, is_active) VALUES
     (supA, supB, true),
     (supB, own, true),
-    (supC, own, true);
+    (supC, own, true),
+    (supD, supC, true);
 
   INSERT INTO public.admin_region_assignments(admin_id, region_id, scope, created_by)
     SELECT z, '00000000-0000-0000-0000-000000000101'::uuid, 'descendants', own
@@ -99,7 +112,8 @@ BEGIN
     VALUES
       (off1, merch, 'Offer one 676', 'percentage', 10, false, NULL),
       (off2, merch, 'Offer two 676', 'percentage', 10, false, NULL),
-      (off3, merch, 'Offer three 676', 'percentage', 10, false, NULL);
+      (off3, merch, 'Offer three 676', 'percentage', 10, false, NULL),
+      (off4, merch, 'Offer four 676', 'percentage', 10, false, NULL);
 
   -- ─── A. owner approves offer 1 ──────────────────────────────────────────
   PERFORM set_config('request.jwt.claim.sub', own::text, true);
@@ -132,8 +146,8 @@ BEGIN
   PERFORM set_config('role','none',true);
 
   -- ─── C1. inside the offer's region, no OFFER_APPROVE grant ─────────────
-  PERFORM set_config('request.jwt.claim.sub', own::text, true);
-  PERFORM set_config('request.jwt.claims', json_build_object('sub',own,'role','authenticated')::text, true);
+  PERFORM set_config('request.jwt.claim.sub', supD::text, true);
+  PERFORM set_config('request.jwt.claims', json_build_object('sub',supD,'role','authenticated')::text, true);
   PERFORM set_config('role','authenticated',true);
   v_req := public.submit_approval_request(
     'offer_approve', 'offer', off3,
@@ -158,11 +172,12 @@ BEGIN
   -- though he holds the permission. Asserting that message is the point: the
   -- grant message here would tell a supervisor who holds OFFER_APPROVE that he
   -- does not, which is why 803's order stands and the fixture was split.
-  PERFORM set_config('request.jwt.claim.sub', own::text, true);
+  PERFORM set_config('request.jwt.claim.sub', supA::text, true);
+  PERFORM set_config('request.jwt.claims', json_build_object('sub',supA,'role','authenticated')::text, true);
   PERFORM set_config('role','authenticated',true);
   v_req2 := public.submit_approval_request(
-    'offer_approve', 'offer', off3,
-    jsonb_build_object('offer_id', off3::text), 'test 676C2', supB);
+    'offer_approve', 'offer', off4,
+    jsonb_build_object('offer_id', off4::text), 'test 676C2', supB);
   PERFORM set_config('request.jwt.claim.sub', supB::text, true);
   PERFORM set_config('request.jwt.claims', json_build_object('sub',supB,'role','authenticated')::text, true);
   BEGIN
@@ -175,7 +190,7 @@ BEGIN
     format('676 C2: a supervisor holding the grant outside the region must be refused by the region check (%s)', v_err);
   ASSERT v_err NOT LIKE '%has not been granted to you%',
     format('676 C2: the region refusal must not also claim the grant is missing (%s)', v_err);
-  SELECT is_active INTO v_active FROM public.offers WHERE id = off3;
+  SELECT is_active INTO v_active FROM public.offers WHERE id = off4;
   ASSERT v_active IS FALSE,
     '676 C2: the failed approval still made the offer live';
   PERFORM set_config('role','none',true);

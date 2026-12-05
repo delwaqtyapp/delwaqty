@@ -40,8 +40,8 @@ BEGIN
     VALUES (a1,o,true,o);
   INSERT INTO public.regions(id,code,type,name_ar) VALUES
     (r1,'TST-1','city','اختبار ١'),(r2,'TST-2','city','اختبار ٢');
-  INSERT INTO public.admin_region_assignments(admin_id,region_id,created_by)
-    VALUES (a1,r1,o);
+  INSERT INTO public.admin_region_assignments(admin_id,region_id,created_by,scope)
+    VALUES (a1,r1,o,'descendants');
   -- one applicant per row: work_requests_one_pending_per_user is unique
   INSERT INTO public.work_requests(id,user_id,account_type,service,display_name,status,region_id)
     VALUES

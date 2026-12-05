@@ -55,7 +55,7 @@ BEGIN
   BEGIN INSERT INTO public.admin_permission_grants(admin_id,permission) VALUES (a,'MEMBER_VIEW'); RAISE EXCEPTION 'grant insert allowed';
   EXCEPTION WHEN insufficient_privilege OR check_violation OR raise_exception THEN
     IF SQLERRM = 'grant insert allowed' THEN RAISE; END IF; END;
-  BEGIN INSERT INTO public.admin_region_assignments(admin_id,region_id) SELECT a, id FROM public.regions LIMIT 1; RAISE EXCEPTION 'region insert allowed';
+  BEGIN INSERT INTO public.admin_region_assignments(admin_id,region_id,scope) SELECT a, id, 'descendants' FROM public.regions LIMIT 1; RAISE EXCEPTION 'region insert allowed';
   EXCEPTION WHEN insufficient_privilege OR check_violation OR raise_exception THEN
     IF SQLERRM = 'region insert allowed' THEN RAISE; END IF; END;
   BEGIN INSERT INTO public.admin_management(admin_id,supervisor_id) VALUES (t,a); RAISE EXCEPTION 'tree insert allowed';

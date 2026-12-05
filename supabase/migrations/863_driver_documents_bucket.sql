@@ -28,26 +28,40 @@
 --   file_size_limit 10 MB     the driver upload path never needs more, and a
 --                             larger file is refused at the API rather than at
 --                             review.
---   allowed_mime_types        images only. The app uploads JPEG/PNG/WebP from
---                             the camera or the picker; a PDF or a zip in this
---                             bucket is something the review screens cannot
---                             render.
+--   allowed_mime_types        images and PDF. The app uploads JPEG/PNG/WebP from
+--                             the camera or the picker, and
+--                             document_management_page.dart still offers a PDF
+--                             (it allows 'pdf', sends contentType
+--                             application/pdf and uploads to this bucket). The
+--                             live bucket on prod allows pdf, so dropping it
+--                             here would refuse an upload the app still makes.
+--                             A zip is still refused: nothing in the review
+--                             screens can open one.
 --
 -- If prod's hand-made bucket differs, the difference is recorded in the PR
 -- that added this migration rather than matched silently here: prod may be the
 -- wrong one. The apply logs the previous values before it changes them.
 --
 -- The four policies are re-stated idempotently so the bucket's access rules
--- live in the same file as the bucket. They are semantically identical to
--- baseline 20047-20058 (segment 2 of the object name is the driver id, or the
--- caller's own uid, or an admin).
+-- live in the same file as the bucket.
+--
+-- They are 405_storage_region_scope_hardening's versions, not baseline's. The
+-- live predicate for these four is 405:84-175, which replaced the bare
+-- is_admin() bypass with public._storage_doc_admin_scope(d.user_id,
+-- 'DRIVER_VERIFY') - a region AND permission gate resolved through the driver
+-- row's member. Restating baseline 20047-20058 instead would quietly hand every
+-- active admin - no DRIVER_VERIFY, no region - select, insert, update and delete
+-- on any driver's identity papers, and it would do it silently: the policies
+-- would keep their names and only the predicate would widen. Read the
+-- highest-numbered migration that touches an object, not the first one that
+-- looks canonical; the baseline is not master.
 --
 -- No top-level BEGIN/COMMIT (migration_txn_lint); the applier wraps this file.
 
 -- ─── 1. the bucket row ────────────────────────────────────────────────────
 INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 VALUES ('driver-documents', 'driver-documents', false, 10485760,
-        ARRAY['image/jpeg','image/png','image/webp']::text[])
+        ARRAY['image/jpeg','image/png','image/webp','application/pdf']::text[])
 ON CONFLICT (id) DO NOTHING;
 
 -- Record what prod (or any environment that already had a hand-made copy) had
@@ -81,33 +95,39 @@ UPDATE storage.buckets
  WHERE id = 'driver-documents';
 
 -- ─── 2. the policies, restated (identical to baseline 20047-20058) ────────
-DROP POLICY IF EXISTS driver_documents_insert_owner ON storage.objects;
-CREATE POLICY driver_documents_insert_owner ON storage.objects
-  AS PERMISSIVE FOR INSERT TO authenticated
-  WITH CHECK (
-    bucket_id = 'driver-documents'::text
-    AND (
-      public.is_admin()
-      OR split_part(name, '/', 2) = (auth.uid())::text
-      OR EXISTS (
-        SELECT 1 FROM public.drivers d
-         WHERE d.user_id = auth.uid()
-           AND (d.id)::text = split_part(storage.objects.name, '/', 2))
-    )
-  );
-
 DROP POLICY IF EXISTS driver_documents_select_owner ON storage.objects;
 CREATE POLICY driver_documents_select_owner ON storage.objects
   AS PERMISSIVE FOR SELECT TO authenticated
   USING (
     bucket_id = 'driver-documents'::text
     AND (
-      public.is_admin()
-      OR split_part(name, '/', 2) = (auth.uid())::text
+      public._storage_doc_admin_scope(
+        (SELECT d.user_id FROM public.drivers d
+          WHERE d.id = public._storage_uuid_segment(name, 2)),
+        'DRIVER_VERIFY')
+      OR split_part(name, '/'::text, 2) = (auth.uid())::text
       OR EXISTS (
         SELECT 1 FROM public.drivers d
          WHERE d.user_id = auth.uid()
-           AND (d.id)::text = split_part(storage.objects.name, '/', 2))
+           AND (d.id)::text = split_part(name, '/'::text, 2))
+    )
+  );
+
+DROP POLICY IF EXISTS driver_documents_insert_owner ON storage.objects;
+CREATE POLICY driver_documents_insert_owner ON storage.objects
+  AS PERMISSIVE FOR INSERT TO authenticated
+  WITH CHECK (
+    bucket_id = 'driver-documents'::text
+    AND (
+      public._storage_doc_admin_scope(
+        (SELECT d.user_id FROM public.drivers d
+          WHERE d.id = public._storage_uuid_segment(name, 2)),
+        'DRIVER_VERIFY')
+      OR split_part(name, '/'::text, 2) = (auth.uid())::text
+      OR EXISTS (
+        SELECT 1 FROM public.drivers d
+         WHERE d.user_id = auth.uid()
+           AND (d.id)::text = split_part(name, '/'::text, 2))
     )
   );
 
@@ -117,23 +137,29 @@ CREATE POLICY driver_documents_update_owner ON storage.objects
   USING (
     bucket_id = 'driver-documents'::text
     AND (
-      public.is_admin()
-      OR split_part(name, '/', 2) = (auth.uid())::text
+      public._storage_doc_admin_scope(
+        (SELECT d.user_id FROM public.drivers d
+          WHERE d.id = public._storage_uuid_segment(name, 2)),
+        'DRIVER_VERIFY')
+      OR split_part(name, '/'::text, 2) = (auth.uid())::text
       OR EXISTS (
         SELECT 1 FROM public.drivers d
          WHERE d.user_id = auth.uid()
-           AND (d.id)::text = split_part(storage.objects.name, '/', 2))
+           AND (d.id)::text = split_part(name, '/'::text, 2))
     )
   )
   WITH CHECK (
     bucket_id = 'driver-documents'::text
     AND (
-      public.is_admin()
-      OR split_part(name, '/', 2) = (auth.uid())::text
+      public._storage_doc_admin_scope(
+        (SELECT d.user_id FROM public.drivers d
+          WHERE d.id = public._storage_uuid_segment(name, 2)),
+        'DRIVER_VERIFY')
+      OR split_part(name, '/'::text, 2) = (auth.uid())::text
       OR EXISTS (
         SELECT 1 FROM public.drivers d
          WHERE d.user_id = auth.uid()
-           AND (d.id)::text = split_part(storage.objects.name, '/', 2))
+           AND (d.id)::text = split_part(name, '/'::text, 2))
     )
   );
 
@@ -143,12 +169,15 @@ CREATE POLICY driver_documents_delete_owner ON storage.objects
   USING (
     bucket_id = 'driver-documents'::text
     AND (
-      public.is_admin()
-      OR split_part(name, '/', 2) = (auth.uid())::text
+      public._storage_doc_admin_scope(
+        (SELECT d.user_id FROM public.drivers d
+          WHERE d.id = public._storage_uuid_segment(name, 2)),
+        'DRIVER_VERIFY')
+      OR split_part(name, '/'::text, 2) = (auth.uid())::text
       OR EXISTS (
         SELECT 1 FROM public.drivers d
          WHERE d.user_id = auth.uid()
-           AND (d.id)::text = split_part(storage.objects.name, '/', 2))
+           AND (d.id)::text = split_part(name, '/'::text, 2))
     )
   );
 

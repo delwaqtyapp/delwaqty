@@ -195,7 +195,7 @@ BEGIN
   IF v_uid IS NULL THEN RAISE EXCEPTION 'UNAUTHENTICATED' USING ERRCODE = '28000'; END IF;
   SELECT * INTO o FROM public.orders WHERE id = p_order_id;
   IF NOT FOUND THEN RAISE EXCEPTION 'ORDER_NOT_FOUND'; END IF;
-  IF NOT (public.admin_has_permission('ORDER_MANAGE')
+  IF NOT (public.admin_has_row_permission('ORDER_MANAGE', public._merchant_region_id(o.merchant_id)) /* 652 */
           AND public._admin_write_scope(public._merchant_region_id(o.merchant_id))) THEN
     RAISE EXCEPTION 'FORBIDDEN';
   END IF;
@@ -209,9 +209,8 @@ BEGIN
    WHERE room_type = 'order' AND order_id = p_order_id AND order_chat_kind = 'merchant';
   IF NOT FOUND THEN RAISE EXCEPTION 'ORDER_CHAT_NOT_FOUND'; END IF;
   IF public._order_chat_close_reason(v_room) IS NOT NULL THEN RAISE EXCEPTION 'ORDER_CHAT_CLOSED'; END IF;
-  -- 768: every room of the order, active or not. A completed delivery's room
-  -- is the one a dispute about the captain needs, and it is closed by then.
-  -- The admin also becomes the assigned admin of each room it joins.
+  -- 768: take every room of the order, including a delivery room that is no
+  -- longer active, and stamp the admin so a disputed chat shows as taken.
   UPDATE public.chat_rooms
      SET participant_ids = CASE WHEN COALESCE(v_uid = ANY (participant_ids), false)
                                 THEN participant_ids

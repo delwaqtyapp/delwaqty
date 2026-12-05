@@ -1,4 +1,4 @@
--- 685: the server rejects an empty text message (R4-10).
+-- 764: the server rejects an empty text message (R4-10).
 --
 -- R4-10 (low, live 2026-12-04): sending a text message with "" returned 201
 -- and stored an empty bubble, visible to the other side. The app itself never
@@ -19,16 +19,16 @@
 -- as in 620: those are the paths that author system notices.
 -- Re-runnable. No top-level BEGIN/COMMIT.
 
-DO $scan685$
+DO $scan764$
 DECLARE
   v_bad bigint;
 BEGIN
   SELECT count(*) INTO v_bad
     FROM public.chat_messages
    WHERE COALESCE(message_type, 'text') = 'text' AND btrim(COALESCE(message, '')) = '';
-  RAISE NOTICE '685: % existing text messages are empty (left untouched)', v_bad;
+  RAISE NOTICE '764: % existing text messages are empty (left untouched)', v_bad;
 END
-$scan685$;
+$scan764$;
 
 CREATE OR REPLACE FUNCTION public.chat_messages_guard_empty_text()
  RETURNS trigger
@@ -36,7 +36,7 @@ CREATE OR REPLACE FUNCTION public.chat_messages_guard_empty_text()
  SET search_path TO 'public', 'pg_temp'
 AS $function$
 BEGIN
-  -- 685: a text message with no non-blank content is rejected. Server /
+  -- 764: a text message with no non-blank content is rejected. Server /
   -- definer paths (no JWT user) bypass, like the 620 clamp.
   IF auth.uid() IS NULL THEN
     RETURN NEW;
@@ -55,16 +55,16 @@ CREATE TRIGGER trg_chat_messages_guard_empty_text
   BEFORE INSERT OR UPDATE ON public.chat_messages
   FOR EACH ROW EXECUTE FUNCTION public.chat_messages_guard_empty_text();
 
-DO $post685$
+DO $post764$
 BEGIN
-  ASSERT position('685:' in (
+  ASSERT position('764:' in (
     SELECT prosrc FROM pg_proc WHERE oid = 'public.chat_messages_guard_empty_text()'::regprocedure
-  )) > 0, '685: chat_messages_guard_empty_text is not the 685 body';
+  )) > 0, '764: chat_messages_guard_empty_text is not the 764 body';
   ASSERT EXISTS (
     SELECT 1 FROM pg_trigger
      WHERE tgname = 'trg_chat_messages_guard_empty_text'
        AND tgrelid = 'public.chat_messages'::regclass
        AND NOT tgisinternal
-  ), '685: trg_chat_messages_guard_empty_text was not created';
+  ), '764: trg_chat_messages_guard_empty_text was not created';
 END
-$post685$;
+$post764$;

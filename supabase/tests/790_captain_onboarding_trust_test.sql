@@ -50,11 +50,20 @@ BEGIN
  a:=public.review_driver_application(d,true,NULL);
  ASSERT a->>'reason'='IDENTITY_NOT_REVIEWED','approval with an unreviewed ID is refused before the number: '||a::text;
  -- The number gate still runs after the review gate: a legacy verified ID row
- -- whose driver carries no number is refused for the number.
+ -- whose driver carries no number is refused for the number. Set it as the
+ -- owner: driver_documents has a SELECT policy and no UPDATE policy, so the same
+ -- statement as the admin role would change nothing and silently leave it pending.
+ PERFORM set_config('role','none',true);
  UPDATE public.driver_documents SET status='verified' WHERE driver_id=d AND doc_type='identity';
+ ASSERT (SELECT status='verified' FROM public.driver_documents WHERE driver_id=d AND doc_type='identity'),'the legacy ID row is verified for the probe';
+ PERFORM set_config('request.jwt.claim.sub',admin_uid::text,true);
+ PERFORM set_config('role','authenticated',true);
  a:=public.review_driver_application(d,true,NULL);
  ASSERT a->>'reason'='NATIONAL_ID_NUMBER_REQUIRED','approval without ID number: '||a::text;
+ PERFORM set_config('role','none',true);
  UPDATE public.driver_documents SET status='pending' WHERE driver_id=d AND doc_type='identity';
+ PERFORM set_config('request.jwt.claim.sub',admin_uid::text,true);
+ PERFORM set_config('role','authenticated',true);
  a:=public.admin_review_driver_identity(d,true,'123',NULL);
  ASSERT a->>'reason'='NATIONAL_ID_NUMBER_INVALID','short number refused';
  a:=public.admin_review_driver_identity(d,false,NULL,NULL);

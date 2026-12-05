@@ -1,0 +1,28 @@
+-- 878: the owner rule for driver_block_reason and every function that calls it.
+--
+-- THE RULE
+-- driver_block_reason(uuid, numeric, boolean) and the function that calls it must share an owner.
+-- The helper's EXECUTE is revoked from PUBLIC, anon and authenticated and granted to postgres and
+-- service_role only, so a caller running as any other role reaches it through ownership, not
+-- through a grant. Its caller today is _dispatch_delivery_internal, which is SECURITY DEFINER and
+-- therefore runs as its owner. If the two are ever emitted under different owners, every dispatch
+-- offer fails at once with "permission denied for function driver_block_reason" - a message that
+-- names a helper nobody is looking at, on a path where the failure is total and stays silent
+-- until the first offer of the night.
+--
+-- WHAT TO DO WHEN THAT CHANGES
+-- Either keep the shared owner - the migration runner creates both, which is why it holds today -
+-- or grant EXECUTE on the helper to whatever owns the caller. Never widen it to PUBLIC, anon or
+-- authenticated to make an error go away: that exposes a captain's block reason, his debt figures
+-- and his suspension date to anyone who can call a function. And what it exposes is a captain's
+-- own debt, so widening it does not just leak a message - it tells any caller which captains are
+-- in trouble, and by how much.
+--
+-- HOW IT WAS FOUND
+-- 861 was applied to a fixture whose dispatch function was owned by a different role than the
+-- helper. Every offer returned "permission denied for function driver_block_reason" while the
+-- helper itself answered correctly when called directly, which is why the cause is not obvious
+-- from the error alone.
+--
+-- This file changes nothing. It exists so the rule lives in the tree beside the migration that
+-- creates the helper, instead of only in a conversation.

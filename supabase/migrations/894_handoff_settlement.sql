@@ -44,6 +44,20 @@
 -- admin_settle_from_insurance. _749_settle_obligation itself does not, so a
 -- handoff confirmed through this path settled the money and left the captain's
 -- hold standing. It is released here now, by the same function those paths use.
+--
+-- Lock order (review on #759). Two pairs of functions took the same two rows in
+-- opposite order, which is a deadlock, and a deadlock in settlement holds a
+-- wallet lock while it hangs. One global order, highest first:
+--   driver_obligations, direct_handoffs, driver_insurance_reservations,
+--   driver_insurance_accounts, merchant_commission_accounts,
+--   driver_commission_accounts, platform_commissions.
+-- confirm_handoff used to take the handoff row first and the obligation second;
+-- the QR scan, stop_remittance and admin_settle_from_insurance take the
+-- obligation first and touch the handoff last. confirm_handoff now takes the
+-- obligation first too. The wallet pair is fixed in the poster, which every one
+-- of these paths calls: it now takes the merchant wallet before the driver
+-- wallet, and stop_remittance and admin_settle_from_insurance already take the
+-- merchant wallet first through _merchant_cash_credit.
 
 -- ── the producer ───────────────────────────────────────────────────────────
 CREATE OR REPLACE FUNCTION public._cash_handoff_from_goods_obligation()
@@ -74,6 +88,12 @@ DO $handoff$
 DECLARE
   v_def text;
   v_a_decl constant text := $q$DECLARE h public.direct_handoffs%ROWTYPE; v_uid uuid := auth.uid(); v_is_m boolean; v_is_d boolean;$q$;
+  -- the handoff row is taken after the obligation, never before: the obligation
+  -- is the money row and every settlement path starts there
+  v_a_lock constant text := $q$  SELECT * INTO h FROM public.direct_handoffs WHERE order_id = p_order_id FOR UPDATE;$q$;
+  v_r_lock constant text := $q$  PERFORM 1 FROM public.driver_obligations
+   WHERE order_id = p_order_id AND kind = 'goods' FOR UPDATE;
+  SELECT * INTO h FROM public.direct_handoffs WHERE order_id = p_order_id FOR UPDATE;$q$;
   v_r_decl constant text := $q$DECLARE h public.direct_handoffs%ROWTYPE; v_uid uuid := auth.uid(); v_is_m boolean; v_is_d boolean;
   v_state text; v_ob_id uuid; v_ob_amount numeric; v_drv uuid;   -- 894$q$;
   v_a_ret constant text := $q$  RETURN jsonb_build_object('ok', true);$q$;
@@ -113,13 +133,50 @@ BEGIN
   IF (length(v_def) - length(replace(v_def, v_a_ret, ''))) / length(v_a_ret) <> 1 THEN
     RAISE EXCEPTION '894: confirm_handoff RETURN anchor not found exactly once';
   END IF;
-  EXECUTE replace(replace(v_def, v_a_decl, v_r_decl), v_a_ret, v_r_ret);
+  IF (length(v_def) - length(replace(v_def, v_a_lock, ''))) / length(v_a_lock) <> 1 THEN
+    RAISE EXCEPTION '894: confirm_handoff lock anchor not found exactly once';
+  END IF;
+  EXECUTE replace(replace(replace(v_def, v_a_decl, v_r_decl), v_a_lock, v_r_lock), v_a_ret, v_r_ret);
 END $handoff$;
+
+-- ── the wallet lock order ────────────────────────────────────────────────
+-- Every settlement path ends in the poster, so the poster is where the wallet
+-- pair is ordered once for all of them: merchant wallet first, driver wallet
+-- second. The merchant row is created if it does not exist yet, exactly as
+-- _mwallet_post would, so that the lock exists to be taken.
+DO $wallet_order$
+DECLARE
+  v_def text;
+  v_a constant text := $q$  v_dr := public._resolve_commission_rate('driver', p_driver, public._driver_region(p_driver));$q$;
+  v_r constant text := $q$  -- 894: the merchant wallet is the higher-ranked lock in the global order
+  -- (obligations, handoffs, insurance reservations, insurance accounts,
+  -- merchant wallet, driver wallet, platform_commissions), so it is taken
+  -- before any driver lock. stop_remittance and admin_settle_from_insurance
+  -- already take it first through _merchant_cash_credit; the QR scan and the
+  -- handoff confirmation did not, and two settlements on one order then
+  -- deadlock on the two wallet rows while holding one of them.
+  INSERT INTO public.merchant_commission_accounts (merchant_id)
+  VALUES (p_merchant) ON CONFLICT (merchant_id) DO NOTHING;
+  PERFORM 1 FROM public.merchant_commission_accounts
+   WHERE merchant_id = p_merchant FOR UPDATE;
+  v_dr := public._resolve_commission_rate('driver', p_driver, public._driver_region(p_driver));$q$;
+BEGIN
+  v_def := pg_get_functiondef('public._749_post_remittance_commissions(uuid,uuid,uuid,numeric)'::regprocedure);
+  IF position('the merchant wallet is the higher-ranked lock' in v_def) > 0 THEN
+    RAISE NOTICE '894: the poster already takes the merchant wallet first';
+    RETURN;
+  END IF;
+  IF (length(v_def) - length(replace(v_def, v_a, ''))) / length(v_a) <> 1 THEN
+    RAISE EXCEPTION '894: poster anchor not found exactly once';
+  END IF;
+  EXECUTE replace(v_def, v_a, v_r);
+END $wallet_order$;
 
 DO $check$
 DECLARE
   v_bad text[] := ARRAY[]::text[];
   v_def text := pg_get_functiondef('public.confirm_handoff(uuid)'::regprocedure);
+  v_post text := pg_get_functiondef('public._749_post_remittance_commissions(uuid,uuid,uuid,numeric)'::regprocedure);
 BEGIN
   IF position('public._749_settle_obligation' in v_def) = 0 THEN
     v_bad := array_append(v_bad, 'confirm_handoff does not settle through _749_settle_obligation');
@@ -136,6 +193,15 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_trigger
                   WHERE tgname = 'cash_handoff_after_goods_obligation' AND NOT tgisinternal) THEN
     v_bad := array_append(v_bad, 'the cash handoff producer trigger is missing');
+  END IF;
+  IF position('kind = ''goods'' FOR UPDATE' in v_def) = 0 THEN
+    v_bad := array_append(v_bad, 'confirm_handoff does not take the obligation before the handoff row');
+  END IF;
+  IF position('the merchant wallet is the higher-ranked lock' in v_post) = 0 THEN
+    v_bad := array_append(v_bad, 'the poster does not take the merchant wallet before the driver wallet');
+  END IF;
+  IF position('merchant_commission_accounts' in v_post) > position('_dwallet_post' in v_post) THEN
+    v_bad := array_append(v_bad, 'the merchant wallet lock sits after the driver debit in the poster');
   END IF;
   IF array_length(v_bad, 1) > 0 THEN
     RAISE EXCEPTION '894 postcheck: %', array_to_string(v_bad, '; ');

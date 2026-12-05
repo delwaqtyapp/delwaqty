@@ -133,8 +133,14 @@ update public.service_bookings set status='completed', payment_status='paid',
  where id=(select sb3 from zz_cash_ctx);
 
 -- Full settlement-ledger snapshot: collection must never add rows.
+-- 749 changed what a collection records: the captain's goods obligation for a
+-- cash order is created here, as the remittance debt he carries until he hands
+-- the cash over. That is a debt record, not a charge, so this snapshot now
+-- separates the two: obligations may grow, the three money tables may not, and
+-- a 'commission' obligation (§4e, removed by 749) may never appear.
 create temporary table zz_cash_ledger_snap as
 select (select count(*) from public.driver_obligations) as obligations,
+       (select count(*) from public.driver_obligations where kind = 'commission') as commission_obligations,
        (select count(*) from public.merchant_ledger) as merchant_ledger,
        (select count(*) from public.platform_commissions) as commissions,
        (select count(*) from public.driver_earnings) as earnings;
@@ -546,7 +552,13 @@ do $$
 declare s record;
 begin
   select * into s from zz_cash_ledger_snap;
-  assert (select count(*) from public.driver_obligations)=s.obligations, 'driver_obligations unchanged';
+  -- 749: collecting cash records the captain's goods obligation, so this count
+  -- is expected to grow. What may not happen is a charge: no 'commission'
+  -- obligation, and no row in the three money tables below.
+  assert (select count(*) from public.driver_obligations) >= s.obligations,
+    'driver_obligations shrank';
+  assert (select count(*) from public.driver_obligations where kind = 'commission') = s.commission_obligations,
+    'a commission obligation appeared: 749 removed that row and the captain is charged at the scan';
   assert (select count(*) from public.merchant_ledger)=s.merchant_ledger, 'merchant_ledger unchanged';
   assert (select count(*) from public.platform_commissions)=s.commissions, 'platform_commissions unchanged';
   assert (select count(*) from public.driver_earnings)=s.earnings, 'driver_earnings unchanged';

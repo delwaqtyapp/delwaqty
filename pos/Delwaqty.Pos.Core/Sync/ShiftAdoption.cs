@@ -20,7 +20,7 @@ namespace Delwaqty.Pos.Core.Sync
     public static class ShiftAdoption
     {
         /// <summary>The op type the till queues for a shift close (OutboxPayloads.DailyClose).</summary>
-        public const string DailyCloseOpType = "daily_close";
+        public const string DailyCloseOpType = "rpc:daily_close";
 
         /// <summary>
         /// True when the server's open shift may become this till's current shift.

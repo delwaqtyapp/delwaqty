@@ -74,6 +74,13 @@
 -- because non-cash charging is not live. Closing it is its own migration: settle
 -- the merchant row at the moment the money actually moves on the non-cash path.
 --
+-- NAMED TODO, not this file's job: get_member_profile's financials block (361)
+-- selects platform_commissions rows with status and does not select
+-- settled_via, so an admin screen built on that payload still sees 'settled'
+-- with no way to tell a cash row from a transfer. No Flutter code reads
+-- platform_commissions today (lib/ has zero references), so nothing lies yet.
+-- The next person in 361 adds 'settled_via', c.settled_via to that jsonb.
+--
 -- A NOTE, NOT A CONDITION: if anyone ever adds a path that edits
 -- orders.payment_method after delivery from cash to card, the row will already be
 -- settled and the platform will never pay the captain for it. Nothing edits

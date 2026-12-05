@@ -21,11 +21,11 @@ DECLARE
   v_sig text;
 BEGIN
   FOREACH v_sig IN ARRAY ARRAY[
-    'public._member_exec_delete(p_actor uuid, p_member_id uuid, p_reason text)',
-    'public._member_exec_sanction(p_actor uuid, p_member_id uuid, p_sanction_type text, p_reason text, p_duration_days integer, p_amount numeric, p_evidence_url text, p_via_approval boolean)',
-    'public._member_exec_revoke_sanction(p_actor uuid, p_sanction_id uuid, p_reason text)',
-    'public._offer_exec_approve(p_actor uuid, p_offer_id uuid, p_reason text)',
-    'public._offer_exec_publish(p_actor uuid, p_offer_id uuid, p_reason text)',
+    'public._member_exec_delete(uuid,uuid,text)',
+    'public._member_exec_sanction(uuid,uuid,text,text,integer,numeric,text,boolean)',
+    'public._member_exec_revoke_sanction(uuid,uuid,text)',
+    'public._offer_exec_approve(uuid,uuid,text)',
+    'public._offer_exec_publish(uuid,uuid,text)',
     'public._exec_requires_grant(uuid,text,uuid)'
   ] LOOP
     SELECT md5(p.prosrc) INTO v_md5 FROM pg_proc p WHERE p.oid = to_regprocedure(v_sig);
@@ -957,19 +957,19 @@ DECLARE
   v_sig text;
 BEGIN
   FOREACH v_sig IN ARRAY ARRAY[
-    'public._member_exec_delete(p_actor uuid, p_member_id uuid, p_reason text)',
-    'public._member_exec_sanction(p_actor uuid, p_member_id uuid, p_sanction_type text, p_reason text, p_duration_days integer, p_amount numeric, p_evidence_url text, p_via_approval boolean)',
-    'public._member_exec_revoke_sanction(p_actor uuid, p_sanction_id uuid, p_reason text)',
-    'public._offer_exec_approve(p_actor uuid, p_offer_id uuid, p_reason text)',
-    'public._offer_exec_publish(p_actor uuid, p_offer_id uuid, p_reason text)'
+    'public._member_exec_delete(uuid,uuid,text)',
+    'public._member_exec_sanction(uuid,uuid,text,text,integer,numeric,text,boolean)',
+    'public._member_exec_revoke_sanction(uuid,uuid,text)',
+    'public._offer_exec_approve(uuid,uuid,text)',
+    'public._offer_exec_publish(uuid,uuid,text)'
   ] LOOP
     SELECT md5(p.prosrc) INTO v_md5 FROM pg_proc p WHERE p.oid = to_regprocedure(v_sig);
     IF v_md5 IS DISTINCT FROM (CASE v_sig
-      WHEN 'public._member_exec_delete(p_actor uuid, p_member_id uuid, p_reason text)' THEN '71e48f14d6ebd1c7444e4167ff4fa48b'
-      WHEN 'public._member_exec_sanction(p_actor uuid, p_member_id uuid, p_sanction_type text, p_reason text, p_duration_days integer, p_amount numeric, p_evidence_url text, p_via_approval boolean)' THEN '7c188273bd820c01f0a29a90c6c341d2'
-      WHEN 'public._member_exec_revoke_sanction(p_actor uuid, p_sanction_id uuid, p_reason text)' THEN '39dc430976de156c191ae5bbd6c8e282'
-      WHEN 'public._offer_exec_approve(p_actor uuid, p_offer_id uuid, p_reason text)' THEN '16e04883a450744e77f551c13f711d7f'
-      WHEN 'public._offer_exec_publish(p_actor uuid, p_offer_id uuid, p_reason text)' THEN '6db8fcfa18477aba1b21892be1696c9c'
+      WHEN 'public._member_exec_delete(uuid,uuid,text)' THEN '71e48f14d6ebd1c7444e4167ff4fa48b'
+      WHEN 'public._member_exec_sanction(uuid,uuid,text,text,integer,numeric,text,boolean)' THEN '7c188273bd820c01f0a29a90c6c341d2'
+      WHEN 'public._member_exec_revoke_sanction(uuid,uuid,text)' THEN '39dc430976de156c191ae5bbd6c8e282'
+      WHEN 'public._offer_exec_approve(uuid,uuid,text)' THEN '16e04883a450744e77f551c13f711d7f'
+      WHEN 'public._offer_exec_publish(uuid,uuid,text)' THEN '6db8fcfa18477aba1b21892be1696c9c'
       END) THEN
       v_bad := v_bad || v_sig || ' md5 ' || coalesce(v_md5,'MISSING') || '; ';
     END IF;

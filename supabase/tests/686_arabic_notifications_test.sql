@@ -98,7 +98,7 @@ BEGIN
   UPDATE public.orders SET status='cancelled', cancelled_by='customer', cancelled_reason='' WHERE id=o4;
   SELECT body INTO v_body FROM public.notifications
    WHERE user_id = cu AND idempotency_key = 'order-' || o4::text || '-cancelled';
-  IF v_body IS NULL OR v_body NOT LIKE '%الطلب اتلغى%' OR v_body LIKE '%السبب:%' THEN
+  IF v_body IS NULL OR v_body NOT LIKE '%آسفين، الطلب اتلغى%' OR v_body LIKE '%السبب:%' THEN
     RAISE EXCEPTION '686 F: empty reason must give the generic text, got %', v_body;
   END IF;
 
@@ -106,7 +106,7 @@ BEGIN
   UPDATE public.orders SET status='cancelled', cancelled_by='admin', cancelled_reason='changed_mind' WHERE id=o5;
   SELECT body INTO v_body FROM public.notifications
    WHERE user_id = cu AND idempotency_key = 'order-' || o5::text || '-cancelled';
-  IF v_body IS NULL OR v_body NOT LIKE '%الطلب اتلغى%' OR v_body LIKE '%غيرت رأيي%' THEN
+  IF v_body IS NULL OR v_body NOT LIKE '%آسفين، الطلب اتلغى%' OR v_body LIKE '%غيرت رأيي%' THEN
     RAISE EXCEPTION '686 G: admin cancel must give the generic text, got %', v_body;
   END IF;
 

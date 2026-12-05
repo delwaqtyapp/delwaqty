@@ -136,9 +136,9 @@ BEGIN
           WHEN 'wrong_address' THEN 'Wrong address entered'
           WHEN 'other' THEN 'Other reason'
           ELSE NULL END;
-        v_ba := CASE WHEN NEW.cancelled_by = 'admin' THEN U&'\0627\0627\0633\0641\0646\0627\060C \0627\0644\0637\0644\0628 \0627\062A\0644\063A\0649'
-                     WHEN v_cancel_ar IS NOT NULL THEN U&'\0627\0627\0633\0641\0646\0627\060C \0627\0644\0637\0644\0628 \0627\062A\0644\063A\0649. \0627\0644\0633\0628\0628: ' || v_cancel_ar
-                     ELSE U&'\0627\0627\0633\0641\0646\0627\060C \0627\0644\0637\0644\0628 \0627\062A\0644\063A\0649' END;
+        v_ba := CASE WHEN NEW.cancelled_by = 'admin' THEN U&'\0622\0633\0641\064A\0646\060C \0627\0644\0637\0644\0628 \0627\062A\0644\063A\0649'
+                     WHEN v_cancel_ar IS NOT NULL THEN U&'\0622\0633\0641\064A\0646\060C \0627\0644\0637\0644\0628 \0627\062A\0644\063A\0649. \0627\0644\0633\0628\0628: ' || v_cancel_ar
+                     ELSE U&'\0622\0633\0641\064A\0646\060C \0627\0644\0637\0644\0628 \0627\062A\0644\063A\0649' END;
         v_be := CASE WHEN NEW.cancelled_by = 'admin' THEN U&'Sorry, the order was cancelled'
                      WHEN v_cancel_en IS NOT NULL THEN U&'Sorry, the order was cancelled. Reason: ' || v_cancel_en
                      ELSE U&'Sorry, the order was cancelled' END;

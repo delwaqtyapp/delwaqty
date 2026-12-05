@@ -347,7 +347,7 @@ BEGIN
          'تاجر اعترض على تسوية كاش ' || trim(to_char(v_ob.amount, 'FM999990.##')) ||
            ' جنيه (طلب ' || left(COALESCE(v_ob.order_id::text, ''), 8) || '): ' || v_reason,
          'cash_settlement_dispute',
-         jsonb_build_object('queue_id', q.id, 'obligation_id', v_ob.id), 'urgent', true
+         jsonb_build_object('queue_id', q.id, 'obligation_id', v_ob.id), 'high', true
     FROM public.users u WHERE u.role = 'owner';
 
   RETURN jsonb_build_object('ok', true, 'obligation_id', v_ob.id, 'state', 'disputed');

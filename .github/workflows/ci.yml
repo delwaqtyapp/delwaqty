@@ -365,6 +365,7 @@ jobs:
             supabase/tests/875_admin_default_permissions_by_level_test.sql
             supabase/tests/875_admin_default_permissions_by_level_test.sql
             supabase/tests/875_admin_default_permissions_by_level_test.sql
+            supabase/tests/875_admin_default_permissions_by_level_test.sql
             supabase/tests/856_cashier_returns_test.sql
             supabase/tests/860_admin_region_assignments_scope_default_test.sql
           )

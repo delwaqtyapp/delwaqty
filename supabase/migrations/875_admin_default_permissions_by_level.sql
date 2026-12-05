@@ -18,18 +18,26 @@
 --   village      - village
 --   none         - an active admin with no assignment
 -- and the highest level among his assignments wins. The set per level:
---   country               20 codes: the operating set plus the four appointing
---                         codes (ADMIN_ASSIGN, ADMIN_ROLE_ASSIGN,
---                         ADMIN_REGION_ASSIGN, ADMIN_SUPERVISOR_ASSIGN)
---   governorate           17 codes: the operating set plus the four appointing
---                         codes, without MEMBER_VIEW_CHAT_HISTORY,
---                         MEMBER_VIEW_LOCATION and OFFER_CREATE - reading
---                         citizens' private conversations and their live
---                         location, and creating a discount the platform pays
---                         for, are not running a governorate
---   center                11 codes: member view/moderate/warn/restrict, offer
---                         review, order/merchant/driver view, and ADMIN_ASSIGN
---                         because a center admin appoints village admins
+--   country               16 codes: the operating set. The four appointing
+--                         codes are NOT here: every RPC that acts on them is
+--                         owner-only or country-admin-only (534's lockdown
+--                         wrappers, admin_assign_region_by_id's
+--                         _is_country_admin_uid gate), so a control offered by
+--                         them cannot act. A control that appears and does
+--                         nothing is worse than an absent one: the person who
+--                         uses it believes he appointed someone and finds out
+--                         weeks later that he did not.
+--   governorate           13 codes: the operating set, without
+--                         MEMBER_VIEW_CHAT_HISTORY, MEMBER_VIEW_LOCATION and
+--                         OFFER_CREATE - reading citizens' private
+--                         conversations and their live location, and creating a
+--                         discount the platform pays for, are not running a
+--                         governorate - and without the appointing codes, for
+--                         the same reason as country
+--   center                10 codes: member view/moderate/warn/restrict, offer
+--                         review, order/merchant/driver view. No ADMIN_ASSIGN
+--                         either, for the same reason: creating an admin is
+--                         owner-only today
 --   village               ORDER_VIEW only
 --   none                  no codes
 -- Every code in every level is a code that was already in the flat 22. Nobody
@@ -107,7 +115,6 @@ AS $f$
     -- owner's authority does not come from here (has_permission returns true
     -- for him before this function is consulted).
     WHEN public._admin_level_uid(p_uid) IN ('country', 'owner') THEN ARRAY[
-      'ADMIN_ASSIGN', 'ADMIN_ROLE_ASSIGN', 'ADMIN_REGION_ASSIGN', 'ADMIN_SUPERVISOR_ASSIGN',
       'MEMBER_VIEW', 'MEMBER_VIEW_LOCATION', 'MEMBER_VIEW_CHAT_HISTORY',
       'MEMBER_VIEW_COMPLAINTS', 'MEMBER_VIEW_TIMELINE', 'MEMBER_MODERATE',
       'MEMBER_WARN', 'MEMBER_RESTRICT',
@@ -115,14 +122,12 @@ AS $f$
       'ORDER_VIEW', 'MERCHANT_VIEW', 'DRIVER_VIEW', 'ANALYTICS_VIEW', 'AUDIT_LOG_VIEW'
     ]::text[]
     WHEN public._admin_level_uid(p_uid) = 'governorate' THEN ARRAY[
-      'ADMIN_ASSIGN', 'ADMIN_ROLE_ASSIGN', 'ADMIN_REGION_ASSIGN', 'ADMIN_SUPERVISOR_ASSIGN',
       'MEMBER_VIEW', 'MEMBER_VIEW_COMPLAINTS', 'MEMBER_VIEW_TIMELINE', 'MEMBER_MODERATE',
       'MEMBER_WARN', 'MEMBER_RESTRICT',
       'EMERGENCY_VIEW', 'OFFER_REVIEW',
       'ORDER_VIEW', 'MERCHANT_VIEW', 'DRIVER_VIEW', 'ANALYTICS_VIEW', 'AUDIT_LOG_VIEW'
     ]::text[]
     WHEN public._admin_level_uid(p_uid) = 'center' THEN ARRAY[
-      'ADMIN_ASSIGN',
       'MEMBER_VIEW', 'MEMBER_VIEW_COMPLAINTS', 'MEMBER_VIEW_TIMELINE',
       'MEMBER_MODERATE', 'MEMBER_WARN', 'MEMBER_RESTRICT',
       'OFFER_REVIEW', 'ORDER_VIEW', 'MERCHANT_VIEW', 'DRIVER_VIEW'
@@ -191,21 +196,18 @@ DECLARE
     'defaults', to_jsonb(public._default_admin_permissions_for(auth.uid())),
     'defaults_by_level', jsonb_build_object(
       'country', to_jsonb(ARRAY[
-        'ADMIN_ASSIGN', 'ADMIN_ROLE_ASSIGN', 'ADMIN_REGION_ASSIGN', 'ADMIN_SUPERVISOR_ASSIGN',
-        'MEMBER_VIEW', 'MEMBER_VIEW_LOCATION', 'MEMBER_VIEW_CHAT_HISTORY',
+          'MEMBER_VIEW', 'MEMBER_VIEW_LOCATION', 'MEMBER_VIEW_CHAT_HISTORY',
         'MEMBER_VIEW_COMPLAINTS', 'MEMBER_VIEW_TIMELINE', 'MEMBER_MODERATE',
         'MEMBER_WARN', 'MEMBER_RESTRICT',
         'EMERGENCY_VIEW', 'OFFER_CREATE', 'OFFER_REVIEW',
         'ORDER_VIEW', 'MERCHANT_VIEW', 'DRIVER_VIEW', 'ANALYTICS_VIEW', 'AUDIT_LOG_VIEW']::text[]),
       'governorate', to_jsonb(ARRAY[
-        'ADMIN_ASSIGN', 'ADMIN_ROLE_ASSIGN', 'ADMIN_REGION_ASSIGN', 'ADMIN_SUPERVISOR_ASSIGN',
-        'MEMBER_VIEW', 'MEMBER_VIEW_COMPLAINTS', 'MEMBER_VIEW_TIMELINE', 'MEMBER_MODERATE',
+          'MEMBER_VIEW', 'MEMBER_VIEW_COMPLAINTS', 'MEMBER_VIEW_TIMELINE', 'MEMBER_MODERATE',
         'MEMBER_WARN', 'MEMBER_RESTRICT',
         'EMERGENCY_VIEW', 'OFFER_REVIEW',
         'ORDER_VIEW', 'MERCHANT_VIEW', 'DRIVER_VIEW', 'ANALYTICS_VIEW', 'AUDIT_LOG_VIEW']::text[]),
       'center', to_jsonb(ARRAY[
-        'ADMIN_ASSIGN',
-        'MEMBER_VIEW', 'MEMBER_VIEW_COMPLAINTS', 'MEMBER_VIEW_TIMELINE',
+          'MEMBER_VIEW', 'MEMBER_VIEW_COMPLAINTS', 'MEMBER_VIEW_TIMELINE',
         'MEMBER_MODERATE', 'MEMBER_WARN', 'MEMBER_RESTRICT',
         'OFFER_REVIEW', 'ORDER_VIEW', 'MERCHANT_VIEW', 'DRIVER_VIEW']::text[]),
       'village', to_jsonb(ARRAY['ORDER_VIEW']::text[])),$I$;

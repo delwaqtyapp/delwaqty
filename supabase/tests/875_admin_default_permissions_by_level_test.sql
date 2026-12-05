@@ -8,7 +8,8 @@
 -- village level the center array and 1 and 5 fail. Drop ADMIN_ASSIGN from the
 -- center level and 7 fails, because a center admin appoints village admins. Put
 -- MEMBER_VIEW_CHAT_HISTORY or OFFER_CREATE back into the governorate array and
--- 12 or 13 fails.
+-- 12 or 13 fails. Put ADMIN_ASSIGN back into the center or governorate array
+-- and 7 or 9 fails.
 BEGIN;
 
 SELECT plan(21);
@@ -59,16 +60,16 @@ SELECT pg_temp.as_uid('00000000-0000-4000-8000-0000000000b2');
 
 SELECT ok(public.has_permission('MEMBER_VIEW', NULL, NULL),
           '875 center: can view members');
-SELECT ok(public.has_permission('ADMIN_ASSIGN', NULL, NULL),
-          '875 center: can appoint village admins');
+SELECT ok(NOT public.has_permission('ADMIN_ASSIGN', NULL, NULL),
+          '875 center: no appointing code, because creating an admin is owner-only');
 SELECT ok(NOT public.has_permission('ADMIN_ROLE_ASSIGN', NULL, NULL),
           '875 center: cannot assign roles');
 
 -- ---- the governorate admin: all operations inside his governorate ----
 SELECT pg_temp.as_uid('00000000-0000-4000-8000-0000000000b3');
 
-SELECT ok(public.has_permission('ADMIN_ASSIGN', NULL, NULL),
-          '875 governorate: holds the appointing code');
+SELECT ok(NOT public.has_permission('ADMIN_ASSIGN', NULL, NULL),
+          '875 governorate: no appointing code, because every appointing RPC is owner-only');
 SELECT ok(public.has_permission('OFFER_REVIEW', NULL, NULL),
           '875 governorate: reviews the offers a merchant submits');
 SELECT ok(NOT public.has_permission('MEMBER_VIEW_LOCATION', NULL, NULL),
@@ -82,10 +83,11 @@ SELECT ok(NOT public.has_permission('ADMIN_SUSPEND', NULL, NULL),
 SELECT ok(NOT public.has_permission('MEMBER_SUSPEND', NULL, NULL),
           '875 governorate: cannot suspend a member');
 
--- The appointing codes this level holds are inert on master: every RPC that
--- would act on them refuses anyone but the owner (534's lockdown wrappers,
--- and admin_assign_region_by_id's country-admin gate). Pinned here so the day
--- one of them is opened, this test fails and the level set gets reviewed.
+-- No level holds an appointing code, because every RPC that would act on one
+-- refuses anyone but the owner (534's lockdown wrappers, and
+-- admin_assign_region_by_id's country-admin gate). The two refusals are pinned
+-- below: the day one of those paths opens, this test fails and the level set
+-- gets reviewed, which is exactly when it should.
 SELECT throws_ok(
   $q$SELECT public.admin_assign_region_by_id('nobody@example.invalid',
         '00000000-0000-4000-8000-0000000000e2'::uuid, 'self')$q$,

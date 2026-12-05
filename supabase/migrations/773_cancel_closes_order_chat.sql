@@ -63,6 +63,31 @@ BEGIN
 END
 $post$;
 
+-- ─── the reason the trigger writes must be one the table accepts ──────────
+-- chat_rooms_closed_reason_check (521) listed only the six reasons the order
+-- paths wrote. The invariant below stamps a reason on every close, including
+-- the paths that never record one: close_support_chat (baseline), 519's order
+-- close, 520, and 706 with a NULL reason. Without this line the constraint
+-- rejects those closes outright, so a support room would not close at all and
+-- a working path would turn into a failure. 'room_closed' says exactly what
+-- happened: closed, no reason recorded. Every existing value is kept.
+ALTER TABLE public.chat_rooms DROP CONSTRAINT IF EXISTS chat_rooms_closed_reason_check;
+ALTER TABLE public.chat_rooms ADD CONSTRAINT chat_rooms_closed_reason_check
+  CHECK (closed_reason IS NULL OR closed_reason IN
+         ('merchant', 'driver', 'admin', 'delivered_and_rated', 'auto_no_rating',
+          'order_cancelled', 'room_closed'));
+
+DO $post_reason$
+BEGIN
+  IF position('room_closed' in pg_get_constraintdef((
+        SELECT oid FROM pg_constraint
+         WHERE conname = 'chat_rooms_closed_reason_check'
+           AND conrelid = 'public.chat_rooms'::regclass))) = 0 THEN
+    RAISE EXCEPTION '773 postcheck: the close-reason constraint still rejects room_closed';
+  END IF;
+END
+$post_reason$;
+
 -- ─── the invariant behind the repro: an inactive room is a closed room ───
 -- The close RPC (order_chat_close, 706) does call _order_chat_close_now and
 -- does persist status = 'closed', so a close through it is already whole.
@@ -113,6 +138,24 @@ DROP TRIGGER IF EXISTS chat_rooms_zz_close_on_inactive ON public.chat_rooms;
 CREATE TRIGGER chat_rooms_zz_close_on_inactive
   BEFORE INSERT OR UPDATE ON public.chat_rooms
   FOR EACH ROW EXECUTE FUNCTION public._chat_rooms_close_on_inactive();
+
+-- ─── rooms already in the half-state are repaired once, here ──────────────
+-- The trigger only runs on writes, so every room that is already inactive with
+-- a status that still says open would keep it: admin reads show it as open and
+-- sends to it are refused. This closes them with the trigger's own values, so
+-- the row and the queue agree from the moment the migration lands. A reason
+-- already stored is kept (the trigger COALESCEs it).
+DO $backfill$
+DECLARE v_n int;
+BEGIN
+  UPDATE public.chat_rooms
+     SET status = 'closed'
+   WHERE is_active IS FALSE
+     AND status IS DISTINCT FROM 'closed';
+  GET DIAGNOSTICS v_n = ROW_COUNT;
+  RAISE NOTICE '773: closed % room(s) that were inactive but still open', v_n;
+END
+$backfill$;
 
 DO $post2$
 BEGIN

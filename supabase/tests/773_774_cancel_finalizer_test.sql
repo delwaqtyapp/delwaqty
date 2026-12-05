@@ -2,7 +2,7 @@
 -- chat at once and takes the order out of the dispatch queue.
 -- Synthetic fixtures only (@example.invalid), everything rolls back.
 BEGIN;
-SELECT plan(6);
+SELECT plan(7);
 
 SELECT lives_ok($setup$
 DO $do$
@@ -125,12 +125,12 @@ DECLARE mo uuid := (SELECT v FROM _773_fx WHERE k='mo'); cu uuid := (SELECT v FR
   o2 uuid := (SELECT v FROM _773_fx WHERE k='o2'); r3 uuid := gen_random_uuid(); rm public.chat_rooms%ROWTYPE;
 BEGIN
   INSERT INTO public.chat_rooms(id,room_type,order_chat_kind,participant_ids,order_id,is_active,priority,status,closed_reason)
-  VALUES (r3,'order','merchant',ARRAY[cu,mo],o2,false,'low','open','merchant_closed');
+  VALUES (r3,'order','delivery',ARRAY[cu,mo],o2,false,'low','open','merchant');
   SELECT * INTO rm FROM public.chat_rooms WHERE id = r3;
   IF rm.status <> 'closed' THEN
     RAISE EXCEPTION '773: an inserted inactive room kept status = %', rm.status;
   END IF;
-  IF rm.closed_reason IS DISTINCT FROM 'merchant_closed' THEN
+  IF rm.closed_reason IS DISTINCT FROM 'merchant' THEN
     RAISE EXCEPTION '773: the closer reason was overwritten with %', rm.closed_reason;
   END IF;
   IF rm.closed_at IS NULL THEN
@@ -138,6 +138,27 @@ BEGIN
   END IF;
 END $do$;
 $t6$, '773 an inactive room inserted with a reason keeps that reason');
+
+-- t7: a support room closed with no reason at all still closes (the path the
+-- constraint would have rejected: close_support_chat sets is_active = false and
+-- stores no reason)
+SELECT lives_ok($t7$
+DO $do$
+DECLARE cu uuid := (SELECT v FROM _773_fx WHERE k='cu'); mo uuid := (SELECT v FROM _773_fx WHERE k='mo');
+  rs uuid := gen_random_uuid(); rm public.chat_rooms%ROWTYPE;
+BEGIN
+  INSERT INTO public.chat_rooms(id,room_type,participant_ids,is_active,priority,status)
+  VALUES (rs,'support',ARRAY[cu,mo],true,'low','open');
+  UPDATE public.chat_rooms SET is_active = false WHERE id = rs;
+  SELECT * INTO rm FROM public.chat_rooms WHERE id = rs;
+  IF rm.status <> 'closed' OR rm.closed_at IS NULL THEN
+    RAISE EXCEPTION '773: a support room closed with no reason stayed % (closed_at %)', rm.status, rm.closed_at;
+  END IF;
+  IF rm.closed_reason IS DISTINCT FROM 'room_closed' THEN
+    RAISE EXCEPTION '773: a reasonless support close stored reason %', rm.closed_reason;
+  END IF;
+END $do$;
+$t7$, '773 a support room closed with no reason closes and records room_closed');
 
 SELECT * FROM finish();
 ROLLBACK;

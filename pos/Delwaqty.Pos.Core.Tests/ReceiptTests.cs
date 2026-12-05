@@ -37,6 +37,22 @@ namespace Delwaqty.Pos.Core.Tests
         }
 
         [Fact]
+        public void Receipt_Prints_The_Shop_Invoice_Number_And_Keeps_The_Reference()
+        {
+            var s = new SaleBuilder();
+            s.AddLine(new SaleLine { Name = "زيت", Qty = 1, UnitPrice = 100 });
+            s.AddPayment("cash", 100);
+            s.Close();
+            var ctx = Ctx();
+            ctx.InvoiceNo = "20261205-007";
+            var text = ReceiptBuilder.Build(ctx, s);
+            Assert.Contains("رقم 20261205-007", text);
+            Assert.Contains("مرجع: ab12", text);
+            // Without a number the receipt is byte-identical to before (older journals).
+            Assert.Contains("فاتورة بيع  #ab12", ReceiptBuilder.Build(Ctx(), s));
+        }
+
+        [Fact]
         public void Receipt_Names_A_Rejected_Transfer_Reference()
         {
             var s = new SaleBuilder();

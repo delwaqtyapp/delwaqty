@@ -99,7 +99,11 @@ namespace Delwaqty.Pos.Core.Sync
             Tx(() =>
             {
                 Outbox.Enqueue(op);
-                Sales.Add(new LocalSalesLog.OutboxOpRef(op.OpId), sale, localShiftId);
+                // The shop's daily invoice number is allocated here, inside the same
+                // transaction as the row it belongs to, so two sales can never print
+                // the same number and a crash cannot leave a gap that is reused.
+                sale.InvoiceNo = Sales.NextInvoiceNo(DateTimeOffset.Now);
+                Sales.Add(new LocalSalesLog.OutboxOpRef(op.OpId), sale, localShiftId, sale.InvoiceNo);
                 // The reference and the picture ride after the sale (670): queued in the
                 // same transaction, uploaded on a later pass, never able to hold it back.
                 for (var i = 0; i < sale.Payments.Count; i++)

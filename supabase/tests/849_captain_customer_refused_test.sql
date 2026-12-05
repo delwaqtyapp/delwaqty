@@ -122,8 +122,8 @@ $t$, 'the captain carrying the order reports that the customer refused it');
 
 SELECT is((SELECT status FROM public.orders WHERE id = (SELECT o1 FROM _t849)),
   'cancelled', 'the order is closed');
-SELECT is((SELECT cancel_code FROM public.orders WHERE id = (SELECT o1 FROM _t849)),
-  'CUSTOMER_REFUSED_DELIVERY', 'the refusal is countable apart from other cancels');
+SELECT is((SELECT cancelled_reason FROM public.orders WHERE id = (SELECT o1 FROM _t849)),
+  'اتصلت مرتين ومحدش رد', 'the captain''s note is stored as the reason');
 SELECT is((SELECT cancelled_by FROM public.orders WHERE id = (SELECT o1 FROM _t849)),
   'customer', 'the cancellation is recorded against the customer, not the captain');
 SELECT is((SELECT i.kind || '/' || i.reporter_role || '/' || (i.reporter_user_id = t.cap_uid)::text

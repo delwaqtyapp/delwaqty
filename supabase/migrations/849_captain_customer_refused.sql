@@ -15,9 +15,11 @@
 --       refunded, the fee stays.
 --     * if the customer never paid the fee either, nothing is collected and the
 --       fact is recorded. جدارة is NOT built here: the design is still with the
---       owner, so this file records the facts (the incident row, the cancel_code
---       and the order's own payment_status) and lets the points system read them
---       later. No table is created and nothing is scored.
+--       owner, so this file records the facts (the delivery_incidents row and
+--       the order's own payment_status) and lets the points system read them
+--       later. No table is created and nothing is scored. The incident row is
+--       the marker, deliberately: orders.cancel_code belongs to 787, which is a
+--       different lane, and this file must not need it to land.
 --     * the captain is paid the delivery fee by the platform, recorded as a
 --       driver_earnings row of type 'cancellation_compensation'. That type is
 --       what makes the platform's absorbed cost one SUM over one value.
@@ -40,11 +42,6 @@ BEGIN
   END IF;
   IF to_regprocedure('public._wallet_credit(uuid,numeric,text,text,uuid)') IS NULL THEN
     RAISE EXCEPTION '849 A0: _wallet_credit is missing (601)';
-  END IF;
-  IF NOT EXISTS (SELECT 1 FROM information_schema.columns
-                  WHERE table_schema = 'public' AND table_name = 'orders'
-                    AND column_name = 'cancel_code') THEN
-    RAISE EXCEPTION '849 A0: orders.cancel_code is missing (787 must be applied first)';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM information_schema.tables
                   WHERE table_schema = 'public' AND table_name = 'delivery_incidents') THEN
@@ -195,10 +192,6 @@ BEGIN
             'Platform-borne trip compensation: the customer did not take the delivery (order '
             || left(p_order_id::text, 8) || ')');
   END IF;
-
-  UPDATE public.orders
-     SET cancel_code = 'CUSTOMER_REFUSED_DELIVERY'
-   WHERE id = p_order_id;
 
   RETURN jsonb_build_object(
     'ok', true, 'code', 'OK', 'status', 'cancelled',

@@ -123,7 +123,14 @@ class _WorkWithUsPageState extends ConsumerState<WorkWithUsPage> {
       ScaffoldMessenger.of(context)
           .showTrackedSnackBar(SnackBar(content: Text(l.workWithUsSent)));
     } on WorkRequestException catch (e) {
-      if (mounted) setState(() => _error = _failureText(l, e.failure));
+      final hint = e.hint;
+      if (mounted) {
+        setState(
+          () => _error = (hint != null && hint.isNotEmpty)
+              ? hint
+              : _failureText(l, e.failure),
+        );
+      }
     } catch (_) {
       if (mounted) setState(() => _error = l.workWithUsErrUpload);
     } finally {

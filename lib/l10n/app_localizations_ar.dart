@@ -12038,7 +12038,168 @@ class AppLocalizationsAr extends AppLocalizations {
   String get notAcceptingDeliveries => 'لا تقبل التوصيلات الجديدة';
 
   @override
+  String get driverApplicationTitle => 'طلب انضمام الكابتن';
+
+  @override
+  String get plateOnRegistration => 'اللوحة على رخصة السيارة';
+
+  @override
+  String get plateOnProfile => 'اللوحة على البروفايل';
+
+  @override
+  String get plateMismatch =>
+      'اللوحة اللي على البروفايل مش مطابقة للوحة اللي في صورة الرخصة';
+
+  @override
+  String get duplicateIdentityBanner => 'يمكن يكون كابتن مكرر';
+
+  @override
+  String get duplicatePhoneMatches => 'في كابتن تاني بنفس رقم الموبايل';
+
+  @override
+  String get duplicateNationalIdMatches => 'في كابتن تاني بنفس رقم البطاقة';
+
+  @override
+  String get identityReviewTitle => 'مراجعة البطاقة';
+
+  @override
+  String get nationalIdHint => '14 رقم من صورة البطاقة';
+
+  @override
+  String get nationalIdInvalid => 'رقم البطاقة لازم يكون 14 رقم';
+
+  @override
+  String get nationalIdRequired => 'سجّل رقم البطاقة قبل الموافقة';
+
+  @override
+  String get identityDocumentMissing => 'مفيش صورة بطاقة على الملف';
+
+  @override
+  String get duplicateNationalId => 'رقم البطاقة ده مسجّل لكابتن تاني';
+
+  @override
+  String get duplicateIdentity => 'في كابتن تاني بنفس الموبايل أو رقم البطاقة';
+
+  @override
+  String get identityOnFile => 'صورة البطاقة';
+
+  @override
+  String get identityGraceUntil => 'مهلة البطاقة لحد';
+
+  @override
+  String get identitySuspended => 'الطلبات الجديدة واقفة لحد ما البطاقة تتقبل';
+
+  @override
+  String get backgroundCheckTitle => 'الفحص الجنائي';
+
+  @override
+  String get backgroundCheckNotChecked => 'لم يتم الفحص';
+
+  @override
+  String get backgroundCheckInProgress => 'جاري الفحص';
+
+  @override
+  String get backgroundCheckClean => 'تم الفحص - سليم';
+
+  @override
+  String get backgroundCheckNotClean => 'تم الفحص - غير سليم';
+
+  @override
+  String get backgroundCheckRecord => 'تسجيل نتيجة الفحص';
+
+  @override
+  String get backgroundCheckStatus => 'النتيجة';
+
+  @override
+  String get backgroundCheckNote => 'ملاحظة';
+
+  @override
+  String get backgroundNoteMissing => 'ملاحظة الفحص مطلوبة';
+
+  @override
+  String get rejectReasonMissing => 'لازم تكتب سبب الرفض';
+
+  @override
+  String get insuranceExpires => 'ينتهي';
+
+  @override
+  String get insuranceExpired => 'التأمين منتهي';
+
+  @override
+  String get readyToApproveHint => 'الطلب ناقصه مستندات مطلوبة';
+
+  @override
+  String get activeVehicleRequired => 'لازم عربية نشطة';
+
+  @override
+  String get driverNotFound => 'الكابتن مش موجود';
+
+  @override
+  String get noPermission => 'مالكش صلاحية تعمل كده';
+
+  @override
+  String get backgroundStatusInvalid => 'اختار نتيجة فحص صحيحة';
+
+  @override
+  String get notRecorded => 'غير مسجل';
+
+  @override
+  String get rereviewRequired => 'محتاج مراجعة تانية';
+
+  @override
+  String get expiryRequired => 'حدّد تاريخ انتهاء المستند قبل الموافقة';
+
+  @override
+  String get plateShared => 'اللوحة دي موجودة كمان على عربية كابتن تاني';
+
+  @override
+  String get documentExpiryMissing => 'مفيش تاريخ انتهاء';
+
+  @override
+  String get offersOnHold => 'ضيف رقم موبايل أو جدّد مستندك عشان الطلبات ترجع';
+
+  @override
+  String get addPhoneNumber => 'ضيف رقم الموبايل';
+
+  @override
+  String get renewDocument => 'جدّد المستند';
+
+  @override
+  String get setExpiryDate => 'حدّد تاريخ الانتهاء';
+
+  @override
+  String get missingDocuments => 'مستندات ناقصة';
+
+  @override
   String homeMoreCategories(int count) {
     return '+$count';
   }
+
+  @override
+  String get customerRefusedAction => 'العميل رفض الاستلام';
+
+  @override
+  String get customerRefusedTitle => 'العميل رفض الاستلام';
+
+  @override
+  String get customerRefusedBody =>
+      'العميل مش هيستلم الطلب. رسوم التوصيل بتفضل على العميل والباقي بيرجع له، وانت بتاخد رسوم التوصيل من المنصة.';
+
+  @override
+  String get customerRefusedNoteHint => 'ملاحظة (اختياري، 300 حرف كحد أقصى)';
+
+  @override
+  String get customerRefusedRecorded =>
+      'اتسجل. رسوم التوصيل بتتحسب لك والمنصة بتدفعها.';
+
+  @override
+  String get customerRefusedAlready =>
+      'الرفض متسجل قبل كده، ومفيش حاجة تانية اتعملت.';
+
+  @override
+  String get customerRefusedDeliveryProven =>
+      'العميل مسح كود الاستلام، فالطلب اتسلم. مينفعش تسجل رفض.';
+
+  @override
+  String get customerRefusedFailed => 'مقدرناش نسجل الرفض. جرب تاني.';
 }

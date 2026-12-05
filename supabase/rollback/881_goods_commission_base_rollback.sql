@@ -134,10 +134,10 @@ BEGIN
      OR position('public._goods_commission_base' in pg_get_functiondef('public._record_delivery_earnings(uuid)'::regprocedure)) > 0
      OR position('public._goods_commission_base' in pg_get_functiondef('public._direct_commission_post(uuid)'::regprocedure)) > 0
      OR position('public._goods_commission_base' in pg_get_functiondef('public._749_post_remittance_commissions(uuid,uuid,uuid,numeric)'::regprocedure)) > 0 THEN
-    v_bad := v_bad || 'a writer still calls _goods_commission_base';
+    v_bad := array_append(v_bad, 'a writer still calls _goods_commission_base');
   END IF;
   IF to_regprocedure('public._goods_commission_base(uuid)') IS NOT NULL THEN
-    v_bad := v_bad || 'the helper still exists';
+    v_bad := array_append(v_bad, 'the helper still exists');
   END IF;
   IF array_length(v_bad, 1) > 0 THEN
     RAISE EXCEPTION '881 rollback postcheck: %', array_to_string(v_bad, '; ');

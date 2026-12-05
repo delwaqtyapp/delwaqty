@@ -195,28 +195,28 @@ DECLARE
 BEGIN
   -- Every writer that charges merchant commission reads the one base.
   IF position('public._goods_commission_base' in pg_get_functiondef('public._record_order_settlement(uuid)'::regprocedure)) = 0 THEN
-    v_bad := v_bad || '_record_order_settlement does not use _goods_commission_base';
+    v_bad := array_append(v_bad, '_record_order_settlement does not use _goods_commission_base');
   END IF;
   IF position('public._goods_commission_base' in pg_get_functiondef('public._record_delivery_earnings(uuid)'::regprocedure)) = 0 THEN
-    v_bad := v_bad || '_record_delivery_earnings does not use _goods_commission_base';
+    v_bad := array_append(v_bad, '_record_delivery_earnings does not use _goods_commission_base');
   END IF;
   IF position('public._goods_commission_base' in pg_get_functiondef('public._direct_commission_post(uuid)'::regprocedure)) = 0 THEN
-    v_bad := v_bad || '_direct_commission_post does not use _goods_commission_base';
+    v_bad := array_append(v_bad, '_direct_commission_post does not use _goods_commission_base');
   END IF;
   IF position('public._goods_commission_base' in pg_get_functiondef('public._749_post_remittance_commissions(uuid,uuid,uuid,numeric)'::regprocedure)) = 0 THEN
-    v_bad := v_bad || '_749_post_remittance_commissions does not use _goods_commission_base';
+    v_bad := array_append(v_bad, '_749_post_remittance_commissions does not use _goods_commission_base');
   END IF;
   -- No commission path reads orders.subtotal any more.
   IF position('o.subtotal' in pg_get_functiondef('public._record_order_settlement(uuid)'::regprocedure)) > 0
      OR position('v_order.subtotal' in pg_get_functiondef('public._record_delivery_earnings(uuid)'::regprocedure)) > 0
      OR position('o.subtotal' in pg_get_functiondef('public._direct_commission_post(uuid)'::regprocedure)) > 0 THEN
-    v_bad := v_bad || 'a commission path still reads orders.subtotal';
+    v_bad := array_append(v_bad, 'a commission path still reads orders.subtotal');
   END IF;
   -- One resolver: no commission path reads the 590 single source.
   IF position('get_commission_rate(' in pg_get_functiondef('public._record_order_settlement(uuid)'::regprocedure)) > 0
      OR position('get_commission_rate(' in pg_get_functiondef('public._record_delivery_earnings(uuid)'::regprocedure)) > 0
      OR position('get_commission_rate(' in pg_get_functiondef('public._direct_commission_post(uuid)'::regprocedure)) > 0 THEN
-    v_bad := v_bad || 'a commission path still reads get_commission_rate (commission_rules)';
+    v_bad := array_append(v_bad, 'a commission path still reads get_commission_rate (commission_rules)');
   END IF;
   IF array_length(v_bad, 1) > 0 THEN
     RAISE EXCEPTION '881 postcheck: %', array_to_string(v_bad, '; ');

@@ -126,6 +126,12 @@ BEGIN
         'payments', jsonb_build_array(jsonb_build_object('method','cash','amount',10))))));
   PERFORM set_config('role','none',true);
   v_sid := (v_r->'results'->0->>'sale_id')::uuid;
+  -- 888: the till now writes a row at the stated default, so the sale recorded
+  -- a moment ago is not the historical world this case describes. The void is
+  -- what is under test here, so the row it is not testing is removed: without
+  -- this the backfill answers already_present and the void assertion never runs.
+  DELETE FROM public.platform_commissions
+   WHERE reference_type='pos_sale' AND reference_id=v_sid;
   UPDATE public.pos_sales SET status='voided' WHERE id=v_sid;
   PERFORM set_config('request.jwt.claim.sub', o::text, true);
   PERFORM set_config('role','authenticated',true);
@@ -147,6 +153,12 @@ BEGIN
         'payments', jsonb_build_array(jsonb_build_object('method','cash','amount',10))))));
   PERFORM set_config('role','none',true);
   v_sid := (v_r->'results'->0->>'sale_id')::uuid;
+  -- 888: as in N5c, the sale was recorded before the 0% rule existed, so the
+  -- till wrote a row at the stated default. The rate question is what is under
+  -- test, so that row is removed; otherwise already_present answers first and
+  -- the zero-rate path is never exercised.
+  DELETE FROM public.platform_commissions
+   WHERE reference_type='pos_sale' AND reference_id=v_sid;
   INSERT INTO public.commission_rules(entity_type,entity_key,rate,currency,effective_from,is_active,description)
     VALUES ('account', mo::text, 0, 'EGP', date '2026-01-01', true, '607 test explicit zero');
   PERFORM set_config('request.jwt.claim.sub', o::text, true);

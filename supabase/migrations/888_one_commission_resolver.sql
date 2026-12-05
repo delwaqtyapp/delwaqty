@@ -224,6 +224,74 @@ REVOKE ALL ON FUNCTION public._resolve_commission_rate(text, uuid, uuid, uuid, t
 -- arguments, so every existing call resolves here through the defaults.
 DROP FUNCTION IF EXISTS public._resolve_commission_rate(text, uuid, uuid);
 
+-- ── The backfill asks a different question than the till ───────────────────
+-- Owner ruling, relayed by main 2026-12-06 00:43: a historical sale that has
+-- no commission row stays missing. The stated default is for a sale that is
+-- being recorded now, not for a sale made months ago that the platform is
+-- backfilling on its own initiative. Charging a merchant 3% on such a sale
+-- through a backfill he never asked for and cannot see takes his money after
+-- the fact, and the first he would know is a lower wallet balance.
+--
+-- So the two paths ask different questions and look different:
+--   * the till asks "what do I charge for this sale now?" and gets the stated
+--     default when no rule exists (get_commission_rate, unchanged);
+--   * the backfill asks "what rule was recorded for this merchant?" and gets
+--     no rate when the only answer would be the default.
+-- 607's backfill is patched here rather than rewritten: it keeps its
+-- classification order (present, void, unattributed, missing, zero) and only
+-- the rate question changes. The level is what tells the two apart, which is
+-- why the resolution returns it.
+DO $backfill_asks$
+DECLARE
+  v_def text;
+  v_a_decl constant text := $q$  v_merchant public.merchants%ROWTYPE;$q$;
+  v_r_decl constant text := $q$  v_merchant public.merchants%ROWTYPE;
+  v_res jsonb;   -- 888: the resolution, with the level that says whether a rule exists$q$;
+  v_a_rate constant text := $q$    v_rate := public.get_commission_rate('merchant', v_merchant.type, v_merchant.owner_user_id);
+    IF v_rate IS NULL THEN$q$;
+  v_r_rate constant text := $q$    -- 888: the backfill acts only on a recorded rule. A 'default' level
+    -- means no rule was recorded for this merchant, so a sale from before the
+    -- fallback existed stays missing instead of being charged the stated rate.
+    v_res := public._commission_rate_resolution('merchant', v_merchant.id, NULL, v_merchant.owner_user_id, v_merchant.type);
+    v_rate := (v_res->>'rate')::numeric;
+    IF v_rate IS NULL OR (v_res->>'level') = 'default' THEN$q$;
+BEGIN
+  IF to_regprocedure('public.admin_backfill_missing_commissions(uuid[])') IS NULL THEN
+    RAISE EXCEPTION '888: admin_backfill_missing_commissions is missing';
+  END IF;
+  v_def := pg_get_functiondef('public.admin_backfill_missing_commissions(uuid[])'::regprocedure);
+  IF position('the backfill acts only on a recorded rule' in v_def) > 0 THEN
+    RAISE NOTICE '888: the backfill already asks for the recorded rule';
+    RETURN;
+  END IF;
+  IF (length(v_def) - length(replace(v_def, v_a_decl, ''))) / length(v_a_decl) <> 1 THEN
+    RAISE EXCEPTION '888: backfill DECLARE anchor not found exactly once';
+  END IF;
+  IF (length(v_def) - length(replace(v_def, v_a_rate, ''))) / length(v_a_rate) <> 1 THEN
+    RAISE EXCEPTION '888: backfill rate anchor not found exactly once';
+  END IF;
+  EXECUTE replace(replace(v_def, v_a_decl, v_r_decl), v_a_rate, v_r_rate);
+END $backfill_asks$;
+
+DO $backfill_check$
+DECLARE
+  v_bad text[] := ARRAY[]::text[];
+  v_def text := pg_get_functiondef('public.admin_backfill_missing_commissions(uuid[])'::regprocedure);
+BEGIN
+  IF position('public._commission_rate_resolution' in v_def) = 0 THEN
+    v_bad := array_append(v_bad, 'the backfill does not ask for the resolution');
+  END IF;
+  IF position($p$(v_res->>'level') = 'default'$p$ in v_def) = 0 THEN
+    v_bad := array_append(v_bad, 'the backfill does not treat the default level as missing');
+  END IF;
+  IF position('public.get_commission_rate(' in v_def) > 0 THEN
+    v_bad := array_append(v_bad, 'the backfill still asks the till question');
+  END IF;
+  IF array_length(v_bad, 1) > 0 THEN
+    RAISE EXCEPTION '888 postcheck: %', array_to_string(v_bad, '; ');
+  END IF;
+END $backfill_check$;
+
 -- ── get_commission_rate becomes a delegation, not a second reader ─────────
 CREATE OR REPLACE FUNCTION public.get_commission_rate(p_account_type text, p_service_category text DEFAULT NULL::text, p_user_id uuid DEFAULT NULL::uuid)
  RETURNS numeric LANGUAGE sql STABLE SECURITY DEFINER

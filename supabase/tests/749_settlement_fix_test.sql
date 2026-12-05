@@ -4065,6 +4065,13 @@ BEGIN
 -- (the suspension trigger is not named in the design — see TEST_NOTES. This
 -- section drives the named payout leg, backdates its paid_at past the resolved
 -- grace, and reads the named acceptance check driver_accepting_orders.)
+-- Known state: nothing is held for d1, so the whole balance is withdrawable.
+-- Earlier sections leave holds open, and the payout of a full balance is
+-- correctly refused (INSURANCE_RESERVED) while any part of it is reserved — the
+-- reserved money is not the captain's to withdraw. Without this the balance
+-- assertion below reads a refusal as a failure to zero the account.
+DELETE FROM public.driver_insurance_reservations WHERE driver_id = d1;
+UPDATE public.driver_insurance_accounts SET reserved = 0, updated_at = now() WHERE driver_id = d1;
 PERFORM set_config('request.jwt.claim.sub',du::text,true);
 PERFORM set_config('role','authenticated',true);
 v := public.request_insurance_settlement(now(),'01065872071');
@@ -4082,8 +4089,11 @@ SELECT id INTO v_top FROM public.driver_insurance_withdrawals
 IF v_top IS NOT NULL THEN
   PERFORM set_config('request.jwt.claim.sub',ow::text,true);
   PERFORM set_config('role','authenticated',true);
-  PERFORM public.admin_review_driver_insurance_withdraw(v_top,true,'749 fixture payout');
+  v := public.admin_review_driver_insurance_withdraw(v_top,true,'749 fixture payout');
   PERFORM set_config('role','none',true);
+  IF NOT coalesce((v->>'ok')::boolean, false) THEN
+    RAISE EXCEPTION '§4p: the settlement payout must succeed, got %', v::text;
+  END IF;
 END IF;
 SELECT balance INTO v_bal FROM public.driver_insurance_accounts WHERE driver_id=d1;
 IF v_bal <> 0 THEN

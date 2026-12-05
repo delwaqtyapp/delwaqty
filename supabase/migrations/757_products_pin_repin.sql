@@ -36,23 +36,30 @@
 --
 -- WHAT THIS MIGRATION DOES:
 --   A0. Prove the security invariants on products (RLS on, FORCE RLS
---       off, the exact expected 5-policy set, anon has no privilege
---       on products at all — table or column, incl. TRUNCATE /
---       REFERENCES / TRIGGER — authenticated has SELECT on id only).
---       Authenticated's INSERT/UPDATE/DELETE (table + column) are the
---       INTENDED marketplace surface — merchants manage their own
---       products — and are NOT refused; instead A0 verifies the
---       owner-restricted write policies exist (the exact 5-policy
---       set below). Refused for BOTH roles: TRUNCATE / REFERENCES /
---       TRIGGER table privileges, and REFERENCES column privilege for
---       authenticated — none of those is part of the intended surface.
---       Policy bodies (USING / WITH CHECK) are NOTICEd in full for
---       the DB holder to verify at apply time against
---       VERIFICATIONS.md (byte-exact body assertion is deliberately
---       NOT done: the stored pg_policies text is Postgres's deparsed
---       form, which cannot be reproduced exactly from migration
---       source without a live DB, and a guessed body would risk a
---       false refusal on prod blocking 692/693).
+--       off, the exact expected 5-policy set + each policy body
+--       carrying its owner-restriction predicate, anon has no
+--       privilege on products at all — table or column, incl.
+--       TRUNCATE / REFERENCES / TRIGGER — authenticated has SELECT
+--       on id only). Authenticated's INSERT/UPDATE/DELETE (table +
+--       column) are the INTENDED marketplace surface — merchants
+--       manage their own products — and are NOT refused; instead A0
+--       verifies the owner-restricted write policies exist (the
+--       exact 5-policy set below). Authenticated's REFERENCES
+--       (column + table) and TRIGGER (table) are likewise INTENDED
+--       (DT-28, 2026-12-05: baseline grants from the 000 dump,
+--       deliberately left by 449 — "anon holds no
+--       REFERENCES/TRIGGER and authenticated no TRUNCATE anywhere
+--       in public" — present on 113/112 tables schema-wide,
+--       blessed by the 667 re-pin, inert via PostgREST, hashed by
+--       the pin so any change drifts the pin and is caught by the
+--       postcheck) and are NOT refused. Refused for BOTH roles:
+--       TRUNCATE table privilege. Policy bodies (USING / WITH
+--       CHECK) are ASSERTED by substring (each body must contain
+--       its owner-restriction predicate — a missing predicate means
+--       the body was weakened and the apply refuses; substring, not
+--       byte-exact, because the stored pg_policies text is
+--       Postgres's deparsed form) AND NOTICEd in full for the DB
+--       holder to verify at apply time against VERIFICATIONS.md.
 --   A.  Re-pin products (the 752 §H / repo 704 §F pattern).
 --   B.  Postcheck: no 471 pin drifts.
 --
@@ -106,7 +113,8 @@ BEGIN
   END IF;
   -- authenticated: SELECT on id only. (INSERT/UPDATE/DELETE are the
   -- intended marketplace surface — see the note below — and are NOT
-  -- refused; only TRUNCATE/REFERENCES/TRIGGER + column REFERENCES are.)
+  -- refused; REFERENCES/TRIGGER are INTENDED per DT-28; only
+  -- TRUNCATE is refused for authenticated, below.)
   IF NOT has_column_privilege('authenticated', 'public.products', 'id', 'SELECT') THEN
     RAISE EXCEPTION '757 A0: authenticated lost SELECT(id) on public.products; refusing to re-pin';
   END IF;
@@ -126,23 +134,22 @@ BEGIN
   -- authenticated holds INSERT/UPDATE on all products columns plus
   -- table INSERT/UPDATE/DELETE by design (live prod verification
   -- 2026-12-05 11:09–11:16 EET).
-  -- authenticated must have NO column REFERENCES privilege either (the
-  -- 471 hash covers column REFERENCES for authenticated; merchants do
-  -- not need it to manage their own products).
-  SELECT string_agg(a.attname, ',') INTO v_bad
-    FROM pg_attribute a
-   WHERE a.attrelid = 'public.products'::regclass AND a.attnum > 0 AND NOT a.attisdropped
-     AND has_column_privilege('authenticated', 'public.products'::regclass, a.attnum, 'REFERENCES');
-  IF v_bad IS NOT NULL THEN
-    RAISE EXCEPTION '757 A0: authenticated has a column REFERENCES privilege on public.products (%); refusing to re-pin', v_bad;
-  END IF;
-  -- Refused for authenticated: TRUNCATE / REFERENCES / TRIGGER table
-  -- privileges — NOT part of the intended surface; a TRUNCATE grant
-  -- (full-table wipe) must never be blessed as the new baseline.
-  IF has_table_privilege('authenticated', 'public.products', 'TRUNCATE')
-     OR has_table_privilege('authenticated', 'public.products', 'REFERENCES')
-     OR has_table_privilege('authenticated', 'public.products', 'TRIGGER') THEN
-    RAISE EXCEPTION '757 A0: authenticated has a table TRUNCATE/REFERENCES/TRIGGER privilege on public.products; refusing to re-pin';
+  -- Authenticated's column REFERENCES privilege is INTENDED, not
+  -- refused (DT-28, 2026-12-05): a baseline grant from the 000
+  -- dump, deliberately left by 449 ("anon holds no
+  -- REFERENCES/TRIGGER and authenticated no TRUNCATE anywhere in
+  -- public" — products keeps owner CRUD), present on 113 tables
+  -- schema-wide, blessed by the 667 re-pin, inert via PostgREST
+  -- (no DDL exposed), and hashed by the pin (the 471 hash covers
+  -- column REFERENCES, so any change to it drifts the pin and is
+  -- caught by the postcheck below). No check here.
+  -- Refused for authenticated: TRUNCATE table privilege only — a
+  -- TRUNCATE grant (full-table wipe) must never be blessed as the
+  -- new baseline. REFERENCES / TRIGGER table privileges are
+  -- INTENDED, not refused (DT-28 — same basis as the column
+  -- REFERENCES note above; present on 112 tables schema-wide).
+  IF has_table_privilege('authenticated', 'public.products', 'TRUNCATE') THEN
+    RAISE EXCEPTION '757 A0: authenticated has a table TRUNCATE privilege on public.products; refusing to re-pin';
   END IF;
   -- The products policy set must be exactly the expected five policies
   -- (name + command). This is the policy-EXISTENCE check that makes
@@ -154,13 +161,42 @@ BEGIN
   -- merchant write policies, 367 re-points the SELECT USING, 449
   -- re-points both base policies; 556/588/641/667/704 change no
   -- products policy. A missing/extra/renamed policy or a changed
-  -- command refuses the re-pin; bodies are NOTICEd below for the DB
+  -- command refuses the re-pin; bodies are ASSERTED below
+  -- (DT-28 substring body assertion) and NOTICEd for the DB
   -- holder to verify. The live prod enumeration (2026-12-05
   -- 11:09–11:16 EET) matches exactly these five policies.
   IF (SELECT COALESCE(string_agg(policyname || ':' || cmd, ',' ORDER BY policyname, cmd), '<none>')
         FROM pg_policies WHERE schemaname = 'public' AND tablename = 'products')
      <> 'Merchant owners can manage products:ALL,Products are viewable by everyone:SELECT,products_delete_merchant:DELETE,products_insert_merchant:INSERT,products_update_merchant:UPDATE' THEN
     RAISE EXCEPTION '757 A0: products policy set differs from the expected 5 policies; refusing to re-pin';
+  END IF;
+  -- Policy BODY assertion (DT-28; closes CodeRabbit NOTE 2 /
+  -- CWE-863). The pin hashes policy bodies, but the name/command
+  -- assertion above would bless a weakened body silently. Each
+  -- policy's USING / WITH CHECK must contain its expected
+  -- owner-restriction predicate (substring, not byte-exact: the
+  -- stored pg_policies text is Postgres's deparsed form, so a
+  -- missing predicate is the weakening signal and a substring
+  -- check cannot false-refuse on formatting).
+  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'products'
+                  AND cmd = 'ALL' AND qual LIKE '%_owns_merchant_row%') THEN
+    RAISE EXCEPTION '757 A0: products ALL policy body weakened (missing _owns_merchant_row); refusing to re-pin';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'products'
+                  AND cmd = 'SELECT' AND qual LIKE '%_merchant_is_active%' AND qual LIKE '%is_merchant_owner%') THEN
+    RAISE EXCEPTION '757 A0: products SELECT policy body weakened (missing _merchant_is_active/is_merchant_owner); refusing to re-pin';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'products'
+                  AND cmd = 'DELETE' AND qual LIKE '%_is_merchant_owner_only%') THEN
+    RAISE EXCEPTION '757 A0: products DELETE policy body weakened (missing _is_merchant_owner_only); refusing to re-pin';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'products'
+                  AND cmd = 'INSERT' AND with_check LIKE '%_is_merchant_owner_only%') THEN
+    RAISE EXCEPTION '757 A0: products INSERT policy body weakened (missing _is_merchant_owner_only); refusing to re-pin';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'products'
+                  AND cmd = 'UPDATE' AND qual LIKE '%_is_merchant_owner_only%' AND with_check LIKE '%_is_merchant_owner_only%') THEN
+    RAISE EXCEPTION '757 A0: products UPDATE policy body weakened (missing _is_merchant_owner_only); refusing to re-pin';
   END IF;
   -- Log the current products policy set WITH FULL BODIES (USING +
   -- WITH CHECK) plus the drift list for the apply record. The DB

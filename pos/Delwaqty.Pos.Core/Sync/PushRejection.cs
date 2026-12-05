@@ -1,0 +1,67 @@
+using System;
+using System.Text.Json;
+
+namespace Delwaqty.Pos.Core.Sync
+{
+    /// <summary>
+    /// A refusal the server will repeat forever (856). The outbox retries every
+    /// pending op on every flush; that is right for a failure the network caused
+    /// and wrong for an answer that cannot change. A refused write that retries
+    /// forever is worse than one that says so once: the op leaves the queue, keeps
+    /// the server's reason, and the till tells the owner in Arabic what to do.
+    ///
+    /// Only reasons proven to be permanent are listed. Anything else keeps
+    /// retrying exactly as before, because dropping a write the server might have
+    /// accepted later is far worse than one extra retry.
+    /// </summary>
+    public static class PushRejection
+    {
+        /// <summary>856: a sale that has a return on it can never be voided.</summary>
+        public const string SaleHasReturns = "SALE_HAS_RETURNS";
+
+        public static bool IsTerminal(string opType, string reason)
+        {
+            if (string.IsNullOrEmpty(reason)) return false;
+            var r = reason.Trim();
+            // The void of a returned sale: the trigger refuses it on every attempt,
+            // so no number of retries will ever make it land.
+            if (string.Equals(opType, "sale_void", StringComparison.Ordinal) &&
+                string.Equals(r, SaleHasReturns, StringComparison.Ordinal))
+                return true;
+            return false;
+        }
+
+        /// <summary>
+        /// The sale op id inside a sale_void payload (payload.sale_op_id), or null.
+        /// The till needs it to put the sale back on its own books when the server
+        /// refuses that void for good.
+        /// </summary>
+        public static string SaleOpIdOf(string payloadJson)
+        {
+            if (string.IsNullOrWhiteSpace(payloadJson)) return null;
+            try
+            {
+                using (var doc = JsonDocument.Parse(payloadJson))
+                {
+                    var root = doc.RootElement;
+                    if (root.TryGetProperty("payload", out var p) &&
+                        p.TryGetProperty("sale_op_id", out var v) &&
+                        v.ValueKind == JsonValueKind.String)
+                        return v.GetString();
+                }
+            }
+            catch { }
+            return null;
+        }
+
+        /// <summary>What the owner reads. Never the status code alone.</summary>
+        public static string Arabic(string opType, string reason)
+        {
+            if (IsTerminal(opType, reason))
+                return "الفاتورة عليها مرتجع، فلم يقبل الخادم إلغاءها. الأصناف والمبالغ المرتجعة في سجل المرتجعات: " +
+                       "ألغِ المرتجع من هناك أولاً، وبعدها ينفع تلغي الفاتورة. الفاتورة نفسها لم تتغير على الخادم.";
+            return "رفض الخادم عملية (" + (string.IsNullOrEmpty(reason) ? "بدون سبب" : reason) +
+                   ") ولم تُعَد المحاولة. راجع تفاصيل المزامنة.";
+        }
+    }
+}

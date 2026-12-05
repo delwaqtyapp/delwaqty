@@ -1026,6 +1026,26 @@ namespace Delwaqty.Pos.Wpf
 
                 var flush = await _engine.FlushAsync();
                 SyncFailureReport.Append(_dataDir, flush.Failures, DateTimeOffset.UtcNow, _loggedFailures);
+                if (flush.Rejected.Count > 0)
+                {
+                    // 856: the server refused these for good, so they are out of the
+                    // retry queue and the owner is told in Arabic what to do. A sale
+                    // void refused because the sale has a return also puts the sale
+                    // back to completed on this till, so the screen matches the books.
+                    SyncFailureReport.Append(_dataDir, flush.Rejected, DateTimeOffset.UtcNow, _loggedFailures);
+                    foreach (var rej in flush.Rejected)
+                    {
+                        if (rej.Type == "sale_void")
+                        {
+                            var saleOp = PushRejection.SaleOpIdOf(_localDb.Outbox.PayloadOf(rej.OpId));
+                            if (saleOp != null) _localDb.Sales.MarkUnvoided(saleOp);
+                        }
+                    }
+                    RefreshShiftSales();
+                    RefreshExpectedCash();
+                    StatusText.Text = PushRejection.Arabic(flush.Rejected[0].Type, flush.Rejected[0].Reason) +
+                        (flush.Rejected.Count > 1 ? " (وفي " + (flush.Rejected.Count - 1) + " عملية أخرى)" : "");
+                }
                 // The status line combines every message instead of letting
                 // one overwrite the other, and the commission count is the
                 // ACCUMULATED unacknowledged total, not this flush's count.
@@ -1086,7 +1106,12 @@ namespace Delwaqty.Pos.Wpf
                     " — أصناف: " + summary.Products + "، عملاء: " + summary.Customers +
                     (flush.Failures.Count > 0 ? "\nعمليات فشلت: " + flush.Failures.Count + "\n" +
                         SyncFailureReport.Summarize(flush.Failures, 3) : "") +
-                    (flush.Blocked > 0 ? "\nعمليات تنتظر اكتمال المزامنة: " + flush.Blocked : "");
+                    (flush.Blocked > 0 ? "\nعمليات تنتظر اكتمال المزامنة: " + flush.Blocked : "") +
+                    (_localDb.Outbox.RejectedCount() > 0
+                        ? "\nعمليات رفضها الخادم ولم تُعَد المحاولة: " + _localDb.Outbox.RejectedCount() +
+                          " — " + PushRejection.Arabic(
+                              _localDb.Outbox.Rejected(1)[0].Type, _localDb.Outbox.Rejected(1)[0].Reason)
+                        : "");
             }
             catch (Exception)
             {
@@ -1203,6 +1228,10 @@ namespace Delwaqty.Pos.Wpf
             var lostProofs = _localDb.Outbox.PaymentMeta.UnuploadedProofCount();
             if (lostProofs > 0) SyncBadge.Text += " · إثبات غير مرفوع: " + lostProofs;
             if (_commissionMissingSales.Count > 0) SyncBadge.Text += " · عمولة ناقصة: " + _commissionMissingSales.Count;
+            // 856: an op the server refused for good is not "pending" — it will never
+            // upload — so it gets its own count instead of vanishing from the badge.
+            var rejected = _localDb.Outbox.RejectedCount();
+            if (rejected > 0) SyncBadge.Text += " · رفضها الخادم: " + rejected;
             if (!_badgeHooked)
             {
                 _badgeHooked = true;

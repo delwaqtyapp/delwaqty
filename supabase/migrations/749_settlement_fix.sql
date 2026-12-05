@@ -1171,7 +1171,7 @@ CREATE OR REPLACE FUNCTION public._driver_insurance_reserve(p_driver uuid, p_ord
  RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
 AS $function$
-DECLARE a public.driver_insurance_accounts%ROWTYPE; v_id bigint;
+DECLARE a public.driver_insurance_accounts%ROWTYPE; v_id uuid;
 BEGIN
   IF p_amount IS NULL OR p_amount < 0 THEN RETURN false; END IF;
   IF p_amount = 0 THEN RETURN true; END IF;
@@ -1203,7 +1203,7 @@ CREATE OR REPLACE FUNCTION public._driver_insurance_reserve_capped(p_driver uuid
  RETURNS numeric LANGUAGE plpgsql SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
 AS $function$
-DECLARE a public.driver_insurance_accounts%ROWTYPE; v_cap numeric; v_id bigint;
+DECLARE a public.driver_insurance_accounts%ROWTYPE; v_cap numeric; v_id uuid;
 BEGIN
   IF p_amount IS NULL OR p_amount <= 0 THEN RETURN 0; END IF;
   INSERT INTO public.driver_insurance_accounts (driver_id) VALUES (p_driver) ON CONFLICT (driver_id) DO NOTHING;

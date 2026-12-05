@@ -1,0 +1,76 @@
+-- 831_acl_tightening.sql
+--
+-- Four functions were executable by roles that never call them. Nothing here
+-- changes behaviour: every function keeps the grants its real callers need.
+--
+-- Caller evidence, gathered from prod pg_proc, pg_policies and the client code
+-- before narrowing anything:
+--
+--   _storage_doc_admin_scope(uuid, text)   PUBLIC execute. Callers: two
+--     SECURITY DEFINER functions, list_id_verifications(text) and
+--     get_id_verification_detail(uuid), which run it as the owner; and five
+--     storage RLS policies that execute it as authenticated -
+--     driver_documents_select_owner, driver_documents_insert_owner,
+--     driver_documents_update_owner, driver_documents_delete_owner and
+--     identity_documents_admin_scoped_read. The policies are why authenticated
+--     MUST keep EXECUTE and why it does. No role reaches this function through
+--     PUBLIC: every caller either runs as the owner or is authenticated, so
+--     PUBLIC is revoked and nothing else moves.
+--
+--   is_admin(uuid)                         authenticated execute. No RLS policy
+--     references it, no database function calls the one-argument form, and no
+--     Dart or edge-function call site uses it. The no-argument is_admin() is a
+--     different function and is untouched. Narrowed to service_role.
+--
+--   is_supervisor_of(uuid, uuid)           authenticated execute. Every caller
+--     is SECURITY DEFINER (_admin_exec_*, _legacy_*, has_permission,
+--     grant_admin_permission, revoke_admin_permission, admin_has_row_permission,
+--     admin_remove_region_assignment, decide_approval_request,
+--     explain_admin_access, get_admin_audit_history, get_admin_permissions,
+--     submit_approval_request), no policy uses it and no client call site
+--     exists. Narrowed to service_role.
+--
+--   _is_global_admin_uid(uuid)             authenticated execute. Zero policies,
+--     zero database callers, zero client call sites. It is a one-line alias of
+--     _is_country_admin_uid and nothing calls it. Narrowed to service_role.
+--
+-- NOT narrowed, deliberately: _is_country_admin_uid(uuid) keeps its grant to
+-- authenticated. Forty-eight RLS policies call it in their USING and WITH CHECK
+-- expressions, and the admin app calls it over RPC directly
+-- (lib/features/admin/financial/presentation/pages/admin_delivery_pricing_page.dart:35).
+-- Revoking authenticated there would break those policies and that page. It is
+-- a predicate over a uid the caller already supplies, it reads no data, and the
+-- exposure is the ability to ask whether a given uuid is an admin. The
+-- assertion at the end of this file pins the grant so a later sweep does not
+-- "fix" it.
+
+SET lock_timeout = '5s';
+
+REVOKE ALL ON FUNCTION public._storage_doc_admin_scope(uuid, text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.is_admin(uuid) FROM authenticated;
+REVOKE ALL ON FUNCTION public.is_supervisor_of(uuid, uuid) FROM authenticated;
+REVOKE ALL ON FUNCTION public._is_global_admin_uid(uuid) FROM authenticated;
+
+-- Assert the result, and pin the grant that must stay. If any of these is
+-- wrong the migration fails rather than leaving a silent half-state.
+DO $$
+BEGIN
+  IF has_function_privilege('anon', 'public._storage_doc_admin_scope(uuid, text)', 'EXECUTE') THEN
+    RAISE EXCEPTION 'ASSERT FAILED: anon can still execute _storage_doc_admin_scope';
+  END IF;
+  IF has_function_privilege('authenticated', 'public.is_admin(uuid)', 'EXECUTE') THEN
+    RAISE EXCEPTION 'ASSERT FAILED: authenticated can still execute is_admin(uuid)';
+  END IF;
+  IF has_function_privilege('authenticated', 'public.is_supervisor_of(uuid, uuid)', 'EXECUTE') THEN
+    RAISE EXCEPTION 'ASSERT FAILED: authenticated can still execute is_supervisor_of';
+  END IF;
+  IF has_function_privilege('authenticated', 'public._is_global_admin_uid(uuid)', 'EXECUTE') THEN
+    RAISE EXCEPTION 'ASSERT FAILED: authenticated can still execute _is_global_admin_uid';
+  END IF;
+  IF NOT has_function_privilege('authenticated', 'public._is_country_admin_uid(uuid)', 'EXECUTE') THEN
+    RAISE EXCEPTION 'ASSERT FAILED: authenticated LOST _is_country_admin_uid, which 48 policies need';
+  END IF;
+  IF NOT has_function_privilege('service_role', 'public.is_admin(uuid)', 'EXECUTE') THEN
+    RAISE EXCEPTION 'ASSERT FAILED: service_role lost is_admin(uuid)';
+  END IF;
+END $$;

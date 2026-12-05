@@ -235,8 +235,14 @@ DROP FUNCTION IF EXISTS public._resolve_commission_rate(text, uuid, uuid);
 -- So the two paths ask different questions and look different:
 --   * the till asks "what do I charge for this sale now?" and gets the stated
 --     default when no rule exists (get_commission_rate, unchanged);
---   * the backfill asks "what rule was recorded for this merchant?" and gets
---     no rate when the only answer would be the default.
+--   * the backfill asks "what rule was recorded for THIS merchant?" and gets
+--     no rate unless the answer is a merchant-specific decision: an account
+--     rule, an individual rate, a service-category rule or a governorate rate.
+--     A platform-wide rate and the stated default are both "no decision about
+--     this merchant", so a sale from before either existed stays missing.
+--     That is the conservative direction on purpose: a sale left missing is a
+--     question a person can still answer, a sale charged at the platform rate
+--     is money already taken.
 -- 607's backfill is patched here rather than rewritten: it keeps its
 -- classification order (present, void, unattributed, missing, zero) and only
 -- the rate question changes. The level is what tells the two apart, which is
@@ -249,12 +255,14 @@ DECLARE
   v_res jsonb;   -- 888: the resolution, with the level that says whether a rule exists$q$;
   v_a_rate constant text := $q$    v_rate := public.get_commission_rate('merchant', v_merchant.type, v_merchant.owner_user_id);
     IF v_rate IS NULL THEN$q$;
-  v_r_rate constant text := $q$    -- 888: the backfill acts only on a recorded rule. A 'default' level
-    -- means no rule was recorded for this merchant, so a sale from before the
-    -- fallback existed stays missing instead of being charged the stated rate.
+  v_r_rate constant text := $q$    -- 888: the backfill acts only on a rule recorded for this merchant. The
+    -- platform-wide rate and the stated default are both answers about the
+    -- platform, not about this shop, so a sale from before either existed stays
+    -- missing instead of being charged after the fact.
     v_res := public._commission_rate_resolution('merchant', v_merchant.id, NULL, v_merchant.owner_user_id, v_merchant.type);
     v_rate := (v_res->>'rate')::numeric;
-    IF v_rate IS NULL OR (v_res->>'level') = 'default' THEN$q$;
+    IF v_rate IS NULL OR (v_res->>'level') NOT IN
+         ('account_rule', 'individual_rate', 'service_category', 'governorate') THEN$q$;
 BEGIN
   IF to_regprocedure('public.admin_backfill_missing_commissions(uuid[])') IS NULL THEN
     RAISE EXCEPTION '888: admin_backfill_missing_commissions is missing';
@@ -281,8 +289,8 @@ BEGIN
   IF position('public._commission_rate_resolution' in v_def) = 0 THEN
     v_bad := array_append(v_bad, 'the backfill does not ask for the resolution');
   END IF;
-  IF position($p$(v_res->>'level') = 'default'$p$ in v_def) = 0 THEN
-    v_bad := array_append(v_bad, 'the backfill does not treat the default level as missing');
+  IF position($p$(v_res->>'level') NOT IN$p$ in v_def) = 0 THEN
+    v_bad := array_append(v_bad, 'the backfill does not restrict itself to a rule recorded for this merchant');
   END IF;
   IF position('public.get_commission_rate(' in v_def) > 0 THEN
     v_bad := array_append(v_bad, 'the backfill still asks the till question');

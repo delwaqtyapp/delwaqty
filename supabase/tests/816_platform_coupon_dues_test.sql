@@ -14,7 +14,7 @@
 --   6. no platform_commissions row with gross 0 is ever created.
 BEGIN;
 
-SELECT plan(19);
+SELECT plan(20);
 
 CREATE TEMP TABLE _816_fx (k text PRIMARY KEY, v uuid);
 
@@ -33,6 +33,8 @@ DECLARE
   o1 uuid := '81600000-0000-4000-8000-000000000101';
   o2 uuid := '81600000-0000-4000-8000-000000000102';
   o3 uuid := '81600000-0000-4000-8000-000000000103';
+  o4 uuid := '81600000-0000-4000-8000-000000000104';
+  m2 uuid := '81600000-0000-4000-8000-0000000000d2';
 BEGIN
   IF to_regclass('public.platform_coupon_dues') IS NULL THEN
     RAISE EXCEPTION '816: platform_coupon_dues missing — apply migration 816 first';
@@ -104,6 +106,16 @@ BEGIN
   INSERT INTO public.driver_obligations(driver_id, order_id, merchant_id, kind, amount, owed_to, due_at)
   VALUES (d1, o2, m1, 'goods', 0, 'merchant', now() + interval '3 hours');
 
+  -- m2 has no individual commission rate, so its merchant rate resolves from the
+  -- platform row — which the last assertion deletes, to prove the new failure
+  -- mode is a loud exception rather than a silent zero.
+  INSERT INTO public.merchants(id, owner_user_id, name, status, is_open,
+                               latitude, longitude, delivery_fee)
+  VALUES (m2, mu, '816 store 2', 'active', true, 0, 0, 15);
+  INSERT INTO public.orders(id, user_id, merchant_id, driver_id, status, payment_status,
+                            payment_method, subtotal, discount, delivery_fee, total_amount, coupon_id)
+  VALUES (o4, cu, m2, d1, 'delivered', 'pending', 'cash', 100, 100, 15, 15, cp);
+
   -- A direct-payments row on o1, so the captain-legs wrap has something it would
   -- flip if it ran.
   INSERT INTO public.order_direct_payments(order_id, merchant_id, method_kind, payee_snapshot, state)
@@ -113,7 +125,8 @@ BEGIN
   PERFORM public._record_order_settlement(o1);
   PERFORM public._record_order_settlement(o3);
 
-  INSERT INTO _816_fx(k, v) VALUES ('m1', m1), ('d1', d1), ('o1', o1), ('o2', o2), ('o3', o3);
+  INSERT INTO _816_fx(k, v) VALUES ('m1', m1), ('d1', d1), ('o1', o1), ('o2', o2), ('o3', o3),
+                                 ('m2', m2), ('o4', o4);
 END
 $setup$;
 
@@ -213,6 +226,20 @@ SELECT is((SELECT count(*)::int FROM public.platform_commissions pc
                                       (SELECT v FROM _816_fx WHERE k = 'o2'),
                                       (SELECT v FROM _816_fx WHERE k = 'o3'))),
           0, '816: no platform_commissions row is written with gross 0');
+
+-- ── 7. the new failure mode on coupon orders is loud, not silent ─────────
+-- On the zero path the merchant rate is resolved where the old body returned
+-- early, so a database with no platform merchant rate raises at the sweep.
+DELETE FROM public.commission_rates
+ WHERE scope = 'platform' AND entity_type = 'merchant' AND entity_id IS NULL;
+
+SELECT throws_ok(
+  format('SELECT public._749_post_remittance_commissions(%L, %L, %L, 0)',
+         (SELECT v FROM _816_fx WHERE k = 'd1'),
+         (SELECT v FROM _816_fx WHERE k = 'm2'),
+         (SELECT v FROM _816_fx WHERE k = 'o4')),
+  'P0001', NULL,
+  '816: a coupon order with no platform merchant rate raises instead of paying nothing');
 
 SELECT * FROM finish();
 ROLLBACK;

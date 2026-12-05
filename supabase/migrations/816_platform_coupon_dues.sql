@@ -11,21 +11,35 @@
 -- cannot simply become < 0: the zero path is reachable from an obligation row
 -- (000_baseline:255 constrains driver_obligations.amount with CHECK (amount >= 0),
 -- not > 0, and no writer refuses zero), and at zero the old body would also
--- debit the captain 7% of the delivery fee, confirm order_direct_payments and
--- write a settled platform_commissions row of gross 0. Only _mwallet_post and
--- _merchant_cash_credit are no-ops at zero. So 816 narrows the zero path to the
--- coupon legs: the captain legs run only when p_goods_total > 0, and at zero the
--- function proceeds only when the order carries a PLATFORM-funded coupon. The
--- column that tells the two funders apart is coupons.funded_by ('platform' or
--- 'merchant', enforced by coupons_funded_by_check and
--- coupons_funded_by_matches_merchant: a platform-funded coupon has
--- merchant_id IS NULL, a merchant-funded one has merchant_id NOT NULL).
--- _order_platform_coupon(order) already reads it and returns orders.discount
--- only for funded_by = 'platform', so a shop-funded discount returns 0 here and
--- never fires the zero path. A merchant must not be credited twice for a
--- discount the merchant already paid for.
+-- debit the captain 7% of the delivery fee, confirm order_direct_payments (which
+-- fires direct_commission_after_payment and charges the merchant commission on
+-- the pre-discount subtotal) and write a settled platform_commissions row of
+-- gross 0. Only _mwallet_post and _merchant_cash_credit are no-ops at zero. So
+-- 816 narrows the zero path to the coupon legs: the captain legs run only when
+-- p_goods_total > 0, and at zero the function proceeds only when the order
+-- carries a PLATFORM-funded coupon.
 --
--- THE GAP THIS CLOSES
+-- THE FUNDER RULE (owner-level rule, ruled by the platform owner's proxy at
+-- 17:10 on 2026-12-05 — do not re-litigate, change one predicate if the owner
+-- overrules it): a coupon with no merchant is platform-wide and the platform
+-- absorbs it; a coupon with a merchant is that merchant's own promo and he
+-- absorbs it. The signal in the schema is therefore
+-- orders.coupon_id -> coupons.merchant_id IS NULL, and that is what
+-- _816_order_platform_coupon reads. 800_coupon_funding (PR 659) also adds
+-- coupons.funded_by with coupons_funded_by_check and
+-- coupons_funded_by_matches_merchant, which tie funded_by = 'platform' to
+-- merchant_id IS NULL, so the two predicates agree on any database with 800
+-- applied; this file uses the baseline column so it does not depend on 800's
+-- column, and a merchant-funded discount never fires the zero path. A merchant
+-- must not be credited twice for a discount the merchant already paid for.
+--
+-- COMMISSION_RATE_MISSING: on the zero path the merchant rate is now resolved
+-- where it used to return early, so a coupon order in a database with no
+-- platform merchant rate raises _resolve_commission_rate's exception at the
+-- sweep instead of quietly paying nothing. That is deliberate — a silent
+-- zero-rate coupon payout is the worse failure — and the pgTAP test covers it.
+--
+-- THE GAP THIS CLOSES-- THE GAP THIS CLOSES
 -- A platform-funded coupon is paid to the shop in exactly one place today:
 -- inside _749_post_remittance_commissions, at the QR-scan remittance of an
 -- order that has a goods obligation. An order whose platform coupon covers the
@@ -104,6 +118,20 @@ CREATE INDEX IF NOT EXISTS platform_coupon_dues_open_idx
   ON public.platform_coupon_dues (merchant_id, created_at) WHERE settled_at IS NULL;
 REVOKE ALL ON TABLE public.platform_coupon_dues FROM PUBLIC, anon, authenticated;
 ALTER TABLE public.platform_coupon_dues ENABLE ROW LEVEL SECURITY;
+
+-- ─── 1b. who funded the coupon ─────────────────────────────────────────────
+-- Baseline-only predicate (coupons.merchant_id IS NULL): see THE FUNDER RULE in
+-- the header. Returns the coupon value on the order, or 0 when the shop funded it.
+CREATE OR REPLACE FUNCTION public._816_order_platform_coupon(p_order uuid)
+ RETURNS numeric LANGUAGE sql STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+  SELECT COALESCE(o.discount, 0)
+    FROM public.orders o
+    JOIN public.coupons c ON c.id = o.coupon_id
+   WHERE o.id = p_order AND c.merchant_id IS NULL;
+$function$;
+REVOKE ALL ON FUNCTION public._816_order_platform_coupon(uuid) FROM PUBLIC, anon, authenticated;
 
 -- ─── 2. paying them ────────────────────────────────────────────────────────
 CREATE OR REPLACE FUNCTION public._816_pay_platform_coupon_dues(p_merchant uuid)
@@ -184,9 +212,9 @@ END;$q$;
   -- moves: this row is the obligation, and _816_pay_platform_coupon_dues pays it
   -- at the merchant's next settlement moment. ON CONFLICT makes it once per
   -- order however many times the settlement path runs (708's cash replay).
-  IF COALESCE(public._order_platform_coupon(p_order_id), 0) > 0 THEN
+  IF COALESCE(public._816_order_platform_coupon(p_order_id), 0) > 0 THEN
     INSERT INTO public.platform_coupon_dues (order_id, merchant_id, gross_amount)
-    SELECT o.id, o.merchant_id, public._order_platform_coupon(o.id)
+    SELECT o.id, o.merchant_id, public._816_order_platform_coupon(o.id)
       FROM public.orders o
      WHERE o.id = p_order_id AND o.merchant_id IS NOT NULL
     ON CONFLICT (order_id) DO NOTHING;
@@ -229,7 +257,7 @@ DECLARE
   IF p_order IS NULL OR p_goods_total IS NULL OR p_goods_total < 0 THEN
     RETURN jsonb_build_object('ok', true, 'skipped', true);
   END IF;
-  IF p_goods_total = 0 AND COALESCE(public._order_platform_coupon(p_order), 0) <= 0 THEN
+  IF p_goods_total = 0 AND COALESCE(public._816_order_platform_coupon(p_order), 0) <= 0 THEN
     RETURN jsonb_build_object('ok', true, 'skipped', true);
   END IF;$q$;
   -- A2/A3: the captain legs, wrapped so the zero path never moves captain money.
@@ -238,14 +266,18 @@ DECLARE
   -- goods. On the zero path the sweep must never debit a delivery-fee commission.
   IF p_goods_total > 0 THEN
   v_dr := public._resolve_commission_rate('driver', p_driver, public._driver_region(p_driver));$q$;
-  v_a3 constant text := $q$  IF EXISTS (SELECT 1 FROM public.order_direct_payments WHERE order_id = p_order) THEN
-    UPDATE public.order_direct_payments SET state = 'confirmed', updated_at = now()
-     WHERE order_id = p_order AND state <> 'confirmed';
-  END IF;$q$;
-  v_r3 constant text := $q$  IF EXISTS (SELECT 1 FROM public.order_direct_payments WHERE order_id = p_order) THEN
-    UPDATE public.order_direct_payments SET state = 'confirmed', updated_at = now()
-     WHERE order_id = p_order AND state <> 'confirmed';
-  END IF;
+  v_a3 constant text := $q$  UPDATE public.order_direct_payments
+     SET state = 'confirmed',
+         confirmed_at = COALESCE(confirmed_at, now()),
+         updated_at = now()
+   WHERE order_id = p_order
+     AND state IN ('awaiting_payment', 'paid_marked');$q$;
+  v_r3 constant text := $q$  UPDATE public.order_direct_payments
+     SET state = 'confirmed',
+         confirmed_at = COALESCE(confirmed_at, now()),
+         updated_at = now()
+   WHERE order_id = p_order
+     AND state IN ('awaiting_payment', 'paid_marked');
   END IF; -- 816: end of the captain-only legs$q$;
 BEGIN
   v_def := pg_get_functiondef('public._749_post_remittance_commissions(uuid,uuid,uuid,numeric)'::regprocedure);
@@ -313,7 +345,7 @@ BEGIN
   IF position('816: end of the captain-only legs' in v_def) = 0 THEN
     RAISE EXCEPTION '816 postcheck: the captain legs are not wrapped';
   END IF;
-  IF position('public._order_platform_coupon(p_order)' in v_def) = 0 THEN
+  IF position('public._816_order_platform_coupon(p_order)' in v_def) = 0 THEN
     RAISE EXCEPTION '816 postcheck: the zero path does not test the coupon funder';
   END IF;
   IF position('800: the captain''s base' in v_def) = 0 THEN

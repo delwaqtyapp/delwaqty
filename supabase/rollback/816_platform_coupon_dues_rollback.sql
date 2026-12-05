@@ -6,6 +6,7 @@
 DROP TRIGGER IF EXISTS merchant_cash_ledger_pay_coupon_dues ON public.merchant_cash_ledger;
 DROP FUNCTION IF EXISTS public._816_trg_pay_coupon_dues();
 DROP FUNCTION IF EXISTS public._816_pay_platform_coupon_dues(uuid);
+DROP FUNCTION IF EXISTS public._816_order_platform_coupon(uuid);
 DROP TABLE IF EXISTS public.platform_coupon_dues;
 
 -- ─── 2. reverse the completion-path write ──────────────────────────────────

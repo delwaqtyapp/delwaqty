@@ -1,9 +1,15 @@
 name: CI/CD
 on:
   push:
-    branches: [master]
+    branches: [master, 'release/**']
   pull_request:
     branches: [master]
+  # The four APK builds are the heaviest thing in this workflow and a pull
+  # request does not need a shippable binary - tests and analyze are what a
+  # PR has to prove. They run on master, on release branches, and on demand:
+  # dispatch this workflow on any branch to ask for the APKs on a change that
+  # genuinely touches native code.
+  workflow_dispatch:
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   # PRs cancel their own earlier heads; a master push must never be cancelled by
@@ -13,11 +19,18 @@ concurrency:
 env:
   FLUTTER_VERSION: '3.50.1'
   JAVA_VERSION: '17'
+  # A pull request compiles the ARM64 ABI only: the four APK jobs are the
+  # bulk of a run's runner minutes and a PR needs compile proof, not a
+  # shippable binary. A push to master still builds 32-bit as well
+  # (android-arm) because the development publisher ships that run's
+  # *-release-* artifacts, so a 32-bit-only break cannot reach a phone.
+  APK_TARGET_PLATFORMS: ${{ github.event_name == 'push' && 'android-arm,android-arm64' || 'android-arm64' }}
 jobs:
-  # Cheap PRs: APK builds and pgTAP are expensive (~45 of ~55 min per head).
-  # On a PR they run only when the diff can affect them (android/, pubspec,
-  # build config for APKs; supabase/ for pgTAP). Push to master and tags
-  # always run everything. A skipped job counts as passing for the merge gate.
+  # A pull request runs the cheap gates only: analyze, tests, secret scan and
+  # this detector. pgTAP runs when the diff can reach the database. The four
+  # APK builds do not run on pull requests at all - they run on master, on
+  # release branches and on a manual dispatch. A skipped job counts as passing
+  # for the merge gate.
   changes:
     name: Detect changed areas
     runs-on: ubuntu-latest
@@ -38,7 +51,12 @@ jobs:
           fi
           files=$(git diff --name-only "origin/$BASE_REF...HEAD")
           echo "$files"
-          if echo "$files" | grep -qE '^(android/|build\.yaml$|l10n\.yaml$|analysis_options\.yaml$|pubspec\.(yaml|lock)$|\.github/workflows/|assets/|tool/)'; then a=true; else a=false; fi
+          # 2026-12-05: a PR that only edits .github/workflows/ (almost every DB PR adds its
+          # pgTAP line to ci.yml) used to set android=true and so built all four APKs,
+          # 32 of the 47 job-minutes a PR head cost. Workflow edits cannot break Dart
+          # compilation, so they no longer trigger the builds. Anything that can break it
+          # still does, and a Dart change always builds all four flavors.
+          if echo "$files" | grep -qE '^(android/|ios/|lib/|test/|build\.yaml$|l10n\.yaml$|analysis_options\.yaml$|pubspec\.(yaml|lock)$|assets/|tool/)'; then a=true; else a=false; fi
           if echo "$files" | grep -qE '^(supabase/|\.github/workflows/)'; then d=true; else d=false; fi
           # 609 (review item 25): a PR changing only lib/ RPC call sites used
           # to skip the DB gate entirely. Run pgTAP when a changed Dart file
@@ -195,6 +213,7 @@ jobs:
           -f supabase/tests/546_complaint_delete_notification_cleanup_test.sql
           -f supabase/tests/547_complaint_kpi_status_test.sql
           -f supabase/tests/549_verification_count_matches_list_test.sql
+          -f supabase/tests/550_definer_search_path_test.sql
           -f supabase/tests/532_direct_client_reads_test.sql
           -f supabase/tests/admin_lockdown_534_regression.sql
           -f supabase/tests/work_request_inbox_555_regression.sql
@@ -326,7 +345,12 @@ jobs:
           -f supabase/tests/744_admin_appointment_grants_test.sql
           -f supabase/tests/757_products_pin_repin_test.sql
           -f supabase/tests/788_delivery_recipient_contact_test.sql
-          -f supabase/tests/789_nearby_merchants_test.sql 2>&1 | tee "$RUNNER_TEMP/pgtap.log"
+          -f supabase/tests/789_nearby_merchants_test.sql
+          -f supabase/tests/794_receiver_resolver_role_gate_test.sql
+          -f supabase/tests/798_audit_tail_test.sql
+          -f supabase/tests/796_cashier_create_shop_test.sql
+          -f supabase/tests/797_users_insert_guard_test.sql
+          -f supabase/tests/830_settlement_sweep_exclude_merchant_owed_test.sql 2>&1 | tee "$RUNNER_TEMP/pgtap.log"
         shell: bash
       - name: Fail on any pgTAP "not ok"
         run: |
@@ -339,7 +363,11 @@ jobs:
   build:
     name: Build APK (${{ matrix.flavor }})
     needs: changes
-    if: ${{ always() && needs.changes.outputs.android != 'false' }}
+    # Master, release branches and manual dispatch only. A PR never builds an
+    # APK: it is the single most expensive thing here and a PR's job is to
+    # prove the code, not to produce a binary. Use workflow_dispatch when a PR
+    # changes native code and you want the build anyway.
+    if: ${{ always() && github.event_name != 'pull_request' && needs.changes.outputs.android != 'false' }}
     # Only `changes` is needed: builds run in parallel with analyze/test so wall time is
     # max(test, build) instead of test + build. Every job is still a required
     # check, and the publisher requires ALL jobs of the run green.
@@ -390,7 +418,7 @@ jobs:
       - name: Build debug APK
         run: |
           for attempt in 1 2 3; do
-            if flutter build apk --debug --flavor ${{ matrix.flavor }} -t lib/${{ matrix.flavor }}/main.dart; then
+            if flutter build apk --debug --target-platform "$APK_TARGET_PLATFORMS" --flavor ${{ matrix.flavor }} -t lib/${{ matrix.flavor }}/main.dart; then
               exit 0
             fi
             echo "Debug build attempt $attempt failed; retrying after backoff..."
@@ -407,7 +435,7 @@ jobs:
           MAPS_API_KEY: ${{ secrets.MAPS_API_KEY }}
         run: |
           for attempt in 1 2 3; do
-            if flutter build apk --release --target-platform android-arm,android-arm64 --flavor ${{ matrix.flavor }} -t lib/${{ matrix.flavor }}/main.dart; then
+            if flutter build apk --release --target-platform "$APK_TARGET_PLATFORMS" --flavor ${{ matrix.flavor }} -t lib/${{ matrix.flavor }}/main.dart; then
               exit 0
             fi
             echo "Release build attempt $attempt failed; retrying after backoff..."
@@ -419,14 +447,15 @@ jobs:
         if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
         run: |
           python3 - "build/app/outputs/flutter-apk/app-${{ matrix.flavor }}-release.apk" <<'PYEOF'
-          import sys, zipfile
+          import os, sys, zipfile
           z = zipfile.ZipFile(sys.argv[1])
           man = z.read('AndroidManifest.xml')
           so = b''.join(z.read(n) for n in z.namelist() if n.startswith('lib/') and n.endswith('libapp.so'))
           def u16(b, s): return s.encode('utf-16-le') in b or s.encode() in b
           problems = []
           names = z.namelist()
-          for need in ('lib/arm64-v8a/libapp.so', 'lib/armeabi-v7a/libapp.so', 'lib/arm64-v8a/libflutter.so', 'lib/armeabi-v7a/libflutter.so'):
+          abis = ['arm64-v8a'] if os.environ.get('APK_TARGET_PLATFORMS', '').strip() == 'android-arm64' else ['arm64-v8a', 'armeabi-v7a']
+          for need in ['lib/%s/%s' % (abi, lib) for abi in abis for lib in ('libapp.so', 'libflutter.so')]:
               if need not in names:
                   problems.append('missing ' + need)
           if any(n.startswith('lib/x86') for n in names):

@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:delwaqty/core/theme/app_spacing.dart';
+import 'package:delwaqty/core/theme/app_text_styles.dart';
 
 /// Reason-entry dialog for admin money-review actions (605 UI review).
 ///
@@ -42,13 +44,21 @@ class _AdminReasonDialogState extends State<AdminReasonDialog> {
     final colorScheme = Theme.of(context).colorScheme;
     final empty = _note.text.trim().isEmpty;
     return AlertDialog(
-      title: Text(widget.title),
+      shape: const RoundedRectangleBorder(
+        borderRadius: AppSpacing.borderRadiusDialog,
+      ),
+      title: Text(widget.title, style: AppTextStyles.titleMedium),
       content: TextField(
         controller: _note,
         maxLength: 500,
         maxLines: 3,
         onChanged: (_) => setState(() {}),
-        decoration: InputDecoration(hintText: widget.hint),
+        decoration: InputDecoration(
+          hintText: widget.hint,
+          border: const OutlineInputBorder(
+            borderRadius: AppSpacing.borderRadiusLg,
+          ),
+        ),
       ),
       actions: [
         TextButton(
@@ -62,7 +72,9 @@ class _AdminReasonDialogState extends State<AdminReasonDialog> {
               : () => Navigator.of(context).pop(_note.text.trim()),
           child: Text(
             widget.confirmLabel,
-            style: TextStyle(color: empty ? null : colorScheme.onPrimary),
+            style: AppTextStyles.labelLarge.copyWith(
+              color: empty ? null : colorScheme.onPrimary,
+            ),
           ),
         ),
       ],

@@ -5,10 +5,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/shared/widgets/app_loader.dart';
+import 'package:delwaqty/shared/widgets/glass_card.dart';
 import 'package:delwaqty/shared/widgets/premium_empty_state.dart';
-import 'package:delwaqty/shared/widgets/design/premium_card.dart';
 import 'package:delwaqty/features/admin/financial/presentation/providers/admin_financial_providers.dart';
+import 'package:delwaqty/features/admin/financial/presentation/widgets/admin_money_status_chip.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
+import 'package:delwaqty/core/theme/app_spacing.dart';
+import 'package:delwaqty/core/theme/app_text_styles.dart';
 
 class AdminSettlementsPage extends ConsumerStatefulWidget {
   const AdminSettlementsPage({super.key});
@@ -20,19 +23,6 @@ class AdminSettlementsPage extends ConsumerStatefulWidget {
 
 class _AdminSettlementsPageState extends ConsumerState<AdminSettlementsPage> {
   String? _busyId;
-
-  Color _color(String status) {
-    switch (status) {
-      case 'approved':
-        return Colors.green;
-      case 'rejected':
-        return Colors.red;
-      case 'under_review':
-        return Colors.orange;
-      default:
-        return Colors.blue;
-    }
-  }
 
   String _label(String status) {
     final l10n = AppLocalizations.of(context);
@@ -55,7 +45,9 @@ class _AdminSettlementsPageState extends ConsumerState<AdminSettlementsPage> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(l10n.areYouSure),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        shape: const RoundedRectangleBorder(
+          borderRadius: AppSpacing.borderRadiusDialog,
+        ),
         content: Text(
           approve ? l10n.approveConfirmBody : l10n.rejectConfirmBody,
         ),
@@ -120,16 +112,24 @@ class _AdminSettlementsPageState extends ConsumerState<AdminSettlementsPage> {
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setStateDialog) => AlertDialog(
           title: Text(l10n.submitSettlement),
+          shape: const RoundedRectangleBorder(
+            borderRadius: AppSpacing.borderRadiusDialog,
+          ),
           content: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
                 TextField(
                   controller: amountController,
-                  decoration: InputDecoration(labelText: l10n.amount),
+                  decoration: InputDecoration(
+                    labelText: l10n.amount,
+                    border: const OutlineInputBorder(
+                      borderRadius: AppSpacing.borderRadiusLg,
+                    ),
+                  ),
                   keyboardType: TextInputType.number,
                 ),
-                const SizedBox(height: 8),
+                const SizedBox(height: AppSpacing.sm),
                 DropdownButtonFormField<String>(
                   initialValue: method,
                   items: [
@@ -144,19 +144,32 @@ class _AdminSettlementsPageState extends ConsumerState<AdminSettlementsPage> {
                     ),
                   ],
                   onChanged: (v) => setStateDialog(() => method = v!),
-                  decoration: InputDecoration(labelText: l10n.paymentMethod),
+                  decoration: InputDecoration(
+                    labelText: l10n.paymentMethod,
+                    border: const OutlineInputBorder(
+                      borderRadius: AppSpacing.borderRadiusLg,
+                    ),
+                  ),
                 ),
-                const SizedBox(height: 8),
+                const SizedBox(height: AppSpacing.sm),
                 TextField(
                   controller: referenceController,
                   decoration: InputDecoration(
                     labelText: l10n.transferReference,
+                    border: const OutlineInputBorder(
+                      borderRadius: AppSpacing.borderRadiusLg,
+                    ),
                   ),
                 ),
-                const SizedBox(height: 8),
+                const SizedBox(height: AppSpacing.sm),
                 TextField(
                   controller: messageController,
-                  decoration: InputDecoration(labelText: l10n.note),
+                  decoration: InputDecoration(
+                    labelText: l10n.note,
+                    border: const OutlineInputBorder(
+                      borderRadius: AppSpacing.borderRadiusLg,
+                    ),
+                  ),
                 ),
               ],
             ),
@@ -166,7 +179,7 @@ class _AdminSettlementsPageState extends ConsumerState<AdminSettlementsPage> {
               onPressed: () => Navigator.of(ctx).pop(false),
               child: Text(l10n.cancel),
             ),
-            ElevatedButton(
+            FilledButton(
               onPressed: () {
                 final amt = double.tryParse(amountController.text);
                 if (amt == null || amt <= 0) return;
@@ -217,6 +230,7 @@ class _AdminSettlementsPageState extends ConsumerState<AdminSettlementsPage> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+    final cs = Theme.of(context).colorScheme;
     final isOwner = ref.watch(adminIsOwnerProvider).value ?? false;
     final listAsync = ref.watch(adminSettlementsProvider);
 
@@ -258,13 +272,14 @@ class _AdminSettlementsPageState extends ConsumerState<AdminSettlementsPage> {
               );
             }
             return ListView.separated(
-              padding: const EdgeInsets.all(12),
+              padding: const EdgeInsets.all(AppSpacing.md),
               itemCount: items.length,
-              separatorBuilder: (_, _) => const SizedBox(height: 10),
+              separatorBuilder: (_, _) => const SizedBox(height: AppSpacing.sm),
               itemBuilder: (context, i) {
                 final s = items[i];
                 final busy = _busyId == s.id;
-                return PremiumCard(
+                return GlassCard(
+                  borderRadius: AppSpacing.radiusCard,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -273,46 +288,35 @@ class _AdminSettlementsPageState extends ConsumerState<AdminSettlementsPage> {
                           Expanded(
                             child: Text(
                               '${l10n.currencySymbol} ${s.amount.toStringAsFixed(2)}',
-                              style: Theme.of(context).textTheme.titleMedium
-                                  ?.copyWith(fontWeight: FontWeight.bold),
+                              style: AppTextStyles.price,
                             ),
                           ),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 4,
-                            ),
-                            decoration: BoxDecoration(
-                              color: _color(s.status).withValues(alpha: 0.15),
-                              borderRadius: BorderRadius.circular(20),
-                            ),
-                            child: Text(
-                              _label(s.status),
-                              style: TextStyle(
-                                color: _color(s.status),
-                                fontWeight: FontWeight.w600,
-                                fontSize: 12,
-                              ),
-                            ),
+                          MoneyStatusChip(
+                            label: _label(s.status),
+                            status: s.status,
                           ),
                         ],
                       ),
-                      const SizedBox(height: 6),
+                      const SizedBox(height: AppSpacing.xs),
                       Text(
                         '${l10n.adminLabel}: ${s.adminId}',
-                        style: Theme.of(context).textTheme.bodySmall,
+                        style: AppTextStyles.bodySmall.copyWith(
+                          color: cs.onSurfaceVariant,
+                        ),
                       ),
                       if (s.reference != null)
                         Text(
                           '${l10n.transferReference}: ${s.reference}',
-                          style: Theme.of(context).textTheme.bodySmall,
+                          style: AppTextStyles.bodySmall.copyWith(
+                            color: cs.onSurfaceVariant,
+                          ),
                         ),
                       if (s.status == 'pending' && isOwner) ...[
-                        const SizedBox(height: 10),
+                        const SizedBox(height: AppSpacing.sm),
                         Row(
                           children: [
                             Expanded(
-                              child: ElevatedButton.icon(
+                              child: FilledButton.icon(
                                 onPressed: busy ? null : () => _act(s.id, true),
                                 icon: busy
                                     ? const SizedBox(
@@ -326,7 +330,7 @@ class _AdminSettlementsPageState extends ConsumerState<AdminSettlementsPage> {
                                 label: Text(l10n.approve),
                               ),
                             ),
-                            const SizedBox(width: 10),
+                            const SizedBox(width: AppSpacing.sm),
                             Expanded(
                               child: OutlinedButton.icon(
                                 onPressed: busy
@@ -339,13 +343,12 @@ class _AdminSettlementsPageState extends ConsumerState<AdminSettlementsPage> {
                           ],
                         ),
                       ] else if (s.rejectionReason != null) ...[
-                        const SizedBox(height: 6),
+                        const SizedBox(height: AppSpacing.xs),
                         Text(
                           '${l10n.rejectReason}: ${s.rejectionReason}',
-                          style: Theme.of(context).textTheme.bodySmall
-                              ?.copyWith(
-                                color: Theme.of(context).colorScheme.error,
-                              ),
+                          style: AppTextStyles.bodySmall.copyWith(
+                            color: cs.error,
+                          ),
                         ),
                       ],
                     ],

@@ -6,11 +6,19 @@ import 'package:delwaqty/features/admin/presentation/widgets/admin_states.dart';
 import 'package:delwaqty/features/customer/commerce/data/refund_requests_api.dart';
 import 'package:delwaqty/features/customer/commerce/presentation/widgets/refund_request_section.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
+import 'package:delwaqty/shared/widgets/glass_card.dart';
 import 'package:delwaqty/shared/widgets/premium_empty_state.dart';
+import 'package:delwaqty/core/theme/app_spacing.dart';
+import 'package:delwaqty/core/theme/app_text_styles.dart';
 
 /// Admin queue for customer refund requests. Approving credits the customer's
 /// wallet (admin_review_refund); the server enforces the review_refund
 /// permission, so a non-reviewer only sees the error.
+///
+/// The policy banner at the top shows the refund policy state (owner
+/// decision 2026-12-04 07:53 EET: no cash refund after receipt/payment
+/// except a return in good condition, not food/drink; the customer bears
+/// both delivery costs). Presentation only — no policy change in this track.
 class AdminRefundRequestsPage extends StatefulWidget {
   const AdminRefundRequestsPage({super.key});
 
@@ -60,6 +68,9 @@ class _AdminRefundRequestsPageState extends State<AdminRefundRequestsPage> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
+        shape: const RoundedRectangleBorder(
+          borderRadius: AppSpacing.borderRadiusDialog,
+        ),
         title: Text(l10n.approve),
         content: Text('${l10n.adminRefundApproveBody} $amount'),
         actions: [
@@ -84,12 +95,20 @@ class _AdminRefundRequestsPageState extends State<AdminRefundRequestsPage> {
     final text = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
+        shape: const RoundedRectangleBorder(
+          borderRadius: AppSpacing.borderRadiusDialog,
+        ),
         title: Text(l10n.reject),
         content: TextField(
           controller: note,
           maxLength: 500,
           maxLines: 3,
-          decoration: InputDecoration(hintText: l10n.adminRefundRejectHint),
+          decoration: InputDecoration(
+            hintText: l10n.adminRefundRejectHint,
+            border: const OutlineInputBorder(
+              borderRadius: AppSpacing.borderRadiusLg,
+            ),
+          ),
         ),
         actions: [
           TextButton(
@@ -143,6 +162,7 @@ class _AdminRefundRequestsPageState extends State<AdminRefundRequestsPage> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+    final cs = Theme.of(context).colorScheme;
     return Scaffold(
       appBar: AppBar(
         title: Text(l10n.adminRefundRequests),
@@ -154,71 +174,106 @@ class _AdminRefundRequestsPageState extends State<AdminRefundRequestsPage> {
           ),
         ],
       ),
-      body: _loading
-          ? const Center(child: CircularProgressIndicator())
-          : _error != null
-          ? AdminErrorState(
-              message: _error is RefundException
-                  ? l10n.operationFailed
-                  : appErrorText(context, _error),
-              onRetry: _load,
-            )
-          : _rows.isEmpty
-          ? PremiumEmptyState(
-              art: GenieKind.emptyWallet,
-              icon: Icons.check_circle_outline_rounded,
-              title: l10n.adminRefundNone,
-              message: l10n.allCaughtUp,
-            )
-          : ListView.builder(
-              padding: const EdgeInsets.all(16),
-              itemCount: _rows.length,
-              itemBuilder: (context, i) {
-                final r = _rows[i];
-                final details = (r['details'] as String?) ?? '';
-                return Card(
-                  margin: const EdgeInsets.only(bottom: 12),
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          '${(r['merchant_name'] as String?) ?? ''} - ${(r['amount'] as num).toStringAsFixed(2)} / ${(r['order_total'] as num).toStringAsFixed(2)}',
-                          style: Theme.of(context).textTheme.titleSmall,
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          refundReasonLabel(l10n, r['reason_code'] as String),
-                        ),
-                        if (details.isNotEmpty) ...[
-                          const SizedBox(height: 4),
-                          Text(details),
-                        ],
-                        const SizedBox(height: 12),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: OutlinedButton(
-                                onPressed: () => _approve(r),
-                                child: Text(l10n.approve),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: OutlinedButton(
-                                onPressed: () => _reject(r),
-                                child: Text(l10n.reject),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
+      body: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.lg,
+              AppSpacing.md,
+              AppSpacing.lg,
+              AppSpacing.xs,
+            ),
+            child: GlassCard(
+              borderRadius: AppSpacing.radiusCard,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(Icons.policy_outlined, color: cs.primary),
+                  const SizedBox(width: AppSpacing.sm),
+                  Expanded(
+                    child: Text(
+                      l10n.adminRefundPolicyNote,
+                      style: AppTextStyles.bodySmall,
                     ),
                   ),
-                );
-              },
+                ],
+              ),
             ),
+          ),
+          Expanded(
+            child: _loading
+                ? const Center(child: CircularProgressIndicator())
+                : _error != null
+                ? AdminErrorState(
+                    message: _error is RefundException
+                        ? l10n.operationFailed
+                        : appErrorText(context, _error),
+                    onRetry: _load,
+                  )
+                : _rows.isEmpty
+                ? PremiumEmptyState(
+                    art: GenieKind.emptyWallet,
+                    icon: Icons.check_circle_outline_rounded,
+                    title: l10n.adminRefundNone,
+                    message: l10n.allCaughtUp,
+                  )
+                : ListView.builder(
+                    padding: const EdgeInsets.all(AppSpacing.lg),
+                    itemCount: _rows.length,
+                    itemBuilder: (context, i) {
+                      final r = _rows[i];
+                      final details = (r['details'] as String?) ?? '';
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: AppSpacing.md),
+                        child: GlassCard(
+                          borderRadius: AppSpacing.radiusCard,
+                          padding: const EdgeInsets.all(AppSpacing.lg),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                '${(r['merchant_name'] as String?) ?? ''} - ${(r['amount'] as num).toStringAsFixed(2)} / ${(r['order_total'] as num).toStringAsFixed(2)}',
+                                style: AppTextStyles.titleSmall,
+                              ),
+                              const SizedBox(height: AppSpacing.xs),
+                              Text(
+                                refundReasonLabel(
+                                  l10n,
+                                  r['reason_code'] as String,
+                                ),
+                                style: AppTextStyles.bodyMedium,
+                              ),
+                              if (details.isNotEmpty) ...[
+                                const SizedBox(height: AppSpacing.xs),
+                                Text(details, style: AppTextStyles.bodyMedium),
+                              ],
+                              const SizedBox(height: AppSpacing.md),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: OutlinedButton(
+                                      onPressed: () => _approve(r),
+                                      child: Text(l10n.approve),
+                                    ),
+                                  ),
+                                  const SizedBox(width: AppSpacing.sm),
+                                  Expanded(
+                                    child: OutlinedButton(
+                                      onPressed: () => _reject(r),
+                                      child: Text(l10n.reject),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+          ),
+        ],
+      ),
     );
   }
 }

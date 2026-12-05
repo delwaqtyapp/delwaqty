@@ -90,6 +90,15 @@ Fixtures, in the order that has bitten us:
 - **A compile error has no RAISE chain.** When the job dies with no message, read the `psql:<file>:<line>` error and the SQL error text: the file never ran, so there is nothing to find in a RAISE. A RAISE chain means the file ran and a case failed, and the chain names the function that raised.
 - **A green that stops early is not a green.** The job aborts at the first failure, so compare the last test file the log names against the last entry in the `-f` list before calling a run green.
 
+## Rollbacks
+
+A rollback is proven only through `scripts/run_rollback.sh`, because plain psql prints a guard's error, keeps going, and the DDL after the guard still runs - the file looks like it refused and the object is gone anyway.
+
+    ROLLBACK_DB_URL='postgresql://user@host:5432/dbname' \
+      scripts/run_rollback.sh supabase/rollback/449_customer_surface_hardening_rollback.sql
+
+The runner applies the file with `ON_ERROR_STOP=1` and `--single-transaction`, so a raise aborts the whole file and nothing commits, and it fails the run on an `ERROR` line even when psql exits 0. Before connecting it refuses a file with a top-level `COMMIT`/`ROLLBACK`, a top-level `BEGIN` that is not one of the named exceptions in `tool/check_rollback_file.py`, an empty file, or a run with no explicit `ROLLBACK_DB_URL`.
+
 ## Reporting Issues
 
 Use GitHub Issues with:

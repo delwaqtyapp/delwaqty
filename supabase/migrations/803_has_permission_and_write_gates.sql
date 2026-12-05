@@ -29,7 +29,10 @@
 --    assignment, and refuses when he holds several or none.
 -- 2. update_member_dob: MEMBER_VIEW (a read right) no longer authorises the
 --    write; it takes MEMBER_MODERATE and records old and new value, actor and
---    region.
+--    region. Follow-up: MEMBER_MODERATE is in the default matrix, so the
+--    has_permission form gated nothing and an ungranted admin still changed a
+--    DOB in the probe. The write now needs an explicit grant, on the member's
+--    region through _ops_scope_region, and the owner keeps his path.
 -- 3. decide_user_verification: explicit grant only (it gates payout
 --    eligibility).
 -- 4. update_service_booking_status: explicit grant only, plus an audit row with
@@ -94,15 +97,15 @@ BEGIN
     ELSIF v_applied THEN
       IF v_md5 <> (CASE v_sig
         WHEN 'public.has_permission(text,uuid,uuid)' THEN '10a9ec018d4c2402c591d0b7558462f4'
-        WHEN 'public.update_member_dob(date,uuid)' THEN '56955d371cad3a6d69c2bf03659498b1'
+        WHEN 'public.update_member_dob(date,uuid)' THEN '04af8ff02f894fef99d9a9b8b5995fdb'
         WHEN 'public.decide_user_verification(uuid,text,text)' THEN '6b2a5db35c96bf047f00e414faa9df0a'
-        WHEN 'public.update_service_booking_status(uuid,text,numeric)' THEN '83891eb2cb635412d16050e32b35f802'
+        WHEN 'public.update_service_booking_status(uuid,text,numeric)' THEN '42fdc37895c7943e06872956b7740044'
         WHEN 'public.start_live_share(uuid,integer)' THEN '81faa01312ee083d26e57aa46bf2746b'
         WHEN 'public.stop_live_share(uuid)' THEN '67159315eac5ccb7cb1a30e8b2e40d81'
         WHEN 'public.admin_update_member_profile(uuid,text,text)' THEN 'b30e9fb088e85c8636a1b1782fb475ae'
         WHEN 'public.get_or_create_grace(uuid)' THEN 'db49efdf555039bf79c1eee04c6c3f98'
         WHEN 'public.add_admin_note(uuid,text)' THEN '4ff1c4f969dc765e8c7aa1e1c1bce302'
-        WHEN 'public.restore_user(uuid,text)' THEN '9147a7a747147df3747eea2c85ce125b'
+        WHEN 'public.restore_user(uuid,text)' THEN 'af4130418ed570a1ea8b09ac9a991210'
       END) THEN
         v_bad := v_bad || v_sig || ' replay md5 ' || v_md5 || '; ';
       END IF;
@@ -316,10 +319,17 @@ BEGIN
       RAISE EXCEPTION 'Date of birth is invalid';
     END IF;
   END IF;
-  -- 803: a write may not ride on a VIEW right.
+  -- 803: a write may not ride on a VIEW right, and (follow-up) it may not ride
+  -- on the default matrix either. MEMBER_MODERATE sits in that matrix, so the
+  -- has_permission form of this check still let an ungranted admin change a
+  -- date of birth. A DOB is identity data and age gates other things, so the
+  -- write now needs an explicit grant on the member's region. The region goes
+  -- through _ops_scope_region like the other member gates, so a member with no
+  -- region is country-scope business.
   IF p_member_id IS NOT NULL
      AND p_member_id <> auth.uid()
-     AND NOT public.has_permission('MEMBER_MODERATE', public._member_region_id(p_member_id)) THEN
+     AND NOT public._has_explicit_grant(auth.uid(), 'MEMBER_MODERATE',
+               public._ops_scope_region(public._member_region_id(p_member_id))) THEN
     RAISE EXCEPTION 'Not authorized for this member' USING ERRCODE = '42501';
   END IF;
   IF v_target <> auth.uid() THEN
@@ -489,8 +499,11 @@ BEGIN
       SELECT region_id INTO v_region FROM public.users WHERE id = v_book.user_id;
       -- 803: cancelling a booking moves booking state and its money, so an
       -- explicit grant is required; the default matrix does not count.
-      v_is_admin := (public._has_explicit_grant(v_uid, 'SERVICE_MANAGE', v_region)
-                  OR public._has_explicit_grant(v_uid, 'MEMBER_MODERATE', v_region))
+      -- 803 follow-up: SERVICE_MANAGE is not in the permission vocabulary (523
+      -- records the same finding), so _has_explicit_grant always refused it and
+      -- that OR branch was dead. MEMBER_MODERATE is the only code that carries
+      -- this path; a SERVICE_MANAGE grant never did anything.
+      v_is_admin := public._has_explicit_grant(v_uid, 'MEMBER_MODERATE', v_region)
                 AND public._admin_scope_allows(v_region);
     END IF;
   END IF;
@@ -817,7 +830,8 @@ BEGIN
   -- 803: the empty-sanction path still runs _enforce_member_status, so the
   -- actor must pass an explicit grant check before anything is recomputed.
   IF NOT (public._is_owner_uid(auth.uid())
-          OR public._has_explicit_grant(auth.uid(), 'MEMBER_MODERATE', public._member_region_id(p_user_id))) THEN
+          OR public._has_explicit_grant(auth.uid(), 'MEMBER_MODERATE',
+               public._ops_scope_region(public._member_region_id(p_user_id)))) THEN
     RAISE EXCEPTION 'Not authorized for this member' USING ERRCODE = '42501';
   END IF;
 

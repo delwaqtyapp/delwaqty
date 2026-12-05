@@ -38,6 +38,21 @@ COMMENT ON COLUMN public.orders.delivery_code_attempts IS
 COMMENT ON COLUMN public.orders.delivery_code_locked_until IS
   '896: while this is in the future the order refuses delivery-code entries, right code included.';
 
+-- The lock has to say what happened and how long, in Arabic, on the screen the
+-- captain is looking at. A captain who typed the code wrong five times and sees
+-- only "locked" reads it as a broken app and rings somebody; a countdown reads
+-- as "wait". The second half of the sentence matters as much: the QR path is
+-- still open, so a captain with a working camera does not have to wait at all.
+CREATE OR REPLACE FUNCTION public._896_lock_message_ar(p_minutes integer)
+ RETURNS text LANGUAGE sql IMMUTABLE
+AS $function$
+  SELECT 'الطلب مقفول مؤقتًا. فاضل ' ||
+         CASE WHEN COALESCE(p_minutes, 1) <= 1 THEN 'دقيقة واحدة'
+              ELSE COALESCE(p_minutes, 1)::text || ' دقايق' END ||
+         '. جرّب تاني بعدها، أو امسح كود الـ QR بتاع العميل لو الموبايل فيه كاميرا.';
+$function$;
+REVOKE ALL ON FUNCTION public._896_lock_message_ar(integer) FROM PUBLIC, anon, authenticated;
+
 CREATE OR REPLACE FUNCTION public.captain_confirm_delivery_code(p_order_id uuid, p_code text)
  RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
@@ -49,6 +64,7 @@ DECLARE
   v_code text := btrim(COALESCE(p_code, ''));
   v_attempts integer;
   v_lock constant interval := interval '15 minutes';   -- 896: the lock duration, in one place
+  v_secs integer; v_minutes integer; v_msg text;       -- 896: what the locked screen shows
   v_ob_id uuid; v_ob_amount numeric; v_already boolean := false;
 BEGIN
   IF auth.uid() IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'UNAUTHENTICATED'); END IF;
@@ -60,9 +76,13 @@ BEGIN
   -- 896: the lock answers before the code does. A locked order refuses the
   -- right code as well, so the answer never leaks whether the guess was close.
   IF o.delivery_code_locked_until IS NOT NULL AND o.delivery_code_locked_until > now() THEN
+    v_secs := ceil(extract(epoch FROM (o.delivery_code_locked_until - now())))::int;
+    v_minutes := GREATEST(1, ceil(v_secs / 60.0)::int);
     RETURN jsonb_build_object('ok', false, 'code', 'LOCKED',
       'locked_until', o.delivery_code_locked_until,
-      'retry_after_seconds', ceil(extract(epoch FROM (o.delivery_code_locked_until - now())))::int);
+      'retry_after_seconds', v_secs,
+      'minutes_left', v_minutes,
+      'message_ar', public._896_lock_message_ar(v_minutes));
   END IF;
 
   IF o.delivery_code IS NULL THEN
@@ -80,9 +100,13 @@ BEGIN
          SET delivery_code_attempts = v_attempts,
              delivery_code_locked_until = now() + v_lock
        WHERE id = p_order_id;
+      v_secs := extract(epoch FROM v_lock)::int;
+      v_minutes := GREATEST(1, ceil(v_secs / 60.0)::int);
       RETURN jsonb_build_object('ok', false, 'code', 'LOCKED', 'attempts', v_attempts,
         'locked_until', now() + v_lock,
-        'retry_after_seconds', extract(epoch FROM v_lock)::int);
+        'retry_after_seconds', v_secs,
+        'minutes_left', v_minutes,
+        'message_ar', public._896_lock_message_ar(v_minutes));
     END IF;
     UPDATE public.orders SET delivery_code_attempts = v_attempts WHERE id = p_order_id;
     RETURN jsonb_build_object('ok', false, 'code', 'INVALID_CODE', 'attempts', v_attempts,
@@ -151,6 +175,9 @@ BEGIN
   END IF;
   IF position('LOCKED' in v_def) = 0 THEN
     v_bad := array_append(v_bad, 'the delivery code does not lock the order');
+  END IF;
+  IF position('_896_lock_message_ar' in v_def) = 0 THEN
+    v_bad := array_append(v_bad, 'the locked answer carries no Arabic message');
   END IF;
   -- The lock has to answer before the comparison, or it stops nothing.
   IF position('delivery_code_locked_until' in v_def) = 0

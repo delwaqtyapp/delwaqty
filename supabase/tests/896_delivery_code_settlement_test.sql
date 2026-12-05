@@ -98,10 +98,18 @@ BEGIN
   r := public.captain_confirm_delivery_code(o3, '000000');
   ASSERT (r->>'code') = 'LOCKED', '896: the fifth wrong attempt did not lock: ' || r::text;
   ASSERT (r->>'retry_after_seconds')::int > 0, '896: the lock reports no wait: ' || r::text;
+  -- The locked screen has to say how long, in Arabic, and point at the QR: a
+  -- captain who sees only "locked" reads it as a broken app.
+  ASSERT (r->>'minutes_left')::int = 15, '896: the lock reports ' || (r->>'minutes_left') || ' minutes, expected 15';
+  ASSERT (r->>'message_ar') LIKE '%دقايق%', '896: the lock message is not in Arabic: ' || COALESCE(r->>'message_ar','<null>');
+  ASSERT (r->>'message_ar') LIKE '%QR%', '896: the lock message does not offer the QR path: ' || COALESCE(r->>'message_ar','<null>');
 
-  -- The right code is refused while the lock holds.
+  -- The right code is refused while the lock holds, and the answer still counts
+  -- down rather than repeating the full lock time.
   r := public.captain_confirm_delivery_code(o3, '111222');
   ASSERT (r->>'code') = 'LOCKED', '896: the right code was accepted during the lock: ' || r::text;
+  ASSERT (r->>'minutes_left')::int BETWEEN 1 AND 15, '896: the countdown says ' || (r->>'minutes_left');
+  ASSERT (r->>'message_ar') LIKE '%QR%', '896: the locked answer lost its message: ' || r::text;
   SELECT status INTO st FROM public.driver_obligations WHERE order_id = o3 AND kind = 'goods';
   ASSERT st = 'open', '896: a locked order settled';
 

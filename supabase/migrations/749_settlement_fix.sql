@@ -1371,7 +1371,7 @@ CREATE OR REPLACE FUNCTION public._driver_insurance_reserve(p_driver uuid, p_ord
  RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
 AS $function$
-DECLARE a public.driver_insurance_accounts%ROWTYPE; v_id uuid;
+DECLARE a public.driver_insurance_accounts%ROWTYPE; v_id uuid; r public.driver_insurance_reservations%ROWTYPE;
 BEGIN
   IF p_amount IS NULL OR p_amount < 0 THEN RETURN false; END IF;
   IF p_amount = 0 THEN RETURN true; END IF;
@@ -1382,9 +1382,21 @@ BEGIN
   VALUES (p_driver, p_order, round(p_amount, 2), 'held')
   ON CONFLICT (order_id) DO NOTHING RETURNING id INTO v_id;
   IF v_id IS NULL THEN
-    -- A reservation already exists for this order (replay): treat as held.
-    RETURN EXISTS (SELECT 1 FROM public.driver_insurance_reservations
-                    WHERE order_id = p_order AND driver_id = p_driver AND status = 'held');
+    -- The order already carries a reservation row. Two cases, and they are not
+    -- the same thing:
+    --   * held for THIS captain  - a replay; reserve nothing, report held.
+    --   * anything else          - a REASSIGN. The previous captain's hold was
+    --     released (status 'released', row kept because order_id is UNIQUE), and
+    --     the new captain was covered for nothing: the released row blocked the
+    --     insert and the guard above returned false. Take the row over instead.
+    SELECT * INTO r FROM public.driver_insurance_reservations WHERE order_id = p_order FOR UPDATE;
+    IF FOUND AND r.driver_id = p_driver AND r.status = 'held' THEN RETURN true; END IF;
+    IF FOUND THEN
+      UPDATE public.driver_insurance_reservations
+         SET driver_id = p_driver, amount = round(p_amount, 2), status = 'held',
+             released_at = NULL, consumed_at = NULL
+       WHERE order_id = p_order;
+    END IF;
   END IF;
   UPDATE public.driver_insurance_accounts SET reserved = reserved + round(p_amount, 2), updated_at = now()
    WHERE driver_id = p_driver;
@@ -4207,7 +4219,11 @@ BEGIN
   IF NEW.batch_id IS NOT NULL THEN RETURN NEW; END IF;
   IF lower(COALESCE(NEW.payment_method, '')) <> 'cash' THEN RETURN NEW; END IF;
   IF NOT public._insurance_enabled() THEN RETURN NEW; END IF;
-  IF EXISTS (SELECT 1 FROM public.driver_insurance_reservations WHERE order_id = NEW.id) THEN RETURN NEW; END IF;
+  -- Held for THIS captain only: a released row from the previous captain must
+  -- not stop the new captain from being covered (a reassign would otherwise
+  -- leave him uncovered, which is what this trigger exists to prevent).
+  IF EXISTS (SELECT 1 FROM public.driver_insurance_reservations
+              WHERE order_id = NEW.id AND driver_id = NEW.driver_id AND status = 'held') THEN RETURN NEW; END IF;
   v_goods := public._order_goods_value(NEW.id);
   v_ok := public._driver_insurance_reserve(NEW.driver_id, NEW.id, v_goods);
   IF NOT v_ok THEN
@@ -4232,6 +4248,7 @@ BEGIN
            COALESCE(a.o_available, 0),
            GREATEST(v_goods - COALESCE(a.o_available, 0), 0)
       FROM public._driver_insurance_available(NEW.driver_id) a
+     WHERE GREATEST(v_goods - COALESCE(a.o_available, 0), 0) > 0
     ON CONFLICT (order_id, arm) DO NOTHING;
     IF TG_OP = 'INSERT' THEN
       RAISE WARNING 'INSURANCE_SHORTFALL_ON_INSERT: order % was created already assigned to captain % with % goods uncovered and no reservation; not refused here, because no product path creates an order with a driver', NEW.id, NEW.driver_id, v_goods;

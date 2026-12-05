@@ -4,14 +4,21 @@
 --      (decide_approval_request no longer raises 'Unsupported request type');
 --   B. the owner can publish an offer through the approvals center, and
 --      publishing stamps starts_at when it is NULL;
---   C. a supervisor with no OFFER_APPROVE grant cannot approve one
---      (658's explicit-grant rule, owner passes / delegate needs a grant);
+--   C1. a supervisor inside the offer's region with no OFFER_APPROVE grant is
+--       refused by the grant check (658's explicit-grant rule, owner passes /
+--       delegate needs a grant);
+--   C2. a supervisor holding OFFER_APPROVE but outside the offer's region is
+--       refused by the region check. 803 orders region before grant, so one
+--       fixture that is both out of region and ungranted cannot say which
+--       condition it tripped: C1 and C2 each assert exactly one;
 --   D. deciding an approval for an offer that does not exist raises
 --      'Offer not found', not 'Unsupported request type'.
 --
--- The merchant carries no coordinates, so its region is NULL: under 658 a
--- non-owner then needs an UNSCOPED grant, which the supervisor in C does
--- not hold. The owner path needs no region at all (owner bypass in
+-- The merchant carries no coordinates, so its region is NULL and
+-- _offer_exec_approve falls back to the root region (_ops_scope_region(NULL)),
+-- which is non-NULL, so 803's region check runs for every non-owner. C1 places
+-- an ungranted supervisor inside that region; C2 places a granted supervisor
+-- outside it. The owner path needs no region at all (owner bypass in
 -- _exec_requires_grant). Without 676, A, B and D all fail with
 -- 'Unsupported request type' and C fails with the same text instead of
 -- the grant error, so this file is a regression test for the dead branch.
@@ -23,12 +30,17 @@ DECLARE
   own  uuid := gen_random_uuid();
   supA uuid := gen_random_uuid();
   supB uuid := gen_random_uuid();
+  supC uuid := gen_random_uuid();
+  r676_root uuid := gen_random_uuid();
+  r676_other uuid := gen_random_uuid();
+  v_root uuid;
   cust uuid := gen_random_uuid();
   merch uuid := gen_random_uuid();
   off1 uuid := gen_random_uuid();
   off2 uuid := gen_random_uuid();
   off3 uuid := gen_random_uuid();
   v_req uuid;
+  v_req2 uuid;
   v_err text;
   v_active boolean;
   v_starts timestamptz;
@@ -42,17 +54,43 @@ BEGIN
     (own,  own::text||'@x.invalid',  'owner',    'active'),
     (supA, supA::text||'@x.invalid', 'admin',    'active'),
     (supB, supB::text||'@x.invalid', 'admin',    'active'),
+    (supC, supC::text||'@x.invalid', 'admin',    'active'),
     (cust, cust::text||'@x.invalid', 'customer', 'active')
   ON CONFLICT (id) DO UPDATE SET role = excluded.role,
                                  account_status = excluded.account_status;
 
   INSERT INTO public.admin_management(admin_id, supervisor_id, is_active) VALUES
     (supA, supB, true),
-    (supB, own, true);
+    (supB, own, true),
+    (supC, own, true);
 
   INSERT INTO public.admin_region_assignments(admin_id, region_id, scope, created_by)
     SELECT z, '00000000-0000-0000-0000-000000000101'::uuid, 'descendants', own
-      FROM unnest(ARRAY[supA,supB]) z;
+      FROM unnest(ARRAY[supA]) z;
+
+  -- C1 and C2 need two different region positions, and the offer's merchant has
+  -- no coordinates, so _offer_exec_approve falls back to the root region
+  -- (_ops_scope_region(NULL)). Resolve that value at run time instead of
+  -- assuming which region is the root: r676_root is inserted first, so it is the
+  -- root when the database had none, and v_root is read after it exists.
+  INSERT INTO public.regions(id, code, type, name_ar, parent_region_id)
+    VALUES (r676_root, 'T676-R', 'governorate', 'اختبار ٦٧٦', NULL);
+  v_root := public._ops_scope_region(NULL);
+  INSERT INTO public.regions(id, code, type, name_ar, parent_region_id)
+    VALUES (r676_other, 'T676-O', 'governorate', 'اختبار ٦٧٦ ب', NULL);
+  IF v_root IS NULL OR v_root = r676_other THEN
+    RAISE EXCEPTION '676: could not separate the offer region from the out-of-region fixture';
+  END IF;
+  -- supC sits inside the offer's region and holds no grant; supB is moved
+  -- outside it and is given OFFER_APPROVE, so each actor trips one condition.
+  -- supB is moved off 0101 rather than given a second region: if 0101 happened
+  -- to be the root region, a second assignment would leave him in scope and C2
+  -- would approve the offer instead of refusing him.
+  INSERT INTO public.admin_region_assignments(admin_id, region_id, scope, created_by) VALUES
+    (supC, v_root, 'descendants', own),
+    (supB, r676_other, 'descendants', own);
+  INSERT INTO public.admin_permission_grants(admin_id, permission, region_id, granted_by)
+    VALUES (supB, 'OFFER_APPROVE', NULL, own);
 
   INSERT INTO public.merchants(id, owner_user_id, name, email, type, status, is_open)
     VALUES (merch, cust, 'Test shop 676', cust::text||'@x.invalid', 'other', 'active', true);
@@ -93,26 +131,53 @@ BEGIN
     '676: publishing an offer did not stamp starts_at';
   PERFORM set_config('role','none',true);
 
-  -- ─── C. a zero-grant supervisor cannot approve offer 3 ─────────────────
-  PERFORM set_config('request.jwt.claim.sub', supA::text, true);
-  PERFORM set_config('request.jwt.claims', json_build_object('sub',supA,'role','authenticated')::text, true);
+  -- ─── C1. inside the offer's region, no OFFER_APPROVE grant ─────────────
+  PERFORM set_config('request.jwt.claim.sub', own::text, true);
+  PERFORM set_config('request.jwt.claims', json_build_object('sub',own,'role','authenticated')::text, true);
   PERFORM set_config('role','authenticated',true);
   v_req := public.submit_approval_request(
     'offer_approve', 'offer', off3,
-    jsonb_build_object('offer_id', off3::text), 'test 676C', supB);
-  PERFORM set_config('request.jwt.claim.sub', supB::text, true);
-  PERFORM set_config('request.jwt.claims', json_build_object('sub',supB,'role','authenticated')::text, true);
+    jsonb_build_object('offer_id', off3::text), 'test 676C1', supC);
+  PERFORM set_config('request.jwt.claim.sub', supC::text, true);
+  PERFORM set_config('request.jwt.claims', json_build_object('sub',supC,'role','authenticated')::text, true);
   BEGIN
     PERFORM public.decide_approval_request(v_req, 'approve', NULL);
     v_err := 'NO ERROR';
   EXCEPTION WHEN OTHERS THEN
     v_err := SQLERRM;
   END;
-  ASSERT v_err LIKE '%OFFER_APPROVE%',
-    format('676: a supervisor without the grant decided an offer approval (%s)', v_err);
+  ASSERT v_err LIKE '%OFFER_APPROVE has not been granted to you%',
+    format('676 C1: a supervisor inside the region without the grant must be refused by the grant check (%s)', v_err);
   SELECT is_active INTO v_active FROM public.offers WHERE id = off3;
   ASSERT v_active IS FALSE,
-    '676: the failed approval still made the offer live';
+    '676 C1: the failed approval still made the offer live';
+  PERFORM set_config('role','none',true);
+
+  -- ─── C2. holds OFFER_APPROVE, outside the offer's region ────────────────
+  -- 803 checks region before grant, so this actor is refused on region even
+  -- though he holds the permission. Asserting that message is the point: the
+  -- grant message here would tell a supervisor who holds OFFER_APPROVE that he
+  -- does not, which is why 803's order stands and the fixture was split.
+  PERFORM set_config('request.jwt.claim.sub', own::text, true);
+  PERFORM set_config('role','authenticated',true);
+  v_req2 := public.submit_approval_request(
+    'offer_approve', 'offer', off3,
+    jsonb_build_object('offer_id', off3::text), 'test 676C2', supB);
+  PERFORM set_config('request.jwt.claim.sub', supB::text, true);
+  PERFORM set_config('request.jwt.claims', json_build_object('sub',supB,'role','authenticated')::text, true);
+  BEGIN
+    PERFORM public.decide_approval_request(v_req2, 'approve', NULL);
+    v_err := 'NO ERROR';
+  EXCEPTION WHEN OTHERS THEN
+    v_err := SQLERRM;
+  END;
+  ASSERT v_err LIKE '%region is outside your scope%',
+    format('676 C2: a supervisor holding the grant outside the region must be refused by the region check (%s)', v_err);
+  ASSERT v_err NOT LIKE '%has not been granted to you%',
+    format('676 C2: the region refusal must not also claim the grant is missing (%s)', v_err);
+  SELECT is_active INTO v_active FROM public.offers WHERE id = off3;
+  ASSERT v_active IS FALSE,
+    '676 C2: the failed approval still made the offer live';
   PERFORM set_config('role','none',true);
 
   -- ─── D. unknown offer id ────────────────────────────────────────────────

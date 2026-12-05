@@ -289,7 +289,7 @@ DECLARE
         -- The platform setting settlement_remittance_due_hours is no longer
         -- used for the goods leg; it stays as a fallback only for
         -- obligations created before 749.
-        v_due_hours := 3;$q$;
+        v_due_hours := 2;$q$;
   c_a1 constant text := $q$        SELECT settlement_remittance_due_hours INTO v_due_hours
           FROM public._settlement_settings();
         v_due_hours := COALESCE(v_due_hours, 24);$q$;
@@ -380,7 +380,7 @@ DO $rollback$
 DECLARE
   v_def text;
   c_r1 constant text := $q$          -- 749: fixed 2h remittance window (Q-1 DECIDED 22:21 EET, §4a).
-          v_due_hours := 3;$q$;
+          v_due_hours := 2;$q$;
   c_a1 constant text := $q$          SELECT settlement_remittance_due_hours INTO v_due_hours
             FROM public._settlement_settings();
           v_due_hours := COALESCE(v_due_hours, 24);$q$;

@@ -21,12 +21,24 @@ namespace Delwaqty.Pos.Wpf
         private readonly AccountContext _accounts;
         private bool _busy;
 
+        /// <summary>
+        /// The shop id cashier_create_shop answered with. The caller uses THIS instead
+        /// of resolving again: resolve_my_merchant returns nothing for a provider-role
+        /// account, so a re-resolve would leave a shop that exists unresolvable and the
+        /// till silently local-only.
+        /// </summary>
+        public string CreatedShopId { get; private set; }
+
         public CreateShopWindow(AccountContext accounts)
         {
             InitializeComponent();
             // Shared brushes, so the screen matches whatever the till is showing.
             ThemeManager.InitForStartup();
             _accounts = accounts;
+            // A request in flight must not be abandoned by the title-bar X or Alt+F4:
+            // ShowDialog would return, and the completion below would set DialogResult
+            // on a closed window, which throws on the UI thread and takes the till down.
+            Closing += (s, e) => { if (_busy) e.Cancel = true; };
             TypeBox.ItemsSource = ShopTypes;
             TypeBox.SelectedIndex = 0;
             NameBox.Focus();
@@ -76,7 +88,9 @@ namespace Delwaqty.Pos.Wpf
             string error;
             try
             {
-                error = await _accounts.CreateShopAsync(name, type == null ? "general" : type.Value);
+                var made = await _accounts.CreateShopAsync(name, type == null ? "general" : type.Value);
+                CreatedShopId = made == null ? null : made.ShopId;
+                error = made == null ? "UNEXPECTED_ANSWER" : made.Error;
             }
             catch (Exception ex)
             {

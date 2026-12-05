@@ -84,6 +84,14 @@ BEGIN
   -- One cashier shop per account. The lock makes two concurrent taps (or a
   -- retry after a lost answer) return the same row instead of two shops.
   PERFORM pg_catalog.pg_advisory_xact_lock(hashtext('cashier_shop:' || v_uid::text)::bigint);
+  -- _cashier_grant() serializes on the per-user license key, not on this one, so
+  -- a payment and a creation for the same account could each read before the
+  -- other committed: the grant's merchant loop would see no shop, this insert's
+  -- license trigger would see no active user license, and both would commit with
+  -- the shop unlicensed and LICENSE_REQUIRED forever after. Take that key too,
+  -- always after the shop key, so the two paths run in one order. The grant never
+  -- takes the shop key, so this order cannot deadlock.
+  PERFORM pg_catalog.pg_advisory_xact_lock(hashtext('cashier_user_lic:' || v_uid::text)::bigint);
   SELECT m.id INTO v_shop
     FROM public.merchants m
    WHERE m.owner_user_id = v_uid

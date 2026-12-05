@@ -319,7 +319,24 @@ namespace Delwaqty.Pos.Wpf
             var raw = (idJson ?? "").Trim().Trim(QuoteChar);
             Guid id;
             if (!Guid.TryParse(raw, out id)) return new ShopResolution { NoShop = true };
-            var shopId = id.ToString("D");
+            return await ReadProfileAsync(id.ToString("D")).ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// The profile of a shop id the caller already has. The create-my-shop screen
+        /// uses this with the id cashier_create_shop answered, because resolving again
+        /// answers nothing for a provider-role account and would leave the till
+        /// local-only with no message.
+        /// </summary>
+        public async Task<ShopResolution> LoadShopProfileAsync(string shopId)
+        {
+            if (!SignedIn || string.IsNullOrWhiteSpace(shopId)) return new ShopResolution { NoShop = true };
+            return await ReadProfileAsync(shopId).ConfigureAwait(false);
+        }
+
+        /// <summary>get_my_merchant_profile, parsed. No UI state is touched here.</summary>
+        private async Task<ShopResolution> ReadProfileAsync(string shopId)
+        {
             string profileJson;
             try
             {
@@ -358,26 +375,34 @@ namespace Delwaqty.Pos.Wpf
             }
         }
 
-        /// <summary>
-        /// Name the account's shop (cashier_create_shop, migration 796). Returns
-        /// null on success, or the server's reason / the transport error. The shop
-        /// is created 'pending' and invisible to customers; the server mirrors the
-        /// owner's active cashier license onto it, so a buyer who paid first can
-        /// sell straight away.
-        /// </summary>
-        public async Task<string> CreateShopAsync(string name, string type)
+        /// <summary>What cashier_create_shop answered: the shop id, or why not.</summary>
+        public sealed class CreateShopResult
         {
-            if (!SignedIn) return "NOT_SIGNED_IN";
+            /// <summary>The shop the server named, or null when the call did not create one.</summary>
+            public string ShopId;
+            /// <summary>Null on success, else the server's reason or the transport error.</summary>
+            public string Error;
+        }
+
+        /// <summary>
+        /// Name the account's shop (cashier_create_shop, migration 796). Hands back the
+        /// shop id the server created, or the server's reason / the transport error. The
+        /// shop is 'pending' and invisible to customers; the server mirrors the owner's
+        /// active cashier license onto it, so a buyer who paid first can sell straight away.
+        /// </summary>
+        public async Task<CreateShopResult> CreateShopAsync(string name, string type)
+        {
+            if (!SignedIn) return new CreateShopResult { Error = "NOT_SIGNED_IN" };
             var body = "{\"p_name\":" + JsonSerializer.Serialize(name ?? "") +
                        ",\"p_type\":" + JsonSerializer.Serialize(type ?? "") + "}";
             string json;
             try
             {
-                json = await Rpc.RpcAsync("cashier_create_shop", body).ConfigureAwait(true);
+                json = await Rpc.RpcAsync("cashier_create_shop", body).ConfigureAwait(false);
             }
             catch (Exception ex)
             {
-                return ex.Message;
+                return new CreateShopResult { Error = ex.Message };
             }
             try
             {
@@ -385,18 +410,24 @@ namespace Delwaqty.Pos.Wpf
                 {
                     if (doc.RootElement.ValueKind == JsonValueKind.Object)
                     {
-                        JsonElement okEl, reasonEl;
+                        JsonElement okEl, reasonEl, shopEl;
                         if (doc.RootElement.TryGetProperty("ok", out okEl) && okEl.ValueKind == JsonValueKind.True)
-                            return null;
+                        {
+                            var created = doc.RootElement.TryGetProperty("shop_id", out shopEl)
+                                          && shopEl.ValueKind == JsonValueKind.String
+                                ? shopEl.GetString()
+                                : null;
+                            return new CreateShopResult { ShopId = created };
+                        }
                         if (doc.RootElement.TryGetProperty("reason", out reasonEl) && reasonEl.ValueKind == JsonValueKind.String)
-                            return reasonEl.GetString();
+                            return new CreateShopResult { Error = reasonEl.GetString() };
                     }
-                    return "UNEXPECTED_ANSWER";
+                    return new CreateShopResult { Error = "UNEXPECTED_ANSWER" };
                 }
             }
             catch (JsonException ex)
             {
-                return "parse: " + ex.Message;
+                return new CreateShopResult { Error = "parse: " + ex.Message };
             }
         }
 

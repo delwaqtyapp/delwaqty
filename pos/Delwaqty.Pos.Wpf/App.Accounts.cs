@@ -112,7 +112,11 @@ namespace Delwaqty.Pos.Wpf
                     var createShop = new CreateShopWindow(accounts);
                     if (createShop.ShowDialog() == true)
                     {
-                        var again = RunBlocking(accounts.ResolveShopAsync(), 10);
+                        // The id the server answered with, not a second resolve:
+                        // resolve_my_merchant returns nothing for a provider-role
+                        // account, and a shop that exists but cannot be resolved is
+                        // a till that runs local-only with no message.
+                        var again = RunBlocking(accounts.LoadShopProfileAsync(createShop.CreatedShopId), 10);
                         if (again == null)
                             shopError = "انتهت مهلة قراءة بيانات المتجر";
                         else

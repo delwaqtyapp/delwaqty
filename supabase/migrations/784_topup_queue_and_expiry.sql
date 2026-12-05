@@ -18,8 +18,13 @@ ALTER TABLE public.platform_settings
   ADD COLUMN IF NOT EXISTS topup_request_expiry_days integer NOT NULL DEFAULT 14;
 
 ALTER TABLE public.topup_requests DROP CONSTRAINT IF EXISTS topup_requests_status_check;
+-- NOT VALID first, then validate: adding a CHECK scans the table under
+-- ACCESS EXCLUSIVE, and top-up reads and writes wait for that scan.
+-- Validating separately takes SHARE UPDATE EXCLUSIVE, which does not block
+-- them, and new writes are checked from the moment the constraint exists.
 ALTER TABLE public.topup_requests ADD CONSTRAINT topup_requests_status_check
-  CHECK (status = ANY (ARRAY['pending','under_review','approved','rejected','cancelled','expired']));
+  CHECK (status = ANY (ARRAY['pending','under_review','approved','rejected','cancelled','expired'])) NOT VALID;
+ALTER TABLE public.topup_requests VALIDATE CONSTRAINT topup_requests_status_check;
 
 -- ─── the queue row ───────────────────────────────────────────────────────
 CREATE OR REPLACE FUNCTION public.list_all_topup_requests(p_status text DEFAULT NULL::text)

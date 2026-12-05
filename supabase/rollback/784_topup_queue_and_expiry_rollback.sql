@@ -49,9 +49,13 @@ BEGIN
   IF to_regprocedure('public.cancel_my_topup_request(uuid, text)') IS NOT NULL THEN
     RAISE EXCEPTION '784 rollback postcheck: cancel_my_topup_request still exists';
   END IF;
-  IF EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'pg_cron')
-     AND EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'topup-request-expiry') THEN
-    RAISE EXCEPTION '784 rollback postcheck: the expiry job is still scheduled';
+  -- Nested on purpose: PostgreSQL plans the whole statement, so a flat
+  -- "extension AND cron.job" test still resolves cron.job on a database
+  -- without pg_cron and fails the rollback there.
+  IF EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'pg_cron') THEN
+    IF EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'topup-request-expiry') THEN
+      RAISE EXCEPTION '784 rollback postcheck: the expiry job is still scheduled';
+    END IF;
   END IF;
 
   -- The queue is kept on purpose: prove it still reads the setting it needs,

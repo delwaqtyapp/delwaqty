@@ -4693,7 +4693,11 @@ BEGIN
   SELECT count(*) INTO v_n FROM public.driver_tips_ledger WHERE order_id = o;
   IF v_n <> 0 THEN RAISE EXCEPTION '§4e-tips: a rejected tip wrote % ledger rows', v_n; END IF;
 
-  -- the order's own customer tips: recorded against the order's captain
+  -- the order's own customer tips: recorded against the order's captain.
+  -- balance_after is the captain's RUNNING total (driver_record_tip sums his
+  -- whole ledger), and earlier sections have already tipped him, so the
+  -- expectation is read from the ledger instead of pinned to the literal 10.
+  SELECT COALESCE(sum(amount), 0) INTO v_bal FROM public.driver_tips_ledger WHERE driver_id = d1;
   PERFORM set_config('request.jwt.claim.sub', c::text, true);
   PERFORM set_config('role','authenticated',true);
   v := public.driver_record_tip(o, 10, 'customer');
@@ -4702,7 +4706,7 @@ BEGIN
     RAISE EXCEPTION '§4e-tips: the order customer could not tip: %', v::text;
   END IF;
   SELECT * INTO r FROM public.driver_tips_ledger WHERE order_id = o AND source = 'customer';
-  IF r.driver_id IS DISTINCT FROM d1 OR r.amount <> 10 OR r.balance_after <> 10
+  IF r.driver_id IS DISTINCT FROM d1 OR r.amount <> 10 OR r.balance_after <> v_bal + 10
      OR r.actor_id IS DISTINCT FROM c THEN
     RAISE EXCEPTION '§4e-tips: customer tip row wrong: %', r;
   END IF;

@@ -32,6 +32,13 @@ namespace Delwaqty.Pos.Core.Sync
             public string ServerTime;
             /// <summary>"id name" of each cached product a full pull removed (858).</summary>
             public readonly List<string> Removed = new List<string>();
+            /// <summary>Ids the server reported as hard-deleted and that left the cache (857).</summary>
+            public readonly List<string> Tombstoned = new List<string>();
+            /// <summary>True only when the response said ok:true. The pull cursor may be
+            /// saved ONLY then: a pull that failed must be asked for again, not skipped.</summary>
+            public bool Ok;
+            /// <summary>Where the next pull starts (857). Null when the server sent none.</summary>
+            public PullCursorStore.Cursor Cursor;
             /// <summary>Arabic warning when a full pull came back empty and nothing was removed (858).</summary>
             public string Warning;
             public readonly List<PosCustomer> CustomerList = new List<PosCustomer>();
@@ -85,6 +92,32 @@ namespace Delwaqty.Pos.Core.Sync
                     }
                 }
 
+                summary.Ok = okFlag;
+
+                // 857: a product that no longer exists cannot appear in a changed-since
+                // list, so the server reports it as a tombstone and the cache drops it.
+                if (root.TryGetProperty("products_deleted", out var gone) && gone.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var el in gone.EnumerateArray())
+                    {
+                        var goneId = Str(el, "id");
+                        if (string.IsNullOrEmpty(goneId)) continue;
+                        cache.Delete(goneId);
+                        summary.Tombstoned.Add(goneId);
+                    }
+                }
+
+                if (root.TryGetProperty("cursor", out var curEl) && curEl.ValueKind == JsonValueKind.Object)
+                {
+                    var cur = new PullCursorStore.Cursor();
+                    cur.ProductsSince = Str(curEl, "products_since");
+                    cur.CustomersSince = Str(curEl, "customers_since");
+                    if (curEl.TryGetProperty("ledger_after", out var la) && la.ValueKind == JsonValueKind.Number &&
+                        la.TryGetInt64(out var ledgerAfter))
+                        cur.LedgerAfter = ledgerAfter;
+                    summary.Cursor = cur;
+                }
+
                 if (fullPull && okFlag && sawProducts)
                 {
                     var cached = cache.All();
@@ -110,6 +143,11 @@ namespace Delwaqty.Pos.Core.Sync
                 {
                     foreach (var el in customers.EnumerateArray())
                     {
+                        // 861: the server sends the whole list, including the customers it
+                        // has deactivated. A deactivated customer must not be selectable for
+                        // a sale or a payment, so they never reach the picker at all.
+                        if (el.TryGetProperty("is_active", out var activeEl) && activeEl.ValueKind == JsonValueKind.False)
+                            continue;
                         summary.CustomerList.Add(new PosCustomer
                         {
                             Id = Str(el, "id"),

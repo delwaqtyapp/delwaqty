@@ -5,8 +5,10 @@
 --      driver_earnings, no platform_commissions, no driver_obligations,
 --      no 'تسوية كاش مستحقة' push) — the debt does not exist yet;
 --   B. stamping orders.cash_collected_at replays the settlement once:
---      one earnings row (18.60), both commission rows (driver 1.40,
---      merchant 3.00), goods obligation 100.00, the settlement push —
+--      one earnings row (20.00 — GROSS, after 749; the captain's 7% is a
+--      prepaid-wallet debit at the QR scan, not a netting of his earnings),
+--      both commission rows (driver 1.40, merchant 3.00), goods obligation
+--      100.00, the settlement push, the 1.40 wallet debit at the scan —
 --      and, after 749 (§4e/§4b, Q-5): NO 'commission' obligation row
 --      and NO merchant ledger credit for the cash goods (the captain's
 --      commission is the 7% wallet deduction at the QR scan; the
@@ -65,7 +67,11 @@ BEGIN
   SELECT count(*) INTO n FROM public.driver_earnings WHERE order_id = oc;
   ASSERT n = 1, '708: expected one earnings row after collection, got '||n;
   SELECT amount INTO v_amt FROM public.driver_earnings WHERE order_id = oc;
-  ASSERT v_amt = 18.60, '708: earnings after collection should be 18.60, got '||coalesce(v_amt::text,'null');
+  -- 749 (owner decision 2026-12-05, round 3): the captain is charged his 7%
+  -- ONCE, in the prepaid commission wallet at the QR scan; his earnings row
+  -- stays GROSS. The netting that used to live here (18.60) charged him in two
+  -- places at once once the wallet debit existed, so the row is 20.00 now.
+  ASSERT v_amt = 20.00, '708: earnings after collection should be 20.00 (gross; the 7% is a wallet debit, not a netting), got '||coalesce(v_amt::text,'null');
   SELECT count(*) INTO n FROM public.platform_commissions WHERE reference_id = oc;
   ASSERT n = 2, '708: expected two commission rows after collection, got '||n;
   SELECT commission_amount INTO v_amt FROM public.platform_commissions WHERE reference_id = oc AND reference_type = 'order_driver';
@@ -86,6 +92,22 @@ BEGIN
   -- goods STOPS — the merchant receives the cash directly from the captain.
   SELECT count(*) INTO n FROM public.merchant_ledger WHERE order_id = oc AND entry_type = 'credit';
   ASSERT n = 0, '708: merchant ledger credit must not exist for cash goods after 749, got '||n;
+  -- 749 (owner decision 2026-12-05, round 3): the 1.40 has to land in the
+  -- prepaid wallet when the remittance QR is scanned. Nothing above charged it:
+  -- stamping cash_collected_at only writes the earnings record. If this is not
+  -- pinned here, a change that drops the scan debit would leave the captain
+  -- never charged at all and every assertion above would still pass.
+  -- _749_post_remittance_commissions is what the scan calls for the commission
+  -- legs; calling it directly pins the debit without a merchant token, and its
+  -- per-(order, kind) idempotency is asserted right after.
+  PERFORM public._749_post_remittance_commissions(dr, m1, oc, 100);
+  SELECT amount INTO v_amt FROM public.driver_commission_ledger WHERE order_id = oc AND kind = 'commission';
+  ASSERT v_amt = -1.40, '708: the captain commission must land in the prepaid wallet at the scan (7% of the 20.00 delivery fee), got '||coalesce(v_amt::text,'null');
+  SELECT balance INTO v_amt FROM public.driver_commission_accounts WHERE driver_id = dr;
+  ASSERT v_amt = -1.40, '708: wallet balance after the scan debit should be -1.40, got '||coalesce(v_amt::text,'null');
+  PERFORM public._749_post_remittance_commissions(dr, m1, oc, 100);
+  SELECT count(*) INTO n FROM public.driver_commission_ledger WHERE order_id = oc AND kind = 'commission';
+  ASSERT n = 1, '708: a second scan must not charge the captain twice, got '||n;
 
   -- ─── C. non-cash order: still settles at delivery, no cash debt ────────
   INSERT INTO public.orders(id, user_id, merchant_id, merchant_name, driver_id, status, payment_status, payment_method, subtotal, delivery_fee, total_amount)

@@ -4399,6 +4399,16 @@ END $post$;
 -- withdrawal balance (SUM(driver_earnings.amount), 225/231) is gross too.
 -- Consequence for the open owner decision: when the base settles, only the
 -- wallet debit moves, because the earnings side no longer carries a rate.
+--
+-- ORDERS ONLY. The ride half was reverted (owner ruling 2026-12-05, second
+-- round): a ride has no merchant remittance scan to carry the debit -
+-- captain_confirm_remittance_qr needs a merchant token and open 'goods'
+-- obligations, and a ride has neither - so writing ride earnings gross deleted
+-- the commission instead of moving it and the platform paid 100% of every ride
+-- fare, cash and card. Ride earnings stay NET of commission, exactly as on
+-- master, and the ride 'commission' obligation row stays gone because the
+-- deduction now lives in the earnings row rather than in a debt. 708 asserts
+-- the net ride number and is right to.
 DO $gross_earnings$
 DECLARE
   v_def text;
@@ -4412,15 +4422,6 @@ DECLARE
   VALUES (o.driver_id, p_order_id, 'trip', v_gross, v_currency,
           'Order delivery fee ' || v_gross::text || ' (commission charged once in the prepaid wallet at the QR scan)')
   ON CONFLICT (order_id) WHERE order_id IS NOT NULL DO NOTHING;$q$;
-  v_a2 constant text := $q$  INSERT INTO public.driver_earnings (driver_id, ride_id, type, amount, currency, description)
-  VALUES (r.driver_id, p_ride_id, 'trip', v_gross - v_commission, v_currency,
-          'Delivery fare ' || v_gross::text || ' less ' || v_rate::text || '% platform commission')
-  ON CONFLICT (ride_id) WHERE ride_id IS NOT NULL DO NOTHING;$q$;
-  v_r2 constant text := $q$  -- 749: GROSS, same reason as the order path.
-  INSERT INTO public.driver_earnings (driver_id, ride_id, type, amount, currency, description)
-  VALUES (r.driver_id, p_ride_id, 'trip', v_gross, v_currency,
-          'Delivery fare ' || v_gross::text || ' (commission charged once in the prepaid wallet at the QR scan)')
-  ON CONFLICT (ride_id) WHERE ride_id IS NOT NULL DO NOTHING;$q$;
 BEGIN
   v_def := pg_get_functiondef('public._record_order_settlement(uuid)'::regprocedure);
   IF position('commission charged once in the prepaid wallet' in v_def) = 0 THEN
@@ -4429,18 +4430,14 @@ BEGIN
     END IF;
     EXECUTE replace(v_def, v_a1, v_r1);
   END IF;
-  v_def := pg_get_functiondef('public._record_delivery_earnings(uuid)'::regprocedure);
-  IF position('commission charged once in the prepaid wallet' in v_def) = 0 THEN
-    IF (length(v_def) - length(replace(v_def, v_a2, ''))) / length(v_a2) <> 1 THEN
-      RAISE EXCEPTION '749: gross-earnings anchor (rides) not found exactly once (body drifted)';
-    END IF;
-    EXECUTE replace(v_def, v_a2, v_r2);
-  END IF;
   IF position('commission charged once in the prepaid wallet' in pg_get_functiondef('public._record_order_settlement(uuid)'::regprocedure)) = 0 THEN
     RAISE EXCEPTION '749 postcheck: order earnings still deduct commission';
   END IF;
-  IF position('commission charged once in the prepaid wallet' in pg_get_functiondef('public._record_delivery_earnings(uuid)'::regprocedure)) = 0 THEN
-    RAISE EXCEPTION '749 postcheck: ride earnings still deduct commission';
+  -- Ride earnings must still DEDUCT: if this ever fires, someone has made rides
+  -- gross again and nothing charges the commission on a ride.
+  IF position('Delivery fare ' in pg_get_functiondef('public._record_delivery_earnings(uuid)'::regprocedure)) = 0
+     OR position('% platform commission' in pg_get_functiondef('public._record_delivery_earnings(uuid)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '749 postcheck: ride earnings must stay NET of commission (nothing charges a ride)';
   END IF;
 END
 $gross_earnings$;

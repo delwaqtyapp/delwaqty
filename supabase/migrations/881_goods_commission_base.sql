@@ -36,6 +36,12 @@
 -- value instead of on the gift-netted obligation, and a couponed order now pays
 -- on subtotal minus discount instead of subtotal. Both are the point.
 --
+-- OUT OF SCOPE, ON PURPOSE: 749's `v_goods_pre := GREATEST(COALESCE(o.subtotal,
+-- 0), 0)` in _record_order_settlement is the cash remittance obligation the
+-- captain hands over, not a commission base. It still reads the list price on a
+-- couponed order, and 881 leaves it exactly as it is - that figure decides what
+-- captains pay over, so it is a money decision of its own.
+--
 -- The functions are patched, not rewritten: each anchor must appear exactly
 -- once in the live body, and the postcheck at the end proves every patch
 -- landed. 749's own A0 pins showed why — md5(prosrc) does not reproduce from
@@ -213,11 +219,17 @@ BEGIN
   IF position('public._goods_commission_base' in pg_get_functiondef('public._749_post_remittance_commissions(uuid,uuid,uuid,numeric)'::regprocedure)) = 0 THEN
     v_bad := array_append(v_bad, '_749_post_remittance_commissions does not use _goods_commission_base');
   END IF;
-  -- No commission path reads orders.subtotal any more.
-  IF position('o.subtotal' in pg_get_functiondef('public._record_order_settlement(uuid)'::regprocedure)) > 0
-     OR position('v_order.subtotal' in pg_get_functiondef('public._record_delivery_earnings(uuid)'::regprocedure)) > 0
-     OR position('o.subtotal' in pg_get_functiondef('public._direct_commission_post(uuid)'::regprocedure)) > 0 THEN
-    v_bad := array_append(v_bad, 'a commission path still reads orders.subtotal');
+  -- No commission BASE reads the list price any more. This checks the base
+  -- assignments themselves rather than any mention of subtotal in the body:
+  -- 749's `v_goods_pre := GREATEST(COALESCE(o.subtotal, 0), 0)` in
+  -- _record_order_settlement is the cash REMITTANCE OBLIGATION (what the
+  -- captain hands over), not a commission base, and 881 deliberately does not
+  -- move it - changing it would change what captains remit, which is a money
+  -- decision this migration has no authority over.
+  IF position('v_gross := COALESCE(o.subtotal, 0)' in pg_get_functiondef('public._record_order_settlement(uuid)'::regprocedure)) > 0
+     OR position('v_gross := COALESCE(v_order.subtotal, 0)' in pg_get_functiondef('public._record_delivery_earnings(uuid)'::regprocedure)) > 0
+     OR position('COALESCE(o.subtotal, 0)' in pg_get_functiondef('public._direct_commission_post(uuid)'::regprocedure)) > 0 THEN
+    v_bad := array_append(v_bad, 'a commission base still reads the list price (orders.subtotal)');
   END IF;
   -- One resolver: no commission path reads the 590 single source.
   IF position('get_commission_rate(' in pg_get_functiondef('public._record_order_settlement(uuid)'::regprocedure)) > 0

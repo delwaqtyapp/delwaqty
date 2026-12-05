@@ -76,7 +76,8 @@
 --   * Seeds: commission_rates (platform, driver, NULL, 7) and (platform,
 --     merchant, NULL, 3); grace_periods (platform, NULL, NULL, 12).
 --     The 5% leg is NOT seeded.
---   * All six §5 choices are decided (Q-1 2h + 1h steps on merchant agreement;
+--   * All six §5 choices are decided (his 2h of 2026-12-03 00:48:51 + 1h steps on
+--     merchant agreement;
 --     Q-2 12h grace three-level flexible; Q-3 operating slot 7%; Q-4 top-up
 --     transfer+screenshot+owner, withdrawal via settlement request; Q-5 5%
 --     removed, three-level rates; Q-6 nudge only).
@@ -3706,7 +3707,7 @@ DECLARE
   v_a1 constant text := $q$        SELECT settlement_remittance_due_hours INTO v_due_hours
           FROM public._settlement_settings();
         v_due_hours := COALESCE(v_due_hours, 24);$q$;
-  v_r1 constant text := $q$        -- 749: fixed 2h remittance window (Q-1 DECIDED 22:21 EET, §4a).
+  v_r1 constant text := $q$        -- 749: fixed 2h remittance window (owner 2026-12-03 00:48:51, wamid.HBgMMjAxMDY1ODcyMDcxFQIAEhggQUM3RDY2RDE4QTY0MzhCRDlGRUQ2RkIxMzdDNUU1ODAA, §4a).
         -- The platform setting settlement_remittance_due_hours is no longer
         -- used for the goods leg; it stays as a fallback only for
         -- obligations created before 749.
@@ -3788,7 +3789,7 @@ DECLARE
   v_a1 constant text := $q$          SELECT settlement_remittance_due_hours INTO v_due_hours
             FROM public._settlement_settings();
           v_due_hours := COALESCE(v_due_hours, 24);$q$;
-  v_r1 constant text := $q$          -- 749: fixed 2h remittance window (Q-1 DECIDED 22:21 EET, §4a).
+  v_r1 constant text := $q$          -- 749: fixed 2h remittance window (owner 2026-12-03 00:48:51, wamid.HBgMMjAxMDY1ODcyMDcxFQIAEhggQUM3RDY2RDE4QTY0MzhCRDlGRUQ2RkIxMzdDNUU1ODAA, §4a).
           v_due_hours := 2;$q$;
   v_a2 constant text := $q$          v_goods_pre := GREATEST(
             COALESCE(v_order.total_amount, 0) + COALESCE(v_order.platform_credit_applied, 0)

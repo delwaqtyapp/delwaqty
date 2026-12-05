@@ -4331,5 +4331,20 @@
   "storeShareCopied": "اتنسخ اللينك",
   "acceptDeliveries": "قبول التوصيلات",
   "acceptingDeliveries": "تقبل التوصيلات الجديدة",
-  "notAcceptingDeliveries": "لا تقبل التوصيلات الجديدة"
+  "notAcceptingDeliveries": "لا تقبل التوصيلات الجديدة",
+  "routePlan": "خط سير الرحلة",
+  "routePlanTitle": "خط السير",
+  "routeFinishStop": "إنهاء المحطة",
+  "routeFinishHint": "بيفتح شاشة الكود وإثبات التسليم",
+  "routeNextStop": "الجاية",
+  "routeNoLocation": "بدون موقع",
+  "routeNoLocationHint": "اطلب من العميل يبعتلك اللوكيشن",
+  "routeEstimatedTime": "الوقت التقديري",
+  "routeStops": "المحطات",
+  "routeFromShop": "الترتيب من موقع المحل",
+  "routeStraightLine": "المسافات على الخط المباشر",
+  "routeRecenter": "رجّع الخريطة",
+  "routeEmptyTitle": "مفيش طلبات في إيدك",
+  "routeEmptyBody": "الطلبات اللي بتقبلها بتظهر هنا بترتيب التسليم.",
+  "routeOffline": "البيانات مش محدّثة — بنعرض آخر ترتيب معروف وبنحاول تاني"
 }

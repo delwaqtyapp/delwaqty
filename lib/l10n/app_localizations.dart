@@ -78,8 +78,7 @@ abstract class AppLocalizations {
   /// delegates.
   ///
   /// Returns a list of localizations delegates containing this delegate along with
-  /// GlobalMaterialLocalizations.delegate, GlobalCupertinoLocalizations.delegate,
-  /// and GlobalWidgetsLocalizations.delegate.
+  /// GlobalMaterialLocalizations.delegates.
   ///
   /// Additional delegates can be added by appending to this list in
   /// MaterialApp. This list does not have to be used at all if a custom list
@@ -87,9 +86,7 @@ abstract class AppLocalizations {
   static const List<LocalizationsDelegate<dynamic>> localizationsDelegates =
       <LocalizationsDelegate<dynamic>>[
         delegate,
-        GlobalMaterialLocalizations.delegate,
-        GlobalCupertinoLocalizations.delegate,
-        GlobalWidgetsLocalizations.delegate,
+        ...GlobalMaterialLocalizations.delegates,
       ];
 
   /// A list of this localizations delegate's supported locales.
@@ -16112,6 +16109,60 @@ abstract class AppLocalizations {
   /// **'Invalid quantity for one of the items'**
   String get posErrInvalidQty;
 
+  /// POS: posErrMerchantSuspended
+  ///
+  /// In en, this message translates to:
+  /// **'This shop is suspended — selling is stopped. Contact support.'**
+  String get posErrMerchantSuspended;
+
+  /// POS: posErrMerchantAccountSuspended
+  ///
+  /// In en, this message translates to:
+  /// **'The shop owner\'s account is suspended — selling is stopped. Contact support.'**
+  String get posErrMerchantAccountSuspended;
+
+  /// POS: posErrLicenseRequired
+  ///
+  /// In en, this message translates to:
+  /// **'The cashier subscription is missing or expired — renew it to keep selling.'**
+  String get posErrLicenseRequired;
+
+  /// POS: posCashReceived
+  ///
+  /// In en, this message translates to:
+  /// **'Amount received (cash)'**
+  String get posCashReceived;
+
+  /// POS: posChangeDue
+  ///
+  /// In en, this message translates to:
+  /// **'Change due'**
+  String get posChangeDue;
+
+  /// POS: posTenderedShort
+  ///
+  /// In en, this message translates to:
+  /// **'The amount received is less than the total'**
+  String get posTenderedShort;
+
+  /// POS: posErrTenderedShort
+  ///
+  /// In en, this message translates to:
+  /// **'The amount received is less than the sale total'**
+  String get posErrTenderedShort;
+
+  /// POS: posTransferRef
+  ///
+  /// In en, this message translates to:
+  /// **'Transfer reference'**
+  String get posTransferRef;
+
+  /// POS: posErrTransferRef
+  ///
+  /// In en, this message translates to:
+  /// **'Enter the transfer reference (6 to 64 characters) so the transfer can be matched'**
+  String get posErrTransferRef;
+
   /// POS: posScanBarcode
   ///
   /// In en, this message translates to:
@@ -22461,8 +22512,98 @@ abstract class AppLocalizations {
   /// No description provided for @notAcceptingDeliveries.
   ///
   /// In en, this message translates to:
-  /// **'You don't accept new deliveries'**
+  /// **'You don\'t accept new deliveries'**
   String get notAcceptingDeliveries;
+
+  /// No description provided for @routePlan.
+  ///
+  /// In en, this message translates to:
+  /// **'Route plan'**
+  String get routePlan;
+
+  /// No description provided for @routePlanTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Route'**
+  String get routePlanTitle;
+
+  /// No description provided for @routeFinishStop.
+  ///
+  /// In en, this message translates to:
+  /// **'Finish stop'**
+  String get routeFinishStop;
+
+  /// No description provided for @routeFinishHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Opens the delivery code and proof screen'**
+  String get routeFinishHint;
+
+  /// No description provided for @routeNextStop.
+  ///
+  /// In en, this message translates to:
+  /// **'Next'**
+  String get routeNextStop;
+
+  /// No description provided for @routeNoLocation.
+  ///
+  /// In en, this message translates to:
+  /// **'No location'**
+  String get routeNoLocation;
+
+  /// No description provided for @routeNoLocationHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Ask the customer to send their location'**
+  String get routeNoLocationHint;
+
+  /// No description provided for @routeEstimatedTime.
+  ///
+  /// In en, this message translates to:
+  /// **'Estimated time'**
+  String get routeEstimatedTime;
+
+  /// No description provided for @routeStops.
+  ///
+  /// In en, this message translates to:
+  /// **'Stops'**
+  String get routeStops;
+
+  /// No description provided for @routeFromShop.
+  ///
+  /// In en, this message translates to:
+  /// **'Ordered from the shop'**
+  String get routeFromShop;
+
+  /// No description provided for @routeStraightLine.
+  ///
+  /// In en, this message translates to:
+  /// **'Straight-line distances'**
+  String get routeStraightLine;
+
+  /// No description provided for @routeRecenter.
+  ///
+  /// In en, this message translates to:
+  /// **'Recenter the map'**
+  String get routeRecenter;
+
+  /// No description provided for @routeEmptyTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'No orders in hand'**
+  String get routeEmptyTitle;
+
+  /// No description provided for @routeEmptyBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Orders you accept show up here, in the order to deliver them.'**
+  String get routeEmptyBody;
+
+  /// No description provided for @routeOffline.
+  ///
+  /// In en, this message translates to:
+  /// **'Out of date - showing the last known run, retrying'**
+  String get routeOffline;
 }
 
 class _AppLocalizationsDelegate

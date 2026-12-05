@@ -4581,5 +4581,20 @@
   "storeShareCopied": "Link copied",
   "acceptDeliveries": "Accept deliveries",
   "acceptingDeliveries": "You accept new deliveries",
-  "notAcceptingDeliveries": "You don't accept new deliveries"
+  "notAcceptingDeliveries": "You don't accept new deliveries",
+  "routePlan": "Route plan",
+  "routePlanTitle": "Route",
+  "routeFinishStop": "Finish stop",
+  "routeFinishHint": "Opens the delivery code and proof screen",
+  "routeNextStop": "Next",
+  "routeNoLocation": "No location",
+  "routeNoLocationHint": "Ask the customer to send their location",
+  "routeEstimatedTime": "Estimated time",
+  "routeStops": "Stops",
+  "routeFromShop": "Ordered from the shop",
+  "routeStraightLine": "Straight-line distances",
+  "routeRecenter": "Recenter the map",
+  "routeEmptyTitle": "No orders in hand",
+  "routeEmptyBody": "Orders you accept show up here, in the order to deliver them.",
+  "routeOffline": "Out of date - showing the last known run, retrying"
 }

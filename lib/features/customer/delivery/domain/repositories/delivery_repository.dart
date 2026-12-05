@@ -17,6 +17,11 @@ abstract interface class DeliveryRepository {
   Stream<List<RideOffer>> watchDeliveryOffers(String driverId);
 
   Stream<DeliveryOrder?> watchActiveDelivery(String driverId);
+
+  /// Every delivery the captain is carrying now, oldest first, for the
+  /// multi-stop route screen. Re-emits when a stop is completed or a new one
+  /// is added, so the run re-plans without a manual refresh.
+  Stream<List<DeliveryOrder>> watchActiveDeliveries(String driverId);
   Future<DeliveryOrder?> getActiveDelivery(String driverId);
   Future<DeliveryOrder?> getDeliveryOrderById(String id);
   Future<void> driverArrivedAtPickup(String rideId, String driverId);

@@ -245,6 +245,15 @@ class _DeliveryHubBodyState extends ConsumerState<_DeliveryHubBody> {
               );
             },
           ),
+          const SizedBox(height: 12),
+          AnimatedFadeIn(
+            delay: const Duration(milliseconds: 75),
+            child: OutlinedButton.icon(
+              onPressed: () => context.push('/driver/route'),
+              icon: const Icon(Icons.route_rounded),
+              label: Text(l10n.routePlan),
+            ),
+          ),
           const SizedBox(height: 16),
           // While offline the stats query is not refreshed; showing its
           // loading spinner above the offline card reads as a stuck load.

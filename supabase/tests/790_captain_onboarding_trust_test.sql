@@ -139,6 +139,22 @@ BEGIN
  ASSERT a->>'success'='true','identity re-approved';
  PERFORM set_config('role','none',true);
  ASSERT (SELECT identity_suspended_at IS NULL AND accepts_deliveries AND identity_grace_until IS NULL FROM public.drivers WHERE id=d),'offers restored on approval';
+ -- 8. the ID given in a work request is reused, never asked twice; original kept
+ DELETE FROM public.driver_documents WHERE driver_id=d2 AND doc_type='identity';
+ ASSERT NOT public._driver_identity_on_file(d2),'no ID anywhere yet';
+ p:=u2::text||'/id-card-790.jpg'; INSERT INTO storage.objects(bucket_id,name) VALUES('identity-documents',p);
+ INSERT INTO public.work_requests(user_id,account_type,service,display_name,id_card_path,status)
+  VALUES(u2,'driver','Delivery','Captain Two',p,'pending');
+ ASSERT public._driver_identity_on_file(d2),'work request ID counts as on file';
+ PERFORM set_config('request.jwt.claim.sub',admin_uid::text,true);
+ PERFORM set_config('role','authenticated',true);
+ v:=public.admin_driver_application_view(d2);
+ ASSERT v->'identity'->>'photo_bucket'='identity-documents','view points at the original bucket';
+ a:=public.admin_review_driver_identity(d2,true,'29001019999999',NULL);
+ ASSERT a->>'success'='true','identity approved from work request ID: '||a::text;
+ PERFORM set_config('role','none',true);
+ ASSERT EXISTS(SELECT 1 FROM public.driver_documents WHERE driver_id=d2 AND doc_type='identity' AND storage_bucket='identity-documents' AND file_url=p AND status='verified'),'adopted by reference and verified';
+ ASSERT EXISTS(SELECT 1 FROM storage.objects WHERE bucket_id='identity-documents' AND name=p),'original kept';
 END $$;
 SELECT '790 assertions passed; fixtures rolled back' AS result;
 

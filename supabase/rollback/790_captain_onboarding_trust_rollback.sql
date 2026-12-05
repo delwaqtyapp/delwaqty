@@ -98,6 +98,10 @@ DROP FUNCTION IF EXISTS public.admin_record_driver_background_check(uuid,text,te
 DROP FUNCTION IF EXISTS public.driver_approval_documents_ready(uuid);
 DROP FUNCTION IF EXISTS public._driver_admin_gate_790(uuid);
 DROP FUNCTION IF EXISTS public._driver_identity_on_file(uuid);
+DROP FUNCTION IF EXISTS public._driver_adopt_work_request_id(uuid);
+-- Adopted identity rows (storage_bucket='identity-documents') are references only; the original files are untouched.
+DELETE FROM public.driver_documents WHERE doc_type='identity' AND storage_bucket='identity-documents';
+ALTER TABLE public.driver_documents DROP COLUMN IF EXISTS storage_bucket;
 DROP INDEX IF EXISTS public.drivers_phone_key_790_idx;
 DROP INDEX IF EXISTS public.drivers_national_id_790_idx;
 DROP FUNCTION IF EXISTS public._driver_phone_key(text);

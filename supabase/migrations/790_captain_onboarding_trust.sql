@@ -42,6 +42,11 @@ BEGIN
  RETURN d;
 END; $function$;
 
+-- A document row may point at a file in another bucket (the "اعمل معنا" ID in
+-- identity-documents), so the same government ID is never asked for twice.
+ALTER TABLE public.driver_documents ADD COLUMN IF NOT EXISTS storage_bucket text NOT NULL DEFAULT 'driver-documents'
+  CHECK (storage_bucket IN ('driver-documents','identity-documents'));
+
 CREATE INDEX IF NOT EXISTS drivers_phone_key_790_idx ON public.drivers (public._driver_phone_key(phone));
 CREATE INDEX IF NOT EXISTS drivers_national_id_790_idx ON public.drivers (national_id_number);
 
@@ -109,7 +114,9 @@ CREATE TRIGGER drivers_identity_guard_790
  FOR EACH ROW EXECUTE FUNCTION public.drivers_identity_guard_790();
 
 -- Identity document on file: a pending or verified, unexpired 'identity' row
--- whose file exists in the driver-documents bucket.
+-- whose file exists in its bucket, OR the national ID photo the captain
+-- already gave in a work_requests application (identity-documents bucket,
+-- request not rejected or cancelled). The original file is kept in place.
 CREATE OR REPLACE FUNCTION public._driver_identity_on_file(p_driver_id uuid)
  RETURNS boolean
  LANGUAGE sql
@@ -117,12 +124,40 @@ CREATE OR REPLACE FUNCTION public._driver_identity_on_file(p_driver_id uuid)
  SET search_path TO 'public', 'pg_temp'
 AS $function$
  SELECT EXISTS(SELECT 1 FROM public.driver_documents doc
-   JOIN storage.objects obj ON obj.bucket_id='driver-documents' AND obj.name=doc.file_url
+   JOIN storage.objects obj ON obj.bucket_id=doc.storage_bucket AND obj.name=doc.file_url
    WHERE doc.driver_id=p_driver_id AND doc.doc_type='identity'
    AND doc.status IN ('pending','verified')
-   AND (doc.expires_at IS NULL OR doc.expires_at >= current_date));
+   AND (doc.expires_at IS NULL OR doc.expires_at >= current_date))
+  OR EXISTS(SELECT 1 FROM public.drivers d
+   JOIN public.work_requests w ON w.user_id=d.user_id AND w.status IN ('pending','approved') AND w.id_card_path IS NOT NULL
+   JOIN storage.objects obj ON obj.bucket_id='identity-documents' AND obj.name=w.id_card_path
+   WHERE d.id=p_driver_id);
 $function$;
 REVOKE ALL ON FUNCTION public._driver_identity_on_file(uuid) FROM PUBLIC, anon, authenticated;
+
+-- Record the work_requests ID as a driver document (by reference, original
+-- stays in identity-documents). No-op when an identity row already exists.
+CREATE OR REPLACE FUNCTION public._driver_adopt_work_request_id(p_driver_id uuid)
+ RETURNS boolean
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE pth text;
+BEGIN
+ IF EXISTS(SELECT 1 FROM public.driver_documents WHERE driver_id=p_driver_id AND doc_type='identity' AND status IN ('pending','verified')) THEN
+  RETURN false;
+ END IF;
+ SELECT w.id_card_path INTO pth FROM public.drivers d
+   JOIN public.work_requests w ON w.user_id=d.user_id AND w.status IN ('pending','approved') AND w.id_card_path IS NOT NULL
+   JOIN storage.objects obj ON obj.bucket_id='identity-documents' AND obj.name=w.id_card_path
+  WHERE d.id=p_driver_id ORDER BY w.created_at DESC LIMIT 1;
+ IF pth IS NULL THEN RETURN false; END IF;
+ INSERT INTO public.driver_documents(driver_id,doc_type,file_url,status,storage_bucket)
+ VALUES(p_driver_id,'identity',pth,'pending','identity-documents');
+ RETURN true;
+END; $function$;
+REVOKE ALL ON FUNCTION public._driver_adopt_work_request_id(uuid) FROM PUBLIC, anon, authenticated;
 
 CREATE OR REPLACE FUNCTION public.driver_approval_documents_ready(p_driver_id uuid)
  RETURNS boolean
@@ -198,6 +233,7 @@ BEGIN
  IF g IS NOT NULL THEN RETURN jsonb_build_object('success',false,'reason',g); END IF;
  IF p_approve IS NULL THEN RETURN jsonb_build_object('success',false,'reason','INVALID_DECISION'); END IF;
  SELECT * INTO d FROM public.drivers WHERE id=p_driver_id FOR UPDATE;
+ PERFORM public._driver_adopt_work_request_id(p_driver_id);
  IF p_approve THEN
   IF n !~ '^[0-9]{14}$' THEN RETURN jsonb_build_object('success',false,'reason','NATIONAL_ID_NUMBER_INVALID'); END IF;
   IF NOT public._driver_identity_on_file(p_driver_id) THEN
@@ -309,14 +345,18 @@ CREATE OR REPLACE FUNCTION public.admin_driver_application_view(p_driver_id uuid
  STABLE SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
 AS $function$
-DECLARE g text; d public.drivers%ROWTYPE; v public.vehicles%ROWTYPE; reg text; idf text; ins date; k text;
+DECLARE g text; d public.drivers%ROWTYPE; v public.vehicles%ROWTYPE; reg text; idf text; idb text; ins date; k text;
 BEGIN
  g := public._driver_admin_gate_790(p_driver_id);
  IF g IS NOT NULL THEN RETURN jsonb_build_object('success',false,'reason',g); END IF;
  SELECT * INTO d FROM public.drivers WHERE id=p_driver_id;
  SELECT * INTO v FROM public.vehicles WHERE driver_id=p_driver_id AND is_active ORDER BY created_at DESC LIMIT 1;
  SELECT file_url INTO reg FROM public.driver_documents WHERE driver_id=p_driver_id AND doc_type='vehicle_registration' ORDER BY created_at DESC LIMIT 1;
- SELECT file_url INTO idf FROM public.driver_documents WHERE driver_id=p_driver_id AND doc_type='identity' ORDER BY created_at DESC LIMIT 1;
+ SELECT file_url, storage_bucket INTO idf, idb FROM public.driver_documents WHERE driver_id=p_driver_id AND doc_type='identity' ORDER BY created_at DESC LIMIT 1;
+ IF idf IS NULL THEN
+  SELECT w.id_card_path, 'identity-documents' INTO idf, idb FROM public.work_requests w
+   WHERE w.user_id=d.user_id AND w.status IN ('pending','approved') AND w.id_card_path IS NOT NULL ORDER BY w.created_at DESC LIMIT 1;
+ END IF;
  SELECT coalesce((SELECT expires_at FROM public.driver_documents WHERE driver_id=p_driver_id AND doc_type='insurance' ORDER BY created_at DESC LIMIT 1), v.insurance_expires_at) INTO ins;
  k := public._driver_phone_key(d.phone);
  RETURN jsonb_build_object('success',true,
@@ -325,7 +365,7 @@ BEGIN
   'vehicle',jsonb_build_object('plate_registered',v.plate_number,'plate_typed_on_profile',d.vehicle_plate,
      'category',v.category,'color',v.color,'registration_photo',reg,
      'plate_matches_profile',(v.plate_number IS NOT DISTINCT FROM d.vehicle_plate)),
-  'identity',jsonb_build_object('photo',idf,'on_file',public._driver_identity_on_file(p_driver_id),
+  'identity',jsonb_build_object('photo',idf,'photo_bucket',idb,'on_file',public._driver_identity_on_file(p_driver_id),
      'grace_until',d.identity_grace_until,'suspended_at',d.identity_suspended_at),
   'insurance',jsonb_build_object('on_file',ins IS NOT NULL OR EXISTS(SELECT 1 FROM public.driver_documents WHERE driver_id=p_driver_id AND doc_type='insurance'),
      'expires_at',ins,'lapsed',(ins IS NOT NULL AND ins<current_date)),
@@ -336,7 +376,7 @@ BEGIN
   'duplicates',jsonb_build_object(
      'phone',COALESCE((SELECT jsonb_agg(o.id) FROM public.drivers o WHERE o.id<>d.id AND k IS NOT NULL AND public._driver_phone_key(o.phone)=k),'[]'::jsonb),
      'national_id',COALESCE((SELECT jsonb_agg(o.id) FROM public.drivers o WHERE o.id<>d.id AND d.national_id_number IS NOT NULL AND o.national_id_number=d.national_id_number),'[]'::jsonb)),
-  'documents',COALESCE((SELECT jsonb_agg(jsonb_build_object('doc_type',x.doc_type,'status',x.status,'file_url',x.file_url,'expires_at',x.expires_at) ORDER BY x.created_at)
+  'documents',COALESCE((SELECT jsonb_agg(jsonb_build_object('doc_type',x.doc_type,'status',x.status,'file_url',x.file_url,'bucket',x.storage_bucket,'expires_at',x.expires_at) ORDER BY x.created_at)
      FROM public.driver_documents x WHERE x.driver_id=p_driver_id),'[]'::jsonb),
   'ready_to_approve',public.driver_approval_documents_ready(p_driver_id) AND d.national_id_number IS NOT NULL);
 END; $function$;
@@ -402,10 +442,14 @@ REVOKE ALL ON FUNCTION public.enforce_driver_identity_grace() FROM PUBLIC, anon,
 
 SELECT cron.schedule('driver-identity-grace-790', '30 3 * * *', $cmd$SELECT public.enforce_driver_identity_grace()$cmd$);
 
--- One-time grace for captains verified before this rule: 30 days, one notice.
+-- Adopt the work_requests ID for every captain who already gave one, then give
+-- the rest a one-time grace: 30 days, one notice.
 DO $grace$
 DECLARE r record;
 BEGIN
+ FOR r IN SELECT id FROM public.drivers LOOP
+  PERFORM public._driver_adopt_work_request_id(r.id);
+ END LOOP;
  FOR r IN SELECT id,user_id FROM public.drivers
    WHERE is_verified AND identity_grace_until IS NULL AND NOT public._driver_identity_on_file(id)
  LOOP

@@ -367,6 +367,8 @@ jobs:
             supabase/tests/837_shift_float_correction_test.sql
             supabase/tests/849_captain_customer_refused_test.sql
             supabase/tests/853_platform_switches_and_insurance_complete_test.sql
+            supabase/tests/872_id_card_approval_grants_badge_test.sql
+            supabase/tests/873_id_verification_customer_only_test.sql
             supabase/tests/856_cashier_returns_test.sql
             supabase/tests/860_admin_region_assignments_scope_default_test.sql
             supabase/tests/749_settlement_fix_test.sql

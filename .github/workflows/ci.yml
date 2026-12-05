@@ -1,9 +1,15 @@
 name: CI/CD
 on:
   push:
-    branches: [master]
+    branches: [master, 'release/**']
   pull_request:
     branches: [master]
+  # The four APK builds are the heaviest thing in this workflow and a pull
+  # request does not need a shippable binary - tests and analyze are what a
+  # PR has to prove. They run on master, on release branches, and on demand:
+  # dispatch this workflow on any branch to ask for the APKs on a change that
+  # genuinely touches native code.
+  workflow_dispatch:
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   # PRs cancel their own earlier heads; a master push must never be cancelled by
@@ -20,10 +26,11 @@ env:
   # *-release-* artifacts, so a 32-bit-only break cannot reach a phone.
   APK_TARGET_PLATFORMS: ${{ github.event_name == 'push' && 'android-arm,android-arm64' || 'android-arm64' }}
 jobs:
-  # Cheap PRs: APK builds and pgTAP are expensive (~45 of ~55 min per head).
-  # On a PR they run only when the diff can affect them (android/, pubspec,
-  # build config for APKs; supabase/ for pgTAP). Push to master and tags
-  # always run everything. A skipped job counts as passing for the merge gate.
+  # A pull request runs the cheap gates only: analyze, tests, secret scan and
+  # this detector. pgTAP runs when the diff can reach the database. The four
+  # APK builds do not run on pull requests at all - they run on master, on
+  # release branches and on a manual dispatch. A skipped job counts as passing
+  # for the merge gate.
   changes:
     name: Detect changed areas
     runs-on: ubuntu-latest
@@ -340,7 +347,10 @@ jobs:
           -f supabase/tests/681_chat_support_reopen_guard_test.sql
           -f supabase/tests/704_product_selling_units_test.sql
           -f supabase/tests/744_admin_appointment_grants_test.sql
-          -f supabase/tests/757_products_pin_repin_test.sql \
+          -f supabase/tests/757_products_pin_repin_test.sql
+          -f supabase/tests/794_receiver_resolver_role_gate_test.sql
+          -f supabase/tests/798_audit_tail_test.sql
+          -f supabase/tests/797_users_insert_guard_test.sql
           -f supabase/tests/819_payout_path_test.sql 2>&1 | tee "$RUNNER_TEMP/pgtap.log"
         shell: bash
       - name: Fail on any pgTAP "not ok"
@@ -354,7 +364,11 @@ jobs:
   build:
     name: Build APK (${{ matrix.flavor }})
     needs: changes
-    if: ${{ always() && needs.changes.outputs.android != 'false' }}
+    # Master, release branches and manual dispatch only. A PR never builds an
+    # APK: it is the single most expensive thing here and a PR's job is to
+    # prove the code, not to produce a binary. Use workflow_dispatch when a PR
+    # changes native code and you want the build anyway.
+    if: ${{ always() && github.event_name != 'pull_request' && needs.changes.outputs.android != 'false' }}
     # Only `changes` is needed: builds run in parallel with analyze/test so wall time is
     # max(test, build) instead of test + build. Every job is still a required
     # check, and the publisher requires ALL jobs of the run green.

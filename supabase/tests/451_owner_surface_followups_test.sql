@@ -21,6 +21,27 @@ SELECT (SELECT count(*) FROM public.merchants m
                 public._ops_scope_region(
                   public._merchant_region_id(m.id)))) AS admin_cnt;
 GRANT SELECT ON zz451_expected TO authenticated, anon;
+
+-- 556 revoked table-level SELECT on products from authenticated and re-granted
+-- only the id column. This suite counts the owner's products as the caller, so
+-- the count needs the read 556 took away. Take it back for this transaction
+-- only - the file rolls back at the end - and assert the surface 556 left only
+-- where 556 has actually run, keyed on a table 556 creates. Same cause and same
+-- shape as the block in 442, which is the 556 PR; the seed's non-idempotency was
+-- the only thing that kept this failure hidden behind it.
+DO $$
+BEGIN
+  IF to_regclass('public._556_revoked_grants') IS NULL THEN
+    RAISE NOTICE '451: 556 is not applied in this database (pre-556 harness); products SELECT surface not asserted here';
+  ELSE
+    ASSERT NOT has_table_privilege('authenticated', 'public.products', 'SELECT'),
+      'authenticated regained table-level SELECT on products; 556 revoked it';
+    ASSERT has_column_privilege('authenticated', 'public.products', 'id', 'SELECT'),
+      'authenticated lost the id column 556 left on products';
+  END IF;
+END $$;
+GRANT SELECT ON public.products TO authenticated;
+
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claims', jsonb_build_object('sub', (select owner from zz449))::text, true) \g /dev/null
 DO $$

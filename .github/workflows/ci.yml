@@ -18,6 +18,7 @@ jobs:
   # On a PR they run only when the diff can affect them (android/, pubspec,
   # build config for APKs; supabase/ for pgTAP). Push to master and tags
   # always run everything. A skipped job counts as passing for the merge gate.
+  # A ci.yml change confined to the pgTAP test list forces db only, not android.
   changes:
     name: Detect changed areas
     runs-on: ubuntu-latest
@@ -45,6 +46,29 @@ jobs:
           # touches Supabase (rpc / table queries) as well.
           if [ "$d" = false ] && echo "$files" | grep -qE '^lib/.*\.dart$'; then
             if git diff "origin/$BASE_REF...HEAD" | grep -qE 'supabase|Supabase|\.rpc\(|\.from\('; then d=true; fi
+          fi
+          # Smart skip (owner order 2026-12-04): a ci.yml change confined to
+          # the pgTAP test list must not force the APK builds. Every migration
+          # PR adds its test line to ci.yml, so the old workflow blanket rule
+          # defeated the SQL-only APK skip for exactly those PRs (verified
+          # live: #528's 4 APK jobs ran on a test-fix head whose only
+          # app-affecting change was one POS page). When in doubt, RUN both.
+          if echo "$files" | grep -qE '^\.github/workflows/ci\.yml$'; then
+            wf_other_files=$(echo "$files" | grep -E '^\.github/workflows/' | grep -vE '^\.github/workflows/ci\.yml$' || true)
+            if [ -n "$wf_other_files" ]; then
+              : # another workflow file changed: keep the blanket rule (both run)
+            else
+              wf_diff=$(git diff "origin/$BASE_REF...HEAD" -- .github/workflows/ci.yml)
+              wf_changed=$(printf '%s\n' "$wf_diff" | grep -E '^[+-]' | grep -vE '^(\+\+\+|---) ' || true)
+              wf_other=$(printf '%s\n' "$wf_changed" | grep -vE '^[+-][[:space:]]*-f supabase/tests/[^[:space:]]+\.sql' || true)
+              if [ -n "$wf_changed" ] && [ -z "$wf_other" ]; then
+                # Only pgTAP test-list lines changed in ci.yml: it still forces
+                # db=true (the new test file must run), but no longer forces
+                # android=true. Recompute android without the workflow blanket.
+                d=true
+                if echo "$files" | grep -qE '^(android/|build\.yaml$|l10n\.yaml$|analysis_options\.yaml$|pubspec\.(yaml|lock)$|assets/|tool/)'; then a=true; else a=false; fi
+              fi
+            fi
           fi
           echo "android=$a" >> "$GITHUB_OUTPUT"; echo "db=$d" >> "$GITHUB_OUTPUT"
   analyze:

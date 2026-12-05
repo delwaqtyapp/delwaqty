@@ -34,6 +34,14 @@
 --     zero database callers, zero client call sites. It is a one-line alias of
 --     _is_country_admin_uid and nothing calls it. Narrowed to service_role.
 --
+--     History, because it is the one thing that could bite: 355:28 granted
+--     authenticated on this function and 355:51-70 wrote five policies - offers,
+--     catalog_categories, coupons, promo_codes, delivery_pricing - that called
+--     _is_global_admin_uid(auth.uid()). 356 replaced all five with
+--     _is_country_admin_uid, which is why the live policy count is zero. A
+--     database older than 356 would break those five policies when this file
+--     revokes authenticated, so it must not be applied out of order there.
+--
 -- NOT narrowed, deliberately: _is_country_admin_uid(uuid) keeps its grant to
 -- authenticated. Forty-eight RLS policies call it in their USING and WITH CHECK
 -- expressions, and the admin app calls it over RPC directly
@@ -46,10 +54,14 @@
 
 SET lock_timeout = '5s';
 
+-- PUBLIC is named on all four even where it holds nothing today: a function
+-- created without a REVOKE carries the PUBLIC default, and a drop and recreate
+-- resets its ACL to that default. Naming it makes the end state explicit
+-- instead of inherited.
 REVOKE ALL ON FUNCTION public._storage_doc_admin_scope(uuid, text) FROM PUBLIC;
-REVOKE ALL ON FUNCTION public.is_admin(uuid) FROM authenticated;
-REVOKE ALL ON FUNCTION public.is_supervisor_of(uuid, uuid) FROM authenticated;
-REVOKE ALL ON FUNCTION public._is_global_admin_uid(uuid) FROM authenticated;
+REVOKE ALL ON FUNCTION public.is_admin(uuid) FROM PUBLIC, authenticated;
+REVOKE ALL ON FUNCTION public.is_supervisor_of(uuid, uuid) FROM PUBLIC, authenticated;
+REVOKE ALL ON FUNCTION public._is_global_admin_uid(uuid) FROM PUBLIC, authenticated;
 
 -- Assert the result, and pin the grant that must stay. If any of these is
 -- wrong the migration fails rather than leaving a silent half-state.
@@ -66,6 +78,17 @@ BEGIN
   END IF;
   IF has_function_privilege('authenticated', 'public._is_global_admin_uid(uuid)', 'EXECUTE') THEN
     RAISE EXCEPTION 'ASSERT FAILED: authenticated can still execute _is_global_admin_uid';
+  END IF;
+  -- anon is the PUBLIC proxy: it holds no explicit grant on these three, so if
+  -- anon can execute one of them, PUBLIC can.
+  IF has_function_privilege('anon', 'public.is_admin(uuid)', 'EXECUTE') THEN
+    RAISE EXCEPTION 'ASSERT FAILED: PUBLIC can execute is_admin(uuid)';
+  END IF;
+  IF has_function_privilege('anon', 'public.is_supervisor_of(uuid, uuid)', 'EXECUTE') THEN
+    RAISE EXCEPTION 'ASSERT FAILED: PUBLIC can execute is_supervisor_of';
+  END IF;
+  IF has_function_privilege('anon', 'public._is_global_admin_uid(uuid)', 'EXECUTE') THEN
+    RAISE EXCEPTION 'ASSERT FAILED: PUBLIC can execute _is_global_admin_uid';
   END IF;
   IF NOT has_function_privilege('authenticated', 'public._is_country_admin_uid(uuid)', 'EXECUTE') THEN
     RAISE EXCEPTION 'ASSERT FAILED: authenticated LOST _is_country_admin_uid, which 48 policies need';

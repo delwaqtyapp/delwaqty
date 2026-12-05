@@ -15,6 +15,7 @@ enum AdminPermissionGroup {
   orders,
   merchants,
   drivers,
+  services,
   offers,
   finance,
   support,
@@ -55,6 +56,9 @@ const Map<AdminPermissionGroup, List<String>> kAdminPermissionGroups = {
     'DRIVER_VERIFY',
     'DRIVER_SUSPEND',
   ],
+  AdminPermissionGroup.services: [
+    'SERVICE_MANAGE',
+  ],
   AdminPermissionGroup.offers: [
     'OFFER_CREATE',
     'OFFER_REVIEW',
@@ -67,6 +71,7 @@ const Map<AdminPermissionGroup, List<String>> kAdminPermissionGroups = {
     'FINANCIAL_TOPUP_APPROVE',
     'FINANCIAL_WALLET_MANAGE',
     'FINANCIAL_COLLECT',
+    'SETTLE',
     'PLATFORM_REVENUE',
   ],
   AdminPermissionGroup.support: [
@@ -119,7 +124,30 @@ bool isOwnerOnlyPermission(String code) =>
       'MEMBER_VIEW_LOCATION',
       'MEMBER_VIEW_CHAT_HISTORY',
       'AUDIT_LOG_VIEW',
+      // 766: real capabilities with no code until now, and not on the 603
+      // delegable allowlist, so they are owner-only until the owner says
+      // otherwise (fail-closed, the same rule as every other code).
+      'SERVICE_MANAGE',
+      'SETTLE',
     }.contains(code);
+
+/// Client copy of the server's `_finance_admin_code` (744, DT-07): the five
+/// finance codes. They are not delegable, so [isOwnerOnlyPermission] answers
+/// true for them - but a delegate may still HOLD one when the owner grants
+/// them an appointment right (744 G4 + R1). That is the difference this list
+/// draws: a code here reads as "by owner appointment", never as a code the
+/// delegate can pass on.
+const Set<String> kAppointmentOnlyPermissions = {
+  'FINANCIAL_VIEW',
+  'FINANCIAL_SETTLEMENT_APPROVE',
+  'FINANCIAL_TOPUP_APPROVE',
+  'FINANCIAL_WALLET_MANAGE',
+  'FINANCIAL_COLLECT',
+};
+
+/// Whether [code] reaches a delegate only through an owner appointment right.
+bool isAppointmentPermission(String code) =>
+    kAppointmentOnlyPermissions.contains(code);
 
 /// What [granted] a given actor can offer to revoke: the owner anything, a
 /// delegate nothing that is owner-only (the server refuses those). Whether a

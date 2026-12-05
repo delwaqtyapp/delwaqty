@@ -70,6 +70,25 @@ void main() {
     }
   });
 
+  test('appointment-only mirror covers the server _finance_admin_code', () {
+    // 744 (DT-07): the five finance codes are not delegable, but a delegate
+    // may hold one once the owner has granted an appointment right (744 G4 +
+    // R1). The client marks exactly those codes "by owner appointment".
+    final def = _latestDefinition('_finance_admin_code');
+    final start = def.indexOf('IN (');
+    final end = def.indexOf(')', start);
+    final server = _quoted(def.substring(start, end));
+    expect(server, isNotEmpty);
+    expect(kAppointmentOnlyPermissions, server);
+    for (final code in kAppointmentOnlyPermissions) {
+      expect(
+        isOwnerOnlyPermission(code),
+        isTrue,
+        reason: '$code must stay a code a delegate cannot pass on',
+      );
+    }
+  });
+
   test('a delegate is only offered grants it can revoke', () {
     const held = ['MEMBER_VIEW', 'FINANCIAL_VIEW', 'MEMBER_BAN', 'ORDER_VIEW'];
     expect(revocablePermissions(held, isOwner: false), [

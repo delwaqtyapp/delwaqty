@@ -22,6 +22,7 @@ class RegionBrowser extends ConsumerStatefulWidget {
     this.selectedRegionId,
     this.roots,
     this.allowedIds,
+    this.onAllSelected,
   });
 
   final void Function(Region region) onSelected;
@@ -34,6 +35,12 @@ class RegionBrowser extends ConsumerStatefulWidget {
   /// When set, regions outside this set render disabled (not selectable,
   /// not drillable). Applied by scoped admin pickers.
   final Set<String>? allowedIds;
+
+  /// When set, the "All of Egypt" crumb selects the whole country as the
+  /// answer instead of only returning to the top level. Callers that can store
+  /// "no region" (an owner appointment right covering every area, for one)
+  /// pass it; a picker that needs a real region leaves it null.
+  final VoidCallback? onAllSelected;
 
   @override
   ConsumerState<RegionBrowser> createState() => _RegionBrowserState();
@@ -192,7 +199,9 @@ class _RegionBrowserState extends ConsumerState<RegionBrowser> {
                 size: 16,
               ),
               label: Text(widget.roots == null ? l10n.allOfEgypt : l10n.back),
-              onPressed: _crumbs.isEmpty ? null : () => setState(_crumbs.clear),
+              onPressed: _crumbs.isEmpty
+                  ? widget.onAllSelected
+                  : () => setState(_crumbs.clear),
             ),
             for (var i = 0; i < _crumbs.length; i++) ...[
               const Padding(

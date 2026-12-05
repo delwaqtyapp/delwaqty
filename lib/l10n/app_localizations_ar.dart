@@ -11667,6 +11667,54 @@ class AppLocalizationsAr extends AppLocalizations {
   String get permGroupPlatform => 'التقارير والإعدادات';
 
   @override
+  String get permGroupServices => 'الخدمات';
+
+  @override
+  String get permServiceManage => 'إدارة حجوزات الخدمات';
+
+  @override
+  String get permSettle => 'تسوية الحسابات';
+
+  @override
+  String get permAppointmentRight => 'بتعيين من المالك';
+
+  @override
+  String get appointmentRights => 'حقوق التعيين';
+
+  @override
+  String get appointmentRightsIntro => 'حق التعيين يسمح للأدمن بتمرير صلاحية واحدة داخل منطقته. المالك وحده يمنحه أو يسحبه، وهو لا ينتقل إلى غيره.';
+
+  @override
+  String get appointmentRightsOwnerOnly => 'حساب المالك وحده يرى حقوق التعيين ويعدلها.';
+
+  @override
+  String get appointmentRightsEmpty => 'لا توجد حقوق تعيين بعد.';
+
+  @override
+  String get appointmentGrantTitle => 'منح حق تعيين';
+
+  @override
+  String get appointmentPickAdmin => 'الأدمن';
+
+  @override
+  String get appointmentPickPermission => 'الصلاحية';
+
+  @override
+  String get appointmentPickRegion => 'المنطقة';
+
+  @override
+  String get appointmentRegionAll => 'كل مصر';
+
+  @override
+  String get appointmentGranted => 'تم منح حق التعيين.';
+
+  @override
+  String get appointmentRevoked => 'تم سحب حق التعيين.';
+
+  @override
+  String get appointmentRevoke => 'سحب';
+
+  @override
   String permGroupCount(int granted, int total) {
     return '$granted من $total شغّالة';
   }

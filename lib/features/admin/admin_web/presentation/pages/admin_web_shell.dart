@@ -6,6 +6,7 @@ import 'package:delwaqty/features/admin/admin_web/presentation/pages/admin_categ
 import 'package:delwaqty/features/admin/admin_web/presentation/pages/admin_overview_page.dart';
 import 'package:delwaqty/features/admin/admin_web/presentation/pages/admin_region_scope_page.dart';
 import 'package:delwaqty/features/admin/admin_web/presentation/pages/admin_role_matrix_page.dart';
+import 'package:delwaqty/features/admin/appointments/presentation/pages/admin_appointment_rights_page.dart';
 import 'package:delwaqty/features/admin/admin_web/presentation/pages/admin_users_page.dart';
 import 'package:delwaqty/features/admin/financial/presentation/providers/admin_financial_providers.dart';
 import 'package:delwaqty/features/admin_management/presentation/pages/admin_management_list_page.dart';
@@ -31,6 +32,7 @@ class _AdminWebShellState extends ConsumerState<AdminWebShell> {
     AdminCategoriesPage(),
     AdminRegionScopePage(),
     AdminRoleMatrixPage(),
+    AdminAppointmentRightsPage(),
   ];
 
   List<(IconData, String)> _getNavItems(AppLocalizations l10n) => [
@@ -41,6 +43,7 @@ class _AdminWebShellState extends ConsumerState<AdminWebShell> {
     (Icons.category_rounded, l10n.menuCategories),
     (Icons.location_city_rounded, l10n.adminMgmtRegion),
     (Icons.rule_rounded, l10n.rolesMatrixTitle),
+    (Icons.verified_user_outlined, l10n.appointmentRights),
   ];
 
   /// UI only: hides sections an admin has no permission for. The server
@@ -60,6 +63,7 @@ class _AdminWebShellState extends ConsumerState<AdminWebShell> {
           1 => perms.contains('MEMBER_VIEW'),
           2 => any((p) => p.startsWith('ADMIN_')),
           5 => perms.contains('ADMIN_REGION_ASSIGN'),
+          7 => false,
           _ => true,
         })
           i,

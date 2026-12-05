@@ -506,14 +506,23 @@ class _AdminProfilePageState extends ConsumerState<AdminManagementProfilePage> {
     bool granted,
     Color grantedTint,
   ) {
-    return Chip(
+    final chip = Chip(
       label: Text(adminPermissionLabel(loc, code)),
-      avatar: isOwnerOnlyPermission(code)
+      // A finance code is not delegable, but a delegate can hold it once the
+      // owner has given them an appointment right (744 G4 + R1), so it reads
+      // as "by owner appointment" rather than as a lock that says nobody but
+      // the owner can ever have it.
+      avatar: isAppointmentPermission(code)
+          ? const Icon(Icons.verified_user_outlined, size: 14)
+          : isOwnerOnlyPermission(code)
           ? const Icon(Icons.lock, size: 14)
           : null,
       visualDensity: VisualDensity.compact,
       backgroundColor: granted ? grantedTint : null,
     );
+    return isAppointmentPermission(code)
+        ? Tooltip(message: loc.permAppointmentRight, child: chip)
+        : chip;
   }
 
   Widget _section(String title, List<Widget> children) {

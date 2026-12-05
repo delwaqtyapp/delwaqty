@@ -11782,6 +11782,54 @@ class AppLocalizationsEn extends AppLocalizations {
   String get permGroupPlatform => 'Reports and settings';
 
   @override
+  String get permGroupServices => 'Services';
+
+  @override
+  String get permServiceManage => 'Manage service bookings';
+
+  @override
+  String get permSettle => 'Settle accounts';
+
+  @override
+  String get permAppointmentRight => 'By owner appointment';
+
+  @override
+  String get appointmentRights => 'Appointment rights';
+
+  @override
+  String get appointmentRightsIntro => 'An appointment right lets a delegate pass one permission on inside their own area. Only the owner grants or revokes it, and it never transfers.';
+
+  @override
+  String get appointmentRightsOwnerOnly => 'Only the owner account can see and change appointment rights.';
+
+  @override
+  String get appointmentRightsEmpty => 'No appointment rights yet.';
+
+  @override
+  String get appointmentGrantTitle => 'Grant an appointment right';
+
+  @override
+  String get appointmentPickAdmin => 'Admin';
+
+  @override
+  String get appointmentPickPermission => 'Permission';
+
+  @override
+  String get appointmentPickRegion => 'Area';
+
+  @override
+  String get appointmentRegionAll => 'All of Egypt';
+
+  @override
+  String get appointmentGranted => 'Appointment right granted.';
+
+  @override
+  String get appointmentRevoked => 'Appointment right revoked.';
+
+  @override
+  String get appointmentRevoke => 'Revoke';
+
+  @override
   String permGroupCount(int granted, int total) {
     return '$granted of $total on';
   }

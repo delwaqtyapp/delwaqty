@@ -3,7 +3,7 @@
 -- was actually charged (never recomputed).
 -- Synthetic fixtures only (@example.invalid), everything rolls back.
 BEGIN;
-SELECT plan(10);
+SELECT plan(13);
 
 SELECT lives_ok($setup$
 DO $do$
@@ -184,5 +184,80 @@ BEGIN
   END IF;
 END $do$;
 $t10$, '776 a second approval on the same request cannot double-credit');
+
+-- t11: the statement shows the refund as its own negative line and the reversal as reversed
+SELECT lives_ok($t11$
+DO $do$
+DECLARE mo uuid := (SELECT v FROM _776_fx WHERE k='mo'); m1 uuid := (SELECT v FROM _776_fx WHERE k='m1');
+  o1 uuid := (SELECT v FROM _776_fx WHERE k='o1'); d date := (now() AT TIME ZONE 'Africa/Cairo')::date;
+  v jsonb; row0 jsonb;
+BEGIN
+  INSERT INTO public.platform_commissions(member_id, reference_type, reference_id, gross_amount,
+            commission_rate, commission_amount, net_amount, currency, status, fulfilled_at)
+  VALUES (mo, 'order', o1, 81, 3, 2.43, 78.57, 'EGP', 'reversed', now())
+  ON CONFLICT (reference_type, reference_id) DO UPDATE SET status = 'reversed';
+  PERFORM set_config('request.jwt.claim.sub', mo::text, true);
+  v := public.merchant_statement(m1, d, d);
+  SELECT r INTO row0 FROM jsonb_array_elements(v -> 'orders') r WHERE (r ->> 'order_id')::uuid = o1;
+  IF row0 IS NULL THEN
+    RAISE EXCEPTION '776: the order is missing from the statement: %', v -> 'orders';
+  END IF;
+  IF (row0 ->> 'refund')::numeric IS DISTINCT FROM -81.00 THEN
+    RAISE EXCEPTION '776: the refund line is %, expected -81.00', row0 ->> 'refund';
+  END IF;
+  IF (row0 ->> 'commission_status') IS DISTINCT FROM 'reversed' THEN
+    RAISE EXCEPTION '776: a reversed commission reads as %', row0 ->> 'commission_status';
+  END IF;
+  IF (v -> 'totals' ->> 'refunds')::numeric IS DISTINCT FROM 81.00 THEN
+    RAISE EXCEPTION '776: totals.refunds is %, expected 81.00', v -> 'totals' ->> 'refunds';
+  END IF;
+  IF (v -> 'totals' ->> 'commission_reversed')::numeric IS DISTINCT FROM 2.43 THEN
+    RAISE EXCEPTION '776: totals.commission_reversed is %, expected 2.43', v -> 'totals' ->> 'commission_reversed';
+  END IF;
+  IF (v -> 'cash_owed')::numeric IS DISTINCT FROM 62.00 THEN
+    RAISE EXCEPTION '776: cash_owed is %, expected 62.00', v -> 'cash_owed';
+  END IF;
+  IF jsonb_array_length(v -> 'cash_entries') = 0 THEN
+    RAISE EXCEPTION '776: the statement carries no goods-cash entries';
+  END IF;
+END $do$;
+$t11$, '776 the statement shows the refund negative, the reversal as reversed, and the goods cash');
+
+-- t12: a refund whose merchant row is gone is a platform loss, not a debt
+SELECT lives_ok($t12$
+DO $do$
+DECLARE o1 uuid := (SELECT v FROM _776_fx WHERE k='o1'); v jsonb; loss numeric;
+BEGIN
+  v := public._refund_debit_merchant(gen_random_uuid(), o1, 50, NULL, '776 gone merchant');
+  IF (v ->> 'platform_loss')::numeric IS DISTINCT FROM 50.00 THEN
+    RAISE EXCEPTION '776: a vanished merchant produced %', v;
+  END IF;
+  SELECT COALESCE(sum(amount), 0) INTO loss FROM public.platform_refund_losses WHERE order_id = o1;
+  IF loss IS DISTINCT FROM 50.00 THEN
+    RAISE EXCEPTION '776: the platform loss was not recorded (%), expected 50.00', loss;
+  END IF;
+END $do$;
+$t12$, '776 a refund on an order whose merchant is gone records a platform loss');
+
+-- t13: the loss is visible in a report
+SELECT lives_ok($t13$
+DO $do$
+DECLARE ow uuid := gen_random_uuid(); v jsonb;
+BEGIN
+  INSERT INTO auth.users(id,email) VALUES (ow, ow::text||'@example.invalid');
+  INSERT INTO public.users(id,email,full_name,role)
+  VALUES (ow, ow::text||'@example.invalid','776 owner','owner') ON CONFLICT(id) DO NOTHING;
+  INSERT INTO public.financial_permissions(user_id, permission, granted_by)
+  VALUES (ow, 'review_refund', ow);
+  PERFORM set_config('request.jwt.claim.sub', ow::text, true);
+  v := public.admin_platform_refund_losses(NULL, NULL);
+  IF COALESCE((v ->> 'ok')::boolean, false) IS NOT TRUE THEN
+    RAISE EXCEPTION '776: the loss report refused the owner: %', v;
+  END IF;
+  IF (v ->> 'total')::numeric < 50.00 THEN
+    RAISE EXCEPTION '776: the report total is %, expected at least 50.00', v ->> 'total';
+  END IF;
+END $do$;
+$t13$, '776 the platform refund loss shows up in the owner report');
 
 SELECT * FROM finish();

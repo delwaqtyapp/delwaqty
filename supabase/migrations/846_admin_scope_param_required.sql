@@ -21,6 +21,11 @@
 -- Part 2 below closes the seventh writer, admin_promote_and_configure_member,
 -- which hard-coded 'descendants'.
 --
+-- DEPLOY ORDER. Migration first, app after. Rolling 846 back while an updated app
+-- is serving removes the only RPC signatures that accept a confirmed scope, so
+-- that app fails (readable error) instead of degrading. A rollback of 846 needs
+-- the app rolled back with it.
+--
 -- WHO CAN REACH IT, BEFORE AND AFTER. Nobody gains access. Callers that pass
 -- 'self' or 'descendants' behave exactly as before. Callers that omit scope
 -- now get an error instead of 'descendants'.

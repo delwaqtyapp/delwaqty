@@ -2090,8 +2090,8 @@
   "adminMgmtSupervisor": "المشرف",
   "adminMgmtChangeSupervisor": "تغيير المشرف",
   "adminMgmtRegionScope": "النطاق الإقليمي",
-  "adminMgmtScopeSelf": "الذات فقط",
-  "adminMgmtScopeDescendants": "الذات والفروع",
+  "adminMgmtScopeSelf": "المنطقة دي بس",
+  "adminMgmtScopeDescendants": "المنطقة دي وكل اللي تحتها",
   "adminMgmtAssignRegion": "تعيين منطقة",
   "adminMgmtPermissions": "الصلاحيات",
   "adminMgmtEffective": "الصلاحيات الفعالة",
@@ -4340,9 +4340,9 @@
   "customerRefusedAlready": "الرفض متسجل قبل كده، ومفيش حاجة تانية اتعملت.",
   "customerRefusedDeliveryProven": "العميل مسح كود الاستلام، فالطلب اتسلم. مينفعش تسجل رفض.",
   "customerRefusedFailed": "مقدرناش نسجل الرفض. جرب تاني.",
-  "adminScopeTitle": "إلى أي مدى يصل نطاق هذا المشرف؟",
-  "adminScopeHint": "اختر أحد الخيارين. لا يوجد خيار افتراضي.",
-  "adminScopeRootWarning": "سيرى هذا المشرف كل المناطق، وليس هذه المنطقة فقط.",
-  "adminScopeRootConfirm": "منح الوصول إلى كل المناطق",
-  "adminScopeRequiredError": "حدد مدى صلاحية هذا المشرف (هذه المنطقة فقط، أو هذه المنطقة وكل ما تحتها) ثم حاول مرة أخرى."
+  "adminScopeTitle": "الصلاحية توصل لفين؟",
+  "adminScopeHint": "اختار واحد. مفيش اختيار افتراضي.",
+  "adminScopeRootWarning": "المشرف ده هيشوف كل المناطق، مش المنطقة دي بس.",
+  "adminScopeRootConfirm": "ادّي صلاحية كل المناطق",
+  "adminScopeRequiredError": "حدد الصلاحية: المنطقة دي بس، ولا المنطقة دي وكل اللي تحتها؟"
 }

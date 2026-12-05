@@ -252,7 +252,10 @@ INSERT INTO public.driver_obligations(driver_id,order_id,merchant_id,kind,amount
 VALUES (d1,o,m1,'goods',100,'merchant',now()+interval '3 hours');
 PERFORM set_config('request.jwt.claim.sub',mu::text,true);
 PERFORM set_config('role','authenticated',true);
-PERFORM public.merchant_create_remittance_token(100);
+v := public.merchant_create_remittance_token(100);
+IF NOT coalesce((v->>'ok')::boolean, false) THEN
+  RAISE EXCEPTION '§4c: merchant_create_remittance_token must succeed, got %', v;
+END IF;
 PERFORM set_config('role','none',true);
 SELECT token INTO tok2 FROM public.merchant_remittance_tokens
   WHERE merchant_id=m1 ORDER BY created_at DESC LIMIT 1;
@@ -285,7 +288,10 @@ END IF;
 -- wrong-merchant token: token of m2 scanned by d1 for an m1 obligation
 PERFORM set_config('request.jwt.claim.sub',mu2::text,true);
 PERFORM set_config('role','authenticated',true);
-PERFORM public.merchant_create_remittance_token(100);
+v := public.merchant_create_remittance_token(100);
+IF NOT coalesce((v->>'ok')::boolean, false) THEN
+  RAISE EXCEPTION '§4c: merchant_create_remittance_token must succeed, got %', v;
+END IF;
 PERFORM set_config('role','none',true);
 SELECT token INTO tok2 FROM public.merchant_remittance_tokens
   WHERE merchant_id=m2 ORDER BY created_at DESC LIMIT 1;
@@ -362,7 +368,7 @@ END IF;
 -- top-up above the buffer clears grace/lock
 PERFORM set_config('request.jwt.claim.sub',dx::text,true);
 PERFORM set_config('role','authenticated',true);
-PERFORM public.driver_request_commission_topup(1000,'749-fixture','proofs/749-d2.jpg');
+PERFORM public.driver_request_commission_topup(1000,'749-fixture',dx::text || '/749-d2.jpg');
 PERFORM set_config('role','none',true);
 SELECT id INTO v_top FROM public.driver_commission_topups
   WHERE driver_id=d2 ORDER BY created_at DESC LIMIT 1;
@@ -484,7 +490,10 @@ END IF;
 -- non-owner (plain admin) cannot approve an insurance top-up — only the OWNER
 PERFORM set_config('request.jwt.claim.sub',du::text,true);
 PERFORM set_config('role','authenticated',true);
-PERFORM public.driver_insurance_topup_request(500,'749-topup-1','proofs/749-d1-1.jpg');
+v := public.driver_insurance_topup_request(500,'749-topup-1',du::text || '/749-d1-1.jpg');
+IF NOT coalesce((v->>'ok')::boolean, false) THEN
+  RAISE EXCEPTION '§4p: driver_insurance_topup_request must succeed, got %', v;
+END IF;
 PERFORM set_config('role','none',true);
 SELECT id INTO v_top FROM public.driver_insurance_topups
   WHERE driver_id=d1 ORDER BY created_at DESC LIMIT 1;
@@ -512,7 +521,7 @@ END IF;
 -- second same-day top-up ADDS (never overwrites): +300 -> balance 800
 PERFORM set_config('request.jwt.claim.sub',du::text,true);
 PERFORM set_config('role','authenticated',true);
-PERFORM public.driver_insurance_topup_request(300,'749-topup-2','proofs/749-d1-2.jpg');
+PERFORM public.driver_insurance_topup_request(300,'749-topup-2',du::text || '/749-d1-2.jpg');
 PERFORM set_config('role','none',true);
 SELECT id INTO v_top FROM public.driver_insurance_topups
   WHERE driver_id=d1 AND status='pending' ORDER BY created_at DESC LIMIT 1;
@@ -567,7 +576,10 @@ IF v_num IS NOT NULL THEN
     WHERE requester_id=d1 AND status='pending' ORDER BY created_at DESC LIMIT 1;
   PERFORM set_config('request.jwt.claim.sub',ow::text,true);
   PERFORM set_config('role','authenticated',true);
-  PERFORM public.owner_decide_settlement_request(v_req,'postponed','749 fixture cleanup',NULL);
+  v := public.owner_decide_settlement_request(v_req,'postponed','749 fixture cleanup',NULL);
+  IF NOT coalesce((v->>'ok')::boolean, false) THEN
+    RAISE EXCEPTION '§4l: owner_decide_settlement_request must succeed, got %', v;
+  END IF;
   PERFORM set_config('role','none',true);
 END IF;
 -- release at QR scan restores available by the settled goods total (auto-recharge):
@@ -622,7 +634,7 @@ DELETE FROM public.driver_insurance_accounts WHERE driver_id=d2;
 -- d2 insurance: fund 500 (balance 500, available 500)
 PERFORM set_config('request.jwt.claim.sub',dx::text,true);
 PERFORM set_config('role','authenticated',true);
-PERFORM public.driver_insurance_topup_request(500,'749-cap-1','proofs/749-d2-cap.jpg');
+PERFORM public.driver_insurance_topup_request(500,'749-cap-1',dx::text || '/749-d2-cap.jpg');
 PERFORM set_config('role','none',true);
 SELECT id INTO v_top FROM public.driver_insurance_topups
   WHERE driver_id=d2 AND status='pending' ORDER BY created_at DESC LIMIT 1;
@@ -733,7 +745,7 @@ DELETE FROM public.delivery_batches WHERE id=v_batch;
 -- approval so the fixture is explicit, then reserve 500 for an 800 order.
 PERFORM set_config('request.jwt.claim.sub',du::text,true);
 PERFORM set_config('role','authenticated',true);
-PERFORM public.driver_insurance_topup_request(200,'749-remit-1','proofs/749-d1-remit.jpg');
+PERFORM public.driver_insurance_topup_request(200,'749-remit-1',du::text || '/749-d1-remit.jpg');
 PERFORM set_config('role','none',true);
 SELECT id INTO v_top FROM public.driver_insurance_topups
   WHERE driver_id=d1 AND status='pending' ORDER BY created_at DESC LIMIT 1;
@@ -809,7 +821,7 @@ IF NOT public._driver_insurance_reserve(d2,o,500) THEN
 END IF;
 PERFORM set_config('request.jwt.claim.sub',dx::text,true);
 PERFORM set_config('role','authenticated',true);
-PERFORM public.driver_insurance_topup_request(300,'749-redeposit','proofs/749-d2-redep.jpg');
+PERFORM public.driver_insurance_topup_request(300,'749-redeposit',dx::text || '/749-d2-redep.jpg');
 PERFORM set_config('role','none',true);
 SELECT id INTO v_top FROM public.driver_insurance_topups
   WHERE driver_id=d2 AND status='pending' ORDER BY created_at DESC LIMIT 1;
@@ -892,7 +904,10 @@ END IF;
 -- expired trip token rejected
 PERFORM set_config('request.jwt.claim.sub',mu::text,true);
 PERFORM set_config('role','authenticated',true);
-PERFORM public.merchant_create_trip_token(v_batch);
+v := public.merchant_create_trip_token(v_batch);
+IF NOT coalesce((v->>'ok')::boolean, false) THEN
+  RAISE EXCEPTION '§4s: merchant_create_trip_token must succeed, got %', v;
+END IF;
 PERFORM set_config('role','none',true);
 SELECT token INTO tok2 FROM public.merchant_trip_tokens
   WHERE merchant_id=m1 AND batch_id=v_batch ORDER BY created_at DESC LIMIT 1;
@@ -922,7 +937,10 @@ INSERT INTO public.delivery_batches(id,merchant_id,driver_id,status)
 VALUES (v_batch,m2,d1,'assigned');
 PERFORM set_config('request.jwt.claim.sub',mu2::text,true);
 PERFORM set_config('role','authenticated',true);
-PERFORM public.merchant_create_trip_token(v_batch);
+v := public.merchant_create_trip_token(v_batch);
+IF NOT coalesce((v->>'ok')::boolean, false) THEN
+  RAISE EXCEPTION '§4s: merchant_create_trip_token must succeed, got %', v;
+END IF;
 PERFORM set_config('role','none',true);
 SELECT token INTO tok2 FROM public.merchant_trip_tokens
   WHERE merchant_id=m2 AND batch_id=v_batch ORDER BY created_at DESC LIMIT 1;
@@ -1059,7 +1077,7 @@ DELETE FROM public.orders WHERE id=o;
 --   insufficient balance blocks the refund with a shortfall (no negative) ══════════
 PERFORM set_config('request.jwt.claim.sub',mu::text,true);
 PERFORM set_config('role','authenticated',true);
-PERFORM public.merchant_insurance_topup_request(400,'749-mtop-1','proofs/749-m1-1.jpg');
+PERFORM public.merchant_insurance_topup_request(400,'749-mtop-1',mu::text || '/749-m1-1.jpg');
 PERFORM set_config('role','none',true);
 SELECT id INTO v_top FROM public.merchant_insurance_topups
   WHERE merchant_id=m1 AND status='pending' ORDER BY created_at DESC LIMIT 1;
@@ -2543,7 +2561,10 @@ END IF;
 -- non-owner cannot call the decision RPC
 PERFORM set_config('request.jwt.claim.sub',du::text,true);
 PERFORM set_config('role','authenticated',true);
-PERFORM public.request_insurance_settlement(now() + interval '2 hours','01065872071');
+v := public.request_insurance_settlement(now() + interval '2 hours','01065872071');
+IF NOT coalesce((v->>'ok')::boolean, false) THEN
+  RAISE EXCEPTION '§4p: request_insurance_settlement must succeed, got %', v;
+END IF;
 PERFORM set_config('role','none',true);
 SELECT id INTO v_req FROM public.settlement_requests
   WHERE requester_id=d1 AND status='pending' ORDER BY created_at DESC LIMIT 1;
@@ -2562,7 +2583,10 @@ END IF;
 -- clean up: postpone this pending request so the §4p(v11) section starts clean
 PERFORM set_config('request.jwt.claim.sub',ow::text,true);
 PERFORM set_config('role','authenticated',true);
-PERFORM public.owner_decide_settlement_request(v_req,'postponed','749 fixture cleanup',NULL);
+v := public.owner_decide_settlement_request(v_req,'postponed','749 fixture cleanup',NULL);
+IF NOT coalesce((v->>'ok')::boolean, false) THEN
+  RAISE EXCEPTION '§4p: owner_decide_settlement_request must succeed, got %', v;
+END IF;
 PERFORM set_config('role','none',true);
 
 -- ══════════ §4p (v11) — settlement request FORM: account number, immediate,
@@ -2678,7 +2702,10 @@ END IF;
 -- edit by someone other than the requester rejected
 PERFORM set_config('request.jwt.claim.sub',du::text,true);
 PERFORM set_config('role','authenticated',true);
-PERFORM public.request_insurance_settlement(now() + interval '2 hours','01000000005');
+v := public.request_insurance_settlement(now() + interval '2 hours','01000000005');
+IF NOT coalesce((v->>'ok')::boolean, false) THEN
+  RAISE EXCEPTION '§4p: request_insurance_settlement must succeed, got %', v;
+END IF;
 PERFORM set_config('role','none',true);
 SELECT id INTO v_req FROM public.settlement_requests
   WHERE requester_id=d1 AND status='pending' ORDER BY created_at DESC LIMIT 1;
@@ -2697,7 +2724,10 @@ END IF;
 -- clean up the pending request
 PERFORM set_config('request.jwt.claim.sub',ow::text,true);
 PERFORM set_config('role','authenticated',true);
-PERFORM public.owner_decide_settlement_request(v_req,'postponed','749 fixture cleanup',NULL);
+v := public.owner_decide_settlement_request(v_req,'postponed','749 fixture cleanup',NULL);
+IF NOT coalesce((v->>'ok')::boolean, false) THEN
+  RAISE EXCEPTION '§4p: owner_decide_settlement_request must succeed, got %', v;
+END IF;
 PERFORM set_config('role','none',true);
 
 -- ══════════ §4p (v10) — after the withdrawal settlement: resolved grace runs,
@@ -2739,7 +2769,7 @@ END IF;
 -- NOT closed: a top-up above the unlock buffer clears the suspension
 PERFORM set_config('request.jwt.claim.sub',du::text,true);
 PERFORM set_config('role','authenticated',true);
-PERFORM public.driver_insurance_topup_request(500,'749-suspension-clear','proofs/749-d1-clear.jpg');
+PERFORM public.driver_insurance_topup_request(500,'749-suspension-clear',du::text || '/749-d1-clear.jpg');
 PERFORM set_config('role','none',true);
 SELECT id INTO v_top FROM public.driver_insurance_topups
   WHERE driver_id=d1 AND status='pending' ORDER BY created_at DESC LIMIT 1;

@@ -2424,6 +2424,30 @@ IF (SELECT COALESCE(sum(amount),0) FROM public.driver_tips_ledger
   WHERE driver_id=d1 AND order_id=o AND source='customer') <> 20 THEN
   RAISE EXCEPTION '§4e: customer tip must post 20 EGP to the tips ledger';
 END IF;
+-- 749 fix round (item 1): only the order's customer may post a customer tip.
+-- mu owns the order's merchant, so this caller passes the merchant check and
+-- must still be refused by the customer check.
+PERFORM set_config('request.jwt.claim.sub',mu::text,true);
+PERFORM set_config('role','authenticated',true);
+v := public.driver_record_tip(o,20,'customer');
+PERFORM set_config('role','none',true);
+IF COALESCE(v->>'code','') <> 'FORBIDDEN' THEN
+  RAISE EXCEPTION '§4e: a caller who is not the order customer must be refused, got %', v::text;
+END IF;
+-- 749 fix round (item 1): one tip per (order, source) — the same tip cannot be
+-- posted twice (the unique index refuses it; the balance must not move).
+BEGIN
+  PERFORM set_config('request.jwt.claim.sub',c::text,true);
+  PERFORM set_config('role','authenticated',true);
+  PERFORM public.driver_record_tip(o,20,'customer');
+  RAISE EXCEPTION '§4e: a repeated customer tip on the same order must be refused';
+EXCEPTION WHEN unique_violation THEN NULL;
+END;
+PERFORM set_config('role','none',true);
+IF (SELECT count(*) FROM public.driver_tips_ledger
+     WHERE driver_id=d1 AND order_id=o AND source='customer') <> 1 THEN
+  RAISE EXCEPTION '§4e: exactly one customer tip row must exist after the repeat attempt';
+END IF;
 IF EXISTS (SELECT 1 FROM public.driver_commission_ledger
   WHERE driver_id=d1 AND order_id=o AND kind='commission') THEN
   RAISE EXCEPTION '§4e: a tip must post 0 EGP to the commission ledger';
@@ -3695,7 +3719,7 @@ IF v_cnt <> 0 THEN
   RAISE EXCEPTION '§4c/A25: no merchant commission row may exist before the scan, got %', v_cnt;
 END IF;
 SELECT count(*) INTO v_ntf FROM public.notifications
-  WHERE user_id=mu2 AND type='remittance_received' AND body LIKE '%تم خصم 3% عمولة%';
+  WHERE user_id=mu2 AND type='remittance_received' AND body LIKE '%تم خصم عمولة%';
 -- merchant creates the token for the ACTUAL amount (220 = expected here)
 PERFORM set_config('request.jwt.claim.sub',mu2::text,true);
 PERFORM set_config('role','authenticated',true);
@@ -3725,8 +3749,43 @@ IF (SELECT count(*) FROM public.merchant_commission_ledger WHERE order_id=o AND 
   RAISE EXCEPTION '§4e/A25: exactly one merchant commission row (3%%) expected for the cash order';
 END IF;
 IF (SELECT count(*) FROM public.notifications
-  WHERE user_id=mu2 AND type='remittance_received' AND body LIKE '%تم خصم 3% عمولة%') <> v_ntf + 1 THEN
-  RAISE EXCEPTION '§4c/A25: the remittance notification must say the 3%% was deducted (it was)';
+  WHERE user_id=mu2 AND type='remittance_received' AND body LIKE '%تم خصم عمولة%') <> v_ntf + 1 THEN
+  RAISE EXCEPTION '§4c/A25: the remittance notification must say a commission was deducted (it was)';
+END IF;
+-- 749 fix round (item 6): the merchant notification states the amount that was
+-- actually deducted (read back from the recorded row), never a hardcoded rate.
+IF NOT EXISTS (SELECT 1 FROM public.notifications n
+                WHERE n.user_id=mu2 AND n.type='remittance_received'
+                  AND n.body LIKE '%تم خصم عمولة ' ||
+                    (SELECT round(commission_amount,2)::text FROM public.platform_commissions
+                      WHERE reference_type='order' AND reference_id=o) || ' جنيه%') THEN
+  RAISE EXCEPTION '§4e/A25: the merchant notification must state the amount actually deducted';
+END IF;
+IF EXISTS (SELECT 1 FROM public.notifications
+            WHERE user_id=mu2 AND type='remittance_received' AND body LIKE '%3% عمولة%'
+              AND created_at > now() - interval '5 minutes') THEN
+  RAISE EXCEPTION '§4e/A25: the merchant notification must not hardcode a rate';
+END IF;
+-- 749 fix round (item 2): the captain leg is recorded as a commission row
+IF NOT EXISTS (SELECT 1 FROM public.platform_commissions
+                WHERE reference_type='order_driver' AND reference_id=o
+                  AND member_id=(SELECT user_id FROM public.drivers WHERE id=d1)
+                  AND status='settled'
+                  AND commission_amount = round(220 * commission_rate / 100, 2)) THEN
+  RAISE EXCEPTION '§4e/A25: the captain commission leg must post a platform_commissions order_driver row';
+END IF;
+-- 749 fix round (item 6): the captain notification states the amount deducted
+IF NOT EXISTS (SELECT 1 FROM public.notifications n
+                WHERE n.user_id=du AND n.type='remittance_delivered'
+                  AND n.body LIKE '%تم خصم عمولة ' ||
+                    (SELECT round(commission_amount,2)::text FROM public.platform_commissions
+                      WHERE reference_type='order_driver' AND reference_id=o) || ' جنيه%') THEN
+  RAISE EXCEPTION '§4e/A25: the captain notification must state the amount deducted';
+END IF;
+IF EXISTS (SELECT 1 FROM public.notifications
+            WHERE user_id=du AND type='remittance_delivered' AND body LIKE '%7% عمولة%'
+              AND created_at > now() - interval '5 minutes') THEN
+  RAISE EXCEPTION '§4e/A25: the captain notification must not hardcode a rate';
 END IF;
 -- Return contract (Q2, owner 12:19): the notification's CASE reads the
 -- returned merchant_commission — a skipped call carries NO such key.

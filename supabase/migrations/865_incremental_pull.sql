@@ -51,7 +51,7 @@ BEGIN
   ASSERT v_src IS NOT NULL,
     '865 A0: cashier_sync_pull is missing';
   ASSERT (md5(v_src) = '7a4d017ea0b277bd78b5d700a4310e70' AND length(v_src) = 1361)
-      OR (md5(v_src) = '685f0dae0c3ba57b2820ea7511f8818f' AND length(v_src) = 5156),
+      OR (md5(v_src) = '1e99517200946ab7cf74dfa06d72e27b' AND length(v_src) = 5702),
     '865 A0: cashier_sync_pull is not the body this migration was written against (858 expected) - apply 858 first';
 END
 $guard$;

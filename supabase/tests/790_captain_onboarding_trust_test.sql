@@ -255,7 +255,7 @@ BEGIN
  ASSERT rc=0,'10g: approved ID object cannot be deleted';
  PERFORM set_config('role','none',true);
  -- 10b/10f. suspended captain cannot switch offers on through the capabilities RPC; approval restores them
- UPDATE public.drivers SET identity_suspended_at=now(), accepts_deliveries=false WHERE id=x;
+ UPDATE public.drivers SET identity_suspension_offers_on=accepts_deliveries, identity_suspended_at=now(), accepts_deliveries=false WHERE id=x;
  PERFORM set_config('request.jwt.claim.sub',ux::text,true);
  PERFORM set_config('role','authenticated',true);
  BEGIN a:=public.update_driver_capabilities(x,ARRAY['food'],true,15,20); RAISE EXCEPTION 'suspended captain switched offers on';
@@ -444,6 +444,70 @@ BEGIN
  ASSERT a->>'success'='true','13: ID approved again: '||a::text;
  PERFORM set_config('role','none',true);
  ASSERT (SELECT identity_suspended_at IS NULL AND accepts_deliveries AND identity_grace_until IS NULL FROM public.drivers WHERE id=m),'13: nothing missing, offers restored';
+END $$;
+
+-- 14. a captain who had offers off before the grace deadline stays off after approval,
+--     and the application view does not hand a regional reviewer an out-of-scope driver id.
+DO $$
+DECLARE
+ un uuid:=gen_random_uuid(); ux uuid:=gen_random_uuid(); ua uuid:=gen_random_uuid(); uo uuid:=gen_random_uuid(); reg uuid:=gen_random_uuid();
+ n uuid; x uuid; a jsonb; v jsonb; p text;
+BEGIN
+ INSERT INTO auth.users(id,email) VALUES
+  (un,un::text||'@example.invalid'),(ux,ux::text||'@example.invalid'),
+  (ua,ua::text||'@example.invalid'),(uo,uo::text||'@example.invalid');
+ INSERT INTO public.users(id,email,role,role_key) VALUES
+  (un,un::text||'@example.invalid','delivery',NULL),(ux,ux::text||'@example.invalid','delivery',NULL),
+  (ua,ua::text||'@example.invalid','admin',NULL),(uo,uo::text||'@example.invalid','owner','owner')
+  ON CONFLICT(id) DO UPDATE SET role=excluded.role,role_key=excluded.role_key;
+ UPDATE public.users SET user_type='delivery',verification_status='pending',account_status='active',status='active' WHERE id IN (un,ux);
+ UPDATE public.users SET user_type='admin',verification_status='approved',account_status='active',status='active' WHERE id=ua;
+ INSERT INTO public.regions(id,code,type,name_ar,name_en) VALUES(reg,'ZZ790S','city','790S','zz790S');
+ INSERT INTO public.admin_management(admin_id,supervisor_id,is_active) VALUES(ua,uo,true);
+ INSERT INTO public.admin_region_assignments(admin_id,region_id,scope) VALUES(ua,reg,'self');
+ INSERT INTO public.admin_permission_grants(admin_id,permission,granted_by) VALUES(ua,'DRIVER_VERIFY',uo);
+ PERFORM set_config('request.jwt.claim.sub',un::text,true);
+ PERFORM set_config('role','authenticated',true);
+ a:=public.driver_complete_registration('Captain N','01077770008','motorcycle','TN2',NULL);
+ PERFORM set_config('role','none',true);
+ n:=(a->>'driver_id')::uuid;
+ PERFORM set_config('request.jwt.claim.sub',ux::text,true);
+ PERFORM set_config('role','authenticated',true);
+ a:=public.driver_complete_registration('Captain X2','01077770009','motorcycle','TX2',NULL);
+ PERFORM set_config('role','none',true);
+ x:=(a->>'driver_id')::uuid;
+ -- N is in the admin's region; X is not, and shares N's phone (a legacy duplicate, made with the guard off)
+ INSERT INTO public.user_region_preferences(user_id,region_id,source) VALUES(un,reg,'manual');
+ ALTER TABLE public.drivers DISABLE TRIGGER drivers_duplicate_guard_790;
+ UPDATE public.drivers SET phone='01077770008' WHERE id=x;
+ ALTER TABLE public.drivers ENABLE TRIGGER drivers_duplicate_guard_790;
+ -- N: ID and registration on file, licence missing, offers off by his own choice
+ p:='driver_identity/'||n::text||'/a.jpg'; INSERT INTO storage.objects(bucket_id,name) VALUES('driver-documents',p);
+ INSERT INTO public.driver_documents(driver_id,doc_type,file_url,status) VALUES(n,'identity',p,'verified');
+ p:='driver_vehicles/'||n::text||'/a.jpg'; INSERT INTO storage.objects(bucket_id,name) VALUES('driver-documents',p);
+ INSERT INTO public.driver_documents(driver_id,doc_type,file_url,status) VALUES(n,'vehicle_registration',p,'verified');
+ UPDATE public.drivers SET is_verified=true,verification_status='verified',accepts_deliveries=false,identity_grace_until=now()-interval '1 day' WHERE id=n;
+ PERFORM public.enforce_driver_identity_grace();
+ ASSERT (SELECT identity_suspended_at IS NOT NULL AND NOT accepts_deliveries AND identity_suspension_offers_on IS FALSE FROM public.drivers WHERE id=n),'14: the job records that his offers were already off';
+ p:='driver_licenses/'||n::text||'/a.jpg'; INSERT INTO storage.objects(bucket_id,name) VALUES('driver-documents',p);
+ INSERT INTO public.driver_documents(driver_id,doc_type,file_url,status) VALUES(n,'driving_license',p,'pending');
+ PERFORM set_config('request.jwt.claim.sub',uo::text,true);
+ PERFORM set_config('role','authenticated',true);
+ a:=public.admin_review_driver_identity(n,true,'29001012345605',NULL);
+ ASSERT a->>'success'='true','14: N ID approved: '||a::text;
+ PERFORM set_config('role','none',true);
+ ASSERT (SELECT identity_suspended_at IS NULL AND identity_suspension_offers_on IS NULL AND NOT accepts_deliveries FROM public.drivers WHERE id=n),'14: approval does not switch his own off back on';
+ -- the regional admin sees that a duplicate exists and how many, not who
+ PERFORM set_config('request.jwt.claim.sub',ua::text,true);
+ PERFORM set_config('role','authenticated',true);
+ v:=public.admin_driver_application_view(n);
+ ASSERT v->>'success'='true','14: regional admin opens N: '||v::text;
+ ASSERT (v->'duplicates'->'phone')='[]'::jsonb,'14: out-of-scope duplicate id is not disclosed: '||(v->'duplicates')::text;
+ ASSERT (v->'duplicates'->>'phone_count')='1','14: the duplicate is still reported as a count: '||(v->'duplicates')::text;
+ PERFORM set_config('request.jwt.claim.sub',uo::text,true);
+ v:=public.admin_driver_application_view(n);
+ ASSERT (v->'duplicates'->'phone') @> jsonb_build_array(to_jsonb(x::text)),'14: the owner sees the duplicate id: '||(v->'duplicates')::text;
+ PERFORM set_config('role','none',true);
 END $$;
 
 SELECT '790 assertions passed; fixtures rolled back' AS result;

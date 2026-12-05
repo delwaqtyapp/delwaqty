@@ -243,24 +243,3 @@ final memberServiceBookingsProvider =
           .map((e) => Map<String, dynamic>.from(e as Map))
           .toList();
     });
-
-final memberDriverLocationProvider =
-    FutureProvider.family<Map<String, dynamic>?, String>((ref, memberId) async {
-      final client = ref.read(supabaseClientProvider);
-      final driverRow = await client
-          .from('drivers')
-          .select('id')
-          .eq('user_id', memberId)
-          .limit(1)
-          .maybeSingle();
-      if (driverRow == null) return null;
-      final driverId = driverRow['id'] as String;
-      final data = await client
-          .from('driver_locations')
-          .select()
-          .eq('driver_id', driverId)
-          .order('updated_at', ascending: false)
-          .limit(1)
-          .maybeSingle();
-      return data;
-    });

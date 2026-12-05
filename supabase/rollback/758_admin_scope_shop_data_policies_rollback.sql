@@ -30,3 +30,9 @@ CREATE POLICY inventory_select_merchant ON public.product_inventory
 DROP POLICY IF EXISTS service_reviews_select_admin ON public.service_reviews;
 CREATE POLICY service_reviews_select_admin ON public.service_reviews
   AS PERMISSIVE FOR SELECT TO authenticated USING (public.is_admin());
+
+-- product_inventory is pinned by 471 and the pin hashes policy bodies, so
+-- restoring the old body drifts it: re-pin here too (752 / 704 / 757 pattern).
+INSERT INTO public.cashier_policy_pins(table_name, pin)
+SELECT 'product_inventory', public._cashier_policy_set_md5('product_inventory')
+ON CONFLICT (table_name) DO UPDATE SET pin = EXCLUDED.pin, pinned_at = now();

@@ -110,6 +110,15 @@ CREATE POLICY service_reviews_select_admin ON public.service_reviews
   FOR SELECT TO authenticated
   USING (public.admin_has_row_permission('MERCHANT_VIEW', public._provider_region_id(provider_id)));
 
+-- --------------------------------------------------------------- re-pin --
+-- product_inventory is one of the 13 tables 471 pins (cashier_policy_pins),
+-- and that pin hashes every policy body, so rewriting
+-- inventory_select_merchant drifts it. Re-pinning is the deliberate act here,
+-- the 752 / 704 / 757 pattern. The other three tables are not pinned.
+INSERT INTO public.cashier_policy_pins(table_name, pin)
+SELECT 'product_inventory', public._cashier_policy_set_md5('product_inventory')
+ON CONFLICT (table_name) DO UPDATE SET pin = EXCLUDED.pin, pinned_at = now();
+
 DO $p758$
 DECLARE
   v_bare text;
@@ -125,6 +134,10 @@ BEGIN
           OR coalesce(qual,'') NOT LIKE '%admin_has_row_permission%');
   IF v_bare IS NOT NULL THEN
     RAISE EXCEPTION '758 postcheck: policy not rewritten: %', v_bare;
+  END IF;
+  SELECT string_agg(d, ', ') INTO v_bare FROM public.cashier_policy_pin_drift() d;
+  IF v_bare IS NOT NULL THEN
+    RAISE EXCEPTION '758 postcheck: the 471 pin still drifts on %', v_bare;
   END IF;
 END
 $p758$;

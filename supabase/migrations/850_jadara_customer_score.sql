@@ -48,9 +48,13 @@
 --   sets the order's payment_status like this:
 --     * prepaid order  -> goods refunded, fee kept  -> payment_status 'refunded'
 --     * cash order     -> nothing collected         -> payment_status stays 'pending'
---   So at the moment the incident row is inserted, an order still reading
---   'pending' is exactly the "he did not pay even the 15" case, and that is the
---   fee_unpaid event. This file never reads the two states any other way.
+--   So at the moment the incident trigger runs (at commit), an order still
+--   reading 'pending' is exactly the "he did not pay even the 15" case, and that
+--   is the fee_unpaid event. A direct-payment order is the exception the trigger
+--   checks by name: 528 confirms the money in order_direct_payments.state =
+--   'confirmed' without touching orders.payment_status, so a confirmed fee is
+--   collected even while the order reads 'pending'. This file never reads the
+--   two states any other way.
 --   If the fee is collected later the event is voided by a trigger, not deleted,
 --   so the history keeps the fact that it was once unpaid.
 --
@@ -58,6 +62,10 @@
 --   * It never inserts a delivery_incidents row and never writes refusal_events.
 --     849 owns the door refusal, 393 owns the cancel refusal. This file reads
 --     both and scores them; it is a reader of facts it did not create.
+--   * It never writes orders either. A cancel is read from the shared
+--     finalizer's own columns - orders.cancelled_by and orders.cancelled_reason
+--     - once that finalizer has written them, which is why the cancel trigger
+--     sits on orders and not on refusal_events.
 --   * It never touches driver_earnings or any wallet balance. The captain is
 --     paid by 849 already; paying him again here would pay him twice.
 --   * It does not change the suspension paths. See OPEN 1.
@@ -151,7 +159,9 @@ ALTER TABLE public.jadara_settings ENABLE ROW LEVEL SECURITY;
 
 -- Settings are money-adjacent (the caps decide what a customer may buy, the
 -- buy-back decides what he pays), so every write is audited and only the owner
--- or an admin holding JADARA_SETTINGS may write. The seed insert above runs as
+-- or an admin holding SETTINGS_EDIT may write. That is the gate that exists:
+-- public._valid_permission (baseline) has no JADARA key, so a JADARA_SETTINGS
+-- permission could never be granted to anyone. The seed insert above runs as
 -- the migration role and is not blocked: the guard only fires on UPDATE.
 CREATE OR REPLACE FUNCTION public.jadara_settings_guard()
  RETURNS trigger
@@ -235,11 +245,14 @@ CREATE OR REPLACE FUNCTION public._jadara_score(p_customer uuid)
 AS $f$
 DECLARE
   s public.jadara_settings%ROWTYPE;
-  v_penalty  integer := 0;
-  v_positive integer := 0;
-  v_grants   integer := 0;
+  -- bigint on purpose: every number here is admin-editable, and a sum or a
+  -- product that overflows integer would error the whole score read before the
+  -- clamp below could cap it.
+  v_penalty  bigint := 0;
+  v_positive bigint := 0;
+  v_grants   bigint := 0;
   v_last     timestamptz;
-  v_days     integer;
+  v_days     bigint;
 BEGIN
   SELECT * INTO s FROM public.jadara_settings WHERE id = 'default';
   IF NOT FOUND THEN
@@ -262,13 +275,16 @@ BEGIN
      AND e.points > 0;
 
   IF s.recovery_mode <> 'expiry_only' THEN
+    -- Confirmed incidents only: a case waiting for an admin is not an incident
+    -- yet, and letting it start the clock would drop the customer's score
+    -- before anybody decided anything.
     SELECT max(e.created_at) INTO v_last
       FROM public.customer_jadara_events e
      WHERE e.customer_id = p_customer
        AND e.points < 0
-       AND e.status IN ('active', 'pending_review');
+       AND e.status = 'active';
     IF v_last IS NOT NULL THEN
-      v_days := floor(extract(epoch FROM (now() - v_last)) / 86400)::integer;
+      v_days := floor(extract(epoch FROM (now() - v_last)) / 86400)::bigint;
       IF v_days >= s.recovery_interval_days THEN
         v_grants := (v_days / s.recovery_interval_days) * s.recovery_points;
       END IF;
@@ -276,7 +292,7 @@ BEGIN
   END IF;
 
   RETURN greatest(s.min_score,
-                  least(s.max_score, s.start_score + v_penalty + v_positive + v_grants));
+                  least(s.max_score, s.start_score + v_penalty + v_positive + v_grants))::integer;
 END;
 $f$;
 
@@ -369,35 +385,71 @@ $f$;
 REVOKE ALL ON FUNCTION public._jadara_insert_event(uuid,text,integer,uuid,uuid,uuid,text,text,text) FROM PUBLIC, anon, authenticated;
 
 -- ─────────────── A4: capture the two facts, without copying them ─────────
--- A cancel (or the older refusal report) writes refusal_events. 393 owns that
--- row; this trigger only reads it and scores it.
-CREATE OR REPLACE FUNCTION public._jadara_capture_refusal_event()
+-- The cancel is captured where it happens. The shared finalizer (601) writes
+-- orders.status = 'cancelled', orders.cancelled_by and orders.cancelled_reason
+-- in one statement, and every cancel path goes through it: cancel_order (503),
+-- the refusal report (393) and the captain's door refusal (849). Reading the
+-- order's own final state is the fact; writing a second row for it would be
+-- the copy this file must not make.
+--
+-- WHO CANCELLED IT. _finalize_order_cancel records the actor in
+-- orders.cancelled_by:
+--   'customer'         - the customer cancelled through cancel_order (503), or
+--                        a captain's door refusal through 849;
+--   'customer_refusal' - a refusal report through 393;
+--   'admin', 'system'  - an admin or the platform.
+-- Only the first two are the customer's doing and can score. An admin or a
+-- system cancel is never the customer's fault, so it records nothing.
+--
+-- 849's door refusal also goes through this path, but it scores through the
+-- incident row instead (below), because the refusal has to wait for the
+-- compensation row that proves it went through the captain's flow. 849 inserts
+-- that incident before it finalizes the order, so its presence here is what
+-- tells the two apart and keeps the refusal from being scored twice.
+CREATE OR REPLACE FUNCTION public._jadara_capture_order_cancel()
  RETURNS trigger
  LANGUAGE plpgsql SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
 AS $f$
 DECLARE
-  v_reason  text;
-  v_status  text;
-  v_points  integer;
+  v_reason text;
+  v_status text;
+  v_points integer;
 BEGIN
-  -- A door refusal recorded by 849 has no refusal_events row. If one somehow
-  -- exists for the same order, that order is already scored as a refusal.
-  IF EXISTS (SELECT 1 FROM public.delivery_incidents i
-              WHERE i.order_id = NEW.order_id AND i.kind = 'customer_refused') THEN
+  IF NEW.status IS DISTINCT FROM 'cancelled' OR OLD.status = 'cancelled' THEN
     RETURN NEW;
   END IF;
+  IF NEW.cancelled_by IS NULL
+     OR NEW.cancelled_by NOT IN ('customer', 'customer_refusal') THEN
+    RETURN NEW;   -- an admin, the platform or the merchant cancelled it
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.delivery_incidents i
+              WHERE i.order_id = NEW.id AND i.kind = 'customer_refused') THEN
+    RETURN NEW;   -- 849's door refusal: scored by the incident trigger
+  END IF;
 
-  SELECT nullif(btrim(coalesce(o.cancelled_reason, '')), '') INTO v_reason
-    FROM public.orders o WHERE o.id = NEW.order_id;
+  v_reason := nullif(btrim(coalesce(NEW.cancelled_reason, '')), '');
+  -- The finalizer substitutes its own placeholder when the caller gave no
+  -- reason (503 passes 'Order cancelled', 393 passes 'رفض الاستلام'); that
+  -- placeholder is not a reason the customer gave.
+  IF v_reason IN ('Order cancelled', 'رفض الاستلام') THEN
+    v_reason := NULL;
+  END IF;
 
   -- A stated reason is never judged here: it goes to an admin. Only a cancel
   -- with no reason at all is applied on the spot.
   v_status := CASE WHEN v_reason IS NULL THEN 'active' ELSE 'pending_review' END;
+
+  -- Serialize per customer: two cancels at the same instant must not both read
+  -- the ledger as "no prior offence" and both record the first penalty.
+  PERFORM pg_advisory_xact_lock(hashtextextended('jadara_score:' || NEW.user_id::text, 0));
   v_points := public._jadara_next_penalty(NEW.user_id);
 
+  -- One event per order and type: the unique index
+  -- customer_jadara_events_order_type_uniq, plus the pre-check inside
+  -- _jadara_insert_event, make a second finalize of the same order a no-op.
   PERFORM public._jadara_insert_event(
-    NEW.user_id, 'cancel_unjustified', -v_points, NEW.order_id, NULL, NEW.id,
+    NEW.user_id, 'cancel_unjustified', -v_points, NEW.id, NULL, NULL,
     coalesce(v_reason, 'Customer cancelled the order without a reason'),
     CASE WHEN v_reason IS NULL
          THEN 'إلغاء الطلب بدون سبب'
@@ -407,13 +459,21 @@ BEGIN
 END;
 $f$;
 
-DROP TRIGGER IF EXISTS trg_jadara_refusal_event ON public.refusal_events;
-CREATE TRIGGER trg_jadara_refusal_event
-  AFTER INSERT ON public.refusal_events
-  FOR EACH ROW EXECUTE FUNCTION public._jadara_capture_refusal_event();
+DROP TRIGGER IF EXISTS trg_jadara_order_cancel ON public.orders;
+CREATE TRIGGER trg_jadara_order_cancel
+  AFTER UPDATE OF status ON public.orders
+  FOR EACH ROW EXECUTE FUNCTION public._jadara_capture_order_cancel();
 
 -- The door refusal: 849 writes the incident row. Two separate events come out
 -- of it, never one scored twice: the refusal itself, and the fee he still owes.
+--
+-- This is a DEFERRED constraint trigger on purpose. It runs at COMMIT, on
+-- committed state, not on the captain's report alone: 849 inserts the incident
+-- (line 193) and only then finalizes the order (208) and pays the captain's
+-- cancellation_compensation (233). Both facts must be true for the report to
+-- count as a refusal that went through the authorized flow. A plain
+-- report_delivery_incident with the same kind leaves the order delivering and
+-- writes no compensation, so it scores nothing.
 CREATE OR REPLACE FUNCTION public._jadara_capture_door_refusal()
  RETURNS trigger
  LANGUAGE plpgsql SECURITY DEFINER
@@ -424,19 +484,29 @@ DECLARE
   v_payment  text;
   v_fee      numeric;
   v_points   integer;
+  v_proven   boolean;
 BEGIN
   IF NEW.kind <> 'customer_refused' THEN
     RETURN NEW;
   END IF;
 
-  SELECT o.user_id, o.payment_status, coalesce(o.delivery_fee, 0)
-    INTO v_customer, v_payment, v_fee
+  SELECT o.user_id, o.payment_status, coalesce(o.delivery_fee, 0),
+         (o.status = 'cancelled'
+          AND EXISTS (SELECT 1 FROM public.driver_earnings de
+                       WHERE de.order_id = NEW.order_id
+                         AND de.type = 'cancellation_compensation'))
+    INTO v_customer, v_payment, v_fee, v_proven
     FROM public.orders o WHERE o.id = NEW.order_id;
 
   IF v_customer IS NULL THEN
     RETURN NEW;  -- an incident with no order is not scoreable
   END IF;
+  IF NOT coalesce(v_proven, false) THEN
+    RETURN NEW;  -- not the authorized refusal flow: nothing to score
+  END IF;
 
+  -- Serialize per customer (see _jadara_capture_order_cancel).
+  PERFORM pg_advisory_xact_lock(hashtextextended('jadara_score:' || v_customer::text, 0));
   v_points := public._jadara_next_penalty(v_customer);
 
   -- Event 1: he would not take a delivery he had ordered. The captain is the
@@ -448,10 +518,14 @@ BEGIN
       'رفض استلام الطلب من الكابتن', 'active');
   END IF;
 
-  -- Event 2: the fee. 'pending' at this instant is exactly "he did not pay the
-  -- 15": a prepaid order is already 'paid' and 849 refunds the goods only, so
-  -- its fee was collected. See the paid/unpaid rule in the header.
-  IF v_payment = 'pending' AND v_fee > 0 THEN
+  -- Event 2: the fee. 'pending' here is exactly "he did not pay the 15": a
+  -- prepaid order is 'refunded' by 849 with the fee kept, and a direct-payment
+  -- order whose merchant already confirmed the money is 'confirmed' in
+  -- order_direct_payments even though orders.payment_status still reads
+  -- 'pending' (528). See the paid/unpaid rule in the header.
+  IF v_payment = 'pending' AND v_fee > 0
+     AND NOT EXISTS (SELECT 1 FROM public.order_direct_payments d
+                      WHERE d.order_id = NEW.order_id AND d.state = 'confirmed') THEN
     PERFORM public._jadara_insert_event(
       v_customer, 'fee_unpaid', -v_points, NEW.order_id, NULL, NULL,
       'Delivery fee of ' || v_fee::text || ' EGP not collected',
@@ -463,8 +537,9 @@ END;
 $f$;
 
 DROP TRIGGER IF EXISTS trg_jadara_door_refusal ON public.delivery_incidents;
-CREATE TRIGGER trg_jadara_door_refusal
+CREATE CONSTRAINT TRIGGER trg_jadara_door_refusal
   AFTER INSERT ON public.delivery_incidents
+  DEFERRABLE INITIALLY DEFERRED
   FOR EACH ROW EXECUTE FUNCTION public._jadara_capture_door_refusal();
 
 -- If the fee is collected later, the fee_unpaid event is voided, not deleted:
@@ -535,7 +610,7 @@ BEGIN
       SELECT max(e.created_at) + make_interval(days => s.recovery_interval_days)
         FROM public.customer_jadara_events e
        WHERE e.customer_id = p_customer AND e.points < 0
-         AND e.status IN ('active','pending_review')),
+         AND e.status = 'active'),
     'events', v_events);
 END;
 $f$;
@@ -574,6 +649,13 @@ BEGIN
   IF p_customer IS NULL THEN
     RETURN jsonb_build_object('ok', false, 'code', 'INVALID_REQUEST');
   END IF;
+  -- An admin reads the members of his own scope, exactly as the member profile
+  -- does (460: has_permission('MEMBER_VIEW', region)). The owner reads anyone.
+  IF NOT public._is_owner_uid(auth.uid())
+     AND NOT public.has_permission('MEMBER_VIEW',
+               public._ops_scope_region(public._member_region_id(p_customer))) THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN');
+  END IF;
   v_out := public._jadara_breakdown(p_customer);
   RETURN v_out || jsonb_build_object(
     'customer', (SELECT jsonb_build_object('id', u.id, 'full_name', u.full_name, 'phone', u.phone)
@@ -604,6 +686,9 @@ BEGIN
                  public.jadara_order_cap(u.id) AS cap
             FROM public.users u
            WHERE public._jadara_score(u.id) < v_below
+             AND (public._is_owner_uid(auth.uid())
+                  OR public.has_permission('MEMBER_VIEW',
+                       public._ops_scope_region(public._member_region_id(u.id))))
            ORDER BY public._jadara_score(u.id) ASC, u.created_at DESC
            LIMIT v_limit) x;
   RETURN jsonb_build_object('ok', true, 'customers', v_rows);
@@ -662,6 +747,13 @@ BEGIN
   IF NOT FOUND THEN
     RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND');
   END IF;
+  -- The row lock stops two admins deciding at once; this decides who may decide
+  -- at all: the owner, or an admin who moderates the customer's own region.
+  IF NOT public._is_owner_uid(auth.uid())
+     AND NOT public.has_permission('MEMBER_MODERATE',
+               public._ops_scope_region(public._member_region_id(e.customer_id))) THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN');
+  END IF;
   IF e.status <> 'pending_review' THEN
     RETURN jsonb_build_object('ok', false, 'code', 'INVALID_STATUS', 'current_status', e.status);
   END IF;
@@ -674,10 +766,12 @@ BEGIN
            decision_note = nullif(btrim(coalesce(p_note, '')), '')
      WHERE id = p_event_id;
   ELSE
+    -- live_until is NOT touched here: it was set at capture, incident_live_days
+    -- after the incident. The owner's rule is 30 days from the incident, so a
+    -- review that takes a week must not extend the penalty by a week.
     UPDATE public.customer_jadara_events
        SET status = 'active', decided_by = auth.uid(), decided_at = now(),
-           decision_note = nullif(btrim(coalesce(p_note, '')), ''),
-           live_until = now() + make_interval(days => s.incident_live_days)
+           decision_note = nullif(btrim(coalesce(p_note, '')), '')
      WHERE id = p_event_id;
   END IF;
 
@@ -815,7 +909,7 @@ REVOKE ALL ON FUNCTION public._jadara_next_penalty(uuid) FROM PUBLIC, anon, auth
 REVOKE ALL ON FUNCTION public._jadara_breakdown(uuid) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.jadara_order_cap(uuid) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.jadara_settings_guard() FROM PUBLIC, anon, authenticated;
-REVOKE ALL ON FUNCTION public._jadara_capture_refusal_event() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public._jadara_capture_order_cancel() FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public._jadara_capture_door_refusal() FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public._jadara_fee_paid_later() FROM PUBLIC, anon, authenticated;
 
@@ -860,10 +954,17 @@ BEGIN
     RAISE EXCEPTION '850 postcheck: a client can ask for another customer''s cap';
   END IF;
   SELECT count(*) INTO n FROM pg_trigger
-   WHERE tgname IN ('trg_jadara_refusal_event','trg_jadara_door_refusal','trg_jadara_fee_paid','trg_jadara_settings_guard')
+   WHERE tgname IN ('trg_jadara_order_cancel','trg_jadara_door_refusal','trg_jadara_fee_paid','trg_jadara_settings_guard')
      AND NOT tgisinternal;
   IF n <> 4 THEN
     RAISE EXCEPTION '850 postcheck: expected 4 triggers, found %', n;
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'trg_jadara_refusal_event' AND NOT tgisinternal) THEN
+    RAISE EXCEPTION '850 postcheck: the old refusal_events trigger is still there; cancels would be scored twice';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_trigger
+                  WHERE tgname = 'trg_jadara_door_refusal' AND tgdeferrable AND tginitdeferred) THEN
+    RAISE EXCEPTION '850 postcheck: the door-refusal trigger must be deferred: it scores committed facts, not the report';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM information_schema.tables
                   WHERE table_schema='public' AND table_name='customer_jadara_events') THEN

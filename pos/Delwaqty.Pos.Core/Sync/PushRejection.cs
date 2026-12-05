@@ -25,9 +25,8 @@ namespace Delwaqty.Pos.Core.Sync
             var r = reason.Trim();
             // The void of a returned sale: the trigger refuses it on every attempt,
             // so no number of retries will ever make it land.
-            if (string.Equals(opType, "sale_void", StringComparison.Ordinal) &&
-                string.Equals(r, SaleHasReturns, StringComparison.Ordinal))
-                return true;
+            // MUTATION (throwaway branch): the terminal branch is disabled, so a
+            // refused void keeps retrying. The tests must fail on this.
             return false;
         }
 

@@ -341,6 +341,7 @@ jobs:
             supabase/tests/480_badge_auto_clear_test.sql
             supabase/tests/481_document_locks_and_badge_status_test.sql
             supabase/tests/478_identity_documents_policies_test.sql
+            supabase/tests/859_identity_documents_driver_scope_test.sql
             supabase/tests/523_admin_write_permissions_test.sql
             supabase/tests/521_order_chats_test.sql
             supabase/tests/525_area_admin_test.sql

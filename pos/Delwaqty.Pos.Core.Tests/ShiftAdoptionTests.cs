@@ -28,6 +28,50 @@ namespace Delwaqty.Pos.Core.Tests
         }
 
         [Fact]
+        public void An_Unacknowledged_Open_Blocks_Adopting_Any_Server_Shift()
+        {
+            // #729 review, the acknowledgment window: the server commits this till's
+            // shift_open and answers with a server id, but the local->server map is
+            // written only when the response is applied. A pull in that gap reads the
+            // server's open shift S; the till has already queued its close under the
+            // LOCAL id, so HasCloseOpFor(S) matches nothing - neither a payload carrying
+            // S nor an id_map row. Adopting S puts the next sale on a shift the cashier
+            // already closed and counted out of the drawer.
+            var path = NewDbPath();
+            try
+            {
+                using (var store = new OutboxStore(path))
+                {
+                    var open = OutboxPayloads.ShiftOpen(100m);
+                    store.Enqueue(open);
+                    store.Enqueue(OutboxPayloads.DailyClose(open.OpId, 100m)); // keyed on the local id
+                    Assert.False(ShiftAdoption.ShouldAdopt("srv-S", null, store));
+                }
+            }
+            finally { File.Delete(path); }
+        }
+
+        [Fact]
+        public void A_Settled_Open_With_No_Close_Still_Adopts_The_Servers_Shift()
+        {
+            // The refusal above must not freeze adoption for a till whose own opening is
+            // settled: no pending open, no close, so the server's open shift is taken.
+            var path = NewDbPath();
+            try
+            {
+                using (var store = new OutboxStore(path))
+                {
+                    var open = OutboxPayloads.ShiftOpen(100m);
+                    store.Enqueue(open);
+                    store.MarkSynced(open.OpId);
+                    store.SetServerId("shift", open.OpId, "srv-own");
+                    Assert.True(ShiftAdoption.ShouldAdopt("srv-other", null, store));
+                }
+            }
+            finally { File.Delete(path); }
+        }
+
+        [Fact]
         public void A_Queued_Close_Blocks_Adopting_That_Shift()
         {
             var path = NewDbPath();

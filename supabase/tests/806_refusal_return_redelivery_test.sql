@@ -144,10 +144,33 @@ BEGIN
     RAISE EXCEPTION '806 T12: completed a returning order';
   EXCEPTION WHEN OTHERS THEN IF SQLERRM <> 'ORDER_RETURNING' THEN RAISE EXCEPTION '806 T12: got %', SQLERRM; END IF; END;
 
-  -- 13. owner-only settings
+  -- 13. the delivery fee is retained on the refusal path, and only there
+  IF position('_refusal_refund_retaining_fee' in
+              (SELECT pg_get_functiondef('public._refusal_close_returned(uuid,boolean)'::regprocedure))) = 0 THEN
+    RAISE EXCEPTION '806 T13a: the closure path does not retain the delivery fee'; END IF;
+  IF position('true, false, true, ''system''' in
+              (SELECT pg_get_functiondef('public._refusal_close_returned(uuid,boolean)'::regprocedure))) = 0 THEN
+    RAISE EXCEPTION '806 T13b: the finalizer is not called with p_refund := false'; END IF;
+  -- a cash (unpaid) refusal has nothing to refund, and the helper must not
+  -- touch the wallet or the payment status in that case
+  IF public._refusal_refund_retaining_fee(oa[2]) <> 0 THEN
+    RAISE EXCEPTION '806 T13c: an unpaid refusal refunded something'; END IF;
+  IF (SELECT payment_status FROM public.orders WHERE id = oa[2]) = 'refunded' THEN
+    RAISE EXCEPTION '806 T13d: an unpaid refusal was marked refunded'; END IF;
+
+  -- 13b. fee equals the whole total: credit nothing, still close as refunded
+  INSERT INTO public.orders (id, user_id, merchant_id, status, total_amount, subtotal, delivery_fee,
+                             payment_status, payment_method)
+  VALUES (ob, u_cust, v_mer, 'cancelled', 15, 0, 15, 'paid', 'wallet');
+  IF public._refusal_refund_retaining_fee(ob) <> 0 THEN
+    RAISE EXCEPTION '806 T13e: a zero-goods order credited something'; END IF;
+  IF (SELECT payment_status FROM public.orders WHERE id = ob) <> 'refunded' THEN
+    RAISE EXCEPTION '806 T13f: a zero-goods refusal was left unclosed'; END IF;
+
+  -- 14. owner-only settings
   r := public.set_refusal_settings(p_comp_amount := 99, p_reason := 'x');
-  IF r->>'code' IS DISTINCT FROM 'FORBIDDEN' THEN RAISE EXCEPTION '806 T13: non-owner changed settings: %', r; END IF;
-  RAISE NOTICE '806 ok: 13 groups passed';
+  IF r->>'code' IS DISTINCT FROM 'FORBIDDEN' THEN RAISE EXCEPTION '806 T14: non-owner changed settings: %', r; END IF;
+  RAISE NOTICE '806 ok: 14 groups passed';
 END
 $t$;
 ROLLBACK;

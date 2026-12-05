@@ -74,6 +74,7 @@ DROP FUNCTION IF EXISTS public.merchant_confirm_return(uuid);
 DROP FUNCTION IF EXISTS public._refusal_close_returned(uuid,boolean);
 DROP FUNCTION IF EXISTS public.captain_attach_refusal_photo(uuid,text,text);
 DROP FUNCTION IF EXISTS public.captain_log_call_attempt(uuid);
+DROP FUNCTION IF EXISTS public._refusal_refund_retaining_fee(uuid);
 DROP FUNCTION IF EXISTS public._refusal_accrue(uuid,text);
 DROP FUNCTION IF EXISTS public._refusal_strike_no(uuid,uuid);
 DROP TABLE IF EXISTS public.refusal_evidence;

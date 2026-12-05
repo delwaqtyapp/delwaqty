@@ -26,12 +26,12 @@
 --      'assurance' (تأمين); 'operating' (تشغيل) is one set_refusal_settings
 --      call. While the column is NULL the guard raises BUCKET_NOT_DECIDED, so
 --      no silent default can decide money.
---   B. the delivery fee itself: today _finalize_order_cancel refunds the FULL
---      paid total, delivery fee included, so a refusing customer pays nothing
---      on a prepaid order. Collecting the 15 EGP at the door is shown in the app
---      (this PR's copy) but the refund math is NOT changed here: retaining the
---      fee means the finalizer refunds total minus delivery_fee, and that is a
---      money change on a shared function this file must not rewrite.
+--   B. RETENTION IS BUILT, but not inside the shared finalizer: the refusal
+--      path calls _finalize_order_cancel with p_refund := false and then
+--      _refusal_refund_retaining_fee credits total_amount - delivery_fee. The
+--      finalizer's default is untouched, so every other cancel path still
+--      refunds in full. payment_status becomes 'refunded' so
+--      admin_review_refund cannot refund the same order a second time.
 --   C. whether the 10 replaces the 5-day suspension: untouched (393's branch).
 --   D. whether an unpaid amount blocks the next checkout: no customer charge
 --      exists any more, so D is moot.
@@ -343,6 +343,41 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION public._refusal_strike_no(uuid,uuid), public._refusal_accrue(uuid,text) FROM PUBLIC, anon, authenticated;
 
+-- 7b. the refusing customer pays the delivery fee (owner, Dec 5 2026), so the
+--     refund on this path is total_amount - delivery_fee. This is 806's own
+--     step, not a change to the shared finalizer: _finalize_order_cancel is
+--     called with p_refund := false on the refusal path only, every other
+--     cancel path (shop cancel, ops cancel, timeout) keeps a full refund.
+--     payment_status moves to 'refunded' so admin_review_refund, which only
+--     credits an order still at 'paid', cannot refund the same order twice.
+CREATE OR REPLACE FUNCTION public._refusal_refund_retaining_fee(p_order_id uuid)
+RETURNS numeric LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public','pg_temp' AS $$
+DECLARE o public.orders%ROWTYPE; v_fee numeric; v_amt numeric;
+BEGIN
+  SELECT * INTO o FROM public.orders WHERE id = p_order_id FOR UPDATE;
+  IF o.id IS NULL THEN RETURN 0; END IF;
+  IF o.payment_status <> 'paid' THEN RETURN 0; END IF;  -- cash: nothing to refund
+  v_fee := greatest(coalesce(o.delivery_fee, 0), 0);
+  v_amt := greatest(coalesce(o.total_amount, 0) - v_fee, 0);
+  IF v_amt > 0 THEN
+    PERFORM set_config('delwaqty.wallet_credit_internal', 'on', true);
+    PERFORM public._wallet_credit(
+      o.user_id, v_amt,
+      'Refund for refused order ' || p_order_id::text || ' (delivery fee ' || v_fee::text || ' retained)',
+      'refund', p_order_id);
+  END IF;
+  -- v_amt = 0 means the fee is the whole total (bad data, or a discount bigger
+  -- than the goods). Credit NOTHING: a negative credit would take money from
+  -- the customer, and the order must not get stuck half-closed. It still closes
+  -- as refunded, and the audit says the whole total was the fee.
+  UPDATE public.orders SET payment_status = 'refunded', updated_at = now() WHERE id = p_order_id;
+  PERFORM public.write_audit('REFUSAL_REFUND_RETAINED_FEE', 'orders', p_order_id::text,
+    jsonb_build_object('refunded', v_amt, 'delivery_fee_retained', v_fee, 'total', o.total_amount,
+                       'whole_total_was_fee', (v_amt = 0)));
+  RETURN v_amt;
+END $$;
+REVOKE ALL ON FUNCTION public._refusal_refund_retaining_fee(uuid) FROM PUBLIC, anon, authenticated;
+
 -- 8. closing a return: one core, two callers (merchant confirms / 12 h sweep)
 CREATE OR REPLACE FUNCTION public._refusal_close_returned(p_order_id uuid, p_auto boolean)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public','pg_temp' AS $$
@@ -359,8 +394,11 @@ BEGIN
   IF c.id IS NULL OR c.status <> 'accrued' THEN
     RETURN jsonb_build_object('ok', false, 'code', 'COMPENSATION_STATE', 'status', c.status);
   END IF;
+  -- p_refund := false: the refusing customer keeps paying the delivery fee, so
+  -- the refund is done by _refusal_refund_retaining_fee right after this call.
   PERFORM public._finalize_order_cancel(p_order_id, 'customer_refusal',
-    coalesce(c.reason, 'رفض الاستلام - رجع للتاجر'), true, true, true, 'system');
+    coalesce(c.reason, 'رفض الاستلام - رجع للتاجر'), true, false, true, 'system');
+  PERFORM public._refusal_refund_retaining_fee(p_order_id);
   INSERT INTO public.driver_earnings (driver_id, ride_id, type, amount, currency, description)
   VALUES (c.driver_id, c.ride_id, 'adjustment', c.amount, 'EGP',
           'refusal_compensation order ' || p_order_id::text)
@@ -489,7 +527,8 @@ BEGIN
      WHERE p.id = s.product_id AND p.stock_quantity IS NOT NULL;
   END IF;
   PERFORM public._finalize_order_cancel(a.id, 'customer_refusal',
-    'رفض الاستلام - اتسلم لعميل تاني', false, true, true, 'system');
+    'رفض الاستلام - اتسلم لعميل تاني', false, false, true, 'system');
+  PERFORM public._refusal_refund_retaining_fee(a.id);
   UPDATE public.orders SET redelivery_of = a.id, updated_at = now() WHERE id = b.id;
   UPDATE public.orders SET return_status = 'redelivered', updated_at = now() WHERE id = a.id;
   UPDATE public.captain_refusal_compensation SET status = 'voided', resolved_at = now() WHERE id = c.id;

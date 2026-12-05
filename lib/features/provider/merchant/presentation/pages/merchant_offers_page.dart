@@ -478,6 +478,7 @@ class _OfferFormSheetState extends ConsumerState<_OfferFormSheet> {
 
   String _discountType = 'percentage';
   bool _isActive = true;
+  bool _weeklyMarket = false;
   DateTime? _startDate;
   DateTime? _endDate;
   bool _saving = false;
@@ -501,6 +502,7 @@ class _OfferFormSheetState extends ConsumerState<_OfferFormSheet> {
     );
     _discountType = offer?.discountType ?? 'percentage';
     _isActive = offer?.isActive ?? true;
+    _weeklyMarket = offer?.weeklyMarket ?? false;
     _startDate = offer?.startsAt;
     _endDate = offer?.expiresAt;
   }
@@ -718,6 +720,13 @@ class _OfferFormSheetState extends ConsumerState<_OfferFormSheet> {
                       onChanged: (v) => setState(() => _isActive = v),
                       contentPadding: EdgeInsets.zero,
                     ),
+                    SwitchListTile(
+                      title: Text(l10n.weeklyMarket),
+                      subtitle: Text(l10n.weeklyMarketOptInHint),
+                      value: _weeklyMarket,
+                      onChanged: (value) => setState(() => _weeklyMarket = value),
+                      contentPadding: EdgeInsets.zero,
+                    ),
                   ],
                 ),
               ),
@@ -765,6 +774,7 @@ class _OfferFormSheetState extends ConsumerState<_OfferFormSheet> {
       maximumDiscount: double.tryParse(_maxDiscountController.text),
       productIds: widget.offer?.productIds ?? const [],
       isActive: _isActive,
+      weeklyMarket: _weeklyMarket,
       isAutomatic: widget.offer?.isAutomatic ?? false,
       startsAt: _startDate,
       expiresAt: _endDate,

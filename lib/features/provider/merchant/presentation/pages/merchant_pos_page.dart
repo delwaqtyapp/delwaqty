@@ -50,6 +50,7 @@ class _MerchantPosPageState extends ConsumerState<MerchantPosPage> {
   final _customerCtrl = TextEditingController();
   final _searchCtrl = TextEditingController();
   final _tenderedCtrl = TextEditingController();
+  final _refCtrl = TextEditingController();
   String _searchQuery = '';
 
   /// Every store product, including unavailable ones. Barcode matching runs
@@ -66,6 +67,7 @@ class _MerchantPosPageState extends ConsumerState<MerchantPosPage> {
     _customerCtrl.dispose();
     _searchCtrl.dispose();
     _tenderedCtrl.dispose();
+    _refCtrl.dispose();
     super.dispose();
   }
 
@@ -156,6 +158,21 @@ class _MerchantPosPageState extends ConsumerState<MerchantPosPage> {
       ];
       final discount = double.tryParse(_discountCtrl.text.trim()) ?? 0;
       final tendered = double.tryParse(_tenderedCtrl.text.trim());
+      // A transfer sale without its reference cannot be verified later:
+      // refuse on the till instead of recording an untraceable payment.
+      final transferRef = _refCtrl.text.trim();
+      if ((_paymentMethod == 'instapay' || _paymentMethod == 'vodafone_cash') &&
+          (transferRef.isEmpty ||
+              transferRef.length < 6 ||
+              transferRef.length > 64)) {
+        ScaffoldMessenger.of(context).showTrackedSnackBar(
+          SnackBar(
+            content: Text(l10n.posErrTransferRef),
+            backgroundColor: AppColors.errorLight,
+          ),
+        );
+        return;
+      }
       final dynamic res;
       try {
         res = await Supabase.instance.client.rpc(
@@ -165,6 +182,10 @@ class _MerchantPosPageState extends ConsumerState<MerchantPosPage> {
             'p_items': items,
             'p_discount': discount,
             'p_payment_method': _paymentMethod,
+            if ((_paymentMethod == 'instapay' ||
+                    _paymentMethod == 'vodafone_cash') &&
+                transferRef.isNotEmpty)
+              'p_transfer_ref': transferRef,
             if (_paymentMethod == 'cash' && tendered != null && tendered > 0)
               'p_cash_tendered': tendered,
             if (_customerCtrl.text.trim().isNotEmpty)
@@ -214,6 +235,7 @@ class _MerchantPosPageState extends ConsumerState<MerchantPosPage> {
         _discountCtrl.text = '0';
         _customerCtrl.clear();
         _tenderedCtrl.clear();
+        _refCtrl.clear();
         _saleKey = _newSaleKey();
       });
       // Stock changed server-side; refresh the shared products provider.
@@ -606,6 +628,7 @@ class _MerchantPosPageState extends ConsumerState<MerchantPosPage> {
               customerCtrl: _customerCtrl,
               tenderedCtrl: _tenderedCtrl,
               onTenderedChanged: () => setState(() {}),
+              refCtrl: _refCtrl,
               paymentMethod: _paymentMethod,
               submitting: _submitting,
               subtotal: subtotal,
@@ -817,6 +840,7 @@ class _CartPanel extends StatelessWidget {
     required this.customerCtrl,
     required this.tenderedCtrl,
     required this.onTenderedChanged,
+    required this.refCtrl,
     required this.paymentMethod,
     required this.submitting,
     required this.subtotal,
@@ -835,6 +859,7 @@ class _CartPanel extends StatelessWidget {
   final TextEditingController customerCtrl;
   final TextEditingController tenderedCtrl;
   final VoidCallback onTenderedChanged;
+  final TextEditingController refCtrl;
   final String paymentMethod;
   final bool submitting;
   final double subtotal;
@@ -998,6 +1023,18 @@ class _CartPanel extends StatelessWidget {
                   if (v != null) onPaymentChanged(v);
                 },
               ),
+              if (paymentMethod == 'instapay' ||
+                  paymentMethod == 'vodafone_cash') ...[
+                const SizedBox(height: 12),
+                TextField(
+                  controller: refCtrl,
+                  decoration: InputDecoration(
+                    labelText: l10n.posTransferRef,
+                    border: const OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                ),
+              ],
               if (paymentMethod == 'cash') ...[
                 const SizedBox(height: 12),
                 TextField(
@@ -1298,6 +1335,9 @@ String posSaleErrorText(BuildContext context, Object error) {
   }
   if (msg.contains('CASH_TENDERED_SHORT')) {
     return l10n.posErrTenderedShort;
+  }
+  if (msg.contains('BAD_TRANSFER_REFERENCE')) {
+    return l10n.posErrTransferRef;
   }
   return appErrorText(context, error);
 }

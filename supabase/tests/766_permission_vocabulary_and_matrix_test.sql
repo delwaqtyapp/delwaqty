@@ -7,6 +7,9 @@
 -- C. assign_order_manual no longer passes the dead code.
 -- D. the matrix puts the five finance codes under appointment_only, keeps them
 --    out of owner_only, and lists the two new codes in 'all'.
+-- E. every role template in admin_roles.default_permissions is canonical after
+--    766. The migration rewrites them; on f55c91b it wrote a column that does
+--    not exist (admin_roles.permissions), which only a fresh database showed.
 BEGIN;
 
 DO $$
@@ -16,6 +19,7 @@ DECLARE
   root uuid;
   v_perms jsonb;
   v_text text;
+  v_n int;
 BEGIN
   SELECT id INTO root FROM public.regions WHERE parent_region_id IS NULL ORDER BY created_at LIMIT 1;
   ASSERT root IS NOT NULL, '766: no root region on this database';
@@ -45,6 +49,14 @@ BEGIN
   UPDATE public.users SET role = 'admin' WHERE id = ad;
   INSERT INTO public.admin_management(admin_id, supervisor_id, is_active) VALUES (ad, ow, true);
   INSERT INTO public.admin_region_assignments(admin_id, region_id, scope) VALUES (ad, root, 'descendants');
+
+  -- ---------------------------------- E. the role templates are canonical --
+  SELECT count(*) INTO v_n
+    FROM public.admin_roles r
+    CROSS JOIN LATERAL jsonb_array_elements_text(r.default_permissions) e
+   WHERE public._canonical_permission(e) <> e;
+  ASSERT v_n = 0,
+    format('766: %s role template entries are still non-canonical', v_n);
 
   -- ------------------------------------------- B. a legacy grant is stored canonically --
   INSERT INTO public.admin_permission_grants(admin_id, permission, granted_by, region_id)

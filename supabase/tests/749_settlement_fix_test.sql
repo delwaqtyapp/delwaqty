@@ -4429,12 +4429,13 @@ IF EXISTS (SELECT 1 FROM public.notifications
 END IF;
 -- Return contract (Q2, owner 12:19): the notification's CASE reads the
 -- returned merchant_commission — a skipped call carries NO such key.
+-- 881: the base is the order's gross goods value, not the settled amount, so a
+-- zero settled amount on a PRICED order now charges on the gross instead of
+-- skipping. The skip contract (skipped, and no merchant_commission key) is
+-- asserted in 881's own test, on an order with no pricing on it.
 v := public._749_post_remittance_commissions(d1, m2, o, 0);
-IF NOT coalesce((v->>'skipped')::boolean, false) THEN
-  RAISE EXCEPTION '§4e/A25: a zero-goods call must return skipped, got %', v::text;
-END IF;
-IF v ? 'merchant_commission' THEN
-  RAISE EXCEPTION '§4e/A25: a skipped call must carry NO merchant_commission key, got %', v::text;
+IF coalesce((v->>'skipped')::boolean, false) THEN
+  RAISE EXCEPTION '881: a zero settled amount on a priced order must charge on the gross, got %', v::text;
 END IF;
 -- clean up: driver_earnings first — _record_order_settlement inserts one
 -- (FK driver_earnings_order_id_fkey is RESTRICT, so the order DELETE fails

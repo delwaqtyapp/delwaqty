@@ -681,8 +681,13 @@ BEGIN
   IF p_from IS NULL OR p_to IS NULL OR p_to < p_from OR p_to - p_from > 366 THEN
     RAISE EXCEPTION 'INVALID_RANGE';
   END IF;
+  -- 652/655's guard, kept: the permission is checked against the merchant's own
+  -- region through the row helper, so a grant scoped to another region cannot
+  -- read this merchant's money, and the write-scope check stays as the second
+  -- half of the gate.
   IF NOT (public._is_merchant_owner_only(p_merchant_id)
-          OR (public.admin_has_permission('FINANCIAL_VIEW')
+          OR (public.admin_has_row_permission('FINANCIAL_VIEW',
+                                             public._merchant_region_id(p_merchant_id)) /* 652 */
               AND public._admin_write_scope(public._merchant_region_id(p_merchant_id)))) THEN
     RAISE EXCEPTION 'FORBIDDEN';
   END IF;
@@ -737,7 +742,7 @@ BEGIN
                             'net_after_refunds', (SELECT COALESCE(sum(net_amount), 0) FROM base
                                                    WHERE NOT refunded AND COALESCE(commission_status, '') <> 'reversed')
                                                  - (SELECT COALESCE(sum(refunded_amount), 0) FROM base),
-                            'truncated', (SELECT count(*) > v_offset + v_limit FROM base)),
+                            'truncated', (SELECT count(*)::bigint > v_offset::bigint + v_limit::bigint FROM base)),
          (SELECT count(*) FROM base)
     INTO v_rows, v_tot, v_total;
 
@@ -766,9 +771,11 @@ BEGIN
                               'limit', v_limit, 'offset', v_offset,
                               'returned', COALESCE(jsonb_array_length(v_rows), 0),
                               'total', COALESCE(v_total, 0),
-                              'has_more', COALESCE(v_total, 0) > v_offset + v_limit,
-                              'next_offset', CASE WHEN COALESCE(v_total, 0) > v_offset + v_limit
-                                                  THEN v_offset + v_limit ELSE NULL END),
+                              'has_more', COALESCE(v_total, 0)::bigint > v_offset::bigint + v_limit::bigint,
+                              -- bigint on purpose: p_offset may be up to 2^31-1 and
+                              -- integer addition of it plus a limit overflows.
+                              'next_offset', CASE WHEN COALESCE(v_total, 0)::bigint > v_offset::bigint + v_limit::bigint
+                                                  THEN (v_offset::bigint + v_limit::bigint)::integer ELSE NULL END),
                             'payout_requests', v_pay, 'ledger_entries', v_led,
                             'cash_entries', v_cash,
                             'cash_balance', COALESCE(v_cash_bal, 0),

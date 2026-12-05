@@ -47,7 +47,7 @@ namespace Delwaqty.Pos.Wpf
             catalog.Plans.Add(new CashierPlan { Plan = "core_bimonthly", LabelAr = "شهرين", Months = 2, PriceEgp = 180m });
             catalog.Plans.Add(new CashierPlan { Plan = "core_quarterly", LabelAr = "3 أشهر", Months = 3, PriceEgp = 250m });
             catalog.Plans.Add(new CashierPlan { Plan = "core_semiannual", LabelAr = "6 أشهر", Months = 6, PriceEgp = 480m });
-            catalog.Plans.Add(new CashierPlan { Plan = "core_annual", LabelAr = "12 شهر", Months = 12, PriceEgp = 960m });
+            catalog.Plans.Add(new CashierPlan { Plan = "core_annual", LabelAr = "12 شهر", Months = 12, PriceEgp = 840m });
             catalog.Plans.Add(new CashierPlan { Plan = "core_lifetime", LabelAr = "مدى الحياة", Months = null, PriceEgp = 3999m });
             var w = new BuyWindow(null, catalog, false, true);
             w.CodeBox.Text = "1234-5678-9012";

@@ -2803,6 +2803,14 @@
   "@checkoutAccountSuspended": {
     "description": "Checkout RPC error mapping"
   },
+  "checkoutRecipientPhoneRequired": "أضف رقم موبايل يقدر الكابتن يتصل بيه، وجرب تاني",
+  "@checkoutRecipientPhoneRequired": {
+    "description": "Checkout RPC error mapping (788: the delivery needs a reachable recipient)"
+  },
+  "checkoutRecipientNameRequired": "أضف اسم اللي هيستلم الطلب، وجرب تاني",
+  "@checkoutRecipientNameRequired": {
+    "description": "Checkout RPC error mapping (788: the recipient name is required)"
+  },
   "checkoutItemOutOfStock": "هذا الصنف غير متوفر في المخزون حالياً",
   "@checkoutItemOutOfStock": {
     "description": "Checkout RPC error mapping (no product detail)"

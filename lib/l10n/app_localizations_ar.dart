@@ -8325,6 +8325,14 @@ class AppLocalizationsAr extends AppLocalizations {
   String get checkoutAccountSuspended => 'حسابك لا يمكنه إتمام الطلبات حالياً';
 
   @override
+  String get checkoutRecipientPhoneRequired =>
+      'أضف رقم موبايل يقدر الكابتن يتصل بيه، وجرب تاني';
+
+  @override
+  String get checkoutRecipientNameRequired =>
+      'أضف اسم اللي هيستلم الطلب، وجرب تاني';
+
+  @override
   String get checkoutItemOutOfStock => 'هذا الصنف غير متوفر في المخزون حالياً';
 
   @override

@@ -15908,6 +15908,18 @@ abstract class AppLocalizations {
   /// **'Your account cannot place orders right now'**
   String get checkoutAccountSuspended;
 
+  /// Checkout RPC error mapping (788: the delivery needs a reachable recipient)
+  ///
+  /// In en, this message translates to:
+  /// **'Add a phone number the captain can call, then try again'**
+  String get checkoutRecipientPhoneRequired;
+
+  /// Checkout RPC error mapping (788: the recipient name is required)
+  ///
+  /// In en, this message translates to:
+  /// **'Add the name of the person receiving the order, then try again'**
+  String get checkoutRecipientNameRequired;
+
   /// Checkout RPC error mapping (no product detail)
   ///
   /// In en, this message translates to:

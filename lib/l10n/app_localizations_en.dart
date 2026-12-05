@@ -8398,6 +8398,14 @@ class AppLocalizationsEn extends AppLocalizations {
       'Your account cannot place orders right now';
 
   @override
+  String get checkoutRecipientPhoneRequired =>
+      'Add a phone number the captain can call, then try again';
+
+  @override
+  String get checkoutRecipientNameRequired =>
+      'Add the name of the person receiving the order, then try again';
+
+  @override
   String get checkoutItemOutOfStock => 'This item is out of stock';
 
   @override

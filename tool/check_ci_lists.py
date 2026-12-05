@@ -15,11 +15,17 @@ by hand, with nothing checking the result:
     stops enforcing that rollback without any job going red.
 
 It also closes the other direction of the rollback list, which a duplicate check
-cannot: a rollback file that exists and is enforced by nothing. That is the 749
-failure - the rollback was there, it parsed, and it left a cron job pointing at a
-dropped function. tool/rollback_enforced_baseline.txt names the rollbacks that
-were unenforced when this guard landed; the file may only shrink, so dropping a
-line from ENFORCED, or adding a rollback without enforcing it, fails here.
+cannot: a migration that was enforced on the base branch and is not enforced
+any more. That is the 749 failure in its cheapest form - the rollback is there,
+it parses, it is no longer checked, and it leaves a cron job pointing at a
+dropped function. The guard compares ENFORCED against the base branch and fails
+on a dropped line.
+
+It does not fail a PR that adds a rollback without adding it to ENFORCED. Most
+rollbacks in the tree predate the rule (167 of 169 today) and 65 of the 100 open
+PRs add one, so gating that would turn the queue red for doing normal work. The
+count of unenforced rollbacks is printed instead, so it can be watched and
+ratcheted on its own decision rather than as a side effect of this guard.
 
 The guard reports:
   * a name assigned as an array more than once in one workflow file, and
@@ -34,6 +40,7 @@ the file has.
 import argparse
 import ast
 import shlex
+import subprocess
 import re
 import sys
 import tempfile
@@ -169,8 +176,32 @@ def check_enforced(path, out=sys.stdout):
     return 1
 
 
-def check_rollback_reverse(rollback_dir, enforced_path, baseline_path, out=sys.stdout):
-    """Every rollback on disk is either enforced or named in the baseline."""
+def rollback_reverse_issues(on_disk, enforced, base_enforced):
+    """Compare the rollback list against the base branch.
+
+    Returns (problems, stats). A problem is a dropped enforcement or an ENFORCED
+    entry with no rollback file on disk. Adding a rollback without enforcing it
+    is not a problem here; it shows up in stats.
+    """
+    problems = []
+    for stem in sorted(base_enforced - enforced):
+        problems.append(
+            "%s was enforced on the base branch and is not enforced here - a "
+            "rollback that nothing checks is how 749 shipped a rollback that "
+            "left a cron job pointing at a dropped function" % stem
+        )
+    for stem in sorted(enforced - on_disk):
+        problems.append("ENFORCED names %s but there is no rollback file for it" % stem)
+    stats = {
+        "on_disk": len(on_disk),
+        "enforced": len(on_disk & enforced),
+        "unenforced": len(on_disk - enforced),
+        "base_enforced": len(base_enforced),
+    }
+    return problems, stats
+
+
+def check_rollback_reverse(rollback_dir, enforced_path, base_ref, out=sys.stdout):
     enforced = enforced_stems(enforced_path, out=out)
     if enforced is None:
         return 1
@@ -178,43 +209,51 @@ def check_rollback_reverse(rollback_dir, enforced_path, baseline_path, out=sys.s
         p.name[: -len("_rollback.sql")]
         for p in Path(rollback_dir).glob("*_rollback.sql")
     }
-    baseline = set()
-    if Path(baseline_path).exists():
-        for line in Path(baseline_path).read_text(encoding="utf-8").splitlines():
-            line = line.split("#", 1)[0].strip()
-            if line:
-                baseline.add(line)
-    problems = 0
-    for stem in sorted(enforced - on_disk):
-        print("%s: ENFORCED names %s but there is no rollback file" % (enforced_path, stem), file=out)
-        problems += 1
-    for stem in sorted(on_disk - enforced - baseline):
+    base_enforced = enforced_stems_from_git(base_ref, enforced_path, out=out)
+    if base_enforced is None:
         print(
-            "%s: %s has a rollback that nothing enforces - add it to ENFORCED, or "
-            "record it in %s if it predates the rule" % (rollback_dir, stem, baseline_path),
+            "rollback list: could not read %s from %s, so the dropped-line check "
+            "did not run (fetch the base branch: actions/checkout with "
+            "fetch-depth: 0)" % (enforced_path, base_ref),
             file=out,
         )
-        problems += 1
-    for stem in sorted(baseline & enforced):
-        print(
-            "%s: %s is in the baseline and in ENFORCED - delete the baseline line"
-            % (baseline_path, stem),
-            file=out,
-        )
-        problems += 1
-    for stem in sorted(baseline - on_disk):
-        print(
-            "%s: %s is in the baseline but has no rollback file - delete the line"
-            % (baseline_path, stem),
-            file=out,
-        )
-        problems += 1
+        base_enforced = set()
+    problems, stats = rollback_reverse_issues(on_disk, enforced, base_enforced)
+    for problem in problems:
+        print("rollback list: %s" % problem, file=out)
     print(
-        "rollback list: %d rollback(s) on disk, %d enforced, %d allowed by the baseline"
-        % (len(on_disk), len(on_disk & enforced), len(baseline - enforced)),
+        "rollback list: %d rollback(s) on disk, %d enforced, %d enforced by nothing "
+        "(base %s enforced %d)"
+        % (stats["on_disk"], stats["enforced"], stats["unenforced"], base_ref,
+           stats["base_enforced"]),
         file=out,
     )
-    return problems
+    return len(problems)
+
+
+def enforced_stems_from_git(base_ref, path, out=sys.stdout):
+    """ENFORCED as it stands on base_ref, or None when the ref is not available."""
+    try:
+        source = subprocess.run(
+            ["git", "show", "%s:%s" % (base_ref, path)],
+            capture_output=True, text=True, check=True,
+        ).stdout
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    try:
+        tree = ast.parse(source)
+    except SyntaxError:
+        return None
+    for node in tree.body:
+        if not isinstance(node, ast.Assign):
+            continue
+        if not any(isinstance(t, ast.Name) and t.id == "ENFORCED" for t in node.targets):
+            continue
+        try:
+            return {str(ast.literal_eval(elt)) for elt in node.value.elts}
+        except (AttributeError, ValueError):
+            return None
+    return None
 
 
 def enforced_stems(path, out=sys.stdout):
@@ -238,8 +277,8 @@ def enforced_stems(path, out=sys.stdout):
 
 
 def run(workflow_dir=".github/workflows", enforced="tool/check_rollback_coverage.py",
-        rollback_dir="supabase/rollback",
-        baseline="tool/rollback_enforced_baseline.txt", out=sys.stdout):
+        rollback_dir="supabase/rollback", base_ref="origin/master",
+        out=sys.stdout):
     problems = 0
     files = sorted(Path(workflow_dir).glob("*.yml")) + sorted(
         Path(workflow_dir).glob("*.yaml")
@@ -249,7 +288,7 @@ def run(workflow_dir=".github/workflows", enforced="tool/check_rollback_coverage
     if Path(enforced).exists():
         problems += check_enforced(enforced, out=out)
     if Path(rollback_dir).exists():
-        problems += check_rollback_reverse(rollback_dir, enforced, baseline, out=out)
+        problems += check_rollback_reverse(rollback_dir, enforced, base_ref, out=out)
     if problems:
         print(
             "\nA list several people fold into by hand drifts: the same line gets "
@@ -303,26 +342,15 @@ def self_test():
         print("self-test %s: %s (expected %d, got %d)"
               % ("ok" if got == expected else "FAIL", label, expected, got))
     reverse_cases = [
-        ("unenforced rollback not in the baseline", ["a"], [], [], 1),
-        ("unenforced rollback recorded in the baseline", ["a"], [], ["a"], 0),
-        ("baseline line that is now enforced", ["a"], ["a"], ["a"], 1),
-        ("ENFORCED entry with no rollback file", [], ["a"], [], 1),
-        ("enforced and on disk", ["a"], ["a"], [], 0),
+        ("dropped enforcement", {"a"}, {"a", "b"}, {"a", "b"}, 1),
+        ("new rollback not enforced is allowed", {"a", "b"}, {"a"}, {"a"}, 0),
+        ("enforced entry with no rollback file", {"a"}, {"a", "b"}, {"a"}, 1),
+        ("unchanged", {"a", "b"}, {"a", "b"}, {"a", "b"}, 0),
+        ("newly enforced is fine", {"a", "b"}, {"a", "b"}, {"a"}, 0),
     ]
-    for label, on_disk, enforced, baseline, expected in reverse_cases:
-        with tempfile.TemporaryDirectory() as tmp:
-            rb = Path(tmp) / "rollback"
-            rb.mkdir()
-            for stem in on_disk:
-                (rb / (stem + "_rollback.sql")).write_text("-- x\n", encoding="utf-8")
-            tool = Path(tmp) / "tool.py"
-            tool.write_text(
-                "ENFORCED = [%s]\n" % ", ".join('"%s"' % s for s in enforced),
-                encoding="utf-8",
-            )
-            base = Path(tmp) / "baseline.txt"
-            base.write_text("\n".join(baseline) + "\n", encoding="utf-8")
-            got = check_rollback_reverse(rb, tool, base, out=open("/dev/null", "w"))
+    for label, on_disk, enforced, base_enforced, expected in reverse_cases:
+        problems, _stats = rollback_reverse_issues(on_disk, enforced, base_enforced)
+        got = len(problems)
         if got != expected:
             failures += 1
         print("self-test %s: %s (expected %d, got %d)"
@@ -340,12 +368,12 @@ def main():
     parser.add_argument("--workflow-dir", default=".github/workflows")
     parser.add_argument("--enforced", default="tool/check_rollback_coverage.py")
     parser.add_argument("--rollback-dir", default="supabase/rollback")
-    parser.add_argument("--baseline", default="tool/rollback_enforced_baseline.txt")
+    parser.add_argument("--base-ref", default="origin/master")
     parser.add_argument("--self-test", action="store_true")
     args = parser.parse_args()
     if args.self_test:
         return self_test()
-    return run(args.workflow_dir, args.enforced, args.rollback_dir, args.baseline)
+    return run(args.workflow_dir, args.enforced, args.rollback_dir, args.base_ref)
 
 
 if __name__ == "__main__":

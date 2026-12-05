@@ -6,9 +6,14 @@ name: CI list guard
 # have run four times and nothing would have said a word.
 #
 # This job fails when a bash array in any workflow is assigned twice, or lists
-# the same entry twice, and when tool/check_rollback_coverage.py's ENFORCED list
-# repeats a migration. It reads whatever arrays the workflows have, so renaming
-# or replacing one does not need this job changed.
+# the same entry twice, when tool/check_rollback_coverage.py's ENFORCED list
+# repeats a migration, and when a migration enforced on master is enforced by
+# nothing on this branch. It reads whatever arrays the workflows have, so
+# renaming or replacing one does not need this job changed.
+#
+# It does not fail a PR for adding a rollback without adding it to ENFORCED: 167
+# of 169 rollbacks predate that rule and most open PRs add one. The count of
+# unenforced rollbacks is printed on every run instead.
 
 on:
   pull_request:
@@ -26,6 +31,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          # The rollback check compares ENFORCED against the base branch, so the
+          # base ref has to be in the clone. Without it the check says so and
+          # skips rather than failing on a shallow clone.
+          fetch-depth: 0
       - name: Self-test the guard
         run: python3 tool/check_ci_lists.py --self-test
       - name: Check workflow arrays and the rollback list

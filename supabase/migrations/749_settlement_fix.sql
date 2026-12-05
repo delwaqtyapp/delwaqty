@@ -1739,7 +1739,7 @@ BEGIN
         INSERT INTO public.merchant_cash_ledger (merchant_id, kind, order_id, amount, balance_after, reason, actor_id)
         SELECT v_m, 'merchant_borne_excess', ob.order_id, v_excess,
                COALESCE((SELECT balance FROM public.merchant_cash_balances WHERE merchant_id = v_m), 0),
-               'merchant bore the excess — accepted the under-insured captain after the warning + floating notification', NULL
+               'merchant bore the excess: accepted the under-insured captain for this batch', NULL
          WHERE NOT EXISTS (SELECT 1 FROM public.merchant_cash_ledger
                             WHERE order_id = ob.order_id AND kind = 'merchant_borne_excess');
         INSERT INTO public.notifications (user_id, title, body, type, data, priority, send_push)
@@ -1837,7 +1837,7 @@ BEGIN
       INSERT INTO public.merchant_cash_ledger (merchant_id, kind, order_id, amount, balance_after, reason, actor_id)
       SELECT v_m, 'merchant_borne_excess', ob.order_id, v_excess,
              COALESCE((SELECT balance FROM public.merchant_cash_balances WHERE merchant_id = v_m), 0),
-             'merchant bore the excess — accepted the under-insured captain after the warning + floating notification', auth.uid()
+             'merchant bore the excess: accepted the under-insured captain for this batch', auth.uid()
        WHERE NOT EXISTS (SELECT 1 FROM public.merchant_cash_ledger
                           WHERE order_id = ob.order_id AND kind = 'merchant_borne_excess');
       INSERT INTO public.notifications (user_id, title, body, type, data, priority, send_push)
@@ -1916,7 +1916,7 @@ BEGIN
     INSERT INTO public.merchant_cash_ledger (merchant_id, kind, order_id, amount, balance_after, reason, actor_id)
     SELECT ob.merchant_id, 'merchant_borne_excess', ob.order_id, v_excess,
            COALESCE((SELECT balance FROM public.merchant_cash_balances WHERE merchant_id = ob.merchant_id), 0),
-           'merchant bore the excess — accepted the under-insured captain after the warning + floating notification', auth.uid()
+           'merchant bore the excess: accepted the under-insured captain for this batch', auth.uid()
      WHERE NOT EXISTS (SELECT 1 FROM public.merchant_cash_ledger
                         WHERE order_id = ob.order_id AND kind = 'merchant_borne_excess');
     INSERT INTO public.notifications (user_id, title, body, type, data, priority, send_push)
@@ -2486,13 +2486,19 @@ BEGIN
 END;
 $function$;
 
--- Dispatch warning (§4q): the merchant accepts an under-insured captain
--- knowing the shortfall — HE bears the risk AND the excess (RESOLVED 01:21
--- EET). Recorded on the batch row. The merchant was warned with BOTH a
--- warning notification AND a floating notification (إشعار عائم — a
--- persistent/floating alert rendered by the app's dispatch screen from this
--- batch row's shortfall, staying visible until he acts); the notification
--- row below is the audit record that he was warned and accepted.
+-- Under-insured acceptance (4q): the merchant accepts an under-insured
+-- captain knowing the shortfall - HE bears the risk AND the excess
+-- (RESOLVED 01:21 EET). Recorded on the batch row.
+--
+-- HONESTY NOTE (verifier finding C): this RPC does NOT send a warning
+-- before the acceptance. The app's dispatch screen shows the batch
+-- shortfall and the merchant taps accept; the notification rows written
+-- here record THAT acceptance, not a prior warning. Earlier text here and
+-- in the merchant notification claimed the platform had sent a warning
+-- and a floating alert first. It had not, and a charge must never rest on
+-- something that did not happen. The text now states only what is true.
+-- If the owner decides the warning must be gated, add
+-- insurance_warning_sent_at plus a request RPC and require it here.
 CREATE OR REPLACE FUNCTION public.merchant_accept_underinsured_captain(p_batch_id uuid, p_driver_id uuid)
  RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
@@ -2529,7 +2535,7 @@ BEGIN
     FROM public.drivers d WHERE d.id = p_driver_id;
   INSERT INTO public.notifications (user_id, title, body, type, data, priority, send_push)
   VALUES (v_m_user, 'وافقت على كابتن تأمينه مش مغطي المبلغ',
-          'وافقت على الكابتن ده وتأمينه مش مغطي المبلغ — النقص ' || GREATEST(v_goods - COALESCE(v_avail, 0), 0)::text || ' جنيه عليك لو الكابتن ورد أقل. المنصة بعتتلك إشعار تحذير وإشعار عائم قبل ما توافق.',
+          'وافقت على الكابتن ده وتأمينه مش مغطي المبلغ — النقص ' || GREATEST(v_goods - COALESCE(v_avail, 0), 0)::text || ' جنيه عليك لو الكابتن ورد أقل.',
           'insurance_warning', jsonb_build_object('batch_id', p_batch_id, 'shortfall', GREATEST(v_goods - COALESCE(v_avail, 0), 0)), 'high', true);
   RETURN jsonb_build_object('ok', true, 'goods_total', v_goods, 'available', COALESCE(v_avail, 0),
     'shortfall', GREATEST(v_goods - COALESCE(v_avail, 0), 0));
@@ -3073,6 +3079,19 @@ DECLARE
   -- recorded rows above keep being written for accounting.$q$;
 BEGIN
   v_def := pg_get_functiondef('public._record_delivery_earnings(uuid)'::regprocedure);
+  -- Round 3 (verifier finding 4): the delivery-time order_driver row used
+  -- get_commission_rate, the 590 single source, so a governorate or per-captain
+  -- rate never reached the accounting row while the QR debit (which already
+  -- uses the resolver) charged the resolved one. Same resolver on both sides
+  -- now. The BASE is deliberately unchanged (the delivery fee) - which base is
+  -- right is still the owner's open decision.
+  v_a6 constant text := $q$  v_rate := public.get_commission_rate('driver', NULL, v_driver_uid);$q$;
+  v_r6 constant text := $q$  -- 749: the delivery-time row uses the SAME resolver the QR debit uses,
+  -- so a governorate or per-captain rate reaches the accounting row too.
+  v_rate := public._resolve_commission_rate('driver', v_driver_uid, public._driver_region(v_driver_uid));
+  IF v_rate IS NULL THEN
+    RAISE EXCEPTION 'COMMISSION_RATE_MISSING driver/% USING ERRCODE = ''P0001''', v_driver_uid;
+  END IF;$q$;
   IF position('749: fixed 3h remittance window' in v_def) > 0 THEN
     RAISE NOTICE '749: _record_delivery_earnings already patched';
     RETURN;
@@ -3095,10 +3114,16 @@ BEGIN
   IF (length(v_def) - length(replace(v_def, v_a5, ''))) / length(v_a5) <> 1 THEN
     RAISE EXCEPTION '749: _record_delivery_earnings anchor A5 not found exactly once (body drifted)';
   END IF;
-  v_new := replace(replace(replace(replace(replace(v_def, v_a1, v_r1), v_a2, v_r2), v_a3, v_r3), v_a4, v_r4), v_a5, v_r5);
+  IF (length(v_def) - length(replace(v_def, v_a6, ''))) / length(v_a6) <> 1 THEN
+    RAISE EXCEPTION '749: _record_delivery_earnings anchor A6 not found exactly once (body drifted)';
+  END IF;
+  v_new := replace(replace(replace(replace(replace(replace(v_def, v_a1, v_r1), v_a2, v_r2), v_a3, v_r3), v_a4, v_r4), v_a5, v_r5), v_a6, v_r6);
   EXECUTE v_new;
   IF position('749: fixed 3h remittance window' in pg_get_functiondef('public._record_delivery_earnings(uuid)'::regprocedure)) = 0 THEN
     RAISE EXCEPTION '749: _record_delivery_earnings patch did not land';
+  END IF;
+  IF position('the SAME resolver the QR debit uses' in pg_get_functiondef('public._record_delivery_earnings(uuid)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '749: _record_delivery_earnings still uses the single-source rate';
   END IF;
 END $p_ride$;
 

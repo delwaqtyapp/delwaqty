@@ -70,6 +70,10 @@ $function$;
 GRANT EXECUTE ON FUNCTION public._user_verified_badge(uuid) TO anon;
 GRANT EXECUTE ON FUNCTION public._sync_product_image_url() TO PUBLIC;
 
+-- 798's guest pricing wrapper: nothing else references it once the view below is
+-- restored to the resolver call, so it goes.
+DROP FUNCTION IF EXISTS public.service_provider_public_pricing(uuid);
+
 CREATE OR REPLACE VIEW public.service_providers_with_effective_pricing AS
  SELECT sp.id,
     sp.name,

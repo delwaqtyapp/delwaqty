@@ -152,6 +152,16 @@ BEGIN
     '798 FAIL: the public view returned a different row to a guest';
   ASSERT v_view.is_verified IS FALSE,
     '798 FAIL: is_verified did not evaluate for a guest';
+  -- the wrapper is the only way a guest reaches pricing, and it exposes the six
+  -- pricing fields and nothing else: it must not become a way to read the row
+  ASSERT (SELECT array_agg(k ORDER BY k) FROM jsonb_object_keys(
+            public.service_provider_public_pricing('79800000-0000-4000-8000-0000000000b2')) AS k)
+         = ARRAY['currency','fixed_price_max','fixed_price_min','fixed_source','hourly_rate','hourly_source']::text[],
+    '798 FAIL: the public pricing wrapper returned more than the pricing fields';
+  ASSERT NOT has_function_privilege('anon', 'public.service_provider_effective_pricing(uuid)', 'EXECUTE'),
+    '798 FAIL: anon can execute service_provider_effective_pricing again';
+  ASSERT has_function_privilege('anon', 'public.service_provider_public_pricing(uuid)', 'EXECUTE'),
+    '798 FAIL: anon cannot execute the public pricing wrapper';
   EXECUTE 'RESET ROLE';
   -- the column really evaluates rather than defaulting to false
   UPDATE public.users SET verified_badge = true WHERE id = '79800000-0000-4000-8000-0000000000b1';

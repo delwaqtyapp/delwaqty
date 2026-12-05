@@ -175,6 +175,39 @@ $function$;
 -- already reads as its owner, then take the helper off the anonymous surface.
 REVOKE EXECUTE ON FUNCTION public._user_verified_badge(uuid) FROM anon;
 
+-- ── 6b. the pricing resolver reaches guests through one narrow wrapper ──────
+-- The same rule as above, for the other column. The view calls
+-- service_provider_effective_pricing(sp.id), and 588 revoked EXECUTE on it from
+-- PUBLIC and anon (correctly: it reads the provider row as its definer). A view
+-- lends its owner's rights to the tables it reads, not to the functions it
+-- calls, so every anon read that projected the pricing columns raised 42501,
+-- and the guest browse path - select() with no column list - failed outright.
+-- 588's comment says such views "run as the view owner". That half of the rule
+-- is wrong, which is why nobody noticed for weeks.
+--
+-- This wrapper exists only for that call. It returns the six pricing fields the
+-- view exposes and nothing else, so it is not a way to read the provider row and
+-- must not grow into one. service_provider_effective_pricing keeps its revoke,
+-- and 588's regression test still passes.
+CREATE OR REPLACE FUNCTION public.service_provider_public_pricing(p_provider_id uuid)
+ RETURNS jsonb
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+  SELECT jsonb_build_object(
+           'hourly_rate',     p -> 'hourly_rate',
+           'fixed_price_min', p -> 'fixed_price_min',
+           'fixed_price_max', p -> 'fixed_price_max',
+           'hourly_source',   p -> 'hourly_source',
+           'fixed_source',    p -> 'fixed_source',
+           'currency',        p -> 'currency')
+    FROM (SELECT public.service_provider_effective_pricing(p_provider_id) AS p) s
+   WHERE s.p IS NOT NULL;
+$function$;
+REVOKE ALL ON FUNCTION public.service_provider_public_pricing(uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.service_provider_public_pricing(uuid) TO anon, authenticated, service_role;
+
 CREATE OR REPLACE VIEW public.service_providers_with_effective_pricing AS
  SELECT sp.id,
     sp.name,
@@ -203,7 +236,7 @@ CREATE OR REPLACE VIEW public.service_providers_with_effective_pricing AS
     eff.p ->> 'fixed_source'::text AS fixed_source,
     eff.p ->> 'currency'::text AS pricing_currency
    FROM public.service_providers sp
-     CROSS JOIN LATERAL ( SELECT public.service_provider_effective_pricing(sp.id) AS p) eff
+     CROSS JOIN LATERAL ( SELECT public.service_provider_public_pricing(sp.id) AS p) eff
   WHERE sp.is_available = true OR sp.user_id = auth.uid();
 
 -- ── 7. the image trigger function leaves the client surface ─────────────────

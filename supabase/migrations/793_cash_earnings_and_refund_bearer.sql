@@ -156,17 +156,22 @@ BEGIN
     RETURN jsonb_build_object('ok', true, 'code', 'OK', 'status', 'rejected');
   END IF;
 
+  SELECT * INTO v_order FROM public.orders WHERE id = v_req.order_id FOR UPDATE;
+  IF v_order.id IS NULL OR v_order.payment_status <> 'paid' THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'NOT_REFUNDABLE');
+  END IF;
+
   -- 793: no refund without a named bearer. The refund is not recorded at all,
   -- so nothing is credited and the request stays pending for a real decision.
+  --
+  -- Asked after the refundability check on purpose: an order that cannot be
+  -- refunded answers NOT_REFUNDABLE rather than BEARER_REQUIRED, so an admin
+  -- is never sent back for a decision that would change nothing. Nothing is
+  -- recorded either way.
   v_bearer := lower(btrim(COALESCE(p_bearer, '')));
   IF v_bearer IS NULL OR v_bearer NOT IN ('merchant', 'captain', 'platform') THEN
     RETURN jsonb_build_object('ok', false, 'code', 'BEARER_REQUIRED',
                               'allowed', jsonb_build_array('merchant', 'captain', 'platform'));
-  END IF;
-
-  SELECT * INTO v_order FROM public.orders WHERE id = v_req.order_id FOR UPDATE;
-  IF v_order.id IS NULL OR v_order.payment_status <> 'paid' THEN
-    RETURN jsonb_build_object('ok', false, 'code', 'NOT_REFUNDABLE');
   END IF;
   v_amount := round(coalesce(p_amount, v_req.amount), 2);
   IF v_amount <= 0 OR v_amount > v_order.total_amount THEN

@@ -4400,15 +4400,22 @@ END $post$;
 -- Consequence for the open owner decision: when the base settles, only the
 -- wallet debit moves, because the earnings side no longer carries a rate.
 --
--- ORDERS ONLY. The ride half was reverted (owner ruling 2026-12-05, second
--- round): a ride has no merchant remittance scan to carry the debit -
--- captain_confirm_remittance_qr needs a merchant token and open 'goods'
--- obligations, and a ride has neither - so writing ride earnings gross deleted
--- the commission instead of moving it and the platform paid 100% of every ride
--- fare, cash and card. Ride earnings stay NET of commission, exactly as on
--- master, and the ride 'commission' obligation row stays gone because the
--- deduction now lives in the earnings row rather than in a debt. 708 asserts
--- the net ride number and is right to.
+-- The rule, corrected (owner ruling 2026-12-05, third round): the earnings row
+-- is GROSS only where a remittance scan will actually carry the debit, and NET
+-- everywhere else. That predicate is v_is_cash AND v_goods > 0, not v_is_cash
+-- alone: the scan needs a merchant token, and a token needs open 'goods'
+-- obligations (749:1919, 749:1968), so it exists only for a cash order with a
+-- goods obligation above zero.
+--   * card or wallet order  -> no goods obligation, no scan -> NET.
+--   * cash order fully covered by platform credit -> v_goods is 0, no
+--     obligation row -> no scan -> NET.
+--   * cash order with goods -> the scan charges the 7% in the prepaid wallet
+--     -> GROSS, so it is not charged twice.
+-- Writing those gross would delete the commission instead of moving it, exactly
+-- as it did for rides: a ride has no scan either, so RIDE earnings stay NET of
+-- commission, exactly as on master, and the ride 'commission' obligation row
+-- stays gone because the deduction lives in the earnings row, not in a debt.
+-- 708 asserts all four cases.
 DO $gross_earnings$
 DECLARE
   v_def text;
@@ -4416,12 +4423,23 @@ DECLARE
   VALUES (o.driver_id, p_order_id, 'trip', v_gross - v_commission, v_currency,
           'Order delivery fee ' || v_gross::text || ' less ' || v_rate::text || '% platform commission')
   ON CONFLICT (order_id) WHERE order_id IS NOT NULL DO NOTHING;$q$;
-  v_r1 constant text := $q$  -- 749: GROSS. The single commission charge is the prepaid wallet debit at
-  -- the QR scan; deducting it here as well charged the captain twice.
-  INSERT INTO public.driver_earnings (driver_id, order_id, type, amount, currency, description)
-  VALUES (o.driver_id, p_order_id, 'trip', v_gross, v_currency,
-          'Order delivery fee ' || v_gross::text || ' (commission charged once in the prepaid wallet at the QR scan)')
-  ON CONFLICT (order_id) WHERE order_id IS NOT NULL DO NOTHING;$q$;
+  v_r1 constant text := $q$  -- 749: GROSS only where the remittance scan will actually carry the debit,
+  -- NET everywhere else. The scan needs a merchant token, and a token needs open
+  -- 'goods' obligations (749:1919, 749:1968), so it exists only for a cash order
+  -- whose goods obligation is above zero. A card or wallet order has no scan; a
+  -- cash order fully covered by platform credit has no obligation row. Writing
+  -- either gross would delete the commission instead of moving it.
+  IF v_is_cash AND GREATEST(COALESCE(o.subtotal, 0) - v_credit, 0) > 0 THEN
+    INSERT INTO public.driver_earnings (driver_id, order_id, type, amount, currency, description)
+    VALUES (o.driver_id, p_order_id, 'trip', v_gross, v_currency,
+            'Order delivery fee ' || v_gross::text || ' (commission charged once in the prepaid wallet at the QR scan)')
+    ON CONFLICT (order_id) WHERE order_id IS NOT NULL DO NOTHING;
+  ELSE
+    INSERT INTO public.driver_earnings (driver_id, order_id, type, amount, currency, description)
+    VALUES (o.driver_id, p_order_id, 'trip', v_gross - v_commission, v_currency,
+            'Order delivery fee ' || v_gross::text || ' less ' || v_rate::text || '% platform commission')
+    ON CONFLICT (order_id) WHERE order_id IS NOT NULL DO NOTHING;
+  END IF;$q$;
 BEGIN
   v_def := pg_get_functiondef('public._record_order_settlement(uuid)'::regprocedure);
   IF position('commission charged once in the prepaid wallet' in v_def) = 0 THEN
@@ -4430,8 +4448,12 @@ BEGIN
     END IF;
     EXECUTE replace(v_def, v_a1, v_r1);
   END IF;
-  IF position('commission charged once in the prepaid wallet' in pg_get_functiondef('public._record_order_settlement(uuid)'::regprocedure)) = 0 THEN
-    RAISE EXCEPTION '749 postcheck: order earnings still deduct commission';
+  -- Both branches must be there: the gross one where the scan carries the
+  -- debit, and the net one everywhere else. A body with only the gross branch
+  -- is the defect this rule exists to prevent.
+  IF position('GROSS only where the remittance scan' in pg_get_functiondef('public._record_order_settlement(uuid)'::regprocedure)) = 0
+     OR position('% platform commission' in pg_get_functiondef('public._record_order_settlement(uuid)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '749 postcheck: order earnings must be gross only where the scan carries the debit, net everywhere else';
   END IF;
   -- Ride earnings must still DEDUCT: if this ever fires, someone has made rides
   -- gross again and nothing charges the commission on a ride.

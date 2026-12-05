@@ -109,11 +109,14 @@ BEGIN
     format('692 D: tendered/change should be NULL, got %s/%s', v_t, v_c);
 
   -- ─── E. transfer ignores tendered ────────────────────────────────────
+  -- 693: a transfer sale needs a valid reference now (mandatory, F1), so
+  -- the reference is supplied here; the case still tests "tendered is
+  -- ignored for transfers", not the reference rule (693's own test does).
   v_err := NULL;
   BEGIN
     v_res := public.pos_create_sale(mer,
       jsonb_build_array(jsonb_build_object('product_id', prod, 'qty', 1)),
-      0, 'instapay', NULL, NULL, '692-E', 999);
+      0, 'instapay', NULL, NULL, '692-E', 999, '692-E-REF-01');
     v_sale := (v_res->>'sale_id')::uuid;
   EXCEPTION WHEN OTHERS THEN v_err := SQLERRM;
   END;

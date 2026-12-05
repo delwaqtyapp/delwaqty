@@ -2956,6 +2956,14 @@
   "@posErrTenderedShort": {
     "description": "POS: posErrTenderedShort"
   },
+  "posTransferRef": "رقم العملية (التحويل)",
+  "@posTransferRef": {
+    "description": "POS: posTransferRef"
+  },
+  "posErrTransferRef": "اكتب رقم العملية (من 6 لـ 64 حرف) عشان نعرف نطابق التحويل",
+  "@posErrTransferRef": {
+    "description": "POS: posErrTransferRef"
+  },
   "posScanBarcode": "مسح الباركود",
   "@posScanBarcode": {
     "description": "POS: posScanBarcode"

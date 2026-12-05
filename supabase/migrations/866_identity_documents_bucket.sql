@@ -16,7 +16,6 @@
 -- to the public bucket only, so a private ID PDF must not be refused at 5 MB.
 -- ON CONFLICT DO NOTHING leaves a bucket that already exists on prod untouched
 -- except for the private flag; its limits there are not changed by this file.
-BEGIN;
 
 INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 VALUES ('identity-documents', 'identity-documents', false, 10485760,
@@ -25,4 +24,3 @@ ON CONFLICT (id) DO NOTHING;
 UPDATE storage.buckets SET public = false
  WHERE id = 'identity-documents' AND public IS DISTINCT FROM false;
 
-COMMIT;

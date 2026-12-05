@@ -1,9 +1,9 @@
 -- Rollback for 856: returns are removed and cashier_daily_close goes back to the 837 body.
 --
 -- A rollback pins the body the migration installs: the guard holds the 856 close body
--- (md5 e344d33c91cfa27dfd4d4336649601ac, length 6043) and restores the 837 body (md5 b5a02ce2d41829d4254e5bb5ffc9d3ac, length 5315).
+-- (md5 103f581a16fb5ae132d9fa9e38b5abda, length 6462) and restores the 837 body (md5 b5a02ce2d41829d4254e5bb5ffc9d3ac, length 5315).
 --
--- Returns are money history. This REFUSES while pos_returns holds any row: dropping
+-- Returns are money history. This REFUSES, deliberately, while pos_returns holds any row: dropping
 -- the ledger would make every shift's expected cash that included returns wrong, and
 -- the cash already handed back would have no record. Reverse or export those rows by
 -- hand first, then roll back. After it, the till has no return path and the shift
@@ -16,7 +16,7 @@ DECLARE
 BEGIN
   SELECT prosrc INTO v_src FROM pg_proc
    WHERE oid = to_regprocedure('public.cashier_daily_close(uuid,uuid,numeric,uuid,text,numeric)');
-  ASSERT v_src IS NOT NULL AND md5(v_src) = 'e344d33c91cfa27dfd4d4336649601ac' AND length(v_src) = 6043,
+  ASSERT v_src IS NOT NULL AND md5(v_src) = '103f581a16fb5ae132d9fa9e38b5abda' AND length(v_src) = 6462,
     '856 rollback: cashier_daily_close is not the 856 body';
   ASSERT to_regclass('public.pos_returns') IS NOT NULL, '856 rollback: pos_returns is missing';
   ASSERT (SELECT count(*) FROM public.pos_returns) = 0,

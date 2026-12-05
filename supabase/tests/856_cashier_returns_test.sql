@@ -34,7 +34,7 @@ DECLARE
   s5 uuid := gen_random_uuid();   -- prior-day sale in a closed shift
   r jsonb; r2 jsonb; v_id uuid; v_n int; v_n2 int; v_sum numeric; v_x numeric; v_status text; v_err text;
   v_wallet_before int;
-  v_items jsonb; v_tot numeric; v_cashs numeric; v_debts numeric; v_others numeric; v_k int;
+  v_items jsonb; v_tot numeric; v_cashs numeric; v_debts numeric; v_others numeric; v_k int; v_first uuid; v_first_cash numeric; v_first_debt numeric; v_first_total numeric; v_first_other numeric; v_cash_before numeric;
 BEGIN
   INSERT INTO auth.users(id, email) VALUES (own, 'z856.owner@example.invalid'), (oth, 'z856.other@example.invalid');
   INSERT INTO public.merchants(id, name, owner_user_id, type, status) VALUES (mer, 'z856-shop', own, 'food', 'active');
@@ -86,6 +86,7 @@ BEGIN
   r := public.cashier_return_sale(mer, 's1-op',
     '[{"line_index":0,"qty":1},{"line_index":1,"qty":1},{"line_index":2,"qty":1}]'::jsonb, 'visit 1', gen_random_uuid());
   ASSERT (r->>'ok')::boolean, '856 A: visit 1 refused: ' || r::text;
+  v_first := (r->>'return_id')::uuid; v_first_cash := (r->>'refund_cash')::numeric; v_first_debt := (r->>'refund_debt')::numeric;
   ASSERT (r->>'total_refund')::numeric > 0, '856 A: visit 1 refunded nothing';
   ASSERT (r->>'refund_cash')::numeric + (r->>'refund_debt')::numeric + (r->>'refund_other')::numeric = (r->>'total_refund')::numeric,
     '856 A: visit 1 split does not sum to the refund';
@@ -191,11 +192,31 @@ BEGIN
   -- I: no wallet money
   ASSERT (SELECT count(*) FROM public.wallet_transactions) = v_wallet_before, '856 I: a till return must not write wallet transactions';
 
+  -- D (split): undoing a visit of the debt sale reverses the SAME split: cash back into the
+  -- drawer, debt re-charged, other unwound, as its own negative row.
+  SELECT total_refund, refund_other INTO v_first_total, v_first_other FROM public.pos_returns WHERE id = v_first;
+  ASSERT v_first_debt > 0 AND v_first_cash > 0, '856 D: the first visit must have a cash and a debt part for this test';
+  SELECT COALESCE(sum(refund_cash),0) INTO v_cash_before FROM public.pos_returns WHERE shift_id = shf;
+  r := public.cashier_return_undo(mer, v_first, gen_random_uuid());
+  ASSERT (r->>'ok')::boolean, '856 D: undo of a debt visit refused: ' || r::text;
+  ASSERT (r->>'refund_cash')::numeric = -v_first_cash AND (r->>'refund_debt')::numeric = -v_first_debt
+     AND (r->>'refund_other')::numeric = -v_first_other AND (r->>'total_refund')::numeric = -v_first_total,
+    '856 D: undo must negate cash, debt and other as the return made them: ' || r::text;
+  ASSERT (SELECT COALESCE(sum(refund_cash),0) FROM public.pos_returns WHERE shift_id = shf) = v_cash_before - v_first_cash,
+    '856 D: the drawer must get the undone cash back (shift cash returned drops by it)';
+  ASSERT (SELECT COALESCE(sum(CASE kind WHEN 'charge' THEN amount WHEN 'reversal' THEN -amount END),0)
+            FROM public.pos_debt_ledger WHERE sale_id = s1) = v_first_debt,
+    '856 D: undo must re-charge exactly the debt the return took off';
+  ASSERT (SELECT status FROM public.platform_commissions WHERE reference_type='pos_sale' AND reference_id = s1) = 'computed',
+    '856 D: undoing part of a fully returned sale must reopen its commission';
+
   -- G: close. Returns' cash in shf: s1 20.00 + s2 20 + s3 50 + s5 10 = 100.00 (s1's cash 20 + s2 20 returned of cash sold ...)
   SELECT COALESCE(sum(refund_cash),0) INTO v_x FROM public.pos_returns WHERE shift_id = shf;
   r := public.cashier_daily_close(mer, shf, 0);
   ASSERT (r->>'ok')::boolean, '856 G: close refused: ' || r::text;
   ASSERT (r->>'returns_cash')::numeric = v_x, '856 G: the close must report the returned cash';
+  ASSERT (r->>'returns_cash_out')::numeric - (r->>'returns_cash_undone')::numeric = v_x
+     AND (r->>'returns_cash_undone')::numeric = v_first_cash + 10, '856 G: the close must show both directions (this visit plus the 10.00 undone on s2)';
   ASSERT (r->>'expected_cash')::numeric = 100 + (SELECT COALESCE(sum(p.amount),0) FROM public.pos_sale_payments p JOIN public.pos_sales s ON s.id=p.sale_id
         WHERE s.shift_id = shf AND s.status='completed' AND p.method='cash')
         + (SELECT COALESCE(sum(s.total_amount),0) FROM public.pos_sales s WHERE s.shift_id = shf AND s.status='completed' AND s.payment_method='cash'

@@ -36,6 +36,15 @@
 -- not queued: this is an online call whose answer the till shows before cash is
 -- handed back.
 --
+-- Rollback is deliberately blocked while pos_returns holds any row (see the rollback
+-- file). A ledger of cash already handed back is the only record of it; dropping it is
+-- not a rollback, it is a loss of that record.
+--
+-- Undo mirrors the whole split, not only the debt: the undo row carries the negated
+-- refund_cash, refund_debt and refund_other. The drawer gets the cash back (the shift
+-- sums both rows), the debt is re-charged, and the close shows both directions
+-- (returns_cash_out, returns_cash_undone) next to the net.
+--
 -- cashier_daily_close now subtracts the cash returned in the shift from
 -- expected_cash and records returns_cash / returns_total in totals. Its pre-image is
 -- the 837 body (md5 b5a02ce2d41829d4254e5bb5ffc9d3ac, length 5315), so 856 applies after 837.
@@ -213,6 +222,11 @@ DECLARE
   v_lines jsonb;
   v_hist jsonb;
 BEGIN
+  -- STAFF ARE NOT WIRED INTO THE TILL YET (the staff sign-in / switch-staff UI and the
+  -- device-registered sale path are not shipped). This refusal is that gap, not a
+  -- permissions defect. Do NOT open it to a staff role to "fix" it: a return moves cash
+  -- out of the drawer, and it must stay owner-only until staff identities, devices and a
+  -- can_return permission exist end to end.
   IF auth.uid() IS NULL OR NOT public._is_merchant_owner_only(p_merchant_id) THEN
     RAISE EXCEPTION 'Not authorized';
   END IF;
@@ -274,6 +288,11 @@ DECLARE
   v_cstat text; v_flag boolean := false; v_comm numeric; v_msg text; v_pc_rate numeric;
   v_remaining jsonb;
 BEGIN
+  -- STAFF ARE NOT WIRED INTO THE TILL YET (the staff sign-in / switch-staff UI and the
+  -- device-registered sale path are not shipped). This refusal is that gap, not a
+  -- permissions defect. Do NOT open it to a staff role to "fix" it: a return moves cash
+  -- out of the drawer, and it must stay owner-only until staff identities, devices and a
+  -- can_return permission exist end to end.
   IF v_uid IS NULL OR NOT public._is_merchant_owner_only(p_merchant_id) THEN
     RAISE EXCEPTION 'Not authorized';
   END IF;
@@ -450,6 +469,11 @@ DECLARE
   v_line record;
   v_rbefore numeric; v_rafter numeric;
 BEGIN
+  -- STAFF ARE NOT WIRED INTO THE TILL YET (the staff sign-in / switch-staff UI and the
+  -- device-registered sale path are not shipped). This refusal is that gap, not a
+  -- permissions defect. Do NOT open it to a staff role to "fix" it: a return moves cash
+  -- out of the drawer, and it must stay owner-only until staff identities, devices and a
+  -- can_return permission exist end to end.
   IF v_uid IS NULL OR NOT public._is_merchant_owner_only(p_merchant_id) THEN
     RAISE EXCEPTION 'Not authorized';
   END IF;
@@ -520,6 +544,11 @@ CREATE FUNCTION public.cashier_returns_list(p_merchant_id uuid, p_limit int DEFA
  LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_temp'
 AS $function$
 BEGIN
+  -- STAFF ARE NOT WIRED INTO THE TILL YET (the staff sign-in / switch-staff UI and the
+  -- device-registered sale path are not shipped). This refusal is that gap, not a
+  -- permissions defect. Do NOT open it to a staff role to "fix" it: a return moves cash
+  -- out of the drawer, and it must stay owner-only until staff identities, devices and a
+  -- can_return permission exist end to end.
   IF auth.uid() IS NULL OR NOT public._is_merchant_owner_only(p_merchant_id) THEN
     RAISE EXCEPTION 'Not authorized';
   END IF;
@@ -550,7 +579,7 @@ DECLARE
   v_uid uuid := auth.uid();
   v_shift record;
   v_cash numeric; v_sales numeric; v_count integer;
-  v_ret_cash numeric; v_ret_total numeric;   -- 856: money handed back for returns taken in this shift
+  v_ret_cash numeric; v_ret_total numeric; v_ret_out numeric; v_ret_back numeric;   -- 856: money handed back for returns taken in this shift
   v_q integer; v_q_list jsonb;   -- 631: quarantined ops in this shift
   a public.cashier_actor_t;   -- 631
   v_float_was numeric;   -- 837: the opening float the server held before this close corrected it
@@ -600,7 +629,10 @@ BEGIN
   -- 856: returns taken in this shift hand cash back out of the drawer. An undone
   -- return is its own negative row, so the sum nets to zero for it. A return of an
   -- earlier day's sale counts here, in the shift that paid it out, not in the sale's.
-  SELECT COALESCE(sum(r.refund_cash), 0), COALESCE(sum(r.total_refund), 0) INTO v_ret_cash, v_ret_total
+  SELECT COALESCE(sum(r.refund_cash), 0), COALESCE(sum(r.total_refund), 0),
+         COALESCE(sum(r.refund_cash) FILTER (WHERE r.kind = 'return'), 0),
+         COALESCE(-sum(r.refund_cash) FILTER (WHERE r.kind = 'return_undo'), 0)
+    INTO v_ret_cash, v_ret_total, v_ret_out, v_ret_back
     FROM public.pos_returns r WHERE r.shift_id = p_shift_id;
   -- 631: the quarantined line. A shift that accepted work the actor was not
   -- permitted to do must say so on the close, not only in the audit log.
@@ -639,12 +671,14 @@ BEGIN
          expected_cash = v_shift.opening_float + v_cash - v_ret_cash,
          totals = jsonb_build_object('sales_total', v_sales, 'sale_count', v_count,
                                      'cash_in', v_cash, 'returns_cash', v_ret_cash, 'returns_total', v_ret_total,
+                                     'returns_cash_out', v_ret_out, 'returns_cash_undone', v_ret_back,
                                      'opening_float', v_shift.opening_float,
                                      'opening_float_corrected_from', v_float_was,
                                      'quarantined_count', v_q, 'quarantined', v_q_list)
    WHERE id = p_shift_id;
   RETURN jsonb_build_object('ok', true, 'expected_cash', v_shift.opening_float + v_cash - v_ret_cash,
                             'returns_cash', v_ret_cash, 'returns_total', v_ret_total,
+                            'returns_cash_out', v_ret_out, 'returns_cash_undone', v_ret_back,
                             'sales_total', v_sales, 'sale_count', v_count,
                             'quarantined_count', v_q, 'quarantined', v_q_list);
 END;
@@ -668,7 +702,7 @@ DECLARE
 BEGIN
   SELECT prosrc INTO v_src FROM pg_proc
    WHERE oid = to_regprocedure('public.cashier_daily_close(uuid,uuid,numeric,uuid,text,numeric)');
-  ASSERT md5(v_src) = 'e344d33c91cfa27dfd4d4336649601ac' AND length(v_src) = 6043, '856 post: cashier_daily_close body';
+  ASSERT md5(v_src) = '103f581a16fb5ae132d9fa9e38b5abda' AND length(v_src) = 6462, '856 post: cashier_daily_close body';
   ASSERT NOT has_function_privilege('anon', 'public.cashier_return_sale(uuid,text,jsonb,text,uuid)', 'EXECUTE'),
     '856 post: anon can return sales';
   ASSERT has_function_privilege('authenticated', 'public.cashier_return_sale(uuid,text,jsonb,text,uuid)', 'EXECUTE'),

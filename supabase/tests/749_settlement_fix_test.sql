@@ -35,7 +35,7 @@
 --   * NO shop-QR cases (dropped in v10). NO merchants.remittance_window_hours
 --     case (the column was never added; §4a fixed 3h platform constant).
 BEGIN;
-SELECT plan(40);
+SELECT plan(41);
 SELECT lives_ok($setup$
 DO $do$
 DECLARE
@@ -1870,6 +1870,110 @@ DELETE FROM public.delivery_batches WHERE id=v_batch;
 
 END $do$;
 $s16$, '749 §4s — trip-start penalty: delivery confirmed with NO trip-start scan');
+-- ══════════ §4s2 — the penalty follows the delivery, not the code entry
+--   complete_delivery (dropoff code) and complete_delivery_no_code (photo +
+--   reason) close the ride without ever calling captain_confirm_delivery_code.
+--   Inline in that RPC, the photo route was a free bypass: never scan, always
+--   close with a photo. Both routes now charge the same 10 EGP, once per
+--   order, and a later code confirmation must not charge a second time.
+SELECT lives_ok($s16b$
+DO $do$
+DECLARE
+  c uuid := (SELECT v FROM _749_fx WHERE k = 'c');
+  mu uuid := (SELECT v FROM _749_fx WHERE k = 'mu');
+  du uuid := (SELECT v FROM _749_fx WHERE k = 'du');
+  m1 uuid := (SELECT v FROM _749_fx WHERE k = 'm1');
+  d1 uuid := (SELECT v FROM _749_fx WHERE k = 'd1');
+  o uuid; o2 uuid; r uuid; r2 uuid;
+  v jsonb; v_batch uuid; v_code text; v_photo text; v_photo2 text;
+BEGIN
+  v_batch := gen_random_uuid();
+  INSERT INTO public.delivery_batches(id,merchant_id,driver_id,status)
+  VALUES (v_batch,m1,d1,'assigned');
+  -- (a) photo route, no trip-start scan: the captain must pay
+  o := gen_random_uuid();
+  INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,
+    payment_method,subtotal,delivery_fee,total_amount,batch_id)
+  VALUES (o,c,m1,d1,'delivering','pending','cash',100,15,115,v_batch);
+  r := gen_random_uuid();
+  INSERT INTO public.rides(id,rider_id,driver_id,order_id,service_type,ride_type,status,
+    payment_status,payment_method,fare,pickup_latitude,pickup_longitude,
+    dropoff_latitude,dropoff_longitude)
+  VALUES (r,c,d1,o,'food_delivery','motorcycle','inTrip','pending','cash',15,0,0,0.001,0.001);
+  v_photo := r::text || '/' || du::text || '/proof.jpg';
+  INSERT INTO storage.objects(bucket_id,name,owner) VALUES ('delivery-proofs', v_photo, du);
+  PERFORM set_config('request.jwt.claim.sub',du::text,true);
+  PERFORM set_config('role','authenticated',true);
+  v := public.complete_delivery_no_code(r, d1, v_photo, 'customer unavailable');
+  PERFORM set_config('role','none',true);
+  IF v->>'success' IS DISTINCT FROM 'true' THEN
+    RAISE EXCEPTION '§4s2: photo completion failed: %', v::text;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.driver_commission_ledger
+    WHERE driver_id=d1 AND kind='trip_start_no_scan_penalty' AND amount=-10 AND order_id=o) THEN
+    RAISE EXCEPTION '§4s2: the photo route must charge the same no-scan penalty as the code route';
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.merchant_commission_ledger
+    WHERE merchant_id=m1 AND amount=-10 AND order_id=o) THEN
+    RAISE EXCEPTION '§4s2: the photo route must not charge the merchant';
+  END IF;
+  -- the same delivery, later confirmed by code: still exactly one charge
+  SELECT code INTO v_code FROM public.delivery_handoff_challenges
+    WHERE ride_id=r AND stage='dropoff';
+  UPDATE public.orders SET delivery_code=v_code WHERE id=o;
+  PERFORM set_config('request.jwt.claim.sub',du::text,true);
+  PERFORM set_config('role','authenticated',true);
+  v := public.captain_confirm_delivery_code(o, v_code);
+  PERFORM set_config('role','none',true);
+  IF v->>'ok' <> 'true' THEN
+    RAISE EXCEPTION '§4s2: code confirmation after the photo route failed: %', v::text;
+  END IF;
+  IF (SELECT count(*) FROM public.driver_commission_ledger
+    WHERE driver_id=d1 AND kind='trip_start_no_scan_penalty' AND order_id=o) <> 1 THEN
+    RAISE EXCEPTION '§4s2: two routes to one delivery must charge the penalty once';
+  END IF;
+  -- (b) photo route WITH a trip-start scan: nothing charged
+  PERFORM set_config('request.jwt.claim.sub',mu::text,true);
+  PERFORM set_config('role','authenticated',true);
+  v := public.merchant_create_trip_token(v_batch);
+  PERFORM set_config('role','none',true);
+  IF NOT coalesce((v->>'ok')::boolean,false) THEN
+    RAISE EXCEPTION '§4s2: merchant_create_trip_token must succeed, got %', v::text;
+  END IF;
+  UPDATE public.merchant_trip_tokens SET used_at=now() WHERE batch_id=v_batch;
+  o2 := gen_random_uuid();
+  INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,
+    payment_method,subtotal,delivery_fee,total_amount,batch_id)
+  VALUES (o2,c,m1,d1,'delivering','pending','cash',100,15,115,v_batch);
+  r2 := gen_random_uuid();
+  INSERT INTO public.rides(id,rider_id,driver_id,order_id,service_type,ride_type,status,
+    payment_status,payment_method,fare,pickup_latitude,pickup_longitude,
+    dropoff_latitude,dropoff_longitude)
+  VALUES (r2,c,d1,o2,'food_delivery','motorcycle','inTrip','pending','cash',15,0,0,0.001,0.001);
+  v_photo2 := r2::text || '/' || du::text || '/proof.jpg';
+  INSERT INTO storage.objects(bucket_id,name,owner) VALUES ('delivery-proofs', v_photo2, du);
+  PERFORM set_config('request.jwt.claim.sub',du::text,true);
+  PERFORM set_config('role','authenticated',true);
+  v := public.complete_delivery_no_code(r2, d1, v_photo2, 'customer unavailable');
+  PERFORM set_config('role','none',true);
+  IF v->>'success' IS DISTINCT FROM 'true' THEN
+    RAISE EXCEPTION '§4s2: photo completion with a scan failed: %', v->>'reason';
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.driver_commission_ledger
+    WHERE driver_id=d1 AND kind='trip_start_no_scan_penalty' AND order_id=o2) THEN
+    RAISE EXCEPTION '§4s2: a scanned trip must not charge the penalty on the photo route';
+  END IF;
+  DELETE FROM public.rides WHERE id IN (r,r2);
+  DELETE FROM public.orders WHERE id IN (o,o2);
+  BEGIN
+    DELETE FROM storage.objects WHERE bucket_id='delivery-proofs' AND name IN (v_photo,v_photo2);
+  EXCEPTION WHEN OTHERS THEN NULL; -- the proof bucket may refuse deletes; harmless here
+  END;
+  DELETE FROM public.merchant_trip_tokens WHERE batch_id=v_batch;
+  DELETE FROM public.delivery_batches WHERE id=v_batch;
+END $do$;
+$s16b$, '749 §4s2 — the no-scan penalty follows the delivery: the photo route pays it too');
+
 SELECT lives_ok($s17$
 DO $do$
 DECLARE

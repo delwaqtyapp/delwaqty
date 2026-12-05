@@ -2811,6 +2811,66 @@ BEGIN
 END;
 $function$;
 
+-- ── The no-scan penalty, in one place, reachable from every route ─────────
+-- The captain scans the trip-start token before he leaves the shop. If the
+-- batch has no used token, 10 EGP comes off HIS wallet, once per order; the
+-- merchant pays nothing for the captain forgetting (owner decision
+-- 2026-12-05). The merchant's separate exposure for declaring fewer orders
+-- than left his shop is a different mechanism and is not built here.
+--
+-- This is a function, not an inline block in the code-confirmation RPC,
+-- because that RPC is not the only way a delivery closes: complete_delivery
+-- (dropoff code) and complete_delivery_no_code (photo + reason) both close
+-- the ride and record the earnings without passing through it. Inline, the
+-- photo route was a free bypass — never scan, always close with a photo.
+-- Both routes now call this, at the earnings call they both make.
+--
+-- Idempotent by construction: _dwallet_post inserts with
+-- ON CONFLICT (order_id, kind) DO NOTHING and returns NULL when it did not
+-- post, so a second route (or a replayed call) charges nothing and sends no
+-- second notification.
+CREATE OR REPLACE FUNCTION public._749_no_scan_penalty(p_order_id uuid)
+ RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE o public.orders%ROWTYPE; v_scanned boolean; v_new numeric; v_d_user uuid;
+BEGIN
+  IF p_order_id IS NULL THEN RETURN false; END IF;
+  SELECT * INTO o FROM public.orders WHERE id = p_order_id;
+  -- No batch means no trip-start token to miss.
+  IF NOT FOUND OR o.batch_id IS NULL OR o.driver_id IS NULL THEN RETURN false; END IF;
+  v_scanned := EXISTS (SELECT 1 FROM public.merchant_trip_tokens
+                        WHERE batch_id = o.batch_id AND used_at IS NOT NULL);
+  IF v_scanned THEN RETURN false; END IF;
+  v_new := public._dwallet_post(o.driver_id, 'trip_start_no_scan_penalty', -10, p_order_id,
+    'trip_start_no_scan_penalty — no trip-start QR scan', NULL);
+  IF v_new IS NULL THEN RETURN false; END IF;  -- already charged for this order
+  SELECT user_id INTO v_d_user FROM public.drivers WHERE id = o.driver_id;
+  IF v_d_user IS NOT NULL THEN
+  INSERT INTO public.notifications (user_id, title, body, type, data, priority, send_push)
+  VALUES (v_d_user, 'تم خصم 10 جنيه — ما مسحتش QR بدء الرحلة',
+          'تم خصم 10 جنيه من محفظتك عشان ما مسحتش QR بدء الرحلة قبل ما تتحرك.', 'trip_start_penalty',
+          jsonb_build_object('order_id', p_order_id), 'normal', true);
+  END IF;
+  RETURN true;
+END;
+$function$;
+REVOKE ALL ON FUNCTION public._749_no_scan_penalty(uuid) FROM PUBLIC, anon, authenticated;
+
+-- The ride completion routes carry a ride id, not an order id.
+CREATE OR REPLACE FUNCTION public._749_no_scan_penalty_for_ride(p_ride_id uuid)
+ RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE v_order uuid;
+BEGIN
+  IF p_ride_id IS NULL THEN RETURN false; END IF;
+  SELECT order_id INTO v_order FROM public.rides WHERE id = p_ride_id;
+  RETURN public._749_no_scan_penalty(v_order);
+END;
+$function$;
+REVOKE ALL ON FUNCTION public._749_no_scan_penalty_for_ride(uuid) FROM PUBLIC, anon, authenticated;
+
 -- ── §4t: customer delivery code + 10 EGP no-scan penalty + refusal ────────
 -- The customer gives the 6-digit code (or shows a QR); the captain enters /
 -- scans it to confirm delivery. Consumed on first use — never works twice.
@@ -2844,17 +2904,52 @@ BEGIN
     v_scanned := EXISTS (SELECT 1 FROM public.merchant_trip_tokens
                           WHERE batch_id = o.batch_id AND used_at IS NOT NULL);
   END IF;
+  -- The charge itself lives in _749_no_scan_penalty, shared with the two ride
+  -- completion routes: confirming the code is not the only way a delivery
+  -- closes, and the photo route never reaches this function. penalty_applied
+  -- keeps its meaning — a penalty is due for this order — whether or not this
+  -- call was the one that charged it.
   IF o.batch_id IS NOT NULL AND NOT v_scanned THEN
-    PERFORM public._dwallet_post(v_d, 'trip_start_no_scan_penalty', -10, p_order_id,
-      'trip_start_no_scan_penalty — no trip-start QR scan', NULL);
-    INSERT INTO public.notifications (user_id, title, body, type, data, priority, send_push)
-    VALUES (v_d_user, 'تم خصم 10 جنيه — ما مسحتش QR بدء الرحلة',
-            'تم خصم 10 جنيه من محفظتك عشان ما مسحتش QR بدء الرحلة قبل ما تتحرك.', 'trip_start_penalty',
-            jsonb_build_object('order_id', p_order_id), 'normal', true);
+    PERFORM public._749_no_scan_penalty(p_order_id);
   END IF;
   RETURN jsonb_build_object('ok', true, 'penalty_applied', (o.batch_id IS NOT NULL AND NOT v_scanned));
 END;
 $function$;
+-- ── The two ride completion routes must charge the same penalty ────────────
+-- complete_delivery (dropoff code) and complete_delivery_no_code (photo +
+-- reason) both end with the earnings call below and neither touches
+-- captain_confirm_delivery_code. Patched at that call, which each makes
+-- exactly once, so the penalty follows the delivery whichever way the captain
+-- closed it — the photo route is no longer a free bypass.
+DO $nopenalty$
+DECLARE
+  v_def text;
+  v_marker constant text := $q$749: the no-scan penalty follows the delivery$q$;
+  v_a constant text := $q$PERFORM public._record_delivery_earnings(p_ride_id);$q$;
+  v_r constant text := $q$PERFORM public._record_delivery_earnings(p_ride_id);
+  -- 749: the no-scan penalty follows the delivery, not the code entry: a
+  -- captain who closes with a photo pays it too (see _749_no_scan_penalty).
+  PERFORM public._749_no_scan_penalty_for_ride(p_ride_id);$q$;
+  v_sig text;
+BEGIN
+  IF to_regprocedure('public._749_no_scan_penalty_for_ride(uuid)') IS NULL THEN
+    RAISE EXCEPTION '749: _749_no_scan_penalty_for_ride is missing';
+  END IF;
+  FOREACH v_sig IN ARRAY ARRAY['public.complete_delivery(uuid,uuid,text,numeric,text)',
+                               'public.complete_delivery_no_code(uuid,uuid,text,text,numeric)'] LOOP
+    v_def := pg_get_functiondef(v_sig::regprocedure);
+    IF position(v_marker in v_def) = 0 THEN
+      IF (length(v_def) - length(replace(v_def, v_a, ''))) / length(v_a) <> 1 THEN
+        RAISE EXCEPTION '749: no-scan penalty anchor not found exactly once in % (body drifted)', v_sig;
+      END IF;
+      EXECUTE replace(v_def, v_a, v_r);
+    END IF;
+    IF position(v_marker in pg_get_functiondef(v_sig::regprocedure)) = 0 THEN
+      RAISE EXCEPTION '749 postcheck: % does not charge the no-scan penalty', v_sig;
+    END IF;
+  END LOOP;
+END
+$nopenalty$;
 
 -- Customer refusal of an open order (§4t): the captain's fault (he accepted
 -- it without checking) — UNLESS the merchant takes it back with no problem,
@@ -3783,6 +3878,12 @@ BEGIN
   END IF;
   IF to_regprocedure('public._749_trip_token_ok(uuid,text)') IS NULL THEN
     RAISE EXCEPTION '749 postcheck: _749_trip_token_ok missing';
+  END IF;
+  IF to_regprocedure('public._749_no_scan_penalty(uuid)') IS NULL THEN
+    RAISE EXCEPTION '749 postcheck: _749_no_scan_penalty missing';
+  END IF;
+  IF to_regprocedure('public._749_no_scan_penalty_for_ride(uuid)') IS NULL THEN
+    RAISE EXCEPTION '749 postcheck: _749_no_scan_penalty_for_ride missing';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'ab_order_driver_insurance_reserve') THEN
     RAISE EXCEPTION '749 postcheck: ab_order_driver_insurance_reserve trigger missing';

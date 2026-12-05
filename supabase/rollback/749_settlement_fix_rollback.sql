@@ -196,6 +196,8 @@ DECLARE
     'captain_confirm_trip_start',
     'admin_settle_customer_refusal',
     '_749_trip_token_ok',
+    '_749_no_scan_penalty',
+    '_749_no_scan_penalty_for_ride',
     -- Merchant insurance (§4u)
     'merchant_insurance_topup_request',
     'owner_review_merchant_insurance_topup',
@@ -780,6 +782,44 @@ END
 $rollback$;
 
 -- ============================================================
+-- Section 4f — strip the no-scan penalty from the ride completion routes
+-- ============================================================
+-- 749 patched complete_delivery and complete_delivery_no_code so the no-scan
+-- penalty follows the delivery, not only the code entry: without it the photo
+-- route (complete_delivery_no_code) closed a batched delivery and paid the
+-- captain the same as one who scanned. The rollback removes the two added
+-- lines from each body. The helpers _749_no_scan_penalty and
+-- _749_no_scan_penalty_for_ride are dropped in section 3, together with
+-- captain_confirm_delivery_code, their other caller.
+
+DO $rollback$
+DECLARE
+  v_def text;
+  v_sig text;
+  v_pen constant text := $q$
+  -- 749: the no-scan penalty follows the delivery, not the code entry: a
+  -- captain who closes with a photo pays it too (see _749_no_scan_penalty).
+  PERFORM public._749_no_scan_penalty_for_ride(p_ride_id);$q$;
+BEGIN
+  FOREACH v_sig IN ARRAY ARRAY['public.complete_delivery(uuid,uuid,text,numeric,text)',
+                               'public.complete_delivery_no_code(uuid,uuid,text,text,numeric)'] LOOP
+    v_def := pg_get_functiondef(v_sig::regprocedure);
+    IF position(v_pen in v_def) = 0 THEN
+      RAISE NOTICE '749 rollback: % already reverted (penalty call absent)', v_sig;
+      CONTINUE;
+    END IF;
+    IF (length(v_def) - length(replace(v_def, v_pen, ''))) / length(v_pen) <> 1 THEN
+      RAISE EXCEPTION '749 rollback aborted: penalty call in % not found exactly once', v_sig;
+    END IF;
+    EXECUTE replace(v_def, v_pen, '');
+    IF position('_749_no_scan_penalty' in pg_get_functiondef(v_sig::regprocedure)) > 0 THEN
+      RAISE EXCEPTION '749 rollback postcheck failed: penalty call still present in %', v_sig;
+    END IF;
+  END LOOP;
+END
+$rollback$;
+
+-- ============================================================
 -- Section 5 — postcheck: no 749 object may remain
 -- ============================================================
 
@@ -828,7 +868,9 @@ BEGIN
       'admin_review_driver_insurance_withdraw',
       'driver_request_remittance_extension', 'driver_record_tip',
       'merchant_create_trip_token', 'captain_confirm_trip_start',
-      'admin_settle_customer_refusal', '_749_trip_token_ok', 'merchant_insurance_topup_request',
+      'admin_settle_customer_refusal', '_749_trip_token_ok',
+      '_749_no_scan_penalty', '_749_no_scan_penalty_for_ride',
+      'merchant_insurance_topup_request',
       'owner_review_merchant_insurance_topup',
       'admin_review_merchant_insurance_withdraw',
       'admin_settle_customer_refund_from_merchant_insurance',

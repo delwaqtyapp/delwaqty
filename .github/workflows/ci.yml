@@ -172,7 +172,21 @@ jobs:
         with:
           version: 3.2.0
       - name: Start local database
-        run: supabase db start
+        run: |
+          # The runner sometimes hands us a host with 54322 already bound, which fails the container
+          # start before any test runs. Retry the START only, never the tests, and print who holds
+          # the ports so the cause can be found. Fails after 3 failed starts.
+          echo "listeners on 54320-54323 before start:"
+          ss -ltnp 2>/dev/null | grep -E ':5432[0-3]( |$)' || echo none
+          started=0
+          for attempt in 1 2 3; do
+            if supabase db start; then started=1; break; fi
+            echo "supabase db start failed (attempt $attempt of 3)"
+            ss -ltnp 2>/dev/null | grep -E ':5432[0-3]( |$)' || echo 'no listener on 54320-54323'
+            supabase stop --no-backup || true
+            sleep 5
+          done
+          [ "$started" = 1 ]
       - name: Install pgTAP and test helpers
         run: >-
           psql "postgresql://postgres:postgres@localhost:54322/postgres"
@@ -226,6 +240,7 @@ jobs:
             supabase/tests/532_direct_client_reads_test.sql
             supabase/tests/admin_lockdown_534_regression.sql
             supabase/tests/work_request_inbox_555_regression.sql
+            supabase/tests/874_work_request_region_fail_closed_test.sql
             supabase/tests/user_roles_554_regression.sql
             supabase/tests/589_cashier_money_owner_only_and_rides_admin_select_test.sql
             supabase/tests/587_sweep_grants_and_review_view_test.sql
@@ -365,6 +380,9 @@ jobs:
             supabase/tests/830_settlement_sweep_exclude_merchant_owed_test.sql
             supabase/tests/837_shift_float_correction_test.sql
             supabase/tests/849_captain_customer_refused_test.sql
+            supabase/tests/853_platform_switches_and_insurance_complete_test.sql
+            supabase/tests/872_id_card_approval_grants_badge_test.sql
+            supabase/tests/873_id_verification_customer_only_test.sql
             supabase/tests/856_cashier_returns_test.sql
             supabase/tests/860_admin_region_assignments_scope_default_test.sql
             supabase/tests/879_driver_obligations_code_hidden_test.sql
@@ -373,6 +391,8 @@ jobs:
             supabase/tests/749_handoff_charge_test.sql
             supabase/tests/803_exec_grant_and_write_gates_test.sql
             supabase/tests/854_captain_open_obligations_test.sql
+            supabase/tests/861_driver_block_reason_test.sql
+            supabase/tests/851_wallet_accounting_test.sql
           )
           args=()
           for f in "${files[@]}"; do

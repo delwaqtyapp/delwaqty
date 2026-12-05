@@ -22847,6 +22847,870 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Could not record the refusal. Try again.'**
   String get customerRefusedFailed;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Insurance is stopped right now.'**
+  String get insInsuranceIsStoppedRightNow;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'The amount is not valid.'**
+  String get insTheAmountIsNotValid;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Add the transfer screenshot first.'**
+  String get insAddTheTransferScreenshotFirst;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'The transfer image was not accepted. Upload it again.'**
+  String get insTheTransferImageWasNot;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'The amount is below the minimum insurance.'**
+  String get insTheAmountIsBelowThe;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'You have too many top-up requests still under review. Wait until they finish.'**
+  String get insYouHaveTooManyTop;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'There is no free balance to settle.'**
+  String get insThereIsNoFreeBalance;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'You already have a settlement request under review.'**
+  String get insYouAlreadyHaveASettlement;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Enter the account number the money should go to.'**
+  String get insEnterTheAccountNumberThe;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'The time you picked has already passed.'**
+  String get insTheTimeYouPickedHas;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'The half hour for editing is over.'**
+  String get insTheHalfHourForEditing;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'This order has no captain yet.'**
+  String get insThisOrderHasNoCaptain;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'This order is inside a batch. Accept it from the batch screen.'**
+  String get insThisOrderIsInsideA;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'This account is not a merchant.'**
+  String get insNotAMerchant;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'This account is not a captain.'**
+  String get insNotACaptain;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'The order changed. Refresh the screen.'**
+  String get insTheOrderChangedRefreshThe;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Something went wrong. Try again.'**
+  String get insSomethingWentWrongTryAgain;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Captain'**
+  String get insCaptain;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Merchant'**
+  String get insMerchant;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Cancel'**
+  String get insCancel;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Confirm'**
+  String get insConfirm;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Insurance management'**
+  String get insInsuranceManagement;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Try again'**
+  String get insTryAgain;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Insurance is on'**
+  String get insInsuranceIsOn;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Insurance is stopped (balances can still be withdrawn through settlement)'**
+  String get insStoppedBalancesStillOut;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Captains\' money: {p1} EGP · Merchants\' money: {p2} EGP'**
+  String insCaptainsMoneyEgpMerchantsMoney(String p1, String p2);
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Top-up requests'**
+  String get insTopUpRequests;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Only the owner can approve top-ups.'**
+  String get insOnlyTheOwnerCanApprove;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'{p1}: {p2} · {p3} EGP'**
+  String insPartyLine(String p1, String p2, String p3);
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Reference number: {p1}'**
+  String insReferenceNumber(String p1);
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Top-up approved.'**
+  String get insTopUpApproved;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Reject top-up'**
+  String get insRejectTopUp;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Reason'**
+  String get insReason;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Top-up rejected.'**
+  String get insTopUpRejected;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Settlement requests'**
+  String get insSettlementRequests;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Account: {p1}\nRequested time: {p2}'**
+  String insAccountRequestedTime(String p1, String p2);
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Approve settlement'**
+  String get insApproveSettlement;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Transfer time (for example: today after the afternoon prayer)'**
+  String get insTransferTimeForExampleToday;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Settlement approved.'**
+  String get insSettlementApproved;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Postpone settlement'**
+  String get insPostponeSettlement;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Reason for postponing'**
+  String get insReasonForPostponing;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Settlement postponed.'**
+  String get insSettlementPostponed;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Transfers waiting'**
+  String get insTransfersWaiting;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Account: {p1}\nPromised time: {p2}'**
+  String insAccountPromisedTime(String p1, String p2);
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Transfer recorded.'**
+  String get insTransferRecorded;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Reject transfer'**
+  String get insRejectTransfer;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Transfer rejected.'**
+  String get insTransferRejected;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Orders without full cover (14 days)'**
+  String get insOrdersWithoutFullCover14;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'{p1} orders · short by {p2} EGP'**
+  String insOrdersShortByEgp(String p1, String p2);
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Captain insurance'**
+  String get insCaptainInsurance;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Shop insurance'**
+  String get insShopInsurance;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Insurance'**
+  String get insInsurance;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Balance {p1} EGP'**
+  String insBalanceEgp(String p1);
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Stopped. Your balance is {p1} EGP and you can withdraw it'**
+  String insStoppedYourBalanceIsEgp(String p1);
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'{p1} EGP'**
+  String insMoneyEgp(String p1);
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Top-up'**
+  String get insTopUp;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Withdrawal'**
+  String get insWithdrawal;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Held for an order'**
+  String get insHeldForAnOrder;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Hold released'**
+  String get insHoldReleased;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Guarantee paid to the merchant'**
+  String get insGuaranteePaidToTheMerchant;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Refund to a customer'**
+  String get insRefundToACustomer;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Settlement'**
+  String get insSettlement;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Under review'**
+  String get insUnderReview;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Approved'**
+  String get insApproved;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Rejected'**
+  String get insRejected;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Transferred'**
+  String get insTransferred;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Postponed'**
+  String get insPostponed;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a valid amount.'**
+  String get insEnterAValidAmount;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Attach the transfer image first.'**
+  String get insAttachTheTransferImageFirst;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'The top-up request was sent. After review the balance goes up.'**
+  String get insTheTopUpRequestWas;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Settlement request'**
+  String get insSettlementRequestTitle;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Amount: {p1}'**
+  String insAmountLine(String p1);
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Account number for the transfer'**
+  String get insAccountNumberForTheTransfer;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Now'**
+  String get insNow;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Tomorrow'**
+  String get insTomorrow;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Another day'**
+  String get insAnotherDay;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Continue'**
+  String get insContinue;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Confirm the number'**
+  String get insConfirmTheNumber;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'The money will be sent to exactly this number:\n{p1}\nIs it correct?'**
+  String insTheMoneyWillBeSent(String p1);
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Final confirmation'**
+  String get insFinalConfirmation;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'You are asking to settle {p1}. After the transfer you have a grace period to top up again, otherwise the account stops.'**
+  String insYouAreAskingToSettle(String p1);
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'The settlement request was sent. You can edit the number within half an hour.'**
+  String get insTheSettlementRequestWasSent;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'No'**
+  String get insNo;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Yes'**
+  String get insYes;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Edit account number'**
+  String get insEditAccountNumber;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Save'**
+  String get insSave;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'The number was updated.'**
+  String get insTheNumberWasUpdated;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'This service is not available right now.'**
+  String get insThisServiceIsNotAvailable;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Insurance is stopped right now. Your money is safe and you can request a settlement to withdraw it. There is no top-up or new cover until it runs again.'**
+  String get insStoppedBanner;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Insurance balance'**
+  String get insInsuranceBalance;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Held for active orders: {p1}'**
+  String insHeldForActiveOrders(String p1);
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Free for new orders: {p1}'**
+  String insFreeForNewOrders(String p1);
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Minimum: {p1}'**
+  String insMinimum(String p1);
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Your balance is below the minimum. Top up to take cash orders.'**
+  String get insBelowMinimumCaptain;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Your balance is below the minimum. Top up to keep insurance running.'**
+  String get insBelowMinimumMerchant;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'After the last settlement the top-up grace period passed. Top up to the minimum.'**
+  String get insAfterTheLastSettlementThe;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Top up insurance'**
+  String get insTopUpInsurance;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'InstaPay'**
+  String get insInstapay;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Vodafone Cash'**
+  String get insVodafoneCash;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Send the amount to one of these accounts and upload the transfer screenshot. The balance goes up after the owner reviews it.'**
+  String get insSendTheAmountToOne;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Amount (EGP)'**
+  String get insAmountEgp;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Reference number (optional)'**
+  String get insReferenceNumberOptional;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Add the transfer screenshot'**
+  String get insAddTheTransferScreenshot;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Screenshot added: {p1}'**
+  String insScreenshotAdded(String p1);
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Send the top-up request'**
+  String get insSendTheTopUpRequest;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Withdraw balance'**
+  String get insWithdrawBalance;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'You can request a settlement of your free balance. The owner reviews it and sets the transfer time.'**
+  String get insYouCanRequestASettlement;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Request a settlement'**
+  String get insRequestASettlement;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Settlement request {p1}'**
+  String insSettlementRequestAmount(String p1);
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Edit the number'**
+  String get insEditTheNumber;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Transfers'**
+  String get insTransfers;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Orders delivered to you without full cover'**
+  String get insOrdersDeliveredToYouWithout;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Short by {p1}'**
+  String insShortBy(String p1);
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'From {p1} · {p2}'**
+  String insFromGoodsValue(String p1, String p2);
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Activity'**
+  String get insActivity;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'No activity yet.'**
+  String get insNoActivityYet;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Accepted. The shortfall is on you if the captain delivers less.'**
+  String get insAcceptedTheShortfallIsOn;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'The captain\'s insurance does not cover the whole order'**
+  String get insCaptainCoverIncomplete;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Covers {p1} of {p2} EGP. Short by {p3} EGP.'**
+  String insCoverLine(String p1, String p2, String p3);
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'You accepted this difference.'**
+  String get insYouAcceptedThisDifference;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Accept and carry the difference'**
+  String get insAcceptAndCarryTheDifference;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Turn on {p1}?'**
+  String pswitchTurnOnQuestion(String p1);
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Stop {p1}?'**
+  String pswitchStopQuestion(String p1);
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Reason (required)'**
+  String get pswitchReasonRequired;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Turn on'**
+  String get pswitchTurnOnAction;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Stop'**
+  String get pswitchStopAction;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'{p1} captains hold {p2} EGP'**
+  String pswitchCaptainsHoldEgp(String p1, String p2);
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'{p1} merchants hold {p2} EGP'**
+  String pswitchMerchantsHoldEgp(String p1, String p2);
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'People still hold money inside this service'**
+  String get pswitchPeopleStillHoldMoneyInside;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'{p1}\n\nIf you stop it: their wallet disappears from their app and there is no top-up or new cover. Their money is not touched, and each of them can still open their wallet, request a settlement and withdraw their balance.\n\nContinue stopping it?'**
+  String pswitchIfYouStopItTheir(String p1);
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'No, keep it running'**
+  String get pswitchNoKeepItRunning;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Stop {p1}'**
+  String pswitchStopNamed(String p1);
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'{p1} turned on'**
+  String pswitchTurnedOnDone(String p1);
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'{p1} stopped'**
+  String pswitchStoppedDone(String p1);
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing changed. Try again.'**
+  String get pswitchNothingChangedTryAgain;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Last change: {p1}, {p2}'**
+  String pswitchLastChange(String p1, String p2);
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Platform switches'**
+  String get pswitchPlatformSwitches;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Refresh'**
+  String get pswitchRefresh;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Could not load the switches'**
+  String get pswitchCouldNotLoadTheSwitches;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'On'**
+  String get pswitchOn;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Stopped'**
+  String get pswitchStopped;
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'When on: {p1}'**
+  String pswitchWhenOn(String p1);
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'When stopped: {p1}'**
+  String pswitchWhenStopped(String p1);
+
+  /// Insurance wallets and platform switches
+  ///
+  /// In en, this message translates to:
+  /// **'Money held right now: {p1} EGP in {p2} accounts'**
+  String pswitchMoneyHeldRightNowEgp(String p1, String p2);
 }
 
 class _AppLocalizationsDelegate

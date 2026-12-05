@@ -1504,10 +1504,11 @@ BEGIN
   IF v_take <= 0 THEN
     SELECT d.user_id INTO v_uid FROM public.drivers d WHERE d.id = p_driver;
     IF v_uid IS NOT NULL THEN
-      -- Idempotent per order, the way the commission notice is idempotent per
-      -- ledger row: a replayed consume, or the same order reaching the guard
-      -- twice, writes one notice. It is a transactional row, so it rolls back
-      -- with the money it describes and can never announce a charge that failed.
+      -- Idempotent per order through the table's own once-only mechanism: the
+      -- deterministic idempotency_key below plus ON CONFLICT DO NOTHING, so the
+      -- DATABASE enforces it and a replayed consume writes one notice whatever
+      -- the isolation level. It is a transactional row, so it rolls back with
+      -- the money it describes and cannot announce a charge that failed.
       INSERT INTO public.notifications (user_id, title, body, type, data, priority, send_push, idempotency_key)
       VALUES (v_uid, 'تأمينك مش مغطي المبلغ',
               'تأمينك محجوز لطلبات تانية، فمقدرش يغطي ' || trim(to_char(v_want, 'FM999990.##')) ||
@@ -1540,8 +1541,8 @@ BEGIN
   IF v_take < v_want THEN
     SELECT d.user_id INTO v_uid FROM public.drivers d WHERE d.id = p_driver;
     IF v_uid IS NOT NULL THEN
-      -- Same idempotency as the zero-cover notice: one per order, in the
-      -- transaction, silent on a replay.
+      -- Same key as the zero-cover notice: one row per order, enforced by the
+      -- unique index, silent on a replay.
       INSERT INTO public.notifications (user_id, title, body, type, data, priority, send_push, idempotency_key)
       VALUES (v_uid, 'تأمينك غطى جزء من المبلغ',
               'تأمينك غطى ' || trim(to_char(v_take, 'FM999990.##')) || ' من ' ||

@@ -9,6 +9,33 @@ BEGIN
   PERFORM set_config('request.jwt.claim.sub', coalesce(u::text,''), true);
 END $f$;
 
+-- Fixtures: the audit probes ran against production, so the four ids the DO
+-- block uses are the live ones; the same accounts are created here so the
+-- assertions exercise real rows. auth.users INSERT fires on_auth_user_created,
+-- which makes the public.users row - role and admin/driver membership are set
+-- on that row, never inserted by hand.
+INSERT INTO auth.users(id, email) VALUES
+  ('3c3fefe2-dc29-4468-824a-32d506ed407a', '798-customer@798.invalid'),
+  ('56d30ef7-2d1d-423b-86d3-beee7a737061', '798-driver@798.invalid'),
+  ('0775ddc0-3544-4c6c-9044-ccea8516b096', '798-admin@798.invalid'),
+  ('8a23b719-a923-4a18-bd6e-04972097fb4b', '798-owner@798.invalid');
+
+UPDATE public.users SET role = 'driver', user_type = 'driver'
+ WHERE id = '56d30ef7-2d1d-423b-86d3-beee7a737061';
+UPDATE public.users SET role = 'admin', user_type = 'admin'
+ WHERE id = '0775ddc0-3544-4c6c-9044-ccea8516b096';
+UPDATE public.users SET role = 'owner', user_type = 'admin'
+ WHERE id = '8a23b719-a923-4a18-bd6e-04972097fb4b';
+
+INSERT INTO public.admin_management(admin_id, supervisor_id, is_active)
+VALUES ('0775ddc0-3544-4c6c-9044-ccea8516b096',
+        '8a23b719-a923-4a18-bd6e-04972097fb4b', true);
+
+INSERT INTO public.drivers(user_id, full_name, status, is_verified, is_active,
+                           verification_status)
+VALUES ('56d30ef7-2d1d-423b-86d3-beee7a737061', '798 Driver', 'offline', true,
+        true, 'verified');
+
 -- Fixture: an available provider whose owner is not verified. Created as the
 -- session user so the guard and RLS do not apply, and rolled back at the end.
 INSERT INTO auth.users(id, email)

@@ -2,7 +2,6 @@
 -- get_my_merchant_profile is kept byte-identical (md5-pinned before and
 -- after). Never touches 449 objects, views, policies or grants.
 
-BEGIN;
 
 -- preconditions: 451 is applied and the 449 zero-arg profile is intact
 DO $$
@@ -41,4 +40,3 @@ BEGIN
     '451 rollback: admin_get_merchants_count survived';
 END $$;
 
-COMMIT;

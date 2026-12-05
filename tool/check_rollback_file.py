@@ -13,11 +13,16 @@ refuses them before psql connects:
   * a top-level BEGIN, for the same reason: psql already opened a transaction,
     and the file's own COMMIT closes that one.
 
-BEGIN_EXCEPTIONS names the files that open their own transaction on purpose.
-They are applied by hand, they were written that way, and the runner still gets
-them the ON_ERROR_STOP and the ERROR scan; it just cannot be the thing that
-wraps them. Every entry carries its reason, and the check refuses any other file
-with a top-level BEGIN rather than skipping it quietly.
+BEGIN_EXCEPTIONS is empty, and that is the point. It held four files (449, 451,
+556, 601) whose BEGIN/COMMIT was taken for a hand-applied transaction. It was
+not: a file that commits its own transaction is not atomic under the runner,
+because the COMMIT releases everything above it and whatever follows runs
+outside one - a guard after that point can fail with the work already
+committed, which is the defect the runner exists to prevent. All eleven files
+that opened their own transaction were boilerplate and the lines came out; the
+list exists now only so a future file that genuinely cannot run in a
+transaction (CREATE INDEX CONCURRENTLY is the usual reason) has one place to be
+named, with its reason, instead of being skipped quietly.
 
 It also refuses an empty file: a rollback that does nothing reads exactly like a
 rollback that worked.
@@ -29,25 +34,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-BEGIN_EXCEPTIONS = {
-    "449_customer_surface_hardening": (
-        "opens BEGIN/COMMIT itself: written 2026-11-26 to be applied by hand as "
-        "one unit, and it replays grants captured before the migration, so it is "
-        "run alone"
-    ),
-    "451_owner_surface_followups": (
-        "opens BEGIN/COMMIT itself: applied by hand as one unit for the same "
-        "reason as 449"
-    ),
-    "556_public_table_select_revokes": (
-        "opens BEGIN/COMMIT itself: the revokes and the snapshot cleanup only "
-        "make sense as one unit"
-    ),
-    "601_admin_money_fixes": (
-        "opens BEGIN/COMMIT itself and NOTIFYs PostgREST after the COMMIT, so it "
-        "cannot be wrapped"
-    ),
-}
+BEGIN_EXCEPTIONS = {}
 
 ENDING = {"commit", "rollback", "end"}
 OPENING = {"begin"}
@@ -178,8 +165,9 @@ def self_test():
          "END;\nDROP TABLE u;\n", 2),
         ("top-level BEGIN is refused", "999_x_rollback.sql",
          "BEGIN;\nDROP TABLE u;\nCOMMIT;\n", 2),
-        ("a named exception may open its own transaction", "449_customer_surface_hardening_rollback.sql",
-         "BEGIN;\nDROP TABLE u;\nCOMMIT;\n", 0),
+        ("the exception list is empty: a former exception is refused too",
+         "449_customer_surface_hardening_rollback.sql",
+         "BEGIN;\nDROP TABLE u;\nCOMMIT;\n", 2),
         ("a COMMIT inside a DO block is not top level", "999_x_rollback.sql",
          "DO $$ BEGIN EXECUTE 'COMMIT;'; END $$;\n", 0),
         ("a COMMIT in a comment is not top level", "999_x_rollback.sql",

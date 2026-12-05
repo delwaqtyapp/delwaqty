@@ -24,7 +24,7 @@ jobs:
     name: Every workflow parses, with no duplicate keys
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Parse each workflow file strictly
         run: |
           set -euo pipefail

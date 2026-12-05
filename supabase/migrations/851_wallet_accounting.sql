@@ -353,13 +353,18 @@ SELECT 'merchant'::text AS account_type,
        (COALESCE(pend.n, 0) = 0)                                         AS dues_known,
        (el.s IS NOT NULL OR cl.s IS NOT NULL OR ca.merchant_id IS NOT NULL
         OR dr.s IS NOT NULL)                                             AS has_activity,
-       now()                                                             AS as_of
+       now()                                                             AS as_of,
+       COALESCE(po.s, 0)::numeric(14,2)                                  AS payouts
   FROM public.merchants m
   LEFT JOIN (SELECT merchant_id,
                     sum(CASE WHEN entry_type = 'credit' THEN amount ELSE -amount END) AS s
                FROM public.merchant_ledger GROUP BY merchant_id) el ON el.merchant_id = m.id
   LEFT JOIN (SELECT merchant_id, sum(amount) AS s
                FROM public.merchant_cash_ledger GROUP BY merchant_id) cl ON cl.merchant_id = m.id
+  -- Cash already paid out (kind = payout, a negative row of the same ledger), shown as its
+  -- own figure so a merchant sees why compensations dropped. Same rows, no new table.
+  LEFT JOIN (SELECT merchant_id, sum(-amount) AS s
+               FROM public.merchant_cash_ledger WHERE kind = 'payout' GROUP BY merchant_id) po ON po.merchant_id = m.id
   LEFT JOIN public.merchant_commission_accounts ca ON ca.merchant_id = m.id
   LEFT JOIN (SELECT o.merchant_id, sum(o.subtotal) AS s
                FROM public.orders o
@@ -397,7 +402,8 @@ SELECT 'captain'::text,
        0                                                                 AS pending_commission_orders,
        true                                                              AS dues_known,
        (e.n IS NOT NULL OR da.driver_id IS NOT NULL OR ob.s IS NOT NULL) AS has_activity,
-       now()                                                             AS as_of
+       now()                                                             AS as_of,
+       NULL::numeric(14,2)                                               AS payouts
   FROM public.drivers d
   CROSS JOIN LATERAL (SELECT COALESCE(public._driver_withdrawable_balance(d.id), 0) AS bal) w
   LEFT JOIN (SELECT driver_id, sum(amount) AS s FROM public.driver_earnings
@@ -480,6 +486,7 @@ BEGIN
     'compensations', v.compensations,
     'dues', v.dues,
     'prepaid_credit', v.prepaid_credit,
+    'payouts', v.payouts,
     'earnings_direct', v.earnings_direct,
     'cash_goods_held', v.cash_goods_held,
     'cash_goods_due_at', v.cash_goods_due_at,

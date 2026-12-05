@@ -5,7 +5,7 @@
 -- NOT covered here, because they run only while the migration applies: the reconcile
 -- abort, the live-kinds-must-be-known abort and the pin-drift RAISEs. Those were exercised by hand against a stub schema.
 BEGIN;
-SELECT plan(39);
+SELECT plan(40);
 
 CREATE TEMP TABLE _t851 (
   m1_uid uuid, m2_uid uuid, c1_uid uuid, c2_uid uuid, c3_uid uuid, cust uuid,
@@ -171,6 +171,8 @@ SELECT is((SELECT (j->>'earnings')::numeric FROM _mer), 170.00, 'merchant: earni
 SELECT is((SELECT (j->>'compensations')::numeric FROM _mer),
   (SELECT sum(amount) FROM public.merchant_cash_ledger WHERE merchant_id = (SELECT m1 FROM _t851)),
   'merchant: compensations equal the cash-ledger sum row by row');
+SELECT is((SELECT (j->>'payouts')::numeric FROM _mer), 5.00,
+  'merchant: the 5.00 payout is shown on its own line, from the same ledger rows');
 SELECT is((SELECT (j->>'compensations')::numeric FROM _mer), 25.00, 'merchant: compensations 30 refusal - 5 payout = 25');
 SELECT is((SELECT other->>'code' FROM _mer), 'NOT_ALLOWED', 'merchant: another shop''s id is refused');
 SELECT ok((SELECT j->>'available' FROM _mer) IS NULL OR (SELECT (j->>'available')::numeric >= 0 FROM _mer),

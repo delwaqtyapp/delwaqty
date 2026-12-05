@@ -36,20 +36,31 @@ jobs:
 
       - name: Work out which ADR files this PR touches
         id: scope
+        env:
+          # Passed through the environment, never interpolated into the shell:
+          # a branch name is not a value the workflow should let run as code.
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           set -euo pipefail
-          base="${{ github.event.pull_request.base.sha }}"
-          changed="$(git diff --name-only "$base"...HEAD)"
-          echo "Changed files:"
-          echo "${changed:-<none>}"
           adr_files=false
           decision_log=false
-          if printf '%s\n' "$changed" | grep -qE '^(docs/adr/|tool/adr_tools\.py$|\.github/workflows/adr-convention\.yml$)'; then
-            adr_files=true
-          fi
-          if printf '%s\n' "$changed" | grep -qx 'docs/DECISION_LOG.md'; then
-            decision_log=true
-          fi
+          # -z, NUL-separated: a filename may contain a newline or a quote, and
+          # any line-based parse splits or quotes it into something else.
+          # --no-renames: a rename is reported as a delete plus an add, so
+          # renaming docs/DECISION_LOG.md still lists the path the freeze check
+          # protects. With rename detection on, the old name disappears from the
+          # list and a rename of the frozen archive would pass - which is
+          # exactly the case this guard exists for.
+          # No pipe into grep -q either: grep exits at the first match, the
+          # writer takes SIGPIPE, and under pipefail the pipeline reads as a
+          # failure, so the check would go quiet on a large changed-file list.
+          while IFS= read -r -d '' path; do
+            printf 'changed: %s\n' "$path"
+            case "$path" in
+              docs/adr/*|tool/adr_tools.py|.github/workflows/adr-convention.yml) adr_files=true ;;
+              docs/DECISION_LOG.md) decision_log=true ;;
+            esac
+          done < <(git -c core.quotePath=false diff --name-only -z --no-renames "$BASE_SHA"...HEAD)
           echo "adr_files=$adr_files" >> "$GITHUB_OUTPUT"
           echo "decision_log=$decision_log" >> "$GITHUB_OUTPUT"
 

@@ -41,7 +41,13 @@ BEGIN
  INSERT INTO public.driver_documents(driver_id,doc_type,file_url,status) VALUES(d,'identity',p,'pending');
  PERFORM set_config('role','authenticated',true);
  a:=public.review_driver_application(d,true,NULL);
+ ASSERT a->>'reason'='IDENTITY_NOT_REVIEWED','approval with an unreviewed ID is refused before the number: '||a::text;
+ -- The number gate still runs after the review gate: a legacy verified ID row
+ -- whose driver carries no number is refused for the number.
+ UPDATE public.driver_documents SET status='verified' WHERE driver_id=d AND doc_type='identity';
+ a:=public.review_driver_application(d,true,NULL);
  ASSERT a->>'reason'='NATIONAL_ID_NUMBER_REQUIRED','approval without ID number: '||a::text;
+ UPDATE public.driver_documents SET status='pending' WHERE driver_id=d AND doc_type='identity';
  a:=public.admin_review_driver_identity(d,true,'123',NULL);
  ASSERT a->>'reason'='NATIONAL_ID_NUMBER_INVALID','short number refused';
  a:=public.admin_review_driver_identity(d,false,NULL,NULL);

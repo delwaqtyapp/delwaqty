@@ -302,11 +302,13 @@ CREATE OR REPLACE FUNCTION public.admin_driver_application_view(p_driver_id uuid
  STABLE SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
 AS $function$
-DECLARE g text; d public.drivers%ROWTYPE; v public.vehicles%ROWTYPE; reg text; idf text; idb text; ins date; k text;
+DECLARE g text; d public.drivers%ROWTYPE; v public.vehicles%ROWTYPE; bc public.driver_background_checks_790%ROWTYPE;
+        reg text; idf text; idb text; ins date; k text;
 BEGIN
  g := public._driver_admin_gate_790(p_driver_id);
  IF g IS NOT NULL THEN RETURN jsonb_build_object('success',false,'reason',g); END IF;
  SELECT * INTO d FROM public.drivers WHERE id=p_driver_id;
+ SELECT * INTO bc FROM public.driver_background_checks_790 WHERE driver_id=p_driver_id;
  SELECT * INTO v FROM public.vehicles WHERE driver_id=p_driver_id AND is_active ORDER BY created_at DESC LIMIT 1;
  SELECT file_url INTO reg FROM public.driver_documents WHERE driver_id=p_driver_id AND doc_type='vehicle_registration' ORDER BY created_at DESC LIMIT 1;
  SELECT x.file_url, x.storage_bucket INTO idf, idb FROM public.driver_documents x
@@ -338,7 +340,7 @@ BEGIN
   'background_check',jsonb_build_object('status',d.background_check_status,
      'label',CASE d.background_check_status WHEN 'passed' THEN 'checked_clean' WHEN 'failed' THEN 'checked_not_clean'
               WHEN 'pending' THEN 'in_progress' ELSE 'not_checked' END,
-     'decided_at',d.background_check_decided_at,'decided_by',d.background_check_decided_by,'note',d.background_check_note),
+     'decided_at',bc.decided_at,'decided_by',bc.decided_by,'note',bc.note),
   -- A duplicate id is shown only for drivers this admin may already open; a
   -- regional reviewer learns that a duplicate exists and how many, not who.
   'duplicates',jsonb_build_object(

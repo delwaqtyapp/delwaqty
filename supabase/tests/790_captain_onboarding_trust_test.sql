@@ -189,7 +189,8 @@ BEGIN
  PERFORM set_config('request.jwt.claim.sub',u::text,true);
  PERFORM set_config('role','authenticated',true);
  BEGIN UPDATE public.drivers SET rereview_required_at=NULL WHERE id=d; RAISE EXCEPTION 'captain cleared flag';
- EXCEPTION WHEN raise_exception THEN IF SQLERRM='captain cleared flag' THEN RAISE; END IF; END;
+ EXCEPTION WHEN insufficient_privilege THEN NULL;
+          WHEN raise_exception THEN IF SQLERRM='captain cleared flag' THEN RAISE; END IF; END;
  PERFORM set_config('role','none',true);
  -- 9b. replacing the verified ID file withdraws verification (dispatch stops)
  UPDATE public.drivers SET is_verified=true,verification_status='verified',rereview_required_at=NULL,rereview_reason=NULL WHERE id=d;
@@ -607,7 +608,8 @@ BEGIN
  -- 15c. the captain cannot write the saved pre-suspension value
  PERFORM set_config('role','authenticated',true);
  BEGIN UPDATE public.drivers SET identity_suspension_offers_on=true WHERE id=p; RAISE EXCEPTION 'marker write allowed';
- EXCEPTION WHEN raise_exception THEN IF SQLERRM='marker write allowed' THEN RAISE; END IF; END;
+ EXCEPTION WHEN insufficient_privilege THEN NULL;
+          WHEN raise_exception THEN IF SQLERRM='marker write allowed' THEN RAISE; END IF; END;
  PERFORM set_config('role','none',true);
  -- 15d. a same-key licence resubmission flags re-review and keeps the approved object locked
  UPDATE public.drivers SET rereview_required_at=NULL,rereview_reason=NULL WHERE id=p;

@@ -738,6 +738,22 @@ END;
 $function$;
 REVOKE ALL ON FUNCTION public._dwallet_post(uuid, text, numeric, uuid, text, uuid) FROM PUBLIC, anon, authenticated;
 
+-- Suspended after a withdrawal settlement + resolved grace with no recharge
+-- (§4p): NOT a closure — a top-up back above the minimum clears it, because
+-- the check below is balance-based.
+CREATE OR REPLACE FUNCTION public._driver_insurance_withdrawal_suspended(p_driver uuid)
+ RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+  SELECT EXISTS (
+    SELECT 1 FROM public.driver_insurance_withdrawals w
+     WHERE w.driver_id = p_driver AND w.status = 'paid'
+       AND w.recharge_grace_ends_at IS NOT NULL AND w.recharge_grace_ends_at < now()
+       AND COALESCE((SELECT balance FROM public.driver_insurance_accounts a WHERE a.driver_id = p_driver), 0)
+           < COALESCE((SELECT captain_insurance_minimum FROM public.insurance_settings WHERE id = 1), 500)
+  );
+$function$;
+
 CREATE OR REPLACE FUNCTION public.driver_accepting_orders(p_driver_id uuid)
  RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
@@ -1378,22 +1394,6 @@ BEGIN
   END IF;
   RETURN jsonb_build_object('ok', true);
 END;
-$function$;
-
--- Suspended after a withdrawal settlement + resolved grace with no recharge
--- (§4p): NOT a closure — a top-up back above the minimum clears it, because
--- the check below is balance-based.
-CREATE OR REPLACE FUNCTION public._driver_insurance_withdrawal_suspended(p_driver uuid)
- RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER
- SET search_path TO 'public', 'pg_temp'
-AS $function$
-  SELECT EXISTS (
-    SELECT 1 FROM public.driver_insurance_withdrawals w
-     WHERE w.driver_id = p_driver AND w.status = 'paid'
-       AND w.recharge_grace_ends_at IS NOT NULL AND w.recharge_grace_ends_at < now()
-       AND COALESCE((SELECT balance FROM public.driver_insurance_accounts a WHERE a.driver_id = p_driver), 0)
-           < COALESCE((SELECT captain_insurance_minimum FROM public.insurance_settings WHERE id = 1), 500)
-  );
 $function$;
 
 -- ── §4e (tips): separate ledger, NO commission, ever ───────────────────────

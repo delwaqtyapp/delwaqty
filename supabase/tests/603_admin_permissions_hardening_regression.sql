@@ -69,8 +69,8 @@ BEGIN
     (r1,'T603-1','city','اختبار ١',NULL),
     (r1c,'T603-1C','district','اختبار ١ج',r1),
     (r2,'T603-2','city','اختبار ٢',NULL);
-  INSERT INTO public.admin_region_assignments(admin_id,region_id,created_by) VALUES
-    (a1,r1,o),(a2,r1,o),(a2,r2,o),(a5,r1,o),(a5,r2,o);
+  INSERT INTO public.admin_region_assignments(admin_id,region_id,created_by,scope) VALUES
+    (a1,r1,o,'descendants'),(a2,r1,o,'descendants'),(a2,r2,o,'descendants'),(a5,r1,o,'descendants'),(a5,r2,o,'descendants');
 
   -- ===================== A. H1/H2: asserted unique index =====================
   -- Postgres forbids a UNIQUE constraint on an expression index (42809),
@@ -237,7 +237,7 @@ BEGIN
   -- direct writes as authenticated fail even for the owner (grant is gone)
   PERFORM pg_temp.as_user(o);
   SET LOCAL ROLE authenticated;
-  PERFORM pg_temp.must_fail(format('INSERT INTO public.admin_region_assignments(admin_id,region_id) VALUES (%L,%L)', a2, r1), 'direct region upsert as owner');
+  PERFORM pg_temp.must_fail(format('INSERT INTO public.admin_region_assignments(admin_id,region_id,scope) VALUES (%L,%L,''descendants'')', a2, r1), 'direct region upsert as owner');
   PERFORM pg_temp.must_fail(format('INSERT INTO public.admin_permission_grants(admin_id,permission) VALUES (%L,%L)', a2, 'ORDER_VIEW'), 'direct grant insert as owner');
   RESET ROLE;
   -- the remove RPC: owner removes a2's r2 assignment, audited; repeat fails

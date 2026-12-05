@@ -2883,6 +2883,14 @@
   "@checkoutAccountSuspended": {
     "description": "Checkout RPC error mapping"
   },
+  "checkoutRecipientPhoneRequired": "Add a phone number the captain can call, then try again",
+  "@checkoutRecipientPhoneRequired": {
+    "description": "Checkout RPC error mapping (788: the delivery needs a reachable recipient)"
+  },
+  "checkoutRecipientNameRequired": "Add the name of the person receiving the order, then try again",
+  "@checkoutRecipientNameRequired": {
+    "description": "Checkout RPC error mapping (788: the recipient name is required)"
+  },
   "checkoutItemOutOfStock": "This item is out of stock",
   "@checkoutItemOutOfStock": {
     "description": "Checkout RPC error mapping (no product detail)"
@@ -4582,6 +4590,14 @@
   "acceptDeliveries": "Accept deliveries",
   "acceptingDeliveries": "You accept new deliveries",
   "notAcceptingDeliveries": "You don't accept new deliveries",
+  "homeMoreCategories": "+{count}",
+  "@homeMoreCategories": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "customerRefusedAction": "Customer refused the delivery",
   "customerRefusedTitle": "Customer refused the delivery",
   "customerRefusedBody": "The customer will not take the order. The delivery fee stays with them, the rest is refunded, and the platform pays you the delivery fee.",
@@ -4596,5 +4612,5 @@
   "adminScopeRootConfirm": "Give access to every region",
   "adminScopeRequiredError": "Say how far this admin's access reaches (this region only, or this region and everything below it), then try again.",
   "adminScopeRegionLoadFailed": "Could not load this region. Nothing was changed. Try again.",
-  "adminMemberSaveNotApplied": "Nothing was saved because the screen changed while you were saving. Open the member again and retry."
+  "adminMemberSaveNotApplied": "Nothing was saved, because you picked another member while saving. Go back to the first member and try again."
 }

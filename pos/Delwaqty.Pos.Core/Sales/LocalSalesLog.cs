@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Text.Json;
 using Delwaqty.Pos.Core.Close;
 using Microsoft.Data.Sqlite;
@@ -86,7 +87,11 @@ namespace Delwaqty.Pos.Core.Sales
         /// </summary>
         public string NextInvoiceNo(DateTimeOffset when)
         {
-            var day = when.ToLocalTime().ToString("yyyyMMdd");
+            // Invariant, always Gregorian. A device whose default calendar is not
+            // Gregorian (ar-SA runs Umm al-Qura) would otherwise prefix the day with
+            // a Hijri year - 1448 where the shop expects 2026 - and a device whose
+            // culture changes would restart the day's count at 001.
+            var day = when.ToLocalTime().ToString("yyyyMMdd", CultureInfo.InvariantCulture);
             var prefix = day + "-";
             using (var cmd = Cmd())
             {
@@ -97,7 +102,26 @@ namespace Delwaqty.Pos.Core.Sales
                 var last = 0;
                 var v = cmd.ExecuteScalar();
                 if (v != null && v != DBNull.Value) last = Convert.ToInt32(v);
-                return prefix + (last + 1).ToString("000");
+                return prefix + (last + 1).ToString("000", CultureInfo.InvariantCulture);
+            }
+        }
+
+        /// <summary>
+        /// The invoice number already journalled for this op id, or null. A commit
+        /// that runs twice (a retry after a lost reply, a replayed queue item) must
+        /// hand back the number the sale was actually stored with: allocating a fresh
+        /// one would print a number the journal does not hold and leave the next sale
+        /// to receive the same one again.
+        /// </summary>
+        public string StoredInvoiceNo(string opId)
+        {
+            if (string.IsNullOrWhiteSpace(opId)) return null;
+            using (var cmd = Cmd())
+            {
+                cmd.CommandText = "SELECT invoice_no FROM local_sales WHERE op_id = $id LIMIT 1;";
+                cmd.Parameters.AddWithValue("$id", opId);
+                var v = cmd.ExecuteScalar();
+                return v == null || v == DBNull.Value ? null : Convert.ToString(v, CultureInfo.InvariantCulture);
             }
         }
 

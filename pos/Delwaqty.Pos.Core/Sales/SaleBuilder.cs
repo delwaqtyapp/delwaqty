@@ -166,6 +166,9 @@ namespace Delwaqty.Pos.Core.Sales
             CustomerId = null;
             CustomerName = null;
             Notes = null;
+            // Null until a commit assigns it. The builder is reused for the next sale
+            // and it must not expose the number of the one before.
+            InvoiceNo = null;
         }
 
         /// <summary>Validate and auto-balance: adds a cash payment for any uncovered remainder.</summary>

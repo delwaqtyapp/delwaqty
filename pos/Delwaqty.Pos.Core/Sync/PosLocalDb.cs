@@ -96,14 +96,20 @@ namespace Delwaqty.Pos.Core.Sync
         /// </summary>
         public void CommitSale(OutboxOp op, SaleBuilder sale, string localShiftId)
         {
+            string invoiceNo = null;
             Tx(() =>
             {
                 Outbox.Enqueue(op);
                 // The shop's daily invoice number is allocated here, inside the same
                 // transaction as the row it belongs to, so two sales can never print
                 // the same number and a crash cannot leave a gap that is reused.
-                sale.InvoiceNo = Sales.NextInvoiceNo(DateTimeOffset.Now);
-                Sales.Add(new LocalSalesLog.OutboxOpRef(op.OpId), sale, localShiftId, sale.InvoiceNo);
+                //
+                // A replay keeps the number the sale was stored with. The journal
+                // insert is INSERT OR IGNORE, so a second commit of the same op is a
+                // no-op - but allocating first would return a number the journal does
+                // not hold, print it, and leave the next sale to receive it again.
+                invoiceNo = Sales.StoredInvoiceNo(op.OpId) ?? Sales.NextInvoiceNo(DateTimeOffset.Now);
+                Sales.Add(new LocalSalesLog.OutboxOpRef(op.OpId), sale, localShiftId, invoiceNo);
                 // The reference and the picture ride after the sale (670): queued in the
                 // same transaction, uploaded on a later pass, never able to hold it back.
                 for (var i = 0; i < sale.Payments.Count; i++)
@@ -112,6 +118,9 @@ namespace Delwaqty.Pos.Core.Sync
                     Outbox.PaymentMeta.Save(op.OpId, i, p.Method, p.Amount, p.TransferRef, p.ProofFile);
                 }
             });
+            // Only a committed sale carries a number. If the transaction above threw,
+            // the caller gets an unnumbered sale rather than one that looks printed.
+            sale.InvoiceNo = invoiceNo;
         }
 
         /// <summary>

@@ -18,7 +18,8 @@ SELECT plan(9);
 
 -- SETUP: fixtures shared via temp table _752_fx.
 SELECT lives_ok($s1$
-  BEGIN
+  DO $do$
+BEGIN
     CREATE TEMP TABLE _752_fx (k text PRIMARY KEY, v uuid);
     INSERT INTO _752_fx(k, v) VALUES
       ('cu', gen_random_uuid()),
@@ -53,12 +54,13 @@ SELECT lives_ok($s1$
       VALUES ((SELECT v FROM _752_fx WHERE k = 'p_susp'),
               (SELECT v FROM _752_fx WHERE k = 'm_susp'),
               'vegetables', 'T752-HIDDEN', 100, true);
-  END;
+  END $do$;
   $s1$, 'SETUP: fixtures (merchant, products) shared via _752_fx');
 
 -- §1: columns — repo shape, wrong columns gone.
 SELECT lives_ok($s2$
-  BEGIN
+  DO $do$
+BEGIN
     DECLARE
       v_cnt int;
     BEGIN
@@ -96,12 +98,13 @@ SELECT lives_ok($s2$
         RAISE EXCEPTION 'products still has wrong selling_unit_* columns after 752';
       END IF;
     END;
-  END;
+  END $do$;
   $s2$, '752 §1: columns are repo shape, wrong columns gone');
 
 -- §2: constraints — per-kind CHECK, ladders, unit_kind CHECK exist.
 SELECT lives_ok($s3$
-  BEGIN
+  DO $do$
+BEGIN
     DECLARE
       v_cnt int;
     BEGIN
@@ -115,12 +118,13 @@ SELECT lives_ok($s3$
         RAISE EXCEPTION 'product_selling_units missing repair constraints, found % of 4', v_cnt;
       END IF;
     END;
-  END;
+  END $do$;
   $s3$, '752 §2: per-kind CHECK, ladders, unit_kind CHECK exist');
 
 -- §3: indexes — all 8 repo indexes exist.
 SELECT lives_ok($s4$
-  BEGIN
+  DO $do$
+BEGIN
     DECLARE
       v_cnt int;
     BEGIN
@@ -138,12 +142,13 @@ SELECT lives_ok($s4$
         RAISE EXCEPTION 'product_selling_units missing indexes, found % of 8', v_cnt;
       END IF;
     END;
-  END;
+  END $do$;
   $s4$, '752 §3: all 8 repo indexes exist');
 
 -- §4: view — products_public has 19 columns, security_barrier, no stock.
 SELECT lives_ok($s5$
-  BEGIN
+  DO $do$
+BEGIN
     DECLARE
       v_cnt int;
       v_ok boolean;
@@ -171,12 +176,13 @@ SELECT lives_ok($s5$
         RAISE EXCEPTION 'products_public missing 752 columns, found % of 3', v_cnt;
       END IF;
     END;
-  END;
+  END $do$;
   $s5$, '752 §4: products_public has 19 columns, security_barrier, no stock');
 
 -- §5: RLS policy + RPC exist, ACL is authenticated-only.
 SELECT lives_ok($s6$
-  BEGIN
+  DO $do$
+BEGIN
     DECLARE
       v_cnt int;
     BEGIN
@@ -200,12 +206,13 @@ SELECT lives_ok($s6$
         RAISE EXCEPTION 'ACL: get_my_product_units is executable by anon';
       END IF;
     END;
-  END;
+  END $do$;
   $s6$, '752 §5: RLS policy and RPC exist, ACL authenticated-only');
 
 -- §6: backfill validity — no row violates the repo rules.
 SELECT lives_ok($s7$
-  BEGIN
+  DO $do$
+BEGIN
     DECLARE
       v_cnt int;
     BEGIN
@@ -254,12 +261,13 @@ SELECT lives_ok($s7$
         RAISE EXCEPTION 'backfill left % bundle/piece rows carrying a value', v_cnt;
       END IF;
     END;
-  END;
+  END $do$;
   $s7$, '752 §6: backfill validity, no row violates repo rules');
 
 -- §7: 471 pin — no drift after the repair.
 SELECT lives_ok($s8$
-  BEGIN
+  DO $do$
+BEGIN
     DECLARE
       v_cnt int;
     BEGIN
@@ -268,12 +276,13 @@ SELECT lives_ok($s8$
         RAISE EXCEPTION '471 pin drifted after 752, % rows', v_cnt;
       END IF;
     END;
-  END;
+  END $do$;
   $s8$, '752 §7: 471 pin has no drift after repair');
 
 -- §8: functional — valid rows insert, uniqueness enforced, view aggregates.
 SELECT lives_ok($s9$
-  BEGIN
+  DO $do$
+BEGIN
     DECLARE
       p1 uuid; p2 uuid; p_susp uuid;
       v_cnt int; v_txt text;
@@ -323,7 +332,7 @@ SELECT lives_ok($s9$
         RAISE EXCEPTION 'suspended shop product leaked into products_public';
       END IF;
     END;
-  END;
+  END $do$;
   $s9$, '752 §8: functional inserts, uniqueness, view aggregation');
 
 SELECT * FROM finish();

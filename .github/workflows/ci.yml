@@ -216,6 +216,7 @@ jobs:
           -f supabase/tests/546_complaint_delete_notification_cleanup_test.sql
           -f supabase/tests/547_complaint_kpi_status_test.sql
           -f supabase/tests/549_verification_count_matches_list_test.sql
+          -f supabase/tests/550_definer_search_path_test.sql
           -f supabase/tests/532_direct_client_reads_test.sql
           -f supabase/tests/admin_lockdown_534_regression.sql
           -f supabase/tests/work_request_inbox_555_regression.sql

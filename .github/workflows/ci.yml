@@ -58,6 +58,18 @@ jobs:
           cache: true
       - name: Install dependencies
         run: flutter pub get
+      # build_runner regenerates all generated code from scratch on every run
+      # (freezed / json_serializable / riverpod generators). Its incremental
+      # cache lives in .dart_tool/build; restore it so a run with unchanged
+      # inputs skips codegen almost entirely. A stale or mismatched cache is
+      # safe: build_runner validates it and rebuilds what changed.
+      - name: Cache build_runner incremental state
+        uses: actions/cache@v4
+        with:
+          path: .dart_tool/build
+          key: build-runner-${{ runner.os }}-${{ hashFiles('pubspec.lock', 'pubspec.yaml', 'build.yaml', 'lib/**/*.dart') }}
+          restore-keys: |
+            build-runner-${{ runner.os }}-
       - name: Generate code
         run: dart run build_runner build --delete-conflicting-outputs
       - name: Check formatting
@@ -107,6 +119,18 @@ jobs:
         with:
           path: .dart_tool/hooks_runner/shared/pdfium_dart
           key: pdfium-${{ runner.os }}-${{ hashFiles('pubspec.lock') }}
+      # build_runner regenerates all generated code from scratch on every run
+      # (freezed / json_serializable / riverpod generators). Its incremental
+      # cache lives in .dart_tool/build; restore it so a run with unchanged
+      # inputs skips codegen almost entirely. A stale or mismatched cache is
+      # safe: build_runner validates it and rebuilds what changed.
+      - name: Cache build_runner incremental state
+        uses: actions/cache@v4
+        with:
+          path: .dart_tool/build
+          key: build-runner-${{ runner.os }}-${{ hashFiles('pubspec.lock', 'pubspec.yaml', 'build.yaml', 'lib/**/*.dart') }}
+          restore-keys: |
+            build-runner-${{ runner.os }}-
       - name: Generate code
         run: dart run build_runner build --delete-conflicting-outputs
       - uses: actions/setup-node@v4
@@ -361,7 +385,9 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: ${{ runner.os }}-gradle-${{ hashFiles('android/**/*.gradle*', 'android/gradle/wrapper/gradle-wrapper.properties') }}
+          # Flutter plugin Gradle deps are resolved from pubspec.lock; a plugin
+          # bump changes Gradle inputs without touching any android/*.gradle file.
+          key: ${{ runner.os }}-gradle-${{ hashFiles('android/**/*.gradle*', 'android/gradle/wrapper/gradle-wrapper.properties', 'pubspec.lock') }}
           restore-keys: |
             ${{ runner.os }}-gradle-
       - name: Decode release keystore
@@ -382,6 +408,18 @@ jobs:
         with:
           path: .dart_tool/hooks_runner/shared/pdfium_dart
           key: pdfium-android-${{ runner.os }}-${{ hashFiles('pubspec.lock') }}
+      # build_runner regenerates all generated code from scratch on every run
+      # (freezed / json_serializable / riverpod generators). Its incremental
+      # cache lives in .dart_tool/build; restore it so a run with unchanged
+      # inputs skips codegen almost entirely. A stale or mismatched cache is
+      # safe: build_runner validates it and rebuilds what changed.
+      - name: Cache build_runner incremental state
+        uses: actions/cache@v4
+        with:
+          path: .dart_tool/build
+          key: build-runner-${{ runner.os }}-${{ hashFiles('pubspec.lock', 'pubspec.yaml', 'build.yaml', 'lib/**/*.dart') }}
+          restore-keys: |
+            build-runner-${{ runner.os }}-
       - name: Generate code
         run: dart run build_runner build --delete-conflicting-outputs
       - name: Build debug APK

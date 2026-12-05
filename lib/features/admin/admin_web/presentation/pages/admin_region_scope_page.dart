@@ -3,16 +3,21 @@ import 'package:delwaqty/core/extensions/context_extensions.dart'
 import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:delwaqty/shared/widgets/error_state.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
+import 'package:delwaqty/core/theme/app_spacing.dart';
+import 'package:delwaqty/core/theme/app_text_styles.dart';
 import 'package:delwaqty/features/admin/domain/entities/admin_region_assignment.dart';
 import 'package:delwaqty/features/admin/presentation/providers/admin_region_providers.dart';
+import 'package:delwaqty/features/admin/presentation/widgets/admin_glass_header.dart';
+import 'package:delwaqty/features/admin/presentation/widgets/admin_states.dart';
 import 'package:delwaqty/features/_shared/regions/domain/entities/region.dart';
 import 'package:delwaqty/features/_shared/regions/presentation/providers/region_providers.dart';
 import 'package:delwaqty/features/_shared/regions/presentation/widgets/region_browser.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/shared/widgets/confirm_dialog.dart';
+import 'package:delwaqty/shared/widgets/glass_card.dart';
+import 'package:delwaqty/shared/widgets/error_state.dart';
 
 class AdminRegionScopePage extends ConsumerStatefulWidget {
   const AdminRegionScopePage({super.key});
@@ -104,20 +109,14 @@ class _AdminRegionScopePageState extends ConsumerState<AdminRegionScopePage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            l10n.adminRegionScopeTitle,
-            style: const TextStyle(
-              fontSize: 28,
-              fontWeight: FontWeight.w800,
-              color: Color(0xFF1A1035),
-            ),
+          AdminGlassHeader(
+            title: l10n.adminRegionScopeTitle,
+            subtitle: l10n.adminRegionScopeSubtitle,
+            icon: Icons.location_city_rounded,
           ),
-          const SizedBox(height: 4),
-          Text(
-            l10n.adminRegionScopeSubtitle,
-            style: TextStyle(color: Colors.grey[600]),
-          ),
-          const SizedBox(height: 24),
+          const SizedBox(height: 12),
+          _ScopeBreadcrumb(assignments: assignmentsAsync?.value ?? const []),
+          const SizedBox(height: 12),
           Expanded(
             // Under ~600px the panels stack vertically instead of
             // squeezing the fixed 300px users panel beside the gap.
@@ -168,6 +167,75 @@ class _AdminRegionScopePageState extends ConsumerState<AdminRegionScopePage> {
   }
 }
 
+/// Hierarchy breadcrumb for the selected admin's scope: country /
+/// governorate / center / village. A level lights up in brand purple when
+/// the admin holds an assignment at that level; with no assignments the
+/// admin is global and every level stays muted.
+///
+/// Region types group into the four admin levels for display only:
+/// center covers markaz / district / city, village covers village /
+/// ezba / nagaa / area / new city. Presentation grouping, not a data rule.
+class _ScopeBreadcrumb extends ConsumerWidget {
+  const _ScopeBreadcrumb({required this.assignments});
+
+  final List<AdminRegionAssignment> assignments;
+
+  static const _centerTypes = {
+    RegionType.markaz,
+    RegionType.district,
+    RegionType.city,
+  };
+  static const _villageTypes = {
+    RegionType.village,
+    RegionType.ezba,
+    RegionType.nagaa,
+    RegionType.area,
+    RegionType.newCity,
+  };
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context);
+    final types = <RegionType>{};
+    for (final a in assignments) {
+      final region = ref.watch(regionByIdProvider(a.regionId)).value;
+      if (region != null) types.add(region.type);
+    }
+    final levels = [
+      (l10n.countryAdmin, types.contains(RegionType.country)),
+      (l10n.governorateAdmin, types.contains(RegionType.governorate)),
+      (l10n.centerAdmin, types.any(_centerTypes.contains)),
+      (l10n.villageAdmin, types.any(_villageTypes.contains)),
+    ];
+    return GlassCard(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.d16,
+        vertical: AppSpacing.d12,
+      ),
+      child: Wrap(
+        spacing: 6,
+        runSpacing: 6,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          for (var i = 0; i < levels.length; i++) ...[
+            if (i > 0)
+              const Icon(
+                Icons.chevron_left_rounded,
+                size: 16,
+                color: AppColors.textMuted,
+              ),
+            AdminStatusChip(
+              label: levels[i].$1,
+              color: levels[i].$2 ? AppColors.brandPurple : AppColors.textMuted,
+              icon: levels[i].$2 ? Icons.check_rounded : Icons.circle_outlined,
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
 class _UsersPanel extends StatelessWidget {
   const _UsersPanel({
     required this.usersAsync,
@@ -184,17 +252,8 @@ class _UsersPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.05),
-            blurRadius: 10,
-          ),
-        ],
-      ),
+    return GlassCard(
+      padding: EdgeInsets.zero,
       child: usersAsync.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (e, _) => ErrorState(
@@ -205,7 +264,12 @@ class _UsersPanel extends StatelessWidget {
         ),
         data: (users) {
           if (users.isEmpty) {
-            return Center(child: Text(l10n.adminMgmtNoAdmins));
+            return Center(
+              child: Text(
+                l10n.adminMgmtNoAdmins,
+                style: AppTextStyles.bodyMedium,
+              ),
+            );
           }
           return ListView.builder(
             itemCount: users.length,
@@ -218,6 +282,11 @@ class _UsersPanel extends StatelessWidget {
               final selected = id == selectedAdminId;
               return InkWell(
                 onTap: () => onSelect(id),
+                borderRadius: index == 0
+                    ? const BorderRadius.vertical(
+                        top: Radius.circular(AppSpacing.radiusCard),
+                      )
+                    : null,
                 child: Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 16,
@@ -228,9 +297,7 @@ class _UsersPanel extends StatelessWidget {
                         ? AppColors.brandLavender
                         : Colors.transparent,
                     border: Border(
-                      bottom: BorderSide(
-                        color: Colors.grey.withValues(alpha: 0.1),
-                      ),
+                      bottom: BorderSide(color: AppColors.borderSubtle),
                     ),
                   ),
                   child: Column(
@@ -238,16 +305,18 @@ class _UsersPanel extends StatelessWidget {
                     children: [
                       Text(
                         name,
-                        style: TextStyle(
+                        style: AppTextStyles.bodyMedium.copyWith(
                           fontWeight: FontWeight.w600,
                           color: selected
                               ? AppColors.brandPurpleDeep
-                              : const Color(0xFF1A1035),
+                              : AppColors.textPrimary,
                         ),
                       ),
                       Text(
                         email,
-                        style: TextStyle(color: Colors.grey[600], fontSize: 12),
+                        style: AppTextStyles.bodySmall.copyWith(
+                          color: AppColors.textMuted,
+                        ),
                       ),
                     ],
                   ),
@@ -270,7 +339,10 @@ class _AssignedRegionName extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final region = ref.watch(regionByIdProvider(regionId)).value;
-    return Text(region?.displayName('en') ?? regionId);
+    return Text(
+      region?.displayName('en') ?? regionId,
+      style: AppTextStyles.bodyMedium.copyWith(fontWeight: FontWeight.w600),
+    );
   }
 }
 
@@ -311,8 +383,7 @@ class _RegionPickerField extends ConsumerWidget {
                           padding: const EdgeInsets.all(16),
                           child: Text(
                             l10n.selectRegion,
-                            style: const TextStyle(
-                              fontSize: 18,
+                            style: AppTextStyles.titleSmall.copyWith(
                               fontWeight: FontWeight.w700,
                             ),
                           ),
@@ -336,7 +407,7 @@ class _RegionPickerField extends ConsumerWidget {
               });
             }
           : null,
-      borderRadius: BorderRadius.circular(8),
+      borderRadius: AppSpacing.borderRadiusMd,
       child: InputDecorator(
         decoration: const InputDecoration(
           labelText: 'Region',
@@ -346,7 +417,9 @@ class _RegionPickerField extends ConsumerWidget {
         child: selectedRegion == null
             ? Text(
                 pendingRegionId == null ? 'Select region (any level)' : '…',
-                style: const TextStyle(color: Colors.black54),
+                style: AppTextStyles.bodyMedium.copyWith(
+                  color: AppColors.textMuted,
+                ),
               )
             : Row(
                 children: [
@@ -356,9 +429,9 @@ class _RegionPickerField extends ConsumerWidget {
                     child: Text(
                       selectedRegion.displayName('en'),
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
+                      style: AppTextStyles.bodyMedium.copyWith(
                         fontWeight: FontWeight.w600,
-                        color: Color(0xFF1A1035),
+                        color: AppColors.textPrimary,
                       ),
                     ),
                   ),
@@ -402,27 +475,16 @@ class _AssignmentsPanel extends ConsumerWidget {
         assignmentsAsync?.value ?? const <AdminRegionAssignment>[];
     final assignedIds = assignments.map((a) => a.regionId).toSet();
 
-    return Container(
-      padding: const EdgeInsets.all(24),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.05),
-            blurRadius: 10,
-          ),
-        ],
-      ),
+    return GlassCard(
+      padding: const EdgeInsets.all(AppSpacing.d24),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
+          Text(
             'Assigned regions',
-            style: TextStyle(
-              fontSize: 18,
+            style: AppTextStyles.titleSmall.copyWith(
               fontWeight: FontWeight.w700,
-              color: Color(0xFF1A1035),
+              color: AppColors.textPrimary,
             ),
           ),
           const SizedBox(height: 16),
@@ -433,10 +495,12 @@ class _AssignmentsPanel extends ConsumerWidget {
                     assignments.isEmpty
                 ? const Center(child: CircularProgressIndicator())
                 : assignments.isEmpty
-                ? const Center(
+                ? Center(
                     child: Text(
                       'No assignments — admin is global',
-                      style: TextStyle(color: Colors.grey),
+                      style: AppTextStyles.bodyMedium.copyWith(
+                        color: AppColors.textMuted,
+                      ),
                     ),
                   )
                 : ListView.separated(
@@ -457,6 +521,9 @@ class _AssignmentsPanel extends ConsumerWidget {
                           assignment.scope == AdminRegionScope.self
                               ? 'This region only'
                               : 'This region + descendants',
+                          style: AppTextStyles.bodySmall.copyWith(
+                            color: AppColors.textMuted,
+                          ),
                         ),
                         trailing: IconButton(
                           tooltip: l10n.delete,
@@ -527,11 +594,11 @@ class _AssignmentsPanel extends ConsumerWidget {
                 backgroundColor: AppColors.brandPurple,
               ),
               icon: saving
-                  ? const SizedBox(
+                  ? SizedBox(
                       width: 16,
                       height: 16,
                       child: CircularProgressIndicator(
-                        color: Colors.white,
+                        color: Theme.of(context).colorScheme.onPrimary,
                         strokeWidth: 2,
                       ),
                     )
@@ -552,13 +619,13 @@ class _EmptyPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
+    return GlassCard(
+      child: Center(
+        child: Text(
+          message,
+          style: AppTextStyles.bodyMedium.copyWith(color: AppColors.textMuted),
+        ),
       ),
-      child: Text(message, style: TextStyle(color: Colors.grey[600])),
     );
   }
 }

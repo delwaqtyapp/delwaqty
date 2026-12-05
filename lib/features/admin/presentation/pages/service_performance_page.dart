@@ -2,11 +2,15 @@ import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
+import 'package:delwaqty/core/theme/app_spacing.dart';
+import 'package:delwaqty/core/theme/app_text_styles.dart';
 import 'package:delwaqty/features/admin/domain/entities/platform_intelligence.dart';
 import 'package:delwaqty/features/admin/presentation/providers/platform_intelligence_providers.dart';
+import 'package:delwaqty/features/admin/presentation/widgets/admin_glass_header.dart';
+import 'package:delwaqty/features/admin/presentation/widgets/admin_states.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
-import 'package:delwaqty/shared/widgets/animated_fade_in.dart';
 import 'package:delwaqty/shared/widgets/app_loader.dart';
+import 'package:delwaqty/shared/widgets/glass_card.dart';
 import 'package:delwaqty/shared/widgets/premium_empty_state.dart';
 
 /// Service performance, bound to `servicePerformanceProvider`.
@@ -23,8 +27,9 @@ class ServicePerformancePage extends ConsumerWidget {
     final dataAsync = ref.watch(servicePerformanceProvider);
 
     return Scaffold(
-      appBar: AppBar(
-        title: Text(l10n.adminServicePerformance),
+      appBar: adminGlassAppBar(
+        context,
+        title: l10n.adminServicePerformance,
         actions: [
           IconButton(
             tooltip: l10n.refresh,
@@ -64,14 +69,6 @@ class ServicePerformancePage extends ConsumerWidget {
               physics: const AlwaysScrollableScrollPhysics(),
               padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
               children: [
-                AnimatedFadeIn(
-                  child: Text(
-                    l10n.adminServicePerformance,
-                    style: Theme.of(context).textTheme.titleMedium
-                        ?.copyWith(fontWeight: FontWeight.w700),
-                  ),
-                ),
-                const SizedBox(height: 16),
                 if (data.homeServices.isNotEmpty) ...[
                   _CategoryGroup(
                     title: l10n.homeServices,
@@ -79,7 +76,7 @@ class ServicePerformancePage extends ConsumerWidget {
                     color: AppColors.brandPurple,
                     items: data.homeServices,
                   ),
-                  const SizedBox(height: 20),
+                  const SizedBox(height: 16),
                 ],
                 if (data.rideServices.isNotEmpty) ...[
                   _CategoryGroup(
@@ -88,7 +85,7 @@ class ServicePerformancePage extends ConsumerWidget {
                     color: AppColors.brandCyan,
                     items: data.rideServices,
                   ),
-                  const SizedBox(height: 20),
+                  const SizedBox(height: 16),
                 ],
                 if (data.deliveryServices.isNotEmpty)
                   _CategoryGroup(
@@ -121,28 +118,47 @@ class _CategoryGroup extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            Icon(icon, size: 18, color: color),
-            const SizedBox(width: 8),
-            Text(
-              title,
-              style: Theme.of(context).textTheme.titleSmall
-                  ?.copyWith(fontWeight: FontWeight.w800, color: color),
-            ),
-          ],
-        ),
-        const SizedBox(height: 10),
-        ...items.map(
-          (item) => Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: _PerformanceRow(item: item, color: color),
+    return GlassCard(
+      padding: const EdgeInsets.all(AppSpacing.d16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(AppSpacing.d8),
+                decoration: BoxDecoration(
+                  color: color.withValues(alpha: 0.12),
+                  borderRadius: AppSpacing.borderRadiusMd,
+                ),
+                child: Icon(icon, size: 18, color: color),
+              ),
+              const SizedBox(width: AppSpacing.d8),
+              Expanded(
+                child: Text(
+                  title,
+                  style: AppTextStyles.titleSmall.copyWith(
+                    fontWeight: FontWeight.w800,
+                    color: color,
+                  ),
+                ),
+              ),
+              AdminStatusChip(
+                label: '${items.length}',
+                color: color,
+                icon: Icons.auto_graph_rounded,
+              ),
+            ],
           ),
-        ),
-      ],
+          const SizedBox(height: AppSpacing.d12),
+          ...items.map(
+            (item) => Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: _PerformanceRow(item: item, color: color),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -169,7 +185,7 @@ class _PerformanceRow extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       decoration: BoxDecoration(
         color: color.withValues(alpha: 0.06),
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: AppSpacing.borderRadiusLg,
         border: Border.all(color: color.withValues(alpha: 0.18)),
       ),
       child: Column(
@@ -180,13 +196,22 @@ class _PerformanceRow extends StatelessWidget {
               Expanded(
                 child: Text(
                   item.category.isEmpty ? '—' : item.category,
-                  style: const TextStyle(fontWeight: FontWeight.w700),
+                  style: AppTextStyles.bodyMedium.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
               ),
+              const SizedBox(width: AppSpacing.d8),
               Text(
                 '${item.totalBookings} ${l10n.bookings} · '
                 '${item.avgRating.toStringAsFixed(1)} ★',
-                style: Theme.of(context).textTheme.bodySmall,
+                style: AppTextStyles.bodySmall.copyWith(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
               ),
             ],
           ),
@@ -228,14 +253,14 @@ class _MetricBar extends StatelessWidget {
           width: 110,
           child: Text(
             label,
-            style: Theme.of(context).textTheme.bodySmall,
+            style: AppTextStyles.bodySmall,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
           ),
         ),
         Expanded(
           child: ClipRRect(
-            borderRadius: BorderRadius.circular(6),
+            borderRadius: AppSpacing.borderRadiusSm,
             child: LinearProgressIndicator(
               value: clamped,
               minHeight: 6,
@@ -250,8 +275,7 @@ class _MetricBar extends StatelessWidget {
           child: Text(
             '${(clamped * 100).round()}%',
             textAlign: TextAlign.end,
-            style: TextStyle(
-              fontSize: 12,
+            style: AppTextStyles.labelMedium.copyWith(
               fontWeight: FontWeight.w700,
               color: color,
             ),

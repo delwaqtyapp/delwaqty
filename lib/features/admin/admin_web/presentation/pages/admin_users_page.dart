@@ -1,13 +1,15 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
-import 'package:delwaqty/features/admin/presentation/widgets/admin_page_header.dart';
+import 'package:delwaqty/core/theme/app_spacing.dart';
+import 'package:delwaqty/core/theme/app_text_styles.dart';
+import 'package:delwaqty/features/admin/presentation/widgets/admin_glass_header.dart';
 import 'package:delwaqty/features/admin/presentation/widgets/admin_states.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
+import 'package:delwaqty/shared/widgets/glass_card.dart';
 
 /// Live directory of every platform user (customers, merchants, drivers,
 /// admins, owner). The sidebar "Users" entry previously opened the admin-tier
@@ -128,54 +130,89 @@ class _AdminUsersWebPageState extends State<AdminUsersWebPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          AdminPageHeader(
+          AdminGlassHeader(
             title: l10n.adminUsersPage,
             subtitle: l10n.adminUsersPageSubtitle,
-            art: GenieKind.adminUsers,
-          ),
-          const SizedBox(height: 20),
-          Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: _searchCtrl,
-                  onChanged: _onSearchChanged,
-                  decoration: InputDecoration(
-                    hintText: l10n.adminUsersSearchHint,
-                    prefixIcon: const Icon(Icons.search_rounded),
-                    filled: true,
-                    fillColor: Colors.grey.shade100,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: BorderSide.none,
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 12),
+            icon: Icons.people_rounded,
+            actions: [
               IconButton(
                 tooltip: l10n.adminMgmtRefresh,
                 onPressed: _refresh,
-                icon: const Icon(Icons.refresh_rounded),
+                icon: Icon(
+                  Icons.refresh_rounded,
+                  color: Theme.of(context).colorScheme.onPrimary,
+                ),
               ),
             ],
           ),
-          const SizedBox(height: 12),
-          Wrap(
-            spacing: 8,
-            children: [
-              for (final r in _roles)
-                ChoiceChip(
-                  label: Text(_roleLabel(l10n, r)),
-                  selected: _roleFilter == r,
-                  onSelected: (_) {
-                    setState(() => _roleFilter = r);
-                    _loadUsers(reset: true);
-                  },
+          const SizedBox(height: 16),
+          GlassCard(
+            padding: const EdgeInsets.all(AppSpacing.d12),
+            child: Column(
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _searchCtrl,
+                        onChanged: _onSearchChanged,
+                        decoration: InputDecoration(
+                          hintText: l10n.adminUsersSearchHint,
+                          prefixIcon: const Icon(Icons.search_rounded),
+                          filled: true,
+                          fillColor: Theme.of(context)
+                              .colorScheme
+                              .surfaceContainerLow,
+                          border: OutlineInputBorder(
+                            borderRadius: AppSpacing.borderRadiusSearch,
+                            borderSide: BorderSide.none,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-            ],
+                const SizedBox(height: 12),
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final r in _roles)
+                        ChoiceChip(
+                          label: Text(_roleLabel(l10n, r)),
+                          selected: _roleFilter == r,
+                          selectedColor: AppColors.brandPurple.withValues(
+                            alpha: 0.18,
+                          ),
+                          // Theme-based: ChoiceChip's labelStyle replaces
+                          // the ambient style, so the bare token would drop
+                          // Cairo (same trap as adminGlassAppBar).
+                          labelStyle: Theme.of(context).textTheme.labelMedium
+                              ?.copyWith(
+                                color: _roleFilter == r
+                                    ? AppColors.brandPurpleDeep
+                                    : AppColors.textMuted,
+                                fontWeight: FontWeight.w700,
+                              ),
+                          side: BorderSide(
+                            color: _roleFilter == r
+                                ? AppColors.brandPurple
+                                : AppColors.borderSubtle,
+                          ),
+                          onSelected: (_) {
+                            setState(() => _roleFilter = r);
+                            _loadUsers(reset: true);
+                          },
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
           ),
-          const SizedBox(height: 20),
+          const SizedBox(height: 16),
           Expanded(
             child: Builder(
               builder: (context) {
@@ -203,7 +240,12 @@ class _AdminUsersWebPageState extends State<AdminUsersWebPage> {
                   );
                 }
                 if (_users.isEmpty) {
-                  return Center(child: Text(l10n.noResults));
+                  return Center(
+                    child: Text(
+                      l10n.noResults,
+                      style: AppTextStyles.bodyMedium,
+                    ),
+                  );
                 }
                 return RefreshIndicator(
                   onRefresh: () => _loadUsers(reset: true),
@@ -212,7 +254,7 @@ class _AdminUsersWebPageState extends State<AdminUsersWebPage> {
                       Expanded(
                         child: ListView.separated(
                           itemCount: _users.length,
-                          separatorBuilder: (_, _) => const Divider(height: 1),
+                          separatorBuilder: (_, _) => const SizedBox(height: 8),
                           itemBuilder: (context, i) =>
                               _UserRow(user: _users[i], l10n: l10n),
                         ),
@@ -285,72 +327,74 @@ class _UserRow extends StatelessWidget {
               .toUpperCase()
         : '?';
 
-    return ListTile(
-      contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      leading: CircleAvatar(
-        backgroundColor: AppColors.brandPurple.withValues(alpha: 0.12),
-        child: Text(
-          initials,
-          style: const TextStyle(
-            color: AppColors.brandPurple,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-      ),
-      title: Text(name, style: const TextStyle(fontWeight: FontWeight.w600)),
-      // Chips wrap below so name and contact line keep the full width.
-      subtitle: Column(
+    return GlassCard(
+      padding: const EdgeInsets.all(AppSpacing.d12),
+      child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
         children: [
-          Text(
-            [
-              if (email.isNotEmpty) email,
-              if (phone.isNotEmpty) phone,
-              if (created != null)
-                '${l10n.joinedDate}: ${created.toLocal().toString().substring(0, 10)}',
-            ].join(' • '),
+          CircleAvatar(
+            backgroundColor: AppColors.brandPurple.withValues(alpha: 0.12),
+            child: Text(
+              initials,
+              style: AppTextStyles.bodyMedium.copyWith(
+                color: AppColors.brandPurple,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
           ),
-          Align(
-            alignment: AlignmentDirectional.centerEnd,
-            child: Wrap(
-              spacing: 8,
+          const SizedBox(width: AppSpacing.d12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _Chip(label: shownRole, color: AppColors.brandPurple),
-                _Chip(
-                  label: status == 'active' ? l10n.active : status,
-                  color: status == 'active' ? Colors.green : Colors.red,
+                Text(
+                  name,
+                  style: AppTextStyles.bodyMedium.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  [
+                    if (email.isNotEmpty) email,
+                    if (phone.isNotEmpty) phone,
+                    if (created != null)
+                      '${l10n.joinedDate}: ${created.toLocal().toString().substring(0, 10)}',
+                  ].join(' • '),
+                  style: AppTextStyles.bodySmall.copyWith(
+                    color: AppColors.textMuted,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                const SizedBox(height: 8),
+                // Chips wrap below so name and contact line keep the full width.
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    AdminStatusChip(
+                      label: shownRole,
+                      color: AppColors.brandPurple,
+                      icon: Icons.person_rounded,
+                    ),
+                    AdminStatusChip(
+                      label: status == 'active' ? l10n.active : status,
+                      color: status == 'active'
+                          ? AppColors.successLight
+                          : AppColors.errorLight,
+                      icon: status == 'active'
+                          ? Icons.check_circle_rounded
+                          : Icons.cancel_rounded,
+                    ),
+                  ],
                 ),
               ],
             ),
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _Chip extends StatelessWidget {
-  const _Chip({required this.label, required this.color});
-
-  final String label;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: Text(
-        label,
-        style: TextStyle(
-          color: color,
-          fontSize: 12,
-          fontWeight: FontWeight.w600,
-        ),
       ),
     );
   }

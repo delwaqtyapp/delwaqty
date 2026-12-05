@@ -3,11 +3,16 @@ import 'package:delwaqty/core/extensions/context_extensions.dart'
 import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:delwaqty/core/theme/app_colors.dart';
+import 'package:delwaqty/core/theme/app_spacing.dart';
+import 'package:delwaqty/core/theme/app_text_styles.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
 import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
 import 'package:delwaqty/features/_shared/complaints/presentation/complaints_providers.dart';
 import 'package:delwaqty/features/admin/escalation/presentation/escalation_providers.dart';
 import 'package:delwaqty/features/_shared/complaints/domain/entities/complaint.dart';
+import 'package:delwaqty/features/admin/presentation/widgets/admin_glass_header.dart';
+import 'package:delwaqty/features/admin/presentation/widgets/admin_states.dart';
 import 'package:delwaqty/shared/widgets/glass_card.dart';
 import 'package:delwaqty/shared/widgets/app_loader.dart';
 import 'package:delwaqty/shared/widgets/animated_fade_in.dart';
@@ -30,14 +35,13 @@ class _AdminComplaintsPageState extends ConsumerState<AdminComplaintsPage> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final cs = Theme.of(context).colorScheme;
     final complaintsAsync = ref.watch(complaintsProvider);
 
     return Scaffold(
-      appBar: AppBar(title: Text(l10n.complaintsManagement)),
+      appBar: adminGlassAppBar(context, title: l10n.complaintsManagement),
       body: Column(
         children: [
-          _buildFilters(cs, l10n),
+          _buildFilters(l10n),
           Expanded(
             child: complaintsAsync.when(
               loading: () => const Center(child: AppLoaderCircular()),
@@ -59,17 +63,61 @@ class _AdminComplaintsPageState extends ConsumerState<AdminComplaintsPage> {
                     message: l10n.noComplaintsDescription,
                   );
                 }
-                return ListView.builder(
-                  padding: const EdgeInsets.all(12),
-                  itemCount: filtered.length,
-                  itemBuilder: (context, index) {
-                    return _ComplaintTile(
-                      complaint: filtered[index],
-                      cs: cs,
-                      l10n: l10n,
-                      onTap: () => _showComplaintDetail(filtered[index]),
-                    );
-                  },
+                return Column(
+                  children: [
+                    if (filtered.any((c) => c.status == 'pending'))
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+                        child: GlassCard(
+                          child: Row(
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.all(AppSpacing.d8),
+                                decoration: BoxDecoration(
+                                  color: AppColors.warningLight.withValues(
+                                    alpha: 0.12,
+                                  ),
+                                  borderRadius: AppSpacing.borderRadiusMd,
+                                ),
+                                child: const Icon(
+                                  Icons.pending_actions_rounded,
+                                  color: AppColors.warningLight,
+                                  size: 20,
+                                ),
+                              ),
+                              const SizedBox(width: AppSpacing.d12),
+                              Expanded(
+                                child: Text(
+                                  l10n.pending,
+                                  style: AppTextStyles.titleSmall.copyWith(
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                              ),
+                              AdminStatusChip(
+                                label:
+                                    '${filtered.where((c) => c.status == 'pending').length}',
+                                color: AppColors.warningLight,
+                                icon: Icons.priority_high_rounded,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    Expanded(
+                      child: ListView.builder(
+                        padding: const EdgeInsets.all(12),
+                        itemCount: filtered.length,
+                        itemBuilder: (context, index) {
+                          return _ComplaintTile(
+                            complaint: filtered[index],
+                            l10n: l10n,
+                            onTap: () => _showComplaintDetail(filtered[index]),
+                          );
+                        },
+                      ),
+                    ),
+                  ],
                 );
               },
             ),
@@ -79,33 +127,36 @@ class _AdminComplaintsPageState extends ConsumerState<AdminComplaintsPage> {
     );
   }
 
-  Widget _buildFilters(ColorScheme cs, AppLocalizations l10n) {
+  Widget _buildFilters(AppLocalizations l10n) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
       // On narrow screens the two dropdowns stack full-width instead of
       // overflowing; wide screens keep them side by side.
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          const gap = 8.0;
-          const refreshWidth = 48.0;
-          final sideBySide = constraints.maxWidth >= 360;
-          final fieldWidth = sideBySide
-              ? (constraints.maxWidth - refreshWidth - gap * 2) / 2
-              : constraints.maxWidth;
-          return Wrap(
-            spacing: gap,
-            runSpacing: gap,
-            children: [
-              SizedBox(width: fieldWidth, child: _statusDropdown(l10n)),
-              SizedBox(width: fieldWidth, child: _typeDropdown(l10n)),
-              IconButton(
-                tooltip: l10n.refresh,
-                icon: const Icon(Icons.refresh_rounded),
-                onPressed: () => ref.invalidate(complaintsProvider),
-              ),
-            ],
-          );
-        },
+      child: GlassCard(
+        padding: const EdgeInsets.all(AppSpacing.d12),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            const gap = 8.0;
+            const refreshWidth = 48.0;
+            final sideBySide = constraints.maxWidth >= 360;
+            final fieldWidth = sideBySide
+                ? (constraints.maxWidth - refreshWidth - gap * 2) / 2
+                : constraints.maxWidth;
+            return Wrap(
+              spacing: gap,
+              runSpacing: gap,
+              children: [
+                SizedBox(width: fieldWidth, child: _statusDropdown(l10n)),
+                SizedBox(width: fieldWidth, child: _typeDropdown(l10n)),
+                IconButton(
+                  tooltip: l10n.refresh,
+                  icon: const Icon(Icons.refresh_rounded),
+                  onPressed: () => ref.invalidate(complaintsProvider),
+                ),
+              ],
+            );
+          },
+        ),
       ),
     );
   }
@@ -118,7 +169,7 @@ class _AdminComplaintsPageState extends ConsumerState<AdminComplaintsPage> {
         labelText: l10n.status,
         isDense: true,
         contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+        border: OutlineInputBorder(borderRadius: AppSpacing.borderRadiusMd),
       ),
       items:
           [
@@ -148,7 +199,7 @@ class _AdminComplaintsPageState extends ConsumerState<AdminComplaintsPage> {
         labelText: l10n.type,
         isDense: true,
         contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+        border: OutlineInputBorder(borderRadius: AppSpacing.borderRadiusMd),
       ),
       items: ['all', 'driver', 'merchant', 'customer', 'provider', 'other']
           .map(
@@ -178,7 +229,9 @@ class _AdminComplaintsPageState extends ConsumerState<AdminComplaintsPage> {
       context: context,
       isScrollControlled: true,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(AppSpacing.radiusSheet),
+        ),
       ),
       builder: (ctx) => Padding(
         padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
@@ -256,72 +309,123 @@ String _complaintPriorityLabel(AppLocalizations l10n, String priority) {
   }
 }
 
+Color _complaintStatusColor(String status) {
+  switch (status) {
+    case 'pending':
+      return AppColors.warningLight;
+    case 'investigating':
+      return AppColors.infoLight;
+    case 'resolved':
+      return AppColors.successLight;
+    case 'rejected':
+      return AppColors.errorLight;
+    case 'escalated':
+      return AppColors.brandPurple;
+    default:
+      return AppColors.textMuted;
+  }
+}
+
+Color _complaintPriorityColor(String priority) {
+  switch (priority) {
+    case 'urgent':
+      return AppColors.errorLight;
+    case 'high':
+      return AppColors.warningLight;
+    case 'medium':
+      return AppColors.infoLight;
+    default:
+      return AppColors.textMuted;
+  }
+}
+
 class _ComplaintTile extends StatelessWidget {
   const _ComplaintTile({
     required this.complaint,
-    required this.cs,
     required this.l10n,
     required this.onTap,
   });
   final Complaint complaint;
-  final ColorScheme cs;
   final AppLocalizations l10n;
   final VoidCallback onTap;
 
-  Color _statusColor(String status) {
-    switch (status) {
-      case 'pending':
-        return cs.tertiary;
-      case 'investigating':
-        return Colors.orange;
-      case 'resolved':
-        return Colors.green;
-      case 'rejected':
-        return Colors.red;
-      case 'escalated':
-        return Colors.deepPurple;
-      default:
-        return cs.onSurface;
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
+    final statusColor = _complaintStatusColor(complaint.status);
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: AnimatedFadeIn(
         child: GlassCard(
-          child: ListTile(
-            leading: Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: _statusColor(complaint.status).withValues(alpha: 0.15),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Icon(
-                Icons.warning_rounded,
-                color: _statusColor(complaint.status),
-              ),
-            ),
-            title: Text(
-              complaint.subject,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-            subtitle: Text(
-              '${_complaintTypeLabel(l10n, complaint.complaintType)} · ${_complaintStatusLabel(l10n, complaint.status)}',
-              maxLines: 1,
-            ),
-            trailing: Chip(
-              label: Text(
-                _complaintPriorityLabel(l10n, complaint.priority),
-                style: Theme.of(context).textTheme.labelSmall,
-              ),
-              backgroundColor: complaint.priority == 'urgent'
-                  ? Colors.red.withValues(alpha: 0.2)
-                  : null,
-            ),
+          child: InkWell(
             onTap: onTap,
+            borderRadius: AppSpacing.borderRadiusCard,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(AppSpacing.d8),
+                  decoration: BoxDecoration(
+                    color: statusColor.withValues(alpha: 0.15),
+                    borderRadius: AppSpacing.borderRadiusMd,
+                  ),
+                  child: Icon(
+                    Icons.warning_rounded,
+                    color: statusColor,
+                    size: 20,
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.d12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        complaint.subject,
+                        style: AppTextStyles.bodyMedium.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        '${_complaintTypeLabel(l10n, complaint.complaintType)} · ${_complaintStatusLabel(l10n, complaint.status)}',
+                        style: AppTextStyles.bodySmall.copyWith(
+                          color: AppColors.textMuted,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: [
+                          AdminStatusChip(
+                            label: _complaintStatusLabel(
+                              l10n,
+                              complaint.status,
+                            ),
+                            color: statusColor,
+                          ),
+                          AdminStatusChip(
+                            label: _complaintPriorityLabel(
+                              l10n,
+                              complaint.priority,
+                            ),
+                            color: _complaintPriorityColor(complaint.priority),
+                            icon: complaint.priority == 'urgent'
+                                ? Icons.priority_high_rounded
+                                : null,
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                const Icon(Icons.chevron_left, color: AppColors.textMuted),
+              ],
+            ),
           ),
         ),
       ),
@@ -410,6 +514,9 @@ class _ComplaintDetailSheetState extends ConsumerState<_ComplaintDetailSheet> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (dctx) => AlertDialog(
+        shape: RoundedRectangleBorder(
+          borderRadius: AppSpacing.borderRadiusDialog,
+        ),
         title: Text(l10n.complaintDeleteConfirmTitle),
         content: Text(l10n.complaintDeleteConfirmBody),
         actions: [
@@ -485,6 +592,9 @@ class _ComplaintDetailSheetState extends ConsumerState<_ComplaintDetailSheet> {
     final escalated = await showDialog<bool>(
       context: context,
       builder: (dctx) => AlertDialog(
+        shape: RoundedRectangleBorder(
+          borderRadius: AppSpacing.borderRadiusDialog,
+        ),
         title: Text(l10n.escalationEscalate),
         content: TextField(
           controller: reasonController,
@@ -558,6 +668,7 @@ class _ComplaintDetailSheetState extends ConsumerState<_ComplaintDetailSheet> {
   @override
   Widget build(BuildContext context) {
     final c = widget.complaint;
+    final l10n = AppLocalizations.of(context);
     return DraggableScrollableSheet(
       initialChildSize: 0.7,
       minChildSize: 0.4,
@@ -569,26 +680,28 @@ class _ComplaintDetailSheetState extends ConsumerState<_ComplaintDetailSheet> {
           child: ListView(
             controller: scrollController,
             children: [
-              Text(c.subject, style: Theme.of(context).textTheme.titleLarge),
+              Text(c.subject, style: AppTextStyles.titleMedium),
               const SizedBox(height: 8),
-              Text(
-                c.description,
-                style: Theme.of(context).textTheme.bodyMedium,
-              ),
+              Text(c.description, style: AppTextStyles.bodyMedium),
               const SizedBox(height: 16),
               Wrap(
                 spacing: 8,
                 runSpacing: 8,
                 children: [
-                  Chip(
-                    label: Text(
-                      '${AppLocalizations.of(context).type}: ${_complaintTypeLabel(AppLocalizations.of(context), c.complaintType)}',
-                    ),
+                  AdminStatusChip(
+                    label:
+                        '${l10n.type}: ${_complaintTypeLabel(l10n, c.complaintType)}',
+                    color: AppColors.brandPurple,
                   ),
-                  Chip(
-                    label: Text(
-                      '${AppLocalizations.of(context).statusLabel}: ${_complaintStatusLabel(AppLocalizations.of(context), c.status)}',
-                    ),
+                  AdminStatusChip(
+                    label:
+                        '${l10n.statusLabel}: ${_complaintStatusLabel(l10n, c.status)}',
+                    color: _complaintStatusColor(c.status),
+                  ),
+                  AdminStatusChip(
+                    label: _complaintPriorityLabel(l10n, c.priority),
+                    color: _complaintPriorityColor(c.priority),
+                    icon: Icons.flag_rounded,
                   ),
                 ],
               ),
@@ -597,19 +710,12 @@ class _ComplaintDetailSheetState extends ConsumerState<_ComplaintDetailSheet> {
                 initialValue: _kComplaintStatuses.contains(_selectedStatus)
                     ? _selectedStatus
                     : null,
-                decoration: InputDecoration(
-                  labelText: AppLocalizations.of(context).updateStatus,
-                ),
+                decoration: InputDecoration(labelText: l10n.updateStatus),
                 items: _kComplaintStatuses
                     .map(
                       (s) => DropdownMenuItem(
                         value: s,
-                        child: Text(
-                          _complaintStatusLabel(
-                            AppLocalizations.of(context),
-                            s,
-                          ),
-                        ),
+                        child: Text(_complaintStatusLabel(l10n, s)),
                       ),
                     )
                     .toList(),
@@ -624,13 +730,11 @@ class _ComplaintDetailSheetState extends ConsumerState<_ComplaintDetailSheet> {
                   maxLength: 500,
                   decoration: InputDecoration(
                     alignLabelWithHint: true,
-                    labelText: AppLocalizations.of(context)
-                        .complaintDecisionLabel,
-                    helperText: AppLocalizations.of(context)
-                        .complaintDecisionHint,
+                    labelText: l10n.complaintDecisionLabel,
+                    helperText: l10n.complaintDecisionHint,
                     helperMaxLines: 2,
                     border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
+                      borderRadius: AppSpacing.borderRadiusMd,
                     ),
                   ),
                 ),
@@ -638,29 +742,29 @@ class _ComplaintDetailSheetState extends ConsumerState<_ComplaintDetailSheet> {
               ],
               FilledButton(
                 onPressed: _saving ? null : () => _saveStatus(c),
-                child: Text(AppLocalizations.of(context).save),
+                child: Text(l10n.save),
               ),
               const SizedBox(height: 8),
               if (!c.isClosed)
                 OutlinedButton.icon(
                   onPressed: () => _escalateWithReason(c),
                   icon: const Icon(Icons.swap_vert_circle_rounded),
-                  label: Text(AppLocalizations.of(context).escalationEscalate),
+                  label: Text(l10n.escalationEscalate),
                 ),
               const SizedBox(height: 8),
               if (!c.isClosed)
                 OutlinedButton.icon(
                   onPressed: () => _assignToMe(c),
                   icon: const Icon(Icons.assignment_ind_outlined),
-                  label: Text(AppLocalizations.of(context).assignToMe),
+                  label: Text(l10n.assignToMe),
                 ),
               const SizedBox(height: 16),
               TextField(
                 controller: _noteController,
                 decoration: InputDecoration(
-                  labelText: AppLocalizations.of(context).addAdminNote,
+                  labelText: l10n.addAdminNote,
                   border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: AppSpacing.borderRadiusMd,
                   ),
                 ),
                 maxLines: 3,
@@ -668,7 +772,7 @@ class _ComplaintDetailSheetState extends ConsumerState<_ComplaintDetailSheet> {
               const SizedBox(height: 8),
               FilledButton.tonal(
                 onPressed: _saving ? null : () => _addNote(c),
-                child: Text(AppLocalizations.of(context).addNote),
+                child: Text(l10n.addNote),
               ),
               const SizedBox(height: 24),
               OutlinedButton.icon(
@@ -678,7 +782,7 @@ class _ComplaintDetailSheetState extends ConsumerState<_ComplaintDetailSheet> {
                   side: BorderSide(color: Theme.of(context).colorScheme.error),
                 ),
                 icon: const Icon(Icons.delete_outline_rounded),
-                label: Text(AppLocalizations.of(context).complaintDelete),
+                label: Text(l10n.complaintDelete),
               ),
             ],
           ),

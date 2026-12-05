@@ -3,19 +3,23 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
+import 'package:delwaqty/core/theme/app_colors.dart';
+import 'package:delwaqty/core/theme/app_spacing.dart';
+import 'package:delwaqty/core/theme/app_text_styles.dart';
 import 'package:delwaqty/core/utils/identity_document_url.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:delwaqty/domain/enums/user_type.dart';
 import 'package:delwaqty/services/admin/admin_providers.dart';
 import 'package:delwaqty/features/admin/domain/entities/admin_models.dart';
+import 'package:delwaqty/features/admin/presentation/widgets/admin_glass_header.dart';
+import 'package:delwaqty/features/admin/presentation/widgets/admin_states.dart';
 import 'package:delwaqty/shared/widgets/animated_fade_in.dart';
 import 'package:delwaqty/shared/widgets/confirm_dialog.dart';
-import 'package:delwaqty/shared/widgets/design/premium_card.dart';
+import 'package:delwaqty/shared/widgets/glass_card.dart';
 import 'package:delwaqty/shared/widgets/premium_empty_state.dart';
 import 'package:delwaqty/shared/widgets/app_loader.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/features/admin/admin_shell.dart';
-import 'package:delwaqty/core/theme/app_colors.dart';
 
 final multiServiceRequestsProvider = FutureProvider<List<Map<String, dynamic>>>(
   (ref) async {
@@ -105,6 +109,9 @@ class _AdminVerificationsPageState
     final reason = await showDialog<String>(
       context: context,
       builder: (dialogContext) => AlertDialog(
+        shape: RoundedRectangleBorder(
+          borderRadius: AppSpacing.borderRadiusDialog,
+        ),
         title: Text(l10n.verificationRejectReasonTitle),
         content: TextField(
           controller: controller,
@@ -112,7 +119,7 @@ class _AdminVerificationsPageState
           maxLines: 3,
           decoration: InputDecoration(
             hintText: l10n.verificationRejectReasonHint,
-            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+            border: OutlineInputBorder(borderRadius: AppSpacing.borderRadiusMd),
           ),
         ),
         actions: [
@@ -148,50 +155,58 @@ class _AdminVerificationsPageState
       if (!mounted) return;
       await showDialog(
         context: context,
-        builder: (context) => Dialog(
-          backgroundColor: Colors.transparent,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Align(
-                alignment: AlignmentDirectional.topEnd,
-                child: IconButton(
-                  tooltip: l10n.close,
-                  icon: const Icon(Icons.close_rounded, color: Colors.white),
-                  onPressed: () => Navigator.of(context).pop(),
+        builder: (context) {
+          final onPrimary = Theme.of(context).colorScheme.onPrimary;
+          return Dialog(
+            backgroundColor: Colors.transparent,
+            shape: RoundedRectangleBorder(
+              borderRadius: AppSpacing.borderRadiusDialog,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Align(
+                  alignment: AlignmentDirectional.topEnd,
+                  child: IconButton(
+                    tooltip: l10n.close,
+                    icon: Icon(Icons.close_rounded, color: onPrimary),
+                    onPressed: () => Navigator.of(context).pop(),
+                  ),
                 ),
-              ),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(16),
-                child: InteractiveViewer(
-                  maxScale: 5,
-                  child: Image.network(
-                    resolved,
-                    fit: BoxFit.contain,
-                    loadingBuilder: (context, child, progress) {
-                      if (progress == null) return child;
-                      return const SizedBox(
+                ClipRRect(
+                  borderRadius: AppSpacing.borderRadiusXl,
+                  child: InteractiveViewer(
+                    maxScale: 5,
+                    child: Image.network(
+                      resolved,
+                      fit: BoxFit.contain,
+                      loadingBuilder: (context, child, progress) {
+                        if (progress == null) return child;
+                        return const SizedBox(
+                          width: 240,
+                          height: 320,
+                          child: Center(child: CircularProgressIndicator()),
+                        );
+                      },
+                      errorBuilder: (context, error, stack) => Container(
                         width: 240,
                         height: 320,
-                        child: Center(child: CircularProgressIndicator()),
-                      );
-                    },
-                    errorBuilder: (context, error, stack) => Container(
-                      width: 240,
-                      height: 320,
-                      color: Colors.black54,
-                      alignment: Alignment.center,
-                      child: Text(
-                        label,
-                        style: const TextStyle(color: Colors.white),
+                        color: AppColors.textPrimary.withValues(alpha: 0.54),
+                        alignment: Alignment.center,
+                        child: Text(
+                          label,
+                          style: AppTextStyles.bodyMedium.copyWith(
+                            color: onPrimary,
+                          ),
+                        ),
                       ),
                     ),
                   ),
                 ),
-              ),
-            ],
-          ),
-        ),
+              ],
+            ),
+          );
+        },
       );
     } catch (e) {
       if (mounted) {
@@ -254,15 +269,17 @@ class _AdminVerificationsPageState
     final requestsAsync = ref.watch(verificationRequestsProvider);
     final multiAsync = ref.watch(multiServiceRequestsProvider);
     final multiCount = multiAsync.value?.length ?? 0;
+    final onPrimary = cs.onPrimary;
 
     return DefaultTabController(
       length: 2,
       child: Scaffold(
-        appBar: AppBar(
+        appBar: adminGlassAppBar(
+          context,
+          title: l10n.verificationRequests,
           leading: MediaQuery.sizeOf(context).width < 1100
               ? const AdminMenuButton()
               : null,
-          title: Text(l10n.verificationRequests),
           actions: [
             IconButton(
               tooltip: l10n.refresh,
@@ -274,6 +291,12 @@ class _AdminVerificationsPageState
             ),
           ],
           bottom: TabBar(
+            labelColor: onPrimary,
+            unselectedLabelColor: onPrimary.withValues(alpha: 0.7),
+            indicatorColor: onPrimary,
+            // Theme-based, like adminGlassAppBar: TabBar's labelStyle also
+            // replaces the ambient style, so the bare token would drop Cairo.
+            labelStyle: Theme.of(context).textTheme.labelMedium,
             tabs: [
               Tab(text: l10n.verificationRequests),
               Tab(
@@ -374,9 +397,9 @@ class _AdminVerificationsPageState
                       final req = list[index];
                       final id = req['id']?.toString() ?? '';
                       final busy = _processingUserId == id;
-                      return Card(
-                        margin: const EdgeInsets.only(bottom: 12),
-                        child: Padding(
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 12),
+                        child: GlassCard(
                           padding: const EdgeInsets.all(14),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
@@ -391,25 +414,26 @@ class _AdminVerificationsPageState
                                   Expanded(
                                     child: Text(
                                       (req['display_name'] ?? '').toString(),
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .titleMedium
-                                          ?.copyWith(
-                                            fontWeight: FontWeight.bold,
-                                          ),
+                                      style: AppTextStyles.titleMedium.copyWith(
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
                                     ),
                                   ),
-                                  Chip(
-                                    label: Text(
-                                      (req['category_type'] ?? '').toString(),
-                                    ),
+                                  AdminStatusChip(
+                                    label: (req['category_type'] ?? '')
+                                        .toString(),
+                                    color: AppColors.brandPurple,
                                   ),
                                 ],
                               ),
                               const SizedBox(height: 6),
                               Text(
                                 '${req['user_name'] ?? ''} · ${req['user_phone'] ?? req['user_email'] ?? ''}',
-                                style: Theme.of(context).textTheme.bodySmall,
+                                style: AppTextStyles.bodySmall.copyWith(
+                                  color: cs.onSurfaceVariant,
+                                ),
                               ),
                               const SizedBox(height: 12),
                               Row(
@@ -432,6 +456,9 @@ class _AdminVerificationsPageState
                                             req,
                                             approve: true,
                                           ),
+                                    style: FilledButton.styleFrom(
+                                      backgroundColor: AppColors.successLight,
+                                    ),
                                     child: Text(l10n.approve),
                                   ),
                                 ],
@@ -474,13 +501,13 @@ class _VerificationCard extends StatelessWidget {
     final l10n = AppLocalizations.of(context);
     final isProvider = request.userType == UserType.provider;
     final typeColor = isProvider
-        ? const Color(0xFF34C759)
-        : const Color(0xFFFF9500);
+        ? AppColors.successLight
+        : AppColors.warningLight;
     final typeIcon = isProvider
         ? Icons.handyman_outlined
         : Icons.local_shipping_outlined;
 
-    return PremiumCard(
+    return GlassCard(
       padding: const EdgeInsets.all(14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -491,7 +518,7 @@ class _VerificationCard extends StatelessWidget {
                 padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
                   color: typeColor.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: AppSpacing.borderRadiusMd,
                 ),
                 child: Icon(typeIcon, color: typeColor, size: 22),
               ),
@@ -502,41 +529,27 @@ class _VerificationCard extends StatelessWidget {
                   children: [
                     Text(
                       request.fullName ?? request.email,
-                      style: Theme.of(context).textTheme.titleSmall
-                          ?.copyWith(fontWeight: FontWeight.bold),
+                      style: AppTextStyles.titleSmall.copyWith(
+                        fontWeight: FontWeight.bold,
+                      ),
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                     ),
                     const SizedBox(height: 2),
                     Text(
                       request.email,
-                      style: Theme.of(context).textTheme.bodySmall
-                          ?.copyWith(color: cs.onSurfaceVariant),
+                      style: AppTextStyles.bodySmall.copyWith(
+                        color: cs.onSurfaceVariant,
+                      ),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
                   ],
                 ),
               ),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 4,
-                ),
-                decoration: BoxDecoration(
-                  color: typeColor.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(999),
-                ),
-                child: Text(
-                  _verificationTypeLabel(l10n, request.userType.code),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: typeColor,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
+              AdminStatusChip(
+                label: _verificationTypeLabel(l10n, request.userType.code),
+                color: typeColor,
               ),
             ],
           ),
@@ -552,8 +565,9 @@ class _VerificationCard extends StatelessWidget {
                 const SizedBox(width: 6),
                 Text(
                   request.phone!,
-                  style: Theme.of(context).textTheme.bodySmall
-                      ?.copyWith(color: cs.onSurfaceVariant),
+                  style: AppTextStyles.bodySmall.copyWith(
+                    color: cs.onSurfaceVariant,
+                  ),
                 ),
               ],
             ),
@@ -567,10 +581,15 @@ class _VerificationCard extends StatelessWidget {
                 color: cs.onSurfaceVariant,
               ),
               const SizedBox(width: 6),
-              Text(
-                '${l10n.joinedDate}: ${MaterialLocalizations.of(context).formatMediumDate(request.createdAt)}',
-                style: Theme.of(context).textTheme.bodySmall
-                    ?.copyWith(color: cs.onSurfaceVariant),
+              Expanded(
+                child: Text(
+                  '${l10n.joinedDate}: ${MaterialLocalizations.of(context).formatMediumDate(request.createdAt)}',
+                  style: AppTextStyles.bodySmall.copyWith(
+                    color: cs.onSurfaceVariant,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
             ],
           ),
@@ -613,7 +632,7 @@ class _VerificationCard extends StatelessWidget {
                     : FilledButton.icon(
                         onPressed: onApprove,
                         style: FilledButton.styleFrom(
-                          backgroundColor: const Color(0xFF34C759),
+                          backgroundColor: AppColors.successLight,
                           padding: const EdgeInsets.symmetric(vertical: 12),
                         ),
                         icon: const Icon(Icons.check_rounded, size: 18),
@@ -667,7 +686,7 @@ class _VerificationDocsSection extends ConsumerWidget {
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
             decoration: BoxDecoration(
               color: cs.error.withValues(alpha: 0.06),
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: AppSpacing.borderRadiusMd,
               border: Border.all(color: cs.error.withValues(alpha: 0.25)),
             ),
             child: Row(
@@ -677,8 +696,7 @@ class _VerificationDocsSection extends ConsumerWidget {
                 Expanded(
                   child: Text(
                     l10n.noDocuments,
-                    style: Theme.of(context).textTheme.bodySmall
-                        ?.copyWith(color: cs.error),
+                    style: AppTextStyles.bodySmall.copyWith(color: cs.error),
                   ),
                 ),
               ],
@@ -752,17 +770,18 @@ class _DocumentThumb extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
     return GestureDetector(
       onTap: onTap,
       child: DecoratedBox(
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(14),
-          color: Theme.of(context).colorScheme.surfaceContainerHighest,
+          borderRadius: AppSpacing.borderRadiusLg,
+          color: cs.surfaceContainerHighest,
         ),
         child: Stack(
           children: [
             ClipRRect(
-              borderRadius: BorderRadius.circular(14),
+              borderRadius: AppSpacing.borderRadiusLg,
               child: FutureBuilder<String>(
                 // New rows store an identity-documents path, legacy rows a
                 // public URL; resolve (and cache) before showing (S8, #1067).
@@ -776,7 +795,7 @@ class _DocumentThumb extends StatelessWidget {
                         width: double.infinity,
                         child: Icon(
                           Icons.broken_image_outlined,
-                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                          color: cs.onSurfaceVariant,
                         ),
                       );
                     }
@@ -804,7 +823,7 @@ class _DocumentThumb extends StatelessWidget {
                       width: double.infinity,
                       child: Icon(
                         Icons.broken_image_outlined,
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                        color: cs.onSurfaceVariant,
                       ),
                     ),
                   );
@@ -814,13 +833,13 @@ class _DocumentThumb extends StatelessWidget {
             Positioned.fill(
               child: Container(
                 decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(14),
+                  borderRadius: AppSpacing.borderRadiusLg,
                   gradient: LinearGradient(
                     begin: Alignment.topCenter,
                     end: Alignment.bottomCenter,
                     colors: [
                       Colors.transparent,
-                      Colors.black.withValues(alpha: 0.55),
+                      AppColors.textPrimary.withValues(alpha: 0.55),
                     ],
                   ),
                 ),
@@ -832,18 +851,13 @@ class _DocumentThumb extends StatelessWidget {
               bottom: 8,
               child: Row(
                 children: [
-                  const Icon(
-                    Icons.zoom_in_rounded,
-                    color: Colors.white,
-                    size: 14,
-                  ),
+                  Icon(Icons.zoom_in_rounded, color: cs.onPrimary, size: 14),
                   const SizedBox(width: 4),
                   Expanded(
                     child: Text(
                       label,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 12,
+                      style: AppTextStyles.labelSmall.copyWith(
+                        color: cs.onPrimary,
                         fontWeight: FontWeight.w600,
                       ),
                       maxLines: 1,

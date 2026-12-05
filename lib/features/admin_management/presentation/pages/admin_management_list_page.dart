@@ -6,14 +6,20 @@ import 'package:delwaqty/core/extensions/context_extensions.dart'
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:delwaqty/core/theme/app_colors.dart';
+import 'package:delwaqty/core/theme/app_spacing.dart';
+import 'package:delwaqty/core/theme/app_text_styles.dart';
 import 'package:delwaqty/features/_shared/regions/presentation/widgets/region_picker_sheet.dart';
 import 'package:delwaqty/features/admin/domain/entities/admin_models.dart';
 import 'package:delwaqty/features/admin/financial/presentation/providers/admin_financial_providers.dart'
     show adminIsOwnerProvider;
+import 'package:delwaqty/features/admin/presentation/widgets/admin_glass_header.dart';
+import 'package:delwaqty/features/admin/presentation/widgets/admin_states.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/features/admin_management/domain/entities/admin_account.dart';
 import 'package:delwaqty/features/admin_management/presentation/providers/admin_management_providers.dart';
 import 'package:delwaqty/features/admin_management/presentation/widgets/admin_role_label.dart';
+import 'package:delwaqty/shared/widgets/glass_card.dart';
 
 class AdminManagementListPage extends ConsumerStatefulWidget {
   const AdminManagementListPage({super.key});
@@ -126,8 +132,9 @@ class _AdminManagementListPageState
     final canCreateAdmin = isOwner || perms.contains('ADMIN_CREATE');
 
     return Scaffold(
-      appBar: AppBar(
-        title: Text(loc.adminMgmtList),
+      appBar: adminGlassAppBar(
+        context,
+        title: loc.adminMgmtList,
         actions: [
           IconButton(
             icon: const Icon(Icons.refresh),
@@ -149,137 +156,158 @@ class _AdminManagementListPageState
         children: [
           Padding(
             padding: const EdgeInsets.all(12),
-            child: LayoutBuilder(
-              builder: (context, filterConstraints) {
-                // Two filter columns on narrow screens so the filter
-                // block stays compact and the rows below keep room.
-                final narrow = filterConstraints.maxWidth < 480;
-                final searchWidth = narrow ? filterConstraints.maxWidth : 260.0;
-                final dropWidth = narrow
-                    ? (filterConstraints.maxWidth - 12) / 2
-                    : 150.0;
-                return Wrap(
-                  spacing: 12,
-                  runSpacing: 8,
-                  children: [
-                    SizedBox(
-                      width: searchWidth,
-                      child: TextField(
-                        controller: _searchCtrl,
-                        decoration: InputDecoration(
-                          hintText: loc.adminMgmtSearch,
-                          prefixIcon: const Icon(Icons.search),
-                          border: const OutlineInputBorder(),
-                        ),
-                        onChanged: _onSearchChanged,
-                      ),
-                    ),
-                    // Bounded, expanded dropdowns so the filter row wraps
-                    // cleanly on narrow screens.
-                    SizedBox(
-                      width: dropWidth,
-                      child: DropdownButtonFormField<AdminRole?>(
-                        initialValue: _roleFilter,
-                        isExpanded: true,
-                        decoration: const InputDecoration(
-                          isDense: true,
-                          border: OutlineInputBorder(),
-                        ),
-                        hint: Text(loc.adminMgmtFilterRole),
-                        items: [
-                          DropdownMenuItem(child: Text(loc.adminMgmtAll)),
-                          // M7: the full server vocabulary, not just
-                          // owner/admin.
-                          for (final role in AdminRole.values)
-                            DropdownMenuItem(
-                              value: role,
-                              child: Text(adminRoleLabel(loc, role.toDb())),
+            child: GlassCard(
+              padding: const EdgeInsets.all(AppSpacing.d12),
+              child: LayoutBuilder(
+                builder: (context, filterConstraints) {
+                  // Two filter columns on narrow screens so the filter
+                  // block stays compact and the rows below keep room.
+                  final narrow = filterConstraints.maxWidth < 480;
+                  final searchWidth = narrow
+                      ? filterConstraints.maxWidth
+                      : 260.0;
+                  final dropWidth = narrow
+                      ? (filterConstraints.maxWidth - 12) / 2
+                      : 150.0;
+                  return Wrap(
+                    spacing: 12,
+                    runSpacing: 8,
+                    children: [
+                      SizedBox(
+                        width: searchWidth,
+                        child: TextField(
+                          controller: _searchCtrl,
+                          decoration: InputDecoration(
+                            hintText: loc.adminMgmtSearch,
+                            prefixIcon: const Icon(Icons.search),
+                            border: OutlineInputBorder(
+                              borderRadius: AppSpacing.borderRadiusSearch,
                             ),
-                        ],
-                        onChanged: (v) => setState(() => _roleFilter = v),
-                      ),
-                    ),
-                    SizedBox(
-                      width: dropWidth,
-                      child: DropdownButtonFormField<String?>(
-                        initialValue: _statusFilter,
-                        isExpanded: true,
-                        decoration: const InputDecoration(
-                          isDense: true,
-                          border: OutlineInputBorder(),
+                            filled: true,
+                            fillColor: Theme.of(context)
+                                .colorScheme
+                                .surfaceContainerLow,
+                          ),
+                          onChanged: _onSearchChanged,
                         ),
-                        hint: Text(loc.adminMgmtFilterStatus),
-                        items: [
-                          DropdownMenuItem(child: Text(loc.adminMgmtAll)),
-                          DropdownMenuItem(
-                            value: 'active',
-                            child: Text(loc.adminMgmtStatusActive),
-                          ),
-                          DropdownMenuItem(
-                            value: 'inactive',
-                            child: Text(loc.adminMgmtStatusInactive),
-                          ),
-                        ],
-                        onChanged: (v) => setState(() => _statusFilter = v),
                       ),
-                    ),
-                    SizedBox(
-                      width: dropWidth,
-                      child: DropdownButtonFormField<String?>(
-                        initialValue: _regionFilter,
-                        isExpanded: true,
-                        decoration: const InputDecoration(
-                          isDense: true,
-                          border: OutlineInputBorder(),
+                      // Bounded, expanded dropdowns so the filter row wraps
+                      // cleanly on narrow screens.
+                      SizedBox(
+                        width: dropWidth,
+                        child: DropdownButtonFormField<AdminRole?>(
+                          initialValue: _roleFilter,
+                          isExpanded: true,
+                          decoration: const InputDecoration(
+                            isDense: true,
+                            border: OutlineInputBorder(),
+                          ),
+                          hint: Text(loc.adminMgmtFilterRole),
+                          items: [
+                            DropdownMenuItem(child: Text(loc.adminMgmtAll)),
+                            // M7: the full server vocabulary, not just
+                            // owner/admin.
+                            for (final role in AdminRole.values)
+                              DropdownMenuItem(
+                                value: role,
+                                child: Text(adminRoleLabel(loc, role.toDb())),
+                              ),
+                          ],
+                          onChanged: (v) => setState(() => _roleFilter = v),
                         ),
-                        hint: Text(loc.adminMgmtFilterRegion),
-                        items: [
-                          DropdownMenuItem(child: Text(loc.adminMgmtAll)),
-                          for (final r in regions)
-                            DropdownMenuItem(value: r, child: Text(r)),
-                        ],
-                        onChanged: (v) => setState(() => _regionFilter = v),
                       ),
-                    ),
-                    SizedBox(
-                      width: dropWidth,
-                      child: DropdownButtonFormField<String>(
-                        initialValue: _sort,
-                        isExpanded: true,
-                        decoration: const InputDecoration(
-                          isDense: true,
-                          border: OutlineInputBorder(),
+                      SizedBox(
+                        width: dropWidth,
+                        child: DropdownButtonFormField<String?>(
+                          initialValue: _statusFilter,
+                          isExpanded: true,
+                          decoration: const InputDecoration(
+                            isDense: true,
+                            border: OutlineInputBorder(),
+                          ),
+                          hint: Text(loc.adminMgmtFilterStatus),
+                          items: [
+                            DropdownMenuItem(child: Text(loc.adminMgmtAll)),
+                            DropdownMenuItem(
+                              value: 'active',
+                              child: Text(loc.adminMgmtStatusActive),
+                            ),
+                            DropdownMenuItem(
+                              value: 'inactive',
+                              child: Text(loc.adminMgmtStatusInactive),
+                            ),
+                          ],
+                          onChanged: (v) => setState(() => _statusFilter = v),
                         ),
-                        items: [
-                          DropdownMenuItem(
-                            value: 'createdAt',
-                            child: Text(loc.adminMgmtSortCreated),
-                          ),
-                          DropdownMenuItem(
-                            value: 'name',
-                            child: Text(loc.adminMgmtSortName),
-                          ),
-                          DropdownMenuItem(
-                            value: 'role',
-                            child: Text(loc.adminMgmtSortRole),
-                          ),
-                        ],
-                        onChanged: (v) => setState(() => _sort = v!),
                       ),
-                    ),
-                  ],
-                );
-              },
+                      SizedBox(
+                        width: dropWidth,
+                        child: DropdownButtonFormField<String?>(
+                          initialValue: _regionFilter,
+                          isExpanded: true,
+                          decoration: const InputDecoration(
+                            isDense: true,
+                            border: OutlineInputBorder(),
+                          ),
+                          hint: Text(loc.adminMgmtFilterRegion),
+                          items: [
+                            DropdownMenuItem(child: Text(loc.adminMgmtAll)),
+                            for (final r in regions)
+                              DropdownMenuItem(value: r, child: Text(r)),
+                          ],
+                          onChanged: (v) => setState(() => _regionFilter = v),
+                        ),
+                      ),
+                      SizedBox(
+                        width: dropWidth,
+                        child: DropdownButtonFormField<String>(
+                          initialValue: _sort,
+                          isExpanded: true,
+                          decoration: const InputDecoration(
+                            isDense: true,
+                            border: OutlineInputBorder(),
+                          ),
+                          items: [
+                            DropdownMenuItem(
+                              value: 'createdAt',
+                              child: Text(loc.adminMgmtSortCreated),
+                            ),
+                            DropdownMenuItem(
+                              value: 'name',
+                              child: Text(loc.adminMgmtSortName),
+                            ),
+                            DropdownMenuItem(
+                              value: 'role',
+                              child: Text(loc.adminMgmtSortRole),
+                            ),
+                          ],
+                          onChanged: (v) => setState(() => _sort = v!),
+                        ),
+                      ),
+                    ],
+                  );
+                },
+              ),
             ),
           ),
           Expanded(
             child: asyncAdmins.when(
               loading: () => const Center(child: CircularProgressIndicator()),
-              error: (e, _) => Center(child: Text(loc.adminMgmtFailed)),
+              error: (e, _) => Center(
+                child: Text(
+                  loc.adminMgmtFailed,
+                  style: AppTextStyles.bodyMedium,
+                ),
+              ),
               data: (all) {
                 final filtered = _applyFilters(all);
                 if (filtered.isEmpty) {
-                  return Center(child: Text(loc.adminMgmtNoAdmins));
+                  return Center(
+                    child: Text(
+                      loc.adminMgmtNoAdmins,
+                      style: AppTextStyles.bodyMedium,
+                    ),
+                  );
                 }
                 final pageCount = (filtered.length / _pageSize).ceil();
                 if (_page >= pageCount) _page = pageCount - 1;
@@ -293,23 +321,25 @@ class _AdminManagementListPageState
                         padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
                         child: Text(
                           loc.adminMgmtListCapHint,
-                          style: Theme.of(context).textTheme.bodySmall,
+                          style: AppTextStyles.bodySmall,
                         ),
                       ),
                     Expanded(
-                      child: ListView.separated(
+                      child: ListView.builder(
                         padding: const EdgeInsets.symmetric(horizontal: 12),
                         itemCount: pageItems.length,
-                        separatorBuilder: (_, _) => const Divider(height: 1),
                         itemBuilder: (context, i) {
                           final a = pageItems[i];
-                          return _AdminRow(
-                            account: a,
-                            onTap: () {
-                              if (a.id.isNotEmpty) {
-                                context.push('/admin/admins/${a.id}');
-                              }
-                            },
+                          return Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: _AdminRow(
+                              account: a,
+                              onTap: () {
+                                if (a.id.isNotEmpty) {
+                                  context.push('/admin/admins/${a.id}');
+                                }
+                              },
+                            ),
                           );
                         },
                       ),
@@ -357,47 +387,75 @@ class _AdminRow extends StatelessWidget {
     final roleLabel = adminRoleLabel(loc, account.role);
     // Name keeps the full width; role/status chips move to their own
     // wrapped line under the subtitle.
-    return ListTile(
-      leading: CircleAvatar(child: Text(initials)),
-      title: Text(
-        account.fullName ?? account.email,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-      ),
-      subtitle: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            '${account.email} • ${loc.adminMgmtRegion}: ${account.regionName ?? loc.adminMgmtUnknown}',
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-          ),
-          const SizedBox(height: 4),
-          Wrap(
-            spacing: 6,
-            runSpacing: 4,
-            children: [
-              Chip(
-                label: Text(roleLabel),
-                visualDensity: VisualDensity.compact,
-              ),
-              Chip(
-                label: Text(
-                  account.isActive
-                      ? loc.adminMgmtStatusActive
-                      : loc.adminMgmtStatusInactive,
+    return GlassCard(
+      padding: const EdgeInsets.all(AppSpacing.d12),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: AppSpacing.borderRadiusCard,
+        child: Row(
+          children: [
+            CircleAvatar(
+              backgroundColor: AppColors.brandPurple.withValues(alpha: 0.12),
+              child: Text(
+                initials,
+                style: AppTextStyles.bodyMedium.copyWith(
+                  color: AppColors.brandPurple,
+                  fontWeight: FontWeight.w700,
                 ),
-                visualDensity: VisualDensity.compact,
-                backgroundColor: account.isActive
-                    ? Colors.green.shade100
-                    : Colors.red.shade100,
               ),
-            ],
-          ),
-        ],
+            ),
+            const SizedBox(width: AppSpacing.d12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    account.fullName ?? account.email,
+                    style: AppTextStyles.bodyMedium.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    '${account.email} • ${loc.adminMgmtRegion}: ${account.regionName ?? loc.adminMgmtUnknown}',
+                    style: AppTextStyles.bodySmall.copyWith(
+                      color: AppColors.textMuted,
+                    ),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      AdminStatusChip(
+                        label: roleLabel,
+                        color: AppColors.brandPurple,
+                        icon: Icons.admin_panel_settings_rounded,
+                      ),
+                      AdminStatusChip(
+                        label: account.isActive
+                            ? loc.adminMgmtStatusActive
+                            : loc.adminMgmtStatusInactive,
+                        color: account.isActive
+                            ? AppColors.successLight
+                            : AppColors.errorLight,
+                        icon: account.isActive
+                            ? Icons.check_circle_rounded
+                            : Icons.pause_circle_rounded,
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            const Icon(Icons.chevron_left, color: AppColors.textMuted),
+          ],
+        ),
       ),
-      trailing: const Icon(Icons.chevron_left),
-      onTap: onTap,
     );
   }
 }
@@ -430,7 +488,10 @@ class _Pager extends StatelessWidget {
             onPressed: page > 0 ? onPrev : null,
             icon: const Icon(Icons.navigate_before),
           ),
-          Text('${loc.adminMgmtPage} ${page + 1} / $pageCount  •  $total'),
+          Text(
+            '${loc.adminMgmtPage} ${page + 1} / $pageCount  •  $total',
+            style: AppTextStyles.bodyMedium,
+          ),
           IconButton(
             tooltip: loc.next,
             onPressed: page < pageCount - 1 ? onNext : null,
@@ -459,6 +520,9 @@ Future<void> _openCreateDialog(BuildContext context, WidgetRef ref) async {
     context: context,
     builder: (ctx) => StatefulBuilder(
       builder: (ctx, setSt) => AlertDialog(
+        shape: RoundedRectangleBorder(
+          borderRadius: AppSpacing.borderRadiusDialog,
+        ),
         title: Text(loc.adminMgmtCreateTitle),
         content: Form(
           key: formKey,

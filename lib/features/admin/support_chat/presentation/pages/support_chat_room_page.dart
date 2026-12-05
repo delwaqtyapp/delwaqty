@@ -1550,7 +1550,7 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
     final l10n = AppLocalizations.of(context);
     // R4-04: only the extensions the chat_attachments bucket accepts (see
     // chatAttachmentContentType). Audio is left out on purpose: a picked
-    // audio file has no measured duration, and 686 rejects voice messages
+    // audio file has no measured duration, and 765 rejects voice messages
     // without one; voice notes keep going through the recorder, which
     // stamps the duration.
     final picked = await FilePicker.pickFile(

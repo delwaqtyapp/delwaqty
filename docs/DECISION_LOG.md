@@ -1,3 +1,9 @@
+<!-- FROZEN ARCHIVE — ADRs 1-168. DO NOT APPEND OR EDIT.
+New decisions go in docs/adr/ADR-NNN.md (one file per ADR, bare-number
+filename). Corrections only by a superseding ADR in docs/adr/, never by
+editing this file. Narrow exception: security redaction of a leaked
+secret, by the security track, logged in the Review Guard log.
+Convention: docs/adr/README.md. -->
 # Architectural Decision Log
 
 This document records significant architectural decisions made during the development of Delwaqty. Each decision includes context, rationale, and consequences.
@@ -4681,38 +4687,173 @@ the preload list covered weights the theme uses less.
 - `flutter analyze` / `flutter test` are CI's authority: this PR was built
   API-only (no local clone execution after the execution-risk check) and
   local `flutter` runs were not performed.
+
+
 ---
 
-## ADR-151: Chat batch B1 — server guards for empty text / duration-less voice, real file content types, newest-50 pagination, voice URL re-mint at playback
+## ADR-155: Closed support rooms reopen only through an audited admin RPC (R4-03, migration 681)
 
 **Date:** 2026-12-04
 **Status:** Accepted
-**Deciders:** R4-CHAT build team + QUICK-FIXES build team (gaps/features coordinator); batched by the Delwaqty batching team
+**Deciders:** R4-CHAT build team
 
 ### Context
-Round 4 (live 2026-12-04) proved five separate chat defects, each fixed by its own PR (#526, #527, #543, #550, #556). This batch merges them as one change; the five constituent ADR entries (140–144 on the branches — one of them duplicating the live ADR-144 number) are superseded by this single entry and are NOT carried into the log.
-
-1. Sending a text message with `""` returned 201 and stored an empty bubble. Messages are inserted directly through PostgREST, so only a server rule can close it. (R4-10)
-2. Sending a voice message with no `duration_ms` in `meta_data` returned 201 and stored a row with no duration key, so the bubble shows no length. (R4-11)
-3. Sending a file in chat always failed: the app uploaded general files as `application/octet-stream` and the `chat_attachments` bucket rejects that type (415). (R4-04)
-4. A 55-message chat showed only messages 001–050; the newest 5 never arrived — both reads capped oldest-first at 50.
-5. A voice note tapped more than an hour after its bubble was built played nothing: the signed URL minted once in `initState` (3600s TTL) had expired while the bubble still looked playable. (V1-091)
+Round 4 (live 2026-12-04) proved any participant could silently reopen a closed support room with a direct UPDATE (`is_active=true`): no audit row, no notification, and the old `auto_delete_at` kept ticking. The fixup trigger (521) froze `status`/`closed_at`/assignment for non-admins but never mentioned `is_active`.
 
 ### Decision
-- **685 — empty text rejected by a trigger, not a CHECK.** A BEFORE INSERT OR UPDATE trigger raises `EMPTY_MESSAGE` when a text message has no non-blank content. Prod already holds at least one empty text row (the R4 test message in a closed test room); a CHECK would fail the apply on existing data, while the trigger governs new writes only, like the 620 clamp. The migration only reports the existing rows, never rewrites them. Scope is text only (media messages carry their content in the attachment; an empty caption is legitimate there). UPDATE is covered too, so a sender cannot edit their own message down to empty.
-- **686 — voice messages must carry a positive duration; the server does not measure it.** A BEFORE INSERT OR UPDATE trigger raises `AUDIO_DURATION_REQUIRED` unless `meta_data.duration_ms` is a positive whole-millisecond value. The duration is still sender-measured: the server cannot know the true length of an uploaded file, so the trigger guarantees the field exists and is sane, not that it is true. No server-side maximum length here (R4-02 is a separate item). Trigger, not CHECK, for the same reason as 685. No client change: the app already stamps the duration on every reachable voice-send path.
-- **File uploads send the real content type; the bucket list is the allowlist.** `chatAttachmentContentType` (in `lib/core/utils/upload_content_type.dart`) detects the type from the file extension, mapping exactly the bucket's allowed list (migration 093): image/png, image/jpeg, image/webp, image/gif, video/mp4, video/webm, audio/mpeg, audio/mp4, audio/x-m4a, audio/ogg, application/pdf, text/plain. The data source is the last line of defence: a caller that still passes the octet-stream default gets the type detected there, and an unsupported extension is refused with an error instead of uploaded. The attach menu gains a File entry (FilePicker, restricted to the bucket's extensions); the picked file's type decides the message type (image/video/file). No picked audio: a picked audio file has no measured duration, and 686 rejects voice messages without one. No download/open UI in this batch: a generic file message renders as its file-name caption (the pre-existing fallthrough).
-- **Pagination — the live window is the newest 50, older pages load on demand.** `messageStream` orders `created_at` descending with limit 50 and re-sorts to chronological in the map, so the live window is the NEWEST 50 and downstream still reads oldest-to-newest. `getMessages` takes the same order plus an optional `before` cursor (strictly older than the cursor) for older pages; the repository interface passes it through. Page-local paging state in `support_chat_room_page.dart` (`_olderMessages` / `_hasMoreOlder` / `_loadingOlder`), a "Load more" row at the top of the list (existing `l10n.loadMore`), and a pure `mergeChatPages` helper (dedupe by id at the seam). The button shows only outside search and only when an older page can exist; a short page ends paging. A failed older-page load shows the error in a snackbar and keeps the button for a retry; loaded messages are untouched.
-- **Voice notes re-mint their signed URL at playback time.** `_toggle` mints a fresh signed URL immediately before `play`. The `initState` mint stays: it only decides whether the bubble looks playable. The 3600s TTL is unchanged. A failed mint or a failed `play` shows the error in a snackbar instead of failing silently, and a player-stream error can no longer take the bubble down (`onError` on the state subscription). Scope is voice only: `ChatAttachmentImage` in the same file mints once in `initState` too, so an image tapped after 1h hits the same expiry; that is a separate follow-up, not this batch.
+- **The reopen freeze covers admins too, not just non-admins.** No shipped flow reopens by direct update (verified: no reopen UI or code path; closes set `is_active=false` only), and an admin silent reopen is the same hole with a different caller. Server paths that legitimately write the flag (SECURITY DEFINER RPCs, cron, service role) already pass the trigger through unchanged.
+- **Reopening is an admin-in-scope act via `reopen_support_chat`, never a participant act.** A participant who needs help again opens a new room (the existing `createRoom` flow). The RPC reassigns the room to the reopening admin (`status='assigned'`).
+- **Reopen clears `auto_delete_at`.** A reopened room starts a fresh lifecycle; keeping the old purge deadline would silently delete a live conversation on its old schedule.
+- **Reopen notifies every other participant** (AR/EN via `_notify_user`, deep link to the room), not just the customer as the close does — the reopen affects all of them.
+- **Order rooms never reopen** (`ORDER_CHAT_CLOSED`): their close is terminal by rule (delivered+rated / cancelled / 1-day).
 
 ### Rationale
-- The stream must stay the live source (typing, read receipts, new-message follow all hang off it); paging the REST query alongside it is the smallest change that reaches the whole history.
-- The bucket list, not a guess, decides which extensions are offered: anything else would 415 at upload time.
-- Minting at tap time fixes the expiry for any age of message with no server change and no longer-lived URLs lying around.
+- Freezing only non-admins would have left the exact R4-03 repro available to any admin's direct update, and the admin close path already has an audited RPC to mirror.
+- Clearing `auto_delete_at` instead of preserving it follows the finding: the stale deadline was part of the harm, not neutral state.
 
 ### Consequences
-- Migrations 685 + 686, each with rollback + pgTAP test, wired into the pgtap-rls job.
-- Client changes: detector + data source + chat page + repository `before` cursor + `mergeChatPages` + voice re-mint + 2 new l10n keys (`sendFile`, `unsupportedFileType`, regenerated via `flutter gen-l10n` from the live .arb files).
-- Tests: `upload_content_type_test.dart`, `chat_pagination_test.dart` (covers `mergeChatPages`), `chat_voice_expiry_test.dart` (proves the tap mints again: signedUrl call count 1 → 2). The descending stream order and the `before` cursor are verified by CI + the Round 4 re-test (55-message room), not by a unit test — no fake Supabase query builder exists for them. The native player is absent in tests, so playback itself fails there after the mint — the mint is what the test proves; live playback is a Round 4 re-test item.
-- Known edge: two messages sharing one `created_at` microsecond at the page seam could be skipped by the strict `<` cursor; the merge dedupe covers overlap, not that tie. Timestamps carry microsecond precision, so the risk is negligible.
-- **Verification (environment constraint):** this batch was assembled from the five constituent PRs by reading their files via the GitHub API — it was never compiled, analyzed, or tested locally. `dart format` was run on the assembled Dart files with the repo's Flutter 3.50.1 SDK (it reformatted 4 files, fixing #543's Analyze & Format failure); `flutter gen-l10n` was run with the same SDK to regenerate the three `app_localizations*.dart` files. `flutter analyze` / `flutter test` / pgTAP are CI's authority.
+- Any client (including old app versions) that tries `is_active=true` on a closed room now silently keeps the room closed; the only reopen is the RPC.
+- Migration 681 + rollback + pgTAP test `681_chat_support_reopen_guard_test.sql`; pre-image pinned (521 body md5 `ced7f493387fc49529a33a1d4ede33f5`, length 596, computed from the 521 file text — the security reviewer must confirm it against live prod before applying).
+
+---
+
+### Fix — 2026-12-04 (rebase onto master 282f1f35; B1b)
+
+- pgTAP red was two bugs, both reproduced on a local faithful CI database
+  (supabase/postgres 15.20, all 354 master migrations + 681): (1) the 681
+  test fixture never established a closed room — the baseline insert
+  triggers rewrite it (`fixup_insert` forces `status='open'` + clears the
+  assignment/close time, then `auto_route` assigns it), so the section-1/2
+  asserts read the trigger's rewrite, not the freeze; fixed in the test by
+  forcing the closed state after insert with the JWT cleared. (2) The 681
+  freeze also neutered `reopen_support_chat`'s own UPDATE when
+  `session_user` is the function owner (psql as postgres, pg_cron) — behind
+  PostgREST the definer bypass passes through, but not there; fixed in the
+  migration with a transaction-local `chat.reopen_via_rpc` flag (same
+  pattern as `storage.allow_delete_query`), set/cleared by the RPC around
+  its UPDATE and checked by the trigger.
+- ADR-139 → ADR-146 → ADR-155: the entry was ADR-139 originally, then
+  ADR-146 on the rebase onto master 282f1f35 because master already has a
+  different ADR-139 (Batch 1 theme tokens). It is ADR-155 now because
+  ADR-146 is also claimed by #565 (W-fix follow-up), which is head-frozen
+  with green CI + 3/3 GO and cannot move — so #522 renumbers before its
+  review trio. ADR-155 was verified free live 2026-12-04: master max is
+  ADR-144, and every open PR claiming ADR-145–154 was checked
+  (145: #563/#579/#580/#587/#606; 146: #565/#581/#583/#593; 147: #570/#582/#590;
+  148: #585/#588; 149: #586/#594; 150: #589/#592; 151: #604/#605/#607;
+  152: #608; 153: #542; 154: #523) — 155 is the lowest free number above
+  master's max that no open PR claims.
+- Merge order: #522 merges FIRST. #551 (683) rewrites the same
+  `chat_rooms_fixup_update` with the same pre-image pin; it must re-anchor
+  onto 681's post-image and carry the `chat.reopen_via_rpc` flag forward,
+  or its rewrite would drop the flag and break the reopen RPC again.
+
+---
+
+## ADR-168: Merchant↔Captain Chat + Delivery-Price Agreement (migration 706)
+
+**Date:** 2026-12-04
+**Status:** Accepted
+**Deciders:** Merchant-captain-chat build team (gaps/features coordinator)
+
+### Context
+Owner decision 2026-12-04 08:00 EET: the merchant and the captain agree on the delivery price BEFORE the bill is shown to the customer. No merchant↔captain chat exists today; the bill is currently shown at checkout with the merchant's delivery fee (`create_order` sets `delivery_fee = merchants.delivery_fee`). Round 4 also found a captain can NEVER carry two orders (the `driver_busy` check in `accept_ride_request` (217) and the busy-driver exclusion in `_dispatch_delivery_internal` (baseline)), despite the owner's YES to multi-order carrying from the same merchant. Delivery price is fixed at 15 EGP platform-wide, with an owner setting to enable automatic pricing from Google or set the price manually.
+
+### Decision
+- **Channel: per-order room, `room_type='order'`, new `order_chat_kind='merchant_driver'`**, participants = merchant owner + assigned captain (the customer is NOT a participant). This reuses the whole 521 order-chat machine (close rules, unique index, guard trigger, sender-role clamp 620, room page, realtime, 619 notify trigger — all participant-gated, so the customer is excluded by construction). A per-(merchant, captain) pair room was rejected: the agreement is per order, and one room per order keeps close/rating semantics identical to the other order chats.
+- **Agreement state on `orders`**: `delivery_price_status` pending → proposed → agreed, plus proposed/agreed price, time and actor. `create_order` is NOT changed: before agreement the stored total is internal only and the customer never sees a delivery-inclusive bill. On accept, `delivery_fee` becomes the agreed price plus the preserved server surcharge (multi-store +5, 673) and `total_amount` is recomputed exactly as `create_order` computes it; the linked rides' fare follows.
+- **Platform setting on `platform_settings` (672 pattern)**: `delivery_pricing_mode` manual (default) / `google_auto`, `manual_delivery_price_egp` default 15, setter RPC + guard trigger requiring SETTINGS_EDIT at platform scope. Manual mode resolves the price server-side (any client price ignored). Google-auto mode: the merchant app prices the merchant→customer road distance with the existing Google Directions API (`MapsService.getRoute`) + the existing `estimate_delivery_fee('food_delivery', …)`; the server validates the proposed price against its own haversine estimate (band: estimate .. 3× estimate, 0..500 EGP), because the database cannot call Google and a client price must never be trusted alone.
+- **Pickup guard (backward-compatible — UI review fix on #516)**: `start_trip` (614 body) returns `PRICE_NOT_AGREED` only while a price proposal is outstanding (status `proposed`), so no bill can be collected unagreed once the merchant has proposed. Orders with no proposal yet (`pending`) pick up exactly as before 706, so the existing captain flow keeps working until the agreement UI lands. Backfill: orders already past the agreement point (captain assigned, or status ready/picked_up/in_transit/delivered) start agreed at their stored fee, so in-flight orders are never blocked.
+- **Multi-order**: the busy exclusion and the `driver_busy` check now only block when the other active ride belongs to a DIFFERENT merchant (or to no merchant, e.g. courier — courier rides stay single). Same-merchant rides are capped at 3 active at once. Reassignment resets an agreed price to proposed (the new captain must accept); the platform price itself stands.
+- **Agreed is final**: no re-propose after agreement (a later owner price change applies to new proposals only).
+
+### Rationale
+- Per-order rooms keep every existing order-chat guarantee (close on delivered+rated, 1-day auto-close, driver-swap on reassignment, phone hiding) without a second lifecycle.
+- Not touching `create_order` avoids re-verifying the money-critical checkout path; once the merchant proposes, the pickup guard blocks until the captain accepts, so a proposed price can never be collected unagreed. Before any proposal exists, pickup proceeds on the stored fee exactly as before 706.
+- The Google-auto band (estimate .. 3×) accepts real road distance (always ≥ straight line) while bounding a forged price; the 0..500 cap mirrors the 465 delivery-pricing bounds.
+- The 3-ride cap bounds a captain accumulating same-merchant orders while still allowing the owner's "more than one" case.
+
+### Consequences
+- Migration 706 (+ pgTAP test + rollback + ci.yml line). Follow-up PRs: chat UI, price-agreement UI + admin setting, customer status strings + bill gating.
+- Review round 2 (2026-12-04): the pickup guard was narrowed from "not agreed" to "proposal outstanding" (UI NO-GO fix), and the pgTAP fixture now inserts the `drivers` rows before the `orders` rows (the `orders_driver_id_fkey` is not deferrable, so the old order failed CI with exit code 3). ADR renumbered 138 → 139 → 168: #514 took ADR-138 on master; master's ADR-139 (Unified design, Batch 1) merged first.
+- The chat pagination 50-message cap (Round 4) is a separate gaps item; this chat reuses the same data source and inherits its fix.
+- The auto-price formula depends on an active `delivery_pricing` row for `food_delivery`; without one, auto proposals fail closed with `PRICING_UNAVAILABLE`.
+
+
+---
+
+## ADR-143: Demo-shop removal tool — owner-only flag + complete purge
+
+**Date:** 2026-12-04
+**Status:** Accepted
+**Deciders:** Decided-items build team (owner decision 2026-12-04 08:01 EET; R4-08 coordinates)
+
+### Context
+The owner will clean the demo shops himself from the owner account when real operation starts — the tool must exist; nothing is deleted now. The old `admin_delete_merchant` (523) only deletes a shop with no dependents: it raises `merchant_has_dependents` for any shop with orders and only disables ordered products. There is no demo flag anywhere, and no complete purge exists. Round 4 finding R4-08 (test products visible in the public catalog) coordinates with this tool: the tool is the removal half; catalog visibility of test data is a separate item, not this PR.
+
+Update (2026-12-05, scope resolution 01:31 EET): Owner decision D-84 (2026-12-04 18:30:15 EET «اعمل الاختيارين»): demo-shop removal offers BOTH a reversible hide (with restore) and a permanent delete (type-the-shop-name). The hide half lives IN migration 726 before #571 merges — no separate hide migration number, no separate ADR.
+
+### Decision
+- **A demo flag, not a free-form delete.** Migration 726 adds `merchants.is_demo` (boolean, DEFAULT false). Only a flagged shop can be purged; `admin_set_merchant_demo()` (owner-only) marks/unmarks. The flag does not leak to the public catalog: `merchants_public` is an explicit-column view and does not select it, and `admin_list_merchants` returns `SETOF merchants` (`m.*`), so the flag flows to the admin list with no RPC change.
+- **Owner-only purge with four guards.** `admin_purge_demo_merchant(p_merchant_id, p_confirm_name)` refuses (never half-deletes) unless: the caller is the platform owner (`_is_owner_uid`); the shop is flagged demo (`NOT_DEMO`); the typed name equals the shop name exactly (`CONFIRM_MISMATCH`); no live orders (`LIVE_ORDERS`: pending/confirmed/preparing/ready/delivering); no approved payout request (`APPROVED_PAYOUT`); no `wallet_transactions` referencing a shop order or one of its refund requests (`WALLET_MOVEMENT`). The purge deletes the merchant row and everything shop-scoped — products (+ modifiers, inventory, favorites, POS stock moves and price history), offers, coupons, branches, categories, zones, hours, settings, profiles, reservations, reviews, POS sales, ledger, payout requests, and its orders (+ items, tracking, dispatch, refunds, payments, commissions, chat rooms/messages, incidents, handoff challenges, obligations, rides, delay events, driver earnings, edit/refusal events, complaints). The delete order follows the real FK graph (NO ACTION constraints on `delivery_incidents`, `driver_delay_events`, `driver_earnings`, `order_edit_events`, `refusal_events`, `order_dispatch`, `merchant_ledger`, `merchant_payout_requests`, `pos_sales`, `coupons`, `orders` and `pos_stock_moves` / `pos_price_history` product links were all checked; CASCADE/SET NULL links need no handling). A driver whose current delivery is a shop ride keeps their driver row — only the pointer is cleared. The answer reports per-table counts and an audit row is written.
+- **Money history is never rewritten.** The `WALLET_MOVEMENT` guard is the line: a purge deletes shop ledger/commission rows (shop-scoped test data), but the moment a wallet transaction touches a shop order or refund, the purge refuses and finance reviews by hand. An approved payout likewise blocks it. Pending/rejected payout requests are deleted with the shop (requests, not money moved).
+- **Left alone on purpose.** The merchant owner's user row (they may own other shops); per-user notifications (jsonb order references, not shop data); storage files (product images, logos) — a storage cleanup is a follow-up, the DB purge does not delete bucket objects.
+- **Admin UI (owner-gated, server-enforced).** The merchants list shows a demo badge; the tile menu gains mark/unmark demo and, for demo shops, "Remove demo shop completely", which opens a type-the-shop-name confirm dialog. Non-owners never see the actions (`adminIsOwnerProvider`); the RPCs re-check anyway.
+- **Small decision, this team:** the `is_demo` flag is NOT added to the `merchants_guard_sensitive_fields` block list. The merchants UPDATE policy already limits direct table writes to the shop's own owner, and marking alone is harmless — the purge still needs the platform owner. Touching a pinned security function (673's md5 pin) for a non-critical flag was judged not worth the re-pin obligation; the RPC is the enforcement point.
+- **Hide is a second, independent flag, not un-setting `is_demo`.** Migration 726 also adds `merchants.is_demo_hidden` (boolean NOT NULL DEFAULT false). No backfill — every existing demo shop starts visible. Hiding cannot reuse `admin_set_merchant_demo`: that flag means "is a demo shop", not "is hidden from customers"; un-setting it would un-demo the shop and lose the restore path. Hiding is a second flag on the same row.
+- **Read path (customers):** `merchants_public` excludes hidden demo shops (`AND NOT (is_demo AND is_demo_hidden)` in the view WHERE), so a hidden shop disappears from browse/search/storefront exactly like a deleted one — but the row survives and restore brings it back. The view does NOT select the flag; customers never see it. The view definition is 673's pinned live shape (526 `busy_until` expression + `fulfillment_type`) plus the hide WHERE term only, guarded by a drift gate that aborts unless the current view is that shape.
+- **Read path (owner):** `admin_list_merchants` returns `SETOF merchants` (`m.*`, 371), so `is_demo_hidden` flows to the admin list with no RPC change — verified against 371 at build time. The owner dashboard splits visible / hidden on it.
+- **Write path:** `admin_hide_demo_merchant(p_merchant_id)` / `admin_restore_demo_merchant(p_merchant_id)`, owner-only, reusing 726's VERIFIED owner check `public._is_owner_uid(v_uid)` (the P5 draft's `public.is_owner(auth.uid())` was an unverified placeholder and is NOT used anywhere in 726). Guards: `FORBIDDEN` (non-owner), `NOT_DEMO` (not a demo shop — a missing row also answers `NOT_DEMO`, there is nothing to hide or restore), `ALREADY_HIDDEN` (hide twice), `NOT_HIDDEN` (restore a visible shop). An audit row is written on every hide/restore (`DEMO_SHOP_HIDDEN` / `DEMO_SHOP_RESTORED`).
+- **Separation:** hiding never purges (no row deletion, no cascade); purging a hidden shop is allowed (purge guards unchanged — a hidden shop is still a demo shop); a purged shop can never be restored.
+- **Alternatives considered (hide = unset `is_demo` / hide = overload `status` / client-side-only hide):** all rejected, per the P5 ADR-TBD-demo-shop-hide draft — un-setting `is_demo` loses the demo list and the purge guards; `status` drives the real-shop lifecycle; customers read `merchants_public` directly, so a client-side filter would not hide the shop from anyone.
+
+### Rationale
+- A flag plus a guarded purge is the only safe shape for a destructive tool: the owner marks what is demo, types the name to confirm, and the server refuses every ambiguous case instead of deleting around it.
+- Deleting orders (rather than leaving them dangling, as 523 does) is what "completely" means: a demo shop's test orders, rides and commissions must not survive as ghost rows in the dashboard, finance screens and the public catalog.
+- The wallet guard exists because wallet transactions carry a `balance_after` chain (410): deleting a transaction row would silently falsify a customer's wallet history. Refusing is the only correct behaviour.
+
+### Consequences
+- Migration 726 + rollback + pgTAP test `726_demo_shop_removal_test.sql` (registered in `ci.yml` after the 676 line). The test covers every guard (FORBIDDEN / NOT_DEMO / CONFIRM_MISMATCH / LIVE_ORDERS / APPROVED_PAYOUT / WALLET_MOVEMENT), the full purge with counts, and that the owner user row and the driver row survive.
+- New Dart: `setMerchantDemo` / `purgeDemoMerchant` in the admin repository (domain + data + service, owner-gated in the service too), demo badge + menu + dialogs in `admin_merchants_page.dart`, 10 new l10n keys (EN + AR, hand-added to the generated files following the 682 pattern — no flutter CLI on this VM to regenerate).
+- Known limits: storage files are orphaned by the purge (follow-up storage cleanup); a shop with wallet movements or an approved payout cannot be purged until finance clears it by hand; nothing is deleted by this PR itself — the tool only exists until the owner uses it.
+
+- Migration 726 + rollback + pgTAP test `726_demo_shop_removal_test.sql` now cover BOTH halves. The test gains section I (18 asserts): column exists / NOT NULL / default false / no backfill; FORBIDDEN for a non-owner hide/restore; NOT_DEMO for non-demo and missing shops; hidden shop absent from `merchants_public` but present in `admin_list_merchants` with `is_demo_hidden` true; ALREADY_HIDDEN; restore returns the shop to `merchants_public`; NOT_HIDDEN; purge of a hidden shop succeeds and restore afterwards refuses (NOT_DEMO).
+- New Dart (already in the P5 package): `hideDemoMerchant` / `restoreDemoMerchant` in `demo_shop_removal_api.dart` call `admin_hide_demo_merchant` / `admin_restore_demo_merchant`; until 726 is merged + applied the calls throw and the UI leaves the row + counter unchanged (by design). The purge half needs only 726.
+
+
+
+---
+
+## ADR-165: Admin hierarchy enforcement — per-permission appointment rights (migration 744)
+
+**Date:** 2026-12-04
+**Status:** Accepted
+**Deciders:** hierarchy-enforcement track (Decision Team DT-09)
+
+### Context
+Three gaps in the admin hierarchy (ledger D-62, D-63, D-71). First, holding a delegable permission implied being able to grant it: there was no separate, owner-controlled record of who may grant which code, so appointment rights passed down the chain in effect (G3). Second, `_admin_exec_create` checked region containment, not level: a governorate admin could create an admin in a village region directly, skipping the markaz, and could name a different supervisor inside his branch (G1). Third, nothing stopped an appointer granting a subordinate a permission set equal to his own, and nothing enforced the finance-admin role shape — a finance-code holder could also hold (and grant) other codes (G2, G5). Owner-only codes could not be granted by any delegate at all, but D-63/D-71 require that a supervisor the owner explicitly authorises CAN grant the finance-admin permission via Settings (G4). The 49-code vocabulary is unchanged; no new permission codes.
+
+### Decision
+- **New table `admin_appointment_grants`** (`admin_id`, `permission`, `region_id` NULL = everywhere in the admin's scope, `granted_by`, `granted_at`). Uniqueness is a unique expression index `uni_admin_appt_grant` on `(admin_id, permission, COALESCE(region_id, nil-uuid))` — no primary key on an expression (Postgres ERROR 42809, 603 pattern). RLS ENABLED + FORCED; INSERT/UPDATE/DELETE revoked from authenticated/PUBLIC/anon; SELECT policy: the owner sees all rows, an admin sees only his own rows (the appointment screen reads this table).
+- **Owner-only writes.** New RPCs `grant_appointment_right(uuid, text, uuid DEFAULT NULL)` / `revoke_appointment_right(uuid, text, uuid DEFAULT NULL)` — `SECURITY DEFINER`, forbidden (42501) unless `auth.uid()` is the owner, writing audit rows `ADMIN_APPOINTMENT_RIGHT_GRANTED` / `ADMIN_APPOINTMENT_RIGHT_REVOKED`. A delegate can never create an appointment-grant row, so appointment rights never transfer (R2, D-62). `grant_admin_permission` never touches the table.
+- **Backfill (in the migration, explicit and auditable).** Every active admin holding an EXPLICIT grant of a delegable code gets the matching appointment-grant row, region-scoped as the grant is, with `granted_by` = the owner. This preserves exactly today's behaviour for the 24 delegable codes — nobody's existing workflow breaks on apply day — while making the rights explicit, per-permission, and owner-revocable from then on. No backfill for owner-only codes: the owner grants those rights deliberately afterwards (e.g. a supervisor gets the finance-admin grant right).
+- **R1 — grant authority (D-71).** In `grant_admin_permission`, a non-owner grantor must hold an `admin_appointment_grants` row for (grantor, P) with region NULL or covering the target region (`_region_within`). Holding P stays as a second, separate condition: you cannot grant a code you do not hold, but holding it is no longer sufficient. Owner path unchanged.
+- **R3 — strictly below, one level (D-71).** In `_admin_exec_create`, for a non-owner actor the target region (when given) must be a DIRECT CHILD of one of the actor's assigned regions (`regions.parent_region_id` = an assigned region). Governorate → markaz → village falls out of the tree; skipping a level, a peer region, and the actor's own region are refused. Owner exempt. Region-less creates stay owner-only, as today.
+- **R4 — supervisor is the appointer (D-62).** In `_admin_exec_create`, for a non-owner actor `p_supervisor_id` must be NULL or the actor himself. Owner exempt. The supervisor can be reassigned afterwards through the existing owner-gated `change_admin_supervisor` path.
+- **R5 — strictly fewer permissions (D-62).** In `grant_admin_permission`, refuse the grant if, after it, the target's EXPLICIT permission-code set would be a superset of (or equal to) the grantor's explicit code set. Explicit grants only (the default matrix does not count — 649/658 precedent). Owner exempt.
+- **R6 — finance-admin role shape (D-63).** Helper `_finance_admin_code(text)` names the five finance-admin codes: `FINANCIAL_VIEW`, `FINANCIAL_SETTLEMENT_APPROVE`, `FINANCIAL_TOPUP_APPROVE`, `FINANCIAL_WALLET_MANAGE`, `FINANCIAL_COLLECT`. In `grant_admin_permission`, refuse a finance code to a target holding any non-finance code, and refuse a non-finance code to a target holding any finance code — a finance admin holds ONLY finance codes. Owner exempt (owner can compose anything; the UI warns). `PLATFORM_REVENUE` is NOT in the bundle (the owner's revenue view stays owner-only, DT-07). A finance admin appoints nobody: he holds no appointment-grant rows for anything (R1 + no backfill for finance codes + the owner simply never grants him one), and R3/R4 would refuse his creates anyway, since he holds no `ADMIN_CREATE` grant and no appointment rights.
+- **Mechanics.** Anchor patches (649/658/676 pattern): each patch aborts unless its anchor occurs exactly once and the 744 marker is absent (re-runnable no-op); no top-level BEGIN/COMMIT in the migration. Rollback strips the three patch blocks, drops the RPCs, the helper and the table (the backfill rows go with the table), and restates the ACLs.
+
+### Rationale
+- Appointment authority must be a fact the owner wrote, not a side effect of holding a code: per-permission, per-admin, owner-sourced rows make it visible on the appointment screen and revocable without touching the admin's own permissions.
+- The backfill (rather than a cold start) keeps apply day behaviour-preserving: every grant a delegate could make the day before, he can still make the day after — now backed by an explicit row the owner can see and revoke.
+- Level, supervisor, and set-size are enforced in the execs, not the UI: the UI reflects the rules (direct-child regions only, appointer as supervisor) but the server refuses otherwise, so no client can bypass them.
+- The finance-admin shape is enforced at grant time in both directions, so a finance admin can never accumulate a mixed set through any sequence of grants.
+
+### Consequences
+- A delegate without an appointment row for P cannot grant P, even though he holds P; the owner grants/revokes rights through `grant_appointment_right` / `revoke_appointment_right` (Settings → appoint-admin screen).
+- A regional admin creates admins exactly one level below himself, with himself as supervisor; skipped-level, peer-region, and own-region creates are refused (42501).
+- No appointee can end up with a permission set equal to or larger than the grantor's; a finance admin holds only the five finance codes.
+- Files: `supabase/migrations/744_admin_appointment_grants.sql`, `supabase/rollback/744_admin_appointment_grants_rollback.sql`, `supabase/tests/744_admin_appointment_grants_test.sql` (41 labelled checks: structure, owner-only RPCs, no direct writes, R1, owner controls, R5, R6, R3/R4 creates, RLS SELECT, backfill-query proof), `ci.yml` (one test line after the 708 line).
+- Apply: by the DB holder, after merge, single transaction + ledger row, postcheck (674/675 pattern). Apply after 675; no dependency on 676. H2 (745) applies after 676.
+- The pgTAP backfill section proves the backfill QUERY correct by re-running it against fixture grants; it cannot prove the apply-time run, because the test's fixtures post-date the apply.

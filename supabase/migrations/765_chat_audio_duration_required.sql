@@ -1,4 +1,4 @@
--- 686: a voice message without a duration is rejected (R4-11).
+-- 765: a voice message without a duration is rejected (R4-11).
 --
 -- R4-11 (low, live 2026-12-04): sending a voice message with no duration_ms
 -- in meta_data returned 201 and stored the row with no duration key at all,
@@ -31,7 +31,7 @@
 -- as in 620.
 -- Re-runnable. No top-level BEGIN/COMMIT.
 
-DO $scan686$
+DO $scan765$
 DECLARE
   v_bad bigint;
 BEGIN
@@ -45,9 +45,9 @@ BEGIN
           OR (CASE WHEN (meta_data ->> 'duration_ms') ~ '^[0-9]+$'
                    THEN (meta_data ->> 'duration_ms')::bigint
                    ELSE 0 END) <= 0);
-  RAISE NOTICE '686: % existing voice-rendering messages carry no positive duration (left untouched)', v_bad;
+  RAISE NOTICE '765: % existing voice-rendering messages carry no positive duration (left untouched)', v_bad;
 END
-$scan686$;
+$scan765$;
 
 CREATE OR REPLACE FUNCTION public.chat_messages_guard_audio_duration()
  RETURNS trigger
@@ -55,7 +55,7 @@ CREATE OR REPLACE FUNCTION public.chat_messages_guard_audio_duration()
  SET search_path TO 'public', 'pg_temp'
 AS $function$
 BEGIN
-  -- 686: a row that renders as voice (type 'audio', or any audio_url set)
+  -- 765: a row that renders as voice (type 'audio', or any audio_url set)
   -- must carry a positive whole-millisecond duration.
   -- Server / definer paths (no JWT user) bypass, like the 620 clamp.
   IF auth.uid() IS NULL THEN
@@ -82,16 +82,16 @@ CREATE TRIGGER trg_chat_messages_guard_audio_duration
   BEFORE INSERT OR UPDATE ON public.chat_messages
   FOR EACH ROW EXECUTE FUNCTION public.chat_messages_guard_audio_duration();
 
-DO $post686$
+DO $post765$
 BEGIN
-  ASSERT position('686:' in (
+  ASSERT position('765:' in (
     SELECT prosrc FROM pg_proc WHERE oid = 'public.chat_messages_guard_audio_duration()'::regprocedure
-  )) > 0, '686: chat_messages_guard_audio_duration is not the 686 body';
+  )) > 0, '765: chat_messages_guard_audio_duration is not the 765 body';
   ASSERT EXISTS (
     SELECT 1 FROM pg_trigger
      WHERE tgname = 'trg_chat_messages_guard_audio_duration'
        AND tgrelid = 'public.chat_messages'::regclass
        AND NOT tgisinternal
-  ), '686: trg_chat_messages_guard_audio_duration was not created';
+  ), '765: trg_chat_messages_guard_audio_duration was not created';
 END
-$post686$;
+$post765$;

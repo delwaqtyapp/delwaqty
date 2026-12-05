@@ -69,6 +69,11 @@ select v1,d1,'motorcycle','ZZ-CREDIT',true from zz_ctx;
 update public.drivers set active_vehicle_id=(select v1 from zz_ctx), location_updated_at=now()
 where id=(select d1 from zz_ctx);
 
+-- 749: the fixture captain needs insurance cover, or the P-DISPATCH
+-- capacity gate (§4m) skips him for every cash dispatch below.
+insert into public.driver_insurance_accounts(driver_id, balance)
+select d1, 10000 from zz_ctx;
+
 do $$ declare
   t record; r jsonb; a jsonb;
   o1 uuid; o2 uuid; o3 uuid; o4 uuid; o5 uuid; o6 uuid; o7 uuid;
@@ -261,16 +266,18 @@ begin
 
   -- Owner rule: merchant and captain are paid exactly as if there were no
   -- credit. Goods obligation is PRE-CREDIT (50+15-15 = 50), commission is
-  -- 7% of the fare, merchant ledger is subtotal - 3%.
+  -- 7% of the fare. After 749: the goods obligation is owed to the
+  -- MERCHANT (§4n), there is NO 'commission' obligation row (§4e, Q-5)
+  -- and NO merchant ledger credit for cash goods (§4b).
   assert exists(select 1 from public.driver_obligations
-    where order_id=o1 and kind='goods' and amount=35 and owed_to='platform' and status='open'),
+    where order_id=o1 and kind='goods' and amount=35 and owed_to='merchant' and status='open'),
     'D: goods obligation is pre-credit goods minus the gift (net)';
-  assert exists(select 1 from public.driver_obligations
-    where order_id=o1 and kind='commission' and amount=round(15*0.07,2) and owed_to='platform'),
-    'D: commission unchanged by credit';
-  assert exists(select 1 from public.merchant_ledger
-    where merchant_id=t.store and order_id=o1 and entry_type='credit' and amount=48.5),
-    'D: merchant ledger credit unchanged by credit';
+  assert not exists(select 1 from public.driver_obligations
+    where order_id=o1 and kind='commission'),
+    'D: no commission obligation after 749 (§4e, Q-5)';
+  assert not exists(select 1 from public.merchant_ledger
+    where merchant_id=t.store and order_id=o1 and entry_type='credit'),
+    'D: no merchant ledger credit for cash goods after 749 (§4b)';
   -- The platform books the cash gap as a subsidy owed to the driver.
   assert exists(select 1 from public.platform_subsidies
     where order_id=o1 and kind='delay_apology_credit' and amount=15
@@ -287,7 +294,7 @@ begin
   perform public._record_delivery_earnings(v_ride);
   select count(*) into v_count from public.platform_subsidies where order_id=o1;
   assert v_count = 1, 'D: subsidy idempotent on earnings replay';
-  assert (select count(*) from public.driver_obligations where order_id=o1) = 2,
+  assert (select count(*) from public.driver_obligations where order_id=o1) = 1,
     'D: obligations idempotent on earnings replay';
 
   -- Dispatch cash-ceiling reads the NET obligation: d1 owes net 35 + 1.05
@@ -405,9 +412,9 @@ begin
   assert a->>'success' = 'true', format('H1: completion failed: %s', a);
   assert not exists(select 1 from public.driver_obligations where order_id=o1 and kind='goods'),
     'H1: full credit extinguishes the goods debt';
-  assert exists(select 1 from public.driver_obligations
-    where order_id=o1 and kind='commission' and amount=round(15*0.07,2)),
-    'H1: captain commission obligation stands';
+  assert not exists(select 1 from public.driver_obligations
+    where order_id=o1 and kind='commission'),
+    'H1: no commission obligation after 749 (§4e, Q-5)';
   assert exists(select 1 from public.driver_earnings
     where order_id=o1 and type='trip' and amount=15-round(15*0.07,2)),
     'H1: captain still earns 13.95';
@@ -415,9 +422,9 @@ begin
     where order_id=o1 and amount=65 and status='netted'
       and remittance_reduction=50 and driver_payable=15 and merchant_payable=0),
     'H1: platform books the fare shortfall as driver payable';
-  assert exists(select 1 from public.merchant_ledger
-    where merchant_id=t.store and order_id=o1 and entry_type='credit' and amount=48.5),
-    'H1: merchant ledger credit unchanged';
+  assert not exists(select 1 from public.merchant_ledger
+    where merchant_id=t.store and order_id=o1 and entry_type='credit'),
+    'H1: no merchant ledger credit for cash goods after 749 (§4b)';
   assert exists(select 1 from public.notifications
     where user_id=t.u1 and type='settlement' and data->>'order_id'=o1::text
       and body like '%مفيش توريد%'),

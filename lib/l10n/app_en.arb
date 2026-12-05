@@ -4581,5 +4581,8 @@
   "storeShareCopied": "Link copied",
   "acceptDeliveries": "Accept deliveries",
   "acceptingDeliveries": "You accept new deliveries",
-  "notAcceptingDeliveries": "You don't accept new deliveries"
+  "notAcceptingDeliveries": "You don't accept new deliveries",
+  "captainAcceptIneligible": "You can't accept orders right now. Make sure your account is active and verified and that you are online, then try again.",
+  "captainAcceptRemittanceOverdue": "You hold shop cash that was due back within two hours. Hand it to the shop and ask them to confirm they received it, then you can accept orders again.",
+  "captainAcceptWalletLocked": "Your wallet is locked, so you can't accept orders. Clear what you owe on your account and the lock lifts."
 }

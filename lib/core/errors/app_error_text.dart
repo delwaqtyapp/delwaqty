@@ -280,6 +280,14 @@ String? _serverCodeErrorText(AppLocalizations l10n, Object? error) {
   if (raw.contains('IDEMPOTENCY_MISMATCH')) {
     return l10n.checkoutIdempotencyMismatch;
   }
+  // 833: the captain accept gate refuses with a machine code. The RPCs carry it
+  // as `code` or as `reason` (the ride path lowercases DRIVER_INELIGIBLE).
+  final lower = raw.toLowerCase();
+  if (lower.contains('driver_ineligible')) return l10n.captainAcceptIneligible;
+  if (lower.contains('remittance_overdue')) {
+    return l10n.captainAcceptRemittanceOverdue;
+  }
+  if (lower.contains('wallet_locked')) return l10n.captainAcceptWalletLocked;
   return null;
 }
 

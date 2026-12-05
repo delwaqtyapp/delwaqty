@@ -319,7 +319,7 @@ class _DeliveryHubBodyState extends ConsumerState<_DeliveryHubBody> {
         }
       } catch (e) {
         messenger.showTrackedSnackBar(
-          SnackBar(content: Text(l10n.somethingWentWrong)),
+          SnackBar(content: Text(appErrorMessage(l10n, e))),
         );
       }
     } else if (accepted == false) {

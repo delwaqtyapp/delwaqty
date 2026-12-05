@@ -723,14 +723,26 @@ namespace Delwaqty.Pos.Wpf
         private void EnsureShiftForSale()
         {
             if (_currentShiftId != null) return;
-            var op = OutboxPayloads.ShiftOpen(0);
-            _localDb.Outbox.Enqueue(op);
-            _currentShiftId = op.OpId;   // local id; the server id is mapped on sync (#117)
-            _serverShiftId = null;
-            _currentFloat = 0;
-            SaveShiftState();
-            RefreshShiftUi();
-            StatusText.Text = "فتحت وردية تلقائياً بعهدة 0 — اكتب العهدة من خانتها لو الدرج فيه نقدية.";
+            try
+            {
+                var op = OutboxPayloads.ShiftOpen(0);
+                _localDb.Outbox.Enqueue(op);
+                _currentShiftId = op.OpId;   // local id; the server id is mapped on sync (#117)
+                _serverShiftId = null;
+                _currentFloat = 0;
+                SaveShiftState();
+                RefreshShiftUi();
+                StatusText.Text = "فتحت وردية تلقائياً بعهدة 0 — اكتب العهدة من خانتها لو الدرج فيه نقدية.";
+            }
+            catch
+            {
+                // The customer has already paid: a shift that cannot be opened must
+                // never take the sale down with it. The sale commits without a shift
+                // and the badge keeps saying there is none.
+                _currentShiftId = null;
+                _serverShiftId = null;
+                StatusText.Text = "الوردية ما اتسجلتش — البيع شغال. افتح الوردية من زرها قبل التقفيل.";
+            }
         }
 
         private void OpenShift_Click(object sender, RoutedEventArgs e)

@@ -2972,6 +2972,10 @@ AS $function$
 DECLARE
   tok public.merchant_trip_tokens%ROWTYPE; v_d uuid; v_d_user uuid; v_m_user uuid;
   b public.delivery_batches%ROWTYPE; v_oid uuid; v_ride uuid; v_accepted integer := 0; v_refused integer := 0;
+  -- 749 review fix (PR 636 claim 1): start_trip's result is read, so a failed
+  -- start rolls the attempt back instead of leaving the token consumed.
+  v_start jsonb; v_fail text; v_rows integer; v_done uuid[] := ARRAY[]::uuid[];
+  v_released integer := 0;
 BEGIN
   IF auth.uid() IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'UNAUTHENTICATED'); END IF;
   SELECT id, user_id INTO v_d, v_d_user FROM public.drivers WHERE user_id = auth.uid();
@@ -2987,21 +2991,47 @@ BEGIN
   IF NOT FOUND OR b.merchant_id <> tok.merchant_id OR b.driver_id <> v_d THEN
     RETURN jsonb_build_object('ok', false, 'code', 'TOKEN_INVALID');
   END IF;
-  UPDATE public.merchant_trip_tokens SET used_at = now() WHERE id = tok.id;
-  -- Accepted orders: drive the existing rides transition (token replaces OTP);
-  -- liability transfers at the scan (§4t). The reservations already held
-  -- from acceptance (§4m) stay held until the remittance QR scan (§4n).
-  FOREACH v_oid IN ARRAY COALESCE(p_accepted_order_ids, ARRAY[]::uuid[]) LOOP
-    SELECT id INTO v_ride FROM public.rides WHERE order_id = v_oid AND driver_id = v_d;
-    IF v_ride IS NOT NULL THEN
-      PERFORM public.start_trip(v_ride, v_d, p_token);
-    ELSE
-      UPDATE public.orders SET status = 'delivering'
-       WHERE id = v_oid AND batch_id = tok.batch_id AND driver_id = v_d
-         AND NOT EXISTS (SELECT 1 FROM public.rides r WHERE r.order_id = v_oid);
-    END IF;
-    v_accepted := v_accepted + 1;
-  END LOOP;
+  -- 749 review fix (PR 636 claim 1): a start_trip that does not start the ride
+  -- must not burn the batch token. start_trip RETURNS {success:false,reason:...}
+  -- instead of raising, so the old PERFORM left the token consumed, the order
+  -- counted and the merchant told the trip began while the ride never went
+  -- inTrip. The token stamp and every start now run in a subtransaction: the
+  -- first failure rolls the whole attempt back — token unused, no ride moved,
+  -- nothing counted, no notification — and comes back as START_TRIP_FAILED, so
+  -- the captain can scan the same token again. Retrying without the dead order
+  -- moves it to the refused loop below, which clears it and releases its hold.
+  BEGIN
+    UPDATE public.merchant_trip_tokens SET used_at = now() WHERE id = tok.id;
+    -- Accepted orders: drive the existing rides transition (token replaces OTP);
+    -- liability transfers at the scan (§4t). The reservations already held
+    -- from acceptance (§4m) stay held until the remittance QR scan (§4n).
+    FOREACH v_oid IN ARRAY COALESCE(p_accepted_order_ids, ARRAY[]::uuid[]) LOOP
+      CONTINUE WHEN v_oid = ANY (v_done);   -- a repeated id is still one order
+      v_done := v_done || v_oid;
+      SELECT id INTO v_ride FROM public.rides WHERE order_id = v_oid AND driver_id = v_d;
+      IF v_ride IS NOT NULL THEN
+        v_start := public.start_trip(v_ride, v_d, p_token);
+        IF COALESCE((v_start->>'success')::boolean, false) IS NOT TRUE THEN
+          v_fail := COALESCE(v_start->>'reason', 'NO_REASON');
+          RAISE EXCEPTION '749: start_trip refused order % (%)', v_oid, v_fail USING ERRCODE = 'P7491';
+        END IF;
+      ELSE
+        UPDATE public.orders SET status = 'delivering'
+         WHERE id = v_oid AND batch_id = tok.batch_id AND driver_id = v_d
+           AND NOT EXISTS (SELECT 1 FROM public.rides r WHERE r.order_id = v_oid);
+        GET DIAGNOSTICS v_rows = ROW_COUNT;
+        IF v_rows = 0 THEN
+          v_fail := 'ORDER_NOT_IN_BATCH';
+          RAISE EXCEPTION '749: order % is not an accepted order of batch %', v_oid, tok.batch_id USING ERRCODE = 'P7491';
+        END IF;
+      END IF;
+      v_accepted := v_accepted + 1;
+    END LOOP;
+  EXCEPTION WHEN SQLSTATE 'P7491' THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'START_TRIP_FAILED',
+      'reason', v_fail, 'batch_id', tok.batch_id, 'order_id', v_oid,
+      'message', 'لم تبدأ الرحلة. امسح كود بدء الرحلة مرة أخرى.');
+  END;
   -- Refused / reduced orders: back to the merchant's queue, not the captain's.
   -- batch_id is always cleared; status returns to 'ready' only when no ride
   -- is linked (a linked ride's status belongs to the ride flow — Gate 1
@@ -3012,6 +3042,14 @@ BEGIN
       status = CASE WHEN EXISTS (SELECT 1 FROM public.rides r WHERE r.order_id = v_oid)
                     THEN status ELSE 'ready' END
      WHERE id = v_oid;
+    -- 749 review fix (PR 636 claim 3): a refused order never reaches the
+    -- remittance QR scan (§4n) that releases an accepted order's §4m hold, so
+    -- its insurance reservation is released here. Left alone it strands the
+    -- captain's reserved capacity for good. The RPC is the same entry the
+    -- captain uses by hand; it is a no-op when nothing is held.
+    IF COALESCE((public.driver_release_insurance_for_order(v_oid)->>'ok')::boolean, false) THEN
+      v_released := v_released + 1;
+    END IF;
     v_refused := v_refused + 1;
   END LOOP;
   UPDATE public.delivery_batches SET status = 'delivering', started_at = COALESCE(started_at, now())
@@ -3021,9 +3059,27 @@ BEGIN
   VALUES (v_m_user, 'الكابتن بدأ الرحلة', 'الكابتن بدأ الرحلة — ' || v_accepted::text || ' طلبات.' ||
           CASE WHEN v_refused > 0 THEN ' ورفض ' || v_refused::text || ' طلبات.' ELSE '' END,
           'trip_started', jsonb_build_object('batch_id', tok.batch_id, 'accepted', v_accepted, 'refused', v_refused), true);
-  RETURN jsonb_build_object('ok', true, 'batch_id', tok.batch_id, 'accepted', v_accepted, 'refused', v_refused);
+  RETURN jsonb_build_object('ok', true, 'batch_id', tok.batch_id, 'accepted', v_accepted, 'refused', v_refused,
+    'insurance_released', v_released);
 END;
 $function$;
+
+-- ── 749 review fix: verify the splice actually landed (fails the migration
+--    loudly instead of shipping the old body) ────────────────────────────────
+DO $p_trip2_check$
+DECLARE v_def text;
+BEGIN
+  v_def := pg_get_functiondef('public.captain_confirm_trip_start(text,uuid[])'::regprocedure);
+  IF position('749 review fix (PR 636 claim 1)' in v_def) = 0 THEN
+    RAISE EXCEPTION '749: captain_confirm_trip_start does not carry the PR 636 claim 1 fix (splice missing or stale)';
+  END IF;
+  IF position('public.driver_release_insurance_for_order(v_oid)' in v_def) = 0 THEN
+    RAISE EXCEPTION '749: captain_confirm_trip_start does not release the refused order insurance (PR 636 claim 3)';
+  END IF;
+  IF position('PERFORM public.start_trip(v_ride, v_d, p_token);' in v_def) > 0 THEN
+    RAISE EXCEPTION '749: captain_confirm_trip_start still discards start_trip''s result';
+  END IF;
+END $p_trip2_check$;
 
 -- ── The no-scan penalty, in one place, reachable from every route ─────────
 -- The captain scans the trip-start token before he leaves the shop. If the

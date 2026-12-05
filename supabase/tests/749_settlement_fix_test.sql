@@ -35,7 +35,7 @@
 --   * NO shop-QR cases (dropped in v10). NO merchants.remittance_window_hours
 --     case (the column was never added; §4a fixed 3h platform constant).
 BEGIN;
-SELECT plan(48);
+SELECT plan(50);
 SELECT lives_ok($setup$
 DO $do$
 DECLARE
@@ -1285,6 +1285,185 @@ DELETE FROM public.delivery_batches WHERE merchant_id IN (m1,m2) AND status='ass
 
 END $do$;
 $s11$, '749 §4s — trip-start QR + packaging: valid token starts trip, orders');
+SELECT lives_ok($s_tripfail$
+DO $do$
+DECLARE
+  c uuid := (SELECT v FROM _749_fx WHERE k = 'c');
+  mu uuid := (SELECT v FROM _749_fx WHERE k = 'mu');
+  m1 uuid := (SELECT v FROM _749_fx WHERE k = 'm1');
+  d1 uuid := (SELECT v FROM _749_fx WHERE k = 'd1');
+  du uuid := (SELECT v FROM _749_fx WHERE k = 'du');
+  o uuid; ob2 uuid; r uuid; r2 uuid; tok text; v jsonb; v_batch uuid;
+BEGIN
+-- ══════════ §4s4 (PR 636 claim 1) — a start_trip that does not start the ride
+--   must not burn the batch token, must not move the ride that did start, must
+--   not leave the batch 'delivering' and must not count the dead order in the
+--   merchant's notification. The SAME token must work on the retry that leaves
+--   the dead order out. On 749 head b6dc6534 every assertion below fails: the
+--   token is stamped before the loop, start_trip's {success:false} is thrown
+--   away by PERFORM, and the retry answers `already`.
+v_batch := gen_random_uuid();
+INSERT INTO public.delivery_batches(id,merchant_id,driver_id,status)
+VALUES (v_batch,m1,d1,'assigned');
+o := gen_random_uuid(); ob2 := gen_random_uuid();
+INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,
+  payment_method,subtotal,delivery_fee,total_amount,batch_id)
+VALUES (o,c,m1,d1,'ready','pending','cash',100,15,115,v_batch),
+       (ob2,c,m1,d1,'ready','pending','cash',100,15,115,v_batch);
+-- o's ride is at the shop ('arrived'); ob2's ride never got there, so
+-- start_trip returns {success:false,reason:'invalid_transition'} for it.
+r := gen_random_uuid(); r2 := gen_random_uuid();
+INSERT INTO public.rides(id,rider_id,driver_id,order_id,service_type,ride_type,status,
+  payment_status,payment_method,fare,pickup_latitude,pickup_longitude,
+  dropoff_latitude,dropoff_longitude)
+VALUES (r,c,d1,o,'food_delivery','motorcycle','arrived','pending','cash',15,0,0,0.001,0.001),
+       (r2,c,d1,ob2,'food_delivery','motorcycle','accepted','pending','cash',15,0,0,0.001,0.001);
+PERFORM set_config('request.jwt.claim.sub',mu::text,true);
+PERFORM set_config('role','authenticated',true);
+v := public.merchant_create_trip_token(v_batch);
+IF NOT coalesce((v->>'ok')::boolean, false) THEN
+  RAISE EXCEPTION '§4s4: merchant_create_trip_token must succeed, got %', v::text;
+END IF;
+PERFORM set_config('role','none',true);
+tok := v->>'token'; -- LESSON-029: from the creating call (created_at ties in one transaction)
+PERFORM set_config('request.jwt.claim.sub',du::text,true);
+PERFORM set_config('role','authenticated',true);
+v := public.captain_confirm_trip_start(tok, ARRAY[o, ob2]);
+PERFORM set_config('role','none',true);
+IF coalesce((v->>'ok')::boolean, false) THEN
+  RAISE EXCEPTION '§4s4: a trip start whose start_trip call failed must return ok=false, got %', v::text;
+END IF;
+IF (v->>'code') IS DISTINCT FROM 'START_TRIP_FAILED' OR (v->>'reason') IS DISTINCT FROM 'invalid_transition' THEN
+  RAISE EXCEPTION '§4s4: the failure must come back as START_TRIP_FAILED/invalid_transition, got %', v::text;
+END IF;
+IF (SELECT used_at FROM public.merchant_trip_tokens WHERE token=tok) IS NOT NULL THEN
+  RAISE EXCEPTION '§4s4: a failed trip start must leave the batch token unused so the captain can retry';
+END IF;
+IF (SELECT status FROM public.rides WHERE id=r) <> 'arrived' THEN
+  RAISE EXCEPTION '§4s4: a failed trip start must roll the successful start back, ride is %',
+    (SELECT status FROM public.rides WHERE id=r);
+END IF;
+IF (SELECT status FROM public.delivery_batches WHERE id=v_batch) <> 'assigned' THEN
+  RAISE EXCEPTION '§4s4: a failed trip start must leave the batch assigned, got %',
+    (SELECT status FROM public.delivery_batches WHERE id=v_batch);
+END IF;
+IF EXISTS (SELECT 1 FROM public.notifications
+            WHERE type='trip_started' AND data->>'batch_id' = v_batch::text) THEN
+  RAISE EXCEPTION '§4s4: a failed trip start must not tell the merchant the trip began';
+END IF;
+-- the retry, without the dead order: the refused loop clears it, the trip starts
+PERFORM set_config('request.jwt.claim.sub',du::text,true);
+PERFORM set_config('role','authenticated',true);
+v := public.captain_confirm_trip_start(tok, ARRAY[o]);
+PERFORM set_config('role','none',true);
+IF NOT coalesce((v->>'ok')::boolean, false) OR (v->>'accepted')::int <> 1 THEN
+  RAISE EXCEPTION '§4s4: the retry on the same token must start the good order, got %', v::text;
+END IF;
+IF (SELECT status FROM public.rides WHERE id=r) <> 'inTrip' THEN
+  RAISE EXCEPTION '§4s4: the retry must drive the good ride to inTrip';
+END IF;
+IF (SELECT batch_id FROM public.orders WHERE id=ob2) IS NOT NULL THEN
+  RAISE EXCEPTION '§4s4: the retry must clear the dead order out of the batch';
+END IF;
+IF NOT EXISTS (SELECT 1 FROM public.notifications
+                WHERE type='trip_started' AND data->>'batch_id' = v_batch::text
+                  AND (data->>'accepted')::int = 1) THEN
+  RAISE EXCEPTION '§4s4: the merchant notification must count the one order that actually started';
+END IF;
+-- cleanup (LESSON-025: child first)
+DELETE FROM public.notifications WHERE type='trip_started' AND data->>'batch_id' = v_batch::text;
+DELETE FROM public.trip_events WHERE ride_id IN (r,r2);
+DELETE FROM public.rides WHERE id IN (r,r2);
+DELETE FROM public.merchant_trip_tokens WHERE batch_id=v_batch;
+DELETE FROM public.delivery_batches WHERE id=v_batch;
+DELETE FROM public.orders WHERE id IN (o,ob2);
+END $do$;
+$s_tripfail$, '749 §4s4 (PR 636 claim 1) — a failed start_trip must not burn the batch token');
+
+SELECT lives_ok($s_refuse_ins$
+DO $do$
+DECLARE
+  c uuid := (SELECT v FROM _749_fx WHERE k = 'c');
+  mu uuid := (SELECT v FROM _749_fx WHERE k = 'mu');
+  m1 uuid := (SELECT v FROM _749_fx WHERE k = 'm1');
+  d1 uuid := (SELECT v FROM _749_fx WHERE k = 'd1');
+  du uuid := (SELECT v FROM _749_fx WHERE k = 'du');
+  o uuid; ob2 uuid; r uuid; tok text; v jsonb; v_batch uuid;
+  v_res numeric; v_res_after numeric;
+BEGIN
+-- ══════════ §4s5 (PR 636 claim 3) — a refused order never reaches the
+--   remittance QR scan (§4n) that releases an accepted order's §4m hold, so the
+--   refusal itself must release it. On 749 head b6dc6534 the hold stays 'held'
+--   and the captain's reserved capacity stays eaten.
+v_batch := gen_random_uuid();
+INSERT INTO public.delivery_batches(id,merchant_id,driver_id,status)
+VALUES (v_batch,m1,d1,'assigned');
+o := gen_random_uuid(); ob2 := gen_random_uuid();
+INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,
+  payment_method,subtotal,delivery_fee,total_amount,batch_id)
+VALUES (o,c,m1,d1,'ready','pending','cash',100,15,115,v_batch),
+       (ob2,c,m1,d1,'ready','pending','cash',100,15,115,v_batch);
+-- both orders were accepted earlier, so both carry a held §4m reservation
+INSERT INTO public.driver_insurance_accounts(driver_id,balance,reserved)
+VALUES (d1,500,0)
+ON CONFLICT (driver_id) DO UPDATE
+  SET balance = GREATEST(public.driver_insurance_accounts.balance, 500);
+IF NOT public._driver_insurance_reserve(d1, o, 100) THEN
+  RAISE EXCEPTION '§4s5: fixture reservation for the accepted order failed';
+END IF;
+IF NOT public._driver_insurance_reserve(d1, ob2, 100) THEN
+  RAISE EXCEPTION '§4s5: fixture reservation for the refused order failed';
+END IF;
+v_res := (SELECT reserved FROM public.driver_insurance_accounts WHERE driver_id=d1);
+-- only o is at the shop; ob2 is refused at the packaging check
+r := gen_random_uuid();
+INSERT INTO public.rides(id,rider_id,driver_id,order_id,service_type,ride_type,status,
+  payment_status,payment_method,fare,pickup_latitude,pickup_longitude,
+  dropoff_latitude,dropoff_longitude)
+VALUES (r,c,d1,o,'food_delivery','motorcycle','arrived','pending','cash',15,0,0,0.001,0.001);
+PERFORM set_config('request.jwt.claim.sub',mu::text,true);
+PERFORM set_config('role','authenticated',true);
+v := public.merchant_create_trip_token(v_batch);
+IF NOT coalesce((v->>'ok')::boolean, false) THEN
+  RAISE EXCEPTION '§4s5: merchant_create_trip_token must succeed, got %', v::text;
+END IF;
+PERFORM set_config('role','none',true);
+tok := v->>'token'; -- LESSON-029: from the creating call (created_at ties in one transaction)
+PERFORM set_config('request.jwt.claim.sub',du::text,true);
+PERFORM set_config('role','authenticated',true);
+v := public.captain_confirm_trip_start(tok, ARRAY[o]);
+PERFORM set_config('role','none',true);
+IF NOT coalesce((v->>'ok')::boolean, false) OR (v->>'accepted')::int <> 1 OR (v->>'refused')::int <> 1 THEN
+  RAISE EXCEPTION '§4s5: the scan must start the accepted order and refuse the other, got %', v::text;
+END IF;
+IF (SELECT status FROM public.driver_insurance_reservations WHERE order_id=ob2)
+     IS DISTINCT FROM 'released' THEN
+  RAISE EXCEPTION '§4s5: the refused order''s insurance reservation must be released, got %',
+    COALESCE((SELECT status FROM public.driver_insurance_reservations WHERE order_id=ob2), 'no row');
+END IF;
+IF (SELECT released_at FROM public.driver_insurance_reservations WHERE order_id=ob2) IS NULL THEN
+  RAISE EXCEPTION '§4s5: the released reservation must carry released_at';
+END IF;
+IF (SELECT status FROM public.driver_insurance_reservations WHERE order_id=o) <> 'held' THEN
+  RAISE EXCEPTION '§4s5: the accepted order must keep its hold until the remittance QR scan, got %',
+    COALESCE((SELECT status FROM public.driver_insurance_reservations WHERE order_id=o), 'no row');
+END IF;
+v_res_after := (SELECT reserved FROM public.driver_insurance_accounts WHERE driver_id=d1);
+IF v_res_after <> v_res - 100 THEN
+  RAISE EXCEPTION '§4s5: the captain''s reserved capacity must drop by the refused hold (% -> %)',
+    v_res, v_res_after;
+END IF;
+-- cleanup
+DELETE FROM public.driver_insurance_ledger WHERE order_id IN (o,ob2);
+DELETE FROM public.driver_insurance_reservations WHERE order_id IN (o,ob2);
+DELETE FROM public.trip_events WHERE ride_id=r;
+DELETE FROM public.rides WHERE id=r;
+DELETE FROM public.merchant_trip_tokens WHERE batch_id=v_batch;
+DELETE FROM public.delivery_batches WHERE id=v_batch;
+DELETE FROM public.orders WHERE id IN (o,ob2);
+END $do$;
+$s_refuse_ins$, '749 §4s5 (PR 636 claim 3) — refusing an order releases its insurance reservation');
+
 SELECT lives_ok($s12$
 DO $do$
 DECLARE

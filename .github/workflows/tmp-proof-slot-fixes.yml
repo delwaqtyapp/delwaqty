@@ -29,6 +29,8 @@ jobs:
             supabase/tests/397_admin_provider_pricing_test.sql
             supabase/tests/review_rating_integrity_regression.sql
             supabase/tests/admin_reviews_delete_regression.sql
+            supabase/tests/407_service_provider_creation_test.sql
+            supabase/tests/409_service_provider_identity_test.sql
           )
           bad=0
           for f in "${files[@]}"; do

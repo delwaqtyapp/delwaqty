@@ -162,8 +162,8 @@ BEGIN
  -- 9. swapping a verified document or the plate flags the captain for re-review
  UPDATE public.drivers SET rereview_required_at=NULL,rereview_reason=NULL WHERE id=d;
  UPDATE public.driver_documents SET status='pending' WHERE driver_id=d AND doc_type='driving_license';
- UPDATE public.driver_documents SET file_url=file_url||'.new' WHERE driver_id=d AND doc_type='driving_license';
- ASSERT (SELECT rereview_required_at IS NULL FROM public.drivers WHERE id=d),'pending doc swap is not a flag';
+ ASSERT (SELECT rereview_required_at IS NOT NULL FROM public.drivers WHERE id=d),'same-key licence resubmission flags re-review';
+ UPDATE public.drivers SET rereview_required_at=NULL,rereview_reason=NULL WHERE id=d;
  UPDATE public.driver_documents SET status='verified' WHERE driver_id=d AND doc_type='driving_license';
  UPDATE public.driver_documents SET file_url=file_url||'.again' WHERE driver_id=d AND doc_type='driving_license';
  ASSERT (SELECT rereview_required_at IS NOT NULL FROM public.drivers WHERE id=d),'verified document swap flags re-review';
@@ -511,6 +511,150 @@ BEGIN
  PERFORM set_config('request.jwt.claim.sub',uo::text,true);
  v:=public.admin_driver_application_view(n);
  ASSERT (v->'duplicates'->'phone') @> jsonb_build_array(to_jsonb(x::text)),'14: the owner sees the duplicate id: '||(v->'duplicates')::text;
+ PERFORM set_config('role','none',true);
+END $$;
+
+-- 15. CodeRabbit round 3: a reviewed identity is required, a rejection outlives the row,
+--     an expired row never blocks adoption or gets verified, offers respect capabilities and
+--     the captain's own choice, and the reviewer can open exactly the photo he decides on.
+DO $$
+DECLARE
+ up uuid:=gen_random_uuid(); uq uuid:=gen_random_uuid(); ur uuid:=gen_random_uuid();
+ uo uuid:=gen_random_uuid(); ua uuid:=gen_random_uuid(); reg uuid:=gen_random_uuid();
+ p uuid; q uuid; r uuid; a jsonb; v jsonb; rc int; pl text; pv text; pid text; wrp text; newp text;
+BEGIN
+ INSERT INTO auth.users(id,email) VALUES
+  (up,up::text||'@example.invalid'),(uq,uq::text||'@example.invalid'),(ur,ur::text||'@example.invalid'),
+  (uo,uo::text||'@example.invalid'),(ua,ua::text||'@example.invalid');
+ INSERT INTO public.users(id,email,role,role_key) VALUES
+  (up,up::text||'@example.invalid','delivery',NULL),(uq,uq::text||'@example.invalid','delivery',NULL),
+  (ur,ur::text||'@example.invalid','delivery',NULL),(ua,ua::text||'@example.invalid','admin',NULL),
+  (uo,uo::text||'@example.invalid','owner','owner')
+  ON CONFLICT(id) DO UPDATE SET role=excluded.role,role_key=excluded.role_key;
+ UPDATE public.users SET user_type='delivery',verification_status='pending',account_status='active',status='active' WHERE id IN (up,uq,ur);
+ UPDATE public.users SET user_type='admin',verification_status='approved',account_status='active',status='active' WHERE id=ua;
+ INSERT INTO public.regions(id,code,type,name_ar,name_en) VALUES(reg,'ZZ790T','city','790T','zz790T');
+ INSERT INTO public.admin_management(admin_id,supervisor_id,is_active) VALUES(ua,uo,true);
+ INSERT INTO public.admin_region_assignments(admin_id,region_id,scope) VALUES(ua,reg,'self');
+ INSERT INTO public.admin_permission_grants(admin_id,permission,granted_by) VALUES(ua,'DRIVER_VERIFY',uo);
+ INSERT INTO public.user_region_preferences(user_id,region_id,source) VALUES(up,reg,'manual');
+ -- P: a normal captain whose ID is uploaded but not yet reviewed
+ PERFORM set_config('request.jwt.claim.sub',up::text,true);
+ PERFORM set_config('role','authenticated',true);
+ a:=public.driver_complete_registration('Captain P','01077770010','motorcycle','TP1',NULL);
+ PERFORM set_config('role','none',true);
+ p:=(a->>'driver_id')::uuid;
+ pl:='driver_licenses/'||p::text||'/a.jpg'; INSERT INTO storage.objects(bucket_id,name) VALUES('driver-documents',pl);
+ INSERT INTO public.driver_documents(driver_id,doc_type,file_url,status) VALUES(p,'driving_license',pl,'verified');
+ pv:='driver_vehicles/'||p::text||'/a.jpg'; INSERT INTO storage.objects(bucket_id,name) VALUES('driver-documents',pv);
+ INSERT INTO public.driver_documents(driver_id,doc_type,file_url,status) VALUES(p,'vehicle_registration',pv,'verified');
+ pid:='driver_identity/'||p::text||'/a.jpg'; INSERT INTO storage.objects(bucket_id,name) VALUES('driver-documents',pid);
+ INSERT INTO public.driver_documents(driver_id,doc_type,file_url,status) VALUES(p,'identity',pid,'pending');
+ UPDATE public.drivers SET national_id_number='29001012345606' WHERE id=p;
+ -- 15a. a pending upload is not an approved identity
+ PERFORM set_config('request.jwt.claim.sub',uo::text,true);
+ PERFORM set_config('role','authenticated',true);
+ a:=public.review_driver_application(p,true,NULL);
+ ASSERT a->>'reason'='IDENTITY_NOT_REVIEWED','15a: approval of an unreviewed ID is refused: '||a::text;
+ a:=public.admin_review_driver_identity(p,true,'29001012345606',NULL);
+ ASSERT a->>'success'='true','15a: owner reviews the ID: '||a::text;
+ a:=public.review_driver_application(p,true,NULL);
+ ASSERT a->>'success'='true','15a: approval after the review: '||a::text;
+ PERFORM set_config('role','none',true);
+ -- 15b. the reviewer opens exactly the photo he decides on, and nothing else
+ PERFORM set_config('request.jwt.claim.sub',ua::text,true);
+ ASSERT public._driver_id_photo_review_790(pid),'15b: a scoped DRIVER_VERIFY admin opens the ID photo';
+ PERFORM set_config('request.jwt.claim.sub',up::text,true);
+ ASSERT NOT public._driver_id_photo_review_790(pid),'15b: the captain himself is not the reviewer';
+ ASSERT NOT public._driver_id_photo_review_790(up::text||'/someone-else.jpg'),'15b: an unreferenced file in the bucket is not opened';
+ -- 15c. the captain cannot write the saved pre-suspension value
+ PERFORM set_config('role','authenticated',true);
+ BEGIN UPDATE public.drivers SET identity_suspension_offers_on=true WHERE id=p; RAISE EXCEPTION 'marker write allowed';
+ EXCEPTION WHEN raise_exception THEN IF SQLERRM='marker write allowed' THEN RAISE; END IF; END;
+ PERFORM set_config('role','none',true);
+ -- 15d. a same-key licence resubmission flags re-review and keeps the approved object locked
+ UPDATE public.drivers SET rereview_required_at=NULL,rereview_reason=NULL WHERE id=p;
+ UPDATE public.driver_documents SET status='pending' WHERE driver_id=p AND doc_type='driving_license';
+ ASSERT (SELECT rereview_required_at IS NOT NULL FROM public.drivers WHERE id=p),'15d: same-key resubmission flags re-review';
+ PERFORM set_config('request.jwt.claim.sub',up::text,true);
+ PERFORM set_config('role','authenticated',true);
+ UPDATE storage.objects SET metadata='{"x":1}'::jsonb WHERE bucket_id='driver-documents' AND name=pl;
+ GET DIAGNOSTICS rc = ROW_COUNT;
+ ASSERT rc=0,'15d: the approved licence object stays locked while the row is pending';
+ PERFORM set_config('role','none',true);
+ UPDATE public.driver_documents SET status='verified' WHERE driver_id=p AND doc_type='driving_license';
+ -- 15e. suspension ends even when the captain has no service types; offers stay off
+ UPDATE public.drivers SET identity_suspension_offers_on=true, identity_suspended_at=now(),
+   accepts_deliveries=false, service_types=ARRAY[]::text[] WHERE id=p;
+ PERFORM set_config('request.jwt.claim.sub',uo::text,true);
+ PERFORM set_config('role','authenticated',true);
+ a:=public.admin_review_driver_identity(p,true,'29001012345606',NULL);
+ ASSERT a->>'success'='true','15e: approval with empty capabilities succeeds: '||a::text;
+ PERFORM set_config('role','none',true);
+ ASSERT (SELECT identity_suspended_at IS NULL AND NOT accepts_deliveries FROM public.drivers WHERE id=p),'15e: suspension cleared, offers left off';
+ UPDATE public.drivers SET service_types=ARRAY['food']::text[] WHERE id=p;
+ -- 15f. the captain's own opt-out during a suspension is his latest choice
+ UPDATE public.drivers SET identity_suspension_offers_on=true, identity_suspended_at=now(), accepts_deliveries=false WHERE id=p;
+ PERFORM set_config('request.jwt.claim.sub',up::text,true);
+ PERFORM set_config('role','authenticated',true);
+ a:=public.update_driver_capabilities(p,ARRAY['food'],false,15,20);
+ ASSERT a->>'success'='true','15f: captain sets his own capabilities while suspended: '||a::text;
+ PERFORM set_config('role','none',true);
+ ASSERT (SELECT identity_suspension_offers_on IS FALSE FROM public.drivers WHERE id=p),'15f: his own off clears the saved value';
+ PERFORM set_config('request.jwt.claim.sub',uo::text,true);
+ PERFORM set_config('role','authenticated',true);
+ a:=public.admin_review_driver_identity(p,true,'29001012345606',NULL);
+ ASSERT a->>'success'='true','15f: approval after his own opt-out: '||a::text;
+ PERFORM set_config('role','none',true);
+ ASSERT (SELECT identity_suspended_at IS NULL AND NOT accepts_deliveries FROM public.drivers WHERE id=p),'15f: approval does not switch his offers on';
+ -- 15g. an expired pending row neither blocks adoption nor gets verified
+ PERFORM set_config('request.jwt.claim.sub',uq::text,true);
+ PERFORM set_config('role','authenticated',true);
+ a:=public.driver_complete_registration('Captain Q','01077770011','motorcycle','TQ1',NULL);
+ PERFORM set_config('role','none',true);
+ q:=(a->>'driver_id')::uuid;
+ pid:='driver_identity/'||q::text||'/old.jpg'; INSERT INTO storage.objects(bucket_id,name) VALUES('driver-documents',pid);
+ INSERT INTO public.driver_documents(driver_id,doc_type,file_url,status,expires_at) VALUES(q,'identity',pid,'pending',current_date-1);
+ wrp:=uq::text||'/id-card-15.jpg'; INSERT INTO storage.objects(bucket_id,name) VALUES('identity-documents',wrp);
+ INSERT INTO public.work_requests(user_id,account_type,service,display_name,id_card_path,status)
+  VALUES(uq,'driver','Delivery','Captain Q',wrp,'pending');
+ ASSERT public._driver_identity_on_file(q),'15g: the work-request photo counts as on file';
+ ASSERT public._driver_adopt_work_request_id(q),'15g: an expired row does not block adoption';
+ PERFORM set_config('request.jwt.claim.sub',uo::text,true);
+ PERFORM set_config('role','authenticated',true);
+ a:=public.admin_review_driver_identity(q,true,'29001012345607',NULL);
+ ASSERT a->>'success'='true','15g: owner reviews the adopted photo: '||a::text;
+ PERFORM set_config('role','none',true);
+ ASSERT EXISTS(SELECT 1 FROM public.driver_documents WHERE driver_id=q AND doc_type='identity' AND storage_bucket='identity-documents' AND file_url=wrp AND status='verified'),'15g: the adopted photo is the verified one';
+ ASSERT NOT EXISTS(SELECT 1 FROM public.driver_documents WHERE driver_id=q AND doc_type='identity' AND file_url=pid AND status='verified'),'15g: the expired row is never verified';
+ -- 15h. a rejected photo stays rejected after the row is replaced
+ PERFORM set_config('request.jwt.claim.sub',ur::text,true);
+ PERFORM set_config('role','authenticated',true);
+ a:=public.driver_complete_registration('Captain R','01077770012','motorcycle','TR1',NULL);
+ PERFORM set_config('role','none',true);
+ r:=(a->>'driver_id')::uuid;
+ wrp:=ur::text||'/id-card-15.jpg'; INSERT INTO storage.objects(bucket_id,name) VALUES('identity-documents',wrp);
+ INSERT INTO public.work_requests(user_id,account_type,service,display_name,id_card_path,status)
+  VALUES(ur,'driver','Delivery','Captain R',wrp,'pending');
+ PERFORM set_config('request.jwt.claim.sub',uo::text,true);
+ PERFORM set_config('role','authenticated',true);
+ a:=public.admin_review_driver_identity(r,false,NULL,'photo unreadable');
+ ASSERT a->>'success'='true','15h: owner rejects the work-request photo: '||a::text;
+ PERFORM set_config('role','none',true);
+ ASSERT public._driver_wr_id_rejected_790(r,wrp),'15h: the rejection is recorded against the photo';
+ newp:='driver_identity/'||r::text||'/new.jpg'; INSERT INTO storage.objects(bucket_id,name) VALUES('driver-documents',newp);
+ PERFORM set_config('request.jwt.claim.sub',ur::text,true);
+ PERFORM set_config('role','authenticated',true);
+ a:=public.upsert_driver_document(r,'identity',newp,'new.jpg',1,NULL);
+ PERFORM set_config('role','none',true);
+ DELETE FROM storage.objects WHERE bucket_id='driver-documents' AND name=newp;
+ ASSERT public._driver_wr_id_rejected_790(r,wrp),'15h: the rejection survives the replacement';
+ ASSERT NOT public._driver_identity_on_file(r),'15h: the rejected photo cannot come back through the fallback';
+ -- 15i. the view never shows a photo reference that does not exist
+ PERFORM set_config('request.jwt.claim.sub',uo::text,true);
+ PERFORM set_config('role','authenticated',true);
+ v:=public.admin_driver_application_view(r);
+ ASSERT (v->'identity'->>'photo') IS NULL,'15i: no photo reference for a missing file: '||(v->'identity')::text;
  PERFORM set_config('role','none',true);
 END $$;
 

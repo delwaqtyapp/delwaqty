@@ -1,3 +1,4 @@
+import 'package:delwaqty/features/insurance/presentation/widgets/insurance_entry_tile.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/features/driver/driver_module.dart';
 import 'package:flutter/material.dart';
@@ -105,6 +106,10 @@ class DriverFinancialCenterPage extends ConsumerWidget {
                 MediaQuery.paddingOf(context).bottom,
           ),
           children: [
+            const InsuranceEntryTile(
+              captain: true,
+              route: '/driver/financial-center/insurance',
+            ),
             summary.when(
               data: (s) => Column(
                 children: [

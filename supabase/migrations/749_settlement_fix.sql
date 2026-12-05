@@ -12,6 +12,25 @@
 -- Numbers: migration 749, ADR-170. (748 is TAKEN by #594 — never use it.
 -- Never use banned 694-697, 699, 701-703.)
 --
+-- LOCK ORDER (money path; read this before adding a lock to any helper here).
+-- Every function in this file that touches a driver_insurance_reservations row
+-- takes the driver_insurance_accounts row for that driver FIRST. Line numbers
+-- below are a snapshot read against master 7359db23; numbers drift, so the
+-- function name is the durable handle and the number is where to start looking.
+-- _driver_insurance_reserve locks the account at 1415 and inserts the
+-- reservation at 1417; _driver_insurance_reserve_capped at 1464 and 1466;
+-- _driver_insurance_consume at 1525 and 1528. _driver_insurance_release was
+-- the one exception (reservation 1493, account 1495), and two lock orders
+-- over the same two rows is a deadlock, not a slowdown: a release (remittance
+-- QR scan, cancellation, return) that meets a consume for the same captain and
+-- order closes the cycle, and the deadlock detector aborts one of them. One
+-- captain holding several orders at once is ordinary traffic, so the meeting is
+-- ordinary too. Migration 877 re-emits release with the account first, so after
+-- 877 every path agrees. ANY THIRD FUNCTION that reaches for a reservation
+-- takes the account first, or the inversion comes back. Both orders are proven
+-- with two real sessions in supabase/harness/877_lock_order_harness.sh: 40P01
+-- on the old order, block-then-complete on the new one.
+--
 -- What this builds, in the design's build order (§4k step 1):
 --   (a) captain insurance account + reservations + capacity check (§4l-4m,
 --       incl. the under-insured reservation cap);
@@ -76,7 +95,8 @@
 --   * Seeds: commission_rates (platform, driver, NULL, 7) and (platform,
 --     merchant, NULL, 3); grace_periods (platform, NULL, NULL, 12).
 --     The 5% leg is NOT seeded.
---   * All six §5 choices are decided (his 2h of 2026-12-03 00:48:51 + 1h steps on
+--   * All six §5 choices are decided (his 2h of 2026-12-03 00:48:51, recorded as
+--     Q-1 at 22:21, + 1h steps on
 --     merchant agreement;
 --     Q-2 12h grace three-level flexible; Q-3 operating slot 7%; Q-4 top-up
 --     transfer+screenshot+owner, withdrawal via settlement request; Q-5 5%
@@ -3707,7 +3727,7 @@ DECLARE
   v_a1 constant text := $q$        SELECT settlement_remittance_due_hours INTO v_due_hours
           FROM public._settlement_settings();
         v_due_hours := COALESCE(v_due_hours, 24);$q$;
-  v_r1 constant text := $q$        -- 749: fixed 2h remittance window (owner 2026-12-03 00:48:51, wamid.HBgMMjAxMDY1ODcyMDcxFQIAEhggQUM3RDY2RDE4QTY0MzhCRDlGRUQ2RkIxMzdDNUU1ODAA, §4a).
+  v_r1 constant text := $q$        -- 749: fixed 2h remittance window (owner 2026-12-03 00:48:51, wamid.HBgMMjAxMDY1ODcyMDcxFQIAEhggQUM3RDY2RDE4QTY0MzhCRDlGRUQ2RkIxMzdDNUU1ODAA; his 2h of 2026-12-03 00:48:51, recorded as Q-1 at 22:21, §4a).
         -- The platform setting settlement_remittance_due_hours is no longer
         -- used for the goods leg; it stays as a fallback only for
         -- obligations created before 749.
@@ -3789,7 +3809,7 @@ DECLARE
   v_a1 constant text := $q$          SELECT settlement_remittance_due_hours INTO v_due_hours
             FROM public._settlement_settings();
           v_due_hours := COALESCE(v_due_hours, 24);$q$;
-  v_r1 constant text := $q$          -- 749: fixed 2h remittance window (owner 2026-12-03 00:48:51, wamid.HBgMMjAxMDY1ODcyMDcxFQIAEhggQUM3RDY2RDE4QTY0MzhCRDlGRUQ2RkIxMzdDNUU1ODAA, §4a).
+  v_r1 constant text := $q$          -- 749: fixed 2h remittance window (owner 2026-12-03 00:48:51, wamid.HBgMMjAxMDY1ODcyMDcxFQIAEhggQUM3RDY2RDE4QTY0MzhCRDlGRUQ2RkIxMzdDNUU1ODAA; his 2h of 2026-12-03 00:48:51, recorded as Q-1 at 22:21, §4a).
           v_due_hours := 2;$q$;
   v_a2 constant text := $q$          v_goods_pre := GREATEST(
             COALESCE(v_order.total_amount, 0) + COALESCE(v_order.platform_credit_applied, 0)

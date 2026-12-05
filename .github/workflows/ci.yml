@@ -344,6 +344,7 @@ jobs:
             supabase/tests/523_admin_write_permissions_test.sql
             supabase/tests/521_order_chats_test.sql
             supabase/tests/525_area_admin_test.sql
+            supabase/tests/791_captain_expiry_and_holds_test.sql
             supabase/tests/admin_demote_clears_grants_553_regression.sql
             supabase/tests/708_cash_settlement_after_collection_test.sql
             supabase/tests/681_chat_support_reopen_guard_test.sql

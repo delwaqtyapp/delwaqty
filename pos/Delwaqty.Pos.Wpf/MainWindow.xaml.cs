@@ -864,9 +864,21 @@ namespace Delwaqty.Pos.Wpf
                 if (_state.LocalOnly || _products == null || string.IsNullOrEmpty(_state.MerchantId)) return;
                 if (Delwaqty.Pos.Core.Sync.LocalDataAdoption.UnpublishedProducts(_products).Count == 0) return;
                 var creator = new Delwaqty.Pos.Core.Sales.ProductCreator(_sync, _state.MerchantId);
+                var rekeyed = new Dictionary<string, string>(StringComparer.Ordinal);
                 var published = await Delwaqty.Pos.Core.Sync.LocalDataAdoption.PublishUnpublishedAsync(
-                    _products, p => creator.CreateAsync(_products, p.Name, p.NameAr, p.Price,
-                        (int)(p.Stock ?? 0), p.Barcode));
+                    _products, p => PublishOneAsync(creator, p, rekeyed));
+                if (rekeyed.Count > 0 && _sale != null)
+                {
+                    // A line already in the cart still carries the device id. Put the
+                    // server id in its place, so the sale that is about to commit is
+                    // repriced by the server instead of going up client-priced.
+                    foreach (var line in _sale.Lines)
+                    {
+                        string serverId;
+                        if (line.ProductId != null && rekeyed.TryGetValue(line.ProductId, out serverId))
+                            line.ProductId = serverId;
+                    }
+                }
                 if (published > 0)
                 {
                     StatusText.Text = "تم رفع " + published + " صنفاً أُضيف من غير إنترنت إلى متجرك.";
@@ -875,6 +887,32 @@ namespace Delwaqty.Pos.Wpf
                 }
             }
             catch { /* the items stay local and sellable; the next tick retries */ }
+        }
+
+        /// <summary>
+        /// One item on its way to the server. Asks first: a create whose reply was lost
+        /// has already committed, and creating it again would give the shop two of the
+        /// same item, which is the duplicate a merchant notices and complains about.
+        /// </summary>
+        private async System.Threading.Tasks.Task<string> PublishOneAsync(
+            Delwaqty.Pos.Core.Sales.ProductCreator creator,
+            Delwaqty.Pos.Core.Catalog.RetailProduct p,
+            Dictionary<string, string> rekeyed)
+        {
+            var existing = await creator.FindByBarcodeAsync(p.Barcode);
+            if (!string.IsNullOrEmpty(existing))
+            {
+                if (p.Id != null) rekeyed[p.Id] = existing;
+                return existing;
+            }
+            var id = await creator.CreateAsync(_products, p.Name, p.NameAr, p.Price,
+                (int)(p.Stock ?? 0), p.Barcode);
+            // Still a device id means nothing reached the server: the sweep must not
+            // count it as published.
+            if (Delwaqty.Pos.Core.Sales.ProductCreator.IsLocalId(id))
+                throw new InvalidOperationException("still offline");
+            if (p.Id != null) rekeyed[p.Id] = id;
+            return id;
         }
 
         private async System.Threading.Tasks.Task SyncNow()

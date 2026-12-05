@@ -305,6 +305,28 @@ namespace Delwaqty.Pos.Core.Sync
             return string.Join("/", parts);
         }
 
+        /// <summary>
+        /// PostgREST read. Used where a write has to be preceded by a question the
+        /// server alone can answer, such as whether a product already exists.
+        /// </summary>
+        public async Task<string> RestReadAsync(string pathAndQuery)
+        {
+            using (var req = new HttpRequestMessage(HttpMethod.Get, _baseUrl + "/rest/v1/" + pathAndQuery))
+            {
+                req.Headers.Add("apikey", _anonKey);
+                if (AccessToken != null)
+                    req.Headers.Authorization =
+                        new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", AccessToken);
+                using (var res = await _http.SendAsync(req).ConfigureAwait(false))
+                {
+                    var text = await res.Content.ReadAsStringAsync().ConfigureAwait(false);
+                    if (!res.IsSuccessStatusCode)
+                        throw new InvalidOperationException("GET " + pathAndQuery + " failed: " + (int)res.StatusCode + " " + text);
+                    return text;
+                }
+            }
+        }
+
         /// <summary>PostgREST insert/update. Returns the representation when prefer is return=representation.</summary>
         public async Task<string> RestWriteAsync(string method, string pathAndQuery, string bodyJson, string prefer)
         {

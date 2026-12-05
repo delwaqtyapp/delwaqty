@@ -158,6 +158,12 @@ jobs:
         # name instead of being a zip of anonymous png files.
         if: failure()
         run: |
+          # Rendered literally, never as Markdown: a path in this repo can be
+          # influenced by a contributor, and a summary a reviewer reads and
+          # trusts must not carry links or formatting they chose. Every listing
+          # goes inside a fenced text block with backticks mapped to quotes, so
+          # nothing in a filename can close the fence, start a link or add a
+          # heading.
           {
             echo "## Golden failures"
             echo
@@ -165,10 +171,11 @@ jobs:
             if [ -z "$dirs" ]; then
               echo "No failures/ directory under test/: the failure was not a golden."
             else
-              echo "$dirs" | while read -r d; do
-                echo "### \`$d\`"
-                echo
-                find "$d" -type f | sort | sed 's/^/- /'
+              printf '%s\n' "$dirs" | while IFS= read -r d; do
+                echo '```text'
+                printf '%s\n' "$d"
+                find "$d" -type f -print0 | sort -z | tr '\0' '\n' | tr '`' "'"
+                echo '```'
                 echo
               done
             fi

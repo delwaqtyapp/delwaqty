@@ -1,0 +1,75 @@
+<Window x:Class="Delwaqty.Pos.Wpf.CreateShopWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="متجرك" Height="420" Width="520" FlowDirection="RightToLeft"
+        WindowStartupLocation="CenterScreen" ResizeMode="NoResize" FontSize="15"
+        Background="{DynamicResource StatusBg}">
+
+    <!-- Create-my-shop at signup (gap 2). A cashier account with no merchant is
+         local-only, so the till never uploads and never records commission. This
+         is the one step that links it: the shop's name (what the receipt prints)
+         and its type. Same card as the rest of the app; "بعدين" is allowed and
+         the till still opens. -->
+
+    <Grid>
+        <Rectangle Fill="{DynamicResource SaleBg}" Stretch="UniformToFill">
+            <Rectangle.Effect>
+                <BlurEffect Radius="16" KernelType="Gaussian"/>
+            </Rectangle.Effect>
+        </Rectangle>
+
+        <Border Margin="14" CornerRadius="22" BorderThickness="1.5" Padding="22,18"
+                Background="{DynamicResource CardBrush}" BorderBrush="{DynamicResource GlassBorder}">
+            <Border.Effect>
+                <DropShadowEffect BlurRadius="26" ShadowDepth="0" Opacity="0.32" Color="Black"/>
+            </Border.Effect>
+
+            <StackPanel>
+                <TextBlock Text="اسم متجرك إيه؟" FontSize="20" FontWeight="Bold"
+                           TextAlignment="Center" Margin="0,0,0,6"
+                           Foreground="{DynamicResource TextMain}"/>
+                <TextBlock Text="الاسم ده هو اللي هيطبع على الإيصال." FontSize="13"
+                           TextAlignment="Center" Margin="0,0,0,16"
+                           Foreground="{DynamicResource TextMuted}"/>
+
+                <TextBlock Text="اسم المتجر" FontSize="13" Margin="0,0,0,6"
+                           Foreground="{DynamicResource TextMuted}"/>
+                <Border CornerRadius="12" BorderThickness="1" Height="56"
+                        Background="{DynamicResource TileBg}" BorderBrush="{DynamicResource TileBorder}">
+                    <TextBox x:Name="NameBox" Background="Transparent" BorderThickness="0" Padding="12,0"
+                             FontSize="19" FontWeight="Bold" VerticalContentAlignment="Center"
+                             MaxLength="80" KeyDown="NameBox_KeyDown"
+                             Foreground="{DynamicResource TextMain}"/>
+                </Border>
+
+                <TextBlock Text="نوع النشاط" FontSize="13" Margin="0,14,0,6"
+                           Foreground="{DynamicResource TextMuted}"/>
+                <Border CornerRadius="12" BorderThickness="1" Height="56"
+                        Background="{DynamicResource TileBg}" BorderBrush="{DynamicResource TileBorder}">
+                    <ComboBox x:Name="TypeBox" Background="Transparent" BorderThickness="0" Padding="12,0"
+                              FontSize="16" VerticalContentAlignment="Center"
+                              Foreground="{DynamicResource TextMain}"/>
+                </Border>
+
+                <TextBlock x:Name="MessageText" TextWrapping="Wrap" FontSize="13" Margin="0,12,0,0"
+                           TextAlignment="Center" Foreground="{DynamicResource TextMuted}"/>
+
+                <Grid Margin="0,18,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="12"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <Button x:Name="LaterButton" Grid.Column="0" Content="بعدين" Height="50"
+                            BorderThickness="1" Cursor="Hand" FontSize="15" FontWeight="Bold"
+                            Background="{DynamicResource TileBg}" BorderBrush="{DynamicResource TileBorder}"
+                            Foreground="{DynamicResource TextMain}" Click="Later_Click"/>
+                    <Button x:Name="CreateButton" Grid.Column="2" Content="إنشاء المتجر" Height="50"
+                            BorderThickness="0" Cursor="Hand" FontSize="15" FontWeight="Bold"
+                            Background="{DynamicResource GoldBar}" Foreground="#2A1560"
+                            IsDefault="True" Click="Create_Click"/>
+                </Grid>
+            </StackPanel>
+        </Border>
+    </Grid>
+</Window>

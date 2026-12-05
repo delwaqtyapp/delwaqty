@@ -7,8 +7,8 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 /// the owner, or an admin holding MEMBER_MODERATE for the request's
 /// region. decide_work_request stays owner-only.
 
-/// Applications in one status bucket: 'pending' (default), 'approved',
-/// 'rejected' or 'all'.
+/// Applications in one status bucket: 'all' (default), 'pending',
+/// 'approved', 'rejected'.
 final workRequestsProvider = FutureProvider.autoDispose
     .family<List<Map<String, dynamic>>, String>((ref, status) async {
       final res = await Supabase.instance.client.rpc(

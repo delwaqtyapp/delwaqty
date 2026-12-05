@@ -14,10 +14,10 @@ import 'package:delwaqty/l10n/app_localizations.dart';
 /// ID verification queried list_id_verifications('approved') - a status
 /// that vocabulary does not have - and the owner saw an empty list with no
 /// chip selected (and the reverse with 'verified'). The tab switch must
-/// reset the status to 'pending', and each RPC is watched only on its own
+/// reset the status to 'all', and each RPC is watched only on its own
 /// tab.
 void main() {
-  testWidgets('tab switch resets a foreign status to pending', (tester) async {
+  testWidgets('tab switch resets a foreign status to all', (tester) async {
     final idStatuses = <String>[];
     final workStatuses = <String>[];
 
@@ -51,28 +51,28 @@ void main() {
     await tester.pump(const Duration(milliseconds: 200));
 
     // On the applications tab the id-verifications RPC never fires.
-    expect(workStatuses, ['pending']);
+    expect(workStatuses, ['all']);
     expect(idStatuses, isEmpty);
 
     // Pick a status that only exists in the applications vocabulary.
     await tester.tap(find.text('Approved'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 200));
-    expect(workStatuses, ['pending', 'approved']);
+    expect(workStatuses, ['all', 'approved']);
 
     // Switch tab: the status resets to pending BEFORE the watch fires.
     await tester.tap(find.text('ID verification'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 200));
-    expect(idStatuses, ['pending']);
+    expect(idStatuses, ['all']);
     expect(find.text('Under review'), findsOneWidget);
 
     // Reverse direction: 'verified' must not leak into applications.
     await tester.tap(find.text('Verified'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 200));
-    expect(idStatuses, ['pending', 'verified']);
-    expect(workStatuses, ['pending', 'approved']);
+    expect(idStatuses, ['all', 'verified']);
+    expect(workStatuses, ['all', 'approved']);
 
     // 'Applications' is also the AppBar title: tap the chip specifically.
     await tester.tap(
@@ -83,7 +83,7 @@ void main() {
     );
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 200));
-    expect(workStatuses, ['pending', 'approved', 'pending']);
+    expect(workStatuses, ['all', 'approved', 'all']);
     expect(find.text('Pending'), findsOneWidget);
   });
 }

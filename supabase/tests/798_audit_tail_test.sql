@@ -45,6 +45,12 @@ UPDATE public.users SET role = 'provider', user_type = 'provider'
 INSERT INTO public.service_providers(id, user_id, name, category_type, is_available)
 VALUES ('79800000-0000-4000-8000-0000000000b2', '79800000-0000-4000-8000-0000000000b1',
         '798 Provider', 'plumbing', true);
+-- Fixture: the same owner's second provider, not available. The view already
+-- hides it from guests, and the wrapper has to hide it too, or the wrapper is a
+-- way round the view for anyone holding the id.
+INSERT INTO public.service_providers(id, user_id, name, category_type, is_available)
+VALUES ('79800000-0000-4000-8000-0000000000b4', '79800000-0000-4000-8000-0000000000b1',
+        '798 Provider Off', 'plumbing', false);
 
 DO $$
 DECLARE
@@ -162,6 +168,15 @@ BEGIN
     '798 FAIL: anon can execute service_provider_effective_pricing again';
   ASSERT has_function_privilege('anon', 'public.service_provider_public_pricing(uuid)', 'EXECUTE'),
     '798 FAIL: anon cannot execute the public pricing wrapper';
+  -- the wrapper carries the view's visibility rule: a guest gets nothing for a
+  -- provider that is not available, and that provider's owner still does
+  ASSERT public.service_provider_public_pricing('79800000-0000-4000-8000-0000000000b4') IS NULL,
+    '798 FAIL: the wrapper handed a guest pricing for an unavailable provider';
+  EXECUTE 'RESET ROLE';
+  PERFORM pg_temp.as_user('79800000-0000-4000-8000-0000000000b1');
+  EXECUTE 'SET LOCAL ROLE authenticated';
+  ASSERT public.service_provider_public_pricing('79800000-0000-4000-8000-0000000000b4') IS NOT NULL,
+    '798 FAIL: the owner cannot reach his own unavailable provider pricing through the wrapper';
   EXECUTE 'RESET ROLE';
   -- the column really evaluates rather than defaulting to false
   UPDATE public.users SET verified_badge = true WHERE id = '79800000-0000-4000-8000-0000000000b1';

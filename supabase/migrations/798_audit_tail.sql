@@ -203,7 +203,13 @@ AS $function$
            'fixed_source',    p -> 'fixed_source',
            'currency',        p -> 'currency')
     FROM (SELECT public.service_provider_effective_pricing(p_provider_id) AS p) s
-   WHERE s.p IS NOT NULL;
+   WHERE s.p IS NOT NULL
+     -- The view's visibility rule, applied here too: a provider that is not
+     -- available is visible only to its own owner. Without this the wrapper is a
+     -- way round the view for any caller holding a provider id.
+     AND EXISTS (SELECT 1 FROM public.service_providers sp
+                  WHERE sp.id = p_provider_id
+                    AND (sp.is_available = true OR sp.user_id = auth.uid()));
 $function$;
 REVOKE ALL ON FUNCTION public.service_provider_public_pricing(uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.service_provider_public_pricing(uuid) TO anon, authenticated, service_role;

@@ -70,10 +70,6 @@ $function$;
 GRANT EXECUTE ON FUNCTION public._user_verified_badge(uuid) TO anon;
 GRANT EXECUTE ON FUNCTION public._sync_product_image_url() TO PUBLIC;
 
--- 798's guest pricing wrapper: nothing else references it once the view below is
--- restored to the resolver call, so it goes.
-DROP FUNCTION IF EXISTS public.service_provider_public_pricing(uuid);
-
 CREATE OR REPLACE VIEW public.service_providers_with_effective_pricing AS
  SELECT sp.id,
     sp.name,
@@ -102,3 +98,8 @@ CREATE OR REPLACE VIEW public.service_providers_with_effective_pricing AS
    FROM public.service_providers sp
      CROSS JOIN LATERAL ( SELECT public.service_provider_effective_pricing(sp.id) AS p) eff
   WHERE sp.is_available = true OR sp.user_id = auth.uid();
+
+-- 798's guest pricing wrapper goes only after the view is back on the resolver
+-- call: while the view still names it, a DROP FUNCTION fails on the dependency.
+-- No CASCADE - that would take the view with it.
+DROP FUNCTION IF EXISTS public.service_provider_public_pricing(uuid);

@@ -8,12 +8,19 @@
 --   2. staff_create_walk_in_sale reads the custom-line gate from the new
 --      table (cashier refused by default, allowed after the owner opts in
 --      THROUGH the RLS owner write path).
---   3. anon holds no INSERT/UPDATE/DELETE/TRUNCATE/TRIGGER anywhere in
---      public; guest read paths (merchants browse, provider view) work.
---   4. products: anon loses everything; authenticated keeps reading.
---   5. service_providers: anon base read refused; view serves anon with
---      rounded coords and no user_id; authenticated column trim;
---      get_my_provider_profile returns exact coords to the owner only.
+--   3. anon holds no write-class grant anywhere in public, apart from the five
+--      relations section 6 names, which no session we can reach can revoke.
+--   4. anon base-table reads of merchants, products and service_providers are
+--      refused, and the guest browse is served by merchants_public,
+--      products_public and service_providers_with_effective_pricing.
+--   5. authenticated reads the id column of merchants and products and nothing
+--      else; service_providers is closed to it and served by
+--      get_my_provider_profile, which returns exact coords to the owner only.
+--
+-- This file was written for the schema that existed right after 448 and it runs
+-- against the schema of today. Sections 7, 8 and 10 therefore assert the surface
+-- migration 556 left, and each comment names the migration that moved it. The
+-- rest of the file was checked against 556 and needed no change.
 
 BEGIN;
 
@@ -274,6 +281,12 @@ BEGIN
 END $$;
 
 -- ─── 7. guest read paths keep working ─────────────────────────────────────
+-- Written for the world before 556: anon read the merchants and products base
+-- tables directly, and the old comment here said the revoke was 449's job. 556
+-- (the port of the held 452 package, branch db/450-select-revokes) closed anon
+-- base-table reads of merchants, products and service_providers and gave guests
+-- three views instead. So what is proven here is the final surface: the base
+-- tables refuse anon, and the guest browse still serves.
 SET LOCAL ROLE anon;
 DO $$
 DECLARE
@@ -281,11 +294,49 @@ DECLARE
   v_row record;
 BEGIN
   PERFORM set_config('request.jwt.claims', '{}', true);
-  -- guest merchant browse: the installed customer app wildcard-selects,
-  -- so prove SELECT m.* itself works as anon (not just count(*))
-  SELECT m.* INTO v_row FROM public.merchants m WHERE status = 'active' LIMIT 1;
-  ASSERT v_row.id IS NOT NULL, 'anon merchant wildcard read broke';
-  -- guest provider browse through the definer view
+
+  -- the three base tables refuse anon outright (556)
+  BEGIN
+    PERFORM count(*) FROM public.merchants;
+    RAISE EXCEPTION 'zz448 sentinel: anon read merchants base table';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+            WHEN raise_exception THEN
+    IF SQLERRM LIKE 'zz448 sentinel:%' THEN RAISE; END IF;
+  END;
+  BEGIN
+    PERFORM count(*) FROM public.products;
+    RAISE EXCEPTION 'zz448 sentinel: anon read products base table';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+            WHEN raise_exception THEN
+    IF SQLERRM LIKE 'zz448 sentinel:%' THEN RAISE; END IF;
+  END;
+  BEGIN
+    PERFORM count(*) FROM public.service_providers;
+    RAISE EXCEPTION 'zz448 sentinel: anon read service_providers base table';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+            WHEN raise_exception THEN
+    IF SQLERRM LIKE 'zz448 sentinel:%' THEN RAISE; END IF;
+  END;
+
+  -- guest merchant browse: the view serves the active merchant and must not
+  -- carry the owner's identity
+  SELECT m.* INTO v_row FROM public.merchants_public m
+   WHERE id = (SELECT shop FROM zz448);
+  ASSERT v_row.id IS NOT NULL, 'anon guest browse lost the active merchant';
+  BEGIN
+    PERFORM owner_user_id FROM public.merchants_public LIMIT 1;
+    RAISE EXCEPTION 'zz448 sentinel: merchants_public exposes owner_user_id';
+  EXCEPTION WHEN undefined_column THEN NULL;
+            WHEN raise_exception THEN
+    IF SQLERRM LIKE 'zz448 sentinel:%' THEN RAISE; END IF;
+  END;
+
+  -- guest menu: the view serves the merchant's product
+  SELECT p.* INTO v_row FROM public.products_public p
+   WHERE merchant_id = (SELECT shop FROM zz448) LIMIT 1;
+  ASSERT v_row.id IS NOT NULL, 'anon guest menu lost the product';
+
+  -- guest provider browse through the definer view (unchanged by 556)
   SELECT count(*) INTO v_n FROM public.service_providers_with_effective_pricing;
   ASSERT v_n >= 1, 'anon provider view read broke';
   -- the view must not expose user_id, and coords are rounded to 2dp
@@ -300,19 +351,7 @@ BEGIN
             WHEN raise_exception THEN
     IF SQLERRM LIKE 'zz448 sentinel:%' THEN RAISE; END IF;
   END;
-  -- anon base-table reads of service_providers and products are refused
-  BEGIN
-    PERFORM count(*) FROM public.service_providers;
-    RAISE EXCEPTION 'zz448 sentinel: anon read service_providers';
-  EXCEPTION WHEN insufficient_privilege THEN NULL;
-            WHEN raise_exception THEN
-    IF SQLERRM LIKE 'zz448 sentinel:%' THEN RAISE; END IF;
-  END;
-  -- guest storefront: anon SELECT * on products KEEPS WORKING in 448
-  -- (installed merchant_detail_page reads the table; revoke is 449)
-  SELECT p.* INTO v_row FROM public.products p
-   WHERE merchant_id = (SELECT shop FROM zz448) LIMIT 1;
-  ASSERT v_row.id IS NOT NULL, 'anon products wildcard read broke (guest storefront)';
+
   -- anon writes are refused (RLS-free proof: privilege error, not 0 rows)
   BEGIN
     INSERT INTO public.merchants(id, name, type, status)
@@ -361,28 +400,55 @@ RESET ROLE;
 UPDATE public.service_providers SET is_available = true
  WHERE id = (SELECT provider FROM zz448);
 
--- ─── 8. authenticated keeps base-table access in 448 (trim is 449) ───────
--- RLS policies on service_bookings / provider_documents subquery
--- service_providers as the caller (sp.id, sp.user_id, sp.latitude,
--- sp.longitude); revoking columns from authenticated would break every
--- signed-in user. 449 re-points those policies onto definer helpers first.
+-- ─── 8. authenticated keeps exactly the column 556 left it ───────────────
+-- Before 556, signed-in users read the merchants and products base tables and
+-- every RLS policy that subqueried service_providers ran as the caller. 556
+-- revoked table-level SELECT on all three from authenticated and re-granted only
+-- SELECT (id) on merchants and products; the policies that needed more were
+-- re-pointed onto definer helpers by 449. What is left to prove is the trim
+-- itself: the id column reads, anything else does not, service_providers is
+-- closed to signed-in callers too, and the helper still serves the capability.
 SET LOCAL ROLE authenticated;
 DO $$
 DECLARE
   v_n int;
+  v_profile jsonb;
 BEGIN
+  PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', (SELECT owner FROM zz448))::text, true);
+  SELECT count(*) INTO v_n FROM public.merchants
+   WHERE id = (SELECT shop FROM zz448);
+  ASSERT v_n = 1, 'merchant owner lost the id read on their own row';
+  SELECT count(*) INTO v_n FROM public.products
+   WHERE id = (SELECT product1 FROM zz448);
+  ASSERT v_n = 1, 'merchant owner lost the id read on their own product';
+  BEGIN
+    PERFORM name FROM public.merchants WHERE id = (SELECT shop FROM zz448);
+    RAISE EXCEPTION 'zz448 sentinel: authenticated read a non-id column of merchants';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+            WHEN raise_exception THEN
+    IF SQLERRM LIKE 'zz448 sentinel:%' THEN RAISE; END IF;
+  END;
+  BEGIN
+    PERFORM name FROM public.products WHERE id = (SELECT product1 FROM zz448);
+    RAISE EXCEPTION 'zz448 sentinel: authenticated read a non-id column of products';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+            WHEN raise_exception THEN
+    IF SQLERRM LIKE 'zz448 sentinel:%' THEN RAISE; END IF;
+  END;
+  BEGIN
+    PERFORM count(*) FROM public.service_providers;
+    RAISE EXCEPTION 'zz448 sentinel: authenticated read service_providers base table';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+            WHEN raise_exception THEN
+    IF SQLERRM LIKE 'zz448 sentinel:%' THEN RAISE; END IF;
+  END;
+
+  -- the provider's capability read goes through the definer helper (448), which
+  -- is what the provider app calls now that the base table is closed
   PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', (SELECT provider_user FROM zz448))::text, true);
-  -- provider app capability check keeps working
-  SELECT count(*) INTO v_n FROM (
-    SELECT category_type FROM public.service_providers
-     WHERE user_id = (SELECT provider_user FROM zz448)
-     ORDER BY created_at LIMIT 1) s;
-  ASSERT v_n = 1, 'provider capability read broke';
-  -- policy-subquery dependents keep working as the caller: provider's own
-  -- bookings read touches service_bookings policies
-  SELECT count(*) INTO v_n FROM public.service_bookings
-   WHERE provider_id = (SELECT provider FROM zz448);
-  -- (count itself is not the point; the query not erroring is)
+  v_profile := public.get_my_provider_profile();
+  ASSERT v_profile ->> 'category_type' = 'plumbing',
+    'provider capability read through the definer helper broke: ' || coalesce(v_profile::text, 'null');
 END $$;
 RESET ROLE;
 
@@ -448,16 +514,26 @@ BEGIN
 END $$;
 RESET ROLE;
 
--- ─── 10. products: authenticated (merchant dashboard) still reads ─────────
+-- ─── 10. products: the merchant dashboard's id read still works ───────────
+-- 556 left authenticated with SELECT (id) on products and nothing else, so a
+-- dashboard that reads a row by id keeps working and a wildcard read does not.
 SET LOCAL ROLE authenticated;
 DO $$
 DECLARE
   v_n int;
+  v_row record;
 BEGIN
   PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', (SELECT owner FROM zz448))::text, true);
   SELECT count(*) INTO v_n FROM public.products
-   WHERE merchant_id = (SELECT shop FROM zz448);
-  ASSERT v_n = 1, 'merchant app product read broke';
+   WHERE id = (SELECT product1 FROM zz448);
+  ASSERT v_n = 1, 'merchant dashboard id read broke';
+  BEGIN
+    SELECT p.* INTO v_row FROM public.products p WHERE id = (SELECT product1 FROM zz448);
+    RAISE EXCEPTION 'zz448 sentinel: authenticated wildcard-read products';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+            WHEN raise_exception THEN
+    IF SQLERRM LIKE 'zz448 sentinel:%' THEN RAISE; END IF;
+  END;
 END $$;
 RESET ROLE;
 

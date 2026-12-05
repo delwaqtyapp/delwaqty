@@ -53,8 +53,11 @@ class _AdminSettingsPageState extends ConsumerState<AdminSettingsPage> {
   void _hydrate(Map<String, dynamic> data) {
     if (_hydrated || data.isEmpty) return;
     _hydrated = true;
-    _appNameController.text =
-        data['app_name'] as String? ?? AppConstants.appName;
+    // 748: a blank stored name renders as an empty field; treat it as missing.
+    final rawAppName = data['app_name'] as String?;
+    _appNameController.text = rawAppName == null || rawAppName.trim().isEmpty
+        ? AppConstants.appName
+        : rawAppName;
     _supportEmailController.text = data['support_email'] as String? ?? '';
     _maxDriversPerZoneController.text =
         (data['max_drivers_per_zone'] as num?)?.toString() ?? '10';

@@ -4851,3 +4851,24 @@ Three gaps in the admin hierarchy (ledger D-62, D-63, D-71). First, holding a de
 - Files: `supabase/migrations/744_admin_appointment_grants.sql`, `supabase/rollback/744_admin_appointment_grants_rollback.sql`, `supabase/tests/744_admin_appointment_grants_test.sql` (41 labelled checks: structure, owner-only RPCs, no direct writes, R1, owner controls, R5, R6, R3/R4 creates, RLS SELECT, backfill-query proof), `ci.yml` (one test line after the 708 line).
 - Apply: by the DB holder, after merge, single transaction + ledger row, postcheck (674/675 pattern). Apply after 675; no dependency on 676. H2 (745) applies after 676.
 - The pgTAP backfill section proves the backfill QUERY correct by re-running it against fixture grants; it cannot prove the apply-time run, because the test's fixtures post-date the apply.
+
+---
+
+## ADR-149: A blank stored app name is repaired and can never render empty (R4-11)
+
+### Context
+Round 4 admin testing found the settings page showing an empty app name: the live `platform_settings` row (`id='default'`) holds `app_name = ''`. The column DEFAULT is `'Delwaqty'` (`001_initial_schema`, which also seeds the row as `('default', 'Delwaqty', ...)`), and the settings page's F46 validation already refuses an empty name on save, so the `''` predates that validation and no save can produce it anymore — but the stored `''` is still what the page hydrates and what the app reads.
+
+### Decision
+- SQL (migration 748): backfill the default row to `'Delwaqty'` where `btrim(app_name) = ''` (empty or whitespace-only). A custom non-blank name is never touched. One conditional UPDATE, re-runnable no-op. A0 refuses unless the table + column exist, the default row exists, and the column default is still `'Delwaqty'` (the backfill value must match it); the postcheck asserts no blank remains. Rollback restores `''` only where the value is still the backfilled `'Delwaqty'`.
+- Dart: the settings page `_hydrate` treats a blank `app_name` as missing and falls back to `AppConstants.appName` (`'Delwaqty'`), so a blank can never render as an empty field again even before the backfill lands. Saving then upserts the fallback, self-healing the row.
+- pgTAP test 748 stages the blank state, applies the backfill statement, asserts the repair, the re-run no-op, a custom name preserved, a whitespace-only name repaired, and the column default pinned; everything rolled back.
+
+### Rationale
+- Repair at the source: the stored value is what every reader sees, so the backfill fixes the settings page and any other reader at once; the display guard covers the window before the backfill lands and any future blank.
+- The backfill value matches the column DEFAULT, so repaired rows agree with what future rows get.
+
+### Consequences
+- The settings page shows 'Delwaqty' instead of an empty app-name field.
+- No API or behaviour change beyond the name; CI runs the new pgTAP test.
+- ADR number note: ADR-149 is this PR's number per DT-15; #586 also claims 149 (R4-CAP-14) - first-to-merge wins (DT-17 C). Migration 696 -> 748 (747 is D-16's cash-refund package).

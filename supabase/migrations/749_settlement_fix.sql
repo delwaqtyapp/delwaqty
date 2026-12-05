@@ -1235,6 +1235,37 @@ CREATE TABLE IF NOT EXISTS public.driver_insurance_reservations (
 CREATE INDEX IF NOT EXISTS driver_insurance_reservations_driver_idx
   ON public.driver_insurance_reservations (driver_id, status);
 
+-- Owner ruling 2026-12-05 19:27 (relayed by main): a single-order assignment to
+-- a captain without cover WARNS instead of refusing, and the warning must be
+-- countable — "when we switch insurance on we need to know how many assignments
+-- went out uncovered and for how much, per captain and per day, or we will be
+-- turning the toggle on blind". A RAISE WARNING only reaches the Postgres log,
+-- so every uncovered assignment also lands here. One row per (order, arm): the
+-- INSERT arm and the UPDATE (assign) arm are different events and both count.
+-- The batch path does NOT write here — it returns before this point and its
+-- shortfall is already recorded on delivery_batches (insurance_warning_accepted,
+-- insurance_shortfall), which the daily view below unions in.
+CREATE TABLE IF NOT EXISTS public.driver_insurance_shortfall_events (
+  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  order_id uuid NOT NULL,
+  driver_id uuid NOT NULL,
+  merchant_id uuid,
+  arm text NOT NULL CHECK (arm IN ('insert','assign')),
+  is_batch boolean NOT NULL DEFAULT false,
+  batch_id uuid,
+  goods_value numeric(12,2) NOT NULL CHECK (goods_value >= 0),
+  available_at numeric(12,2) NOT NULL DEFAULT 0 CHECK (available_at >= 0),
+  shortfall numeric(12,2) NOT NULL CHECK (shortfall > 0),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (order_id, arm)
+);
+CREATE INDEX IF NOT EXISTS driver_insurance_shortfall_events_driver_idx
+  ON public.driver_insurance_shortfall_events (driver_id, created_at DESC);
+REVOKE ALL ON TABLE public.driver_insurance_shortfall_events FROM PUBLIC, anon, authenticated;
+ALTER TABLE public.driver_insurance_shortfall_events ENABLE ROW LEVEL SECURITY;
+-- no policy on purpose: owner/admin side only, like the rest of the insurance
+-- ledger surface. The admin panel reads it through the daily view below.
+
 CREATE TABLE IF NOT EXISTS public.driver_insurance_topups (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   driver_id uuid NOT NULL,
@@ -2810,6 +2841,31 @@ ALTER TABLE public.delivery_batches ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS delivery_batches_read_merchant ON public.delivery_batches;
 CREATE POLICY delivery_batches_read_merchant ON public.delivery_batches
   FOR SELECT USING (EXISTS (SELECT 1 FROM public.merchants m WHERE m.id = merchant_id AND m.owner_user_id = auth.uid()));
+
+-- "How many assignments went out uncovered, for how much, per captain per day"
+-- in exactly one place, so the admin panel and any report cannot drift. Both
+-- arms: the single-order path from its event rows, the batch path from the
+-- batch's own accepted shortfall. is_batch keeps them separable — the batch
+-- path has a merchant acceptance behind it and the single path does not.
+CREATE OR REPLACE VIEW public.driver_insurance_shortfall_daily AS
+WITH single_arm AS (
+  SELECT e.driver_id, date_trunc('day', e.created_at) AS day, false AS is_batch,
+         count(*) AS assignments, sum(e.shortfall) AS uncovered_amount
+    FROM public.driver_insurance_shortfall_events e
+   GROUP BY 1,2,3
+), batch_arm AS (
+  SELECT b.driver_id, date_trunc('day', b.created_at) AS day, true AS is_batch,
+         count(*) AS assignments, sum(b.insurance_shortfall) AS uncovered_amount
+    FROM public.delivery_batches b
+   WHERE b.driver_id IS NOT NULL
+     AND b.insurance_warning_accepted
+     AND b.insurance_shortfall > 0
+   GROUP BY 1,2,3
+)
+SELECT driver_id, day, is_batch, assignments, uncovered_amount FROM single_arm
+UNION ALL
+SELECT driver_id, day, is_batch, assignments, uncovered_amount FROM batch_arm;
+REVOKE ALL ON public.driver_insurance_shortfall_daily FROM PUBLIC, anon, authenticated;
 DROP POLICY IF EXISTS delivery_batches_read_driver ON public.delivery_batches;
 CREATE POLICY delivery_batches_read_driver ON public.delivery_batches
   FOR SELECT USING (EXISTS (SELECT 1 FROM public.drivers d WHERE d.id = driver_id AND d.user_id = auth.uid()));
@@ -4166,6 +4222,17 @@ BEGIN
       RAISE WARNING '749 fix: order % assigned to captain % with % goods uncovered — merchant accepted the shortfall', NEW.id, NEW.driver_id, v_goods;
       RETURN NEW;
     END IF;
+    -- The countable record. The warning below only reaches the log; this row is
+    -- what the daily view counts per captain per day (owner ruling 2026-12-05).
+    INSERT INTO public.driver_insurance_shortfall_events
+      (order_id, driver_id, merchant_id, arm, is_batch, batch_id, goods_value, available_at, shortfall)
+    SELECT NEW.id, NEW.driver_id, NEW.merchant_id,
+           CASE WHEN TG_OP = 'INSERT' THEN 'insert' ELSE 'assign' END,
+           NEW.batch_id IS NOT NULL, NEW.batch_id, v_goods,
+           COALESCE(a.o_available, 0),
+           GREATEST(v_goods - COALESCE(a.o_available, 0), 0)
+      FROM public._driver_insurance_available(NEW.driver_id) a
+    ON CONFLICT (order_id, arm) DO NOTHING;
     IF TG_OP = 'INSERT' THEN
       RAISE WARNING 'INSURANCE_SHORTFALL_ON_INSERT: order % was created already assigned to captain % with % goods uncovered and no reservation; not refused here, because no product path creates an order with a driver', NEW.id, NEW.driver_id, v_goods;
       RETURN NEW;

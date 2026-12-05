@@ -51,6 +51,8 @@ DECLARE
   rg_alex uuid := gen_random_uuid();
   rg_v1 uuid := gen_random_uuid();
   rg_v2 uuid := gen_random_uuid();
+  rg_country uuid := gen_random_uuid();
+  adc uuid := gen_random_uuid();
   m1 uuid := gen_random_uuid();
   m2 uuid := gen_random_uuid();
   d1 uuid := gen_random_uuid();
@@ -75,6 +77,13 @@ INSERT INTO public.regions(id,code,type,name_ar,name_en) VALUES
   (rg_alex,  rg_alex::text,  'governorate','الإسكندرية','Alexandria'),
   (rg_v1,    rg_v1::text,    'village','قرية ١','Village 1'),
   (rg_v2,    rg_v2::text,    'village','قرية ٢','Village 2');
+-- The country root, deliberately older than every governorate so that
+-- _ops_scope_region (oldest region with parent_region_id IS NULL) resolves an
+-- account with no region to THIS row every time. Without it the four
+-- governorates are all roots with one identical created_at and the resolver
+-- picks among them arbitrarily.
+INSERT INTO public.regions(id,code,type,name_ar,name_en,created_at)
+VALUES (rg_country,'EG749','country','مصر','Egypt', now() - interval '1 day');
 -- The region must exist before anything references it: 648 added
 -- admin_region_assignments_region_id_fkey, so assigning a region first is a
 -- 23503 in SETUP and every test in this file dies with it.
@@ -82,6 +91,20 @@ INSERT INTO public.admin_region_assignments(admin_id, region_id, scope)
 VALUES (ad, rg_cairo, 'descendants');
 INSERT INTO public.admin_permission_grants(admin_id, permission, region_id, granted_by)
 VALUES (ad, 'FINANCIAL_SETTLEMENT_APPROVE', NULL, ow);
+-- ad above is a CAIRO admin on purpose: §4z(a) proves a Cairo admin is refused
+-- an Alexandria refund. The money RPCs that resolve an account with no region
+-- fall back to the ROOT, and only a country-level admin covers it, so those
+-- tests need an actor of their own. adc is that actor: assigned to the country
+-- root with descendants, carrying the same unscoped grant.
+INSERT INTO auth.users(id,email) VALUES (adc, adc::text||'@example.invalid');
+INSERT INTO public.users(id,email,full_name,role)
+VALUES (adc, adc::text||'@example.invalid','749 fixture country admin','admin')
+ON CONFLICT (id) DO UPDATE SET role='admin';
+INSERT INTO public.admin_management(admin_id, supervisor_id, is_active) VALUES (adc, ow, true);
+INSERT INTO public.admin_region_assignments(admin_id, region_id, scope)
+VALUES (adc, rg_country, 'descendants');
+INSERT INTO public.admin_permission_grants(admin_id, permission, region_id, granted_by)
+VALUES (adc, 'FINANCIAL_SETTLEMENT_APPROVE', NULL, ow);
 UPDATE public.users SET region_id=rg_cairo WHERE id IN (mu,du);
 UPDATE public.users SET region_id=rg_alex  WHERE id IN (mu2,dx);
 UPDATE public.users SET region_id=rg_v1    WHERE id=cu;
@@ -129,7 +152,7 @@ UPDATE public.insurance_settings SET insurance_enabled = true WHERE id = 1;
 
 -- DT-19: share the fixture ids with the section blocks.
 CREATE TEMP TABLE _749_fx (k text PRIMARY KEY, v uuid);
-INSERT INTO _749_fx (k, v) VALUES ('ow', ow), ('ad', ad), ('c', c), ('mu', mu), ('mu2', mu2), ('du', du), ('dx', dx), ('cu', cu), ('rg_cairo', rg_cairo), ('rg_alex', rg_alex), ('rg_v1', rg_v1), ('rg_v2', rg_v2), ('m1', m1), ('m2', m2), ('d1', d1), ('d2', d2), ('v1', v1), ('v2', v2);
+INSERT INTO _749_fx (k, v) VALUES ('ow', ow), ('ad', ad), ('adc', adc), ('rg_country', rg_country), ('c', c), ('mu', mu), ('mu2', mu2), ('du', du), ('dx', dx), ('cu', cu), ('rg_cairo', rg_cairo), ('rg_alex', rg_alex), ('rg_v1', rg_v1), ('rg_v2', rg_v2), ('m1', m1), ('m2', m2), ('d1', d1), ('d2', d2), ('v1', v1), ('v2', v2);
 END $do$;
 $setup$, '749 SETUP');
 SELECT lives_ok($s01$
@@ -1509,8 +1532,10 @@ IF v_res_after <> v_res - 100 THEN
   RAISE EXCEPTION '§4s5: the captain''s reserved capacity must drop by the refused hold (% -> %)',
     v_res, v_res_after;
 END IF;
--- cleanup
-DELETE FROM public.driver_insurance_ledger WHERE order_id IN (o,ob2);
+-- cleanup. The insurance ledger is append-only on purpose (dil_append_only
+-- refuses UPDATE and DELETE), so this fixture does not try to remove its rows:
+-- the whole file is one transaction and rolls back at the end, and the release
+-- row is guarded by the (order_id, kind) unique index, so it cannot double up.
 DELETE FROM public.driver_insurance_reservations WHERE order_id IN (o,ob2);
 DELETE FROM public.trip_events WHERE ride_id=r;
 DELETE FROM public.rides WHERE id=r;
@@ -1762,7 +1787,9 @@ INSERT INTO public.driver_obligations(driver_id,order_id,merchant_id,kind,amount
 VALUES (d2,o,m1,'goods',100,'merchant',now() - interval '3 days');
 v_rejected := false;
 v := NULL;
-PERFORM set_config('request.jwt.claim.sub',ad::text,true);
+-- adc, not ad: this obligation's captain has no resolvable region, so the gate
+-- resolves to the country root and a Cairo admin is correctly out of scope.
+PERFORM set_config('request.jwt.claim.sub',(SELECT v FROM _749_fx WHERE k='adc')::text,true);
 PERFORM set_config('role','authenticated',true);
 BEGIN
   v := public.admin_settle_from_insurance(
@@ -2082,10 +2109,15 @@ INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status
   payment_method,subtotal,delivery_fee,total_amount,batch_id)
 VALUES (o,c,m1,d1,'ready','pending','cash',100,15,115,v_batch);
 r := gen_random_uuid();
+-- The ride is 'arrived', not 'inTrip': a scan that cannot start the ride
+-- records nothing (PR 636 claim 1 rolls the token stamp back with the failed
+-- start), so a pre-started ride would make this fixture's "scan" a no-op and
+-- the penalty correct. The scan has to do the starting, the way it does in
+-- the product.
 INSERT INTO public.rides(id,rider_id,driver_id,order_id,service_type,ride_type,status,
   payment_status,payment_method,fare,pickup_latitude,pickup_longitude,
   dropoff_latitude,dropoff_longitude)
-VALUES (r,c,d1,o,'food_delivery','motorcycle','inTrip','pending','cash',15,0,0,0.001,0.001);
+VALUES (r,c,d1,o,'food_delivery','motorcycle','arrived','pending','cash',15,0,0,0.001,0.001);
 PERFORM set_config('request.jwt.claim.sub',mu::text,true);
 PERFORM set_config('role','authenticated',true);
 v := public.merchant_create_trip_token(v_batch);
@@ -2096,8 +2128,15 @@ PERFORM set_config('role','none',true);
 tok := v->>'token'; -- LESSON-029: from the creating call (created_at ties in one transaction)
 PERFORM set_config('request.jwt.claim.sub',du::text,true);
 PERFORM set_config('role','authenticated',true);
-PERFORM public.captain_confirm_trip_start(tok, ARRAY[o]);
+v := public.captain_confirm_trip_start(tok, ARRAY[o]);
 PERFORM set_config('role','none',true);
+IF NOT coalesce((v->>'ok')::boolean, false) THEN
+  RAISE EXCEPTION '§4s: the trip-start scan must succeed for this fixture, got %', v::text;
+END IF;
+IF (SELECT status FROM public.rides WHERE id=r) <> 'inTrip' THEN
+  RAISE EXCEPTION '§4s: the scan must drive the ride to inTrip, got %',
+    (SELECT status FROM public.rides WHERE id=r);
+END IF;
 -- LESSON-029: no ORDER BY created_at — delivery_handoff_challenges has NO
 -- created_at column (42703); the (ride_id, stage) PK guarantees one row.
 SELECT code INTO v_code FROM public.delivery_handoff_challenges
@@ -2267,8 +2306,10 @@ BEGIN
   IF NOT public._749_no_scan_penalty_admin_due(o) THEN
     RAISE EXCEPTION '§4s3: a batched order with no trip-start scan must be detected as penalty-due';
   END IF;
-  -- and the admin RPC still refuses to close an order-linked ride
-  PERFORM set_config('request.jwt.claim.sub',ad::text,true);
+  -- and the admin RPC still refuses to close an order-linked ride. adc so the
+  -- call reaches the body: the assertion is about LINKED_TO_ORDER, and a
+  -- FORBIDDEN from an out-of-scope admin would pass for the wrong reason.
+  PERFORM set_config('request.jwt.claim.sub',(SELECT v FROM _749_fx WHERE k='adc')::text,true);
   PERFORM set_config('role','authenticated',true);
   v := public.admin_update_delivery_status(r,'completed','749 fixture: admin cleanup');
   PERFORM set_config('role','none',true);
@@ -4978,7 +5019,12 @@ BEGIN
   -- DO NOTHING insert keeps 'customer'; the role has to be set.
   UPDATE public.users SET role='admin' WHERE id=ad2;
   INSERT INTO public.admin_management(admin_id, supervisor_id, is_active) VALUES (ad2, ow, true);
-  INSERT INTO public.admin_region_assignments(admin_id, region_id, scope) VALUES (ad2, rg, 'descendants');
+-- an order id that resolves to no region is country-level business: the gate
+-- uses the root, so the actor has to be a country-level admin for the grant to
+-- be the thing under test (otherwise the scope gate refuses first and the
+-- assertion would pass for the wrong reason).
+  INSERT INTO public.admin_region_assignments(admin_id, region_id, scope)
+  VALUES (ad2, (SELECT id FROM public.regions WHERE parent_region_id IS NULL ORDER BY created_at LIMIT 1), 'descendants');
 
   PERFORM set_config('request.jwt.claim.sub', ad2::text, true);
   PERFORM set_config('role','authenticated', true);
@@ -5032,7 +5078,7 @@ DECLARE
   o_cairo uuid;
   ad3 uuid := gen_random_uuid();
   ad_root uuid := gen_random_uuid();
-  rg_root uuid := gen_random_uuid();
+  rg_root uuid := (SELECT v FROM _749_fx WHERE k = 'rg_country');
   v jsonb;
   v_refused boolean;
 BEGIN
@@ -5105,9 +5151,6 @@ BEGIN
   -- grant reaches the body and the same grant narrowed to one governorate does
   -- not. (A root row older than the fixture's regions makes the fallback
   -- deterministic, which is how _ops_scope_region picks it.)
-  INSERT INTO public.regions(id,code,type,name_ar,name_en,created_at)
-  VALUES (rg_root,'EG749','country','مصر','Egypt', now() - interval '1 day')
-  ON CONFLICT (id) DO NOTHING;
   IF public._749_order_debit_region(gen_random_uuid()) <> rg_root THEN
     RAISE EXCEPTION '§4z: an unknown order must resolve to the root region, got %',
       COALESCE(public._749_order_debit_region(gen_random_uuid())::text,'NULL');
@@ -5511,6 +5554,32 @@ IF (SELECT driver_id FROM public.orders WHERE id = o_upd) IS DISTINCT FROM nd TH
 END IF;
 IF EXISTS (SELECT 1 FROM public.driver_insurance_reservations WHERE order_id = o_upd) THEN
   RAISE EXCEPTION '§4q-arm: an uncovered assignment must not leave a reservation behind';
+END IF;
+
+-- The warning has to be countable, not just emitted (owner ruling 2026-12-05:
+-- "when we switch insurance on we need to know how many assignments went out
+-- uncovered and for how much, per captain and per day"). One row per arm, with
+-- the amount, and the daily view has to show it.
+IF NOT EXISTS (SELECT 1 FROM public.driver_insurance_shortfall_events
+                WHERE order_id = o_ins AND driver_id = nd AND arm = 'insert'
+                  AND is_batch = false AND goods_value = 100 AND shortfall = 100) THEN
+  RAISE EXCEPTION '§4q-arm: the INSERT arm must record the uncovered assignment (order %, shortfall 100) as an event', o_ins;
+END IF;
+IF NOT EXISTS (SELECT 1 FROM public.driver_insurance_shortfall_events
+                WHERE order_id = o_upd AND driver_id = nd AND arm = 'assign'
+                  AND is_batch = false AND shortfall = 100) THEN
+  RAISE EXCEPTION '§4q-arm: the UPDATE arm must record the uncovered assignment (order %, shortfall 100) as an event', o_upd;
+END IF;
+IF (SELECT count(*) FROM public.driver_insurance_shortfall_events WHERE driver_id = nd) <> 2 THEN
+  RAISE EXCEPTION '§4q-arm: two uncovered assignments must be two event rows, got %',
+    (SELECT count(*) FROM public.driver_insurance_shortfall_events WHERE driver_id = nd);
+END IF;
+IF NOT EXISTS (SELECT 1 FROM public.driver_insurance_shortfall_daily
+                WHERE driver_id = nd AND is_batch = false
+                  AND assignments = 2 AND uncovered_amount = 200) THEN
+  RAISE EXCEPTION '§4q-arm: the daily view must count 2 single-path assignments worth 200 for the captain, got %',
+    COALESCE((SELECT assignments::text || '/' || uncovered_amount::text
+                FROM public.driver_insurance_shortfall_daily WHERE driver_id = nd AND is_batch = false), 'no row');
 END IF;
 END
 $do$;

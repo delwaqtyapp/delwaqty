@@ -167,6 +167,10 @@ COMMENT ON COLUMN public.orders.accept_deadline_at IS
 COMMENT ON COLUMN public.orders.cancel_code IS
   '787: machine-readable cancellation reason alongside the human cancelled_reason. First value: MERCHANT_ACCEPT_TIMEOUT.';
 
+-- The sweep runs every minute; without this it would scan orders each time.
+CREATE INDEX IF NOT EXISTS idx_orders_pending_accept_deadline
+  ON public.orders (accept_deadline_at) WHERE status = 'pending';
+
 CREATE OR REPLACE FUNCTION public.orders_set_accept_deadlines()
  RETURNS trigger
  LANGUAGE plpgsql

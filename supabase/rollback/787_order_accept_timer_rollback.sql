@@ -32,6 +32,8 @@ ALTER TABLE public.orders
   DROP COLUMN IF EXISTS accept_warned_at,
   DROP COLUMN IF EXISTS cancel_code;
 
+DROP INDEX IF EXISTS public.idx_orders_pending_accept_deadline;
+
 ALTER TABLE public.platform_settings
   DROP CONSTRAINT IF EXISTS platform_settings_order_accept_warn_range,
   DROP CONSTRAINT IF EXISTS platform_settings_order_accept_cancel_range;

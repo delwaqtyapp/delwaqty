@@ -13,6 +13,7 @@ import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
 import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
 import 'package:delwaqty/features/driver/driver_module.dart';
 import 'package:delwaqty/features/customer/driver/domain/entities/driver_stats.dart';
+import 'package:delwaqty/features/customer/driver/domain/entities/receiving_account.dart';
 import 'package:delwaqty/features/driver/domain/entities/wallet_detail.dart';
 import 'package:delwaqty/features/customer/driver/presentation/providers/dispatch_providers.dart';
 import 'package:delwaqty/features/driver/presentation/widgets/daily_target_card.dart';
@@ -25,6 +26,16 @@ final _walletDetailProvider = FutureProvider.family<WalletDetail, String>((
   final repo = ref.watch(driverRepositoryProvider);
   return repo.getWalletDetail(driverId);
 });
+
+/// Platform receiving accounts for paying an open captain debt (759).
+/// Empty for captains who owe nothing — the server returns no numbers then.
+final _receivingAccountsProvider =
+    FutureProvider.family<List<ReceivingAccount>, String>((
+      ref,
+      driverId,
+    ) async {
+      return ref.watch(dispatchRepositoryProvider).getReceivingAccounts();
+    });
 
 class DriverEarningsPage extends ConsumerWidget {
   const DriverEarningsPage({super.key});
@@ -85,6 +96,7 @@ class _EarningsBody extends ConsumerWidget {
         ref.invalidate(driverStatsProvider(driverId));
         ref.invalidate(driverEarningsProvider(driverId));
         ref.invalidate(_walletDetailProvider(driverId));
+        ref.invalidate(_receivingAccountsProvider(driverId));
         ref.invalidate(dailyTargetProvider(driverId));
         ref.invalidate(todayEarningsProvider(driverId));
       },
@@ -120,6 +132,8 @@ class _EarningsBody extends ConsumerWidget {
               ),
               data: (wallet) => _WalletBreakdownCard(wallet: wallet),
             ),
+            const SizedBox(height: 16),
+            _DebtPaymentAccountsCard(driverId: driverId),
             const SizedBox(height: 24),
             Text(
               l10n.earningsHistory,
@@ -387,6 +401,75 @@ class _BreakdownRow extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// R4-CAP-04: the payment numbers a captain settles his open debt on.
+/// Renders nothing when the server returns no numbered accounts — the
+/// captain owes nothing, or the numbers are not configured yet.
+class _DebtPaymentAccountsCard extends ConsumerWidget {
+  const _DebtPaymentAccountsCard({required this.driverId});
+  final String driverId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context);
+    final accountsAsync = ref.watch(_receivingAccountsProvider(driverId));
+    return accountsAsync.when(
+      loading: () => const SizedBox.shrink(),
+      error: (_, _) => const SizedBox.shrink(),
+      data: (accounts) {
+        if (accounts.isEmpty) return const SizedBox.shrink();
+        final theme = Theme.of(context);
+        return Card(
+          margin: EdgeInsets.zero,
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  l10n.debtPaymentAccounts,
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  l10n.debtPaymentAccountsHint,
+                  style: AppTextStyles.bodySmall,
+                ),
+                const SizedBox(height: 12),
+                for (final account in accounts) ...[
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Flexible(
+                        child: Text(
+                          account.name,
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        account.identifier,
+                        style: AppTextStyles.bodyMedium.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (account != accounts.last) const SizedBox(height: 8),
+                ],
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 }

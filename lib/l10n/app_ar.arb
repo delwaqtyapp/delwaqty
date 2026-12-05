@@ -4329,6 +4329,8 @@
   "storeShareScan": "امسح الكود عشان تفتح المتجر في دلوقتي",
   "storeShareCopyLink": "انسخ اللينك",
   "storeShareCopied": "اتنسخ اللينك",
+  "debtPaymentAccounts": "أرقام سداد الدين",
+  "debtPaymentAccountsHint": "سدد دينك على أي رقم من دول، واحتفظ بإثبات التحويل.",
   "acceptDeliveries": "قبول التوصيلات",
   "acceptingDeliveries": "تقبل التوصيلات الجديدة",
   "notAcceptingDeliveries": "لا تقبل التوصيلات الجديدة"

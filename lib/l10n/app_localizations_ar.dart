@@ -11980,6 +11980,13 @@ class AppLocalizationsAr extends AppLocalizations {
   String get storeShareCopied => 'اتنسخ اللينك';
 
   @override
+  String get debtPaymentAccounts => 'أرقام سداد الدين';
+
+  @override
+  String get debtPaymentAccountsHint =>
+      'سدد دينك على أي رقم من دول، واحتفظ بإثبات التحويل.';
+
+  @override
   String get acceptDeliveries => 'قبول التوصيلات';
 
   @override

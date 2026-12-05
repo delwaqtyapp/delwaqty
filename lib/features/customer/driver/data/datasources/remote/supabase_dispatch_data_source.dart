@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:delwaqty/services/supabase/supabase_service.dart';
 import 'package:delwaqty/features/customer/driver/domain/entities/driver_stats.dart';
+import 'package:delwaqty/features/customer/driver/domain/entities/receiving_account.dart';
 
 final supabaseDispatchDataSourceProvider = Provider<SupabaseDispatchDataSource>(
   (ref) {
@@ -156,6 +157,23 @@ class SupabaseDispatchDataSource {
       ),
     );
     return map['withdrawal_id'] as String? ?? '';
+  }
+
+  /// Platform receiving accounts for paying an open captain debt (759).
+  /// The server returns identifiers only to captains with an open
+  /// obligation; anyone else gets method/display_name only, so rows without
+  /// a number are dropped here and never shown.
+  Future<List<ReceivingAccount>> getReceivingAccounts() async {
+    final row = _checkRpc(
+      await _client.rpc('get_active_receiving_accounts', params: const {}),
+    );
+    final accounts = row['accounts'] as List? ?? const [];
+    return accounts
+        .map(
+          (e) => ReceivingAccount.fromJson(Map<String, dynamic>.from(e as Map)),
+        )
+        .where((a) => a.hasNumber)
+        .toList(growable: false);
   }
 }
 

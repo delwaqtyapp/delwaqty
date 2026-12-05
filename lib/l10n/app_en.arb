@@ -4579,6 +4579,8 @@
   "storeShareScan": "Scan the code to open the store in Delwaqty",
   "storeShareCopyLink": "Copy link",
   "storeShareCopied": "Link copied",
+  "debtPaymentAccounts": "Debt payment numbers",
+  "debtPaymentAccountsHint": "Pay your debt to any of these numbers and keep the transfer proof.",
   "acceptDeliveries": "Accept deliveries",
   "acceptingDeliveries": "You accept new deliveries",
   "notAcceptingDeliveries": "You don't accept new deliveries"

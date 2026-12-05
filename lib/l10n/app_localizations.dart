@@ -22446,6 +22446,18 @@ abstract class AppLocalizations {
   /// **'Link copied'**
   String get storeShareCopied;
 
+  /// No description provided for @debtPaymentAccounts.
+  ///
+  /// In en, this message translates to:
+  /// **'Debt payment numbers'**
+  String get debtPaymentAccounts;
+
+  /// No description provided for @debtPaymentAccountsHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Pay your debt to any of these numbers and keep the transfer proof.'**
+  String get debtPaymentAccountsHint;
+
   /// No description provided for @acceptDeliveries.
   ///
   /// In en, this message translates to:

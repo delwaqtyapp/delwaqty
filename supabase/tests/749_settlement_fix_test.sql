@@ -35,7 +35,7 @@
 --   * NO shop-QR cases (dropped in v10). NO merchants.remittance_window_hours
 --     case (the column was never added; §4a fixed 3h platform constant).
 BEGIN;
-SELECT plan(37);
+SELECT plan(38);
 SELECT lives_ok($setup$
 DO $do$
 DECLARE
@@ -4121,6 +4121,94 @@ BEGIN
   END IF;
 END $do$;
 $one_charge$, '749 a cash order charges the captain commission exactly once, in the prepaid wallet, and earnings stay gross');
+
+-- ══════════ §4e-tips — a tip is the payer's, once, and never a commission ══
+-- The fix round made the customer the only payer of a customer tip and the
+-- unique index made one tip per (order, source) possible. Neither had a test:
+-- before the fix any signed-in user could tip any order as its customer.
+SELECT lives_ok($s_tips$
+DO $do$
+DECLARE
+  c uuid := (SELECT v FROM _749_fx WHERE k = 'c');
+  mu uuid := (SELECT v FROM _749_fx WHERE k = 'mu');
+  cu uuid := (SELECT v FROM _749_fx WHERE k = 'cu');
+  m1 uuid := (SELECT v FROM _749_fx WHERE k = 'm1');
+  d1 uuid := (SELECT v FROM _749_fx WHERE k = 'd1');
+  o uuid := gen_random_uuid();
+  v jsonb; v_n int; v_bal numeric; r public.driver_tips_ledger%ROWTYPE;
+BEGIN
+  INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,
+    payment_method,subtotal,delivery_fee,total_amount)
+  VALUES (o,c,m1,d1,'delivered','pending','cash',100,15,115);
+
+  -- a signed-in stranger is not the order's customer
+  PERFORM set_config('request.jwt.claim.sub', cu::text, true);
+  PERFORM set_config('role','authenticated',true);
+  v := public.driver_record_tip(o, 10, 'customer');
+  PERFORM set_config('role','none',true);
+  IF COALESCE((v->>'ok')::boolean, false) OR v->>'code' IS DISTINCT FROM 'FORBIDDEN' THEN
+    RAISE EXCEPTION '§4e-tips: a stranger tipped as the order customer: %', v::text;
+  END IF;
+  SELECT count(*) INTO v_n FROM public.driver_tips_ledger WHERE order_id = o;
+  IF v_n <> 0 THEN RAISE EXCEPTION '§4e-tips: a rejected tip wrote % ledger rows', v_n; END IF;
+
+  -- the order's own customer tips: recorded against the order's captain
+  PERFORM set_config('request.jwt.claim.sub', c::text, true);
+  PERFORM set_config('role','authenticated',true);
+  v := public.driver_record_tip(o, 10, 'customer');
+  PERFORM set_config('role','none',true);
+  IF NOT COALESCE((v->>'ok')::boolean, false) THEN
+    RAISE EXCEPTION '§4e-tips: the order customer could not tip: %', v::text;
+  END IF;
+  SELECT * INTO r FROM public.driver_tips_ledger WHERE order_id = o AND source = 'customer';
+  IF r.driver_id IS DISTINCT FROM d1 OR r.amount <> 10 OR r.balance_after <> 10
+     OR r.actor_id IS DISTINCT FROM c THEN
+    RAISE EXCEPTION '§4e-tips: customer tip row wrong: %', r;
+  END IF;
+
+  -- the same tip again pays nothing twice
+  PERFORM set_config('request.jwt.claim.sub', c::text, true);
+  PERFORM set_config('role','authenticated',true);
+  v := public.driver_record_tip(o, 10, 'customer');
+  PERFORM set_config('role','none',true);
+  IF COALESCE((v->>'ok')::boolean, false) OR v->>'code' IS DISTINCT FROM 'ALREADY_TIPPED' THEN
+    RAISE EXCEPTION '§4e-tips: a repeated customer tip was accepted: %', v::text;
+  END IF;
+  SELECT count(*), COALESCE(sum(amount),0) INTO v_n, v_bal
+    FROM public.driver_tips_ledger WHERE order_id = o;
+  IF v_n <> 1 OR v_bal <> 10 THEN
+    RAISE EXCEPTION '§4e-tips: after a repeat the order carries % tips worth %', v_n, v_bal;
+  END IF;
+
+  -- the customer cannot post the merchant's tip
+  PERFORM set_config('request.jwt.claim.sub', c::text, true);
+  PERFORM set_config('role','authenticated',true);
+  v := public.driver_record_tip(o, 5, 'merchant');
+  PERFORM set_config('role','none',true);
+  IF COALESCE((v->>'ok')::boolean, false) OR v->>'code' IS DISTINCT FROM 'FORBIDDEN' THEN
+    RAISE EXCEPTION '§4e-tips: a customer posted a merchant tip: %', v::text;
+  END IF;
+
+  -- the merchant owner tips the same order: a separate source, so it lands
+  PERFORM set_config('request.jwt.claim.sub', mu::text, true);
+  PERFORM set_config('role','authenticated',true);
+  v := public.driver_record_tip(o, 5, 'merchant');
+  PERFORM set_config('role','none',true);
+  IF NOT COALESCE((v->>'ok')::boolean, false) THEN
+    RAISE EXCEPTION '§4e-tips: the merchant owner could not tip: %', v::text;
+  END IF;
+  SELECT count(*), COALESCE(sum(amount),0) INTO v_n, v_bal
+    FROM public.driver_tips_ledger WHERE order_id = o;
+  IF v_n <> 2 OR v_bal <> 15 THEN
+    RAISE EXCEPTION '§4e-tips: after both sources the order carries % tips worth %', v_n, v_bal;
+  END IF;
+
+  -- and a tip is never a commission: nothing reached the merchant's ledger
+  IF EXISTS (SELECT 1 FROM public.merchant_commission_ledger WHERE order_id = o) THEN
+    RAISE EXCEPTION '§4e-tips: a tip posted to the merchant commission ledger';
+  END IF;
+END $do$;
+$s_tips$, '§4e-tips: the payer is the order customer or the merchant owner, once per source, never a commission');
 
 SELECT * FROM finish();
 ROLLBACK;

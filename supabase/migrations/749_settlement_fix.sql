@@ -1489,9 +1489,20 @@ BEGIN
     -- here, so a shop tip always carries an order. Rejected without one.
     RETURN jsonb_build_object('ok', false, 'code', 'ORDER_REQUIRED');
   END IF;
+  -- 749 fix round: one tip per (order, source). The unique index is the race
+  -- guard; this pre-check (and the catch below) return a clean code instead of
+  -- a raw 23505, so a double tap on the tip button is not an error screen.
+  IF EXISTS (SELECT 1 FROM public.driver_tips_ledger
+              WHERE order_id = p_order_id AND source = p_source) THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'ALREADY_TIPPED');
+  END IF;
   SELECT COALESCE(sum(amount), 0) INTO v_bal FROM public.driver_tips_ledger WHERE driver_id = v_d;
-  INSERT INTO public.driver_tips_ledger (driver_id, order_id, source, amount, balance_after, reason, actor_id)
-  VALUES (v_d, p_order_id, p_source, round(p_amount, 2), v_bal + round(p_amount, 2), 'tip — no commission, ever', auth.uid());
+  BEGIN
+    INSERT INTO public.driver_tips_ledger (driver_id, order_id, source, amount, balance_after, reason, actor_id)
+    VALUES (v_d, p_order_id, p_source, round(p_amount, 2), v_bal + round(p_amount, 2), 'tip — no commission, ever', auth.uid());
+  EXCEPTION WHEN unique_violation THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'ALREADY_TIPPED');
+  END;
   RETURN jsonb_build_object('ok', true, 'driver_id', v_d, 'tips_balance', v_bal + round(p_amount, 2));
 END;
 $function$;

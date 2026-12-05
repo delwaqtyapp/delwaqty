@@ -261,8 +261,8 @@ END IF;
 IF (SELECT state FROM public.order_direct_payments WHERE order_id=o) <> 'confirmed' THEN
   RAISE EXCEPTION '§4c: QR scan must set order_direct_payments.state=confirmed';
 END IF;
-IF (SELECT balance FROM public.driver_commission_accounts WHERE driver_id=d1) <> 1000 - 15.40 THEN
-  RAISE EXCEPTION '§4e: captain 7%% of 220 = 15.40 must be deducted, balance %',
+IF (SELECT balance FROM public.driver_commission_accounts WHERE driver_id=d1) <> 1000 - 1.05 THEN
+  RAISE EXCEPTION '§4e: captain 7%% of the 15 delivery fee = 1.05 must be deducted, balance %',
     (SELECT balance FROM public.driver_commission_accounts WHERE driver_id=d1);
 END IF;
 IF (SELECT balance FROM public.merchant_commission_accounts WHERE merchant_id=m1) <> 1000 - 6.60 THEN
@@ -286,7 +286,7 @@ IF NOT coalesce((v->>'ok')::boolean, false) THEN
   RAISE EXCEPTION '§4c: captain_confirm_remittance_qr must succeed, got %', v::text;
 END IF;
 PERFORM set_config('role','none',true);
-IF (SELECT balance FROM public.driver_commission_accounts WHERE driver_id=d1) <> 1000 - 15.40 THEN
+IF (SELECT balance FROM public.driver_commission_accounts WHERE driver_id=d1) <> 1000 - 1.05 THEN
   RAISE EXCEPTION '§4c: second scan must be a no-op (captain balance changed)';
 END IF;
 IF (SELECT count(*) FROM public.merchant_commission_ledger WHERE order_id=o AND kind='commission') <> 1 THEN
@@ -330,7 +330,7 @@ EXCEPTION WHEN OTHERS THEN v_rejected := true;
 END;
 PERFORM set_config('role','none',true);
 -- a used token must either raise or no-op without changing state; state check:
-IF (SELECT balance FROM public.driver_commission_accounts WHERE driver_id=d1) <> 1000 - 15.40 THEN
+IF (SELECT balance FROM public.driver_commission_accounts WHERE driver_id=d1) <> 1000 - 1.05 THEN
   RAISE EXCEPTION '§4c: used token must not move money (TOKEN_USED / no-op)';
 END IF;
 -- wrong-merchant token needs m2 to HAVE an open obligation first, or token
@@ -1764,10 +1764,10 @@ DECLARE
   v_batch uuid;
 BEGIN
 -- ══════════ §4s — trip-start penalty: delivery confirmed with NO trip-start scan
---   deducts 10 EGP from the merchant wallet AND 10 EGP from the captain wallet
---   (captain ledger kind 'trip_start_no_scan_penalty'; merchant leg posts as
---   kind 'adjust' with that text in the reason — 749 SQL comment, lines
---   2631-2634); WITH a scan deducts nothing ══════════
+--   deducts 10 EGP from the captain wallet only (ledger kind
+--   'trip_start_no_scan_penalty'). The merchant is NOT charged: owner decision
+--   2026-12-05, the merchant is not punished for the captain forgetting to scan.
+--   WITH a scan deducts nothing ══════════
 -- (a) no scan: fresh batch + ride/order, confirm the code, no trip token used.
 --   The penalty fires ONLY when the order has a batch_id (749 body), so the
 --   batch is created here first.
@@ -1804,10 +1804,9 @@ IF NOT EXISTS (SELECT 1 FROM public.driver_commission_ledger
   WHERE driver_id=d1 AND kind='trip_start_no_scan_penalty' AND amount=-10 AND order_id=o) THEN
   RAISE EXCEPTION '§4s: no-scan delivery must deduct 10 EGP from the captain wallet';
 END IF;
-IF NOT EXISTS (SELECT 1 FROM public.merchant_commission_ledger
-  WHERE merchant_id=m1 AND kind='adjust' AND amount=-10 AND order_id=o
-    AND reason LIKE '%trip_start_no_scan_penalty%') THEN
-  RAISE EXCEPTION '§4s: no-scan delivery must deduct 10 EGP from the merchant wallet (adjust leg)';
+IF EXISTS (SELECT 1 FROM public.merchant_commission_ledger
+  WHERE merchant_id=m1 AND amount=-10 AND order_id=o) THEN
+  RAISE EXCEPTION '§4s: no-scan delivery must NOT deduct anything from the merchant wallet';
 END IF;
 DELETE FROM public.orders WHERE id=o;
 DELETE FROM public.rides WHERE id=r;
@@ -1858,11 +1857,10 @@ IF (SELECT count(*) FROM public.driver_commission_ledger
   WHERE driver_id=d1 AND kind='trip_start_no_scan_penalty') <> v_cnt THEN
   RAISE EXCEPTION '§4s: delivery WITH a trip-start scan must deduct nothing';
 END IF;
--- exactly one merchant penalty leg (the 'adjust' row from the no-scan case (a))
+-- no merchant penalty leg at all, from either case
 IF (SELECT count(*) FROM public.merchant_commission_ledger
-  WHERE merchant_id=m1 AND kind='adjust' AND amount=-10
-    AND reason LIKE '%trip_start_no_scan_penalty%') <> 1 THEN
-  RAISE EXCEPTION '§4s: exactly one merchant penalty row (from the no-scan case) expected';
+  WHERE merchant_id=m1 AND amount=-10 AND order_id=o) <> 0 THEN
+  RAISE EXCEPTION '§4s: the merchant must never carry a trip-start penalty row';
 END IF;
 DELETE FROM public.orders WHERE id=o;
 DELETE FROM public.rides WHERE id=r;
@@ -2372,13 +2370,13 @@ IF NOT coalesce((v->>'ok')::boolean, false) THEN
   RAISE EXCEPTION '§4n: captain_confirm_remittance_qr must succeed, got %', v::text;
 END IF;
 PERFORM set_config('role','none',true);
--- merchant 3% on 220 only (6.60), captain 7% on 220 only (15.40) — NOT on 235
+-- merchant 3% on 220 only (6.60); captain 7% on the 15 delivery fee only (1.05) — NOT on 235
 IF (SELECT balance FROM public.merchant_commission_accounts WHERE merchant_id=m1) <> v_num - 6.60 THEN
   RAISE EXCEPTION '§4n: merchant 3%% must be on 220 only (6.60), balance %',
     (SELECT balance FROM public.merchant_commission_accounts WHERE merchant_id=m1);
 END IF;
-IF (SELECT balance FROM public.driver_commission_accounts WHERE driver_id=d1) <> v_bal - 15.40 THEN
-  RAISE EXCEPTION '§4n: captain 7%% must be on 220 only (15.40), balance %',
+IF (SELECT balance FROM public.driver_commission_accounts WHERE driver_id=d1) <> v_bal - 1.05 THEN
+  RAISE EXCEPTION '§4n: captain 7%% must be on the 15 delivery fee only (1.05), balance %',
     (SELECT balance FROM public.driver_commission_accounts WHERE driver_id=d1);
 END IF;
 -- the 15 delivery fee is never an obligation / never remitted: no obligation row
@@ -2501,8 +2499,8 @@ PERFORM set_config('role','none',true);
 IF (SELECT balance FROM public.merchant_commission_accounts WHERE merchant_id=m1) <> v_num - 6.60 THEN
   RAISE EXCEPTION '§4e: merchant 3%% with a tip must still be on 220 only';
 END IF;
-IF (SELECT balance FROM public.driver_commission_accounts WHERE driver_id=d1) <> v_bal - 15.40 THEN
-  RAISE EXCEPTION '§4e: captain 7%% with a tip must still be on 220 only';
+IF (SELECT balance FROM public.driver_commission_accounts WHERE driver_id=d1) <> v_bal - 1.05 THEN
+  RAISE EXCEPTION '§4e: captain 7%% with a tip must still be on the 15 delivery fee only (1.05)';
 END IF;
 DELETE FROM public.driver_obligations WHERE order_id=o;
 DELETE FROM public.orders WHERE id=o;

@@ -1596,18 +1596,26 @@ CREATE OR REPLACE FUNCTION public._749_post_remittance_commissions(p_driver uuid
  RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
 AS $function$
-DECLARE v_dr numeric; v_mr numeric; v_dc numeric; v_mc numeric;
+DECLARE v_dr numeric; v_mr numeric; v_dc numeric; v_mc numeric; v_base numeric;
 BEGIN
   IF p_order IS NULL OR p_goods_total IS NULL OR p_goods_total <= 0 THEN
     RETURN jsonb_build_object('ok', true, 'skipped', true);
   END IF;
   v_dr := public._resolve_commission_rate('driver', p_driver, public._driver_region(p_driver));
-  v_dc := round(p_goods_total * v_dr / 100, 2);
-  PERFORM public._dwallet_post(p_driver, 'commission', -v_dc, p_order, 'remittance QR scan', NULL);
-  -- NOTE (749 fix round): the captain's platform_commissions 'order_driver' row is
-  -- written at delivery by _record_delivery_earnings (595, delivery-fee base). It
-  -- is NOT written again here: the scan debit above is on the goods total, which
-  -- differs from that row's base. Which base is right is an owner decision (held).
+  -- Owner decision 2026-12-05: the captain's commission base is the DELIVERY FEE,
+  -- the same base _record_delivery_earnings uses for the 'order_driver' row. One
+  -- base, both places. The goods total is the merchant's base, not the captain's.
+  SELECT COALESCE(o.delivery_fee, 0) INTO v_base FROM public.orders o WHERE o.id = p_order;
+  v_base := COALESCE(v_base, 0);
+  v_dc := round(v_base * v_dr / 100, 2);
+  IF v_dc > 0 THEN
+    PERFORM public._dwallet_post(p_driver, 'commission', -v_dc, p_order, 'remittance QR scan', NULL);
+  END IF;
+  -- NOTE (owner decision 2026-12-05): the captain's platform_commissions
+  -- 'order_driver' row is written at delivery by _record_delivery_earnings (595),
+  -- on the delivery fee. The scan debit above now uses that same base, so the
+  -- charge and the recorded row agree. It is still not written twice: the row
+  -- belongs to delivery, the debit to the scan.
   -- The direct-payments row, when it exists, is only confirmed (state
   -- machine) — it never gates the money (owner model 12:19).
   IF EXISTS (SELECT 1 FROM public.order_direct_payments WHERE order_id = p_order) THEN
@@ -2807,10 +2815,11 @@ $function$;
 -- The customer gives the 6-digit code (or shows a QR); the captain enters /
 -- scans it to confirm delivery. Consumed on first use — never works twice.
 -- Penalty trigger: at this confirmation, if no trip-start token was used
--- for the batch, 10 EGP is deducted from the merchant's wallet AND 10 EGP
--- from the captain's wallet (ledger kind 'trip_start_no_scan_penalty' for
--- the captain; 'adjust' for the merchant — the 533 ledger kind list has no
--- penalty kind, so the merchant leg posts as an audited adjust).
+-- for the batch, 10 EGP is deducted from the captain's wallet (ledger kind
+-- 'trip_start_no_scan_penalty'). The captain only: the merchant is not
+-- punished for the captain forgetting to scan (owner decision 2026-12-05).
+-- The merchant has a separate exposure for declaring fewer orders than left
+-- his shop; that is a different mechanism and is not built here.
 CREATE OR REPLACE FUNCTION public.captain_confirm_delivery_code(p_order_id uuid, p_code text)
  RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
@@ -2836,15 +2845,8 @@ BEGIN
                           WHERE batch_id = o.batch_id AND used_at IS NOT NULL);
   END IF;
   IF o.batch_id IS NOT NULL AND NOT v_scanned THEN
-    PERFORM public._mwallet_post(o.merchant_id, 'adjust', -10, p_order_id,
-      'trip_start_no_scan_penalty — no trip-start QR scan', NULL);
     PERFORM public._dwallet_post(v_d, 'trip_start_no_scan_penalty', -10, p_order_id,
       'trip_start_no_scan_penalty — no trip-start QR scan', NULL);
-    SELECT owner_user_id INTO v_m_user FROM public.merchants WHERE id = o.merchant_id;
-    INSERT INTO public.notifications (user_id, title, body, type, data, priority, send_push)
-    VALUES (v_m_user, 'تم خصم 10 جنيه — ما تمش مسح QR بدء الرحلة',
-            'تم خصم 10 جنيه من محفظتك عشان الكابتن ما مسحش QR بدء الرحلة.', 'trip_start_penalty',
-            jsonb_build_object('order_id', p_order_id), 'normal', true);
     INSERT INTO public.notifications (user_id, title, body, type, data, priority, send_push)
     VALUES (v_d_user, 'تم خصم 10 جنيه — ما مسحتش QR بدء الرحلة',
             'تم خصم 10 جنيه من محفظتك عشان ما مسحتش QR بدء الرحلة قبل ما تتحرك.', 'trip_start_penalty',

@@ -4857,3 +4857,5 @@ Three gaps in the admin hierarchy (ledger D-62, D-63, D-71). First, holding a de
 - Files: `supabase/migrations/744_admin_appointment_grants.sql`, `supabase/rollback/744_admin_appointment_grants_rollback.sql`, `supabase/tests/744_admin_appointment_grants_test.sql` (41 labelled checks: structure, owner-only RPCs, no direct writes, R1, owner controls, R5, R6, R3/R4 creates, RLS SELECT, backfill-query proof), `ci.yml` (one test line after the 708 line).
 - Apply: by the DB holder, after merge, single transaction + ledger row, postcheck (674/675 pattern). Apply after 675; no dependency on 676. H2 (745) applies after 676.
 - The pgTAP backfill section proves the backfill QUERY correct by re-running it against fixture grants; it cannot prove the apply-time run, because the test's fixtures post-date the apply.
+
+<!-- throwaway: proves adr-convention fails on a DECISION_LOG.md edit; PR closed unmerged -->

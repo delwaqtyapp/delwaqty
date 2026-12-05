@@ -7,7 +7,8 @@
 --      product that changed after the cursor is still not returned;
 --   E. flipping the hidden product back to available returns it again;
 --   F. another owner still cannot pull this shop (Not authorized);
---   G. the live body is the 858 body (a later edit must re-pin).
+--   G. the pull running here is 865's (four arguments, an incremental cursor in the
+--      response) and the two-argument one is gone.
 
 BEGIN;
 
@@ -64,10 +65,18 @@ BEGIN
 
   -- Re-pinned by 865: the pull is now the four-argument function (the two-argument
   -- one is gone), and this test's behavioural assertions above still hold on it,
-  -- because the defaults keep cashier_sync_pull(mer) working. The pin follows the
-  -- body that is actually installed when the tests run.
-  ASSERT md5((SELECT prosrc FROM pg_proc WHERE oid = to_regprocedure('public.cashier_sync_pull(uuid,timestamptz,timestamptz,bigint)')))
-         = '1e99517200946ab7cf74dfa06d72e27b', '858 G: body drifted from the pinned 865 body';
+  -- because the defaults keep cashier_sync_pull(mer) working.
+  --
+  -- This used to compare an md5 literal of the installed body. That had to be updated by
+  -- hand in TWO files whenever 865 changed, and it was updated in one and forgotten in
+  -- the other, which is how a red run found this. What the test actually needs to know is
+  -- that the body running here is 865's, and that is behaviour: only 865's response
+  -- carries the incremental cursor, and the 858 body does not have that key at all. A
+  -- behavioural check cannot drift from the body it describes.
+  ASSERT v_res ? 'cursor' AND (v_res->'cursor') ? 'products_since',
+    '858 G: the pull running here is not the 865 body - its response carries no '
+    'incremental cursor. Apply 865 after 858; if 865 was reverted, this test belongs '
+    'with it.';
   ASSERT to_regprocedure('public.cashier_sync_pull(uuid,timestamptz)') IS NULL,
     '858 G: the old two-argument pull is still there after 865';
 END

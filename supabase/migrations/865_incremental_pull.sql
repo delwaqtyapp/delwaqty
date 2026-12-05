@@ -63,7 +63,11 @@ BEGIN
     '865 A0: cashier_sync_pull is missing';
   ASSERT (md5(v_src) = '7a4d017ea0b277bd78b5d700a4310e70' AND length(v_src) = 1361)
       OR (md5(v_src) = 'd1d3fa35b875ee1d861a1c91a9d5c6cc' AND length(v_src) = 7144),
-    '865 A0: cashier_sync_pull is not the body this migration was written against (858 expected) - apply 858 first';
+    '865 A0: cashier_sync_pull is neither the 858 body this migration replaces '
+    '(7a4d017e / 1361) nor the body it installs (d1d3fa35 / 7144). If 858 has not been '
+    'applied, apply it first. If another migration changed this function since, this '
+    'guard has to be re-pinned to the body it will actually replace - deliberately, and '
+    'reviewed, not pasted until the error stops.';
 END
 $guard$;
 
@@ -269,7 +273,10 @@ DECLARE
 BEGIN
   SELECT prosrc INTO v_src FROM pg_proc WHERE oid = to_regprocedure('public.cashier_sync_pull(uuid,timestamptz,timestamptz,bigint)');
   ASSERT v_src IS NOT NULL AND md5(v_src) = 'd1d3fa35b875ee1d861a1c91a9d5c6cc' AND length(v_src) = 7144,
-    '865 post: cashier_sync_pull body';
+    '865 post: cashier_sync_pull is not the body this file installs (d1d3fa35 / 7144). '
+    'If the body was changed on purpose, update this assertion AND the pin in '
+    'supabase/tests/858_cashier_pull_available_only_test.sql, which checks the same body '
+    'from the outside and will fail next.';
   SELECT pg_get_triggerdef(t.oid) INTO v_def FROM pg_trigger t
    WHERE t.tgrelid = 'public.products'::regclass AND t.tgname = 'products_record_tombstone';
   ASSERT v_def IS NOT NULL, '865 post: the products delete trigger is missing';

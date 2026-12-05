@@ -24,8 +24,11 @@ BEGIN
     ASSERT v_src IS NOT NULL AND md5(v_src) = '7a4d017ea0b277bd78b5d700a4310e70' AND length(v_src) = 1361,
       '865 rollback A0: neither the 865 body nor the pinned 858 body is installed';
   ELSE
-    ASSERT md5(v_src) = '1e99517200946ab7cf74dfa06d72e27b' AND length(v_src) = 5702,
-      '865 rollback A0: the pull is not the 865 body this rollback was written against';
+    ASSERT md5(v_src) = 'd1d3fa35b875ee1d861a1c91a9d5c6cc' AND length(v_src) = 7144,
+      '865 rollback A0: the pull is not the body 865 installs (d1d3fa35 / 7144). If 865 '
+      'changed on purpose, re-pin this guard to the body it now installs, and re-check '
+      'that the restore below still returns the till to the 858 shape. Do not paste a new '
+      'hash until you have read what changed.';
   END IF;
 END
 $guard$;

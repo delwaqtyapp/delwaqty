@@ -123,7 +123,9 @@ BEGIN
     RAISE EXCEPTION '813 fixture: ac must be an active admin before any negative assertion';
   END IF;
 
-  INSERT INTO public.merchants(id,owner_user_id,name,status) VALUES (m1,mu,'متجر ٧٩٢','approved');
+  -- merchants_status_check allows pending/active/suspended/rejected; 'approved'
+  -- is not a merchant status, it is an approval outcome.
+  INSERT INTO public.merchants(id,owner_user_id,name,status) VALUES (m1,mu,'متجر ٧٩٢','active');
   INSERT INTO public.drivers(id,user_id,full_name,phone,is_verified)
     VALUES (d1,du1,'Captain One','+201000000001',true),
            (d2,du2,'Captain Two','+201000000002',true);

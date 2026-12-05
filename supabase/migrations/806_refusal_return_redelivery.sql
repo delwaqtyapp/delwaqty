@@ -1,95 +1,104 @@
--- 806: door refusal, goods return, redelivery to a second customer, and the
--- captain's 10 EGP compensation.  PART A: everything that does NOT anchor on
--- an existing function body.  Part B (three anchored patches) is NOT in this
--- file yet; see "NOT IN THIS FILE" below.
+-- 806 (v4): door refusal, absent customer, goods return, redelivery to a
+-- second customer, and the captain's compensation.
+--
+-- THE REFUSAL MONEY RULE (owner, Dec 5 2026, relayed by his delegate):
+--   * A customer who refuses to receive an order pays the DELIVERY FEE ONLY
+--     (15 EGP), paid at the door. No incident fee, no fine, no second charge,
+--     nothing on top of it. This file creates NO customer charge of any kind.
+--   * The consequence of a refusal for the customer is جدارة points, not money.
+--     Recovery is counted 30 days from the incident date.
+--   * The captain's QR/handoff screen shows that 15 EGP so the customer pays it
+--     at the door (Dart copy only; no money moves in this migration).
+--   * The captain's own compensation is a PLATFORM expense (his number,
+--     platform_settings.refusal_comp_amount, default 10). It is not charged to
+--     the customer.
+--
+-- جدارة IS NOT IMPLEMENTED IN THIS CODEBASE. There is no table, column or
+-- function for points anywhere in the repo (checked over the full file tree of
+-- master, 3701 paths). So 806 does NOT invent a points ledger: the customer's
+-- consequence today is still the suspension sanction that 393's
+-- report_delivery_refusal issues after the third monthly refusal, and this
+-- migration leaves that branch untouched. Building جدارة is its own migration.
+--
+-- STILL OPEN, deliberately not guessed:
+--   A. which platform-wallet compartment pays the platform-funded compensation.
+--      refusal_comp_bucket ships with the delegate's recommended value
+--      'assurance' (تأمين); 'operating' (تشغيل) is one set_refusal_settings
+--      call. While the column is NULL the guard raises BUCKET_NOT_DECIDED, so
+--      no silent default can decide money.
+--   B. the delivery fee itself: today _finalize_order_cancel refunds the FULL
+--      paid total, delivery fee included, so a refusing customer pays nothing
+--      on a prepaid order. Collecting the 15 EGP at the door is shown in the app
+--      (this PR's copy) but the refund math is NOT changed here: retaining the
+--      fee means the finalizer refunds total minus delivery_fee, and that is a
+--      money change on a shared function this file must not rewrite.
+--   C. whether the 10 replaces the 5-day suspension: untouched (393's branch).
+--   D. whether an unpaid amount blocks the next checkout: no customer charge
+--      exists any more, so D is moot.
 --
 -- Owner's model (Dec 5 2026, voice), in his terms:
 --  * no customer cancel once the order left the shop (already true: 393
 --    cancel_order returns OUT_FOR_DELIVERY once the ride is inTrip);
---  * captain reached the customer (shown on the system) and the customer
---    refuses to receive / refuses to give the QR: captain gets 10 EGP;
---  * first two times the platform pays the 10, from the third on the customer;
+--  * captain reached the customer (shown on the system), or the customer
+--    refused the goods / the code / was not there: the captain is compensated;
 --  * goods return to the merchant, or the captain delivers them to another
 --    nearby customer (merchant opens a new order with the same items);
---  * returned: captain keeps the 10. Redelivered: no 10, he is paid for B.
--- No new fee or penalty is added. The 10 is his number (platform_settings,
--- editable). The 150 m arrival radius and the 120 s location freshness are
--- TECHNICAL checks, not fees, adjustable in platform_settings.
---
--- STILL OPEN WITH THE OWNER, deliberately NOT guessed:
---   A. which platform-wallet compartment pays the platform-funded 10:
---      platform_settings.refusal_comp_bucket is NULL until he answers; while
---      NULL, a platform-funded accrual raises BUCKET_NOT_DECIDED. His answer
---      is one owner call to set_refusal_settings, no code change. This file
---      records the bucket on the row and in the audit; moving money between
---      wallet compartments is wired when he names the table.
---   B. free cancels per customer per month or lifetime:
---      platform_settings.refusal_window is NULL until he answers; while NULL,
---      the strike count raises WINDOW_NOT_DECIDED. Same: one owner call.
---   C. whether the 10 replaces the 5-day suspension: not touched here.
---   D. whether an unpaid 10 blocks the next checkout: this file only
---      provides customer_open_refusal_charge(); the create_order block is not
---      written.
+--  * returned: the captain keeps the compensation. Redelivered: no compensation,
+--    he is paid for the new delivery.
+-- No new fee or penalty is added anywhere. The 150 m radius and the 120 s
+-- location freshness are TECHNICAL checks, not fees.
 --
 -- DECISIONS MADE BY THE OWNER'S DELEGATE (main), recorded here:
---   * customer's 10 is voided when goods are redelivered, refunded if already
---     collected; the strike still counts;
---   * B refused follows the same rules, own row; one RETURNED per physical
---     goods, so the captain gets the 10 once, on the order that ends returned;
---   * the captain gets the full 10, no commission taken from it.
+--   * absent = refusal (reached the location, or refused the goods or the code),
+--     one counter for both, 5 minute minimum wait with a logged call attempt,
+--     door photo on the refusal path;
+--   * three buttons in the captain app: scan / code does not work (a completion)
+--     / refused or absent (this path);
+--   * the captain gets the full amount, no commission taken from it;
+--   * one RETURNED per physical goods, so the captain is paid once, on the order
+--     that ends returned.
 --
 -- MONEY SHAPE (what moves when):
 --   refusal: row captain_refusal_compensation 'accrued' (UNIQUE per order);
 --            order.return_status='returning'. NOTHING is paid, refunded or
 --            restocked yet. The customer's wallet refund, coupon release and
 --            restock all happen ONCE at closure, through the existing
---            _finalize_order_cancel (terminal-state guarded), so no step can
---            repeat. TRADEOFF: a wallet-paid customer's refund waits for the
---            merchant to confirm the goods back or for a redelivery link; the
---            admin follow-up list covers a stuck return.
+--            _finalize_order_cancel (terminal-state guarded).
 --   RETURNED (merchant_confirm_return): finalizer (restock, refund) ->
 --            comp row 'paid' and ONE driver_earnings row (type 'adjustment',
---            order_id NULL on purpose, so _record_order_settlement's
---            "earning exists for order" idempotency check is never tripped).
---   REDELIVERED (link_redelivery): B's already-taken stock for the shared
---            goods is put back once (the goods are physically one set), A is
---            finalized without restock (refund still), comp row 'voided',
---            customer charge 'voided' (+ wallet refund if it was settled).
---   Customer-funded 10 (strike >= 3): customer_charges row 'open'. It is
---            collected only by the customer himself (settle_my_refusal_charge)
---            because wallet_pay refuses any caller that is not the payer.
---            Customer-funded never creates a platform expense.
+--            order_id NULL on purpose, see below).
+--   REDELIVERED (link_redelivery): B's already-taken stock for the shared goods
+--            is put back once (the goods are physically one set), A is finalized
+--            without restock (refund still), comp row 'voided'.
+--   No customer_charges table exists in v4 and no code path can bill a customer
+--   for a refusal.
 --
--- FUNCTION OWNERSHIP once the whole 806 stack lands:
---   new here, owned by 806: _refusal_strike_no, _refusal_accrue,
---     captain_arrived_customer, merchant_confirm_return, link_redelivery,
---     settle_my_refusal_charge, owner_waive_refusal_charge,
---     customer_open_refusal_charge, get_refusal_status, set_refusal_settings.
---   to be anchor-patched in PART B (owner stays the earlier migration, 806
---     only patches by exact anchor): report_delivery_refusal (393/effective),
---     _finalize_order_cancel (601/effective), cancel_order (393/effective).
+-- WHY driver_earnings.order_id IS NULL ON THE COMPENSATION ROW (do not "fix"):
+--   _record_order_settlement treats "a driver_earnings row exists for this
+--   order_id" as "already settled" and returns. A refused order never settles,
+--   but a redelivery chain or a later admin repair could still reach that check;
+--   a row carrying order_id would silently suppress a real settlement. The link
+--   to the order lives on captain_refusal_compensation.earning_id instead.
+--   type 'adjustment' is already allowed by the type check.
 --
--- PART B (section 14, anchored, one exact hit per fragment or the whole
---   migration aborts): report_delivery_refusal. Effective body = 393 CREATE
---   plus 550 (search_path) and 658 (grants), identical on master, 749 and 801
---   tips (anchor dossier, pushing agent, Dec 5). Edits: require arrival;
---   replace the unconditional finalize-at-refusal (restock + refund while the
---   goods are with the captain) with _refusal_accrue; also accrue on the
---   "3rd monthly refusal" branch, which used to leave the order stuck in
---   'delivering'. The 5-day suspension on that branch is UNTOUCHED (decision C
---   open). _finalize_order_cancel needs NO patch: 806 only calls it, with the
---   existing signature; 785/787/801 rewrites do not change that signature.
---   cancel_order needs no patch. accept_ride_request (805) is not touched.
---   Merge order: 801 and 805 may land before or after 806; 806 anchors on none
---   of the text they rewrite.
---   KNOWN SIDE EFFECT until the owner answers A and B: reporting a refusal
---   raises BUCKET_NOT_DECIDED / WINDOW_NOT_DECIDED, so a captain cannot file a
---   door refusal. Set both with set_refusal_settings before this ships.
---   Two counters: the existing warning text counts refusal_events per Cairo
---   month; the 10 EGP strike uses refusal_window. If he picks lifetime they
---   differ; the warning wording is then decision B's follow-up.
+-- PART B TOUCHES ONLY report_delivery_refusal(uuid,text). _finalize_order_cancel
+--   is only CALLED, with its existing 7-argument signature; this file never
+--   rewrites it, so 785/787/801 and 805 cannot collide with 806.
 --
--- UNTESTED: written without Postgres. Fixtures in the pgTAP file use minimal
+-- AUTO-CLOSE: a return the merchant never confirms closes itself as returned
+--   after platform_settings.refusal_return_window_hours (default 12): restock
+--   once, refund the customer, pay the captain, and the merchant is told it
+--   closed on time.
+--
+-- RIDE COMPLETION GUARD: trigger rides_block_complete_while_returning raises
+--   ORDER_RETURNING if any path (no-code completion, QR scan, admin) tries to
+--   complete a ride whose order is 'returning'.
+--
+-- MERGE ORDER: 792 (PR #643) before 806. The precheck aborts with
+--   '806 precheck: rides.driver_at_dropoff_at is missing; 792 (PR #643) must
+--   merge before 806' when it is not. That is the dependency working.
+--
+-- UNTESTED: written without Postgres. Fixtures in the test file use minimal
 -- columns; a missing NOT NULL fixes the fixture, not the assertion.
 -- Rollback: supabase/rollback/806_refusal_return_redelivery_rollback.sql.
 
@@ -107,20 +116,25 @@ BEGIN
   IF to_regclass('public.refusal_events') IS NULL THEN
     RAISE EXCEPTION '806 precheck: refusal_events missing';
   END IF;
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+                  WHERE table_schema = 'public' AND table_name = 'rides'
+                    AND column_name = 'driver_at_dropoff_at') THEN
+    RAISE EXCEPTION '806 precheck: rides.driver_at_dropoff_at is missing; 792 (PR #643) must merge before 806';
+  END IF;
 END
 $pre$;
 
 -- 1. settings (all editable only through set_refusal_settings, owner only)
 ALTER TABLE public.platform_settings
   ADD COLUMN IF NOT EXISTS refusal_comp_amount numeric NOT NULL DEFAULT 10 CHECK (refusal_comp_amount > 0),
-  ADD COLUMN IF NOT EXISTS refusal_free_strikes integer NOT NULL DEFAULT 2 CHECK (refusal_free_strikes >= 0),
-  ADD COLUMN IF NOT EXISTS refusal_window text CHECK (refusal_window IN ('month','lifetime')),
-  ADD COLUMN IF NOT EXISTS refusal_comp_bucket text CHECK (refusal_comp_bucket IN ('assurance','operating')),
+  ADD COLUMN IF NOT EXISTS refusal_comp_bucket text DEFAULT 'assurance' CHECK (refusal_comp_bucket IN ('assurance','operating')),
+  ADD COLUMN IF NOT EXISTS refusal_absent_min_wait_min integer NOT NULL DEFAULT 5 CHECK (refusal_absent_min_wait_min BETWEEN 1 AND 60),
   ADD COLUMN IF NOT EXISTS arrival_radius_m integer NOT NULL DEFAULT 150 CHECK (arrival_radius_m BETWEEN 30 AND 1000),
-  ADD COLUMN IF NOT EXISTS arrival_location_max_age_s integer NOT NULL DEFAULT 120 CHECK (arrival_location_max_age_s BETWEEN 15 AND 900);
+  ADD COLUMN IF NOT EXISTS arrival_location_max_age_s integer NOT NULL DEFAULT 120 CHECK (arrival_location_max_age_s BETWEEN 15 AND 900),
+  ADD COLUMN IF NOT EXISTS refusal_return_window_hours integer NOT NULL DEFAULT 12 CHECK (refusal_return_window_hours BETWEEN 1 AND 168);
 
 -- 2. columns on rides and orders
-ALTER TABLE public.rides  ADD COLUMN IF NOT EXISTS arrived_customer_at timestamptz;
+-- rides.driver_at_dropoff_at is 792's arrival fact; 806 does not add one.
 ALTER TABLE public.orders ADD COLUMN IF NOT EXISTS return_status text
   CHECK (return_status IN ('returning','returned','redelivered'));
 ALTER TABLE public.orders ADD COLUMN IF NOT EXISTS redelivery_of uuid REFERENCES public.orders(id);
@@ -136,7 +150,10 @@ CREATE TABLE IF NOT EXISTS public.captain_refusal_compensation (
   customer_id uuid NOT NULL,
   amount numeric NOT NULL CHECK (amount > 0),
   status text NOT NULL DEFAULT 'accrued' CHECK (status IN ('accrued','paid','voided')),
-  funded_by text NOT NULL CHECK (funded_by IN ('platform','customer')),
+  -- 'customer' is deliberately NOT allowed: a refusal never bills a customer
+  -- (owner, Dec 5 2026). If that rule ever changes it is a new value here, on
+  -- purpose, not a code path that quietly starts charging people.
+  funded_by text NOT NULL CHECK (funded_by = 'platform'),
   funding_bucket text CHECK (funding_bucket IN ('assurance','operating')),
   strike_no integer NOT NULL CHECK (strike_no >= 1),
   earning_id uuid,
@@ -147,46 +164,103 @@ CREATE TABLE IF NOT EXISTS public.captain_refusal_compensation (
   CHECK (funded_by = 'platform' OR funding_bucket IS NULL)
 );
 
--- 4. customer charge: only for funded_by='customer'; one per refused order
-CREATE TABLE IF NOT EXISTS public.customer_charges (
+-- 4b. wait log: the captain's call attempt, required before "مش موجود".
+--     Its own table on purpose: it is written by the captain app only, it is
+--     never money, and it must not depend on another migration's chat schema.
+CREATE TABLE IF NOT EXISTS public.refusal_wait_log (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  user_id uuid NOT NULL,
-  order_id uuid NOT NULL UNIQUE REFERENCES public.orders(id),
-  compensation_id uuid NOT NULL UNIQUE REFERENCES public.captain_refusal_compensation(id),
-  amount numeric NOT NULL CHECK (amount > 0),
-  reason text NOT NULL DEFAULT 'refusal_compensation',
-  status text NOT NULL DEFAULT 'open' CHECK (status IN ('open','settled','waived','voided')),
-  refunded boolean NOT NULL DEFAULT false,
-  waived_by uuid, waive_reason text,
-  created_at timestamptz NOT NULL DEFAULT now(),
-  resolved_at timestamptz
+  order_id uuid NOT NULL REFERENCES public.orders(id),
+  ride_id uuid REFERENCES public.rides(id),
+  driver_id uuid NOT NULL REFERENCES public.drivers(id),
+  kind text NOT NULL DEFAULT 'call_attempt' CHECK (kind IN ('call_attempt')),
+  created_at timestamptz NOT NULL DEFAULT now()
 );
-
-ALTER TABLE public.captain_refusal_compensation ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.customer_charges ENABLE ROW LEVEL SECURITY;
-DROP POLICY IF EXISTS refusal_comp_driver_read ON public.captain_refusal_compensation;
-CREATE POLICY refusal_comp_driver_read ON public.captain_refusal_compensation FOR SELECT
+CREATE INDEX IF NOT EXISTS refusal_wait_log_order_idx ON public.refusal_wait_log (order_id, created_at DESC);
+ALTER TABLE public.refusal_wait_log ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS refusal_wait_log_own_read ON public.refusal_wait_log;
+CREATE POLICY refusal_wait_log_own_read ON public.refusal_wait_log FOR SELECT
   USING (EXISTS (SELECT 1 FROM public.drivers d WHERE d.id = driver_id AND d.user_id = auth.uid()));
-DROP POLICY IF EXISTS customer_charges_own_read ON public.customer_charges;
-CREATE POLICY customer_charges_own_read ON public.customer_charges FOR SELECT
-  USING (user_id = auth.uid());
-REVOKE ALL ON public.captain_refusal_compensation, public.customer_charges FROM anon, authenticated;
-GRANT SELECT ON public.captain_refusal_compensation, public.customer_charges TO authenticated;
+REVOKE ALL ON public.refusal_wait_log FROM anon, authenticated;
+GRANT SELECT ON public.refusal_wait_log TO authenticated;
 
--- 5. strike count: window comes from settings, NULL = not decided = loud error
+CREATE OR REPLACE FUNCTION public.captain_log_call_attempt(p_order_id uuid)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public','pg_temp' AS $$
+DECLARE v_uid uuid := auth.uid(); o public.orders%ROWTYPE; r public.rides%ROWTYPE; v_id uuid;
+BEGIN
+  IF v_uid IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'UNAUTHENTICATED'); END IF;
+  SELECT * INTO o FROM public.orders WHERE id = p_order_id;
+  IF o.id IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND'); END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.drivers d WHERE d.id = o.driver_id AND d.user_id = v_uid) THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN');
+  END IF;
+  IF o.status <> 'delivering' THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_OUT_FOR_DELIVERY'); END IF;
+  SELECT * INTO r FROM public.rides
+   WHERE order_id = p_order_id AND driver_id = o.driver_id AND status NOT IN ('completed','cancelled')
+   ORDER BY created_at DESC LIMIT 1;
+  INSERT INTO public.refusal_wait_log (order_id, ride_id, driver_id)
+  VALUES (p_order_id, r.id, o.driver_id) RETURNING id INTO v_id;
+  RETURN jsonb_build_object('ok', true, 'id', v_id);
+END $$;
+
+-- 4c. door photo: mandatory on the refusal path (owner's delegate, Dec 5).
+--     The bytes go to the existing 'delivery-proofs' bucket through the same
+--     delivery_proof_api upload the no-code proof uses; 806 only records the
+--     path, so no new bucket and no new storage policy.
+CREATE TABLE IF NOT EXISTS public.refusal_evidence (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  order_id uuid NOT NULL UNIQUE REFERENCES public.orders(id),
+  ride_id uuid REFERENCES public.rides(id),
+  driver_id uuid NOT NULL REFERENCES public.drivers(id),
+  photo_path text NOT NULL CHECK (btrim(photo_path) <> ''),
+  note text,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+ALTER TABLE public.refusal_evidence ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS refusal_evidence_own_read ON public.refusal_evidence;
+CREATE POLICY refusal_evidence_own_read ON public.refusal_evidence FOR SELECT
+  USING (EXISTS (SELECT 1 FROM public.drivers d WHERE d.id = driver_id AND d.user_id = auth.uid()));
+REVOKE ALL ON public.refusal_evidence FROM anon, authenticated;
+GRANT SELECT ON public.refusal_evidence TO authenticated;
+
+CREATE OR REPLACE FUNCTION public.captain_attach_refusal_photo(
+  p_order_id uuid, p_photo_path text, p_note text DEFAULT NULL)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public','pg_temp' AS $$
+DECLARE v_uid uuid := auth.uid(); o public.orders%ROWTYPE; r public.rides%ROWTYPE;
+BEGIN
+  IF v_uid IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'UNAUTHENTICATED'); END IF;
+  IF p_photo_path IS NULL OR btrim(p_photo_path) = '' THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'DOOR_PHOTO_REQUIRED');
+  END IF;
+  SELECT * INTO o FROM public.orders WHERE id = p_order_id;
+  IF o.id IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND'); END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.drivers d WHERE d.id = o.driver_id AND d.user_id = v_uid) THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN');
+  END IF;
+  IF o.status <> 'delivering' THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_OUT_FOR_DELIVERY'); END IF;
+  IF EXISTS (SELECT 1 FROM public.captain_refusal_compensation WHERE order_id = p_order_id) THEN
+    RETURN jsonb_build_object('ok', true, 'already', true);
+  END IF;
+  SELECT * INTO r FROM public.rides
+   WHERE order_id = p_order_id AND driver_id = o.driver_id AND status NOT IN ('completed','cancelled')
+   ORDER BY created_at DESC LIMIT 1;
+  INSERT INTO public.refusal_evidence (order_id, ride_id, driver_id, photo_path, note)
+  VALUES (p_order_id, r.id, o.driver_id, btrim(p_photo_path), nullif(btrim(coalesce(p_note,'')), ''))
+  ON CONFLICT (order_id) DO UPDATE
+    SET photo_path = excluded.photo_path, note = coalesce(excluded.note, public.refusal_evidence.note);
+  RETURN jsonb_build_object('ok', true, 'already', false);
+END $$;
+
+-- 5. incident number for this customer: ONE counter, refusals and absences
+--    alike. It is a record, not a money switch: the customer is never charged
+--    on a refusal (owner's rule, Dec 5 2026), so nothing here decides money.
 CREATE OR REPLACE FUNCTION public._refusal_strike_no(p_user_id uuid, p_order_id uuid)
 RETURNS integer LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO 'public','pg_temp' AS $$
-DECLARE v_window text; v_n integer;
+DECLARE v_n integer;
 BEGIN
-  SELECT refusal_window INTO v_window FROM public.platform_settings WHERE id = 'default';
-  IF v_window IS NULL THEN RAISE EXCEPTION 'WINDOW_NOT_DECIDED'; END IF;
   IF NOT EXISTS (SELECT 1 FROM public.refusal_events WHERE user_id = p_user_id AND order_id = p_order_id) THEN
     RAISE EXCEPTION 'REFUSAL_EVENT_MISSING';
   END IF;
-  SELECT count(*) INTO v_n FROM public.refusal_events
-   WHERE user_id = p_user_id
-     AND (v_window = 'lifetime'
-          OR created_at >= date_trunc('month', now() AT TIME ZONE 'Africa/Cairo') AT TIME ZONE 'Africa/Cairo');
+  SELECT count(*) INTO v_n FROM public.refusal_events WHERE user_id = p_user_id;
   RETURN v_n;
 END $$;
 
@@ -196,8 +270,8 @@ CREATE OR REPLACE FUNCTION public._refusal_accrue(p_order_id uuid, p_reason text
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public','pg_temp' AS $$
 DECLARE
   o public.orders%ROWTYPE; r public.rides%ROWTYPE; s public.platform_settings%ROWTYPE;
-  c public.captain_refusal_compensation%ROWTYPE;
-  v_strike integer; v_funded text; v_bucket text; v_cid uuid;
+  c public.captain_refusal_compensation%ROWTYPE; l public.driver_locations%ROWTYPE;
+  v_strike integer; v_funded text; v_bucket text; v_cid uuid; v_m numeric;
 BEGIN
   SELECT * INTO o FROM public.orders WHERE id = p_order_id FOR UPDATE;
   IF o.id IS NULL THEN RAISE EXCEPTION 'ORDER_NOT_FOUND'; END IF;
@@ -210,27 +284,56 @@ BEGIN
   SELECT * INTO r FROM public.rides
    WHERE order_id = p_order_id AND driver_id = o.driver_id AND status NOT IN ('completed','cancelled')
    ORDER BY created_at DESC LIMIT 1;
-  IF r.id IS NULL OR r.arrived_customer_at IS NULL THEN RAISE EXCEPTION 'ARRIVAL_NOT_RECORDED'; END IF;
-  SELECT * INTO s FROM public.platform_settings WHERE id = 'default';
-  v_strike := public._refusal_strike_no(o.user_id, p_order_id);
-  IF v_strike > s.refusal_free_strikes THEN
-    v_funded := 'customer'; v_bucket := NULL;
-  ELSE
-    v_funded := 'platform'; v_bucket := s.refusal_comp_bucket;
-    IF v_bucket IS NULL THEN RAISE EXCEPTION 'BUCKET_NOT_DECIDED'; END IF;
+  -- arrival is 792's fact, never ours
+  IF r.id IS NULL OR r.driver_at_dropoff_at IS NULL THEN RAISE EXCEPTION 'ARRIVAL_NOT_RECORDED'; END IF;
+  -- door photo is mandatory on every refusal, both reasons
+  IF NOT EXISTS (SELECT 1 FROM public.refusal_evidence e
+                  WHERE e.order_id = p_order_id AND btrim(e.photo_path) <> '') THEN
+    RAISE EXCEPTION 'DOOR_PHOTO_REQUIRED';
   END IF;
+  SELECT * INTO s FROM public.platform_settings WHERE id = 'default';
+  -- geofence AT REFUSAL TIME: a fresh fix inside the radius. 792 owns arrival;
+  -- this only checks the captain is still at the door when he files.
+  SELECT * INTO l FROM public.driver_locations WHERE driver_id = o.driver_id;
+  IF l.driver_id IS NULL OR l.updated_at IS NULL
+     OR l.updated_at < now() - make_interval(secs => s.arrival_location_max_age_s) THEN
+    RAISE EXCEPTION 'LOCATION_STALE';
+  END IF;
+  IF o.delivery_latitude IS NULL OR o.delivery_longitude IS NULL THEN
+    RAISE EXCEPTION 'NO_DELIVERY_POINT';
+  END IF;
+  v_m := public.haversine_km(l.latitude::float8, l.longitude::float8,
+                             o.delivery_latitude::float8, o.delivery_longitude::float8)::numeric * 1000;
+  IF v_m > s.arrival_radius_m THEN RAISE EXCEPTION 'TOO_FAR'; END IF;
+  -- 'customer_absent' is a refusal with two extra guards: the customer had the
+  -- minimum wait to answer, and the captain logged a call attempt meanwhile.
+  IF p_reason = 'customer_absent' THEN
+    IF now() < r.driver_at_dropoff_at + make_interval(mins => s.refusal_absent_min_wait_min) THEN
+      RAISE EXCEPTION 'ABSENT_TOO_EARLY';
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM public.refusal_wait_log w
+                    WHERE w.order_id = p_order_id AND w.kind = 'call_attempt'
+                      AND w.created_at >= r.driver_at_dropoff_at) THEN
+      RAISE EXCEPTION 'CALL_ATTEMPT_NOT_LOGGED';
+    END IF;
+  END IF;
+  v_strike := public._refusal_strike_no(o.user_id, p_order_id);
+  -- The customer is NEVER charged on a refusal (owner, Dec 5 2026): he pays the
+  -- delivery fee at the door, nothing else. Every compensation here is a
+  -- platform expense; the only open question is which compartment pays it.
+  v_funded := 'platform'; v_bucket := s.refusal_comp_bucket;
+  IF v_bucket IS NULL THEN RAISE EXCEPTION 'BUCKET_NOT_DECIDED'; END IF;
   INSERT INTO public.captain_refusal_compensation
     (order_id, driver_id, ride_id, customer_id, amount, funded_by, funding_bucket, strike_no, reason)
   VALUES (p_order_id, o.driver_id, r.id, o.user_id, s.refusal_comp_amount, v_funded, v_bucket, v_strike, p_reason)
   RETURNING id INTO v_cid;
-  IF v_funded = 'customer' THEN
-    INSERT INTO public.customer_charges (user_id, order_id, compensation_id, amount)
-    VALUES (o.user_id, p_order_id, v_cid, s.refusal_comp_amount);
-    INSERT INTO public.notifications (user_id, title, body, type, data, send_push)
-    VALUES (o.user_id, 'تعويض الكابتن ' || s.refusal_comp_amount::text || ' ج',
-            'ده رفض الاستلام رقم ' || v_strike::text || ' منك. المرتين الأوليين على المنصة، من الثالثة التعويض على العميل.',
-            'order', jsonb_build_object('order_id', p_order_id, 'event', 'refusal_charge', 'strike_no', v_strike), true);
-  END IF;
+  -- no charge row for the customer, ever. He is told what the refusal costs
+  -- him: the delivery fee he pays at the door, and جدارة points.
+  INSERT INTO public.notifications (user_id, title, body, type, data, send_push)
+  VALUES (o.user_id, 'رفض الاستلام رقم ' || v_strike::text,
+          'اتسجل رفض استلام للطلب. مش هتدفع غير رسوم التوصيل ' || coalesce(o.delivery_fee::text, '15') ||
+          ' ج. اللي بيتأثر هو نقاط الجدارة.',
+          'order', jsonb_build_object('order_id', p_order_id, 'event', 'refusal_recorded', 'strike_no', v_strike), true);
   UPDATE public.orders SET return_status = 'returning', updated_at = now() WHERE id = p_order_id;
   PERFORM public.write_audit('REFUSAL_COMP_ACCRUED', 'orders', p_order_id::text,
     jsonb_build_object('compensation_id', v_cid, 'funded_by', v_funded, 'bucket', v_bucket,
@@ -240,58 +343,14 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION public._refusal_strike_no(uuid,uuid), public._refusal_accrue(uuid,text) FROM PUBLIC, anon, authenticated;
 
--- 7. captain: "I reached the customer", verified against his last location
-CREATE OR REPLACE FUNCTION public.captain_arrived_customer(p_order_id uuid)
+-- 8. closing a return: one core, two callers (merchant confirms / 12 h sweep)
+CREATE OR REPLACE FUNCTION public._refusal_close_returned(p_order_id uuid, p_auto boolean)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public','pg_temp' AS $$
 DECLARE
-  v_uid uuid := auth.uid(); o public.orders%ROWTYPE; r public.rides%ROWTYPE; s public.platform_settings%ROWTYPE;
-  l public.driver_locations%ROWTYPE; v_m numeric;
+  o public.orders%ROWTYPE; c public.captain_refusal_compensation%ROWTYPE; v_eid uuid; v_duid uuid; v_muid uuid;
 BEGIN
-  IF v_uid IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'UNAUTHENTICATED'); END IF;
   SELECT * INTO o FROM public.orders WHERE id = p_order_id FOR UPDATE;
   IF o.id IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND'); END IF;
-  IF NOT EXISTS (SELECT 1 FROM public.drivers d WHERE d.id = o.driver_id AND d.user_id = v_uid) THEN
-    RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN');
-  END IF;
-  IF o.status <> 'delivering' THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_OUT_FOR_DELIVERY'); END IF;
-  IF o.delivery_latitude IS NULL OR o.delivery_longitude IS NULL THEN
-    RETURN jsonb_build_object('ok', false, 'code', 'NO_DELIVERY_POINT');
-  END IF;
-  SELECT * INTO r FROM public.rides
-   WHERE order_id = p_order_id AND driver_id = o.driver_id AND status NOT IN ('completed','cancelled')
-   ORDER BY created_at DESC LIMIT 1;
-  IF r.id IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'NO_ACTIVE_RIDE'); END IF;
-  IF r.arrived_customer_at IS NOT NULL THEN
-    RETURN jsonb_build_object('ok', true, 'already', true, 'arrived_customer_at', r.arrived_customer_at);
-  END IF;
-  SELECT * INTO s FROM public.platform_settings WHERE id = 'default';
-  SELECT * INTO l FROM public.driver_locations WHERE driver_id = o.driver_id;
-  IF l.driver_id IS NULL OR l.updated_at IS NULL
-     OR l.updated_at < now() - make_interval(secs => s.arrival_location_max_age_s) THEN
-    RETURN jsonb_build_object('ok', false, 'code', 'LOCATION_STALE');
-  END IF;
-  v_m := public.haversine_km(l.latitude::float8, l.longitude::float8,
-                             o.delivery_latitude::float8, o.delivery_longitude::float8)::numeric * 1000;
-  IF v_m > s.arrival_radius_m THEN
-    RETURN jsonb_build_object('ok', false, 'code', 'TOO_FAR', 'distance_m', round(v_m), 'radius_m', s.arrival_radius_m);
-  END IF;
-  UPDATE public.rides SET arrived_customer_at = now() WHERE id = r.id;
-  RETURN jsonb_build_object('ok', true, 'already', false, 'distance_m', round(v_m));
-END $$;
-
--- 8. merchant: goods are back -> close A, pay the captain's 10 once
-CREATE OR REPLACE FUNCTION public.merchant_confirm_return(p_order_id uuid)
-RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public','pg_temp' AS $$
-DECLARE
-  v_uid uuid := auth.uid(); o public.orders%ROWTYPE; c public.captain_refusal_compensation%ROWTYPE;
-  v_eid uuid; v_duid uuid;
-BEGIN
-  IF v_uid IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'UNAUTHENTICATED'); END IF;
-  SELECT * INTO o FROM public.orders WHERE id = p_order_id FOR UPDATE;
-  IF o.id IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND'); END IF;
-  IF NOT (public.is_merchant_owner(o.merchant_id) OR public._is_owner_uid(v_uid)) THEN
-    RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN');
-  END IF;
   IF o.return_status = 'returned' THEN RETURN jsonb_build_object('ok', true, 'already', true); END IF;
   IF o.return_status IS DISTINCT FROM 'returning' THEN
     RETURN jsonb_build_object('ok', false, 'code', 'NOT_RETURNING', 'return_status', o.return_status);
@@ -313,20 +372,74 @@ BEGIN
   IF v_duid IS NOT NULL THEN
     INSERT INTO public.notifications (user_id, title, body, type, data, send_push)
     VALUES (v_duid, 'تعويضك ' || c.amount::text || ' ج اتضاف',
-            'التاجر استلم البضاعة المرتجعة.', 'settlement',
-            jsonb_build_object('order_id', p_order_id, 'amount', c.amount), true);
+            CASE WHEN p_auto THEN 'الطلب اتقفل كمرتجع بعد انتهاء مهلة تأكيد التاجر.' ELSE 'التاجر استلم البضاعة المرتجعة.' END,
+            'settlement', jsonb_build_object('order_id', p_order_id, 'amount', c.amount), true);
   END IF;
-  PERFORM public.write_audit('REFUSAL_COMP_PAID', 'orders', p_order_id::text,
+  IF p_auto THEN
+    SELECT owner_user_id INTO v_muid FROM public.merchants WHERE id = o.merchant_id;
+    IF v_muid IS NOT NULL THEN
+      INSERT INTO public.notifications (user_id, title, body, type, data, send_push)
+      VALUES (v_muid, 'اتقفل طلب مرتجع تلقائي',
+              'الطلب رقم ' || right(p_order_id::text, 6) || ' اتقفل كمرتجع لأنك ما أكدتش الاستلام في المهلة. البضاعة رجعت للمخزون واتحسب التعويض للكابتن.',
+              'order', jsonb_build_object('order_id', p_order_id, 'event', 'return_autoclosed'), true);
+    END IF;
+  END IF;
+  PERFORM public.write_audit(CASE WHEN p_auto THEN 'REFUSAL_RETURN_AUTOCLOSED' ELSE 'REFUSAL_COMP_PAID' END,
+    'orders', p_order_id::text,
     jsonb_build_object('compensation_id', c.id, 'earning_id', v_eid, 'amount', c.amount));
   RETURN jsonb_build_object('ok', true, 'already', false, 'paid', c.amount);
 END $$;
+REVOKE ALL ON FUNCTION public._refusal_close_returned(uuid,boolean) FROM PUBLIC, anon, authenticated;
+
+CREATE OR REPLACE FUNCTION public.merchant_confirm_return(p_order_id uuid)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public','pg_temp' AS $$
+DECLARE v_uid uuid := auth.uid(); v_m uuid;
+BEGIN
+  IF v_uid IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'UNAUTHENTICATED'); END IF;
+  SELECT merchant_id INTO v_m FROM public.orders WHERE id = p_order_id;
+  IF v_m IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND'); END IF;
+  IF NOT (public.is_merchant_owner(v_m) OR public._is_owner_uid(v_uid)) THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN');
+  END IF;
+  RETURN public._refusal_close_returned(p_order_id, false);
+END $$;
+
+CREATE OR REPLACE FUNCTION public.refusal_return_autoclose_sweep()
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public','pg_temp' AS $$
+DECLARE v_h integer; r record; v_ok integer := 0; v_fail integer := 0;
+BEGIN
+  SELECT refusal_return_window_hours INTO v_h FROM public.platform_settings WHERE id = 'default';
+  FOR r IN SELECT c.order_id FROM public.captain_refusal_compensation c
+            JOIN public.orders o ON o.id = c.order_id
+           WHERE c.status = 'accrued' AND o.return_status = 'returning'
+             AND c.created_at < now() - make_interval(hours => coalesce(v_h, 12))
+           ORDER BY c.created_at LIMIT 200
+  LOOP
+    BEGIN
+      PERFORM public._refusal_close_returned(r.order_id, true);
+      v_ok := v_ok + 1;
+    EXCEPTION WHEN OTHERS THEN
+      v_fail := v_fail + 1;  -- retried next run; the rest still close
+    END;
+  END LOOP;
+  RETURN jsonb_build_object('closed', v_ok, 'failed', v_fail);
+END $$;
+REVOKE ALL ON FUNCTION public.refusal_return_autoclose_sweep() FROM PUBLIC, anon, authenticated;
+
+DO $cron$
+BEGIN
+  IF to_regnamespace('cron') IS NOT NULL THEN
+    PERFORM cron.unschedule(jobid) FROM cron.job WHERE jobname = 'refusal_return_autoclose';
+    PERFORM cron.schedule('refusal_return_autoclose', '7 * * * *', 'select public.refusal_return_autoclose_sweep()');
+  END IF;
+END $cron$;
 
 -- 9. merchant links the new order B (customer 2, created the normal way) to A
 CREATE OR REPLACE FUNCTION public.link_redelivery(p_order_a uuid, p_order_b uuid)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public','pg_temp' AS $$
 DECLARE
   v_uid uuid := auth.uid(); a public.orders%ROWTYPE; b public.orders%ROWTYPE;
-  c public.captain_refusal_compensation%ROWTYPE; ch public.customer_charges%ROWTYPE;
+  c public.captain_refusal_compensation%ROWTYPE;
   v_first uuid; v_second uuid;
 BEGIN
   IF v_uid IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'UNAUTHENTICATED'); END IF;
@@ -380,72 +493,15 @@ BEGIN
   UPDATE public.orders SET redelivery_of = a.id, updated_at = now() WHERE id = b.id;
   UPDATE public.orders SET return_status = 'redelivered', updated_at = now() WHERE id = a.id;
   UPDATE public.captain_refusal_compensation SET status = 'voided', resolved_at = now() WHERE id = c.id;
-  SELECT * INTO ch FROM public.customer_charges WHERE compensation_id = c.id FOR UPDATE;
-  IF ch.id IS NOT NULL THEN
-    IF ch.status = 'settled' AND NOT ch.refunded THEN
-      PERFORM set_config('delwaqty.wallet_credit_internal', 'on', true);
-      PERFORM public._wallet_credit(ch.user_id, ch.amount, 'Refund refusal compensation (goods redelivered)',
-                                    'refund', ch.id);
-      UPDATE public.customer_charges SET refunded = true WHERE id = ch.id;
-    END IF;
-    IF ch.status IN ('open','settled') THEN
-      UPDATE public.customer_charges SET status = 'voided', resolved_at = now() WHERE id = ch.id;
-    END IF;
-  END IF;
   PERFORM public.write_audit('REFUSAL_REDELIVERED', 'orders', a.id::text,
-    jsonb_build_object('order_b', b.id, 'compensation_id', c.id, 'charge_id', ch.id));
+    jsonb_build_object('order_b', b.id, 'compensation_id', c.id));
   RETURN jsonb_build_object('ok', true, 'already', false, 'order_a', a.id, 'order_b', b.id);
 END $$;
 
--- 10. customer pays his own open charge (wallet_pay only accepts the payer)
-CREATE OR REPLACE FUNCTION public.settle_my_refusal_charge(p_charge_id uuid)
-RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public','pg_temp' AS $$
-DECLARE v_uid uuid := auth.uid(); ch public.customer_charges%ROWTYPE; v_res jsonb;
-BEGIN
-  IF v_uid IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'UNAUTHENTICATED'); END IF;
-  SELECT * INTO ch FROM public.customer_charges WHERE id = p_charge_id FOR UPDATE;
-  IF ch.id IS NULL OR ch.user_id <> v_uid THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND'); END IF;
-  IF ch.status = 'settled' THEN RETURN jsonb_build_object('ok', true, 'already', true); END IF;
-  IF ch.status <> 'open' THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_OPEN', 'status', ch.status); END IF;
-  v_res := public.wallet_pay(p_user_id := v_uid, p_amount := ch.amount,
-             p_description := 'Captain compensation (refused delivery)',
-             p_reference_type := 'refusal_comp', p_reference_id := ch.id);
-  IF coalesce((v_res ->> 'ok')::boolean, false) IS NOT TRUE THEN
-    RETURN jsonb_build_object('ok', false, 'code', coalesce(v_res ->> 'code', 'INSUFFICIENT_WALLET_BALANCE'));
-  END IF;
-  UPDATE public.customer_charges SET status = 'settled', resolved_at = now() WHERE id = ch.id;
-  RETURN jsonb_build_object('ok', true, 'already', false, 'amount', ch.amount);
-END $$;
-
--- 11. owner waives an OPEN charge (audited, reason required)
-CREATE OR REPLACE FUNCTION public.owner_waive_refusal_charge(p_charge_id uuid, p_reason text)
-RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public','pg_temp' AS $$
-DECLARE v_uid uuid := auth.uid(); ch public.customer_charges%ROWTYPE;
-BEGIN
-  IF v_uid IS NULL OR NOT public._is_owner_uid(v_uid) THEN RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN'); END IF;
-  IF p_reason IS NULL OR btrim(p_reason) = '' THEN RETURN jsonb_build_object('ok', false, 'code', 'REASON_REQUIRED'); END IF;
-  SELECT * INTO ch FROM public.customer_charges WHERE id = p_charge_id FOR UPDATE;
-  IF ch.id IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND'); END IF;
-  IF ch.status = 'waived' THEN RETURN jsonb_build_object('ok', true, 'already', true); END IF;
-  IF ch.status <> 'open' THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_OPEN', 'status', ch.status); END IF;
-  UPDATE public.customer_charges SET status = 'waived', waived_by = v_uid, waive_reason = btrim(p_reason), resolved_at = now()
-   WHERE id = ch.id;
-  PERFORM public.write_audit('REFUSAL_CHARGE_WAIVED', 'customer_charges', ch.id::text,
-    jsonb_build_object('reason', btrim(p_reason), 'order_id', ch.order_id));
-  RETURN jsonb_build_object('ok', true, 'already', false);
-END $$;
-
--- 12. read helpers (the checkout block, if he wants it, calls the first one)
-CREATE OR REPLACE FUNCTION public.customer_open_refusal_charge(p_user_id uuid DEFAULT NULL)
-RETURNS numeric LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO 'public','pg_temp' AS $$
-  SELECT coalesce(sum(amount), 0) FROM public.customer_charges
-   WHERE user_id = coalesce(p_user_id, auth.uid()) AND status = 'open'
-     AND (p_user_id IS NULL OR p_user_id = auth.uid() OR public._is_owner_uid(auth.uid()));
-$$;
-
+-- 10. read helpers (apps cannot select the new columns directly)
 CREATE OR REPLACE FUNCTION public.get_refusal_status(p_order_id uuid)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO 'public','pg_temp' AS $$
-DECLARE v_uid uuid := auth.uid(); o public.orders%ROWTYPE; c public.captain_refusal_compensation%ROWTYPE; ch public.customer_charges%ROWTYPE;
+DECLARE v_uid uuid := auth.uid(); o public.orders%ROWTYPE; c public.captain_refusal_compensation%ROWTYPE;
 BEGIN
   SELECT * INTO o FROM public.orders WHERE id = p_order_id;
   IF o.id IS NULL OR v_uid IS NULL THEN RETURN NULL; END IF;
@@ -456,20 +512,82 @@ BEGIN
     RETURN NULL;
   END IF;
   SELECT * INTO c FROM public.captain_refusal_compensation WHERE order_id = p_order_id;
-  SELECT * INTO ch FROM public.customer_charges WHERE order_id = p_order_id;
   RETURN jsonb_build_object('order_id', o.id, 'return_status', o.return_status, 'redelivery_of', o.redelivery_of,
     'compensation', CASE WHEN c.id IS NULL THEN NULL ELSE jsonb_build_object(
         'amount', c.amount, 'status', c.status, 'funded_by', c.funded_by, 'strike_no', c.strike_no,
         'bucket', CASE WHEN public._is_owner_uid(v_uid) THEN c.funding_bucket END) END,
-    'customer_charge', CASE WHEN ch.id IS NULL OR NOT (o.user_id = v_uid OR public._is_owner_uid(v_uid)) THEN NULL
-        ELSE jsonb_build_object('id', ch.id, 'amount', ch.amount, 'status', ch.status) END);
+    'delivery_fee', o.delivery_fee);
 END $$;
+
+
+-- 12b. reads for the apps (column-level grants on rides/orders make direct
+--      selects of the new columns unsafe, so the apps go through these)
+CREATE OR REPLACE FUNCTION public.get_door_state(p_ride_id uuid)
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO 'public','pg_temp' AS $$
+DECLARE v_uid uuid := auth.uid(); r public.rides%ROWTYPE; s public.platform_settings%ROWTYPE;
+        v_wait integer; v_call timestamptz;
+BEGIN
+  IF v_uid IS NULL THEN RETURN NULL; END IF;
+  SELECT * INTO r FROM public.rides WHERE id = p_ride_id;
+  IF r.id IS NULL OR r.order_id IS NULL THEN RETURN NULL; END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.drivers d WHERE d.id = r.driver_id AND d.user_id = v_uid)
+     AND NOT EXISTS (SELECT 1 FROM public.captain_refusal_compensation x JOIN public.drivers d ON d.id = x.driver_id
+                      WHERE x.order_id = r.order_id AND d.user_id = v_uid) THEN
+    RETURN NULL;
+  END IF;
+  SELECT * INTO s FROM public.platform_settings WHERE id = 'default';
+  v_wait := s.refusal_absent_min_wait_min;
+  SELECT max(w.created_at) INTO v_call FROM public.refusal_wait_log w
+   WHERE w.order_id = r.order_id AND w.kind = 'call_attempt'
+     AND w.created_at >= coalesce(r.driver_at_dropoff_at, 'epoch'::timestamptz);
+  RETURN jsonb_build_object(
+    'order_id', r.order_id,
+    'arrived', r.driver_at_dropoff_at IS NOT NULL,
+    'arrived_at', r.driver_at_dropoff_at,
+    'min_wait_min', v_wait,
+    'absent_allowed_at', CASE WHEN r.driver_at_dropoff_at IS NULL THEN NULL
+                              ELSE r.driver_at_dropoff_at + make_interval(mins => v_wait) END,
+    'call_attempt_at', v_call,
+    'absent_ready', r.driver_at_dropoff_at IS NOT NULL
+                    AND now() >= r.driver_at_dropoff_at + make_interval(mins => v_wait)
+                    AND v_call IS NOT NULL);
+END $$;
+
+CREATE OR REPLACE FUNCTION public.list_redelivery_candidates(p_order_a uuid)
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO 'public','pg_temp' AS $$
+DECLARE v_uid uuid := auth.uid(); a public.orders%ROWTYPE;
+BEGIN
+  IF v_uid IS NULL THEN RETURN '[]'::jsonb; END IF;
+  SELECT * INTO a FROM public.orders WHERE id = p_order_a;
+  IF a.id IS NULL OR NOT (public.is_merchant_owner(a.merchant_id) OR public._is_owner_uid(v_uid)) THEN
+    RETURN '[]'::jsonb;
+  END IF;
+  RETURN coalesce((SELECT jsonb_agg(jsonb_build_object('id', b.id, 'total_amount', b.total_amount) ORDER BY b.created_at DESC)
+    FROM (SELECT id, total_amount, created_at FROM public.orders
+           WHERE merchant_id = a.merchant_id AND user_id <> a.user_id AND redelivery_of IS NULL
+             AND status IN ('pending','confirmed','preparing','ready')
+           ORDER BY created_at DESC LIMIT 20) b), '[]'::jsonb);
+END $$;
+
+-- 12c. a returning order must not complete as delivered through any path
+CREATE OR REPLACE FUNCTION public._rides_block_complete_while_returning()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public','pg_temp' AS $$
+BEGIN
+  IF NEW.status = 'completed' AND OLD.status IS DISTINCT FROM 'completed' AND NEW.order_id IS NOT NULL
+     AND EXISTS (SELECT 1 FROM public.orders o WHERE o.id = NEW.order_id AND o.return_status = 'returning') THEN
+    RAISE EXCEPTION 'ORDER_RETURNING';
+  END IF;
+  RETURN NEW;
+END $$;
+DROP TRIGGER IF EXISTS rides_block_complete_while_returning ON public.rides;
+CREATE TRIGGER rides_block_complete_while_returning BEFORE UPDATE OF status ON public.rides
+  FOR EACH ROW EXECUTE FUNCTION public._rides_block_complete_while_returning();
 
 -- 13. owner-only settings; NULL window/bucket stay NULL until he decides
 CREATE OR REPLACE FUNCTION public.set_refusal_settings(
-  p_comp_amount numeric DEFAULT NULL, p_free_strikes integer DEFAULT NULL, p_window text DEFAULT NULL,
+  p_comp_amount numeric DEFAULT NULL,
   p_bucket text DEFAULT NULL, p_radius_m integer DEFAULT NULL, p_location_max_age_s integer DEFAULT NULL,
-  p_reason text DEFAULT NULL)
+  p_reason text DEFAULT NULL, p_return_window_hours integer DEFAULT NULL, p_absent_wait_min integer DEFAULT NULL)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public','pg_temp' AS $$
 DECLARE v_uid uuid := auth.uid();
 BEGIN
@@ -477,29 +595,33 @@ BEGIN
   IF p_reason IS NULL OR btrim(p_reason) = '' THEN RETURN jsonb_build_object('ok', false, 'code', 'REASON_REQUIRED'); END IF;
   UPDATE public.platform_settings SET
     refusal_comp_amount = coalesce(p_comp_amount, refusal_comp_amount),
-    refusal_free_strikes = coalesce(p_free_strikes, refusal_free_strikes),
-    refusal_window = coalesce(p_window, refusal_window),
     refusal_comp_bucket = coalesce(p_bucket, refusal_comp_bucket),
     arrival_radius_m = coalesce(p_radius_m, arrival_radius_m),
-    arrival_location_max_age_s = coalesce(p_location_max_age_s, arrival_location_max_age_s)
+    arrival_location_max_age_s = coalesce(p_location_max_age_s, arrival_location_max_age_s),
+    refusal_return_window_hours = coalesce(p_return_window_hours, refusal_return_window_hours),
+    refusal_absent_min_wait_min = coalesce(p_absent_wait_min, refusal_absent_min_wait_min)
   WHERE id = 'default';
   PERFORM public.write_audit('REFUSAL_SETTINGS_CHANGED', 'platform_settings', 'default',
-    jsonb_build_object('reason', btrim(p_reason), 'comp', p_comp_amount, 'free', p_free_strikes,
-                       'window', p_window, 'bucket', p_bucket, 'radius_m', p_radius_m, 'max_age_s', p_location_max_age_s));
+    jsonb_build_object('reason', btrim(p_reason), 'comp', p_comp_amount, 'bucket', p_bucket,
+                       'radius_m', p_radius_m,
+                       'max_age_s', p_location_max_age_s, 'return_window_hours', p_return_window_hours,
+                       'absent_wait_min', p_absent_wait_min));
   RETURN jsonb_build_object('ok', true);
 END $$;
 
 REVOKE ALL ON FUNCTION
-  public.captain_arrived_customer(uuid), public.merchant_confirm_return(uuid), public.link_redelivery(uuid,uuid),
-  public.settle_my_refusal_charge(uuid), public.owner_waive_refusal_charge(uuid,text),
-  public.customer_open_refusal_charge(uuid), public.get_refusal_status(uuid),
-  public.set_refusal_settings(numeric,integer,text,text,integer,integer,text)
+  public.captain_log_call_attempt(uuid), public.captain_attach_refusal_photo(uuid,text,text),
+  public.merchant_confirm_return(uuid), public.link_redelivery(uuid,uuid),
+  public.get_refusal_status(uuid),
+  public.get_door_state(uuid), public.list_redelivery_candidates(uuid),
+  public.set_refusal_settings(numeric,text,integer,integer,text,integer,integer)
 FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION
-  public.captain_arrived_customer(uuid), public.merchant_confirm_return(uuid), public.link_redelivery(uuid,uuid),
-  public.settle_my_refusal_charge(uuid), public.owner_waive_refusal_charge(uuid,text),
-  public.customer_open_refusal_charge(uuid), public.get_refusal_status(uuid),
-  public.set_refusal_settings(numeric,integer,text,text,integer,integer,text)
+  public.captain_log_call_attempt(uuid), public.captain_attach_refusal_photo(uuid,text,text),
+  public.merchant_confirm_return(uuid), public.link_redelivery(uuid,uuid),
+  public.get_refusal_status(uuid),
+  public.get_door_state(uuid), public.list_redelivery_candidates(uuid),
+  public.set_refusal_settings(numeric,text,integer,integer,text,integer,integer)
 TO authenticated;
 
 NOTIFY pgrst, 'reload schema';
@@ -518,11 +640,11 @@ $a$;
   a3 text := $a$    return jsonb_build_object('ok', true, 'action', 'account_suspended',$a$;
   a4 text := $a$            'العميل رفض استلام الطلب',
             'تم إلغاء الطلب رقم ' || v_short || ' بسبب رفض العميل الاستلام.',$a$;
-  n1 text := $a$  -- 806: a refusal needs a recorded arrival at the customer (captain_arrived_customer).
+  n1 text := $a$  -- 806: a refusal needs 792's recorded arrival at the customer.
   if not exists (select 1 from public.rides rr
                   where rr.order_id = p_order_id and rr.driver_id = v_order.driver_id
                     and rr.status not in ('completed','cancelled')
-                    and rr.arrived_customer_at is not null) then
+                    and rr.driver_at_dropoff_at is not null) then
     raise exception 'ARRIVAL_NOT_RECORDED';
   end if;
 

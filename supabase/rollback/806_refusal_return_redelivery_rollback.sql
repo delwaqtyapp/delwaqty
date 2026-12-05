@@ -1,4 +1,4 @@
--- Rollback of 806 PART A. Refuses to drop the two tables if any compensation
+-- Rollback of 806 (v3) PART A. Refuses to drop the two tables if any compensation
 -- or charge row exists: those rows are money records (a paid 10, a collected
 -- charge). Drop them by hand after the owner has reconciled them.
 -- Step 0: put report_delivery_refusal back to the 393 text (reverse of 806 section 14).
@@ -6,11 +6,11 @@ DO $r0$
 DECLARE
   v_oid oid := to_regprocedure('public.report_delivery_refusal(uuid,text)');
   v_def text;
-  n1 text := $a$  -- 806: a refusal needs a recorded arrival at the customer (captain_arrived_customer).
+  n1 text := $a$  -- 806: a refusal needs 792's recorded arrival at the customer.
   if not exists (select 1 from public.rides rr
                   where rr.order_id = p_order_id and rr.driver_id = v_order.driver_id
                     and rr.status not in ('completed','cancelled')
-                    and rr.arrived_customer_at is not null) then
+                    and rr.driver_at_dropoff_at is not null) then
     raise exception 'ARRIVAL_NOT_RECORDED';
   end if;
 
@@ -56,32 +56,35 @@ BEGIN
      AND EXISTS (SELECT 1 FROM public.captain_refusal_compensation) THEN
     RAISE EXCEPTION '806 rollback: captain_refusal_compensation has rows; reconcile them first';
   END IF;
-  IF to_regclass('public.customer_charges') IS NOT NULL
-     AND EXISTS (SELECT 1 FROM public.customer_charges) THEN
-    RAISE EXCEPTION '806 rollback: customer_charges has rows; reconcile them first';
-  END IF;
   IF EXISTS (SELECT 1 FROM public.orders WHERE return_status IS NOT NULL OR redelivery_of IS NOT NULL) THEN
     RAISE EXCEPTION '806 rollback: orders carry return/redelivery state; reconcile them first';
   END IF;
 END $rb$;
-DROP FUNCTION IF EXISTS public.set_refusal_settings(numeric,integer,text,text,integer,integer,text);
+DROP FUNCTION IF EXISTS public.set_refusal_settings(numeric,text,integer,integer,text,integer,integer);
+DROP TRIGGER IF EXISTS rides_block_complete_while_returning ON public.rides;
+DROP FUNCTION IF EXISTS public._rides_block_complete_while_returning();
+DROP FUNCTION IF EXISTS public.get_door_state(uuid);
+DROP FUNCTION IF EXISTS public.list_redelivery_candidates(uuid);
 DROP FUNCTION IF EXISTS public.get_refusal_status(uuid);
-DROP FUNCTION IF EXISTS public.customer_open_refusal_charge(uuid);
-DROP FUNCTION IF EXISTS public.owner_waive_refusal_charge(uuid,text);
-DROP FUNCTION IF EXISTS public.settle_my_refusal_charge(uuid);
 DROP FUNCTION IF EXISTS public.link_redelivery(uuid,uuid);
+DO $c$ BEGIN IF to_regnamespace('cron') IS NOT NULL THEN
+  PERFORM cron.unschedule(jobid) FROM cron.job WHERE jobname = 'refusal_return_autoclose'; END IF; END $c$;
+DROP FUNCTION IF EXISTS public.refusal_return_autoclose_sweep();
 DROP FUNCTION IF EXISTS public.merchant_confirm_return(uuid);
-DROP FUNCTION IF EXISTS public.captain_arrived_customer(uuid);
+DROP FUNCTION IF EXISTS public._refusal_close_returned(uuid,boolean);
+DROP FUNCTION IF EXISTS public.captain_attach_refusal_photo(uuid,text,text);
+DROP FUNCTION IF EXISTS public.captain_log_call_attempt(uuid);
 DROP FUNCTION IF EXISTS public._refusal_accrue(uuid,text);
 DROP FUNCTION IF EXISTS public._refusal_strike_no(uuid,uuid);
-DROP TABLE IF EXISTS public.customer_charges;
+DROP TABLE IF EXISTS public.refusal_evidence;
+DROP TABLE IF EXISTS public.refusal_wait_log;
 DROP TABLE IF EXISTS public.captain_refusal_compensation;
 DROP INDEX IF EXISTS public.orders_redelivery_of_uidx;
 ALTER TABLE public.orders DROP COLUMN IF EXISTS redelivery_of;
 ALTER TABLE public.orders DROP COLUMN IF EXISTS return_status;
-ALTER TABLE public.rides DROP COLUMN IF EXISTS arrived_customer_at;
+-- rides.driver_at_dropoff_at belongs to 792 and is NOT dropped here.
 ALTER TABLE public.platform_settings
-  DROP COLUMN IF EXISTS refusal_comp_amount, DROP COLUMN IF EXISTS refusal_free_strikes,
-  DROP COLUMN IF EXISTS refusal_window, DROP COLUMN IF EXISTS refusal_comp_bucket,
-  DROP COLUMN IF EXISTS arrival_radius_m, DROP COLUMN IF EXISTS arrival_location_max_age_s;
+  DROP COLUMN IF EXISTS refusal_comp_amount, DROP COLUMN IF EXISTS refusal_comp_bucket,
+  DROP COLUMN IF EXISTS arrival_radius_m, DROP COLUMN IF EXISTS arrival_location_max_age_s,
+  DROP COLUMN IF EXISTS refusal_return_window_hours, DROP COLUMN IF EXISTS refusal_absent_min_wait_min;
 NOTIFY pgrst, 'reload schema';

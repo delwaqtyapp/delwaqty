@@ -1,3 +1,4 @@
+import 'package:delwaqty/features/_shared/refusal/refusal_widgets.dart';
 import 'package:delwaqty/features/_shared/delivery_proof/no_code_delivery_page.dart';
 import 'package:delwaqty/features/_shared/delivery_proof/delivery_proof_card.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart'
@@ -138,10 +139,29 @@ class _DriverDeliveryDetailPageState
     );
   }
 
+  /// The code does not work: the photo completion page (still a completion).
+  Future<void> _openNoCode(DeliveryOrder order, String driverId) async {
+    final done = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => NoCodeDeliveryPage(rideId: order.id, driverId: driverId),
+      ),
+    );
+    if (done == true && mounted) {
+      ref.invalidate(deliveryOrderByIdProvider(order.id));
+      ref.invalidate(cashCollectionStateProvider(order.id));
+      ref.invalidate(driverStatsProvider(driverId));
+      ref.invalidate(driverEarningsProvider(driverId));
+      ref.invalidate(activeDeliveryProvider(driverId));
+    }
+  }
+
   Future<void> _confirmAndComplete(DeliveryOrder order, String driverId) async {
     final code = await showDialog<String>(
       context: context,
-      builder: (_) => const DeliveryHandoffInputDialog(pickup: false),
+      builder: (_) => DeliveryHandoffInputDialog(
+          pickup: false,
+          deliveryFee: order.fare,
+        ),
     );
     if (code == null || code.length != 6) return;
     final ok = await _run(() async {
@@ -612,6 +632,14 @@ class _DriverDeliveryDetailPageState
                   ),
                   const SizedBox(height: 16),
                   DriverOrderChatButton(rideId: order.id, rideStatus: status),
+                  if (status == 'inTrip')
+                    CaptainDoorSection(
+                      rideId: order.id,
+                      onScanCode: () => _confirmAndComplete(order, driverId),
+                      onCodeFailed: () => _openNoCode(order, driverId),
+                      onChanged: () =>
+                          ref.invalidate(deliveryOrderByIdProvider(order.id)),
+                    ),
                   // Cash handoff: once delivered, the captain collects the
                   // cash here. The card flips to a collected confirmation.
                   // Fail closed: if the collection state cannot be read, a
@@ -660,45 +688,10 @@ class _DriverDeliveryDetailPageState
                           : () => _startWithOtp(driverId, order),
                       child: Text(l10n.startDelivery),
                     ),
-                  if (status == 'inTrip')
-                    FilledButton(
-                      onPressed: _busy
-                          ? null
-                          : () => _confirmAndComplete(order, driverId),
-                      child: Text(l10n.completeDelivery),
-                    ),
-                  if (status == 'inTrip')
-                    TextButton(
-                      onPressed: _busy
-                          ? null
-                          : () async {
-                              final done = await Navigator.of(context)
-                                  .push<bool>(
-                                    MaterialPageRoute(
-                                      builder: (_) => NoCodeDeliveryPage(
-                                        rideId: order.id,
-                                        driverId: driverId,
-                                      ),
-                                    ),
-                                  );
-                              if (done == true && mounted) {
-                                ref.invalidate(
-                                  deliveryOrderByIdProvider(order.id),
-                                );
-                                ref.invalidate(
-                                  cashCollectionStateProvider(order.id),
-                                );
-                                ref.invalidate(driverStatsProvider(driverId));
-                                ref.invalidate(
-                                  driverEarningsProvider(driverId),
-                                );
-                                ref.invalidate(
-                                  activeDeliveryProvider(driverId),
-                                );
-                              }
-                            },
-                      child: Text(l10n.podNoCode),
-                    ),
+                  // 806: the three door decisions (scan / code does not work /
+                  // refused or absent) live in CaptainDoorSection above. The two
+                  // old buttons are gone on purpose: a completion that hands
+                  // nothing over must not be reachable from this page.
                   if (status == 'completed')
                     DeliveryProofCard(rideId: order.id),
                   if (canCancel) ...[
@@ -717,3 +710,4 @@ class _DriverDeliveryDetailPageState
     );
   }
 }
+

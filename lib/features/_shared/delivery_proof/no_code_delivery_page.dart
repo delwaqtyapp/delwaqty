@@ -29,7 +29,8 @@ class NoCodeDeliveryPage extends ConsumerStatefulWidget {
 class _NoCodeDeliveryPageState extends ConsumerState<NoCodeDeliveryPage> {
   final _reason = TextEditingController();
   Uint8List? _bytes;
-  String? _path, _choice, _error;
+  String? _path, _error;
+  String? _choice = 'code';
   bool _busy = false;
   @override
   void dispose() {
@@ -188,7 +189,10 @@ class _NoCodeDeliveryPageState extends ConsumerState<NoCodeDeliveryPage> {
               spacing: AppSpacing.sm,
               runSpacing: AppSpacing.sm,
               children: [
-                for (final c in ['absent', 'code', 'other'])
+                // 806: only "the code does not work" is still a completion.
+                // "customer_absent" now goes through the refusal path (the
+                // captain gets the 10), and "other" is no longer an outcome.
+                for (final c in ['code'])
                   ChoiceChip(
                     label: Text(switch (c) {
                       'absent' => l.podAbsent,
@@ -208,15 +212,6 @@ class _NoCodeDeliveryPageState extends ConsumerState<NoCodeDeliveryPage> {
                   ),
               ],
             ),
-            if (_choice == 'other')
-              TextField(
-                controller: _reason,
-                maxLength: 300,
-                minLines: 2,
-                maxLines: 4,
-                enabled: !_busy,
-                decoration: InputDecoration(labelText: l.podReasonText),
-              ),
             const SizedBox(height: AppSpacing.lg),
             Text(l.podFlag),
             if (_bytes == null || _choice == null) Text(l.podDisabledHint),

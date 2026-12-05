@@ -1,3 +1,4 @@
+import 'package:delwaqty/features/_shared/refusal/refusal_widgets.dart';
 import 'package:delwaqty/features/_shared/order_payments/merchant_order_payments_sheet.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart'
     show TrackedSnackBar;
@@ -577,6 +578,8 @@ class _OrderCard extends StatelessWidget {
                   ),
                 ),
               ),
+              if (order.status == 'delivering')
+                MerchantReturnCard(orderId: order.id),
               if (order.status == 'delivered')
                 OrderCommissionLines(orderId: order.id),
               const SizedBox(height: 8),
@@ -849,3 +852,4 @@ class _ElapsedPillState extends State<_ElapsedPill> {
     );
   }
 }
+

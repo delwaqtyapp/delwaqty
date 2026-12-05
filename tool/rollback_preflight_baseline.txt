@@ -1,0 +1,28 @@
+# Known rollback preflight offenders.
+#
+# Key is <check> <blob>; the path is a comment so a renumbered or moved
+# file is still recognised. A line here is a REMINDER, not a pass: CI
+# fails only on an offender that is not listed. Delete lines as the
+# files are fixed; the check prints the ones that are now stale.
+
+do-split e2e854af6403235236111a87d0f9c56908fb148e  # supabase/rollback/617_platform_discovery_8_25_rollback.sql
+do-split e3ac7c86efaea00713b93cd3ac05a813ae2e6b24  # supabase/rollback/617_platform_discovery_8_25_rollback.sql
+do-split 2d58a091834049d88a8c9887591be31e6097d9c9  # supabase/rollback/619_chat_notify_collapse_rollback.sql
+do-split 81a2c35d1c49967fc1828dade644f41c424476a8  # supabase/rollback/675_admin_authority_requires_active_account_rollback.sql
+do-split bd97f10bac806c22b7b38529f45d02bbe4a1eca9  # supabase/rollback/679_captain_cancel_notice_rollback.sql
+do-split 5b77b7017b0180e7585b2b8eada3a7fd21941395  # supabase/rollback/681_chat_support_reopen_guard_rollback.sql
+do-split deb71080922bf8ce056954513fce2f1e5445e070  # supabase/rollback/681_delivery_incident_visibility_rollback.sql
+do-split ddcde784cb33035920827e181389cdc7f46d275f  # supabase/rollback/683_chat_direct_close_stamps_rollback.sql
+do-split 721e686b0590aff5ac3385bdbcff81e022a114ea  # supabase/rollback/684_order_chat_close_rollback.sql
+do-split bad6744221823bfb6513e167fe5e5cb12e28fd39  # supabase/rollback/685_offer_window_45s_rollback.sql
+do-split 1cf03b130a8dc37fd3c32aef1bda983cb7596d0f  # supabase/rollback/686_arabic_notifications_rollback.sql
+do-split e5d313f2ae35332ea34f12fc14a196bf847df1ee  # supabase/rollback/690_pos_suspended_merchant_cannot_sell_rollback.sql
+do-split d3b51e1923c6b316098186c242abcf45768c6f65  # supabase/rollback/691_pos_requires_cashier_license_rollback.sql
+do-split bc26beb50291b0a7989669cfe2a7b5a8b4412efb  # supabase/rollback/692_pos_cash_tendered_change_rollback.sql
+do-split 8de5b99aa75151f454e389b727444c3a77ee4a26  # supabase/rollback/693_pos_transfer_reference_rollback.sql
+do-split 7bacf72b5869bed146a1fb13a4415877ec6c484e  # supabase/rollback/706_merchant_captain_chat_rollback.sql
+do-split a819282842b5e1bc2153723441ada8e9188fe0db  # supabase/rollback/724_cash_return_refund_rollback.sql
+do-split f05767061614389ddd2d63158faf8386675665fe  # supabase/rollback/725_promo_codes_postponed_rollback.sql
+do-split e254b0f0aee44584205b8221b66f6640cb667988  # supabase/rollback/759_captain_debt_payment_numbers_rollback.sql
+do-split c17aad82bab0904d89a3b802e1b03c1e6bff6a85  # supabase/rollback/762_withdrawal_payment_details_rollback.sql
+do-split 3414d0a6e0d76f14234dae40a8d994de4d71e769  # supabase/rollback/763_delivery_net_earnings_rollback.sql

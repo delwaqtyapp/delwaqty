@@ -9,6 +9,32 @@ namespace Delwaqty.Pos.Core.Tests
     public class OutboxTests
     {
         [Fact]
+        public void A_Device_Only_Product_Id_Never_Reaches_The_Server()
+        {
+            // cashier_sync_push casts product_id to uuid. One "local-..." id in a
+            // sale line would fail the WHOLE batch with 22P02 and the day's sales
+            // would never upload, so the line goes up client-priced instead.
+            var s = new SaleBuilder();
+            s.AddLine(new SaleLine { ProductId = "local-abc123", Name = "صنف جديد", Qty = 1, UnitPrice = 10 });
+            s.AddPayment("cash", 10);
+            s.Close();
+            var json = OutboxPayloads.Sale(s).PayloadJson;
+            Assert.Contains("\"product_id\":null", json);
+            Assert.DoesNotContain("local-abc123", json);
+        }
+
+        [Fact]
+        public void A_Server_Product_Id_Is_Sent_Unchanged()
+        {
+            var id = "0b6f9c1e-2f3a-4d5b-8c7e-9a1b2c3d4e5f";
+            var s = new SaleBuilder();
+            s.AddLine(new SaleLine { ProductId = id, Name = "ارز", Qty = 1, UnitPrice = 10 });
+            s.AddPayment("cash", 10);
+            s.Close();
+            Assert.Contains(id, OutboxPayloads.Sale(s).PayloadJson);
+        }
+
+        [Fact]
         public void Sale_Op_Emits_Server_Keys()
         {
             var s = new SaleBuilder { CustomerName = "احمد", ShiftId = System.Guid.NewGuid().ToString() };

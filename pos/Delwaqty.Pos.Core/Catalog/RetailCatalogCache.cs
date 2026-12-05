@@ -157,6 +157,28 @@ namespace Delwaqty.Pos.Core.Catalog
             }
         }
 
+        /// <summary>
+        /// The row with exactly this barcode, or null. Search() is ranked and limited
+        /// before it ranks, so on a large catalog the exact row can be cut from its
+        /// candidates: an existence check has to be its own query.
+        /// </summary>
+        public RetailProduct ByBarcode(string barcode)
+        {
+            var b = (barcode ?? "").Trim();
+            if (b.Length == 0) return null;
+            using (var cmd = _db.CreateCommand())
+            {
+                cmd.CommandText =
+                    "SELECT id, name, name_ar, price, stock, barcode, search_norm, updated_at" +
+                    " FROM products WHERE barcode = $b LIMIT 1;";
+                cmd.Parameters.AddWithValue("$b", b);
+                using (var r = cmd.ExecuteReader())
+                {
+                    return r.Read() ? Read(r) : null;
+                }
+            }
+        }
+
         public RetailProduct ById(string id)
         {
             using (var cmd = _db.CreateCommand())

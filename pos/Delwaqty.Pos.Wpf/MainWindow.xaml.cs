@@ -572,6 +572,12 @@ namespace Delwaqty.Pos.Wpf
                 StatusText.Text = "اختر صنفاً مسجلاً وأدخل الكمية الفعلية";
                 return;
             }
+            if (Delwaqty.Pos.Core.Sales.ProductCreator.IsLocalId(row.ProductId))
+            {
+                // No server row yet: a stock_count op would be refused as a bad uuid.
+                StatusText.Text = "الصنف ده لسه ما اترفعش للمتجر — سجّل الجرد بعد ما يترفع.";
+                return;
+            }
             _localDb.Outbox.Enqueue(OutboxPayloads.StockCount(row.ProductId, counted, "جرد يدوي"));
             var cached = _products.ById(row.ProductId);
             if (cached != null) { cached.Stock = counted; _products.Upsert(cached); }
@@ -590,7 +596,9 @@ namespace Delwaqty.Pos.Wpf
             var dlg = new AddProductDialog(creator, _products, sessionCheck) { Owner = this };
             if (dlg.ShowDialog() == true)
             {
-                StatusText.Text = "تمت إضافة الصنف إلى متجرك على المنصة";
+                StatusText.Text = Delwaqty.Pos.Core.Sales.ProductCreator.IsLocalId(dlg.CreatedProductId)
+                    ? "الصنف اتحفظ على الجهاز — هيترفع للمتجر أول ما الإنترنت يشتغل."
+                    : "تمت إضافة الصنف إلى متجرك على المنصة";
                 SearchResults.ItemsSource = DoSearch(SearchBox.Text);
                 StockResults.ItemsSource = DoSearch(StockSearchBox.Text);
             }
@@ -601,6 +609,13 @@ namespace Delwaqty.Pos.Wpf
             if (!await EnsureSellingAllowedAsync()) return; // price mutation: license-gated
             var row = StockResults.SelectedItem as SearchRow;
             if (row == null || row.ProductId == null) { StatusText.Text = "اختر صنفاً مسجلاً أولاً"; return; }
+            if (Delwaqty.Pos.Core.Sales.ProductCreator.IsLocalId(row.ProductId))
+            {
+                // The server has no such product yet; a price_change op would be
+                // refused as a bad uuid and take the batch down with it.
+                StatusText.Text = "الصنف ده لسه ما اترفعش للمتجر — عدّل سعره بعد ما يترفع.";
+                return;
+            }
             var price = InputDialog.AskAmount(this, "تغيير السعر", "السعر الجديد:", row.Price.ToString("0.##"));
             if (!price.HasValue) return;
             _localDb.Outbox.Enqueue(OutboxPayloads.PriceChange(row.ProductId, price.Value, "manual"));
@@ -881,6 +896,70 @@ namespace Delwaqty.Pos.Wpf
 
         // ==================== SYNC ====================
 
+        /// <summary>
+        /// Upload every item that still carries a device-only id, and re-key the
+        /// local cache to the server ids. An item that cannot be created keeps its
+        /// local id and stays sellable; the next tick tries again. Never throws:
+        /// a sweep failure must not look like a sync failure.
+        /// </summary>
+        private async System.Threading.Tasks.Task PublishOfflineItemsAsync()
+        {
+            try
+            {
+                if (_state.LocalOnly || _products == null || string.IsNullOrEmpty(_state.MerchantId)) return;
+                if (Delwaqty.Pos.Core.Sync.LocalDataAdoption.UnpublishedProducts(_products).Count == 0) return;
+                var creator = new Delwaqty.Pos.Core.Sales.ProductCreator(_sync, _state.MerchantId);
+                var rekeyed = new Dictionary<string, string>(StringComparer.Ordinal);
+                var published = await Delwaqty.Pos.Core.Sync.LocalDataAdoption.PublishUnpublishedAsync(
+                    _products, p => PublishOneAsync(creator, p, rekeyed));
+                if (rekeyed.Count > 0 && _sale != null)
+                {
+                    // A line already in the cart still carries the device id. Put the
+                    // server id in its place, so the sale that is about to commit is
+                    // repriced by the server instead of going up client-priced.
+                    foreach (var line in _sale.Lines)
+                    {
+                        string serverId;
+                        if (line.ProductId != null && rekeyed.TryGetValue(line.ProductId, out serverId))
+                            line.ProductId = serverId;
+                    }
+                }
+                if (published > 0)
+                {
+                    StatusText.Text = "تم رفع " + published + " صنفاً أُضيف من غير إنترنت إلى متجرك.";
+                    SearchResults.ItemsSource = DoSearch(SearchBox.Text);
+                    StockResults.ItemsSource = DoSearch(StockSearchBox.Text);
+                }
+            }
+            catch { /* the items stay local and sellable; the next tick retries */ }
+        }
+
+        /// <summary>
+        /// One item on its way to the server. Asks first: a create whose reply was lost
+        /// has already committed, and creating it again would give the shop two of the
+        /// same item, which is the duplicate a merchant notices and complains about.
+        /// </summary>
+        private async System.Threading.Tasks.Task<string> PublishOneAsync(
+            Delwaqty.Pos.Core.Sales.ProductCreator creator,
+            Delwaqty.Pos.Core.Catalog.RetailProduct p,
+            Dictionary<string, string> rekeyed)
+        {
+            var existing = await creator.FindByBarcodeAsync(p.Barcode);
+            if (!string.IsNullOrEmpty(existing))
+            {
+                if (p.Id != null) rekeyed[p.Id] = existing;
+                return existing;
+            }
+            var id = await creator.CreateAsync(_products, p.Name, p.NameAr, p.Price,
+                (int)(p.Stock ?? 0), p.Barcode);
+            // Still a device id means nothing reached the server: the sweep must not
+            // count it as published.
+            if (Delwaqty.Pos.Core.Sales.ProductCreator.IsLocalId(id))
+                throw new InvalidOperationException("still offline");
+            if (p.Id != null) rekeyed[p.Id] = id;
+            return id;
+        }
+
         private async System.Threading.Tasks.Task SyncNow()
         {
             if (_state.LocalOnly)
@@ -987,6 +1066,11 @@ namespace Delwaqty.Pos.Wpf
                         RefreshShiftUi();
                     }
                 }
+
+                // Items the cashier created while this till had no connection go up
+                // now that a tick reached the server, so the next sale references the
+                // real product instead of a device-only id.
+                await PublishOfflineItemsAsync();
 
                 var pull = await _sync.Pull(_state.MerchantId, null);
                 var summary = PullApplier.Apply(pull, _products);

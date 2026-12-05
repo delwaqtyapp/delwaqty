@@ -259,6 +259,10 @@ namespace Delwaqty.Pos.Core.Sync
                 try { serverId = await createOnServer(p).ConfigureAwait(false); }
                 catch { continue; }
                 if (string.IsNullOrEmpty(serverId)) continue;
+                // Still local: the create fell back to a device-only id because
+                // nothing reached the server. Re-keying to it would look like a
+                // publish and lose the row's place in the queue.
+                if (serverId.StartsWith("local-", StringComparison.Ordinal)) continue;
                 var localId = p.Id;
                 if (!string.IsNullOrEmpty(localId) && !string.Equals(localId, serverId, StringComparison.Ordinal))
                     cache.Delete(localId);

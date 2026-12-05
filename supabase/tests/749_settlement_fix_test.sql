@@ -70,8 +70,8 @@ VALUES (m1,mu,'749 store 1','active',true,0,0,15),
 INSERT INTO public.drivers(id,user_id,full_name,is_active,is_verified,verification_status)
 VALUES (d1,du,'749 captain 1',true,true,'verified'),
        (d2,dx,'749 captain 2',true,true,'verified');
-INSERT INTO public.vehicles(id,driver_id,is_active,category)
-VALUES (v1,d1,true,'motorcycle'), (v2,d2,true,'motorcycle');
+INSERT INTO public.vehicles(id,driver_id,category,plate_number,is_active)
+VALUES (v1,d1,'motorcycle','749-1',true), (v2,d2,'motorcycle','749-2',true);
 UPDATE public.drivers SET status='online', location_updated_at=now(),
   current_latitude=0, current_longitude=0,
   accepts_deliveries=true, active_vehicle_id=v1 WHERE id=d1;
@@ -181,7 +181,7 @@ PERFORM public._dwallet_post(d1,'topup',1000,NULL,'749 fixture',NULL);
 INSERT INTO public.direct_handoffs(order_id,merchant_id,driver_id,amount,state)
 VALUES (o,m1,d1,220,'pending') ON CONFLICT (order_id) DO NOTHING;
 BEGIN
-  INSERT INTO public.order_direct_payments(order_id,state) VALUES (o,'pending')
+  INSERT INTO public.order_direct_payments(order_id, merchant_id, method_kind, payee_snapshot, state) VALUES (o, m1, 'instapay', '749 fixture', 'awaiting_payment')
   ON CONFLICT DO NOTHING;
 EXCEPTION WHEN OTHERS THEN
   RAISE EXCEPTION '§4c fixture: cannot create order_direct_payments row (unknown columns?) — see TEST_NOTES: %', SQLERRM;
@@ -763,7 +763,7 @@ END IF;
 INSERT INTO public.direct_handoffs(order_id,merchant_id,driver_id,amount,state)
 VALUES (o,m1,d2,800,'pending') ON CONFLICT (order_id) DO NOTHING;
 BEGIN
-  INSERT INTO public.order_direct_payments(order_id,state) VALUES (o,'pending')
+  INSERT INTO public.order_direct_payments(order_id, merchant_id, method_kind, payee_snapshot, state) VALUES (o, m1, 'instapay', '749 fixture', 'awaiting_payment')
   ON CONFLICT DO NOTHING;
 EXCEPTION WHEN OTHERS THEN
   RAISE EXCEPTION '§4n fixture: cannot create order_direct_payments row — see TEST_NOTES: %', SQLERRM;
@@ -827,7 +827,7 @@ END IF;
 INSERT INTO public.direct_handoffs(order_id,merchant_id,driver_id,amount,state)
 VALUES (o,m1,d2,500,'pending') ON CONFLICT (order_id) DO NOTHING;
 BEGIN
-  INSERT INTO public.order_direct_payments(order_id,state) VALUES (o,'pending')
+  INSERT INTO public.order_direct_payments(order_id, merchant_id, method_kind, payee_snapshot, state) VALUES (o, m1, 'instapay', '749 fixture', 'awaiting_payment')
   ON CONFLICT DO NOTHING;
 EXCEPTION WHEN OTHERS THEN
   RAISE EXCEPTION '§4n fixture: cannot create order_direct_payments row — see TEST_NOTES: %', SQLERRM;
@@ -1789,7 +1789,7 @@ VALUES (d1,o,m1,'goods',220,'merchant',now()+interval '3 hours');
 INSERT INTO public.direct_handoffs(order_id,merchant_id,driver_id,amount,state)
 VALUES (o,m1,d1,220,'pending') ON CONFLICT (order_id) DO NOTHING;
 BEGIN
-  INSERT INTO public.order_direct_payments(order_id,state) VALUES (o,'pending')
+  INSERT INTO public.order_direct_payments(order_id, merchant_id, method_kind, payee_snapshot, state) VALUES (o, m1, 'instapay', '749 fixture', 'awaiting_payment')
   ON CONFLICT DO NOTHING;
 EXCEPTION WHEN OTHERS THEN
   RAISE EXCEPTION '§4n fixture: cannot create order_direct_payments row — see TEST_NOTES: %', SQLERRM;
@@ -1867,7 +1867,7 @@ END IF;
 INSERT INTO public.direct_handoffs(order_id,merchant_id,driver_id,amount,state)
 VALUES (o,m1,d1,220,'pending') ON CONFLICT (order_id) DO NOTHING;
 BEGIN
-  INSERT INTO public.order_direct_payments(order_id,state) VALUES (o,'pending')
+  INSERT INTO public.order_direct_payments(order_id, merchant_id, method_kind, payee_snapshot, state) VALUES (o, m1, 'instapay', '749 fixture', 'awaiting_payment')
   ON CONFLICT DO NOTHING;
 EXCEPTION WHEN OTHERS THEN
   RAISE EXCEPTION '§4e fixture: cannot create order_direct_payments row — see TEST_NOTES: %', SQLERRM;
@@ -2122,7 +2122,7 @@ SELECT balance INTO v_bal FROM public.driver_insurance_accounts WHERE driver_id=
 INSERT INTO public.direct_handoffs(order_id,merchant_id,driver_id,amount,state)
 VALUES (o,m1,d1,400,'pending') ON CONFLICT (order_id) DO NOTHING;
 BEGIN
-  INSERT INTO public.order_direct_payments(order_id,state) VALUES (o,'pending')
+  INSERT INTO public.order_direct_payments(order_id, merchant_id, method_kind, payee_snapshot, state) VALUES (o, m1, 'instapay', '749 fixture', 'awaiting_payment')
   ON CONFLICT DO NOTHING;
 EXCEPTION WHEN OTHERS THEN
   RAISE EXCEPTION '§4n(v9) fixture: cannot create order_direct_payments row — see TEST_NOTES: %', SQLERRM;
@@ -2263,7 +2263,7 @@ VALUES (d1,o,m1,'goods',220,'merchant',now()+interval '3 hours');
 INSERT INTO public.direct_handoffs(order_id,merchant_id,driver_id,amount,state)
 VALUES (o,m1,d1,220,'pending') ON CONFLICT (order_id) DO NOTHING;
 BEGIN
-  INSERT INTO public.order_direct_payments(order_id,state) VALUES (o,'pending')
+  INSERT INTO public.order_direct_payments(order_id, merchant_id, method_kind, payee_snapshot, state) VALUES (o, m1, 'instapay', '749 fixture', 'awaiting_payment')
   ON CONFLICT DO NOTHING;
 EXCEPTION WHEN OTHERS THEN
   RAISE EXCEPTION '§4f fixture: cannot create order_direct_payments row — see TEST_NOTES: %', SQLERRM;

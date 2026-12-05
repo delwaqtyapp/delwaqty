@@ -196,6 +196,101 @@ BEGIN
  ASSERT a->>'reason'='PHONE_REQUIRED','approval without phone: '||a::text;
  PERFORM set_config('role','none',true);
 END $$;
+-- 10. CodeRabbit round: bypasses closed. Own fixtures.
+DO $$
+DECLARE
+ ux uuid:=gen_random_uuid(); uy uuid:=gen_random_uuid(); admin_uid uuid:=gen_random_uuid();
+ x uuid; y uuid; a jsonb; p text; pid text; rc int; wr_path text;
+BEGIN
+ INSERT INTO auth.users(id,email) VALUES(ux,ux::text||'@example.invalid'),(uy,uy::text||'@example.invalid'),(admin_uid,admin_uid::text||'@example.invalid');
+ INSERT INTO public.users(id,email,role,role_key) VALUES
+  (ux,ux::text||'@example.invalid','delivery',NULL),(uy,uy::text||'@example.invalid','delivery',NULL),
+  (admin_uid,admin_uid::text||'@example.invalid','owner','owner')
+  ON CONFLICT(id) DO UPDATE SET role=excluded.role,role_key=excluded.role_key;
+ UPDATE public.users SET user_type='delivery',verification_status='pending',account_status='active',status='active' WHERE id IN (ux,uy);
+ PERFORM set_config('request.jwt.claim.sub',ux::text,true);
+ PERFORM set_config('role','authenticated',true);
+ a:=public.driver_complete_registration('Captain X','01077770001','motorcycle','TX1',NULL);
+ PERFORM set_config('role','none',true);
+ x:=(a->>'driver_id')::uuid;
+ PERFORM set_config('request.jwt.claim.sub',uy::text,true);
+ PERFORM set_config('role','authenticated',true);
+ a:=public.driver_complete_registration('Captain Y','01077770002','motorcycle','TY1',NULL);
+ PERFORM set_config('role','none',true);
+ y:=(a->>'driver_id')::uuid;
+ -- X: licence, registration, identity, approved
+ p:='driver_licenses/'||x::text||'/a.jpg'; INSERT INTO storage.objects(bucket_id,name) VALUES('driver-documents',p);
+ INSERT INTO public.driver_documents(driver_id,doc_type,file_url,status) VALUES(x,'driving_license',p,'pending');
+ p:='driver_vehicles/'||x::text||'/a.jpg'; INSERT INTO storage.objects(bucket_id,name) VALUES('driver-documents',p);
+ INSERT INTO public.driver_documents(driver_id,doc_type,file_url,status) VALUES(x,'vehicle_registration',p,'pending');
+ pid:='driver_identity/'||x::text||'/a.jpg'; INSERT INTO storage.objects(bucket_id,name) VALUES('driver-documents',pid);
+ INSERT INTO public.driver_documents(driver_id,doc_type,file_url,status) VALUES(x,'identity',pid,'pending');
+ PERFORM set_config('request.jwt.claim.sub',admin_uid::text,true);
+ PERFORM set_config('role','authenticated',true);
+ a:=public.admin_review_driver_identity(x,true,'29001012345601',NULL);
+ ASSERT a->>'success'='true','10: X identity approved: '||a::text;
+ a:=public.review_driver_application(x,true,NULL);
+ ASSERT a->>'success'='true','10: X approved: '||a::text;
+ PERFORM set_config('role','none',true);
+ UPDATE public.drivers SET accepts_deliveries=true WHERE id=x;
+ ASSERT (SELECT count(*) FROM public.driver_documents WHERE driver_id=x AND status='verified' AND doc_type IN ('driving_license','vehicle_registration','identity'))=3,'10: approval leaves three verified documents';
+ -- 10a. a captain cannot store another captain's phone by a direct UPDATE
+ PERFORM set_config('request.jwt.claim.sub',uy::text,true);
+ PERFORM set_config('role','authenticated',true);
+ BEGIN UPDATE public.drivers SET phone='0107 777 0001' WHERE id=y; RAISE EXCEPTION 'duplicate phone stored';
+ EXCEPTION WHEN unique_violation THEN NULL; END;
+ PERFORM set_config('role','none',true);
+ -- 10g. the bytes of an approved document cannot change under the same key
+ INSERT INTO storage.objects(bucket_id,name) VALUES('driver-documents','driver_identity/'||x::text||'/unreviewed.jpg');
+ PERFORM set_config('request.jwt.claim.sub',ux::text,true);
+ PERFORM set_config('role','authenticated',true);
+ UPDATE storage.objects SET metadata='{"x":1}'::jsonb WHERE bucket_id='driver-documents' AND name='driver_identity/'||x::text||'/unreviewed.jpg';
+ GET DIAGNOSTICS rc = ROW_COUNT;
+ ASSERT rc=1,'10g control: an unreviewed object can still be replaced';
+ UPDATE storage.objects SET metadata='{"x":1}'::jsonb WHERE bucket_id='driver-documents' AND name=pid;
+ GET DIAGNOSTICS rc = ROW_COUNT;
+ ASSERT rc=0,'10g: approved ID object cannot be overwritten';
+ DELETE FROM storage.objects WHERE bucket_id='driver-documents' AND name=pid;
+ GET DIAGNOSTICS rc = ROW_COUNT;
+ ASSERT rc=0,'10g: approved ID object cannot be deleted';
+ PERFORM set_config('role','none',true);
+ -- 10b/10f. suspended captain cannot switch offers on through the capabilities RPC; approval restores them
+ UPDATE public.drivers SET identity_suspended_at=now(), accepts_deliveries=false WHERE id=x;
+ PERFORM set_config('request.jwt.claim.sub',ux::text,true);
+ PERFORM set_config('role','authenticated',true);
+ BEGIN a:=public.update_driver_capabilities(x,ARRAY['food'],true,15,20); RAISE EXCEPTION 'suspended captain switched offers on';
+ EXCEPTION WHEN raise_exception THEN IF SQLERRM='suspended captain switched offers on' THEN RAISE; END IF; END;
+ PERFORM set_config('request.jwt.claim.sub',admin_uid::text,true);
+ a:=public.review_driver_application(x,true,NULL);
+ ASSERT a->>'success'='true','10f: re-approval: '||a::text;
+ PERFORM set_config('role','none',true);
+ ASSERT (SELECT identity_suspended_at IS NULL AND accepts_deliveries FROM public.drivers WHERE id=x),'10f: approval of a suspended captain restores offers';
+ -- 10c. re-submitting the same ID path withdraws verification, and a later new path cannot undo that
+ PERFORM set_config('request.jwt.claim.sub',ux::text,true);
+ PERFORM set_config('role','authenticated',true);
+ a:=public.upsert_driver_document(x,'identity',pid,'a.jpg',1,NULL);
+ PERFORM set_config('role','none',true);
+ ASSERT (SELECT NOT is_verified FROM public.drivers WHERE id=x),'10c: same-path resubmission withdraws verification';
+ -- 10d/10e. a rejected work-request ID stays rejected; a replacement lands in driver-documents
+ wr_path:=uy::text||'/id-card-10.jpg'; INSERT INTO storage.objects(bucket_id,name) VALUES('identity-documents',wr_path);
+ INSERT INTO public.work_requests(user_id,account_type,service,display_name,id_card_path,status)
+  VALUES(uy,'driver','Delivery','Captain Y',wr_path,'pending');
+ PERFORM set_config('request.jwt.claim.sub',admin_uid::text,true);
+ PERFORM set_config('role','authenticated',true);
+ a:=public.admin_review_driver_identity(y,false,NULL,'photo unreadable');
+ ASSERT a->>'success'='true','10d: rejected: '||a::text;
+ PERFORM set_config('role','none',true);
+ ASSERT NOT public._driver_identity_on_file(y),'10d: rejected work-request photo is not on file';
+ ASSERT NOT public._driver_adopt_work_request_id(y),'10d: rejected photo is not adopted again';
+ p:='driver_identity/'||y::text||'/new.jpg'; INSERT INTO storage.objects(bucket_id,name) VALUES('driver-documents',p);
+ PERFORM set_config('request.jwt.claim.sub',uy::text,true);
+ PERFORM set_config('role','authenticated',true);
+ a:=public.upsert_driver_document(y,'identity',p,'new.jpg',1,NULL);
+ PERFORM set_config('role','none',true);
+ ASSERT (SELECT storage_bucket='driver-documents' AND file_url=p AND status='pending' FROM public.driver_documents WHERE driver_id=y AND doc_type='identity'),'10e: replacement row points at driver-documents';
+ ASSERT public._driver_identity_on_file(y),'10e: replacement counts as the ID on file';
+END $$;
+
 SELECT '790 assertions passed; fixtures rolled back' AS result;
 
 ROLLBACK;

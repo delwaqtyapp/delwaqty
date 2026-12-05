@@ -102,6 +102,26 @@ namespace Delwaqty.Pos.Wpf
                     shop = resolution.Shop;
                     shopError = resolution.Error;
                 }
+                // No shop yet: name it here, once (migration 796). Without this a
+                // new buyer stays a standalone account forever, which is the second
+                // road into silent local-only mode. "بعدين" is a real choice: the
+                // till opens, the badge says it is not linked, and this returns at
+                // the next launch.
+                if (shop == null && shopError == null && resolution != null && resolution.NoShop)
+                {
+                    var createShop = new CreateShopWindow(accounts);
+                    if (createShop.ShowDialog() == true)
+                    {
+                        var again = RunBlocking(accounts.ResolveShopAsync(), 10);
+                        if (again == null)
+                            shopError = "انتهت مهلة قراءة بيانات المتجر";
+                        else
+                        {
+                            shop = again.Shop;
+                            shopError = again.Error;
+                        }
+                    }
+                }
                 if (shopError != null)
                     // One plain line: the shop owner is the reader, not support. The
                     // technical reason stays in the sync line and the badge.

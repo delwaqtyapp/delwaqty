@@ -310,7 +310,7 @@ namespace Delwaqty.Pos.Wpf
             string idJson;
             try
             {
-                idJson = await Rpc.RpcAsync("resolve_my_merchant", "{}").ConfigureAwait(true);
+                idJson = await Rpc.RpcAsync("resolve_my_merchant", "{}").ConfigureAwait(false);
             }
             catch (Exception ex)
             {
@@ -324,7 +324,7 @@ namespace Delwaqty.Pos.Wpf
             try
             {
                 profileJson = await Rpc.RpcAsync("get_my_merchant_profile",
-                    "{\"p_merchant_id\":\"" + shopId + "\"}").ConfigureAwait(true);
+                    "{\"p_merchant_id\":\"" + shopId + "\"}").ConfigureAwait(false);
             }
             catch (Exception ex)
             {

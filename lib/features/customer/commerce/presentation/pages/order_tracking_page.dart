@@ -703,10 +703,7 @@ class _EstimatedArrivalSection extends StatelessWidget {
                     const SizedBox(height: AppSpacing.d16),
                     Row(
                       children: [
-                        const Icon(
-                          Icons.timer_outlined,
-                          color: Colors.white,
-                        ),
+                        const Icon(Icons.timer_outlined, color: Colors.white),
                         const SizedBox(width: AppSpacing.d12),
                         Expanded(
                           child: Column(
@@ -884,9 +881,7 @@ class _DriverSection extends ConsumerWidget {
                         ride!.driverPhone!.isNotEmpty)
                       FilledButton.icon(
                         onPressed: () async {
-                          final uri = Uri.parse(
-                            'tel:${ride.driverPhone!}',
-                          );
+                          final uri = Uri.parse('tel:${ride.driverPhone!}');
                           if (await canLaunchUrl(uri)) {
                             await launchUrl(uri);
                           }

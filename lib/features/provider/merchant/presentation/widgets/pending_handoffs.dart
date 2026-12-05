@@ -8,23 +8,49 @@ import 'package:delwaqty/features/provider/merchant/data/direct_payments_api.dar
 import 'package:delwaqty/features/provider/merchant/presentation/widgets/direct_common.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 
-String handoffErrorText(AppLocalizations l, Object? error) => switch (error) {
-  DirectPaymentException(code: 'NOT_FOUND') => l.handoffErrNotFound,
-  DirectPaymentException(code: 'INVALID_STATE') => l.handoffErrState,
-  DirectPaymentException(code: 'RATE_LIMITED') => l.directRate,
-  DirectPaymentException(code: 'REASON_REQUIRED') => l.handoffReasonShort,
-  _ => l.directError,
-};
+String handoffErrorText(AppLocalizations l, Object? error) {
+  // The 833 read RPC raises for an explicit shop id that is not the caller's,
+  // on purpose: an empty list there would read as "nothing owed".
+  if ((error?.toString() ?? '').contains('not_authorized')) {
+    return l.remitNotAuthorized;
+  }
+  return switch (error) {
+    DirectPaymentException(code: 'NOT_FOUND') => l.handoffErrNotFound,
+    DirectPaymentException(code: 'INVALID_STATE') => l.handoffErrState,
+    DirectPaymentException(code: 'RATE_LIMITED') => l.directRate,
+    DirectPaymentException(code: 'REASON_REQUIRED') => l.handoffReasonShort,
+    _ => l.directError,
+  };
+}
 
-/// Open delivery-fee handoffs for the signed-in driver or merchant: confirm the
-/// money changed hands, or (driver only, before confirming) report a problem.
-/// Shows nothing when there are none, and a retry line when loading failed.
-/// When [merchantId] is given (a shop's wallet page) only that shop's handoffs
-/// are shown, so one shop's page never implies another shop's obligation;
-/// otherwise every handoff is labeled with its shop when the server names it.
+/// Which side is reading the list. The state itself is always the server's
+/// verdict (833 `_obligation_state`); this only picks the read RPC, the wording
+/// and which buttons a row gets.
+enum HandoffRole { merchant, captain }
+
+/// Open remittance obligations for the signed-in shop or captain, read from the
+/// 833 RPCs: `merchant_list_open_obligations` on a shop's page and
+/// `captain_open_obligations` on the captain's.
+///
+/// Everything shown comes from the server: the state, the amount, the order
+/// reference and the minutes left (`minutes_until_due`, measured on the server
+/// clock). Nothing here is computed from the phone's clock, because a wrong
+/// clock would show a captain inside a window the server has already closed.
+///
+/// An empty result is normal and renders as nothing at all; a failed read
+/// renders a retry line. The two must never look the same.
 class PendingHandoffsSection extends ConsumerStatefulWidget {
-  const PendingHandoffsSection({super.key, this.merchantId});
+  const PendingHandoffsSection({
+    super.key,
+    this.merchantId,
+    this.role = HandoffRole.captain,
+  });
+
+  /// The shop this page is scoped to. It is passed straight to the RPC, which
+  /// refuses a shop that is not the caller's rather than returning no rows.
   final String? merchantId;
+  final HandoffRole role;
+
   @override
   ConsumerState<PendingHandoffsSection> createState() =>
       PendingHandoffsSectionState();
@@ -32,14 +58,16 @@ class PendingHandoffsSection extends ConsumerStatefulWidget {
 
 class PendingHandoffsSectionState
     extends ConsumerState<PendingHandoffsSection> {
-  List<PendingHandoff> _items = const [];
+  List<OpenObligation> _items = const [];
   bool _busy = false, _failed = false;
+  Object? _error;
 
   /// Which account the visible rows belong to, and the latest load's
-  /// generation. Financial rows for one account must never be shown to
-  /// another, and an older response must never overwrite a newer one.
+  /// generation. Money rows for one account must never be shown to another,
+  /// and an older response must never overwrite a newer one.
   String? _itemsUid;
   int _gen = 0;
+
   @override
   void initState() {
     super.initState();
@@ -62,7 +90,9 @@ class PendingHandoffsSectionState
       });
     }
     try {
-      final items = await api.pendingHandoffs();
+      final items = widget.role == HandoffRole.merchant
+          ? await api.merchantOpenObligations(merchantId: widget.merchantId)
+          : await api.captainOpenObligations();
       // Drop the response if a newer reload started or the signed-in account
       // changed while it was in flight.
       if (!mounted || gen != _gen || uid != api.currentUserId) return;
@@ -70,29 +100,21 @@ class PendingHandoffsSectionState
         _items = items;
         _itemsUid = uid;
         _failed = false;
+        _error = null;
       });
-    } catch (_) {
-      if (mounted && gen == _gen) setState(() => _failed = true);
+    } catch (e) {
+      if (mounted && gen == _gen) {
+        setState(() {
+          _failed = true;
+          // The server raises `not_authorized` for a shop that is not the
+          // caller's. Keep it as a code so the card says exactly that, and
+          // never let it read as "nothing owed".
+          _error = e.toString().contains('not_authorized')
+              ? const DirectPaymentException('not_authorized')
+              : e;
+        });
+      }
     }
-  }
-
-  /// The rows this page may show. A shop-scoped page hides rows the server
-  /// attributes to another shop or cannot attribute yet.
-  List<PendingHandoff> get _shown {
-    final scope = widget.merchantId;
-    if (scope == null || scope.isEmpty) return _items;
-    return _items.where((e) => e.merchantId == scope).toList(growable: false);
-  }
-
-  /// Shop scoping needs the server shop-context field (migration 539). While
-  /// the server predates it, every row is unattributed; rather than showing a
-  /// false empty state on a shop's wallet, say so and offer a retry.
-  bool get _scopeUnavailable {
-    final scope = widget.merchantId;
-    return scope != null &&
-        scope.isNotEmpty &&
-        _items.isNotEmpty &&
-        _items.every((e) => e.merchantId == null);
   }
 
   Future<void> _run(Future<void> Function() action, String done) async {
@@ -106,7 +128,7 @@ class PendingHandoffsSectionState
     } catch (e) {
       if (mounted) {
         context.showAppSnackBar(handoffErrorText(l, e), isError: true);
-        // The handoff may have changed on the other side: show the real state.
+        // The row may have changed on the other side: show the real state.
         await _load();
       }
     } finally {
@@ -115,22 +137,191 @@ class PendingHandoffsSectionState
   }
 
   /// Order reference and amount, one line, always rendered left-to-right.
-  String _detail(AppLocalizations l, PendingHandoff h) =>
-      '${h.orderRef} · ${l.amountWithCurrency(h.amount.toStringAsFixed(2), l.currencySymbol)}';
+  String _detail(AppLocalizations l, OpenObligation o) {
+    final ref = o.orderRef ?? l.remitOrderFallback;
+    return '$ref · '
+        '${l.amountWithCurrency(o.amount.toStringAsFixed(2), l.currencySymbol)}';
+  }
 
-  Future<void> _complain(PendingHandoff h) async {
+  Future<void> _complain(OpenObligation o) async {
     final l = AppLocalizations.of(context);
+    final orderId = o.orderId;
+    if (orderId == null) return;
     final reason = await showDialog<String>(
       context: context,
-      builder: (_) => _ComplaintDialog(detail: _detail(l, h)),
+      builder: (_) => _ComplaintDialog(detail: _detail(l, o)),
     );
     if (reason == null || !mounted) return;
     await _run(
-      () => ref
-          .read(directPaymentsApiProvider)
-          .handoffComplaint(h.orderId, reason),
+      () =>
+          ref.read(directPaymentsApiProvider).handoffComplaint(orderId, reason),
       l.handoffComplaintSent,
     );
+  }
+
+  Future<void> _confirm(OpenObligation o) async {
+    final l = AppLocalizations.of(context);
+    final orderId = o.orderId;
+    // 833 ships the order path only; a ride obligation has no order to confirm.
+    if (orderId == null) return;
+    final label = widget.role == HandoffRole.merchant
+        ? l.remitConfirmShop
+        : l.remitConfirmCaptain;
+    if (!await directConfirm(
+          context,
+          label,
+          l.handoffConfirmBody,
+          detail: _detail(l, o),
+        ) ||
+        !mounted) {
+      return;
+    }
+    await _run(
+      () => ref.read(directPaymentsApiProvider).confirmHandoff(orderId),
+      l.handoffDone,
+    );
+  }
+
+  Future<void> _grantHour(OpenObligation o) => _run(
+    () => ref
+        .read(directPaymentsApiProvider)
+        .grantRemittanceExtension(o.obligationId),
+    AppLocalizations.of(context).remitExtensionGranted,
+  );
+
+  Future<void> _ask(OpenObligation o) => _run(
+    () => ref
+        .read(directPaymentsApiProvider)
+        .requestRemittanceExtension(o.obligationId),
+    AppLocalizations.of(context).remitRequestSent,
+  );
+
+  Future<void> _askCode(OpenObligation o) => _run(
+    () => ref
+        .read(directPaymentsApiProvider)
+        .requestRemittanceCode(o.obligationId),
+    AppLocalizations.of(context).remitRequestSent,
+  );
+
+  Widget _secondary(String label, VoidCallback onPressed) => Align(
+    alignment: AlignmentDirectional.centerStart,
+    child: TextButton(onPressed: _busy ? null : onPressed, child: Text(label)),
+  );
+
+  /// The row's line of text. An unknown state is a server bug, not something to
+  /// guess at: it renders the reference and amount only, with no buttons.
+  String? _stateText(AppLocalizations l, OpenObligation o) {
+    if (o.isDisputed) return l.remitStateDisputed;
+    if (widget.role == HandoffRole.merchant) {
+      return switch (o.state) {
+        'awaiting_handover' => l.remitStateAwaitingHandoverShop,
+        'overdue_captain' => l.remitStateOverdueCaptainShop,
+        'awaiting_merchant' => l.remitStateAwaitingMerchantShop,
+        'overdue_merchant' => l.remitStateOverdueMerchantShop,
+        _ => null,
+      };
+    }
+    return switch (o.state) {
+      'awaiting_handover' => l.remitStateAwaitingHandoverCaptain,
+      'overdue_captain' => l.remitStateOverdueCaptainCard,
+      'awaiting_merchant' => l.remitStateAwaitingMerchantCaptain,
+      'overdue_merchant' => l.remitStateOverdueMerchantCaptain,
+      _ => null,
+    };
+  }
+
+  /// Minutes left, from the server's clock. Negative means late.
+  ///
+  /// On the captain's card `overdue_merchant` is the shop's delay, so the line
+  /// names the shop rather than telling him his own deadline has passed.
+  String? _dueText(AppLocalizations l, OpenObligation o) {
+    if (o.isDisputed || o.state == 'confirmed') return null;
+    final m = o.minutesUntilDue;
+    if (m >= 0) return l.remitDueInMinutes(m);
+    if (widget.role == HandoffRole.captain && o.shopIsLate) {
+      return l.remitShopLateByMinutes(-m);
+    }
+    return l.remitOverdueByMinutes(-m);
+  }
+
+  List<Widget> _actions(AppLocalizations l, OpenObligation o, ThemeData theme) {
+    if (o.isDisputed) return const [];
+    final buttons = <Widget>[];
+    if (widget.role == HandoffRole.merchant) {
+      // The two states where the shop has work to do. A ride obligation has no
+      // order to confirm, so it gets no button rather than a dead one.
+      if (o.awaitingShop && o.orderId != null) {
+        buttons.add(
+          FilledButton(
+            style: FilledButton.styleFrom(
+              minimumSize: const Size.fromHeight(AppSpacing.d48),
+              padding: const EdgeInsetsDirectional.symmetric(
+                horizontal: AppSpacing.lg,
+                vertical: AppSpacing.md,
+              ),
+              textStyle: TextStyle(
+                fontFamily: theme.textTheme.bodyMedium?.fontFamily,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            onPressed: _busy ? null : () => _confirm(o),
+            child: Text(l.remitConfirmShop, textAlign: TextAlign.center),
+          ),
+        );
+      }
+      // Optional, the shop's call: one hour more for a captain who is late.
+      if (o.captainIsLate) {
+        buttons.add(
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton(
+              onPressed: _busy ? null : () => _grantHour(o),
+              child: Text(l.remitGrantHour),
+            ),
+          ),
+        );
+      }
+      return buttons;
+    }
+    // Captain: before he hands over, marking it is the action. A ride
+    // obligation has no order to confirm, so it stays read-only.
+    if (o.awaitingCaptainHandover && o.orderId != null) {
+      buttons.add(
+        FilledButton(
+          style: FilledButton.styleFrom(
+            minimumSize: const Size.fromHeight(AppSpacing.d48),
+            padding: const EdgeInsetsDirectional.symmetric(
+              horizontal: AppSpacing.lg,
+              vertical: AppSpacing.md,
+            ),
+            textStyle: TextStyle(
+              fontFamily: theme.textTheme.bodyMedium?.fontFamily,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          onPressed: _busy ? null : () => _confirm(o),
+          child: Text(l.remitConfirmCaptain, textAlign: TextAlign.center),
+        ),
+      );
+    }
+    // Late: he may ask the shop for more time. It is a request, not a grant,
+    // so it never moves the deadline on this side. Keyed by the obligation, so
+    // it works for a ride obligation too.
+    if (o.captainIsLate) {
+      buttons.add(_secondary(l.remitRequestExtension, () => _ask(o)));
+      // Filing a complaint is only possible before he confirms, and it is not
+      // offered on overdue_merchant: the shop's silence is not his fault.
+      if (o.orderId != null) {
+        buttons.add(_secondary(l.remitComplainCaptain, () => _complain(o)));
+      }
+    }
+    // Once he has handed the cash over, the shop's confirmation is out of his
+    // hands: asking for a code is the one thing he can still do, so he is
+    // never left with a card that has no way forward.
+    if (o.awaitingShop) {
+      buttons.add(_secondary(l.remitRequestCode, () => _askCode(o)));
+    }
+    return buttons;
   }
 
   @override
@@ -149,22 +340,23 @@ class PendingHandoffsSectionState
       return Card(
         margin: const EdgeInsetsDirectional.only(bottom: AppSpacing.md),
         child: ListTile(
-          title: Text(l.handoffLoadFailed),
+          // A network failure says what could not be loaded; a server code
+          // says its own line, not_authorized included.
+          title: Text(
+            _error is DirectPaymentException
+                ? handoffErrorText(l, _error)
+                : l.remitLoadFailed,
+          ),
           trailing: TextButton(onPressed: _load, child: Text(l.retry)),
         ),
       );
     }
-    if (_scopeUnavailable) {
-      return Card(
-        margin: const EdgeInsetsDirectional.only(bottom: AppSpacing.md),
-        child: ListTile(
-          title: Text(l.handoffScopeUnknown),
-          trailing: TextButton(onPressed: _load, child: Text(l.retry)),
-        ),
-      );
-    }
-    final shown = _shown;
-    if (shown.isEmpty) return const SizedBox.shrink();
+    // `confirmed` means the money is settled or the shop confirmed receipt:
+    // the row is done and leaves the card on both sides.
+    final rows = _items
+        .where((o) => o.state != 'confirmed')
+        .toList(growable: false);
+    if (rows.isEmpty) return const SizedBox.shrink();
     final theme = Theme.of(context);
     final warn = theme.brightness == Brightness.dark
         ? AppColors.warningDark
@@ -172,103 +364,99 @@ class PendingHandoffsSectionState
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        for (final h in shown)
-          Card(
-            margin: const EdgeInsetsDirectional.only(bottom: AppSpacing.md),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(AppSpacing.md),
-              side: BorderSide(color: theme.colorScheme.outlineVariant),
-            ),
-            child: Padding(
-              padding: const EdgeInsetsDirectional.all(AppSpacing.lg),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    isolateLtr(h.orderRef),
-                    style: theme.textTheme.titleMedium,
-                  ),
-                  if ((widget.merchantId == null ||
-                          widget.merchantId!.isEmpty) &&
-                      (h.merchantName?.isNotEmpty ?? false))
-                    Text(l.handoffShopLabel(h.merchantName!)),
-                  Text(
-                    isolateLtr(
-                      l.amountWithCurrency(
-                        h.amount.toStringAsFixed(2),
-                        l.currencySymbol,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: AppSpacing.sm),
-                  if (h.hasComplaint)
-                    Text(
-                      l.handoffUnderReview,
-                      style: theme.textTheme.bodyMedium?.copyWith(color: warn),
-                    )
-                  else if (h.myConfirmed)
-                    Text(l.handoffWaitingOther)
-                  else ...[
-                    Text(
-                      h.isDriver
-                          ? l.handoffAwaitDriver
-                          : l.handoffAwaitMerchant,
-                    ),
-                    const SizedBox(height: AppSpacing.md),
-                    FilledButton(
-                      style: FilledButton.styleFrom(
-                        minimumSize: const Size.fromHeight(AppSpacing.d48),
-                        padding: const EdgeInsetsDirectional.symmetric(
-                          horizontal: AppSpacing.lg,
-                          vertical: AppSpacing.md,
-                        ),
-                        textStyle: TextStyle(
-                          fontFamily: theme.textTheme.bodyMedium?.fontFamily,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      onPressed: _busy
-                          ? null
-                          : () async {
-                              if (!await directConfirm(
-                                    context,
-                                    h.isDriver
-                                        ? l.handoffConfirmDriver
-                                        : l.handoffConfirm,
-                                    l.handoffConfirmBody,
-                                    detail: _detail(l, h),
-                                  ) ||
-                                  !mounted) {
-                                return;
-                              }
-                              await _run(
-                                () => ref
-                                    .read(directPaymentsApiProvider)
-                                    .confirmHandoff(h.orderId),
-                                l.handoffDone,
-                              );
-                            },
-                      child: Text(
-                        h.isDriver ? l.handoffConfirmDriver : l.handoffConfirm,
-                        textAlign: TextAlign.center,
-                      ),
-                    ),
-                    // Only the driver can report, and only before confirming.
-                    if (h.isDriver)
-                      Align(
-                        alignment: AlignmentDirectional.centerStart,
-                        child: TextButton(
-                          onPressed: _busy ? null : () => _complain(h),
-                          child: Text(l.handoffComplain),
-                        ),
-                      ),
-                  ],
-                ],
-              ),
-            ),
-          ),
+        for (final o in rows) _card(l, o, theme, warn),
         const SizedBox(height: AppSpacing.sm),
       ],
+    );
+  }
+
+  Widget _card(
+    AppLocalizations l,
+    OpenObligation o,
+    ThemeData theme,
+    Color warn,
+  ) {
+    final actions = _actions(l, o, theme);
+    final stateText = _stateText(l, o);
+    final dueText = _dueText(l, o);
+    // Whose lateness is this, on whose screen? On the captain's card
+    // `overdue_merchant` is the shop's delay and is never painted as his
+    // failure: it gets the attention colour, not the error colour, and no
+    // bold, so the card never reads as if he did something wrong.
+    final late = widget.role == HandoffRole.merchant
+        ? o.captainIsLate || o.shopIsLate
+        : o.captainIsLate;
+    final shopDelay = widget.role == HandoffRole.captain && o.shopIsLate;
+    final counterparty = widget.role == HandoffRole.merchant
+        ? o.counterpartyName ?? l.remitCaptainFallback
+        : o.owedTo == 'platform'
+        ? l.remitOwedToPlatform
+        : o.counterpartyName;
+    return Card(
+      margin: const EdgeInsetsDirectional.only(bottom: AppSpacing.md),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppSpacing.md),
+        side: BorderSide(color: theme.colorScheme.outlineVariant),
+      ),
+      child: Padding(
+        padding: const EdgeInsetsDirectional.all(AppSpacing.lg),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              isolateLtr(o.orderRef ?? l.remitOrderFallback),
+              style: theme.textTheme.titleMedium,
+            ),
+            if (counterparty != null && counterparty.isNotEmpty)
+              Text(counterparty),
+            Text(
+              isolateLtr(
+                l.amountWithCurrency(
+                  o.amount.toStringAsFixed(2),
+                  l.currencySymbol,
+                ),
+              ),
+            ),
+            if (stateText != null)
+              Padding(
+                padding: const EdgeInsetsDirectional.only(top: AppSpacing.xs),
+                child: Text(
+                  stateText,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: o.isDisputed || shopDelay
+                        ? warn
+                        : late
+                        ? theme.colorScheme.error
+                        : null,
+                    fontWeight: late || o.isDisputed ? FontWeight.w700 : null,
+                  ),
+                ),
+              ),
+            if (dueText != null)
+              Text(
+                dueText,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: o.minutesUntilDue < 0
+                      ? shopDelay
+                            ? warn
+                            : theme.colorScheme.error
+                      : theme.textTheme.bodySmall?.color,
+                ),
+              ),
+            if (o.extensionRequestedAt != null)
+              Text(
+                widget.role == HandoffRole.merchant
+                    ? l.remitExtensionRequestedShop
+                    : l.remitExtensionRequestedCaptain,
+                style: theme.textTheme.bodySmall,
+              ),
+            if (actions.isNotEmpty) ...[
+              const SizedBox(height: AppSpacing.md),
+              ...actions,
+            ],
+          ],
+        ),
+      ),
     );
   }
 }

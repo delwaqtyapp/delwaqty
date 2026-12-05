@@ -299,6 +299,9 @@ class _MerchantWalletPageState extends ConsumerState<MerchantWalletPage> {
                   PendingHandoffsSection(
                     key: _handoffsKey,
                     merchantId: _merchantId,
+                    // 833: the shop reads its own obligations; the state, the
+                    // amount and the minutes left are the server's.
+                    role: HandoffRole.merchant,
                   ),
                   if (_accounts.isEmpty)
                     Padding(

@@ -10,6 +10,7 @@ import 'package:delwaqty/core/config/app_mode_provider.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
+import 'package:delwaqty/core/theme/app_text_styles.dart';
 import 'package:delwaqty/domain/entities/user.dart';
 import 'package:delwaqty/features/_shared/roles/my_roles.dart';
 import 'package:delwaqty/domain/usecases/profile/profile_usecases.dart';
@@ -26,6 +27,7 @@ import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/shared/widgets/app_shell.dart';
 import 'package:delwaqty/shared/widgets/design/premium_card.dart';
 import 'package:delwaqty/shared/widgets/floating_glass_buttons.dart';
+import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:delwaqty/shared/widgets/gradient_background.dart';
 
 const double _heroOverlap = 44;
@@ -464,6 +466,9 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
           icon: Icons.lock_outline_rounded,
           color: primary,
           title: l10n.privacySecurity,
+          // Direction-aware chevron: ProfileSectionTile's built-in chevron
+          // always points right, which reads as "back" in RTL.
+          trailing: const _ForwardChevron(),
           onTap: () => context.push('/settings/privacy-security'),
         ),
         if (!isProvider && !isDriver)
@@ -471,6 +476,7 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
             icon: Icons.favorite_border_rounded,
             color: primary,
             title: l10n.favorites,
+            trailing: const _ForwardChevron(),
             onTap: () => context.push('/market/favorites'),
           ),
         if (!isProvider && !isDriver)
@@ -478,6 +484,7 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
             icon: Icons.event_note_outlined,
             color: primary,
             title: l10n.myBookings,
+            trailing: const _ForwardChevron(),
             onTap: () => context.push('/home-services/my-bookings'),
           ),
         if (!isProvider && !isDriver)
@@ -485,6 +492,7 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
             icon: Icons.notifications_outlined,
             color: primary,
             title: l10n.notifications,
+            trailing: const _ForwardChevron(),
             onTap: () => context.push('/notifications'),
           ),
       ],
@@ -783,8 +791,8 @@ class _BentoActionTile extends StatelessWidget {
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 textAlign: TextAlign.center,
-                style: context.textTheme.labelMedium?.copyWith(
-                  fontSize: _QuickActionGrid._labelFont,
+                style: AppTextStyles.labelMedium.copyWith(
+                  color: cs.onSurface,
                   fontWeight: FontWeight.w700,
                   height: _QuickActionGrid._labelHeight,
                 ),
@@ -935,10 +943,30 @@ class _GuestAvatar extends StatelessWidget {
           ),
         ],
       ),
+      // Guest mode is the empty / signed-out state of this page, so it
+      // shows the real login-required genie instead of a generic icon.
+      child: const GenieArt(kind: GenieKind.loginRequired, size: 96),
+    );
+  }
+}
+
+/// Forward chevron that points the way the user reads: left in RTL
+/// (Arabic) — a right-pointing chevron reads as "back" — and right in LTR.
+/// [Icons.chevron_right_rounded] does not mirror itself, so the direction
+/// is picked from [Directionality] instead of hardcoding one side.
+/// Same size and muted colour as the chevron it replaces, so rows look
+/// unchanged apart from the direction.
+class _ForwardChevron extends StatelessWidget {
+  const _ForwardChevron();
+
+  @override
+  Widget build(BuildContext context) {
+    final isRtl = Directionality.of(context) == TextDirection.rtl;
+    return ExcludeSemantics(
       child: Icon(
-        Icons.person_outline_rounded,
-        size: 60,
-        color: AppColors.brandPurple.withValues(alpha: 0.75),
+        isRtl ? Icons.chevron_left_rounded : Icons.chevron_right_rounded,
+        size: 20,
+        color: context.colorScheme.onSurfaceVariant.withValues(alpha: 0.7),
       ),
     );
   }

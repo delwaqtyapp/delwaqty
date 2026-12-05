@@ -193,6 +193,23 @@ namespace Delwaqty.Pos.Core.Sync
         /// sync engine swaps in the server id, so a close queued offline is matched
         /// through the id map as well.
         /// </summary>
+        /// <summary>
+        /// A shift opening this till queued that the server has not acknowledged yet.
+        /// Until the push response is applied there is no local->server id for it, so
+        /// nothing in the outbox can be matched against a server shift id - and the
+        /// server's open shift may be this very shift, already closed locally.
+        /// </summary>
+        public bool HasPendingShiftOpen()
+        {
+            using (var cmd = Cmd())
+            {
+                cmd.CommandText =
+                    "SELECT COUNT(*) FROM outbox WHERE type = 'shift_open'" +
+                    " AND synced = 0 AND rejected_at IS NULL;";
+                return Convert.ToInt32(cmd.ExecuteScalar()) > 0;
+            }
+        }
+
         public bool HasCloseOpFor(string shiftId)
         {
             if (string.IsNullOrWhiteSpace(shiftId)) return false;

@@ -1102,6 +1102,15 @@ namespace Delwaqty.Pos.Wpf
                 if (_commissionMissingSales.Count > 0)
                     statusParts.Add("في " + _commissionMissingSales.Count +
                         " فاتورة اترفعت من غير عمولة مسجلة — راجعها مع الإدارة.");
+                // #729 review: while a shift opening this till queued has not been
+                // acknowledged, adoption of a server shift is refused and this shift's
+                // sales wait. A till that waits and says nothing is a cashier staring at
+                // a drawer that will not open, so the state goes on the status line.
+                var stuckOpen = _localDb.Outbox.Pending(200)
+                    .FirstOrDefault(o => o.Type == "shift_open" && o.Attempts > 0);
+                if (stuckOpen != null)
+                    statusParts.Add("فتح الوردية لم يوصل للخادم بعد (" + stuckOpen.Attempts +
+                        " محاولة) — البيع مستمر، والرفع هيكمل أول ما يتأكد");
                 if (statusParts.Count > 0)
                     StatusText.Text = string.Join("؛ ", statusParts);
                 if (flush.AdjustedTotals.Count > 0)

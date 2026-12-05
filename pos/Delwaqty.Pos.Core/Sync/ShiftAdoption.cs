@@ -24,15 +24,29 @@ namespace Delwaqty.Pos.Core.Sync
 
         /// <summary>
         /// True when the server's open shift may become this till's current shift.
-        /// Refused when the till already has a shift, when the server reports none, and
-        /// when this device has ever queued a close for that shift - queued OR already
-        /// acknowledged, because both mean the cashier closed it.
+        /// Refused when the till already has a shift, when the server reports none, when
+        /// this device has ever queued a close for that shift - queued OR already
+        /// acknowledged, because both mean the cashier closed it - and while this till
+        /// has a shift opening the server has not acknowledged yet.
+        ///
+        /// That last one is the acknowledgment window: the server commits the open and
+        /// answers with a server id, but the local->server map is written only when the
+        /// response is applied. A pull in that gap reports that very shift as open, the
+        /// close the cashier queued still carries the LOCAL id, and the close check above
+        /// matches neither arm - no payload carrying the server id, no map row. Adopting
+        /// it puts the next sale on a shift the cashier already closed and counted out.
+        /// While an opening is unacknowledged this till's own identity is unknown, so no
+        /// server shift can be judged safe to take.
         /// </summary>
         public static bool ShouldAdopt(string serverOpenShiftId, string currentShiftId, OutboxStore outbox)
         {
             if (string.IsNullOrEmpty(serverOpenShiftId)) return false;
             if (!string.IsNullOrEmpty(currentShiftId)) return false;
-            if (outbox != null && outbox.HasCloseOpFor(serverOpenShiftId)) return false;
+            if (outbox != null)
+            {
+                if (outbox.HasPendingShiftOpen()) return false;
+                if (outbox.HasCloseOpFor(serverOpenShiftId)) return false;
+            }
             return true;
         }
     }

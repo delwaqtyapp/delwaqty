@@ -158,6 +158,22 @@ jobs:
       - uses: gitleaks/gitleaks-action@v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  rollback-preflight:
+    name: Rollback preflight
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      # The checks enumerate every rollback blob in every ref, because a
+      # master-only scan misses rollbacks that live only on branches - which is
+      # how 803's broken rollback stayed invisible. Fetch the branches too.
+      - name: Fetch all refs
+        run: git fetch --all --prune --quiet
+      - name: Every rollback must be runnable by the applier
+        run: python3 tool/check_rollback_preflight.py
+
   pgtap-rls:
     name: pgTAP RLS negative tests
     needs: changes

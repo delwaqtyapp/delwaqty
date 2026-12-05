@@ -45,6 +45,14 @@ update public.users set role='merchant', user_type='merchant', verification_stat
 where id in (select m from zz_ctx union select m2 from zz_ctx);
 update public.users set role='driver', user_type='driver', verification_status='approved'
 where id = (select u1 from zz_ctx);
+-- 788: a delivery order needs a reachable recipient; distinct synthetic numbers.
+update public.users u set full_name='zz395 customer', phone=v.phone
+  from (select id, '+2013950' || lpad((row_number() over (order by id))::text,5,'0') as phone
+          from public.users
+         where id in (select c1 from zz_ctx union select c2 from zz_ctx union select c3 from zz_ctx
+                      union select c4 from zz_ctx union select c5 from zz_ctx union select c6 from zz_ctx
+                      union select c7 from zz_ctx union select c8 from zz_ctx union select c9 from zz_ctx)) v
+ where u.id=v.id;
 
 insert into public.merchants(id,owner_user_id,name,status,is_open,latitude,longitude,delivery_fee,type)
 select store,m,'zz-credit-store','active',true,30,31,15,'restaurant' from zz_ctx;

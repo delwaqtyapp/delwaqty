@@ -23,6 +23,8 @@ DECLARE
   m_zone uuid := gen_random_uuid();
   m_closed uuid := gen_random_uuid();
   m_nopin  uuid := gen_random_uuid();
+  m_tie1 uuid := gen_random_uuid();
+  m_tie2 uuid := gen_random_uuid();
   v_rows record;
   v_ids  uuid[];
   v_cats text[];
@@ -43,7 +45,12 @@ BEGIN
     (m_far,    own_u, 'zz789 far',      'active', true,  lat + 0.400, lng, 5.0),
     (m_zone,   own_u, 'zz789 zone',     'active', true,  lat + 0.400, lng, 2.0),
     (m_closed, own_u, 'zz789 closed',   'active', false, lat + 0.001, lng, 5.0),
-    (m_nopin,  own_u, 'zz789 no pin',   'active', true,  NULL,        NULL, 5.0);
+    (m_nopin,  own_u, 'zz789 no pin',   'active', true,  NULL,        NULL, 5.0,
+
+    -- 1.000 km and 1.004 km from the customer: both display 1.0 km, and the
+    -- nearer one must still sort first even though it is rated far worse.
+    (m_tie1,   own_u, 'zz789 tie near', 'active', true,  lat + 0.008993, lng, 1.0),
+    (m_tie2,   own_u, 'zz789 tie far',  'active', true,  lat + 0.009029, lng, 5.0);
 
   -- the far shop that declares a 50 km reach is inside the customer's area
   INSERT INTO public.delivery_zones(merchant_id,name,radius_km,is_active)
@@ -90,6 +97,18 @@ BEGIN
     FROM public.nearby_merchants(lat, lng, 20) x WHERE x.id = m_near;
   ASSERT v_km IS NOT NULL AND v_km > 0.4 AND v_km < 0.7,
     format('789: the near shop distance is %s km, expected about 0.55', coalesce(v_km::text,'<null>'));
+  ASSERT v_km = round(v_km, 2),
+    format('789: the returned distance %s is not rounded to two decimals', v_km::text);
+
+  -- 789: rounding is for display only. Two shops 4 m apart both show 1.0 km;
+  -- ordering on the rounded value would let the better-rated farther shop win.
+  ASSERT array_position(v_ids, m_tie1) < array_position(v_ids, m_tie2),
+    '789: two shops with the same rounded distance sorted by rating instead of by distance';
+  ASSERT NOT EXISTS (
+    SELECT 1 FROM pg_proc p, unnest(p.proargnames) n
+     WHERE p.oid = 'public.nearby_merchants(numeric,numeric,integer)'::regprocedure
+       AND n = 'reach_km'),
+    '789: the anonymous list publishes a private reach setting';
 
   -- the categories the shop sells, without the unavailable product
   SELECT x.categories INTO v_cats

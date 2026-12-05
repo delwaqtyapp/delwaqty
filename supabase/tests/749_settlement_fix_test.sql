@@ -3513,6 +3513,7 @@ VALUES (o,c,m1,d1,'delivered','pending','cash',400,15,415);
 INSERT INTO public.driver_obligations(driver_id,order_id,merchant_id,kind,amount,owed_to,due_at)
 VALUES (d1,o,m1,'goods',400,'merchant',now()+interval '2 hours');
 -- fully committed: balance == reserved, so free cover is exactly 0
+SELECT balance, reserved INTO v_bal, v_num FROM public.driver_insurance_accounts WHERE driver_id = d1;
 UPDATE public.driver_insurance_accounts
    SET reserved = balance, updated_at = now() WHERE driver_id = d1;
 IF public._driver_insurance_consume(d1,o,100) <> 0 THEN
@@ -3542,6 +3543,11 @@ END IF;
 -- returning 0 is what makes all four callers price the shortfall as
 -- requested-minus-returned, i.e. the merchant bears all 100 (the caller-side
 -- arithmetic itself is proven by §4n v12's merchant_borne_excess row).
+-- RESTORE d1: this case left him fully committed on purpose, and the sections
+-- after this one need cover he can spend (§4p's settlement request asks for
+-- available insurance). A case that changes an account has to put it back.
+UPDATE public.driver_insurance_accounts
+   SET balance = v_bal, reserved = v_num, updated_at = now() WHERE driver_id = d1;
 DELETE FROM public.driver_obligations WHERE order_id=o;
 DELETE FROM public.orders WHERE id=o;
 

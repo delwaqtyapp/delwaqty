@@ -64,6 +64,7 @@ BEGIN
 
   ASSERT md5((SELECT prosrc FROM pg_proc WHERE oid = to_regprocedure('public.cashier_sync_pull(uuid,timestamptz)')))
          = '7a4d017ea0b277bd78b5d700a4310e70', '858 G: body drifted from the pinned 858 body';
+  ASSERT false, 'NEGATIVE CONTROL: this file ran (ci throwaway branch, do not merge)';
 END
 $$;
 

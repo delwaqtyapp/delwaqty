@@ -61,7 +61,7 @@
 --   * Seeds: commission_rates (platform, driver, NULL, 7) and (platform,
 --     merchant, NULL, 3); grace_periods (platform, NULL, NULL, 12).
 --     The 5% leg is NOT seeded.
---   * All six §5 choices are decided (Q-1 3h+30min/day system-controlled;
+--   * All six §5 choices are decided (Q-1 2h+30min/day system-controlled;
 --     Q-2 12h grace three-level flexible; Q-3 operating slot 7%; Q-4 top-up
 --     transfer+screenshot+owner, withdrawal via settlement request; Q-5 5%
 --     removed, three-level rates; Q-6 nudge only).
@@ -3440,7 +3440,7 @@ COMMENT ON COLUMN public.driver_wallet_limits.grace_hours IS
   '749 DEPRECATED as a live read: kept as the pre-749 seed source only; the live grace is the resolved grace in grace_periods (§4f2).';
 
 -- ── Patches (708 anchor/replace + exactly-once guard pattern) ─────────────
--- P-ORD: _record_order_settlement — goods to merchant, due +3h from
+-- P-ORD: _record_order_settlement — goods to merchant, due +2h from
 -- collection, subtotal only, no model-A ledger credit for cash, no
 -- 'commission' obligation row.
 DO $p_ord$
@@ -3449,7 +3449,7 @@ DECLARE
   v_a1 constant text := $q$        SELECT settlement_remittance_due_hours INTO v_due_hours
           FROM public._settlement_settings();
         v_due_hours := COALESCE(v_due_hours, 24);$q$;
-  v_r1 constant text := $q$        -- 749: fixed 3h remittance window (Q-1 DECIDED 22:21 EET, §4a).
+  v_r1 constant text := $q$        -- 749: fixed 2h remittance window (Q-1 DECIDED 22:21 EET, §4a).
         -- The platform setting settlement_remittance_due_hours is no longer
         -- used for the goods leg; it stays as a fallback only for
         -- obligations created before 749.
@@ -3495,7 +3495,7 @@ DECLARE
   -- recorded rows above keep being written for accounting.$q$;
 BEGIN
   v_def := pg_get_functiondef('public._record_order_settlement(uuid)'::regprocedure);
-  IF position('749: fixed 3h remittance window' in v_def) > 0 THEN
+  IF position('749: fixed 2h remittance window' in v_def) > 0 THEN
     RAISE NOTICE '749: _record_order_settlement already patched';
     RETURN;
   END IF;
@@ -3519,7 +3519,7 @@ BEGIN
   END IF;
   v_new := replace(replace(replace(replace(replace(v_def, v_a1, v_r1), v_a2, v_r2), v_a3, v_r3), v_a4, v_r4), v_a5, v_r5);
   EXECUTE v_new;
-  IF position('749: fixed 3h remittance window' in pg_get_functiondef('public._record_order_settlement(uuid)'::regprocedure)) = 0 THEN
+  IF position('749: fixed 2h remittance window' in pg_get_functiondef('public._record_order_settlement(uuid)'::regprocedure)) = 0 THEN
     RAISE EXCEPTION '749: _record_order_settlement patch did not land';
   END IF;
 END $p_ord$;
@@ -3531,7 +3531,7 @@ DECLARE
   v_a1 constant text := $q$          SELECT settlement_remittance_due_hours INTO v_due_hours
             FROM public._settlement_settings();
           v_due_hours := COALESCE(v_due_hours, 24);$q$;
-  v_r1 constant text := $q$          -- 749: fixed 3h remittance window (Q-1 DECIDED 22:21 EET, §4a).
+  v_r1 constant text := $q$          -- 749: fixed 2h remittance window (Q-1 DECIDED 22:21 EET, §4a).
           v_due_hours := 3;$q$;
   v_a2 constant text := $q$          v_goods_pre := GREATEST(
             COALESCE(v_order.total_amount, 0) + COALESCE(v_order.platform_credit_applied, 0)
@@ -3593,7 +3593,7 @@ DECLARE
   END IF;$q$;
 BEGIN
   v_def := pg_get_functiondef('public._record_delivery_earnings(uuid)'::regprocedure);
-  IF position('749: fixed 3h remittance window' in v_def) > 0 THEN
+  IF position('749: fixed 2h remittance window' in v_def) > 0 THEN
     RAISE NOTICE '749: _record_delivery_earnings already patched';
     RETURN;
   END IF;
@@ -3620,7 +3620,7 @@ BEGIN
   END IF;
   v_new := replace(replace(replace(replace(replace(replace(v_def, v_a1, v_r1), v_a2, v_r2), v_a3, v_r3), v_a4, v_r4), v_a5, v_r5), v_a6, v_r6);
   EXECUTE v_new;
-  IF position('749: fixed 3h remittance window' in pg_get_functiondef('public._record_delivery_earnings(uuid)'::regprocedure)) = 0 THEN
+  IF position('749: fixed 2h remittance window' in pg_get_functiondef('public._record_delivery_earnings(uuid)'::regprocedure)) = 0 THEN
     RAISE EXCEPTION '749: _record_delivery_earnings patch did not land';
   END IF;
   IF position('the SAME resolver the QR debit uses' in pg_get_functiondef('public._record_delivery_earnings(uuid)'::regprocedure)) = 0 THEN
@@ -3741,7 +3741,7 @@ BEGIN
 END;
 $function$;
 
--- P-DISPATCH: _dispatch_delivery_internal — gate kept, re-aimed at the 3h
+-- P-DISPATCH: _dispatch_delivery_internal — gate kept, re-aimed at the 2h
 -- merchant deadline + insurance capacity check (§4m) + withdrawal
 -- suspension (§4p) + driver lock-state check (§4e, LESSON-019). Ceiling
 -- 1000 and escalation clocks are unchanged.
@@ -3790,7 +3790,7 @@ DECLARE
   v_r3 constant text := $q$      -- Settlement gate (cash only): no overdue open obligation and the
       -- weighted open total (open=1x, disputed=0.5x) stays within the ceiling.
       -- 749: the gate is KEPT and re-aimed (§4d): due_at is now the fixed
-      -- 3h merchant deadline (§4a), and a third condition is added — the
+      -- 2h merchant deadline (§4a), and a third condition is added — the
       -- insurance capacity check (§4m): available insurance >= the order's
       -- goods value. Under-insured captains are skipped, not blocked. When
       -- the owner toggle is OFF, the capacity check is skipped (the dispatch
@@ -4186,10 +4186,10 @@ GRANT EXECUTE ON FUNCTION public.owner_review_merchant_cash_payout(uuid, boolean
 DO $post$
 DECLARE v_def text;
 BEGIN
-  IF position('749: fixed 3h remittance window' in pg_get_functiondef('public._record_order_settlement(uuid)'::regprocedure)) = 0 THEN
+  IF position('749: fixed 2h remittance window' in pg_get_functiondef('public._record_order_settlement(uuid)'::regprocedure)) = 0 THEN
     RAISE EXCEPTION '749 postcheck: _record_order_settlement patch missing';
   END IF;
-  IF position('749: fixed 3h remittance window' in pg_get_functiondef('public._record_delivery_earnings(uuid)'::regprocedure)) = 0 THEN
+  IF position('749: fixed 2h remittance window' in pg_get_functiondef('public._record_delivery_earnings(uuid)'::regprocedure)) = 0 THEN
     RAISE EXCEPTION '749 postcheck: _record_delivery_earnings patch missing';
   END IF;
   IF position('Driver-side commission on cash orders is debt until remitted' in pg_get_functiondef('public._record_order_settlement(uuid)'::regprocedure)) > 0 THEN

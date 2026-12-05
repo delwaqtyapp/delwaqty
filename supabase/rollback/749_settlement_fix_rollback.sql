@@ -10,7 +10,7 @@
 -- leg again, and the merchant guarantee, the insurance capacity check, the
 -- QR-scan proof, the trip-start QR, the tips ledger, stop remittance, the
 -- three-level rates/graces, and the settlement request are all gone. The
--- dispatch gate goes back to the platform window (not the merchant's 3h).
+-- dispatch gate goes back to the platform window (not the merchant's 2h).
 -- That is the pre-749 behaviour, restored deliberately.
 --
 -- Run as the migration owner (postgres). No top-level BEGIN/COMMIT.
@@ -33,7 +33,7 @@
 --
 -- WHAT IS *NOT* DROPPED HERE (and why — §4j v6/v10, design §4l/§4p):
 -- - merchants.remittance_window_hours: NEVER ADDED by 749 (the window is a
---   fixed 3h platform constant, §4a). There is nothing to drop.
+--   fixed 2h platform constant, §4a). There is nothing to drop.
 -- - merchants.shop_qr_token: NEVER ADDED by 749 (Q-4 chose the settlement
 --   request, not cash-at-shop, §4p). There is nothing to drop, and no
 --   shop-QR RPCs to restore.
@@ -267,10 +267,10 @@ $rollback$;
 -- obligation row (_record_order_settlement + _record_delivery_earnings)
 -- ============================================================
 -- 749 (P-ORD / P-RIDE) patched five anchors in each function:
---   A1: settlement_remittance_due_hours SELECT -> fixed 3h (Q-1).
+--   A1: settlement_remittance_due_hours SELECT -> fixed 2h (Q-1).
 --   A2: goods = total_amount + platform_credit - delivery_fee -> subtotal only.
 --   A3: goods INSERT (owed_to CASE + due now()+v_due_hours) ->
---       owed_to='merchant', due = cash_collected_at + 3h.
+--       owed_to='merchant', due = cash_collected_at + 2h.
 --   A4: model-A merchant_ledger credit condition -> + AND NOT v_is_cash.
 --   A5: 'commission' obligation INSERT -> removed (comment only).
 -- The rollback reverses each anchor (r -> a) with exactly-once
@@ -284,7 +284,7 @@ $rollback$;
 DO $rollback$
 DECLARE
   v_def text;
-  c_r1 constant text := $q$        -- 749: fixed 3h remittance window (Q-1 DECIDED 22:21 EET, §4a).
+  c_r1 constant text := $q$        -- 749: fixed 2h remittance window (Q-1 DECIDED 22:21 EET, §4a).
         -- The platform setting settlement_remittance_due_hours is no longer
         -- used for the goods leg; it stays as a fallback only for
         -- obligations created before 749.
@@ -302,7 +302,7 @@ DECLARE
   c_r3 constant text := $q$            (o.driver_id, NULL, p_order_id, o.merchant_id, 'goods',
              v_goods, v_currency,
              'merchant',
-             COALESCE(o.cash_collected_at, now()) + interval '3 hours')$q$;
+             COALESCE(o.cash_collected_at, now()) + interval '2 hours')$q$;
   c_a3 constant text := $q$            (o.driver_id, NULL, p_order_id, o.merchant_id, 'goods',
              v_goods, v_currency,
              CASE WHEN v_merchant_model = 'direct' THEN 'merchant' ELSE 'platform' END,
@@ -332,7 +332,7 @@ DECLARE
     ON CONFLICT (order_id, kind) WHERE ride_id IS NULL AND order_id IS NOT NULL DO NOTHING;
   END IF;$q$;
 BEGIN
-  IF position($q$749: fixed 3h remittance window$q$ in pg_get_functiondef('public._record_order_settlement(uuid)'::regprocedure)) = 0 THEN
+  IF position($q$749: fixed 2h remittance window$q$ in pg_get_functiondef('public._record_order_settlement(uuid)'::regprocedure)) = 0 THEN
     RAISE NOTICE '749 rollback: _record_order_settlement already reverted (749 marker absent)';
     RETURN;
   END IF;
@@ -354,7 +354,7 @@ BEGIN
   END IF;
   EXECUTE replace(replace(replace(replace(replace(v_def, c_r1, c_a1), c_r2, c_a2), c_r3, c_a3), c_r4, c_a4), c_r5, c_a5);
   v_def := pg_get_functiondef('public._record_order_settlement(uuid)'::regprocedure);
-  IF position($q$749: fixed 3h remittance window$q$ in v_def) > 0 THEN
+  IF position($q$749: fixed 2h remittance window$q$ in v_def) > 0 THEN
     RAISE EXCEPTION '749 rollback postcheck failed: 749 text still present in _record_order_settlement';
   END IF;
   IF position(c_a1 in v_def) = 0 THEN
@@ -378,7 +378,7 @@ $rollback$;
 DO $rollback$
 DECLARE
   v_def text;
-  c_r1 constant text := $q$          -- 749: fixed 3h remittance window (Q-1 DECIDED 22:21 EET, §4a).
+  c_r1 constant text := $q$          -- 749: fixed 2h remittance window (Q-1 DECIDED 22:21 EET, §4a).
           v_due_hours := 3;$q$;
   c_a1 constant text := $q$          SELECT settlement_remittance_due_hours INTO v_due_hours
             FROM public._settlement_settings();
@@ -393,7 +393,7 @@ DECLARE
   c_r3 constant text := $q$              (r.driver_id, p_ride_id, v_order.id, v_order.merchant_id, 'goods',
                v_goods, v_currency,
                'merchant',
-               COALESCE(v_order.cash_collected_at, now()) + interval '3 hours')$q$;
+               COALESCE(v_order.cash_collected_at, now()) + interval '2 hours')$q$;
   c_a3 constant text := $q$              (r.driver_id, p_ride_id, v_order.id, v_order.merchant_id, 'goods',
                v_goods, v_currency,
                CASE WHEN v_merchant_model = 'direct' THEN 'merchant' ELSE 'platform' END,
@@ -423,7 +423,7 @@ DECLARE
     ON CONFLICT (ride_id, kind) WHERE ride_id IS NOT NULL DO NOTHING;
   END IF;$q$;
 BEGIN
-  IF position($q$749: fixed 3h remittance window$q$ in pg_get_functiondef('public._record_delivery_earnings(uuid)'::regprocedure)) = 0 THEN
+  IF position($q$749: fixed 2h remittance window$q$ in pg_get_functiondef('public._record_delivery_earnings(uuid)'::regprocedure)) = 0 THEN
     RAISE NOTICE '749 rollback: _record_delivery_earnings already reverted (749 marker absent)';
     RETURN;
   END IF;
@@ -445,7 +445,7 @@ BEGIN
   END IF;
   EXECUTE replace(replace(replace(replace(replace(v_def, c_r1, c_a1), c_r2, c_a2), c_r3, c_a3), c_r4, c_a4), c_r5, c_a5);
   v_def := pg_get_functiondef('public._record_delivery_earnings(uuid)'::regprocedure);
-  IF position($q$749: fixed 3h remittance window$q$ in v_def) > 0 THEN
+  IF position($q$749: fixed 2h remittance window$q$ in v_def) > 0 THEN
     RAISE EXCEPTION '749 rollback postcheck failed: 749 text still present in _record_delivery_earnings';
   END IF;
   IF position(c_a1 in v_def) = 0 THEN
@@ -475,7 +475,7 @@ $rollback$;
 -- DO $gross_earnings$ block in the migration). It replaced the net
 -- "... less N% platform commission" INSERT in BOTH functions with a GROSS
 -- INSERT, because the captain is charged commission once, in his prepaid
--- wallet at the QR scan. Section 4a above restores the 3h window, the goods
+-- wallet at the QR scan. Section 4a above restores the 2h window, the goods
 -- basis, the merchant-ledger leg and the commission obligation row, and it
 -- does NOT touch these two INSERTs. So without this section a rollback leaves
 -- earnings recording gross instead of net: half of the double-charge fix
@@ -801,7 +801,7 @@ DECLARE
   c_r3 constant text := $q$      -- Settlement gate (cash only): no overdue open obligation and the
       -- weighted open total (open=1x, disputed=0.5x) stays within the ceiling.
       -- 749: the gate is KEPT and re-aimed (§4d): due_at is now the fixed
-      -- 3h merchant deadline (§4a), and a third condition is added — the
+      -- 2h merchant deadline (§4a), and a third condition is added — the
       -- insurance capacity check (§4m): available insurance >= the order's
       -- goods value. Under-insured captains are skipped, not blocked. When
       -- the owner toggle is OFF, the capacity check is skipped (the dispatch

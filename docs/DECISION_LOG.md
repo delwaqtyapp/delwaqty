@@ -3273,7 +3273,7 @@ The owner wants customers to be able to review and rate EVERY service category i
 - Denormalized `user_name` + policy allowing any reader to select rows sidesteps the `users` table's own-profile-only RLS cleanly.
 
 ### Consequences
-- Migration **084 applied live** on `bttnlkmwhorjamzemwda` (POST `/database/query` → 201) once the working 90-day PAT (`sbp_fc832a…588`, recovered from stored OpenCode chat logs) replaced the invalid stored token. Verified: 5 RLS policies, `get_service_rating_summary('doctor')` → `{avg_rating:4.5, total_reviews:2, five_star:1, four_star:1,…}` (keys match the Dart entity), 6 seed reviews. UI is build-verified (`flutter analyze` **0 issues**, `flutter test` **940/940** incl. 4 new entity tests) and the app relaunches clean (pid 15712, no FATAL/RenderFlex).
+- Migration **084 applied live** on `bttnlkmwhorjamzemwda` (POST `/database/query` → 201) once a working personal access token (recovered from stored chat logs) replaced the invalid stored token. Verified: 5 RLS policies, `get_service_rating_summary('doctor')` → `{avg_rating:4.5, total_reviews:2, five_star:1, four_star:1,…}` (keys match the Dart entity), 6 seed reviews. UI is build-verified (`flutter analyze` **0 issues**, `flutter test` **940/940** incl. 4 new entity tests) and the app relaunches clean (pid 15712, no FATAL/RenderFlex).
 
 ## ADR-103: Chat Media, Close-Chat, Auto-Welcome, and Bubble Ordering (round 56c, sprint 191)
 

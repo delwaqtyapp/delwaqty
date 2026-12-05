@@ -2,8 +2,12 @@ name: CI/CD
 on:
   push:
     branches: [master]
+  # Every pull request runs, whatever it targets. With `branches: [master]` a
+  # stacked PR (a branch based on another PR's branch) got no CI at all, and its
+  # check list looked green because it was empty: #636 sat CI-less that way for
+  # its whole life. The `changes` job below still gates the expensive jobs, so a
+  # PR that touches nothing heavy stays cheap.
   pull_request:
-    branches: [master]
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   # PRs cancel their own earlier heads; a master push must never be cancelled by
@@ -87,6 +91,9 @@ jobs:
         run: |
           python3 tool/check_rollback_sql.py --self-test
           python3 tool/check_rollback_sql.py
+          # Parsing is not completeness: 749's rollback parsed fine and still
+          # left a cron job and a trigger pointing at dropped functions.
+          python3 tool/check_rollback_coverage.py
   test:
     name: Test
     runs-on: ubuntu-latest
@@ -324,7 +331,8 @@ jobs:
           -f supabase/tests/681_chat_support_reopen_guard_test.sql
           -f supabase/tests/704_product_selling_units_test.sql
           -f supabase/tests/744_admin_appointment_grants_test.sql
-          -f supabase/tests/757_products_pin_repin_test.sql 2>&1 | tee "$RUNNER_TEMP/pgtap.log"
+          -f supabase/tests/757_products_pin_repin_test.sql
+          -f supabase/tests/777_statement_paging_test.sql 2>&1 | tee "$RUNNER_TEMP/pgtap.log"
         shell: bash
       - name: Fail on any pgTAP "not ok"
         run: |

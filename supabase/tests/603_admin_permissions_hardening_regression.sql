@@ -140,7 +140,7 @@ BEGIN
 
   -- ===================== C. H6: promote is region-scoped =====================
   PERFORM pg_temp.as_user(o);
-  PERFORM public.admin_promote_and_configure_member(a5, 'admin', r1, ARRAY['ORDER_VIEW']);
+  PERFORM public.admin_promote_and_configure_member(a5, 'admin', r1, ARRAY['ORDER_VIEW'], 'descendants');
   SELECT count(*) INTO n FROM public.admin_permission_grants
     WHERE admin_id = a5 AND permission = 'ORDER_VIEW' AND region_id = r1;
   IF n <> 1 THEN RAISE EXCEPTION '603 H6: promote must write the grant in r1, got %', n; END IF;
@@ -150,7 +150,7 @@ BEGIN
   -- seed a second-region grant, then promote in r1 with a different list:
   -- the r2 row must survive the replace, the r1 row outside the list goes.
   PERFORM public.grant_admin_permission(a5, 'ORDER_VIEW', r2);
-  PERFORM public.admin_promote_and_configure_member(a5, 'admin', r1, ARRAY['MEMBER_VIEW']);
+  PERFORM public.admin_promote_and_configure_member(a5, 'admin', r1, ARRAY['MEMBER_VIEW'], 'descendants');
   SELECT count(*) INTO n FROM public.admin_permission_grants
     WHERE admin_id = a5 AND permission = 'ORDER_VIEW' AND region_id = r2;
   IF n <> 1 THEN RAISE EXCEPTION '603 H6: promote in r1 must not wipe the r2 grant'; END IF;

@@ -1,3 +1,4 @@
+import 'package:delwaqty/features/admin_management/presentation/widgets/admin_scope_dialog.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart'
     show ContextExtensions, TrackedSnackBar;
 import 'package:delwaqty/core/theme/app_colors.dart';
@@ -3135,6 +3136,9 @@ class MemberAdminRoleAndPermissionsSectionState
       selectedRegionId: currentRegionId,
     );
     if (region == null || !mounted) return;
+    // No default: say how far this reach goes before anything is written.
+    final confirmed = await askAdminScope(context, region: region);
+    if (confirmed == null || !mounted) return;
 
     final basic = widget.profile['basic'] as Map<String, dynamic>? ?? {};
     final email = (basic['email'] as String?)?.trim() ?? '';
@@ -3149,8 +3153,8 @@ class MemberAdminRoleAndPermissionsSectionState
           'assign_admin_region',
           params: {
             'p_admin_id': widget.memberId,
-            'p_region_id': region.id,
-            'p_scope': 'descendants',
+            'p_region_id': confirmed.regionId,
+            'p_scope': confirmed.scope,
           },
         );
       } on PostgrestException {
@@ -3158,8 +3162,8 @@ class MemberAdminRoleAndPermissionsSectionState
           'admin_assign_region_by_id',
           params: {
             'p_email': identifier,
-            'p_region_id': region.id,
-            'p_scope': 'descendants',
+            'p_region_id': confirmed.regionId,
+            'p_scope': confirmed.scope,
           },
         );
       }

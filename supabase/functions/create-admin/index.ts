@@ -85,11 +85,24 @@ Deno.serve(async (req) => {
   const fullName = (body?.full_name as string | undefined)?.trim();
   const supervisorId = (body?.supervisor_id as string | undefined) ?? null;
   const regionId = (body?.region_id as string | undefined) ?? null;
-  const scope = (body?.scope as string | undefined) || "descendants";
+  // No default scope: a region is assigned only with an explicit reach.
+  // (A missing scope used to become 'descendants', which on a root region
+  // is country level.)
+  const scope = (body?.scope as string | undefined) ?? null;
 
   if (!email || !password || !fullName) {
     return json(
       { error: "email, password and full_name are required" },
+      400,
+    );
+  }
+  if (regionId && scope !== "self" && scope !== "descendants") {
+    // Refuse before the Auth identity exists, so nothing needs rolling back.
+    return json(
+      {
+        error:
+          "scope is required with region_id: 'self' (one region) or 'descendants' (that region and everything below it)",
+      },
       400,
     );
   }

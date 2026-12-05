@@ -13,6 +13,8 @@ class _Pg implements Exception {
 
 void main() {
   final cases = <String, String Function(AppLocalizations)>{
+    'SCOPE_REQUIRED: say how far this assignment reaches': (l) =>
+        l.adminScopeRequiredError,
     'A region is required': (l) => l.permNeedAreaFirst,
     'Nothing to revoke in your scope': (l) => l.permNothingToRevoke,
     'You do not hold this permission': (l) => l.permNotHeld,

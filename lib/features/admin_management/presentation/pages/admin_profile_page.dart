@@ -7,7 +7,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:delwaqty/features/_shared/regions/domain/entities/region.dart';
 import 'package:delwaqty/features/_shared/regions/presentation/widgets/region_picker_sheet.dart';
+import 'package:delwaqty/features/admin_management/presentation/widgets/admin_scope_dialog.dart';
 import 'package:delwaqty/features/admin/financial/presentation/providers/admin_financial_providers.dart'
     show adminIsOwnerProvider, adminOwnerCheckFailedProvider;
 import 'package:delwaqty/l10n/app_localizations.dart';
@@ -712,7 +714,7 @@ class _AdminProfilePageState extends ConsumerState<AdminManagementProfilePage> {
     if (reason == null) return;
     String? regionId;
     String? regionName;
-    String scope = 'descendants';
+    Region? pickedRegion;
     if (!context.mounted) return;
     final picked = await showDialog<String>(
       context: context,
@@ -736,24 +738,10 @@ class _AdminProfilePageState extends ConsumerState<AdminManagementProfilePage> {
                     setSt(() {
                       regionId = selected.id;
                       regionName = selected.displayName(lang);
+                      pickedRegion = selected;
                     });
                   }
                 },
-              ),
-              const SizedBox(height: 12),
-              SegmentedButton<String>(
-                segments: [
-                  ButtonSegment(
-                    value: 'descendants',
-                    label: Text(loc.adminMgmtScopeDescendants),
-                  ),
-                  ButtonSegment(
-                    value: 'self',
-                    label: Text(loc.adminMgmtScopeSelf),
-                  ),
-                ],
-                selected: {scope},
-                onSelectionChanged: (v) => setSt(() => scope = v.first),
               ),
             ],
           ),
@@ -772,15 +760,20 @@ class _AdminProfilePageState extends ConsumerState<AdminManagementProfilePage> {
         ),
       ),
     );
-    if (picked == null) return;
+    if (picked == null || pickedRegion == null) return;
+    if (!context.mounted) return;
+    // No default: the admin granting access states the reach, and is told
+    // plainly when that reach is every region.
+    final confirmed = await askAdminScope(context, region: pickedRegion!);
+    if (confirmed == null) return;
     await _runWithSnack(
       () => ref
           .read(adminActionProvider.notifier)
           .assignRegion(
             id: account.id,
             adminId: account.id,
-            regionId: picked,
-            scope: scope,
+            regionId: confirmed.regionId,
+            scope: confirmed.scope,
           ),
       loc.adminMgmtRegionUpdated,
     );

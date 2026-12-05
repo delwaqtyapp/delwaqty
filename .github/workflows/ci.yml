@@ -244,6 +244,7 @@ jobs:
             supabase/tests/603_admin_permissions_hardening_regression.sql
             supabase/tests/648_admin_permission_region_and_owner_set_test.sql
             supabase/tests/649_admin_create_requires_grant_test.sql
+            supabase/tests/846_admin_scope_param_required_test.sql
             supabase/tests/651_default_admin_permissions_single_source_test.sql
             supabase/tests/652_thread_region_into_permission_checks_test.sql
             supabase/tests/653_deliveries_view_recipient_phone_identity_mask_test.sql

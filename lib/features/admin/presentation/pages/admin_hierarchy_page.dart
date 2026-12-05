@@ -7,6 +7,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/features/admin/financial/presentation/providers/admin_financial_providers.dart';
 import 'package:delwaqty/features/_shared/regions/presentation/widgets/region_picker_sheet.dart';
+import 'package:delwaqty/features/admin_management/presentation/widgets/admin_scope_dialog.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/core/constants/app_constants.dart';
 import 'package:delwaqty/features/admin/domain/entities/admin_models.dart';
@@ -500,28 +501,63 @@ class _AdminHierarchyPageState extends ConsumerState<AdminHierarchyPage> {
       final identifier = (result['email'] as String?)?.trim() ?? '';
       if (identifier.isEmpty) return;
 
+      // Everything the request carries is read once, here. The scope is
+      // collected BEFORE the first mutation (assign_admin_role), so a refusal
+      // or a backed-out dialog leaves the member untouched instead of
+      // promoted without the region. No default scope.
+      final role = result['role'];
+      final regionName = result['region_name'] as String?;
+      var regionId = result['region_id'] as String?;
+      if (regionId != null && regionId.isEmpty) regionId = null;
+      String? scope;
+      if (regionId != null) {
+        if (!mounted) return;
+        final confirmed = await askAdminScopeForRegionId(
+          context,
+          ref,
+          regionId: regionId,
+        );
+        if (confirmed == null || !mounted) return;
+        regionId = confirmed.regionId;
+        scope = confirmed.scope;
+      }
+
+      var roleAssigned = false;
       try {
         final client = Supabase.instance.client;
         await client.rpc(
           'assign_admin_role',
-          params: {'p_email': identifier, 'p_role': result['role']},
+          params: {'p_email': identifier, 'p_role': role},
         );
+        roleAssigned = true;
 
-        final regionId = result['region_id'] as String?;
-        final regionName = result['region_name'] as String?;
-        if (regionId != null && regionId.isNotEmpty) {
+        if (regionId != null) {
           try {
             await client.rpc(
               'admin_assign_region_by_id',
-              params: {'p_email': identifier, 'p_region_id': regionId},
+              params: {
+                'p_email': identifier,
+                'p_region_id': regionId,
+                'p_scope': scope,
+              },
             );
-          } on PostgrestException {
-            if (regionName != null && regionName.isNotEmpty) {
-              await client.rpc(
-                'assign_admin_region',
-                params: {'p_email': identifier, 'p_region': regionName},
-              );
+          } on PostgrestException catch (e) {
+            // Fall back only when the by-id function does not exist. Any other
+            // refusal (SCOPE_REQUIRED, permission) must reach the admin, not
+            // be retried through a different door.
+            if (e.code != 'PGRST202' ||
+                regionName == null ||
+                regionName.isEmpty) {
+              rethrow;
             }
+            await client.rpc(
+              'assign_admin_region',
+              params: {
+                'p_email': identifier,
+                'p_region': regionName,
+                'p_scope': scope,
+              },
+            );
           }
         }
 
@@ -531,7 +567,27 @@ class _AdminHierarchyPageState extends ConsumerState<AdminHierarchyPage> {
           unawaited(_loadData());
         }
       } catch (e) {
-        if (mounted) {
+        if (mounted && roleAssigned && regionId != null) {
+          // Half-state, said out loud: the role call went through and the
+          // region call did not. Never a generic error, and the admin can
+          // clear it right here.
+          unawaited(_loadData());
+          ScaffoldMessenger.of(context).showTrackedSnackBar(
+            SnackBar(
+              duration: const Duration(seconds: 30),
+              content: Text(
+                '${l10n.adminPromotedRegionNotSet}\n${adminActionErrorText(context, e)}',
+              ),
+              action: SnackBarAction(
+                label: l10n.adminPromotedSetRegionAction,
+                onPressed: () => _showAssignRegionDialog({
+                  'email': identifier,
+                  'region_id': null,
+                }, l10n),
+              ),
+            ),
+          );
+        } else if (mounted) {
           ScaffoldMessenger.of(context).showTrackedSnackBar(
             SnackBar(content: Text(adminActionErrorText(context, e))),
           );
@@ -621,19 +677,29 @@ class _AdminHierarchyPageState extends ConsumerState<AdminHierarchyPage> {
       selectedRegionId: admin['region_id'] as String?,
     );
     if (region == null || !mounted) return;
+    final confirmed = await askAdminScope(context, region: region);
+    if (confirmed == null || !mounted) return;
 
     try {
       final client = Supabase.instance.client;
       try {
         await client.rpc(
           'admin_assign_region_by_id',
-          params: {'p_email': email, 'p_region_id': region.id},
+          params: {
+            'p_email': email,
+            'p_region_id': confirmed.regionId,
+            'p_scope': confirmed.scope,
+          },
         );
       } on PostgrestException catch (e) {
         if (e.code != 'PGRST202') rethrow;
         await client.rpc(
           'assign_admin_region',
-          params: {'p_email': email, 'p_region': region.nameAr},
+          params: {
+            'p_email': email,
+            'p_region': region.nameAr,
+            'p_scope': confirmed.scope,
+          },
         );
       }
       if (mounted) {

@@ -1,3 +1,5 @@
+import 'package:delwaqty/features/admin/member_management/data/member_config_save.dart';
+import 'package:delwaqty/features/admin_management/presentation/widgets/admin_scope_dialog.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
 import 'package:delwaqty/core/theme/app_text_styles.dart';
@@ -20,7 +22,6 @@ import 'package:delwaqty/features/admin/admin_shell.dart';
 import 'package:delwaqty/features/admin/member_management/domain/entities/member.dart';
 import 'package:delwaqty/features/admin/member_management/presentation/member_providers.dart';
 import 'package:delwaqty/core/auth/admin_permission_catalog.dart';
-import 'package:delwaqty/core/auth/admin_permission_labels.dart';
 import 'package:delwaqty/features/admin/member_management/presentation/pages/member_drawer.dart';
 import 'package:delwaqty/features/admin/member_management/presentation/widgets/admin_permission_picker.dart';
 import 'package:delwaqty/features/admin_management/presentation/providers/admin_management_providers.dart';
@@ -1095,6 +1096,8 @@ class _AssignAdminFromMembersSheetState
   }
 
   Future<void> _pickMember(Map<String, dynamic> member) async {
+    // A save in flight is bound to the member it started with.
+    if (_isSaving) return;
     final memberId = member['id'] as String? ?? '';
     final currentRole = member['role'] as String? ?? 'customer';
     final regionId = member['region_id'] as String?;
@@ -1183,12 +1186,11 @@ class _AssignAdminFromMembersSheetState
   }
 
   Future<void> _saveConfiguration() async {
+    if (_isSaving) return;
     final l10n = AppLocalizations.of(context);
     final member = _selectedMember;
     if (member == null) return;
     final memberId = member['id'] as String? ?? '';
-    final email = (member['email'] as String?)?.trim() ?? '';
-    final identifier = email.isNotEmpty ? email : memberId;
     if (memberId.isEmpty) return;
     // F21: never save on a failed permissions load -- the replace-set
     // RPC would delete grants that are not in the (empty) list.
@@ -1209,113 +1211,53 @@ class _AssignAdminFromMembersSheetState
       return;
     }
 
+    // Copy everything the admin is looking at NOW, before any await. The
+    // selected-permission set is one mutable object that picking another
+    // member clears in place, so it is copied, not referenced.
+    final snapshot = MemberConfigSnapshot(
+      memberId: memberId,
+      role: _selectedRole,
+      regionId: _selectedRegionId,
+      permissions: _selectedPermissions,
+    );
+    // Lock the screen to this member until the save ends (picking another
+    // member is refused while _isSaving), and released on every exit.
     setState(() => _isSaving = true);
-    final client = Supabase.instance.client;
-
     try {
-      bool configuredViaUnifiedRpc = false;
-      final failedPermissions = <String>[];
-      try {
-        await client.rpc(
-          'admin_promote_and_configure_member',
-          params: {
-            'p_member_id': memberId,
-            'p_role': _selectedRole,
-            'p_region_id': _selectedRegionId,
-            'p_permissions': _selectedPermissions.toList(),
-          },
+      // No default scope: an admin role with a region asks the admin granting
+      // it how far it reaches, and says so plainly when that is every region.
+      ConfirmedScope? confirmed;
+      if (snapshot.needsScope) {
+        confirmed = await askAdminScopeForRegionId(
+          context,
+          ref,
+          regionId: snapshot.regionId!,
         );
-        configuredViaUnifiedRpc = true;
-      } on PostgrestException catch (e) {
-        if (e.code != 'PGRST202') rethrow;
+        if (confirmed == null || !mounted) return;
       }
 
-      if (!configuredViaUnifiedRpc) {
-        await client.rpc(
-          'assign_admin_role',
-          params: {'p_email': identifier, 'p_role': _selectedRole},
-        );
-
-        if (_selectedRole != 'customer' && _selectedRegionId != null) {
-          try {
-            await client.rpc(
-              'admin_assign_region_by_id',
-              params: {
-                'p_email': identifier,
-                'p_region_id': _selectedRegionId,
-                'p_scope': 'descendants',
-              },
-            );
-          } on PostgrestException {
-            await client.rpc(
-              'assign_admin_region',
-              params: {
-                'p_admin_id': memberId,
-                'p_region_id': _selectedRegionId,
-                'p_scope': 'descendants',
-              },
-            );
-          }
-        }
-
-        if (_selectedRole != 'customer') {
-          final isOwner = ref.read(adminIsOwnerProvider).value ?? false;
-          // A delegate's grant is per area; the owner's stays unscoped.
-          final String? scope = isOwner ? null : _selectedRegionId;
-          for (final code in kAdminPermissionCodes) {
-            final isSelected = _selectedPermissions.contains(code);
-            final wasGranted = _initialGrantedPermissions.contains(code);
-            if (isSelected == wasGranted) continue;
-            if (!isOwner && (scope == null || scope.isEmpty)) {
-              failedPermissions.add(code);
-              continue;
-            }
-            try {
-              await client.rpc(
-                isSelected
-                    ? 'grant_admin_permission'
-                    : 'revoke_admin_permission',
-                params: {
-                  'p_admin_id': memberId,
-                  'p_permission': code,
-                  'p_region_id': ?scope,
-                },
-              );
-            } catch (e) {
-              if (isAdminOwnerOnlyError(e)) rethrow;
-              // Never swallow: the person saving must see what did not go
-              // through.
-              failedPermissions.add(code);
-            }
-          }
-        }
-      }
-
+      final outcome = await saveMemberConfiguration(
+        rpc: (fn, params) => Supabase.instance.client.rpc(fn, params: params),
+        snapshot: snapshot,
+        shownMemberId: _selectedMember?['id'] as String?,
+        confirmedRegionId: confirmed?.regionId,
+        confirmedScope: confirmed?.scope,
+      );
       if (!mounted) return;
-      ref.invalidate(memberOpsProvider);
-      ref.invalidate(memberOpsCountProvider);
-      ref.invalidate(memberOpsProfileProvider(memberId));
-      ref.invalidate(adminsListProvider);
-      ref.invalidate(adminDetailProvider(memberId));
-      ref.invalidate(adminPermissionsProvider(memberId));
-
-      if (failedPermissions.isNotEmpty) {
-        // The role was saved but some permission changes were not. Keep the
-        // sheet open and say which ones, instead of a success toast.
+      if (outcome != MemberConfigSaveOutcome.saved) {
+        // Nothing was written: say so instead of guessing what to retry.
         ScaffoldMessenger.of(context).showTrackedSnackBar(
-          SnackBar(
-            content: Text(
-              l10n.permPartialFail(
-                failedPermissions.length,
-                failedPermissions
-                    .map((c) => adminPermissionLabel(l10n, c))
-                    .join(l10n.localeName == 'ar' ? '، ' : ', '),
-              ),
-            ),
-          ),
+          SnackBar(content: Text(l10n.adminMemberSaveNotApplied)),
         );
         return;
       }
+      ref.invalidate(memberOpsProvider);
+      ref.invalidate(memberOpsCountProvider);
+      ref.invalidate(memberOpsProfileProvider(snapshot.memberId));
+      ref.invalidate(adminsListProvider);
+      ref.invalidate(adminDetailProvider(snapshot.memberId));
+      ref.invalidate(adminPermissionsProvider(snapshot.memberId));
+
       showAnimatedSuccessToast(context, message: l10n.adminAssigned);
       Navigator.of(context).pop();
     } catch (e) {
@@ -1469,7 +1411,7 @@ class _AssignAdminFromMembersSheetState
                         borderRadius: BorderRadius.circular(14),
                       ),
                       child: ListTile(
-                        onTap: () => _pickMember(m),
+                        onTap: _isSaving ? null : () => _pickMember(m),
                         leading: CircleAvatar(
                           backgroundColor: badgeColor.withValues(alpha: 0.14),
                           child: Text(

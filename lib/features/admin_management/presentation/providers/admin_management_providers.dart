@@ -110,7 +110,7 @@ class AdminActionNotifier extends AsyncNotifier<void> {
     required String id,
     required String adminId,
     required String regionId,
-    String scope = 'descendants',
+    required String scope,
   }) => _run(
     id,
     () => ref

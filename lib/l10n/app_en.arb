@@ -2110,8 +2110,8 @@
   "adminMgmtSupervisor": "Supervisor",
   "adminMgmtChangeSupervisor": "Change supervisor",
   "adminMgmtRegionScope": "Region Scope",
-  "adminMgmtScopeSelf": "Self only",
-  "adminMgmtScopeDescendants": "Self + descendants",
+  "adminMgmtScopeSelf": "This region only",
+  "adminMgmtScopeDescendants": "This region and everything below it",
   "adminMgmtAssignRegion": "Assign region",
   "adminMgmtPermissions": "Permissions",
   "adminMgmtEffective": "Effective permissions",
@@ -4649,5 +4649,14 @@
   "customerRefusedRecorded": "Recorded. The delivery fee is counted for you and the platform pays it.",
   "customerRefusedAlready": "This refusal was already reported. Nothing else was done.",
   "customerRefusedDeliveryProven": "The customer scanned the delivery code, so the order counts as delivered. A refusal cannot be reported.",
-  "customerRefusedFailed": "Could not record the refusal. Try again."
+  "customerRefusedFailed": "Could not record the refusal. Try again.",
+  "adminScopeTitle": "How far does this admin reach?",
+  "adminScopeHint": "Choose one. There is no default.",
+  "adminScopeRootWarning": "This admin will see every region, not just this one.",
+  "adminScopeRootConfirm": "Give access to every region",
+  "adminScopeRequiredError": "Say how far this admin's access reaches (this region only, or this region and everything below it), then try again.",
+  "adminScopeRegionLoadFailed": "Could not load this region. Nothing was changed. Try again.",
+  "adminMemberSaveNotApplied": "Nothing was saved, because you picked another member while saving. Go back to the first member and try again.",
+  "adminPromotedRegionNotSet": "The member was given the role, but the region was NOT set.",
+  "adminPromotedSetRegionAction": "Set region"
 }

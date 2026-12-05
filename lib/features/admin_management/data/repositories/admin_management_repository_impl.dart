@@ -30,7 +30,7 @@ class AdminManagementRepositoryImpl implements AdminManagementRepository {
   Future<void> assignRegion({
     required String adminId,
     required String regionId,
-    String scope = 'descendants',
+    required String scope,
   }) => _dataSource.assignRegion(
     adminId: adminId,
     regionId: regionId,
@@ -85,7 +85,7 @@ class AdminManagementRepositoryImpl implements AdminManagementRepository {
     required String fullName,
     String? supervisorId,
     String? regionId,
-    String scope = 'descendants',
+    String? scope,
   }) => _dataSource.createAdmin(
     email: email,
     password: password,

@@ -45,6 +45,13 @@ abstract class AdminRepository {
   Future<bool> deleteProduct(String productId);
   Future<bool> upsertProduct(Map<String, dynamic> product);
   Future<bool> deleteMerchant(String merchantId);
+  // 726: demo-shop removal tool (owner-only, server-enforced). The map is
+  // the RPC jsonb answer: {ok, code, ...} — the page reads code for errors.
+  Future<Map<String, dynamic>> setMerchantDemo(String merchantId, bool isDemo);
+  Future<Map<String, dynamic>> purgeDemoMerchant(
+    String merchantId,
+    String confirmName,
+  );
   Future<List<Map<String, dynamic>>> getOrders({
     String? search,
     String? status,

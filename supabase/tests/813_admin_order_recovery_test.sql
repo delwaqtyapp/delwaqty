@@ -18,10 +18,22 @@
 --   W.  The owner passes every check without holding any grant, which is the
 --       standing requirement on the owner account.
 -- Scope note: the fixture merchants carry no pin, so _merchant_region_id is
--- NULL and _ops_scope_region resolves the order to the database's root region
--- (the oldest parentless region). The in-scope admins are therefore assigned to
--- that root region, and the out-of-scope admin to a child region. Geospatial
--- resolution itself is covered by 356/358.
+-- NULL. The orders RLS policy (361:5509, region-threaded by 652) is
+-- admin_has_permission('ORDER_VIEW', _merchant_region_id(...))
+-- AND _admin_write_scope(_merchant_region_id(...)), and _admin_write_scope(NULL)
+-- returns false for everyone but the owner or a country admin (356:74-76:
+-- "entity region unknown: owner/country only"). _merchant_region_id does NOT
+-- map an unknown region to the root; _ops_scope_region does, and the write
+-- RPCs use that one. So:
+--   * ac is a country admin (scope 'descendants' on the parentless root
+--     region), which is the only shape that can read a pinless merchant's
+--     orders through RLS. The fixture passes scope explicitly: 860 changed
+--     the column default from 'descendants' to 'self', so a bare insert no
+--     longer produces a country admin.
+--   * av (root region, scope 'self') and ar (child region, scope 'self') are
+--     region-scoped admins and see ZERO rows for these orders. That is pinned
+--     below as the real rule, not as a region mismatch.
+-- Geospatial resolution itself is covered by 356/358.
 BEGIN;
 
 CREATE FUNCTION pg_temp.as_user(u uuid) RETURNS void LANGUAGE plpgsql AS $f$
@@ -108,8 +120,15 @@ BEGIN
 
   INSERT INTO public.admin_management(admin_id,supervisor_id,is_active,created_by)
     VALUES (ac,o,true,o),(av,o,true,o),(ar,o,true,o);
-  INSERT INTO public.admin_region_assignments(admin_id,region_id,created_by)
-    VALUES (ac,root_r,o),(av,root_r,o),(ar,child_r,o);
+  -- scope is explicit: 860 made the column default 'self', and only
+  -- 'descendants' on a parentless region makes a country admin
+  -- (_is_country_admin_uid, 356:31-43), which is what _admin_write_scope(NULL)
+  -- requires.
+  INSERT INTO public.admin_region_assignments(admin_id,region_id,scope,created_by)
+    VALUES (ac,root_r,'descendants',o),(av,root_r,'self',o),(ar,child_r,'self',o);
+  IF NOT public._is_country_admin_uid(ac) THEN
+    RAISE EXCEPTION '813 fixture: ac must be a country admin, or a pinless merchant hides its orders from him';
+  END IF;
   -- Unscoped grants: the region gate under test is _admin_write_scope, not the
   -- grant's own region.
   INSERT INTO public.admin_permission_grants(admin_id,permission,region_id,granted_by) VALUES
@@ -173,10 +192,21 @@ BEGIN
   END IF;
   PERFORM pg_temp.as_super();
 
+  -- L3 pins the rule the fixture used to get wrong: an order whose merchant has
+  -- no pin resolves to no region, and _admin_write_scope(NULL) is owner/country
+  -- only. A region-scoped admin sees nothing here even when he is assigned to
+  -- the root region itself, which is the case for av below.
   PERFORM pg_temp.as_user(ar);
   v_res := public.admin_order_list();
   IF (v_res ->> 'total')::int <> 0 THEN
-    RAISE EXCEPTION '813 L3: out-of-scope admin must see no orders, got %', v_res ->> 'total';
+    RAISE EXCEPTION '813 L3: a region-scoped admin must see no pinless-merchant orders, got %', v_res ->> 'total';
+  END IF;
+  PERFORM pg_temp.as_super();
+
+  PERFORM pg_temp.as_user(av);
+  v_res := public.admin_order_list();
+  IF (v_res ->> 'total')::int <> 0 THEN
+    RAISE EXCEPTION '813 L3b: ORDER_VIEW on the root region is still not enough for a pinless merchant, got %', v_res ->> 'total';
   END IF;
   PERFORM pg_temp.as_super();
 

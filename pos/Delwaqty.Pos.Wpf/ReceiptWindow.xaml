@@ -34,6 +34,9 @@
             <DockPanel Grid.Column="1" Margin="16,0,0,0" Width="150" LastChildFill="False">
                 <Button DockPanel.Dock="Top" Content="🖨 طباعة" Height="48" Margin="0,0,0,10" FontSize="17"
                         Style="{StaticResource DlgButton}" Background="{StaticResource PayGreen}" Click="Print_Click"/>
+                <Button DockPanel.Dock="Top" Content="⚙ الطابعة" Height="34" Margin="0,0,0,10" FontSize="13"
+                        Style="{StaticResource DlgButton}" Background="Transparent" BorderBrush="{DynamicResource TileBorder}" BorderThickness="1.5"
+                        Foreground="{DynamicResource TextMain}" Click="Printer_Click"/>
                 <Button DockPanel.Dock="Top" Content="📲 واتساب" Height="48" Margin="0,0,0,10" FontSize="17"
                         Style="{StaticResource DlgButton}" Background="{StaticResource PayGreen}" Click="WhatsApp_Click"/>
                 <Button DockPanel.Dock="Top" Content="✖ إغلاق" Height="48" FontSize="17"

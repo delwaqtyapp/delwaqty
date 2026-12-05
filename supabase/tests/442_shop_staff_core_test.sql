@@ -189,6 +189,22 @@ BEGIN
     'a staff function is still PUBLIC-executable';
 END $$;
 
+-- 556 revoked table-level SELECT on products from anon and authenticated and
+-- re-granted only the id column. These suites read fixture columns - stock,
+-- preset keys - as the caller, to check state after a sale. That is plumbing,
+-- not the subject under test, so the production surface is asserted first and
+-- then this transaction takes back the read it needs. The transaction is rolled
+-- back at the end of the file, so nothing leaves here; the real surface is
+-- asserted in 448 and in 556's own regression test.
+DO $$
+BEGIN
+  ASSERT NOT has_table_privilege('authenticated', 'public.products', 'SELECT'),
+    'authenticated regained table-level SELECT on products; 556 revoked it';
+  ASSERT has_column_privilege('authenticated', 'public.products', 'id', 'SELECT'),
+    'authenticated lost the id column 556 left on products';
+END $$;
+GRANT SELECT ON public.products TO authenticated;
+
 -- ============ 2) flags OFF: every operational RPC refuses ============
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claims', jsonb_build_object('sub', (SELECT cashier FROM zz442))::text, true);

@@ -219,8 +219,15 @@ BEGIN
   ASSERT NOT has_table_privilege('authenticated', 'public.merchants', 'DELETE');
   ASSERT NOT has_table_privilege('authenticated', 'public.merchants', 'TRUNCATE');
   ASSERT has_table_privilege('authenticated', 'public.merchants', 'UPDATE');
-  ASSERT has_table_privilege('authenticated', 'public.merchants', 'SELECT'),
-    '449 must not touch base-table SELECT (that is 450)';
+  -- 449 itself did not touch base-table SELECT - that was 450's job, and 450's
+  -- package is what 556 ported. So the claim here is the final one: no
+  -- table-level SELECT on merchants, and the id column 556 re-granted is the
+  -- whole of what authenticated keeps. Both halves are asserted, because either
+  -- one moving is a change somebody should read.
+  ASSERT NOT has_table_privilege('authenticated', 'public.merchants', 'SELECT'),
+    'table-level SELECT on merchants came back; 556 revoked it';
+  ASSERT has_column_privilege('authenticated', 'public.merchants', 'id', 'SELECT'),
+    'authenticated lost the id column 556 re-granted on merchants';
   ASSERT NOT has_table_privilege('anon', 'public.merchant_profiles', 'SELECT');
   ASSERT NOT has_table_privilege('anon', 'public.merchant_profiles', 'REFERENCES');
   ASSERT NOT has_table_privilege('authenticated', 'public.merchant_profiles', 'TRUNCATE');
@@ -257,13 +264,31 @@ BEGIN
 END $$;
 RESET ROLE;
 
--- ─── 8. 449 is non-breaking: base-table reads untouched ───────────────
+-- ─── 8. the guest surface 556 left ─────────────────────────────────────
+-- 449 kept base-table reads open on purpose, because the revoke was 450's and
+-- 450 had not landed. It has landed now - 556 is its port - so anon reads the
+-- two views instead of the two tables. The point of this section is unchanged:
+-- a guest can still browse a merchant and its menu.
 SET LOCAL ROLE anon;
 SELECT set_config('request.jwt.claims', '{}', true) \g /dev/null
 DO $$
 BEGIN
-  PERFORM m.* FROM public.merchants m LIMIT 1;
-  PERFORM p.* FROM public.products p LIMIT 1;
+  BEGIN
+    PERFORM m.* FROM public.merchants m LIMIT 1;
+    RAISE EXCEPTION 'zz449 sentinel: anon read the merchants base table';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+            WHEN raise_exception THEN
+    IF SQLERRM LIKE 'zz449 sentinel:%' THEN RAISE; END IF;
+  END;
+  BEGIN
+    PERFORM p.* FROM public.products p LIMIT 1;
+    RAISE EXCEPTION 'zz449 sentinel: anon read the products base table';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+            WHEN raise_exception THEN
+    IF SQLERRM LIKE 'zz449 sentinel:%' THEN RAISE; END IF;
+  END;
+  PERFORM m.* FROM public.merchants_public m LIMIT 1;
+  PERFORM p.* FROM public.products_public p LIMIT 1;
 END $$;
 RESET ROLE;
 

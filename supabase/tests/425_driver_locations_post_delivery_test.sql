@@ -1,22 +1,23 @@
 -- 425 / 843: who can read public.driver_locations, with real roles.
 --
 -- Rewritten under 843. The first version of this file replayed the 425
--- migration's own guard against the exact policy text 425 left, and asserted
--- that an admin holding a DELIVERY_LOCATION_VIEW grant could read driver
--- locations. Both were stale: 449 changed the policy text, and
--- DELIVERY_LOCATION_VIEW has never been in _valid_permission(), so that arm was
--- never true for any admin. The file was not in ci.yml, so nothing noticed.
+-- migration's own guard against the exact policy text 425 left (449 has since
+-- changed it), and credited the read an admin has to the DELIVERY_LOCATION_VIEW
+-- grant. That code has never been in _valid_permission(), so the grant opens
+-- nothing. The file was not in ci.yml, so nothing noticed.
 --
 -- What is true, and asserted here:
 --   * the customer and the merchant owner of a live (not delivered, not
 --     cancelled) order read the row; they lose it on delivered and on cancelled;
 --   * the driver (own row) and the owner read it throughout;
---   * no other admin reads the raw table, with or without a
---     DELIVERY_LOCATION_VIEW grant, and a stranger reads nothing;
---   * an admin sees a captain's last known position through
---     get_member_ops_profile (region-scoped, MEMBER_VIEW_LOCATION): in-region
---     admin gets it, an admin from another region and an unassigned admin get
---     NULL.
+--   * an admin reads it through the separate "driver location read" policy
+--     (362): _admin_member_scope, i.e. the driver's member region is inside the
+--     admin's region assignment. No permission code is involved, so the
+--     DELIVERY_LOCATION_VIEW grant `ad` holds is irrelevant, and an admin with
+--     no region assignment (np) or one in another region (ao) reads nothing;
+--   * a stranger reads nothing;
+--   * get_member_ops_profile returns the captain's last known position to an
+--     in-region admin and NULL to an out-of-region, unassigned or stranger caller.
 BEGIN;
 
 DO $$
@@ -54,7 +55,7 @@ BEGIN
 
   PERFORM set_config('role','authenticated',true);
 
-  -- while delivering: customer, merchant, driver and owner read; the grant-holding admin does not
+  -- while delivering: customer, merchant, driver, owner and the in-region admin read
   PERFORM set_config('request.jwt.claim.sub', c::text, true);
   SELECT count(*) INTO v_n FROM public.driver_locations WHERE driver_id=d1;
   ASSERT v_n = 1, '425: customer cannot read while delivering';
@@ -69,21 +70,24 @@ BEGIN
   ASSERT v_n = 1, '425: owner cannot read while delivering';
   PERFORM set_config('request.jwt.claim.sub', ad::text, true);
   SELECT count(*) INTO v_n FROM public.driver_locations WHERE driver_id=d1;
-  ASSERT v_n = 0, '425/843: an admin holding a DELIVERY_LOCATION_VIEW grant must not read the raw table';
-  -- negatives while delivering: stranger and non-permissioned admin
+  ASSERT v_n = 1, '425/843: an in-region admin reads through the 362 member-scope policy';
+  -- negatives while delivering: stranger and unassigned admin
   PERFORM set_config('request.jwt.claim.sub', st::text, true);
   SELECT count(*) INTO v_n FROM public.driver_locations WHERE driver_id=d1;
   ASSERT v_n = 0, '425: stranger can read driver location';
   PERFORM set_config('request.jwt.claim.sub', np::text, true);
   SELECT count(*) INTO v_n FROM public.driver_locations WHERE driver_id=d1;
-  ASSERT v_n = 0, '425: non-permissioned admin can read driver location';
+  ASSERT v_n = 0, '425: unassigned admin can read driver location';
+  PERFORM set_config('request.jwt.claim.sub', ao::text, true);
+  SELECT count(*) INTO v_n FROM public.driver_locations WHERE driver_id=d1;
+  ASSERT v_n = 0, '425/843: an admin from another region can read driver location';
 
   -- delivery completes
   PERFORM set_config('role','none',true);
   UPDATE public.orders SET status='delivered' WHERE id=o1;
   PERFORM set_config('role','authenticated',true);
 
-  -- customer + merchant lose the row; owner and driver keep it; every admin stays shut out
+  -- customer + merchant lose the row; owner, driver and the in-region admin keep it; other admins stay shut out
   PERFORM set_config('request.jwt.claim.sub', c::text, true);
   SELECT count(*) INTO v_n FROM public.driver_locations WHERE driver_id=d1;
   ASSERT v_n = 0, '425: customer still reads after delivered';
@@ -95,13 +99,13 @@ BEGIN
   ASSERT v_n = 1, '425: owner lost access after delivered';
   PERFORM set_config('request.jwt.claim.sub', ad::text, true);
   SELECT count(*) INTO v_n FROM public.driver_locations WHERE driver_id=d1;
-  ASSERT v_n = 0, '425/843: a grant-holding admin must not read the raw table after delivered either';
+  ASSERT v_n = 1, '425/843: an in-region admin keeps the 362 member-scope read after delivered';
   PERFORM set_config('request.jwt.claim.sub', u1::text, true);
   SELECT count(*) INTO v_n FROM public.driver_locations WHERE driver_id=d1;
   ASSERT v_n = 1, '425: driver lost own row after delivered';
   PERFORM set_config('request.jwt.claim.sub', np::text, true);
   SELECT count(*) INTO v_n FROM public.driver_locations WHERE driver_id=d1;
-  ASSERT v_n = 0, '425: non-permissioned admin gained access after delivered';
+  ASSERT v_n = 0, '425: unassigned admin gained access after delivered';
 
   -- cancelled orders also close the window
   PERFORM set_config('role','none',true);

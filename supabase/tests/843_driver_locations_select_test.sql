@@ -1,20 +1,24 @@
 -- 843: driver_locations_select without the dead DELIVERY_LOCATION_VIEW arm.
--- The policy text no longer names the code, and the access matrix is unchanged
--- for everyone who could ever read: driver, owner, and the customer of a live
--- order read the row; an active region-assigned admin holding an explicit
--- DELIVERY_LOCATION_VIEW grant, and a stranger, read nothing. Rows are counted
--- as `authenticated`, the role the app uses.
+-- The policy text no longer names the code, and the access matrix is unchanged.
+-- Driver, owner and the customer of a live order read the row. An admin reads it
+-- only through the separate 362 "driver location read" policy (member region
+-- inside the admin's assignment), with no permission code: so an in-region admin
+-- reads whether or not he holds a DELIVERY_LOCATION_VIEW grant, and an admin
+-- with that grant but no region assignment reads nothing. A stranger reads
+-- nothing. Rows are counted as `authenticated`, the role the app uses.
 BEGIN;
 
-CREATE TEMP TABLE t843 (own uuid, adm uuid, cust uuid, mu uuid, du uuid, stg uuid,
+CREATE TEMP TABLE t843 (own uuid, adm uuid, ag uuid, una uuid, cust uuid, mu uuid, du uuid, stg uuid,
                         reg uuid, m uuid, d uuid, o uuid) ON COMMIT DROP;
-INSERT INTO t843 SELECT gen_random_uuid(), gen_random_uuid(), gen_random_uuid(),
+INSERT INTO t843 SELECT gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), gen_random_uuid(),
   gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), gen_random_uuid(),
   gen_random_uuid(), gen_random_uuid(), gen_random_uuid();
 
 INSERT INTO auth.users(id, email)
   SELECT own, 'z843.own@example.invalid' FROM t843
   UNION ALL SELECT adm,  'z843.adm@example.invalid'  FROM t843
+  UNION ALL SELECT ag,   'z843.ag@example.invalid'   FROM t843
+  UNION ALL SELECT una,  'z843.una@example.invalid'  FROM t843
   UNION ALL SELECT cust, 'z843.cust@example.invalid' FROM t843
   UNION ALL SELECT mu,   'z843.mu@example.invalid'   FROM t843
   UNION ALL SELECT du,   'z843.du@example.invalid'   FROM t843
@@ -22,17 +26,24 @@ INSERT INTO auth.users(id, email)
 
 -- handle_new_user makes every row 'customer'; roles are an UPDATE
 UPDATE public.users SET role = 'owner'  WHERE id = (SELECT own FROM t843);
-UPDATE public.users SET role = 'admin'  WHERE id = (SELECT adm FROM t843);
+UPDATE public.users SET role = 'admin'  WHERE id IN (SELECT adm FROM t843 UNION SELECT ag FROM t843 UNION SELECT una FROM t843);
 UPDATE public.users SET role = 'driver' WHERE id = (SELECT du  FROM t843);
 
 INSERT INTO public.regions(id, code, type, name_ar, name_en)
   SELECT reg, 'T843', 'governorate', 'اختبار ٨٤٣', 'T843' FROM t843;
 INSERT INTO public.admin_management(admin_id, supervisor_id, is_active, created_by)
-  SELECT adm, own, true, own FROM t843;
+  SELECT adm, own, true, own FROM t843
+  UNION ALL SELECT ag, own, true, own FROM t843
+  UNION ALL SELECT una, own, true, own FROM t843;
+-- adm and ag are assigned to the driver's region; una is not
 INSERT INTO public.admin_region_assignments(admin_id, region_id, created_by)
-  SELECT adm, reg, own FROM t843;
+  SELECT adm, reg, own FROM t843 UNION ALL SELECT ag, reg, own FROM t843;
+-- the grant that opened nothing: adm and una hold it, ag does not
 INSERT INTO public.admin_permission_grants(admin_id, permission, region_id, granted_by)
-  SELECT adm, 'DELIVERY_LOCATION_VIEW', NULL, own FROM t843;
+  SELECT adm, 'DELIVERY_LOCATION_VIEW', NULL, own FROM t843
+  UNION ALL SELECT una, 'DELIVERY_LOCATION_VIEW', NULL, own FROM t843;
+INSERT INTO public.user_region_preferences(user_id, region_id, source)
+  SELECT du, reg, 'manual' FROM t843;
 
 INSERT INTO public.drivers(id, user_id, full_name, status, is_verified, is_active,
                            accepts_deliveries, service_types, max_delivery_distance_km, max_weight_kg)
@@ -47,7 +58,7 @@ INSERT INTO public.driver_locations(driver_id, latitude, longitude)
   SELECT d, 30.05, 31.25 FROM t843;
 
 SELECT set_config('z843.' || k, v::text, true)
-  FROM t843, LATERAL (VALUES ('own', own), ('adm', adm), ('cust', cust), ('du', du),
+  FROM t843, LATERAL (VALUES ('own', own), ('adm', adm), ('ag', ag), ('una', una), ('cust', cust), ('du', du),
                              ('stg', stg), ('d', d)) AS x(k, v);
 
 -- policy text and fixture sanity, as postgres
@@ -77,7 +88,7 @@ DECLARE
   w text;
   n int;
 BEGIN
-  FOREACH w IN ARRAY ARRAY['du', 'own', 'cust', 'adm', 'stg'] LOOP
+  FOREACH w IN ARRAY ARRAY['du', 'own', 'cust', 'adm', 'ag', 'una', 'stg'] LOOP
     PERFORM set_config('request.jwt.claims',
       json_build_object('sub', current_setting('z843.' || w), 'role', 'authenticated')::text, true);
     PERFORM set_config('request.jwt.claim.sub', current_setting('z843.' || w), true);
@@ -94,8 +105,12 @@ BEGIN
   ASSERT (SELECT n FROM r843 WHERE who = 'du')  = 1, '843: the driver cannot read his own row';
   ASSERT (SELECT n FROM r843 WHERE who = 'own') = 1, '843: the owner cannot read';
   ASSERT (SELECT n FROM r843 WHERE who = 'cust') = 1, '843: the customer of a live order cannot read';
-  ASSERT (SELECT n FROM r843 WHERE who = 'adm') = 0,
-         '843: an admin holding a DELIVERY_LOCATION_VIEW grant must read nothing';
+  ASSERT (SELECT n FROM r843 WHERE who = 'adm') = 1,
+         '843: an in-region admin reads through the 362 member-scope policy';
+  ASSERT (SELECT n FROM r843 WHERE who = 'ag') = 1,
+         '843: an in-region admin WITHOUT the grant reads too, so the grant was never the gate';
+  ASSERT (SELECT n FROM r843 WHERE who = 'una') = 0,
+         '843: an admin with the grant but no region assignment must read nothing';
   ASSERT (SELECT n FROM r843 WHERE who = 'stg') = 0, '843: a stranger must read nothing';
   RAISE NOTICE '843 driver_locations_select: all assertions passed';
 END $$;

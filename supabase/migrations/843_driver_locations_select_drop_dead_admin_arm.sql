@@ -7,21 +7,25 @@
 -- returns false for it before it reads a grant: the fourth arm has never been
 -- true for any admin, and no grant can open it.
 --
--- This removes that arm and changes nothing else. The table stays closed to
--- non-owner admins, as it effectively always was. Who can read driver_locations,
--- before and after:
+-- This removes that arm and changes nothing else. Admins are not shut out of
+-- the table: a separate policy, "driver location read" (362), lets an active
+-- admin read a driver's rows when the driver's member region is inside the
+-- admin's region assignment (_admin_member_scope), with no permission code at
+-- all. That policy is untouched. Who can read driver_locations, before and
+-- after:
 --   driver (own rows)                          yes -> yes
 --   owner                                      yes -> yes
 --   customer / merchant owner of a live order  yes -> yes
---   any other admin, with or without a grant   no  -> no
+--   admin whose region covers the driver       yes -> yes  (via 362, grant or not)
+--   admin outside the region, or unassigned    no  -> no   (a DELIVERY_LOCATION_VIEW
+--                                                          grant never changed this)
 --   anyone else                                no  -> no
--- Nobody gains access.
+-- Nobody gains or loses access.
 --
--- An admin who needs a captain's last known position gets it from
--- get_member_ops_profile (361), which returns location_updates behind
--- MEMBER_VIEW_LOCATION scoped to the member's region. The admin member drawer
--- uses that. The Dart provider that read driver_locations directly
--- (memberDriverLocationProvider) had no caller and is removed in this PR.
+-- The admin member drawer gets a captain's last known position from
+-- get_member_ops_profile (361), region-scoped behind MEMBER_VIEW_LOCATION. The
+-- Dart provider that read driver_locations directly (memberDriverLocationProvider)
+-- had no caller and is removed in this PR.
 --
 -- Guard: refuses to run unless the policy is the 449 shape (dead arm present,
 -- the live-order arm present), so a later edit to the policy is not overwritten.

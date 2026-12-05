@@ -17,7 +17,7 @@
 -- the raise); later sections still run.
 -- Fixture ids (18 uuids) are shared via temp table _749_fx, created at
 -- the end of the SETUP block; each section DECLAREs the fixture vars it
--- uses as (SELECT v FROM _749_fx WHERE k = '...'). Scratch vars are
+-- uses as (SELECT f.v FROM _749_fx f WHERE f.k = '...'). Scratch vars are
 -- section-local (declared uninitialized per block). Chunks §4a/§4b +
 -- §4a-ext + §4c/§4e/§4f are ONE block: they share scratch state o/ob/v_ts
 -- (the 220-goods cash-order lifecycle), verified by analyze_split.py.
@@ -158,14 +158,14 @@ $setup$, '749 SETUP');
 SELECT lives_ok($s01$
 DO $do$
 DECLARE
-  c uuid := (SELECT v FROM _749_fx WHERE k = 'c');
-  mu uuid := (SELECT v FROM _749_fx WHERE k = 'mu');
-  mu2 uuid := (SELECT v FROM _749_fx WHERE k = 'mu2');
-  du uuid := (SELECT v FROM _749_fx WHERE k = 'du');
-  m1 uuid := (SELECT v FROM _749_fx WHERE k = 'm1');
-  m2 uuid := (SELECT v FROM _749_fx WHERE k = 'm2');
-  d1 uuid := (SELECT v FROM _749_fx WHERE k = 'd1');
-  d2 uuid := (SELECT v FROM _749_fx WHERE k = 'd2');
+  c uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'c');
+  mu uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'mu');
+  mu2 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'mu2');
+  du uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'du');
+  m1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'm1');
+  m2 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'm2');
+  d1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'd1');
+  d2 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'd2');
   o uuid;
   ob uuid;
   ob2 uuid;
@@ -468,10 +468,10 @@ $s01$, '749 §4a/§4b + §4a-ext + §4c/§4e/§4f: goods obligation + extension 
 SELECT lives_ok($s02$
 DO $do$
 DECLARE
-  ow uuid := (SELECT v FROM _749_fx WHERE k = 'ow');
-  c uuid := (SELECT v FROM _749_fx WHERE k = 'c');
-  dx uuid := (SELECT v FROM _749_fx WHERE k = 'dx');
-  d2 uuid := (SELECT v FROM _749_fx WHERE k = 'd2');
+  ow uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'ow');
+  c uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'c');
+  dx uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'dx');
+  d2 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'd2');
   r uuid;
   v jsonb;
   v_top uuid;
@@ -543,7 +543,7 @@ $s02$, '749 §4e — captain wallet grace: below 0 starts 12h grace; locked when
 SELECT lives_ok($s03$
 DO $do$
 DECLARE
-  m2 uuid := (SELECT v FROM _749_fx WHERE k = 'm2');
+  m2 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'm2');
   v jsonb;
 BEGIN
 -- ══════════ §4e (533 re-verified) — merchant wallet grace unchanged: 12h / 500 ══════════
@@ -572,10 +572,10 @@ $s03$, '749 §4e (533 re-verified) — merchant wallet grace unchanged: 12h / 50
 SELECT lives_ok($s04$
 DO $do$
 DECLARE
-  c uuid := (SELECT v FROM _749_fx WHERE k = 'c');
-  m1 uuid := (SELECT v FROM _749_fx WHERE k = 'm1');
-  d1 uuid := (SELECT v FROM _749_fx WHERE k = 'd1');
-  d2 uuid := (SELECT v FROM _749_fx WHERE k = 'd2');
+  c uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'c');
+  m1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'm1');
+  d1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'd1');
+  d2 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'd2');
   o uuid;
   r uuid;
 BEGIN
@@ -646,12 +646,12 @@ $s04$, '749 §4d — dispatch gate: overdue obligation excludes from cash dispat
 SELECT lives_ok($s05$
 DO $do$
 DECLARE
-  ow uuid := (SELECT v FROM _749_fx WHERE k = 'ow');
-  ad uuid := (SELECT v FROM _749_fx WHERE k = 'ad');
-  c uuid := (SELECT v FROM _749_fx WHERE k = 'c');
-  du uuid := (SELECT v FROM _749_fx WHERE k = 'du');
-  m1 uuid := (SELECT v FROM _749_fx WHERE k = 'm1');
-  d1 uuid := (SELECT v FROM _749_fx WHERE k = 'd1');
+  ow uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'ow');
+  ad uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'ad');
+  c uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'c');
+  du uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'du');
+  m1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'm1');
+  d1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'd1');
   o uuid;
   v jsonb;
   v_num numeric;
@@ -794,10 +794,10 @@ $s05$, '749 §4l/§4p — captain insurance: top-up (proof + OWNER approves, sum
 SELECT lives_ok($s06$
 DO $do$
 DECLARE
-  ad uuid := (SELECT v FROM _749_fx WHERE k = 'ad');
-  c uuid := (SELECT v FROM _749_fx WHERE k = 'c');
-  m1 uuid := (SELECT v FROM _749_fx WHERE k = 'm1');
-  d1 uuid := (SELECT v FROM _749_fx WHERE k = 'd1');
+  ad uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'ad');
+  c uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'c');
+  m1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'm1');
+  d1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'd1');
   o uuid;
   ob uuid;
   v jsonb;
@@ -854,12 +854,12 @@ $s06$, '749 §4l/§4o — guarantee payout: debits balance + consumes reservatio
 SELECT lives_ok($s07$
 DO $do$
 DECLARE
-  ow uuid := (SELECT v FROM _749_fx WHERE k = 'ow');
-  c uuid := (SELECT v FROM _749_fx WHERE k = 'c');
-  dx uuid := (SELECT v FROM _749_fx WHERE k = 'dx');
-  m1 uuid := (SELECT v FROM _749_fx WHERE k = 'm1');
-  d1 uuid := (SELECT v FROM _749_fx WHERE k = 'd1');
-  d2 uuid := (SELECT v FROM _749_fx WHERE k = 'd2');
+  ow uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'ow');
+  c uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'c');
+  dx uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'dx');
+  m1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'm1');
+  d1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'd1');
+  d2 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'd2');
   o uuid;
   r uuid;
   ob2 uuid;
@@ -956,9 +956,9 @@ $s07$, '749 §4m/§4q — capacity: available < goods -> NOT offered; >= -> offe
 SELECT lives_ok($s08$
 DO $do$
 DECLARE
-  c uuid := (SELECT v FROM _749_fx WHERE k = 'c');
-  m1 uuid := (SELECT v FROM _749_fx WHERE k = 'm1');
-  d2 uuid := (SELECT v FROM _749_fx WHERE k = 'd2');
+  c uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'c');
+  m1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'm1');
+  d2 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'd2');
   o uuid;
   v_bal numeric;
   v_res numeric;
@@ -999,14 +999,14 @@ $s08$, '749 §4q — dispatch warning: under-insured captain offered ONLY with t
 SELECT lives_ok($s09$
 DO $do$
 DECLARE
-  ow uuid := (SELECT v FROM _749_fx WHERE k = 'ow');
-  c uuid := (SELECT v FROM _749_fx WHERE k = 'c');
-  mu uuid := (SELECT v FROM _749_fx WHERE k = 'mu');
-  du uuid := (SELECT v FROM _749_fx WHERE k = 'du');
-  dx uuid := (SELECT v FROM _749_fx WHERE k = 'dx');
-  m1 uuid := (SELECT v FROM _749_fx WHERE k = 'm1');
-  d1 uuid := (SELECT v FROM _749_fx WHERE k = 'd1');
-  d2 uuid := (SELECT v FROM _749_fx WHERE k = 'd2');
+  ow uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'ow');
+  c uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'c');
+  mu uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'mu');
+  du uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'du');
+  dx uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'dx');
+  m1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'm1');
+  d1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'd1');
+  d2 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'd2');
   o uuid;
   tok text;
   v jsonb;
@@ -1092,12 +1092,12 @@ $s09$, '749 §4n — remittance (corrected 00:13): remitting 800 on 500 insuranc
 SELECT lives_ok($s10$
 DO $do$
 DECLARE
-  ow uuid := (SELECT v FROM _749_fx WHERE k = 'ow');
-  c uuid := (SELECT v FROM _749_fx WHERE k = 'c');
-  mu uuid := (SELECT v FROM _749_fx WHERE k = 'mu');
-  dx uuid := (SELECT v FROM _749_fx WHERE k = 'dx');
-  m1 uuid := (SELECT v FROM _749_fx WHERE k = 'm1');
-  d2 uuid := (SELECT v FROM _749_fx WHERE k = 'd2');
+  ow uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'ow');
+  c uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'c');
+  mu uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'mu');
+  dx uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'dx');
+  m1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'm1');
+  d2 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'd2');
   o uuid;
   tok text;
   v jsonb;
@@ -1121,8 +1121,13 @@ INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status
 VALUES (o,c,m1,d2,'delivered','pending','cash',500,15,515);
 INSERT INTO public.driver_obligations(driver_id,order_id,merchant_id,kind,amount,owed_to,due_at)
 VALUES (d2,o,m1,'goods',500,'merchant',now()+interval '2 hours');
-IF NOT public._driver_insurance_reserve(d2,o,500) THEN
-  RAISE EXCEPTION '§4n setup: reserve of the old 500 must succeed';
+-- The order was INSERTed already assigned, and the trigger fires on INSERT
+-- since round 3, so the 500 is already held before this line. Asking for it
+-- again is refused - and correctly so: the money is committed, so free cover
+-- is 0. Assert the hold the trigger made instead of reserving twice.
+IF NOT EXISTS (SELECT 1 FROM public.driver_insurance_reservations
+                WHERE order_id=o AND driver_id=d2 AND status='held' AND amount=500) THEN
+  RAISE EXCEPTION '§4n setup: the 500 must already be held for this order by the INSERT trigger';
 END IF;
 PERFORM set_config('request.jwt.claim.sub',dx::text,true);
 PERFORM set_config('role','authenticated',true);
@@ -1175,14 +1180,14 @@ $s10$, '749 §4n — same-day re-deposit: old deposit reserved + new deposit cou
 SELECT lives_ok($s11$
 DO $do$
 DECLARE
-  c uuid := (SELECT v FROM _749_fx WHERE k = 'c');
-  mu uuid := (SELECT v FROM _749_fx WHERE k = 'mu');
-  mu2 uuid := (SELECT v FROM _749_fx WHERE k = 'mu2');
-  du uuid := (SELECT v FROM _749_fx WHERE k = 'du');
-  m1 uuid := (SELECT v FROM _749_fx WHERE k = 'm1');
-  m2 uuid := (SELECT v FROM _749_fx WHERE k = 'm2');
-  d1 uuid := (SELECT v FROM _749_fx WHERE k = 'd1');
-  d2 uuid := (SELECT v FROM _749_fx WHERE k = 'd2');
+  c uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'c');
+  mu uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'mu');
+  mu2 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'mu2');
+  du uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'du');
+  m1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'm1');
+  m2 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'm2');
+  d1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'd1');
+  d2 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'd2');
   o uuid;
   r uuid;
   r2 uuid;
@@ -1367,11 +1372,11 @@ $s11$, '749 §4s — trip-start QR + packaging: valid token starts trip, orders'
 SELECT lives_ok($s_tripfail$
 DO $do$
 DECLARE
-  c uuid := (SELECT v FROM _749_fx WHERE k = 'c');
-  mu uuid := (SELECT v FROM _749_fx WHERE k = 'mu');
-  m1 uuid := (SELECT v FROM _749_fx WHERE k = 'm1');
-  d1 uuid := (SELECT v FROM _749_fx WHERE k = 'd1');
-  du uuid := (SELECT v FROM _749_fx WHERE k = 'du');
+  c uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'c');
+  mu uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'mu');
+  m1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'm1');
+  d1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'd1');
+  du uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'du');
   o uuid; ob2 uuid; r uuid; r2 uuid; tok text; v jsonb; v_batch uuid;
 BEGIN
 -- ══════════ §4s4 (PR 636 claim 1) — a start_trip that does not start the ride
@@ -1462,11 +1467,11 @@ $s_tripfail$, '749 §4s4 (PR 636 claim 1) — a failed start_trip must not burn 
 SELECT lives_ok($s_refuse_ins$
 DO $do$
 DECLARE
-  c uuid := (SELECT v FROM _749_fx WHERE k = 'c');
-  mu uuid := (SELECT v FROM _749_fx WHERE k = 'mu');
-  m1 uuid := (SELECT v FROM _749_fx WHERE k = 'm1');
-  d1 uuid := (SELECT v FROM _749_fx WHERE k = 'd1');
-  du uuid := (SELECT v FROM _749_fx WHERE k = 'du');
+  c uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'c');
+  mu uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'mu');
+  m1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'm1');
+  d1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'd1');
+  du uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'du');
   o uuid; ob2 uuid; r uuid; tok text; v jsonb; v_batch uuid;
   v_res numeric; v_res_after numeric;
 BEGIN
@@ -1548,10 +1553,10 @@ $s_refuse_ins$, '749 §4s5 (PR 636 claim 3) — refusing an order releases its i
 SELECT lives_ok($s12$
 DO $do$
 DECLARE
-  ad uuid := (SELECT v FROM _749_fx WHERE k = 'ad');
-  c uuid := (SELECT v FROM _749_fx WHERE k = 'c');
-  m1 uuid := (SELECT v FROM _749_fx WHERE k = 'm1');
-  d1 uuid := (SELECT v FROM _749_fx WHERE k = 'd1');
+  ad uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'ad');
+  c uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'c');
+  m1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'm1');
+  d1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'd1');
   o uuid;
   v jsonb;
   v_bal numeric;
@@ -1629,12 +1634,12 @@ $s12$, '749 §4t — liability + customer refusal: captain bears the cost of an 
 SELECT lives_ok($s13$
 DO $do$
 DECLARE
-  ow uuid := (SELECT v FROM _749_fx WHERE k = 'ow');
-  ad uuid := (SELECT v FROM _749_fx WHERE k = 'ad');
-  c uuid := (SELECT v FROM _749_fx WHERE k = 'c');
-  mu uuid := (SELECT v FROM _749_fx WHERE k = 'mu');
-  m1 uuid := (SELECT v FROM _749_fx WHERE k = 'm1');
-  d1 uuid := (SELECT v FROM _749_fx WHERE k = 'd1');
+  ow uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'ow');
+  ad uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'ad');
+  c uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'c');
+  mu uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'mu');
+  m1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'm1');
+  d1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'd1');
   o uuid;
   ob uuid;
   v jsonb;
@@ -1735,14 +1740,14 @@ $s13$, '749 §4u — merchant insurance: top-up increases balance; withdrawal ca
 SELECT lives_ok($s14$
 DO $do$
 DECLARE
-  ow uuid := (SELECT v FROM _749_fx WHERE k = 'ow');
-  ad uuid := (SELECT v FROM _749_fx WHERE k = 'ad');
-  c uuid := (SELECT v FROM _749_fx WHERE k = 'c');
-  mu uuid := (SELECT v FROM _749_fx WHERE k = 'mu');
-  dx uuid := (SELECT v FROM _749_fx WHERE k = 'dx');
-  m1 uuid := (SELECT v FROM _749_fx WHERE k = 'm1');
-  d1 uuid := (SELECT v FROM _749_fx WHERE k = 'd1');
-  d2 uuid := (SELECT v FROM _749_fx WHERE k = 'd2');
+  ow uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'ow');
+  ad uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'ad');
+  c uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'c');
+  mu uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'mu');
+  dx uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'dx');
+  m1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'm1');
+  d1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'd1');
+  d2 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'd2');
   o uuid;
   o2 uuid;
   o3 uuid;
@@ -1789,7 +1794,7 @@ v_rejected := false;
 v := NULL;
 -- adc, not ad: this obligation's captain has no resolvable region, so the gate
 -- resolves to the country root and a Cairo admin is correctly out of scope.
-PERFORM set_config('request.jwt.claim.sub',(SELECT v FROM _749_fx WHERE k='adc')::text,true);
+PERFORM set_config('request.jwt.claim.sub',(SELECT f.v FROM _749_fx f WHERE f.k='adc')::text,true);
 PERFORM set_config('role','authenticated',true);
 BEGIN
   v := public.admin_settle_from_insurance(
@@ -1949,10 +1954,10 @@ $s14$, '749 §4v — owner toggle: insurance_enabled=false skips the capacity ch
 SELECT lives_ok($s15$
 DO $do$
 DECLARE
-  c uuid := (SELECT v FROM _749_fx WHERE k = 'c');
-  du uuid := (SELECT v FROM _749_fx WHERE k = 'du');
-  m1 uuid := (SELECT v FROM _749_fx WHERE k = 'm1');
-  d1 uuid := (SELECT v FROM _749_fx WHERE k = 'd1');
+  c uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'c');
+  du uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'du');
+  m1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'm1');
+  d1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'd1');
   o uuid;
   r uuid;
   ob2 uuid;
@@ -2037,11 +2042,11 @@ $s15$, '749 §4t — customer delivery code: 6-digit, unique per order, one-time
 SELECT lives_ok($s16$
 DO $do$
 DECLARE
-  c uuid := (SELECT v FROM _749_fx WHERE k = 'c');
-  mu uuid := (SELECT v FROM _749_fx WHERE k = 'mu');
-  du uuid := (SELECT v FROM _749_fx WHERE k = 'du');
-  m1 uuid := (SELECT v FROM _749_fx WHERE k = 'm1');
-  d1 uuid := (SELECT v FROM _749_fx WHERE k = 'd1');
+  c uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'c');
+  mu uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'mu');
+  du uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'du');
+  m1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'm1');
+  d1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'd1');
   o uuid;
   r uuid;
   tok text;
@@ -2180,11 +2185,11 @@ $s16$, '749 §4s — trip-start penalty: delivery confirmed with NO trip-start s
 SELECT lives_ok($s16b$
 DO $do$
 DECLARE
-  c uuid := (SELECT v FROM _749_fx WHERE k = 'c');
-  mu uuid := (SELECT v FROM _749_fx WHERE k = 'mu');
-  du uuid := (SELECT v FROM _749_fx WHERE k = 'du');
-  m1 uuid := (SELECT v FROM _749_fx WHERE k = 'm1');
-  d1 uuid := (SELECT v FROM _749_fx WHERE k = 'd1');
+  c uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'c');
+  mu uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'mu');
+  du uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'du');
+  m1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'm1');
+  d1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'd1');
   o uuid; o2 uuid; r uuid; r2 uuid;
   v jsonb; v_batch uuid; v_code text; v_photo text; v_photo2 text;
 BEGIN
@@ -2283,11 +2288,11 @@ $s16b$, '749 §4s2 — the no-scan penalty follows the delivery: the photo route
 SELECT lives_ok($s16c$
 DO $do$
 DECLARE
-  c uuid := (SELECT v FROM _749_fx WHERE k = 'c');
-  mu uuid := (SELECT v FROM _749_fx WHERE k = 'mu');
-  ad uuid := (SELECT v FROM _749_fx WHERE k = 'ad');
-  m1 uuid := (SELECT v FROM _749_fx WHERE k = 'm1');
-  d1 uuid := (SELECT v FROM _749_fx WHERE k = 'd1');
+  c uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'c');
+  mu uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'mu');
+  ad uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'ad');
+  m1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'm1');
+  d1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'd1');
   o uuid; r uuid; v jsonb; v_batch uuid;
 BEGIN
   v_batch := gen_random_uuid();
@@ -2309,7 +2314,7 @@ BEGIN
   -- and the admin RPC still refuses to close an order-linked ride. adc so the
   -- call reaches the body: the assertion is about LINKED_TO_ORDER, and a
   -- FORBIDDEN from an out-of-scope admin would pass for the wrong reason.
-  PERFORM set_config('request.jwt.claim.sub',(SELECT v FROM _749_fx WHERE k='adc')::text,true);
+  PERFORM set_config('request.jwt.claim.sub',(SELECT f.v FROM _749_fx f WHERE f.k='adc')::text,true);
   PERFORM set_config('role','authenticated',true);
   v := public.admin_update_delivery_status(r,'completed','749 fixture: admin cleanup');
   PERFORM set_config('role','none',true);
@@ -2343,17 +2348,17 @@ $s16c$, '749 §4s3 — an admin close records the skipped scan and never charges
 SELECT lives_ok($s17$
 DO $do$
 DECLARE
-  ow uuid := (SELECT v FROM _749_fx WHERE k = 'ow');
-  ad uuid := (SELECT v FROM _749_fx WHERE k = 'ad');
-  c uuid := (SELECT v FROM _749_fx WHERE k = 'c');
-  mu uuid := (SELECT v FROM _749_fx WHERE k = 'mu');
-  mu2 uuid := (SELECT v FROM _749_fx WHERE k = 'mu2');
-  du uuid := (SELECT v FROM _749_fx WHERE k = 'du');
-  dx uuid := (SELECT v FROM _749_fx WHERE k = 'dx');
-  cu uuid := (SELECT v FROM _749_fx WHERE k = 'cu');
-  m1 uuid := (SELECT v FROM _749_fx WHERE k = 'm1');
-  d1 uuid := (SELECT v FROM _749_fx WHERE k = 'd1');
-  d2 uuid := (SELECT v FROM _749_fx WHERE k = 'd2');
+  ow uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'ow');
+  ad uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'ad');
+  c uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'c');
+  mu uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'mu');
+  mu2 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'mu2');
+  du uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'du');
+  dx uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'dx');
+  cu uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'cu');
+  m1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'm1');
+  d1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'd1');
+  d2 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'd2');
   o uuid;
   r uuid;
   ob uuid;
@@ -2383,8 +2388,14 @@ BEGIN
 o := gen_random_uuid(); ob := gen_random_uuid();
 INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,
   payment_method,subtotal,delivery_fee,total_amount)
-VALUES (o,c,m1,d1,'ready','pending','cash',50,15,65),
-       (ob,c,m1,d1,'ready','pending','cash',50,15,65);
+VALUES (o,c,m1,NULL,'ready','pending','cash',50,15,65),
+       (ob,c,m1,NULL,'ready','pending','cash',50,15,65);
+-- Both orders are deliberately UNASSIGNED here. Assigned at INSERT, the
+-- trigger reserves each one immediately (and whether it can depends on the
+-- cover earlier sections left behind), so accepting the batch would find the
+-- rows already held and add nothing - the section would then be measuring the
+-- INSERT trigger rather than driver_accept_batch. Unassigned, the accept is
+-- what reserves, which is what this section claims to test.
 -- Known state: 200 of AVAILABLE cover on d1. Earlier sections spend cover, and
 -- CHECK (reserved <= balance) means the top-up has to sit on top of whatever is
 -- still reserved. Every assertion in this section is relative to v_avail.
@@ -2818,11 +2829,11 @@ $s17$, '749 §4q-RPC — batch RPCs + merchant insurance status + owner adjust')
 SELECT lives_ok($s18$
 DO $do$
 DECLARE
-  c uuid := (SELECT v FROM _749_fx WHERE k = 'c');
-  mu uuid := (SELECT v FROM _749_fx WHERE k = 'mu');
-  du uuid := (SELECT v FROM _749_fx WHERE k = 'du');
-  m1 uuid := (SELECT v FROM _749_fx WHERE k = 'm1');
-  d1 uuid := (SELECT v FROM _749_fx WHERE k = 'd1');
+  c uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'c');
+  mu uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'mu');
+  du uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'du');
+  m1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'm1');
+  d1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'd1');
   o uuid;
   tok text;
   v jsonb;
@@ -2886,11 +2897,11 @@ $s18$, '749 §4n/§4e — money split: order 220 goods + 15 delivery = 235 total
 SELECT lives_ok($s19$
 DO $do$
 DECLARE
-  c uuid := (SELECT v FROM _749_fx WHERE k = 'c');
-  mu uuid := (SELECT v FROM _749_fx WHERE k = 'mu');
-  du uuid := (SELECT v FROM _749_fx WHERE k = 'du');
-  m1 uuid := (SELECT v FROM _749_fx WHERE k = 'm1');
-  d1 uuid := (SELECT v FROM _749_fx WHERE k = 'd1');
+  c uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'c');
+  mu uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'mu');
+  du uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'du');
+  m1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'm1');
+  d1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'd1');
   o uuid;
   tok text;
   v jsonb;
@@ -3006,11 +3017,11 @@ $s19$, '749 §4e — tips: 20 EGP tip on a 220 order posts 20 to the tips ledger
 SELECT lives_ok($s20$
 DO $do$
 DECLARE
-  ad uuid := (SELECT v FROM _749_fx WHERE k = 'ad');
-  c uuid := (SELECT v FROM _749_fx WHERE k = 'c');
-  mu uuid := (SELECT v FROM _749_fx WHERE k = 'mu');
-  m1 uuid := (SELECT v FROM _749_fx WHERE k = 'm1');
-  d1 uuid := (SELECT v FROM _749_fx WHERE k = 'd1');
+  ad uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'ad');
+  c uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'c');
+  mu uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'mu');
+  m1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'm1');
+  d1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'd1');
   o uuid;
   ob uuid;
   v jsonb;
@@ -3025,6 +3036,13 @@ BEGIN
 --   merchant_stop_remittance — settles (stop_remittance, 300, shortfall 100);
 --   merchant credited 100; captain insurance debited 100; commissions on 400;
 --   reservations released ══════════
+-- Precondition, stated not inherited: this order's 400 must be held by the
+-- INSERT trigger and 100 must still be free for the shortfall the captain
+-- cannot remit. Earlier sections drain d1, so 500 of free cover is stated here.
+INSERT INTO public.driver_insurance_accounts(driver_id, balance, reserved)
+VALUES (d1, 500, 0)
+ON CONFLICT (driver_id) DO UPDATE
+  SET balance = public.driver_insurance_accounts.reserved + 500, updated_at = now();
 o := gen_random_uuid();
 INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,
   payment_method,subtotal,delivery_fee,total_amount)
@@ -3201,10 +3219,10 @@ $s20$, '749 §4n/§4o — stop remittance: remit 300 on a 400 obligation via');
 SELECT lives_ok($s21$
 DO $do$
 DECLARE
-  c uuid := (SELECT v FROM _749_fx WHERE k = 'c');
-  mu uuid := (SELECT v FROM _749_fx WHERE k = 'mu');
-  m1 uuid := (SELECT v FROM _749_fx WHERE k = 'm1');
-  d1 uuid := (SELECT v FROM _749_fx WHERE k = 'd1');
+  c uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'c');
+  mu uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'mu');
+  m1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'm1');
+  d1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'd1');
   o uuid;
   v jsonb;
   v_txt text;
@@ -3315,11 +3333,11 @@ $s21$, '749 §4n (v12) — the EXCESS case: shortfall EXCEEDS the available insu
 SELECT lives_ok($s22$
 DO $do$
 DECLARE
-  c uuid := (SELECT v FROM _749_fx WHERE k = 'c');
-  mu uuid := (SELECT v FROM _749_fx WHERE k = 'mu');
-  du uuid := (SELECT v FROM _749_fx WHERE k = 'du');
-  m1 uuid := (SELECT v FROM _749_fx WHERE k = 'm1');
-  d1 uuid := (SELECT v FROM _749_fx WHERE k = 'd1');
+  c uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'c');
+  mu uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'mu');
+  du uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'du');
+  m1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'm1');
+  d1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'd1');
   o uuid;
   tok text;
   v jsonb;
@@ -3528,16 +3546,16 @@ $s22$, '749 §4c/§4n (v9) — actual-amount QR + cash settlement:');
 SELECT lives_ok($s23$
 DO $do$
 DECLARE
-  ow uuid := (SELECT v FROM _749_fx WHERE k = 'ow');
-  ad uuid := (SELECT v FROM _749_fx WHERE k = 'ad');
-  c uuid := (SELECT v FROM _749_fx WHERE k = 'c');
-  mu uuid := (SELECT v FROM _749_fx WHERE k = 'mu');
-  du uuid := (SELECT v FROM _749_fx WHERE k = 'du');
-  rg_cairo uuid := (SELECT v FROM _749_fx WHERE k = 'rg_cairo');
-  rg_alex uuid := (SELECT v FROM _749_fx WHERE k = 'rg_alex');
-  m1 uuid := (SELECT v FROM _749_fx WHERE k = 'm1');
-  m2 uuid := (SELECT v FROM _749_fx WHERE k = 'm2');
-  d1 uuid := (SELECT v FROM _749_fx WHERE k = 'd1');
+  ow uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'ow');
+  ad uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'ad');
+  c uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'c');
+  mu uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'mu');
+  du uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'du');
+  rg_cairo uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'rg_cairo');
+  rg_alex uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'rg_alex');
+  m1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'm1');
+  m2 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'm2');
+  d1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'd1');
   o uuid;
   tok text;
   v jsonb;
@@ -3665,12 +3683,12 @@ $s23$, '749 §4f — commission rates, three-level: platform fallback; governora
 SELECT lives_ok($s24$
 DO $do$
 DECLARE
-  ow uuid := (SELECT v FROM _749_fx WHERE k = 'ow');
-  ad uuid := (SELECT v FROM _749_fx WHERE k = 'ad');
-  rg_v1 uuid := (SELECT v FROM _749_fx WHERE k = 'rg_v1');
-  rg_v2 uuid := (SELECT v FROM _749_fx WHERE k = 'rg_v2');
-  m1 uuid := (SELECT v FROM _749_fx WHERE k = 'm1');
-  m2 uuid := (SELECT v FROM _749_fx WHERE k = 'm2');
+  ow uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'ow');
+  ad uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'ad');
+  rg_v1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'rg_v1');
+  rg_v2 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'rg_v2');
+  m1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'm1');
+  m2 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'm2');
   v jsonb;
   v_int integer;
   v_rejected boolean;
@@ -3785,13 +3803,13 @@ $s24$, '749 §4f2 — grace periods, three-level: platform default 12h; region w
 SELECT lives_ok($s25$
 DO $do$
 DECLARE
-  ow uuid := (SELECT v FROM _749_fx WHERE k = 'ow');
-  ad uuid := (SELECT v FROM _749_fx WHERE k = 'ad');
-  mu2 uuid := (SELECT v FROM _749_fx WHERE k = 'mu2');
-  du uuid := (SELECT v FROM _749_fx WHERE k = 'du');
-  m2 uuid := (SELECT v FROM _749_fx WHERE k = 'm2');
-  d1 uuid := (SELECT v FROM _749_fx WHERE k = 'd1');
-  d2 uuid := (SELECT v FROM _749_fx WHERE k = 'd2');
+  ow uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'ow');
+  ad uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'ad');
+  mu2 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'mu2');
+  du uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'du');
+  m2 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'm2');
+  d1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'd1');
+  d2 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'd2');
   v jsonb;
   v_rejected boolean;
   v_cnt integer;
@@ -3945,10 +3963,10 @@ $s25$, '749 §4p (v10) — settlement request (Q-4 withdrawal)');
 SELECT lives_ok($s26$
 DO $do$
 DECLARE
-  ow uuid := (SELECT v FROM _749_fx WHERE k = 'ow');
-  du uuid := (SELECT v FROM _749_fx WHERE k = 'du');
-  dx uuid := (SELECT v FROM _749_fx WHERE k = 'dx');
-  d1 uuid := (SELECT v FROM _749_fx WHERE k = 'd1');
+  ow uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'ow');
+  du uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'du');
+  dx uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'dx');
+  d1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'd1');
   v jsonb;
   v_txt text;
   v_rejected boolean;
@@ -4099,9 +4117,9 @@ $s26$, '749 §4p (v11) — settlement request FORM: account number, immediate,')
 SELECT lives_ok($s27$
 DO $do$
 DECLARE
-  ow uuid := (SELECT v FROM _749_fx WHERE k = 'ow');
-  du uuid := (SELECT v FROM _749_fx WHERE k = 'du');
-  d1 uuid := (SELECT v FROM _749_fx WHERE k = 'd1');
+  ow uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'ow');
+  du uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'du');
+  d1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'd1');
   v_bal numeric;
   v_req uuid;
   v_top uuid;
@@ -4175,7 +4193,7 @@ $s27$, '749 §4p (v10) — after the withdrawal settlement: resolved grace runs,
 SELECT lives_ok($s28$
 DO $do$
 DECLARE
-  d1 uuid := (SELECT v FROM _749_fx WHERE k = 'd1');
+  d1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'd1');
   v_num numeric;
   v_int integer;
 BEGIN
@@ -4240,11 +4258,11 @@ $s28$, '749 §4w — wallet tables + grace table: direct coverage of the four');
 SELECT lives_ok($s29$
 DO $do$
 DECLARE
-  c uuid := (SELECT v FROM _749_fx WHERE k = 'c');
-  mu2 uuid := (SELECT v FROM _749_fx WHERE k = 'mu2');
-  du uuid := (SELECT v FROM _749_fx WHERE k = 'du');
-  m2 uuid := (SELECT v FROM _749_fx WHERE k = 'm2');
-  d1 uuid := (SELECT v FROM _749_fx WHERE k = 'd1');
+  c uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'c');
+  mu2 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'mu2');
+  du uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'du');
+  m2 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'm2');
+  d1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'd1');
   o uuid;
   ob uuid;
   tok text;
@@ -4408,10 +4426,10 @@ $s30$, '749 §4x — the captain grace/lock sweep is scheduled (fix round 2, ite
 SELECT lives_ok($s31$
 DO $do$
 DECLARE
-  c uuid := (SELECT v FROM _749_fx WHERE k = 'c');
-  m1 uuid := (SELECT v FROM _749_fx WHERE k = 'm1');
-  d1 uuid := (SELECT v FROM _749_fx WHERE k = 'd1');
-  d2 uuid := (SELECT v FROM _749_fx WHERE k = 'd2');
+  c uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'c');
+  m1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'm1');
+  d1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'd1');
+  d2 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'd2');
   o uuid;
   o2 uuid;
   v_cnt integer;
@@ -4462,9 +4480,9 @@ $s31$, '749 §4y — a cash order assigned outside a batch reserves goods cover 
 SELECT lives_ok($s32$
 DO $do$
 DECLARE
-  ow uuid := (SELECT v FROM _749_fx WHERE k = 'ow');
-  mu uuid := (SELECT v FROM _749_fx WHERE k = 'mu');
-  m1 uuid := (SELECT v FROM _749_fx WHERE k = 'm1');
+  ow uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'ow');
+  mu uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'mu');
+  m1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'm1');
   v jsonb;
   v_req uuid;
   v_bal numeric;
@@ -4742,11 +4760,11 @@ $one_charge$, '749 a cash order charges the captain commission exactly once, in 
 SELECT lives_ok($s_tips$
 DO $do$
 DECLARE
-  c uuid := (SELECT v FROM _749_fx WHERE k = 'c');
-  mu uuid := (SELECT v FROM _749_fx WHERE k = 'mu');
-  cu uuid := (SELECT v FROM _749_fx WHERE k = 'cu');
-  m1 uuid := (SELECT v FROM _749_fx WHERE k = 'm1');
-  d1 uuid := (SELECT v FROM _749_fx WHERE k = 'd1');
+  c uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'c');
+  mu uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'mu');
+  cu uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'cu');
+  m1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'm1');
+  d1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'd1');
   o uuid := gen_random_uuid();
   v jsonb; v_n int; v_bal numeric; r public.driver_tips_ledger%ROWTYPE;
 BEGIN
@@ -4948,7 +4966,7 @@ DO $do$
 -- migration, because the case is new and has never been executed.
 DECLARE du uuid := gen_random_uuid(); cu uuid := gen_random_uuid();
   du2 uuid := gen_random_uuid(); d2 uuid := gen_random_uuid();
-  ow uuid := (SELECT v FROM _749_fx WHERE k = 'ow');
+  ow uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'ow');
   d1 uuid := gen_random_uuid();
   o_cash uuid := gen_random_uuid(); o_card uuid := gen_random_uuid();
   v_raw numeric; v_bal numeric;
@@ -5100,8 +5118,8 @@ SELECT lives_ok($s_gate$
 DO $do$
 DECLARE
   ad2 uuid := gen_random_uuid();
-  ow uuid := (SELECT v FROM _749_fx WHERE k = 'ow');
-  rg uuid := (SELECT v FROM _749_fx WHERE k = 'rg_cairo');
+  ow uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'ow');
+  rg uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'rg_cairo');
   v jsonb;
 BEGIN
   INSERT INTO auth.users(id,email) VALUES (ad2, ad2::text||'@example.invalid');
@@ -5157,20 +5175,20 @@ $s_gate$, '4x: the six money RPCs need FINANCIAL_SETTLEMENT_APPROVE - no grant i
 SELECT lives_ok($s_region$
 DO $do$
 DECLARE
-  ow uuid := (SELECT v FROM _749_fx WHERE k = 'ow');
-  ad uuid := (SELECT v FROM _749_fx WHERE k = 'ad');
-  c uuid := (SELECT v FROM _749_fx WHERE k = 'c');
-  m1 uuid := (SELECT v FROM _749_fx WHERE k = 'm1');
-  m2 uuid := (SELECT v FROM _749_fx WHERE k = 'm2');
-  d1 uuid := (SELECT v FROM _749_fx WHERE k = 'd1');
-  d2 uuid := (SELECT v FROM _749_fx WHERE k = 'd2');
-  rg_cairo uuid := (SELECT v FROM _749_fx WHERE k = 'rg_cairo');
-  rg_alex uuid := (SELECT v FROM _749_fx WHERE k = 'rg_alex');
+  ow uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'ow');
+  ad uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'ad');
+  c uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'c');
+  m1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'm1');
+  m2 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'm2');
+  d1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'd1');
+  d2 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'd2');
+  rg_cairo uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'rg_cairo');
+  rg_alex uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'rg_alex');
   o uuid;
   o_cairo uuid;
   ad3 uuid := gen_random_uuid();
   ad_root uuid := gen_random_uuid();
-  rg_root uuid := (SELECT v FROM _749_fx WHERE k = 'rg_country');
+  rg_root uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'rg_country');
   v jsonb;
   v_refused boolean;
 BEGIN
@@ -5289,11 +5307,11 @@ $s_region$, '4z: the money gate consults the grant''s region - an out-of-region 
 SELECT lives_ok($s_ceiling$
 DO $do$
 DECLARE
-  ow uuid := (SELECT v FROM _749_fx WHERE k = 'ow');
-  c uuid := (SELECT v FROM _749_fx WHERE k = 'c');
-  m1 uuid := (SELECT v FROM _749_fx WHERE k = 'm1');
-  d1 uuid := (SELECT v FROM _749_fx WHERE k = 'd1');
-  d2 uuid := (SELECT v FROM _749_fx WHERE k = 'd2');
+  ow uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'ow');
+  c uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'c');
+  m1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'm1');
+  d1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'd1');
+  d2 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'd2');
   o1 uuid;
   o2 uuid;
   o3 uuid;
@@ -5435,8 +5453,8 @@ $s_ceiling$, '4ab: the refusal and refund settlements are capped at the order to
 SELECT lives_ok($s_selfapprove$
 DO $do$
 DECLARE
-  ow uuid := (SELECT v FROM _749_fx WHERE k = 'ow');
-  rg_cairo uuid := (SELECT v FROM _749_fx WHERE k = 'rg_cairo');
+  ow uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'ow');
+  rg_cairo uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'rg_cairo');
   ad4 uuid := gen_random_uuid();
   m3 uuid := gen_random_uuid();
   v_req uuid;
@@ -5498,9 +5516,9 @@ $s_selfapprove$, '4ac: a settlement request cannot be decided by the owner of th
 SELECT lives_ok($s_c2$
 DO $do$
 DECLARE
-  c uuid := (SELECT v FROM _749_fx WHERE k = 'c');
-  m1 uuid := (SELECT v FROM _749_fx WHERE k = 'm1');
-  d1 uuid := (SELECT v FROM _749_fx WHERE k = 'd1');
+  c uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'c');
+  m1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'm1');
+  d1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'd1');
   o_cancel uuid := gen_random_uuid();
   o_dispute uuid := gen_random_uuid();
   o_quote uuid := gen_random_uuid();
@@ -5553,10 +5571,10 @@ $s_c2$, '749 §4c2 the confirm is narrowed to the states that mean paid and stam
 SELECT lives_ok($s_c3$
 DO $do$
 DECLARE
-  c uuid := (SELECT v FROM _749_fx WHERE k = 'c');
-  m1 uuid := (SELECT v FROM _749_fx WHERE k = 'm1');
-  d1 uuid := (SELECT v FROM _749_fx WHERE k = 'd1');
-  mu uuid := (SELECT v FROM _749_fx WHERE k = 'mu');
+  c uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'c');
+  m1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'm1');
+  d1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'd1');
+  mu uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'mu');
   o uuid := gen_random_uuid();
 BEGIN
 -- ══════════ §4c3 — the settlement settles the delivery-time platform_commissions
@@ -5592,8 +5610,8 @@ $s_c3$, '749 §4c3 the settlement settles the delivery-time platform_commissions
 SELECT lives_ok($s_arm$
 DO $do$
 DECLARE
-  c uuid := (SELECT v FROM _749_fx WHERE k = 'c');
-  m1 uuid := (SELECT v FROM _749_fx WHERE k = 'm1');
+  c uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'c');
+  m1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'm1');
   nu uuid := gen_random_uuid();
   nd uuid := gen_random_uuid();
   o_ins uuid := gen_random_uuid();

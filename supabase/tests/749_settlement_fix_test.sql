@@ -35,7 +35,7 @@
 --   * NO shop-QR cases (dropped in v10). NO merchants.remittance_window_hours
 --     case (the column was never added; §4a fixed 3h platform constant).
 BEGIN;
-SELECT plan(36);
+SELECT plan(37);
 SELECT lives_ok($setup$
 DO $do$
 DECLARE
@@ -4070,6 +4070,57 @@ BEGIN
   END IF;
 END $do$;
 $ins_reassign$, '749 a reassign releases the old hold and covers the new captain; an unassign releases it');
+
+-- ── Round 3 (owner decision): ONE commission charge per cash order ────────
+-- The prepaid wallet debit at the QR scan is the only charge. Earnings record
+-- the gross fare, so the withdrawable balance (SUM(driver_earnings.amount))
+-- does not carry a second deduction on a different base.
+SELECT lives_ok($one_charge$
+DO $do$
+DECLARE mo uuid := gen_random_uuid(); cu uuid := gen_random_uuid(); m1 uuid := gen_random_uuid();
+  u1 uuid := gen_random_uuid(); d1 uuid := gen_random_uuid(); o uuid := gen_random_uuid();
+  v_earn numeric; v_n integer; v_amt numeric;
+BEGIN
+  INSERT INTO auth.users(id,email) SELECT z, z::text||'@example.invalid' FROM unnest(ARRAY[mo,cu,u1]) z;
+  INSERT INTO public.users(id,email,full_name,role)
+  SELECT z, z::text||'@example.invalid','749 charge fixture','customer' FROM unnest(ARRAY[mo,cu,u1]) z
+  ON CONFLICT(id) DO NOTHING;
+  INSERT INTO public.merchants(id,owner_user_id,name,type,status,is_open,latitude,longitude,delivery_fee)
+  VALUES (m1,mo,'749 charge shop','grocery','active',true,0,0,20);
+  INSERT INTO public.drivers(id,user_id,full_name,is_active,is_verified,verification_status)
+  VALUES (d1,u1,'749 charge captain',true,true,'verified');
+  INSERT INTO public.orders(id,user_id,merchant_id,merchant_name,driver_id,status,payment_status,
+                            payment_method,subtotal,delivery_fee,total_amount)
+  VALUES (o,cu,m1,'749 charge shop',d1,'delivering','pending','cash',100,20,120);
+  UPDATE public.orders SET cash_collected_at = now() - interval '10 minutes' WHERE id = o;
+  UPDATE public.orders SET status = 'delivered' WHERE id = o;
+  PERFORM public._record_order_settlement(o);
+  SELECT COALESCE(sum(amount), 0) INTO v_earn FROM public.driver_earnings
+   WHERE order_id = o AND type = 'trip';
+  IF v_earn IS DISTINCT FROM 20.00 THEN
+    RAISE EXCEPTION '749: cash-order earnings are %, expected the GROSS fee 20.00 (a 1.40 deduction means the captain is charged twice)', v_earn;
+  END IF;
+  SELECT count(*) INTO v_n FROM public.driver_commission_ledger
+   WHERE order_id = o AND kind = 'commission';
+  IF v_n <> 0 THEN
+    RAISE EXCEPTION '749: commission was charged before the QR scan (% rows)', v_n;
+  END IF;
+  PERFORM public._749_post_remittance_commissions(d1, m1, o, 100);
+  SELECT count(*), COALESCE(sum(amount), 0) INTO v_n, v_amt FROM public.driver_commission_ledger
+   WHERE order_id = o AND kind = 'commission';
+  IF v_n <> 1 THEN
+    RAISE EXCEPTION '749: the captain has % commission charges on one order, expected exactly 1', v_n;
+  END IF;
+  IF v_amt IS DISTINCT FROM -7.00 THEN
+    RAISE EXCEPTION '749: the single charge is %, expected -7.00 (7 percent of the 100 goods)', v_amt;
+  END IF;
+  SELECT COALESCE(sum(amount), 0) INTO v_earn FROM public.driver_earnings
+   WHERE order_id = o AND type = 'trip';
+  IF v_earn IS DISTINCT FROM 20.00 THEN
+    RAISE EXCEPTION '749: earnings moved to % when the commission was charged', v_earn;
+  END IF;
+END $do$;
+$one_charge$, '749 a cash order charges the captain commission exactly once, in the prepaid wallet, and earnings stay gross');
 
 SELECT * FROM finish();
 ROLLBACK;

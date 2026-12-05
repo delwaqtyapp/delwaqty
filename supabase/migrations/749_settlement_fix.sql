@@ -3782,3 +3782,54 @@ BEGIN
   END IF;
   RAISE NOTICE '749 postcheck: OK — settlement fix applied (ADR-170)';
 END $post$;
+
+-- ── Owner decision (round 3): ONE commission charge per order ──────────────
+-- The captain is charged commission once, in his prepaid commission wallet at
+-- the QR scan. driver_earnings must not deduct it again: before this, a cash
+-- order deducted 7% of the delivery fee from the withdrawable balance AND
+-- debited 7% of the goods from the prepaid wallet — the same captain paying
+-- twice on two different bases. Earnings now record the GROSS fare, so the
+-- withdrawal balance (SUM(driver_earnings.amount), 225/231) is gross too.
+-- Consequence for the open owner decision: when the base settles, only the
+-- wallet debit moves, because the earnings side no longer carries a rate.
+DO $gross_earnings$
+DECLARE
+  v_def text;
+  v_a1 constant text := $q$  INSERT INTO public.driver_earnings (driver_id, order_id, type, amount, currency, description)
+  VALUES (o.driver_id, p_order_id, 'trip', v_gross - v_commission, v_currency,
+          'Order delivery fee ' || v_gross::text || ' less ' || v_rate::text || '% platform commission');$q$;
+  v_r1 constant text := $q$  -- 749: GROSS. The single commission charge is the prepaid wallet debit at
+  -- the QR scan; deducting it here as well charged the captain twice.
+  INSERT INTO public.driver_earnings (driver_id, order_id, type, amount, currency, description)
+  VALUES (o.driver_id, p_order_id, 'trip', v_gross, v_currency,
+          'Order delivery fee ' || v_gross::text || ' (commission charged once in the prepaid wallet at the QR scan)');$q$;
+  v_a2 constant text := $q$  INSERT INTO public.driver_earnings (driver_id, ride_id, type, amount, currency, description)
+  VALUES (r.driver_id, p_ride_id, 'trip', v_gross - v_commission, v_currency,
+          'Delivery fare ' || v_gross::text || ' less ' || v_rate::text || '% platform commission');$q$;
+  v_r2 constant text := $q$  -- 749: GROSS, same reason as the order path.
+  INSERT INTO public.driver_earnings (driver_id, ride_id, type, amount, currency, description)
+  VALUES (r.driver_id, p_ride_id, 'trip', v_gross, v_currency,
+          'Delivery fare ' || v_gross::text || ' (commission charged once in the prepaid wallet at the QR scan)');$q$;
+BEGIN
+  v_def := pg_get_functiondef('public._record_order_settlement(uuid)'::regprocedure);
+  IF position('commission charged once in the prepaid wallet' in v_def) = 0 THEN
+    IF (length(v_def) - length(replace(v_def, v_a1, ''))) / length(v_a1) <> 1 THEN
+      RAISE EXCEPTION '749: gross-earnings anchor (orders) not found exactly once (body drifted)';
+    END IF;
+    EXECUTE replace(v_def, v_a1, v_r1);
+  END IF;
+  v_def := pg_get_functiondef('public._record_delivery_earnings(uuid)'::regprocedure);
+  IF position('commission charged once in the prepaid wallet' in v_def) = 0 THEN
+    IF (length(v_def) - length(replace(v_def, v_a2, ''))) / length(v_a2) <> 1 THEN
+      RAISE EXCEPTION '749: gross-earnings anchor (rides) not found exactly once (body drifted)';
+    END IF;
+    EXECUTE replace(v_def, v_a2, v_r2);
+  END IF;
+  IF position('commission charged once in the prepaid wallet' in pg_get_functiondef('public._record_order_settlement(uuid)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '749 postcheck: order earnings still deduct commission';
+  END IF;
+  IF position('commission charged once in the prepaid wallet' in pg_get_functiondef('public._record_delivery_earnings(uuid)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '749 postcheck: ride earnings still deduct commission';
+  END IF;
+END
+$gross_earnings$;

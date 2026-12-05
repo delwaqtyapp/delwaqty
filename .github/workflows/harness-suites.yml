@@ -145,7 +145,10 @@ jobs:
           # 749 body deadlocking (40P01) and the 877 body blocking then
           # completing. It builds its own stubs, so the template's hold-back at
           # 430 does not matter.
-          for suite in 439 441 442 444 877; do
+          # The loop takes SCRIPT names, not numbers: 877's harness is named
+          # for what it proves, and a number-only loop looked for
+          # 877_harness.sh, found nothing, and failed the job with 127 (#738).
+          for suite in 439_harness 441_harness 442_harness 444_harness 877_lock_order_harness; do
             echo "== harness $suite"
-            bash "supabase/harness/${suite}_harness.sh" "$ADMIN_URL"
+            bash "supabase/harness/${suite}.sh" "$ADMIN_URL"
           done

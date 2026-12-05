@@ -1470,7 +1470,8 @@ CREATE OR REPLACE FUNCTION public._driver_insurance_consume(p_driver uuid, p_ord
  RETURNS numeric LANGUAGE plpgsql SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
 AS $function$
-DECLARE r public.driver_insurance_reservations%ROWTYPE; a public.driver_insurance_accounts%ROWTYPE; v_take numeric;
+DECLARE r public.driver_insurance_reservations%ROWTYPE; a public.driver_insurance_accounts%ROWTYPE;
+        v_take numeric; v_free numeric; v_want numeric; v_uid uuid;
 BEGIN
   -- 749 (round 26, LESSON-040): the insurance toggle is a kill-switch —
   -- when OFF, no guarantee payout may move frozen insurance money. Guard
@@ -1480,9 +1481,38 @@ BEGIN
   IF p_amount IS NULL OR p_amount <= 0 THEN RETURN 0; END IF;
   INSERT INTO public.driver_insurance_accounts (driver_id) VALUES (p_driver) ON CONFLICT (driver_id) DO NOTHING;
   SELECT * INTO a FROM public.driver_insurance_accounts WHERE driver_id = p_driver FOR UPDATE;
-  v_take := LEAST(round(p_amount, 2), a.balance);
-  IF v_take <= 0 THEN RETURN 0; END IF;
+  -- The reservation for THIS order is read before the take is computed: the
+  -- money it holds is this order's own and may be spent on this order.
   SELECT * INTO r FROM public.driver_insurance_reservations WHERE order_id = p_order AND driver_id = p_driver FOR UPDATE;
+  -- FREE COVER, and the reason this guard exists: the balance is not all
+  -- spendable. Everything reserved for OTHER open orders is promised to those
+  -- orders, and driver_insurance_accounts enforces CHECK (reserved <= balance).
+  -- The old body took LEAST(p_amount, a.balance) and updated balance alone in
+  -- the no-reservation branch, so a captain holding cover for other orders got
+  -- a 23514 out of a live money RPC - a 500 on his screen - and, in the held
+  -- branch, could still push reserved above balance. Taking at most the free
+  -- cover makes both branches safe by arithmetic, not by luck:
+  --   held:  new balance B-t, new reserved R-r, and t <= B-(R-r) so R-r <= B-t
+  --   else:  new balance B-t, new reserved R,   and t <= B-R     so R   <= B-t
+  v_free := a.balance - GREATEST(a.reserved - CASE WHEN FOUND AND r.status = 'held' THEN r.amount ELSE 0 END, 0);
+  v_want := round(p_amount, 2);
+  v_take := LEAST(v_want, GREATEST(v_free, 0));
+  -- Nothing free is a real state, not an error: the captain's cover is fully
+  -- committed to other orders. He is told, in his own language, what was not
+  -- covered and who carries it, and the callers' excess arithmetic follows the
+  -- returned 0. A refusal he can read, never a constraint violation.
+  IF v_take <= 0 THEN
+    SELECT d.user_id INTO v_uid FROM public.drivers d WHERE d.id = p_driver;
+    IF v_uid IS NOT NULL THEN
+      INSERT INTO public.notifications (user_id, title, body, type, data, priority, send_push)
+      VALUES (v_uid, 'تأمينك مش مغطي المبلغ',
+              'تأمينك محجوز لطلبات تانية، فمقدرش يغطي ' || trim(to_char(v_want, 'FM999990.##')) ||
+              ' جنيه على الطلب ' || left(p_order::text, 8) || '. المبلغ ده على التاجر.',
+              'insurance_uncovered', jsonb_build_object('order_id', p_order, 'requested', v_want, 'covered', 0),
+              'high', true);
+    END IF;
+    RETURN 0;
+  END IF;
   IF FOUND AND r.status = 'held' THEN
     UPDATE public.driver_insurance_reservations SET status = 'consumed', consumed_at = now() WHERE order_id = p_order;
     -- LESSON-032: the reservation is DONE at consume time (every consume
@@ -1500,6 +1530,20 @@ BEGIN
           GREATEST(a.reserved - CASE WHEN FOUND AND r.status = 'held' THEN r.amount ELSE 0 END, 0),
           'guarantee payout to merchant')
   ON CONFLICT (order_id, kind) WHERE order_id IS NOT NULL DO NOTHING;
+  -- Partial cover is as visible to him as none: he is told the part his cover
+  -- did not reach, because the merchant will raise it with him.
+  IF v_take < v_want THEN
+    SELECT d.user_id INTO v_uid FROM public.drivers d WHERE d.id = p_driver;
+    IF v_uid IS NOT NULL THEN
+      INSERT INTO public.notifications (user_id, title, body, type, data, priority, send_push)
+      VALUES (v_uid, 'تأمينك غطى جزء من المبلغ',
+              'تأمينك غطى ' || trim(to_char(v_take, 'FM999990.##')) || ' من ' ||
+              trim(to_char(v_want, 'FM999990.##')) || ' جنيه على الطلب ' || left(p_order::text, 8) ||
+              '. الباقي على التاجر.',
+              'insurance_uncovered', jsonb_build_object('order_id', p_order, 'requested', v_want, 'covered', v_take),
+              'high', true);
+    END IF;
+  END IF;
   RETURN v_take;
 END;
 $function$;

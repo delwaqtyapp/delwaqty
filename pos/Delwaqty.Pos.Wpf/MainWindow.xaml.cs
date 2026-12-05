@@ -988,7 +988,14 @@ namespace Delwaqty.Pos.Wpf
                 }
 
                 var pull = await _sync.Pull(_state.MerchantId, null);
-                var summary = PullApplier.Apply(pull, _products);
+                // 858: the till pulls without a cursor, so this is a full pull. This line is
+                // reached only after the RPC returned (an error or timeout throws above).
+                var summary = PullApplier.Apply(pull, _products, true);
+                if (summary.Removed.Count > 0)
+                    SyncFailureReport.AppendNote(_dataDir, "removed " + summary.Removed.Count +
+                        " not sold anymore: " + string.Join("; ", summary.Removed), DateTimeOffset.UtcNow);
+                if (summary.Warning != null)
+                    SyncFailureReport.AppendNote(_dataDir, "empty product list, nothing removed", DateTimeOffset.UtcNow);
                 _customers = summary.CustomerList;
                 CustomersGrid.ItemsSource = _customers;
                 if (summary.OpenShiftId != null && _currentShiftId == null)
@@ -1001,6 +1008,7 @@ namespace Delwaqty.Pos.Wpf
                 }
                 SyncDetailText.Text = "آخر مزامنة: " + DateTime.Now.ToString("HH:mm:ss") +
                     " — أصناف: " + summary.Products + "، عملاء: " + summary.Customers +
+                    (summary.Warning != null ? "\n⚠ " + summary.Warning : "") +
                     (flush.Failures.Count > 0 ? "\nعمليات فشلت: " + flush.Failures.Count + "\n" +
                         SyncFailureReport.Summarize(flush.Failures, 3) : "") +
                     (flush.Blocked > 0 ? "\nعمليات تنتظر اكتمال المزامنة: " + flush.Blocked : "");

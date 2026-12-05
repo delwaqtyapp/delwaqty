@@ -6,6 +6,7 @@ import 'package:delwaqty/features/customer/commerce/commerce_module.dart';
 import 'package:delwaqty/features/customer/commerce/domain/entities/cart.dart';
 import 'package:delwaqty/features/customer/commerce/domain/entities/catalog_category.dart';
 import 'package:delwaqty/features/customer/commerce/domain/entities/merchant.dart';
+import 'package:delwaqty/features/customer/commerce/domain/entities/nearby_merchant.dart';
 import 'package:delwaqty/features/customer/commerce/domain/entities/product.dart';
 import 'package:delwaqty/features/customer/commerce/domain/entities/review.dart';
 import 'package:delwaqty/features/customer/commerce/domain/repositories/cart_repository.dart';
@@ -68,6 +69,12 @@ class _Merchants implements MerchantRepository {
     dynamic filter,
     int limit = 20,
     int offset = 0,
+  }) async => [];
+  @override
+  Future<List<NearbyMerchant>> getNearbyMerchants({
+    required double latitude,
+    required double longitude,
+    int limit = 20,
   }) async => [];
   @override
   Future<List<Merchant>> getFeaturedMerchants() async => [];

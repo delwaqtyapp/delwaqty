@@ -117,6 +117,26 @@ git grep -n "driver_documents" -- supabase/migrations | tail -5   # highest numb
 git log -1 --format='%h %s' -- supabase/migrations/405_storage_region_scope_hardening.sql
 ```
 
+## Migration numbers are assigned at merge, not in the PR
+
+A migration's number is given at merge time, by whoever merges, in merge order:
+the highest number on live master plus one, skipping numbers already claimed by
+open PRs. Same rule as ADRs, for the same reason.
+
+So a PR body that says "this is 820" is telling the reader what the file is
+called today. It is not what the file will be called on master. The rename
+happens as part of the merge, and the PR that lands second gets the next free
+number.
+
+Two open PRs claiming one number is not a conflict to resolve. It is the system
+working: neither keeps the number, both are renumbered in the order they land,
+and the two authors have nothing to negotiate.
+
+The alternative does not work. Renumbering every open PR above master's current
+high-water mark, today, does not settle anything: those PRs then collide with
+each other, and master moves again while they wait. A batch renumber is the same
+race with more cars in it. Number at merge, one at a time.
+
 ## Code Standards
 
 - Follow `analysis_options.yaml` rules

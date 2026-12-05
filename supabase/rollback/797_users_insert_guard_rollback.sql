@@ -3,6 +3,13 @@
 -- BEFORE UPDATE body (md5(prosrc) 9e9cc22894ef2f677e35a43de1dfd6d1,
 -- md5(pg_get_functiondef) eb5c1636164ce9f919f20bbb9475fcab).
 -- Re-runnable: every step is DROP IF EXISTS / CREATE OR REPLACE.
+--
+-- Wrapped in one transaction on purpose: a rollback that fails halfway would
+-- otherwise leave the trigger body and the INSERT policy disagreeing about
+-- which shape the table is in. Run it as a file (psql -f), not statement by
+-- statement; the COMMIT is at the end of this file, so a rehearsal that wants
+-- to undo it must strip both lines and run the body inside its own wrapper.
+BEGIN;
 
 DROP TRIGGER IF EXISTS users_guard_account_fields ON public.users;
 
@@ -110,3 +117,4 @@ BEGIN
   END IF;
 END
 $pol$;
+COMMIT;

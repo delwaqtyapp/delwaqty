@@ -15,12 +15,13 @@ END $f$;
 
 DO $$
 DECLARE
-  v_owner uuid := '8a23b719-a923-4a18-bd6e-04972097fb4b';
+  v_owner uuid := gen_random_uuid();
   v_cust  uuid := gen_random_uuid();
   v_belt  uuid := gen_random_uuid();
   v_sign  uuid := gen_random_uuid();
   v_role text; v_ut text; v_as text; v_vs text; v_st text; v_rk text; v_reg uuid;
   v_blocked boolean := false;
+  v_refused boolean := false;
 BEGIN
   -- T0: the path itself is gone
   ASSERT NOT EXISTS (
@@ -80,7 +81,32 @@ BEGIN
   ASSERT v_role = 'customer',
     format('797 FAIL: handle_new_user did not create a customer row (role=%s)', coalesce(v_role, '<no row>'));
 
-  -- T4: the admin path still sets roles
+  -- T4: the admin path still sets roles. The actor has to be an owner row in
+  -- THIS database: on a fresh database the prod owner uuid has no public.users
+  -- row, so the RPC refuses it ('Not authorized for this admin') and the
+  -- assertion below is never reached - the PERFORM raises first. Build the
+  -- owner here instead.
+  PERFORM pg_temp.as_user(NULL);
+  INSERT INTO auth.users(id, email) VALUES (v_owner, v_owner::text || '@797.invalid');
+  UPDATE public.users SET role = 'owner' WHERE id = v_owner;
+  ASSERT public._is_owner_uid(v_owner), '797 FAIL: the fixture owner row is not the owner';
+
+  -- T4a: the same call from a signed-in member with no admin authority is
+  -- refused (live: 'Not authorized for this admin'), so the owner in T4b is
+  -- what authorizes the role change, not a missing check.
+  PERFORM pg_temp.as_user(v_sign);
+  BEGIN
+    PERFORM public._admin_exec_role(v_sign, v_belt, 'merchant', '797 test');
+  EXCEPTION WHEN others THEN
+    v_refused := true;
+  END;
+  PERFORM pg_temp.as_user(NULL);
+  ASSERT v_refused, '797 FAIL: a member with no admin authority changed a role';
+  SELECT role INTO v_role FROM public.users WHERE id = v_belt;
+  ASSERT v_role = 'customer',
+    format('797 FAIL: a member with no admin authority changed a role (role=%s)', coalesce(v_role, '<null>'));
+
+  -- T4b: the owner still sets the role through the admin RPC
   PERFORM pg_temp.as_user(v_owner);
   PERFORM public._admin_exec_role(v_owner, v_belt, 'merchant', '797 test');
   PERFORM pg_temp.as_user(NULL);

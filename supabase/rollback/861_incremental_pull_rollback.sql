@@ -1,7 +1,7 @@
--- 857 rollback: back to the 858 pull, without the cursor and without tombstones.
+-- 861 rollback: back to the 858 pull, without the cursor and without tombstones.
 --
 -- Restores the body 858 installs, byte for byte: md5 7a4d017ea0b277bd78b5d700a4310e70, length 1361.
--- Refuses while the 857 body is not the one it expects, so a rollback never runs
+-- Refuses while the 861 body is not the one it expects, so a rollback never runs
 -- against a function somebody else changed.
 --
 -- What is lost: the tombstone rows. A till that already received a tombstone keeps
@@ -16,10 +16,17 @@ DECLARE
   v_src text;
 BEGIN
   SELECT prosrc INTO v_src FROM pg_proc WHERE oid = to_regprocedure('public.cashier_sync_pull(uuid,timestamptz,timestamptz,bigint)');
-  ASSERT v_src IS NOT NULL,
-    '857 rollback A0: the four-argument pull is missing - is 857 applied?';
-  ASSERT md5(v_src) = '685f0dae0c3ba57b2820ea7511f8818f' AND length(v_src) = 5156,
-    '857 rollback A0: the pull is not the 857 body this rollback was written against';
+  IF v_src IS NULL THEN
+    -- Already rolled back. Accept that ONLY when what is installed is exactly the body
+    -- 858 installs, and let the restore below run again as a no-op: a rollback that
+    -- refuses its own completed work is a rollback nobody can re-run in an emergency.
+    SELECT prosrc INTO v_src FROM pg_proc WHERE oid = to_regprocedure('public.cashier_sync_pull(uuid,timestamptz)');
+    ASSERT v_src IS NOT NULL AND md5(v_src) = '7a4d017ea0b277bd78b5d700a4310e70' AND length(v_src) = 1361,
+      '861 rollback A0: neither the 861 body nor the pinned 858 body is installed';
+  ELSE
+    ASSERT md5(v_src) = '1e99517200946ab7cf74dfa06d72e27b' AND length(v_src) = 5702,
+      '861 rollback A0: the pull is not the 861 body this rollback was written against';
+  END IF;
 END
 $guard$;
 
@@ -66,8 +73,6 @@ DROP TRIGGER IF EXISTS products_record_tombstone ON public.products;
 DROP FUNCTION IF EXISTS public._products_record_tombstone();
 DROP TABLE IF EXISTS public.pos_product_tombstones;
 
-DROP TRIGGER IF EXISTS pos_customers_touch_updated_at ON public.pos_customers;
-DROP FUNCTION IF EXISTS public._pos_customers_touch_updated_at();
 
 DO $chk$
 DECLARE
@@ -75,11 +80,9 @@ DECLARE
 BEGIN
   SELECT prosrc INTO v_src FROM pg_proc WHERE oid = to_regprocedure('public.cashier_sync_pull(uuid,timestamptz)');
   ASSERT v_src IS NOT NULL AND md5(v_src) = '7a4d017ea0b277bd78b5d700a4310e70' AND length(v_src) = 1361,
-    '857 rollback post: cashier_sync_pull is not the 858 body';
-  ASSERT to_regclass('public.pos_product_tombstones') IS NULL, '857 rollback post: the tombstone table is still there';
+    '861 rollback post: cashier_sync_pull is not the 858 body';
+  ASSERT to_regclass('public.pos_product_tombstones') IS NULL, '861 rollback post: the tombstone table is still there';
   ASSERT NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'products_record_tombstone'),
-    '857 rollback post: the products delete trigger is still there';
-  ASSERT NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'pos_customers_touch_updated_at'),
-    '857 rollback post: the pos_customers trigger is still there';
+    '861 rollback post: the products delete trigger is still there';
 END
 $chk$;

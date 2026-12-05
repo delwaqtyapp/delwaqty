@@ -143,6 +143,11 @@ namespace Delwaqty.Pos.Core.Sync
                 {
                     foreach (var el in customers.EnumerateArray())
                     {
+                        // 861: the server sends the whole list, including the customers it
+                        // has deactivated. A deactivated customer must not be selectable for
+                        // a sale or a payment, so they never reach the picker at all.
+                        if (el.TryGetProperty("is_active", out var activeEl) && activeEl.ValueKind == JsonValueKind.False)
+                            continue;
                         summary.CustomerList.Add(new PosCustomer
                         {
                             Id = Str(el, "id"),

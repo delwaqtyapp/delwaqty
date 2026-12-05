@@ -75,6 +75,13 @@ namespace Delwaqty.Pos.Wpf
         /// <summary>857: pulls changes every 15 seconds. Separate from _syncTimer so the
         /// push and the license refresh keep their 60-second cadence.</summary>
         private readonly DispatcherTimer _pullTimer;
+        /// <summary>861: the ledger is read from the start once per launch. Ledger ids come
+        /// from a sequence, so a transaction that took a lower id and committed after a
+        /// pull had already passed it would otherwise be invisible to this till for ever.</summary>
+        private bool _ledgerFromStart = true;
+        /// <summary>Guards the poll only. It must not share the sync tick's flag, or a pull
+        /// that runs long makes the tick skip itself and take uploads and the clock with it.</summary>
+        private bool _pulling;
 
         // Who is at the till. Null until the app hands over the switch (it does, at
         // startup), and the owner whenever nobody signed in as staff.
@@ -1027,7 +1034,8 @@ namespace Delwaqty.Pos.Wpf
         private async System.Threading.Tasks.Task<PullApplier.Summary> PullOnceAsync()
         {
             var cursor = _localDb.PullCursor.Read(_state.MerchantId);
-            var pull = await _sync.Pull(_state.MerchantId, cursor.ProductsSince, cursor.CustomersSince, cursor.LedgerAfter);
+            var ledgerAfter = _ledgerFromStart ? (long?)null : cursor.LedgerAfter;
+            var pull = await _sync.Pull(_state.MerchantId, cursor.ProductsSince, cursor.CustomersSince, ledgerAfter);
             // A full pull only when the till really has no cursor. With a cursor the
             // product list is a change set, so absence from it removes nothing; a
             // deletion arrives as a tombstone instead (857).
@@ -1036,8 +1044,35 @@ namespace Delwaqty.Pos.Wpf
             // without an ok, leaves the old cursor in place, so the next poll asks for
             // the same window again instead of skipping what it never applied.
             if (summary.Ok && summary.Cursor != null)
+            {
                 _localDb.PullCursor.Save(_state.MerchantId, summary.Cursor);
+                _ledgerFromStart = false;
+            }
             return summary;
+        }
+
+        /// <summary>
+        /// True while a close of this shift is still queued: the server has not received it
+        /// yet, so it still reports the shift as open, and adopting it back would put the
+        /// next sale on a shift the cashier has already closed.
+        /// </summary>
+        private bool HasPendingCloseFor(string shiftId)
+        {
+            if (string.IsNullOrEmpty(shiftId)) return false;
+            try
+            {
+                foreach (var op in _localDb.Outbox.Pending(200))
+                {
+                    if (op.Type != "daily_close" && op.Type != "shift_close") continue;
+                    if (op.PayloadJson != null && op.PayloadJson.Contains(shiftId)) return true;
+                }
+            }
+            catch (Exception)
+            {
+                // A store that cannot be read must not block the pull; the sync tick
+                // reports the real failure.
+            }
+            return false;
         }
 
         /// <summary>What a pull changes on screen, whether it came from the sync tick
@@ -1055,7 +1090,7 @@ namespace Delwaqty.Pos.Wpf
                 SyncFailureReport.AppendNote(_dataDir, "empty product list, nothing removed", DateTimeOffset.UtcNow);
             _customers = summary.CustomerList;
             CustomersGrid.ItemsSource = _customers;
-            if (summary.OpenShiftId != null && _currentShiftId == null)
+            if (summary.OpenShiftId != null && _currentShiftId == null && !HasPendingCloseFor(summary.OpenShiftId))
             {
                 // A shift opened on another device: adopt it locally.
                 _currentShiftId = summary.OpenShiftId;
@@ -1073,8 +1108,8 @@ namespace Delwaqty.Pos.Wpf
         /// </summary>
         private async System.Threading.Tasks.Task PullTickAsync()
         {
-            if (_syncing || _state.LocalOnly || _localDb.RepairState != null) return;
-            _syncing = true;
+            if (_pulling || _state.LocalOnly || _localDb.RepairState != null) return;
+            _pulling = true;
             try
             {
                 if (!await EnsureSession()) return;
@@ -1086,7 +1121,7 @@ namespace Delwaqty.Pos.Wpf
             }
             finally
             {
-                _syncing = false;
+                _pulling = false;
             }
         }
 

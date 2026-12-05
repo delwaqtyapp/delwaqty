@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:delwaqty/core/extensions/context_extensions.dart'
+    show TrackedSnackBar;
 import 'package:delwaqty/features/_shared/regions/domain/entities/region.dart';
 import 'package:delwaqty/features/_shared/regions/presentation/providers/region_providers.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
@@ -62,7 +64,7 @@ Future<ConfirmedScope?> askAdminScopeForRegionId(
   if (!context.mounted) return null;
   if (region == null) {
     ref.invalidate(regionByIdProvider(regionId));
-    ScaffoldMessenger.of(context).showSnackBar(
+    ScaffoldMessenger.of(context).showTrackedSnackBar(
       SnackBar(
         content: Text(AppLocalizations.of(context).adminScopeRegionLoadFailed),
       ),

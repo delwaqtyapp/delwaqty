@@ -19,6 +19,10 @@ import 'package:delwaqty/shared/widgets/glass_dialog.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
+import 'package:delwaqty/core/theme/app_spacing.dart';
+import 'package:delwaqty/core/theme/app_text_styles.dart';
+import 'package:delwaqty/features/customer/wallet/domain/entities/wallet_balance.dart';
+import 'package:delwaqty/features/customer/wallet/wallet_module.dart';
 import 'package:delwaqty/core/utils/egypt_phone.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:delwaqty/shared/widgets/animated_fade_in.dart';
@@ -247,6 +251,9 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
     final cartAsync = ref.watch(_cartFutureProvider);
     final userLoc = ref.watch(userLocationProvider).value;
     final savedAddresses = ref.watch(_savedAddressesProvider).value;
+    // Wallet balance for the wallet payment tile: the real balance from
+    // the wallet provider, never a hardcoded figure.
+    final walletAsync = ref.watch(_checkoutWalletBalanceProvider);
     if (!_addressPrefilled &&
         _addressController.text.isEmpty &&
         savedAddresses != null &&
@@ -321,6 +328,19 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
         ? 0.0
         : platformCredit.clamp(0.0, dueBeforeCredit).toDouble();
     final orderTotal = dueBeforeCredit - creditApplied;
+    // Wallet tile subtitle: the customer's current balance. While it is
+    // loading (or the customer is signed out) the tile shows the plain
+    // label, never a made-up amount.
+    final walletBalance = walletAsync.valueOrNull;
+    final walletSubtitle = walletBalance == null
+        ? l10n.availableBalance
+        : '${l10n.availableBalance}: '
+              '${walletBalance.balance.toStringAsFixed(0)} ${l10n.egp}';
+    // The wallet stays selectable even when it cannot cover the amount
+    // due; the tile then offers top-up and Place Order refuses with the
+    // same message instead of failing after orders are created.
+    final walletShort =
+        walletBalance != null && walletBalance.balance < orderTotal;
 
     return Scaffold(
       appBar: AppBar(
@@ -347,7 +367,7 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
               total: orderTotal,
               deliveryFee: deliveryFee,
               isPlacing: _isPlacing,
-              onPlace: () => _placeOrder(cartsNow),
+              onPlace: () => _placeOrder(cartsNow, orderTotal),
             ),
       body: cartAsync.when(
         data: (carts) {
@@ -379,6 +399,7 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
           return RefreshIndicator(
             onRefresh: () async {
               ref.invalidate(_platformCreditProvider);
+              ref.invalidate(_checkoutWalletBalanceProvider);
               for (final cart in active) {
                 ref.invalidate(_merchantFeeProvider(cart.merchantId));
               }
@@ -514,6 +535,40 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
                         selected: _paymentMethod == 'cash',
                         onSelected: (v) => setState(() => _paymentMethod = v),
                       ),
+                      const SizedBox(height: AppSpacing.d8),
+                      _PaymentOptionTile(
+                        value: 'wallet',
+                        label: l10n.paymentWallet,
+                        subtitle: walletSubtitle,
+                        icon: Icons.account_balance_wallet_outlined,
+                        selected: _paymentMethod == 'wallet',
+                        onSelected: (v) => setState(() => _paymentMethod = v),
+                      ),
+                      if (_paymentMethod == 'wallet' && walletShort)
+                        Padding(
+                          padding: const EdgeInsets.only(top: AppSpacing.d8),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  l10n.walletPaymentFailed,
+                                  style: AppTextStyles.bodySmall.copyWith(
+                                    color:
+                                        Theme.of(context).brightness ==
+                                            Brightness.dark
+                                        ? AppColors.warningDark
+                                        : AppColors.warningTextLight,
+                                  ),
+                                ),
+                              ),
+                              TextButton(
+                                onPressed: () =>
+                                    context.push('/wallet/topup'),
+                                child: Text(l10n.topUp),
+                              ),
+                            ],
+                          ),
+                        ),
                     ],
                   ),
                 ),
@@ -561,9 +616,14 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
                   delay: const Duration(milliseconds: 700),
                   child: Card(
                     elevation: 0,
-                    color: colorScheme.surfaceContainerLow,
+                    color: colorScheme.brightness == Brightness.dark
+                        ? AppColors.surfaceDark
+                        : AppColors.surfaceLight,
                     shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(16),
+                      borderRadius: BorderRadius.circular(AppSpacing.radiusXl),
+                      side: BorderSide(
+                        color: AppColors.borderSubtle.withValues(alpha: 0.6),
+                      ),
                     ),
                     child: Padding(
                       padding: const EdgeInsets.all(16),
@@ -644,18 +704,14 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
                               color: colorScheme.primary,
                             ),
                           if (active.length == 1)
-                            if (ref
-                                    .watch(
-                                      _merchantEtaProvider(
-                                        active.first.merchantId,
-                                      ),
-                                    )
-                                    .value
-                                case final eta?)
-                              _SummaryRow(
-                                label: l10n.estimatedDelivery,
-                                value: l10n.estimatedDeliveryTime(eta),
-                              ),
+                            // Delivery time is one fixed promise
+                            // everywhere: 30-40 minutes. The merchant's
+                            // own number is never shown, so a 45 can
+                            // never leak into checkout.
+                            _SummaryRow(
+                              label: l10n.estimatedDelivery,
+                              value: l10n.estimatedDeliveryTime('30-40'),
+                            ),
                           if (checkoutContactPhone(ref.watch(authStateProvider))
                               case final phone?)
                             _SummaryRow(
@@ -902,7 +958,7 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
     return saved == true;
   }
 
-  Future<void> _placeOrder(List<commerce.Cart> carts) async {
+  Future<void> _placeOrder(List<commerce.Cart> carts, double totalDue) async {
     final l10n = AppLocalizations.of(context);
     final cs = context.colorScheme;
     final address = _addressController.text.trim();
@@ -919,6 +975,28 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
       ScaffoldMessenger.of(context)
           .showTrackedSnackBar(SnackBar(content: Text(l10n.pickLocationOnMap)));
       return;
+    }
+    if (_paymentMethod == 'wallet') {
+      // Wallet pays from the real balance: refuse before any order is
+      // created when it does not cover the amount due, and point the
+      // customer at top-up (InstaPay / Vodafone Cash) instead of
+      // failing after the first store is already ordered.
+      final wallet = await ref.read(_checkoutWalletBalanceProvider.future);
+      if (wallet == null || wallet.balance < totalDue) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showTrackedSnackBar(
+          SnackBar(
+            content: Text(l10n.walletPaymentFailed),
+            backgroundColor: cs.error,
+            action: SnackBarAction(
+              label: l10n.topUp,
+              textColor: AppColors.surfaceLight,
+              onPressed: () => context.push('/wallet/topup'),
+            ),
+          ),
+        );
+        return;
+      }
     }
     setState(() => _isPlacing = true);
 
@@ -1052,7 +1130,7 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
           _createOrderErrorHasCode(e, 'RECIPIENT_NAME_REQUIRED')) {
         final captured = await _askRecipientContact(e);
         if (captured && mounted) {
-          await _placeOrder(carts);
+          await _placeOrder(carts, totalDue);
           return;
         }
         if (!mounted) return;
@@ -1090,6 +1168,18 @@ final _savedAddressesProvider = FutureProvider<List<Map<String, dynamic>>>((
       .order('created_at');
   return (rows as List<dynamic>).cast<Map<String, dynamic>>();
 });
+
+/// The signed-in customer's wallet balance for the wallet payment tile
+/// and the wallet sufficiency check at Place Order. Null when signed out
+/// (checkout needs a signed-in customer anyway). The balance comes from
+/// the wallet feature's own provider, so this page never carries a
+/// hardcoded balance.
+final _checkoutWalletBalanceProvider =
+    FutureProvider.autoDispose<WalletBalance?>((ref) async {
+      final auth = ref.watch(authStateProvider);
+      if (auth is! AuthAuthenticated) return null;
+      return ref.watch(walletBalanceProvider(auth.user.id).future);
+    });
 
 /// Spendable platform credit (migration 395): the delay-apology gift the
 /// server auto-applies as a discount inside create_order. Display-only
@@ -1140,8 +1230,8 @@ class _SectionTitle extends StatelessWidget {
   Widget build(BuildContext context) {
     return Text(
       title,
-      style: context.textTheme.titleMedium?.copyWith(
-        fontWeight: FontWeight.bold,
+      style: AppTextStyles.titleMedium.copyWith(
+        color: Theme.of(context).colorScheme.onSurface,
       ),
     );
   }
@@ -1212,31 +1302,42 @@ class _PaymentOptionTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
+    // Calm brand tokens only: lavender glass when selected, a soft warm
+    // plum tint in dark mode — never black, never a dark button fill.
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final accent = isDark ? AppColors.brandViolet : AppColors.brandPurple;
+    final fill = selected
+        ? (isDark
+              ? AppColors.brandViolet.withValues(alpha: 0.16)
+              : AppColors.brandLavender)
+        : (isDark ? AppColors.surfaceDark : AppColors.surfaceLight);
     return Semantics(
       button: true,
       selected: selected,
       inMutuallyExclusiveGroup: true,
       label: subtitle == null ? label : '$label, $subtitle',
       child: Material(
-        color: selected ? cs.primaryContainer : cs.surface,
+        color: fill,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
           side: BorderSide(
-            color: selected ? cs.primary : cs.outlineVariant,
+            color: selected ? accent : AppColors.borderSubtle,
             width: selected ? 1.5 : 1,
           ),
         ),
         child: InkWell(
           onTap: () => onSelected(value),
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
           canRequestFocus: true,
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.d16,
+              vertical: AppSpacing.d12,
+            ),
             child: Row(
               children: [
-                Icon(icon, color: selected ? cs.primary : cs.onSurfaceVariant),
-                const SizedBox(width: 12),
+                Icon(icon, color: selected ? accent : AppColors.textMuted),
+                const SizedBox(width: AppSpacing.d12),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -1244,18 +1345,22 @@ class _PaymentOptionTile extends StatelessWidget {
                     children: [
                       Text(
                         label,
-                        style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+                        style: AppTextStyles.bodyLarge.copyWith(
+                          color: Theme.of(context).colorScheme.onSurface,
                           fontWeight: selected
                               ? FontWeight.w600
                               : FontWeight.normal,
                         ),
                       ),
                       if (subtitle case final sub?) ...[
-                        const SizedBox(height: 2),
+                        const SizedBox(height: AppSpacing.d4),
                         Text(
                           sub,
-                          style: Theme.of(context).textTheme.bodySmall
-                              ?.copyWith(color: cs.onSurfaceVariant),
+                          style: AppTextStyles.bodySmall.copyWith(
+                            color: isDark
+                                ? AppColors.brandLavenderSoft
+                                : AppColors.textMuted,
+                          ),
                         ),
                       ],
                     ],
@@ -1272,7 +1377,7 @@ class _PaymentOptionTile extends StatelessWidget {
                         ? Icons.radio_button_checked_rounded
                         : Icons.radio_button_off_rounded,
                     key: ValueKey<bool>(selected),
-                    color: selected ? cs.primary : cs.onSurfaceVariant,
+                    color: selected ? accent : AppColors.textMuted,
                   ),
                 ),
               ],
@@ -1377,22 +1482,6 @@ String? orderNoteOrNull(String text) {
   return t.isEmpty ? null : t;
 }
 
-/// Merchant's typical delivery time in minutes (public view, 449). Null when
-/// the merchant has not set one, so the row is hidden instead of showing 0.
-final _merchantEtaProvider = FutureProvider.family<int?, String>((
-  ref,
-  merchantId,
-) async {
-  if (merchantId.isEmpty) return null;
-  final row = await Supabase.instance.client
-      .from('merchants_public')
-      .select('delivery_time_min')
-      .eq('id', merchantId)
-      .maybeSingle();
-  final v = (row?['delivery_time_min'] as num?)?.toInt();
-  return (v == null || v <= 0) ? null : v;
-});
-
 /// The number the courier will call: account phone, else contact phone.
 String? checkoutContactPhone(AuthState auth) {
   if (auth is! AuthAuthenticated) return null;
@@ -1423,7 +1512,6 @@ class _CheckoutActionBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
     return SafeArea(
       top: false,
@@ -1439,7 +1527,12 @@ class _CheckoutActionBar extends StatelessWidget {
           ),
         ),
         child: Padding(
-          padding: const EdgeInsetsDirectional.fromSTEB(16, 10, 16, 12),
+          padding: const EdgeInsetsDirectional.fromSTEB(
+            AppSpacing.d16,
+            AppSpacing.d8,
+            AppSpacing.d16,
+            AppSpacing.d12,
+          ),
           child: TweenAnimationBuilder<double>(
             key: ValueKey<double>(total),
             tween: Tween<double>(begin: 1, end: 0),
@@ -1491,7 +1584,7 @@ class _CheckoutActionBar extends StatelessWidget {
                       height: 34,
                       color: AppColors.brandGold.withValues(alpha: 0.5),
                     ),
-                    const SizedBox(width: 12),
+                    const SizedBox(width: AppSpacing.d12),
                     Flexible(
                       flex: 2,
                       child: Column(
@@ -1520,21 +1613,44 @@ class _CheckoutActionBar extends StatelessWidget {
                     ),
                   ],
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: AppSpacing.d8),
+                // Primary action: calm purple gradient (violet -> purple
+                // -> deep), never black and never a dark fill.
                 SizedBox(
                   width: double.infinity,
-                  child: FilledButton(
-                    onPressed: isPlacing ? null : onPlace,
-                    style: FilledButton.styleFrom(
-                      minimumSize: const Size.fromHeight(50),
+                  height: AppSpacing.d48,
+                  child: DecoratedBox(
+                    decoration: const BoxDecoration(
+                      gradient: LinearGradient(
+                        colors: [
+                          AppColors.brandViolet,
+                          AppColors.brandPurple,
+                          AppColors.brandPurpleDeep,
+                        ],
+                      ),
+                      borderRadius: AppSpacing.borderRadiusButton,
                     ),
-                    child: isPlacing
-                        ? AppLoader.circular(
-                            size: 20,
-                            strokeWidth: 2,
-                            color: cs.onPrimary,
-                          )
-                        : Text(l10n.placeOrder),
+                    child: Material(
+                      type: MaterialType.transparency,
+                      child: InkWell(
+                        onTap: isPlacing ? null : onPlace,
+                        borderRadius: AppSpacing.borderRadiusButton,
+                        child: Center(
+                          child: isPlacing
+                              ? AppLoader.circular(
+                                  size: 20,
+                                  strokeWidth: 2,
+                                  color: AppColors.surfaceLight,
+                                )
+                              : Text(
+                                  l10n.placeOrder,
+                                  style: AppTextStyles.labelLarge.copyWith(
+                                    color: AppColors.surfaceLight,
+                                  ),
+                                ),
+                        ),
+                      ),
+                    ),
                   ),
                 ),
               ],

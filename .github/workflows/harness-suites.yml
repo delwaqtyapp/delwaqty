@@ -141,7 +141,11 @@ jobs:
           # the harness template holds back migrations after 430, so 483 (which
           # adds that type to merchants_type_check) never applies here and the
           # suite's partition walk rejected it (#1421).
-          for suite in 439 441 442 444; do
+          # 877 proves a LOCK ORDER, not a behaviour: two real sessions, the
+          # 749 body deadlocking (40P01) and the 877 body blocking then
+          # completing. It builds its own stubs, so the template's hold-back at
+          # 430 does not matter.
+          for suite in 439 441 442 444 877; do
             echo "== harness $suite"
             bash "supabase/harness/${suite}_harness.sh" "$ADMIN_URL"
           done

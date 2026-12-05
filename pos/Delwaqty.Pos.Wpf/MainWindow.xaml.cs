@@ -861,7 +861,7 @@ namespace Delwaqty.Pos.Wpf
             ShiftSalesGrid.ItemsSource = rows;
         }
 
-        private void VoidSale_Click(object sender, RoutedEventArgs e)
+        private async void VoidSale_Click(object sender, RoutedEventArgs e)
         {
             // License-gate EXEMPTION (deliberate, review #119): a void is a
             // reversal — it restores stock and must stay possible while
@@ -869,6 +869,28 @@ namespace Delwaqty.Pos.Wpf
             var row = ShiftSalesGrid.SelectedItem as ShiftSaleRow;
             if (row == null) { StatusText.Text = "اختر فاتورة أولاً"; return; }
             if (row.StatusAr == "ملغاة") { StatusText.Text = "الفاتورة ملغاة بالفعل"; return; }
+            // 856: a sale that has a return on it can no longer be voided, and the server refuses that
+            // void. Without this check the till would mark the sale voided locally and the outbox would
+            // retry it forever. The check is best effort ONLY: if it cannot be made (offline, expired
+            // session, any refusal) the void goes ahead exactly as before, because a void must never
+            // depend on the network — a locked or offline shop still has to correct a mistaken sale.
+            if (!_state.LocalOnly)
+            {
+                try
+                {
+                    if (await EnsureSession())
+                    {
+                        var pre = Delwaqty.Pos.Core.Returns.ReturnableSale.Parse(
+                            await _sync.SaleReturnable(_state.MerchantId, row.OpId));
+                        if (pre.Ok && pre.Returns.Count > 0)
+                        {
+                            StatusText.Text = "لا يمكن إلغاء فاتورة عليها مرتجع. افتح سجل المرتجعات وألغِ المرتجع أولاً.";
+                            return;
+                        }
+                    }
+                }
+                catch (Exception) { /* no answer: the void goes ahead, as before */ }
+            }
             var reason = InputDialog.Ask(this, "إلغاء فاتورة", "سبب الإلغاء:", "خطأ في الإدخال");
             if (reason == null) return;
             // #120: void op + journal mark, atomically.
@@ -877,6 +899,66 @@ namespace Delwaqty.Pos.Wpf
             RefreshShiftSales();
             RefreshExpectedCash();
             UpdateSyncBadge();
+        }
+
+        // ==================== RETURNS (856) ====================
+
+        // A return is ONLINE ONLY. Cash leaves the drawer at the moment of the return, so the till
+        // shows the server's answer first and writes nothing locally. No queue, no "pending" state:
+        // a queued return could be refused after the money was already handed back.
+        // The owner session is the only one that can call it today: staff sign-in is not wired into
+        // the till yet, so the server answers "Not authorized" for a staff identity. That is a gap,
+        // not a permissions defect; do not open it to a staff role.
+        private async void ReturnItems_Click(object sender, RoutedEventArgs e)
+        {
+            var row = ShiftSalesGrid.SelectedItem as ShiftSaleRow;
+            if (row == null) { StatusText.Text = "اختر فاتورة أولاً"; return; }
+            if (row.StatusAr == "ملغاة") { StatusText.Text = Delwaqty.Pos.Core.Returns.ReturnMessages.LocallyVoided; return; }
+            if (_state.LocalOnly) { StatusText.Text = Delwaqty.Pos.Core.Returns.ReturnMessages.NotLinked; return; }
+            try
+            {
+                if (!await EnsureSession()) { StatusText.Text = Delwaqty.Pos.Core.Returns.ReturnMessages.NoConnection; return; }
+                var sale = Delwaqty.Pos.Core.Returns.ReturnableSale.Parse(await _sync.SaleReturnable(_state.MerchantId, row.OpId));
+                if (!sale.Ok) { StatusText.Text = Delwaqty.Pos.Core.Returns.ReturnMessages.Arabic(sale.Code); return; }
+                var dlg = new ReturnDialog(sale) { Owner = this };
+                if (dlg.ShowDialog() != true) return;
+                var res = Delwaqty.Pos.Core.Returns.ReturnResult.Parse(
+                    await _sync.ReturnSale(_state.MerchantId, row.OpId, dlg.LinesJson, dlg.Reason, Guid.NewGuid().ToString()));
+                if (!res.Ok)
+                {
+                    StatusText.Text = Delwaqty.Pos.Core.Returns.ReturnMessages.Arabic(res.Code, res.RefundableQty);
+                    return;
+                }
+                var dataDir = _dataDir;
+                var profile = Delwaqty.Pos.Core.Sales.ReceiptProfile.Load(dataDir);
+                var text = Delwaqty.Pos.Core.Returns.ReturnReceiptBuilder.Build(
+                    _state.MerchantName, _state.MerchantPhone, _state.MerchantAddress,
+                    row.ShortId, DateTimeOffset.Now, res);
+                StatusText.Text = "تم المرتجع رقم " + res.Number + " — نقداً من الدرج: " +
+                    res.RefundCash.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) +
+                    (res.CommissionFlag ? " — راجع ملاحظة العمولة في سجل المرتجعات" : "");
+                var logoFile = Delwaqty.Pos.Core.Sales.ReceiptAssets.LogoPath(dataDir);
+                var header = Delwaqty.Pos.Core.Sales.ReceiptHeader.Resolve(
+                    profile == null ? null : profile.LogoMode, System.IO.File.Exists(logoFile));
+                new ReceiptWindow(text, null, logoFile, header) { Owner = this }.ShowDialog();
+            }
+            catch (RpcException ex)
+            {
+                // The server answered with an error status: it said no, and nothing was written.
+                StatusText.Text = ex.Body != null && ex.Body.Contains("Not authorized")
+                    ? "المرتجع متاح لحساب المالك فقط حالياً. لم يُسجَّل شيء."
+                    : "رفض الخادم المرتجع (" + ex.StatusCode + "). لم يُسجَّل شيء ولا تدفع للعميل.";
+            }
+            catch (Exception)
+            {
+                StatusText.Text = Delwaqty.Pos.Core.Returns.ReturnMessages.NoConnection;
+            }
+        }
+
+        private void ReturnsHistory_Click(object sender, RoutedEventArgs e)
+        {
+            if (_state.LocalOnly) { StatusText.Text = Delwaqty.Pos.Core.Returns.ReturnMessages.NotLinked; return; }
+            new ReturnsWindow(_sync, _state.MerchantId, EnsureSession) { Owner = this }.ShowDialog();
         }
 
         // ==================== SYNC ====================

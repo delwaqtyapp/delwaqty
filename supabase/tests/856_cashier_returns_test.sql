@@ -178,6 +178,9 @@ BEGIN
     '856 F: the flag must say in Arabic that the owner owes nothing';
   ASSERT jsonb_array_length(public.cashier_returns_list(mer)->'returns') >= 3, '856 F: the owner list must show the returns';
   ASSERT jsonb_array_length((public.cashier_returns_list(mer)->'returns')->0->'flags') >= 0, '856 F: list shape';
+  ASSERT (public.cashier_returns_list(mer)->>'open_shift_cash_returned')::numeric
+       = (SELECT COALESCE(sum(refund_cash),0) FROM public.pos_returns WHERE shift_id = shf),
+    '856 F: the list must carry the open shift''s cash returned, as the server sums it';
 
   -- E: a voided sale cannot be returned
   INSERT INTO public.pos_sales(id, merchant_id, cashier_user_id, items, subtotal, discount, total_amount, payment_method, status, idempotency_key, shift_id)

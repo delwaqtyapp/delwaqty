@@ -552,7 +552,11 @@ BEGIN
   IF auth.uid() IS NULL OR NOT public._is_merchant_owner_only(p_merchant_id) THEN
     RAISE EXCEPTION 'Not authorized';
   END IF;
-  RETURN jsonb_build_object('ok', true, 'returns', COALESCE((
+  RETURN jsonb_build_object('ok', true,
+    'open_shift_cash_returned', (SELECT COALESCE(sum(r.refund_cash), 0) FROM public.pos_returns r
+                                   JOIN public.pos_shifts s ON s.id = r.shift_id
+                                  WHERE s.merchant_id = p_merchant_id AND s.closed_at IS NULL),
+    'returns', COALESCE((
     SELECT jsonb_agg(x ORDER BY (x->>'number')::bigint DESC) FROM (
       SELECT jsonb_build_object(
         'return_id', r.id, 'number', r.number, 'kind', r.kind, 'sale_id', r.sale_id, 'reason', r.reason,

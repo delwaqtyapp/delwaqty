@@ -234,6 +234,7 @@ jobs:
           -f supabase/tests/675_admin_authority_requires_active_account_test.sql
           -f supabase/tests/676_offer_approval_exec_test.sql
           -f supabase/tests/687_money_approvals_delegated_test.sql
+          -f supabase/tests/706_merchant_captain_chat_test.sql
           -f supabase/tests/621_admin_delete_chat_scope_test.sql
           -f supabase/tests/622_review_reviewer_avatar_test.sql
           -f supabase/tests/623_wallet_order_payment_test.sql
@@ -317,6 +318,7 @@ jobs:
           -f supabase/tests/admin_demote_clears_grants_553_regression.sql
           -f supabase/tests/708_cash_settlement_after_collection_test.sql
           -f supabase/tests/681_chat_support_reopen_guard_test.sql
+          -f supabase/tests/704_product_selling_units_test.sql
           -f supabase/tests/744_admin_appointment_grants_test.sql 2>&1 | tee "$RUNNER_TEMP/pgtap.log"
         shell: bash
       - name: Fail on any pgTAP "not ok"

@@ -4744,6 +4744,37 @@ Round 4 (live 2026-12-04) proved any participant could silently reopen a closed 
 
 ---
 
+## ADR-168: Merchant↔Captain Chat + Delivery-Price Agreement (migration 706)
+
+**Date:** 2026-12-04
+**Status:** Accepted
+**Deciders:** Merchant-captain-chat build team (gaps/features coordinator)
+
+### Context
+Owner decision 2026-12-04 08:00 EET: the merchant and the captain agree on the delivery price BEFORE the bill is shown to the customer. No merchant↔captain chat exists today; the bill is currently shown at checkout with the merchant's delivery fee (`create_order` sets `delivery_fee = merchants.delivery_fee`). Round 4 also found a captain can NEVER carry two orders (the `driver_busy` check in `accept_ride_request` (217) and the busy-driver exclusion in `_dispatch_delivery_internal` (baseline)), despite the owner's YES to multi-order carrying from the same merchant. Delivery price is fixed at 15 EGP platform-wide, with an owner setting to enable automatic pricing from Google or set the price manually.
+
+### Decision
+- **Channel: per-order room, `room_type='order'`, new `order_chat_kind='merchant_driver'`**, participants = merchant owner + assigned captain (the customer is NOT a participant). This reuses the whole 521 order-chat machine (close rules, unique index, guard trigger, sender-role clamp 620, room page, realtime, 619 notify trigger — all participant-gated, so the customer is excluded by construction). A per-(merchant, captain) pair room was rejected: the agreement is per order, and one room per order keeps close/rating semantics identical to the other order chats.
+- **Agreement state on `orders`**: `delivery_price_status` pending → proposed → agreed, plus proposed/agreed price, time and actor. `create_order` is NOT changed: before agreement the stored total is internal only and the customer never sees a delivery-inclusive bill. On accept, `delivery_fee` becomes the agreed price plus the preserved server surcharge (multi-store +5, 673) and `total_amount` is recomputed exactly as `create_order` computes it; the linked rides' fare follows.
+- **Platform setting on `platform_settings` (672 pattern)**: `delivery_pricing_mode` manual (default) / `google_auto`, `manual_delivery_price_egp` default 15, setter RPC + guard trigger requiring SETTINGS_EDIT at platform scope. Manual mode resolves the price server-side (any client price ignored). Google-auto mode: the merchant app prices the merchant→customer road distance with the existing Google Directions API (`MapsService.getRoute`) + the existing `estimate_delivery_fee('food_delivery', …)`; the server validates the proposed price against its own haversine estimate (band: estimate .. 3× estimate, 0..500 EGP), because the database cannot call Google and a client price must never be trusted alone.
+- **Pickup guard (backward-compatible — UI review fix on #516)**: `start_trip` (614 body) returns `PRICE_NOT_AGREED` only while a price proposal is outstanding (status `proposed`), so no bill can be collected unagreed once the merchant has proposed. Orders with no proposal yet (`pending`) pick up exactly as before 706, so the existing captain flow keeps working until the agreement UI lands. Backfill: orders already past the agreement point (captain assigned, or status ready/picked_up/in_transit/delivered) start agreed at their stored fee, so in-flight orders are never blocked.
+- **Multi-order**: the busy exclusion and the `driver_busy` check now only block when the other active ride belongs to a DIFFERENT merchant (or to no merchant, e.g. courier — courier rides stay single). Same-merchant rides are capped at 3 active at once. Reassignment resets an agreed price to proposed (the new captain must accept); the platform price itself stands.
+- **Agreed is final**: no re-propose after agreement (a later owner price change applies to new proposals only).
+
+### Rationale
+- Per-order rooms keep every existing order-chat guarantee (close on delivered+rated, 1-day auto-close, driver-swap on reassignment, phone hiding) without a second lifecycle.
+- Not touching `create_order` avoids re-verifying the money-critical checkout path; once the merchant proposes, the pickup guard blocks until the captain accepts, so a proposed price can never be collected unagreed. Before any proposal exists, pickup proceeds on the stored fee exactly as before 706.
+- The Google-auto band (estimate .. 3×) accepts real road distance (always ≥ straight line) while bounding a forged price; the 0..500 cap mirrors the 465 delivery-pricing bounds.
+- The 3-ride cap bounds a captain accumulating same-merchant orders while still allowing the owner's "more than one" case.
+
+### Consequences
+- Migration 706 (+ pgTAP test + rollback + ci.yml line). Follow-up PRs: chat UI, price-agreement UI + admin setting, customer status strings + bill gating.
+- Review round 2 (2026-12-04): the pickup guard was narrowed from "not agreed" to "proposal outstanding" (UI NO-GO fix), and the pgTAP fixture now inserts the `drivers` rows before the `orders` rows (the `orders_driver_id_fkey` is not deferrable, so the old order failed CI with exit code 3). ADR renumbered 138 → 139 → 168: #514 took ADR-138 on master; master's ADR-139 (Unified design, Batch 1) merged first.
+- The chat pagination 50-message cap (Round 4) is a separate gaps item; this chat reuses the same data source and inherits its fix.
+- The auto-price formula depends on an active `delivery_pricing` row for `food_delivery`; without one, auto proposals fail closed with `PRICING_UNAVAILABLE`.
+
+---
+
 ## ADR-165: Admin hierarchy enforcement — per-permission appointment rights (migration 744)
 
 **Date:** 2026-12-04

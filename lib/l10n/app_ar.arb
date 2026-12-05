@@ -2936,6 +2936,10 @@
   "@posErrMerchantAccountSuspended": {
     "description": "POS: posErrMerchantAccountSuspended"
   },
+  "posErrLicenseRequired": "اشتراك الكاشير منتهي أو غير موجود — جدد الاشتراك عشان تكمّل بيع.",
+  "@posErrLicenseRequired": {
+    "description": "POS: posErrLicenseRequired"
+  },
   "posScanBarcode": "مسح الباركود",
   "@posScanBarcode": {
     "description": "POS: posScanBarcode"

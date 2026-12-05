@@ -209,6 +209,7 @@ jobs:
           -f supabase/tests/594_my_order_commission_ride_rows_test.sql
           -f supabase/tests/690_pos_suspended_merchant_cannot_sell_test.sql
           -f supabase/tests/595_settlement_fail_loud_test.sql
+          -f supabase/tests/691_pos_requires_cashier_license_test.sql
           -f supabase/tests/598_coupon_value_checks_test.sql
           -f supabase/tests/616_commission_silent_rates_test.sql
           -f supabase/tests/606_egp_only_sweep_test.sql

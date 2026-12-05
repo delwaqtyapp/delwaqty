@@ -2,14 +2,11 @@ name: CodeQL
 on:
   push:
     branches: [master]
-  pull_request:
-    branches: [master]
-    # This scan only covers supabase/functions (CodeQL has no Dart extractor),
-    # so a PR that cannot touch those files cannot produce a finding. Without
-    # this filter the job ran on every PR head in the repo.
-    paths:
-      - 'supabase/functions/**'
-      - '.github/workflows/codeql.yml'
+  # No pull_request trigger (2026-12-05). The scan covers supabase/functions only
+  # (CodeQL has no Dart extractor) and it has never caught a defect that the PR
+  # gates missed, while it cost a queued job on every PR head in a queue that
+  # allows 5 concurrent jobs. Master pushes and the weekly cron still scan every
+  # merge, so a finding still lands within one merge or seven days.
   schedule:
     - cron: '27 3 * * 1'
   workflow_dispatch:
@@ -19,9 +16,9 @@ permissions:
   security-events: write
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  # PRs cancel their own earlier heads; a master push is never cancelled by the
-  # next merge (same rule as ci.yml).
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # Master pushes only now, and a master scan is never cancelled by the next
+  # merge (same rule as ci.yml).
+  cancel-in-progress: false
 jobs:
   analyze:
     name: Analyze (javascript-typescript)

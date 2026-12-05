@@ -32,10 +32,25 @@ BEGIN
   END IF;
 END $a0$;
 
-DROP FUNCTION IF EXISTS public._default_admin_permissions();
-
+-- The drop runs inside the same block as the check that nothing still calls it:
+-- a raise in one statement does not stop the next one, and this is the one
+-- statement in the file that can break a live body.
 DO $a1$
+DECLARE
+  v_left text;
 BEGIN
+  SELECT string_agg(p.oid::regprocedure::text, ', ' ORDER BY p.oid::regprocedure::text)
+    INTO v_left
+    FROM pg_proc p
+    JOIN pg_namespace n ON n.oid = p.pronamespace
+   WHERE n.nspname = 'public'
+     AND p.prokind = 'f'
+     AND p.proname <> '_default_admin_permissions'
+     AND pg_get_functiondef(p.oid) ~ '_default_admin_permissions[[:space:]]*\([[:space:]]*\)';
+  IF v_left IS NOT NULL THEN
+    RAISE EXCEPTION '877 refused: these functions still call the flat default list, so nothing was dropped: %', v_left;
+  END IF;
+  EXECUTE 'DROP FUNCTION IF EXISTS public._default_admin_permissions()';
   IF to_regprocedure('public._default_admin_permissions()') IS NOT NULL THEN
     RAISE EXCEPTION '877 postcheck: the flat default list is still present';
   END IF;

@@ -30,6 +30,14 @@ BEGIN
   v_def := replace(v_def, v_deny, '  -- Explicit grant check');
   v_def := replace(v_def, v_arm, v_arm_orig);
   EXECUTE v_def;
+  -- A restore that did not match would leave this live body calling helpers the
+  -- tail of this file drops. Re-read and refuse instead of printing success.
+  v_def := pg_get_functiondef(to_regprocedure('public.has_permission(text,uuid,uuid)'));
+  IF position('876' in v_def) > 0
+     OR position('_admin_role_permissions_for' in v_def) > 0
+     OR position('admin_permission_denials' in v_def) > 0 THEN
+    RAISE EXCEPTION '876 rollback refused: has_permission still carries the 876 body after the restore, so nothing was dropped';
+  END IF;
 END $r876_has_permission$;
 
 -- get_admin_permissions: remove the three insertions.
@@ -55,6 +63,12 @@ BEGIN
   v_def := replace(v_def, v_sub, '');
   v_def := replace(v_def, v_denied, '');
   EXECUTE v_def;
+  v_def := pg_get_functiondef(to_regprocedure('public.get_admin_permissions(uuid)'));
+  IF position('876' in v_def) > 0
+     OR position('_admin_role_permissions_for' in v_def) > 0
+     OR position('admin_permission_denials' in v_def) > 0 THEN
+    RAISE EXCEPTION '876 rollback refused: get_admin_permissions still carries the 876 body after the restore, so nothing was dropped';
+  END IF;
 END $r876_get_admin_permissions$;
 
 -- _default_admin_permissions_for: back to holding its own arrays (the 875 body).
@@ -90,19 +104,39 @@ $f$;
 REVOKE ALL ON FUNCTION public._default_admin_permissions_for(uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public._default_admin_permissions_for(uuid) TO service_role;
 
-DROP FUNCTION IF EXISTS public.owner_lift_admin_permission_denial(uuid, text, text);
-DROP FUNCTION IF EXISTS public.owner_deny_admin_permission(uuid, text, text);
-DROP FUNCTION IF EXISTS public.owner_revoke_admin_role(uuid, text, text);
-DROP FUNCTION IF EXISTS public.owner_assign_admin_role(uuid, text, text);
-DROP FUNCTION IF EXISTS public._admin_role_permissions_for(uuid);
-DROP FUNCTION IF EXISTS public._admin_role_level(text);
+-- The drops run inside one block, after a check, for the same reason as 875's:
+-- a raise does not stop the next statement when a rollback file runs without
+-- ON_ERROR_STOP, so a check that only raises would still let the DROP lines
+-- execute and break whatever it complained about.
+DO $r876_tail$
+DECLARE
+  v_left text;
+BEGIN
+  SELECT string_agg(p.oid::regprocedure::text, ', ' ORDER BY p.oid::regprocedure::text)
+    INTO v_left
+    FROM pg_proc p
+    JOIN pg_namespace n ON n.oid = p.pronamespace
+   WHERE n.nspname = 'public'
+     AND p.prokind = 'f'
+     AND p.proname NOT IN ('_level_default_permissions', '_admin_role_level',
+                           '_admin_role_permissions_for', '_admin_grant_lifts_denial',
+                           'owner_assign_admin_role', 'owner_revoke_admin_role',
+                           'owner_deny_admin_permission', 'owner_lift_admin_permission_denial')
+     AND pg_get_functiondef(p.oid) ~ '(_level_default_permissions|_admin_role_level|_admin_role_permissions_for)[[:space:]]*\(';
+  IF v_left IS NOT NULL THEN
+    RAISE EXCEPTION '876 rollback refused: these functions still call the role helpers, so nothing was dropped: %', v_left;
+  END IF;
 
-DROP TABLE IF EXISTS public.admin_permission_denials;
-DROP TABLE IF EXISTS public.admin_role_assignments;
-
-DELETE FROM public.admin_roles
- WHERE role_key IN ('governorate_admin', 'center_admin', 'village_admin', 'general_admin');
-
-ALTER TABLE public.admin_permission_grants DROP COLUMN IF EXISTS role_key;
-
-DROP FUNCTION IF EXISTS public._level_default_permissions(text);
+  EXECUTE 'DROP FUNCTION IF EXISTS public.owner_lift_admin_permission_denial(uuid, text, text)';
+  EXECUTE 'DROP FUNCTION IF EXISTS public.owner_deny_admin_permission(uuid, text, text)';
+  EXECUTE 'DROP FUNCTION IF EXISTS public.owner_revoke_admin_role(uuid, text, text)';
+  EXECUTE 'DROP FUNCTION IF EXISTS public.owner_assign_admin_role(uuid, text, text)';
+  EXECUTE 'DROP FUNCTION IF EXISTS public._admin_role_permissions_for(uuid)';
+  EXECUTE 'DROP FUNCTION IF EXISTS public._admin_role_level(text)';
+  EXECUTE 'DROP TABLE IF EXISTS public.admin_permission_denials';
+  EXECUTE 'DROP TABLE IF EXISTS public.admin_role_assignments';
+  EXECUTE $q$DELETE FROM public.admin_roles
+             WHERE role_key IN ('governorate_admin', 'center_admin', 'village_admin', 'general_admin')$q$;
+  EXECUTE 'ALTER TABLE public.admin_permission_grants DROP COLUMN IF EXISTS role_key';
+  EXECUTE 'DROP FUNCTION IF EXISTS public._level_default_permissions(text)';
+END $r876_tail$;

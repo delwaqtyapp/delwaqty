@@ -299,6 +299,15 @@ CREATE POLICY driver_doc_objects_no_delete_790 ON storage.objects AS RESTRICTIVE
 -- The captain reviewer opens the ID photo he is deciding on: only the exact object
 -- an identity row or an open work request points to, and only while he holds
 -- DRIVER_VERIFY in that captain's scope. Nothing else in the bucket is opened.
+--
+-- Both document buckets, because an identity photo legitimately lives in either:
+-- the app uploads to driver-documents (upsert_driver_document only accepts that
+-- bucket, and driver_documents_bucket_790 keeps a replaced ID there), while the
+-- older work-request photo sits in identity-documents. The rest of this file
+-- already follows the row's own bucket - _driver_identity_on_file and
+-- _driver_identity_verified_790 both join obj.bucket_id=doc.storage_bucket - and
+-- a reviewer who cannot open the driver-documents photo cannot decide anything
+-- about a captain onboarded today.
 CREATE OR REPLACE FUNCTION public._driver_id_photo_review_790(p_name text)
  RETURNS boolean
  LANGUAGE sql
@@ -306,18 +315,21 @@ CREATE OR REPLACE FUNCTION public._driver_id_photo_review_790(p_name text)
  SET search_path TO 'public', 'pg_temp'
 AS $function$
  SELECT EXISTS(SELECT 1 FROM public.driver_documents x JOIN public.drivers d ON d.id=x.driver_id
-   WHERE x.doc_type='identity' AND x.storage_bucket='identity-documents' AND x.file_url=p_name
+   WHERE x.doc_type='identity' AND x.storage_bucket IN ('identity-documents','driver-documents')
+     AND x.file_url=p_name
+     AND EXISTS(SELECT 1 FROM storage.objects o WHERE o.bucket_id=x.storage_bucket AND o.name=x.file_url)
      AND x.status IN ('pending','verified')
      AND public._storage_doc_admin_scope(d.user_id,'DRIVER_VERIFY'))
    OR EXISTS(SELECT 1 FROM public.work_requests w
    WHERE w.id_card_path=p_name AND w.status IN ('pending','approved')
+     AND EXISTS(SELECT 1 FROM storage.objects o WHERE o.bucket_id='identity-documents' AND o.name=w.id_card_path)
      AND public._storage_doc_admin_scope(w.user_id,'DRIVER_VERIFY'));
 $function$;
 REVOKE ALL ON FUNCTION public._driver_id_photo_review_790(text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public._driver_id_photo_review_790(text) TO authenticated, service_role;
 DROP POLICY IF EXISTS driver_id_photo_review_790 ON storage.objects;
 CREATE POLICY driver_id_photo_review_790 ON storage.objects AS PERMISSIVE FOR SELECT TO authenticated
- USING (bucket_id='identity-documents' AND public._driver_id_photo_review_790(name));
+ USING (bucket_id IN ('identity-documents','driver-documents') AND public._driver_id_photo_review_790(name));
 
 CREATE OR REPLACE FUNCTION public.vehicles_rereview_790()
  RETURNS trigger

@@ -286,7 +286,9 @@ namespace Delwaqty.Pos.Wpf
         private void ConfigureFlavor()
         {
             TitleText.Text = PosConfig.DefaultTitle;
-            StoreText.Text = _state.MerchantName ?? "";
+            StoreText.Text = _state.LocalOnly
+                ? (_state.MerchantName ?? "") + " (غير مربوط بمتجر)"
+                : (_state.MerchantName ?? "");
             SearchHint.Text = "ابحث بالاسم أو الباركود — Enter يضيف أول نتيجة";
         }
 
@@ -448,6 +450,15 @@ namespace Delwaqty.Pos.Wpf
             // BEFORE anything is committed.
             if (!await EnsureSellingAllowedAsync()) return;
 
+            // The drawer opens by itself for the first sale of the day. A sale must
+            // never wait for a cash count (fail-open), but a sale rung outside a shift
+            // is invisible to reconciliation: cashier_daily_close sums only the sales
+            // carrying that shift id, so a shop that forgot to open one reconciled
+            // nothing and was never told. Opening here, after the dialog confirmed and
+            // before the commit, means a cancelled sale leaves no empty shift behind.
+            var shiftNotice = EnsureShiftForSale();
+            _sale.ShiftId = _serverShiftId ?? _currentShiftId;
+
             // A brand-new customer from the payment dialog gets a stable
             // client id (the op id); the sale already references it (#118).
             if (dlg.NewCustomer != null)
@@ -489,7 +500,12 @@ namespace Delwaqty.Pos.Wpf
                     ? (_customers.FirstOrDefault(c => c.Id == _sale.CustomerId) ?? new PullApplier.PosCustomer()).Phone
                     : null);
 
-            StatusText.Text = "تم تسجيل الفاتورة (تُرفع عند الاتصال)";
+            var saleStatus = _state.LocalOnly
+                ? "تم تسجيل الفاتورة على هذا الجهاز — الجهاز غير مربوط بمتجر، فلا تُرفع."
+                : "تم تسجيل الفاتورة (تُرفع عند الاتصال)";
+            // The shift line must survive the sale's own status: it is the only place
+            // the cashier is told the drawer opened with a zero float and can fix it.
+            StatusText.Text = shiftNotice == null ? saleStatus : saleStatus + " — " + shiftNotice;
             ClearCart();
             UpdateSyncBadge();
             RefreshShiftSales();
@@ -702,11 +718,83 @@ namespace Delwaqty.Pos.Wpf
             ExpectedCashText.Text = result.ExpectedCash.ToString("0.##");
         }
 
+        /// <summary>
+        /// Open a shift with a zero float when a sale is about to be committed and no
+        /// shift is open. Fail-open by design: it can only add a shift, never stop the
+        /// sale. The cashier can still open one by hand with the real float first.
+        /// </summary>
+        private string EnsureShiftForSale()
+        {
+            if (_currentShiftId != null) return null;
+            OutboxOp op;
+            try
+            {
+                op = OutboxPayloads.ShiftOpen(0);
+                _localDb.Outbox.Enqueue(op);
+            }
+            catch
+            {
+                // The customer has already paid: a shift that cannot be opened must
+                // never take the sale down with it. The sale commits without a shift
+                // and the badge keeps saying there is none.
+                _currentShiftId = null;
+                _serverShiftId = null;
+                return "الوردية ما اتسجلتش — البيع شغال. افتح الوردية من زرها قبل التقفيل.";
+            }
+
+            // The opening is durable from here. A state file that cannot be written
+            // must not take the id with it: clearing it left a queued shift_open that
+            // no sale pointed at, and the next sale queued a second opening for the
+            // same drawer. Both then uploaded, and the drawer was reconciled twice.
+            _currentShiftId = op.OpId;   // local id; the server id is mapped on sync (#117)
+            _serverShiftId = null;
+            _currentFloat = 0;
+            var saved = TrySaveShiftState();
+            RefreshShiftUi();
+            return saved
+                ? "فتحت وردية تلقائياً بعهدة 0 — اكتب العهدة من خانتها لو الدرج فيه نقدية."
+                : "فتحت وردية تلقائياً بعهدة 0، وملف الوردية مش اتكتب — لو الدرج فيه نقدية اكتبها من خانتها.";
+        }
+
+        /// <summary>SaveShiftState that reports instead of throwing into the sale path.</summary>
+        private bool TrySaveShiftState()
+        {
+            try
+            {
+                SaveShiftState();
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
         private void OpenShift_Click(object sender, RoutedEventArgs e)
         {
-            if (_currentShiftId != null) { StatusText.Text = "توجد وردية مفتوحة بالفعل"; return; }
             decimal floatAmount;
             if (!decimal.TryParse(FloatBox.Text, out floatAmount) || floatAmount < 0) floatAmount = 0;
+            if (_currentShiftId != null)
+            {
+                // A shift that opened itself on the first sale carries a zero float, and
+                // the drawer's starting cash was lost from expected cash at close. While
+                // the opening has not been uploaded the queued payload is rewritten, so
+                // the server closes on the real figure; once it has synced the server's
+                // figure cannot change and the correction is this device's only.
+                var before = _currentFloat;
+                var pending = _localDb.Outbox.IsPending(_currentShiftId);
+                if (pending)
+                    _localDb.Outbox.UpdatePayload(_currentShiftId, OutboxPayloads.ShiftOpen(floatAmount).PayloadJson);
+                _currentFloat = floatAmount;
+                TrySaveShiftState();
+                RefreshShiftUi();
+                UpdateSyncBadge();
+                StatusText.Text = pending
+                    ? "تعدّلت عهدة الوردية المفتوحة إلى " + floatAmount.ToString("0.##")
+                    : "الوردية اتسجلت على السيرفر بعهدة " + before.ToString("0.##") +
+                      "، والعهدة اللي كتبتها (" + floatAmount.ToString("0.##") + ") بتتحسب على الجهاز بس.";
+                return;
+            }
             var op = OutboxPayloads.ShiftOpen(floatAmount);
             _localDb.Outbox.Enqueue(op);
             _currentShiftId = op.OpId;   // local id; the server id is mapped on sync (#117)
@@ -803,6 +891,11 @@ namespace Delwaqty.Pos.Wpf
                 if (Accounts != null) await Accounts.RefreshAsync();
                 var localMode = ClockBlocked() ? PosMode.Locked : LicenseGuard.Evaluate(_state, DateTimeOffset.UtcNow);
                 if (localMode != _mode) { _mode = localMode; ApplyMode(); }
+                // Say it on every tick instead of leaving the last "آخر مزامنة" line
+                // standing: this till is not linked, and nothing is being uploaded.
+                SyncDetailText.Text = _state.ShopLinkError != null
+                    ? "تعذر ربط الجهاز بمتجر الحساب — لا مزامنة ولا رفع: " + _state.ShopLinkError
+                    : "الحساب مش مربوط بمتجر — البيع على الجهاز فقط، ولا رفع للمبيعات.";
                 UpdateSyncBadge();
                 return;
             }
@@ -895,7 +988,14 @@ namespace Delwaqty.Pos.Wpf
                 }
 
                 var pull = await _sync.Pull(_state.MerchantId, null);
-                var summary = PullApplier.Apply(pull, _products);
+                // 858: the till pulls without a cursor, so this is a full pull. This line is
+                // reached only after the RPC returned (an error or timeout throws above).
+                var summary = PullApplier.Apply(pull, _products, true);
+                if (summary.Removed.Count > 0)
+                    SyncFailureReport.AppendNote(_dataDir, "removed " + summary.Removed.Count +
+                        " not sold anymore: " + string.Join("; ", summary.Removed), DateTimeOffset.UtcNow);
+                if (summary.Warning != null)
+                    SyncFailureReport.AppendNote(_dataDir, "empty product list, nothing removed", DateTimeOffset.UtcNow);
                 _customers = summary.CustomerList;
                 CustomersGrid.ItemsSource = _customers;
                 if (summary.OpenShiftId != null && _currentShiftId == null)
@@ -908,6 +1008,7 @@ namespace Delwaqty.Pos.Wpf
                 }
                 SyncDetailText.Text = "آخر مزامنة: " + DateTime.Now.ToString("HH:mm:ss") +
                     " — أصناف: " + summary.Products + "، عملاء: " + summary.Customers +
+                    (summary.Warning != null ? "\n⚠ " + summary.Warning : "") +
                     (flush.Failures.Count > 0 ? "\nعمليات فشلت: " + flush.Failures.Count + "\n" +
                         SyncFailureReport.Summarize(flush.Failures, 3) : "") +
                     (flush.Blocked > 0 ? "\nعمليات تنتظر اكتمال المزامنة: " + flush.Blocked : "");
@@ -1011,7 +1112,18 @@ namespace Delwaqty.Pos.Wpf
         private void UpdateSyncBadge()
         {
             var pending = _localDb.Outbox.PendingCount();
-            SyncBadge.Text = pending == 0 ? "لا عمليات معلقة ✅" : "معلق: " + pending + " عملية";
+            if (_state != null && _state.LocalOnly)
+            {
+                // A till that cannot upload must never report "nothing pending":
+                // that check mark is the one thing a shop reads as "we are synced".
+                SyncBadge.Text = pending == 0
+                    ? "غير مربوط بمتجر — لا رفع"
+                    : "غير مربوط بمتجر — " + pending + " عملية على الجهاز";
+            }
+            else
+            {
+                SyncBadge.Text = pending == 0 ? "لا عمليات معلقة ✅" : "معلق: " + pending + " عملية";
+            }
             // A transfer picture the till could not send must not vanish quietly (670).
             var lostProofs = _localDb.Outbox.PaymentMeta.UnuploadedProofCount();
             if (lostProofs > 0) SyncBadge.Text += " · إثبات غير مرفوع: " + lostProofs;

@@ -50,11 +50,20 @@ BEGIN
  a:=public.review_driver_application(d,true,NULL);
  ASSERT a->>'reason'='IDENTITY_NOT_REVIEWED','approval with an unreviewed ID is refused before the number: '||a::text;
  -- The number gate still runs after the review gate: a legacy verified ID row
- -- whose driver carries no number is refused for the number.
+ -- whose driver carries no number is refused for the number. Set it as the
+ -- owner: driver_documents has a SELECT policy and no UPDATE policy, so the same
+ -- statement as the admin role would change nothing and silently leave it pending.
+ PERFORM set_config('role','none',true);
  UPDATE public.driver_documents SET status='verified' WHERE driver_id=d AND doc_type='identity';
+ ASSERT (SELECT status='verified' FROM public.driver_documents WHERE driver_id=d AND doc_type='identity'),'the legacy ID row is verified for the probe';
+ PERFORM set_config('request.jwt.claim.sub',admin_uid::text,true);
+ PERFORM set_config('role','authenticated',true);
  a:=public.review_driver_application(d,true,NULL);
  ASSERT a->>'reason'='NATIONAL_ID_NUMBER_REQUIRED','approval without ID number: '||a::text;
+ PERFORM set_config('role','none',true);
  UPDATE public.driver_documents SET status='pending' WHERE driver_id=d AND doc_type='identity';
+ PERFORM set_config('request.jwt.claim.sub',admin_uid::text,true);
+ PERFORM set_config('role','authenticated',true);
  a:=public.admin_review_driver_identity(d,true,'123',NULL);
  ASSERT a->>'reason'='NATIONAL_ID_NUMBER_INVALID','short number refused';
  a:=public.admin_review_driver_identity(d,false,NULL,NULL);
@@ -72,10 +81,18 @@ BEGIN
  ASSERT a->>'reason'='NOTE_REQUIRED','background note required';
  a:=public.admin_review_driver_identity(d,true,'29001011234567',NULL);
  ASSERT a->>'success'='true','identity approved: '||a::text;
- a:=public.admin_set_driver_document_expiry(d,'driving_license',current_date+365);
- ASSERT a->>'success'='true','licence expiry';
- a:=public.admin_set_driver_document_expiry(d,'vehicle_registration',current_date+365);
- ASSERT a->>'success'='true','registration expiry';
+ -- admin_set_driver_document_expiry is created by 791, which is not part of
+ -- this branch's migration chain: assert the expiry step where the function
+ -- exists, and say so in the log where it does not. If 791 is applied and the
+ -- function misbehaves, the ASSERT below still fails.
+ IF to_regprocedure('public.admin_set_driver_document_expiry(uuid,text,date)') IS NOT NULL THEN
+  EXECUTE format('SELECT public.admin_set_driver_document_expiry(%L,%L,current_date+365)',d,'driving_license') INTO a;
+  ASSERT a->>'success'='true','licence expiry';
+  EXECUTE format('SELECT public.admin_set_driver_document_expiry(%L,%L,current_date+365)',d,'vehicle_registration') INTO a;
+  ASSERT a->>'success'='true','registration expiry';
+ ELSE
+  RAISE NOTICE '791 not applied: licence and registration expiry not exercised for %', d;
+ END IF;
  a:=public.review_driver_application(d,true,NULL);
  ASSERT a->>'success'='true','approved with background check not_started: '||a::text;
  ASSERT a->>'background_check_status'='not_started','approval reports background check state';
@@ -230,7 +247,7 @@ END $$;
 DO $$
 DECLARE
  ux uuid:=gen_random_uuid(); uy uuid:=gen_random_uuid(); admin_uid uuid:=gen_random_uuid();
- x uuid; y uuid; a jsonb; p text; pid text; rc int; wr_path text;
+ x uuid; y uuid; a jsonb; p text; pid text; rc int; wr_path text; v_state text;
 BEGIN
  INSERT INTO auth.users(id,email) VALUES(ux,ux::text||'@example.invalid'),(uy,uy::text||'@example.invalid'),(admin_uid,admin_uid::text||'@example.invalid');
  INSERT INTO public.users(id,email,role,role_key) VALUES
@@ -284,9 +301,35 @@ BEGIN
  UPDATE storage.objects SET metadata='{"x":1}'::jsonb WHERE bucket_id='driver-documents' AND name=pid;
  GET DIAGNOSTICS rc = ROW_COUNT;
  ASSERT rc=0,'10g: approved ID object cannot be overwritten';
- DELETE FROM storage.objects WHERE bucket_id='driver-documents' AND name=pid;
- GET DIAGNOSTICS rc = ROW_COUNT;
- ASSERT rc=0,'10g: approved ID object cannot be deleted';
+ -- The storage schema refuses every direct DELETE from SQL ("use the Storage
+ -- API") with a platform trigger, and this session does not own storage.objects,
+ -- so the trigger cannot be turned off here. It also answers before any row is
+ -- scanned, which means 790's restrictive DELETE policy is never consulted: the
+ -- trigger is what protects the object and the policy's delete arm is dead. The
+ -- policy stays - defence in depth costs nothing - but nothing below credits it
+ -- with the protection any more.
+ --
+ -- What is proven here now, and not what used to be: the captain's delete is
+ -- refused by the trigger and the object survives it. The row count the policy
+ -- would have returned is gone from this test on purpose. The SQLSTATE is pinned
+ -- to 42501, which is the code the storage protection trigger raises with (read
+ -- off a real run, not assumed), so a delete that quietly succeeded - or failed
+ -- for an unrelated reason - fails this test instead of passing it. The object
+ -- surviving is the assertion that carries the proof; the code only says which
+ -- layer answered.
+ PERFORM set_config('request.jwt.claim.sub',ux::text,true);
+ PERFORM set_config('role','authenticated',true);
+ v_state:=NULL;
+ BEGIN
+  DELETE FROM storage.objects WHERE bucket_id='driver-documents' AND name=pid;
+ EXCEPTION WHEN OTHERS THEN
+  GET STACKED DIAGNOSTICS v_state = RETURNED_SQLSTATE;
+ END;
+ PERFORM set_config('role','none',true);
+ ASSERT v_state='42501','10g: the delete must be refused by the storage trigger (42501), got '||coalesce(v_state,'no error');
+ ASSERT (SELECT count(*) FROM storage.objects WHERE bucket_id='driver-documents' AND name=pid)=1,'10g: the approved ID object is still there';
+ ASSERT public._driver_doc_object_locked_790('driver-documents',pid),'10g: 790 still marks the approved object locked';
+ ASSERT NOT public._driver_doc_object_locked_790('driver-documents','driver_identity/'||x::text||'/unreviewed.jpg'),'10g control: an unreviewed object is not locked';
  PERFORM set_config('role','none',true);
  -- 10b/10f. suspended captain cannot switch offers on through the capabilities RPC; approval restores them
  UPDATE public.drivers SET identity_suspension_offers_on=accepts_deliveries, identity_suspended_at=now(), accepts_deliveries=false WHERE id=x;
@@ -609,6 +652,15 @@ BEGIN
  ASSERT a->>'reason'='IDENTITY_NOT_REVIEWED','15a: approval of an unreviewed ID is refused: '||a::text;
  a:=public.admin_review_driver_identity(p,true,'29001012345606',NULL);
  ASSERT a->>'success'='true','15a: owner reviews the ID: '||a::text;
+ -- 791 requires a confirmed licence and registration expiry before approval.
+ -- This branch does not carry 791, so date the rows through 791's own admin
+ -- RPC only where it exists. With 791 applied the approval below is refused
+ -- without this (EXPIRY_REQUIRED), and with it the assertion still proves
+ -- what it always meant: approval after the ID review succeeds.
+ IF to_regprocedure('public.admin_set_driver_document_expiry(uuid,text,date)') IS NOT NULL THEN
+  PERFORM public.admin_set_driver_document_expiry(p,'driving_license',current_date+365);
+  PERFORM public.admin_set_driver_document_expiry(p,'vehicle_registration',current_date+365);
+ END IF;
  a:=public.review_driver_application(p,true,NULL);
  ASSERT a->>'success'='true','15a: approval after the review: '||a::text;
  PERFORM set_config('role','none',true);
@@ -699,7 +751,12 @@ BEGIN
  PERFORM set_config('role','authenticated',true);
  a:=public.upsert_driver_document(r,'identity',newp,'new.jpg',1,NULL);
  PERFORM set_config('role','none',true);
- DELETE FROM storage.objects WHERE bucket_id='driver-documents' AND name=newp;
+ -- The replacement is recorded and then its file is not there: the row is
+ -- pointed at a path nothing was ever uploaded to. That is the state this used
+ -- to reach by deleting the object, and building it needs no privilege and
+ -- deletes nothing.
+ UPDATE public.driver_documents SET file_url='driver_identity/'||r::text||'/never-uploaded.jpg'
+  WHERE driver_id=r AND doc_type='identity' AND file_url=newp;
  ASSERT public._driver_wr_id_rejected_790(r,wrp),'15h: the rejection survives the replacement';
  ASSERT NOT public._driver_identity_on_file(r),'15h: the rejected photo cannot come back through the fallback';
  -- 15j. a rejected driver-documents reference cannot come back at the same key
@@ -710,8 +767,10 @@ BEGIN
  a:=public.admin_review_driver_identity(r,false,NULL,'photo unreadable');
  ASSERT a->>'success'='true','15j: owner rejects the uploaded photo: '||a::text;
  PERFORM set_config('role','none',true);
- DELETE FROM storage.objects WHERE bucket_id='driver-documents' AND name=rp;
- INSERT INTO storage.objects(bucket_id,name) VALUES('driver-documents',rp);
+ -- The same key gets a fresh upload: the row is already there, so this is an
+ -- UPDATE of it rather than a delete and re-insert (nothing needs deleting).
+ UPDATE storage.objects SET metadata=coalesce(metadata,'{}'::jsonb)||'{"reuploaded":true}'::jsonb
+  WHERE bucket_id='driver-documents' AND name=rp;
  PERFORM set_config('request.jwt.claim.sub',ur::text,true);
  PERFORM set_config('role','authenticated',true);
  BEGIN
@@ -721,7 +780,9 @@ BEGIN
  PERFORM set_config('role','none',true);
  ASSERT (SELECT status='rejected' FROM public.driver_documents WHERE driver_id=r AND doc_type='identity' AND file_url=rp),'15j: the rejected reference is still rejected';
  ASSERT NOT public._driver_identity_on_file(r),'15j: grace still counts the ID as missing';
- -- 15i. the view never shows a photo reference that does not exist
+ -- 15i. the view never shows a photo reference that does not exist.
+ -- The dangling reference was built in 15h, by never uploading rather than by
+ -- deleting, so nothing here removes a file.
  PERFORM set_config('request.jwt.claim.sub',uo::text,true);
  PERFORM set_config('role','authenticated',true);
  v:=public.admin_driver_application_view(r);

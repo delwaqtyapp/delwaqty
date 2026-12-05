@@ -6,17 +6,12 @@
 -- _default_admin_permissions() and assertions 2 to 5 fail, because the village
 -- admin holds the appointing and member-management codes again. Give the
 -- village level the center array and 1 and 5 fail. Drop ADMIN_ASSIGN from the
--- center level and 7 fails, because a center admin appoints village admins.
+-- center level and 7 fails, because a center admin appoints village admins. Put
+-- MEMBER_VIEW_CHAT_HISTORY or OFFER_CREATE back into the governorate array and
+-- 12 or 13 fails.
 BEGIN;
 
-SELECT plan(16);
-
-CREATE FUNCTION pg_temp.as_uid(u uuid) RETURNS void LANGUAGE plpgsql AS $f$
-BEGIN
-  PERFORM set_config('request.jwt.claims',
-    json_build_object('sub', u, 'role', 'authenticated')::text, true);
-  PERFORM set_config('request.jwt.claim.sub', u::text, true);
-END $f$;
+SELECT plan(21);
 
 DO $fx$
 DECLARE
@@ -73,13 +68,34 @@ SELECT ok(NOT public.has_permission('ADMIN_ROLE_ASSIGN', NULL, NULL),
 SELECT pg_temp.as_uid('00000000-0000-4000-8000-0000000000b3');
 
 SELECT ok(public.has_permission('ADMIN_ASSIGN', NULL, NULL),
-          '875 governorate: can appoint below');
-SELECT ok(public.has_permission('MEMBER_VIEW_LOCATION', NULL, NULL),
-          '875 governorate: can read a member''s location');
+          '875 governorate: holds the appointing code');
+SELECT ok(public.has_permission('OFFER_REVIEW', NULL, NULL),
+          '875 governorate: reviews the offers a merchant submits');
+SELECT ok(NOT public.has_permission('MEMBER_VIEW_LOCATION', NULL, NULL),
+          '875 governorate: cannot read a member''s live location');
+SELECT ok(NOT public.has_permission('MEMBER_VIEW_CHAT_HISTORY', NULL, NULL),
+          '875 governorate: cannot read a member''s private conversations');
+SELECT ok(NOT public.has_permission('OFFER_CREATE', NULL, NULL),
+          '875 governorate: cannot create a discount the platform pays for');
 SELECT ok(NOT public.has_permission('ADMIN_SUSPEND', NULL, NULL),
           '875 governorate: cannot suspend an admin');
 SELECT ok(NOT public.has_permission('MEMBER_SUSPEND', NULL, NULL),
           '875 governorate: cannot suspend a member');
+
+-- The appointing codes this level holds are inert on master: every RPC that
+-- would act on them refuses anyone but the owner (534's lockdown wrappers,
+-- and admin_assign_region_by_id's country-admin gate). Pinned here so the day
+-- one of them is opened, this test fails and the level set gets reviewed.
+SELECT throws_ok(
+  $q$SELECT public.admin_assign_region_by_id('nobody@example.invalid',
+        '00000000-0000-4000-8000-0000000000e2'::uuid, 'self')$q$,
+  'P0001', 'FORBIDDEN',
+  '875 governorate: a Giza admin cannot assign anyone to another region');
+SELECT throws_ok(
+  $q$SELECT public.create_admin_account('00000000-0000-4000-8000-0000000000b1'::uuid,
+        NULL, NULL, 'self')$q$,
+  '42501', 'forbidden: owner only',
+  '875 governorate: creating an admin stays owner-only');
 
 -- ---- nobody gains: every level's set is inside the flat 22 ----
 SELECT ok(NOT EXISTS (

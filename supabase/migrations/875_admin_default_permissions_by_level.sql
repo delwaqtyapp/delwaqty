@@ -18,9 +18,15 @@
 --   village      - village
 --   none         - an active admin with no assignment
 -- and the highest level among his assignments wins. The set per level:
---   country, governorate  20 codes: the operating set plus the four appointing
+--   country               20 codes: the operating set plus the four appointing
 --                         codes (ADMIN_ASSIGN, ADMIN_ROLE_ASSIGN,
 --                         ADMIN_REGION_ASSIGN, ADMIN_SUPERVISOR_ASSIGN)
+--   governorate           17 codes: the operating set plus the four appointing
+--                         codes, without MEMBER_VIEW_CHAT_HISTORY,
+--                         MEMBER_VIEW_LOCATION and OFFER_CREATE - reading
+--                         citizens' private conversations and their live
+--                         location, and creating a discount the platform pays
+--                         for, are not running a governorate
 --   center                11 codes: member view/moderate/warn/restrict, offer
 --                         review, order/merchant/driver view, and ADMIN_ASSIGN
 --                         because a center admin appoints village admins
@@ -110,10 +116,9 @@ AS $f$
     ]::text[]
     WHEN public._admin_level_uid(p_uid) = 'governorate' THEN ARRAY[
       'ADMIN_ASSIGN', 'ADMIN_ROLE_ASSIGN', 'ADMIN_REGION_ASSIGN', 'ADMIN_SUPERVISOR_ASSIGN',
-      'MEMBER_VIEW', 'MEMBER_VIEW_LOCATION', 'MEMBER_VIEW_CHAT_HISTORY',
-      'MEMBER_VIEW_COMPLAINTS', 'MEMBER_VIEW_TIMELINE', 'MEMBER_MODERATE',
+      'MEMBER_VIEW', 'MEMBER_VIEW_COMPLAINTS', 'MEMBER_VIEW_TIMELINE', 'MEMBER_MODERATE',
       'MEMBER_WARN', 'MEMBER_RESTRICT',
-      'EMERGENCY_VIEW', 'OFFER_CREATE', 'OFFER_REVIEW',
+      'EMERGENCY_VIEW', 'OFFER_REVIEW',
       'ORDER_VIEW', 'MERCHANT_VIEW', 'DRIVER_VIEW', 'ANALYTICS_VIEW', 'AUDIT_LOG_VIEW'
     ]::text[]
     WHEN public._admin_level_uid(p_uid) = 'center' THEN ARRAY[
@@ -194,10 +199,9 @@ DECLARE
         'ORDER_VIEW', 'MERCHANT_VIEW', 'DRIVER_VIEW', 'ANALYTICS_VIEW', 'AUDIT_LOG_VIEW']::text[]),
       'governorate', to_jsonb(ARRAY[
         'ADMIN_ASSIGN', 'ADMIN_ROLE_ASSIGN', 'ADMIN_REGION_ASSIGN', 'ADMIN_SUPERVISOR_ASSIGN',
-        'MEMBER_VIEW', 'MEMBER_VIEW_LOCATION', 'MEMBER_VIEW_CHAT_HISTORY',
-        'MEMBER_VIEW_COMPLAINTS', 'MEMBER_VIEW_TIMELINE', 'MEMBER_MODERATE',
+        'MEMBER_VIEW', 'MEMBER_VIEW_COMPLAINTS', 'MEMBER_VIEW_TIMELINE', 'MEMBER_MODERATE',
         'MEMBER_WARN', 'MEMBER_RESTRICT',
-        'EMERGENCY_VIEW', 'OFFER_CREATE', 'OFFER_REVIEW',
+        'EMERGENCY_VIEW', 'OFFER_REVIEW',
         'ORDER_VIEW', 'MERCHANT_VIEW', 'DRIVER_VIEW', 'ANALYTICS_VIEW', 'AUDIT_LOG_VIEW']::text[]),
       'center', to_jsonb(ARRAY[
         'ADMIN_ASSIGN',

@@ -7,11 +7,16 @@ import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:delwaqty/shared/widgets/glass_dialog.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 
-/// The customer may cancel only before the merchant starts preparing. The
-/// server (cancel_order) is the authority and also lets an order be cancelled
-/// later through support; this is the self-service window shown in the app.
+/// The customer may cancel while the order is still in the shop: pending,
+/// confirmed, preparing or ready. The button disappears once the order has
+/// left the shop (picked up / in transit), matching the server (cancel_order
+/// answers OUT_FOR_DELIVERY from that point) and the owner's rule "no cancel
+/// once the order left the shop". The server stays the authority.
 bool canCustomerCancel(OrderStatus status) =>
-    status == OrderStatus.pending || status == OrderStatus.confirmed;
+    status == OrderStatus.pending ||
+    status == OrderStatus.confirmed ||
+    status == OrderStatus.preparing ||
+    status == OrderStatus.ready;
 
 /// Stable codes stored in orders.cancelled_reason; shown localized on read.
 const cancelReasonCodes = ['changed_mind', 'wrong_address', 'other'];
@@ -158,3 +163,4 @@ class _CancelOrderButtonState extends ConsumerState<CancelOrderButton> {
     );
   }
 }
+

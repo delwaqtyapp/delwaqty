@@ -285,6 +285,16 @@ PERFORM set_config('role','none',true);
 IF (SELECT balance FROM public.driver_commission_accounts WHERE driver_id=d1) <> 1000 - 15.40 THEN
   RAISE EXCEPTION '§4c: used token must not move money (TOKEN_USED / no-op)';
 END IF;
+-- wrong-merchant token needs m2 to HAVE an open obligation first, or token
+-- creation refuses with NO_OPEN_OBLIGATIONS (LESSON-021) — seed d2 -> m2
+-- (NOT d1 -> m2: a d1 -> m2 obligation would make d1's scan SETTLE it
+-- instead of rejecting).
+ob2 := gen_random_uuid();
+INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,
+  payment_method,subtotal,delivery_fee,total_amount)
+VALUES (ob2,c,m2,d2,'delivered','pending','cash',100,15,115);
+INSERT INTO public.driver_obligations(driver_id,order_id,merchant_id,kind,amount,owed_to,due_at)
+VALUES (d2,ob2,m2,'goods',100,'merchant',now()+interval '3 hours');
 -- wrong-merchant token: token of m2 scanned by d1 for an m1 obligation
 PERFORM set_config('request.jwt.claim.sub',mu2::text,true);
 PERFORM set_config('role','authenticated',true);
@@ -306,6 +316,9 @@ PERFORM set_config('role','none',true);
 IF NOT v_rejected AND (SELECT status FROM public.driver_obligations WHERE order_id=o) <> 'open' THEN
   RAISE EXCEPTION '§4c: wrong-merchant token must be rejected (TOKEN_INVALID)';
 END IF;
+-- clean up the m2 seed (it exists only for the wrong-merchant case)
+DELETE FROM public.driver_obligations WHERE order_id=ob2;
+DELETE FROM public.orders WHERE id=ob2;
 -- token amount greater than the open total rejected at creation
 v_cnt := (SELECT count(*) FROM public.merchant_remittance_tokens WHERE merchant_id=m1);
 v_rejected := false;

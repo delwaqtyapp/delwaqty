@@ -1,3 +1,9 @@
+<!-- FROZEN ARCHIVE — ADRs 1-168. DO NOT APPEND OR EDIT.
+New decisions go in docs/adr/ADR-NNN.md (one file per ADR, bare-number
+filename). Corrections only by a superseding ADR in docs/adr/, never by
+editing this file. Narrow exception: security redaction of a leaked
+secret, by the security track, logged in the Review Guard log.
+Convention: docs/adr/README.md. -->
 # Architectural Decision Log
 
 This document records significant architectural decisions made during the development of Delwaqty. Each decision includes context, rationale, and consequences.
@@ -1310,9 +1316,11 @@ Two gaps surfaced after ADR-043. (1) The Arabic home-location chip flattened Goo
 ### Decision
 
 1. **Hierarchy-chain geocoding** (location_provider.dart): extract static @visibleForTesting composeGoogleAddress (chain dministrative_area_level_2 ? level_3 ? sublocality_level_3 ? level_2 ? level_1 ? neighborhood, joined by ' - '; Arabic separator '? ', English ', '; dedup across and within the chain) and composeNominatimAddress (county, municipality, city, town, village, hamlet, city_district, suburb, quarter, neighbourhood, residential; named-place keys exempt when they contain digits; region = state/region; country deduped).
-2. **DB-backed biometric flag**: migration  22_user_biometric_enabled.sql adds is_biometric_enabled BOOLEAN NOT NULL DEFAULT false to users; User/UserModel carry @Default(false) bool isBiometricEnabled mapped in romSupabase (missing ? false) and exported by 	oSupabaseMap/	oUpdateMap.
+2. **DB-backed biometric flag**: migration 22_user_biometric_enabled.sql adds is_biometric_enabled BOOLEAN NOT NULL DEFAULT false to users; User/UserModel carry @Default(false) bool isBiometricEnabled mapped in 
+romSupabase (missing ? false) and exported by 	oSupabaseMap/	oUpdateMap.
 3. **Enable path**: AuthRepository.updateBiometricEnabled(userId, enabled) ? updateProfile ? updateBiometricEnabledUseCase ? AuthStateNotifier.updateBiometricEnabled (re-fetches the user, re-applies _resolveAuthenticated).
-4. **Per-user credential store**: new BiometricAuthStore keeps BiometricCredentials{email, password} JSON in lutter_secure_storage under uth_biometric_<userId> plus an uth_biometric_active_user marker; corrupt payloads decode to null. The DB flag is informational only � credentials live exclusively in secure storage.
+4. **Per-user credential store**: new BiometricAuthStore keeps BiometricCredentials{email, password} JSON in 
+lutter_secure_storage under uth_biometric_<userId> plus an uth_biometric_active_user marker; corrupt payloads decode to null. The DB flag is informational only � credentials live exclusively in secure storage.
 5. **Enrollment prompt** (login_page.dart): after a successful password login, if biometrics are available and the user has not enabled them, an AlertDialog offers enrollment (Arabic: `?? ???? ?? ????? ?????? ??????? ????? ????????`); confirm runs a local biometric prompt then persists credentials + sets the DB flag; suppressed after a biometric auto-login.
 6. **Startup auto-login** (splash_page.dart): when the session is not authenticated, _tryBiometricAutoLogin() reads the active credentials, prompts for the local biometric, then signs in with email + stored password. AuthError/AuthUnauthenticated/general failures clear the active marker; PlatformException falls through to the login page.
 
@@ -1327,7 +1335,8 @@ Two gaps surfaced after ADR-043. (1) The Arabic home-location chip flattened Goo
 
 - Arabic village addresses render with the Markaz?village chain when Google provides the components; the device test coordinate (building interior) still yields premise-only components, so the chip text there is unchanged � hierarchy output appears at open-sky village coordinates (verified by unit tests).
 - Login now persists credentials only when the user opts in; the active-user marker lets startup auto-login know exactly whose credentials to use, without the ADR-043 "first account with hasBiometric" heuristic.
-- Full suite grew to **599/599** (+8 store tests, +11 geocoding tests, +3 model delta); lutter analyze 0 errors / 0 warnings from touched files.
+- Full suite grew to **599/599** (+8 store tests, +11 geocoding tests, +3 model delta); 
+lutter analyze 0 errors / 0 warnings from touched files.
 - **On-device blockers**: DNP NX9's sensor reports state 4 (bad), so the real scan path throws PlatformException (pre-scan logic unit-tested); and the release APK cannot be signed until the user provides KEYSTORE_PASSWORD (debug signing used for the tested install).
 
 ---
@@ -2680,7 +2689,7 @@ Every delivered APK was ~420 MB (debug, fat ABI). That blocked internal distribu
 **Deciders:** Lead Software Architect (autonomous, per user mandate)
 
 ### Context
-The OpenCode configuration pointed `provider.omniroute` at `http://localhost:20128/v1` but the OmniRoute server was never running, no provider connections were configured, and the default model `omniroute/mcode/mimo-auto` returned **HTTP 401 (No active credentials for provider: mcode)** — meaning the working OpenCode model config was actually broken. The laptop also had a valid OpenRouter key (`sk-or-v1-435…`) stashed only inside a stale `oxalpha` provider block in `opencode.json`.
+The OpenCode configuration pointed `provider.omniroute` at `http://localhost:20128/v1` but the OmniRoute server was never running, no provider connections were configured, and the default model `omniroute/mcode/mimo-auto` returned **HTTP 401 (No active credentials for provider: mcode)** — meaning the working OpenCode model config was actually broken. The laptop also had a valid OpenRouter key (`[REDACTED]…`) stashed only inside a stale `oxalpha` provider block in `opencode.json`.
 
 ### Decision
 1. **Run OmniRoute v3.8.50 locally as the AI gateway** (`~/.omniroute` data dir), started by `E:\app\devtools\start-omniroute.ps1` with a Startup shortcut (auto-recovery on login; script is idempotent — skips if port 20128 already listens).
@@ -2698,7 +2707,7 @@ The OpenCode configuration pointed `provider.omniroute` at `http://localhost:201
 ### Consequences
 - `curl http://localhost:20128/v1/models` (Bearer gateway key) → 200, **1796 models**; chat completions succeed on `auto/best-coding` & friends.
 - `omniroute health` = healthy; providers all `active`.
-- OpenCode now uses `omniroute/auto/best-coding` by default; the gateway key `sk-f6ed4d7ee178e258-1a3aa6-12a74cb1` in `opencode.json` is unchanged and valid.
+- OpenCode now uses `omniroute/auto/best-coding` by default; the gateway key `[REDACTED]` in `opencode.json` is unchanged and valid.
 - Autostart is machine-local (Startup folder) — re-create it if the laptop profile path changes.
 - Android APK OOM (dexing) remains an independent dev-ops backlog item; untouched here.
 
@@ -4500,6 +4509,35 @@ An end-to-end A-to-Z audit of the Customer App surfaced widespread state-lifecyc
 
 ---
 
+## ADR-140: Flexible Selling Units — Base Unit, Ladders, and Settled Defaults
+
+**Date:** 2026-12-04
+**Status:** Accepted
+**Deciders:** Delwaqty owner (Abqarino) + Muse (selling-units coordinator)
+
+### Context
+Products in Egyptian shops sell by many units: by weight (kilo, half-kilo, quarter-kilo, ...), by money amount (5/10/15 EGP, like spice shops), by the bundle (ربطة), by the single piece, by pack/carton, and by the liter. The platform previously sold everything as a piece count at one price. The owner ordered (2026-12-04 08:16–08:23 EET) a market study first, then implementation of all of these units.
+
+### Decision
+- **One base unit per product.** Every product has ONE base unit (usually price-per-kilo); all other units convert from it. `products.price` is the price of ONE base unit.
+- **Fish sells by kilo only.** No piece-selling for fish (all official lists are per-kilo).
+- **الوقية is "كيلو وربع" (1250 g).** The weight ladder already contains the 1250 g rung; there is no separate "وقية" label.
+- **Half egg carton does not exist.** Carton 30, pack of 6, pack of 10, single only.
+- **Whole chicken is a fixed-price piece with a declared approximate weight** (e.g. "فرخة كاملة ≈ 2 كيلو"). Settlement on the final weighed weight is NOT built — it needs the owner's operating decision.
+- **Bundle = merchant's price + optional indicative weight.** The app never computes bundle weight.
+- **Client sends only the unit-row id.** The order item carries `{"unit": {"unit_id": "<uuid of product_selling_units row>"}}`; the server validates and prices. No `unit` key = legacy behavior.
+- **Money minimum:** per-product `min_money_amount` (default 10 EGP); below-minimum money selections are rejected server-side (`MONEY_BELOW_MINIMUM`).
+
+### Rationale
+- A single base unit keeps pricing, stock, and settlement in one consistent system instead of a separate price per unit.
+- The settled defaults come from the market study of real Egyptian shops (12 categories); they remove ambiguity that would otherwise block the merchant form and the customer picker.
+
+### Consequences
+- Migration 704 adds `product_selling_units`, `products.base_unit_kind` / `min_money_amount` / `stock_grams`, `products_public.selling_units`, and the `get_my_product_units` RPC. Migration 705 prices units server-side in `create_order`.
+- `products_public` grows from 16 to 19 columns (449 test updated). No stock, sku, or barcode columns are exposed.
+- Whole-chicken final-weight settlement remains an open owner decision; the v1 fixed-price piece must not be presented as settled by weight.
+---
+
 ## ADR-138: Region search uses the shared PostgREST escape helper
 
 **Date:** 2026-12-04
@@ -4520,26 +4558,302 @@ An end-to-end A-to-Z audit of the Customer App surfaced widespread state-lifecyc
 ### Consequences
 - A region or place search containing `, ( ) " % _ \` now returns literal matches instead of a 400 or a widened filter.
 - No API, UI, migration, or behaviour change beyond the escaping; CI runs the new tests.
+
+
 ---
 
-## ADR-149: The trips counter moves when a trip is earned (R4-CAP-14)
+## ADR-139: Unified design, Batch 1 — theme tokens (one glass surface, one V2 purple, one Arabic-first font)
+
+**Date:** 2026-12-04
+**Status:** Accepted
+**Deciders:** Owner Abqarino (approved the design mockups 2026-12-04 08:08 EET, "جامد نفذ")
+
+### Context
+The design review (`~/workspace/delwaqty-design/PROPOSALS.md`) found the platform visually inconsistent: `GlassCard` defaulted to radius 16 while the token says `radiusCard` 24; two brand purples lived side by side (V2 `#5B3DF0`/`#8B5CF6` and old M3 `primaryLight #6750A4`); merchant and service color tables duplicated the same values; the customer app was frozen on the non-Arabic text rhythm (`arabicFirstText: false`) while the other apps used Arabic-first; and the shared widgets themselves carried raw radii (`app_shell.dart`, `app_search_bar.dart`). Design-guard counts on master `09b6f258`: raw colors 263, raw radii 596, raw font sizes 255 (baseline 281/604/256).
+
+### Decision
+- **`GlassCard` is the single surface:** default `borderRadius` is now `AppSpacing.radiusCard` (24) and it paints `AppElevation.shadowCard` by default via a new `boxShadow` param (shadow sits on an outer `Container`; a shadow inside the `ClipRRect` would be clipped away). The search panel in `home_top_area.dart` opts out (`boxShadow: AppElevation.shadowNone`) because it already carries its own bespoke outer shadow — the default doubled it and tinted the glass through the backdrop blur.
+- **One brand purple:** `AppColors.primaryLight` (`#6750A4`) is deleted. Its two call sites move to the V2 identity (`app_theme.dart` tertiary → `brandViolet`; `gradient_background.dart` → `brandPurple` alpha 0.15). Zero remaining references.
+- **One category-color table:** the 5-field merchant table is deleted; its five call sites in `merchant_detail_page.dart` re-point to the identical-value service fields. No string-keyed map was introduced — the enum-switched call sites would gain null-lookup fragility for zero benefit.
+- **One Arabic-first rhythm:** the `arabicFirstText: false` override is removed from `lib/customer/app.dart`, unfreezing the customer app per proposal 3 as approved by the owner.
+- **Radii become tokens:** the 14 raw radii in `app_shell.dart` and the raw 16 in `app_search_bar.dart` map to `AppSpacing` tokens (named where one fits exactly; the 4px grid `dNN` where the exact value must be preserved; new `radiusPill = 999`). The search bar takes the token intent (`radiusSearch` 22) — the one deliberate visual change in that file.
+- **Deletion classification (AGENTS.md §12.1):** `primaryLight` is a superseded constant with a superior replacement in place (V2 purple), so it is deleted rather than kept. The merchant color table is Production Dead Code by duplication (every value an exact duplicate of the service table), so it is deleted with its call sites re-pointed to identical values.
+
+### Rationale
+- Tokens, not literals, are the only way 194 hand-decorated files converge on one look without touching any layout: radius, shadow, color and rhythm are visual-only changes, and the golden suite proves no layout shift.
+- Deleting the duplicate table instead of aliasing it removes the drift risk (two tables that must be kept in sync by hand); the service table is already the complete set.
+- The search-panel opt-out is the conservative call: a doubled shadow changed 62–68% of the panel's pixels, so the panel keeps its existing shadow and stays pixel-identical.
+
+### Consequences
+- `flutter analyze`: 0 errors, 39 warnings (= baseline), 930 info (+2 info from the new test file's standard import).
+- Design guard: PASS, counts unchanged 263/596/255 — Batch 1 edits live in the guard-exempt `lib/core/theme/` and `lib/shared/widgets/` directories, so the guard cannot see them; the radius adoption is proven by the diff and the unchanged shell/search goldens. Later batches (screen files) move the counts down.
+- New golden showcase `test/theme/unified_design_golden_test.dart` (AR + EN) renders the default `GlassCard`, a V2 gradient button, a tabular price and an in-transit chip. 12 existing goldens updated after diff-image review (pending chips now V2 violet; penalties cards rounder with shadow); golden + touched widget run 129/129 green. No layout changes, no DB writes, no publish.
+## ADR-141: InstaPay QR screen shows the sale amount (R4-C06)
+
+**Date:** 2026-12-04
+**Status:** Accepted
+**Deciders:** R4-CASHIER build team
+
+### Context
+The InstaPay QR screen showed the code with no amount: the customer scanned and had to be told the total out loud, or typed it from memory. The sale window already knows the total (`_sale.Total`, discount included). The QR never prints (owner decision, Dec 3) and the window is modal, so the amount must live on the same screen, not on paper or in a second dialog.
+
+### Decision
+- `InstaPayQrWindow` gains a big `AmountText` line under the shop name (48pt bold, same `#111` as the shop name) and an optional `decimal amount = 0` constructor parameter; the line is hidden when the amount is 0 or less (empty cart).
+- `InstaPayQr.Show` gains an optional `decimal amount = 0` parameter and passes it through to the window.
+- `MainWindow.ShowInstaPayQr` (the single call site) passes the current sale total (`_sale.Total`).
+- Amount format follows the existing codebase convention: `ToString("0.##", InvariantCulture)` (same as `ReceiptBuilder.Fmt` and `TotalText`), plus the `ج.م` suffix so the customer-facing line is unambiguous on its own — the till shows bare numbers, but the customer sees this screen alone on the second monitor.
+
+### Rationale
+- The customer sees the exact amount to transfer next to the code they scan: no spoken total, no mistyped amount.
+- Optional parameters with default 0 keep every other caller compiling and keep the amount hidden whenever there is no sale.
+- Hiding the line (not showing 0) avoids a customer reading "0 ج.م" and transferring nothing.
+
+### Consequences
+- The QR screen now shows the amount whenever a sale is in progress; empty-cart QR shows no amount line.
+- No change to the print rule, the modal behaviour, or Esc / click-to-close (C07 builds on this branch for the close behaviour).
+
+## ADR-142: InstaPay QR window auto-closes after 120 s (R4-C07)
+
+**Date:** 2026-12-04
+**Status:** Accepted
+**Deciders:** R4-CASHIER build team
+
+### Context
+The QR window stayed open until the cashier pressed Esc: after the customer paid and walked away, the till stayed blocked behind the modal QR screen (the window is modal by design — the sale cannot continue while it is up). There was no unattended close at all.
+
+### Decision
+- A `DispatcherTimer` ticks once a second from a 120 s countdown; at 0 it stops itself and closes the window.
+- The hint line shows the live countdown ("يغلق تلقائياً خلال N ثانية — اضغط Esc أو انقر في أي مكان للإغلاق"), starting at 120 on open.
+- Esc and click-to-close are unchanged; the timer is stopped when the window closes by any path (`Closed` handler).
+- 120 s so a customer can open InstaPay, scan and pay without the screen vanishing mid-payment.
+
+### Rationale
+- The window stays modal (the till is blocked while the QR is up, by design), so a timeout is the only unattended close: the till can never be stuck behind a forgotten QR screen.
+- A visible countdown tells the customer the screen will go away, instead of it vanishing without warning.
+- `DispatcherTimer` ticks on the UI thread, so updating the hint text needs no dispatching.
+
+### Consequences
+- An unattended QR screen closes itself after 120 s; the cashier's Esc / click paths work exactly as before.
+- Stacked on the C06 branch (`r4-c06`): this PR's base is `r4-c06` and is retargeted to `master` after #559 merges.
+---
+
+## ADR-144: The hub settings switch says what it does (R4-CAP-09)
 
 **Date:** 2026-12-04
 **Status:** Accepted
 **Deciders:** R4-CAPTAIN build team
 
 ### Context
-Round 4 (captain team, live on prod 2026-12-04): `drivers.total_trips` / `total_deliveries` stay 0 despite successful deliveries. Nothing ever bumps them: `_record_delivery_earnings` writes the `type='trip'` row in `driver_earnings` (the one place a completed trip is recorded exactly once) and stops there, and the 413 guard rightly blocks direct writes ("managed by the delivery/trip engine") — but there is no engine code behind the guard. The stats RPCs (225) read the ledger, so the dashboard's ledger numbers were right while the counters were stale by design.
+Round 4 (captain team, live on prod 2026-12-04): the delivery-hub settings sheet has a switch titled "متصل / Online" with the subtitle "أنت متصل الآن / أنت غير متصل". The switch's value is `_acceptsDeliveries` — it toggles the driver's `accepts_deliveries` flag (saved via `updateDriverCapabilities`), and has nothing to do with online status. A captain switching it off believes he is offline while his online status is untouched.
 
 ### Decision
-- Migration 811: a trigger on `driver_earnings` INSERT (`type='trip'`, `ride_id` NOT NULL) bumps `total_trips` by 1, and `total_deliveries` by 1 when the ride is a delivery (`service_type IS DISTINCT FROM 'ride'` — a passenger ride counts as a trip, not a delivery). The trigger function is SECURITY DEFINER: it IS the delivery/trip engine, so the 413 guard (which blocks authenticated/anon) lets it through, while direct writes from clients stay blocked.
-- A one-time backfill sets both counters from completed rides, so captains who already delivered stop showing 0. The ledger (completed rides) is the source of truth; any existing value was stale by design.
-- No Dart change: the dashboard already reads `total_trips` from `drivers` (`getDashboardStats`); the counters simply stop being 0.
+Relabel only: title "قبول التوصيلات / Accept deliveries", subtitle "تقبل التوصيلات الجديدة / لا تقبل التوصيلات الجديدة". No behaviour change — the switch still toggles `accepts_deliveries` exactly as before. The `online` / `youAreOnline` / `youAreOffline` strings stay in use elsewhere (presence UI) and are untouched.
 
 ### Rationale
-- Keying the bump off the earnings row (not the ride status change) is what makes it exactly-once: `_record_delivery_earnings` is idempotent per ride, so one trip row means one completed trip, and the trigger inherits that guarantee.
-- The rollback drops the trigger and function but does NOT reverse the backfill: the counters keep their corrected values and just stop moving — resetting them to 0 would destroy corrected history.
+The finding is a wording bug, not a behaviour bug: the captain's mental model ("I am offline") contradicted what the app did. Renaming the switch to the thing it actually controls fixes the model without touching dispatch logic.
 
 ### Consequences
-- No function is redefined here, so there is no pre-image to pin; the security reviewer confirms the new trigger against live prod before apply.
+- Dart-only change: no migration, no rollback, no pgTAP test.
 - **Pending Verification (Environment Constraint):** The `flutter` CLI is not installed in this sandbox, so `dart format` / `flutter analyze` / `flutter test` have not been executed on these edits; CI is the authority.
+
+---
+
+## ADR-146: W-fix follow-up — Cairo-800 joins the web font preload
+
+**Date:** 2026-12-04
+**Status:** Accepted
+**Deciders:** QUICK-FIXES build team (gaps/features coordinator)
+
+### Context
+#510 preloaded Cairo 400/500/600/700 in `web/index.html`, and its comment
+said 300/800/900 load on demand. Verified live:
+`AppTextStyles.price` and `priceHero` — every money figure in the app —
+use `FontWeight.w800`, and `assets/fonts/Cairo-800.ttf` exists and is
+declared in `pubspec.yaml` (weight 800). So the most prominent first-paint
+text (prices, dashboard hero figures) waited on an on-demand font while
+the preload list covered weights the theme uses less.
+
+### Decision
+- **Add the Cairo-800 preload** after the 700 line, and update the
+  comment (400/500/600/700 + 800 preloaded; 300/900 on demand).
+- **No other weight added:** 300/900 have no theme style.
+- **Test** reads `web/index.html` and asserts the preload lines for
+  400/500/600/700/800, so a future edit cannot silently drop one.
+
+### Rationale
+- One line, same mechanism as #510; the file it preloads already ships.
+
+### Consequences
+- `flutter analyze` / `flutter test` are CI's authority: this PR was built
+  API-only (no local clone execution after the execution-risk check) and
+  local `flutter` runs were not performed.
+
+
+---
+
+## ADR-155: Closed support rooms reopen only through an audited admin RPC (R4-03, migration 681)
+
+**Date:** 2026-12-04
+**Status:** Accepted
+**Deciders:** R4-CHAT build team
+
+### Context
+Round 4 (live 2026-12-04) proved any participant could silently reopen a closed support room with a direct UPDATE (`is_active=true`): no audit row, no notification, and the old `auto_delete_at` kept ticking. The fixup trigger (521) froze `status`/`closed_at`/assignment for non-admins but never mentioned `is_active`.
+
+### Decision
+- **The reopen freeze covers admins too, not just non-admins.** No shipped flow reopens by direct update (verified: no reopen UI or code path; closes set `is_active=false` only), and an admin silent reopen is the same hole with a different caller. Server paths that legitimately write the flag (SECURITY DEFINER RPCs, cron, service role) already pass the trigger through unchanged.
+- **Reopening is an admin-in-scope act via `reopen_support_chat`, never a participant act.** A participant who needs help again opens a new room (the existing `createRoom` flow). The RPC reassigns the room to the reopening admin (`status='assigned'`).
+- **Reopen clears `auto_delete_at`.** A reopened room starts a fresh lifecycle; keeping the old purge deadline would silently delete a live conversation on its old schedule.
+- **Reopen notifies every other participant** (AR/EN via `_notify_user`, deep link to the room), not just the customer as the close does — the reopen affects all of them.
+- **Order rooms never reopen** (`ORDER_CHAT_CLOSED`): their close is terminal by rule (delivered+rated / cancelled / 1-day).
+
+### Rationale
+- Freezing only non-admins would have left the exact R4-03 repro available to any admin's direct update, and the admin close path already has an audited RPC to mirror.
+- Clearing `auto_delete_at` instead of preserving it follows the finding: the stale deadline was part of the harm, not neutral state.
+
+### Consequences
+- Any client (including old app versions) that tries `is_active=true` on a closed room now silently keeps the room closed; the only reopen is the RPC.
+- Migration 681 + rollback + pgTAP test `681_chat_support_reopen_guard_test.sql`; pre-image pinned (521 body md5 `ced7f493387fc49529a33a1d4ede33f5`, length 596, computed from the 521 file text — the security reviewer must confirm it against live prod before applying).
+
+---
+
+### Fix — 2026-12-04 (rebase onto master 282f1f35; B1b)
+
+- pgTAP red was two bugs, both reproduced on a local faithful CI database
+  (supabase/postgres 15.20, all 354 master migrations + 681): (1) the 681
+  test fixture never established a closed room — the baseline insert
+  triggers rewrite it (`fixup_insert` forces `status='open'` + clears the
+  assignment/close time, then `auto_route` assigns it), so the section-1/2
+  asserts read the trigger's rewrite, not the freeze; fixed in the test by
+  forcing the closed state after insert with the JWT cleared. (2) The 681
+  freeze also neutered `reopen_support_chat`'s own UPDATE when
+  `session_user` is the function owner (psql as postgres, pg_cron) — behind
+  PostgREST the definer bypass passes through, but not there; fixed in the
+  migration with a transaction-local `chat.reopen_via_rpc` flag (same
+  pattern as `storage.allow_delete_query`), set/cleared by the RPC around
+  its UPDATE and checked by the trigger.
+- ADR-139 → ADR-146 → ADR-155: the entry was ADR-139 originally, then
+  ADR-146 on the rebase onto master 282f1f35 because master already has a
+  different ADR-139 (Batch 1 theme tokens). It is ADR-155 now because
+  ADR-146 is also claimed by #565 (W-fix follow-up), which is head-frozen
+  with green CI + 3/3 GO and cannot move — so #522 renumbers before its
+  review trio. ADR-155 was verified free live 2026-12-04: master max is
+  ADR-144, and every open PR claiming ADR-145–154 was checked
+  (145: #563/#579/#580/#587/#606; 146: #565/#581/#583/#593; 147: #570/#582/#590;
+  148: #585/#588; 149: #586/#594; 150: #589/#592; 151: #604/#605/#607;
+  152: #608; 153: #542; 154: #523) — 155 is the lowest free number above
+  master's max that no open PR claims.
+- Merge order: #522 merges FIRST. #551 (683) rewrites the same
+  `chat_rooms_fixup_update` with the same pre-image pin; it must re-anchor
+  onto 681's post-image and carry the `chat.reopen_via_rpc` flag forward,
+  or its rewrite would drop the flag and break the reopen RPC again.
+
+---
+
+## ADR-168: Merchant↔Captain Chat + Delivery-Price Agreement (migration 706)
+
+**Date:** 2026-12-04
+**Status:** Accepted
+**Deciders:** Merchant-captain-chat build team (gaps/features coordinator)
+
+### Context
+Owner decision 2026-12-04 08:00 EET: the merchant and the captain agree on the delivery price BEFORE the bill is shown to the customer. No merchant↔captain chat exists today; the bill is currently shown at checkout with the merchant's delivery fee (`create_order` sets `delivery_fee = merchants.delivery_fee`). Round 4 also found a captain can NEVER carry two orders (the `driver_busy` check in `accept_ride_request` (217) and the busy-driver exclusion in `_dispatch_delivery_internal` (baseline)), despite the owner's YES to multi-order carrying from the same merchant. Delivery price is fixed at 15 EGP platform-wide, with an owner setting to enable automatic pricing from Google or set the price manually.
+
+### Decision
+- **Channel: per-order room, `room_type='order'`, new `order_chat_kind='merchant_driver'`**, participants = merchant owner + assigned captain (the customer is NOT a participant). This reuses the whole 521 order-chat machine (close rules, unique index, guard trigger, sender-role clamp 620, room page, realtime, 619 notify trigger — all participant-gated, so the customer is excluded by construction). A per-(merchant, captain) pair room was rejected: the agreement is per order, and one room per order keeps close/rating semantics identical to the other order chats.
+- **Agreement state on `orders`**: `delivery_price_status` pending → proposed → agreed, plus proposed/agreed price, time and actor. `create_order` is NOT changed: before agreement the stored total is internal only and the customer never sees a delivery-inclusive bill. On accept, `delivery_fee` becomes the agreed price plus the preserved server surcharge (multi-store +5, 673) and `total_amount` is recomputed exactly as `create_order` computes it; the linked rides' fare follows.
+- **Platform setting on `platform_settings` (672 pattern)**: `delivery_pricing_mode` manual (default) / `google_auto`, `manual_delivery_price_egp` default 15, setter RPC + guard trigger requiring SETTINGS_EDIT at platform scope. Manual mode resolves the price server-side (any client price ignored). Google-auto mode: the merchant app prices the merchant→customer road distance with the existing Google Directions API (`MapsService.getRoute`) + the existing `estimate_delivery_fee('food_delivery', …)`; the server validates the proposed price against its own haversine estimate (band: estimate .. 3× estimate, 0..500 EGP), because the database cannot call Google and a client price must never be trusted alone.
+- **Pickup guard (backward-compatible — UI review fix on #516)**: `start_trip` (614 body) returns `PRICE_NOT_AGREED` only while a price proposal is outstanding (status `proposed`), so no bill can be collected unagreed once the merchant has proposed. Orders with no proposal yet (`pending`) pick up exactly as before 706, so the existing captain flow keeps working until the agreement UI lands. Backfill: orders already past the agreement point (captain assigned, or status ready/picked_up/in_transit/delivered) start agreed at their stored fee, so in-flight orders are never blocked.
+- **Multi-order**: the busy exclusion and the `driver_busy` check now only block when the other active ride belongs to a DIFFERENT merchant (or to no merchant, e.g. courier — courier rides stay single). Same-merchant rides are capped at 3 active at once. Reassignment resets an agreed price to proposed (the new captain must accept); the platform price itself stands.
+- **Agreed is final**: no re-propose after agreement (a later owner price change applies to new proposals only).
+
+### Rationale
+- Per-order rooms keep every existing order-chat guarantee (close on delivered+rated, 1-day auto-close, driver-swap on reassignment, phone hiding) without a second lifecycle.
+- Not touching `create_order` avoids re-verifying the money-critical checkout path; once the merchant proposes, the pickup guard blocks until the captain accepts, so a proposed price can never be collected unagreed. Before any proposal exists, pickup proceeds on the stored fee exactly as before 706.
+- The Google-auto band (estimate .. 3×) accepts real road distance (always ≥ straight line) while bounding a forged price; the 0..500 cap mirrors the 465 delivery-pricing bounds.
+- The 3-ride cap bounds a captain accumulating same-merchant orders while still allowing the owner's "more than one" case.
+
+### Consequences
+- Migration 706 (+ pgTAP test + rollback + ci.yml line). Follow-up PRs: chat UI, price-agreement UI + admin setting, customer status strings + bill gating.
+- Review round 2 (2026-12-04): the pickup guard was narrowed from "not agreed" to "proposal outstanding" (UI NO-GO fix), and the pgTAP fixture now inserts the `drivers` rows before the `orders` rows (the `orders_driver_id_fkey` is not deferrable, so the old order failed CI with exit code 3). ADR renumbered 138 → 139 → 168: #514 took ADR-138 on master; master's ADR-139 (Unified design, Batch 1) merged first.
+- The chat pagination 50-message cap (Round 4) is a separate gaps item; this chat reuses the same data source and inherits its fix.
+- The auto-price formula depends on an active `delivery_pricing` row for `food_delivery`; without one, auto proposals fail closed with `PRICING_UNAVAILABLE`.
+
+
+---
+
+## ADR-143: Demo-shop removal tool — owner-only flag + complete purge
+
+**Date:** 2026-12-04
+**Status:** Accepted
+**Deciders:** Decided-items build team (owner decision 2026-12-04 08:01 EET; R4-08 coordinates)
+
+### Context
+The owner will clean the demo shops himself from the owner account when real operation starts — the tool must exist; nothing is deleted now. The old `admin_delete_merchant` (523) only deletes a shop with no dependents: it raises `merchant_has_dependents` for any shop with orders and only disables ordered products. There is no demo flag anywhere, and no complete purge exists. Round 4 finding R4-08 (test products visible in the public catalog) coordinates with this tool: the tool is the removal half; catalog visibility of test data is a separate item, not this PR.
+
+Update (2026-12-05, scope resolution 01:31 EET): Owner decision D-84 (2026-12-04 18:30:15 EET «اعمل الاختيارين»): demo-shop removal offers BOTH a reversible hide (with restore) and a permanent delete (type-the-shop-name). The hide half lives IN migration 726 before #571 merges — no separate hide migration number, no separate ADR.
+
+### Decision
+- **A demo flag, not a free-form delete.** Migration 726 adds `merchants.is_demo` (boolean, DEFAULT false). Only a flagged shop can be purged; `admin_set_merchant_demo()` (owner-only) marks/unmarks. The flag does not leak to the public catalog: `merchants_public` is an explicit-column view and does not select it, and `admin_list_merchants` returns `SETOF merchants` (`m.*`), so the flag flows to the admin list with no RPC change.
+- **Owner-only purge with four guards.** `admin_purge_demo_merchant(p_merchant_id, p_confirm_name)` refuses (never half-deletes) unless: the caller is the platform owner (`_is_owner_uid`); the shop is flagged demo (`NOT_DEMO`); the typed name equals the shop name exactly (`CONFIRM_MISMATCH`); no live orders (`LIVE_ORDERS`: pending/confirmed/preparing/ready/delivering); no approved payout request (`APPROVED_PAYOUT`); no `wallet_transactions` referencing a shop order or one of its refund requests (`WALLET_MOVEMENT`). The purge deletes the merchant row and everything shop-scoped — products (+ modifiers, inventory, favorites, POS stock moves and price history), offers, coupons, branches, categories, zones, hours, settings, profiles, reservations, reviews, POS sales, ledger, payout requests, and its orders (+ items, tracking, dispatch, refunds, payments, commissions, chat rooms/messages, incidents, handoff challenges, obligations, rides, delay events, driver earnings, edit/refusal events, complaints). The delete order follows the real FK graph (NO ACTION constraints on `delivery_incidents`, `driver_delay_events`, `driver_earnings`, `order_edit_events`, `refusal_events`, `order_dispatch`, `merchant_ledger`, `merchant_payout_requests`, `pos_sales`, `coupons`, `orders` and `pos_stock_moves` / `pos_price_history` product links were all checked; CASCADE/SET NULL links need no handling). A driver whose current delivery is a shop ride keeps their driver row — only the pointer is cleared. The answer reports per-table counts and an audit row is written.
+- **Money history is never rewritten.** The `WALLET_MOVEMENT` guard is the line: a purge deletes shop ledger/commission rows (shop-scoped test data), but the moment a wallet transaction touches a shop order or refund, the purge refuses and finance reviews by hand. An approved payout likewise blocks it. Pending/rejected payout requests are deleted with the shop (requests, not money moved).
+- **Left alone on purpose.** The merchant owner's user row (they may own other shops); per-user notifications (jsonb order references, not shop data); storage files (product images, logos) — a storage cleanup is a follow-up, the DB purge does not delete bucket objects.
+- **Admin UI (owner-gated, server-enforced).** The merchants list shows a demo badge; the tile menu gains mark/unmark demo and, for demo shops, "Remove demo shop completely", which opens a type-the-shop-name confirm dialog. Non-owners never see the actions (`adminIsOwnerProvider`); the RPCs re-check anyway.
+- **Small decision, this team:** the `is_demo` flag is NOT added to the `merchants_guard_sensitive_fields` block list. The merchants UPDATE policy already limits direct table writes to the shop's own owner, and marking alone is harmless — the purge still needs the platform owner. Touching a pinned security function (673's md5 pin) for a non-critical flag was judged not worth the re-pin obligation; the RPC is the enforcement point.
+- **Hide is a second, independent flag, not un-setting `is_demo`.** Migration 726 also adds `merchants.is_demo_hidden` (boolean NOT NULL DEFAULT false). No backfill — every existing demo shop starts visible. Hiding cannot reuse `admin_set_merchant_demo`: that flag means "is a demo shop", not "is hidden from customers"; un-setting it would un-demo the shop and lose the restore path. Hiding is a second flag on the same row.
+- **Read path (customers):** `merchants_public` excludes hidden demo shops (`AND NOT (is_demo AND is_demo_hidden)` in the view WHERE), so a hidden shop disappears from browse/search/storefront exactly like a deleted one — but the row survives and restore brings it back. The view does NOT select the flag; customers never see it. The view definition is 673's pinned live shape (526 `busy_until` expression + `fulfillment_type`) plus the hide WHERE term only, guarded by a drift gate that aborts unless the current view is that shape.
+- **Read path (owner):** `admin_list_merchants` returns `SETOF merchants` (`m.*`, 371), so `is_demo_hidden` flows to the admin list with no RPC change — verified against 371 at build time. The owner dashboard splits visible / hidden on it.
+- **Write path:** `admin_hide_demo_merchant(p_merchant_id)` / `admin_restore_demo_merchant(p_merchant_id)`, owner-only, reusing 726's VERIFIED owner check `public._is_owner_uid(v_uid)` (the P5 draft's `public.is_owner(auth.uid())` was an unverified placeholder and is NOT used anywhere in 726). Guards: `FORBIDDEN` (non-owner), `NOT_DEMO` (not a demo shop — a missing row also answers `NOT_DEMO`, there is nothing to hide or restore), `ALREADY_HIDDEN` (hide twice), `NOT_HIDDEN` (restore a visible shop). An audit row is written on every hide/restore (`DEMO_SHOP_HIDDEN` / `DEMO_SHOP_RESTORED`).
+- **Separation:** hiding never purges (no row deletion, no cascade); purging a hidden shop is allowed (purge guards unchanged — a hidden shop is still a demo shop); a purged shop can never be restored.
+- **Alternatives considered (hide = unset `is_demo` / hide = overload `status` / client-side-only hide):** all rejected, per the P5 ADR-TBD-demo-shop-hide draft — un-setting `is_demo` loses the demo list and the purge guards; `status` drives the real-shop lifecycle; customers read `merchants_public` directly, so a client-side filter would not hide the shop from anyone.
+
+### Rationale
+- A flag plus a guarded purge is the only safe shape for a destructive tool: the owner marks what is demo, types the name to confirm, and the server refuses every ambiguous case instead of deleting around it.
+- Deleting orders (rather than leaving them dangling, as 523 does) is what "completely" means: a demo shop's test orders, rides and commissions must not survive as ghost rows in the dashboard, finance screens and the public catalog.
+- The wallet guard exists because wallet transactions carry a `balance_after` chain (410): deleting a transaction row would silently falsify a customer's wallet history. Refusing is the only correct behaviour.
+
+### Consequences
+- Migration 726 + rollback + pgTAP test `726_demo_shop_removal_test.sql` (registered in `ci.yml` after the 676 line). The test covers every guard (FORBIDDEN / NOT_DEMO / CONFIRM_MISMATCH / LIVE_ORDERS / APPROVED_PAYOUT / WALLET_MOVEMENT), the full purge with counts, and that the owner user row and the driver row survive.
+- New Dart: `setMerchantDemo` / `purgeDemoMerchant` in the admin repository (domain + data + service, owner-gated in the service too), demo badge + menu + dialogs in `admin_merchants_page.dart`, 10 new l10n keys (EN + AR, hand-added to the generated files following the 682 pattern — no flutter CLI on this VM to regenerate).
+- Known limits: storage files are orphaned by the purge (follow-up storage cleanup); a shop with wallet movements or an approved payout cannot be purged until finance clears it by hand; nothing is deleted by this PR itself — the tool only exists until the owner uses it.
+
+- Migration 726 + rollback + pgTAP test `726_demo_shop_removal_test.sql` now cover BOTH halves. The test gains section I (18 asserts): column exists / NOT NULL / default false / no backfill; FORBIDDEN for a non-owner hide/restore; NOT_DEMO for non-demo and missing shops; hidden shop absent from `merchants_public` but present in `admin_list_merchants` with `is_demo_hidden` true; ALREADY_HIDDEN; restore returns the shop to `merchants_public`; NOT_HIDDEN; purge of a hidden shop succeeds and restore afterwards refuses (NOT_DEMO).
+- New Dart (already in the P5 package): `hideDemoMerchant` / `restoreDemoMerchant` in `demo_shop_removal_api.dart` call `admin_hide_demo_merchant` / `admin_restore_demo_merchant`; until 726 is merged + applied the calls throw and the UI leaves the row + counter unchanged (by design). The purge half needs only 726.
+
+
+
+---
+
+## ADR-165: Admin hierarchy enforcement — per-permission appointment rights (migration 744)
+
+**Date:** 2026-12-04
+**Status:** Accepted
+**Deciders:** hierarchy-enforcement track (Decision Team DT-09)
+
+### Context
+Three gaps in the admin hierarchy (ledger D-62, D-63, D-71). First, holding a delegable permission implied being able to grant it: there was no separate, owner-controlled record of who may grant which code, so appointment rights passed down the chain in effect (G3). Second, `_admin_exec_create` checked region containment, not level: a governorate admin could create an admin in a village region directly, skipping the markaz, and could name a different supervisor inside his branch (G1). Third, nothing stopped an appointer granting a subordinate a permission set equal to his own, and nothing enforced the finance-admin role shape — a finance-code holder could also hold (and grant) other codes (G2, G5). Owner-only codes could not be granted by any delegate at all, but D-63/D-71 require that a supervisor the owner explicitly authorises CAN grant the finance-admin permission via Settings (G4). The 49-code vocabulary is unchanged; no new permission codes.
+
+### Decision
+- **New table `admin_appointment_grants`** (`admin_id`, `permission`, `region_id` NULL = everywhere in the admin's scope, `granted_by`, `granted_at`). Uniqueness is a unique expression index `uni_admin_appt_grant` on `(admin_id, permission, COALESCE(region_id, nil-uuid))` — no primary key on an expression (Postgres ERROR 42809, 603 pattern). RLS ENABLED + FORCED; INSERT/UPDATE/DELETE revoked from authenticated/PUBLIC/anon; SELECT policy: the owner sees all rows, an admin sees only his own rows (the appointment screen reads this table).
+- **Owner-only writes.** New RPCs `grant_appointment_right(uuid, text, uuid DEFAULT NULL)` / `revoke_appointment_right(uuid, text, uuid DEFAULT NULL)` — `SECURITY DEFINER`, forbidden (42501) unless `auth.uid()` is the owner, writing audit rows `ADMIN_APPOINTMENT_RIGHT_GRANTED` / `ADMIN_APPOINTMENT_RIGHT_REVOKED`. A delegate can never create an appointment-grant row, so appointment rights never transfer (R2, D-62). `grant_admin_permission` never touches the table.
+- **Backfill (in the migration, explicit and auditable).** Every active admin holding an EXPLICIT grant of a delegable code gets the matching appointment-grant row, region-scoped as the grant is, with `granted_by` = the owner. This preserves exactly today's behaviour for the 24 delegable codes — nobody's existing workflow breaks on apply day — while making the rights explicit, per-permission, and owner-revocable from then on. No backfill for owner-only codes: the owner grants those rights deliberately afterwards (e.g. a supervisor gets the finance-admin grant right).
+- **R1 — grant authority (D-71).** In `grant_admin_permission`, a non-owner grantor must hold an `admin_appointment_grants` row for (grantor, P) with region NULL or covering the target region (`_region_within`). Holding P stays as a second, separate condition: you cannot grant a code you do not hold, but holding it is no longer sufficient. Owner path unchanged.
+- **R3 — strictly below, one level (D-71).** In `_admin_exec_create`, for a non-owner actor the target region (when given) must be a DIRECT CHILD of one of the actor's assigned regions (`regions.parent_region_id` = an assigned region). Governorate → markaz → village falls out of the tree; skipping a level, a peer region, and the actor's own region are refused. Owner exempt. Region-less creates stay owner-only, as today.
+- **R4 — supervisor is the appointer (D-62).** In `_admin_exec_create`, for a non-owner actor `p_supervisor_id` must be NULL or the actor himself. Owner exempt. The supervisor can be reassigned afterwards through the existing owner-gated `change_admin_supervisor` path.
+- **R5 — strictly fewer permissions (D-62).** In `grant_admin_permission`, refuse the grant if, after it, the target's EXPLICIT permission-code set would be a superset of (or equal to) the grantor's explicit code set. Explicit grants only (the default matrix does not count — 649/658 precedent). Owner exempt.
+- **R6 — finance-admin role shape (D-63).** Helper `_finance_admin_code(text)` names the five finance-admin codes: `FINANCIAL_VIEW`, `FINANCIAL_SETTLEMENT_APPROVE`, `FINANCIAL_TOPUP_APPROVE`, `FINANCIAL_WALLET_MANAGE`, `FINANCIAL_COLLECT`. In `grant_admin_permission`, refuse a finance code to a target holding any non-finance code, and refuse a non-finance code to a target holding any finance code — a finance admin holds ONLY finance codes. Owner exempt (owner can compose anything; the UI warns). `PLATFORM_REVENUE` is NOT in the bundle (the owner's revenue view stays owner-only, DT-07). A finance admin appoints nobody: he holds no appointment-grant rows for anything (R1 + no backfill for finance codes + the owner simply never grants him one), and R3/R4 would refuse his creates anyway, since he holds no `ADMIN_CREATE` grant and no appointment rights.
+- **Mechanics.** Anchor patches (649/658/676 pattern): each patch aborts unless its anchor occurs exactly once and the 744 marker is absent (re-runnable no-op); no top-level BEGIN/COMMIT in the migration. Rollback strips the three patch blocks, drops the RPCs, the helper and the table (the backfill rows go with the table), and restates the ACLs.
+
+### Rationale
+- Appointment authority must be a fact the owner wrote, not a side effect of holding a code: per-permission, per-admin, owner-sourced rows make it visible on the appointment screen and revocable without touching the admin's own permissions.
+- The backfill (rather than a cold start) keeps apply day behaviour-preserving: every grant a delegate could make the day before, he can still make the day after — now backed by an explicit row the owner can see and revoke.
+- Level, supervisor, and set-size are enforced in the execs, not the UI: the UI reflects the rules (direct-child regions only, appointer as supervisor) but the server refuses otherwise, so no client can bypass them.
+- The finance-admin shape is enforced at grant time in both directions, so a finance admin can never accumulate a mixed set through any sequence of grants.
+
+### Consequences
+- A delegate without an appointment row for P cannot grant P, even though he holds P; the owner grants/revokes rights through `grant_appointment_right` / `revoke_appointment_right` (Settings → appoint-admin screen).
+- A regional admin creates admins exactly one level below himself, with himself as supervisor; skipped-level, peer-region, and own-region creates are refused (42501).
+- No appointee can end up with a permission set equal to or larger than the grantor's; a finance admin holds only the five finance codes.
+- Files: `supabase/migrations/744_admin_appointment_grants.sql`, `supabase/rollback/744_admin_appointment_grants_rollback.sql`, `supabase/tests/744_admin_appointment_grants_test.sql` (41 labelled checks: structure, owner-only RPCs, no direct writes, R1, owner controls, R5, R6, R3/R4 creates, RLS SELECT, backfill-query proof), `ci.yml` (one test line after the 708 line).
+- Apply: by the DB holder, after merge, single transaction + ledger row, postcheck (674/675 pattern). Apply after 675; no dependency on 676. H2 (745) applies after 676.
+- The pgTAP backfill section proves the backfill QUERY correct by re-running it against fixture grants; it cannot prove the apply-time run, because the test's fixtures post-date the apply.

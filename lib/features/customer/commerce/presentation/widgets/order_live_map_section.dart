@@ -2,6 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:delwaqty/core/theme/app_colors.dart';
+import 'package:delwaqty/core/theme/app_spacing.dart';
+import 'package:delwaqty/core/theme/app_text_styles.dart';
 import 'package:delwaqty/core/utils/bidi_text.dart';
 import 'package:delwaqty/features/customer/delivery/data/datasources/remote/delivery_trip_tracking_source.dart';
 import 'package:delwaqty/features/customer/delivery/presentation/providers/delivery_providers.dart';
@@ -35,15 +38,19 @@ class OrderLiveMapSection extends ConsumerWidget {
     }
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
     final driverPos =
         ride.driverLatitude != null && ride.driverLongitude != null
         ? LatLng(ride.driverLatitude!, ride.driverLongitude!)
         : null;
     final phone = ride.driverPhone;
     return Padding(
-      padding: const EdgeInsets.only(bottom: 16),
+      padding: const EdgeInsets.only(bottom: AppSpacing.d16),
       child: Card(
         clipBehavior: Clip.antiAlias,
+        shape: const RoundedRectangleBorder(
+          borderRadius: AppSpacing.borderRadiusCard,
+        ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -51,14 +58,29 @@ class OrderLiveMapSection extends ConsumerWidget {
               pickup: LatLng(ride.pickupLatitude, ride.pickupLongitude),
               dropoff: LatLng(ride.dropoffLatitude, ride.dropoffLongitude),
               driver: driverPos,
-              height: 220,
+              height: 280,
             ),
             Padding(
-              padding: const EdgeInsets.all(12),
+              padding: const EdgeInsets.all(AppSpacing.d16),
               child: Row(
                 children: [
-                  const Icon(Icons.delivery_dining_rounded),
-                  const SizedBox(width: 8),
+                  CircleAvatar(
+                    radius: AppSpacing.d24,
+                    backgroundColor: AppColors.brandLavender,
+                    backgroundImage: ride.driverPhoto != null
+                        ? NetworkImage(ride.driverPhoto!)
+                        : null,
+                    onBackgroundImageError: ride.driverPhoto != null
+                        ? (_, _) {}
+                        : null,
+                    child: ride.driverPhoto == null
+                        ? const Icon(
+                            Icons.person_rounded,
+                            color: AppColors.brandPurple,
+                          )
+                        : null,
+                  ),
+                  const SizedBox(width: AppSpacing.d12),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -67,13 +89,18 @@ class OrderLiveMapSection extends ConsumerWidget {
                           ride.driverName?.isNotEmpty == true
                               ? isolateLtr(ride.driverName!)
                               : l10n.driver,
-                          style: theme.textTheme.titleSmall,
-                        ),
-                        if (ride.estimatedMinutes != null)
-                          Text(
-                            l10n.estimatedDeliveryTime(ride.estimatedMinutes!),
-                            style: theme.textTheme.bodySmall,
+                          style: AppTextStyles.titleSmall.copyWith(
+                            color: colorScheme.onSurface,
                           ),
+                        ),
+                        const SizedBox(height: AppSpacing.d4),
+                        // Owner rule: delivery time is ONE number everywhere.
+                        Text(
+                          l10n.estimatedDeliveryTime('30-40'),
+                          style: AppTextStyles.bodySmall.copyWith(
+                            color: AppColors.textMuted,
+                          ),
+                        ),
                       ],
                     ),
                   ),

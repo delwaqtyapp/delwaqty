@@ -29,6 +29,7 @@ import 'package:delwaqty/shared/widgets/glass_card.dart';
 import 'package:delwaqty/shared/widgets/skeleton_loader.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/core/theme/app_text_styles.dart';
+import 'package:delwaqty/core/theme/app_spacing.dart';
 
 final _merchantProvider = FutureProvider.family<Merchant?, String>((
   ref,
@@ -84,6 +85,11 @@ class _RestaurantDetailPageState extends ConsumerState<RestaurantDetailPage> {
   Key _refreshKey = UniqueKey();
   Branch? _selectedBranch;
 
+  /// The one delivery time shown everywhere in the app, in Western numerals.
+  /// The merchant row can carry any estimate; the customer always sees this
+  /// single canonical value instead of a different number per screen.
+  static const String _deliveryTimeRange = '30-40';
+
   Future<void> _onRefresh() async {
     setState(() => _refreshKey = UniqueKey());
     ref.invalidate(_merchantProvider(widget.merchantId));
@@ -91,6 +97,38 @@ class _RestaurantDetailPageState extends ConsumerState<RestaurantDetailPage> {
     ref.invalidate(_hoursProvider(widget.merchantId));
     ref.invalidate(_settingsProvider(widget.merchantId));
     ref.invalidate(_offersProvider(widget.merchantId));
+  }
+
+  /// Lavender glass in light mode, soft warm plum tint in dark mode — never
+  /// black — for the small rows and tiles on this page.
+  BoxDecoration _glassRowDecoration(ThemeData theme) {
+    final isDark = theme.brightness == Brightness.dark;
+    return BoxDecoration(
+      color: isDark
+          ? AppColors.brandPurpleDeep.withValues(alpha: 0.22)
+          : AppColors.brandLavender.withValues(alpha: 0.55),
+      borderRadius: AppSpacing.borderRadiusLg,
+      border: Border.all(
+        color: AppColors.brandViolet.withValues(alpha: isDark ? 0.35 : 0.25),
+      ),
+    );
+  }
+
+  /// Translucent circular chip behind a hero icon button, so the icon stays
+  /// legible over the photo in sunlight and at night.
+  Widget _heroGlassButton(ThemeData theme, Widget child) {
+    return Container(
+      width: AppSpacing.d40,
+      height: AppSpacing.d40,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: theme.colorScheme.surface.withValues(alpha: 0.72),
+        border: Border.all(
+          color: theme.colorScheme.onSurface.withValues(alpha: 0.12),
+        ),
+      ),
+      child: child,
+    );
   }
 
   @override
@@ -144,13 +182,18 @@ class _RestaurantDetailPageState extends ConsumerState<RestaurantDetailPage> {
 
     return RefreshIndicator(
       onRefresh: _onRefresh,
+      color: AppColors.brandPurple,
+      backgroundColor: theme.colorScheme.surface,
       child: CustomScrollView(
         key: _refreshKey,
         slivers: [
           _buildHeroImage(context, theme, merchant),
           SliverToBoxAdapter(
             child: Padding(
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.screenHorizontalPadding,
+                vertical: AppSpacing.screenVerticalPadding,
+              ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -158,7 +201,7 @@ class _RestaurantDetailPageState extends ConsumerState<RestaurantDetailPage> {
                     delay: const Duration(milliseconds: 100),
                     child: _buildHeader(theme, l10n, merchant, hours),
                   ),
-                  const SizedBox(height: 16),
+                  const SizedBox(height: AppSpacing.d16),
                   settingsAsync.when(
                     data: (settings) {
                       if (settings == null) return const SizedBox.shrink();
@@ -170,16 +213,12 @@ class _RestaurantDetailPageState extends ConsumerState<RestaurantDetailPage> {
                     loading: () => const SizedBox.shrink(),
                     error: (_, _) => const SizedBox.shrink(),
                   ),
-                  const SizedBox(height: 16),
+                  const SizedBox(height: AppSpacing.d16),
                   AnimatedFadeIn(
                     delay: const Duration(milliseconds: 250),
-                    child: DeliveryInfo(
-                      estimatedMinutes: merchant.estimatedDeliveryMinutes,
-                      deliveryFee: merchant.deliveryFee,
-                      minimumOrder: merchant.minimumOrder,
-                    ),
+                    child: _buildDeliverySummary(theme, l10n, merchant),
                   ),
-                  const SizedBox(height: 20),
+                  const SizedBox(height: AppSpacing.d20),
                   branchesAsync.when(
                     data: (branches) {
                       if (branches.isEmpty) return const SizedBox.shrink();
@@ -202,7 +241,7 @@ class _RestaurantDetailPageState extends ConsumerState<RestaurantDetailPage> {
                     loading: () => const SizedBox.shrink(),
                     error: (_, _) => const SizedBox.shrink(),
                   ),
-                  const SizedBox(height: 16),
+                  const SizedBox(height: AppSpacing.d16),
                   AnimatedFadeIn(
                     delay: const Duration(milliseconds: 350),
                     child: hoursAsync.when(
@@ -215,7 +254,7 @@ class _RestaurantDetailPageState extends ConsumerState<RestaurantDetailPage> {
                       error: (_, _) => const SizedBox.shrink(),
                     ),
                   ),
-                  const SizedBox(height: 20),
+                  const SizedBox(height: AppSpacing.d20),
                   offersAsync.when(
                     data: (offers) {
                       if (offers.isEmpty) return const SizedBox.shrink();
@@ -230,14 +269,14 @@ class _RestaurantDetailPageState extends ConsumerState<RestaurantDetailPage> {
                                 '/restaurant/${widget.merchantId}/offers',
                               ),
                             ),
-                            const SizedBox(height: 8),
+                            const SizedBox(height: AppSpacing.d8),
                             SizedBox(
                               height: 100,
                               child: ListView.separated(
                                 scrollDirection: Axis.horizontal,
                                 itemCount: offers.length,
                                 separatorBuilder: (_, _) =>
-                                    const SizedBox(width: 12),
+                                    const SizedBox(width: AppSpacing.d12),
                                 itemBuilder: (context, index) =>
                                     OfferBannerCard(offer: offers[index]),
                               ),
@@ -249,22 +288,22 @@ class _RestaurantDetailPageState extends ConsumerState<RestaurantDetailPage> {
                     loading: () => const SizedBox.shrink(),
                     error: (_, _) => const SizedBox.shrink(),
                   ),
-                  const SizedBox(height: 20),
+                  const SizedBox(height: AppSpacing.d20),
                   AnimatedFadeIn(
                     delay: const Duration(milliseconds: 450),
                     child: _buildQuickActions(context, l10n, theme),
                   ),
-                  const SizedBox(height: 20),
+                  const SizedBox(height: AppSpacing.d20),
                   AnimatedFadeIn(
                     delay: const Duration(milliseconds: 500),
                     child: _buildDeliveryZonesSection(context, l10n),
                   ),
-                  const SizedBox(height: 20),
+                  const SizedBox(height: AppSpacing.d20),
                   AnimatedFadeIn(
                     delay: const Duration(milliseconds: 550),
                     child: _buildContactSection(context, l10n, theme, merchant),
                   ),
-                  const SizedBox(height: 32),
+                  const SizedBox(height: AppSpacing.xxl),
                 ],
               ),
             ),
@@ -274,23 +313,61 @@ class _RestaurantDetailPageState extends ConsumerState<RestaurantDetailPage> {
     );
   }
 
+  /// Delivery summary: the single canonical delivery time (30-40 minutes)
+  /// plus the merchant's fee and minimum order from the existing widget.
+  /// The time is never taken from the merchant row, so no screen can show
+  /// a different delivery time for the same restaurant.
+  Widget _buildDeliverySummary(
+    ThemeData theme,
+    AppLocalizations l10n,
+    Merchant merchant,
+  ) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            const Icon(
+              Icons.access_time,
+              size: AppSpacing.d16,
+              color: AppColors.brandPurple,
+            ),
+            const SizedBox(width: AppSpacing.d4),
+            Text(
+              '$_deliveryTimeRange ${l10n.minutesShort}',
+              style: AppTextStyles.bodyMedium.copyWith(
+                color: theme.colorScheme.onSurface,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: AppSpacing.d8),
+        DeliveryInfo(
+          deliveryFee: merchant.deliveryFee,
+          minimumOrder: merchant.minimumOrder,
+        ),
+      ],
+    );
+  }
+
   Widget _headerImagePlaceholder(ThemeData theme) {
     return DecoratedBox(
-      decoration: BoxDecoration(
+      decoration: const BoxDecoration(
         gradient: LinearGradient(
           begin: AlignmentDirectional.topStart,
           end: AlignmentDirectional.bottomEnd,
           colors: [
-            theme.colorScheme.primary,
-            theme.colorScheme.primary.withValues(alpha: 0.7),
-            theme.colorScheme.tertiary.withValues(alpha: 0.5),
+            AppColors.brandViolet,
+            AppColors.brandPurple,
+            AppColors.brandPurpleDeep,
           ],
         ),
       ),
       child: Icon(
         Icons.restaurant_rounded,
-        size: 80,
-        color: theme.colorScheme.onPrimary.withValues(alpha: 0.3),
+        size: AppSpacing.d80,
+        color: theme.colorScheme.onPrimary.withValues(alpha: 0.35),
       ),
     );
   }
@@ -303,21 +380,29 @@ class _RestaurantDetailPageState extends ConsumerState<RestaurantDetailPage> {
     return SliverAppBar(
       expandedHeight: 240,
       pinned: true,
-      leading: IconButton(
-        tooltip: AppLocalizations.of(context).back,
-        icon: const Icon(Icons.arrow_back_ios_new),
-        onPressed: () => context.pop(),
+      leading: _heroGlassButton(
+        theme,
+        IconButton(
+          tooltip: AppLocalizations.of(context).back,
+          padding: EdgeInsets.zero,
+          icon: const Icon(Icons.arrow_back_ios_new),
+          onPressed: () => context.pop(),
+        ),
       ),
       actions: [
-        IconButton(
-          tooltip: AppLocalizations.of(context).reviews,
-          icon: const Icon(
-            Icons.star_rounded,
-            color: AppColors.rating,
-            size: 26,
+        _heroGlassButton(
+          theme,
+          IconButton(
+            tooltip: AppLocalizations.of(context).reviews,
+            padding: EdgeInsets.zero,
+            icon: const Icon(
+              Icons.star_rounded,
+              color: AppColors.rating,
+              size: AppSpacing.d24,
+            ),
+            onPressed: () =>
+                context.push('/restaurant/${widget.merchantId}/reviews'),
           ),
-          onPressed: () =>
-              context.push('/restaurant/${widget.merchantId}/reviews'),
         ),
         ShareMerchantButton(merchant: merchant),
         CartBadge(onTap: () => context.push('/market/cart')),
@@ -343,40 +428,40 @@ class _RestaurantDetailPageState extends ConsumerState<RestaurantDetailPage> {
                     end: Alignment.bottomCenter,
                     colors: [
                       Colors.transparent,
-                      theme.colorScheme.onSurface.withValues(alpha: 0.54),
+                      AppColors.brandPurpleDeep.withValues(alpha: 0.55),
                     ],
                   ),
                 ),
               ),
               Positioned(
-                bottom: 16,
-                left: 16,
-                right: 16,
+                bottom: AppSpacing.d16,
+                left: AppSpacing.d16,
+                right: AppSpacing.d16,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
                       merchant.name,
-                      style: theme.textTheme.headlineSmall?.copyWith(
+                      style: AppTextStyles.headlineSmall.copyWith(
                         color: theme.colorScheme.onPrimary,
                         fontWeight: FontWeight.bold,
                       ),
                     ),
                     if (merchant.isVerified) ...[
-                      const SizedBox(height: 4),
+                      const SizedBox(height: AppSpacing.d4),
                       Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Icon(
                             Icons.verified,
-                            size: 16,
-                            color: theme.colorScheme.primary,
+                            size: AppSpacing.d16,
+                            color: theme.colorScheme.onPrimary,
                           ),
-                          const SizedBox(width: 4),
+                          const SizedBox(width: AppSpacing.d4),
                           Text(
                             AppLocalizations.of(context).verified,
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: theme.colorScheme.primary,
+                            style: AppTextStyles.bodySmall.copyWith(
+                              color: theme.colorScheme.onPrimary,
                               fontWeight: FontWeight.w600,
                             ),
                           ),
@@ -411,28 +496,28 @@ class _RestaurantDetailPageState extends ConsumerState<RestaurantDetailPage> {
         ),
         if (merchant.description != null &&
             merchant.description!.isNotEmpty) ...[
-          const SizedBox(height: 8),
+          const SizedBox(height: AppSpacing.d8),
           Text(
             merchant.description!,
-            style: theme.textTheme.bodyMedium?.copyWith(
+            style: AppTextStyles.bodyMedium.copyWith(
               color: theme.colorScheme.onSurfaceVariant,
             ),
           ),
         ],
         if (merchant.address != null) ...[
-          const SizedBox(height: 8),
+          const SizedBox(height: AppSpacing.d8),
           Row(
             children: [
               Icon(
                 Icons.location_on_outlined,
-                size: 16,
+                size: AppSpacing.d16,
                 color: theme.colorScheme.onSurfaceVariant,
               ),
-              const SizedBox(width: 4),
+              const SizedBox(width: AppSpacing.d4),
               Expanded(
                 child: Text(
                   merchant.address!,
-                  style: theme.textTheme.bodySmall?.copyWith(
+                  style: AppTextStyles.bodySmall.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,
                   ),
                   maxLines: 2,
@@ -460,39 +545,35 @@ class _RestaurantDetailPageState extends ConsumerState<RestaurantDetailPage> {
           actionLabel: l10n.viewAll,
           onAction: () => _showBranchSelector(context, branches),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: AppSpacing.d8),
         GestureDetector(
           onTap: () => _showBranchSelector(context, branches),
           child: Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: theme.colorScheme.surfaceContainerHighest.withValues(
-                alpha: 0.5,
-              ),
-              borderRadius: BorderRadius.circular(12),
-            ),
+            padding: const EdgeInsets.all(AppSpacing.d12),
+            decoration: _glassRowDecoration(theme),
             child: Row(
               children: [
-                Icon(
+                const Icon(
                   Icons.store_outlined,
-                  size: 20,
-                  color: theme.colorScheme.primary,
+                  size: AppSpacing.d20,
+                  color: AppColors.brandPurple,
                 ),
-                const SizedBox(width: 12),
+                const SizedBox(width: AppSpacing.d12),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
                         _selectedBranch?.name ?? l10n.selectBranch,
-                        style: theme.textTheme.bodyMedium?.copyWith(
+                        style: AppTextStyles.bodyMedium.copyWith(
+                          color: theme.colorScheme.onSurface,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
                       if (_selectedBranch?.address != null)
                         Text(
                           _selectedBranch!.address!,
-                          style: theme.textTheme.bodySmall?.copyWith(
+                          style: AppTextStyles.bodySmall.copyWith(
                             color: theme.colorScheme.onSurfaceVariant,
                           ),
                           maxLines: 1,
@@ -519,7 +600,9 @@ class _RestaurantDetailPageState extends ConsumerState<RestaurantDetailPage> {
       useRootNavigator: true,
       isScrollControlled: true,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(AppSpacing.d20),
+        ),
       ),
       builder: (context) => BranchSelectorSheet(
         branches: branches,
@@ -570,11 +653,12 @@ class _RestaurantDetailPageState extends ConsumerState<RestaurantDetailPage> {
       children: [
         Text(
           l10n.details,
-          style: theme.textTheme.titleMedium?.copyWith(
+          style: AppTextStyles.titleMedium.copyWith(
+            color: theme.colorScheme.onSurface,
             fontWeight: FontWeight.bold,
           ),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: AppSpacing.d12),
         Row(
           children: actions.map((action) {
             final (icon, label, route) = action;
@@ -586,20 +670,23 @@ class _RestaurantDetailPageState extends ConsumerState<RestaurantDetailPage> {
                     Container(
                       width: 52,
                       height: 52,
-                      decoration: BoxDecoration(
-                        color: theme.colorScheme.primaryContainer,
-                        borderRadius: BorderRadius.circular(14),
+                      decoration: _glassRowDecoration(theme).copyWith(
+                        borderRadius: BorderRadius.circular(
+                          AppSpacing.radiusServiceCard,
+                        ),
                       ),
                       child: Icon(
                         icon,
-                        color: theme.colorScheme.primary,
-                        size: 24,
+                        color: AppColors.brandPurple,
+                        size: AppSpacing.d24,
                       ),
                     ),
-                    const SizedBox(height: 6),
+                    const SizedBox(height: AppSpacing.d8),
                     Text(
                       label,
-                      style: AppTextStyles.labelSmall,
+                      style: AppTextStyles.labelSmall.copyWith(
+                        color: theme.colorScheme.onSurface,
+                      ),
                       textAlign: TextAlign.center,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
@@ -623,7 +710,7 @@ class _RestaurantDetailPageState extends ConsumerState<RestaurantDetailPage> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SectionHeader(title: l10n.deliveryZones),
-          const SizedBox(height: 8),
+          const SizedBox(height: AppSpacing.d8),
           DeliveryZoneCard(merchantId: widget.merchantId),
         ],
       ),
@@ -641,11 +728,12 @@ class _RestaurantDetailPageState extends ConsumerState<RestaurantDetailPage> {
       children: [
         Text(
           l10n.contactInfo,
-          style: theme.textTheme.titleMedium?.copyWith(
+          style: AppTextStyles.titleMedium.copyWith(
+            color: theme.colorScheme.onSurface,
             fontWeight: FontWeight.bold,
           ),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: AppSpacing.d12),
         if (merchant.address != null)
           _buildContactRow(
             context,
@@ -654,27 +742,24 @@ class _RestaurantDetailPageState extends ConsumerState<RestaurantDetailPage> {
             l10n.directions,
             merchant.address!,
           ),
-        if (merchant.address != null) const SizedBox(height: 8),
+        if (merchant.address != null) const SizedBox(height: AppSpacing.d8),
         Container(
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: theme.colorScheme.surfaceContainerHighest.withValues(
-              alpha: 0.5,
-            ),
-            borderRadius: BorderRadius.circular(12),
-          ),
+          padding: const EdgeInsets.all(AppSpacing.d12),
+          decoration: _glassRowDecoration(theme),
           child: Row(
             children: [
-              Icon(
+              const Icon(
                 Icons.share_outlined,
-                size: 20,
-                color: theme.colorScheme.primary,
+                size: AppSpacing.d20,
+                color: AppColors.brandPurple,
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: AppSpacing.d12),
               Flexible(
                 child: Text(
                   l10n.shareRestaurant,
-                  style: theme.textTheme.bodyMedium,
+                  style: AppTextStyles.bodyMedium.copyWith(
+                    color: theme.colorScheme.onSurface,
+                  ),
                 ),
               ),
             ],
@@ -692,29 +777,27 @@ class _RestaurantDetailPageState extends ConsumerState<RestaurantDetailPage> {
     String value,
   ) {
     return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
-        borderRadius: BorderRadius.circular(12),
-      ),
+      padding: const EdgeInsets.all(AppSpacing.d12),
+      decoration: _glassRowDecoration(theme),
       child: Row(
         children: [
-          Icon(icon, size: 20, color: theme.colorScheme.primary),
-          const SizedBox(width: 12),
+          Icon(icon, size: AppSpacing.d20, color: AppColors.brandPurple),
+          const SizedBox(width: AppSpacing.d12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
                   label,
-                  style: theme.textTheme.labelMedium?.copyWith(
+                  style: AppTextStyles.labelMedium.copyWith(
+                    color: theme.colorScheme.onSurface,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
-                const SizedBox(height: 2),
+                const SizedBox(height: AppSpacing.d4),
                 Text(
                   value,
-                  style: theme.textTheme.bodySmall?.copyWith(
+                  style: AppTextStyles.bodySmall.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,
                   ),
                   maxLines: 2,

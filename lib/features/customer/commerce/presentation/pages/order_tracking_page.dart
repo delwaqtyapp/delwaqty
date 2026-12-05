@@ -1,3 +1,8 @@
+import 'package:delwaqty/core/theme/app_colors.dart';
+import 'package:delwaqty/core/theme/app_spacing.dart';
+import 'package:delwaqty/core/theme/app_text_styles.dart';
+import 'package:delwaqty/core/utils/bidi_text.dart' show isolateLtr;
+import 'package:url_launcher/url_launcher.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/widgets/direct_order_card.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/widgets/order_transfer_flow.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart'
@@ -16,6 +21,7 @@ import 'package:delwaqty/features/customer/commerce/presentation/widgets/order_l
 import 'package:delwaqty/features/customer/commerce/presentation/widgets/order_chat_buttons.dart';
 import 'package:delwaqty/features/customer/commerce/presentation/widgets/refund_request_section.dart';
 import 'package:delwaqty/features/customer/delivery/presentation/providers/delivery_providers.dart';
+import 'package:delwaqty/features/customer/delivery/data/datasources/remote/delivery_trip_tracking_source.dart';
 import 'package:delwaqty/features/_shared/order_payments/customer_order_payments_card.dart';
 import 'package:delwaqty/features/_shared/privacy/phone_share_prompt.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
@@ -79,8 +85,25 @@ class _OrderTrackingPageState extends ConsumerState<OrderTrackingPage>
               ref.invalidate(_orderFutureProvider(widget.orderId));
             },
             child: ListView(
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.all(AppSpacing.d16),
               children: [
+                // Glanceable first: big status + ETA, captain, code, map.
+                _EstimatedArrivalSection(order: order),
+                const SizedBox(height: AppSpacing.d16),
+                if (const {
+                  OrderStatus.confirmed,
+                  OrderStatus.preparing,
+                  OrderStatus.ready,
+                  OrderStatus.inTransit,
+                }.contains(order.status)) ...[
+                  _DriverSection(orderId: order.id),
+                  const SizedBox(height: AppSpacing.d16),
+                ],
+                if (order.status == OrderStatus.inTransit) ...[
+                  DeliveryHandoffButton(orderId: order.id, pickup: false),
+                  const SizedBox(height: AppSpacing.d16),
+                ],
+                OrderLiveMapSection(orderId: order.id),
                 _TimelineSection(order: order, pulseAnimation: _pulseAnimation),
                 const SizedBox(height: 24),
                 _OrderDetailsCard(order: order),
@@ -100,14 +123,10 @@ class _OrderTrackingPageState extends ConsumerState<OrderTrackingPage>
                   onCancelled: () =>
                       ref.invalidate(_orderFutureProvider(widget.orderId)),
                 ),
-                if (order.status == OrderStatus.inTransit)
-                  DeliveryHandoffButton(orderId: order.id, pickup: false),
                 const SizedBox(height: 24),
                 if (order.status == OrderStatus.inTransit)
                   PhoneSharePrompt(orderId: order.id),
-                OrderLiveMapSection(orderId: order.id),
                 OrderChatButtons(order: order),
-                _EstimatedArrivalSection(order: order),
                 // Cash handoff (migration 392): after the captain collected
                 // the cash, the customer rates the delivery driver here.
                 if (order.status == OrderStatus.delivered) ...[
@@ -119,13 +138,6 @@ class _OrderTrackingPageState extends ConsumerState<OrderTrackingPage>
                     merchantId: order.merchantId,
                   ),
                 ],
-                if (const {
-                  OrderStatus.confirmed,
-                  OrderStatus.preparing,
-                  OrderStatus.ready,
-                  OrderStatus.inTransit,
-                }.contains(order.status))
-                  const _DriverSection(),
               ],
             ),
           );
@@ -591,36 +603,31 @@ class _EstimatedArrivalSection extends StatelessWidget {
 
   final Order order;
 
+  /// Owner rule: delivery time is ONE number everywhere — 30-40 minutes,
+  /// western numerals. Shown only while the order is still on its way.
+  static const String _deliveryTimeMinutes = '30-40';
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final colorScheme = Theme.of(context).colorScheme;
-    final textTheme = Theme.of(context).textTheme;
 
     final statusLabel = _statusLabel(l10n, order.status);
     final IconData statusIcon;
-    final Color statusColor;
     switch (order.status) {
       case OrderStatus.delivered:
         statusIcon = Icons.check_circle_outline_rounded;
-        statusColor = colorScheme.primary;
       case OrderStatus.cancelled:
         statusIcon = Icons.cancel_outlined;
-        statusColor = colorScheme.error;
       case OrderStatus.pickedUp:
       case OrderStatus.inTransit:
         statusIcon = Icons.local_shipping_outlined;
-        statusColor = colorScheme.primary;
       case OrderStatus.ready:
         statusIcon = Icons.done_all_rounded;
-        statusColor = colorScheme.primary;
       case OrderStatus.confirmed:
       case OrderStatus.preparing:
         statusIcon = Icons.restaurant_outlined;
-        statusColor = colorScheme.primary;
       case OrderStatus.pending:
         statusIcon = Icons.schedule_rounded;
-        statusColor = colorScheme.onSurfaceVariant;
     }
 
     final GenieKind? genie = switch (order.status) {
@@ -630,60 +637,118 @@ class _EstimatedArrivalSection extends StatelessWidget {
       _ => null,
     };
 
+    final showEta =
+        order.status != OrderStatus.delivered &&
+        order.status != OrderStatus.cancelled;
+
     return AnimatedFadeIn(
       delay: const Duration(milliseconds: 200),
       child: Stack(
         children: [
-          Card(
+          Container(
+            decoration: const BoxDecoration(
+              gradient: LinearGradient(
+                colors: [
+                  AppColors.brandViolet,
+                  AppColors.brandPurple,
+                  AppColors.brandPurpleDeep,
+                ],
+              ),
+              borderRadius: AppSpacing.borderRadiusCard,
+            ),
             child: Padding(
               padding: EdgeInsetsDirectional.fromSTEB(
-                20,
-                20,
-                genie != null ? 96 : 20,
-                20,
+                AppSpacing.d20,
+                AppSpacing.d20,
+                genie != null ? AppSpacing.d96 : AppSpacing.d20,
+                AppSpacing.d20,
               ),
-              child: Row(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Container(
-                    width: 48,
-                    height: 48,
-                    decoration: BoxDecoration(
-                      color: colorScheme.primaryContainer,
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Icon(statusIcon, color: statusColor),
-                  ),
-                  const SizedBox(width: 16),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          l10n.orderStatus,
-                          style: textTheme.bodySmall?.copyWith(
-                            color: colorScheme.onSurface.withValues(alpha: 0.6),
-                          ),
+                  Row(
+                    children: [
+                      Container(
+                        width: AppSpacing.d48,
+                        height: AppSpacing.d48,
+                        decoration: BoxDecoration(
+                          color: AppColors.surfaceContainerLowestLight
+                              .withValues(alpha: 0.2),
+                          borderRadius: AppSpacing.borderRadiusLg,
                         ),
-                        const SizedBox(height: 2),
-                        Text(
-                          statusLabel,
-                          style: textTheme.titleMedium?.copyWith(
-                            fontWeight: FontWeight.bold,
-                            color: statusColor,
+                        child: Icon(
+                          statusIcon,
+                          color: AppColors.surfaceContainerLowestLight,
+                        ),
+                      ),
+                      const SizedBox(width: AppSpacing.d16),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              l10n.orderStatus,
+                              style: AppTextStyles.bodySmall.copyWith(
+                                color: AppColors.surfaceContainerLowestLight
+                                    .withValues(alpha: 0.8),
+                              ),
+                            ),
+                            const SizedBox(height: AppSpacing.d4),
+                            Text(
+                              statusLabel,
+                              style: AppTextStyles.titleLarge.copyWith(
+                                color: AppColors.surfaceContainerLowestLight,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (showEta) ...[
+                    const SizedBox(height: AppSpacing.d16),
+                    Row(
+                      children: [
+                        const Icon(
+                          Icons.timer_outlined,
+                          color: AppColors.surfaceContainerLowestLight,
+                        ),
+                        const SizedBox(width: AppSpacing.d12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                l10n.deliveryTime,
+                                style: AppTextStyles.bodySmall.copyWith(
+                                  color: AppColors.surfaceContainerLowestLight
+                                      .withValues(alpha: 0.8),
+                                ),
+                              ),
+                              const SizedBox(height: AppSpacing.d4),
+                              Text(
+                                l10n.estimatedDeliveryTime(
+                                  _deliveryTimeMinutes,
+                                ),
+                                style: AppTextStyles.headlineSmall.copyWith(
+                                  color: AppColors.surfaceContainerLowestLight,
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ],
                     ),
-                  ),
+                  ],
                 ],
               ),
             ),
           ),
           if (genie != null)
             PositionedDirectional(
-              top: 12,
-              bottom: 12,
-              end: 12,
+              top: AppSpacing.d12,
+              bottom: AppSpacing.d12,
+              end: AppSpacing.d12,
               child: IgnorePointer(child: GenieArt(kind: genie, size: 64)),
             ),
         ],
@@ -705,60 +770,137 @@ class _EstimatedArrivalSection extends StatelessWidget {
   }
 }
 
-class _DriverSection extends StatelessWidget {
-  const _DriverSection();
+/// Captain card: real name, photo, vehicle and call button from the live
+/// delivery ride linked to this order (same providers as the live map).
+/// Nothing is hardcoded — no name, rating or photo is invented here. While
+/// no captain is assigned yet, it keeps the previous "assigned soon" state.
+class _DriverSection extends ConsumerWidget {
+  const _DriverSection({required this.orderId});
+
+  final String orderId;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
     final colorScheme = Theme.of(context).colorScheme;
-    final textTheme = Theme.of(context).textTheme;
+
+    final linked = ref.watch(orderDeliveryRideProvider(orderId)).value;
+    final ride = linked == null
+        ? null
+        : ref.watch(deliveryTripStreamProvider(linked.id)).value;
+
+    final driverName = ride?.driverName ?? linked?.driverName;
+    final hasDriver = linked?.driverId != null;
+    final vehicleLabel = ride == null
+        ? ''
+        : [
+            ride.vehicleType,
+            ride.vehicleColor,
+            ride.vehiclePlate,
+          ].where((e) => e != null && e.isNotEmpty).join(' · ');
 
     return AnimatedFadeIn(
       delay: const Duration(milliseconds: 300),
       child: Card(
+        shape: const RoundedRectangleBorder(
+          borderRadius: AppSpacing.borderRadiusCard,
+        ),
         child: Padding(
-          padding: const EdgeInsets.all(20),
+          padding: const EdgeInsets.all(AppSpacing.d20),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                children: [
-                  Container(
-                    width: 48,
-                    height: 48,
-                    decoration: BoxDecoration(
-                      color: colorScheme.primaryContainer,
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Icon(
-                      Icons.local_shipping_outlined,
-                      color: colorScheme.primary,
-                    ),
-                  ),
-                  const SizedBox(width: 16),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          l10n.deliveryStatus,
-                          style: textTheme.bodySmall?.copyWith(
-                            color: colorScheme.onSurface.withValues(alpha: 0.6),
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          l10n.driverAssignedPending,
-                          style: textTheme.bodyLarge?.copyWith(
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
+              Text(
+                l10n.yourDriver,
+                style: AppTextStyles.bodySmall.copyWith(
+                  color: colorScheme.onSurface.withValues(alpha: 0.6),
+                ),
               ),
+              const SizedBox(height: AppSpacing.d12),
+              if (!hasDriver)
+                Row(
+                  children: [
+                    Container(
+                      width: AppSpacing.d48,
+                      height: AppSpacing.d48,
+                      decoration: BoxDecoration(
+                        color: AppColors.brandLavender,
+                        borderRadius: AppSpacing.borderRadiusLg,
+                      ),
+                      child: const Icon(
+                        Icons.local_shipping_outlined,
+                        color: AppColors.brandPurple,
+                      ),
+                    ),
+                    const SizedBox(width: AppSpacing.d16),
+                    Expanded(
+                      child: Text(
+                        l10n.driverAssignedPending,
+                        style: AppTextStyles.bodyLarge.copyWith(
+                          color: colorScheme.onSurface,
+                        ),
+                      ),
+                    ),
+                  ],
+                )
+              else
+                Row(
+                  children: [
+                    CircleAvatar(
+                      radius: AppSpacing.d28,
+                      backgroundColor: AppColors.brandLavender,
+                      backgroundImage: ride?.driverPhoto != null
+                          ? NetworkImage(ride!.driverPhoto!)
+                          : null,
+                      onBackgroundImageError: ride?.driverPhoto != null
+                          ? (_, _) {}
+                          : null,
+                      child: ride?.driverPhoto == null
+                          ? const Icon(
+                              Icons.person_rounded,
+                              color: AppColors.brandPurple,
+                            )
+                          : null,
+                    ),
+                    const SizedBox(width: AppSpacing.d16),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            driverName?.isNotEmpty == true
+                                ? isolateLtr(driverName!)
+                                : l10n.driver,
+                            style: AppTextStyles.titleMedium.copyWith(
+                              color: colorScheme.onSurface,
+                            ),
+                          ),
+                          if (vehicleLabel.isNotEmpty) ...[
+                            const SizedBox(height: AppSpacing.d4),
+                            Text(
+                              vehicleLabel,
+                              style: AppTextStyles.bodySmall.copyWith(
+                                color: colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                    if (ride?.driverPhone != null &&
+                        ride!.driverPhone!.isNotEmpty)
+                      FilledButton.icon(
+                        onPressed: () async {
+                          final uri = Uri.parse('tel:${ride.driverPhone!}');
+                          if (await canLaunchUrl(uri)) {
+                            await launchUrl(uri);
+                          }
+                        },
+                        icon: const Icon(Icons.phone_rounded),
+                        label: Text(l10n.callDriver),
+                      ),
+                  ],
+                ),
             ],
           ),
         ),

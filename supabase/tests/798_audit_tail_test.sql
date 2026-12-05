@@ -56,6 +56,7 @@ DECLARE
   v_role  text;
   v_n     bigint;
   v_ts    timestamptz;
+  v_view  public.service_providers_with_effective_pricing;
 BEGIN
   -- T0 the policy carries the constraint
   SELECT with_check INTO v_pol FROM pg_policies
@@ -141,12 +142,15 @@ BEGIN
   EXCEPTION WHEN OTHERS THEN
     IF SQLERRM LIKE '798 FAIL%' THEN RAISE; END IF;
   END;
-  PERFORM count(*) FROM public.service_providers_with_effective_pricing;
-  ASSERT (SELECT count(*) FROM public.service_providers_with_effective_pricing
-           WHERE id = '79800000-0000-4000-8000-0000000000b2') = 1,
-    '798 FAIL: a guest cannot see an available provider through the public view';
-  ASSERT (SELECT is_verified FROM public.service_providers_with_effective_pricing
-           WHERE id = '79800000-0000-4000-8000-0000000000b2') IS FALSE,
+  -- Read the whole row, not a count: count(*) can be answered without
+  -- evaluating the projected columns, so it would pass even if the pricing
+  -- columns raised for a guest. Selecting * into a record evaluates every one.
+  SELECT * INTO v_view FROM public.service_providers_with_effective_pricing
+   WHERE id = '79800000-0000-4000-8000-0000000000b2';
+  ASSERT FOUND, '798 FAIL: a guest cannot see an available provider through the public view';
+  ASSERT v_view.id = '79800000-0000-4000-8000-0000000000b2',
+    '798 FAIL: the public view returned a different row to a guest';
+  ASSERT v_view.is_verified IS FALSE,
     '798 FAIL: is_verified did not evaluate for a guest';
   EXECUTE 'RESET ROLE';
   -- the column really evaluates rather than defaulting to false
@@ -155,9 +159,10 @@ BEGIN
   ASSERT (SELECT is_verified FROM public.service_providers_with_effective_pricing
            WHERE id = '79800000-0000-4000-8000-0000000000b2') IS TRUE,
     '798 FAIL: is_verified stayed false for a verified provider';
-  SELECT count(*) INTO v_n FROM (SELECT * FROM public.service_providers_with_effective_pricing
-                                  WHERE id = '79800000-0000-4000-8000-0000000000b2') s;
-  ASSERT v_n = 1, '798 FAIL: a guest could not select * from the public view';
+  SELECT * INTO v_view FROM public.service_providers_with_effective_pricing
+   WHERE id = '79800000-0000-4000-8000-0000000000b2';
+  ASSERT FOUND AND v_view.is_verified IS TRUE,
+    '798 FAIL: a guest could not select the full row from the public view';
   EXECUTE 'RESET ROLE';
   ASSERT NOT has_function_privilege('anon', 'public._sync_product_image_url()', 'EXECUTE'),
     '798 FAIL: anon still holds EXECUTE on _sync_product_image_url';

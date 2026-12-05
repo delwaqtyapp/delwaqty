@@ -80,6 +80,7 @@ class RestaurantGalleryPage extends ConsumerWidget {
                         borderRadius: BorderRadius.circular(12),
                         child: Image.network(
                           images[index],
+                          cacheWidth: 800,
                           fit: BoxFit.cover,
                           errorBuilder: (_, _, _) => Container(
                             color: theme.colorScheme.surfaceContainerHighest,

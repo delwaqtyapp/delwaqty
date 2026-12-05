@@ -190,7 +190,7 @@ class _MerchantPayoutsPageState extends State<MerchantPayoutsPage> {
                           Text(l10n.balance),
                           const SizedBox(height: 4),
                           Text(
-                            ledger.balance.toStringAsFixed(2),
+                            _money(l10n, ledger.balance),
                             style: Theme.of(context).textTheme.headlineMedium,
                           ),
                           const SizedBox(height: 12),
@@ -222,7 +222,7 @@ class _MerchantPayoutsPageState extends State<MerchantPayoutsPage> {
                   for (final r in _requests)
                     ListTile(
                       contentPadding: EdgeInsets.zero,
-                      title: Text(r.amount.toStringAsFixed(2)),
+                      title: Text(_money(l10n, r.amount)),
                       subtitle: Text(
                         '${payoutStatusLabel(l10n, r.status)}'
                         '${(r.rejectionReason ?? '').isEmpty ? '' : ': ${r.rejectionReason}'}',
@@ -251,7 +251,7 @@ class _MerchantPayoutsPageState extends State<MerchantPayoutsPage> {
                         color: e.isCredit ? Colors.green : cs.error,
                       ),
                       title: Text(
-                        '${e.isCredit ? '+' : '-'}${e.amount.toStringAsFixed(2)}',
+                        '${e.isCredit ? '+' : '-'}${_money(l10n, e.amount)}',
                       ),
                       subtitle: Text(e.description ?? ''),
                       trailing: Text(
@@ -264,3 +264,8 @@ class _MerchantPayoutsPageState extends State<MerchantPayoutsPage> {
     );
   }
 }
+
+/// Money on this screen always carries its currency: the ledger mixes
+/// credits and debits and the balance sits next to them.
+String _money(AppLocalizations l10n, num amount) =>
+    l10n.amountWithCurrency(amount.toStringAsFixed(2), l10n.currencySymbol);

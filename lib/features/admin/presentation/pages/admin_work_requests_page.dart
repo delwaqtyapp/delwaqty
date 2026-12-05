@@ -734,6 +734,7 @@ class _WorkRequestDetailSheetState
                   maxScale: 5,
                   child: Image.network(
                     url,
+                    cacheWidth: 1600,
                     fit: BoxFit.contain,
                     errorBuilder: (context, error, stack) => Padding(
                       padding: const EdgeInsets.all(AppSpacing.xxl),

@@ -87,8 +87,25 @@ class MyAddressesPage extends ConsumerWidget {
     final client = Supabase.instance.client;
     final uid = client.auth.currentUser?.id;
     if (uid == null) return;
-    final isFirst = (ref.read(myAddressesProvider).value ?? const []).isEmpty;
     await _run(context, ref, () async {
+      // Ask the table, not the cached list: .value is null while the list
+      // loads and on error (which used to save the new address as default and
+      // silently replace the existing one), and a cached error must not block
+      // adding an address at all.
+      bool isFirst;
+      try {
+        final existing = await client
+            .from('user_addresses')
+            .select('id')
+            .eq('user_id', uid)
+            .limit(1);
+        isFirst = (existing as List).isEmpty;
+      } catch (_) {
+        // A failed read must not block the save: fall back to the cached list
+        // and, if that is missing too, do not claim the default flag.
+        final cached = ref.read(myAddressesProvider).value;
+        isFirst = cached != null && cached.isEmpty;
+      }
       await client.from('user_addresses').insert({
         'user_id': uid,
         'label': label,

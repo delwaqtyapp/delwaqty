@@ -107,6 +107,7 @@ class _ChatAttachmentImageState extends ConsumerState<ChatAttachmentImage> {
             borderRadius: border,
             child: Image.network(
               _url!,
+              cacheWidth: 400,
               width: 200,
               height: 140,
               fit: BoxFit.cover,

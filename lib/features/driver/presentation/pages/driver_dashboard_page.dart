@@ -334,7 +334,9 @@ class _OnlineHeader extends ConsumerWidget {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
     final onlineState = ref.watch(driverOnlineProvider(profile.id));
-    final isOnline = onlineState.value ?? false;
+    // Null while the read is in flight or after it failed: an online captain
+    // must not be shown offline, or they toggle themselves off to "fix" it.
+    final isOnline = onlineState.value;
 
     ref.listen<AsyncValue<bool>>(driverOnlineProvider(profile.id), (
       prev,
@@ -357,7 +359,12 @@ class _OnlineHeader extends ConsumerWidget {
                       geolocator.Geolocator.openAppSettings();
                     },
                   )
-                : null,
+                : SnackBarAction(
+                    label: l10n.retry,
+                    onPressed: () => ref
+                        .read(driverOnlineProvider(profile.id).notifier)
+                        .retryRestore(),
+                  ),
           ),
         );
       }
@@ -384,14 +391,22 @@ class _OnlineHeader extends ConsumerWidget {
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 Text(
-                  isOnline ? l10n.online : l10n.offline,
+                  isOnline == null
+                      ? l10n.unknown
+                      : isOnline
+                      ? l10n.online
+                      : l10n.offline,
                   style: theme.textTheme.titleMedium?.copyWith(
                     color: theme.colorScheme.onPrimary,
                     fontWeight: FontWeight.bold,
                   ),
                 ),
                 Text(
-                  isOnline
+                  isOnline == null
+                      ? (onlineState.hasError
+                            ? l10n.errorLoading
+                            : l10n.loading)
+                      : isOnline
                       ? l10n.onlineReadyForOrders
                       : l10n.offlineTapToGoOnline,
                   style: theme.textTheme.bodySmall?.copyWith(
@@ -402,9 +417,9 @@ class _OnlineHeader extends ConsumerWidget {
             ),
           ),
           Switch(
-            value: isOnline,
+            value: isOnline ?? false,
             activeThumbColor: theme.colorScheme.onPrimary,
-            onChanged: onlineState.isLoading
+            onChanged: (onlineState.isLoading || isOnline == null)
                 ? null
                 : (value) async {
                     await ref

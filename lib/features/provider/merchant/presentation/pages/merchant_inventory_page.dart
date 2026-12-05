@@ -369,6 +369,7 @@ class _StockTileState extends ConsumerState<_StockTile> {
                 child: item.imageUrl != null && item.imageUrl!.isNotEmpty
                     ? Image.network(
                         item.imageUrl!,
+                        cacheWidth: 200,
                         fit: BoxFit.cover,
                         errorBuilder: (_, _, _) => Icon(
                           Icons.inventory_2_outlined,

@@ -271,6 +271,7 @@ class _SimpleGridTile extends StatelessWidget {
     if (imageUrl != null) {
       return Image.network(
         imageUrl!,
+        cacheWidth: 200,
         fit: BoxFit.cover,
         errorBuilder: (_, _, _) => _emojiWidget(),
       );

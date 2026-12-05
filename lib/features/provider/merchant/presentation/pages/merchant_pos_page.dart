@@ -713,6 +713,7 @@ class _ProductCard extends StatelessWidget {
     final visual = imageUrl.isNotEmpty
         ? Image.network(
             imageUrl,
+            cacheWidth: 200,
             fit: BoxFit.cover,
             errorBuilder: (_, _, _) => _MonogramTile(letter: monogram),
             loadingBuilder: (context, child, progress) =>

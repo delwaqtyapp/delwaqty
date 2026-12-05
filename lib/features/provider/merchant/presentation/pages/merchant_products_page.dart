@@ -312,6 +312,7 @@ class _ProductCard extends ConsumerWidget {
               child: imageUrl != null && imageUrl.isNotEmpty
                   ? Image.network(
                       imageUrl,
+                      cacheWidth: 320,
                       fit: BoxFit.cover,
                       errorBuilder: (_, _, _) => Icon(
                         Icons.image_outlined,

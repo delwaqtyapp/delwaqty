@@ -81,11 +81,22 @@ class _AccessBodyState extends State<_AccessBody> {
           );
         }
         final data = snap.data;
-        final role =
-            (data?['role_key'] as String?) ??
-            (data?['role'] as String?) ??
-            'delivery';
-        final status = (data?['status'] as String?) ?? 'active';
+        // No row is not the same as "active delivery": never invent a state
+        // the server did not return.
+        if (data == null) {
+          return Center(
+            child: PremiumEmptyState(
+              art: GenieKind.error,
+              icon: Icons.person_off_outlined,
+              title: l10n.deliveryAccess,
+              message: l10n.accessRecordMissing,
+              actionLabel: l10n.retry,
+              onAction: () => setState(() => _future = _load()),
+            ),
+          );
+        }
+        final role = (data['role_key'] as String?) ?? (data['role'] as String?);
+        final status = data['status'] as String?;
         final isOwner = role == 'owner';
 
         return ListView(
@@ -105,9 +116,19 @@ class _AccessBodyState extends State<_AccessBody> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    _Row(label: l10n.accessRole, value: role),
+                    _Row(
+                      label: l10n.accessRole,
+                      value: (role == null || role.isEmpty)
+                          ? l10n.unknown
+                          : role,
+                    ),
                     const SizedBox(height: 8),
-                    _Row(label: l10n.accessStatus, value: status),
+                    _Row(
+                      label: l10n.accessStatus,
+                      value: (status == null || status.isEmpty)
+                          ? l10n.unknown
+                          : status,
+                    ),
                   ],
                 ),
               ),

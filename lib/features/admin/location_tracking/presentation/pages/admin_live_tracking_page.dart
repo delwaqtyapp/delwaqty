@@ -126,14 +126,14 @@ class _AdminLiveTrackingPageState extends ConsumerState<AdminLiveTrackingPage> {
                               children: [
                                 if (d.speed != null)
                                   Text(
-                                    '${d.speed!.toStringAsFixed(1)} km/h',
+                                    l10n.speedKmh(d.speed!.toStringAsFixed(1)),
                                     style: Theme.of(context)
                                         .textTheme
                                         .bodySmall,
                                   ),
                                 if (d.heading != null)
                                   Text(
-                                    '${d.heading!.toStringAsFixed(0)}Â°',
+                                    '${d.heading!.toStringAsFixed(0)}°',
                                     style: Theme.of(context)
                                         .textTheme
                                         .bodySmall,

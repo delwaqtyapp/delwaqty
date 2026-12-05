@@ -344,6 +344,7 @@ class _ProviderCard extends StatelessWidget {
                 child: provider.profileImageUrl != null
                     ? Image.network(
                         provider.profileImageUrl!,
+                        cacheWidth: 200,
                         fit: BoxFit.cover,
                         errorBuilder: (_, _, _) =>
                             _avatarFallback(context, provider.name),

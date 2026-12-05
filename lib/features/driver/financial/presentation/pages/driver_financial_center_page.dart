@@ -232,7 +232,10 @@ class DriverFinancialCenterPage extends ConsumerWidget {
                                     Align(
                                       alignment: AlignmentDirectional.centerEnd,
                                       child: Text(
-                                        t.amount.toStringAsFixed(2),
+                                        l10n.amountWithCurrency(
+                                          t.amount.toStringAsFixed(2),
+                                          l10n.currencySymbol,
+                                        ),
                                         style: const TextStyle(
                                           fontWeight: FontWeight.bold,
                                         ),

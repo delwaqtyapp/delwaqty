@@ -593,6 +593,7 @@ class _MerchantStorefrontPageState
                       borderRadius: BorderRadius.circular(12),
                       child: Image.network(
                         _logoUrl.text.trim(),
+                        cacheWidth: 192,
                         height: 96,
                         width: 96,
                         fit: BoxFit.cover,
@@ -607,6 +608,7 @@ class _MerchantStorefrontPageState
                       borderRadius: BorderRadius.circular(12),
                       child: Image.network(
                         _coverUrl!,
+                        cacheWidth: 1200,
                         height: 120,
                         width: double.infinity,
                         fit: BoxFit.cover,

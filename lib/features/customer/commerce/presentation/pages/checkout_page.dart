@@ -311,10 +311,16 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
     final platformCredit = cartsNow.isEmpty
         ? 0.0
         : (ref.watch(_platformCreditProvider(dueBeforeCredit)).value ?? 0.0);
-    final creditApplied = dueBeforeCredit <= 0
+    // Only the server can apply this credit, and only when it creates the
+    // order: the client reads a balance, it cannot hold it. So the total here
+    // is the amount due BEFORE credit, and the credit is shown as a separate
+    // line that says it is applied at creation. That way the figure the
+    // customer confirms is never lower than the one they can be charged, and
+    // Pay never waits on a display-only read.
+    final creditAvailable = dueBeforeCredit <= 0
         ? 0.0
         : platformCredit.clamp(0.0, dueBeforeCredit).toDouble();
-    final orderTotal = dueBeforeCredit - creditApplied;
+    final orderTotal = dueBeforeCredit;
 
     return Scaffold(
       appBar: AppBar(
@@ -630,11 +636,11 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
                                 Divider(color: colorScheme.outlineVariant),
                             ],
                           ],
-                          if (creditApplied > 0)
+                          if (creditAvailable > 0)
                             _SummaryRow(
-                              label: l10n.platformCredit,
+                              label: l10n.platformCreditAtOrder,
                               value:
-                                  '-${creditApplied.toStringAsFixed(0)} ${l10n.egp}',
+                                  '${creditAvailable.toStringAsFixed(0)} ${l10n.egp}',
                               color: colorScheme.primary,
                             ),
                           if (active.length == 1)
@@ -1022,10 +1028,12 @@ final _platformCreditProvider = FutureProvider.autoDispose
       if (auth is! AuthAuthenticated) return 0;
       final client = Supabase.instance.client;
       try {
-        final res = await client.rpc(
-          'my_platform_credit',
-          params: {'p_amount_due': amountDue},
-        );
+        // Display-only read: never let a hung request hold the total (and
+        // the Pay button) open. The catch below turns the timeout into the
+        // zero-credit state.
+        final res = await client
+            .rpc('my_platform_credit', params: {'p_amount_due': amountDue})
+            .timeout(const Duration(seconds: 8));
         final map = Map<String, dynamic>.from(res as Map);
         if (map['ok'] != true) return 0;
         return (map['applies'] as num?)?.toDouble() ?? 0;

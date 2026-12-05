@@ -83,6 +83,10 @@ class DriverOnlineNotifier extends StateNotifier<AsyncValue<bool>>
   Timer? _heartbeat;
   Position? _lastPosition;
   bool _desiredOnline = false;
+
+  /// The transition that was attempted and has not landed yet, so a retry can
+  /// finish it instead of guessing. Null means no transition is outstanding.
+  bool? _pendingIntent;
   bool _refreshing = false;
   bool _disposed = false;
   int _generation = 0;
@@ -110,12 +114,26 @@ class DriverOnlineNotifier extends StateNotifier<AsyncValue<bool>>
     }
   }
 
+  /// Retry from an error state. If a transition was in flight when it failed
+  /// the retry completes that transition, so a captain who tapped stop is not
+  /// put back online because the stop never reached the server; otherwise it
+  /// re-runs the startup read that a first failure left missing.
+  Future<void> retryRestore() async {
+    final intent = _pendingIntent;
+    if (intent == null) {
+      await _restore();
+      return;
+    }
+    await setOnline(intent);
+  }
+
   Future<void> setOnline(bool online) => online ? goOnline() : goOffline();
   Future<void> toggle() => setOnline(!_desiredOnline);
 
   Future<void> goOnline() async {
     final generation = ++_generation;
     _desiredOnline = true;
+    _pendingIntent = true;
     _heartbeat?.cancel();
     state = const AsyncValue.loading();
     try {
@@ -133,6 +151,7 @@ class DriverOnlineNotifier extends StateNotifier<AsyncValue<bool>>
         return;
       }
       _record(position);
+      _pendingIntent = null;
       state = const AsyncValue.data(true);
       _heartbeat = Timer.periodic(
         const Duration(seconds: 45),
@@ -140,7 +159,11 @@ class DriverOnlineNotifier extends StateNotifier<AsyncValue<bool>>
       );
     } catch (error, stack) {
       if (!_current(generation)) return;
+      // Activation failed and this path rolls back to offline, so the intent
+      // a retry must finish is the stop, never the activation: retrying must
+      // not put a captain who is being rolled back online again.
       _desiredOnline = false;
+      _pendingIntent = false;
       try {
         await _repo.setOnline(_driverId, false);
       } catch (_) {
@@ -206,6 +229,7 @@ class DriverOnlineNotifier extends StateNotifier<AsyncValue<bool>>
       _ref.read(loggerProvider).e('Driver presence renewal failed', error);
       _heartbeat?.cancel();
       _desiredOnline = false;
+      _pendingIntent = false;
       try {
         await _repo.setOnline(_driverId, false);
       } catch (_) {
@@ -220,11 +244,15 @@ class DriverOnlineNotifier extends StateNotifier<AsyncValue<bool>>
   Future<void> goOffline() async {
     final generation = ++_generation;
     _desiredOnline = false;
+    _pendingIntent = false;
     _heartbeat?.cancel();
     state = const AsyncValue.loading();
     try {
       await _repo.setOnline(_driverId, false);
-      if (_current(generation)) state = const AsyncValue.data(false);
+      if (_current(generation)) {
+        _pendingIntent = null;
+        state = const AsyncValue.data(false);
+      }
     } catch (error, stack) {
       if (_current(generation)) state = AsyncValue.error(error, stack);
     }

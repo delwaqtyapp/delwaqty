@@ -70,6 +70,7 @@ class SidebarHeader extends StatelessWidget {
                       child: (avatarUrl != null && avatarUrl!.isNotEmpty)
                           ? Image.network(
                               avatarUrl!,
+                              cacheWidth: 160,
                               fit: BoxFit.cover,
                               errorBuilder: (_, _, _) => Center(
                                 child: Text(

@@ -596,6 +596,7 @@ class Category3dTileIcon extends StatelessWidget {
     if (networkImageUrl != null && networkImageUrl!.trim().isNotEmpty) {
       return Image.network(
         networkImageUrl!.trim(),
+        cacheWidth: (size * 3).round(),
         width: size,
         height: size,
         fit: BoxFit.cover,
@@ -626,6 +627,7 @@ class Category3dTileIcon extends StatelessWidget {
     if (fallbackImageUrl != null && fallbackImageUrl!.trim().isNotEmpty) {
       return Image.network(
         fallbackImageUrl!.trim(),
+        cacheWidth: (size * 3).round(),
         width: size,
         height: size,
         fit: BoxFit.cover,

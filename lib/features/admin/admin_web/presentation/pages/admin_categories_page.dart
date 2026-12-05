@@ -466,6 +466,7 @@ class _AdminCategoriesPageState extends ConsumerState<AdminCategoriesPage> {
         borderRadius: BorderRadius.circular(8),
         child: Image.network(
           cat.imageUrl!,
+          cacheWidth: 160,
           width: 48,
           height: 48,
           fit: BoxFit.cover,

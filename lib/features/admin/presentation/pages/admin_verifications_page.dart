@@ -788,6 +788,7 @@ class _DocumentThumb extends StatelessWidget {
                   }
                   return Image.network(
                     resolved,
+                    cacheWidth: 600,
                     height: 110,
                     width: double.infinity,
                     fit: BoxFit.cover,

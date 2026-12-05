@@ -151,6 +151,7 @@ class _ProductDetailBottomSheetState
           child: product.imageUrl != null && product.imageUrl!.isNotEmpty
               ? Image.network(
                   product.imageUrl!,
+                  cacheWidth: 800,
                   fit: BoxFit.cover,
                   errorBuilder: (_, _, _) => _buildImageFallback(product),
                 )

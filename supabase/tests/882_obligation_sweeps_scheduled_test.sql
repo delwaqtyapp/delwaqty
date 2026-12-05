@@ -6,24 +6,30 @@ DO $$
 DECLARE
   ucap uuid:=gen_random_uuid(); ubroke uuid:=gen_random_uuid();
   urecov uuid:=gen_random_uuid(); usanctioned uuid:=gen_random_uuid();
-  dcap uuid; dbroke uuid; drecov uuid; dsanctioned uuid;
+  uover uuid:=gen_random_uuid(); uwarn uuid:=gen_random_uuid();
+  dcap uuid; dbroke uuid; drecov uuid; dsanctioned uuid; dover uuid; dwarn uuid;
   o_soon uuid; o_late uuid; o_big uuid;
-  n int; n_before int; cnt int; jobs int; sched text; cmd text;
+  n int; n_before int; cnt int; jobs int; sched text; cmd text; body text;
   cairo_hour int; other_hour int; blocked boolean; flagval text;
 BEGIN
   INSERT INTO auth.users(id,email) VALUES
     (ucap,ucap::text||'@example.invalid'),(ubroke,ubroke::text||'@example.invalid'),
-    (urecov,urecov::text||'@example.invalid'),(usanctioned,usanctioned::text||'@example.invalid');
+    (urecov,urecov::text||'@example.invalid'),(usanctioned,usanctioned::text||'@example.invalid'),
+    (uwarn,uwarn::text||'@example.invalid');
   INSERT INTO public.users(id,email,role,role_key) VALUES
     (ucap,ucap::text||'@example.invalid','delivery',NULL),
     (ubroke,ubroke::text||'@example.invalid','delivery',NULL),
     (urecov,urecov::text||'@example.invalid','delivery',NULL),
-    (usanctioned,usanctioned::text||'@example.invalid','delivery',NULL)
+    (usanctioned,usanctioned::text||'@example.invalid','delivery',NULL),
+    (uover,uover::text||'@example.invalid','delivery',NULL),
+    (uwarn,uwarn::text||'@example.invalid','delivery',NULL)
     ON CONFLICT(id) DO UPDATE SET role=excluded.role,role_key=excluded.role_key;
   INSERT INTO public.drivers(user_id,full_name) VALUES (ucap,'Cap 882') RETURNING id INTO dcap;
   INSERT INTO public.drivers(user_id,full_name) VALUES (ubroke,'Broke 882') RETURNING id INTO dbroke;
   INSERT INTO public.drivers(user_id,full_name) VALUES (urecov,'Recovered 882') RETURNING id INTO drecov;
   INSERT INTO public.drivers(user_id,full_name) VALUES (usanctioned,'Sanctioned 882') RETURNING id INTO dsanctioned;
+  INSERT INTO public.drivers(user_id,full_name) VALUES (uover,'Over 882') RETURNING id INTO dover;
+  INSERT INTO public.drivers(user_id,full_name) VALUES (uwarn,'Warned 882') RETURNING id INTO dwarn;
   -- due in 3 hours: the due-soon rung
   INSERT INTO public.driver_obligations(driver_id,kind,amount,owed_to,status,due_at)
    VALUES (dcap,'goods',120,'merchant','open',now()+interval '3 hours') RETURNING id INTO o_soon;
@@ -33,6 +39,12 @@ BEGIN
   -- 48 hours overdue, past any suspension amount: the suspension path
   INSERT INTO public.driver_obligations(driver_id,kind,amount,owed_to,status,due_at)
    VALUES (dbroke,'commission',999999999,'platform','open',now()-interval '48 hours') RETURNING id INTO o_big;
+
+  -- captain E: hold expired, debt still past the threshold -> the renewal arm
+  INSERT INTO public.driver_obligations(driver_id,kind,amount,owed_to,status,due_at)
+   VALUES (dover,'commission',999999999,'platform','open',now()-interval '48 hours');
+  UPDATE public.drivers SET settlement_suspended_until = now()-interval '1 day' WHERE id=dover;
+  UPDATE public.users SET account_status='suspended' WHERE id=uover;
 
   INSERT INTO public.platform_settings(id) VALUES ('default') ON CONFLICT (id) DO NOTHING;
 
@@ -81,6 +93,16 @@ BEGIN
   cnt := public._obligation_sweeps_daily();
   ASSERT cnt=0, '882: a second run recovered again, returned '||cnt;
 
+  -- 3b. renewal is punishment, so the switch gates it (review finding 4): an expired hold whose debt
+  --     is still over the threshold is NOT extended while the switch is off, and nobody is told.
+  SELECT count(*) INTO n FROM public.drivers WHERE id=dover AND settlement_suspended_until > now();
+  ASSERT n=0, '882: the switch was off and an expired hold past the threshold was renewed';
+  SELECT count(*) INTO n FROM public.notifications WHERE user_id=uover AND type='settlement_suspension';
+  ASSERT n=0, '882: the switch was off and a renewal notice was sent';
+  SELECT count(*) INTO n FROM public.complaints
+   WHERE respondent_id=uover AND category='settlement_suspension_review';
+  ASSERT n=0, '882: the switch was off and a suspension review was filed';
+
   -- 4. an active sanction outranks the settlement hold (review finding 4): the hold is cleared, the
   --    account stays suspended, and nobody is told he is back.
   UPDATE public.users SET account_status='suspended' WHERE id=usanctioned;
@@ -103,6 +125,24 @@ BEGIN
     COALESCE((SELECT string_agg(type||'/'||COALESCE(title,''), ', ') FROM public.notifications
                WHERE user_id=usanctioned), 'none');
 
+  -- 4b. an indefinite warning plus an expired settlement hold ends at restricted, not suspended:
+  --     the expiry recomputes the status through the same function the Ops path uses instead of
+  --     deciding it here, and the notice matches the status the member actually ends up with.
+  --     Indefinite on purpose: end_date NULL, which the recompute counts as active.
+  INSERT INTO public.sanctions(target_user_id,target_role,sanction_type,reason,issued_by,is_active,action_status,end_date)
+   VALUES (uwarn,'delivery','warning','882 test indefinite',ucap,true,'active',NULL);
+  UPDATE public.users SET account_status='suspended' WHERE id=uwarn;
+  UPDATE public.drivers SET settlement_suspended_until = now()-interval '1 day' WHERE id=dwarn;
+  cnt := public._obligation_sweeps_daily();
+  SELECT count(*) INTO n FROM public.drivers WHERE id=dwarn AND settlement_suspended_until IS NULL;
+  ASSERT n=1, '882: the expired settlement hold on a warned captain was left standing';
+  SELECT count(*) INTO n FROM public.users WHERE id=uwarn AND account_status='restricted';
+  ASSERT n=1, '882: an indefinite warning plus an expired hold must end restricted, the member is '||
+    COALESCE((SELECT account_status FROM public.users WHERE id=uwarn),'<missing>');
+  SELECT count(*) INTO n FROM public.notifications
+   WHERE user_id=uwarn AND type='settlement_reactivation';
+  ASSERT n=0, '882: a member who ends restricted was told he had been restored, '||n||' notice(s)';
+
   -- 5. switch on, outside the Cairo hour: the reminders still run, the escalation does not
   cairo_hour := extract(hour FROM (now() AT TIME ZONE 'Africa/Cairo'))::int;
   other_hour := (cairo_hour + 1) % 24;
@@ -121,6 +161,19 @@ BEGIN
   ASSERT n=0, '882: the escalation sweep ran outside its Cairo hour';
   SELECT count(*) INTO n FROM public.drivers WHERE id=dbroke AND settlement_suspended_until IS NOT NULL;
   ASSERT n=0, '882: a captain was suspended outside the escalation hour';
+
+  -- 5b. switch on: the expired hold past the threshold IS renewed, with the notice and the review
+  --     that a first suspension gets (review findings 1 and 2), and a second fire does not renew again.
+  SELECT count(*) INTO n FROM public.drivers WHERE id=dover AND settlement_suspended_until > now();
+  ASSERT n=1, '882: the switch is on and the expired hold past the threshold was not renewed';
+  SELECT count(*) INTO n FROM public.notifications WHERE user_id=uover AND type='settlement_suspension';
+  ASSERT n=1, '882: a renewal must send exactly one suspension notice, got '||n;
+  SELECT count(*) INTO n FROM public.complaints
+   WHERE respondent_id=uover AND category='settlement_suspension_review';
+  ASSERT n=1, '882: a renewal must file exactly one ops review, got '||n;
+  PERFORM public._obligation_sweeps_daily();
+  SELECT count(*) INTO n FROM public.notifications WHERE user_id=uover AND type='settlement_suspension';
+  ASSERT n=1, '882: a second hourly fire renewed again, '||n||' notice(s)';
 
   -- 6. a bad hour flag does not take the run down (review finding 1)
   UPDATE public.platform_settings
@@ -157,8 +210,10 @@ BEGIN
                                    '{settlement_sweeps_cairo_hour}', to_jsonb(cairo_hour))
    WHERE id='default';
   SELECT count(*) INTO n_before FROM public.notifications WHERE user_id IN (ucap,ubroke);
+  -- No assertion on the return count here: during Cairo hour 9 the malformed-hour calls above fall
+  -- back to 9 and do the escalation work first, so this call legitimately returns 0. The state
+  -- assertions below are what say the escalation ran.
   cnt := public._obligation_sweeps_daily();
-  ASSERT cnt>0, '882: the gate ran in its hour and did nothing';
   SELECT count(*) INTO n FROM public.driver_obligations WHERE id=o_late AND escalated_at IS NOT NULL;
   ASSERT n=1, '882: the escalation sweep did not stamp the overdue platform obligation';
   SELECT count(*) INTO n FROM public.driver_obligations WHERE id=o_soon AND escalated_at IS NOT NULL;
@@ -217,6 +272,17 @@ BEGIN
   EXCEPTION WHEN insufficient_privilege THEN blocked:=true; END;
   ASSERT blocked, '882: anon ran the expiry re-check';
   PERFORM set_config('role','none',true);
+
+  -- 10. the re-check recomputes the status and writes the notice before it clears the marker.
+  --     Asserted on the source order, not on a failure: any raise inside the function aborts the
+  --     whole transaction, so only per-block isolation (893) could expose the ordering at runtime.
+  SELECT pg_get_functiondef('public._settlement_expiry_recheck(boolean)'::regprocedure) INTO body;
+  ASSERT strpos(body,'_enforce_member_status') > 0,
+    '882: the expiry re-check decides the account status itself instead of recomputing it';
+  ASSERT strpos(body,'settlement_reactivation') > 0,
+    '882: the reactivation notice is gone from the expiry re-check';
+  ASSERT strpos(body,'settlement_reactivation') < strpos(body,'settlement_suspended_until = NULL'),
+    '882: the expiry re-check clears the marker before it writes the notice';
 
   RAISE NOTICE '882 obligation sweeps scheduled: all assertions passed';
 END $$;

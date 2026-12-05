@@ -13,10 +13,19 @@
 -- that is not the platform owner, so only the owner can turn this on.
 --
 -- What runs on the timer, in this order:
---   1. _settlement_expiry_recheck(): NOT gated. A captain whose suspension has expired gets his
---      account back whether or not the switch is on, and whether or not the escalation sweep is
---      running. Review finding 3: a switch that stops recovery as well as punishment is a switch
---      nobody dares flip, and this one takes accounts away.
+--   1. _settlement_expiry_recheck(false): NOT gated. The account status it leaves behind is
+--      recomputed by _enforce_member_status(), the same function the Ops recompute path calls,
+--      rather than decided inside the re-check: an indefinite warning plus an expired settlement
+--      hold must end at restricted, and the notice is only written when the member ends active. A captain whose suspension has expired and who
+--      is clear of debt gets his account back whether or not the switch is on. Review finding 3: a
+--      switch that stops recovery as well as punishment is a switch nobody dares flip, and this one
+--      takes accounts away.
+--   1b. _settlement_expiry_recheck(true): gated, right after the switch is read. This is the other
+--      half of the same function: a captain whose hold has expired and who STILL owes more than the
+--      threshold gets a new window. That is punishment, so the switch has to stop it, and it goes
+--      through _settlement_suspend_captain() exactly like the escalation sweep's suspension, which
+--      means he gets the same notice and the same ops review. A switch that stopped the notice
+--      while the hold kept extending would be the worst of both.
 --   2. _obligation_reminder_sweep(): every hour the job fires, when the switch is on. Review
 --      finding 2: the due-soon rung selects obligations inside their last four hours, so a daily
 --      run would miss most of them; an hourly run always falls inside that window. An obligation
@@ -37,7 +46,73 @@
 -- idempotent. The escalation sweep is called as it stands rather than split, so there stays one
 -- implementation of the suspension path.
 
-CREATE OR REPLACE FUNCTION public._settlement_expiry_recheck()
+-- One implementation of "suspend this captain for settlement": set the window, take the account,
+-- tell him, and file the ops review. Both callers use it - the escalation sweep's suspension step
+-- and the gated renewal of an expired hold - so a renewal cannot be quieter than a first suspension.
+CREATE OR REPLACE FUNCTION public._settlement_suspend_captain(
+  p_driver_id uuid, p_uid uuid, p_outstanding numeric, p_currency text,
+  p_amount numeric, p_days integer)
+ RETURNS integer
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_count integer := 0;
+BEGIN
+  UPDATE public.drivers
+     SET settlement_suspended_until = now() + make_interval(days => p_days),
+         is_online = false
+   WHERE id = p_driver_id;
+  UPDATE public.users
+     SET account_status = 'suspended'
+   WHERE id = p_uid
+     AND account_status = 'active';
+
+  INSERT INTO public.notifications (user_id, title, body, type, data, priority)
+  VALUES (
+    p_uid,
+    'إيقاف مؤقت لمدة ' || p_days || ' أيام',
+    'تم إيقاف حسابك ' || p_days || ' أيام لأن المديونية غير الموردة تجاوزت ' ||
+      p_amount::text || ' جنيه. الإجمالي القائم: ' ||
+      COALESCE(p_outstanding, 0)::text || ' جنيه. قم بالتوريد لاستعادة حسابك.',
+    'settlement_suspension',
+    jsonb_build_object('driver_id', p_driver_id,
+                       'outstanding', p_outstanding,
+                       'suspended_days', p_days),
+    'high');
+  v_count := v_count + 1;
+
+  -- Ops audit trail (kept from previous behavior)
+  IF NOT EXISTS (
+    SELECT 1 FROM public.complaints c
+     WHERE c.respondent_id = p_uid
+       AND c.category = 'settlement_suspension_review'
+       AND c.status IN ('pending','investigating','escalated','open')
+  ) THEN
+    INSERT INTO public.complaints
+      (complainant_id, respondent_id, reporter_id, complaint_type, category,
+       subject, description, status, priority)
+    VALUES
+      (p_uid, p_uid, p_uid,
+       'driver', 'settlement_suspension_review',
+       'إيقاف كابتن لتجاوز حد التسوية',
+       'تم إيقاف الكابتن ' || p_days || ' أيام: مديونية غير موردة ' ||
+         COALESCE(p_outstanding, 0)::text || ' جنيه (الحد: ' || p_amount::text || ').',
+       'pending', 'urgent');
+    v_count := v_count + 1;
+  END IF;
+
+  RETURN v_count;
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION public._settlement_suspend_captain(uuid, uuid, numeric, text, numeric, integer)
+  FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public._settlement_suspend_captain(uuid, uuid, numeric, text, numeric, integer)
+  TO postgres, service_role;
+
+CREATE OR REPLACE FUNCTION public._settlement_expiry_recheck(p_renew boolean DEFAULT true)
  RETURNS integer
  LANGUAGE plpgsql
  SECURITY DEFINER
@@ -49,7 +124,8 @@ DECLARE
   v_amount numeric;
   v_days integer;
   v_count integer := 0;
-  v_restored integer;
+  v_prior text;
+  v_status text;
 BEGIN
   SELECT * INTO v_cfg FROM public._settlement_settings();
   v_amount := COALESCE(v_cfg.settlement_suspension_amount, 1500);
@@ -59,31 +135,38 @@ BEGIN
     SELECT d.id AS driver_id, d.user_id AS driver_uid, d.settlement_suspended_until,
            COALESCE((SELECT sum(o.amount) FROM public.driver_obligations o
                       WHERE o.driver_id = d.id AND o.status IN ('open','disputed')
-                        AND o.owed_to = 'platform'), 0) AS outstanding
+                        AND o.owed_to = 'platform'), 0) AS outstanding,
+           COALESCE((SELECT min(o.currency) FROM public.driver_obligations o
+                      WHERE o.driver_id = d.id AND o.status IN ('open','disputed')
+                        AND o.owed_to = 'platform'), 'EGP') AS currency
       FROM public.drivers d
      WHERE d.settlement_suspended_until IS NOT NULL
        AND d.settlement_suspended_until <= now()
   LOOP
     IF v_driver.outstanding > v_amount THEN
-      UPDATE public.drivers
-         SET settlement_suspended_until = now() + make_interval(days => v_days)
-       WHERE id = v_driver.driver_id;
-      v_count := v_count + 1;
+      -- Still over the threshold. Extending the window is punishment, so it only happens when the
+      -- caller is allowed to punish; the ungated call passes false and leaves the hold as it is.
+      IF p_renew THEN
+        v_count := v_count + public._settlement_suspend_captain(
+          v_driver.driver_id, v_driver.driver_uid, v_driver.outstanding,
+          v_driver.currency, v_amount, v_days);
+      END IF;
     ELSE
-      UPDATE public.drivers SET settlement_suspended_until = NULL WHERE id = v_driver.driver_id;
-      -- Restore the account only when nothing else is holding it, and announce a restoration only
-      -- when this call actually made one (882 review finding 4). An active sanction leaves the
-      -- account where it is, and then nobody is told he is back.
-      UPDATE public.users
-         SET account_status = 'active'
-       WHERE id = v_driver.driver_uid
-         AND account_status = 'suspended'
-         AND NOT EXISTS (
-           SELECT 1 FROM public.sanctions s
-            WHERE s.target_user_id = v_driver.driver_uid
-              AND s.is_active);
-      GET DIAGNOSTICS v_restored = ROW_COUNT;
-      IF v_restored > 0 THEN
+      -- The status is recomputed by the same function the Ops recompute path uses, not decided
+      -- here. Two paths writing one state and only one of them reconciling is how an indefinite
+      -- warning plus an expired settlement hold left a member suspended where they belong
+      -- restricted: this branch used to clear the marker and then leave account_status alone
+      -- whenever any active sanction existed, so 'restricted' was never reached.
+      SELECT u.account_status INTO v_prior
+        FROM public.users u WHERE u.id = v_driver.driver_uid;
+      PERFORM public._enforce_member_status(v_driver.driver_uid);
+      SELECT u.account_status INTO v_status
+        FROM public.users u WHERE u.id = v_driver.driver_uid;
+
+      -- The notice is built from the status the member actually ends up with, and it is only sent
+      -- when that status is active. It says he can take orders again; a member who ends restricted
+      -- cannot, so telling him he was restored would be a lie the sweep wrote itself.
+      IF v_prior = 'suspended' AND v_status = 'active' THEN
         INSERT INTO public.notifications (user_id, title, body, type, data, priority)
         VALUES (
           v_driver.driver_uid,
@@ -92,10 +175,15 @@ BEGIN
             ' جنيه ضمن الحد المسموح. يمكنك استقبال الطلبات من جديد.',
           'settlement_reactivation',
           jsonb_build_object('driver_id', v_driver.driver_id,
-                             'outstanding', v_driver.outstanding),
+                             'outstanding', v_driver.outstanding,
+                             'account_status', v_status),
           'high');
         v_count := v_count + 1;
       END IF;
+
+      -- The marker is cleared last, after the notice has been written. Clearing first and notifying
+      -- second leaves nothing to retry from if the write fails.
+      UPDATE public.drivers SET settlement_suspended_until = NULL WHERE id = v_driver.driver_id;
     END IF;
   END LOOP;
 
@@ -103,8 +191,8 @@ BEGIN
 END;
 $function$;
 
-REVOKE ALL ON FUNCTION public._settlement_expiry_recheck() FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public._settlement_expiry_recheck() TO postgres, service_role;
+REVOKE ALL ON FUNCTION public._settlement_expiry_recheck(boolean) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public._settlement_expiry_recheck(boolean) TO postgres, service_role;
 
 CREATE OR REPLACE FUNCTION public._settlement_escalation_sweep()
  RETURNS integer
@@ -156,7 +244,8 @@ BEGIN
   -- 2) Outstanding > suspension amount -> auto-suspend 5 days
   FOR v_driver IN
     SELECT o.driver_id, d.user_id AS driver_uid,
-           sum(o.amount) FILTER (WHERE o.status IN ('open','disputed')) AS outstanding
+           sum(o.amount) FILTER (WHERE o.status IN ('open','disputed')) AS outstanding,
+           COALESCE(min(o.currency), 'EGP') AS currency
       FROM public.driver_obligations o
       JOIN public.drivers d ON d.id = o.driver_id
      WHERE o.status IN ('open','disputed')
@@ -174,53 +263,15 @@ BEGIN
       CONTINUE;
     END IF;
 
-    UPDATE public.drivers
-       SET settlement_suspended_until = now() + make_interval(days => v_days),
-           is_online = false
-     WHERE id = v_driver.driver_id;
-    UPDATE public.users
-       SET account_status = 'suspended'
-     WHERE id = v_driver.driver_uid
-       AND account_status = 'active';
-
-    INSERT INTO public.notifications (user_id, title, body, type, data, priority)
-    VALUES (
-      v_driver.driver_uid,
-      'إيقاف مؤقت لمدة ' || v_days || ' أيام',
-      'تم إيقاف حسابك ' || v_days || ' أيام لأن المديونية غير الموردة تجاوزت ' ||
-        v_amount::text || ' جنيه. الإجمالي القائم: ' ||
-        COALESCE(v_driver.outstanding,0)::text || ' جنيه. قم بالتوريد لاستعادة حسابك.',
-      'settlement_suspension',
-      jsonb_build_object('driver_id', v_driver.driver_id,
-                         'outstanding', v_driver.outstanding,
-                         'suspended_days', v_days),
-      'high');
-    v_count := v_count + 1;
-
-    -- Ops audit trail (kept from previous behavior)
-    IF NOT EXISTS (
-      SELECT 1 FROM public.complaints c
-       WHERE c.respondent_id = v_driver.driver_uid
-         AND c.category = 'settlement_suspension_review'
-         AND c.status IN ('pending','investigating','escalated','open')
-    ) THEN
-      INSERT INTO public.complaints
-        (complainant_id, respondent_id, reporter_id, complaint_type, category,
-         subject, description, status, priority)
-      VALUES
-        (v_driver.driver_uid, v_driver.driver_uid, v_driver.driver_uid,
-         'driver', 'settlement_suspension_review',
-         'إيقاف كابتن لتجاوز حد التسوية',
-         'تم إيقاف الكابتن ' || v_days || ' أيام: مديونية غير موردة ' ||
-           COALESCE(v_driver.outstanding,0)::text || ' جنيه (الحد: ' || v_amount::text || ').',
-         'pending', 'urgent');
-      v_count := v_count + 1;
-    END IF;
+    v_count := v_count + public._settlement_suspend_captain(
+      v_driver.driver_id, v_driver.driver_uid, v_driver.outstanding,
+      v_driver.currency, v_amount, v_days);
   END LOOP;
 
   -- 3) Expiry re-check and reactivation live in _settlement_expiry_recheck(), so the recovery
-  --    path stays available even when the 882 switch is off (882 review finding 3).
-  v_count := v_count + public._settlement_expiry_recheck();
+  --    path stays available even when the 882 switch is off (882 review finding 3). This call
+  --    allows renewal: the escalation sweep only runs behind the switch.
+  v_count := v_count + public._settlement_expiry_recheck(true);
 
   -- 4) Direct payments: a customer-marked transfer the merchant has not answered inside the
   --    window becomes a dispute for the owner (owner decision 2026-11-30).
@@ -246,8 +297,8 @@ DECLARE
   v_count integer := 0;
 BEGIN
   -- Recovery first, and never gated: an expired suspension comes off whether the switch is on or
-  -- off. Turning the punishment off must not leave anyone stuck in it.
-  v_count := public._settlement_expiry_recheck();
+  -- off. Turning the punishment off must not leave anyone stuck in it. Renewal is NOT allowed here.
+  v_count := public._settlement_expiry_recheck(false);
 
   SELECT COALESCE(feature_flags, '{}'::jsonb) INTO v_flags
     FROM public.platform_settings WHERE id = 'default';
@@ -259,6 +310,10 @@ BEGIN
   IF v_switch NOT IN ('true', '1', 'on') THEN
     RETURN v_count;
   END IF;
+
+  -- Punishment is gated, including the renewal of a hold that has already expired: a captain whose
+  -- debt is still over the threshold gets a new window here, with the notice and the ops review.
+  v_count := v_count + public._settlement_expiry_recheck(true);
 
   -- Reminders: every hour the job fires. The due-soon rung lives inside a four hour window.
   v_count := v_count + public._obligation_reminder_sweep();
@@ -292,7 +347,7 @@ BEGIN
   SELECT pg_get_userbyid(proowner) INTO v_owner
     FROM pg_proc WHERE oid = 'public._settlement_escalation_sweep()'::regprocedure;
   IF v_owner IS NOT NULL THEN
-    EXECUTE format('GRANT EXECUTE ON FUNCTION public._settlement_expiry_recheck() TO %I', v_owner);
+    EXECUTE format('GRANT EXECUTE ON FUNCTION public._settlement_expiry_recheck(boolean) TO %I', v_owner);
   END IF;
 END;
 $grant$;

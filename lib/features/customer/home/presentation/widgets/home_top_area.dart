@@ -571,9 +571,7 @@ class _LocationChip extends StatelessWidget {
       expanded: expanded,
       label: label,
       child: Tooltip(
-        message: expanded
-            ? l10n.homeLocationCollapse
-            : l10n.homeLocationShow,
+        message: expanded ? l10n.homeLocationCollapse : l10n.homeLocationShow,
         child: Material(
           color: AppColors.brandLavenderSoft.withValues(alpha: 0.88),
           borderRadius: BorderRadius.circular(AppSpacing.radiusFull),

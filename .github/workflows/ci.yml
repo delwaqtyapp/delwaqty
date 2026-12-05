@@ -183,177 +183,215 @@ jobs:
           -v ON_ERROR_STOP=1
           -c "insert into public.commission_rules(entity_type,entity_key,rate,currency,effective_from,is_active) select 'account_type','merchant',3,'EGP',date '2026-01-01',true where not exists (select 1 from public.commission_rules where entity_type='account_type' and entity_key='merchant' and is_active) union all select 'account_type','driver',7,'EGP',date '2026-01-01',true where not exists (select 1 from public.commission_rules where entity_type='account_type' and entity_key='driver' and is_active) union all select 'account_type','provider',7,'EGP',date '2026-01-01',true where not exists (select 1 from public.commission_rules where entity_type='account_type' and entity_key='provider' and is_active);"
       - name: Run negative RLS tests
-        run: >-
-          psql "postgresql://postgres:postgres@localhost:54322/postgres"
-          -v ON_ERROR_STOP=1
-          -f supabase/tests/redteam_pgtap_negative_rls.sql
-          -f supabase/tests/redteam_pgtap_hardening_gate.sql
-          -f supabase/tests/430_rides_insert_guard_test.sql
-          -f supabase/tests/434_whatsapp_otp_number_test.sql
-          -f supabase/tests/455_cashier_short_keys_only_test.sql
-          -f supabase/tests/464_courier_fare_test.sql
-          -f supabase/tests/465_delivery_pricing_bounds_test.sql
-          -f supabase/tests/467_email_facebook_signup_test.sql
-          -f supabase/tests/468_auth_email_change_sync_test.sql
-          -f supabase/tests/469_signup_role_allowlist_test.sql
-          -f supabase/tests/470_spatial_ref_sys_merchant_pins_test.sql
-          -f supabase/tests/471_cashier_actor_foundation_test.sql
-          -f supabase/tests/522_cashier_audit_log_test.sql
-          -f supabase/tests/527_problem_radar_test.sql
-          -f supabase/tests/528_merchant_direct_payment_test.sql
-          -f supabase/tests/529_direct_dues_and_cash_warning_test.sql
-          -f supabase/tests/533_merchant_commission_wallet_test.sql
-          -f supabase/tests/535_wallet_followup_test.sql
-          -f supabase/tests/530_settlement_sweep_cron_test.sql
-          -f supabase/tests/531_delivery_proof_fallback_test.sql
-          -f supabase/tests/537_delivery_proof_hardening_test.sql
-          -f supabase/tests/539_handoff_shop_context_test.sql
-          -f supabase/tests/544_topup_manual_review_test.sql
-          -f supabase/tests/545_ratings_favorites_integrity_test.sql
-          -f supabase/tests/546_complaint_delete_notification_cleanup_test.sql
-          -f supabase/tests/547_complaint_kpi_status_test.sql
-          -f supabase/tests/549_verification_count_matches_list_test.sql
-          -f supabase/tests/550_definer_search_path_test.sql
-          -f supabase/tests/532_direct_client_reads_test.sql
-          -f supabase/tests/admin_lockdown_534_regression.sql
-          -f supabase/tests/work_request_inbox_555_regression.sql
-          -f supabase/tests/user_roles_554_regression.sql
-          -f supabase/tests/589_cashier_money_owner_only_and_rides_admin_select_test.sql
-          -f supabase/tests/587_sweep_grants_and_review_view_test.sql
-          -f supabase/tests/588_sweep_grants_destructive_test.sql
-          -f supabase/tests/590_commission_single_source_test.sql
-          -f supabase/tests/590_commission_region_scope_test.sql
-          -f supabase/tests/591_revoke_legacy_money_surface_test.sql
-          -f supabase/tests/592_admin_update_merchant_delivery_policy_test.sql
-          -f supabase/tests/594_my_order_commission_ride_rows_test.sql
-          -f supabase/tests/690_pos_suspended_merchant_cannot_sell_test.sql
-          -f supabase/tests/691_pos_requires_cashier_license_test.sql
-          -f supabase/tests/692_pos_cash_tendered_change_test.sql
-          -f supabase/tests/693_pos_transfer_reference_test.sql
-          -f supabase/tests/595_settlement_fail_loud_test.sql
-          -f supabase/tests/598_coupon_value_checks_test.sql
-          -f supabase/tests/616_commission_silent_rates_test.sql
-          -f supabase/tests/606_egp_only_sweep_test.sql
-          -f supabase/tests/607_commission_residuals_test.sql
-          -f supabase/tests/603_admin_permissions_hardening_regression.sql
-          -f supabase/tests/648_admin_permission_region_and_owner_set_test.sql
-          -f supabase/tests/649_admin_create_requires_grant_test.sql
-          -f supabase/tests/651_default_admin_permissions_single_source_test.sql
-          -f supabase/tests/652_thread_region_into_permission_checks_test.sql
-          -f supabase/tests/653_deliveries_view_recipient_phone_identity_mask_test.sql
-          -f supabase/tests/654_backfill_user_region_from_location_test.sql
-          -f supabase/tests/655_row_permission_requires_unscoped_grant_test.sql
-          -f supabase/tests/658_approval_exec_requires_grant_test.sql
-          -f supabase/tests/659_get_merchant_deliveries_safe_columns_test.sql
-          -f supabase/tests/661_sanction_revoke_requires_grant_test.sql
-          -f supabase/tests/665_delivery_status_scopes_ride_region_test.sql
-          -f supabase/tests/666_sanctions_write_lockdown_test.sql
-          -f supabase/tests/667_default_privileges_and_write_sweep_test.sql
-          -f supabase/tests/620_chat_sender_role_clamp_test.sql
-          -f supabase/tests/672_platform_default_delivery_radius_test.sql
-          -f supabase/tests/673_multi_store_cart_test.sql
-          -f supabase/tests/674_campaign_feed_optional_region_test.sql
-          -f supabase/tests/675_admin_authority_requires_active_account_test.sql
-          -f supabase/tests/676_offer_approval_exec_test.sql
-          -f supabase/tests/726_demo_shop_removal_test.sql
-          -f supabase/tests/687_money_approvals_delegated_test.sql
-          -f supabase/tests/706_merchant_captain_chat_test.sql
-          -f supabase/tests/621_admin_delete_chat_scope_test.sql
-          -f supabase/tests/622_review_reviewer_avatar_test.sql
-          -f supabase/tests/623_wallet_order_payment_test.sql
-          -f supabase/tests/624_cashier_accounts_subscriptions_test.sql
-          -f supabase/tests/625_cashier_set_username_test.sql
-          -f supabase/tests/626_cashier_owner_resolve_test.sql
-          -f supabase/tests/627_cashier_license_issue_plan_catalog_test.sql
-          -f supabase/tests/629_cashier_entitlements_test.sql
-          -f supabase/tests/630_cashier_device_registration_test.sql
-          -f supabase/tests/631_cashier_sync_per_op_flags_test.sql
-          -f supabase/tests/632_cashier_platform_actions_test.sql
-          -f supabase/tests/633_cashier_cancel_delivery_test.sql
-          -f supabase/tests/635_cashier_license_issue_trial_first_test.sql
-          -f supabase/tests/636_cashier_plans_active_months_guard_test.sql
-          -f supabase/tests/637_cashier_plans_term_and_price_guards_test.sql
-          -f supabase/tests/638_cashier_plan_prices_6_and_12_months_test.sql
-          -f supabase/tests/640_number_sharing_opt_in_test.sql
-          -f supabase/tests/641_product_images_test.sql
-          -f supabase/tests/643_cashier_staff_pull_test.sql
-          -f supabase/tests/644_number_sharing_captain_test.sql
-          -f supabase/tests/650_cashier_staff_login_resolve_test.sql
-          -f supabase/tests/669_cashier_receipt_profile_test.sql
-          -f supabase/tests/670_cashier_payment_ref_proof_test.sql
-          -f supabase/tests/671_cashier_receipt_logo_mode_test.sql
-          -f supabase/tests/662_cashier_staff_login_first_password_test.sql
-          -f supabase/tests/609_platform_review_residuals_test.sql
-          -f supabase/tests/610_admin_sweep_leftovers_test.sql
-          -f supabase/tests/611_badge_owner_docless_grant_test.sql
-          -f supabase/tests/612_cashier_platform_owner_exemption_test.sql
-          -f supabase/tests/613_merchant_order_permission_gates_test.sql
-          -f supabase/tests/614_driver_operational_gates_test.sql
-          -f supabase/tests/615_bulk_price_pct_dedupe_test.sql
-          -f supabase/tests/617_platform_discovery_8_25_test.sql
-          -f supabase/tests/618_product_review_one_per_customer_test.sql
-          -f supabase/tests/619_chat_notify_collapse_test.sql
-          -f supabase/tests/597_users_reference_guard_test.sql
-          -f supabase/tests/596_settlement_fail_loud_rest_test.sql
-          -f supabase/tests/601_admin_money_fixes_test.sql
-          -f supabase/tests/602_admin_update_delivery_status_test.sql
-          -f supabase/tests/604_platform_top_vulns_test.sql
-          -f supabase/tests/605_admin_list_withdrawal_requests_test.sql
-          -f supabase/tests/delete_user_data_583_regression.sql
-          -f supabase/tests/admin_create_notification_584_regression.sql
-          -f supabase/tests/financial_helpers_561_regression.sql
-          -f supabase/tests/593_profile_photos_owner_write_test.sql
-          -f supabase/tests/receiving_accounts_562_regression.sql
-          -f supabase/tests/product_inventory_563_regression.sql
-          -f supabase/tests/platform_public_config_564_regression.sql
-          -f supabase/tests/fk_covering_indexes_565_regression.sql
-          -f supabase/tests/create_order_key_566_regression.sql
-          -f supabase/tests/submit_order_payment_567_regression.sql
-          -f supabase/tests/reject_settlement_audit_568_regression.sql
-          -f supabase/tests/merchant_settlement_model_569_regression.sql
-          -f supabase/tests/driver_confirm_lockout_570_regression.sql
-          -f supabase/tests/role_change_extra_roles_572_regression.sql
-          -f supabase/tests/role_change_row_lock_573_regression.sql
-          -f supabase/tests/user_active_role_check_574_regression.sql
-          -f supabase/tests/revoke_validates_permission_575_regression.sql
-          -f supabase/tests/deliveries_offer_masking_577_regression.sql
-          -f supabase/tests/customer_id_verification_578_regression.sql
-          -f supabase/tests/offered_ride_lockdown_581_regression.sql
-          -f supabase/tests/admin_review_payout_557_regression.sql
-          -f supabase/tests/wallet_topup_558_regression.sql
-          -f supabase/tests/wallet_pay_559_regression.sql
-          -f supabase/tests/public_table_select_revokes_556_regression.sql
-          -f supabase/tests/driver_earnings_ride_560_regression.sql
-          -f supabase/tests/526_busy_for_now_auto_accept_test.sql
-          -f supabase/tests/472_contact_phone_verified_login_test.sql
-          -f supabase/tests/473_whatsapp_otp_request_limits_test.sql
-          -f supabase/tests/474_work_with_us_requests_test.sql
-          -f supabase/tests/475_signup_customer_only_test.sql
-          -f supabase/tests/476_email_signup_cap_test.sql
-          -f supabase/tests/477_verified_badge_test.sql
-          -f supabase/tests/479_storefront_guarded_fields_test.sql
-          -f supabase/tests/480_badge_auto_clear_test.sql
-          -f supabase/tests/481_document_locks_and_badge_status_test.sql
-          -f supabase/tests/478_identity_documents_policies_test.sql
-          -f supabase/tests/523_admin_write_permissions_test.sql
-          -f supabase/tests/521_order_chats_test.sql
-          -f supabase/tests/525_area_admin_test.sql
-          -f supabase/tests/admin_demote_clears_grants_553_regression.sql
-          -f supabase/tests/708_cash_settlement_after_collection_test.sql
-          -f supabase/tests/681_chat_support_reopen_guard_test.sql
-          -f supabase/tests/704_product_selling_units_test.sql
-          -f supabase/tests/744_admin_appointment_grants_test.sql
-          -f supabase/tests/757_products_pin_repin_test.sql
-          -f supabase/tests/766_permission_vocabulary_and_matrix_test.sql
-          -f supabase/tests/794_receiver_resolver_role_gate_test.sql
-          -f supabase/tests/798_audit_tail_test.sql
-          -f supabase/tests/796_cashier_create_shop_test.sql
-          -f supabase/tests/797_users_insert_guard_test.sql
-          -f supabase/tests/830_settlement_sweep_exclude_merchant_owed_test.sql 2>&1 | tee "$RUNNER_TEMP/pgtap.log"
+        run: |
+          set -euo pipefail
+          DB="postgresql://postgres:postgres@localhost:54322/postgres"
+          # One path per line, no "-f" prefixes and no line continuations. The
+          # list becomes psql arguments in the loop below, so a mis-typed
+          # continuation cannot glue two tokens into one argument and make psql
+          # ignore a file while still exiting 0. The count check fails the job
+          # if the command line and the list ever disagree.
+          files=(
+            supabase/tests/redteam_pgtap_negative_rls.sql
+            supabase/tests/redteam_pgtap_hardening_gate.sql
+            supabase/tests/430_rides_insert_guard_test.sql
+            supabase/tests/434_whatsapp_otp_number_test.sql
+            supabase/tests/455_cashier_short_keys_only_test.sql
+            supabase/tests/464_courier_fare_test.sql
+            supabase/tests/465_delivery_pricing_bounds_test.sql
+            supabase/tests/467_email_facebook_signup_test.sql
+            supabase/tests/468_auth_email_change_sync_test.sql
+            supabase/tests/469_signup_role_allowlist_test.sql
+            supabase/tests/470_spatial_ref_sys_merchant_pins_test.sql
+            supabase/tests/471_cashier_actor_foundation_test.sql
+            supabase/tests/522_cashier_audit_log_test.sql
+            supabase/tests/527_problem_radar_test.sql
+            supabase/tests/528_merchant_direct_payment_test.sql
+            supabase/tests/529_direct_dues_and_cash_warning_test.sql
+            supabase/tests/533_merchant_commission_wallet_test.sql
+            supabase/tests/535_wallet_followup_test.sql
+            supabase/tests/530_settlement_sweep_cron_test.sql
+            supabase/tests/531_delivery_proof_fallback_test.sql
+            supabase/tests/537_delivery_proof_hardening_test.sql
+            supabase/tests/539_handoff_shop_context_test.sql
+            supabase/tests/544_topup_manual_review_test.sql
+            supabase/tests/545_ratings_favorites_integrity_test.sql
+            supabase/tests/546_complaint_delete_notification_cleanup_test.sql
+            supabase/tests/547_complaint_kpi_status_test.sql
+            supabase/tests/549_verification_count_matches_list_test.sql
+            supabase/tests/550_definer_search_path_test.sql
+            supabase/tests/532_direct_client_reads_test.sql
+            supabase/tests/admin_lockdown_534_regression.sql
+            supabase/tests/work_request_inbox_555_regression.sql
+            supabase/tests/user_roles_554_regression.sql
+            supabase/tests/589_cashier_money_owner_only_and_rides_admin_select_test.sql
+            supabase/tests/587_sweep_grants_and_review_view_test.sql
+            supabase/tests/588_sweep_grants_destructive_test.sql
+            supabase/tests/590_commission_single_source_test.sql
+            supabase/tests/590_commission_region_scope_test.sql
+            supabase/tests/591_revoke_legacy_money_surface_test.sql
+            supabase/tests/592_admin_update_merchant_delivery_policy_test.sql
+            supabase/tests/594_my_order_commission_ride_rows_test.sql
+            supabase/tests/690_pos_suspended_merchant_cannot_sell_test.sql
+            supabase/tests/691_pos_requires_cashier_license_test.sql
+            supabase/tests/692_pos_cash_tendered_change_test.sql
+            supabase/tests/693_pos_transfer_reference_test.sql
+            supabase/tests/595_settlement_fail_loud_test.sql
+            supabase/tests/598_coupon_value_checks_test.sql
+            supabase/tests/616_commission_silent_rates_test.sql
+            supabase/tests/606_egp_only_sweep_test.sql
+            supabase/tests/607_commission_residuals_test.sql
+            supabase/tests/603_admin_permissions_hardening_regression.sql
+            supabase/tests/648_admin_permission_region_and_owner_set_test.sql
+            supabase/tests/649_admin_create_requires_grant_test.sql
+            supabase/tests/651_default_admin_permissions_single_source_test.sql
+            supabase/tests/652_thread_region_into_permission_checks_test.sql
+            supabase/tests/653_deliveries_view_recipient_phone_identity_mask_test.sql
+            supabase/tests/654_backfill_user_region_from_location_test.sql
+            supabase/tests/655_row_permission_requires_unscoped_grant_test.sql
+            supabase/tests/658_approval_exec_requires_grant_test.sql
+            supabase/tests/659_get_merchant_deliveries_safe_columns_test.sql
+            supabase/tests/661_sanction_revoke_requires_grant_test.sql
+            supabase/tests/665_delivery_status_scopes_ride_region_test.sql
+            supabase/tests/666_sanctions_write_lockdown_test.sql
+            supabase/tests/667_default_privileges_and_write_sweep_test.sql
+            supabase/tests/620_chat_sender_role_clamp_test.sql
+            supabase/tests/672_platform_default_delivery_radius_test.sql
+            supabase/tests/673_multi_store_cart_test.sql
+            supabase/tests/674_campaign_feed_optional_region_test.sql
+            supabase/tests/675_admin_authority_requires_active_account_test.sql
+            supabase/tests/676_offer_approval_exec_test.sql
+            supabase/tests/726_demo_shop_removal_test.sql
+            supabase/tests/687_money_approvals_delegated_test.sql
+            supabase/tests/706_merchant_captain_chat_test.sql
+            supabase/tests/621_admin_delete_chat_scope_test.sql
+            supabase/tests/622_review_reviewer_avatar_test.sql
+            supabase/tests/623_wallet_order_payment_test.sql
+            supabase/tests/624_cashier_accounts_subscriptions_test.sql
+            supabase/tests/625_cashier_set_username_test.sql
+            supabase/tests/626_cashier_owner_resolve_test.sql
+            supabase/tests/627_cashier_license_issue_plan_catalog_test.sql
+            supabase/tests/629_cashier_entitlements_test.sql
+            supabase/tests/630_cashier_device_registration_test.sql
+            supabase/tests/631_cashier_sync_per_op_flags_test.sql
+            supabase/tests/632_cashier_platform_actions_test.sql
+            supabase/tests/633_cashier_cancel_delivery_test.sql
+            supabase/tests/635_cashier_license_issue_trial_first_test.sql
+            supabase/tests/636_cashier_plans_active_months_guard_test.sql
+            supabase/tests/637_cashier_plans_term_and_price_guards_test.sql
+            supabase/tests/638_cashier_plan_prices_6_and_12_months_test.sql
+            supabase/tests/640_number_sharing_opt_in_test.sql
+            supabase/tests/641_product_images_test.sql
+            supabase/tests/643_cashier_staff_pull_test.sql
+            supabase/tests/644_number_sharing_captain_test.sql
+            supabase/tests/650_cashier_staff_login_resolve_test.sql
+            supabase/tests/669_cashier_receipt_profile_test.sql
+            supabase/tests/670_cashier_payment_ref_proof_test.sql
+            supabase/tests/671_cashier_receipt_logo_mode_test.sql
+            supabase/tests/662_cashier_staff_login_first_password_test.sql
+            supabase/tests/609_platform_review_residuals_test.sql
+            supabase/tests/610_admin_sweep_leftovers_test.sql
+            supabase/tests/611_badge_owner_docless_grant_test.sql
+            supabase/tests/612_cashier_platform_owner_exemption_test.sql
+            supabase/tests/613_merchant_order_permission_gates_test.sql
+            supabase/tests/614_driver_operational_gates_test.sql
+            supabase/tests/615_bulk_price_pct_dedupe_test.sql
+            supabase/tests/617_platform_discovery_8_25_test.sql
+            supabase/tests/618_product_review_one_per_customer_test.sql
+            supabase/tests/619_chat_notify_collapse_test.sql
+            supabase/tests/597_users_reference_guard_test.sql
+            supabase/tests/596_settlement_fail_loud_rest_test.sql
+            supabase/tests/601_admin_money_fixes_test.sql
+            supabase/tests/602_admin_update_delivery_status_test.sql
+            supabase/tests/604_platform_top_vulns_test.sql
+            supabase/tests/605_admin_list_withdrawal_requests_test.sql
+            supabase/tests/delete_user_data_583_regression.sql
+            supabase/tests/admin_create_notification_584_regression.sql
+            supabase/tests/financial_helpers_561_regression.sql
+            supabase/tests/593_profile_photos_owner_write_test.sql
+            supabase/tests/receiving_accounts_562_regression.sql
+            supabase/tests/product_inventory_563_regression.sql
+            supabase/tests/platform_public_config_564_regression.sql
+            supabase/tests/fk_covering_indexes_565_regression.sql
+            supabase/tests/create_order_key_566_regression.sql
+            supabase/tests/submit_order_payment_567_regression.sql
+            supabase/tests/reject_settlement_audit_568_regression.sql
+            supabase/tests/merchant_settlement_model_569_regression.sql
+            supabase/tests/driver_confirm_lockout_570_regression.sql
+            supabase/tests/role_change_extra_roles_572_regression.sql
+            supabase/tests/role_change_row_lock_573_regression.sql
+            supabase/tests/user_active_role_check_574_regression.sql
+            supabase/tests/revoke_validates_permission_575_regression.sql
+            supabase/tests/deliveries_offer_masking_577_regression.sql
+            supabase/tests/customer_id_verification_578_regression.sql
+            supabase/tests/offered_ride_lockdown_581_regression.sql
+            supabase/tests/admin_review_payout_557_regression.sql
+            supabase/tests/wallet_topup_558_regression.sql
+            supabase/tests/wallet_pay_559_regression.sql
+            supabase/tests/public_table_select_revokes_556_regression.sql
+            supabase/tests/driver_earnings_ride_560_regression.sql
+            supabase/tests/526_busy_for_now_auto_accept_test.sql
+            supabase/tests/472_contact_phone_verified_login_test.sql
+            supabase/tests/473_whatsapp_otp_request_limits_test.sql
+            supabase/tests/474_work_with_us_requests_test.sql
+            supabase/tests/475_signup_customer_only_test.sql
+            supabase/tests/476_email_signup_cap_test.sql
+            supabase/tests/477_verified_badge_test.sql
+            supabase/tests/479_storefront_guarded_fields_test.sql
+            supabase/tests/480_badge_auto_clear_test.sql
+            supabase/tests/481_document_locks_and_badge_status_test.sql
+            supabase/tests/478_identity_documents_policies_test.sql
+            supabase/tests/523_admin_write_permissions_test.sql
+            supabase/tests/521_order_chats_test.sql
+            supabase/tests/525_area_admin_test.sql
+            supabase/tests/791_captain_expiry_and_holds_test.sql
+            supabase/tests/admin_demote_clears_grants_553_regression.sql
+            supabase/tests/708_cash_settlement_after_collection_test.sql
+            supabase/tests/681_chat_support_reopen_guard_test.sql
+            supabase/tests/790_captain_onboarding_trust_test.sql
+            supabase/tests/704_product_selling_units_test.sql
+            supabase/tests/858_cashier_pull_available_only_test.sql
+            supabase/tests/744_admin_appointment_grants_test.sql
+            supabase/tests/757_products_pin_repin_test.sql
+            supabase/tests/788_delivery_recipient_contact_test.sql
+            supabase/tests/789_nearby_merchants_test.sql
+            supabase/tests/794_receiver_resolver_role_gate_test.sql
+            supabase/tests/798_audit_tail_test.sql
+            supabase/tests/796_cashier_create_shop_test.sql
+            supabase/tests/766_permission_vocabulary_and_matrix_test.sql
+            supabase/tests/797_users_insert_guard_test.sql
+            supabase/tests/830_settlement_sweep_exclude_merchant_owed_test.sql
+            supabase/tests/837_shift_float_correction_test.sql
+            supabase/tests/849_captain_customer_refused_test.sql
+            supabase/tests/856_cashier_returns_test.sql
+            supabase/tests/860_admin_region_assignments_scope_default_test.sql
+          )
+          args=()
+          for f in "${files[@]}"; do
+            if [ ! -f "$f" ]; then
+              echo "::error::the pgTAP list names a file that is not in the tree: $f"
+              exit 1
+            fi
+            args+=(-f "$f")
+          done
+          n_flags=$(printf '%s\n' "${args[@]}" | grep -c '^-f$' || true)
+          echo "pgTAP files intended: ${#files[@]}; -f flags on the psql command line: ${n_flags}"
+          if [ "$n_flags" -ne "${#files[@]}" ]; then
+            echo "::error::the psql argument list does not match the file list"
+            exit 1
+          fi
+          psql "$DB" -v ON_ERROR_STOP=1 "${args[@]}" 2>&1 | tee "$RUNNER_TEMP/pgtap.log"
         shell: bash
       - name: Fail on any pgTAP "not ok"
         run: |
           # psql exits 0 even when a pgTAP assertion fails, so read the log.
+          # A mis-edited file list is worse: psql prints "extra command-line
+          # argument" and runs the rest, so a test file that was never executed
+          # still reads as green. Catch that before the assertion check.
+          if grep -n "extra command-line argument" "$RUNNER_TEMP/pgtap.log"; then
+            echo "::error::psql ignored a file in the pgTAP list (see lines above)"
+            exit 1
+          fi
           if grep -nE '^[[:space:]]*(not ok|# Looks like you (failed|planned))' "$RUNNER_TEMP/pgtap.log"; then
             echo "::error::pgTAP reported failing assertions (see lines above)"
             exit 1

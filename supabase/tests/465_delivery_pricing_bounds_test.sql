@@ -15,6 +15,9 @@ BEGIN
   INSERT INTO public.users(id, email, role)
     VALUES (u, u::text || '@example.invalid', 'customer')
   ON CONFLICT (id) DO NOTHING;
+  -- 788: both delivery RPCs refuse a recipient with no reachable mobile.
+  UPDATE public.users SET full_name = 'zz465 rider', phone = '+201000000465'
+   WHERE id = u;
   DELETE FROM public.delivery_pricing WHERE service_type IN ('courier', 'marketplace_delivery');
   INSERT INTO public.delivery_pricing(service_type, base_fee, per_km, per_kg,
     minimum_fee, priority_multiplier, express_multiplier, currency, is_active)

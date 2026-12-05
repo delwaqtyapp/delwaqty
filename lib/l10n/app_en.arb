@@ -2883,6 +2883,14 @@
   "@checkoutAccountSuspended": {
     "description": "Checkout RPC error mapping"
   },
+  "checkoutRecipientPhoneRequired": "Add a phone number the captain can call, then try again",
+  "@checkoutRecipientPhoneRequired": {
+    "description": "Checkout RPC error mapping (788: the delivery needs a reachable recipient)"
+  },
+  "checkoutRecipientNameRequired": "Add the name of the person receiving the order, then try again",
+  "@checkoutRecipientNameRequired": {
+    "description": "Checkout RPC error mapping (788: the recipient name is required)"
+  },
   "checkoutItemOutOfStock": "This item is out of stock",
   "@checkoutItemOutOfStock": {
     "description": "Checkout RPC error mapping (no product detail)"
@@ -4597,5 +4605,65 @@
   "storeShareCopied": "Link copied",
   "acceptDeliveries": "Accept deliveries",
   "acceptingDeliveries": "You accept new deliveries",
-  "notAcceptingDeliveries": "You don't accept new deliveries"
+  "notAcceptingDeliveries": "You don't accept new deliveries",
+  "driverApplicationTitle": "Driver application",
+  "plateOnRegistration": "Plate on the registration",
+  "plateOnProfile": "Plate on the profile",
+  "plateMismatch": "The plate on the profile does not match the registration photo",
+  "duplicateIdentityBanner": "Possible duplicate captain",
+  "duplicatePhoneMatches": "Another captain has the same phone number",
+  "duplicateNationalIdMatches": "Another captain has the same national ID",
+  "identityReviewTitle": "Review identity",
+  "nationalIdHint": "14 digits, typed from the photo",
+  "nationalIdInvalid": "The national ID must be 14 digits",
+  "nationalIdRequired": "Record the national ID number before approving",
+  "identityDocumentMissing": "No identity document on file",
+  "duplicateNationalId": "This national ID already belongs to another captain",
+  "duplicateIdentity": "Another captain already has this phone or national ID",
+  "identityOnFile": "Identity document",
+  "identityGraceUntil": "Identity grace until",
+  "identitySuspended": "New offers are stopped until the identity is approved",
+  "backgroundCheckTitle": "Background check",
+  "backgroundCheckNotChecked": "Not checked",
+  "backgroundCheckInProgress": "In progress",
+  "backgroundCheckClean": "Checked - clear",
+  "backgroundCheckNotClean": "Checked - not clear",
+  "backgroundCheckRecord": "Record background check",
+  "backgroundCheckStatus": "Result",
+  "backgroundCheckNote": "Note",
+  "backgroundNoteMissing": "A note is required for a background check",
+  "rejectReasonMissing": "A reason is required to reject",
+  "insuranceExpires": "Expires",
+  "insuranceExpired": "Insurance expired",
+  "readyToApproveHint": "The application is missing required documents",
+  "activeVehicleRequired": "An active vehicle is required",
+  "driverNotFound": "Captain not found",
+  "noPermission": "You do not have permission for this",
+  "backgroundStatusInvalid": "Pick a valid background check result",
+  "notRecorded": "Not recorded",
+  "rereviewRequired": "Needs re-review",
+  "expiryRequired": "Set the document expiry before approving",
+  "plateShared": "This plate is also on another captain's vehicle",
+  "documentExpiryMissing": "No expiry set",
+  "offersOnHold": "Add a phone number or renew your document to turn offers back on",
+  "addPhoneNumber": "Add phone number",
+  "renewDocument": "Renew document",
+  "setExpiryDate": "Set expiry",
+  "missingDocuments": "Missing documents",
+  "homeMoreCategories": "+{count}",
+  "@homeMoreCategories": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "customerRefusedAction": "Customer refused the delivery",
+  "customerRefusedTitle": "Customer refused the delivery",
+  "customerRefusedBody": "The customer will not take the order. The delivery fee stays with them, the rest is refunded, and the platform pays you the delivery fee.",
+  "customerRefusedNoteHint": "Note (optional, up to 300 characters)",
+  "customerRefusedRecorded": "Recorded. The delivery fee is counted for you and the platform pays it.",
+  "customerRefusedAlready": "This refusal was already reported. Nothing else was done.",
+  "customerRefusedDeliveryProven": "The customer scanned the delivery code, so the order counts as delivered. A refusal cannot be reported.",
+  "customerRefusedFailed": "Could not record the refusal. Try again."
 }

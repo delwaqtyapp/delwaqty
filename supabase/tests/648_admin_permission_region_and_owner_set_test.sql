@@ -33,7 +33,7 @@ BEGIN
     (r1,'T648-1','city','اختبار ١',NULL),
     (r1c,'T648-1C','district','اختبار ١ج',r1),
     (r2,'T648-2','city','اختبار ٢',NULL);
-  INSERT INTO public.admin_region_assignments(admin_id,region_id,created_by) VALUES (a1,r1,o),(a1,r2,o);
+  INSERT INTO public.admin_region_assignments(admin_id,region_id,created_by,scope) VALUES (a1,r1,o,'descendants'),(a1,r2,o,'descendants');
 
   -- A. scoped grant for r1 only
   INSERT INTO public.admin_permission_grants(admin_id,permission,region_id,granted_by)

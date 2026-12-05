@@ -36,7 +36,7 @@ BEGIN
   UPDATE public.users SET role = 'admin' WHERE id = a1;
   INSERT INTO public.admin_management(admin_id,supervisor_id,is_active,created_by) VALUES (a1,o,true,o);
   INSERT INTO public.regions(id,code,type,name_ar,parent_region_id) VALUES (r1,'T651-1','city','اختبار',NULL);
-  INSERT INTO public.admin_region_assignments(admin_id,region_id,created_by) VALUES (a1,r1,o);
+  INSERT INTO public.admin_region_assignments(admin_id,region_id,created_by,scope) VALUES (a1,r1,o,'descendants');
 
   d := public._default_admin_permissions();
   IF array_length(d,1) <> 22 THEN

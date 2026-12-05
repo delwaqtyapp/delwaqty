@@ -17,6 +17,7 @@ BEGIN
     (c,c::text||'@x.i','customer'),(o,o::text||'@x.i','merchant'),
     (adm,adm::text||'@x.i','owner')
   ON CONFLICT (id) DO UPDATE SET role = EXCLUDED.role;
+  UPDATE public.users SET full_name='zz623 customer', phone='+201000000623' WHERE id=c;
   INSERT INTO public.merchants(id, owner_user_id, name, delivery_fee, min_order, status, is_open)
     VALUES (mer, o, 'm623 Store', 15, 0, 'active', true);
   INSERT INTO public.products(id, merchant_id, name, price, is_available, stock_quantity)

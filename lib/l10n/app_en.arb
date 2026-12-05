@@ -2297,6 +2297,16 @@
   "confirmDeleteReview": "Delete this review and its comment permanently?",
   "deleteMerchant": "Delete Merchant",
   "confirmDeleteMerchant": "Deleting the merchant permanently removes all its products and reviews. Continue?",
+  "demoShop": "Demo shop",
+  "markDemoShop": "Mark as demo shop",
+  "unmarkDemoShop": "Unmark demo shop",
+  "purgeDemoShop": "Remove demo shop completely",
+  "purgeDemoShopConfirm": "This permanently deletes the shop and EVERYTHING under it: products, orders, rides, reviews, payouts and ledger rows. This cannot be undone. Type the shop name below to confirm.",
+  "purgeDemoShopTypeName": "Type the shop name",
+  "demoShopPurged": "Demo shop removed completely",
+  "demoShopPurgeFailed": "Could not remove the demo shop",
+  "demoShopMarked": "Marked as demo shop",
+  "demoShopUnmarked": "Demo mark removed",
   "deleted": "Deleted successfully",
   "deleteFailed": "Delete failed, try again",
   "deleteSoftFailed": "Cannot hard-delete (referenced by past orders); item was hidden instead",
@@ -2998,6 +3008,42 @@
   "@posErrInvalidQty": {
     "description": "POS: posErrInvalidQty"
   },
+  "posErrMerchantSuspended": "This shop is suspended — selling is stopped. Contact support.",
+  "@posErrMerchantSuspended": {
+    "description": "POS: posErrMerchantSuspended"
+  },
+  "posErrMerchantAccountSuspended": "The shop owner's account is suspended — selling is stopped. Contact support.",
+  "@posErrMerchantAccountSuspended": {
+    "description": "POS: posErrMerchantAccountSuspended"
+  },
+  "posErrLicenseRequired": "The cashier subscription is missing or expired — renew it to keep selling.",
+  "@posErrLicenseRequired": {
+    "description": "POS: posErrLicenseRequired"
+  },
+  "posCashReceived": "Amount received (cash)",
+  "@posCashReceived": {
+    "description": "POS: posCashReceived"
+  },
+  "posChangeDue": "Change due",
+  "@posChangeDue": {
+    "description": "POS: posChangeDue"
+  },
+  "posTenderedShort": "The amount received is less than the total",
+  "@posTenderedShort": {
+    "description": "POS: posTenderedShort"
+  },
+  "posErrTenderedShort": "The amount received is less than the sale total",
+  "@posErrTenderedShort": {
+    "description": "POS: posErrTenderedShort"
+  },
+  "posTransferRef": "Transfer reference",
+  "@posTransferRef": {
+    "description": "POS: posTransferRef"
+  },
+  "posErrTransferRef": "Enter the transfer reference (6 to 64 characters) so the transfer can be matched",
+  "@posErrTransferRef": {
+    "description": "POS: posErrTransferRef"
+  },
   "posScanBarcode": "Scan barcode",
   "@posScanBarcode": {
     "description": "POS: posScanBarcode"
@@ -3374,6 +3420,31 @@
   "refundErrorWindow": "The 14-day refund window has passed.",
   "refundErrorNotEligible": "This order is not eligible for a refund.",
   "refundErrorGeneric": "Could not send the refund request. Try again.",
+  "returnRequestTitle": "Request a return",
+  "returnPolicyWarning": "Cash is refunded only by returning the order. The goods must be in good condition and must not be food or drink. You bear both delivery costs: the original delivery and the return delivery.",
+  "returnCashBackHint": "Goods price: {goods} EGP. The original delivery ({delivery} EGP) is not refunded; the return delivery is deducted from the refund.",
+  "@returnCashBackHint": {
+    "placeholders": {
+      "goods": {"type": "String"},
+      "delivery": {"type": "String"}
+    }
+  },
+  "returnFoodNotAllowed": "Food and drink can't be returned.",
+  "returnUseReturn": "Cash orders are refunded only by return.",
+  "returnRequestSent": "Return request sent",
+  "returnStatusPending": "Return request under review",
+  "returnStatusApproved": "Return approved — cash back:",
+  "returnAwaitingHandover": "Cash will be handed to you when the return is collected.",
+  "returnHanded": "Cash handed back.",
+  "adminReturnKind": "Return (cash)",
+  "adminRefundKind": "Refund (wallet)",
+  "adminReturnCondition": "Goods are in good condition",
+  "adminReturnConditionRequired": "Confirm the goods are in good condition first",
+  "adminReturnFeeHint": "Return delivery fee (EGP)",
+  "adminReturnFeeRequired": "Enter the return delivery fee",
+  "adminReturnApproveBody": "Cash back to the customer (goods minus return delivery):",
+  "adminReturnConfirmHanded": "Confirm cash handed",
+  "adminReturnHanded": "Cash handover recorded",
   "adminRefundRequests": "Refund requests",
   "adminRefundNone": "No pending refund requests",
   "adminRefundApproveBody": "Credit this amount to the customer's wallet:",
@@ -4508,5 +4579,8 @@
   "storeShareScan": "Scan the code to open the store in Delwaqty",
   "storeShareCopyLink": "Copy link",
   "storeShareCopied": "Link copied",
+  "acceptDeliveries": "Accept deliveries",
+  "acceptingDeliveries": "You accept new deliveries",
+  "notAcceptingDeliveries": "You don't accept new deliveries",
   "noRatingYet": "No ratings yet"
 }

@@ -7049,6 +7049,37 @@ class AppLocalizationsEn extends AppLocalizations {
       'Deleting the merchant permanently removes all its products and reviews. Continue?';
 
   @override
+  String get demoShop => 'Demo shop';
+
+  @override
+  String get markDemoShop => 'Mark as demo shop';
+
+  @override
+  String get unmarkDemoShop => 'Unmark demo shop';
+
+  @override
+  String get purgeDemoShop => 'Remove demo shop completely';
+
+  @override
+  String get purgeDemoShopConfirm =>
+      'This permanently deletes the shop and EVERYTHING under it: products, orders, rides, reviews, payouts and ledger rows. This cannot be undone. Type the shop name below to confirm.';
+
+  @override
+  String get purgeDemoShopTypeName => 'Type the shop name';
+
+  @override
+  String get demoShopPurged => 'Demo shop removed completely';
+
+  @override
+  String get demoShopPurgeFailed => 'Could not remove the demo shop';
+
+  @override
+  String get demoShopMarked => 'Marked as demo shop';
+
+  @override
+  String get demoShopUnmarked => 'Demo mark removed';
+
+  @override
   String get deleted => 'Deleted successfully';
 
   @override
@@ -8505,6 +8536,38 @@ class AppLocalizationsEn extends AppLocalizations {
   String get posErrInvalidQty => 'Invalid quantity for one of the items';
 
   @override
+  String get posErrMerchantSuspended =>
+      'This shop is suspended — selling is stopped. Contact support.';
+
+  @override
+  String get posErrMerchantAccountSuspended =>
+      'The shop owner\'s account is suspended — selling is stopped. Contact support.';
+
+  @override
+  String get posErrLicenseRequired =>
+      'The cashier subscription is missing or expired — renew it to keep selling.';
+
+  @override
+  String get posCashReceived => 'Amount received (cash)';
+
+  @override
+  String get posChangeDue => 'Change due';
+
+  @override
+  String get posTenderedShort => 'The amount received is less than the total';
+
+  @override
+  String get posErrTenderedShort =>
+      'The amount received is less than the sale total';
+
+  @override
+  String get posTransferRef => 'Transfer reference';
+
+  @override
+  String get posErrTransferRef =>
+      'Enter the transfer reference (6 to 64 characters) so the transfer can be matched';
+
+  @override
   String get posScanBarcode => 'Scan barcode';
 
   @override
@@ -9215,6 +9278,69 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get refundErrorGeneric =>
       'Could not send the refund request. Try again.';
+
+  @override
+  String get returnRequestTitle => 'Request a return';
+
+  @override
+  String get returnPolicyWarning =>
+      'Cash is refunded only by returning the order. The goods must be in good condition and must not be food or drink. You bear both delivery costs: the original delivery and the return delivery.';
+
+  @override
+  String returnCashBackHint(String goods, String delivery) {
+    return 'Goods price: $goods EGP. The original delivery ($delivery EGP) is not refunded; the return delivery is deducted from the refund.';
+  }
+
+  @override
+  String get returnFoodNotAllowed => 'Food and drink can\'t be returned.';
+
+  @override
+  String get returnUseReturn => 'Cash orders are refunded only by return.';
+
+  @override
+  String get returnRequestSent => 'Return request sent';
+
+  @override
+  String get returnStatusPending => 'Return request under review';
+
+  @override
+  String get returnStatusApproved => 'Return approved — cash back:';
+
+  @override
+  String get returnAwaitingHandover =>
+      'Cash will be handed to you when the return is collected.';
+
+  @override
+  String get returnHanded => 'Cash handed back.';
+
+  @override
+  String get adminReturnKind => 'Return (cash)';
+
+  @override
+  String get adminRefundKind => 'Refund (wallet)';
+
+  @override
+  String get adminReturnCondition => 'Goods are in good condition';
+
+  @override
+  String get adminReturnConditionRequired =>
+      'Confirm the goods are in good condition first';
+
+  @override
+  String get adminReturnFeeHint => 'Return delivery fee (EGP)';
+
+  @override
+  String get adminReturnFeeRequired => 'Enter the return delivery fee';
+
+  @override
+  String get adminReturnApproveBody =>
+      'Cash back to the customer (goods minus return delivery):';
+
+  @override
+  String get adminReturnConfirmHanded => 'Confirm cash handed';
+
+  @override
+  String get adminReturnHanded => 'Cash handover recorded';
 
   @override
   String get adminRefundRequests => 'Refund requests';
@@ -12021,6 +12147,15 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get storeShareCopied => 'Link copied';
+
+  @override
+  String get acceptDeliveries => 'Accept deliveries';
+
+  @override
+  String get acceptingDeliveries => 'You accept new deliveries';
+
+  @override
+  String get notAcceptingDeliveries => 'You don\'t accept new deliveries';
 
   @override
   String get noRatingYet => 'No ratings yet';

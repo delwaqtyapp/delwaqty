@@ -1,0 +1,32 @@
+name: CI list guard
+
+# The lists several people fold into by hand drift. The admin audit folded
+# master four times in one night and appended its pgTAP line to the same array
+# in ci.yml each time; the file ended up listing that test four times. It would
+# have run four times and nothing would have said a word.
+#
+# This job fails when a bash array in any workflow is assigned twice, or lists
+# the same entry twice, and when tool/check_rollback_coverage.py's ENFORCED list
+# repeats a migration. It reads whatever arrays the workflows have, so renaming
+# or replacing one does not need this job changed.
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/**'
+      - 'tool/check_ci_lists.py'
+      - 'tool/check_rollback_coverage.py'
+
+permissions:
+  contents: read
+
+jobs:
+  lists:
+    name: No workflow list assigned twice, or with a duplicate entry
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Self-test the guard
+        run: python3 tool/check_ci_lists.py --self-test
+      - name: Check workflow arrays and the rollback list
+        run: python3 tool/check_ci_lists.py

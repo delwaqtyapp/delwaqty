@@ -6,6 +6,13 @@
 -- at all for an account the platform has suspended.
 --
 -- Every expected refusal asserts the intended reason, not just "an error".
+--
+-- The call is made as `authenticated`, because that is who makes it in the app.
+-- The rows it leaves behind are read as postgres: authenticated holds no SELECT
+-- on public.merchants or public.cashier_accounts by design (556, 757) - the till
+-- learns its shop through the definer resolver, never by a table read - so a
+-- fixture read made as that role would fail with 42501 and prove nothing. The
+-- ids cross from the call to the check through transaction-local settings.
 BEGIN;
 
 CREATE TEMP TABLE t796 (buyer uuid, other uuid, suspended uuid) ON COMMIT DROP;
@@ -21,82 +28,118 @@ UPDATE public.users SET account_status = 'active'
 UPDATE public.users SET account_status = 'suspended'
  WHERE id IN (SELECT suspended FROM t796);
 
--- 1-4: the happy path, the retry, and what the created shop looks like
+SELECT set_config('z796.buyer', buyer::text, true),
+       set_config('z796.other', other::text, true),
+       set_config('z796.suspended', suspended::text, true)
+  FROM t796;
+
+-- 1-2: the happy path and the retry, called as the signed-in account
 SET LOCAL ROLE authenticated;
 DO $$
 DECLARE
   r jsonb;
-  v_owner uuid;
+  v_owner uuid := current_setting('z796.buyer')::uuid;
   v_shop uuid;
-  v_status text;
-  v_open boolean;
 BEGIN
-  SELECT buyer INTO v_owner FROM t796;
   PERFORM set_config('request.jwt.claim.sub', v_owner::text, true);
 
   r := public.cashier_create_shop('بقالة النور', 'grocery');
   ASSERT (r->>'ok')::boolean, '796 a: create refused: ' || r::text;
   ASSERT (r->>'created')::boolean, '796 b: the first call must create';
   v_shop := (r->>'shop_id')::uuid;
-
-  SELECT status, is_open INTO v_status, v_open FROM public.merchants WHERE id = v_shop;
-  ASSERT v_status = 'pending', '796 c: a cashier shop must start pending, got ' || coalesce(v_status, 'null');
-  ASSERT NOT v_open, '796 d: a pending shop must not be open';
+  PERFORM set_config('z796.buyer_shop', v_shop::text, true);
 
   -- The retry: a lost answer, a second tap, a restart. Same shop, no second row.
   r := public.cashier_create_shop('اسم تاني', 'general');
   ASSERT (r->>'created')::boolean = false, '796 e: the retry created a second shop';
   ASSERT (r->>'shop_id')::uuid = v_shop, '796 f: the retry returned a different shop';
-  ASSERT (SELECT count(*) FROM public.merchants WHERE owner_user_id = v_owner) = 1,
-    '796 g: the account owns more than one shop';
-
-  ASSERT EXISTS (SELECT 1 FROM public.cashier_accounts WHERE user_id = v_owner),
-    '796 h: the account is not labelled a cashier account';
 END $$;
 RESET ROLE;
 
--- 5-6: a name the shop cannot use is refused before anything is created, and an
--- unknown type falls back instead of failing the whole call
+-- 3-4: what the call left behind - pending, closed, one shop, labelled cashier
+DO $$
+DECLARE
+  v_owner uuid := current_setting('z796.buyer')::uuid;
+  v_shop uuid := current_setting('z796.buyer_shop')::uuid;
+  v_status text;
+  v_open boolean;
+BEGIN
+  SELECT status, is_open INTO v_status, v_open FROM public.merchants WHERE id = v_shop;
+  ASSERT v_status = 'pending', '796 c: a cashier shop must start pending, got ' || coalesce(v_status, 'null');
+  ASSERT NOT v_open, '796 d: a pending shop must not be open';
+  ASSERT (SELECT count(*) FROM public.merchants WHERE owner_user_id = v_owner) = 1,
+    '796 g: the account owns more than one shop';
+  ASSERT EXISTS (SELECT 1 FROM public.cashier_accounts WHERE user_id = v_owner),
+    '796 h: the account is not labelled a cashier account';
+END $$;
+
+-- 5: a name the shop cannot use is refused before anything is created
 SET LOCAL ROLE authenticated;
 DO $$
 DECLARE
   r jsonb;
-  v_owner uuid;
-  v_type text;
+  v_owner uuid := current_setting('z796.other')::uuid;
 BEGIN
-  SELECT other INTO v_owner FROM t796;
   PERFORM set_config('request.jwt.claim.sub', v_owner::text, true);
 
   r := public.cashier_create_shop('x', 'grocery');
   ASSERT (r->>'ok')::boolean = false AND r->>'reason' = 'NAME_REQUIRED',
     '796 i: a one-character name was accepted: ' || r::text;
-  ASSERT NOT EXISTS (SELECT 1 FROM public.merchants WHERE owner_user_id = v_owner),
+END $$;
+RESET ROLE;
+
+DO $$
+BEGIN
+  ASSERT NOT EXISTS (SELECT 1 FROM public.merchants
+                      WHERE owner_user_id = current_setting('z796.other')::uuid),
     '796 j: the refused call still created a shop';
+END $$;
+
+-- 6: an unknown type falls back instead of failing the whole call
+SET LOCAL ROLE authenticated;
+DO $$
+DECLARE
+  r jsonb;
+  v_owner uuid := current_setting('z796.other')::uuid;
+BEGIN
+  PERFORM set_config('request.jwt.claim.sub', v_owner::text, true);
 
   r := public.cashier_create_shop('محل', 'not_a_real_type');
   ASSERT (r->>'ok')::boolean, '796 k: an unknown type failed the whole call: ' || r::text;
-  SELECT type INTO v_type FROM public.merchants WHERE id = (r->>'shop_id')::uuid;
-  ASSERT v_type = 'general', '796 l: an unknown type must fall back to general, got ' || coalesce(v_type, 'null');
+  PERFORM set_config('z796.other_shop', r->>'shop_id', true);
 END $$;
 RESET ROLE;
+
+DO $$
+DECLARE
+  v_type text;
+BEGIN
+  SELECT type INTO v_type FROM public.merchants
+   WHERE id = current_setting('z796.other_shop')::uuid;
+  ASSERT v_type = 'general', '796 l: an unknown type must fall back to general, got ' || coalesce(v_type, 'null');
+END $$;
 
 -- 7: a suspended account names nothing
 SET LOCAL ROLE authenticated;
 DO $$
 DECLARE
   r jsonb;
-  v_owner uuid;
+  v_owner uuid := current_setting('z796.suspended')::uuid;
 BEGIN
-  SELECT suspended INTO v_owner FROM t796;
   PERFORM set_config('request.jwt.claim.sub', v_owner::text, true);
 
   r := public.cashier_create_shop('محل مقفول', 'grocery');
   ASSERT (r->>'ok')::boolean = false AND r->>'reason' = 'ACCOUNT_NOT_ACTIVE',
     '796 m: a suspended account was not refused: ' || r::text;
-  ASSERT NOT EXISTS (SELECT 1 FROM public.merchants WHERE owner_user_id = v_owner),
-    '796 n: a suspended account now owns a shop';
 END $$;
 RESET ROLE;
+
+DO $$
+BEGIN
+  ASSERT NOT EXISTS (SELECT 1 FROM public.merchants
+                      WHERE owner_user_id = current_setting('z796.suspended')::uuid),
+    '796 n: a suspended account now owns a shop';
+END $$;
 
 -- 8: no identity at all
 SET LOCAL ROLE authenticated;

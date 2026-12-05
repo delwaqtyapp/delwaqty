@@ -35,7 +35,7 @@
 --   * NO shop-QR cases (dropped in v10). NO merchants.remittance_window_hours
 --     case (the column was never added; §4a fixed 3h platform constant).
 BEGIN;
-SELECT plan(33);
+SELECT plan(36);
 SELECT lives_ok($setup$
 DO $do$
 DECLARE
@@ -4000,5 +4000,76 @@ DELETE FROM public.merchant_cash_ledger WHERE merchant_id=m1 AND kind='payout';
 UPDATE public.merchant_cash_balances SET balance=v_bal_before WHERE merchant_id=m1;
 END $do$;
 $s32$, '749 §4z — merchant goods-money payout: request, owner approval, debit on approval only (fix round 2, item 5)');
+-- ── Round 3 (verifier finding 2): the insurance reservation trigger ───────
+-- (a) an INSERT already assigned must reserve, and be REFUSED when the
+--     captain cannot cover the goods; (b) a reassign must release the old
+--     hold; (c) an unassign must release it too.
+SELECT lives_ok($ins_setup$
+DO $do$
+DECLARE mo uuid := gen_random_uuid(); cu uuid := gen_random_uuid(); m1 uuid := gen_random_uuid();
+  u1 uuid := gen_random_uuid(); u2 uuid := gen_random_uuid(); u3 uuid := gen_random_uuid();
+  d1 uuid := gen_random_uuid(); d2 uuid := gen_random_uuid(); d3 uuid := gen_random_uuid();
+BEGIN
+  INSERT INTO auth.users(id,email) SELECT z, z::text||'@example.invalid' FROM unnest(ARRAY[mo,cu,u1,u2,u3]) z;
+  INSERT INTO public.users(id,email,full_name,role)
+  SELECT z, z::text||'@example.invalid','749 ins fixture','customer' FROM unnest(ARRAY[mo,cu,u1,u2,u3]) z
+  ON CONFLICT(id) DO NOTHING;
+  INSERT INTO public.merchants(id,owner_user_id,name,type,status,is_open,latitude,longitude,delivery_fee)
+  VALUES (m1,mo,'749 ins shop','grocery','active',true,0,0,15);
+  INSERT INTO public.drivers(id,user_id,full_name,is_active,is_verified,verification_status)
+  VALUES (d1,u1,'749 covered A',true,true,'verified'),
+         (d2,u2,'749 covered B',true,true,'verified'),
+         (d3,u3,'749 uncovered',true,true,'verified');
+  INSERT INTO public.driver_insurance_accounts(driver_id, balance) VALUES (d1, 1000), (d2, 1000)
+  ON CONFLICT (driver_id) DO NOTHING;
+  CREATE TEMP TABLE _749_ins (k text PRIMARY KEY, v uuid);
+  INSERT INTO _749_ins VALUES ('mo',mo),('cu',cu),('m1',m1),('d1',d1),('d2',d2),('d3',d3);
+END $do$;
+$ins_setup$, '749 ins SETUP');
+
+SELECT throws_ok($ins_ins$
+INSERT INTO public.orders(user_id, merchant_id, merchant_name, driver_id, status, payment_status,
+                          payment_method, subtotal, delivery_fee, total_amount)
+SELECT (SELECT v FROM _749_ins WHERE k='cu'), (SELECT v FROM _749_ins WHERE k='m1'), '749 ins shop',
+       (SELECT v FROM _749_ins WHERE k='d3'), 'ready', 'pending', 'cash', 100, 15, 115
+$ins_ins$, 'check_violation', NULL,
+  '749 an order inserted already assigned to an uncovered captain is refused, not warned');
+
+SELECT lives_ok($ins_reassign$
+DO $do$
+DECLARE d1 uuid := (SELECT v FROM _749_ins WHERE k='d1'); d2 uuid := (SELECT v FROM _749_ins WHERE k='d2');
+  cu uuid := (SELECT v FROM _749_ins WHERE k='cu'); m1 uuid := (SELECT v FROM _749_ins WHERE k='m1');
+  o1 uuid; st text; held2 text; res1 numeric;
+BEGIN
+  INSERT INTO public.orders(user_id, merchant_id, merchant_name, status, payment_status,
+                            payment_method, subtotal, delivery_fee, total_amount)
+  VALUES (cu, m1, '749 ins shop', 'ready', 'pending', 'cash', 100, 15, 115)
+  RETURNING id INTO o1;
+  UPDATE public.orders SET driver_id = d1 WHERE id = o1;
+  SELECT status INTO st FROM public.driver_insurance_reservations WHERE order_id = o1 AND driver_id = d1;
+  IF st IS DISTINCT FROM 'held' THEN
+    RAISE EXCEPTION '749: assignment of a covered captain did not hold insurance (status %)', st;
+  END IF;
+  UPDATE public.orders SET driver_id = d2 WHERE id = o1;
+  SELECT status INTO st FROM public.driver_insurance_reservations WHERE order_id = o1 AND driver_id = d1;
+  SELECT status INTO held2 FROM public.driver_insurance_reservations WHERE order_id = o1 AND driver_id = d2;
+  IF st IS DISTINCT FROM 'released' THEN
+    RAISE EXCEPTION '749: the first captain hold is still % after a reassign', st;
+  END IF;
+  IF held2 IS DISTINCT FROM 'held' THEN
+    RAISE EXCEPTION '749: the second captain is not covered after a reassign (status %)', held2;
+  END IF;
+  SELECT COALESCE(reserved, 0) INTO res1 FROM public.driver_insurance_accounts WHERE driver_id = d1;
+  IF res1 <> 0 THEN
+    RAISE EXCEPTION '749: the first captain still has % reserved after a reassign', res1;
+  END IF;
+  UPDATE public.orders SET driver_id = NULL WHERE id = o1;
+  SELECT status INTO held2 FROM public.driver_insurance_reservations WHERE order_id = o1 AND driver_id = d2;
+  IF held2 IS DISTINCT FROM 'released' THEN
+    RAISE EXCEPTION '749: an unassigned order still holds the captain insurance (status %)', held2;
+  END IF;
+END $do$;
+$ins_reassign$, '749 a reassign releases the old hold and covers the new captain; an unassign releases it');
+
 SELECT * FROM finish();
 ROLLBACK;

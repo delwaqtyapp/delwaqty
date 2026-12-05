@@ -3474,9 +3474,25 @@ CREATE OR REPLACE FUNCTION public._trg_order_driver_insurance_reserve()
  RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
 AS $function$
-DECLARE v_goods numeric; v_ok boolean;
+DECLARE v_goods numeric; v_ok boolean; v_prev uuid; v_accepted boolean;
 BEGIN
-  IF NEW.driver_id IS NULL OR NEW.driver_id IS NOT DISTINCT FROM OLD.driver_id THEN RETURN NEW; END IF;
+  -- Round 3 (verifier finding 2): the trigger had three holes.
+  --   (a) a failed reserve only raised a WARNING, so an uncovered captain was
+  --       assigned and nobody was told: the assignment is now refused unless
+  --       the merchant explicitly accepted the shortfall for that batch;
+  --   (b) it fired only on UPDATE OF driver_id, so an order INSERTed already
+  --       assigned never reserved at all: it now fires on INSERT too;
+  --   (c) nothing released the previous captain's hold, so a reassigned order
+  --       kept the first captain's insurance held forever while the second
+  --       captain was covered for nothing: the old hold is released first.
+  IF TG_OP = 'UPDATE' THEN
+    IF NEW.driver_id IS NOT DISTINCT FROM OLD.driver_id THEN RETURN NEW; END IF;
+    v_prev := OLD.driver_id;
+  END IF;
+  IF v_prev IS NOT NULL THEN
+    PERFORM public._driver_insurance_release(v_prev, NEW.id);
+  END IF;
+  IF NEW.driver_id IS NULL THEN RETURN NEW; END IF;
   -- Batch orders reserve per order inside driver_accept_batch (A23).
   IF NEW.batch_id IS NOT NULL THEN RETURN NEW; END IF;
   IF lower(COALESCE(NEW.payment_method, '')) <> 'cash' THEN RETURN NEW; END IF;
@@ -3485,16 +3501,29 @@ BEGIN
   v_goods := public._order_goods_value(NEW.id);
   v_ok := public._driver_insurance_reserve(NEW.driver_id, NEW.id, v_goods);
   IF NOT v_ok THEN
-    -- Never blocks the assignment (the captain may be under-insured and the
-    -- merchant already accepted the risk); the gap is logged loudly instead.
-    RAISE WARNING '749 fix: order % assigned to captain % with % goods uncovered — insurance short', NEW.id, NEW.driver_id, v_goods;
+    -- The only case that may go through uncovered is a batch whose merchant
+    -- was warned and accepted the shortfall in writing (the 4q path). Any
+    -- other assignment is refused: an uninsured captain holding cash is the
+    -- risk this trigger exists to stop, and a WARNING nobody reads is not a
+    -- control.
+    SELECT COALESCE(b.insurance_warning_accepted, false) INTO v_accepted
+      FROM public.delivery_batches b WHERE b.id = NEW.batch_id;
+    IF COALESCE(v_accepted, false) THEN
+      RAISE WARNING '749 fix: order % assigned to captain % with % goods uncovered — merchant accepted the shortfall', NEW.id, NEW.driver_id, v_goods;
+      RETURN NEW;
+    END IF;
+    RAISE EXCEPTION 'INSURANCE_INSUFFICIENT: order % needs % goods cover for captain % (merchant has not accepted the shortfall)',
+      NEW.id, v_goods, NEW.driver_id USING ERRCODE = 'check_violation';
   END IF;
   RETURN NEW;
 END;
 $function$;
 REVOKE ALL ON FUNCTION public._trg_order_driver_insurance_reserve() FROM PUBLIC, anon, authenticated;
 DROP TRIGGER IF EXISTS ab_order_driver_insurance_reserve ON public.orders;
-CREATE TRIGGER ab_order_driver_insurance_reserve AFTER UPDATE OF driver_id ON public.orders
+-- INSERT too: an order created already assigned (admin assignment, seeded
+-- dispatch, a replayed order) never fired the UPDATE-only trigger and carried
+-- no goods reservation at all.
+CREATE TRIGGER ab_order_driver_insurance_reserve AFTER INSERT OR UPDATE OF driver_id ON public.orders
   FOR EACH ROW EXECUTE FUNCTION public._trg_order_driver_insurance_reserve();
 
 -- 5. Goods money in merchant_cash_balances had no way out: _merchant_cash_credit

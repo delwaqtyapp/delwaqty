@@ -55,6 +55,10 @@ class _DriverDeliveryDetailPageState
     extends ConsumerState<DriverDeliveryDetailPage> {
   bool _busy = false;
 
+  /// Set once "I'm at the customer" has been sent, so the same slot becomes a
+  /// quiet confirmation instead of an invitation to tap again.
+  bool _atDropoffSent = false;
+
   Future<bool> _run(Future<void> Function() action) async {
     if (_busy) return false;
     setState(() => _busy = true);
@@ -699,6 +703,33 @@ class _DriverDeliveryDetailPageState
                             },
                       child: Text(l10n.podNoCode),
                     ),
+                  // Last among the in-trip actions, so nothing already on the
+                  // screen moves when it appears.
+                  if (status == 'inTrip')
+                    _atDropoffSent
+                        ? OutlinedButton.icon(
+                            onPressed: null,
+                            icon: const Icon(Icons.check_rounded, size: 18),
+                            label: Text(l10n.customerNotified),
+                          )
+                        : OutlinedButton(
+                            onPressed: _busy
+                                ? null
+                                : () async {
+                                    final sent = await _run(
+                                      () => ref
+                                          .read(deliveryRepositoryProvider)
+                                          .driverArrivedAtDropoff(
+                                            order.id,
+                                            driverId,
+                                          ),
+                                    );
+                                    if (sent && mounted) {
+                                      setState(() => _atDropoffSent = true);
+                                    }
+                                  },
+                            child: Text(l10n.arriveAtDropoff),
+                          ),
                   if (status == 'completed')
                     DeliveryProofCard(rideId: order.id),
                   if (canCancel) ...[

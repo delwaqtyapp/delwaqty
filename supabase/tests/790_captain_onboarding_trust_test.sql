@@ -157,6 +157,7 @@ BEGIN
  ASSERT EXISTS(SELECT 1 FROM storage.objects WHERE bucket_id='identity-documents' AND name=p),'original kept';
  -- 9. swapping a verified document or the plate flags the captain for re-review
  UPDATE public.drivers SET rereview_required_at=NULL,rereview_reason=NULL WHERE id=d;
+ UPDATE public.driver_documents SET status='pending' WHERE driver_id=d AND doc_type='driving_license';
  UPDATE public.driver_documents SET file_url=file_url||'.new' WHERE driver_id=d AND doc_type='driving_license';
  ASSERT (SELECT rereview_required_at IS NULL FROM public.drivers WHERE id=d),'pending doc swap is not a flag';
  UPDATE public.driver_documents SET status='verified' WHERE driver_id=d AND doc_type='driving_license';

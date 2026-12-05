@@ -22,9 +22,14 @@ BEGIN
   INSERT INTO public.service_bookings(id,user_id,provider_id,provider_name,category_type,status,scheduled_date,scheduled_time,address,estimated_price)
     VALUES (b,c,sp,'Synthetic provider','plumbing','confirmed',CURRENT_DATE,'18:00','Synthetic address',200);
 
-  -- Customer confirms a non-completing transition first: no commission yet.
-  PERFORM set_config('request.jwt.claim.sub', c::text, true);
+  -- Non-completing transitions first: no commission yet. The provider owns
+  -- them (803:600-610: pending -> confirmed -> inProgress -> completed); the
+  -- customer may only cancel, and 397's insert trigger normalises the fixture
+  -- above to 'pending' whatever status it names.
+  PERFORM set_config('request.jwt.claim.sub', p_user::text, true);
   PERFORM set_config('role','authenticated',true);
+  a := public.update_service_booking_status(b, 'confirmed');
+  IF (a->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'confirm failed: %', a; END IF;
   a := public.update_service_booking_status(b, 'inProgress');
   PERFORM set_config('role','none',true);
   IF (a->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'inProgress failed: %', a; END IF;

@@ -194,18 +194,20 @@ BEGIN
      WHERE public._canonical_permission(g.permission) <> g.permission;
   END IF;
 
-  -- Role templates carry a jsonb array of codes.
+  -- Role templates carry a jsonb array of codes in admin_roles.default_permissions
+  -- (there is no admin_roles.permissions column; the role template column is
+  -- default_permissions, seeded in 000_baseline).
   WITH tpl AS (
     SELECT r.role_key,
            (SELECT jsonb_agg(DISTINCT public._canonical_permission(e) ORDER BY public._canonical_permission(e))
-              FROM jsonb_array_elements_text(r.permissions) e) AS perms
+              FROM jsonb_array_elements_text(r.default_permissions) e) AS perms
       FROM public.admin_roles r
-     WHERE r.permissions IS NOT NULL
-       AND EXISTS (SELECT 1 FROM jsonb_array_elements_text(r.permissions) e
+     WHERE r.default_permissions IS NOT NULL
+       AND EXISTS (SELECT 1 FROM jsonb_array_elements_text(r.default_permissions) e
                     WHERE public._canonical_permission(e) <> e)
   )
   UPDATE public.admin_roles r
-     SET permissions = tpl.perms
+     SET default_permissions = tpl.perms
     FROM tpl
    WHERE r.role_key = tpl.role_key;
   GET DIAGNOSTICS v_r = ROW_COUNT;

@@ -28,6 +28,10 @@ BEGIN
     (adm, adm::text || '@example.invalid', 'owner')
   ON CONFLICT (id) DO UPDATE SET role = 'owner';
   UPDATE public.users SET role = 'owner' WHERE id = adm;
+  -- 788: the courier RPC refuses a delivery whose recipient has no reachable
+  -- mobile number, so the synthetic rider carries one.
+  UPDATE public.users SET full_name = 'zz430 rider', phone = '+201000000430'
+   WHERE id = u;
   IF NOT public._is_active_admin_uid(adm) THEN
     RAISE EXCEPTION 'fixture admin is not an effective admin';
   END IF;

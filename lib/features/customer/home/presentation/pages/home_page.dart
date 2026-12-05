@@ -746,6 +746,28 @@ class _DiscoveryContent extends ConsumerWidget {
         onTap: () => context.push('/market/merchant/${merchant.id}'),
       );
     }
+    if (entry is NearbyShopDiscoveryEntry) {
+      final shop = entry.shop;
+      final l10n = AppLocalizations.of(context);
+      return _HomeDiscoveryListCard(
+        imageUrl: shop.logoUrl ?? shop.coverUrl,
+        emoji: merchantEmoji(shop.type),
+        color: merchantTypeColor(shop.type),
+        name: shop.name,
+        typeLabel: merchantTypeLabel(shop.type, l10n),
+        open: shop.isOpen,
+        openLabel: shop.isOpen ? l10n.open : l10n.closed,
+        rating: shop.rating,
+        ratingCount: shop.totalReviews,
+        subtitle: _joinSubtitle(
+          distance,
+          _categoriesLine(l10n, shop.categories),
+        ),
+        // No favorite heart: favorites are auth-only and a guest sees this
+        // list too.
+        onTap: () => context.push('/market/merchant/${shop.id}'),
+      );
+    }
     if (entry is ProviderDiscoveryEntry) {
       final provider = entry.provider;
       return _HomeDiscoveryListCard(
@@ -777,6 +799,16 @@ class _DiscoveryContent extends ConsumerWidget {
     }
     return const SizedBox.shrink();
   }
+}
+
+/// "restaurants · sweets · grocery +2": at most three category names from the
+/// server (already in the user's language), then how many are left.
+String? _categoriesLine(AppLocalizations l10n, List<String> categories) {
+  if (categories.isEmpty) return null;
+  final shown = categories.take(3).toList();
+  final rest = categories.length - shown.length;
+  final names = shown.join(' · ');
+  return rest > 0 ? '$names ${l10n.homeMoreCategories(rest)}' : names;
 }
 
 /// "4.2 km · 15 EGP": the distance first, then the price or time line.

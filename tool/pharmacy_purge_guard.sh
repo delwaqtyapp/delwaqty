@@ -5,10 +5,14 @@
 # their own removal work and are out of scope here.
 #
 # Review-audited exceptions live in tool/pharmacy_purge_guard_allowlist.txt
-# as exact `path:linenumber:sha1(line content)` entries (one per line). An
-# entry clears ONLY that exact content at that exact line of that exact
-# file: editing the line, moving it, or appending to it makes the guard
-# fail until the allowlist is re-audited, which is intended.
+# as `path:linenumber:sha1(line content)` entries (one per line). A hit is
+# cleared by CONTENT: path plus sha1 of the line. The line number is for the
+# human reading the file and is not part of the match, so adding a line above
+# an audited one no longer breaks the guard (and no longer teaches people to
+# re-pin without looking). Each entry clears one occurrence: N entries with
+# the same path and sha1 clear N identical lines in that file, so a new copy
+# of an audited line is still reported. Editing an audited line, or adding an
+# unlisted hit, fails the guard until the allowlist is re-audited.
 #
 # --self-test builds a fixture tree and asserts the scanner catches planted
 # traces, honors the allowlist, rejects a modified allowlisted line, and
@@ -62,15 +66,27 @@ line_key() {
 }
 
 filtered_hits() {
-  # Drops hits whose exact `path:linenumber:sha1(content)` is allowlisted.
-  # A hit whose line moved or whose content changed is reported again.
+  # Drops hits whose `path:sha1(content)` is allowlisted. The line number is
+  # ignored. Each allowlist entry clears one occurrence (see header), so a
+  # hit beyond the audited count, or with changed content, is reported.
   local hits="$1"
   [ -z "$hits" ] && return 0
-  local out="" line key
+  local out="" line key entry rest
+  declare -A budget=()
+  if [ -f "$ALLOWLIST" ]; then
+    while IFS= read -r entry || [ -n "$entry" ]; do
+      [ -z "$entry" ] && continue
+      rest="${entry#*:}"                      # drop path
+      key="${entry%%:*}:${rest#*:}"           # path:sha1, line dropped
+      budget["$key"]=$(( ${budget["$key"]:-0} + 1 ))
+    done < "$ALLOWLIST"
+  fi
   while IFS= read -r line; do
     [ -z "$line" ] && continue
     key="$(line_key "$line")"
-    if [ -f "$ALLOWLIST" ] && grep -qxF "$key" "$ALLOWLIST"; then
+    key="${key%%:*}:${key##*:}"               # path:sha1
+    if [ "${budget["$key"]:-0}" -gt 0 ]; then
+      budget["$key"]=$(( budget["$key"] - 1 ))
       continue
     fi
     out+="$line"$'\n'
@@ -121,13 +137,22 @@ self_test() {
     echo "self-test FAIL: allowlisted line still reported" >&2
     return 1
   fi
-  # A wrong line number must not clear the hit.
+  # The line number is not part of the match: the same content at another
+  # line is still cleared.
   printf '%s' "$(sed 's/^\([^:]*:\)[0-9]*/\1999/' "$allow")" > "$allow"
   remaining="$(ALLOWLIST="$allow" filtered_hits "$(scan "$tmp/lib")")"
-  if [ -z "$remaining" ]; then
-    echo "self-test FAIL: wrong line number cleared the hit" >&2
+  if [ -n "$remaining" ]; then
+    echo "self-test FAIL: moving an audited line broke the allowlist" >&2
     return 1
   fi
+  # One entry clears one occurrence: an extra identical line is reported.
+  printf 'final label = "pharmacy";\n' >> "$tmp/lib/dirty.dart"
+  remaining="$(ALLOWLIST="$allow" filtered_hits "$(scan "$tmp/lib")")"
+  if [ -z "$remaining" ]; then
+    echo "self-test FAIL: a second copy of an audited line was cleared" >&2
+    return 1
+  fi
+  printf 'final label = "pharmacy";\n' > "$tmp/lib/dirty.dart"
   # Modified content on the same line must not clear the hit.
   printf 'final label = "pharmacy"; // changed\n' > "$tmp/lib/dirty.dart"
   line_key "$(printf '%s:1:%s' "$tmp/lib/dirty.dart" 'final label = "pharmacy";')" > "$allow"

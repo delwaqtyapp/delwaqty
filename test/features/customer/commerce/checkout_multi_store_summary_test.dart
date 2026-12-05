@@ -176,6 +176,8 @@ class _ScriptedOrderRepository implements OrderRepository {
     String? couponCode,
     String? idempotencyKey,
     String? checkoutGroupId,
+    String? recipientName,
+    String? recipientPhone,
   }) async {
     sentGroupIds.add(checkoutGroupId);
     final result = results[calls++];

@@ -1,0 +1,271 @@
+-- 833: one gate on the captain's accept path — eligibility, wallet lock, and the
+-- merchant's two-hour remittance window — with the reason he was refused.
+--
+-- Provenance: the four bodies this patches are accept_order (230), accept_ride_request
+-- (217), driver_accept_batch and driver_reserve_for_order (both 749). The remittance
+-- obligation it reads is written by _record_order_settlement (749 §4a) on the captain's
+-- "تم التحصيل" tap (708/392), with due_at = cash_collected_at + 2 hours.
+--
+-- WHY THIS EXISTS (owner decision, Dec 2-3): the captain remits the shop's cash within
+-- two hours and the shop confirms. 749 sets that deadline and refuses to OFFER work to a
+-- captain with an overdue obligation, but the accept paths never asked. So:
+--   * accept_order (230) checked the caller, the order state and a pending offer, and
+--     nothing about the driver at all: a suspended, offline or locked captain could be
+--     assigned and accept a delivery order, while accept_ride_request refused him.
+--   * accept_ride_request (217) re-derived eligibility from drivers.status itself, so the
+--     two paths could disagree, and its refusal carried no shared code.
+--   * driver_accept_batch and driver_reserve_for_order (749) checked neither.
+-- One predicate now answers all four, and it also reports how long is left, so a captain
+-- who is blocked sees why and until when instead of calling the shop.
+--
+-- THE TRIGGER IS THE BACKSTOP, NOT THIS. aa_driver_lock_rides / aa_driver_lock_orders
+-- (749:1105-1127) raise WALLET_LOCKED on any assignment to a locked or withdrawal-
+-- suspended captain, whatever the RPC does. This gate does not replace them and they do
+-- not replace it: the trigger stops the write, the gate returns a reason before the write
+-- is attempted. A later reader who deletes one of the two has removed a different thing.
+--
+-- Ordering: applies after 749 (it calls _driver_lock_state,
+-- _driver_insurance_withdrawal_suspended and reads 749's obligation rows). It changes no
+-- money: it refuses work, it never moves a balance, and it does not touch due_at.
+-- Rollback: supabase/rollback/833_captain_accept_gate_rollback.sql
+-- Static-checked only. Not applied to any database by the author.
+
+DO $g833$
+BEGIN
+  IF to_regprocedure('public._driver_lock_state(uuid)') IS NULL THEN
+    RAISE EXCEPTION '833 requires 749: _driver_lock_state is missing';
+  END IF;
+  IF to_regprocedure('public.accept_order(uuid,uuid)') IS NULL THEN
+    RAISE EXCEPTION '833: accept_order is missing';
+  END IF;
+  IF to_regprocedure('public.accept_ride_request(uuid,uuid)') IS NULL THEN
+    RAISE EXCEPTION '833: accept_ride_request is missing';
+  END IF;
+  IF to_regprocedure('public.driver_accept_batch(uuid)') IS NULL THEN
+    RAISE EXCEPTION '833 requires 749: driver_accept_batch is missing';
+  END IF;
+  IF to_regprocedure('public.driver_reserve_for_order(uuid)') IS NULL THEN
+    RAISE EXCEPTION '833 requires 749: driver_reserve_for_order is missing';
+  END IF;
+END $g833$;
+
+-- ── 1. the one predicate ───────────────────────────────────────────────────
+CREATE OR REPLACE FUNCTION public._driver_accept_state(p_driver uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  d public.drivers%ROWTYPE;
+  v_lock text;
+  v_ob public.driver_obligations%ROWTYPE;
+  v_next timestamptz;
+BEGIN
+  IF p_driver IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_A_DRIVER'); END IF;
+  SELECT * INTO d FROM public.drivers WHERE id = p_driver;
+  IF NOT FOUND THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_A_DRIVER'); END IF;
+  IF d.is_active IS DISTINCT FROM true OR d.is_verified IS DISTINCT FROM true THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'DRIVER_INELIGIBLE', 'reason', 'not_active_or_verified');
+  END IF;
+  IF d.status IS DISTINCT FROM 'online' THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'DRIVER_INELIGIBLE', 'reason', 'not_online', 'status', d.status);
+  END IF;
+  v_lock := public._driver_lock_state(p_driver)->>'state';
+  IF v_lock = 'locked' THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'WALLET_LOCKED', 'lock_state', v_lock);
+  END IF;
+  IF public._driver_insurance_withdrawal_suspended(p_driver) THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'WITHDRAWAL_SUSPENDED');
+  END IF;
+  -- The shop's money he has not remitted, once the two hours are up.
+  SELECT * INTO v_ob FROM public.driver_obligations
+   WHERE driver_id = p_driver AND kind = 'goods' AND status = 'open' AND due_at <= now()
+   ORDER BY due_at LIMIT 1;
+  IF FOUND THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'REMITTANCE_OVERDUE',
+      'obligation_id', v_ob.id, 'merchant_id', v_ob.merchant_id,
+      'amount', v_ob.amount, 'due_at', v_ob.due_at,
+      'hours_overdue', round(EXTRACT(EPOCH FROM (now() - v_ob.due_at)) / 3600.0, 2));
+  END IF;
+  SELECT due_at INTO v_next FROM public.driver_obligations
+   WHERE driver_id = p_driver AND kind = 'goods' AND status = 'open'
+   ORDER BY due_at LIMIT 1;
+  RETURN jsonb_build_object('ok', true, 'lock_state', v_lock,
+    'next_remittance_due_at', v_next,
+    'hours_left', CASE WHEN v_next IS NULL THEN NULL
+                       ELSE round(EXTRACT(EPOCH FROM (v_next - now())) / 3600.0, 2) END);
+END;
+$function$;
+REVOKE ALL ON FUNCTION public._driver_accept_state(uuid) FROM PUBLIC, anon;
+-- Not granted to authenticated, and revoked if an earlier version granted it.
+-- The gate reports a captain's unremitted amount and the merchant it is owed to,
+-- so a grant would let any signed-in user read another captain's debt by uuid.
+-- The four accept paths reach it through their own SECURITY DEFINER context:
+-- accept_order (230), accept_ride_request (217), driver_accept_batch and
+-- driver_reserve_for_order (749) are all SECURITY DEFINER, so this revoke does
+-- not change what they can call.
+REVOKE ALL ON FUNCTION public._driver_accept_state(uuid) FROM authenticated;
+
+-- ── 2. accept_order: the eligibility gate it never had ─────────────────────
+DO $p833a$
+DECLARE
+  v_def text;
+  v_sig constant text := 'public.accept_order(uuid,uuid)';
+  v_a1 constant text := $a$DECLARE
+  v_order orders%ROWTYPE;$a$;
+  v_r1 constant text := $r$DECLARE
+  v_order orders%ROWTYPE;
+  v_accept jsonb; /* 833 */$r$;
+  v_a2 constant text := $a$  IF v_order.dispatch_status <> 'PENDING_DISPATCH' OR v_order.driver_id IS NOT NULL THEN$a$;
+  v_r2 constant text := $r$  -- 833: one gate for eligibility, lock and the remittance window. /* 833 */
+  v_accept := public._driver_accept_state(p_driver_id);
+  IF (v_accept->>'ok') IS DISTINCT FROM 'true' THEN
+    RETURN jsonb_build_object('ok', false, 'reason', v_accept->>'code', 'detail', v_accept);
+  END IF;
+  IF v_order.dispatch_status <> 'PENDING_DISPATCH' OR v_order.driver_id IS NOT NULL THEN$r$;
+BEGIN
+  v_def := pg_get_functiondef(v_sig::regprocedure);
+  IF position('/* 833 */' in v_def) > 0 THEN RAISE NOTICE '833: accept_order already gated'; RETURN; END IF;
+  IF (length(v_def) - length(replace(v_def, v_a1, ''))) / length(v_a1) <> 1 THEN
+    RAISE EXCEPTION '833: accept_order declare anchor not found exactly once';
+  END IF;
+  IF (length(v_def) - length(replace(v_def, v_a2, ''))) / length(v_a2) <> 1 THEN
+    RAISE EXCEPTION '833: accept_order body anchor not found exactly once';
+  END IF;
+  v_def := replace(replace(v_def, v_a1, v_r1), v_a2, v_r2);
+  EXECUTE v_def;
+  v_def := pg_get_functiondef(v_sig::regprocedure);
+  IF position('_driver_accept_state(p_driver_id)' in v_def) = 0 THEN
+    RAISE EXCEPTION '833: accept_order patch did not take';
+  END IF;
+END $p833a$;
+
+-- ── 3. accept_ride_request: the same gate, and it stops re-deriving ────────
+DO $p833b$
+DECLARE
+  v_def text;
+  v_sig constant text := 'public.accept_ride_request(uuid,uuid)';
+  v_a1 constant text := $a$  drv drivers%ROWTYPE;$a$;
+  v_r1 constant text := $r$  drv drivers%ROWTYPE;
+  v_accept jsonb; /* 833 */$r$;
+  v_a2 constant text := $a$  IF drv.is_verified IS DISTINCT FROM true OR drv.is_active IS DISTINCT FROM true
+     OR drv.status IS DISTINCT FROM 'online' THEN
+    RETURN jsonb_build_object('success', false, 'reason', 'driver_ineligible');
+  END IF;$a$;
+  v_r2 constant text := $r$  -- 833: eligibility, lock and the remittance window come from the one
+  -- predicate instead of being re-derived here. /* 833 */
+  v_accept := public._driver_accept_state(p_driver_id);
+  IF (v_accept->>'ok') IS DISTINCT FROM 'true' THEN
+    RETURN jsonb_build_object('success', false,
+      'reason', CASE WHEN v_accept->>'code' = 'DRIVER_INELIGIBLE' THEN 'driver_ineligible'
+                     ELSE v_accept->>'code' END,
+      'detail', v_accept);
+  END IF;$r$;
+BEGIN
+  v_def := pg_get_functiondef(v_sig::regprocedure);
+  IF position('/* 833 */' in v_def) > 0 THEN RAISE NOTICE '833: accept_ride_request already gated'; RETURN; END IF;
+  IF (length(v_def) - length(replace(v_def, v_a1, ''))) / length(v_a1) <> 1 THEN
+    RAISE EXCEPTION '833: accept_ride_request declare anchor not found exactly once';
+  END IF;
+  IF (length(v_def) - length(replace(v_def, v_a2, ''))) / length(v_a2) <> 1 THEN
+    RAISE EXCEPTION '833: accept_ride_request eligibility anchor not found exactly once';
+  END IF;
+  v_def := replace(replace(v_def, v_a1, v_r1), v_a2, v_r2);
+  EXECUTE v_def;
+  v_def := pg_get_functiondef(v_sig::regprocedure);
+  IF position('_driver_accept_state(p_driver_id)' in v_def) = 0 THEN
+    RAISE EXCEPTION '833: accept_ride_request patch did not take';
+  END IF;
+END $p833b$;
+
+-- ── 4. driver_accept_batch (749) ───────────────────────────────────────────
+DO $p833c$
+DECLARE
+  v_def text;
+  v_sig constant text := 'public.driver_accept_batch(uuid)';
+  v_a1 constant text := $a$v_code text; v_tries integer;$a$;
+  v_r1 constant text := $r$v_code text; v_tries integer; v_accept jsonb; /* 833 */$r$;
+  v_a2 constant text := $a$  IF NOT public._insurance_enabled() THEN RETURN jsonb_build_object('ok', true, 'insurance_disabled', true); END IF;$a$;
+  v_r2 constant text := $r$  -- 833: the gate, before any insurance arithmetic. /* 833 */
+  v_accept := public._driver_accept_state(v_d);
+  IF (v_accept->>'ok') IS DISTINCT FROM 'true' THEN
+    RETURN jsonb_build_object('ok', false, 'code', v_accept->>'code', 'detail', v_accept);
+  END IF;
+  IF NOT public._insurance_enabled() THEN RETURN jsonb_build_object('ok', true, 'insurance_disabled', true); END IF;$r$;
+BEGIN
+  v_def := pg_get_functiondef(v_sig::regprocedure);
+  IF position('/* 833 */' in v_def) > 0 THEN RAISE NOTICE '833: driver_accept_batch already gated'; RETURN; END IF;
+  IF (length(v_def) - length(replace(v_def, v_a1, ''))) / length(v_a1) <> 1 THEN
+    RAISE EXCEPTION '833: driver_accept_batch declare anchor not found exactly once';
+  END IF;
+  IF (length(v_def) - length(replace(v_def, v_a2, ''))) / length(v_a2) <> 1 THEN
+    RAISE EXCEPTION '833: driver_accept_batch body anchor not found exactly once';
+  END IF;
+  v_def := replace(replace(v_def, v_a1, v_r1), v_a2, v_r2);
+  EXECUTE v_def;
+  v_def := pg_get_functiondef(v_sig::regprocedure);
+  IF position('_driver_accept_state(v_d)' in v_def) = 0 THEN
+    RAISE EXCEPTION '833: driver_accept_batch patch did not take';
+  END IF;
+END $p833c$;
+
+-- ── 5. driver_reserve_for_order (749) ──────────────────────────────────────
+DO $p833d$
+DECLARE
+  v_def text;
+  v_sig constant text := 'public.driver_reserve_for_order(uuid)';
+  v_a1 constant text := $a$v_code text; v_tries integer := 0;$a$;
+  v_r1 constant text := $r$v_code text; v_tries integer := 0; v_accept jsonb; /* 833 */$r$;
+  v_a2 constant text := $a$  IF NOT public._insurance_enabled() THEN
+    RETURN jsonb_build_object('ok', true, 'insurance_disabled', true);
+  END IF;$a$;
+  v_r2 constant text := $r$  -- 833: the gate, before the reservation is attempted. /* 833 */
+  v_accept := public._driver_accept_state(v_d);
+  IF (v_accept->>'ok') IS DISTINCT FROM 'true' THEN
+    RETURN jsonb_build_object('ok', false, 'code', v_accept->>'code', 'detail', v_accept);
+  END IF;
+  IF NOT public._insurance_enabled() THEN
+    RETURN jsonb_build_object('ok', true, 'insurance_disabled', true);
+  END IF;$r$;
+BEGIN
+  v_def := pg_get_functiondef(v_sig::regprocedure);
+  IF position('/* 833 */' in v_def) > 0 THEN RAISE NOTICE '833: driver_reserve_for_order already gated'; RETURN; END IF;
+  IF (length(v_def) - length(replace(v_def, v_a1, ''))) / length(v_a1) <> 1 THEN
+    RAISE EXCEPTION '833: driver_reserve_for_order declare anchor not found exactly once';
+  END IF;
+  IF (length(v_def) - length(replace(v_def, v_a2, ''))) / length(v_a2) <> 1 THEN
+    RAISE EXCEPTION '833: driver_reserve_for_order body anchor not found exactly once';
+  END IF;
+  v_def := replace(replace(v_def, v_a1, v_r1), v_a2, v_r2);
+  EXECUTE v_def;
+  v_def := pg_get_functiondef(v_sig::regprocedure);
+  IF position('_driver_accept_state(v_d)' in v_def) = 0 THEN
+    RAISE EXCEPTION '833: driver_reserve_for_order patch did not take';
+  END IF;
+END $p833d$;
+
+-- ── 6. postcheck: all four ask, and the trigger is still the backstop ──────
+DO $p833p$
+DECLARE
+  v_missing text := '';
+  v_sig text;
+BEGIN
+  FOREACH v_sig IN ARRAY ARRAY[
+    'public.accept_order(uuid,uuid)',
+    'public.accept_ride_request(uuid,uuid)',
+    'public.driver_accept_batch(uuid)',
+    'public.driver_reserve_for_order(uuid)'
+  ] LOOP
+    IF position('_driver_accept_state' in pg_get_functiondef(v_sig::regprocedure)) = 0 THEN
+      v_missing := v_missing || v_sig || '; ';
+    END IF;
+  END LOOP;
+  IF v_missing <> '' THEN
+    RAISE EXCEPTION '833 postcheck: these accept paths do not ask the gate: %', v_missing;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname IN ('aa_driver_lock_rides','aa_driver_lock_orders')) THEN
+    RAISE EXCEPTION '833 postcheck: the lock triggers are missing, so the gate has no backstop';
+  END IF;
+  RAISE NOTICE '833: four accept paths gated, lock triggers still present';
+END $p833p$;

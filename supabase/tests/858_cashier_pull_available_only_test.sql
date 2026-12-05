@@ -62,14 +62,14 @@ BEGIN
   END;
   ASSERT v_err = 'Not authorized', '858 F: another owner must not pull this shop, got ' || coalesce(v_err, 'no error');
 
-  -- Re-pinned by 861: the pull is now the four-argument function (the two-argument
+  -- Re-pinned by 865: the pull is now the four-argument function (the two-argument
   -- one is gone), and this test's behavioural assertions above still hold on it,
   -- because the defaults keep cashier_sync_pull(mer) working. The pin follows the
   -- body that is actually installed when the tests run.
   ASSERT md5((SELECT prosrc FROM pg_proc WHERE oid = to_regprocedure('public.cashier_sync_pull(uuid,timestamptz,timestamptz,bigint)')))
-         = '1e99517200946ab7cf74dfa06d72e27b', '858 G: body drifted from the pinned 861 body';
+         = '1e99517200946ab7cf74dfa06d72e27b', '858 G: body drifted from the pinned 865 body';
   ASSERT to_regprocedure('public.cashier_sync_pull(uuid,timestamptz)') IS NULL,
-    '858 G: the old two-argument pull is still there after 861';
+    '858 G: the old two-argument pull is still there after 865';
 END
 $$;
 

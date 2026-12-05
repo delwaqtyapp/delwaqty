@@ -350,7 +350,7 @@ jobs:
             supabase/tests/790_captain_onboarding_trust_test.sql
             supabase/tests/704_product_selling_units_test.sql
             supabase/tests/858_cashier_pull_available_only_test.sql
-            supabase/tests/861_incremental_pull_test.sql
+            supabase/tests/865_incremental_pull_test.sql
             supabase/tests/744_admin_appointment_grants_test.sql
             supabase/tests/757_products_pin_repin_test.sql
             supabase/tests/788_delivery_recipient_contact_test.sql

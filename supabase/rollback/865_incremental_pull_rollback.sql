@@ -1,7 +1,7 @@
--- 861 rollback: back to the 858 pull, without the cursor and without tombstones.
+-- 865 rollback: back to the 858 pull, without the cursor and without tombstones.
 --
 -- Restores the body 858 installs, byte for byte: md5 7a4d017ea0b277bd78b5d700a4310e70, length 1361.
--- Refuses while the 861 body is not the one it expects, so a rollback never runs
+-- Refuses while the 865 body is not the one it expects, so a rollback never runs
 -- against a function somebody else changed.
 --
 -- What is lost: the tombstone rows. A till that already received a tombstone keeps
@@ -22,10 +22,10 @@ BEGIN
     -- refuses its own completed work is a rollback nobody can re-run in an emergency.
     SELECT prosrc INTO v_src FROM pg_proc WHERE oid = to_regprocedure('public.cashier_sync_pull(uuid,timestamptz)');
     ASSERT v_src IS NOT NULL AND md5(v_src) = '7a4d017ea0b277bd78b5d700a4310e70' AND length(v_src) = 1361,
-      '861 rollback A0: neither the 861 body nor the pinned 858 body is installed';
+      '865 rollback A0: neither the 865 body nor the pinned 858 body is installed';
   ELSE
     ASSERT md5(v_src) = '1e99517200946ab7cf74dfa06d72e27b' AND length(v_src) = 5702,
-      '861 rollback A0: the pull is not the 861 body this rollback was written against';
+      '865 rollback A0: the pull is not the 865 body this rollback was written against';
   END IF;
 END
 $guard$;
@@ -80,9 +80,9 @@ DECLARE
 BEGIN
   SELECT prosrc INTO v_src FROM pg_proc WHERE oid = to_regprocedure('public.cashier_sync_pull(uuid,timestamptz)');
   ASSERT v_src IS NOT NULL AND md5(v_src) = '7a4d017ea0b277bd78b5d700a4310e70' AND length(v_src) = 1361,
-    '861 rollback post: cashier_sync_pull is not the 858 body';
-  ASSERT to_regclass('public.pos_product_tombstones') IS NULL, '861 rollback post: the tombstone table is still there';
+    '865 rollback post: cashier_sync_pull is not the 858 body';
+  ASSERT to_regclass('public.pos_product_tombstones') IS NULL, '865 rollback post: the tombstone table is still there';
   ASSERT NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'products_record_tombstone'),
-    '861 rollback post: the products delete trigger is still there';
+    '865 rollback post: the products delete trigger is still there';
 END
 $chk$;

@@ -1,4 +1,4 @@
--- 861: the till pulls only what changed, and a deletion reaches it.
+-- 865: the till pulls only what changed, and a deletion reaches it.
 --
 -- Until now cashier_sync_pull re-sent every product and EVERY customer on every
 -- poll, and a product the merchant deleted left no trace at all: a changed-since
@@ -29,7 +29,7 @@
 --
 -- Pre-image, pinned: cashier_sync_pull(uuid,timestamptz) md5 7a4d017ea0b277bd78b5d700a4310e70, length 1361 (the 858 body).
 -- Post-image: md5 1e99517200946ab7cf74dfa06d72e27b, length 5702.
--- No top-level BEGIN/COMMIT. Idempotent: a database already on the 861 body is left alone.
+-- No top-level BEGIN/COMMIT. Idempotent: a database already on the 865 body is left alone.
 --
 -- NO customer cursor, and therefore NO customer touch trigger: the pull returns the
 -- whole customer list on every poll. The first design sent only customers changed
@@ -45,14 +45,14 @@ DECLARE
 BEGIN
   SELECT prosrc INTO v_src FROM pg_proc WHERE oid = to_regprocedure('public.cashier_sync_pull(uuid,timestamptz)');
   IF v_src IS NULL THEN
-    -- Re-running over a database already on 861: the two-argument pull is gone.
+    -- Re-running over a database already on 865: the two-argument pull is gone.
     SELECT prosrc INTO v_src FROM pg_proc WHERE oid = to_regprocedure('public.cashier_sync_pull(uuid,timestamptz,timestamptz,bigint)');
   END IF;
   ASSERT v_src IS NOT NULL,
-    '861 A0: cashier_sync_pull is missing';
+    '865 A0: cashier_sync_pull is missing';
   ASSERT (md5(v_src) = '7a4d017ea0b277bd78b5d700a4310e70' AND length(v_src) = 1361)
       OR (md5(v_src) = '685f0dae0c3ba57b2820ea7511f8818f' AND length(v_src) = 5156),
-    '861 A0: cashier_sync_pull is not the body this migration was written against (858 expected) - apply 858 first';
+    '865 A0: cashier_sync_pull is not the body this migration was written against (858 expected) - apply 858 first';
 END
 $guard$;
 
@@ -66,7 +66,7 @@ CREATE TABLE IF NOT EXISTS public.pos_product_tombstones (
 );
 
 COMMENT ON TABLE public.pos_product_tombstones IS
-  '861: products that were hard-deleted, so a changed-since pull can report the deletion. Never purged inside the 30-day cursor window; only the cashier_sync_pull function reads it.';
+  '865: products that were hard-deleted, so a changed-since pull can report the deletion. Never purged inside the 30-day cursor window; only the cashier_sync_pull function reads it.';
 
 ALTER TABLE public.pos_product_tombstones ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE public.pos_product_tombstones FROM PUBLIC, anon, authenticated;
@@ -236,11 +236,11 @@ DECLARE
 BEGIN
   SELECT prosrc INTO v_src FROM pg_proc WHERE oid = to_regprocedure('public.cashier_sync_pull(uuid,timestamptz,timestamptz,bigint)');
   ASSERT v_src IS NOT NULL AND md5(v_src) = '1e99517200946ab7cf74dfa06d72e27b' AND length(v_src) = 5702,
-    '861 post: cashier_sync_pull body';
+    '865 post: cashier_sync_pull body';
   SELECT pg_get_triggerdef(t.oid) INTO v_def FROM pg_trigger t
    WHERE t.tgrelid = 'public.products'::regclass AND t.tgname = 'products_record_tombstone';
-  ASSERT v_def IS NOT NULL, '861 post: the products delete trigger is missing';
+  ASSERT v_def IS NOT NULL, '865 post: the products delete trigger is missing';
   ASSERT to_regprocedure('public.cashier_sync_pull(uuid,timestamptz)') IS NULL,
-    '861 post: the old two-argument pull is still there';
+    '865 post: the old two-argument pull is still there';
 END
 $chk$;

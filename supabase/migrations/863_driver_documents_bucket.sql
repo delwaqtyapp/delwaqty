@@ -1,5 +1,9 @@
 -- 863: the driver-documents bucket, in the repo at last.
 --
+-- Buckets on prod were made in the dashboard, which is why a fresh install had
+-- none; from here a bucket exists because a migration creates it, or it does not
+-- exist. 866 is the same sentence about the identity-documents bucket.
+--
 -- Every driver document flow in the app uploads to the storage bucket
 -- `driver-documents` (lib/features/driver/presentation/pages/document_management_page.dart,
 -- driver_onboarding_page.dart, lib/features/admin/presentation/pages/admin_drivers_page.dart),

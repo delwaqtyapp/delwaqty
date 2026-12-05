@@ -22,6 +22,12 @@ BEGIN;
 DO $t$
 DECLARE
   v_residue constant text[] := ARRAY['geography_columns','geometry_columns','spatial_ref_sys'];
+  -- Installed by supabase/tests/vendor/supabase_test_helpers_0_0_6.sql, after the
+  -- database starts, so they do not exist when 864 applies and its sweep cannot
+  -- have touched them. Test-harness objects: no app code reads them, and they
+  -- exist only in a test database. Named, not pattern-matched - a real relation
+  -- must not be able to hide behind them.
+  v_harness constant text[] := ARRAY['tap_funky','pg_all_foreign_keys'];
   r record;
   v_bad text;
   v_role text;
@@ -39,6 +45,7 @@ BEGIN
    WHERE n.nspname = 'public'
      AND c.relkind IN ('r','v','m','f','p')
      AND NOT (c.relname = ANY (v_residue))
+     AND NOT (c.relname = ANY (v_harness))
      AND (has_table_privilege('anon', c.oid, 'INSERT')
           OR has_table_privilege('anon', c.oid, 'UPDATE')
           OR has_table_privilege('anon', c.oid, 'DELETE')

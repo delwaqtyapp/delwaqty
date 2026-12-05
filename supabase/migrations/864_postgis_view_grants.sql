@@ -34,9 +34,11 @@
 -- of this file did, twice, in CI, each time behind a guard that correctly
 -- reported an ACL nothing had touched.
 --
--- NOTICES DO NOT REACH THIS LOG. supabase db start prints the failing statement
--- and nothing else: 667 and 609 raise notices on every apply and not one line
--- appears in the run log. Do not add a RAISE NOTICE here and believe it is a
+-- NOTICES DO NOT REACH THIS LOG, WITH OR WITHOUT --debug. supabase db start
+-- prints the failing statement and nothing else: 667 and 609 raise notices on
+-- every apply, ci.yml passes --debug, and not one line of theirs appears in the
+-- run log. Do not turn the flag off as noise on the strength of this file, and
+-- do not add a notice here and believe it is a check. Do not add a RAISE NOTICE here and believe it is a
 -- check. This file snapshots what it touched into public._864_grants_audit, and
 -- the "Record grant audit" step in ci.yml prints that table into the job
 -- summary, where a person can read it after a run.
@@ -164,6 +166,12 @@ DECLARE
   -- appearing and the residue shrinks to nothing. Nothing here needs editing for
   -- that; the guard only asks that a grant which is present is also inert.
   v_residue constant text[] := ARRAY['geography_columns','geometry_columns','spatial_ref_sys'];
+  -- Installed by supabase/tests/vendor/supabase_test_helpers_0_0_6.sql, which runs
+  -- after the database starts, so they do not exist when this file applies and the
+  -- sweep cannot have touched them. They are harness objects: no app code reads
+  -- them and they exist only in a test database. Named rather than pattern-matched,
+  -- so no real relation can hide behind them.
+  v_harness constant text[] := ARRAY['tap_funky','pg_all_foreign_keys'];
   r record;
   v_bad text;
   v_role text;
@@ -190,7 +198,7 @@ BEGIN
        OR has_table_privilege('anon', r.rel, 'UPDATE')
        OR has_table_privilege('anon', r.rel, 'DELETE')
        OR v_trunc THEN
-      IF r.can_act THEN
+      IF r.can_act AND NOT (r.relname = ANY (v_harness)) THEN
         v_bad := coalesce(v_bad || ', ', '') || r.rel;
       ELSIF NOT (r.relname = ANY (v_residue)) THEN
         RAISE EXCEPTION '864: % holds a write-class grant for anon that this apply cannot revoke (owner %). Either add it to v_residue with the proof that the grant is inert, or get the owner to revoke it.', r.rel, r.owner;

@@ -182,24 +182,30 @@ jobs:
         run: supabase db start --debug
       - name: Record grant audit
         # 864 records every write-class grant it could not revoke, and the owner
-        # that puts it out of reach, in public._864_grants_audit. This step is
-        # where a person reads that after a run. It runs even when the apply
-        # failed, so a red run still says what the last apply managed.
+        # that puts it out of reach, in public._864_grants_audit. This step puts
+        # those rows in the job log AND in the summary: the summary is what a
+        # person reads, the log is what survives when the summary is not rendered.
+        # It runs even when the apply failed, so a red run still says what the
+        # last apply managed.
         if: always()
         run: |
           set -euo pipefail
           uri="postgresql://postgres:postgres@localhost:54322/postgres"
-          {
-            echo "### 864 grant audit"
-            echo ""
-            if [ -n "$(psql "$uri" -At -c "select to_regclass('public._864_grants_audit')" 2>/dev/null)" ]; then
+          if [ -n "$(psql "$uri" -At -c "select to_regclass('public._864_grants_audit')" 2>/dev/null)" ]; then
+            psql "$uri" -At -F ' | ' -c "select outcome, rel, grantee, privilege, owner from public._864_grants_audit order by outcome, rel, grantee, privilege" > /tmp/864-audit.txt
+            echo "864 grant audit (outcome | rel | grantee | privilege | owner):"
+            cat /tmp/864-audit.txt
+            {
+              echo "### 864 grant audit"
+              echo ""
               echo '```'
-              psql "$uri" -At -F ' | ' -c "select outcome, rel, grantee, privilege, owner from public._864_grants_audit order by outcome, rel, grantee, privilege"
+              cat /tmp/864-audit.txt
               echo '```'
-            else
-              echo "- audit table absent: 864 did not reach its snapshot step (the database may not have started)"
-            fi
-          } >> "$GITHUB_STEP_SUMMARY"
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "864 grant audit: audit table absent, 864 did not reach its snapshot step (the database may not have started)"
+            echo "- 864 grant audit: audit table absent; 864 did not reach its snapshot step" >> "$GITHUB_STEP_SUMMARY"
+          fi
       - name: Install pgTAP and test helpers
         run: >-
           psql "postgresql://postgres:postgres@localhost:54322/postgres"

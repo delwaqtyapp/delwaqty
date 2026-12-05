@@ -1892,7 +1892,7 @@ ALTER TABLE public.driver_obligations
 -- The one settle primitive every path uses, and therefore the one place that
 -- can guarantee the commission is charged once.
 --
--- Why here and not in the callers (owner ruling 2026-12-05, fourth round): the
+-- Why here and not in the callers (owner ruling 2026-12-05): the
 -- charge used to hang on captain_confirm_remittance_qr, which needs a merchant
 -- remittance token, and the driver app has no scanner - a real handover is the
 -- captain's "سلّمت الكاش للمحل" and the shop's "استلمت", both confirm_handoff
@@ -1987,7 +1987,7 @@ BEGIN
   -- double-deduct.
   v_mr := public._resolve_commission_rate('merchant', p_merchant, public._merchant_region(p_merchant));
   v_mc := round(p_goods_total * v_mr / 100, 2);
-  -- 749 (owner ruling 2026-12-05, fourth round): the merchant wallet may go
+  -- 749 (owner ruling 2026-12-05): the merchant wallet may go
   -- negative rather than block a settlement the shop itself confirmed - a
   -- captain stuck holding a debt for a shop that did confirm is the failure
   -- this whole block exists to end, and a negative balance is recoverable.
@@ -4611,7 +4611,7 @@ BEGIN
   RAISE NOTICE '749 postcheck: OK — settlement fix applied (ADR-170)';
 END $post$;
 
--- ── Owner decision (round 3): ONE commission charge per order ──────────────
+-- ── Owner ruling 2026-12-05 12:19:44 and 14:52:10: ONE commission charge ────
 -- The captain is charged commission once, in his prepaid commission wallet at
 -- the QR scan. driver_earnings must not deduct it again: before this, a cash
 -- order deducted 7% of the delivery fee from the withdrawable balance AND
@@ -4621,8 +4621,10 @@ END $post$;
 -- Consequence for the open owner decision: when the base settles, only the
 -- wallet debit moves, because the earnings side no longer carries a rate.
 --
--- The rule, corrected (owner ruling 2026-12-05, third round): the earnings row
--- is GROSS only where a remittance scan will actually carry the debit, and NET
+-- The rule, corrected by the ruling of the owner, 2026-12-05 12:19:44 and
+-- 14:52:10 (commission is taken on the captain's earning, deducted per delivery
+-- at QR withdrawal): the earnings row is GROSS only where a remittance scan will
+-- actually carry the debit, and NET
 -- everywhere else. That predicate is v_is_cash AND v_goods > 0, not v_is_cash
 -- alone: the scan needs a merchant token, and a token needs open 'goods'
 -- obligations (749:1919, 749:1968), so it exists only for a cash order with a

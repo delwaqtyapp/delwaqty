@@ -324,6 +324,13 @@ jobs:
           -f supabase/tests/681_chat_support_reopen_guard_test.sql
           -f supabase/tests/704_product_selling_units_test.sql
           -f supabase/tests/744_admin_appointment_grants_test.sql
+          -f supabase/tests/settlement_system_regression.sql
+          -f supabase/tests/checkout_create_order_regression.sql
+          -f supabase/tests/415_coupon_wallet_guard_test.sql
+          -f supabase/tests/395_platform_credit_test.sql
+          -f supabase/tests/390_checkout_transitions_test.sql
+          -f supabase/tests/393_cancel_suspension_config_test.sql
+          -f supabase/tests/398_working_hours_overnight_test.sql
           -f supabase/tests/757_products_pin_repin_test.sql 2>&1 | tee "$RUNNER_TEMP/pgtap.log"
         shell: bash
       - name: Fail on any pgTAP "not ok"

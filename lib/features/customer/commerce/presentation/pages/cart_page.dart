@@ -82,10 +82,7 @@ class CartPage extends ConsumerWidget {
                   await ref.read(cartProvider.notifier).clear();
                 }
               },
-              child: Text(
-                l10n.clearCart,
-                style: AppTextStyles.labelLarge,
-              ),
+              child: Text(l10n.clearCart, style: AppTextStyles.labelLarge),
             ),
           const Padding(
             padding: EdgeInsetsDirectional.only(end: 12),
@@ -406,10 +403,7 @@ class _StoreSectionHeader extends ConsumerWidget {
     final colorScheme = context.colorScheme;
     final isLight = colorScheme.brightness == Brightness.light;
     return Padding(
-      padding: const EdgeInsets.only(
-        bottom: AppSpacing.sm,
-        top: AppSpacing.xs,
-      ),
+      padding: const EdgeInsets.only(bottom: AppSpacing.sm, top: AppSpacing.xs),
       child: Row(
         children: [
           Container(
@@ -470,10 +464,7 @@ class _StoreSubtotalRow extends StatelessWidget {
     final l10n = AppLocalizations.of(context);
     final colorScheme = context.colorScheme;
     return Padding(
-      padding: const EdgeInsets.only(
-        bottom: AppSpacing.md,
-        top: AppSpacing.d0,
-      ),
+      padding: const EdgeInsets.only(bottom: AppSpacing.md, top: AppSpacing.d0),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
@@ -568,9 +559,7 @@ class _CartItemCard extends ConsumerWidget {
                   tooltip: AppLocalizations.of(context).decrease,
                   onPressed: () async {
                     if (item.quantity <= 1) {
-                      await ref
-                          .read(cartProvider.notifier)
-                          .removeItem(item.id);
+                      await ref.read(cartProvider.notifier).removeItem(item.id);
                     } else {
                       await ref
                           .read(cartProvider.notifier)
@@ -683,17 +672,14 @@ class _SummaryRow extends StatelessWidget {
         children: [
           Text(
             label,
-            style: (isBold
-                    ? AppTextStyles.titleMedium
-                    : AppTextStyles.bodyMedium)
-                .copyWith(color: colorScheme.onSurface),
+            style:
+                (isBold ? AppTextStyles.titleMedium : AppTextStyles.bodyMedium)
+                    .copyWith(color: colorScheme.onSurface),
           ),
           Text(
             value,
             style: (isBold ? AppTextStyles.price : AppTextStyles.bodyMedium)
-                .copyWith(
-                  color: color ?? colorScheme.onSurface,
-                ),
+                .copyWith(color: color ?? colorScheme.onSurface),
           ),
         ],
       ),

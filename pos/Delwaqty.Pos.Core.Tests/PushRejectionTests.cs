@@ -131,6 +131,30 @@ namespace Delwaqty.Pos.Core.Tests
         }
 
         [Fact]
+        public void A_Refused_Op_Can_Never_Be_Deleted_By_Any_Cleanup()
+        {
+            using (var store = new OutboxStore(_path))
+            {
+                var op = OutboxPayloads.SaleVoid("sale-1", "سبب");
+                store.Enqueue(op);
+                store.MarkRejected(op.OpId, PushRejection.SaleHasReturns, DateTimeOffset.UtcNow);
+            }
+            // Whatever a future tidy-up looks like, this is the statement it would
+            // run, and the data layer refuses it: a refused op is the only record
+            // that the shop tried to cancel a sale and could not.
+            using (var db = new Microsoft.Data.Sqlite.SqliteConnection("Data Source=" + _path))
+            {
+                db.Open();
+                using (var cmd = db.CreateCommand())
+                {
+                    cmd.CommandText = "DELETE FROM outbox WHERE rejected_at IS NOT NULL;";
+                    var error = Assert.ThrowsAny<Microsoft.Data.Sqlite.SqliteException>(() => cmd.ExecuteNonQuery());
+                    Assert.Contains("never deleted", error.Message);
+                }
+            }
+        }
+
+        [Fact]
         public void An_Older_Install_Gains_The_Rejected_Columns()
         {
             // An install created before 856: the outbox table without the columns.

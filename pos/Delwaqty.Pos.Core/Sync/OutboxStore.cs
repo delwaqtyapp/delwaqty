@@ -79,6 +79,27 @@ namespace Delwaqty.Pos.Core.Sync
                 cmd.ExecuteNonQuery();
             }
             EnsureRejectedColumns();
+            EnsureRejectedGuard();
+        }
+
+        /// <summary>
+        /// A refused op is never deleted, by this code or by any tidy-up written
+        /// later (856). It is the only record that the shop tried to cancel a sale
+        /// and the server would not let it, so it is exactly the row a "keep the
+        /// last N ops" cleanup would remove first. SQLite enforces that here, at
+        /// the data layer, where such a cleanup would have to go through.
+        /// </summary>
+        private void EnsureRejectedGuard()
+        {
+            using (var cmd = Cmd())
+            {
+                cmd.CommandText =
+                    "CREATE TRIGGER IF NOT EXISTS outbox_keep_rejected BEFORE DELETE ON outbox" +
+                    " WHEN OLD.rejected_at IS NOT NULL BEGIN" +
+                    " SELECT RAISE(ABORT, 'a refused op is never deleted: it is the only record that the shop tried and could not');" +
+                    " END;";
+                cmd.ExecuteNonQuery();
+            }
         }
 
         /// <summary>

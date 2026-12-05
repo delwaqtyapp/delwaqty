@@ -827,7 +827,14 @@ namespace Delwaqty.Pos.Wpf
                 "مبيعات: " + result.SalesTotal.ToString("0.##") + " (" + result.SaleCount + " فاتورة)\n" +
                 "متوقع: " + result.ExpectedCash.ToString("0.##") + "  فعلي: " + closing.ToString("0.##") +
                 "  فرق: " + (result.Difference ?? 0).ToString("0.##") + "\n" +
-                "سيُقفل على الخادم عند الاتصال.";
+                "سيُقفل على الخادم عند الاتصال." +
+                // 856: the end of the day is where the owner reads what happened, so a
+                // write the server refused for good is counted here too, not only in a
+                // badge nobody opens.
+                (_localDb.Outbox.RejectedCount() > 0
+                    ? "\n" + _localDb.Outbox.RejectedCount() +
+                      " عملية رفضها الخادم ولم تُعَد المحاولة — راجع تفاصيل المزامنة."
+                    : "");
             _currentShiftId = null;
             _serverShiftId = null;
             _currentFloat = 0;

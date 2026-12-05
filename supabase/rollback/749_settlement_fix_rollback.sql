@@ -59,6 +59,21 @@
 -- keep their owed_to/due_at/settled_via.
 
 -- ============================================================
+-- Section 0 — unschedule the 749 cron job
+-- ============================================================
+-- The sweep function is dropped in section 3. A cron entry left behind points
+-- at a function that no longer exists and errors every ten minutes forever,
+-- which is exactly the noise that hides the next real failure.
+DO $cron$
+BEGIN
+  IF to_regproc('cron.unschedule') IS NOT NULL
+     AND EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'driver-wallet-notify-sweep') THEN
+    PERFORM cron.unschedule('driver-wallet-notify-sweep');
+  END IF;
+END
+$cron$;
+
+-- ============================================================
 -- Section 1 — drop the 749 columns (before their tables)
 -- ============================================================
 
@@ -80,6 +95,10 @@ ALTER TABLE public.merchant_commission_accounts DROP COLUMN IF EXISTS grace_hour
 -- DROP TABLE in section 2 and need no explicit drop.
 DROP TRIGGER IF EXISTS aa_driver_lock_rides ON public.rides;
 DROP TRIGGER IF EXISTS aa_driver_lock_orders ON public.orders;
+-- The insurance reservation trigger sits on orders too. Left behind, every
+-- assignment of a captain to a non-batch cash order fails on a dropped
+-- function: the emergency path would break the exact flow it exists for.
+DROP TRIGGER IF EXISTS ab_order_driver_insurance_reserve ON public.orders;
 -- settled_via = 'stop_remittance' / 'stop_remittance_cash' are VALUES on
 -- settled rows, not objects: nothing to drop, no data migration (see header).
 
@@ -111,6 +130,7 @@ DROP TABLE IF EXISTS public.driver_commission_ledger;
 DROP TABLE IF EXISTS public.driver_wallet_limits;
 DROP TABLE IF EXISTS public.driver_wallet_settings;
 DROP TABLE IF EXISTS public.driver_commission_accounts;
+DROP TABLE IF EXISTS public.merchant_cash_payout_requests;
 DROP TABLE IF EXISTS public.merchant_cash_ledger;
 DROP TABLE IF EXISTS public.merchant_cash_balances;
 
@@ -127,6 +147,9 @@ DECLARE
   r record;
   v_names constant text[] := ARRAY[
     -- QR remittance (§4c) + stop remittance (§4n)
+    '_trg_order_driver_insurance_reserve',
+    'merchant_request_cash_payout',
+    'owner_review_merchant_cash_payout',
     'merchant_create_remittance_token',
     'captain_confirm_remittance_qr',
     'merchant_stop_remittance',
@@ -783,7 +806,10 @@ BEGIN
     FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
    WHERE n.nspname = 'public'
      AND p.proname IN (
-      'merchant_create_remittance_token', 'captain_confirm_remittance_qr',
+      '_trg_order_driver_insurance_reserve',
+    'merchant_request_cash_payout',
+    'owner_review_merchant_cash_payout',
+    'merchant_create_remittance_token', 'captain_confirm_remittance_qr',
       'merchant_stop_remittance', '_dwallet_limits', '_driver_lock_state',
       '_dwallet_post', 'driver_request_commission_topup',
       'admin_review_driver_commission_topup', 'driver_accepting_orders',

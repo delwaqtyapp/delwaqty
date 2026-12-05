@@ -1,7 +1,7 @@
--- 805 rollback: put admin_review_withdrawal back to its post-749 body and drop
--- the resolver 805 added.
+-- 887 rollback: put admin_review_withdrawal back to its post-749 body and drop
+-- the resolver 887 added.
 --
--- 805 changed two things: it added public._withdrawal_request_region(uuid) and
+-- 887 changed two things: it added public._withdrawal_request_region(uuid) and
 -- it replaced the one-argument permission gate inside admin_review_withdrawal
 -- with a region-scoped one. Reverting means restoring the exact post-749 body
 -- (md5(prosrc) e675e70647a8983c240ec74416ea9c14) and dropping the helper.

@@ -18,7 +18,7 @@ DO $rollback$
 DECLARE
   v_oid oid := 'public.get_active_receiving_accounts()'::regprocedure;
   v_src text;
-  c_759_md5 constant text := '5d61f6c294c3995916e03d81a2f93fdd';
+  c_759_md5 constant text := 'a6eea8be7a9e1324db140a1733d7c539';
   c_pre_md5 constant text := 'cce7433ae7167730db4d3d33e4bd4034';
   v_old text := $fn$CREATE OR REPLACE FUNCTION public.get_active_receiving_accounts()
  RETURNS jsonb

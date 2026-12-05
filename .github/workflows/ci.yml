@@ -356,6 +356,7 @@ jobs:
             supabase/tests/788_delivery_recipient_contact_test.sql
             supabase/tests/789_nearby_merchants_test.sql
             supabase/tests/794_receiver_resolver_role_gate_test.sql
+            supabase/tests/813_admin_order_recovery_test.sql
             supabase/tests/798_audit_tail_test.sql
             supabase/tests/796_cashier_create_shop_test.sql
             supabase/tests/797_users_insert_guard_test.sql

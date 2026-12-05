@@ -293,8 +293,8 @@ jobs:
             "supabase/tests/441_login_identifier_no_email_test.sql|BEHAVIOUR|security reviewer|phone resolution returns empty"
             "supabase/tests/campaign_region_admin_rpcs_regression.sql|BEHAVIOUR|security reviewer|admin RPC returns FORBIDDEN for the fixture admin"
             "supabase/tests/driver_lifecycle_regression.sql|BEHAVIOUR|security reviewer|legacy writer still accessible to the driver role"
-            "supabase/tests/booking_commission_regression.sql|BEHAVIOUR|bookings (unassigned)|booking transition pending to inProgress is INVALID_TRANSITION"
-            "supabase/tests/service_booking_lockdown_regression.sql|BEHAVIOUR|bookings (unassigned)|provider completion pending to completed is INVALID_TRANSITION"
+            "supabase/tests/booking_commission_regression.sql|BEHAVIOUR|money chain|booking transition pending to inProgress is INVALID_TRANSITION: commission subject, so the money chain owns it"
+            "supabase/tests/service_booking_lockdown_regression.sql|BEHAVIOUR|merchant team|provider completion pending to completed is INVALID_TRANSITION: the services vertical sits on the provider side of the merchant app"
           )
           if [ "${#quarantine[@]}" -ne "$QUARANTINE_CEILING" ]; then
             echo "::error::the quarantine has ${#quarantine[@]} lines but QUARANTINE_CEILING is $QUARANTINE_CEILING. Delete a fixed file's line and lower the ceiling in the same commit; raising it needs the repo owner's word in the PR body."

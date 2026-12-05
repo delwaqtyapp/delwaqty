@@ -12,6 +12,15 @@
 
 BEGIN;
 
+-- Re-runnable on purpose. The harness applies this seed once for the 449 suite
+-- and again for 451, so a second apply has to be a no-op instead of a
+-- duplicate-key error on users_email_partial_key. The guard is the zz449 table
+-- itself: if it is here, the fixtures it points at are here.
+select (to_regclass('public.zz449') is not null) as seeded \gset
+\if :seeded
+\echo '449 seed: already applied, nothing to do'
+\else
+
 -- Permanent (not TEMP) so the seed, the battery and the suite can run in
 -- separate psql sessions on the same disposable DB. Harness drops the DB.
 create table public.zz449(
@@ -88,5 +97,20 @@ insert into public.merchant_staff(merchant_id, user_id, username, full_name, rol
   ((select shop from zz449), (select cashier from zz449), 'zz449cashier', 'Cashier', 'cashier', (select branch1 from zz449), true, false);
 insert into public.merchant_staff_settings(merchant_id, settings) values
   ((select shop from zz449), '{"cashier_custom_lines": true}'::jsonb);
+
+\endif
+
+-- The re-runnability check. These hold after one apply and after any number of
+-- them, so a second apply that half-did something fails here, at the seed,
+-- instead of surfacing as a mystery inside whichever suite ran next.
+DO $$
+BEGIN
+  ASSERT (SELECT count(*) FROM public.zz449) = 1,
+    '449 seed: zz449 must hold exactly one row, however many times the seed ran';
+  ASSERT (SELECT count(*) FROM public.users WHERE email LIKE 'zz449.%@example.invalid') = 6,
+    '449 seed: expected six seeded users';
+  ASSERT (SELECT count(*) FROM public.merchants WHERE name LIKE 'zz449-%') = 2,
+    '449 seed: expected two seeded merchants';
+END $$;
 
 COMMIT;

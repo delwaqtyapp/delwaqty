@@ -31,8 +31,10 @@ BEGIN
   -- columns (the 22nd is busy_until): 22 -> 23.
   ASSERT (SELECT count(*) FROM information_schema.columns
           WHERE table_schema='public' AND table_name='merchants_public') = 23;
+    -- 704: products_public gained base_unit_kind, min_money_amount and
+    -- selling_units (flexible selling units): 16 -> 19.
   ASSERT (SELECT count(*) FROM information_schema.columns
-          WHERE table_schema='public' AND table_name='products_public') = 16;
+          WHERE table_schema='public' AND table_name='products_public') = 19;
   ASSERT (SELECT c.reloptions::text FROM pg_class c
           WHERE c.oid='public.merchants_public'::regclass) LIKE '%security_barrier=true%';
   ASSERT (SELECT c.reloptions::text FROM pg_class c

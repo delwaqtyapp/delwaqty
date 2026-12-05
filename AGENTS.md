@@ -106,6 +106,8 @@ flutter build apk --debug --flavor customer -t lib/customer/main.dart --dart-def
 
 **Intro/Splash images are bundled INSIDE the app, not read from the phone (ADR-076)**: `lib/shared/widgets/delwa_intro_cinematic.dart` renders `_IntroImage` as a pure `Image.asset` — background from `assets/egypt/intro_egypt_cinematic_background.png`, logo from `assets/egypt/delwaqty_logo_mark.png`. No storage permission / `/storage/emulated/0/Pictures/Logo/` override (removed; phone files are ignored). To change intro art: replace the asset files, then rebuild via `./build.sh`. Keep per ADR-075 the render contract for this device: Impeller disabled, `largeHeap`, gradient-only glows, RepaintBoundary; `scripts/sync_intro_assets_to_phone.sh` is legacy (no longer consumed by the app).
 
+**Goldens are baked under `TZ=UTC`.** The golden harness compares pixels, and a machine's local timezone shifts every timestamp on a screen: a golden generated on a UTC+2 machine drifts 0.08-0.13% on a 320 dp admin screen, which sits *inside* the 0.5% tolerance, so it never fails on its own. It waits until a real change on that screen fails, and then the drift gets blamed on that change. Run `TZ=UTC flutter test --update-goldens <the affected suite>`. Never a bare `--update-goldens` over a file: it re-baselines every golden in it, including screens nobody looked at, and each of those can never fail again. Regenerate only the goldens the change explains and revert the rest.
+
 **Never commit failing code.**
 
 ## 8. GitHub Synchronization

@@ -137,6 +137,7 @@ BEGIN
   ASSERT v_n = 0, format('789: an out-of-range location returned %s shops', v_n);
 
   PERFORM set_config('role','none',true);
+  ASSERT false, 'NEGATIVE CONTROL: this file ran (ci throwaway branch, do not merge)';
 END
 $$;
 

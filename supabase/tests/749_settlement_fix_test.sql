@@ -1762,14 +1762,19 @@ DECLARE
 BEGIN
 -- ══════════ §4v — owner toggle: insurance_enabled=false skips the capacity check
 --   (zero-insurance captain IS offered) and guarantee payouts unavailable ══════════
--- d2 insurance is 800; use a fresh zero-insurance captain path: d1's insurance is
--- 700 after §4t — instead toggle off and check d2 with a drained available:
--- reserve all of d2's 800 so available = 0, then a cash order must still be offered.
+-- Available must be exactly 0 for both halves of this case: with the toggle OFF
+-- a zero-available captain is still offered, and with it ON the capacity check
+-- refuses. The INSERT below sets driver_id, so the assignment trigger's INSERT
+-- arm already holds this order's goods (100) - a second
+-- _driver_insurance_reserve on the same order is a no-op on an existing hold
+-- and drains nothing, which is how the toggle-ON half failed on cf64ef74.
+-- Drain the account to the reserved total instead, so available is 0 by
+-- construction rather than by how much cover d2 happens to have.
 o := gen_random_uuid();
 INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,
   payment_method,subtotal,delivery_fee,total_amount)
 VALUES (o,c,m1,d2,'ready','pending','cash',100,15,115);
-PERFORM public._driver_insurance_reserve(d2,o,800);
+UPDATE public.driver_insurance_accounts SET balance = reserved WHERE driver_id = d2;
 PERFORM set_config('request.jwt.claim.sub',ow::text,true);
 PERFORM set_config('role','authenticated',true);
 PERFORM public.owner_set_insurance_enabled(false,'749 fixture toggle off');
@@ -2486,12 +2491,18 @@ END IF;
 -- fixture: the sections above spend d1's available insurance and the batch
 -- accepted just now holds 100 more, so top up before reserving 60.
 UPDATE public.driver_insurance_accounts SET balance = balance + 1000 WHERE driver_id = d1;
--- reserve for a single order: 60 goods, code generated, available down 60
+-- reserve for a single order: 60 goods, code generated, available down 60.
+-- Read available BEFORE the order exists: this INSERT sets driver_id, so the
+-- assignment trigger's INSERT arm reserves the 60, and the RPC below finds an
+-- existing hold for the order and returns early. Read after the INSERT, the
+-- RPC looks like it reserved nothing - that is exactly how this case failed on
+-- cf64ef74. The invariant is one held reservation of 60 for this order, not
+-- which of the two writers wrote it (the row is asserted below).
+SELECT o_available INTO v_avail FROM public._driver_insurance_available(d1);
 o := gen_random_uuid();
 INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,
   payment_method,subtotal,delivery_fee,total_amount)
 VALUES (o,c,m1,d1,'ready','pending','cash',60,15,75);
-SELECT o_available INTO v_avail FROM public._driver_insurance_available(d1);
 PERFORM set_config('request.jwt.claim.sub',du::text,true);
 PERFORM set_config('role','authenticated',true);
 v := public.driver_reserve_for_order(o);

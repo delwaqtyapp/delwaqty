@@ -16,7 +16,10 @@ T _$identity<T>(T value) => value;
 /// @nodoc
 mixin _$Merchant {
 
- String get id; String get name;@JsonKey(unknownEnumValue: MerchantType.other) MerchantType get type; double get latitude; double get longitude; String? get address; String? get city; double get rating; int get ratingCount; String? get imageUrl; String? get description; bool get isOpenNow; bool get isVerified; bool get isFeatured; bool get deliveryAvailable; bool get pickupAvailable;@JsonKey(unknownEnumValue: FulfillmentType.delivery) FulfillmentType get fulfillmentType; int? get estimatedDeliveryMinutes; double? get deliveryFee; double? get minimumOrder; List<String> get tags; DateTime get createdAt; DateTime? get updatedAt;
+ String get id; String get name;@JsonKey(unknownEnumValue: MerchantType.other) MerchantType get type; double get latitude; double get longitude; String? get address; String? get city; double get rating; int get ratingCount; String? get imageUrl; String? get description; bool get isOpenNow; bool get isVerified; bool get isFeatured; bool get deliveryAvailable; bool get pickupAvailable;@JsonKey(unknownEnumValue: FulfillmentType.delivery) FulfillmentType get fulfillmentType; int? get estimatedDeliveryMinutes; double? get deliveryFee; double? get minimumOrder;/// Shop-wide discount percent (P5; data migration TBD): null means the
+/// shop has no discount. Read from merchants_public.discount_percent
+/// once the migration lands; payloads without the column decode as null.
+ double? get discountPercent; List<String> get tags; DateTime get createdAt; DateTime? get updatedAt;
 /// Create a copy of Merchant
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -30,20 +33,20 @@ $MerchantCopyWith<Merchant> get copyWith => _$MerchantCopyWithImpl<Merchant>(thi
 @override
 bool operator ==(Object other) {
   final _this = this as Merchant;
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is Merchant&&(identical(other.id, _this.id) || other.id == _this.id)&&(identical(other.name, _this.name) || other.name == _this.name)&&(identical(other.type, _this.type) || other.type == _this.type)&&(identical(other.latitude, _this.latitude) || other.latitude == _this.latitude)&&(identical(other.longitude, _this.longitude) || other.longitude == _this.longitude)&&(identical(other.address, _this.address) || other.address == _this.address)&&(identical(other.city, _this.city) || other.city == _this.city)&&(identical(other.rating, _this.rating) || other.rating == _this.rating)&&(identical(other.ratingCount, _this.ratingCount) || other.ratingCount == _this.ratingCount)&&(identical(other.imageUrl, _this.imageUrl) || other.imageUrl == _this.imageUrl)&&(identical(other.description, _this.description) || other.description == _this.description)&&(identical(other.isOpenNow, _this.isOpenNow) || other.isOpenNow == _this.isOpenNow)&&(identical(other.isVerified, _this.isVerified) || other.isVerified == _this.isVerified)&&(identical(other.isFeatured, _this.isFeatured) || other.isFeatured == _this.isFeatured)&&(identical(other.deliveryAvailable, _this.deliveryAvailable) || other.deliveryAvailable == _this.deliveryAvailable)&&(identical(other.pickupAvailable, _this.pickupAvailable) || other.pickupAvailable == _this.pickupAvailable)&&(identical(other.fulfillmentType, _this.fulfillmentType) || other.fulfillmentType == _this.fulfillmentType)&&(identical(other.estimatedDeliveryMinutes, _this.estimatedDeliveryMinutes) || other.estimatedDeliveryMinutes == _this.estimatedDeliveryMinutes)&&(identical(other.deliveryFee, _this.deliveryFee) || other.deliveryFee == _this.deliveryFee)&&(identical(other.minimumOrder, _this.minimumOrder) || other.minimumOrder == _this.minimumOrder)&&const DeepCollectionEquality().equals(other.tags, _this.tags)&&(identical(other.createdAt, _this.createdAt) || other.createdAt == _this.createdAt)&&(identical(other.updatedAt, _this.updatedAt) || other.updatedAt == _this.updatedAt));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is Merchant&&(identical(other.id, _this.id) || other.id == _this.id)&&(identical(other.name, _this.name) || other.name == _this.name)&&(identical(other.type, _this.type) || other.type == _this.type)&&(identical(other.latitude, _this.latitude) || other.latitude == _this.latitude)&&(identical(other.longitude, _this.longitude) || other.longitude == _this.longitude)&&(identical(other.address, _this.address) || other.address == _this.address)&&(identical(other.city, _this.city) || other.city == _this.city)&&(identical(other.rating, _this.rating) || other.rating == _this.rating)&&(identical(other.ratingCount, _this.ratingCount) || other.ratingCount == _this.ratingCount)&&(identical(other.imageUrl, _this.imageUrl) || other.imageUrl == _this.imageUrl)&&(identical(other.description, _this.description) || other.description == _this.description)&&(identical(other.isOpenNow, _this.isOpenNow) || other.isOpenNow == _this.isOpenNow)&&(identical(other.isVerified, _this.isVerified) || other.isVerified == _this.isVerified)&&(identical(other.isFeatured, _this.isFeatured) || other.isFeatured == _this.isFeatured)&&(identical(other.deliveryAvailable, _this.deliveryAvailable) || other.deliveryAvailable == _this.deliveryAvailable)&&(identical(other.pickupAvailable, _this.pickupAvailable) || other.pickupAvailable == _this.pickupAvailable)&&(identical(other.fulfillmentType, _this.fulfillmentType) || other.fulfillmentType == _this.fulfillmentType)&&(identical(other.estimatedDeliveryMinutes, _this.estimatedDeliveryMinutes) || other.estimatedDeliveryMinutes == _this.estimatedDeliveryMinutes)&&(identical(other.deliveryFee, _this.deliveryFee) || other.deliveryFee == _this.deliveryFee)&&(identical(other.minimumOrder, _this.minimumOrder) || other.minimumOrder == _this.minimumOrder)&&(identical(other.discountPercent, _this.discountPercent) || other.discountPercent == _this.discountPercent)&&const DeepCollectionEquality().equals(other.tags, _this.tags)&&(identical(other.createdAt, _this.createdAt) || other.createdAt == _this.createdAt)&&(identical(other.updatedAt, _this.updatedAt) || other.updatedAt == _this.updatedAt));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
 int get hashCode {
   final _this = this as Merchant;
-  return Object.hashAll([runtimeType,_this.id,_this.name,_this.type,_this.latitude,_this.longitude,_this.address,_this.city,_this.rating,_this.ratingCount,_this.imageUrl,_this.description,_this.isOpenNow,_this.isVerified,_this.isFeatured,_this.deliveryAvailable,_this.pickupAvailable,_this.fulfillmentType,_this.estimatedDeliveryMinutes,_this.deliveryFee,_this.minimumOrder,const DeepCollectionEquality().hash(_this.tags),_this.createdAt,_this.updatedAt]);
+  return Object.hashAll([runtimeType,_this.id,_this.name,_this.type,_this.latitude,_this.longitude,_this.address,_this.city,_this.rating,_this.ratingCount,_this.imageUrl,_this.description,_this.isOpenNow,_this.isVerified,_this.isFeatured,_this.deliveryAvailable,_this.pickupAvailable,_this.fulfillmentType,_this.estimatedDeliveryMinutes,_this.deliveryFee,_this.minimumOrder,_this.discountPercent,const DeepCollectionEquality().hash(_this.tags),_this.createdAt,_this.updatedAt]);
 }
 
 @override
 String toString() {
   final _this = this as Merchant;
-  return 'Merchant(id: ${_this.id}, name: ${_this.name}, type: ${_this.type}, latitude: ${_this.latitude}, longitude: ${_this.longitude}, address: ${_this.address}, city: ${_this.city}, rating: ${_this.rating}, ratingCount: ${_this.ratingCount}, imageUrl: ${_this.imageUrl}, description: ${_this.description}, isOpenNow: ${_this.isOpenNow}, isVerified: ${_this.isVerified}, isFeatured: ${_this.isFeatured}, deliveryAvailable: ${_this.deliveryAvailable}, pickupAvailable: ${_this.pickupAvailable}, fulfillmentType: ${_this.fulfillmentType}, estimatedDeliveryMinutes: ${_this.estimatedDeliveryMinutes}, deliveryFee: ${_this.deliveryFee}, minimumOrder: ${_this.minimumOrder}, tags: ${_this.tags}, createdAt: ${_this.createdAt}, updatedAt: ${_this.updatedAt})';
+  return 'Merchant(id: ${_this.id}, name: ${_this.name}, type: ${_this.type}, latitude: ${_this.latitude}, longitude: ${_this.longitude}, address: ${_this.address}, city: ${_this.city}, rating: ${_this.rating}, ratingCount: ${_this.ratingCount}, imageUrl: ${_this.imageUrl}, description: ${_this.description}, isOpenNow: ${_this.isOpenNow}, isVerified: ${_this.isVerified}, isFeatured: ${_this.isFeatured}, deliveryAvailable: ${_this.deliveryAvailable}, pickupAvailable: ${_this.pickupAvailable}, fulfillmentType: ${_this.fulfillmentType}, estimatedDeliveryMinutes: ${_this.estimatedDeliveryMinutes}, deliveryFee: ${_this.deliveryFee}, minimumOrder: ${_this.minimumOrder}, discountPercent: ${_this.discountPercent}, tags: ${_this.tags}, createdAt: ${_this.createdAt}, updatedAt: ${_this.updatedAt})';
 }
 
 
@@ -54,7 +57,7 @@ abstract mixin class $MerchantCopyWith<$Res>  {
   factory $MerchantCopyWith(Merchant value, $Res Function(Merchant) _then) = _$MerchantCopyWithImpl;
 @useResult
 $Res call({
- String id, String name,@JsonKey(unknownEnumValue: MerchantType.other) MerchantType type, double latitude, double longitude, String? address, String? city, double rating, int ratingCount, String? imageUrl, String? description, bool isOpenNow, bool isVerified, bool isFeatured, bool deliveryAvailable, bool pickupAvailable,@JsonKey(unknownEnumValue: FulfillmentType.delivery) FulfillmentType fulfillmentType, int? estimatedDeliveryMinutes, double? deliveryFee, double? minimumOrder, List<String> tags, DateTime createdAt, DateTime? updatedAt
+ String id, String name,@JsonKey(unknownEnumValue: MerchantType.other) MerchantType type, double latitude, double longitude, String? address, String? city, double rating, int ratingCount, String? imageUrl, String? description, bool isOpenNow, bool isVerified, bool isFeatured, bool deliveryAvailable, bool pickupAvailable,@JsonKey(unknownEnumValue: FulfillmentType.delivery) FulfillmentType fulfillmentType, int? estimatedDeliveryMinutes, double? deliveryFee, double? minimumOrder, double? discountPercent, List<String> tags, DateTime createdAt, DateTime? updatedAt
 });
 
 
@@ -71,7 +74,7 @@ class _$MerchantCopyWithImpl<$Res>
 
 /// Create a copy of Merchant
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? id = null,Object? name = null,Object? type = null,Object? latitude = null,Object? longitude = null,Object? address = freezed,Object? city = freezed,Object? rating = null,Object? ratingCount = null,Object? imageUrl = freezed,Object? description = freezed,Object? isOpenNow = null,Object? isVerified = null,Object? isFeatured = null,Object? deliveryAvailable = null,Object? pickupAvailable = null,Object? fulfillmentType = null,Object? estimatedDeliveryMinutes = freezed,Object? deliveryFee = freezed,Object? minimumOrder = freezed,Object? tags = null,Object? createdAt = null,Object? updatedAt = freezed,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? id = null,Object? name = null,Object? type = null,Object? latitude = null,Object? longitude = null,Object? address = freezed,Object? city = freezed,Object? rating = null,Object? ratingCount = null,Object? imageUrl = freezed,Object? description = freezed,Object? isOpenNow = null,Object? isVerified = null,Object? isFeatured = null,Object? deliveryAvailable = null,Object? pickupAvailable = null,Object? fulfillmentType = null,Object? estimatedDeliveryMinutes = freezed,Object? deliveryFee = freezed,Object? minimumOrder = freezed,Object? discountPercent = freezed,Object? tags = null,Object? createdAt = null,Object? updatedAt = freezed,}) {
   return _then(Merchant(
 id: null == id ? _self.id : id // ignore: cast_nullable_to_non_nullable
 as String,name: null == name ? _self.name : name // ignore: cast_nullable_to_non_nullable
@@ -93,6 +96,7 @@ as bool,fulfillmentType: null == fulfillmentType ? _self.fulfillmentType : fulfi
 as FulfillmentType,estimatedDeliveryMinutes: freezed == estimatedDeliveryMinutes ? _self.estimatedDeliveryMinutes : estimatedDeliveryMinutes // ignore: cast_nullable_to_non_nullable
 as int?,deliveryFee: freezed == deliveryFee ? _self.deliveryFee : deliveryFee // ignore: cast_nullable_to_non_nullable
 as double?,minimumOrder: freezed == minimumOrder ? _self.minimumOrder : minimumOrder // ignore: cast_nullable_to_non_nullable
+as double?,discountPercent: freezed == discountPercent ? _self.discountPercent : discountPercent // ignore: cast_nullable_to_non_nullable
 as double?,tags: null == tags ? _self.tags : tags // ignore: cast_nullable_to_non_nullable
 as List<String>,createdAt: null == createdAt ? _self.createdAt : createdAt // ignore: cast_nullable_to_non_nullable
 as DateTime,updatedAt: freezed == updatedAt ? _self.updatedAt : updatedAt // ignore: cast_nullable_to_non_nullable
@@ -181,10 +185,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String id,  String name, @JsonKey(unknownEnumValue: MerchantType.other)  MerchantType type,  double latitude,  double longitude,  String? address,  String? city,  double rating,  int ratingCount,  String? imageUrl,  String? description,  bool isOpenNow,  bool isVerified,  bool isFeatured,  bool deliveryAvailable,  bool pickupAvailable, @JsonKey(unknownEnumValue: FulfillmentType.delivery)  FulfillmentType fulfillmentType,  int? estimatedDeliveryMinutes,  double? deliveryFee,  double? minimumOrder,  List<String> tags,  DateTime createdAt,  DateTime? updatedAt)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String id,  String name, @JsonKey(unknownEnumValue: MerchantType.other)  MerchantType type,  double latitude,  double longitude,  String? address,  String? city,  double rating,  int ratingCount,  String? imageUrl,  String? description,  bool isOpenNow,  bool isVerified,  bool isFeatured,  bool deliveryAvailable,  bool pickupAvailable, @JsonKey(unknownEnumValue: FulfillmentType.delivery)  FulfillmentType fulfillmentType,  int? estimatedDeliveryMinutes,  double? deliveryFee,  double? minimumOrder,  double? discountPercent,  List<String> tags,  DateTime createdAt,  DateTime? updatedAt)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _Merchant() when $default != null:
-return $default(_that.id,_that.name,_that.type,_that.latitude,_that.longitude,_that.address,_that.city,_that.rating,_that.ratingCount,_that.imageUrl,_that.description,_that.isOpenNow,_that.isVerified,_that.isFeatured,_that.deliveryAvailable,_that.pickupAvailable,_that.fulfillmentType,_that.estimatedDeliveryMinutes,_that.deliveryFee,_that.minimumOrder,_that.tags,_that.createdAt,_that.updatedAt);case _:
+return $default(_that.id,_that.name,_that.type,_that.latitude,_that.longitude,_that.address,_that.city,_that.rating,_that.ratingCount,_that.imageUrl,_that.description,_that.isOpenNow,_that.isVerified,_that.isFeatured,_that.deliveryAvailable,_that.pickupAvailable,_that.fulfillmentType,_that.estimatedDeliveryMinutes,_that.deliveryFee,_that.minimumOrder,_that.discountPercent,_that.tags,_that.createdAt,_that.updatedAt);case _:
   return orElse();
 
 }
@@ -202,10 +206,10 @@ return $default(_that.id,_that.name,_that.type,_that.latitude,_that.longitude,_t
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String id,  String name, @JsonKey(unknownEnumValue: MerchantType.other)  MerchantType type,  double latitude,  double longitude,  String? address,  String? city,  double rating,  int ratingCount,  String? imageUrl,  String? description,  bool isOpenNow,  bool isVerified,  bool isFeatured,  bool deliveryAvailable,  bool pickupAvailable, @JsonKey(unknownEnumValue: FulfillmentType.delivery)  FulfillmentType fulfillmentType,  int? estimatedDeliveryMinutes,  double? deliveryFee,  double? minimumOrder,  List<String> tags,  DateTime createdAt,  DateTime? updatedAt)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String id,  String name, @JsonKey(unknownEnumValue: MerchantType.other)  MerchantType type,  double latitude,  double longitude,  String? address,  String? city,  double rating,  int ratingCount,  String? imageUrl,  String? description,  bool isOpenNow,  bool isVerified,  bool isFeatured,  bool deliveryAvailable,  bool pickupAvailable, @JsonKey(unknownEnumValue: FulfillmentType.delivery)  FulfillmentType fulfillmentType,  int? estimatedDeliveryMinutes,  double? deliveryFee,  double? minimumOrder,  double? discountPercent,  List<String> tags,  DateTime createdAt,  DateTime? updatedAt)  $default,) {final _that = this;
 switch (_that) {
 case _Merchant():
-return $default(_that.id,_that.name,_that.type,_that.latitude,_that.longitude,_that.address,_that.city,_that.rating,_that.ratingCount,_that.imageUrl,_that.description,_that.isOpenNow,_that.isVerified,_that.isFeatured,_that.deliveryAvailable,_that.pickupAvailable,_that.fulfillmentType,_that.estimatedDeliveryMinutes,_that.deliveryFee,_that.minimumOrder,_that.tags,_that.createdAt,_that.updatedAt);case _:
+return $default(_that.id,_that.name,_that.type,_that.latitude,_that.longitude,_that.address,_that.city,_that.rating,_that.ratingCount,_that.imageUrl,_that.description,_that.isOpenNow,_that.isVerified,_that.isFeatured,_that.deliveryAvailable,_that.pickupAvailable,_that.fulfillmentType,_that.estimatedDeliveryMinutes,_that.deliveryFee,_that.minimumOrder,_that.discountPercent,_that.tags,_that.createdAt,_that.updatedAt);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -222,10 +226,10 @@ return $default(_that.id,_that.name,_that.type,_that.latitude,_that.longitude,_t
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String id,  String name, @JsonKey(unknownEnumValue: MerchantType.other)  MerchantType type,  double latitude,  double longitude,  String? address,  String? city,  double rating,  int ratingCount,  String? imageUrl,  String? description,  bool isOpenNow,  bool isVerified,  bool isFeatured,  bool deliveryAvailable,  bool pickupAvailable, @JsonKey(unknownEnumValue: FulfillmentType.delivery)  FulfillmentType fulfillmentType,  int? estimatedDeliveryMinutes,  double? deliveryFee,  double? minimumOrder,  List<String> tags,  DateTime createdAt,  DateTime? updatedAt)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String id,  String name, @JsonKey(unknownEnumValue: MerchantType.other)  MerchantType type,  double latitude,  double longitude,  String? address,  String? city,  double rating,  int ratingCount,  String? imageUrl,  String? description,  bool isOpenNow,  bool isVerified,  bool isFeatured,  bool deliveryAvailable,  bool pickupAvailable, @JsonKey(unknownEnumValue: FulfillmentType.delivery)  FulfillmentType fulfillmentType,  int? estimatedDeliveryMinutes,  double? deliveryFee,  double? minimumOrder,  double? discountPercent,  List<String> tags,  DateTime createdAt,  DateTime? updatedAt)?  $default,) {final _that = this;
 switch (_that) {
 case _Merchant() when $default != null:
-return $default(_that.id,_that.name,_that.type,_that.latitude,_that.longitude,_that.address,_that.city,_that.rating,_that.ratingCount,_that.imageUrl,_that.description,_that.isOpenNow,_that.isVerified,_that.isFeatured,_that.deliveryAvailable,_that.pickupAvailable,_that.fulfillmentType,_that.estimatedDeliveryMinutes,_that.deliveryFee,_that.minimumOrder,_that.tags,_that.createdAt,_that.updatedAt);case _:
+return $default(_that.id,_that.name,_that.type,_that.latitude,_that.longitude,_that.address,_that.city,_that.rating,_that.ratingCount,_that.imageUrl,_that.description,_that.isOpenNow,_that.isVerified,_that.isFeatured,_that.deliveryAvailable,_that.pickupAvailable,_that.fulfillmentType,_that.estimatedDeliveryMinutes,_that.deliveryFee,_that.minimumOrder,_that.discountPercent,_that.tags,_that.createdAt,_that.updatedAt);case _:
   return null;
 
 }
@@ -237,7 +241,7 @@ return $default(_that.id,_that.name,_that.type,_that.latitude,_that.longitude,_t
 @JsonSerializable()
 
 class _Merchant implements Merchant {
-  const _Merchant({required this.id, required this.name, @JsonKey(unknownEnumValue: MerchantType.other) required this.type, required this.latitude, required this.longitude, this.address, this.city, this.rating = 0.0, this.ratingCount = 0, this.imageUrl, this.description, this.isOpenNow = false, this.isVerified = false, this.isFeatured = false, this.deliveryAvailable = false, this.pickupAvailable = false, @JsonKey(unknownEnumValue: FulfillmentType.delivery) this.fulfillmentType = FulfillmentType.delivery, this.estimatedDeliveryMinutes, this.deliveryFee, this.minimumOrder,  List<String> tags = const [], required this.createdAt, this.updatedAt}): _tags = tags;
+  const _Merchant({required this.id, required this.name, @JsonKey(unknownEnumValue: MerchantType.other) required this.type, required this.latitude, required this.longitude, this.address, this.city, this.rating = 0.0, this.ratingCount = 0, this.imageUrl, this.description, this.isOpenNow = false, this.isVerified = false, this.isFeatured = false, this.deliveryAvailable = false, this.pickupAvailable = false, @JsonKey(unknownEnumValue: FulfillmentType.delivery) this.fulfillmentType = FulfillmentType.delivery, this.estimatedDeliveryMinutes, this.deliveryFee, this.minimumOrder, this.discountPercent,  List<String> tags = const [], required this.createdAt, this.updatedAt}): _tags = tags;
   factory _Merchant.fromJson(Map<String, dynamic> json) => _$MerchantFromJson(json);
 
 @override final  String id;
@@ -260,6 +264,10 @@ class _Merchant implements Merchant {
 @override final  int? estimatedDeliveryMinutes;
 @override final  double? deliveryFee;
 @override final  double? minimumOrder;
+/// Shop-wide discount percent (P5; data migration TBD): null means the
+/// shop has no discount. Read from merchants_public.discount_percent
+/// once the migration lands; payloads without the column decode as null.
+@override final  double? discountPercent;
  final  List<String> _tags;
 @override@JsonKey() List<String> get tags {
   if (_tags is EqualUnmodifiableListView) return _tags;
@@ -283,18 +291,18 @@ Map<String, dynamic> toJson() {
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is _Merchant&&(identical(other.id, id) || other.id == id)&&(identical(other.name, name) || other.name == name)&&(identical(other.type, type) || other.type == type)&&(identical(other.latitude, latitude) || other.latitude == latitude)&&(identical(other.longitude, longitude) || other.longitude == longitude)&&(identical(other.address, address) || other.address == address)&&(identical(other.city, city) || other.city == city)&&(identical(other.rating, rating) || other.rating == rating)&&(identical(other.ratingCount, ratingCount) || other.ratingCount == ratingCount)&&(identical(other.imageUrl, imageUrl) || other.imageUrl == imageUrl)&&(identical(other.description, description) || other.description == description)&&(identical(other.isOpenNow, isOpenNow) || other.isOpenNow == isOpenNow)&&(identical(other.isVerified, isVerified) || other.isVerified == isVerified)&&(identical(other.isFeatured, isFeatured) || other.isFeatured == isFeatured)&&(identical(other.deliveryAvailable, deliveryAvailable) || other.deliveryAvailable == deliveryAvailable)&&(identical(other.pickupAvailable, pickupAvailable) || other.pickupAvailable == pickupAvailable)&&(identical(other.fulfillmentType, fulfillmentType) || other.fulfillmentType == fulfillmentType)&&(identical(other.estimatedDeliveryMinutes, estimatedDeliveryMinutes) || other.estimatedDeliveryMinutes == estimatedDeliveryMinutes)&&(identical(other.deliveryFee, deliveryFee) || other.deliveryFee == deliveryFee)&&(identical(other.minimumOrder, minimumOrder) || other.minimumOrder == minimumOrder)&&const DeepCollectionEquality().equals(other.tags, _tags)&&(identical(other.createdAt, createdAt) || other.createdAt == createdAt)&&(identical(other.updatedAt, updatedAt) || other.updatedAt == updatedAt));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _Merchant&&(identical(other.id, id) || other.id == id)&&(identical(other.name, name) || other.name == name)&&(identical(other.type, type) || other.type == type)&&(identical(other.latitude, latitude) || other.latitude == latitude)&&(identical(other.longitude, longitude) || other.longitude == longitude)&&(identical(other.address, address) || other.address == address)&&(identical(other.city, city) || other.city == city)&&(identical(other.rating, rating) || other.rating == rating)&&(identical(other.ratingCount, ratingCount) || other.ratingCount == ratingCount)&&(identical(other.imageUrl, imageUrl) || other.imageUrl == imageUrl)&&(identical(other.description, description) || other.description == description)&&(identical(other.isOpenNow, isOpenNow) || other.isOpenNow == isOpenNow)&&(identical(other.isVerified, isVerified) || other.isVerified == isVerified)&&(identical(other.isFeatured, isFeatured) || other.isFeatured == isFeatured)&&(identical(other.deliveryAvailable, deliveryAvailable) || other.deliveryAvailable == deliveryAvailable)&&(identical(other.pickupAvailable, pickupAvailable) || other.pickupAvailable == pickupAvailable)&&(identical(other.fulfillmentType, fulfillmentType) || other.fulfillmentType == fulfillmentType)&&(identical(other.estimatedDeliveryMinutes, estimatedDeliveryMinutes) || other.estimatedDeliveryMinutes == estimatedDeliveryMinutes)&&(identical(other.deliveryFee, deliveryFee) || other.deliveryFee == deliveryFee)&&(identical(other.minimumOrder, minimumOrder) || other.minimumOrder == minimumOrder)&&(identical(other.discountPercent, discountPercent) || other.discountPercent == discountPercent)&&const DeepCollectionEquality().equals(other.tags, _tags)&&(identical(other.createdAt, createdAt) || other.createdAt == createdAt)&&(identical(other.updatedAt, updatedAt) || other.updatedAt == updatedAt));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
 int get hashCode {
-    return Object.hashAll([runtimeType,id,name,type,latitude,longitude,address,city,rating,ratingCount,imageUrl,description,isOpenNow,isVerified,isFeatured,deliveryAvailable,pickupAvailable,fulfillmentType,estimatedDeliveryMinutes,deliveryFee,minimumOrder,const DeepCollectionEquality().hash(_tags),createdAt,updatedAt]);
+    return Object.hashAll([runtimeType,id,name,type,latitude,longitude,address,city,rating,ratingCount,imageUrl,description,isOpenNow,isVerified,isFeatured,deliveryAvailable,pickupAvailable,fulfillmentType,estimatedDeliveryMinutes,deliveryFee,minimumOrder,discountPercent,const DeepCollectionEquality().hash(_tags),createdAt,updatedAt]);
 }
 
 @override
 String toString() {
-    return 'Merchant(id: $id, name: $name, type: $type, latitude: $latitude, longitude: $longitude, address: $address, city: $city, rating: $rating, ratingCount: $ratingCount, imageUrl: $imageUrl, description: $description, isOpenNow: $isOpenNow, isVerified: $isVerified, isFeatured: $isFeatured, deliveryAvailable: $deliveryAvailable, pickupAvailable: $pickupAvailable, fulfillmentType: $fulfillmentType, estimatedDeliveryMinutes: $estimatedDeliveryMinutes, deliveryFee: $deliveryFee, minimumOrder: $minimumOrder, tags: $tags, createdAt: $createdAt, updatedAt: $updatedAt)';
+    return 'Merchant(id: $id, name: $name, type: $type, latitude: $latitude, longitude: $longitude, address: $address, city: $city, rating: $rating, ratingCount: $ratingCount, imageUrl: $imageUrl, description: $description, isOpenNow: $isOpenNow, isVerified: $isVerified, isFeatured: $isFeatured, deliveryAvailable: $deliveryAvailable, pickupAvailable: $pickupAvailable, fulfillmentType: $fulfillmentType, estimatedDeliveryMinutes: $estimatedDeliveryMinutes, deliveryFee: $deliveryFee, minimumOrder: $minimumOrder, discountPercent: $discountPercent, tags: $tags, createdAt: $createdAt, updatedAt: $updatedAt)';
 }
 
 
@@ -305,7 +313,7 @@ abstract mixin class _$MerchantCopyWith<$Res> implements $MerchantCopyWith<$Res>
   factory _$MerchantCopyWith(_Merchant value, $Res Function(_Merchant) _then) = __$MerchantCopyWithImpl;
 @override @useResult
 $Res call({
- String id, String name,@JsonKey(unknownEnumValue: MerchantType.other) MerchantType type, double latitude, double longitude, String? address, String? city, double rating, int ratingCount, String? imageUrl, String? description, bool isOpenNow, bool isVerified, bool isFeatured, bool deliveryAvailable, bool pickupAvailable,@JsonKey(unknownEnumValue: FulfillmentType.delivery) FulfillmentType fulfillmentType, int? estimatedDeliveryMinutes, double? deliveryFee, double? minimumOrder, List<String> tags, DateTime createdAt, DateTime? updatedAt
+ String id, String name,@JsonKey(unknownEnumValue: MerchantType.other) MerchantType type, double latitude, double longitude, String? address, String? city, double rating, int ratingCount, String? imageUrl, String? description, bool isOpenNow, bool isVerified, bool isFeatured, bool deliveryAvailable, bool pickupAvailable,@JsonKey(unknownEnumValue: FulfillmentType.delivery) FulfillmentType fulfillmentType, int? estimatedDeliveryMinutes, double? deliveryFee, double? minimumOrder, double? discountPercent, List<String> tags, DateTime createdAt, DateTime? updatedAt
 });
 
 
@@ -322,7 +330,7 @@ class __$MerchantCopyWithImpl<$Res>
 
 /// Create a copy of Merchant
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? id = null,Object? name = null,Object? type = null,Object? latitude = null,Object? longitude = null,Object? address = freezed,Object? city = freezed,Object? rating = null,Object? ratingCount = null,Object? imageUrl = freezed,Object? description = freezed,Object? isOpenNow = null,Object? isVerified = null,Object? isFeatured = null,Object? deliveryAvailable = null,Object? pickupAvailable = null,Object? fulfillmentType = null,Object? estimatedDeliveryMinutes = freezed,Object? deliveryFee = freezed,Object? minimumOrder = freezed,Object? tags = null,Object? createdAt = null,Object? updatedAt = freezed,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? id = null,Object? name = null,Object? type = null,Object? latitude = null,Object? longitude = null,Object? address = freezed,Object? city = freezed,Object? rating = null,Object? ratingCount = null,Object? imageUrl = freezed,Object? description = freezed,Object? isOpenNow = null,Object? isVerified = null,Object? isFeatured = null,Object? deliveryAvailable = null,Object? pickupAvailable = null,Object? fulfillmentType = null,Object? estimatedDeliveryMinutes = freezed,Object? deliveryFee = freezed,Object? minimumOrder = freezed,Object? discountPercent = freezed,Object? tags = null,Object? createdAt = null,Object? updatedAt = freezed,}) {
   return _then(_Merchant(
 id: null == id ? _self.id : id // ignore: cast_nullable_to_non_nullable
 as String,name: null == name ? _self.name : name // ignore: cast_nullable_to_non_nullable
@@ -344,6 +352,7 @@ as bool,fulfillmentType: null == fulfillmentType ? _self.fulfillmentType : fulfi
 as FulfillmentType,estimatedDeliveryMinutes: freezed == estimatedDeliveryMinutes ? _self.estimatedDeliveryMinutes : estimatedDeliveryMinutes // ignore: cast_nullable_to_non_nullable
 as int?,deliveryFee: freezed == deliveryFee ? _self.deliveryFee : deliveryFee // ignore: cast_nullable_to_non_nullable
 as double?,minimumOrder: freezed == minimumOrder ? _self.minimumOrder : minimumOrder // ignore: cast_nullable_to_non_nullable
+as double?,discountPercent: freezed == discountPercent ? _self.discountPercent : discountPercent // ignore: cast_nullable_to_non_nullable
 as double?,tags: null == tags ? _self._tags : tags // ignore: cast_nullable_to_non_nullable
 as List<String>,createdAt: null == createdAt ? _self.createdAt : createdAt // ignore: cast_nullable_to_non_nullable
 as DateTime,updatedAt: freezed == updatedAt ? _self.updatedAt : updatedAt // ignore: cast_nullable_to_non_nullable

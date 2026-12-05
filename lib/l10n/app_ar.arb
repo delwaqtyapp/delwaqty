@@ -2276,16 +2276,6 @@
   "confirmDeleteReview": "هل أنت متأكد من حذف هذا التقييم والتعليق نهائيًا؟",
   "deleteMerchant": "حذف المتجر",
   "confirmDeleteMerchant": "حذف المتجر سيحذف كل منتجاته وتقييماته نهائيًا. متابعة؟",
-  "demoShop": "متجر تجريبي",
-  "markDemoShop": "تعليم كمتجر تجريبي",
-  "unmarkDemoShop": "إلغاء التعليم كمتجر تجريبي",
-  "purgeDemoShop": "حذف المتجر التجريبي نهائيًا",
-  "purgeDemoShopConfirm": "سيؤدي هذا إلى حذف المتجر نهائيًا وكل ما تحته: المنتجات والطلبات والرحلات والتقييمات والمدفوعات وقيود الحسابات. لا يمكن التراجع عن هذا. اكتب اسم المتجر بالأسفل للتأكيد.",
-  "purgeDemoShopTypeName": "اكتب اسم المتجر",
-  "demoShopPurged": "تم حذف المتجر التجريبي نهائيًا",
-  "demoShopPurgeFailed": "تعذّر حذف المتجر التجريبي",
-  "demoShopMarked": "تم التعليم كمتجر تجريبي",
-  "demoShopUnmarked": "تم إلغاء التعليم كمتجر تجريبي",
   "deleted": "تم الحذف بنجاح",
   "deleteFailed": "تعذر الحذف، حاول مرة أخرى",
   "deleteSoftFailed": "لا يمكن الحذف نهائيًا لارتباطه بطلبات قديمة؛ تم إخفاؤه",
@@ -2936,34 +2926,6 @@
   "@posErrMerchantAccountSuspended": {
     "description": "POS: posErrMerchantAccountSuspended"
   },
-  "posErrLicenseRequired": "اشتراك الكاشير منتهي أو غير موجود — جدد الاشتراك عشان تكمّل بيع.",
-  "@posErrLicenseRequired": {
-    "description": "POS: posErrLicenseRequired"
-  },
-  "posCashReceived": "المبلغ المستلم (كاش)",
-  "@posCashReceived": {
-    "description": "POS: posCashReceived"
-  },
-  "posChangeDue": "الباقي للعميل",
-  "@posChangeDue": {
-    "description": "POS: posChangeDue"
-  },
-  "posTenderedShort": "المبلغ المستلم أقل من الإجمالي",
-  "@posTenderedShort": {
-    "description": "POS: posTenderedShort"
-  },
-  "posErrTenderedShort": "المبلغ المستلم أقل من إجمالي البيع",
-  "@posErrTenderedShort": {
-    "description": "POS: posErrTenderedShort"
-  },
-  "posTransferRef": "رقم العملية (التحويل)",
-  "@posTransferRef": {
-    "description": "POS: posTransferRef"
-  },
-  "posErrTransferRef": "اكتب رقم العملية (من 6 لـ 64 حرف) عشان نعرف نطابق التحويل",
-  "@posErrTransferRef": {
-    "description": "POS: posErrTransferRef"
-  },
   "posScanBarcode": "مسح الباركود",
   "@posScanBarcode": {
     "description": "POS: posScanBarcode"
@@ -3306,31 +3268,6 @@
   "refundErrorWindow": "انتهت مهلة الاسترداد (14 يوماً).",
   "refundErrorNotEligible": "هذا الطلب غير مؤهل للاسترداد.",
   "refundErrorGeneric": "تعذر إرسال طلب الاسترداد. حاول مرة أخرى.",
-  "returnRequestTitle": "طلب إرجاع",
-  "returnPolicyWarning": "لا يُسترد المبلغ النقدي إلا بإرجاع الطلب. يجب أن تكون البضاعة بحالة جيدة وألا تكون طعامًا أو شرابًا. وتتحمل تكلفة التوصيل مرتين: التوصيل الأصلي وتوصيل الإرجاع.",
-  "returnCashBackHint": "سعر البضاعة: {goods} ج.م. تكلفة التوصيل الأصلي ({delivery} ج.م) لا تُسترد، وتُخصم تكلفة توصيل الإرجاع من المبلغ المسترد.",
-  "@returnCashBackHint": {
-    "placeholders": {
-      "goods": {"type": "String"},
-      "delivery": {"type": "String"}
-    }
-  },
-  "returnFoodNotAllowed": "لا يمكن إرجاع الطعام والشراب.",
-  "returnUseReturn": "الطلبات النقدية تُسترد بالإرجاع فقط.",
-  "returnRequestSent": "تم إرسال طلب الإرجاع",
-  "returnStatusPending": "طلب الإرجاع قيد المراجعة",
-  "returnStatusApproved": "تم قبول الإرجاع — المبلغ المسترد نقدًا:",
-  "returnAwaitingHandover": "سيتم تسليم المبلغ نقدًا عند استلام المرتجع.",
-  "returnHanded": "تم تسليم المبلغ نقدًا.",
-  "adminReturnKind": "إرجاع (نقدي)",
-  "adminRefundKind": "استرداد (محفظة)",
-  "adminReturnCondition": "البضاعة بحالة جيدة",
-  "adminReturnConditionRequired": "أكّد أولاً أن البضاعة بحالة جيدة",
-  "adminReturnFeeHint": "تكلفة توصيل الإرجاع (ج.م)",
-  "adminReturnFeeRequired": "أدخل تكلفة توصيل الإرجاع",
-  "adminReturnApproveBody": "المبلغ المسترد نقدًا للعميل (البضاعة ناقص توصيل الإرجاع):",
-  "adminReturnConfirmHanded": "تأكيد تسليم المبلغ نقدًا",
-  "adminReturnHanded": "تم تسجيل تسليم المبلغ",
   "adminRefundRequests": "طلبات الاسترداد",
   "adminRefundNone": "لا توجد طلبات استرداد معلقة",
   "adminRefundApproveBody": "إضافة هذا المبلغ إلى محفظة العميل:",
@@ -4331,5 +4268,30 @@
   "storeShareCopied": "اتنسخ اللينك",
   "acceptDeliveries": "قبول التوصيلات",
   "acceptingDeliveries": "تقبل التوصيلات الجديدة",
-  "notAcceptingDeliveries": "لا تقبل التوصيلات الجديدة"
+  "notAcceptingDeliveries": "لا تقبل التوصيلات الجديدة",
+  "ownerDemoShopHide": "إخفاء",
+  "ownerDemoShopHidden": "تم إخفاء المتجر التجريبي",
+  "ownerDemoShopRemove": "حذف نهائي",
+  "ownerDemoShopRemoveAction": "إزالة",
+  "ownerDemoShopRemoveConfirm": "سيؤدي هذا إلى حذف المتجر نهائيًا وكل ما تحته، ولا يمكن التراجع عن هذا. اكتب اسم المتجر بالأسفل للتأكيد.",
+  "ownerDemoShopRemoveTitle": "إزالة المتجر التجريبي",
+  "ownerDemoShopRemoved": "تم حذف المتجر التجريبي نهائيًا",
+  "ownerDemoShopRestore": "استعادة",
+  "ownerDemoShopRestored": "تمت استعادة المتجر التجريبي",
+  "ownerDemoShopTypeName": "اكتب اسم المتجر",
+  "ownerDemoShopsCount": "عدد المتاجر التجريبية: {count}",
+  "ownerDemoShopsEmpty": "لا توجد متاجر تجريبية",
+  "ownerDemoShopsHiddenCount": "مخفية: {count}",
+  "ownerDemoShopsHiddenTitle": "المتاجر المخفية",
+  "ownerDemoShopsTitle": "المتاجر التجريبية",
+  "shopDiscount": "خصم المتجر",
+  "shopDiscountApprovalNote": "الخصم يُطبَّق على الأسعار فور الحفظ. الإعلان عن الخصم (البانر) يحتاج موافقة الإدمن قبل النشر.",
+  "shopDiscountClear": "إلغاء الخصم",
+  "shopDiscountCleared": "تم إلغاء خصم المتجر",
+  "shopDiscountExample": "مثال: {price} تصبح {salePrice} بعد الخصم",
+  "shopDiscountExplain": "حدّد نسبة خصم تُطبَّق على أسعار متجرك. العميل بيشوف السعر بعد الخصم، والفاتورة بتعكس الخصم.",
+  "shopDiscountNoDiscount": "بدون خصم",
+  "shopDiscountPercentLabel": "نسبة الخصم",
+  "shopDiscountPreview": "معاينة",
+  "shopDiscountSaved": "تم حفظ خصم المتجر"
 }

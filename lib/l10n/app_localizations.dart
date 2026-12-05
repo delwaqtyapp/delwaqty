@@ -13448,66 +13448,6 @@ abstract class AppLocalizations {
   /// **'Deleting the merchant permanently removes all its products and reviews. Continue?'**
   String get confirmDeleteMerchant;
 
-  /// No description provided for @demoShop.
-  ///
-  /// In en, this message translates to:
-  /// **'Demo shop'**
-  String get demoShop;
-
-  /// No description provided for @markDemoShop.
-  ///
-  /// In en, this message translates to:
-  /// **'Mark as demo shop'**
-  String get markDemoShop;
-
-  /// No description provided for @unmarkDemoShop.
-  ///
-  /// In en, this message translates to:
-  /// **'Unmark demo shop'**
-  String get unmarkDemoShop;
-
-  /// No description provided for @purgeDemoShop.
-  ///
-  /// In en, this message translates to:
-  /// **'Remove demo shop completely'**
-  String get purgeDemoShop;
-
-  /// No description provided for @purgeDemoShopConfirm.
-  ///
-  /// In en, this message translates to:
-  /// **'This permanently deletes the shop and EVERYTHING under it: products, orders, rides, reviews, payouts and ledger rows. This cannot be undone. Type the shop name below to confirm.'**
-  String get purgeDemoShopConfirm;
-
-  /// No description provided for @purgeDemoShopTypeName.
-  ///
-  /// In en, this message translates to:
-  /// **'Type the shop name'**
-  String get purgeDemoShopTypeName;
-
-  /// No description provided for @demoShopPurged.
-  ///
-  /// In en, this message translates to:
-  /// **'Demo shop removed completely'**
-  String get demoShopPurged;
-
-  /// No description provided for @demoShopPurgeFailed.
-  ///
-  /// In en, this message translates to:
-  /// **'Could not remove the demo shop'**
-  String get demoShopPurgeFailed;
-
-  /// No description provided for @demoShopMarked.
-  ///
-  /// In en, this message translates to:
-  /// **'Marked as demo shop'**
-  String get demoShopMarked;
-
-  /// No description provided for @demoShopUnmarked.
-  ///
-  /// In en, this message translates to:
-  /// **'Demo mark removed'**
-  String get demoShopUnmarked;
-
   /// No description provided for @deleted.
   ///
   /// In en, this message translates to:
@@ -16112,6 +16052,18 @@ abstract class AppLocalizations {
   /// **'Invalid quantity for one of the items'**
   String get posErrInvalidQty;
 
+  /// POS: posErrMerchantSuspended
+  ///
+  /// In en, this message translates to:
+  /// **'This shop is suspended — selling is stopped. Contact support.'**
+  String get posErrMerchantSuspended;
+
+  /// POS: posErrMerchantAccountSuspended
+  ///
+  /// In en, this message translates to:
+  /// **'The shop owner\'s account is suspended — selling is stopped. Contact support.'**
+  String get posErrMerchantAccountSuspended;
+
   /// POS: posScanBarcode
   ///
   /// In en, this message translates to:
@@ -17389,120 +17341,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Could not send the refund request. Try again.'**
   String get refundErrorGeneric;
-
-  /// No description provided for @returnRequestTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Request a return'**
-  String get returnRequestTitle;
-
-  /// No description provided for @returnPolicyWarning.
-  ///
-  /// In en, this message translates to:
-  /// **'Cash is refunded only by returning the order. The goods must be in good condition and must not be food or drink. You bear both delivery costs: the original delivery and the return delivery.'**
-  String get returnPolicyWarning;
-
-  /// No description provided for @returnCashBackHint.
-  ///
-  /// In en, this message translates to:
-  /// **'Goods price: {goods} EGP. The original delivery ({delivery} EGP) is not refunded; the return delivery is deducted from the refund.'**
-  String returnCashBackHint(String goods, String delivery);
-
-  /// No description provided for @returnFoodNotAllowed.
-  ///
-  /// In en, this message translates to:
-  /// **'Food and drink can\'t be returned.'**
-  String get returnFoodNotAllowed;
-
-  /// No description provided for @returnUseReturn.
-  ///
-  /// In en, this message translates to:
-  /// **'Cash orders are refunded only by return.'**
-  String get returnUseReturn;
-
-  /// No description provided for @returnRequestSent.
-  ///
-  /// In en, this message translates to:
-  /// **'Return request sent'**
-  String get returnRequestSent;
-
-  /// No description provided for @returnStatusPending.
-  ///
-  /// In en, this message translates to:
-  /// **'Return request under review'**
-  String get returnStatusPending;
-
-  /// No description provided for @returnStatusApproved.
-  ///
-  /// In en, this message translates to:
-  /// **'Return approved — cash back:'**
-  String get returnStatusApproved;
-
-  /// No description provided for @returnAwaitingHandover.
-  ///
-  /// In en, this message translates to:
-  /// **'Cash will be handed to you when the return is collected.'**
-  String get returnAwaitingHandover;
-
-  /// No description provided for @returnHanded.
-  ///
-  /// In en, this message translates to:
-  /// **'Cash handed back.'**
-  String get returnHanded;
-
-  /// No description provided for @adminReturnKind.
-  ///
-  /// In en, this message translates to:
-  /// **'Return (cash)'**
-  String get adminReturnKind;
-
-  /// No description provided for @adminRefundKind.
-  ///
-  /// In en, this message translates to:
-  /// **'Refund (wallet)'**
-  String get adminRefundKind;
-
-  /// No description provided for @adminReturnCondition.
-  ///
-  /// In en, this message translates to:
-  /// **'Goods are in good condition'**
-  String get adminReturnCondition;
-
-  /// No description provided for @adminReturnConditionRequired.
-  ///
-  /// In en, this message translates to:
-  /// **'Confirm the goods are in good condition first'**
-  String get adminReturnConditionRequired;
-
-  /// No description provided for @adminReturnFeeHint.
-  ///
-  /// In en, this message translates to:
-  /// **'Return delivery fee (EGP)'**
-  String get adminReturnFeeHint;
-
-  /// No description provided for @adminReturnFeeRequired.
-  ///
-  /// In en, this message translates to:
-  /// **'Enter the return delivery fee'**
-  String get adminReturnFeeRequired;
-
-  /// No description provided for @adminReturnApproveBody.
-  ///
-  /// In en, this message translates to:
-  /// **'Cash back to the customer (goods minus return delivery):'**
-  String get adminReturnApproveBody;
-
-  /// No description provided for @adminReturnConfirmHanded.
-  ///
-  /// In en, this message translates to:
-  /// **'Confirm cash handed'**
-  String get adminReturnConfirmHanded;
-
-  /// No description provided for @adminReturnHanded.
-  ///
-  /// In en, this message translates to:
-  /// **'Cash handover recorded'**
-  String get adminReturnHanded;
 
   /// No description provided for @adminRefundRequests.
   ///
@@ -22461,8 +22299,158 @@ abstract class AppLocalizations {
   /// No description provided for @notAcceptingDeliveries.
   ///
   /// In en, this message translates to:
-  /// **'You don't accept new deliveries'**
+  /// **'You don\'t accept new deliveries'**
   String get notAcceptingDeliveries;
+
+  /// No description provided for @ownerDemoShopHide.
+  ///
+  /// In en, this message translates to:
+  /// **'Hide'**
+  String get ownerDemoShopHide;
+
+  /// No description provided for @ownerDemoShopHidden.
+  ///
+  /// In en, this message translates to:
+  /// **'Demo shop hidden'**
+  String get ownerDemoShopHidden;
+
+  /// No description provided for @ownerDemoShopRemove.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete permanently'**
+  String get ownerDemoShopRemove;
+
+  /// No description provided for @ownerDemoShopRemoveAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove'**
+  String get ownerDemoShopRemoveAction;
+
+  /// No description provided for @ownerDemoShopRemoveConfirm.
+  ///
+  /// In en, this message translates to:
+  /// **'This permanently deletes the shop and everything under it, and cannot be undone. Type the shop name below to confirm.'**
+  String get ownerDemoShopRemoveConfirm;
+
+  /// No description provided for @ownerDemoShopRemoveTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove demo shop'**
+  String get ownerDemoShopRemoveTitle;
+
+  /// No description provided for @ownerDemoShopRemoved.
+  ///
+  /// In en, this message translates to:
+  /// **'Demo shop permanently deleted'**
+  String get ownerDemoShopRemoved;
+
+  /// No description provided for @ownerDemoShopRestore.
+  ///
+  /// In en, this message translates to:
+  /// **'Restore'**
+  String get ownerDemoShopRestore;
+
+  /// No description provided for @ownerDemoShopRestored.
+  ///
+  /// In en, this message translates to:
+  /// **'Demo shop restored'**
+  String get ownerDemoShopRestored;
+
+  /// No description provided for @ownerDemoShopTypeName.
+  ///
+  /// In en, this message translates to:
+  /// **'Type the shop name'**
+  String get ownerDemoShopTypeName;
+
+  /// No description provided for @ownerDemoShopsCount.
+  ///
+  /// In en, this message translates to:
+  /// **'Demo shops: {count}'**
+  String ownerDemoShopsCount(Object count);
+
+  /// No description provided for @ownerDemoShopsEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No demo shops'**
+  String get ownerDemoShopsEmpty;
+
+  /// No description provided for @ownerDemoShopsHiddenCount.
+  ///
+  /// In en, this message translates to:
+  /// **'Hidden: {count}'**
+  String ownerDemoShopsHiddenCount(Object count);
+
+  /// No description provided for @ownerDemoShopsHiddenTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Hidden shops'**
+  String get ownerDemoShopsHiddenTitle;
+
+  /// No description provided for @ownerDemoShopsTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Demo shops'**
+  String get ownerDemoShopsTitle;
+
+  /// No description provided for @shopDiscount.
+  ///
+  /// In en, this message translates to:
+  /// **'Shop discount'**
+  String get shopDiscount;
+
+  /// No description provided for @shopDiscountApprovalNote.
+  ///
+  /// In en, this message translates to:
+  /// **'The discount applies to prices as soon as you save. Advertising it (banner) still needs admin approval before publishing.'**
+  String get shopDiscountApprovalNote;
+
+  /// No description provided for @shopDiscountClear.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove discount'**
+  String get shopDiscountClear;
+
+  /// No description provided for @shopDiscountCleared.
+  ///
+  /// In en, this message translates to:
+  /// **'Shop discount removed'**
+  String get shopDiscountCleared;
+
+  /// No description provided for @shopDiscountExample.
+  ///
+  /// In en, this message translates to:
+  /// **'Example: {price} becomes {salePrice} after the discount'**
+  String shopDiscountExample(Object price, Object salePrice);
+
+  /// No description provided for @shopDiscountExplain.
+  ///
+  /// In en, this message translates to:
+  /// **'Set a discount percent applied to your shop\'s prices. The customer sees the discounted price, and the bill reflects it.'**
+  String get shopDiscountExplain;
+
+  /// No description provided for @shopDiscountNoDiscount.
+  ///
+  /// In en, this message translates to:
+  /// **'No discount'**
+  String get shopDiscountNoDiscount;
+
+  /// No description provided for @shopDiscountPercentLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Discount percent'**
+  String get shopDiscountPercentLabel;
+
+  /// No description provided for @shopDiscountPreview.
+  ///
+  /// In en, this message translates to:
+  /// **'Preview'**
+  String get shopDiscountPreview;
+
+  /// No description provided for @shopDiscountSaved.
+  ///
+  /// In en, this message translates to:
+  /// **'Shop discount saved'**
+  String get shopDiscountSaved;
 }
 
 class _AppLocalizationsDelegate

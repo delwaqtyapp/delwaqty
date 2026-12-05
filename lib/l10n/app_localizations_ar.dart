@@ -7001,27 +7001,6 @@ class AppLocalizationsAr extends AppLocalizations {
   String get confirmDeleteMerchant =>
       'حذف المتجر سيحذف كل منتجاته وتقييماته نهائيًا. متابعة؟';
 
-  String get demoShop => 'متجر تجريبي';
-
-  String get markDemoShop => 'تعليم كمتجر تجريبي';
-
-  String get unmarkDemoShop => 'إلغاء التعليم كمتجر تجريبي';
-
-  String get purgeDemoShop => 'حذف المتجر التجريبي نهائيًا';
-
-  String get purgeDemoShopConfirm =>
-      'سيؤدي هذا إلى حذف المتجر نهائيًا وكل ما تحته: المنتجات والطلبات والرحلات والتقييمات والمدفوعات وقيود الحسابات. لا يمكن التراجع عن هذا. اكتب اسم المتجر بالأسفل للتأكيد.';
-
-  String get purgeDemoShopTypeName => 'اكتب اسم المتجر';
-
-  String get demoShopPurged => 'تم حذف المتجر التجريبي نهائيًا';
-
-  String get demoShopPurgeFailed => 'تعذّر حذف المتجر التجريبي';
-
-  String get demoShopMarked => 'تم التعليم كمتجر تجريبي';
-
-  String get demoShopUnmarked => 'تم إلغاء التعليم كمتجر تجريبي';
-
   @override
   String get deleted => 'تم الحذف بنجاح';
 
@@ -8451,6 +8430,14 @@ class AppLocalizationsAr extends AppLocalizations {
   String get posErrInvalidQty => 'الكمية غير صالحة لأحد الأصناف';
 
   @override
+  String get posErrMerchantSuspended =>
+      'المتجر موقوف — البيع متوقف. تواصل مع الإدارة.';
+
+  @override
+  String get posErrMerchantAccountSuspended =>
+      'حساب صاحب المتجر موقوف — البيع متوقف. تواصل مع الإدارة.';
+
+  @override
   String get posScanBarcode => 'مسح الباركود';
 
   @override
@@ -9151,68 +9138,6 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get refundErrorGeneric => 'تعذر إرسال طلب الاسترداد. حاول مرة أخرى.';
-
-  @override
-  String get returnRequestTitle => 'طلب إرجاع';
-
-  @override
-  String get returnPolicyWarning =>
-      'لا يُسترد المبلغ النقدي إلا بإرجاع الطلب. يجب أن تكون البضاعة بحالة جيدة وألا تكون طعامًا أو شرابًا. وتتحمل تكلفة التوصيل مرتين: التوصيل الأصلي وتوصيل الإرجاع.';
-
-  @override
-  String returnCashBackHint(String goods, String delivery) {
-    return 'سعر البضاعة: $goods ج.م. تكلفة التوصيل الأصلي ($delivery ج.م) لا تُسترد، وتُخصم تكلفة توصيل الإرجاع من المبلغ المسترد.';
-  }
-
-  @override
-  String get returnFoodNotAllowed => 'لا يمكن إرجاع الطعام والشراب.';
-
-  @override
-  String get returnUseReturn => 'الطلبات النقدية تُسترد بالإرجاع فقط.';
-
-  @override
-  String get returnRequestSent => 'تم إرسال طلب الإرجاع';
-
-  @override
-  String get returnStatusPending => 'طلب الإرجاع قيد المراجعة';
-
-  @override
-  String get returnStatusApproved => 'تم قبول الإرجاع — المبلغ المسترد نقدًا:';
-
-  @override
-  String get returnAwaitingHandover =>
-      'سيتم تسليم المبلغ نقدًا عند استلام المرتجع.';
-
-  @override
-  String get returnHanded => 'تم تسليم المبلغ نقدًا.';
-
-  @override
-  String get adminReturnKind => 'إرجاع (نقدي)';
-
-  @override
-  String get adminRefundKind => 'استرداد (محفظة)';
-
-  @override
-  String get adminReturnCondition => 'البضاعة بحالة جيدة';
-
-  @override
-  String get adminReturnConditionRequired => 'أكّد أولاً أن البضاعة بحالة جيدة';
-
-  @override
-  String get adminReturnFeeHint => 'تكلفة توصيل الإرجاع (ج.م)';
-
-  @override
-  String get adminReturnFeeRequired => 'أدخل تكلفة توصيل الإرجاع';
-
-  @override
-  String get adminReturnApproveBody =>
-      'المبلغ المسترد نقدًا للعميل (البضاعة ناقص توصيل الإرجاع):';
-
-  @override
-  String get adminReturnConfirmHanded => 'تأكيد تسليم المبلغ نقدًا';
-
-  @override
-  String get adminReturnHanded => 'تم تسجيل تسليم المبلغ';
 
   @override
   String get adminRefundRequests => 'طلبات الاسترداد';
@@ -11987,4 +11912,88 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get notAcceptingDeliveries => 'لا تقبل التوصيلات الجديدة';
+
+  @override
+  String get ownerDemoShopHide => 'إخفاء';
+
+  @override
+  String get ownerDemoShopHidden => 'تم إخفاء المتجر التجريبي';
+
+  @override
+  String get ownerDemoShopRemove => 'حذف نهائي';
+
+  @override
+  String get ownerDemoShopRemoveAction => 'إزالة';
+
+  @override
+  String get ownerDemoShopRemoveConfirm =>
+      'سيؤدي هذا إلى حذف المتجر نهائيًا وكل ما تحته، ولا يمكن التراجع عن هذا. اكتب اسم المتجر بالأسفل للتأكيد.';
+
+  @override
+  String get ownerDemoShopRemoveTitle => 'إزالة المتجر التجريبي';
+
+  @override
+  String get ownerDemoShopRemoved => 'تم حذف المتجر التجريبي نهائيًا';
+
+  @override
+  String get ownerDemoShopRestore => 'استعادة';
+
+  @override
+  String get ownerDemoShopRestored => 'تمت استعادة المتجر التجريبي';
+
+  @override
+  String get ownerDemoShopTypeName => 'اكتب اسم المتجر';
+
+  @override
+  String ownerDemoShopsCount(Object count) {
+    return 'عدد المتاجر التجريبية: $count';
+  }
+
+  @override
+  String get ownerDemoShopsEmpty => 'لا توجد متاجر تجريبية';
+
+  @override
+  String ownerDemoShopsHiddenCount(Object count) {
+    return 'مخفية: $count';
+  }
+
+  @override
+  String get ownerDemoShopsHiddenTitle => 'المتاجر المخفية';
+
+  @override
+  String get ownerDemoShopsTitle => 'المتاجر التجريبية';
+
+  @override
+  String get shopDiscount => 'خصم المتجر';
+
+  @override
+  String get shopDiscountApprovalNote =>
+      'الخصم يُطبَّق على الأسعار فور الحفظ. الإعلان عن الخصم (البانر) يحتاج موافقة الإدمن قبل النشر.';
+
+  @override
+  String get shopDiscountClear => 'إلغاء الخصم';
+
+  @override
+  String get shopDiscountCleared => 'تم إلغاء خصم المتجر';
+
+  @override
+  String shopDiscountExample(Object price, Object salePrice) {
+    return 'مثال: $price تصبح $salePrice بعد الخصم';
+  }
+
+  @override
+  String get shopDiscountExplain =>
+      'حدّد نسبة خصم تُطبَّق على أسعار متجرك. العميل بيشوف السعر بعد الخصم، والفاتورة بتعكس الخصم.';
+
+  @override
+  String get shopDiscountNoDiscount => 'بدون خصم';
+
+  @override
+  String get shopDiscountPercentLabel => 'نسبة الخصم';
+
+  @override
+  String get shopDiscountPreview => 'معاينة';
+
+  @override
+  String get shopDiscountSaved => 'تم حفظ خصم المتجر';
 }

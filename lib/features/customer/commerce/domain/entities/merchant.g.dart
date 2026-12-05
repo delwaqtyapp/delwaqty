@@ -37,6 +37,7 @@ _Merchant _$MerchantFromJson(Map<String, dynamic> json) => _Merchant(
   estimatedDeliveryMinutes: (json['estimatedDeliveryMinutes'] as num?)?.toInt(),
   deliveryFee: (json['deliveryFee'] as num?)?.toDouble(),
   minimumOrder: (json['minimumOrder'] as num?)?.toDouble(),
+  discountPercent: (json['discountPercent'] as num?)?.toDouble(),
   tags:
       (json['tags'] as List<dynamic>?)?.map((e) => e as String).toList() ??
       const [],
@@ -67,6 +68,7 @@ Map<String, dynamic> _$MerchantToJson(_Merchant instance) => <String, dynamic>{
   'estimatedDeliveryMinutes': instance.estimatedDeliveryMinutes,
   'deliveryFee': instance.deliveryFee,
   'minimumOrder': instance.minimumOrder,
+  'discountPercent': instance.discountPercent,
   'tags': instance.tags,
   'createdAt': instance.createdAt.toIso8601String(),
   'updatedAt': instance.updatedAt?.toIso8601String(),

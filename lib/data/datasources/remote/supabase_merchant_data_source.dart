@@ -238,6 +238,9 @@ Merchant? parseMerchantRow(Map<String, dynamic> row) {
     isOpenNow: (row['is_open'] as bool?) ?? false,
     deliveryFee: (row['delivery_fee'] as num?)?.toDouble(),
     minimumOrder: (row['min_order'] as num?)?.toDouble(),
+    // Present only on rows from a server with the shop-discount migration
+    // applied; older rows keep null (no discount).
+    discountPercent: (row['discount_percent'] as num?)?.toDouble(),
     estimatedDeliveryMinutes: (row['delivery_time_min'] as num?)?.toInt(),
     deliveryAvailable: true,
     pickupAvailable: true,

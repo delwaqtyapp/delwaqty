@@ -63,8 +63,10 @@ BEGIN
     '631A: the 4-arg sync_push is missing';
   ASSERT to_regprocedure('public.cashier_daily_close(uuid,uuid,numeric)') IS NULL,
     '631A: the 3-arg daily_close survived';
-  ASSERT to_regprocedure('public.cashier_daily_close(uuid,uuid,numeric,uuid,text)') IS NOT NULL,
-    '631A: the 5-arg daily_close is missing';
+  -- 837 added a trailing defaulted p_opening_float and dropped the 5-arg form, so a
+  -- call with five arguments still resolves, to the one function.
+  ASSERT to_regprocedure('public.cashier_daily_close(uuid,uuid,numeric,uuid,text,numeric)') IS NOT NULL,
+    '631A: the daily_close is missing';
   ASSERT NOT has_function_privilege('anon','public.cashier_sync_push(uuid,jsonb,uuid,text)','EXECUTE'),
     '631A: anon can sync';
   ASSERT NOT has_function_privilege('authenticated','public._cashier_actor(uuid,text,uuid,text,boolean)','EXECUTE'),

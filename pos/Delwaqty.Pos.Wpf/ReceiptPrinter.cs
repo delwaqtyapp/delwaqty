@@ -93,15 +93,29 @@ namespace Delwaqty.Pos.Wpf
         /// <summary>Lets the shop change printer without a sale in front of them. True when one was chosen.</summary>
         public static bool Choose(Window owner)
         {
-            var dlg = new PrintDialog();
-            var current = Find(SavedName());
-            if (current != null)
+            string chosen;
+            try
             {
-                try { dlg.PrintQueue = current; } catch { }
+                var dlg = new PrintDialog();
+                var current = Find(SavedName());
+                if (current != null)
+                {
+                    try { dlg.PrintQueue = current; } catch { }
+                }
+                if (dlg.ShowDialog() != true || dlg.PrintQueue == null) return false;
+                chosen = dlg.PrintQueue.FullName;
             }
-            if (dlg.ShowDialog() != true || dlg.PrintQueue == null) return false;
-            SaveName(dlg.PrintQueue.FullName);
-            return true;
+            catch (Exception)
+            {
+                // A stopped spooler or a driver that refuses the dialog throws here, on
+                // the UI thread, with no handler above it: the till would exit with the
+                // sale already committed. A printer that cannot be chosen is not fatal.
+                return false;
+            }
+            SaveName(chosen);
+            // Say it only if it stuck: a locked registry would otherwise report a
+            // printer that the next receipt will not print to.
+            return string.Equals(SavedName(), chosen, StringComparison.OrdinalIgnoreCase);
         }
 
         /// <summary>
@@ -116,9 +130,19 @@ namespace Delwaqty.Pos.Wpf
             var queue = Find(SavedName());
             if (queue == null)
             {
-                var pick = new PrintDialog();
-                if (pick.ShowDialog() != true) return PrintOutcome.Cancelled;
-                queue = pick.PrintQueue;
+                try
+                {
+                    var pick = new PrintDialog();
+                    if (pick.ShowDialog() != true) return PrintOutcome.Cancelled;
+                    queue = pick.PrintQueue;
+                }
+                catch (Exception ex)
+                {
+                    // No spooler, no driver, no dialog: report it, never throw into the
+                    // dispatcher. The sale is already committed by the time we are here.
+                    error = ex.Message;
+                    return PrintOutcome.Failed;
+                }
                 if (queue == null) { error = "لم يتم اختيار طابعة"; return PrintOutcome.Failed; }
                 SaveName(queue.FullName);
             }

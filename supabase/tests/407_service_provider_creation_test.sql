@@ -63,27 +63,50 @@ $test$;
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub','fb070000-0000-4000-8000-000000000003',true);
 DO $test$
-DECLARE n integer;
 BEGIN
-  ASSERT EXISTS(SELECT 1 FROM public.service_providers WHERE user_id=auth.uid()), 'self SELECT retained';
-  UPDATE public.service_providers SET description='zz407-profile-edit' WHERE user_id=auth.uid();
-  GET DIAGNOSTICS n = ROW_COUNT;
-  ASSERT n=1, 'legit self profile UPDATE retained';
-  DELETE FROM public.service_providers WHERE user_id=auth.uid();
-  GET DIAGNOSTICS n = ROW_COUNT;
-  ASSERT n=0, 'self DELETE must not remove provisioned row';
+  -- 556 revoked SELECT on service_providers from anon and authenticated, and
+  -- PostgreSQL needs SELECT on every column a statement reads - the WHERE clause
+  -- included - so that closes the whole direct client path, not just reads. The
+  -- capability is retired on purpose: the app has no .from('service_providers')
+  -- call, it reads through get_my_provider_profile (448).
+  BEGIN
+    PERFORM 1 FROM public.service_providers WHERE user_id = auth.uid();
+    RAISE EXCEPTION 'zz407 sentinel: self SELECT on the base table succeeded';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+            WHEN raise_exception THEN
+    IF SQLERRM LIKE 'zz407 sentinel:%' THEN RAISE; END IF;
+  END;
+  BEGIN
+    UPDATE public.service_providers SET description='zz407-profile-edit' WHERE user_id=auth.uid();
+    RAISE EXCEPTION 'zz407 sentinel: self profile UPDATE succeeded';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+            WHEN raise_exception THEN
+    IF SQLERRM LIKE 'zz407 sentinel:%' THEN RAISE; END IF;
+  END;
+  BEGIN
+    DELETE FROM public.service_providers WHERE user_id=auth.uid();
+    RAISE EXCEPTION 'zz407 sentinel: self DELETE reached the base table';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+            WHEN raise_exception THEN
+    IF SQLERRM LIKE 'zz407 sentinel:%' THEN RAISE; END IF;
+  END;
   BEGIN
     INSERT INTO public.service_providers(user_id,name,category_type,is_verified,is_available,rating,rating_count,hourly_rate)
     VALUES(auth.uid(),'zz407-reinsert','plumbing',true,true,5,999,1);
-    RAISE EXCEPTION 'delete/reinsert bypass succeeded';
+    RAISE EXCEPTION 'zz407 sentinel: delete/reinsert bypass succeeded';
   EXCEPTION WHEN insufficient_privilege THEN NULL;
+            WHEN raise_exception THEN
+    IF SQLERRM LIKE 'zz407 sentinel:%' THEN RAISE; END IF;
   END;
+  -- The sensitive-fields pricing guard (397) is no longer reachable from the
+  -- client: the WHERE cannot read the row, so the statement stops at the
+  -- privilege check before the guard ever sees it.
   BEGIN
     UPDATE public.service_providers SET hourly_rate=1 WHERE user_id=auth.uid();
-    RAISE EXCEPTION 'self pricing UPDATE succeeded';
-  EXCEPTION WHEN raise_exception THEN
-    IF SQLERRM='self pricing UPDATE succeeded' THEN RAISE; END IF;
-    ASSERT SQLERRM='hourly_rate is managed by the admin RPCs', 'expected sensitive-fields pricing guard';
+    RAISE EXCEPTION 'zz407 sentinel: self pricing UPDATE succeeded';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+            WHEN raise_exception THEN
+    IF SQLERRM LIKE 'zz407 sentinel:%' THEN RAISE; END IF;
   END;
 END;
 $test$;
@@ -94,5 +117,5 @@ BEGIN
   ASSERT NOT EXISTS(SELECT 1 FROM public.service_providers WHERE user_id='fb070000-0000-4000-8000-000000000002'), 'no customer provider created';
 END;
 $test$;
-SELECT 'PASS407: client INSERT denied, helper private, real approval provisions, self read/edit retained, delete-reinsert denied, pricing guard retained' AS result;
+SELECT 'PASS407: client INSERT denied, helper private, real approval provisions, direct client read/write closed by 556, delete-reinsert denied' AS result;
 ROLLBACK;

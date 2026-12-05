@@ -41,6 +41,22 @@ UPDATE public.platform_settings
    SET feature_flags = '{"cashier_mode_mobile":true,"staff_accounts":true}'::jsonb
  WHERE id = 'default';
 
+-- 556 revoked table-level SELECT on products from anon and authenticated and
+-- re-granted only the id column. These suites read fixture columns - stock,
+-- preset keys - as the caller, to check state after a sale. That is plumbing,
+-- not the subject under test, so the production surface is asserted first and
+-- then this transaction takes back the read it needs. The transaction is rolled
+-- back at the end of the file, so nothing leaves here; the real surface is
+-- asserted in 448 and in 556's own regression test.
+DO $$
+BEGIN
+  ASSERT NOT has_table_privilege('authenticated', 'public.products', 'SELECT'),
+    'authenticated regained table-level SELECT on products; 556 revoked it';
+  ASSERT has_column_privilege('authenticated', 'public.products', 'id', 'SELECT'),
+    'authenticated lost the id column 556 left on products';
+END $$;
+GRANT SELECT ON public.products TO authenticated;
+
 -- ============ 0) flag gate: presets default OFF =========================
 SET LOCAL ROLE authenticated;
 DO $$
@@ -425,8 +441,12 @@ BEGIN
 END $$;
 
 -- ============ 5) NB-6: staff_settings flips are audited ================
-UPDATE public.merchants SET staff_settings = '{"cashier_custom_lines":true}'
- WHERE id = (SELECT cafe FROM zz446);
+-- 448 moved this setting off merchants and onto merchant_staff_settings, and
+-- re-pointed the audit trigger at the new table. The first opt-in is an INSERT
+-- with no prior row: 448's audit function treats INSERT with a non-empty
+-- settings object as a change, old = NULL, which is what section 5 asserts.
+INSERT INTO public.merchant_staff_settings (merchant_id, settings)
+VALUES ((SELECT cafe FROM zz446), '{"cashier_custom_lines":true}'::jsonb);
 DO $$
 BEGIN
   ASSERT EXISTS (SELECT 1 FROM public.merchant_staff_events e

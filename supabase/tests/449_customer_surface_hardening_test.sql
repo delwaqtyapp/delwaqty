@@ -214,24 +214,108 @@ RESET ROLE;
 
 -- ─── 6. trims + sweep + merchant_profiles ─────────────────────────────
 DO $$
+DECLARE
+  v_bad      text;
+  v_expected text[];
+  v_residue  text[];
 BEGIN
   ASSERT NOT has_table_privilege('authenticated', 'public.merchants', 'INSERT');
   ASSERT NOT has_table_privilege('authenticated', 'public.merchants', 'DELETE');
   ASSERT NOT has_table_privilege('authenticated', 'public.merchants', 'TRUNCATE');
   ASSERT has_table_privilege('authenticated', 'public.merchants', 'UPDATE');
-  ASSERT has_table_privilege('authenticated', 'public.merchants', 'SELECT'),
-    '449 must not touch base-table SELECT (that is 450)';
+  -- 449 itself did not touch base-table SELECT - that was 450's job, and 450's
+  -- package is what 556 ported. So the claim here is the final one: no
+  -- table-level SELECT on merchants, and the id column 556 re-granted is the
+  -- whole of what authenticated keeps. Both halves are asserted, because either
+  -- one moving is a change somebody should read.
+  ASSERT NOT has_table_privilege('authenticated', 'public.merchants', 'SELECT'),
+    'table-level SELECT on merchants came back; 556 revoked it';
+  ASSERT has_column_privilege('authenticated', 'public.merchants', 'id', 'SELECT'),
+    'authenticated lost the id column 556 re-granted on merchants';
   ASSERT NOT has_table_privilege('anon', 'public.merchant_profiles', 'SELECT');
   ASSERT NOT has_table_privilege('anon', 'public.merchant_profiles', 'REFERENCES');
   ASSERT NOT has_table_privilege('authenticated', 'public.merchant_profiles', 'TRUNCATE');
   ASSERT NOT has_table_privilege('authenticated', 'public.merchant_profiles', 'TRIGGER');
   ASSERT NOT has_table_privilege('authenticated', 'public.merchant_profiles', 'REFERENCES');
-  ASSERT NOT EXISTS (SELECT 1 FROM information_schema.role_table_grants
-          WHERE table_schema='public' AND grantee='anon'
-            AND privilege_type IN ('REFERENCES','TRIGGER'));
-  ASSERT NOT EXISTS (SELECT 1 FROM information_schema.role_table_grants
-          WHERE table_schema='public' AND grantee='authenticated'
-            AND privilege_type='TRUNCATE');
+  -- anon REFERENCES/TRIGGER: five relations are named residue, and the list is
+  -- checked in BOTH directions. A sixth name appearing fails, and a name dropping
+  -- off fails too, because a shrinking list is also a change someone should read.
+  --
+  --   geography_columns, geometry_columns, spatial_ref_sys, tap_funky,
+  --   pg_all_foreign_keys
+  --     All five are extension objects owned by supabase_admin, and no migration
+  --     can revoke them. Measured, not assumed (CI run 47575602813, the temporary
+  --     diagnostic): current_user is postgres with is_superuser off, and every one
+  --     of the five reports owner supabase_admin - including the two pgtap views,
+  --     which are extension objects in the same image and were expected to be
+  --     reachable. The applier is not the owner, not a member of the owner role
+  --     and not a superuser, so REVOKE prints WARNING: no privileges could be
+  --     revoked, exits 0 and changes nothing. 864 measured the same wall for the
+  --     three PostGIS relations.
+  --
+  --     What the surviving grant can do is bounded: geography_columns and
+  --     spatial_ref_sys refuse the write outright (55000 and 42501), and
+  --     geometry_columns accepts it and is still inert because PostGIS defines its
+  --     write rules as DO INSTEAD NOTHING (864's row-count diagnostic measures
+  --     that on every run). TRIGGER on a view is the part that is not inert: it is
+  --     what would let a client role add an INSTEAD OF trigger, which is why this
+  --     list should shrink the day someone with supabase_admin can run the
+  --     revokes, and why it is written down here rather than filtered out.
+  --
+  --   service_reviews_public was the sixth name and it was ours: a view from
+  --   587/588 owned by the applier, which 892 closed. Every sweep in this repo
+  --   audits INSERT, UPDATE, DELETE, TRUNCATE and MAINTAIN and stops; REFERENCES
+  --   and TRIGGER are the two nobody ever looked at, which is why it survived.
+  SELECT array_agg(n ORDER BY n) INTO v_expected
+    FROM unnest(ARRAY['geography_columns','geometry_columns','spatial_ref_sys',
+                      'tap_funky','pg_all_foreign_keys']) n
+   WHERE to_regclass('public.' || n) IS NOT NULL;
+
+  SELECT array_agg(DISTINCT g.table_name ORDER BY g.table_name) INTO v_residue
+    FROM information_schema.role_table_grants g
+   WHERE g.table_schema = 'public' AND g.grantee = 'anon'
+     AND g.privilege_type IN ('REFERENCES','TRIGGER')
+     AND g.table_name = ANY (ARRAY['geography_columns','geometry_columns',
+                                   'spatial_ref_sys','tap_funky','pg_all_foreign_keys']);
+
+  ASSERT v_residue IS NOT DISTINCT FROM v_expected,
+    'the named anon REFERENCES/TRIGGER residue changed: expected '
+    || coalesce(v_expected::text, '{}') || ', found ' || coalesce(v_residue::text, '{}');
+
+  SELECT string_agg(g.table_name || ':' || g.privilege_type, ', ' ORDER BY g.table_name)
+    INTO v_bad
+    FROM information_schema.role_table_grants g
+   WHERE g.table_schema = 'public' AND g.grantee = 'anon'
+     AND g.privilege_type IN ('REFERENCES','TRIGGER')
+     AND NOT (g.table_name = ANY (ARRAY['geography_columns','geometry_columns',
+                                        'spatial_ref_sys','tap_funky','pg_all_foreign_keys']));
+  ASSERT v_bad IS NULL,
+    'anon holds REFERENCES/TRIGGER in public outside the named residue: ' || v_bad;
+
+  -- authenticated TRUNCATE: the same five relations, the same reason, and the
+  -- same rule - named, checked in both directions, with the measurement above.
+  -- This sweep is the one that caught them next: with the anon REFERENCES/TRIGGER
+  -- residue named and 892 closing the sixth name, the run moved on to TRUNCATE and
+  -- found the same five, which is what a residue list is for.
+  SELECT array_agg(DISTINCT g.table_name ORDER BY g.table_name) INTO v_residue
+    FROM information_schema.role_table_grants g
+   WHERE g.table_schema = 'public' AND g.grantee = 'authenticated'
+     AND g.privilege_type = 'TRUNCATE'
+     AND g.table_name = ANY (ARRAY['geography_columns','geometry_columns',
+                                   'spatial_ref_sys','tap_funky','pg_all_foreign_keys']);
+  ASSERT v_residue IS NOT DISTINCT FROM v_expected,
+    'the named authenticated TRUNCATE residue changed: expected '
+    || coalesce(v_expected::text, '{}') || ', found ' || coalesce(v_residue::text, '{}');
+
+  SELECT string_agg(g.table_name || ':' || g.privilege_type, ', ' ORDER BY g.table_name)
+    INTO v_bad
+    FROM information_schema.role_table_grants g
+   WHERE g.table_schema = 'public' AND g.grantee = 'authenticated'
+     AND g.privilege_type = 'TRUNCATE'
+     AND NOT (g.table_name = ANY (ARRAY['geography_columns','geometry_columns',
+                                        'spatial_ref_sys','tap_funky','pg_all_foreign_keys']));
+  ASSERT v_bad IS NULL,
+    'authenticated holds TRUNCATE in public outside the named residue: ' || v_bad;
 END $$;
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claims', jsonb_build_object('sub', (select owner from zz449))::text, true) \g /dev/null
@@ -257,13 +341,31 @@ BEGIN
 END $$;
 RESET ROLE;
 
--- ─── 8. 449 is non-breaking: base-table reads untouched ───────────────
+-- ─── 8. the guest surface 556 left ─────────────────────────────────────
+-- 449 kept base-table reads open on purpose, because the revoke was 450's and
+-- 450 had not landed. It has landed now - 556 is its port - so anon reads the
+-- two views instead of the two tables. The point of this section is unchanged:
+-- a guest can still browse a merchant and its menu.
 SET LOCAL ROLE anon;
 SELECT set_config('request.jwt.claims', '{}', true) \g /dev/null
 DO $$
 BEGIN
-  PERFORM m.* FROM public.merchants m LIMIT 1;
-  PERFORM p.* FROM public.products p LIMIT 1;
+  BEGIN
+    PERFORM m.* FROM public.merchants m LIMIT 1;
+    RAISE EXCEPTION 'zz449 sentinel: anon read the merchants base table';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+            WHEN raise_exception THEN
+    IF SQLERRM LIKE 'zz449 sentinel:%' THEN RAISE; END IF;
+  END;
+  BEGIN
+    PERFORM p.* FROM public.products p LIMIT 1;
+    RAISE EXCEPTION 'zz449 sentinel: anon read the products base table';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+            WHEN raise_exception THEN
+    IF SQLERRM LIKE 'zz449 sentinel:%' THEN RAISE; END IF;
+  END;
+  PERFORM m.* FROM public.merchants_public m LIMIT 1;
+  PERFORM p.* FROM public.products_public p LIMIT 1;
 END $$;
 RESET ROLE;
 

@@ -96,6 +96,11 @@ BEGIN
   END IF;
 
   PERFORM set_config('role','none',true);
+
+  -- F: the finance queue RPC returns the stored destination.
+  IF position('r.payment_details' IN pg_get_functiondef('public.admin_list_withdrawal_requests(text,integer)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '762 F: admin_list_withdrawal_requests must select payment_details';
+  END IF;
 END $$;
 
 ROLLBACK;

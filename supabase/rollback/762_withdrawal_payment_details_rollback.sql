@@ -10,6 +10,12 @@
 -- pre-image (423 body, 4 args) and withdrawal_requests loses the
 -- payment_details column.
 --
+-- GUARD: the rollback refuses to run while any OPEN withdrawal request
+-- (pending or approved, not yet paid or rejected) still carries payment
+-- details: dropping the column would destroy the only record of where that
+-- money must go. Pay or reject those requests first. It also restores the
+-- 605 admin_list_withdrawal_requests body (pinned both ways).
+--
 -- WARNING: after this rollback a withdrawal request carries no payment
 -- data again (R4-CAP-07 returns): even an approved withdrawal has nowhere
 -- a number to send the money to. Existing payment_details values are
@@ -27,6 +33,35 @@ DECLARE
   v_src text;
   c_762_md5 constant text := 'cd171627ebb1658f067cffaf681a31d3';
   c_pre_md5 constant text := '03084368fdb54b0b454b2fc3a39187d8';
+  c_762_list_md5 constant text := 'fb8c765a00408846357fab0935d0e47f';
+  c_pre_list_md5 constant text := '18e413aa7f0800e20e397a91f54a0de8';
+  v_open int;
+  v_list_old text := $fn2$CREATE OR REPLACE FUNCTION public.admin_list_withdrawal_requests(
+  p_status text DEFAULT 'pending', p_limit integer DEFAULT 50)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER STABLE SET search_path TO 'public', 'pg_temp' AS $$
+BEGIN
+  IF auth.uid() IS NULL OR NOT public._is_country_admin_uid(auth.uid()) THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN');
+  END IF;
+  -- Same permission as admin_review_withdrawal, so the list and the
+  -- action agree.
+  IF NOT public.has_permission('FINANCIAL_SETTLEMENT_APPROVE') THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN');
+  END IF;
+  IF p_status IS NOT NULL AND p_status NOT IN ('all','pending','approved','rejected','paid') THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'INVALID_STATUS');
+  END IF;
+  RETURN jsonb_build_object('ok', true, 'code', 'OK', 'requests', coalesce((
+    SELECT jsonb_agg(to_jsonb(x) ORDER BY x.created_at) FROM (
+      SELECT r.id, r.driver_id, d.full_name AS driver_name, r.amount,
+             r.method, r.status, r.created_at, r.processed_at,
+             r.reviewed_by, r.rejection_reason, r.paid_by
+        FROM public.withdrawal_requests r
+        LEFT JOIN public.drivers d ON d.id = r.driver_id
+       WHERE (p_status IS NULL OR p_status = 'all' OR r.status = p_status)
+       ORDER BY r.created_at
+       LIMIT least(greatest(coalesce(p_limit, 50), 1), 200)) x), '[]'::jsonb));
+END $$;$fn2$;
   v_old text := $fn$CREATE FUNCTION public.request_withdrawal(p_driver_id uuid, p_amount double precision, p_method text DEFAULT 'bank'::text, p_idempotency_key text DEFAULT NULL::text)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -119,6 +154,16 @@ END;
 $body$;
 $fn$;
 BEGIN
+  SELECT count(*) INTO v_open FROM public.withdrawal_requests
+   WHERE payment_details IS NOT NULL AND status IN ('pending','approved');
+  IF v_open > 0 THEN
+    RAISE EXCEPTION '762 rollback aborted: % open withdrawal request(s) still carry payment details; pay or reject them first', v_open;
+  END IF;
+  SELECT prosrc INTO v_src FROM pg_proc
+   WHERE oid = 'public.admin_list_withdrawal_requests(text,integer)'::regprocedure;
+  IF md5(v_src) <> c_762_list_md5 THEN
+    RAISE EXCEPTION '762 rollback aborted: live admin_list_withdrawal_requests body is not the 762 body';
+  END IF;
   SELECT prosrc INTO v_src FROM pg_proc WHERE oid = v_oid;
   IF md5(v_src) <> c_762_md5 THEN
     RAISE EXCEPTION '762 rollback aborted: live body is not the 762 body';
@@ -128,6 +173,12 @@ BEGIN
   SELECT prosrc INTO v_src FROM pg_proc WHERE oid = 'public.request_withdrawal(uuid,double precision,text,text)'::regprocedure;
   IF md5(v_src) <> c_pre_md5 THEN
     RAISE EXCEPTION '762 rollback aborted: restored body does not match the pre-image';
+  END IF;
+  EXECUTE v_list_old;
+  SELECT prosrc INTO v_src FROM pg_proc
+   WHERE oid = 'public.admin_list_withdrawal_requests(text,integer)'::regprocedure;
+  IF md5(v_src) <> c_pre_list_md5 THEN
+    RAISE EXCEPTION '762 rollback aborted: restored admin_list_withdrawal_requests body does not match the 605 body';
   END IF;
   ALTER TABLE public.withdrawal_requests DROP COLUMN payment_details;
 END

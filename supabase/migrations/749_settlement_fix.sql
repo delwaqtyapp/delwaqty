@@ -933,7 +933,7 @@ BEGIN
         VALUES (v_user,
           CASE v_s WHEN 'grace' THEN 'رصيد العمولة تحت الصفر' WHEN 'warning' THEN 'الحساب هيتقفل قريب' ELSE 'الحساب اتقفل لنقص رصيد العمولة' END,
           CASE v_s WHEN 'locked' THEN 'اشحن رصيد العمولة عشان الحساب يفتح تاني.'
-                   ELSE 'محفظتك فاضية — قدامك ' || (v_state->>'grace_hours') || ' ساعة تشحن، وإلا حسابك هيبقى offline ومش هتستقبل طلبات' END,
+                   ELSE 'محفظتك فاضية — قدامك ' || (v_state->>'grace_hours') || ' ساعة تشحن، وإلا حسابك هيبقى أوفلاين ومش هتستقبل طلبات' END,
           'wallet_' || v_s, jsonb_build_object('driver_id', r.driver_id), 'high', true);
         IF v_s = 'locked' THEN
           INSERT INTO public.notifications (user_id, title, body, type, data, priority, send_push)
@@ -1276,6 +1276,11 @@ CREATE OR REPLACE FUNCTION public._driver_insurance_consume(p_driver uuid, p_ord
 AS $function$
 DECLARE r public.driver_insurance_reservations%ROWTYPE; a public.driver_insurance_accounts%ROWTYPE; v_take numeric;
 BEGIN
+  -- 749 (round 26, LESSON-040): the insurance toggle is a kill-switch —
+  -- when OFF, no guarantee payout may move frozen insurance money. Guard
+  -- here (defense in depth) covers every consume call site, present and
+  -- future; the entry RPCs reject explicitly as well (§4v).
+  IF NOT public._insurance_enabled() THEN RETURN 0; END IF;
   IF p_amount IS NULL OR p_amount <= 0 THEN RETURN 0; END IF;
   INSERT INTO public.driver_insurance_accounts (driver_id) VALUES (p_driver) ON CONFLICT (driver_id) DO NOTHING;
   SELECT * INTO a FROM public.driver_insurance_accounts WHERE driver_id = p_driver FOR UPDATE;
@@ -1409,7 +1414,7 @@ BEGIN
       recharge_grace_ends_at = now() + make_interval(hours => v_grace)
      WHERE id = p_withdrawal_id;
     INSERT INTO public.notifications (user_id, title, body, type, data, priority, send_push)
-    VALUES (v_user, 'تم تحويل فلوس التأمين', 'اتحول ' || w.amount::text || ' جنيه على الرقم اللي بعتّه. قدامك ' || v_grace::text || ' ساعة تشحن تاني وإلا الحساب هيبقى offline.',
+    VALUES (v_user, 'تم تحويل فلوس التأمين', 'اتحول ' || w.amount::text || ' جنيه على الرقم اللي بعتّه. قدامك ' || v_grace::text || ' ساعة تشحن تاني وإلا الحساب هيبقى أوفلاين.',
             'insurance_settlement_paid', jsonb_build_object('withdrawal_id', w.id, 'grace_hours', v_grace), 'high', true);
   ELSE
     UPDATE public.driver_insurance_withdrawals SET status = 'rejected', reviewed_by = auth.uid(), reviewed_at = now(),
@@ -1559,9 +1564,12 @@ REVOKE ALL ON FUNCTION public._749_settle_obligation(uuid, text, numeric, numeri
 
 -- Both commissions post on the settled GOODS total (the sale happened):
 -- captain at the resolved driver rate, merchant at the resolved merchant
--- rate via _direct_commission_post (5% leg removed by 749, §4f). The
--- merchant leg fires when the direct payment is confirmed; the direct call
--- below covers rows already confirmed (idempotent per (order, kind)).
+-- rate (5% leg removed by 749, §4f). When a direct-payment row exists it
+-- is confirmed and _direct_commission_post posts the merchant leg; when
+-- there is NO such row (the normal cash order — the row exists only in
+-- the direct-payment flow, 528) the merchant leg posts DIRECTLY here
+-- (round 26, LESSON-039 / A25: the merchant pays 3% on EVERY sale,
+-- §4c/§4e/§4f Q-5). Both legs are idempotent per (order, kind).
 CREATE OR REPLACE FUNCTION public._749_post_remittance_commissions(p_driver uuid, p_merchant uuid, p_order uuid, p_goods_total numeric)
  RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
@@ -1581,7 +1589,21 @@ BEGIN
     v_mr := public._resolve_commission_rate('merchant', p_merchant, public._merchant_region(p_merchant));
     v_mc := round(p_goods_total * v_mr / 100, 2);
   ELSE
-    v_mr := NULL; v_mc := NULL;
+    -- A25 (round 26): no direct-payment row — the normal cash order.
+    -- Post the merchant leg directly (same shape as the merchant leg of
+    -- _direct_commission_post, 616: _mwallet_post 'commission' + the
+    -- platform_commissions 'order' row). _mwallet_post is idempotent per
+    -- (order, kind) (533), so a double call cannot double-deduct.
+    v_mr := public._resolve_commission_rate('merchant', p_merchant, public._merchant_region(p_merchant));
+    v_mc := round(p_goods_total * v_mr / 100, 2);
+    PERFORM public._mwallet_post(p_merchant, 'commission', -v_mc, p_order, 'remittance QR scan', NULL);
+    INSERT INTO public.platform_commissions
+      (member_id, reference_type, reference_id, gross_amount, commission_rate,
+       commission_amount, net_amount, currency, status, fulfilled_at)
+    VALUES ((SELECT owner_user_id FROM public.merchants WHERE id = p_merchant),
+            'order', p_order, p_goods_total, v_mr,
+            v_mc, p_goods_total - v_mc, 'EGP', 'settled', now())
+    ON CONFLICT (reference_type, reference_id) DO NOTHING;
   END IF;
   RETURN jsonb_build_object('ok', true, 'driver_rate', v_dr, 'driver_commission', v_dc,
     'merchant_rate', v_mr, 'merchant_commission', v_mc);
@@ -1651,11 +1673,15 @@ DECLARE
   v_total numeric := 0; v_cash_left numeric; v_settled numeric := 0;
   v_short_total numeric := 0; v_consumed_total numeric := 0; v_excess_total numeric := 0;
   ob RECORD; v_cash numeric; v_short numeric; v_consumed numeric; v_excess numeric;
-  v_ins jsonb;
+  v_ins jsonb; v_ins_off boolean;
 BEGIN
   IF auth.uid() IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'UNAUTHENTICATED'); END IF;
   SELECT id, user_id INTO v_d, v_d_user FROM public.drivers WHERE user_id = auth.uid();
   IF v_d IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_A_DRIVER'); END IF;
+  -- 749 (round 26, LESSON-040): the toggle state at scan time — when OFF
+  -- there is no warning path (driver_accept_batch short-circuits), so the
+  -- shortfall texts must not claim the merchant accepted after warnings.
+  v_ins_off := NOT public._insurance_enabled();
   IF p_token IS NULL OR btrim(p_token) = '' THEN RETURN jsonb_build_object('ok', false, 'code', 'TOKEN_INVALID'); END IF;
   SELECT * INTO tok FROM public.merchant_remittance_tokens WHERE token = btrim(p_token) FOR UPDATE;
   IF NOT FOUND THEN RETURN jsonb_build_object('ok', false, 'code', 'TOKEN_INVALID'); END IF;
@@ -1703,7 +1729,7 @@ BEGIN
          WHERE NOT EXISTS (SELECT 1 FROM public.merchant_cash_ledger
                             WHERE order_id = ob.order_id AND kind = 'merchant_borne_excess');
         INSERT INTO public.notifications (user_id, title, body, type, data, priority, send_push)
-        SELECT u.id, 'نقص تأمين — حالة نزاع', 'الكابتن ورد أقل من المطلوب والتأمين مش مغطي النقص (' || v_excess::text || ' جنيه). النقص ده على التاجر — هو وافق على الكابتن بعد التنبيهين.',
+        SELECT u.id, 'نقص تأمين — حالة نزاع', CASE WHEN v_ins_off THEN 'الكابتن ورد أقل من المطلوب والتأمين مش مغطي النقص (' || v_excess::text || ' جنيه). النقص ده على التاجر — ميزة التأمين مغلقة حالياً والتاجر مش مغطى بالتأمين.' ELSE 'الكابتن ورد أقل من المطلوب والتأمين مش مغطي النقص (' || v_excess::text || ' جنيه). النقص ده على التاجر — هو وافق على الكابتن بعد التنبيهين.' END,
                'insurance_shortfall_dispute', jsonb_build_object('driver_id', v_d, 'merchant_id', v_m, 'order_id', ob.order_id, 'excess', v_excess), 'high', true
           FROM public.users u WHERE u.role = 'owner';
       END IF;
@@ -1724,7 +1750,7 @@ BEGIN
   INSERT INTO public.notifications (user_id, title, body, type, data, send_push)
   VALUES (v_m_user, 'استلمت فلوسك من الكابتن',
           'استلمت ' || (tok.amount + v_consumed_total)::text || ' جنيه من الكابتن — تم خصم 3% عمولة.' ||
-          CASE WHEN v_excess_total > 0 THEN ' النقص اللي فوق تأمين الكابتن (' || v_excess_total::text || ' جنيه) عليك — انت وافقت على الكابتن بعد التنبيهين.' ELSE '' END,
+          CASE WHEN v_excess_total > 0 THEN CASE WHEN v_ins_off THEN ' النقص (' || v_excess_total::text || ' جنيه) عليك — ميزة التأمين مغلقة حالياً والتاجر مش مغطى بالتأمين.' ELSE ' النقص اللي فوق تأمين الكابتن (' || v_excess_total::text || ' جنيه) عليك — انت وافقت على الكابتن بعد التنبيهين.' END ELSE '' END,
           'remittance_received', jsonb_build_object('driver_id', v_d, 'settled_total', v_settled, 'merchant_borne_excess', v_excess_total), true);
   INSERT INTO public.notifications (user_id, title, body, type, data, send_push)
   VALUES (v_d_user, 'سلّمت الفلوس للتاجر',
@@ -1770,6 +1796,10 @@ BEGIN
   v_short := ob.amount - round(p_actual_amount, 2);
 
   IF p_mode = 'insurance' THEN
+    -- 749 (round 26, LESSON-040): the toggle is a kill-switch — the
+    -- insurance path is a guarantee payout (§4v), unavailable while OFF.
+    -- The merchant picks 'cash' instead. Cash mode is NEVER blocked.
+    IF NOT public._insurance_enabled() THEN RETURN jsonb_build_object('ok', true, 'insurance_disabled', true); END IF;
     v_consumed := public._driver_insurance_consume(ob.driver_id, ob.order_id, v_short);
     v_excess := v_short - v_consumed;
     PERFORM public._merchant_cash_credit(v_m, v_consumed, ob.order_id, 'stop_remittance_shortfall',
@@ -2020,7 +2050,7 @@ BEGIN
     END IF;
     INSERT INTO public.notifications (user_id, title, body, type, data, priority, send_push)
     VALUES (v_user, 'تمت الموافقة على طلب التسوية',
-            'هنحوّل لك فلوس التأمين خلال ' || btrim(p_transfer_window) || '. قدامك ' || v_grace::text || ' ساعة تشحن تاني بعد التحويل وإلا الحساب هيبقى offline.',
+            'هنحوّل لك فلوس التأمين خلال ' || btrim(p_transfer_window) || '. قدامك ' || v_grace::text || ' ساعة تشحن تاني بعد التحويل وإلا الحساب هيبقى أوفلاين.',
             'settlement_approved', jsonb_build_object('request_id', p_request_id, 'withdrawal_id', v_wid, 'transfer_window', p_transfer_window), 'high', true);
     RETURN jsonb_build_object('ok', true, 'withdrawal_id', v_wid);
   ELSE
@@ -2448,6 +2478,10 @@ BEGIN
   IF auth.uid() IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'UNAUTHENTICATED'); END IF;
   SELECT id, owner_user_id INTO v_m, v_m_user FROM public.merchants WHERE owner_user_id = auth.uid();
   IF v_m IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_A_MERCHANT'); END IF;
+  -- 749 (round 26, LESSON-040): recording a warning-acceptance for a
+  -- closed feature is incoherent — its flags are inert while OFF
+  -- (driver_accept_batch short-circuits).
+  IF NOT public._insurance_enabled() THEN RETURN jsonb_build_object('ok', true, 'insurance_disabled', true); END IF;
   SELECT * INTO b FROM public.delivery_batches WHERE id = p_batch_id FOR UPDATE;
   IF NOT FOUND OR b.merchant_id <> v_m THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND'); END IF;
   -- F3 FIX (trio security review, #611): batch-status check — only a batch

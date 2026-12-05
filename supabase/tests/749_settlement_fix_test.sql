@@ -8,7 +8,7 @@
 --
 -- Style follows supabase/tests/531_delivery_proof_fallback_test.sql,
 -- SPLIT per DT-19 (Decision Team 4th term, 2026-12-05): BEGIN / SELECT
--- plan(29) / one lives_ok() DO block PER SECTION with RAISE EXCEPTION
+-- plan(30) / one lives_ok() DO block PER SECTION with RAISE EXCEPTION
 -- assertions / SELECT * FROM finish() / ROLLBACK. Every fixture rolls back.
 -- Sections are labelled §4a–§4w / §4i so a failure names the design rule.
 -- One CI run now reports EVERY failing section instead of dying at the
@@ -35,7 +35,7 @@
 --   * NO shop-QR cases (dropped in v10). NO merchants.remittance_window_hours
 --     case (the column was never added; §4a fixed 3h platform constant).
 BEGIN;
-SELECT plan(29);
+SELECT plan(30);
 SELECT lives_ok($setup$
 DO $do$
 DECLARE
@@ -1462,11 +1462,21 @@ DECLARE
   ow uuid := (SELECT v FROM _749_fx WHERE k = 'ow');
   ad uuid := (SELECT v FROM _749_fx WHERE k = 'ad');
   c uuid := (SELECT v FROM _749_fx WHERE k = 'c');
+  mu uuid := (SELECT v FROM _749_fx WHERE k = 'mu');
+  dx uuid := (SELECT v FROM _749_fx WHERE k = 'dx');
   m1 uuid := (SELECT v FROM _749_fx WHERE k = 'm1');
   d1 uuid := (SELECT v FROM _749_fx WHERE k = 'd1');
   d2 uuid := (SELECT v FROM _749_fx WHERE k = 'd2');
   o uuid;
+  o2 uuid;
+  o3 uuid;
+  ob2 uuid;
+  ob3 uuid;
   r uuid;
+  tok text;
+  v jsonb;
+  v_bal numeric;
+  v_cnt integer;
   v_rejected boolean;
 BEGIN
 -- ══════════ §4v — owner toggle: insurance_enabled=false skips the capacity check
@@ -1512,6 +1522,119 @@ IF NOT v_rejected AND (SELECT status FROM public.driver_obligations WHERE order_
   RAISE EXCEPTION '§4v: guarantee payouts must be unavailable while insurance is OFF';
 END IF;
 DELETE FROM public.driver_obligations WHERE order_id=o;
+-- (round 26, LESSON-040) QR scan with the toggle OFF consumes 0: fresh
+-- order o2 (cash, subtotal 100, delivered) + obligation row 100; the
+-- merchant token is for the ACTUAL amount 60, so the shortfall is 40.
+o2 := gen_random_uuid();
+INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,
+  payment_method,subtotal,delivery_fee,total_amount)
+VALUES (o2,c,m1,d2,'delivered','pending','cash',100,15,115);
+INSERT INTO public.driver_obligations(driver_id,order_id,merchant_id,kind,amount,owed_to,due_at)
+VALUES (d2,o2,m1,'goods',100,'merchant',now() - interval '3 days');
+SELECT id INTO ob2 FROM public.driver_obligations WHERE order_id=o2 AND kind='goods';
+-- 533-shape fixture rows for the scan (scan 030: every commission-posting
+-- call site carries its fixture rows — the toggle, not the fixture, is
+-- what this case varies).
+INSERT INTO public.direct_handoffs(order_id,merchant_id,driver_id,amount,state)
+VALUES (o2,m1,d2,100,'pending') ON CONFLICT (order_id) DO NOTHING;
+INSERT INTO public.order_direct_payments(order_id, merchant_id, method_kind, payee_snapshot, state) VALUES (o2, m1, 'instapay', '749 fixture', 'awaiting_payment')
+  ON CONFLICT DO NOTHING;
+IF (SELECT count(*) FROM public.driver_obligations
+     WHERE driver_id=d2 AND merchant_id=m1 AND kind='goods' AND status='open') <> 1 THEN
+  RAISE EXCEPTION '§4v: exactly one open goods obligation (d2 -> m1) must exist before the toggle-off scan';
+END IF;
+SELECT balance INTO v_bal FROM public.driver_insurance_accounts WHERE driver_id=d2;
+SELECT count(*) INTO v_cnt FROM public.notifications
+  WHERE user_id=mu AND type='remittance_received' AND body LIKE '%ميزة التأمين مغلقة%';
+PERFORM set_config('request.jwt.claim.sub',mu::text,true);
+PERFORM set_config('role','authenticated',true);
+v := public.merchant_create_remittance_token(60);
+IF NOT coalesce((v->>'ok')::boolean, false) THEN
+  RAISE EXCEPTION '§4v: merchant_create_remittance_token must succeed for the toggle-off QR case, got %', v::text;
+END IF;
+PERFORM set_config('role','none',true);
+tok := v->>'token'; -- LESSON-029: from the creating call (created_at ties in one transaction)
+IF tok IS NULL THEN RAISE EXCEPTION '§4v: merchant_create_remittance_token created no token row'; END IF;
+PERFORM set_config('request.jwt.claim.sub',dx::text,true);
+PERFORM set_config('role','authenticated',true);
+v := public.captain_confirm_remittance_qr(tok);
+IF NOT coalesce((v->>'ok')::boolean, false) THEN
+  RAISE EXCEPTION '§4v: captain_confirm_remittance_qr must succeed with the toggle OFF, got %', v::text;
+END IF;
+PERFORM set_config('role','none',true);
+IF (SELECT status FROM public.driver_obligations WHERE id=ob2) <> 'settled' THEN
+  RAISE EXCEPTION '§4v: QR scan with the toggle OFF must still settle the obligation (cash was handed over)';
+END IF;
+IF EXISTS (SELECT 1 FROM public.driver_insurance_ledger WHERE order_id=o2 AND kind='guarantee_payout') THEN
+  RAISE EXCEPTION '§4v: QR scan with the toggle OFF must consume 0 insurance (no guarantee_payout row)';
+END IF;
+IF NOT EXISTS (SELECT 1 FROM public.merchant_cash_ledger WHERE order_id=o2 AND kind='merchant_borne_excess' AND amount=40) THEN
+  RAISE EXCEPTION '§4v: QR scan with the toggle OFF must record the FULL shortfall (40) as merchant_borne_excess';
+END IF;
+IF (SELECT balance FROM public.driver_insurance_accounts WHERE driver_id=d2) <> v_bal THEN
+  RAISE EXCEPTION '§4v: QR scan with the toggle OFF must leave the captain insurance balance unchanged';
+END IF;
+IF (SELECT count(*) FROM public.notifications
+  WHERE user_id=mu AND type='remittance_received' AND body LIKE '%ميزة التأمين مغلقة%') <> v_cnt + 1 THEN
+  RAISE EXCEPTION '§4v: QR scan with the toggle OFF must tell the merchant the insurance feature is closed';
+END IF;
+-- (round 26, LESSON-040) stop remittance with the toggle OFF: the
+-- insurance mode refuses, the obligation stays open, the cash mode still settles.
+o3 := gen_random_uuid();
+INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,
+  payment_method,subtotal,delivery_fee,total_amount)
+VALUES (o3,c,m1,d2,'delivered','pending','cash',100,15,115);
+INSERT INTO public.driver_obligations(driver_id,order_id,merchant_id,kind,amount,owed_to,due_at)
+VALUES (d2,o3,m1,'goods',100,'merchant',now() - interval '3 days');
+SELECT id INTO ob3 FROM public.driver_obligations WHERE order_id=o3 AND kind='goods';
+INSERT INTO public.direct_handoffs(order_id,merchant_id,driver_id,amount,state)
+VALUES (o3,m1,d2,100,'pending') ON CONFLICT (order_id) DO NOTHING;
+INSERT INTO public.order_direct_payments(order_id, merchant_id, method_kind, payee_snapshot, state) VALUES (o3, m1, 'instapay', '749 fixture', 'awaiting_payment')
+  ON CONFLICT DO NOTHING;
+SELECT balance INTO v_bal FROM public.driver_insurance_accounts WHERE driver_id=d2;
+PERFORM set_config('request.jwt.claim.sub',mu::text,true);
+PERFORM set_config('role','authenticated',true);
+v := public.merchant_stop_remittance((SELECT id FROM public.driver_obligations WHERE order_id=o3 AND kind='goods'), 60, 'reason text', 'insurance');
+PERFORM set_config('role','none',true);
+IF NOT coalesce((v->>'insurance_disabled')::boolean, false) THEN
+  RAISE EXCEPTION '§4v: merchant_stop_remittance insurance mode must return insurance_disabled while the toggle is OFF, got %', v::text;
+END IF;
+IF (SELECT status FROM public.driver_obligations WHERE id=ob3) <> 'open' THEN
+  RAISE EXCEPTION '§4v: refused stop remittance must leave the obligation open';
+END IF;
+IF (SELECT balance FROM public.driver_insurance_accounts WHERE driver_id=d2) <> v_bal THEN
+  RAISE EXCEPTION '§4v: refused stop remittance must leave the captain insurance balance unchanged';
+END IF;
+IF EXISTS (SELECT 1 FROM public.driver_insurance_ledger WHERE order_id=o3 AND kind='guarantee_payout') THEN
+  RAISE EXCEPTION '§4v: refused stop remittance must write no guarantee_payout row';
+END IF;
+-- cash mode on the SAME obligation settles it (cash moves no insurance).
+PERFORM set_config('request.jwt.claim.sub',mu::text,true);
+PERFORM set_config('role','authenticated',true);
+v := public.merchant_stop_remittance((SELECT id FROM public.driver_obligations WHERE order_id=o3 AND kind='goods'), 60, 'reason text', 'cash');
+PERFORM set_config('role','none',true);
+IF NOT coalesce((v->>'ok')::boolean, false) OR (v->>'settled_via') <> 'stop_remittance_cash' THEN
+  RAISE EXCEPTION '§4v: merchant_stop_remittance cash mode must still settle while the toggle is OFF, got %', v::text;
+END IF;
+IF (SELECT status FROM public.driver_obligations WHERE id=ob3) <> 'settled' THEN
+  RAISE EXCEPTION '§4v: cash-mode stop remittance must settle the obligation';
+END IF;
+IF (SELECT balance FROM public.driver_insurance_accounts WHERE driver_id=d2) <> v_bal THEN
+  RAISE EXCEPTION '§4v: cash-mode stop remittance must leave the captain insurance balance unchanged';
+END IF;
+-- (round 26, LESSON-040) accepting an under-insured captain while the
+-- toggle is OFF refuses — the check sits before the batch lookup, so no
+-- batch fixture is needed.
+PERFORM set_config('request.jwt.claim.sub',mu::text,true);
+PERFORM set_config('role','authenticated',true);
+v := public.merchant_accept_underinsured_captain(gen_random_uuid(), d2);
+PERFORM set_config('role','none',true);
+IF NOT coalesce((v->>'insurance_disabled')::boolean, false) THEN
+  RAISE EXCEPTION '§4v: merchant_accept_underinsured_captain must return insurance_disabled while the toggle is OFF, got %', v::text;
+END IF;
+-- clean up the toggle-off cases (obligations + orders)
+DELETE FROM public.driver_obligations WHERE order_id IN (o2, o3);
+DELETE FROM public.orders WHERE id IN (o2, o3);
 -- toggle back ON: capacity check applies again (available 0 < 100 -> not offered)
 PERFORM set_config('request.jwt.claim.sub',ow::text,true);
 PERFORM set_config('role','authenticated',true);
@@ -3518,5 +3641,102 @@ UPDATE public.driver_commission_accounts SET balance=0, grace_started_at=NULL, l
 DELETE FROM public.driver_wallet_notices WHERE driver_id=d1;
 END $do$;
 $s28$, '749 §4w — wallet tables + grace table: direct coverage of the four');
+SELECT lives_ok($s29$
+DO $do$
+DECLARE
+  c uuid := (SELECT v FROM _749_fx WHERE k = 'c');
+  mu2 uuid := (SELECT v FROM _749_fx WHERE k = 'mu2');
+  du uuid := (SELECT v FROM _749_fx WHERE k = 'du');
+  m2 uuid := (SELECT v FROM _749_fx WHERE k = 'm2');
+  d1 uuid := (SELECT v FROM _749_fx WHERE k = 'd1');
+  o uuid;
+  ob uuid;
+  tok text;
+  v jsonb;
+  v_bal numeric;
+  v_cnt integer;
+  v_ntf integer;
+BEGIN
+-- ══════════ §4c/§4e — A25 (round 26, LESSON-039): a CASH order with NO
+--   order_direct_payments row still posts the merchant 3% at settlement ═══
+--   Merchant m2 (Alexandria, platform 3%) — NOT m1: $s23$ left an individual
+--   5% override on m1, so m1 would deduct 11.00 here, not 6.60. The guard
+--   below fails loudly if m2 ever stops resolving to 3%.
+-- SCAN-030-EXEMPT: A25 — cash order deliberately has NO order_direct_payments row; the test proves the 3% posts without it
+o := gen_random_uuid();
+INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,
+  payment_method,subtotal,delivery_fee,total_amount)
+VALUES (o,c,m2,d1,'delivering','pending','cash',220,15,235);
+UPDATE public.orders SET cash_collected_at = now() - interval '10 minutes' WHERE id=o;
+UPDATE public.orders SET status='delivered' WHERE id=o;
+PERFORM public._record_order_settlement(o); -- idempotent replay (708 trigger path)
+-- LESSON-029: no ORDER BY created_at — the (order_id, kind) partial unique
+-- index guarantees exactly one goods obligation per order; a plain SELECT
+-- fails loudly if that ever stops being true.
+SELECT id INTO ob FROM public.driver_obligations WHERE order_id=o AND kind='goods';
+IF ob IS NULL THEN RAISE EXCEPTION '§4c/A25: no goods obligation created for cash order'; END IF;
+IF EXISTS (SELECT 1 FROM public.order_direct_payments WHERE order_id=o) THEN
+  RAISE EXCEPTION '§4c/A25: the cash order must have NO order_direct_payments row';
+END IF;
+IF public._resolve_commission_rate('merchant', m2, public._merchant_region(m2)) <> 3 THEN
+  RAISE EXCEPTION '§4e/A25: m2 must resolve to the platform 3%% rate for this proof, got %',
+    public._resolve_commission_rate('merchant', m2, public._merchant_region(m2));
+END IF;
+IF (SELECT count(*) FROM public.driver_obligations
+     WHERE driver_id=d1 AND merchant_id=m2 AND kind='goods' AND status='open') <> 1 THEN
+  RAISE EXCEPTION '§4c/A25: exactly one open goods obligation (d1 -> m2) must exist before the scan';
+END IF;
+-- fund both commission accounts first (mirror of 533 top-up pattern)
+PERFORM public._mwallet_post(m2,'topup',1000,NULL,'749 fixture',NULL);
+PERFORM public._dwallet_post(d1,'topup',1000,NULL,'749 fixture',NULL);
+SELECT balance INTO v_bal FROM public.merchant_commission_accounts WHERE merchant_id=m2;
+SELECT count(*) INTO v_cnt FROM public.merchant_commission_ledger WHERE order_id=o AND kind='commission';
+IF v_cnt <> 0 THEN
+  RAISE EXCEPTION '§4c/A25: no merchant commission row may exist before the scan, got %', v_cnt;
+END IF;
+SELECT count(*) INTO v_ntf FROM public.notifications
+  WHERE user_id=mu2 AND type='remittance_received' AND body LIKE '%تم خصم 3% عمولة%';
+-- merchant creates the token for the ACTUAL amount (220 = expected here)
+PERFORM set_config('request.jwt.claim.sub',mu2::text,true);
+PERFORM set_config('role','authenticated',true);
+v := public.merchant_create_remittance_token(220);
+IF NOT coalesce((v->>'ok')::boolean, false) THEN
+  RAISE EXCEPTION '§4c/A25: merchant_create_remittance_token must succeed, got %', v::text;
+END IF;
+PERFORM set_config('role','none',true);
+tok := v->>'token'; -- LESSON-029: from the creating call (created_at ties in one transaction)
+IF tok IS NULL THEN RAISE EXCEPTION '§4c/A25: merchant_create_remittance_token created no token row'; END IF;
+-- captain scans
+PERFORM set_config('request.jwt.claim.sub',du::text,true);
+PERFORM set_config('role','authenticated',true);
+v := public.captain_confirm_remittance_qr(tok);
+IF NOT coalesce((v->>'ok')::boolean, false) THEN
+  RAISE EXCEPTION '§4c/A25: captain_confirm_remittance_qr must succeed, got %', v::text;
+END IF;
+PERFORM set_config('role','none',true);
+IF (SELECT status FROM public.driver_obligations WHERE id=ob) <> 'settled' THEN
+  RAISE EXCEPTION '§4c/A25: QR scan must settle the goods obligation';
+END IF;
+IF (SELECT balance FROM public.merchant_commission_accounts WHERE merchant_id=m2) <> v_bal - 6.60 THEN
+  RAISE EXCEPTION '§4e/A25: merchant 3%% of 220 = 6.60 must be deducted without any order_direct_payments row, balance %',
+    (SELECT balance FROM public.merchant_commission_accounts WHERE merchant_id=m2);
+END IF;
+IF (SELECT count(*) FROM public.merchant_commission_ledger WHERE order_id=o AND kind='commission') <> 1 THEN
+  RAISE EXCEPTION '§4e/A25: exactly one merchant commission row (3%%) expected for the cash order';
+END IF;
+IF (SELECT count(*) FROM public.notifications
+  WHERE user_id=mu2 AND type='remittance_received' AND body LIKE '%تم خصم 3% عمولة%') <> v_ntf + 1 THEN
+  RAISE EXCEPTION '§4c/A25: the remittance notification must say the 3%% was deducted (it was)';
+END IF;
+-- clean up: driver_earnings first — _record_order_settlement inserts one
+-- (FK driver_earnings_order_id_fkey is RESTRICT, so the order DELETE fails
+-- without it); the ledger/platform rows carry no FK to orders and stay,
+-- like $s23$ leaves its commission rows.
+DELETE FROM public.driver_obligations WHERE order_id=o;
+DELETE FROM public.driver_earnings WHERE order_id=o;
+DELETE FROM public.orders WHERE id=o;
+
+END $do$;
+$s29$, '749 §4c/§4e — A25: cash order with NO order_direct_payments row still posts the merchant 3%');
 SELECT * FROM finish();
 ROLLBACK;

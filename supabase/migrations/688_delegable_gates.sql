@@ -27,6 +27,13 @@
 -- so the 393 test (the country-admin fixture, which holds no grants,
 -- is refused with exactly that message) still passes.
 --
+-- Delegation scope: the three ANALYTICS_VIEW reads and the two SETTINGS_EDIT
+-- setters ask has_permission per region the actor is assigned to, never with a
+-- NULL region. 803 stopped a NULL region from widening: it resolves to the
+-- actor's own region only when he holds exactly one assignment, so a
+-- multi-region admin would silently lose radar reads and both setters.
+-- manage_offer already passes an explicit region (the merchant's).
+--
 -- Anchor-patched in the 658 style: each anchor must occur exactly
 -- once in its function, else the migration aborts. No BEGIN/COMMIT
 -- (from 470).
@@ -62,7 +69,9 @@ BEGIN
   -- admin holding ANALYTICS_VIEW (there is no RADAR_* code in the 49).
   -- Writes stay owner-only.
   IF auth.uid() IS NULL OR NOT (public._is_owner_uid(auth.uid())
-     OR public.has_permission('ANALYTICS_VIEW', NULL)) THEN
+     OR EXISTS (SELECT 1 FROM public.admin_region_assignments a
+                WHERE a.admin_id = auth.uid()
+                  AND public.has_permission('ANALYTICS_VIEW', a.region_id))) THEN
     RAISE EXCEPTION 'FORBIDDEN';
   END IF;$i$),
       -- ─── radar_drilldown: reads open to ANALYTICS_VIEW ─────────────────
@@ -74,7 +83,9 @@ BEGIN
   -- admin holding ANALYTICS_VIEW (there is no RADAR_* code in the 49).
   -- Writes stay owner-only.
   IF auth.uid() IS NULL OR NOT (public._is_owner_uid(auth.uid())
-     OR public.has_permission('ANALYTICS_VIEW', NULL)) THEN
+     OR EXISTS (SELECT 1 FROM public.admin_region_assignments a
+                WHERE a.admin_id = auth.uid()
+                  AND public.has_permission('ANALYTICS_VIEW', a.region_id))) THEN
     RAISE EXCEPTION 'FORBIDDEN';
   END IF;$i$),
       -- ─── radar_list_rules: reads open to ANALYTICS_VIEW ────────────────
@@ -86,7 +97,9 @@ BEGIN
   -- admin holding ANALYTICS_VIEW (there is no RADAR_* code in the 49).
   -- Writes stay owner-only.
   IF auth.uid() IS NULL OR NOT (public._is_owner_uid(auth.uid())
-     OR public.has_permission('ANALYTICS_VIEW', NULL)) THEN
+     OR EXISTS (SELECT 1 FROM public.admin_region_assignments a
+                WHERE a.admin_id = auth.uid()
+                  AND public.has_permission('ANALYTICS_VIEW', a.region_id))) THEN
     RAISE EXCEPTION 'FORBIDDEN';
   END IF;$i$),
       -- ─── set_cancel_suspension_days: admit SETTINGS_EDIT ───────────────
@@ -97,7 +110,9 @@ BEGIN
        $i$  -- 688: the owner passes; a delegate must hold SETTINGS_EDIT (radius
   -- editing already works this way). The denial message is unchanged.
   IF NOT (public._is_owner_uid(v_uid)
-          OR public.has_permission('SETTINGS_EDIT', NULL)) THEN
+          OR EXISTS (SELECT 1 FROM public.admin_region_assignments a
+                     WHERE a.admin_id = v_uid
+                       AND public.has_permission('SETTINGS_EDIT', a.region_id))) THEN
     RAISE EXCEPTION 'Only the platform owner can change the cancellation suspension duration';
   END IF;$i$),
       -- ─── set_refusal_suspension_days: admit SETTINGS_EDIT ──────────────
@@ -108,7 +123,9 @@ BEGIN
        $i$  -- 688: the owner passes; a delegate must hold SETTINGS_EDIT (radius
   -- editing already works this way). The denial message is unchanged.
   IF NOT (public._is_owner_uid(v_uid)
-          OR public.has_permission('SETTINGS_EDIT', NULL)) THEN
+          OR EXISTS (SELECT 1 FROM public.admin_region_assignments a
+                     WHERE a.admin_id = v_uid
+                       AND public.has_permission('SETTINGS_EDIT', a.region_id))) THEN
     RAISE EXCEPTION 'Only the platform owner can change the refusal suspension duration';
   END IF;$i$)
     ) AS t(sig, anchor, ins)

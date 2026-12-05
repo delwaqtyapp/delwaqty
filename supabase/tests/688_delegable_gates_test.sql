@@ -21,7 +21,9 @@
 --   M. set_refusal_suspension_days by the country admin lands, and by
 --      the ungranted admin is refused with exactly the old message;
 --   N. the setter by the owner still works (control);
---   O. an out-of-range value is still refused (bounds kept).
+--   O. an out-of-range value is still refused (bounds kept);
+--   P. a multi-region admin keeps radar_overview and the setter (688 asks
+--      has_permission per assigned region, never with a NULL region).
 --
 -- The merchant has no coordinates, so its region scopes to the root
 -- (361): the country admin needs OFFER_CREATE on the real root, as on
@@ -39,6 +41,7 @@ DECLARE
   c1 uuid := gen_random_uuid();
   m1 uuid := gen_random_uuid();
   r1 uuid := gen_random_uuid();
+  r2 uuid := gen_random_uuid();
   v_root uuid;
   v jsonb;
   v_days integer;
@@ -207,6 +210,22 @@ BEGIN
   END;
   ASSERT v_err = 'Suspension duration must be between 1 and 365 days',
     format('688 O: wrong message: %s', v_err);
+
+  -- ─── P. multi-region admin keeps access ───────────────────────────────
+  INSERT INTO public.regions(id,code,type,name_ar,parent_region_id)
+    VALUES (r2,'T688-2','city','اختبار ٦٨٨-٢',NULL);
+  INSERT INTO public.admin_region_assignments(admin_id, region_id, scope, created_by)
+    VALUES (a1, r2, 'descendants', o);
+  INSERT INTO public.admin_permission_grants(admin_id, permission, region_id, granted_by)
+    VALUES (a1, 'ANALYTICS_VIEW', r2, o),
+           (a1, 'SETTINGS_EDIT', r2, o);
+  PERFORM set_config('request.jwt.claim.sub', a1::text, true);
+  v := public.radar_overview(60);
+  ASSERT v->>'overall_level' IS NOT NULL AND v->'signals' IS NOT NULL,
+    format('688 P: a multi-region admin lost radar_overview: %s', v);
+  v_days := public.set_cancel_suspension_days(12, 't688 test');
+  ASSERT v_days = 12,
+    format('688 P: a multi-region admin lost the setter, got %s', v_days);
 
   PERFORM set_config('request.jwt.claim.sub', '', true);
 END $$;

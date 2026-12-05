@@ -50,10 +50,23 @@ ARRAY_START = re.compile(r"^(\s*)([A-Za-z_][A-Za-z0-9_]*)=\((.*)$")
 
 
 def strip_shell_comment(text):
-    """Drop a trailing # comment that bash would treat as one."""
+    """Drop a trailing # comment that bash would treat as one.
+
+    Inside double quotes a backslash escapes the next character, so `"a\" # b"`
+    is one entry containing a quote and a hash, not a string that ends at the
+    escaped quote followed by a comment. Reading it the second way truncated the
+    rest of the line and hid every entry on it.
+    """
     out = []
     quote = None
-    for i, ch in enumerate(text):
+    i = 0
+    while i < len(text):
+        ch = text[i]
+        if quote == '"' and ch == "\\" and i + 1 < len(text):
+            out.append(ch)
+            out.append(text[i + 1])
+            i += 2
+            continue
         if quote:
             if ch == quote:
                 quote = None
@@ -62,6 +75,7 @@ def strip_shell_comment(text):
         elif ch == "#" and (i == 0 or text[i - 1].isspace()):
             break
         out.append(ch)
+        i += 1
     return "".join(out)
 
 
@@ -71,6 +85,36 @@ def split_words(line):
         return shlex.split(line, comments=False, posix=True)
     except ValueError:
         return line.split()
+
+
+def split_array_line(body):
+    """Split one line of an array body into (words, closed).
+
+    `closed` says whether the array's closing parenthesis is on this line. It is
+    found by scanning rather than by looking for a trailing ")", because a
+    quoted entry can contain one: "a)" is an entry, not the terminator. Getting
+    that wrong either ate the paren and swallowed the rest of the file, or left
+    the last entry of the array unread.
+    """
+    quote = None
+    close_at = None
+    i = 0
+    while i < len(body):
+        ch = body[i]
+        if quote == '"' and ch == "\\":
+            i += 2
+            continue
+        if quote:
+            if ch == quote:
+                quote = None
+        elif ch in ("'", '"'):
+            quote = ch
+        elif ch == ")":
+            close_at = i
+        i += 1
+    if close_at is None:
+        return split_words(body), False
+    return split_words(body[:close_at]), True
 
 
 def parse_arrays(text):
@@ -85,27 +129,27 @@ def parse_arrays(text):
             continue
         name = m.group(2)
         line_no = i + 1
-        rest = strip_shell_comment(m.group(3)).strip()
         entries = []
-        if rest == ")":  # name=() on one line
-            found.setdefault(name, []).append((line_no, entries))
-            i += 1
-            continue
-        if rest.endswith(")"):
-            entries = split_words(rest[:-1])
-            found.setdefault(name, []).append((line_no, entries))
-            i += 1
-            continue
+        closed = False
+        # Entries on the opening line: `files=(a.sql` and `files=(a.sql b.sql)`
+        # both put real entries there, and skipping them undercounted the list.
+        rest = strip_shell_comment(m.group(3)).strip()
+        if rest:
+            words, closed = split_array_line(rest)
+            entries.extend(words)
         i += 1
-        while i < len(lines):
+        while not closed and i < len(lines):
             body = strip_shell_comment(lines[i]).strip()
+            if not body:
+                i += 1
+                continue
             if body == ")":
-                break
-            if body:
-                entries.extend(split_words(body))
+                closed = True
+            else:
+                words, closed = split_array_line(body)
+                entries.extend(words)
             i += 1
         found.setdefault(name, []).append((line_no, entries))
-        i += 1
     return found
 
 
@@ -148,32 +192,56 @@ def check_workflow(path, out=sys.stdout):
     return problems
 
 
+def enforced_assignments(tree):
+    """Every top-level ENFORCED assignment, in source order."""
+    return [
+        node
+        for node in tree.body
+        if isinstance(node, ast.Assign)
+        and any(isinstance(t, ast.Name) and t.id == "ENFORCED" for t in node.targets)
+    ]
+
+
+def enforced_items(node):
+    """The literal strings of one ENFORCED assignment, or None if not a literal."""
+    try:
+        return [str(ast.literal_eval(elt)) for elt in node.value.elts]
+    except (AttributeError, ValueError):
+        return None
+
+
 def check_enforced(path, out=sys.stdout):
-    """No duplicate entries in ENFORCED (a plain list of strings)."""
+    """One ENFORCED, with no duplicate entries (a plain list of strings)."""
     source = Path(path).read_text(encoding="utf-8")
     tree = ast.parse(source)
-    for node in tree.body:
-        if not isinstance(node, ast.Assign):
-            continue
-        targets = [t.id for t in node.targets if isinstance(t, ast.Name)]
-        if "ENFORCED" not in targets:
-            continue
-        try:
-            items = [str(ast.literal_eval(elt)) for elt in node.value.elts]
-        except (AttributeError, ValueError):
-            print("%s: ENFORCED is not a literal list of strings" % path, file=out)
-            return 1
-        problems = 0
-        for entry, indexes in sorted(duplicates(items).items()):
-            print(
-                "%s:%d: ENFORCED lists %s twice (entries %s)"
-                % (path, node.lineno, entry, ", ".join(str(i + 1) for i in indexes)),
-                file=out,
-            )
-            problems += 1
-        return problems
-    print("%s: no ENFORCED list found" % path, file=out)
-    return 1
+    nodes = enforced_assignments(tree)
+    if not nodes:
+        print("%s: no ENFORCED list found" % path, file=out)
+        return 1
+    problems = 0
+    if len(nodes) > 1:
+        # Python runs the last assignment, so the rollback check would read a
+        # list that never runs while the effective one went unchecked. Same
+        # shape as a check anchored on a label another change renamed.
+        print(
+            "%s: ENFORCED is assigned %d times (lines %s); Python runs the last "
+            "one, so the check would read a list that does not run"
+            % (path, len(nodes), ", ".join(str(n.lineno) for n in nodes)),
+            file=out,
+        )
+        problems += 1
+    items = enforced_items(nodes[-1])
+    if items is None:
+        print("%s: ENFORCED is not a literal list of strings" % path, file=out)
+        return problems + 1
+    for entry, indexes in sorted(duplicates(items).items()):
+        print(
+            "%s:%d: ENFORCED lists %s twice (entries %s)"
+            % (path, nodes[-1].lineno, entry, ", ".join(str(i + 1) for i in indexes)),
+            file=out,
+        )
+        problems += 1
+    return problems
 
 
 def rollback_reverse_issues(on_disk, enforced, base_enforced):
@@ -210,15 +278,19 @@ def check_rollback_reverse(rollback_dir, enforced_path, base_ref, out=sys.stdout
         for p in Path(rollback_dir).glob("*_rollback.sql")
     }
     base_enforced = enforced_stems_from_git(base_ref, enforced_path, out=out)
+    problems = []
     if base_enforced is None:
-        print(
-            "rollback list: could not read %s from %s, so the dropped-line check "
-            "did not run (fetch the base branch: actions/checkout with "
-            "fetch-depth: 0)" % (enforced_path, base_ref),
-            file=out,
+        # Skipping the dropped-line check and printing ok is the shape this
+        # guard exists to end: a check that could not run must not report that
+        # it passed.
+        problems.append(
+            "could not read %s from %s, so the dropped-line check could not run "
+            "- fetch the base branch (actions/checkout with fetch-depth: 0) or "
+            "pass the PR's own --base-ref" % (enforced_path, base_ref)
         )
         base_enforced = set()
-    problems, stats = rollback_reverse_issues(on_disk, enforced, base_enforced)
+    reverse_problems, stats = rollback_reverse_issues(on_disk, enforced, base_enforced)
+    problems.extend(reverse_problems)
     for problem in problems:
         print("rollback list: %s" % problem, file=out)
     print(
@@ -244,16 +316,11 @@ def enforced_stems_from_git(base_ref, path, out=sys.stdout):
         tree = ast.parse(source)
     except SyntaxError:
         return None
-    for node in tree.body:
-        if not isinstance(node, ast.Assign):
-            continue
-        if not any(isinstance(t, ast.Name) and t.id == "ENFORCED" for t in node.targets):
-            continue
-        try:
-            return {str(ast.literal_eval(elt)) for elt in node.value.elts}
-        except (AttributeError, ValueError):
-            return None
-    return None
+    nodes = enforced_assignments(tree)
+    if not nodes:
+        return None
+    items = enforced_items(nodes[-1])
+    return None if items is None else set(items)
 
 
 def enforced_stems(path, out=sys.stdout):
@@ -262,18 +329,15 @@ def enforced_stems(path, out=sys.stdout):
         print("%s: no ENFORCED list found" % path, file=out)
         return None
     tree = ast.parse(Path(path).read_text(encoding="utf-8"))
-    for node in tree.body:
-        if not isinstance(node, ast.Assign):
-            continue
-        if not any(isinstance(t, ast.Name) and t.id == "ENFORCED" for t in node.targets):
-            continue
-        try:
-            return {str(ast.literal_eval(elt)) for elt in node.value.elts}
-        except (AttributeError, ValueError):
-            print("%s: ENFORCED is not a literal list of strings" % path, file=out)
-            return None
-    print("%s: no ENFORCED list found" % path, file=out)
-    return None
+    nodes = enforced_assignments(tree)
+    if not nodes:
+        print("%s: no ENFORCED list found" % path, file=out)
+        return None
+    items = enforced_items(nodes[-1])
+    if items is None:
+        print("%s: ENFORCED is not a literal list of strings" % path, file=out)
+        return None
+    return set(items)
 
 
 def run(workflow_dir=".github/workflows", enforced="tool/check_rollback_coverage.py",
@@ -315,6 +379,14 @@ def self_test():
         ("trailing comment ignored", ["x=(", "  a  # a", ")"], 0),
         ("quoted hash is an entry", ["x=(", '  "a#b"', ")"], 0),
         ("three duplicates are three", ["x=(", "  a", "  a", "  a", ")"], 1),
+        # A list several people fold into by hand does not always put one entry
+        # per line: the opening line can carry entries, the closing paren can
+        # sit on the last entry, and an escaped quote must not turn the rest of
+        # the line into a comment. Each of these used to hide a duplicate.
+        ("entry on the opening line of a multiline array", ["x=(a", "  a", ")"], 1),
+        ("duplicate on the closing line", ["x=(", "  a", "  a)"], 1),
+        ("escaped quote keeps the rest of the line",
+         ["x=(", '  "a\\" # b" dup dup', ")"], 1),
     ]
     failures = 0
     for label, lines, expected in cases:
@@ -331,6 +403,10 @@ def self_test():
         ("clean ENFORCED", 'ENFORCED = [\n    "a",\n    "b",\n]\n', 0),
         ("duplicate ENFORCED", 'ENFORCED = [\n    "a",\n    "a",\n]\n', 1),
         ("missing ENFORCED", 'OTHER = []\n', 1),
+        # Python runs the last assignment. A second ENFORCED is a problem in its
+        # own right: the rollback check would read the list that does not run.
+        ("ENFORCED assigned twice",
+         'ENFORCED = [\n    "a",\n]\nENFORCED = [\n    "b",\n    "b",\n]\n', 2),
     ]
     for label, source, expected in enforced_cases:
         with tempfile.TemporaryDirectory() as tmp:
@@ -355,7 +431,36 @@ def self_test():
             failures += 1
         print("self-test %s: %s (expected %d, got %d)"
               % ("ok" if got == expected else "FAIL", label, expected, got))
-    total = len(cases) + len(enforced_cases) + len(reverse_cases)
+    # The effective ENFORCED is the last assignment, because that is the one
+    # Python runs. Reading the first one silently checks a different list.
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "tool.py"
+        path.write_text('ENFORCED = ["a"]\nENFORCED = ["b"]\n', encoding="utf-8")
+        got = enforced_stems(path, out=open("/dev/null", "w"))
+    ok = got == {"b"}
+    if not ok:
+        failures += 1
+    print("self-test %s: the effective ENFORCED is the last assignment (got %r)"
+          % ("ok" if ok else "FAIL", got))
+    # A base ref that cannot be read must fail the guard. Skipping the
+    # dropped-line check and reporting success is the shape this guard exists
+    # to end.
+    with tempfile.TemporaryDirectory() as tmp:
+        rollback_dir = Path(tmp) / "rollback"
+        rollback_dir.mkdir()
+        (rollback_dir / "a_rollback.sql").write_text("-- x\n", encoding="utf-8")
+        enforced_path = Path(tmp) / "cov.py"
+        enforced_path.write_text('ENFORCED = ["a"]\n', encoding="utf-8")
+        got = check_rollback_reverse(
+            rollback_dir, enforced_path, "refs/heads/does-not-exist",
+            out=open("/dev/null", "w"),
+        )
+    ok = got >= 1
+    if not ok:
+        failures += 1
+    print("self-test %s: an unreadable base ref fails instead of skipping (got %d)"
+          % ("ok" if ok else "FAIL", got))
+    total = len(cases) + len(enforced_cases) + len(reverse_cases) + 2
     if failures:
         print("self-test: %d of %d cases wrong" % (failures, total))
         return 1

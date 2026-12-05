@@ -33,10 +33,17 @@ jobs:
       - uses: actions/checkout@v4
         with:
           # The rollback check compares ENFORCED against the base branch, so the
-          # base ref has to be in the clone. Without it the check says so and
-          # skips rather than failing on a shallow clone.
+          # base ref has to be in the clone. If it is not, the guard fails rather
+          # than skipping the check and reporting ok.
           fetch-depth: 0
+          # These steps run tool/check_ci_lists.py from the checked out tree,
+          # which on a pull_request is the PR's merge commit: PR-controlled code.
+          # No step here runs an authenticated git command.
+          persist-credentials: false
       - name: Self-test the guard
         run: python3 tool/check_ci_lists.py --self-test
       - name: Check workflow arrays and the rollback list
-        run: python3 tool/check_ci_lists.py
+        # Compare against the branch this PR actually targets, not a hard-coded
+        # master. A comparison against the wrong ref answers a question nobody
+        # asked.
+        run: python3 tool/check_ci_lists.py --base-ref "origin/${{ github.base_ref }}"

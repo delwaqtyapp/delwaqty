@@ -25,6 +25,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          # The steps below run tool/check_migration_numbers.py from the checked
+          # out tree, which on a pull_request is the PR's merge commit, so the PR
+          # author controls that code. Nothing in this job runs an authenticated
+          # git command, so the checkout token has no reason to be on disk for it
+          # to read. `contents: read` bounds what the token can do; it does not
+          # stop the token being read.
+          persist-credentials: false
       - name: Self-test the guard
         run: python3 tool/check_migration_numbers.py --self-test
       - name: Check supabase/migrations

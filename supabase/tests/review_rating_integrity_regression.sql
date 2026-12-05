@@ -42,7 +42,7 @@ BEGIN
 
   INSERT INTO public.service_bookings(id, user_id, provider_id, provider_name, category_type, scheduled_date, scheduled_time, status) VALUES
     (bk_completed, buyer, drv, 'Fixture Provider', 'plumbing', CURRENT_DATE, '10:00', 'completed'),
-    (bk_pending, buyer, drv, 'Fixture Provider', 'plumbing', CURRENT_DATE, '10:00', 'pending');
+    (bk_pending, buyer, drv, 'Fixture Provider', 'plumbing', CURRENT_DATE, '11:00', 'pending');
 
   INSERT INTO public.drivers(id, user_id, full_name, status, is_verified, is_active, accepts_deliveries, current_latitude, current_longitude)
     VALUES (drv, drv, 'Fixture Driver', 'online', true, true, true, 30, 31);

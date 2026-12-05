@@ -1,0 +1,44 @@
+# TEMPORARY. Proves the three test files fixed on this branch run clean one file
+# per psql session, as the glob in #720 will run them. Delete this file in the
+# last commit before the PR goes ready.
+name: tmp proof slot fixes
+on:
+  workflow_dispatch:
+jobs:
+  proof:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 3.2.0
+      - name: Start local database
+        run: supabase db start
+      - name: Install pgTAP and test helpers
+        run: >-
+          psql "postgresql://postgres:postgres@localhost:54322/postgres"
+          -v ON_ERROR_STOP=1
+          -c "create extension if not exists pgtap;"
+          -f supabase/tests/vendor/supabase_test_helpers_0_0_6.sql
+      - name: Run the fixed files, one psql session each
+        run: |
+          set -uo pipefail
+          DB="postgresql://postgres:postgres@localhost:54322/postgres"
+          files=(
+            supabase/tests/397_admin_provider_pricing_test.sql
+            supabase/tests/review_rating_integrity_regression.sql
+            supabase/tests/admin_reviews_delete_regression.sql
+          )
+          bad=0
+          for f in "${files[@]}"; do
+            out="$RUNNER_TEMP/$(basename "$f").out"
+            if ! psql "$DB" -v ON_ERROR_STOP=1 -q -f "$f" > "$out" 2>&1; then
+              echo "ERROR in $f"; grep -E 'ERROR' "$out" | head -5; bad=$((bad+1))
+            elif grep -qE '^[[:space:]]*not ok [0-9]+' "$out"; then
+              echo "NOT OK in $f"; grep -E '^[[:space:]]*not ok' "$out" | head -5; bad=$((bad+1))
+            else
+              echo "PASS $f"
+            fi
+          done
+          echo "files: ${#files[@]}, bad: $bad"
+          [ "$bad" -eq 0 ]

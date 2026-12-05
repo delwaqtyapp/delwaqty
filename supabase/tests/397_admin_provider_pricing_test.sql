@@ -511,7 +511,7 @@ declare
   v_est numeric;
 begin
   insert into public.service_bookings(user_id, provider_id, scheduled_date, scheduled_time, estimated_price)
-  values (v_cust, v_pf, current_date + 1, '10:00', 100)
+  values (v_cust, v_pf, current_date + 2, '10:00', 100)
   returning estimated_price into v_est;
   assert v_est = 450, 'category change flows to booking floor 450, got ' || v_est;
 end $test$;
@@ -533,7 +533,7 @@ declare
   v_est numeric;
 begin
   insert into public.service_bookings(user_id, provider_id, scheduled_date, scheduled_time, estimated_price)
-  values (v_cust, v_pf, current_date + 1, '10:00', 100)
+  values (v_cust, v_pf, current_date + 3, '10:00', 100)
   returning estimated_price into v_est;
   assert v_est = 700, 'provider pair override wins in booking floor, got ' || v_est;
 
@@ -542,7 +542,7 @@ begin
      set fixed_price_min = 500, fixed_price_max = null
    where id = v_pf;
   insert into public.service_bookings(user_id, provider_id, scheduled_date, scheduled_time, estimated_price)
-  values (v_cust, v_pf, current_date + 1, '11:00', 100)
+  values (v_cust, v_pf, current_date + 3, '11:00', 100)
   returning estimated_price into v_est;
   assert v_est = 450, 'half pair falls back to category floor 450, got ' || v_est;
 end $test$;

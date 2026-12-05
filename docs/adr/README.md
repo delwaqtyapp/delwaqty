@@ -53,6 +53,21 @@
 4. Never edit an ADR file after it merges. A change of mind is a
    NEW ADR that supersedes the old one.
 
+## Allocation rules stop at 168
+
+A team allocation rule — a batch of numbers assigned in advance, or "first to
+merge wins" — applies only to the range this convention numbers: 169 and up.
+It confers nothing inside 1–168. A number in the archive's range is not a
+number to arbitrate: a new decision cannot use it at all, whoever wins a race
+for it. The ADR takes the next free number at or above 169 as Gate 1 assigns
+it, and the allocation's own mechanics (assign at Gate 1, first to merge wins,
+the loser renumbers at rebuild) apply to that range.
+
+This paragraph is here because ADR-159 was drafted from a team allocation that
+named 156–164, was renumbered twice, and landed on a number the freeze had
+already removed from circulation. The freeze was stated below; what was missing
+was that an allocation cannot reach past it.
+
 ## Correcting the frozen archive (ADRs 1–168)
 
 Never edit `docs/DECISION_LOG.md`. A correction is a new ADR file

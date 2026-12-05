@@ -61,9 +61,30 @@ def strip_comments(sql: str) -> str:
         elif sql.startswith('/*', i):
             j = sql.find('*/', i + 2)
             i = n if j < 0 else j + 2
-        elif sql[i] == "'":
+        elif sql[i] == '"':
+            # A quoted identifier can hold -- or /* */ or an apostrophe, so it
+            # has to be consumed as a unit or the comment stripping goes wrong.
             j = i + 1
             while j < n:
+                if sql[j] == '"' and j + 1 < n and sql[j + 1] == '"':
+                    j += 2
+                    continue
+                if sql[j] == '"':
+                    break
+                j += 1
+            out.append(sql[i:j + 1])
+            i = j + 1
+        elif sql[i] == "'":
+            # E'...' strings use backslash escapes; a plain '...' does not
+            # (standard_conforming_strings is on). Getting this wrong ends the
+            # string early and swallows the -- of the next real comment.
+            esc = (i > 0 and sql[i - 1] in 'eE'
+                   and (i < 2 or not (sql[i - 2].isalnum() or sql[i - 2] == '_')))
+            j = i + 1
+            while j < n:
+                if esc and sql[j] == '\\':
+                    j += 2
+                    continue
                 if sql[j] == "'" and j + 1 < n and sql[j + 1] == "'":
                     j += 2
                     continue
@@ -84,16 +105,46 @@ def strip_comments(sql: str) -> str:
                 out.append(sql[i:])
                 i = n
             else:
-                # The body is kept, but its comments are stripped first: a
-                # function name that appears only in a -- comment inside a DO
-                # block is not coverage. Without this, a rollback whose whole
-                # body is a commented-out name passed the gate.
-                out.append(tag + strip_comments(sql[i + len(tag):j]) + tag)
+                # Recurse into the body: a rollback's unschedule usually sits
+                # inside a DO block, and a commented-out one there would
+                # otherwise still count as coverage.
+                body = strip_comments(sql[i + len(tag):j])
+                out.append(tag + body + tag)
                 i = j + len(tag)
         else:
             out.append(sql[i])
             i += 1
     return ''.join(out)
+
+
+def selftest() -> None:
+    """The gate must fail on a commented-out statement inside a DO body."""
+    commented = """DO $do$
+BEGIN
+  -- PERFORM cron.unschedule('job-x');
+END $do$;"""
+    if 'job-x' in strip_comments(commented):
+        raise SystemExit('selftest: a commented-out unschedule still counts as coverage')
+    real = """DO $do$
+BEGIN
+  PERFORM cron.unschedule('job-x');
+END $do$;"""
+    if 'job-x' not in strip_comments(real):
+        raise SystemExit('selftest: a real unschedule inside a DO body was not seen')
+    plain = "SELECT 1; -- cron.unschedule('job-x')"
+    if 'job-x' in strip_comments(plain):
+        raise SystemExit('selftest: a line comment was not stripped')
+    # An apostrophe inside a double-quoted identifier must not open a string:
+    # if it does, the string swallows the -- of the next line and a
+    # commented-out unschedule is read as code.
+    quoted_ident = 'SELECT set_config("x' + chr(39) + '", ' + chr(39) + 'v' + chr(39) + ', true);\n' \
+                   "  -- PERFORM cron.unschedule('job-q');"
+    if 'job-q' in strip_comments(quoted_ident):
+        raise SystemExit('selftest: a double-quoted identifier swallowed a line comment')
+    # Same for an escaped quote in an E-string.
+    e_string = "SELECT E'it\\'s';\n  -- PERFORM cron.unschedule('job-e');"
+    if 'job-e' in strip_comments(e_string):
+        raise SystemExit('selftest: an E-string escape swallowed a line comment')
 
 
 def check(stem: str) -> list:
@@ -127,6 +178,7 @@ def check(stem: str) -> list:
 
 
 def main(argv):
+    selftest()
     targets = argv[1:] or ENFORCED
     failures = []
     for stem in targets:

@@ -13,15 +13,33 @@ DECLARE ow uuid := gen_random_uuid(); cu uuid := gen_random_uuid();
   rd uuid := gen_random_uuid(); rold uuid := gen_random_uuid();
 BEGIN
   INSERT INTO auth.users(id,email) SELECT z, z::text||'@example.invalid' FROM unnest(ARRAY[ow,cu,mu,du]) z;
+  -- The auth.users insert above already created these rows through
+  -- handle_new_user(), with full_name 'User' and no phone (475). DO NOTHING
+  -- would keep those values and the queue assertions would fail on a queue
+  -- that works, so the fixture writes what it needs.
+  --
+  -- Phones are derived from each fixture id, not typed in: translate() maps
+  -- the first eight hex characters of the uuid one-for-one onto digits, so two
+  -- distinct ids cannot produce the same phone, and a case added later gets
+  -- its own numbers without anyone choosing them. Hard-coded numbers collide
+  -- the moment someone copies this block.
   INSERT INTO public.users(id,email,full_name,phone,role)
-  SELECT z, z::text||'@example.invalid',
-         CASE WHEN z=cu THEN '784 Customer' WHEN z=mu THEN '784 Merchant' WHEN z=du THEN '784 Captain' ELSE '784 Owner' END,
-         '+20100000784' || left(z::text,1),
-         CASE WHEN z=ow THEN 'owner' ELSE 'customer' END
-    FROM unnest(ARRAY[ow,cu,mu,du]) z
-  -- auth.users fires handle_new_user, which already created the public.users row
-  -- with full_name 'User' and no phone; the name and phone have to be applied here.
-  ON CONFLICT(id) DO UPDATE SET full_name = EXCLUDED.full_name, phone = EXCLUDED.phone;
+  SELECT n.z, n.z::text||'@example.invalid', n.full_name,
+         '+2010' || translate(substr(replace(n.z::text,'-',''),1,8),'abcdef','012345'),
+         n.rl
+    FROM (VALUES
+           (ow,'784 Owner','owner'),
+           (cu,'784 Customer','customer'),
+           (mu,'784 Merchant','customer'),
+           (du,'784 Captain','customer')
+         ) AS n(z, full_name, rl)
+  ON CONFLICT (id) DO UPDATE SET full_name = EXCLUDED.full_name,
+                                 phone = EXCLUDED.phone,
+                                 role = EXCLUDED.role;
+  IF (SELECT count(DISTINCT phone) FROM public.users
+       WHERE id IN (ow,cu,mu,du)) <> 4 THEN
+    RAISE EXCEPTION '784 fixture: two fixture users share a phone number';
+  END IF;
   UPDATE public.users SET role='owner' WHERE id=ow;
   INSERT INTO public.merchants(id,owner_user_id,name,type,status,is_open,latitude,longitude,delivery_fee)
   VALUES (m1,mu,'784 shop','grocery','active',true,0,0,15);
@@ -105,7 +123,7 @@ BEGIN
   IF st <> 'cancelled' THEN
     RAISE EXCEPTION '784: the request is %, expected cancelled', st;
   END IF;
-  IF (SELECT rejection_reason FROM public.topup_requests WHERE id = rc) NOT LIKE '%sent it twice%' THEN
+  IF (SELECT rejection_reason LIKE '%sent it twice%' FROM public.topup_requests WHERE id = rc) IS NOT TRUE THEN
     RAISE EXCEPTION '784: the reason was not recorded';
   END IF;
   SELECT count(*) INTO v_n FROM public.notifications WHERE user_id = cu AND type = 'topup_cancelled';
@@ -118,18 +136,17 @@ $t3$, '784 a customer cancels their own pending request and only they are told')
 SELECT lives_ok($t4$
 DO $do$
 DECLARE mu uuid := (SELECT v FROM _784_fx WHERE k='mu'); rm uuid := (SELECT v FROM _784_fx WHERE k='rm');
-  rd uuid := (SELECT v FROM _784_fx WHERE k='rd');
+        cu uuid := (SELECT v FROM _784_fx WHERE k='cu');
   v jsonb; st text;
 BEGIN
-  -- rd belongs to the captain, so the merchant is not its owner.
-  PERFORM set_config('request.jwt.claim.sub', mu::text, true);
+  PERFORM set_config('request.jwt.claim.sub', cu::text, true);
   PERFORM set_config('role','authenticated',true);
-  v := public.cancel_my_topup_request(rd, 'not mine to cancel');
+  v := public.cancel_my_topup_request(rm, 'not mine to cancel');
   PERFORM set_config('role','none',true);
   IF v->>'code' IS DISTINCT FROM 'FORBIDDEN' THEN
     RAISE EXCEPTION '784: a request was cancelled by the wrong account: %', v::text;
   END IF;
-  SELECT status INTO st FROM public.topup_requests WHERE id = rd;
+  SELECT status INTO st FROM public.topup_requests WHERE id = rm;
   IF st <> 'pending' THEN
     RAISE EXCEPTION '784: a refused cancellation changed the status to %', st;
   END IF;
@@ -157,7 +174,7 @@ BEGIN
   IF NOT COALESCE((v->>'ok')::boolean,false) THEN
     RAISE EXCEPTION '784: the sweep refused the owner: %', v::text;
   END IF;
-  IF (v->>'expired')::int <> 1 THEN
+  IF (v->>'expired')::int IS DISTINCT FROM 1 THEN
     RAISE EXCEPTION '784: the sweep expired % requests, expected 1', v->>'expired';
   END IF;
   SELECT status INTO st FROM public.topup_requests WHERE id = rd;

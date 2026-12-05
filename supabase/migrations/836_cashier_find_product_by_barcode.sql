@@ -1,4 +1,4 @@
--- 798: cashier_find_product_by_barcode - the publish sweep's barcode lookup.
+-- 836: cashier_find_product_by_barcode - the publish sweep's barcode lookup.
 --
 -- Why it exists. The offline-item publish sweep asked PostgREST:
 --   products?select=id&merchant_id=eq.<shop>&barcode=eq.<code>&limit=1

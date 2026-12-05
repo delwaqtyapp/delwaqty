@@ -1,4 +1,4 @@
--- Run after 798. Synthetic fixtures, rolled back. DISPOSABLE-DATABASE-ONLY.
+-- Run after 836. Synthetic fixtures, rolled back. DISPOSABLE-DATABASE-ONLY.
 --
 -- cashier_find_product_by_barcode is the publish sweep's lookup: it asks "does
 -- this shop already have this barcode" before creating the item. Three things

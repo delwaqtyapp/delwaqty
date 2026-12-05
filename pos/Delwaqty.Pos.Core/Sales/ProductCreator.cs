@@ -38,7 +38,7 @@ namespace Delwaqty.Pos.Core.Sales
         {
             var canonical = CanonicalBarcode(barcode);
             if (canonical == null || string.IsNullOrWhiteSpace(_merchantId)) return null;
-            // 798: this cannot be a PostgREST read. `authenticated` holds column
+            // 836: this cannot be a PostgREST read. `authenticated` holds column
             // SELECT on products.id only (556, re-pinned by 757) and PostgreSQL
             // requires column privilege on every column a query references, so
             // filtering on merchant_id and barcode was denied with 42501 before a

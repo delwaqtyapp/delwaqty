@@ -116,7 +116,7 @@ namespace Delwaqty.Pos.Core.Tests
         [Fact]
         public async System.Threading.Tasks.Task The_Barcode_Lookup_Goes_Through_The_Definer_Rpc()
         {
-            // 798: the PostgREST read cannot filter on merchant_id or barcode.
+            // 836: the PostgREST read cannot filter on merchant_id or barcode.
             // `authenticated` holds column SELECT on products.id only, and a WHERE
             // needs column privilege on every column it names, so the old query was
             // refused with 42501 and a barcoded item never published. This pins the

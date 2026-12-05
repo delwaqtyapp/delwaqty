@@ -8,6 +8,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:delwaqty/core/utils/poll_stream.dart';
 import 'package:delwaqty/services/supabase/supabase_service.dart';
 import 'package:delwaqty/features/customer/delivery/domain/entities/cash_collection.dart';
+import 'package:delwaqty/features/customer/delivery/domain/entities/customer_refused_result.dart';
 import 'package:delwaqty/features/customer/delivery/domain/entities/delivery_order.dart';
 import 'package:delwaqty/features/customer/delivery/domain/entities/merchant_profile.dart';
 import 'package:delwaqty/features/customer/delivery/domain/entities/driver_capability.dart';
@@ -415,6 +416,25 @@ class SupabaseDeliveryDataSource {
         params: {'p_ride_id': rideId, 'p_kind': kind, 'p_note': note},
       ),
     );
+  }
+
+  /// 849: the captain reports that the customer would not take the delivery.
+  ///
+  /// The answer is a state, not an exception: ALREADY_REPORTED and
+  /// DELIVERY_PROVEN are outcomes the screen has to show, so this reads the
+  /// body instead of going through _checkRpc.
+  Future<CustomerRefusedResult> reportCustomerRefused(
+    String orderId, {
+    String? note,
+  }) async {
+    final data = await _client.rpc(
+      'captain_report_customer_refused',
+      params: {'p_order_id': orderId, 'p_note': note},
+    );
+    final row = data is Map
+        ? Map<String, dynamic>.from(data)
+        : <String, dynamic>{};
+    return CustomerRefusedResult.fromRow(row);
   }
 
   // ── Pricing ──

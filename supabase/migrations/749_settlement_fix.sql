@@ -2573,6 +2573,13 @@ BEGIN
     RETURN jsonb_build_object('ok', false, 'code', 'AMOUNT_EXCEEDS_ORDER_TOTAL',
       'amount', round(p_amount, 2), 'order_total', o.total_amount);
   END IF;
+  -- 749 review fix (second pass): only a PAID order can be refunded. Debiting
+  -- the merchant's insurance for a refund that never happened is a quiet loss
+  -- with no row the merchant can see, so this refuses outright rather than
+  -- debiting and merely skipping the status flip.
+  IF o.payment_status IS DISTINCT FROM 'paid' THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'ORDER_NOT_PAID', 'payment_status', o.payment_status);
+  END IF;
   SELECT * INTO a FROM public.merchant_insurance_accounts WHERE merchant_id = o.merchant_id FOR UPDATE;
   IF COALESCE(a.balance, 0) < round(p_amount, 2) THEN
     RETURN jsonb_build_object('ok', false, 'code', 'INSUFFICIENT_INSURANCE',
@@ -2584,10 +2591,10 @@ BEGIN
   VALUES (o.merchant_id, 'refund_payout', p_order_id, -round(p_amount, 2), a.balance - round(p_amount, 2),
           'customer refund — ' || public._749_clean_text(p_reason), auth.uid())
   ON CONFLICT (order_id, kind) WHERE order_id IS NOT NULL DO NOTHING;
-  -- The status flip is deliberately conditional (749 review fix): only an order
-  -- that is PAID and not already refunded becomes 'refunded'. A pending order
-  -- keeps its status — the money still moves, the record does not claim a
-  -- refund was collected.
+  -- The status flip stays conditional as belt and braces (749 review fix): only
+  -- an order that is PAID and not already refunded becomes 'refunded'. The
+  -- ORDER_NOT_PAID guard above is what actually stops an unpaid refund; this
+  -- clause keeps the write itself from ever claiming one.
   UPDATE public.orders SET payment_status = 'refunded' WHERE id = p_order_id AND payment_status = 'paid';
   INSERT INTO public.notifications (user_id, title, body, type, data, priority, send_push)
   SELECT m.owner_user_id, 'تم خصم استرداد من فلوس التأمين',

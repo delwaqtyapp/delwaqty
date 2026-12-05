@@ -4844,6 +4844,7 @@ DECLARE
   o2 uuid;
   o3 uuid;
   o_zero uuid;
+  v_bal numeric;
   v jsonb;
 BEGIN
   UPDATE public.insurance_settings SET insurance_enabled = true WHERE id = 1;
@@ -4945,7 +4946,10 @@ BEGIN
     RAISE EXCEPTION '§4ab: a paid order refunded in full must read refunded';
   END IF;
 
-  -- the status flip is conditional: an order that was never paid keeps its status
+  -- a refund on an order that was never paid is refused outright: no debit, no
+  -- ledger row, no status change. Debiting the merchant for a refund that never
+  -- happened is a quiet loss.
+  SELECT balance INTO v_bal FROM public.merchant_insurance_accounts WHERE merchant_id=m1;
   o3 := gen_random_uuid();
   INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,payment_method,
     subtotal,delivery_fee,total_amount)
@@ -4954,8 +4958,14 @@ BEGIN
   PERFORM set_config('role','authenticated',true);
   v := public.admin_settle_customer_refund_from_merchant_insurance(o3,50,'749 fixture: refund on an unpaid order');
   PERFORM set_config('role','none',true);
-  IF v->>'ok' <> 'true' THEN
-    RAISE EXCEPTION '§4ab: a refund on an unpaid order still debits, got %', v::text;
+  IF v->>'code' <> 'ORDER_NOT_PAID' OR v->>'payment_status' <> 'pending' THEN
+    RAISE EXCEPTION '§4ab: a refund on an unpaid order must return ORDER_NOT_PAID, got %', v::text;
+  END IF;
+  IF (SELECT balance FROM public.merchant_insurance_accounts WHERE merchant_id=m1) <> v_bal THEN
+    RAISE EXCEPTION '§4ab: the refused unpaid refund must not debit the merchant insurance';
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.merchant_insurance_ledger WHERE order_id=o3 AND kind='refund_payout') THEN
+    RAISE EXCEPTION '§4ab: the refused unpaid refund must write no ledger row';
   END IF;
   IF (SELECT payment_status FROM public.orders WHERE id=o3) <> 'pending' THEN
     RAISE EXCEPTION '§4ab: an order that was never paid must not be marked refunded';

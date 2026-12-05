@@ -1,0 +1,53 @@
+# gitleaks baseline: the findings that already exist in this repository's history.
+#
+# Generated 2026-12-06 by a full-history scan (gitleaks 8.28.0, gitleaks git). One line
+# per finding: <commit>:<file>:<rule>:<line>. These are the 40 findings present in 1827
+# commits, reduced to 5 distinct values:
+#   2 Google API keys (client-side, ship in the APK - restrict, do not rotate)
+#   1 Supabase anon key (public by design)
+#   1 Android keystore SHA1 fingerprint (public by design)
+#   1 Cloudflare R2 secret access key from July 2026 (history only; believed dead)
+#
+# This is a baseline, not an allowlist: it names specific findings at specific commits.
+# A new finding anywhere - including a new occurrence of one of these values in a new
+# commit - is still reported and still fails the scan.
+05e09c8e7d3c8a092a9a7b94d870189b77bb9fe2:lib/config/cloudflare_config_v2.dart:generic-api-key:23
+08effbbfdb2706a7d9ed0ea12198d29c81875fe5:docs/bf997193ca2a9693732a/main.dart.js:gcp-api-key:10172
+091661b4aea15ecc8a5aa2220788201e67d41fc3:docs/review105-7c181eb2-3bdad3/customer/main.dart.js:gcp-api-key:11309
+091661b4aea15ecc8a5aa2220788201e67d41fc3:docs/review105-7c181eb2-3bdad3/customer/main.dart.js:jwt:193870
+091661b4aea15ecc8a5aa2220788201e67d41fc3:docs/review105-7c181eb2-3bdad3/driver/main.dart.js:gcp-api-key:10527
+091661b4aea15ecc8a5aa2220788201e67d41fc3:docs/review105-7c181eb2-3bdad3/driver/main.dart.js:jwt:163613
+091661b4aea15ecc8a5aa2220788201e67d41fc3:docs/review105-7c181eb2-3bdad3/provider/main.dart.js:gcp-api-key:16031
+091661b4aea15ecc8a5aa2220788201e67d41fc3:docs/review105-7c181eb2-3bdad3/provider/main.dart.js:jwt:203624
+1e8dd9d0e2ceed68e92b4f41fcc5ba3d051c1eb9:android/app/google-services.json:gcp-api-key:89
+2e51324515f5d9af5c21a3e54eb8f9ce0cf745e2:docs/bf997193ca2a9693732a/main.dart.js:gcp-api-key:10172
+2e51324515f5d9af5c21a3e54eb8f9ce0cf745e2:docs/bf997193ca2a9693732a/main.dart.js:jwt:196854
+41a68d647ec1e43ba255de3972ca6338bfd74586:android/app/google-services.json:gcp-api-key:18
+41a68d647ec1e43ba255de3972ca6338bfd74586:android/app/google-services.json:gcp-api-key:37
+41a68d647ec1e43ba255de3972ca6338bfd74586:android/app/google-services.json:gcp-api-key:56
+41a68d647ec1e43ba255de3972ca6338bfd74586:android/app/google-services.json:gcp-api-key:75
+4999ec261ad896d3f181276078cb587daf9d9220:docs/bf997193ca2a9693732a/main.dart.js:gcp-api-key:10172
+4ce9cfa8a4267d7345f56fd2f914ba5707f11f92:android/app/src/main/AndroidManifest.xml:gcp-api-key:17
+4ce9cfa8a4267d7345f56fd2f914ba5707f11f92:lib/services/maps/maps_service_impl.dart:gcp-api-key:7
+6cc52642183f583c1124aa9d1bec78487056d628:android/app/src/main/AndroidManifest.xml:gcp-api-key:30
+6cc52642183f583c1124aa9d1bec78487056d628:lib/config/maps_config_v2.dart:gcp-api-key:10
+6cc52642183f583c1124aa9d1bec78487056d628:lib/config/maps_config_v2.dart:gcp-api-key:8
+7b6e9f2da44daa318dd71ce829eb8a4a23e3eaff:SESSION_STATUS.md:generic-api-key:6
+87b4f7bc81c15ffd6ac82b5acf595a07447d733f:docs/bf997193ca2a9693732a/main.dart.js:gcp-api-key:10172
+9baf6a3cf8604cd6d4b6ddcf8bd5b37bd5ea48a1:docs/bf997193ca2a9693732a/main.dart.js:gcp-api-key:10172
+a54778970df7a1c60c2d5018e07587231087e997:lib/config/cloudflare_config_v2.dart:generic-api-key:23
+ae5ad9c0d0616952a1c44e6b499ac25dbde1654e:android/app/google-services.json:gcp-api-key:18
+ae5ad9c0d0616952a1c44e6b499ac25dbde1654e:lib/main.dart:gcp-api-key:45
+b204653afafa4d4b7dbe8420678bd98828321558:.github/workflows/staging-muse-build.yml:jwt:63
+b262a0a3f8066e5e3acced61aa4f9b85d7cebdd1:lib/config/app_config.dart:gcp-api-key:52
+be0d2b7318f3adb47a437e7eac5c8e479a3c2224:android/app/google-services.json:gcp-api-key:20
+be0d2b7318f3adb47a437e7eac5c8e479a3c2224:android/app/google-services.json:gcp-api-key:43
+be0d2b7318f3adb47a437e7eac5c8e479a3c2224:android/app/google-services.json:gcp-api-key:66
+be0f25a27b11aaf2197cdd0b05a317a4f3a91a89:android/app/google-services.json:gcp-api-key:89
+d7ba857b5ac74625858b8e6eb2b881f13e4f7a49:android/app/google-services.json:gcp-api-key:37
+da94051111b0ccf3968f21cb17f33f78ae11e7c4:SESSION_STATUS.md:gcp-api-key:79
+e7809adc33076e3aba96332683139a5c97923464:SESSION_STATUS.md:generic-api-key:6
+eb493940c5e6b37f2bb75276dca00a0873bfb4c3:android/app/google-services.json:gcp-api-key:37
+eef96bdb6187767c80553789cbba1f294ca16b34:android/app/google-services.json:gcp-api-key:20
+eef96bdb6187767c80553789cbba1f294ca16b34:android/app/google-services.json:gcp-api-key:43
+eef96bdb6187767c80553789cbba1f294ca16b34:android/app/google-services.json:gcp-api-key:66

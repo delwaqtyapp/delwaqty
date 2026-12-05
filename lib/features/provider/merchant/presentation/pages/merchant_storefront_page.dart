@@ -161,9 +161,11 @@ class StorefrontNotifier {
   // time, type) are read-only in the form and guarded server-side (479):
   // sending them back fails the WHOLE save with 403 when the stored value
   // changed since the read, even for an unrelated name/address edit.
-  // They are display-only now; the 13-arg overload defaults them to NULL
-  // ("keep"), so omitting them resolves to it unambiguously (the 11-arg
-  // overload has no p_type) and the save can never 403 on a stale read.
+  // They are display-only now, and 812 dropped the stale 11-argument overload
+  // of update_my_storefront, so this call - shared arguments only - resolves
+  // to the 13-argument function, whose admin-managed arguments default to NULL
+  // ("keep"). Before 812 the same call matched both overloads and the server
+  // refused it as "not unique" (PostgREST PGRST203).
   Future<void> save(StorefrontData data) async {
     final client = _ref.read(supabaseClientProvider);
     await client.rpc(

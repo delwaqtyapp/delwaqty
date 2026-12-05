@@ -1,5 +1,10 @@
 -- Rollback-only synthetic accounts and metadata. Covers 791.
 BEGIN;
+-- storage.objects has an FK to storage.buckets and the pgTAP database starts with
+-- no buckets: the real project creates them outside the migration chain.
+INSERT INTO storage.buckets(id,name) VALUES
+ ('driver-documents','driver-documents'),('identity-documents','identity-documents')
+ ON CONFLICT DO NOTHING;
 DO $$
 DECLARE
  u uuid:=gen_random_uuid(); u2 uuid:=gen_random_uuid(); admin_uid uuid:=gen_random_uuid();

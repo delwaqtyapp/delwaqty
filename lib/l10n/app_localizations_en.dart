@@ -12295,4 +12295,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get setExpiryDate => 'Set expiry';
+
+  @override
+  String get missingDocuments => 'Missing documents';
 }

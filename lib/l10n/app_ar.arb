@@ -4374,5 +4374,6 @@
   "offersOnHold": "ضيف رقم موبايل أو جدّد مستندك عشان الطلبات ترجع",
   "addPhoneNumber": "ضيف رقم الموبايل",
   "renewDocument": "جدّد المستند",
-  "setExpiryDate": "حدّد تاريخ الانتهاء"
+  "setExpiryDate": "حدّد تاريخ الانتهاء",
+  "missingDocuments": "مستندات ناقصة"
 }

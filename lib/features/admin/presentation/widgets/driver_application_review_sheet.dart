@@ -429,8 +429,20 @@ class _DriverApplicationReviewSheetState
     final vehicle = _section('vehicle');
     final duplicates = _section('duplicates');
     final rereview = _section('rereview');
-    final phoneDupes = (duplicates['phone'] as List?)?.length ?? 0;
-    final idDupes = (duplicates['national_id'] as List?)?.length ?? 0;
+    // Counts cover every duplicate; the id lists are scoped to the drivers this
+    // admin may open, so a regional reviewer sees that one exists, not who.
+    final phoneDupes =
+        (duplicates['phone_count'] as num?)?.toInt() ??
+        (duplicates['phone'] as List?)?.length ??
+        0;
+    final idDupes =
+        (duplicates['national_id_count'] as num?)?.toInt() ??
+        (duplicates['national_id'] as List?)?.length ??
+        0;
+    final missingDocs = [
+      for (final value in (_view?['missing_documents'] as List? ?? const []))
+        if (value is String) value,
+    ];
     final ready = _view?['ready_to_approve'] == true;
 
     return SingleChildScrollView(
@@ -472,6 +484,17 @@ class _DriverApplicationReviewSheetState
               lines: [
                 if ((rereview['reason'] as String? ?? '').isNotEmpty)
                   rereview['reason'] as String,
+              ],
+            ),
+          ],
+          if (missingDocs.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            _Banner(
+              color: theme.colorScheme.error,
+              icon: Icons.upload_file_outlined,
+              title: l10n.missingDocuments,
+              lines: [
+                for (final type in missingDocs) _docTypeLabel(l10n, type),
               ],
             ),
           ],

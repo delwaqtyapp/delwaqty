@@ -12158,4 +12158,7 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get setExpiryDate => 'حدّد تاريخ الانتهاء';
+
+  @override
+  String get missingDocuments => 'مستندات ناقصة';
 }

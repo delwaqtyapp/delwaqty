@@ -22775,6 +22775,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Set expiry'**
   String get setExpiryDate;
+
+  /// No description provided for @missingDocuments.
+  ///
+  /// In en, this message translates to:
+  /// **'Missing documents'**
+  String get missingDocuments;
 }
 
 class _AppLocalizationsDelegate

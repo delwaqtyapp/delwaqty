@@ -4994,9 +4994,15 @@ BEGIN
   IF v_cnt <> 1 THEN
     RAISE EXCEPTION '4aa: the credit wrote % rows, expected 1', v_cnt;
   END IF;
-  IF v_uid IS NOT NULL THEN
-    RAISE EXCEPTION '4aa: _wallet_credit wrote user_id %; a credit that sets user_id collides with a refund for the same order on wallet_transactions_user_type_ref_uniq', v_uid;
-  END IF;
+              -- Ruling 2026-12-05: 610 wins over 601 here. Credits DO carry
+              -- user_id, and idempotency never depended on them not to:
+              -- wallet_transactions_credit_ref_uniq is UNIQUE (wallet_id, type,
+              -- reference_type, reference_id) and type is in the key, so a
+              -- credit and a refund for the same order cannot collide whatever
+              -- user_id says.
+              IF v_uid IS DISTINCT FROM cu2 THEN
+                RAISE EXCEPTION '4aa: the credit row must carry the credited user %, got %', cu2, v_uid;
+              END IF;
 
   PERFORM set_config('delwaqty.wallet_credit_internal','on',true);
   v := public._wallet_credit(cu2, 12.50, '749 credit probe', 'refund', o_probe);

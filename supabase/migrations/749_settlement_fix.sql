@@ -4779,17 +4779,19 @@ END
 $cash_fare$;
 
 -- ── wallet_transactions_user_type_ref_uniq and credit rows ──────────────────
--- This index keys on (user_id, type, reference_id) and has no reference_type,
--- so it cannot tell a refund from a second credit of the same type on the same
--- order. It stays: on debit rows user_id and reference_id are both set, and
--- there it does real idempotency work that nothing else replaces.
+-- This index keys on (user_id, type, reference_id) with no reference_type, so it
+-- cannot tell a refund from a second credit of the same type. It stays for debit
+-- rows, where user_id and reference_id are both set and it does idempotency work
+-- nothing else replaces.
 --
--- On credit rows it is satisfied only because _wallet_credit never writes
--- user_id (601, H4/M4). That is deliberate, not an oversight: a credit that
--- set user_id would collide with a refund for the same order here. It also
--- means this index gives credit rows no idempotency protection at all; that
--- lives in wallet_transactions_credit_ref_uniq and the reference_type-aware
--- dedupe inside _wallet_credit. The comment below is on the index itself so
--- the next person to "fix" the missing user_id reads it first.
+-- Credit rows carry user_id (610, M4/M7), and their idempotency never depended
+-- on them not doing so: wallet_transactions_credit_ref_uniq is
+-- UNIQUE (wallet_id, type, reference_type, reference_id) and type is in the key,
+-- so a credit and a refund for the same order cannot collide. _wallet_credit
+-- also checks that key itself under the wallet row lock. An earlier comment here
+-- claimed credits must leave user_id NULL; that was the 601 rule, 610 replaced
+-- it, and the claim was wrong about the collision. Still open: a credit with
+-- reference_id NULL is guarded by neither the index (WHERE reference_id IS NOT
+-- NULL) nor the in-function check.
 COMMENT ON INDEX public.wallet_transactions_user_type_ref_uniq IS
-  'Credits must leave user_id NULL. The key (user_id, type, reference_id) has no reference_type, so a credit that set user_id would collide with a refund for the same order. This index gives credit rows no idempotency protection; that lives in wallet_transactions_credit_ref_uniq and the reference_type-aware dedupe in _wallet_credit (601). Kept for debit rows, where user_id and reference_id are both set.';
+  'Kept for debit rows, where user_id and reference_id are both set. Credit rows carry user_id (610) and are made idempotent by wallet_transactions_credit_ref_uniq on (wallet_id, type, reference_type, reference_id) plus the reference-aware check inside _wallet_credit, not by leaving user_id NULL. A credit with reference_id NULL is covered by neither.';

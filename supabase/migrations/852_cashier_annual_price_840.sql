@@ -1,4 +1,4 @@
--- 841: the 12-month cashier plan goes from 960 EGP to 840 EGP.
+-- 852: the 12-month cashier plan goes from 960 EGP to 840 EGP.
 --
 -- The owner changed it on 2026-12-05. At 960 the annual plan cost 80 EGP a month,
 -- the same as the six-month plan (480 / 6), so it gave no reason to pick it. At
@@ -20,10 +20,10 @@ DECLARE
 BEGIN
   SELECT price_egp INTO v_price FROM public.cashier_plans WHERE plan = 'core_annual';
   IF NOT FOUND THEN
-    RAISE EXCEPTION '841 precondition failed: core_annual is missing from cashier_plans';
+    RAISE EXCEPTION '852 precondition failed: core_annual is missing from cashier_plans';
   END IF;
   IF v_price IS DISTINCT FROM 960 AND v_price IS DISTINCT FROM 840 THEN
-    RAISE EXCEPTION '841 precondition failed: core_annual holds %, expected 960 (or 840 on a re-run)', v_price;
+    RAISE EXCEPTION '852 precondition failed: core_annual holds %, expected 960 (or 840 on a re-run)', v_price;
   END IF;
 END
 $guard$;
@@ -36,9 +36,9 @@ DO $post$
 BEGIN
   ASSERT (SELECT price_egp = 840 AND months = 12 AND is_active
             FROM public.cashier_plans WHERE plan = 'core_annual'),
-    '841 post: core_annual must be active at 840 EGP for 12 months';
+    '852 post: core_annual must be active at 840 EGP for 12 months';
   ASSERT (SELECT price_egp = 480 AND months = 6 AND is_active
             FROM public.cashier_plans WHERE plan = 'core_semiannual'),
-    '841 post: core_semiannual must be untouched at 480 EGP';
+    '852 post: core_semiannual must be untouched at 480 EGP';
 END
 $post$;

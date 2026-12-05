@@ -1,4 +1,4 @@
--- Run after 624, 629, 636, 637, 638 and 841 (841 moved the annual price from 960 to 840). Synthetic fixtures, rolled back.
+-- Run after 624, 629, 636, 637, 638 and 852 (852 moved the annual price from 960 to 840). Synthetic fixtures, rolled back.
 -- DISPOSABLE-DATABASE-ONLY.
 BEGIN;
 DO $$

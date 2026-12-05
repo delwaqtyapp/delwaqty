@@ -193,7 +193,6 @@ class _ImageViewerPage extends StatelessWidget {
           maxScale: 5,
           child: Image.network(
             url,
-            cacheWidth: 1600,
             fit: BoxFit.contain,
             errorBuilder: (context, e, _) => const Icon(
               Icons.broken_image_outlined,

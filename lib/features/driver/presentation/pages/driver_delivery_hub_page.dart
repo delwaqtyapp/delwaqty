@@ -225,8 +225,12 @@ class _DeliveryHubBodyState extends ConsumerState<_DeliveryHubBody> {
             child: _OnlineCard(
               online: online,
               loading: onlineState.isLoading,
+              failed: onlineState.hasError,
               onToggle: () =>
                   ref.read(driverOnlineProvider(_driverId).notifier).toggle(),
+              onRetry: () => ref
+                  .read(driverOnlineProvider(_driverId).notifier)
+                  .retryRestore(),
             ),
           ),
           const SizedBox(height: 16),
@@ -491,12 +495,16 @@ class _OnlineCard extends StatelessWidget {
   const _OnlineCard({
     required this.online,
     required this.loading,
+    required this.failed,
     required this.onToggle,
+    required this.onRetry,
   });
 
   final bool? online;
   final bool loading;
+  final bool failed;
   final VoidCallback onToggle;
+  final VoidCallback onRetry;
 
   @override
   Widget build(BuildContext context) {
@@ -543,6 +551,12 @@ class _OnlineCard extends StatelessWidget {
               width: 24,
               height: 24,
               child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          else if (failed)
+            IconButton(
+              tooltip: l10n.retry,
+              icon: const Icon(Icons.refresh_rounded),
+              onPressed: onRetry,
             )
           else
             Switch(

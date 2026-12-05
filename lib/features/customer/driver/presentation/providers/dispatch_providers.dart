@@ -110,6 +110,11 @@ class DriverOnlineNotifier extends StateNotifier<AsyncValue<bool>>
     }
   }
 
+  /// Re-runs the initial duty read. The dashboard and the hub offer this from
+  /// their error state, so a captain whose first read failed is not left with
+  /// a disabled switch until the app restarts.
+  Future<void> retryRestore() => _restore();
+
   Future<void> setOnline(bool online) => online ? goOnline() : goOffline();
   Future<void> toggle() => setOnline(!_desiredOnline);
 

@@ -359,7 +359,12 @@ class _OnlineHeader extends ConsumerWidget {
                       geolocator.Geolocator.openAppSettings();
                     },
                   )
-                : null,
+                : SnackBarAction(
+                    label: l10n.retry,
+                    onPressed: () => ref
+                        .read(driverOnlineProvider(profile.id).notifier)
+                        .retryRestore(),
+                  ),
           ),
         );
       }

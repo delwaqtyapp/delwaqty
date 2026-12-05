@@ -179,7 +179,6 @@ class _FullScreenGalleryState extends State<_FullScreenGallery> {
                 tag: 'gallery-gallery-$index',
                 child: Image.network(
                   widget.images[index],
-                  cacheWidth: 1600,
                   fit: BoxFit.contain,
                   errorBuilder: (_, _, _) => Icon(
                     Icons.broken_image,

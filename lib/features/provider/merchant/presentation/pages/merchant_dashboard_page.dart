@@ -374,8 +374,12 @@ class _MerchantDashboardPageState extends ConsumerState<MerchantDashboardPage> {
         ref.watch(providerProfilesProvider).value ??
         const ProviderProfilesState();
     // Null while the availability read is in flight or after it failed.
-    // Never default it to "open": a merchant acts on what this shows.
-    final isOpen = availabilityAsync.value?['is_open'] as bool?;
+    // Never default it to "open": a merchant acts on what this shows. A
+    // failed refresh keeps the last successful value in .value, so the error
+    // is checked explicitly instead of showing a stale "open".
+    final isOpen = availabilityAsync.hasError
+        ? null
+        : availabilityAsync.value?['is_open'] as bool?;
     final storeData = storefrontAsync.value;
 
     return Scaffold(

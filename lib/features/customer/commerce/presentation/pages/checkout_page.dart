@@ -313,9 +313,12 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
         : ref.watch(_platformCreditProvider(dueBeforeCredit));
     final platformCredit = creditAsync?.value ?? 0.0;
     // The credit read can land after the first frame, so the total above it
-    // is the undiscounted figure for a moment. Pay stays disabled until it
-    // resolves: nobody should confirm a number that is not the one charged.
-    final creditSettled = creditAsync == null || creditAsync.hasValue;
+    // is the undiscounted figure for a moment. Pay stays disabled until the
+    // read settles (a refresh counts: isLoading is true then): nobody should
+    // confirm a number that is not the one charged. The read is bounded by a
+    // deadline and its catch returns zero, so this can never block checkout
+    // for good: an error or a timeout settles it to "no credit".
+    final creditSettled = creditAsync == null || !creditAsync.isLoading;
     final creditApplied = dueBeforeCredit <= 0
         ? 0.0
         : platformCredit.clamp(0.0, dueBeforeCredit).toDouble();
@@ -1030,10 +1033,12 @@ final _platformCreditProvider = FutureProvider.autoDispose
       if (auth is! AuthAuthenticated) return 0;
       final client = Supabase.instance.client;
       try {
-        final res = await client.rpc(
-          'my_platform_credit',
-          params: {'p_amount_due': amountDue},
-        );
+        // Display-only read: never let a hung request hold the total (and
+        // the Pay button) open. The catch below turns the timeout into the
+        // zero-credit state.
+        final res = await client
+            .rpc('my_platform_credit', params: {'p_amount_due': amountDue})
+            .timeout(const Duration(seconds: 8));
         final map = Map<String, dynamic>.from(res as Map);
         if (map['ok'] != true) return 0;
         return (map['applies'] as num?)?.toDouble() ?? 0;

@@ -230,10 +230,8 @@ class AdminModule extends FeatureModule {
         ),
         GoRoute(
           path: 'appointment-rights',
-          pageBuilder: (context, state) => _adminPage(
-            const AdminAppointmentRightsPage(),
-            ownerOnly: true,
-          ),
+          pageBuilder: (context, state) =>
+              _adminPage(const AdminAppointmentRightsPage(), ownerOnly: true),
         ),
         GoRoute(
           path: 'delivery-pricing',

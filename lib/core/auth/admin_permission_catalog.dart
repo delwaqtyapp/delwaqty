@@ -56,9 +56,7 @@ const Map<AdminPermissionGroup, List<String>> kAdminPermissionGroups = {
     'DRIVER_VERIFY',
     'DRIVER_SUSPEND',
   ],
-  AdminPermissionGroup.services: [
-    'SERVICE_MANAGE',
-  ],
+  AdminPermissionGroup.services: ['SERVICE_MANAGE'],
   AdminPermissionGroup.offers: [
     'OFFER_CREATE',
     'OFFER_REVIEW',

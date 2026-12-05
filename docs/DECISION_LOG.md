@@ -1,3 +1,9 @@
+<!-- FROZEN ARCHIVE — ADRs 1-168. DO NOT APPEND OR EDIT.
+New decisions go in docs/adr/ADR-NNN.md (one file per ADR, bare-number
+filename). Corrections only by a superseding ADR in docs/adr/, never by
+editing this file. Narrow exception: security redaction of a leaked
+secret, by the security track, logged in the Review Guard log.
+Convention: docs/adr/README.md. -->
 # Architectural Decision Log
 
 This document records significant architectural decisions made during the development of Delwaqty. Each decision includes context, rationale, and consequences.
@@ -4851,23 +4857,3 @@ Three gaps in the admin hierarchy (ledger D-62, D-63, D-71). First, holding a de
 - Files: `supabase/migrations/744_admin_appointment_grants.sql`, `supabase/rollback/744_admin_appointment_grants_rollback.sql`, `supabase/tests/744_admin_appointment_grants_test.sql` (41 labelled checks: structure, owner-only RPCs, no direct writes, R1, owner controls, R5, R6, R3/R4 creates, RLS SELECT, backfill-query proof), `ci.yml` (one test line after the 708 line).
 - Apply: by the DB holder, after merge, single transaction + ledger row, postcheck (674/675 pattern). Apply after 675; no dependency on 676. H2 (745) applies after 676.
 - The pgTAP backfill section proves the backfill QUERY correct by re-running it against fixture grants; it cannot prove the apply-time run, because the test's fixtures post-date the apply.
-
----
-
-## ADR-170: The work-requests list without a filter means "all" (R4-07, migration 808)
-
-### Context
-The admin opens the work-requests list without choosing a status and finds it empty, thinking there are no requests, while 3 approved requests exist that only appear when "approved" is chosen explicitly. `list_work_requests` defaulted `p_status` to `'pending'`, so a no-argument call returned only the pending bucket — empty on prod today — and the admin page itself opened on `'pending'` too. "No filter" did not mean "all".
-
-### Decision
-- Migration 749: `list_work_requests(p_status text DEFAULT 'all')`. The WHERE clause already handles `'all'` (and NULL); only the default changes. The `_can_review_applications` gate, the columns, and the 200-row limit are untouched. Explicit `'pending'` still returns only pending.
-- Dart (same PR): the admin page opens on `'all'` — both the initial `_status` and the tab-switch reset (`'all'` is valid for both tabs' RPCs, so the reset keeps its vocabulary-safety purpose). The two provider doc comments now say `'all'` (default).
-
-### Rationale
-- The finding offers "'all' or 'pending'" as the default, but `'pending'` does not fix the finding: with zero pending requests the list would still open empty while decided requests exist. Only `'all'` makes "no filter" honest.
-- Both defaults change together because the page passes `_status` explicitly: changing only the SQL default would leave the admin experience unchanged, and changing only the UI default would leave direct RPC callers (and the next UI that relies on the default) misleading.
-
-### Consequences
-- The list opens showing every request (newest first); the status chips still narrow to pending / approved / rejected / cancelled.
-- The pending badge counts are unaffected (they read `pending_work_request_counts`, a separate RPC).
-- ADR number note: ADR-170 per DT-18 (#580 renumbers from 145; #602 keeps 145 per DT-17). Migration 695 -> 808 (695 banned; 747 is D-16's, 748 is #594's).

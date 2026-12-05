@@ -672,10 +672,14 @@ class _EstimatedArrivalSection extends StatelessWidget {
                         width: AppSpacing.d48,
                         height: AppSpacing.d48,
                         decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: 0.2),
+                          color: AppColors.surfaceContainerLowestLight
+                              .withValues(alpha: 0.2),
                           borderRadius: AppSpacing.borderRadiusLg,
                         ),
-                        child: Icon(statusIcon, color: Colors.white),
+                        child: Icon(
+                          statusIcon,
+                          color: AppColors.surfaceContainerLowestLight,
+                        ),
                       ),
                       const SizedBox(width: AppSpacing.d16),
                       Expanded(
@@ -685,14 +689,15 @@ class _EstimatedArrivalSection extends StatelessWidget {
                             Text(
                               l10n.orderStatus,
                               style: AppTextStyles.bodySmall.copyWith(
-                                color: Colors.white.withValues(alpha: 0.8),
+                                color: AppColors.surfaceContainerLowestLight
+                                    .withValues(alpha: 0.8),
                               ),
                             ),
                             const SizedBox(height: AppSpacing.d4),
                             Text(
                               statusLabel,
                               style: AppTextStyles.titleLarge.copyWith(
-                                color: Colors.white,
+                                color: AppColors.surfaceContainerLowestLight,
                               ),
                             ),
                           ],
@@ -704,7 +709,10 @@ class _EstimatedArrivalSection extends StatelessWidget {
                     const SizedBox(height: AppSpacing.d16),
                     Row(
                       children: [
-                        const Icon(Icons.timer_outlined, color: Colors.white),
+                        const Icon(
+                          Icons.timer_outlined,
+                          color: AppColors.surfaceContainerLowestLight,
+                        ),
                         const SizedBox(width: AppSpacing.d12),
                         Expanded(
                           child: Column(
@@ -713,7 +721,8 @@ class _EstimatedArrivalSection extends StatelessWidget {
                               Text(
                                 l10n.deliveryTime,
                                 style: AppTextStyles.bodySmall.copyWith(
-                                  color: Colors.white.withValues(alpha: 0.8),
+                                  color: AppColors.surfaceContainerLowestLight
+                                      .withValues(alpha: 0.8),
                                 ),
                               ),
                               const SizedBox(height: AppSpacing.d4),
@@ -722,7 +731,7 @@ class _EstimatedArrivalSection extends StatelessWidget {
                                   _deliveryTimeMinutes,
                                 ),
                                 style: AppTextStyles.headlineSmall.copyWith(
-                                  color: Colors.white,
+                                  color: AppColors.surfaceContainerLowestLight,
                                 ),
                               ),
                             ],

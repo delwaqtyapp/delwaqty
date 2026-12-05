@@ -226,11 +226,26 @@ GRANT EXECUTE ON FUNCTION public.captain_open_obligations() TO authenticated;
 -- reading an empty list and calling it "nothing owed", which is the one outcome
 -- the client cannot tell from the truth. So this checks the body and the result
 -- column list, in order, for both functions.
+--
+-- The column list is read from pg_get_function_result(), not from
+-- pg_attribute: RETURNS TABLE gives the function an anonymous record type with
+-- typrelid = 0, so a catalog join over pg_attribute finds nothing and compares
+-- NULL against the expectation. That mistake cost one CI run on this file; the
+-- declared result text is the thing the client actually sees, so it is what is
+-- checked here.
 DO $post$
 DECLARE
   v_src text;
-  v_cols text;
-  v_expect text;
+  v_sig text;
+  v_name text;
+  v_at integer;
+  v_pos integer;
+  v_shop text[] := ARRAY['obligation_id','order_id','order_ref','captain_name','amount',
+    'currency','owed_to','status','state','minutes_until_due','due_at','driver_confirmed_at',
+    'merchant_confirmed_at','extension_requested_at'];
+  v_capt text[] := ARRAY['obligation_id','order_id','order_ref','merchant_name','amount',
+    'currency','owed_to','status','state','minutes_until_due','due_at','driver_confirmed_at',
+    'merchant_confirmed_at','extension_requested_at'];
 BEGIN
   FOREACH v_src IN ARRAY ARRAY[
     pg_get_functiondef('public.merchant_list_open_obligations(uuid)'::regprocedure),
@@ -241,30 +256,38 @@ BEGIN
     END IF;
   END LOOP;
 
-  SELECT string_agg(a.attname, ',' ORDER BY a.attnum) INTO v_cols
-    FROM pg_proc p
-    JOIN pg_type t ON t.oid = p.prorettype
-    JOIN pg_attribute a ON a.attrelid = t.typrelid AND a.attnum > 0
-   WHERE p.oid = 'public.merchant_list_open_obligations(uuid)'::regprocedure;
-  v_expect := 'obligation_id,order_id,order_ref,captain_name,amount,currency,owed_to,status,state,minutes_until_due,due_at,driver_confirmed_at,merchant_confirmed_at,extension_requested_at';
-  IF v_cols IS DISTINCT FROM v_expect THEN
-    RAISE EXCEPTION '854 postcheck: merchant_list_open_obligations returns [%], expected [%]', v_cols, v_expect;
+  v_sig := pg_get_function_result('public.merchant_list_open_obligations(uuid)'::regprocedure);
+  IF v_sig IS NULL OR position('TABLE(' in v_sig) = 0 THEN
+    RAISE EXCEPTION '854 postcheck: merchant_list_open_obligations does not return TABLE(...), got %', COALESCE(v_sig, 'null');
   END IF;
+  v_pos := 0;
+  FOREACH v_name IN ARRAY v_shop LOOP
+    v_at := position(v_name in v_sig);
+    IF v_at = 0 OR v_at <= v_pos THEN
+      RAISE EXCEPTION '854 postcheck: merchant_list_open_obligations is missing % or has it out of order: %', v_name, v_sig;
+    END IF;
+    v_pos := v_at;
+  END LOOP;
 
-  SELECT string_agg(a.attname, ',' ORDER BY a.attnum) INTO v_cols
-    FROM pg_proc p
-    JOIN pg_type t ON t.oid = p.prorettype
-    JOIN pg_attribute a ON a.attrelid = t.typrelid AND a.attnum > 0
-   WHERE p.oid = 'public.captain_open_obligations()'::regprocedure;
-  v_expect := 'obligation_id,order_id,order_ref,merchant_name,amount,currency,owed_to,status,state,minutes_until_due,due_at,driver_confirmed_at,merchant_confirmed_at,extension_requested_at';
-  IF v_cols IS DISTINCT FROM v_expect THEN
-    RAISE EXCEPTION '854 postcheck: captain_open_obligations returns [%], expected [%]', v_cols, v_expect;
+  v_sig := pg_get_function_result('public.captain_open_obligations()'::regprocedure);
+  IF v_sig IS NULL OR position('TABLE(' in v_sig) = 0 THEN
+    RAISE EXCEPTION '854 postcheck: captain_open_obligations does not return TABLE(...), got %', COALESCE(v_sig, 'null');
   END IF;
+  v_pos := 0;
+  FOREACH v_name IN ARRAY v_capt LOOP
+    v_at := position(v_name in v_sig);
+    IF v_at = 0 OR v_at <= v_pos THEN
+      RAISE EXCEPTION '854 postcheck: captain_open_obligations is missing % or has it out of order: %', v_name, v_sig;
+    END IF;
+    v_pos := v_at;
+  END LOOP;
 
-  IF position('captain_name' in pg_get_functiondef('public.captain_open_obligations()'::regprocedure)) > 0 THEN
+  -- the name column is the only difference between the two, and each carries
+  -- only its own: a client reading the other one shows the captain his own name
+  IF position('captain_name' in pg_get_function_result('public.captain_open_obligations()'::regprocedure)) > 0 THEN
     RAISE EXCEPTION '854 postcheck: captain_open_obligations must not return captain_name';
   END IF;
-  IF position('merchant_name' in pg_get_functiondef('public.merchant_list_open_obligations(uuid)'::regprocedure)) > 0 THEN
+  IF position('merchant_name' in pg_get_function_result('public.merchant_list_open_obligations(uuid)'::regprocedure)) > 0 THEN
     RAISE EXCEPTION '854 postcheck: merchant_list_open_obligations must not return merchant_name';
   END IF;
 END

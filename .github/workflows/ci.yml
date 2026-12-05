@@ -4,11 +4,10 @@ on:
     branches: [master, 'release/**']
   pull_request:
     branches: [master]
-  # A pull request compiles the app once, as one universal APK: that single job
-  # is the compile check. Master and release branches build all four apps,
-  # because the development publisher ships master's *-release-* artifacts.
-  # Dispatch this workflow on any branch to ask for the four builds on a change
-  # that genuinely touches native code.
+  # A pull request compiles all four apps inside one job: four sequential
+  # builds, one queue entry, one universal APK per app. Master and release
+  # branches build the same four apps as four parallel jobs, because there the
+  # artifacts matter and the development publisher ships them.
   workflow_dispatch:
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -50,13 +49,11 @@ jobs:
           fi
           files=$(git diff --name-only "origin/$BASE_REF...HEAD")
           echo "$files"
-          # 2026-12-05: a PR that only edits .github/workflows/ (almost every DB PR adds its
-          # pgTAP line to ci.yml) used to set android=true and so built all four APKs,
-          # 32 of the 47 job-minutes a PR head cost. Workflow edits cannot break Dart
-          # compilation, so they no longer trigger the builds. Anything that can break it
-          # still does: a Dart change runs the compile check, and master builds
-          # all four flavors.
-          if echo "$files" | grep -qE '^(android/|ios/|lib/|test/|build\.yaml$|l10n\.yaml$|analysis_options\.yaml$|pubspec\.(yaml|lock)$|assets/|tool/)'; then a=true; else a=false; fi
+          # 2026-12-05: a workflow edit sets android=true again, because ci.yml carries
+          # the build configuration and a change there can break the build as surely as
+          # a change to the app. It costs one job now (the compile check), not the four
+          # it used to, so the earlier reason for excluding it no longer holds.
+          if echo "$files" | grep -qE '^(android/|ios/|lib/|test/|build\.yaml$|l10n\.yaml$|analysis_options\.yaml$|pubspec\.(yaml|lock)$|assets/|tool/|\.github/workflows/)'; then a=true; else a=false; fi
           if echo "$files" | grep -qE '^(supabase/|\.github/workflows/)'; then d=true; else d=false; fi
           # 609 (review item 25): a PR changing only lib/ RPC call sites used
           # to skip the DB gate entirely. Run pgTAP when a changed Dart file
@@ -352,13 +349,14 @@ jobs:
             exit 1
           fi
           grep -cE '^[[:space:]]*ok ' "$RUNNER_TEMP/pgtap.log" | xargs echo "pgTAP ok lines:" || true
-  # The compile check: one job, one universal APK, both ABIs. It replaced the
-  # four-flavour matrix on pull requests, where four jobs each paid their own
-  # checkout, Flutter install, pub get and codegen to prove the same thing.
-  # The four flavours are still built on master and on release branches, where
-  # the artifacts are wanted.
+  # The compile check: one job, one queue entry, all four apps built one after
+  # another as universal APKs with both ABIs. It replaced the four-flavour
+  # matrix on pull requests, where four jobs each paid their own checkout,
+  # Flutter install, pub get and codegen to prove the same thing. Every app is
+  # still compiled, so a broken admin or driver entrypoint fails here rather
+  # than after it has been merged.
   build-check:
-    name: Build APK (compile check)
+    name: Build APK (compile check, four apps)
     needs: changes
     if: ${{ always() && github.event_name == 'pull_request' && needs.changes.outputs.android != 'false' }}
     runs-on: ubuntu-latest
@@ -397,28 +395,43 @@ jobs:
           key: pdfium-android-${{ runner.os }}-${{ hashFiles('pubspec.lock') }}
       - name: Generate code
         run: dart run build_runner build --delete-conflicting-outputs
-      - name: Build universal release APK
+      # Sequential on purpose: four builds in one job is one queue entry. The
+      # setup cost (checkout, Flutter, pub get, codegen, Gradle warm-up) is
+      # paid once instead of four times.
+      - name: Build universal release APKs (all four apps)
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
           MAPS_API_KEY: ${{ secrets.MAPS_API_KEY }}
         run: |
-          for attempt in 1 2 3; do
-            if flutter build apk --release --target-platform "$APK_TARGET_PLATFORMS" --flavor customer -t lib/customer/main.dart; then
-              exit 0
+          set -euo pipefail
+          for f in customer admin driver provider; do
+            echo "=== build $f ==="
+            ok=0
+            for attempt in 1 2 3; do
+              if flutter build apk --release --target-platform "$APK_TARGET_PLATFORMS" --flavor "$f" -t "lib/$f/main.dart"; then
+                ok=1
+                break
+              fi
+              echo "Release build of $f attempt $attempt failed; retrying after backoff..."
+              sleep $((attempt * 60))
+            done
+            if [ "$ok" != "1" ]; then
+              echo "Release build failed for $f after 3 attempts"
+              exit 1
             fi
-            echo "Release build attempt $attempt failed; retrying after backoff..."
-            sleep $((attempt * 60))
           done
-          echo "Release build failed after 3 attempts"
-          exit 1
-      # The same config gate master runs, so a compile check that passes here
-      # cannot pass for a reason master would reject. It asserts both ABIs, the
-      # Maps key, and the Supabase config inside libapp.so.
-      - name: Verify release config and both ABIs in the APK
+      # The same config gate master runs, on every one of the four APKs, so a
+      # compile check that passes here cannot pass for a reason master would
+      # reject. It asserts both ABIs, the Maps key, and the Supabase config
+      # inside libapp.so.
+      - name: Verify release config and both ABIs in every APK
         run: |
-          python3 - "build/app/outputs/flutter-apk/app-customer-release.apk" <<'PYEOF'
+          set -euo pipefail
+          for f in customer admin driver provider; do
+            echo "=== verify $f ==="
+            python3 - "build/app/outputs/flutter-apk/app-$f-release.apk" <<'PYEOF'
           import os, sys, zipfile
           z = zipfile.ZipFile(sys.argv[1])
           man = z.read('AndroidManifest.xml')
@@ -446,12 +459,13 @@ jobs:
               sys.exit(1)
           print('Release config gate OK:', sys.argv[1])
           PYEOF
+          done
   build:
     name: Build APK (${{ matrix.flavor }})
     needs: changes
     # Master, release branches and manual dispatch only: these four jobs make
-    # the artifacts the development publisher ships. A pull request runs the
-    # single compile-check job above instead.
+    # the artifacts the development publisher ships, in parallel. A pull
+    # request runs the single compile-check job above instead.
     if: ${{ always() && github.event_name != 'pull_request' && needs.changes.outputs.android != 'false' }}
     # Only `changes` is needed: builds run in parallel with analyze/test so wall time is
     # max(test, build) instead of test + build. Every job is still a required

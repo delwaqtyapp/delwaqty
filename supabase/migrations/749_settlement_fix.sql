@@ -1607,7 +1607,7 @@ BEGIN
   IF round(p_actual_amount, 2) > v_open THEN
     RETURN jsonb_build_object('ok', false, 'code', 'AMOUNT_TOO_HIGH', 'open_total', v_open);
   END IF;
-  v_tok := encode(gen_random_bytes(18), 'hex');
+  v_tok := encode(extensions.gen_random_bytes(18), 'hex');
   INSERT INTO public.merchant_remittance_tokens (merchant_id, token, amount, expires_at, created_by)
   VALUES (v_m, v_tok, round(p_actual_amount, 2), now() + interval '10 minutes', auth.uid());
   RETURN jsonb_build_object('ok', true, 'token', v_tok, 'amount', round(p_actual_amount, 2),
@@ -2623,7 +2623,7 @@ BEGIN
     RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN');
   END IF;
   IF b.status NOT IN ('assigned', 'delivering') THEN RETURN jsonb_build_object('ok', false, 'code', 'INVALID_STATE'); END IF;
-  v_tok := encode(gen_random_bytes(18), 'hex');
+  v_tok := encode(extensions.gen_random_bytes(18), 'hex');
   INSERT INTO public.merchant_trip_tokens (merchant_id, batch_id, token, expires_at, created_by)
   VALUES (v_m, p_batch_id, v_tok, now() + interval '10 minutes', auth.uid());
   RETURN jsonb_build_object('ok', true, 'token', v_tok, 'expires_at', now() + interval '10 minutes');

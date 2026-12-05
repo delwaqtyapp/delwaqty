@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:delwaqty/core/errors/app_error_text.dart';
+import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:delwaqty/features/admin/orders/data/admin_orders_api.dart';
 import 'package:delwaqty/features/admin/orders/domain/entities/admin_order.dart';
 import 'package:delwaqty/features/admin/orders/presentation/admin_orders_providers.dart';
@@ -34,7 +36,9 @@ class AdminOrderDetailPage extends ConsumerWidget {
         error: (Object error, StackTrace _) => Center(
           child: Padding(
             padding: const EdgeInsets.all(24),
-            child: Text('${l10n.adminOrdersLoadFailed}\n$error'),
+            child: Text(
+              '${l10n.adminOrdersLoadFailed}\n${appErrorMessage(l10n, error)}',
+            ),
           ),
         ),
         data: (AdminOrderDetail? value) {
@@ -206,8 +210,7 @@ class _DetailBody extends ConsumerWidget {
     final String message = result.ok
         ? l10n.adminOrderActionSucceeded
         : _codeLabel(result.code, l10n);
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(message)));
+    context.showAppSnackBar(message);
   }
 
   void _showFailure(
@@ -215,8 +218,9 @@ class _DetailBody extends ConsumerWidget {
     String message,
     AppLocalizations l10n,
   ) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('${l10n.adminOrderActionFailed}: $message')),
+    context.showAppSnackBar(
+      '${l10n.adminOrderActionFailed}: $message',
+      isError: true,
     );
   }
 }

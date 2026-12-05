@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/features/admin/orders/domain/entities/admin_order.dart';
 import 'package:delwaqty/features/admin/orders/presentation/admin_orders_providers.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
@@ -100,7 +101,7 @@ class _AdminOrdersPageState extends ConsumerState<AdminOrdersPage> {
             child: orders.when(
               loading: () => const Center(child: CircularProgressIndicator()),
               error: (Object error, StackTrace _) => _ErrorBody(
-                message: error.toString(),
+                message: appErrorMessage(l10n, error),
                 onRetry: () => ref.invalidate(adminOrdersProvider),
               ),
               data: (AdminOrderPage page) {

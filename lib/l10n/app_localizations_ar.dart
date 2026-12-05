@@ -2703,9 +2703,6 @@ class AppLocalizationsAr extends AppLocalizations {
   String get seats => 'المقاعد';
 
   @override
-  String get withdrawalMethod => 'طريقة السحب';
-
-  @override
   String get minimumFareNotMet => 'الحد الأدنى للتوصيل غير مكتمل';
 
   @override
@@ -11978,6 +11975,17 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get storeShareCopied => 'اتنسخ اللينك';
+
+  @override
+  String get withdrawalMethod => 'طريقة الاستلام';
+
+  @override
+  String get withdrawalPaymentDetails =>
+      'بيانات الدفع (رقم الحساب / إنستاباي / المحفظة)';
+
+  @override
+  String get withdrawalDetailsRequired =>
+      'اكتب بيانات الدفع عشان نقدر نبعت لك فلوسك';
 
   @override
   String get acceptDeliveries => 'قبول التوصيلات';

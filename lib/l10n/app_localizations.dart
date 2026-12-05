@@ -5216,12 +5216,6 @@ abstract class AppLocalizations {
   /// **'Seats'**
   String get seats;
 
-  /// No description provided for @withdrawalMethod.
-  ///
-  /// In en, this message translates to:
-  /// **'Withdrawal method'**
-  String get withdrawalMethod;
-
   /// No description provided for @minimumFareNotMet.
   ///
   /// In en, this message translates to:
@@ -22445,6 +22439,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Link copied'**
   String get storeShareCopied;
+
+  /// No description provided for @withdrawalMethod.
+  ///
+  /// In en, this message translates to:
+  /// **'Payout method'**
+  String get withdrawalMethod;
+
+  /// No description provided for @withdrawalPaymentDetails.
+  ///
+  /// In en, this message translates to:
+  /// **'Payment details (account / InstaPay / wallet number)'**
+  String get withdrawalPaymentDetails;
+
+  /// No description provided for @withdrawalDetailsRequired.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter your payment details so we can send your money'**
+  String get withdrawalDetailsRequired;
 
   /// No description provided for @acceptDeliveries.
   ///

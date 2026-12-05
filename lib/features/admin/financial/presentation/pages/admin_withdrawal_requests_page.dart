@@ -75,12 +75,16 @@ class _AdminWithdrawalRequestsPageState
 
   Future<void> _approve(WithdrawalRequest row) async {
     final l10n = AppLocalizations.of(context);
+    // Finance approves a transfer, so the destination is part of what it is
+    // approving. Requests created before 762 carry none: then say nothing.
+    final details = (row.paymentDetails ?? '').trim();
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(l10n.approve),
         content: Text(
-          '${l10n.adminWithdrawalApproveBody} ${l10n.amountWithCurrency(row.amount.toStringAsFixed(2), l10n.currencySymbol)}',
+          '${l10n.adminWithdrawalApproveBody} ${l10n.amountWithCurrency(row.amount.toStringAsFixed(2), l10n.currencySymbol)}'
+          '${details.isEmpty ? '' : '\n\n${l10n.withdrawalPaymentDetails}: \u2068$details\u2069'}',
         ),
         actions: [
           TextButton(
@@ -287,6 +291,14 @@ class _AdminWithdrawalRequestsPageState
                               Text(
                                 '${l10n.withdrawalMethod}: \u2068${_methodLabel(l10n, r.method)}\u2069 · ${payoutStatusLabel(l10n, r.status)} · ${r.createdAt.toIso8601String().substring(0, 10)}',
                               ),
+                              if ((r.paymentDetails ?? '')
+                                  .trim()
+                                  .isNotEmpty) ...[
+                                const SizedBox(height: 4),
+                                Text(
+                                  '${l10n.withdrawalPaymentDetails}: \u2068${r.paymentDetails}\u2069',
+                                ),
+                              ],
                               if (r.rejectionReason != null &&
                                   r.rejectionReason!.isNotEmpty) ...[
                                 const SizedBox(height: 4),

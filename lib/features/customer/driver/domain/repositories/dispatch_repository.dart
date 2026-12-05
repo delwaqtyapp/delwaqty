@@ -32,5 +32,6 @@ abstract interface class DispatchRepository {
     String driverId,
     double amount, {
     String method,
+    String? paymentDetails,
   });
 }

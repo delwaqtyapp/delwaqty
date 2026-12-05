@@ -144,6 +144,7 @@ class SupabaseDispatchDataSource {
     String driverId,
     double amount, {
     String method = 'bank',
+    String? paymentDetails,
   }) async {
     final map = _checkRpc(
       await _client.rpc(
@@ -152,6 +153,7 @@ class SupabaseDispatchDataSource {
           'p_driver_id': driverId,
           'p_amount': amount,
           'p_method': method,
+          'p_payment_details': paymentDetails,
         },
       ),
     );

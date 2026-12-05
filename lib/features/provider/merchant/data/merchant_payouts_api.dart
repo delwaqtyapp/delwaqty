@@ -256,6 +256,7 @@ class WithdrawalRequest {
     this.reviewedBy,
     this.rejectionReason,
     this.paidBy,
+    this.paymentDetails,
   });
 
   final String id;
@@ -269,6 +270,10 @@ class WithdrawalRequest {
   final String? reviewedBy;
   final String? rejectionReason;
   final String? paidBy;
+
+  /// Where the driver asked the money to go (account / InstaPay / wallet).
+  /// Migration 762 returns it; requests created before 762 have none.
+  final String? paymentDetails;
 
   factory WithdrawalRequest.fromRow(Map<String, dynamic> row) {
     DateTime? parseDate(Object? v) =>
@@ -285,6 +290,7 @@ class WithdrawalRequest {
       reviewedBy: row['reviewed_by'] as String?,
       rejectionReason: row['rejection_reason'] as String?,
       paidBy: row['paid_by'] as String?,
+      paymentDetails: row['payment_details'] as String?,
     );
   }
 }

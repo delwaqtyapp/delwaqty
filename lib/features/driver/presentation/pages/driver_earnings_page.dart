@@ -510,44 +510,86 @@ class _BalanceCard extends ConsumerWidget {
     DriverStats stats,
   ) async {
     final l10n = AppLocalizations.of(context);
-    final controller = TextEditingController(
+    final amountController = TextEditingController(
       text: stats.balance.toStringAsFixed(0),
     );
-    final double? amount;
+    final methodController = TextEditingController(text: 'bank');
+    final detailsController = TextEditingController();
+    final ({double amount, String method, String? details})? result;
     try {
-      amount = await showDialog<double>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: Text(l10n.requestWithdrawal),
-          content: TextField(
-            controller: controller,
-            keyboardType: TextInputType.number,
-            decoration: InputDecoration(
-              labelText: l10n.enterAmount,
-              border: const OutlineInputBorder(),
+      // R4-CAP-07: a withdrawal without payment data can never be paid, so
+      // the dialog collects the method and the payment details (account /
+      // InstaPay / wallet number) next to the amount. The method list
+      // itself is still an owner decision (#9) — the field is free text
+      // and nothing here hard-codes which methods exist.
+      result =
+          await showDialog<({double amount, String method, String? details})>(
+            context: context,
+            builder: (ctx) => AlertDialog(
+              title: Text(l10n.requestWithdrawal),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    controller: amountController,
+                    keyboardType: TextInputType.number,
+                    decoration: InputDecoration(
+                      labelText: l10n.enterAmount,
+                      border: const OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: methodController,
+                    decoration: InputDecoration(
+                      labelText: l10n.withdrawalMethod,
+                      border: const OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: detailsController,
+                    decoration: InputDecoration(
+                      labelText: l10n.withdrawalPaymentDetails,
+                      border: const OutlineInputBorder(),
+                    ),
+                  ),
+                ],
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(ctx).pop(),
+                  child: Text(l10n.cancel),
+                ),
+                FilledButton(
+                  onPressed: () {
+                    final v = double.tryParse(amountController.text.trim());
+                    if (v == null) {
+                      Navigator.of(ctx).pop();
+                      return;
+                    }
+                    final method = methodController.text.trim();
+                    final details = detailsController.text.trim();
+                    Navigator.of(ctx).pop((
+                      amount: v,
+                      method: method.isEmpty ? 'bank' : method,
+                      details: details.isEmpty ? null : details,
+                    ));
+                  },
+                  child: Text(l10n.requestWithdrawal),
+                ),
+              ],
             ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: Text(l10n.cancel),
-            ),
-            FilledButton(
-              onPressed: () {
-                final v = double.tryParse(controller.text.trim());
-                Navigator.of(ctx).pop(v);
-              },
-              child: Text(l10n.requestWithdrawal),
-            ),
-          ],
-        ),
-      );
+          );
     } finally {
-      controller.dispose();
+      amountController.dispose();
+      methodController.dispose();
+      detailsController.dispose();
     }
-    if (amount == null) return;
+    if (result == null) return;
     if (!context.mounted) return;
     final messenger = ScaffoldMessenger.of(context);
+    final amount = result.amount;
     if (amount <= 0) {
       messenger.showTrackedSnackBar(
         SnackBar(content: Text(l10n.minimumFareNotMet)),
@@ -560,10 +602,21 @@ class _BalanceCard extends ConsumerWidget {
       );
       return;
     }
+    if (result.details == null) {
+      messenger.showTrackedSnackBar(
+        SnackBar(content: Text(l10n.withdrawalDetailsRequired)),
+      );
+      return;
+    }
     try {
       await ref
           .read(dispatchRepositoryProvider)
-          .requestWithdrawal(driverId, amount);
+          .requestWithdrawal(
+            driverId,
+            amount,
+            method: result.method,
+            paymentDetails: result.details,
+          );
       ref.invalidate(driverStatsProvider(driverId));
       ref.invalidate(driverEarningsProvider(driverId));
       messenger.showTrackedSnackBar(

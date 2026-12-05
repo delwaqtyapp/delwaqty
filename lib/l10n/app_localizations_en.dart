@@ -2719,9 +2719,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get seats => 'Seats';
 
   @override
-  String get withdrawalMethod => 'Withdrawal method';
-
-  @override
   String get minimumFareNotMet => 'Minimum delivery amount not met';
 
   @override
@@ -12105,6 +12102,17 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get storeShareCopied => 'Link copied';
+
+  @override
+  String get withdrawalMethod => 'Payout method';
+
+  @override
+  String get withdrawalPaymentDetails =>
+      'Payment details (account / InstaPay / wallet number)';
+
+  @override
+  String get withdrawalDetailsRequired =>
+      'Enter your payment details so we can send your money';
 
   @override
   String get acceptDeliveries => 'Accept deliveries';

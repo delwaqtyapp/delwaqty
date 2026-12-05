@@ -899,7 +899,6 @@
   "vehicleMake": "Make",
   "phoneNumber": "Phone number",
   "seats": "Seats",
-  "withdrawalMethod": "Withdrawal method",
   "minimumFareNotMet": "Minimum delivery amount not met",
   "amountExceedsBalance": "Amount exceeds balance",
   "enterAmount": "Enter amount",
@@ -4579,6 +4578,9 @@
   "storeShareScan": "Scan the code to open the store in Delwaqty",
   "storeShareCopyLink": "Copy link",
   "storeShareCopied": "Link copied",
+  "withdrawalMethod": "Payout method",
+  "withdrawalPaymentDetails": "Payment details (account / InstaPay / wallet number)",
+  "withdrawalDetailsRequired": "Enter your payment details so we can send your money",
   "acceptDeliveries": "Accept deliveries",
   "acceptingDeliveries": "You accept new deliveries",
   "notAcceptingDeliveries": "You don't accept new deliveries"

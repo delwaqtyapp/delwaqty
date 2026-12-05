@@ -881,7 +881,6 @@
   "vehicleMake": "الصنع",
   "phoneNumber": "رقم الهاتف",
   "seats": "المقاعد",
-  "withdrawalMethod": "طريقة السحب",
   "minimumFareNotMet": "الحد الأدنى للتوصيل غير مكتمل",
   "amountExceedsBalance": "المبلغ يتجاوز الرصيد",
   "enterAmount": "أدخل المبلغ",
@@ -4329,6 +4328,9 @@
   "storeShareScan": "امسح الكود عشان تفتح المتجر في دلوقتي",
   "storeShareCopyLink": "انسخ اللينك",
   "storeShareCopied": "اتنسخ اللينك",
+  "withdrawalMethod": "طريقة الاستلام",
+  "withdrawalPaymentDetails": "بيانات الدفع (رقم الحساب / إنستاباي / المحفظة)",
+  "withdrawalDetailsRequired": "اكتب بيانات الدفع عشان نقدر نبعت لك فلوسك",
   "acceptDeliveries": "قبول التوصيلات",
   "acceptingDeliveries": "تقبل التوصيلات الجديدة",
   "notAcceptingDeliveries": "لا تقبل التوصيلات الجديدة"

@@ -18,7 +18,6 @@ import 'package:delwaqty/features/customer/commerce/commerce_module.dart';
 import 'package:delwaqty/features/customer/commerce/domain/entities/merchant.dart';
 import 'package:delwaqty/features/customer/commerce/domain/entities/product.dart';
 import 'package:delwaqty/features/customer/commerce/presentation/widgets/price_tag.dart';
-import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:delwaqty/shared/widgets/glass_card.dart';
 import 'package:delwaqty/features/customer/home/domain/entities/platform_category.dart';
 import 'package:delwaqty/features/customer/home/domain/home_domain.dart';
@@ -57,7 +56,7 @@ const double _confirmCardHeight = 64;
 
 enum _Open { none, search, location }
 
-/// Top of the customer home: the Cairo panorama with the genie lockup, the
+/// Top of the customer home: the Cairo panorama with the logo lockup, the
 /// menu at the start edge, the bell with the search button stacked under it
 /// at the end edge, and the location chip along the bottom of the skyline.
 /// Tapping search opens a full-width search, tapping the chip opens the
@@ -297,7 +296,7 @@ class _HomeTopAreaState extends ConsumerState<HomeTopArea> {
 }
 
 // ---------------------------------------------------------------------------
-// Header: menu at the start, genie lockup centred, bell at the end — then
+// Header: menu at the start, logo lockup centred, bell at the end — then
 // the search button stacked under the bell. The Row follows the ambient
 // Directionality, so Arabic (RTL) puts the menu on the right and the
 // bell/search column on the left, and English mirrors it automatically.
@@ -394,7 +393,8 @@ class _HeaderRow extends StatelessWidget {
   }
 }
 
-/// The delivery genie beside the wordmark. White with a soft shadow so it
+/// The Delwaqty logo mark beside the wordmark (D-1206-04: never lose the
+/// app's identity). The wordmark stays white with a soft shadow so it
 /// reads on both the daylight and the dusk panorama.
 class _Lockup extends StatelessWidget {
   const _Lockup({required this.l10n});
@@ -407,7 +407,17 @@ class _Lockup extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        const GenieArt(kind: GenieKind.scooter, size: AppSpacing.d36),
+        ClipOval(
+          child: Image.asset(
+            'assets/egypt/delwaqty_logo_mark.webp',
+            width: AppSpacing.d32,
+            height: AppSpacing.d32,
+            fit: BoxFit.cover,
+            excludeFromSemantics: true,
+            errorBuilder: (_, _, _) =>
+                const SizedBox(width: AppSpacing.d32, height: AppSpacing.d32),
+          ),
+        ),
         const SizedBox(width: AppSpacing.d4),
         Flexible(
           child: FittedBox(

@@ -362,6 +362,7 @@ jobs:
             supabase/tests/830_settlement_sweep_exclude_merchant_owed_test.sql
             supabase/tests/837_shift_float_correction_test.sql
             supabase/tests/849_captain_customer_refused_test.sql
+            supabase/tests/872_id_card_approval_grants_badge_test.sql
             supabase/tests/856_cashier_returns_test.sql
             supabase/tests/860_admin_region_assignments_scope_default_test.sql
           )

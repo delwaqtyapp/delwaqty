@@ -559,8 +559,12 @@
                                 <DataGridTextColumn Header="الحالة" Width="*" Binding="{Binding StatusAr}"/>
                             </DataGrid.Columns>
                         </DataGrid>
-                        <Button Content="إلغاء الفاتورة المحددة (مرتجع)" Padding="14,8" HorizontalAlignment="Left"
-                                Click="VoidSale_Click" Background="#B71C1C" Foreground="White"/>
+                        <StackPanel Orientation="Horizontal">
+                            <Button Content="إلغاء الفاتورة المحددة (مرتجع)" Padding="14,8" HorizontalAlignment="Left"
+                                    Click="VoidSale_Click" Background="#B71C1C" Foreground="White"/>
+                            <Button Content="إعادة طباعة الإيصال" Padding="14,8" HorizontalAlignment="Left" Margin="8,0,0,0"
+                                    Click="ReprintSale_Click" Background="#1565C0" Foreground="White"/>
+                        </StackPanel>
                     </StackPanel>
                 </Grid>
             </TabItem>

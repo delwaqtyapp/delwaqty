@@ -790,6 +790,46 @@ namespace Delwaqty.Pos.Wpf
             UpdateSyncBadge();
         }
 
+        private void ReprintSale_Click(object sender, RoutedEventArgs e)
+        {
+            var row = ShiftSalesGrid.SelectedItem as ShiftSaleRow;
+            if (row == null) { StatusText.Text = "اختر فاتورة أولاً"; return; }
+            if (row.StatusAr == "ملغاة") { StatusText.Text = "الفاتورة ملغاة — لا يمكن إعادة طباعتها"; return; }
+            var entry = _localDb.Sales.Get(row.OpId);
+            if (entry == null) { StatusText.Text = "الفاتورة غير موجودة في سجل الجهاز"; return; }
+            var sale = Delwaqty.Pos.Core.Sales.LocalSalesLog.RehydrateSale(entry);
+            if (sale == null) { StatusText.Text = "الفاتورة القديمة بلا أصناف محفوظة — لا يمكن إعادة طباعتها"; return; }
+            var receiptCtx = new ReceiptBuilder.Context
+            {
+                StoreName = _state.MerchantName,
+                StorePhone = _state.MerchantPhone,
+                StoreAddress = _state.MerchantAddress,
+                SaleId = entry.OpId.Substring(0, Math.Min(8, entry.OpId.Length)),
+                When = entry.CreatedAt,
+                CustomerName = entry.CustomerName,
+                IsReprint = true,
+            };
+            // Seller, till name and shop details from the cached profile.
+            // Whoever is at the till now is named: the original seller is
+            // not stored in the journal.
+            var dataDir = _dataDir;
+            var staff = _staffSwitch == null ? null : _staffSwitch.CurrentStaff;
+            Delwaqty.Pos.Core.Sales.ReceiptContext.Fill(receiptCtx,
+                Delwaqty.Pos.Core.Sales.ReceiptProfile.Load(dataDir),
+                staff == null,
+                staff == null ? null : staff.FullName,
+                staff == null ? null : staff.Role);
+            var receipt = ReceiptBuilder.Build(receiptCtx, sale);
+            var phone = entry.CustomerId != null
+                ? (_customers.FirstOrDefault(c => c.Id == entry.CustomerId) ?? new PullApplier.PosCustomer()).Phone
+                : null;
+            var logoFile = Delwaqty.Pos.Core.Sales.ReceiptAssets.LogoPath(dataDir);
+            var header = Delwaqty.Pos.Core.Sales.ReceiptHeader.Resolve(
+                Delwaqty.Pos.Core.Sales.ReceiptProfile.Load(dataDir)?.LogoMode,
+                System.IO.File.Exists(logoFile));
+            new ReceiptWindow(receipt, phone, logoFile, header) { Owner = this }.ShowDialog();
+        }
+
         // ==================== SYNC ====================
 
         private async System.Threading.Tasks.Task SyncNow()

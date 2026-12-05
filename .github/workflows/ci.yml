@@ -226,6 +226,7 @@ jobs:
             supabase/tests/532_direct_client_reads_test.sql
             supabase/tests/admin_lockdown_534_regression.sql
             supabase/tests/work_request_inbox_555_regression.sql
+            supabase/tests/874_work_request_region_fail_closed_test.sql
             supabase/tests/user_roles_554_regression.sql
             supabase/tests/589_cashier_money_owner_only_and_rides_admin_select_test.sql
             supabase/tests/587_sweep_grants_and_review_view_test.sql
@@ -365,8 +366,12 @@ jobs:
             supabase/tests/830_settlement_sweep_exclude_merchant_owed_test.sql
             supabase/tests/837_shift_float_correction_test.sql
             supabase/tests/849_captain_customer_refused_test.sql
+            supabase/tests/853_platform_switches_and_insurance_complete_test.sql
+            supabase/tests/872_id_card_approval_grants_badge_test.sql
+            supabase/tests/873_id_verification_customer_only_test.sql
             supabase/tests/856_cashier_returns_test.sql
             supabase/tests/860_admin_region_assignments_scope_default_test.sql
+            supabase/tests/879_driver_obligations_code_hidden_test.sql
             supabase/tests/749_settlement_fix_test.sql
             supabase/tests/749_handoff_charge_test.sql
             supabase/tests/803_exec_grant_and_write_gates_test.sql

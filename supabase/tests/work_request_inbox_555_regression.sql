@@ -9,8 +9,9 @@
 --      nothing from list, detail or a direct SELECT - has_permission's
 --      default in-scope matrix must NOT open the gate;
 --   4. with an explicit MEMBER_MODERATE grant on region r1, the same admin
---      sees in-scope rows only: region-less (pending) requests and r1
---      requests, never r2 - and detail follows the same rule.
+--      sees r1 requests only - never r2, and (874) never a region-less
+--      request either, because he cannot place it in his region. Detail
+--      follows the same rule.
 BEGIN;
 DO $$
 DECLARE
@@ -85,11 +86,11 @@ BEGIN
   INSERT INTO public.admin_permission_grants(admin_id,permission,granted_by,region_id)
     VALUES (a1,'MEMBER_MODERATE',o,r1);
   SELECT count(*) INTO n FROM public.list_work_requests('pending');
-  IF n <> 2 THEN
-    RAISE EXCEPTION 'granted admin list should return 2 (region-less + r1), got %', n;
+  IF n <> 1 THEN
+    RAISE EXCEPTION '874: granted admin list should return 1 (r1 only), got %', n;
   END IF;
   SELECT count(*) INTO n FROM public.get_work_request_detail(w1);
-  IF n <> 1 THEN RAISE EXCEPTION 'granted admin should read the region-less request'; END IF;
+  IF n <> 0 THEN RAISE EXCEPTION '874: granted admin must not read the region-less request'; END IF;
   SELECT count(*) INTO n FROM public.get_work_request_detail(w2);
   IF n <> 1 THEN RAISE EXCEPTION 'granted admin should read the r1 request'; END IF;
   SELECT count(*) INTO n FROM public.get_work_request_detail(w3);

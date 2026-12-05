@@ -7,21 +7,22 @@
 --
 -- NO top-level BEGIN/COMMIT: the applier owns the transaction.
 
-DO $a0$
-BEGIN
-  IF to_regprocedure('public.set_verified_badge(uuid,boolean,text)') IS NULL
-     OR to_regprocedure('public.decide_id_verification(uuid,text,text)') IS NULL
-     OR to_regprocedure('public.notify_user_account_changes()') IS NULL THEN
-    RAISE EXCEPTION '872 rollback aborted: functions missing';
-  END IF;
-  IF position('customer_id_verifications'
-              in pg_get_functiondef('public.set_verified_badge(uuid,boolean,text)'::regprocedure)) = 0 THEN
-    RAISE EXCEPTION '872 rollback aborted: set_verified_badge is not the 872 body';
-  END IF;
-END
-$a0$;
+-- Each restore runs inside the same block as the check that the live body is
+-- the 872 one and the check that the restored body is the pre-872 one: a raise
+-- on its own would not stop the restore when the file runs without ON_ERROR_STOP.
 
-CREATE OR REPLACE FUNCTION public.set_verified_badge(p_user_id uuid, p_grant boolean, p_note text DEFAULT NULL::text)
+-- set_verified_badge: the customer case comes back out, the 611 refusal stays.
+DO $r872a$
+DECLARE v_def text;
+BEGIN
+  IF to_regprocedure('public.set_verified_badge(uuid,boolean,text)') IS NULL THEN
+    RAISE EXCEPTION 'r872a: public.set_verified_badge(uuid,boolean,text) is missing, nothing restored';
+  END IF;
+  v_def := pg_get_functiondef('public.set_verified_badge(uuid,boolean,text)'::regprocedure);
+  IF position('customer_id_verifications' in v_def) = 0 THEN
+    RAISE EXCEPTION 'r872a: the live body is not the one this rollback undoes (no % in it), nothing restored', 'customer_id_verifications';
+  END IF;
+  EXECUTE $ddl$CREATE OR REPLACE FUNCTION public.set_verified_badge(p_user_id uuid, p_grant boolean, p_note text DEFAULT NULL::text)
  RETURNS void
  LANGUAGE plpgsql
  SECURITY DEFINER
@@ -66,8 +67,28 @@ BEGIN
        ELSE '{}'::jsonb END);
 END
 $function$;
+$ddl$;
+  v_def := pg_get_functiondef('public.set_verified_badge(uuid,boolean,text)'::regprocedure);
+  IF position('customer_id_verifications' in v_def) > 0 THEN
+    RAISE EXCEPTION 'r872a postcheck: the restored body still carries %', 'customer_id_verifications';
+  END IF;
+  IF position('REVIEW_INCOMPLETE' in v_def) = 0 THEN
+    RAISE EXCEPTION 'r872a postcheck: the restored body lost %', 'REVIEW_INCOMPLETE';
+  END IF;
+END $r872a$;
 
-CREATE OR REPLACE FUNCTION public.decide_id_verification(p_id uuid, p_decision text, p_reason text DEFAULT NULL::text)
+-- decide_id_verification: the approval stops writing the badge, its own notice stays.
+DO $r872b$
+DECLARE v_def text;
+BEGIN
+  IF to_regprocedure('public.decide_id_verification(uuid,text,text)') IS NULL THEN
+    RAISE EXCEPTION 'r872b: public.decide_id_verification(uuid,text,text) is missing, nothing restored';
+  END IF;
+  v_def := pg_get_functiondef('public.decide_id_verification(uuid,text,text)'::regprocedure);
+  IF position('set_verified_badge' in v_def) = 0 THEN
+    RAISE EXCEPTION 'r872b: the live body is not the one this rollback undoes (no % in it), nothing restored', 'set_verified_badge';
+  END IF;
+  EXECUTE $ddl$CREATE OR REPLACE FUNCTION public.decide_id_verification(p_id uuid, p_decision text, p_reason text DEFAULT NULL::text)
  RETURNS void
  LANGUAGE plpgsql
  SECURITY DEFINER
@@ -112,8 +133,28 @@ BEGIN
     jsonb_build_object('user', v.user_id::text));
 END;
 $function$;
+$ddl$;
+  v_def := pg_get_functiondef('public.decide_id_verification(uuid,text,text)'::regprocedure);
+  IF position('set_verified_badge' in v_def) > 0 THEN
+    RAISE EXCEPTION 'r872b postcheck: the restored body still carries %', 'set_verified_badge';
+  END IF;
+  IF position('ID_VERIFICATION_VERIFIED' in v_def) = 0 THEN
+    RAISE EXCEPTION 'r872b postcheck: the restored body lost %', 'ID_VERIFICATION_VERIFIED';
+  END IF;
+END $r872b$;
 
-CREATE OR REPLACE FUNCTION public.notify_user_account_changes() RETURNS trigger
+-- notify_user_account_changes: the suppression goes, the generic badge notice stays.
+DO $r872c$
+DECLARE v_def text;
+BEGIN
+  IF to_regprocedure('public.notify_user_account_changes()') IS NULL THEN
+    RAISE EXCEPTION 'r872c: public.notify_user_account_changes() is missing, nothing restored';
+  END IF;
+  v_def := pg_get_functiondef('public.notify_user_account_changes()'::regprocedure);
+  IF position('app.suppress_badge_notification' in v_def) = 0 THEN
+    RAISE EXCEPTION 'r872c: the live body is not the one this rollback undoes (no % in it), nothing restored', 'app.suppress_badge_notification';
+  END IF;
+  EXECUTE $ddl$CREATE OR REPLACE FUNCTION public.notify_user_account_changes() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
 DECLARE
   v_stamp text := to_char(clock_timestamp(), 'YYYYMMDDHH24MISSUS');
@@ -168,3 +209,12 @@ BEGIN
   END;
   RETURN NEW;
 END $$;
+$ddl$;
+  v_def := pg_get_functiondef('public.notify_user_account_changes()'::regprocedure);
+  IF position('app.suppress_badge_notification' in v_def) > 0 THEN
+    RAISE EXCEPTION 'r872c postcheck: the restored body still carries %', 'app.suppress_badge_notification';
+  END IF;
+  IF position('acct-badge-on-' in v_def) = 0 THEN
+    RAISE EXCEPTION 'r872c postcheck: the restored body lost %', 'acct-badge-on-';
+  END IF;
+END $r872c$;

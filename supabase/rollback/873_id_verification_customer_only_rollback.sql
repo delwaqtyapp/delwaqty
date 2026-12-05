@@ -5,19 +5,21 @@
 --
 -- NO top-level BEGIN/COMMIT: the applier owns the transaction.
 
-DO $a0$
+-- The restore runs inside the same block as the check that the live body is the
+-- 873 one and the check that the restored body is the 578 one.
+
+-- submit_customer_id_verification: the customer-only guard comes back out.
+DO $r873$
+DECLARE v_def text;
 BEGIN
   IF to_regprocedure('public.submit_customer_id_verification(text)') IS NULL THEN
-    RAISE EXCEPTION '873 rollback aborted: function missing';
+    RAISE EXCEPTION 'r873: public.submit_customer_id_verification(text) is missing, nothing restored';
   END IF;
-  IF position('only customer accounts can verify'
-              in pg_get_functiondef('public.submit_customer_id_verification(text)'::regprocedure)) = 0 THEN
-    RAISE EXCEPTION '873 rollback aborted: submit_customer_id_verification is not the 873 body';
+  v_def := pg_get_functiondef('public.submit_customer_id_verification(text)'::regprocedure);
+  IF position('only customer accounts can verify' in v_def) = 0 THEN
+    RAISE EXCEPTION 'r873: the live body is not the one this rollback undoes (no % in it), nothing restored', 'only customer accounts can verify';
   END IF;
-END
-$a0$;
-
-CREATE OR REPLACE FUNCTION public.submit_customer_id_verification(p_id_card_path text)
+  EXECUTE $ddl$CREATE OR REPLACE FUNCTION public.submit_customer_id_verification(p_id_card_path text)
  RETURNS uuid
  LANGUAGE plpgsql
  SECURITY DEFINER
@@ -70,3 +72,12 @@ BEGIN
   RETURN v_id;
 END;
 $function$;
+$ddl$;
+  v_def := pg_get_functiondef('public.submit_customer_id_verification(text)'::regprocedure);
+  IF position('only customer accounts can verify' in v_def) > 0 THEN
+    RAISE EXCEPTION 'r873 postcheck: the restored body still carries %', 'only customer accounts can verify';
+  END IF;
+  IF position('NOT_ELIGIBLE: only active accounts can verify' in v_def) = 0 THEN
+    RAISE EXCEPTION 'r873 postcheck: the restored body lost %', 'NOT_ELIGIBLE: only active accounts can verify';
+  END IF;
+END $r873$;

@@ -134,7 +134,7 @@ namespace Delwaqty.Pos.Wpf
             {
                 Text = restText,
                 FontFamily = new FontFamily("Courier New"),
-                FontSize = FittedFontSize(available),
+                FontSize = FittedFontSize(available, restText),
             });
 
             panel.Measure(new Size(printableWidth, double.PositiveInfinity));
@@ -147,15 +147,19 @@ namespace Delwaqty.Pos.Wpf
         /// 72mm printable area and every line wraps, which is what made a printed receipt
         /// hard to read next to the screen. Measured once at 100pt, then scaled.
         /// </summary>
-        private double FittedFontSize(double available)
+        private double FittedFontSize(double available, string receiptText)
         {
             const double probe = 100.0;
             var family = new FontFamily("Courier New");
+            var longest = LongestLine(receiptText);
             double measured;
             try
             {
+                // The real widest line, not 42 columns: item rows carry three leading
+                // spaces on top of the 42, and an Arabic name is not the width of a
+                // digit, so a probe of '0'*42 both under- and over-measures.
                 var text = new FormattedText(
-                    new string('0', Delwaqty.Pos.Core.Sales.ReceiptBuilder.Width),
+                    longest,
                     System.Globalization.CultureInfo.InvariantCulture,
                     FlowDirection.LeftToRight,
                     new Typeface(family, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal),
@@ -166,9 +170,27 @@ namespace Delwaqty.Pos.Wpf
             }
             catch
             {
-                measured = Delwaqty.Pos.Core.Sales.ReceiptBuilder.Width * 0.6 * probe;
+                measured = longest.Length * 0.6 * probe;
             }
             return Delwaqty.Pos.Core.Printing.RollPaper.FitFontSize(available, measured, probe, 13.0);
+        }
+
+        /// <summary>The widest line the paper has to hold. Empty text falls back to a
+        /// 42-column row so the size stays sane.</summary>
+        private static string LongestLine(string text)
+        {
+            var longest = "";
+            if (!string.IsNullOrEmpty(text))
+            {
+                foreach (var line in text.Split('\n'))
+                {
+                    var trimmed = line.TrimEnd('\r');
+                    if (trimmed.Length > longest.Length) longest = trimmed;
+                }
+            }
+            if (longest.Length == 0)
+                longest = new string('0', Delwaqty.Pos.Core.Sales.ReceiptBuilder.Width);
+            return longest;
         }
 
         /// <summary>The header picture for the chosen mode: same slot and size for both logos, none for 'none'.</summary>

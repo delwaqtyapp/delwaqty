@@ -4583,6 +4583,8 @@
   "acceptingDeliveries": "You accept new deliveries",
   "notAcceptingDeliveries": "You don't accept new deliveries",
   "captainAcceptIneligible": "You can't accept orders right now. Make sure your account is active and verified and that you are online, then try again.",
-  "captainAcceptRemittanceOverdue": "You hold shop cash that was due back within two hours. Hand it to the shop and ask them to confirm they received it, then you can accept orders again.",
-  "captainAcceptWalletLocked": "Your wallet is locked, so you can't accept orders. Clear what you owe on your account and the lock lifts."
+  "captainAcceptRemittanceOverdue": "You hold shop cash that is past its remittance time. Hand it to the shop and ask them to confirm they received it, then you can accept orders again.",
+  "captainAcceptWalletLocked": "Your wallet is locked, so you can't accept orders. Clear what you owe on your account and the lock lifts.",
+  "captainAcceptWithdrawalSuspended": "Accepting orders is paused because your insurance balance is below the minimum after a withdrawal. Top up your insurance balance and it starts again.",
+  "captainAcceptNotACaptain": "This account is not a captain account, so it can't accept orders. Sign in with your captain account or contact support."
 }

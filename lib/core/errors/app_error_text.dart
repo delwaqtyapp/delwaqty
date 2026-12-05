@@ -288,6 +288,10 @@ String? _serverCodeErrorText(AppLocalizations l10n, Object? error) {
     return l10n.captainAcceptRemittanceOverdue;
   }
   if (lower.contains('wallet_locked')) return l10n.captainAcceptWalletLocked;
+  if (lower.contains('withdrawal_suspended')) {
+    return l10n.captainAcceptWithdrawalSuspended;
+  }
+  if (lower.contains('not_a_driver')) return l10n.captainAcceptNotACaptain;
   return null;
 }
 

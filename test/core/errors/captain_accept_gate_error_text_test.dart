@@ -18,6 +18,8 @@ void main() {
           'driver_ineligible': l10n.captainAcceptIneligible,
           'REMITTANCE_OVERDUE': l10n.captainAcceptRemittanceOverdue,
           'WALLET_LOCKED': l10n.captainAcceptWalletLocked,
+          'WITHDRAWAL_SUSPENDED': l10n.captainAcceptWithdrawalSuspended,
+          'NOT_A_DRIVER': l10n.captainAcceptNotACaptain,
         };
         cases.forEach((code, sentence) {
           final text = appErrorMessage(l10n, DeliveryException(code));
@@ -29,8 +31,10 @@ void main() {
             l10n.captainAcceptIneligible,
             l10n.captainAcceptRemittanceOverdue,
             l10n.captainAcceptWalletLocked,
+            l10n.captainAcceptWithdrawalSuspended,
+            l10n.captainAcceptNotACaptain,
           }.length,
-          3,
+          5,
         );
       },
     );

@@ -25,6 +25,9 @@ namespace Delwaqty.Pos.Core.Tests
             return this;
         }
 
+        /// <summary>Runs inside the next sends, after the request is captured and before the answer.</summary>
+        public Action OnSend;
+
         public StubHandler Ok(string body) { return Respond(HttpStatusCode.OK, body); }
 
         /// <summary>Make the next send fail like a dead connection (no HTTP response at all).</summary>
@@ -41,6 +44,7 @@ namespace Delwaqty.Pos.Core.Tests
             Requests.Add((request.Method, request.RequestUri.AbsoluteUri, body));
             Authorizations.Add(request.Headers.Authorization == null
                 ? null : request.Headers.Authorization.ToString());
+            OnSend?.Invoke();
             if (_throws.Count > 0) throw _throws.Dequeue();
             if (_responses.Count == 0)
                 return new HttpResponseMessage(HttpStatusCode.NotFound) { Content = new StringContent("{}") };

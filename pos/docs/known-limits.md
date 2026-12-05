@@ -2,8 +2,24 @@
 
 Honest list, so nobody finds them in front of a customer.
 
-- No refund flow. A whole sale can be voided (client `sale_void` op, local
-  `MarkVoided`), but there is no partial refund or return-to-customer flow.
+- Returns need the internet. A return is recorded on the server before any cash
+  leaves the drawer, so a return is refused at the till with an Arabic message
+  when there is no connection; nothing is queued and nothing is written. There
+  is no offline return.
+- A return is recorded against the open shift, and only the owner account can
+  record one today: staff sign-in is not wired into the till yet, so the server
+  answers "Not authorized" for a staff identity. The undo of a return works only
+  while the shift it was recorded in is still open.
+- A whole sale can still be voided (client `sale_void` op, local `MarkVoided`),
+  and a sale that has any return on it can no longer be voided.
+- A return on a sale whose platform commission was already settled goes through
+  and is flagged for the owner; the flag is a note in the returns list, not a
+  clawback.
+- The cash drawer is off by default and opens through the receipt printer's
+  cable (one ESC/POS pulse). No real shop has run it yet: the byte sequence and
+  the raw print path are the standard ones, but the first shop that switches it
+  on is the test. A failure only shows a yellow line and never stops a sale.
+  There is no USB drawer path.
 - No in-app update. A new cashier build is installed by hand over the old one.
 - Offline grace uses the local PC clock. Setting the clock back can extend the
   offline grace period until the next successful online license check.

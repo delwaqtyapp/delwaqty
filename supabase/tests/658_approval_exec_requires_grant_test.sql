@@ -67,8 +67,8 @@ BEGIN
     (r1,'T658-1','city','اختبار ٦٥٨',NULL),
     (r1c,'T658-1C','district','اختبار ٦٥٨ج',r1),
     (r2,'T658-2','city','اختبار ٦٥٨ب',NULL);
-  INSERT INTO public.admin_region_assignments(admin_id,region_id,created_by) VALUES
-    (a1,r1,o),(a2,r1,o);
+  INSERT INTO public.admin_region_assignments(admin_id,region_id,created_by,scope) VALUES
+    (a1,r1,o,'descendants'),(a2,r1,o,'descendants');
   INSERT INTO public.user_region_preferences(user_id,region_id,source) VALUES
     (m1,r1,'manual'),(m2,r1,'manual'),(m3,r1,'manual')
     ON CONFLICT (user_id) DO UPDATE SET region_id = EXCLUDED.region_id;

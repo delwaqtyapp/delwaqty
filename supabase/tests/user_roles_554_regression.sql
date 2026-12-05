@@ -67,8 +67,8 @@ BEGIN
     (r1,'T554-1','city','اختبار ١',NULL),
     (r1c,'T554-1C','district','اختبار ١ج',r1),
     (r2,'T554-2','city','اختبار ٢',NULL);
-  INSERT INTO public.admin_region_assignments(admin_id,region_id,created_by) VALUES
-    (a1,r1,o),(a2,r1,o),(a3,r2,o),(a4,r1,o);
+  INSERT INTO public.admin_region_assignments(admin_id,region_id,created_by,scope) VALUES
+    (a1,r1,o,'descendants'),(a2,r1,o,'descendants'),(a3,r2,o,'descendants'),(a4,r1,o,'descendants');
 
   -- ===================== A. multi-role =====================
   SELECT count(*) INTO n FROM public.user_roles;

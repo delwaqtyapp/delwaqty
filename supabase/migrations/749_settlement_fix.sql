@@ -4049,6 +4049,19 @@ $cron$;
 --    reserves on assignment for the non-batch cash path. Idempotent: an
 --    existing reservation for the order is never touched, and
 --    _driver_insurance_reserve is itself ON CONFLICT (order_id) DO NOTHING.
+--    The two arms are not symmetric, deliberately (owner decision, 2026-12-05):
+--    UPDATE OF driver_id REFUSES an uncovered assignment, because that is where
+--    every real assignment happens - accept_order (230) and accept_ride_request
+--    (217) both assign with an UPDATE. INSERT only WARNS. No product path
+--    creates an order with a driver already attached: all 17 INSERT sites in the
+--    migrations are versions of create_order or create_order_idempotent and none
+--    of them names driver_id, the Flutter app creates orders only through
+--    rpc('create_order') and has no client INSERT on the table, and the cashier
+--    inserts no orders at all. So refusing on INSERT protected no path a
+--    merchant can reach, while it stopped three fixtures that model an
+--    assignment the product makes later. A row created already assigned is a
+--    bulk import or an admin SQL fix: the warning leaves a trail, and the
+--    UPDATE arm still refuses the assignment that follows it.
 CREATE OR REPLACE FUNCTION public._trg_order_driver_insurance_reserve()
  RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
@@ -4057,8 +4070,9 @@ DECLARE v_goods numeric; v_ok boolean; v_prev uuid; v_accepted boolean;
 BEGIN
   -- Round 3 (verifier finding 2): the trigger had three holes.
   --   (a) a failed reserve only raised a WARNING, so an uncovered captain was
-  --       assigned and nobody was told: the assignment is now refused unless
-  --       the merchant explicitly accepted the shortfall for that batch;
+  --       assigned and nobody was told: an UPDATE assignment is now refused
+  --       unless the merchant explicitly accepted the shortfall for that batch
+  --       (an INSERT warns instead - see the header above this function);
   --   (b) it fired only on UPDATE OF driver_id, so an order INSERTed already
   --       assigned never reserved at all: it now fires on INSERT too;
   --   (c) nothing released the previous captain's hold, so a reassigned order
@@ -4089,6 +4103,10 @@ BEGIN
       FROM public.delivery_batches b WHERE b.id = NEW.batch_id;
     IF COALESCE(v_accepted, false) THEN
       RAISE WARNING '749 fix: order % assigned to captain % with % goods uncovered — merchant accepted the shortfall', NEW.id, NEW.driver_id, v_goods;
+      RETURN NEW;
+    END IF;
+    IF TG_OP = 'INSERT' THEN
+      RAISE WARNING 'INSURANCE_SHORTFALL_ON_INSERT: order % was created already assigned to captain % with % goods uncovered and no reservation; not refused here, because no product path creates an order with a driver and the UPDATE arm refuses a real assignment', NEW.id, NEW.driver_id, v_goods;
       RETURN NEW;
     END IF;
     RAISE EXCEPTION 'INSURANCE_INSUFFICIENT: order % needs % goods cover for captain % (merchant has not accepted the shortfall)',

@@ -46,9 +46,13 @@ BEGIN
            (r2, d1, o2, 'inTrip', 30.0, 31.0, 30.1, 31.1),
            (r3, d1, o3, 'inTrip', 30.0, 31.0, 30.1, 31.1),
            (r4, d1, o4, 'inTrip', 30.0, 31.0, 30.1, 31.1);
-  -- the customer scanned the dropoff code on o3: that delivery happened.
+  -- The customer scanned the dropoff code on o3: that delivery happened. The
+  -- codes are issued by the rides insert trigger when the captain is assigned,
+  -- so the scan stamps the row that already exists instead of creating one.
   INSERT INTO public.delivery_handoff_challenges(ride_id, stage, code, verified_at)
-    VALUES (r3, 'dropoff', '4242', now());
+    VALUES (r3, 'dropoff', '4242', now())
+    ON CONFLICT (ride_id, stage) DO UPDATE
+      SET code = EXCLUDED.code, verified_at = EXCLUDED.verified_at;
   INSERT INTO _t849 VALUES (cap, oth, cu, m1, d1, d2, r1, r2, r3, r4, o1, o2, o3, o4);
 END
 $f$;

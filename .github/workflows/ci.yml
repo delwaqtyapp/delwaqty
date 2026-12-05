@@ -392,6 +392,7 @@ jobs:
             supabase/tests/854_captain_open_obligations_test.sql
             supabase/tests/861_driver_block_reason_test.sql
             supabase/tests/851_wallet_accounting_test.sql
+            supabase/tests/897_member_status_settlement_floor_test.sql
           )
           args=()
           for f in "${files[@]}"; do

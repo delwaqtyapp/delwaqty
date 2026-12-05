@@ -2776,7 +2776,7 @@ END IF;
 -- driver_wallet_settings: the singleton seed row (7% commission, lock on).
 IF NOT EXISTS (SELECT 1 FROM public.driver_wallet_settings
                 WHERE id=1 AND driver_commission_pct=7 AND lock_enabled) THEN
-  RAISE EXCEPTION '§4w: driver_wallet_settings singleton must seed 7% + lock on';
+  RAISE EXCEPTION '§4w: driver_wallet_settings singleton must seed 7%% + lock on';
 END IF;
 -- driver_wallet_limits: the global seed row (NULL region, 12h, 500 cap).
 IF NOT EXISTS (SELECT 1 FROM public.driver_wallet_limits

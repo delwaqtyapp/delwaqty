@@ -3336,7 +3336,7 @@ BEGIN
     RAISE EXCEPTION '749 postcheck: _direct_commission_post patch missing';
   END IF;
   IF position('delivery_commission'', -v_d' in pg_get_functiondef('public._direct_commission_post(uuid)'::regprocedure)) > 0 THEN
-    RAISE EXCEPTION '749 postcheck: _direct_commission_post still posts the 5% leg';
+    RAISE EXCEPTION '749 postcheck: _direct_commission_post still posts the 5%% leg';
   END IF;
   IF position('749: the grace is the RESOLVED three-level grace' in pg_get_functiondef('public._mwallet_limits(uuid)'::regprocedure)) = 0 THEN
     RAISE EXCEPTION '749 postcheck: _mwallet_limits patch missing';

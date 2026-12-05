@@ -308,21 +308,19 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
     final dueBeforeCredit = cartsNow.isEmpty
         ? 0.0
         : subtotalSum + deliveryFee - discountSum;
-    final creditAsync = cartsNow.isEmpty
-        ? null
-        : ref.watch(_platformCreditProvider(dueBeforeCredit));
-    final platformCredit = creditAsync?.value ?? 0.0;
-    // The credit read can land after the first frame, so the total above it
-    // is the undiscounted figure for a moment. Pay stays disabled until the
-    // read settles (a refresh counts: isLoading is true then): nobody should
-    // confirm a number that is not the one charged. The read is bounded by a
-    // deadline and its catch returns zero, so this can never block checkout
-    // for good: an error or a timeout settles it to "no credit".
-    final creditSettled = creditAsync == null || !creditAsync.isLoading;
-    final creditApplied = dueBeforeCredit <= 0
+    final platformCredit = cartsNow.isEmpty
+        ? 0.0
+        : (ref.watch(_platformCreditProvider(dueBeforeCredit)).value ?? 0.0);
+    // Only the server can apply this credit, and only when it creates the
+    // order: the client reads a balance, it cannot hold it. So the total here
+    // is the amount due BEFORE credit, and the credit is shown as a separate
+    // line that says it is applied at creation. That way the figure the
+    // customer confirms is never lower than the one they can be charged, and
+    // Pay never waits on a display-only read.
+    final creditAvailable = dueBeforeCredit <= 0
         ? 0.0
         : platformCredit.clamp(0.0, dueBeforeCredit).toDouble();
-    final orderTotal = dueBeforeCredit - creditApplied;
+    final orderTotal = dueBeforeCredit;
 
     return Scaffold(
       appBar: AppBar(
@@ -349,7 +347,6 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
               total: orderTotal,
               deliveryFee: deliveryFee,
               isPlacing: _isPlacing,
-              settling: !creditSettled,
               onPlace: () => _placeOrder(cartsNow),
             ),
       body: cartAsync.when(
@@ -639,13 +636,11 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
                                 Divider(color: colorScheme.outlineVariant),
                             ],
                           ],
-                          if (!creditSettled)
-                            _SummaryRow(label: l10n.platformCredit, value: '…'),
-                          if (creditApplied > 0)
+                          if (creditAvailable > 0)
                             _SummaryRow(
-                              label: l10n.platformCredit,
+                              label: l10n.platformCreditAtOrder,
                               value:
-                                  '-${creditApplied.toStringAsFixed(0)} ${l10n.egp}',
+                                  '${creditAvailable.toStringAsFixed(0)} ${l10n.egp}',
                               color: colorScheme.primary,
                             ),
                           if (active.length == 1)
@@ -1344,17 +1339,12 @@ class _CheckoutActionBar extends StatelessWidget {
     required this.total,
     required this.deliveryFee,
     required this.isPlacing,
-    required this.settling,
     required this.onPlace,
   });
 
   final double total;
   final double deliveryFee;
   final bool isPlacing;
-
-  /// True while a figure inside [total] (the platform credit) is still being
-  /// read. The button stays disabled rather than confirming a stale total.
-  final bool settling;
   final VoidCallback onPlace;
 
   @override
@@ -1461,7 +1451,7 @@ class _CheckoutActionBar extends StatelessWidget {
                 SizedBox(
                   width: double.infinity,
                   child: FilledButton(
-                    onPressed: (isPlacing || settling) ? null : onPlace,
+                    onPressed: isPlacing ? null : onPlace,
                     style: FilledButton.styleFrom(
                       minimumSize: const Size.fromHeight(50),
                     ),

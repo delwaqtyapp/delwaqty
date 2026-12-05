@@ -22529,6 +22529,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'No access record was found for this account.'**
   String get accessRecordMissing;
+
+  /// No description provided for @platformCreditAtOrder.
+  ///
+  /// In en, this message translates to:
+  /// **'Platform credit (applied when the order is created)'**
+  String get platformCreditAtOrder;
 }
 
 class _AppLocalizationsDelegate

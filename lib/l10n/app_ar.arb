@@ -4333,5 +4333,6 @@
   "acceptingDeliveries": "تقبل التوصيلات الجديدة",
   "notAcceptingDeliveries": "لا تقبل التوصيلات الجديدة",
   "speedKmh": "{speed} كم/س",
-  "accessRecordMissing": "لا يوجد سجل صلاحيات لهذا الحساب."
+  "accessRecordMissing": "لا يوجد سجل صلاحيات لهذا الحساب.",
+  "platformCreditAtOrder": "رصيد المنصة (يُطبق عند إنشاء الطلب)"
 }

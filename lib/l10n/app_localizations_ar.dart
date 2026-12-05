@@ -12036,4 +12036,7 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get accessRecordMissing => 'لا يوجد سجل صلاحيات لهذا الحساب.';
+
+  @override
+  String get platformCreditAtOrder => 'رصيد المنصة (يُطبق عند إنشاء الطلب)';
 }

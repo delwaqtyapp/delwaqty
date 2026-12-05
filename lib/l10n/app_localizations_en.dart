@@ -12165,4 +12165,8 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get accessRecordMissing =>
       'No access record was found for this account.';
+
+  @override
+  String get platformCreditAtOrder =>
+      'Platform credit (applied when the order is created)';
 }

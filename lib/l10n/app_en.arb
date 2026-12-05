@@ -4583,5 +4583,6 @@
   "acceptingDeliveries": "You accept new deliveries",
   "notAcceptingDeliveries": "You don't accept new deliveries",
   "speedKmh": "{speed} km/h",
-  "accessRecordMissing": "No access record was found for this account."
+  "accessRecordMissing": "No access record was found for this account.",
+  "platformCreditAtOrder": "Platform credit (applied when the order is created)"
 }

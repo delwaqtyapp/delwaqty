@@ -221,6 +221,11 @@ BEGIN
   IF NOT public._driver_identity_on_file(p_driver_id) THEN
    RETURN jsonb_build_object('success',false,'reason','IDENTITY_DOCUMENT_MISSING');
   END IF;
+  -- 790: the identity on file must be the one an admin reviewed, not a pending
+  -- replacement that would inherit the number recorded for the previous photo.
+  IF NOT public._driver_identity_verified_790(p_driver_id) THEN
+   RETURN jsonb_build_object('success',false,'reason','IDENTITY_NOT_REVIEWED');
+  END IF;
   IF d.national_id_number IS NULL OR d.national_id_number !~ '^[0-9]{14}$' THEN
    RETURN jsonb_build_object('success',false,'reason','NATIONAL_ID_NUMBER_REQUIRED');
   END IF;
@@ -255,7 +260,8 @@ BEGIN
   END IF;
   UPDATE public.driver_documents SET status='verified',
     reviewed_at=now(), rejection_reason=NULL
-    WHERE driver_id=p_driver_id AND status='pending';
+    WHERE driver_id=p_driver_id AND status='pending'
+      AND (expires_at IS NULL OR expires_at >= current_date);
  ELSE
   UPDATE public.driver_documents SET status='rejected',
     reviewed_at=now(), rejection_reason=p_reason
@@ -265,7 +271,8 @@ BEGIN
  UPDATE public.drivers SET is_verified=p_approve,
    verification_status=CASE WHEN p_approve THEN 'verified' ELSE 'rejected' END,
    identity_grace_until=CASE WHEN p_approve THEN NULL ELSE identity_grace_until END,
-   accepts_deliveries=CASE WHEN p_approve AND identity_suspended_at IS NOT NULL AND coalesce(identity_suspension_offers_on,false) THEN true ELSE accepts_deliveries END,
+   accepts_deliveries=CASE WHEN p_approve AND identity_suspended_at IS NOT NULL AND coalesce(identity_suspension_offers_on,false)
+     AND cardinality(coalesce(service_types,ARRAY[]::text[]))>0 THEN true ELSE accepts_deliveries END,
    identity_suspended_at=CASE WHEN p_approve THEN NULL ELSE identity_suspended_at END,
    identity_suspension_offers_on=CASE WHEN p_approve THEN NULL ELSE identity_suspension_offers_on END,
    rereview_required_at=CASE WHEN p_approve THEN NULL ELSE rereview_required_at END,
@@ -302,9 +309,14 @@ BEGIN
  SELECT * INTO d FROM public.drivers WHERE id=p_driver_id;
  SELECT * INTO v FROM public.vehicles WHERE driver_id=p_driver_id AND is_active ORDER BY created_at DESC LIMIT 1;
  SELECT file_url INTO reg FROM public.driver_documents WHERE driver_id=p_driver_id AND doc_type='vehicle_registration' ORDER BY created_at DESC LIMIT 1;
- SELECT file_url, storage_bucket INTO idf, idb FROM public.driver_documents WHERE driver_id=p_driver_id AND doc_type='identity' ORDER BY created_at DESC LIMIT 1;
+ SELECT x.file_url, x.storage_bucket INTO idf, idb FROM public.driver_documents x
+  JOIN storage.objects o ON o.bucket_id=x.storage_bucket AND o.name=x.file_url
+  WHERE x.driver_id=p_driver_id AND x.doc_type='identity'
+    AND x.status IN ('pending','verified') AND (x.expires_at IS NULL OR x.expires_at >= current_date)
+  ORDER BY x.created_at DESC LIMIT 1;
  IF idf IS NULL THEN
   SELECT w.id_card_path, 'identity-documents' INTO idf, idb FROM public.work_requests w
+   JOIN storage.objects o ON o.bucket_id='identity-documents' AND o.name=w.id_card_path
    WHERE w.user_id=d.user_id AND w.status IN ('pending','approved') AND w.id_card_path IS NOT NULL
      AND NOT public._driver_wr_id_rejected_790(d.id,w.id_card_path) ORDER BY w.created_at DESC LIMIT 1;
  END IF;
@@ -317,6 +329,7 @@ BEGIN
      'category',v.category,'color',v.color,'registration_photo',reg,
      'plate_matches_profile',(v.plate_number IS NOT DISTINCT FROM d.vehicle_plate)),
   'identity',jsonb_build_object('photo',idf,'photo_bucket',idb,'on_file',public._driver_identity_on_file(p_driver_id),
+     'reviewed',public._driver_identity_verified_790(p_driver_id),
      'grace_until',d.identity_grace_until,'suspended_at',d.identity_suspended_at),
   'insurance',jsonb_build_object('on_file',ins IS NOT NULL OR EXISTS(SELECT 1 FROM public.driver_documents WHERE driver_id=p_driver_id AND doc_type='insurance'),
      'expires_at',ins,'lapsed',(ins IS NOT NULL AND ins<current_date)),
@@ -338,7 +351,8 @@ BEGIN
   'documents',COALESCE((SELECT jsonb_agg(jsonb_build_object('doc_type',x.doc_type,'status',x.status,'file_url',x.file_url,'bucket',x.storage_bucket,'expires_at',x.expires_at) ORDER BY x.created_at)
      FROM public.driver_documents x WHERE x.driver_id=p_driver_id),'[]'::jsonb),
   'missing_documents',public.driver_missing_documents_790(p_driver_id),
-  'ready_to_approve',public.driver_approval_documents_ready(p_driver_id) AND d.national_id_number IS NOT NULL);
+  'ready_to_approve',public.driver_approval_documents_ready(p_driver_id) AND d.national_id_number IS NOT NULL
+     AND public._driver_identity_verified_790(p_driver_id));
 END; $function$;
 
 -- driver_complete_registration: body from 000_baseline.sql, locked after approval.

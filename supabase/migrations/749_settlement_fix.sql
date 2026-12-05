@@ -3096,8 +3096,9 @@ BEGIN
 END $p_mw$;
 
 -- P-DISPATCH: _dispatch_delivery_internal — gate kept, re-aimed at the 3h
--- merchant deadline + insurance capacity check (§4d/§4m) + withdrawal
--- suspension (§4p). Ceiling 1000 and escalation clocks are unchanged.
+-- merchant deadline + insurance capacity check (§4m) + withdrawal
+-- suspension (§4p) + driver lock-state check (§4e, LESSON-019). Ceiling
+-- 1000 and escalation clocks are unchanged.
 DO $p_disp$
 DECLARE
   v_def text; v_new text;
@@ -3143,7 +3144,9 @@ DECLARE
       -- goods value. Under-insured captains are skipped, not blocked. When
       -- the owner toggle is OFF, the capacity check is skipped (the dispatch
       -- falls back to the old gate). A withdrawal-suspended captain (§4p)
-      -- is not offered cash orders.
+      -- is not offered cash orders. A locked captain (§4e) is not offered
+      -- cash orders either — the lock is checked here directly, not via the
+      -- sweep (LESSON-019).
       AND (
         NOT v_is_cash
         OR (
@@ -3157,6 +3160,7 @@ DECLARE
              WHERE ob.driver_id = d.id AND ob.status IN ('open','disputed')
           ), 0) <= v_ceiling
           AND NOT public._driver_insurance_withdrawal_suspended(d.id)
+          AND (public._driver_lock_state(d.id)->>'state') IS DISTINCT FROM 'locked'
           AND (
             NOT public._insurance_enabled()
             OR v_goods_value IS NULL

@@ -13,7 +13,7 @@
 -- Run as the migration owner (postgres). No top-level BEGIN/COMMIT.
 
 DO $pre$
-DECLARE c_790_md5 constant text := 'b7f04e08fa85b3c8055e79a7ccdd1210';
+DECLARE c_790_md5 constant text := '02595c566ad2c9f7e5e9206def05566f';
 BEGIN
  IF md5((SELECT prosrc FROM pg_proc WHERE oid='public.review_driver_application(uuid,boolean,text)'::regprocedure)) <> c_790_md5 THEN
   RAISE EXCEPTION '790 rollback: review_driver_application is not the 790 body; refusing to overwrite a later change';
@@ -87,6 +87,8 @@ END
 $post$;
 
 SELECT cron.unschedule('driver-identity-grace-790');
+DROP POLICY IF EXISTS driver_id_photo_review_790 ON storage.objects;
+DROP FUNCTION IF EXISTS public._driver_id_photo_review_790(text);
 DROP POLICY IF EXISTS driver_doc_objects_no_update_790 ON storage.objects;
 DROP POLICY IF EXISTS driver_doc_objects_no_delete_790 ON storage.objects;
 DROP FUNCTION IF EXISTS public._driver_doc_object_locked_790(text,text);
@@ -105,7 +107,8 @@ DROP FUNCTION IF EXISTS public.drivers_identity_guard_790();
 -- Now that the guard is gone, offers the grace job stopped go back on, but only
 -- for captains whose offers were on before it stopped them.
 UPDATE public.drivers SET accepts_deliveries=true
- WHERE identity_suspended_at IS NOT NULL AND coalesce(identity_suspension_offers_on,false);
+ WHERE identity_suspended_at IS NOT NULL AND coalesce(identity_suspension_offers_on,false)
+   AND cardinality(coalesce(service_types,ARRAY[]::text[]))>0;
 DROP FUNCTION IF EXISTS public.enforce_driver_identity_grace();
 DROP FUNCTION IF EXISTS public.admin_driver_duplicates_report();
 DROP FUNCTION IF EXISTS public.admin_driver_application_view(uuid);
@@ -116,6 +119,8 @@ DROP FUNCTION IF EXISTS public.admin_driver_document_gaps_790();
 DROP FUNCTION IF EXISTS public.driver_missing_documents_790(uuid);
 DROP FUNCTION IF EXISTS public._driver_missing_docs_ar_790(text[]);
 DROP FUNCTION IF EXISTS public._driver_admin_gate_790(uuid);
+DROP FUNCTION IF EXISTS public._driver_identity_verified_790(uuid);
+DROP TABLE IF EXISTS public.driver_identity_rejections_790;
 DROP FUNCTION IF EXISTS public._driver_identity_on_file(uuid);
 DROP FUNCTION IF EXISTS public._driver_adopt_work_request_id(uuid);
 -- Adopted identity rows (storage_bucket='identity-documents') are references only; the original files are untouched.
